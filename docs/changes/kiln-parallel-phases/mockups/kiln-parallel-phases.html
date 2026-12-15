@@ -1,0 +1,533 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kiln Parallel Phases mockups</title>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&amp;family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#12110e;color:#ede8dd;font-family:Inter,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased}
+a{color:#bdb6a8}a:hover{color:#ede8dd}
+.mono{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace}
+.serif{font-family:"Instrument Serif",Georgia,serif;font-weight:400}
+.ic{fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:0 0 auto}
+.eyebrow{margin:0;font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:#8c8577}
+.card{background:#1b1a16;border:1px solid rgba(237,232,221,.12);border-radius:18px;padding:22px 24px;box-sizing:border-box;display:flex;flex-direction:column}
+.tag{display:inline-flex;align-items:center;padding:1px 9px;border-radius:999px;border:1px solid rgba(237,232,221,.24);font-size:12px;color:#bdb6a8;white-space:nowrap}
+.tag.on{border-color:#ede8dd;background:#ede8dd;color:#12110e;font-weight:600}
+.pill{display:inline-flex;align-items:center;gap:7px;padding:5px 13px;border-radius:999px;font-size:13px;font-weight:600;line-height:1.2;white-space:nowrap;border:1px solid rgba(237,232,221,.5);color:#ede8dd}
+.pill.done{background:rgba(156,196,154,.09);color:#9cc49a;border-color:rgba(156,196,154,.45)}
+.pill.now{background:#e2694f;color:#12110e;border-color:#e2694f}
+.pill.next{border-color:rgba(237,232,221,.4);color:#ede8dd}
+.pill.planned{border-style:dashed;border-color:rgba(237,232,221,.24);color:#8c8577}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 20px;border-radius:999px;border:1px solid rgba(237,232,221,.24);background:transparent;color:#ede8dd;font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:rgba(237,232,221,.6)}
+.btn.primary{border-color:#ede8dd;background:#ede8dd;color:#12110e}
+.linkbtn{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0;border:0;background:transparent;color:#bdb6a8;font:inherit;font-size:13px;font-weight:500;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.linkbtn:hover{color:#ede8dd}
+.back{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0;border:0;background:transparent;color:#ede8dd;font:inherit;cursor:pointer}
+.circle{flex:0 0 auto;width:34px;height:34px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;font-size:12.5px;box-sizing:border-box;border:1px dashed rgba(237,232,221,.24);color:#8c8577}
+.circle.done{border:1px solid rgba(156,196,154,.45);background:rgba(156,196,154,.09);color:#9cc49a;font-weight:600}
+.circle.now{border:1px solid #e2694f;background:#e2694f;color:#12110e;font-weight:600}
+.circle.next{border:1px solid rgba(237,232,221,.4);color:#ede8dd}
+.nowcard{padding:20px 22px;border-radius:18px;background:#0d0c0a;border:1px solid rgba(226,105,79,.45);display:flex;flex-direction:column;gap:14px;min-width:0}
+.story{display:flex;flex-direction:column;gap:4px;padding:12px 14px;border-radius:12px;border:1px solid rgba(237,232,221,.24)}
+.story strong{font-size:14px;font-weight:600}
+.story p{margin:0;font-size:13.5px;color:#bdb6a8;line-height:1.5}
+.steps{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-size:13.5px}
+.st{display:inline-flex;align-items:center;gap:6px}
+.st.finished{color:#bdb6a8}.st.current{font-weight:600;color:#e2694f}.st.unreached{color:#8c8577}
+.rule{width:12px;height:1px;background:rgba(237,232,221,.3)}
+.watch{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0;border:0;background:none;font:inherit;font-size:14px;font-weight:600;color:#e2694f;cursor:pointer}
+.prow{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:14px 0;border-bottom:1px solid rgba(237,232,221,.12)}
+.names{flex:1 1 220px;min-width:0;display:flex;flex-direction:column;gap:2px}
+.ptitle{font-size:16px;font-weight:500}.ptitle.quiet{color:#8c8577}
+.psub{font-size:13px;color:#8c8577}
+.pstate{flex:0 0 auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px 12px}
+.pfacts{font-size:13px;color:#8c8577;white-space:nowrap}
+.acct{display:flex;flex-direction:column;gap:10px;padding:16px 0;border-top:1px solid rgba(237,232,221,.12)}
+.lhead{display:flex;align-items:baseline;justify-content:space-between;gap:12px;font-size:13.5px}
+.meter{position:relative;display:block;height:6px;border-radius:999px;background:rgba(237,232,221,.16)}
+.fill{display:block;height:100%;border-radius:999px}
+.tick{position:absolute;top:-3px;width:2px;height:12px;border-radius:1px;background:#ede8dd}
+.key{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:#bdb6a8}
+.note{margin:0;font-size:12.5px;line-height:1.5;color:#e0b45c}
+.kv{display:grid;grid-template-columns:96px minmax(0,1fr);gap:0 12px;align-items:baseline;font-size:14.5px}
+.kv .k{font-size:12.5px;color:#8c8577}
+.field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.field label,.flabel{font-size:12.5px;color:#8c8577}
+.inp{height:44px;padding:0 14px;border-radius:12px;border:1px solid rgba(237,232,221,.24);background:#12110e;color:#ede8dd;font-size:13px;box-sizing:border-box;width:100%}
+.num{height:36px;width:72px;padding:0 10px;border-radius:10px;border:1px solid rgba(237,232,221,.3);background:#12110e;color:#ede8dd;font:inherit;font-size:14px;box-sizing:border-box}
+.segs{display:inline-flex;padding:3px;border-radius:999px;border:1px solid rgba(237,232,221,.24);gap:2px}
+.seg{min-height:38px;min-width:54px;padding:0 18px;border-radius:999px;border:0;background:transparent;color:#bdb6a8;font:inherit;font-size:14px;font-weight:500;cursor:pointer}
+.seg:hover{color:#ede8dd}
+.seg.on{background:#ede8dd;color:#12110e;font-weight:600}
+.check{display:flex;align-items:center;gap:10px;min-height:36px;font-size:14px;cursor:pointer}
+input[type="checkbox"]{width:18px;height:18px;margin:0;accent-color:#e2694f;flex:0 0 auto}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+.stat{display:flex;flex-direction:column;gap:6px;padding:14px 16px;border-radius:12px;border:1px solid rgba(237,232,221,.12);background:#1b1a16;min-width:0}
+.stat .v{font-size:24px;font-weight:600;line-height:1.2;letter-spacing:-.01em}
+.stat .v.less{color:#9cc49a}.stat .v.more{color:#e0b45c}
+.stat .d{font-size:13px;line-height:1.45;color:#bdb6a8}
+.rounds{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.round{display:inline-flex;flex-direction:column;gap:6px;padding:5px;border-radius:999px;border:1px solid transparent}
+.round.together{border-color:rgba(226,105,79,.5);background:rgba(226,105,79,.1)}
+.round.together .circle{border:1px solid rgba(237,232,221,.5);color:#ede8dd}
+.quiet{margin:0;font-size:12.5px;line-height:1.5;color:#8c8577}
+.sep{border-top:1px solid rgba(237,232,221,.12);padding-top:20px;display:flex;flex-direction:column;gap:14px}
+@keyframes spin{to{transform:rotate(360deg)}}
+.spin{stroke-width:2;transform-origin:center;animation:spin 1s linear infinite}
+@media (prefers-reduced-motion: reduce){.spin{animation:none}}
+.top{padding:18px 32px;border-bottom:1px solid rgba(237,232,221,.24);font-size:14px;color:#bdb6a8}
+.top p,.statenote p{margin:0;max-width:1240px}
+.top strong,.statenote strong{color:#ede8dd}
+.state{border-bottom:6px solid #000}
+.statenote{padding:16px 32px;background:#1b1a16;border-bottom:1px solid rgba(237,232,221,.24);font-size:14px;line-height:1.55;color:#bdb6a8}
+.help{font-size:12.5px;line-height:1.5;color:#8c8577}
+.inp:disabled{color:#8c8577;border-style:dashed}
+.tag.amber{border-color:rgba(224,180,92,.5);color:#e0b45c;font-weight:600}
+.psub.wait{color:#bdb6a8}
+.pill.stop{background:rgba(224,180,92,.12);color:#e0b45c;border-color:rgba(224,180,92,.55)}
+.circle.stop{border:1px solid rgba(224,180,92,.55);background:rgba(224,180,92,.12);color:#e0b45c;font-weight:600}
+.nowcard.stop{border-color:rgba(224,180,92,.55)}
+.st.halted{font-weight:600;color:#e0b45c}
+</style>
+</head>
+<body>
+<div class="top">
+<p><strong>Kiln Parallel Phases: mockups.</strong> Fourteen states, each a whole page, numbered as the PRD cites them. Each state's note says what it shows and which criteria it covers. The controls don't respond. Every phase, time, percentage, account and model is invented.</p>
+</div>
+<div id="app"></div>
+<template id="page">
+<section class="state" id="state-{{ num }}">
+<div class="statenote"><p><strong>{{ num }}. {{ title }}</strong> {{ note }}</p></div>
+<div style="background: #12110e">
+
+<header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 10px 32px; border-bottom: 1px solid rgba(237,232,221,.12)">
+<span class="back serif" style="font-size: 28px; line-height: 1">kiln</span>
+<span style="display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: #bdb6a8"><span style="width: 8px; height: 8px; border-radius: 999px; background: #9cc49a"></span>Connected</span>
+</header>
+
+<sc-if value="{{ isSetup }}">
+<main style="max-width: 860px; margin: 0 auto; padding: 40px 32px 72px; box-sizing: border-box; display: flex; flex-direction: column; gap: 28px">
+<div style="display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 13px; color: #8c8577"><span>Repository <span class="mono" style="color: #ede8dd">acme-shop</span></span><span>PRD folder <span class="mono" style="color: #ede8dd">docs/prds/customer-returns/</span></span></div>
+<h1 class="serif" style="margin: 0; font-size: 64px; line-height: 1.05">Customer returns</h1>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px"><span class="pill {{ setupPillCls }}" style="padding: 8px 16px; font-size: 14px"><sc-if value="{{ during }}"><svg class="ic spin" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 1-6 6"></path></svg></sc-if>{{ setupPill }}</span><span style="font-size: 14px; color: #bdb6a8">{{ setupFact }}</span></div>
+</div>
+
+<section class="card" style="gap: 20px">
+<h2 class="eyebrow">{{ setupHeading }}</h2>
+
+<div style="display: flex; flex-direction: column; gap: 14px">
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px 18px">
+<div class="field" style="grid-column: 1 / -1"><span class="flabel">Worktree</span><input class="inp mono" type="text" value="~/devel/acme/.worktrees/customer-returns/acme-shop" disabled="{{ during }}"><span class="help">{{ worktreeHelp }}</span></div>
+<div class="field"><span class="flabel">Feature branch</span><input class="inp mono" type="text" value="feature/customer-returns" disabled="{{ during }}"></div>
+<div class="field"><span class="flabel">Branch from, and PR into</span><input class="inp mono" type="text" value="develop" disabled="{{ during }}"></div>
+</div>
+</div>
+
+<div class="sep">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px">
+<span style="font-size: 15px; font-weight: 600">Phases run</span>
+<div class="segs" role="group" aria-label="Phases run">
+<button type="button" class="seg {{ seqCls }}" aria-pressed="{{ isSeq }}">One at a time</button>
+<button type="button" class="seg {{ parCls }}" aria-pressed="{{ isPar }}">In parallel</button>
+</div>
+</div>
+<sc-if value="{{ isPar }}">
+<div style="display: flex; flex-direction: column; gap: 16px; padding: 16px 18px; border-radius: 14px; background: #12110e">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px">
+<span style="font-size: 14px">At most, at once</span>
+<div class="segs" role="group" aria-label="At most, at once">
+<button type="button" class="seg {{ twoCls }}" aria-pressed="{{ isTwo }}">2</button>
+<button type="button" class="seg {{ threeCls }}" aria-pressed="{{ isThree }}">3</button>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 12px">
+<span class="eyebrow" style="font-size: 11px">{{ estimateHeading }}</span>
+<div class="stats">
+<div class="stat"><span class="eyebrow" style="font-size: 11px">Phases</span><span class="v">{{ fitValue }}</span><span class="d">can run beside another</span></div>
+<div class="stat"><span class="eyebrow" style="font-size: 11px">Time</span><span class="v {{ timeCls }}">{{ timeValue }}</span><span class="d">{{ timeNote }}</span></div>
+<div class="stat"><span class="eyebrow" style="font-size: 11px">Tokens</span><span class="v {{ tokenCls }}">{{ tokenValue }}</span><span class="d">{{ tokenNote }}</span></div>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding: 4px 2px 0">
+<div class="rounds" role="img" aria-label="{{ roundsAria }}">
+<sc-for list="{{ rounds }}" as="r"><sc-if value="{{ r.rule }}"><span class="rule" aria-hidden="true"></span></sc-if><span class="round {{ r.cls }}"><sc-for list="{{ r.ids }}" as="i"><span class="circle mono">{{ i.id }}</span></sc-for></span></sc-for>
+</div>
+<p class="quiet" style="flex: 1 1 220px">{{ roundsNote }}</p>
+</div>
+</div>
+<div class="kv"><span class="k">Fallback</span><span>{{ autoLine }}</span></div>
+<p class="quiet">Kiln makes a worktree for each phase running beside another, next to the one above, and removes it when the phase has merged back.</p>
+</div>
+</sc-if>
+</div>
+
+<div class="sep" style="gap: 4px">
+<label class="check"><input type="checkbox" checked="{{ yes }}"><span>Keep this computer awake while a session works or Kiln waits</span></label>
+<label class="check"><input type="checkbox" checked="{{ yes }}"><span>Resume after a usage limit</span></label>
+</div>
+</section>
+
+<sc-if value="{{ beforeStart }}">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px">
+<span style="font-size: 14px; color: #bdb6a8">{{ startFact }}</span>
+<button type="button" class="btn primary">Start</button>
+</div>
+</sc-if>
+<sc-if value="{{ during }}">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px">
+<span style="font-size: 14px; color: #bdb6a8">{{ startFact }}</span>
+<button type="button" class="btn">Back to Customer returns</button>
+</div>
+</sc-if>
+</main>
+</sc-if>
+
+<sc-if value="{{ isRun }}">
+<main style="max-width: 1180px; margin: 0 auto; padding: 40px 32px 72px; box-sizing: border-box; display: flex; flex-direction: column; gap: 28px">
+
+<div style="display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 13px; color: #8c8577"><span>Repository <span class="mono" style="color: #ede8dd">acme-shop</span></span><span>PRD folder <span class="mono" style="color: #ede8dd">docs/prds/customer-returns/</span></span></div>
+<h1 class="serif" style="margin: 0; font-size: 64px; line-height: 1.05">Customer returns</h1>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px"><span class="pill {{ headPillCls }}" style="padding: 8px 16px; font-size: 14px"><sc-if value="{{ headSpin }}"><svg class="ic spin" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 1-6 6"></path></svg></sc-if>{{ headPill }}</span><span style="font-size: 14px; color: #bdb6a8">{{ headFact }}</span></div>
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; padding-top: 12px; border-top: 1px solid rgba(237,232,221,.12); max-width: 640px; font-size: 14px; color: #bdb6a8"><span class="eyebrow" style="font-size: 11px">PRD total</span><span><strong style="color: #ede8dd">{{ totalRunning }}</strong> running</span><span>·</span><span><strong style="color: #ede8dd">{{ totalWaiting }}</strong> waiting</span><span>·</span><span>since 7:04 AM</span></div>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px">
+<sc-for list="{{ cards }}" as="c">
+<section class="nowcard {{ c.cardCls }}" aria-label="{{ c.aria }}">
+<div style="display: flex; align-items: center; gap: 14px; min-width: 0"><span class="circle {{ c.circleCls }} mono">{{ c.id }}</span><div style="display: flex; flex-direction: column; gap: 1px; min-width: 0"><span class="eyebrow">{{ c.eyebrow }}</span><h2 style="margin: 0; font-size: 19px; font-weight: 600">{{ c.name }}</h2></div></div>
+<sc-if value="{{ c.hasStory }}"><div class="story"><strong>{{ c.storyHead }}</strong><p>{{ c.storyBody }}</p></div></sc-if>
+<div class="steps">
+<sc-for list="{{ c.steps }}" as="st"><sc-if value="{{ st.rule }}"><span class="rule" aria-hidden="true"></span></sc-if><span class="st {{ st.cls }}"><sc-if value="{{ st.finished }}"><svg class="ic" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" style="stroke-width: 2"><path d="M3 8.5l3.2 3.2L13 5"></path></svg></sc-if><sc-if value="{{ st.current }}"><svg class="ic spin" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 1-6 6"></path></svg></sc-if>{{ st.name }}</span></sc-for>
+</div>
+<sc-if value="{{ c.hasSeen }}"><p style="margin: 0; font-size: 13.5px; color: #bdb6a8">Seen in the session: <strong style="color: #ede8dd; font-weight: 600">{{ c.seen }}</strong></p></sc-if>
+<sc-if value="{{ c.working }}">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 16px; border-top: 1px solid rgba(237,232,221,.12); padding-top: 10px">
+<span style="font-size: 13.5px; color: #bdb6a8">{{ c.model }} · {{ c.tier }} phase · {{ c.time }}</span>
+<button type="button" class="watch">Control live session<svg class="ic" aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" style="stroke-width: 1.9"><path d="M3 8h10M9 4l4 4-4 4"></path></svg></button>
+</div>
+</sc-if>
+<sc-if value="{{ c.stopped }}">
+<p style="margin: 0; font-size: 13px; color: #bdb6a8">Its work is in <span class="mono" style="font-size: 12.5px; color: #ede8dd; overflow-wrap: anywhere">~/devel/acme/.worktrees/customer-returns-phase-{{ c.id }}/acme-shop</span></p>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; border-top: 1px solid rgba(237,232,221,.12); padding-top: 12px">
+<button type="button" class="btn primary">Send reply &amp; resume Phase {{ c.id }}</button>
+<button type="button" class="linkbtn">Open the conversation in your terminal</button>
+</div>
+</sc-if>
+</section>
+</sc-for>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 28px">
+
+<section style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px"><h2 class="eyebrow">Phase plan</h2><span style="font-size: 13px; color: #8c8577">{{ planCount }}</span></div>
+<div style="border-top: 1px solid rgba(237,232,221,.12)">
+<sc-for list="{{ rows }}" as="p">
+<div class="prow">
+<span class="circle mono {{ p.circleCls }}">{{ p.mark }}</span>
+<span class="names">
+<span style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px"><span class="ptitle {{ p.titleCls }}">{{ p.name }}</span><sc-if value="{{ p.hasTier }}"><span class="tag">{{ p.tier }}</span></sc-if><sc-if value="{{ p.attended }}"><span class="tag amber">Needs you there</span></sc-if><sc-if value="{{ p.hasTag }}"><span class="tag">{{ p.tag }}</span></sc-if></span>
+<sc-if value="{{ p.hasSub }}"><span class="psub wait">{{ p.sub }}</span></sc-if>
+<sc-if value="{{ p.hasSub2 }}"><span class="psub">{{ p.sub2 }}</span></sc-if>
+</span>
+<span class="pstate"><sc-if value="{{ p.hasFacts }}"><span class="pfacts">{{ p.facts }}</span></sc-if><span class="pill {{ p.pillCls }}"><sc-if value="{{ p.done }}"><svg class="ic" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" style="stroke-width: 2"><path d="M3 8.5l3.2 3.2L13 5"></path></svg></sc-if><sc-if value="{{ p.running }}"><svg class="ic spin" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 1-6 6"></path></svg></sc-if>{{ p.word }}</span></span>
+</div>
+</sc-for>
+</div>
+</section>
+
+<div style="flex: 1 1 360px; min-width: 0; display: flex; flex-direction: column; gap: 20px">
+
+<section class="card">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 8px"><h2 class="eyebrow">Accounts</h2><span style="font-size: 12.5px; color: #8c8577">Read 2 min ago · <span style="text-decoration: underline; color: #bdb6a8">Refresh</span></span></div>
+<sc-for list="{{ accounts }}" as="a">
+<div class="acct">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px"><span style="font-size: 16px; font-weight: 600">{{ a.agent }}</span><span class="tag {{ a.roleCls }}">{{ a.role }}</span></div>
+<sc-for list="{{ a.limits }}" as="l">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<div class="lhead"><span>{{ l.label }}<span style="font-size: 12.5px; color: #8c8577; margin-left: 6px">{{ l.reset }}</span></span><span style="font-weight: 600; color: {{ l.pctColor }}">{{ l.pct }}</span></div>
+<span class="meter" role="meter" aria-label="{{ l.aria }}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ l.now }}"><span class="fill" style="width: {{ l.pct }}; background: {{ l.color }}"></span><span class="tick" style="left: {{ l.tickLeft }}"></span></span>
+</div>
+</sc-for>
+<span class="key"><span style="display: inline-block; width: 2px; height: 12px; border-radius: 1px; background: #ede8dd" aria-hidden="true"></span>{{ a.keyText }}</span>
+<sc-if value="{{ a.hasNote }}"><p class="note">{{ a.note }}</p></sc-if>
+</div>
+</sc-for>
+</section>
+
+<section class="card" style="gap: 12px">
+<h2 class="eyebrow">Settings for this PRD</h2>
+<div class="kv"><span class="k">Phases run</span><span>{{ modeText }} <span style="margin-left: 8px; font-size: 13px; text-decoration: underline; color: #bdb6a8">Change</span></span></div>
+<div class="kv"><span class="k">Worktree</span><span class="mono" style="font-size: 12.5px; overflow-wrap: anywhere">~/devel/acme/.worktrees/customer-returns/acme-shop</span></div>
+</section>
+
+<section class="card" style="gap: 14px">
+<h2 class="eyebrow">Pause</h2>
+<div style="display: flex; flex-direction: column; gap: 6px"><span class="flabel">Now</span><button type="button" class="btn" style="align-self: flex-start">Pause now</button></div>
+<div style="display: flex; flex-direction: column; gap: 6px"><span class="flabel">After</span><button type="button" class="btn" style="align-self: flex-start">{{ pauseLabel }}</button></div>
+</section>
+
+</div>
+</div>
+</main>
+</sc-if>
+
+</div>
+</section>
+</template>
+<script>
+// Renders each state below from one template: fills {{ holes }}, repeats <sc-for>, shows <sc-if>.
+// To correct a state, change its entry in STATES or the plan it draws; the page is built from them on load.
+function look(scope, path) {
+  path = path.trim();
+  if (path === 'true') return true;
+  if (path === 'false') return false;
+  let value = scope;
+  for (const key of path.split('.')) { if (value == null) return undefined; value = value[key]; }
+  return value;
+}
+const WHOLE = /^\s*\{\{([^}]+)\}\}\s*$/;
+const SWITCHES = ['checked', 'disabled'];
+const fill = (text, scope) => text.replace(/\{\{([^}]+)\}\}/g, (_, path) => { const value = look(scope, path); return value == null ? '' : String(value); });
+function build(node, scope, into) {
+  if (node.nodeType === 3) { into.appendChild(document.createTextNode(fill(node.nodeValue, scope))); return; }
+  if (node.nodeType !== 1) return;
+  const tag = node.localName;
+  if (tag === 'sc-if') { if (look(scope, WHOLE.exec(node.getAttribute('value'))[1])) for (const child of node.childNodes) build(child, scope, into); return; }
+  if (tag === 'sc-for') {
+    const list = look(scope, WHOLE.exec(node.getAttribute('list'))[1]) || [];
+    list.forEach((item) => { const inner = Object.assign(Object.create(scope), { [node.getAttribute('as')]: item }); for (const child of node.childNodes) build(child, inner, into); });
+    return;
+  }
+  const el = document.createElementNS(node.namespaceURI, tag);
+  for (const attr of node.attributes) {
+    const whole = WHOLE.exec(attr.value);
+    if (whole && SWITCHES.includes(attr.name)) { if (look(scope, whole[1])) el.setAttribute(attr.name, ''); continue; }
+    el.setAttribute(attr.name, fill(attr.value, scope));
+  }
+  for (const child of node.childNodes) build(child, scope, el);
+  into.appendChild(el);
+}
+
+const STATES = [
+  { num: 1, view: 'setup', mode: 'sequential', title: 'Documents found, phases run one at a time.', note: 'The choice Phases run sits in How Kiln will deliver it, below the worktree and branch fields, and starts on One at a time. Nothing else about the page changes. AC-MODE-01. Only this block of Documents found is drawn; What Kiln found, the Models card, the Accounts card, the steps and audit settings and Before you start are Kiln’s own and are not drawn.' },
+  { num: 2, view: 'setup', mode: 'parallel', max: 2, title: 'Documents found, In parallel chosen, at most 2 at once.', note: 'The number, then the estimate as three figures (Phases, Time, Tokens), the diagram of which phases run together, the Fallback line and the worktree line last. The Worktree field’s help no longer says every phase works there in turn. AC-MODE-02, AC-MODE-03, AC-EST-01, AC-EST-02, AC-EST-03, AC-THRESH-03.' },
+  { num: 3, view: 'setup', mode: 'parallel', max: 3, title: 'The same plan, at most 3 at once.', note: 'Choosing 3 changes all three figures, the diagram and the Fallback line together. AC-MODE-02, AC-EST-01, AC-EST-02, AC-THRESH-03.' },
+  { num: 4, view: 'setup', mode: 'parallel', max: 2, chain: true, title: 'A plan where no phase can run beside another.', note: 'Every phase depends on the one before it. The figures say so plainly, and In parallel can still be chosen, since phases the audits add may run together. AC-EST-04.' },
+  { num: 5, view: 'run', mode: 'parallel', max: 2, scenario: 'planned', done: ['1', '2'], title: 'A run’s page with two phases running.', note: 'One card for each running phase, each with its own steps and its own link to its live session; the last step is Merge back. The header says how many are running and what starts next. Each waiting phase says what it waits for. The Accounts card shows the threshold in force while two phases run on one account. Settings for this PRD names the choice, and the Pause card’s After choice covers both phases. AC-START-01, AC-MERGE-01, AC-PAGE-01, AC-PAGE-03, AC-PAGE-04, AC-PAGE-05, AC-THRESH-02, AC-MODE-04, AC-STOP-02. Each card’s Details, the plan rows’ Change and file names, the Models card and the page’s other cards are Kiln’s own and are not drawn.' },
+  { num: 6, view: 'run', mode: 'parallel', max: 3, scenario: 'planned', done: ['1', '2'], title: 'Three phases running.', note: 'Three cards. Nothing else can start until one of them is done, and the header says so. The account’s threshold in force is 10 points below the one set. AC-PAGE-01, AC-PAGE-03, AC-PAGE-04, AC-THRESH-01, AC-THRESH-02.' },
+  { num: 7, view: 'run', mode: 'parallel', max: 2, scenario: 'merging', title: 'A phase merging back after another merged first.', note: 'Phase 4 merged back while phase 3 was still building. Phase 3’s card names the phase whose work it is bringing in. Phase 6 took the place phase 4 freed. AC-MERGE-02, AC-PAGE-02, AC-START-01.' },
+  { num: 8, view: 'run', mode: 'parallel', max: 2, scenario: 'alone-merge', title: 'A phase that runs alone because it merges early.', note: 'Phase 5’s document has an Early merge line. Kiln let the running phases finish, and runs it with nothing beside it; phases 7 and 8 could otherwise start and say what they wait for. AC-ALONE-01, AC-PAGE-03, AC-PAGE-04.' },
+  { num: 9, view: 'run', mode: 'parallel', max: 2, scenario: 'alone-attended', title: 'A phase that runs alone because it was planned as needing the person.', note: 'Phase 5’s document has an Attended line, so it carries Kiln’s Needs you there marker and runs with nothing beside it. AC-ALONE-01, AC-PAGE-04.' },
+  { num: 10, view: 'run', mode: 'parallel', max: 2, scenario: 'audit', title: 'Phases a delivery audit added.', note: 'The audit ran alone and added three phases. Two run together; the third waits for the one it depends on. The next delivery audit starts only when all three are done. AC-AUDIT-01, AC-START-02.' },
+  { num: 11, view: 'run', mode: 'parallel', max: 2, scenario: 'split', title: 'A phase that split itself mid-build.', note: 'Phase 3’s session split it into 3a and 3b and built 3a. Part 3b joined the plan in phase 3’s place and started by its own dependency list. Phases 5 and 7 depend on phase 3, so they wait for its last part. AC-SPLIT-01, AC-START-02, AC-PAGE-04.' },
+  { num: 12, view: 'run', mode: 'parallel', max: 2, scenario: 'needs', title: 'One phase needs the person while another is still running.', note: 'Phase 3’s session ended with a question. Phase 4 carries on and will merge back. Phase 6 could start, and waits until phase 3 is resolved. Phase 3\u2019s card says where its work is, since its worktree is kept until it merges back. AC-STOP-01, AC-STOP-03, AC-TREE-02, AC-PAGE-01, AC-PAGE-03, AC-PAGE-04. What a Needs you page shows for the stopped phase is Kiln’s own; only its reply actions are drawn here.' },
+  { num: 13, view: 'run', mode: 'sequential', scenario: 'planned', done: ['1', '2'], title: 'A run’s page with phases running one at a time.', note: 'As Kiln shows it today, with one line added: Settings for this PRD says Phases run, One at a time, with Change. AC-MODE-01, AC-MODE-04.' },
+  { num: 14, view: 'setup', during: true, mode: 'parallel', max: 2, done: ['1', '2'], title: 'Changing the choice while the PRD runs.', note: 'Change on the run’s page opens the same choice. The estimate covers the phases still to build. The worktree and branches were set before the first phase and can’t change. AC-MODE-04, AC-EST-02.' }
+];
+
+const STEP_NAMES = ['Build', 'Deliverable review', 'Test hardening', 'Test & commit', 'Refactor pass'];
+const SEEN = {
+  '3': 'Writing the refund request to the payment provider',
+  '4': 'Running the label tests after the review’s fixes',
+  '5': 'Reading the technical design’s section on store credit',
+  '6': 'Building the returns list’s filters',
+  '3b': 'Adding the bank transfer refund path',
+  '9': 'Checking the fix against AC-RET-04',
+  '10': 'Reading the confirm screen’s template'
+};
+
+function list(ids) { return ids.length < 2 ? ids.join('') : ids.slice(0, -1).join(', ') + ' and ' + ids[ids.length - 1]; }
+
+function plan(spec) {
+  const sc = spec.scenario || 'planned';
+  const P = (id, name, needs, x) => Object.assign({ id: id, name: name, needs: needs, tier: 'Standard', model: 'Claude Code · Opus 5.5 · high' }, x || {});
+  let base = [
+    P('1', 'Return request form', [], { facts: '1h 12m' }),
+    P('2', 'Return eligibility rules', ['1'], { facts: '58m' }),
+    P('3', 'Refund to the original payment', ['2'], { tier: 'Demanding', model: 'Claude Code · Fable · high', facts: '1h 05m' }),
+    P('4', 'Return shipping labels', ['2'], { facts: '47m' }),
+    P('5', 'Store credit instead of a refund', ['3'], { facts: '52m' }),
+    P('6', 'Returns list for store staff', ['2'], { tier: 'Mechanical', model: 'Claude Code · Sonnet · medium', facts: '31m' }),
+    P('7', 'Customer emails for each return step', ['3', '4'], { facts: '1h 20m' }),
+    P('8', 'Monthly returns report', ['6'], { facts: '44m' })
+  ];
+  const by = (id) => base.find((p) => p.id === id);
+  const done = (ids) => ids.forEach((id) => { by(id).done = true; });
+  if (spec.chain) base.forEach((p, i) => { p.needs = i ? [base[i - 1].id] : []; });
+  if (sc === 'planned') { done(spec.done || []); return base; }
+  if (sc === 'merging') {
+    done(['1', '2', '4']);
+    by('3').step = 5;
+    by('3').story = ['Bringing in phase 4', 'Phase 4 merged back first. This session is combining both phases’ work and re-running the tests before it merges back.'];
+    return base;
+  }
+  if (sc === 'alone-merge' || sc === 'alone-attended') {
+    done(['1', '2', '3', '4', '6']);
+    by('5').alone = true;
+    by('5').attended = sc === 'alone-attended';
+    by('5').aloneWhy = sc === 'alone-attended' ? 'It was planned as needing you, so nothing runs beside it' : 'It merges to develop when it finishes, so nothing runs beside it';
+    return base;
+  }
+  if (sc === 'split') {
+    const at = base.indexOf(by('3'));
+    by('3').split = ['3a', '3b'];
+    base.splice(at + 1, 0,
+      P('3a', 'Refund to a card', ['2'], { tier: 'Demanding', model: 'Claude Code · Fable · high', facts: '1h 05m', part: true }),
+      P('3b', 'Refund to a wallet or a bank transfer', ['3a'], { part: true }));
+    done(['1', '2', '4', '3a']);
+    return base;
+  }
+  if (sc === 'needs') {
+    done(['1', '2']);
+    by('3').needsYou = true;
+    by('3').step = 3;
+    by('3').story = ['The session ended with a question', '“The payment provider’s sandbox refuses refunds over $500. Should the tests use a smaller order, or is there a second sandbox account?”'];
+    by('4').keeps = true;
+    return base;
+  }
+  done(['1', '2', '3', '4', '5', '6', '7', '8']);
+  return base.concat([
+    { audit: true, mark: 'DA', name: 'Delivery audit', sub: 'Found 3 criteria not fully built and added 3 phases', done: true, facts: '36m' },
+    P('9', 'Complete returns of several items', [], { added: true }),
+    P('10', 'Complete the refund method on the confirm screen', [], { added: true, tier: 'Mechanical', model: 'Claude Code · Sonnet · medium' }),
+    P('11', 'Complete partial refunds', ['9'], { added: true }),
+    { audit: true, mark: 'DA', name: 'Delivery audit, loop 2', sub: 'After phases 9, 10 and 11' },
+    { audit: true, mark: 'TA', name: 'Test audit', sub: 'After a delivery audit that finds nothing' }
+  ]);
+}
+
+function vals(spec) {
+  const par = spec.mode === 'parallel';
+  const max = spec.max || 2;
+  const limit = par ? max : 1;
+  const all = plan(spec);
+  const phases = all.filter((p) => !p.audit);
+  const leaves = phases.filter((p) => !p.split);
+  const byId = {};
+  phases.forEach((p) => { byId[p.id] = p; });
+  const isDone = (id) => { const p = byId[id]; return p.split ? p.split.every(isDone) : !!p.done; };
+  const unmetLeaves = (p) => { const out = []; p.needs.forEach((n) => { if (isDone(n)) return; const d = byId[n]; if (d.split) d.split.forEach((c) => { if (!isDone(c)) out.push(c); }); else out.push(n); }); return out; };
+  const open = leaves.filter((p) => !p.done);
+  const ready = open.filter((p) => unmetLeaves(p).length === 0);
+  const stopped = open.filter((p) => p.needsYou);
+  const can = ready.filter((p) => !p.needsYou);
+  let run = [];
+  if (stopped.length) run = can.filter((p) => p.keeps);
+  else if (can.length && can[0].alone) run = [can[0]];
+  else run = can.filter((p) => !p.alone).slice(0, limit);
+  const runIds = run.map((p) => p.id);
+  const waiting = can.filter((p) => runIds.indexOf(p.id) < 0);
+  const lastStep = par ? 'Merge back' : 'Push';
+  const stepsOf = () => STEP_NAMES.concat([lastStep]);
+  const at = { '3': 0, '4': 3, '5': 0, '6': limit === 3 ? 2 : 0, '3b': 0, '9': 2, '10': 0 };
+  const merging = all.some((p) => p.story && !p.needsYou);
+  const times = { '3': '41m', '4': '38m', '5': '6m', '6': limit === 3 ? '39m' : (merging ? '15m' : '4m'), '3b': '9m', '9': '22m', '10': '21m' };
+  const card = (p, stoppedCard) => {
+    const cur = p.step != null ? p.step : (at[p.id] || 0);
+    return {
+      id: p.id, name: p.name, aria: 'Phase ' + p.id + (stoppedCard ? ', needs you' : ', implementing'),
+      eyebrow: (stoppedCard ? 'Needs you' : 'Now implementing') + ' · phase ' + p.id + ' of ' + leaves.length,
+      cardCls: stoppedCard ? 'stop' : '', circleCls: stoppedCard ? 'stop' : 'now',
+      model: p.model, tier: p.tier, time: 'started ' + (p.step === 5 ? '1h 02m' : (times[p.id] || '12m')) + ' ago',
+      hasStory: !!p.story, storyHead: p.story ? p.story[0] : '', storyBody: p.story ? p.story[1] : '',
+      hasSeen: !stoppedCard && !p.story, seen: SEEN[p.id] || '',
+      working: !stoppedCard, stopped: stoppedCard,
+      steps: stepsOf().map((n, i) => ({ name: n, rule: i > 0, finished: i < cur, current: !stoppedCard && i === cur, cls: i < cur ? 'finished' : (i === cur ? (stoppedCard ? 'halted' : 'current') : 'unreached') }))
+    };
+  };
+  const cards = stopped.map((p) => card(p, true)).concat(run.map((p) => card(p, false)));
+  const rows = all.map((p) => {
+    if (p.audit) return { mark: p.mark, name: p.name, titleCls: p.done ? '' : 'quiet', hasTier: false, attended: false, hasTag: false, hasSub: !p.done, sub: p.sub, hasSub2: !!p.done, sub2: p.sub, hasFacts: !!p.done, facts: p.facts || '', done: !!p.done, running: false, word: p.done ? 'Done' : 'Planned', pillCls: p.done ? 'done' : 'planned', circleCls: p.done ? 'done' : '' };
+    if (p.split) return { mark: p.id, name: p.name, titleCls: isDone(p.id) ? '' : 'quiet', hasTier: false, attended: false, hasTag: false, hasSub: false, sub: '', hasSub2: false, sub2: '', hasFacts: false, facts: '', done: false, running: false, word: 'Split into ' + p.split.join(', '), pillCls: 'planned', circleCls: '' };
+    const isRun = runIds.indexOf(p.id) >= 0;
+    const need = unmetLeaves(p);
+    const first = waiting.length && waiting[0].id === p.id;
+    let sub = '';
+    let sub2 = (isRun ? 'Running on ' : 'Will run on ') + p.model;
+    let word = 'Planned';
+    let cls = 'planned';
+    if (p.done) { word = 'Done'; cls = 'done'; sub2 = 'Ran on ' + p.model; }
+    else if (p.needsYou) { word = 'Needs you'; cls = 'stop'; sub2 = 'Stopped on ' + p.model; }
+    else if (isRun) { word = 'Implementing'; cls = 'now'; if (p.alone) sub = p.aloneWhy; }
+    else if (need.length) { sub = 'After phase' + (need.length > 1 ? 's ' : ' ') + list(need); if (p.needs.some((n) => byId[n].split && !isDone(n))) sub += ', the last part of phase ' + p.needs.filter((n) => byId[n].split)[0]; }
+    else if (stopped.length) sub = 'Waits while phase ' + stopped[0].id + ' needs you';
+    else if (par && run.length && run[0].alone) sub = 'After phase ' + run[0].id + ', which runs alone';
+    else if (par) { sub = 'Starts when a running phase finishes'; if (first) { word = 'Next'; cls = 'next'; } }
+    else if (first) { word = 'Next'; cls = 'next'; }
+    const tag = p.added ? 'Added by the delivery audit' : (p.alone && !p.done ? 'Runs alone' : '');
+    return { mark: p.id, name: p.name, titleCls: p.done || isRun || p.needsYou ? '' : 'quiet', hasTier: true, tier: p.tier, attended: !!p.attended, hasTag: !!tag, tag: tag, hasSub: !!sub, sub: sub, hasSub2: true, sub2: sub2, hasFacts: !!p.done, facts: p.facts + (par ? ' · merged back' : ' · pushed'), done: !!p.done, running: isRun, word: word, pillCls: cls, circleCls: p.done ? 'done' : (isRun ? 'now' : (p.needsYou ? 'stop' : (cls === 'next' ? 'next' : ''))) };
+  });
+  const n = run.length;
+  const doneLeaves = leaves.filter((p) => p.done).length;
+  let headFact = doneLeaves + ' of ' + leaves.length + ' phases done';
+  if (par) {
+    headFact += ' · up to ' + max + ' at once';
+    if (stopped.length) headFact += ' · phase ' + list(runIds) + ' is still running, and nothing new starts until phase ' + stopped[0].id + ' is resolved';
+    else if (n && run[0].alone) headFact += ' · phase ' + run[0].id + ' runs alone';
+    else if (waiting.length) headFact += ' · phase ' + waiting[0].id + ' starts when one finishes';
+    else if (open.length > n) headFact += ' · nothing else can start yet';
+  }
+  const eff = 95 - 5 * Math.max(0, n - 1);
+  const weekly = 84;
+  const near = weekly >= eff - 4;
+  const claudeKey = n > 1 ? 'Falls back at ' + eff + '% while ' + n + ' phases run on it · 95% for one' : 'Falls back at 95%';
+  const lim = (label, pct, reset, t, warn) => ({ label: label, reset: reset, pct: pct + '%', now: pct, aria: label + ' used', color: warn ? '#e0b45c' : '#bdb6a8', pctColor: warn ? '#e0b45c' : '#ede8dd', tickLeft: 'calc(' + t + '% - 1px)' });
+  const accounts = [
+    { agent: 'Claude Code', role: n > 1 ? 'In use by ' + n + ' phases' : 'In use now', roleCls: 'on', limits: [lim('Weekly', weekly, 'resets in 3d', eff, near), lim('Weekly · Fable', 13, 'resets in 3d', eff, false)], keyText: claudeKey, hasNote: near, note: weekly >= eff ? 'Past its threshold. The next phase starts on Codex.' : 'Close to its threshold. Past it, the next phase starts on Codex.' },
+    { agent: 'Codex', role: 'Fallback 1', roleCls: '', limits: [lim('5-hour', 12, 'resets in 2h 10m', 95, false), lim('Weekly', 31, 'resets in 5d', 95, false)], keyText: 'Falls back at 95%', hasNote: false, note: '' }
+  ];
+  const planned = leaves.filter((p) => !p.added && !p.done);
+  const rounds = [];
+  const got = {};
+  leaves.forEach((p) => { if (p.done) got[p.id] = true; });
+  while (planned.some((p) => !got[p.id])) {
+    const rdy = planned.filter((p) => !got[p.id] && p.needs.every((x) => got[x]));
+    if (!rdy.length) break;
+    const go = (rdy[0].alone ? [rdy[0]] : rdy.filter((p) => !p.alone).slice(0, max)).map((p) => p.id);
+    go.forEach((id) => { got[id] = true; });
+    rounds.push(go);
+  }
+  const fit = rounds.filter((r) => r.length > 1).reduce((t, r) => t + r.length, 0);
+  const saved = planned.length ? 1 - rounds.length / planned.length : 0;
+  const rowsDone = rows.filter((r) => r.done).length;
+  const during = !!spec.during;
+  return {
+    num: spec.num, title: spec.title, note: spec.note,
+    isSetup: spec.view === 'setup', isRun: spec.view === 'run', yes: true, during: during, beforeStart: !during,
+    setupPill: during ? 'Implementing 2 phases' : 'Ready to start', setupPillCls: during ? 'now' : 'next',
+    setupFact: during ? '2 of 8 phases done · up to 2 at once' : '8 phases planned, then the delivery audit and the test audit',
+    setupHeading: during ? 'Settings for this PRD' : 'How Kiln will deliver it',
+    worktreeHelp: (par ? 'One feature branch for the whole PRD.' : 'One worktree and one branch for the whole PRD. Every phase works here in turn.') + ' These three ' + (during ? 'were set before the first phase' : 'are set once, before the first phase') + '; keep-awake can be changed later.',
+    isSeq: !par, isPar: par, seqCls: par ? '' : 'on', parCls: par ? 'on' : '',
+    isTwo: max === 2, isThree: max === 3, twoCls: max === 2 ? 'on' : '', threeCls: max === 3 ? 'on' : '',
+    estimateHeading: during ? 'Estimate for the phases still to build' : 'Estimate for this plan',
+    fitValue: fit + ' of ' + planned.length,
+    timeValue: !fit ? 'No change' : saved >= 0.45 ? 'About half' : saved >= 0.3 ? 'A third less' : 'A quarter less', timeCls: fit ? 'less' : '',
+    timeNote: fit ? planned.length + ' phases in the time of ' + rounds.length : planned.length + ' phases, one after another',
+    tokenValue: !fit ? 'No change' : max === 3 ? '10–15% more' : '5–10% more', tokenCls: fit ? 'more' : '',
+    tokenNote: fit ? 'Merging phases back and re-running tests' : 'Nothing to merge back',
+    roundsNote: fit ? 'Phases drawn together run at the same time. Phases the audits add are counted when they are added.' : 'No planned phase can run beside another. Phases the audits add may still run together, and are counted when they are added.',
+    rounds: rounds.map((r, k) => ({ rule: k > 0, cls: r.length > 1 ? 'together' : '', ids: r.map((id) => ({ id: id })) })),
+    roundsAria: rounds.map((r) => (r.length > 1 ? 'phases ' + list(r) + ' together' : 'phase ' + r[0])).join(', then '),
+    autoLine: max === 3 ? 'At 85% of a limit while three phases run on an account, 90% with two, 95% with one.' : 'At 90% of a limit while two phases run on an account, 95% with one.',
+    startFact: during ? 'A change applies to the phases that haven’t started. The 2 running now carry on.' : (par ? 'Starts with phase 1. Up to ' + max + ' phases run at once where the plan allows.' : 'Starts with phase 1. Phases run one at a time, in order.'),
+    headPill: stopped.length ? 'Needs you' : (n > 1 ? 'Implementing ' + n + ' phases' : 'Implementing phase ' + (n ? run[0].id : '')),
+    headPillCls: stopped.length ? 'stop' : 'now', headSpin: !stopped.length, headFact: headFact,
+    totalRunning: stopped.length ? '3h 08m' : '2h 51m', totalWaiting: '0m',
+    cards: cards, rows: rows, planCount: rowsDone + ' of ' + rows.filter((r) => r.word.indexOf('Split into') !== 0).length + ' done',
+    accounts: accounts, modeText: par ? 'In parallel, up to ' + max + ' at once' : 'One at a time',
+    pauseLabel: n > 1 ? 'Pause after these phases' : 'Pause after phase ' + (n ? run[0].id : '')
+  };
+}
+
+const fragment = document.createDocumentFragment();
+STATES.forEach((spec) => { const scope = vals(spec); for (const child of document.getElementById('page').content.childNodes) build(child, scope, fragment); });
+document.getElementById('app').replaceChildren(fragment);
+</script>
+</body>
+</html>
