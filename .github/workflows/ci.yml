@@ -4,6 +4,7 @@ on:
   push:
     branches: [develop]
     # Keep only the documentation fixtures and browser references tests consume.
+    # source-material/ holds briefs and prototypes for PRDs not yet written; nothing builds or tests it.
     # README.md is packaged, and prompts/ contains runtime inputs; neither is skipped.
     # Add new documentation dependencies to both lists when tests start reading them.
     # npm's explicit package.json files list takes precedence over root .gitignore.
@@ -11,6 +12,7 @@ on:
       - '**'
       - '!.gitignore'
       - '!docs/**'
+      - '!source-material/**'
       - 'docs/prds/kiln-v1/kiln-v1-prd.md'
       - 'docs/prds/kiln-v1/technical-design.md'
       - 'docs/prds/kiln-v1/assumptions.md'
@@ -23,6 +25,7 @@ on:
       - '**'
       - '!.gitignore'
       - '!docs/**'
+      - '!source-material/**'
       - 'docs/prds/kiln-v1/kiln-v1-prd.md'
       - 'docs/prds/kiln-v1/technical-design.md'
       - 'docs/prds/kiln-v1/assumptions.md'
