@@ -179,8 +179,45 @@ it("filters same-named repositories by checkout, and counts only checks shown si
     await page.waitFor(`!!document.querySelector('[data-exit-waiting]')`);
     await page.evaluate("history.back()");
     await page.waitFor(`document.querySelector('[data-reading-count]')?.textContent === '0 of 1 lines'`);
+    server.send("home", { ...both, ready: [] });
+    await page.waitFor(`document.querySelector('.chip[aria-pressed="true"]')?.textContent.startsWith('All repositories')`);
+    expect(await titles(page)).toEqual(["Pickup east"]);
+    expect(await page.evaluate(`document.querySelector('[data-matches]').textContent`)).toContain("1 match for “Pickup”");
+    expect(await page.evaluate(`document.querySelector('[data-matches]').textContent`)).not.toContain("/west/shop");
+    await type(page, "");
+    await page.waitFor(`document.querySelector('[data-recent-row] [data-title]')?.textContent === 'Pickup east'`);
   } finally { await page.close(); }
 }, 60_000);
+
+it("searches actual document folders, shows unfinished intake in both groups, and labels a cancelled plan without a landing reference (AC-SEARCH-01, AC-FACTS-01, AC-FINISHED-01)", async () => {
+  const initiative = line("Rewards: Tiers", "storefront", { path: "docs/initiatives/rewards/row-key", where: "docs/initiatives/rewards/", kind: "planned_prd" });
+  const intake = bare(line("Old intake", "storefront", { group: "notReady", kind: "unfinished_intake", where: "source-material/old-intake/" }));
+  const cancelled = bare(line("Retired plan", "storefront", { group: "finished", finished: { build: "phased", phases: 0, cancelled: 2, sharedBranch: "develop" } }));
+  const list = home({ idle: [initiative], notReady: [intake], finished: [cancelled], ready: [], setAside: [] });
+  server = await serveViewFixture({ port: 0, folder: "home", snapshot: runningSnapshot(), home: list });
+  const page = await chrome.open(`${new URL(server.address).origin}/home`);
+  const facts = (group: string) => page.evaluate<string[]>(`[...document.querySelectorAll('[data-group="${group}"] [data-facts] > *')].map(fact => fact.dataset.fact ?? fact.textContent)`);
+  const intakeFacts = ["Unfinished intake", "branch", "documents", "last-changed"];
+  try {
+    await page.waitFor(`document.querySelector('[data-group="notReady"] [data-kind]')?.textContent === 'Unfinished intake'`);
+    expect(await facts("notReady")).toEqual(intakeFacts);
+    await type(page, "/row-key");
+    await page.waitFor(`!!document.querySelector('[data-no-match]')`);
+    await type(page, "docs/initiatives/rewards/");
+    await page.waitFor(`document.querySelector('[data-item] [data-fact="documents"]')?.textContent.includes('docs/initiatives/rewards/')`);
+    expect(await titles(page)).toEqual(["Rewards: Tiers"]);
+    await type(page, "Retired");
+    await page.waitFor(`document.querySelector('[data-landed]')?.textContent.trim() === 'Cancellation on develop'`);
+    expect(await page.evaluate(`document.querySelector('[data-landed]').closest('li').querySelectorAll('a').length`)).toBe(0);
+    await type(page, "");
+    await page.evaluate(`[...document.querySelectorAll('.fold')].find(button => button.textContent.includes('Finished')).click()`);
+    await page.waitFor(`document.querySelector('[data-landed]')?.textContent.trim() === 'Cancellation on develop'`);
+    server.send("home", { ...list, notReady: [], setAside: [{ ...intake, group: "setAside", canPutBack: true }] });
+    await type(page, "Old intake");
+    await page.waitFor(`document.querySelector('[data-group="setAside"] [data-kind]')?.textContent === 'Unfinished intake'`);
+    expect(await facts("setAside")).toEqual(intakeFacts);
+  } finally { await page.close(); }
+});
 
 // Catches More offered on a summary that fits, or missing on one that is cut, at either width (AC-FACTS-02).
 it("offers More only where a summary is cut, at a narrow and a wide window, and Less cuts it back (AC-FACTS-02)", async () => {

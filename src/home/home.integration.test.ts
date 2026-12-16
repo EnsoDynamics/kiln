@@ -7,7 +7,7 @@
 import { statuses } from "../test-support/home-track.js";
 import { execFileSync, spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -20,7 +20,7 @@ import { runHome, TITLE_PUT_BACK, titleSaveAndSet, type HomeList } from "./home.
 import { sessionCommand } from "./session-command.js";
 import { countsText } from "../../view/src/lib/home.js";
 import { allLines } from "./place.js";
-import { methodOf, takePlanLock, updatePlanFile } from "../requirements/plan.js";
+import { methodOf, planPath, takePlanLock, updatePlanFile } from "../requirements/plan.js";
 import { processStartTime } from "../platform/process-start-time.js";
 import { modelDefaultsPath } from "../models/model-defaults.js";
 import { writeSettings } from "../test-support/model-choices.js";
@@ -704,17 +704,72 @@ it("shows the reason the plan read it just made failed, never an older method's 
   await home(repo.path, async (page) => {
     await waitFor(async () => (await page.list()).plan.status === "failed", 20_000);
     expect((await page.list()).plan).toEqual({ status: "failed", failure: "This method's read failed." });
+    const origin = new URL(page.address).origin;
+    const token = /name="kiln-token" content="([^"]+)"/.exec(await (await fetch(page.address)).text())![1]!;
+    const readAgain = () => fetch(`${origin}/api/requirements-plan/read`, { method: "POST", headers: { "X-Kiln-Token": token, Origin: origin } });
+    const events = page.events();
+    await waitFor(() => events().includes("This method's read failed."));
+    const file = planPath(dirname(modelDefaultsPath(runEnv)));
+    renameSync(file, `${file}.fixture-backup`);
+    mkdirSync(file);
+    try {
+      expect((await readAgain()).status).toBe(200);
+      await waitFor(() => events().includes("couldn't clear the saved plan failures"));
+      expect((await page.list()).plan).toMatchObject({ status: "failed", failure: expect.stringContaining("couldn't clear the saved plan failures") });
+    } finally {
+      rmdirSync(file);
+      renameSync(`${file}.fixture-backup`, file);
+    }
     // Read again, on a plan whose display bindings a read couldn't give, reads past that reason (Kiln Cursor CLI and Ordered Fallbacks AC-CHOICE-01, AC-MODEL-06).
     const at = new Date().toISOString();
     updatePlanFile(dirname(modelDefaultsPath(runEnv)), file => {
       delete file.failures.claude_code;
       file.plans.claude_code = { [fingerprint]: { methodUpdatedAt: at, readAt: at, usedAt: at, stages: stages.map(({ skill, title, reaches }) => ({ skill, title, reaches })) as never, reviewSkill, bindingsFailure: { reason: "No evidence.", at } } };
     });
-    const origin = new URL(page.address).origin;
-    const token = /name="kiln-token" content="([^"]+)"/.exec(await (await fetch(page.address)).text())![1]!;
-    expect((await fetch(`${origin}/api/requirements-plan/read`, { method: "POST", headers: { "X-Kiln-Token": token, Origin: origin, "Content-Type": "application/json" }, body: "{}" })).status).toBe(200);
+    expect((await readAgain()).status).toBe(200);
     await waitFor(async () => (await page.list()).plan.status === "read", 30_000);
     expect((await page.list()).plan).toMatchObject({ agent: "Claude Code", ranOn: { modelName: expect.any(String) } });
+  });
+});
+
+it("publishes a plan notice when a queued Read again can't clear the cache (AC-READING-03)", async () => {
+  sandbox = createSandbox();
+  const repo = repository("shop");
+  const runEnv = knownTwoStageMethod();
+  const root = dirname(modelDefaultsPath(runEnv));
+  const { fingerprint } = methodOf(join(sandbox.root, "claude-config/skills/using-the-enso-method/SKILL.md"), runEnv);
+  updatePlanFile(root, file => {
+    delete file.plans.claude_code;
+    file.failures.claude_code = { [fingerprint]: { reason: "Previous read failed.", at: new Date().toISOString() } };
+  });
+  const account = join(sandbox.root, "account.json");
+  const release = join(sandbox.root, "release-auth");
+  const helpers = join(sandbox.root, "home-sessions.json.helpers.jsonl");
+  sandbox.env.KILN_STANDIN_ACCOUNT = account;
+  sandbox.env.KILN_STANDIN_AUTH_WAIT = release;
+  sandbox.env.PATH = fixtureAgentPath(process.env);
+  writeFileSync(account, JSON.stringify({ loggedIn: true, authMethod: "api_key", apiProvider: "firstParty", orgId: "fixture-api-org" }));
+  await home(repo.path, async page => {
+    try {
+      await waitFor(async () => (await page.list()).plan.failure === "Previous read failed.");
+      const events = page.events();
+      await waitFor(() => events().includes("Previous read failed."));
+      // Changing settings triggers a quiet retry. Hold it in billing inspection before any provider session starts.
+      updatePlanFile(root, file => { delete file.failures.claude_code; });
+      writeSettings(runEnv, { rows: { requirements: { first: { agentId: "claude_code", family: "fable", effort: "high" } } } });
+      await waitFor(() => readJsonLines<{ kind: string }>(helpers).some(one => one.kind === "account"), 20_000);
+      const origin = new URL(page.address).origin;
+      const token = /name="kiln-token" content="([^"]+)"/.exec(await (await fetch(page.address)).text())![1]!;
+      expect((await fetch(`${origin}/api/requirements-plan/read`, { method: "POST", headers: { "X-Kiln-Token": token, Origin: origin } })).status).toBe(200);
+      expect((await page.list()).plan.failure).toBe("Previous read failed.");
+      rmSync(planPath(root));
+      mkdirSync(planPath(root));
+      writeFileSync(release, "");
+      await waitFor(() => events().includes("couldn't clear the saved plan failures"), 20_000);
+      expect((await page.list()).plan).toMatchObject({ status: "failed", failure: expect.stringContaining("couldn't clear the saved plan failures") });
+    } finally {
+      writeFileSync(release, "");
+    }
   });
 });
 

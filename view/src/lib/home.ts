@@ -20,7 +20,7 @@ export const OPEN_GROUPS = ["needsYou", "workingNow", "idle", "ready", "notReady
 export const GROUP_HEADINGS: Record<Group, string> = { needsYou: "Needs you", workingNow: "Working now", idle: "Idle", ready: "Ready to start", notReady: "Not ready yet", finished: "Finished", setAside: "Set aside" };
 
 export const MARK_WORDS: Record<BranchMark, string> = { not_merged: "Not merged", origin_only: "On origin only", not_committed: "Not committed" };
-export const KIND_WORDS = { brief: "Brief", intake: "Intake record", planned_prd: "Planned PRD" } as const;
+export const KIND_WORDS = { brief: "Brief", intake: "Intake record", unfinished_intake: "Unfinished intake", planned_prd: "Planned PRD" } as const;
 
 /** Each bar's share of the track's width, by how long its stage usually takes; Build's holds however many phases it has (AC-PATH-06). */
 export const STAGE_WIDTHS: Record<StageKey, number> = { source: 0, prd: 4, design: 5, review_plan: 2.4, build: 8, audits: 3, merge: 0 };
@@ -77,14 +77,15 @@ export function mergedOn(iso: string | undefined): string | undefined {
  *   landedWords({ sharedBranch: "develop", landedAt, landing: { subject: "build", kind: "commit", … } })           // "On develop Oct 30, 2026"
  *   landedWords({ sharedBranch: "develop", landedAt, landing: { subject: "cancellation", kind: "commit", … } })    // "Cancellation on develop Nov 12, 2026"
  */
-export function landedWords(finished: Pick<Finished, "sharedBranch" | "landedAt" | "landing" | "landingChecking">): string {
+export function landedWords(finished: Pick<Finished, "sharedBranch" | "landedAt" | "landing" | "landingChecking"> & Partial<Pick<Finished, "phases" | "cancelled">>): string {
   // While the walk that finds the landing runs, the line says so, rather than look like a build Kiln found no landing for (AC-NEXT-08).
   if (finished.landingChecking) return `Checking where it reached ${finished.sharedBranch}…`;
-  // Without a landing Kiln found, it says only what placing the line established: the build is on the shared branch.
+  // The phase plan can establish cancellation even when the Git history doesn't identify its landing.
+  const cancelled = finished.landing ? finished.landing.subject === "cancellation" : finished.phases === 0 && !!finished.cancelled;
   const on = !finished.landing || finished.landing.kind === "commit";
   const words = `${on ? "On" : "Merged into"} ${finished.sharedBranch}`;
   const date = mergedOn(finished.landedAt);
-  const full = finished.landing?.subject === "cancellation" ? `Cancellation ${words.charAt(0).toLowerCase()}${words.slice(1)}` : words;
+  const full = cancelled ? `Cancellation ${words.charAt(0).toLowerCase()}${words.slice(1)}` : words;
   return date ? `${full} ${date}` : full;
 }
 

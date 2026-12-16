@@ -4,8 +4,8 @@
 // sends them. No paid calls. The run's side of the hold is in src/engine/exit-hold.integration.test.ts.
 
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { waitFor } from "../test-support/engine-harness.js";
@@ -19,6 +19,9 @@ import type { HomeList } from "./home.js";
 import type { Snapshot } from "../engine/snapshot.js";
 import { EXIT_HOLD_HOME_REASON, type ExitNotice } from "../engine/engine.js";
 import { launchChrome } from "../test-support/headless-chrome.js";
+import { modelDefaultsPath } from "../models/model-defaults.js";
+import { methodOf, takePlanLock, updatePlanFile } from "../requirements/plan.js";
+import { processStartTime } from "../platform/process-start-time.js";
 
 let sandbox: Sandbox | undefined;
 const pids: number[] = [];
@@ -58,7 +61,7 @@ const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catc
  * A repository holding the fixture build PRD and a quiet one, a home process in it, and the scenario
  * its runs' sessions follow. `release` lets the first phase session land.
  */
-async function setUp(sessions: (release: string) => unknown[]) {
+async function setUp(sessions: (release: string) => unknown[], beforeHome?: (sandbox: Sandbox, repo: string) => Promise<void>) {
   sandbox = createSandbox();
   const origin = createGithubOrigin(sandbox, "acme", "acme-shop");
   const repo = createRepository(sandbox, "acme-shop", origin.url);
@@ -78,6 +81,7 @@ async function setUp(sessions: (release: string) => unknown[]) {
   // The gh stand-in logs every call it is given here, so a test can see an exit asked GitHub to change nothing.
   const ghState = join(sandbox.root, "gh-state.json");
   const env = { ...sandbox.env, GIT_OPTIONAL_LOCKS: "0", KILN_STANDIN_SCENARIO: scenario, KILN_STANDIN_GH_STATE: ghState, KILN_NO_BROWSER: "1", PATH: [bin, sandbox.env.PATH ?? process.env.PATH ?? ""].join(delimiter), KILN_PORT_RANGE: `${first}-${Math.min(first + 40, 65535)}` };
+  await beforeHome?.(sandbox, repo);
   const home = kilnProcess(repo, [], env);
   await waitFor(() => /is at (http:\S+\/home)/.test(home.out()), 30_000);
   const address = /is at (http:\S+\/home)/.exec(home.out())![1]!;
@@ -212,8 +216,35 @@ it("with nothing working, lists no run, even one it started that waits for the p
   expect(notice.interrupted).toBeUndefined();
 }, 120_000);
 
-it("refuses a stale token with the current list, then waits for a working run's step, keeps open on request, and exits once the step ends (AC-EXIT-04, AC-EXIT-05, AC-EXIT-06)", async () => {
-  const s = await setUp(release => [gated(release), landingSession("src/credit.txt")]);
+it("refuses a stale token, observes a plan read while waiting for a working run, keeps open on request, and exits once the step ends (AC-EXIT-04 to 06, AC-READING-02)", async () => {
+  let releaseExternalPlan: (() => void) | undefined;
+  let holdExternalPlan: (() => Promise<() => void>) | undefined;
+  let savePlanFailure: (() => void) | undefined;
+  const s = await setUp(release => [gated(release), landingSession("src/credit.txt")], async (fixture, repo) => {
+    const skill = join(fixture.root, "claude-config", "skills", "using-the-enso-method", "SKILL.md");
+    mkdirSync(dirname(skill), { recursive: true });
+    writeFileSync(skill, "---\nname: using-the-enso-method\n---\n# Test method\n");
+    const { fingerprint } = methodOf(skill, fixture.env);
+    const root = dirname(modelDefaultsPath(fixture.env));
+    const start = (await processStartTime(process.pid))!;
+    holdExternalPlan = async () => {
+      const release = await takePlanLock(root, {
+        agentId: "claude_code", fingerprint, startedAt: new Date().toISOString(),
+        pid: process.pid, processStartTime: start, ranOn: { agentId: "claude_code", from: "model_defaults" },
+      });
+      expect(release).toBeTypeOf("function");
+      return release!;
+    };
+    releaseExternalPlan = await holdExternalPlan();
+    savePlanFailure = () => updatePlanFile(root, file => {
+      file.failures.claude_code = { [fingerprint]: { reason: "Another plan reader reported a failure.", at: new Date().toISOString() } };
+    });
+    commitFiles(fixture, repo, "source-material/pickup", { "pickup-brief.md": "# Brief: Pickup\n" });
+  });
+  await waitFor(async () => {
+    const list = await s.list();
+    return list.plan.status === "reading" && list.plan.agent === "Claude Code" && list.ready.some(item => item.nextStep?.state === "checking");
+  }, 20_000);
   const returns = await s.open("Customer returns");
   const before = (await s.list()).exit.token;
   await returns.start();
@@ -231,13 +262,36 @@ it("refuses a stale token with the current list, then waits for a working run's 
   expect((await s.list()).exit.state).toBe("waiting");
   expect(allLines(await s.list()).find(item => item.title === "Customer returns")).toMatchObject({ startedHere: true, waitedFor: true });
   await waitFor(async () => (await returns.snapshot()).home?.exiting === true, 10_000);
+  // The other reader left without saving an answer. Home settles its checking rows without launching a replacement.
+  releaseExternalPlan!();
+  await waitFor(async () => {
+    const list = await s.list();
+    return list.exit.state === "waiting" && list.plan.status === "none" && !list.plan.reading
+      && list.ready.some(item => item.title === "Pickup" && item.nextStep?.state === "unknown");
+  }, 20_000);
+  expect(await s.post("/api/requirements-plan/read")).toMatchObject({ status: 409, body: { reason: "The home screen is exiting." } });
   // Keep Kiln open: the wait is cancelled everywhere.
+  savePlanFailure!();
   expect(await s.post("/api/home/keep-open")).toEqual({ status: 200, body: { ok: true, outcome: "kept_open" } });
   expect((await s.list()).exit.state).toBe("open");
+  await waitFor(async () => (await s.list()).plan.failure === "Another plan reader reported a failure.", 20_000);
   await waitFor(async () => (await returns.snapshot()).home?.exiting === undefined, 10_000);
   expect(await s.post("/api/home/keep-open")).toEqual({ status: 200, body: { ok: true, outcome: "not_waiting" } });
-  // Again, and this time the step ends: the run starts no next phase and the home exits.
+  // A second external read saves its failure before the working run's step ends.
+  const finishExternalPlan = await holdExternalPlan!();
+  expect(await s.post("/api/requirements-plan/read")).toMatchObject({ status: 200 });
+  await waitFor(async () => {
+    const { plan } = await s.list();
+    return plan.status === "reading" && plan.agent === "Claude Code";
+  }, 20_000);
   expect(await s.post("/api/home/exit", { mode: "after_current_step", stops: (await s.list()).exit.token })).toMatchObject({ status: 200 });
+  savePlanFailure!();
+  finishExternalPlan();
+  await waitFor(async () => {
+    const { exit, plan } = await s.list();
+    return exit.state === "waiting" && plan.status === "failed" && !plan.reading && plan.failure === "Another plan reader reported a failure.";
+  }, 20_000);
+  // The step ends: the run starts no next phase and the home exits.
   // The step lands and pushes a commit on the run's branch; the exit itself adds, removes or moves no branch or worktree, and asks GitHub for nothing (AC-EXIT-04).
   const shape = branchesAndWorktrees(s.repo);
   const pullRequestChanges = s.prChanges();

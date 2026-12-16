@@ -46,7 +46,7 @@ import { planKeys, type RequirementsPlan } from "../requirements/plan.js";
 import { idleWhy, notReadyWhy, readyPlannedWhy, readySourceWhy, type LineWhy } from "./why.js";
 import { barsOf, buildTrack, type RequirementStatus, type TrackAt, type TrackInput, type TrackStage } from "./track.js";
 
-export type HomeKind = "brief" | "intake" | "planned_prd";
+export type HomeKind = "brief" | "intake" | "unfinished_intake" | "planned_prd";
 export type BranchMark = "not_merged" | "origin_only" | "not_committed";
 export type LineStateKind = "folder_missing" | "review" | "needs_you" | "ready_to_merge" | "working" | "usage_limit" | "paused" | "not_started" | "held" | "not_running" | "unreadable";
 
@@ -175,7 +175,7 @@ const time = (iso: string, now = new Date()) => {
   const at = new Date(iso);
   return at.toDateString() === now.toDateString() ? at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : at.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 };
-const kindWords: Record<HomeKind, string> = { brief: "A brief", intake: "An intake record", planned_prd: "A planned PRD" };
+const kindWords = { brief: "A brief", intake: "An intake record" };
 const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 /**
  * What a Ready to merge line says of its audits, after its build (AC-NEXT-05).
@@ -335,7 +335,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     // leads with Needs you where its panel says what to fix, and shows its summary (AC-FOLDER-03, AC-FOLDER-05).
     const unstartable = draft.unstartable;
     const nextStep = unstartable ? known(unstartable.fix ? "Needs you" : "Next step", draft.sentence) : sourceNext(where, draft.sentence);
-    const lastChanged = await sourceChanged(draft.where.replace(/\/$/, ""), branchName, draft.changedOn);
+    const lastChanged = await sourceChanged(draft, branchName);
     scan.items.push({ id: homeLineId(cwd, draft.path), repository: name, checkout: cwd, title: draft.title, path: draft.path, where: draft.where, ...(draft.kind ? { kind: draft.kind } : {}), group,
       ...(draft.summary ? { summary: draft.summary } : {}),
       nextStep, ...(unstartable ? { unstartable } : {}),
@@ -347,21 +347,18 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
   };
   // When a source line's folder last changed (AC-LINE-02): its newest commit on the branch the line reads or either copy of the
   // shared branch, or, where the folder has changes not committed in the checkout or a worktree, the newest of those files.
-  const sourceChanged = async (folder: string, branchName: string | undefined, changedOn: string | undefined): Promise<string | undefined> => {
-    // A line naming the shared destination may have material committed only on another branch.
-    const other = shared && folder.startsWith("source-material/") ? elsewhere.get(folder.slice("source-material/".length)) : undefined;
-    const tips = [...new Set([changedOn, branchName ? refOf(branchName)?.tip : undefined, other ? refOf(other)?.tip : undefined, sharedLocal, sharedRemote].filter((tip): tip is string => !!tip))];
-    const times = (await Promise.all(tips.map(tip => lastChange(git, cwd, tip, folder)))).filter((at): at is string => !!at).map(at => Date.parse(at));
+  const sourceChanged = async (draft: SourceDraft, branchName: string | undefined): Promise<string | undefined> => {
+    const folder = draft.where.replace(/\/$/, "");
+    const sourcePath = draft.sourceName ? `${folder}/${draft.sourceName}` : folder;
+    const fromSource = folder.startsWith("source-material/");
+    const sourceRoot = fromSource ? "source-material" : "docs/initiatives";
+    const otherTips = fromSource && shared ? sourceTips.get(folder.slice("source-material/".length)) ?? [] : [];
+    const candidates = new Set([draft.changedOn, sharedLocal, sharedRemote, ...otherTips]);
+    const times: number[] = [];
     for (const { path: worktree, branch } of worktrees) {
-      if (!existsSync(join(worktree, folder))) continue;
-      if (!branch) {
-        const head = await headOf(worktree);
-        if (head && !tips.includes(head)) {
-          const at = await lastChange(git, cwd, head, folder);
-          if (at) times.push(Date.parse(at));
-          tips.push(head);
-        }
-      }
+      if (!existsSync(join(worktree, sourcePath))) continue;
+      if (fromSource && !shared && branchName && branchName !== (branch ?? "Detached HEAD")) continue;
+      candidates.add((branch ? refs.local.get(branch)?.tip : undefined) ?? await headOf(worktree));
       const changed = (await text(git, worktree, ["--literal-pathspecs", "status", "--porcelain", "-z", "--untracked-files=all", "--", folder])) ?? "";
       // Each entry is "XY path"; a rename or copy is followed by its old path, with no status of its own.
       const entries = changed.split("\0");
@@ -372,6 +369,11 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
         try { times.push(statSync(join(worktree, entry.slice(3))).mtimeMs); } catch { /* a deleted file has no time of its own */ }
       }
     }
+    await Promise.all([...candidates].map(async tip => {
+      if (!tip || !(await filesAt(git, cwd, tip, sourceRoot)).some(file => file === sourcePath || file.startsWith(`${sourcePath}/`))) return;
+      const at = await lastChange(git, cwd, tip, folder);
+      if (at) times.push(Date.parse(at));
+    }));
     return times.length ? new Date(Math.max(...times)).toISOString() : undefined;
   };
 
@@ -453,35 +455,44 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
       const listed = ((await text(git, worktree, ["--literal-pathspecs", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", prefix])) ?? "").split("\0").filter(Boolean);
       return [...new Set(listed)].filter(file => file.startsWith(prefix) && existsSync(join(worktree, file))).map(file => file.slice(prefix.length)).sort();
     }
-    const on = elsewhere.get(folder);
-    const tip = found.local.length ? sharedLocal : found.remote.length ? sharedRemote : on ? refOf(on)?.tip : undefined;
+    const tip = found.local.length ? sharedLocal : found.remote.length ? sharedRemote : sourceTips.get(folder)?.[0];
     return tip ? (await filesAt(git, cwd, tip, `source-material/${folder}`)).map(file => file.slice(prefix.length)).sort() : [];
   };
   const elsewhere = new Map<string, string>();
+  // Save the tips that supplied the files, including origin when a same-named local branch lacks them.
+  const sourceTips = new Map<string, string[]>();
   // Folders whose first branch found holding them is only origin's: no local branch holds them (AC-BRANCH-02).
   const elsewhereOnOrigin = new Set<string>();
   for (const ref of [...refs.local.values(), ...refs.remote.values()]) {
     if (ref.name === shared || ref.tip === sharedLocal || ref.tip === sharedRemote) continue;
-    const first = new Map<string, string>();
+    const found = new Set<string>();
     for (const file of await filesAt(git, cwd, ref.tip, "source-material")) {
       const parts = file.split("/");
       if (parts.length < 3 || elsewhere.has(parts[1]!) && elsewhere.get(parts[1]!) !== ref.name) continue;
       add(parts[1]!, "checkout", parts.slice(2).join("/"));
-      first.set(parts[1]!, ref.name);
+      found.add(parts[1]!);
     }
-    for (const [folder, branch] of first) if (!elsewhere.has(folder)) { elsewhere.set(folder, branch); if (ref.ref.startsWith("refs/remotes/")) elsewhereOnOrigin.add(folder); }
+    for (const folder of found) {
+      if (!elsewhere.has(folder)) {
+        elsewhere.set(folder, ref.name);
+        if (ref.ref.startsWith("refs/remotes/")) elsewhereOnOrigin.add(folder);
+      }
+      const earlier = sourceTips.get(folder);
+      if (earlier) earlier.push(ref.tip); else sourceTips.set(folder, [ref.tip]);
+    }
   }
   // Without a shared branch, name the place holding the recognized material. A branch holding only other files in the folder isn't its branch.
   const sourceBranch = async (folder: string, sourceName?: string): Promise<Pick<SourceDraft, "branchName" | "marks" | "changedOn">> => {
     let named = elsewhere.get(folder);
     let originOnly = elsewhereOnOrigin.has(folder);
-    let changedOn: string | undefined;
+    let changedOn = sourceTips.get(folder)?.[0];
     let worktree = worktrees.find(one => one.path === diskWorktree.get(folder));
     if (sourceName) {
       const file = `source-material/${folder}/${sourceName}`;
       worktree = worktrees.find(one => existsSync(join(one.path, file)));
       named = undefined;
       originOnly = false;
+      changedOn = undefined;
       for (const ref of [...refs.local.values(), ...refs.remote.values()]) {
         if (!(await filesAt(git, cwd, ref.tip, "source-material")).some(path => path === file || path.startsWith(`${file}/`))) continue;
         named = ref.name;
@@ -529,12 +540,13 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
       continue;
     }
     const sourceName = local ?? remote ?? checkout;
-    const kind = sourceName ? sourceName === brief ? "brief" : "intake" : undefined;
+    const kind = sourceName === brief ? "brief" : sourceName === intake ? "intake" : "unfinished_intake";
     if (!shared) {
       const NO_SHARED = "Kiln can't tell the shared branch. Run git remote set-head origin --auto, and this is placed.";
       // Named by the branch it was found on, else the branch of the worktree holding it, where it isn't committed.
-      const branch = await sourceBranch(folder, sourceName ?? "received");
-      await addSource("notReady", item(path, { title: words, where: `${path}/`, ...(kind ? { kind } : {}), ...branch, sentence: NO_SHARED, why: notReadyWhy({ where: `${path}/`, sentence: NO_SHARED,
+      const material = sourceName ?? "received";
+      const branch = await sourceBranch(folder, material);
+      await addSource("notReady", item(path, { title: words, where: `${path}/`, kind, sourceName: material, ...branch, sentence: NO_SHARED, why: notReadyWhy({ where: `${path}/`, sentence: NO_SHARED,
         held: [`Kiln can't tell this repository's shared branch, so it can't tell whether this is committed there.`, ...(branch.branchName ? [`Kiln found it on ${branch.branchName}.`] : [])],
         move: "Kiln places it once it can tell the shared branch, after git remote set-head origin --auto." }) }));
       continue;
@@ -564,7 +576,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
         : inWorktree || branchHolding ? [`Its intake record isn't committed on ${shared}${branchHolding ? `, only on ${branchHolding}` : ""}.`, `${record} is committed on ${shared}`]
         : receivedOnOriginOnly ? [`Material under received/ is committed on origin's ${shared} only, and no intake record is written.`, `your local ${shared} is up to date and ${record} is committed there`]
         : [`Material is brought in under received/${found.local.length || found.remote.length || onDisk.has(folder) || !elsewhere.has(folder) ? "" : `, only on ${elsewhere.get(folder)}`}, and no intake record is written yet.`, `${record} is committed on ${shared}`];
-      await addSource("notReady", item(path, { title: words, where: `${path}/`, ...(kind ? { kind } : {}), marks: [...(notCommitted ? ["not_committed" as const] : []), ...(originOnly ? ["origin_only" as const] : [])], sentence,
+      await addSource("notReady", item(path, { title: words, where: `${path}/`, kind: kind === "unfinished_intake" && holdingRef ? "intake" : kind, ...(holdingRef ? { changedOn: holdingRef.tip } : {}), marks: [...(notCommitted ? ["not_committed" as const] : []), ...(originOnly ? ["origin_only" as const] : [])], sentence,
         why: notReadyWhy({ where: `${path}/`, sentence, held: [held], once, shared }) }));
       continue;
     }
@@ -573,23 +585,23 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
       const step = await uncommitted(path);
       if (step) {
         const held = step.startsWith("Changes") ? `Files under ${path}/ in the checkout have changes not committed on ${shared}.` : `The checkout's copy of ${path}/ differs from ${shared}'s.`;
-        await addSource("notReady", item(path, { title: words, where: `${path}/`, kind, marks: ["not_committed"], sentence: step, why: notReadyWhy({ where: `${path}/`, sentence: step, held: [held], once: `the checkout's copy of ${path}/ is committed on ${shared}`, shared }) }));
+        await addSource("notReady", item(path, { title: words, where: `${path}/`, kind, sourceName: local, marks: ["not_committed"], sentence: step, why: notReadyWhy({ where: `${path}/`, sentence: step, held: [held], once: `the checkout's copy of ${path}/ is committed on ${shared}`, shared }) }));
         continue;
       }
       const markdown = await showAt(git, cwd, sharedLocal, `${path}/${local}`);
-      await addSource("ready", item(path, { title: titleOf(markdown, /^(?:brief|requirements intake):\s*/i) ?? words, where: `${path}/`, kind, sentence: "",
+      await addSource("ready", item(path, { title: titleOf(markdown, /^(?:brief|requirements intake):\s*/i) ?? words, where: `${path}/`, kind, sourceName: local, sentence: "",
         why: readySourceWhy({ kind, where: `${path}/`, folder, shared }) }));
       continue;
     }
     if (remote) {
       const sentence = `Committed on origin's ${shared} only. Bring your local ${shared} up to date and it moves up.`;
-      await addSource("notReady", item(path, { title: words, where: `${path}/`, kind: remote === brief ? "brief" : "intake", marks: ["origin_only"], sentence,
+      await addSource("notReady", item(path, { title: words, where: `${path}/`, kind: remote === brief ? "brief" : "intake", sourceName: remote, marks: ["origin_only"], sentence,
         why: notReadyWhy({ where: `${path}/`, sentence, held: [`${remote === brief ? kindWords.brief : kindWords.intake} is committed on origin's ${shared}, and your local ${shared} doesn't have it yet.`], once: `your local ${shared} is brought up to date from origin`, shared }) }));
     } else if (checkout) {
       const what = checkout === brief ? kindWords.brief : kindWords.intake;
       const only = elsewhere.has(folder) && !onDisk.has(folder) ? elsewhere.get(folder) : undefined;
       const sentence = `${what} not yet committed on ${shared}${only ? `, only on ${only}` : ""}. Commit it there and it moves up.`;
-      await addSource("notReady", item(path, { title: words, where: `${path}/`, kind: checkout === brief ? "brief" : "intake", marks: ["not_committed", ...(elsewhereOnOrigin.has(folder) && !onDisk.has(folder) ? ["origin_only" as const] : [])], sentence,
+      await addSource("notReady", item(path, { title: words, where: `${path}/`, kind: checkout === brief ? "brief" : "intake", sourceName: checkout, marks: ["not_committed", ...(elsewhereOnOrigin.has(folder) && !onDisk.has(folder) ? ["origin_only" as const] : [])], sentence,
         why: notReadyWhy({ where: `${path}/`, sentence, held: [`${what} is ${only ? `committed only on ${only}` : "in this checkout or a worktree"}, not committed on ${shared}.`], once: `the ${checkout === brief ? "brief" : "intake record"} is committed on ${shared}`, shared }) }));
     }
   }
@@ -1008,17 +1020,18 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     // Not merged: the run's branch holds documents its base lacks, such as a PRD drafted there before Kiln recorded its directory (AC-BRANCH-02).
     const notMerged = !!runRef && [...(await heldFor(shared ?? record.settings.baseBranch)).values()].some(list => list.some(one => one.name === runRef.name));
     const marks: BranchMark[] = [...(notMerged ? ["not_merged" as const] : []), ...(runRef?.ref.startsWith("refs/remotes/") ? ["origin_only" as const] : [])];
-    // When its documents last changed: the source material, on the run's branch once it has one (AC-GROUP-04).
+    // A planned PRD's start path selects a row. The initiative folder holds its documents until the PRD has its own folder.
+    const directory = record.origin.kind === "planned_prd" ? record.origin.initiative?.path ?? posix.dirname(record.origin.path) : record.origin.path;
     const changedAt = runRef?.tip ?? sharedRead;
-    const lastChanged = changedAt ? await lastChange(git, cwd, changedAt, record.origin.path) : undefined;
-    scan.items.push({ id: homeLineId(cwd, record.origin.path), repository: name, checkout: cwd, title: record.origin.title, path: record.origin.path, where: `${record.origin.path}/`, group, nextStep, track,
+    const lastChanged = changedAt ? await lastChange(git, cwd, changedAt, directory) : undefined;
+    scan.items.push({ id: homeLineId(cwd, record.origin.path), repository: name, checkout: cwd, title: record.origin.title, path: record.origin.path, where: `${directory}/`, group, nextStep, track,
       ...(record.origin.kind !== "prd" ? { kind: record.origin.kind } : {}),
       ...(state ? { state } : {}), ...(lastChanged ? { lastChanged } : {}), branch: { name: record.settings.featureBranch, marks },
       ...(state?.kind === "working" && placed.moving ? { moving: true as const } : {}), ...(placed.starting ? { starting: true as const } : {}),
       ...(group === "setAside" ? {} : { button: "open" as const }),
       canSetAside: !!asideFile && (group === "needsYou" || group === "idle") && state?.kind !== "unreadable" && !placed.starting, canPutBack: !!asideFile && group === "setAside", alsoChanges: [],
-      ...(group === "idle" ? { why: idleWhy({ where: `${record.origin.path}/`, branch: { name: record.settings.featureBranch, marks }, ...(shared ?? record.settings.baseBranch ? { shared: shared ?? record.settings.baseBranch } : {}), ...(shared ? {} : { noShared: true as const }),
-        prdWritten: false, leaves: [], cancelled: 0, builtWhole: false, nextStep, ...(state ? { state } : {}), roundPartWay: false, startedFrom: `${record.origin.path}/`, ...(lastChanged ? { lastChanged } : {}) }) } : {}) });
+      ...(group === "idle" ? { why: idleWhy({ where: `${directory}/`, branch: { name: record.settings.featureBranch, marks }, ...(shared ?? record.settings.baseBranch ? { shared: shared ?? record.settings.baseBranch } : {}), ...(shared ? {} : { noShared: true as const }),
+        prdWritten: false, leaves: [], cancelled: 0, builtWhole: false, nextStep, ...(state ? { state } : {}), roundPartWay: false, startedFrom: `${directory}/`, ...(lastChanged ? { lastChanged } : {}) }) } : {}) });
   }
   scan.items.sort(newestFirst);
   return scan;
@@ -1568,7 +1581,7 @@ function buildReached(input: { record: PrdRecord | undefined; leaves: PlannedPha
 }
 
 /** A line found for source material, before it is placed. */
-interface SourceDraft { path: string; title: string; where: string; summary?: string; unstartable?: Unstartable; /** A commit the line was read from beyond the branches it names, dating its folder. */ changedOn?: string; kind?: HomeKind; sentence: string; marks?: BranchMark[]; branchName?: string; buildWaitsFor?: string[]; /** Why it is in its group, given while it isn't set aside (AC-WHY-04). */ why?: LineWhy }
+interface SourceDraft { path: string; title: string; where: string; summary?: string; unstartable?: Unstartable; /** A commit the line was read from beyond the branches it names, dating its folder. */ changedOn?: string; /** The file or received folder that identifies which copies hold the material. */ sourceName?: string; kind?: HomeKind; sentence: string; marks?: BranchMark[]; branchName?: string; buildWaitsFor?: string[]; /** Why it is in its group, given while it isn't set aside (AC-WHY-04). */ why?: LineWhy }
 
 const worktreePathsOf = (listed: Awaited<ReturnType<typeof listWorktrees>>, cwd: string) => listed.ok ? listed.worktrees.map(one => one.path) : [cwd];
 

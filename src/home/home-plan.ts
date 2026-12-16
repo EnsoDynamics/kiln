@@ -40,6 +40,8 @@ export interface HomePlanOptions {
   knownOnly?: boolean;
   /** With `knownOnly`, also the plan an earlier read made on a fallback, when the first choice's agent has none, or one whose display bindings are still to be read: `kiln home list` reads no usage to pick the route with. */
   fallbackPlans?: boolean;
+  /** Home can observe the cache and its live read while it waits to exit. Rechecked before launching a session. */
+  canStart?: () => boolean;
   /** The route an earlier read was refused on (`refusedOn`): while it resolves the same, the provider isn't asked again. */
   refused?: HomePlanResult;
   /** Called as a read starts, with what it runs on. */
@@ -107,16 +109,24 @@ async function readPlan(options: HomePlanOptions): Promise<HomePlanOutcome | Hom
   // The plan already known for the agent the row names needs no route and no model list. An agent that can't be used there is left to the route.
   const named = choices(Object.fromEntries(AGENT_IDS.map(agentId => [agentId, installed(agentId) ? { installed: true, pending: true } : missing(agentId)])));
   const tentative: Lookup = installed(named.resolved.agentId) ? await lookup(options, root, named.resolved.agentId) : {};
-  if (options.knownOnly) {
-    const own: HomePlanResult = tentative.outcome ?? (tentative.missing ? { outcome: "failed", failure: tentative.missing, held: true } : { outcome: "unavailable" });
-    if (!options.fallbackPlans || own.plan && bindingsSettled(own.plan)) return own;
+  const launchHeld = () => options.canStart?.() === false;
+  if (options.knownOnly || launchHeld()) {
+    const own: HomePlanResult = tentative.outcome ?? (tentative.known ? knownResult(tentative.known.plan) : tentative.missing ? { outcome: "failed", failure: tentative.missing, held: true } : { outcome: "unavailable" });
+    if (own.outcome === "busy" || options.knownOnly && !options.fallbackPlans || own.plan && bindingsSettled(own.plan)) return own;
+    if (!options.knownOnly) {
+      // An observed read may be on a fallback even when the first choice couldn't be looked up.
+      const holder = readPlanFile(root).reading;
+      if (holder && await isProcessLive(holder.pid, holder.processStartTime)) return busyResult(holder.ranOn, own.plan);
+    }
     let failure: HomePlanResult | undefined = own.failure ? own : undefined;
     for (const { agentId } of named.alternatives) {
-      const other = installed(agentId) ? (await lookup(options, root, agentId)).outcome : undefined;
+      const other = installed(agentId) ? (await lookup({ ...options, knownOnly: true }, root, agentId)).outcome : undefined;
       if (other?.fallback?.used && other.plan && (!own.plan || bindingsSettled(other.plan))) return other;
       if (other?.fallback?.used && other.outcome === "failed") failure ??= other;
     }
-    return own.plan ? own : failure ?? own;
+    const answer = own.plan ? own : failure ?? own;
+    if (!options.knownOnly && (answer.outcome === "unavailable" || answer.plan && !bindingsSettled(answer.plan))) return { ...answer, held: true };
+    return answer;
   }
   if (tentative.outcome) return tentative.outcome;
 
@@ -182,6 +192,8 @@ async function readPlan(options: HomePlanOptions): Promise<HomePlanOutcome | Hom
     const attempted: number[] = [];
     // Each pass is one attempt; only a definitive pre-work refusal moves to the next permitted position, as a launch's does (AC-ROUTE-03).
     for (let refusal: Refusal | undefined; ;) {
+      if (signal.aborted) return "unavailable";
+      if (launchHeld()) return beside({ outcome: "unavailable", held: true });
       const picked = route.choice;
       // A blocked first choice keeps its wait or stop: a billing approval it needs waits for a PRD's (AC-PLAN-03).
       const problem = route.problem ?? (route.fallback?.used ? undefined : picked.problem);
@@ -211,6 +223,8 @@ async function readPlan(options: HomePlanOptions): Promise<HomePlanOutcome | Hom
         if (landed) return beside(landed);
         const plan = findPlan(now, picked.agentId, fingerprint);
         kept = plan ? { agentId: picked.agentId, fingerprint, plan } : kept;
+        if (signal.aborted) return "unavailable";
+        if (launchHeld()) return beside({ outcome: "unavailable", held: true });
         options.reading?.(homeRoute(ranOn));
         const result = await runPlanRead({ agentId: picked.agentId, choice, claude: tools.claude, ...(tools.codex ? { codex: tools.codex } : {}), ...(tools.cursor ? { cursor: tools.cursor } : {}), env: inspection.launchEnv, root, skillPath: found.skillPath!, methodFolder: method.folder, signal, launch, billing: summary });
         const at = new Date().toISOString();

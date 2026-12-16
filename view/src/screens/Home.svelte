@@ -57,7 +57,7 @@
   let list = $state<HomeList | undefined>(initial);
   // svelte-ignore state_referenced_locally
   let connected = $state(!!initial);
-  let filter = $state<{ checkout: string; label: string }>();
+  let selectedCheckout = $state<string>();
   // The search text (AC-SEARCH-01), page state gone when the page is left; the names of the repositories nothing was found in, shown on request (AC-TOP-02).
   let query = $state("");
   let othersShown = $state(false);
@@ -157,6 +157,10 @@
   onDestroy(() => { source?.close(); stopRouting?.(); clearInterval(ticker); clearInterval(moving); if (typeof document !== "undefined") { document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("pageshow", onPageShow); } });
 
   const folder = $derived(list?.scope.kind === "folder");
+  const filters = $derived(folder && list ? repositoryFilters(list) : []);
+  const filter = $derived(filters.find(one => one.checkout === selectedCheckout));
+  // A live update can remove the last line in the selected repository and with it the filter.
+  $effect(() => { if (!filter) selectedCheckout = undefined; });
   const labelFor = (item: HomeItem) => repositoryLabel(list?.scope.repositories ?? [], item.repository, item.checkout);
   // The lines the page shows: narrowed by the chosen repository, then by the search text; every group reads them (AC-SEARCH-01, AC-SEARCH-02).
   const shown = $derived(list ? shownLines(list, filter?.checkout, query) : undefined);
@@ -438,8 +442,8 @@
     {:else}
       {#if folder}
         <nav class="filters" aria-label="Repositories">
-          <button type="button" class="chip" aria-pressed={!filter} onclick={() => (filter = undefined)}>All repositories <span class="n">{allLines(list).length}</span></button>
-          {#each repositoryFilters(list) as one (one.checkout)}<button type="button" class="chip" aria-pressed={filter?.checkout === one.checkout} onclick={() => (filter = one)}><span class="chip-label">{one.label}</span> <span class="n">{one.count}</span></button>{/each}
+          <button type="button" class="chip" aria-pressed={!filter} onclick={() => (selectedCheckout = undefined)}>All repositories <span class="n">{allLines(list).length}</span></button>
+          {#each filters as one (one.checkout)}<button type="button" class="chip" aria-pressed={filter?.checkout === one.checkout} onclick={() => (selectedCheckout = one.checkout)}><span class="chip-label">{one.label}</span> <span class="n">{one.count}</span></button>{/each}
           <!-- Once every repository is read, the repositories with nothing in them are one short line, named on request (AC-TOP-02). -->
           {#if !list.scope.scanning?.length && list.scope.nothingFound.length}<button type="button" class="others" aria-expanded={othersShown} onclick={() => (othersShown = !othersShown)} data-nothing-found>Nothing in {plural(list.scope.nothingFound.length, "other", "others")} <span class="others-toggle">{othersShown ? "Hide" : "Show"}</span></button>{/if}
         </nav>

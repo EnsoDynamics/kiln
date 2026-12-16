@@ -183,7 +183,7 @@ it("places what only origin or another branch holds, uncommitted material, rows 
   ]);
   // Writing the intake record is the session its line leads with; what is missing stays beside it (AC-NEXT-06).
   const visits = of(scan, "notReady").find(one => one.title === "Visits")!;
-  expect(visits.kind).toBeUndefined();
+  expect(visits.kind).toBe("unfinished_intake");
   expect(visits.nextStep).toMatchObject({ skill: "requirements-intake", detail: "Material brought in under received/, only on intake-work, and its intake record isn't written yet. When it is, this moves up." });
   // Each line's branch marks (AC-BRANCH-02).
   expect(of(scan, "notReady").find(item => item.title === "Dirty")).toMatchObject({ branch: { name: "develop", marks: ["not_committed"] } });
@@ -704,6 +704,75 @@ it("gives each source-material line its folder and when it last changed (Kiln Ho
   expect(line("docs/initiatives/rewards/tiers")).toMatchObject({ group: "ready", where: "docs/initiatives/rewards/", lastChanged: "2026-10-05T12:00:00.000Z" });
   expect(line("source-material/crates")).toMatchObject({ group: "notReady", where: "source-material/crates/" });
   expect(Date.now() - Date.parse(line("source-material/crates").lastChanged!)).toBeLessThan(60_000);
+
+  const startPath = "docs/initiatives/rewards/tiers";
+  const started = record(repo, startPath, one => {
+    delete one.prdDirectory;
+    one.startedAt = "2026-10-06T12:00:00Z";
+    one.origin = { kind: "planned_prd", path: startPath, title: "Rewards: Tiers", initiative: { path: "docs/initiatives/rewards", row: "Tiers" }, files: ["docs/initiatives/rewards/rewards-initiative-prds.md"], commit: git(sandbox!, repo, "rev-parse", "HEAD").trim(), committedAt: "2026-10-05T12:00:00Z" };
+  });
+  const withRun = await scanRepository({ git: { git: "git", env: sandbox.env }, repository: { name: "shop", path: repo }, works: [started], probe: async () => ({ state: "not_running" }) });
+  expect(withRun.items.filter(item => item.path === startPath)).toMatchObject([
+    { id: line(startPath).id, group: "idle", where: "docs/initiatives/rewards/", lastChanged: "2026-10-05T12:00:00Z" },
+  ]);
+});
+
+it("dates source material from the origin topic and linked worktree that hold it, and labels unfinished intake when set aside (AC-FACTS-01, AC-RECENT-01)", async () => {
+  sandbox = createSandbox();
+  const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  git(sandbox, repo, "branch", "topic");
+  git(sandbox, repo, "switch", "-qc", "author");
+  sandbox.env.GIT_COMMITTER_DATE = "2026-10-12T12:00:00Z";
+  commitFiles(sandbox, repo, "source-material/pickup", { "pickup-brief.md": "# Brief: Pickup\n" });
+  git(sandbox, repo, "push", "-q", "origin", "HEAD:refs/heads/topic");
+  git(sandbox, repo, "switch", "-q", "develop");
+  git(sandbox, repo, "branch", "-qD", "author");
+  const staleTopic = join(sandbox.root, "stale-topic");
+  git(sandbox, repo, "worktree", "add", "-q", staleTopic, "topic");
+  sandbox.env.GIT_COMMITTER_DATE = "2026-10-15T12:00:00Z";
+  commitFiles(sandbox, staleTopic, "source-material/pickup", { "notes.md": "Topic not yet updated with the brief.\n" });
+  // An earlier branch supplies the folder first, while a named worktree holds the latest commit.
+  git(sandbox, repo, "switch", "-qc", "a-earlier");
+  sandbox.env.GIT_COMMITTER_DATE = "2026-10-11T12:00:00Z";
+  commitFiles(sandbox, repo, "source-material/crates", { "crates-brief.md": "# Brief: Crates\n" });
+  git(sandbox, repo, "switch", "-q", "develop");
+  const worktree = join(sandbox.root, "side");
+  git(sandbox, repo, "worktree", "add", "-q", "-b", "z-linked", worktree);
+  sandbox.env.GIT_COMMITTER_DATE = "2026-10-13T12:00:00Z";
+  commitFiles(sandbox, worktree, "source-material/crates", { "crates-brief.md": "# Brief: Crates\n\nLatest requirements.\n" });
+  sandbox.env.GIT_COMMITTER_DATE = "2026-10-10T12:00:00Z";
+  commitFiles(sandbox, repo, "source-material/returns/received", { "notes.md": "Original notes.\n" });
+  // An older branch inherits received/ but the intake record itself exists on a later origin-only branch.
+  git(sandbox, repo, "switch", "-qc", "a-inherited");
+  commitFiles(sandbox, repo, "src", { "unrelated.ts": "export {};\n" });
+  git(sandbox, repo, "switch", "-qc", "intake-author", "develop");
+  sandbox.env.GIT_COMMITTER_DATE = "2026-10-14T12:00:00Z";
+  commitFiles(sandbox, repo, "source-material/returns", { "returns-requirements-intake.md": "# Requirements intake: Returns\n" });
+  git(sandbox, repo, "push", "-q", "origin", "HEAD:refs/heads/z-intake");
+  git(sandbox, repo, "switch", "-q", "develop");
+  git(sandbox, repo, "branch", "-qD", "intake-author");
+  sandbox.env.GIT_COMMITTER_DATE = "2026-10-10T12:00:00Z";
+  commitFiles(sandbox, repo, "source-material/labels/received", { "notes.md": "Original notes.\n" });
+  const setAside = { schemaVersion: 1, repositories: { [repo]: { "source-material/labels": { at: "2026-10-14T12:00:00Z" } } } };
+  const scan = () => scanRepository({ git: { git: "git", env: sandbox!.env }, repository: { name: "shop", path: repo }, works: [], probe: async () => ({ state: "not_running" }), setAside });
+  const withShared = await scan();
+  expect(of(withShared, "notReady").map(({ path, lastChanged }) => ({ path, lastChanged }))).toEqual([
+    { path: "source-material/returns", lastChanged: "2026-10-14T12:00:00.000Z" },
+    { path: "source-material/crates", lastChanged: "2026-10-13T12:00:00.000Z" },
+    { path: "source-material/pickup", lastChanged: "2026-10-12T12:00:00.000Z" },
+  ]);
+  const intake = { kind: "unfinished_intake", where: "source-material/labels/", branch: { name: "develop" }, lastChanged: "2026-10-10T12:00:00.000Z" };
+  expect(of(withShared, "setAside")).toMatchObject([intake]);
+  git(sandbox, repo, "remote", "set-head", "origin", "-d");
+  git(sandbox, repo, "branch", "-m", "develop", "trunk");
+  git(sandbox, repo, "update-ref", "-d", "refs/remotes/origin/develop");
+  const withoutShared = await scan();
+  expect(withoutShared.sharedBranch).toBeUndefined();
+  expect(of(withoutShared, "setAside")).toMatchObject([{ ...intake, branch: { name: "trunk" } }]);
+  expect(of(withoutShared, "notReady").find(item => item.path === "source-material/pickup")).toMatchObject({
+    kind: "brief", branch: { name: "topic", marks: ["origin_only"] }, lastChanged: "2026-10-12T12:00:00.000Z",
+  });
 });
 
 // Catches runs probed one after another, so one slow run's Kiln holds up every line after it (Kiln Home Next Step AC-NEXT-08).

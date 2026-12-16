@@ -742,6 +742,7 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
   // Read again pressed while a held read was being looked at again: it runs next.
   let readAgainNext = false;
   let plansReadOn = { settings: "", file: "", at: 0 };
+  const planMayStart = () => exitState !== "waiting" && !stopping && !exitNotice && !handOver && !abort.signal.aborted;
   const planInputs = () => {
     let file = "";
     try { file = String(statSync(join(root, "requirements-plan.json")).mtimeMs); } catch { /* No plan file yet. */ }
@@ -760,16 +761,24 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     try {
       const tools = planTools(context.env);
       // Read again asks for a fresh read: the failures saved for it no longer hold it back.
-      if (force) updatePlanFile(root, file => {
-        for (const agent of Object.keys(file.failures)) file.failures[agent] = {};
-        for (const plans of Object.values(file.plans)) for (const one of Object.values(plans)) if (one.bindings?.version !== BINDINGS_VERSION) delete one.bindingsFailure;
-      });
+      if (force) {
+        try {
+          updatePlanFile(root, file => {
+            for (const agent of Object.keys(file.failures)) file.failures[agent] = {};
+            for (const plans of Object.values(file.plans)) for (const one of Object.values(plans)) if (one.bindings?.version !== BINDINGS_VERSION) delete one.bindingsFailure;
+          });
+        } catch (error) {
+          const detail = error instanceof Error ? error.message : String(error);
+          showPlan({ status: "failed", failure: `Kiln couldn't clear the saved plan failures: ${detail}`, ...(plan.kept ? { kept: true } : {}) });
+          return;
+        }
+      }
       if (!only) {
         showPlan({ status: "reading" });
         if (!force) void rescan().catch(() => undefined);
       }
       const resultsExcept = (index?: number) => planResults.filter((one, slot): one is HomePlanResult => one !== undefined && slot !== index);
-      const read = (index: number, knownOnly: boolean) => readPlanForHome({ repository: scope.repositories[index]!.path, tools, env: context.env, homeState: directory, signal: abort.signal,
+      const read = (index: number, knownOnly: boolean) => readPlanForHome({ repository: scope.repositories[index]!.path, tools, env: context.env, homeState: directory, signal: abort.signal, canStart: planMayStart,
         reading: route => showPlan(planLine(resultsExcept(index), route)), ...(knownOnly ? { knownOnly } : {}), ...(only && planResults[index] ? { refused: planResults[index] } : {}) })
         .catch((error: unknown): HomePlanResult => ({ outcome: "failed", failure: error instanceof Error ? error.message : "Kiln couldn't prepare the plan read.", held: true }));
       const keep = (index: number, result: HomePlanResult) => {
@@ -805,17 +814,23 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
       readingPlans = false;
       // A lock holder can finish while we publish its busy result. Compare with the file from before the attempt in that case.
       plansReadOn = { settings, file: planResults.some(one => one?.outcome === "busy") ? file : planInputs().file, at: Date.now() };
-      if (readAgainNext && !abort.signal.aborted) { readAgainNext = false; void readPlans({ force: true }).catch(() => undefined); }
+      runQueuedPlanRead();
     }
+  };
+  const runQueuedPlanRead = () => {
+    if (!readAgainNext || readingPlans || !planMayStart()) return;
+    readAgainNext = false;
+    void readPlans({ force: true });
   };
   // A read that couldn't launch starts once its choice, the plan file or its account changes; nothing more starts from a home
   // screen waiting to exit (AC-CHOICE-01, AC-SPEND-01).
   const recheckPlans = async () => {
-    if (readingPlans || exitState === "waiting" || exitNotice || handOver) return;
+    if (readingPlans || stopping || exitNotice || handOver || abort.signal.aborted) return;
     const now = planInputs();
     const settings = now.settings !== plansReadOn.settings;
     if (!settings && now.file === plansReadOn.file && Date.now() - plansReadOn.at < (options.planRecheckMs ?? PLAN_RECHECK_MS)) return;
-    const only = new Set(planResults.flatMap((one, index) => one?.held || settings && one?.failure ? [index] : []));
+    // A wait still needs to notice the end of a plan read that another Kiln started.
+    const only = new Set(planResults.flatMap((one, index) => (planMayStart() ? one?.held || settings && one?.failure : one?.outcome === "busy") ? [index] : []));
     if (only.size) await readPlans({ only }); else plansReadOn = { ...now, at: Date.now() };
   };
   const timer = setInterval(() => { void checkFingerprint().catch(() => undefined); void recheckPlans().catch(() => undefined); }, FINGERPRINT_MS);
@@ -926,13 +941,20 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
   // Keep Kiln open (AC-EXIT-05): cancels a wait; succeeds when the home isn't waiting.
   app.post("/api/home/keep-open", async (c) => {
     if (stopping || exitNotice) return c.json({ ok: false, code: "exit_unavailable", reason: "The home screen is exiting." }, 409);
-    if (exitState === "waiting") { exitState = "open"; await tellRuns(); await rescan(); return c.json({ ok: true, outcome: "kept_open" }); }
+    if (exitState === "waiting") {
+      exitState = "open";
+      plansReadOn.at = 0; // Reconsider plan reads held during the exit wait on the next poll.
+      runQueuedPlanRead();
+      await tellRuns();
+      await rescan();
+      return c.json({ ok: true, outcome: "kept_open" });
+    }
     return c.json({ ok: true, outcome: "not_waiting" });
   });
   app.post("/api/requirements-plan/read", async (c) => {
     if (plan.status === "reading" || plan.reading) return refuse(c, 409, "Kiln is reading the plan now.");
     // Nothing more starts from a home screen waiting to exit.
-    if (exitState === "waiting" || abort.signal.aborted) return refuse(c, 409, "The home screen is exiting.");
+    if (!planMayStart()) return refuse(c, 409, "The home screen is exiting.");
     if (readingPlans) readAgainNext = true; else void readPlans({ force: true });
     return c.json({ ok: true });
   });

@@ -1,5 +1,7 @@
 # Phase 6: Complete Home list facts, filtering and progress
 
+**Closed:** 2026-12-16
+
 **Added by delivery audit:** 2026-12-16, after every planned phase closed. It builds what earlier phases left out of the criteria below.
 **Parent PRD:** [Kiln Home Find Your Work](kiln-home-find-your-work-prd.md)
 **Technical design:** [Kiln Home Find Your Work technical design](kiln-home-find-your-work-technical-design.md) — relevant section "The List Page"
@@ -26,3 +28,7 @@ AC-READING-02 (completes it; owned by phase 1), AC-READING-03 (completes it; own
 ## Phase dependencies
 
 1 (the Home list and Finished rows) and 3 (source facts, search and plan progress).
+
+## Verification for the closing audits
+
+- On 2026-12-16, `npm run verify` passed the development checks and reached the two-hour limit during integration. The planned-PRD and requirements-feedback cases reported before the cutoff both passed in isolation. All 105 tests across the 11 Home integration files covering this phase passed on the targeted run. The PRD's pull request still needs its full CI run.
