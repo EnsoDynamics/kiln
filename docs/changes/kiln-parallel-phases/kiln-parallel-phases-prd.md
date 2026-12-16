@@ -14,7 +14,7 @@ Kiln builds a PRD one phase at a time. This change adds one choice to the settin
 
 That choice and the number are the whole setup. Each phase that may run beside another works in a worktree and branch of its own, merges its work back into the PRD's feature branch when it finishes, and its worktree is removed afterwards; the person never sets one up. Choosing In parallel shows an estimate for the plan: how many phases can run beside another, about how much less time the planned phases take, and about how many more tokens the build uses.
 
-Some work always runs with nothing beside it: a phase planned as needing a person, a phase that merges early to a shared branch, the preflight, each audit, each batch of test fixes and the pull request session. Phases an audit adds run in parallel like planned ones. A session that starts beside other phases on the same account hands over to its fallback earlier. A run's page shows a card for every phase in progress, and the phase plan says what each phase that hasn't started waits for.
+Some work always runs with nothing beside it: a phase planned as needing a person, a phase that merges early to a shared branch, a phase that first merges in earlier work, the preflight, each audit, each batch of test fixes and the pull request session. Phases an audit adds run in parallel like planned ones. A session that starts beside other phases on the same account hands over to its fallback earlier. A run's page shows a card for every phase in progress, and the phase plan says what each phase that hasn't started waits for.
 
 ## Business Context
 
@@ -130,9 +130,9 @@ A parallel phase's own session puts its work into the PRD's feature branch by th
 
 ### Run some work with nothing beside it
 
-Some work can't safely share the PRD with another session: a phase a person has to be there for, a phase that merges to a shared branch, and the audits, which judge the whole PRD.
+Some work can't safely share the PRD with another session: a phase a person has to be there for, a phase that merges to a shared branch, a phase that first merges in earlier work, and the audits, which judge the whole PRD.
 
-- [ ] **AC-ALONE-01 — A phase planned as needing a person, and a phase that merges early, run alone.** A phase whose document has an Attended line or an Early merge line runs alone, including while it is stopped. While it is the earliest phase in the plan that can start, Kiln starts no other phase, and runs it as soon as every phase already started is done, one stopped at Needs you included (mockups 8 and 9).
+- [ ] **AC-ALONE-01 — A phase planned as needing a person, one that merges early, and one that first merges in earlier work run alone.** A phase runs alone, including while it is stopped, when its document has an Attended line or an Early merge line, or when its notes open by merging in earlier phases' work before it builds, as in "First step: merge Phase 8" (a planned preparation, AC-CONTINUE-07 in `docs/changes/kiln-continue-added-phases/kiln-continue-added-phases-prd.md`). While it is the earliest phase in the plan that can start, Kiln starts no other phase, and runs it as soon as every phase already started is done, one stopped at Needs you included (mockups 8 and 9).
   - Replaces in part: AC-ATTEND-04 in `docs/changes/kiln-build-preflight/kiln-build-preflight-prd.md` (with In parallel chosen, a marked phase runs alone; the rest remains).
 
 - [ ] **AC-AUDIT-01 — Audits run alone, and the phases they add run in parallel.**
@@ -255,7 +255,7 @@ The page shows every phase working, and the plan says why each phase that hasn't
   - Replaces in part: AC-GROUP-03 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md` (while more than one phase holds a place, the working line's words follow the run's header; the rest remains).
   - Replaces in part: AC-NEXT-04 in `docs/changes/kiln-home-next-step/kiln-home-next-step-prd.md` (while more than one phase holds a place, the step it is on names the phases being implemented, as in "Phases 3 and 4", each of them is outlined on the track, and the step that follows is the one the run's page marks Next; the rest remains).
 
-- [ ] **AC-PAGE-04 — The phase plan says what each phase that hasn't started waits for.** With In parallel chosen, a phase that hasn't started has the line of the first row below that applies to it. A phase that runs alone, started or not, also has a **Runs alone** tag and why: it merges early, naming the branch, it was planned as needing the person, or it started under One at a time (mockups 8 and 9). Every other running phase's row reads as a running phase's row does today.
+- [ ] **AC-PAGE-04 — The phase plan says what each phase that hasn't started waits for.** With In parallel chosen, a phase that hasn't started has the line of the first row below that applies to it. A phase that runs alone, started or not, also has a **Runs alone** tag and why: it merges early, naming the branch; it merges in earlier work, naming the phases, as in "merges in phase 8"; it was planned as needing the person; or it started under One at a time (mockups 8 and 9). Every other running phase's row reads as a running phase's row does today.
 
   | A phase that hasn't started and | Its row says |
   |---|---|
