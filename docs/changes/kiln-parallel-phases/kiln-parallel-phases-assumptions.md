@@ -40,12 +40,11 @@
 - **Before Start, Kiln knows only the plan.** Planned phases are a median **44%** of the time a build's sessions work (21 PRDs whose audits ran under Kiln), so "Half the time" for the phases is about **18–23% less** for the whole build, and "A third less" about **15%**. A whole-build figure needs an assumed share, which ranges from **10% to 77%** across PRDs.
 - **Against:** the owner thinks in whole-build hours: "40 hours of consecutive time to implement", and "the auditing is a decent chunk of the time as well" (December 2026). That is why the line beneath says what isn't counted.
 
-**If they choose otherwise**: The figure is given as a share of the whole build, from an assumed share for the planned phases: about 15% less for the plan above.
+**If they choose otherwise**: The Time figure becomes a share of the whole build, worked out from an assumed share for the planned phases (about 15% less for the 8-in-5 plan), and the line beneath no longer says audits and delivery aren't counted.
 
 **Confirm or Correct**:
 - [ ] Correct — the planned phases only
 - [ ] Wrong — give it as a share of the whole build
-- [ ] Wrong — leave the time figure out
 - [ ] Wrong — different approach: _______________
 
 **Confidence**: 90% | **Impact**: 🟢 LOW
@@ -77,66 +76,87 @@
 
 ---
 
-### STOP-002. With several phases running, what does a pause of one phase hold, and what does a pause of the whole run do?
+### STOP-002. After pausing the whole run, does Kiln start new phases again as soon as the person resumes any one phase it holds, even one that was already waiting, or only once every paused phase is resumed? Does a Codex phase finish and merge back meanwhile?
 
-**Assumption**: **A pause of one phase holds that phase alone; a pause of the whole run holds everything until any phase it paused is handed back, and lets a phase whose agent it can't pause run on to its end and merge back.**
+**Assumption**: **As soon as the person resumes any one; and yes, a phase whose agent the run's Pause now can't pause runs on to the end of its phase and merges back.**
 
-1. **Pausing one phase** (Pause now on its own session page, `kiln take-over`, or taking it over in a terminal): the other phases carry on, phases that don't need its work keep starting, and those that need it wait. It keeps its place among the two or three at once, as a stopped phase does.
-2. **After Pause now on the run's page,** Kiln starts nothing on its own, not even after a usage wait or a restart, until the person hands back **any one** of the phases that came to rest during it (with its Resume, or any other way a paused phase is handed back now), or cancels the pause before every phase has stopped. Each phase keeps its own Resume.
-3. **A phase whose agent the run's Pause now can't pause,** such as one on Codex, runs on to the end of its phase and merges back, as Pause after lets a phase do; it is then done and frees its place, though nothing new starts while the pause holds. Until it finishes, the page names it and says why.
+1. **After Pause now on the run's page,** Kiln starts nothing on its own, not even after a usage wait or a restart, until the person hands back **any one phase holding a place** (with its Resume, Resume now or any other way a phase is handed back now), or cancels the pause before every phase has stopped. That includes a phase that was **already waiting for usage** when the pause began. Every other paused phase keeps its own Resume.
+2. **A phase whose agent the run's Pause now can't pause,** such as one on Codex, runs on to the end of its phase and merges back, as Pause after lets a phase do; it is then done and frees its place, though nothing new starts while the pause holds. Until it finishes, the page names it and says why.
 
 **Example**: At up to 2 at once, phase 3 runs on Claude Code and phase 4 on Codex. The person presses Pause now on the run's page to close the laptop. Phase 3 stops after its current command; the page says phase 4 runs on Codex and finishes its phase first, which it does and merges back. Back the next morning, the person presses Resume on phase 3, which ends the run's pause, and phase 6 starts in the place phase 4 left.
 
 **Why we think so**:
-- **Part 1:** the owner wants anything that makes a run stop "prevented if at all possible" (December 2026). The run's own Pause now is one click away, so pausing one phase is a choice to pause only that one. For a phase stopped with a question, the stakeholder review confirmed the same on 2026-12-16: the others keep starting, and it keeps its place.
-- Today's pause also holds the plan, though the owner asked only to "stop the session at a safe point … They then hand it back" (October 2026). What the hold protects, one owner for the terminal conversation and its folder, covers only the held phase once each phase has its own worktree.
-- **Against part 1:** a person who takes over because something has gone wrong, or to change the plan, may not want new phases starting on the old one.
-- **Part 2:** the owner asked for Pause now to "shut my laptop and go somewhere ... pause it until I come back", and "easily resume it later" (2026-11-19). Starting again at the first phase handed back means the run doesn't wait on which card he presses last. **Against:** waiting until every paused phase is handed back is the more predictable reading.
-- **Part 3:** of Pause now, the owner said "if there's a bunch of gotchas in it, then I will probably just be scared away from it" (2026-11-19). He ruled that Exit Kiln with several runs is one action over everything working, never withheld, listing each run with what will happen to it: "make the impact of that clear" (2026-12-02). With a Codex phase live on 2026-11-28, he chose Pause after and let its activity run 41 more minutes.
+- **Resuming one phase:** the owner asked for Pause now to "shut my laptop and go somewhere ... pause it until I come back", and "easily resume it later" (2026-11-19). Starting again at the first phase handed back means the run doesn't wait on which card he presses last. **Against:** waiting until every paused phase is handed back is the more predictable reading.
+- **A phase already waiting:** while the run is paused, a usage wait's automatic resume doesn't run, so a waiting phase is at rest because of the run's pause as well, and on the page it looks no different from one the pause stopped. Treating its Resume now differently would be the kind of gotcha the owner said would scare him away from Pause now (2026-11-19). **Against:** in Kiln's usage-limit recovery, a pause already asked for stays pending through a usage wait, so a pause that outlasts a wait has a precedent.
+- **A Codex phase:** of Pause now, the owner said "if there's a bunch of gotchas in it, then I will probably just be scared away from it" (2026-11-19). He ruled that Exit Kiln with several runs is one action over everything working, never withheld, listing each run with what will happen to it: "make the impact of that clear" (2026-12-02). With a Codex phase live on 2026-11-28, he chose Pause after and let its activity run 41 more minutes.
+- Today's Pause now is withheld while a Codex session runs because Live Session Control limited its scope (its SCOPE-001), not because the owner asked for it, so letting a Codex phase finish departs from nothing he said.
 - Withholding the run's Pause now leaves only **Pause after these phases**, which waits for whole phases: a median **2.3 hours**, 1 in 10 over 5 hours. Codex built phases in **5 of 27** PRDs.
-- **Against part 3:** until that phase finishes, the laptop can't be closed, about **79 minutes** on average for a Codex activity paused at a random moment; a withheld button says so before he presses it.
+- **Against letting it finish:** until that phase finishes, the laptop can't be closed, about **79 minutes** on average for a Codex activity paused at a random moment; a withheld button says so before he presses it.
 
-**If they choose otherwise**: If pausing one phase holds the whole run, nothing new starts until that phase is handed back. If a pause of the whole run waits for every paused phase, nothing new starts until the last is handed back. If the run's Pause now is withheld while a phase whose agent it can't pause is running, the button is unavailable, naming that phase, and the person pauses the others one by one or chooses Pause after these phases.
+**If they choose otherwise**: If the run's pause waits for every paused phase, nothing new starts until the last paused phase is handed back, and resuming one phase alone doesn't restart the schedule. If only a phase the pause itself brought to rest ends it, Resume now on a phase that was already waiting lets that phase go on alone: the run stays paused, and its panel says so until one of the phases the pause stopped is resumed. If a Codex phase can't finish under it, the run's Pause now is unavailable while a Codex phase is running, naming that phase; the person pauses the other phases one by one or uses Pause after these phases, which is how a single Codex session is handled today.
 
 **Confirm or Correct**:
 
-Pausing one phase:
-- [ ] Correct — the others keep going
-- [ ] Wrong — it holds the whole run until it is handed back
+After pausing the whole run:
+- [ ] Correct — new phases start again as soon as any one phase it holds is resumed, one that was already waiting included
+- [ ] Wrong — only once every paused phase is resumed
+- [ ] Wrong — only a phase the pause stopped ends it; resuming one that was already waiting lets that phase go on alone
 
-After a pause of the whole run:
-- [ ] Correct — phases start again once any phase it paused is handed back
-- [ ] Wrong — only once every phase it paused is handed back
-
-A phase whose agent the run's Pause now can't pause:
+A phase whose agent the run's Pause now can't pause, such as one on Codex:
 - [ ] Correct — it finishes its phase and merges back; nothing new starts until the pause ends
 - [ ] Wrong — withhold the run's Pause now while such a phase is running
 
 - [ ] Wrong — different approach: _______________
 
-**Confidence**: 65% | **Impact**: 🟡 MEDIUM
+**Confidence**: 65% | **Impact**: 🟡 MEDIUM (which hand-back ends the pause, on its own: 🟢 LOW)
 
-**Researched**: 2026-12-15 (two passes); the Pause Now PRD and its rulings, live session control's criteria, its history and the conversation in which it was worked out, the owner's messages of 2026-11-19 asking for Pause now, his ruling on Exit Kiln with several runs, the parallel brief and approved prototype, Kiln's control commands and pause records, Kiln's run records (control receipts and the owner's own pauses, which agents built which PRDs, how long Codex and Claude Code activities run), Argo Workflows' and Airflow's documentation; the second pass found nothing new that changes the answer; not tried: how often and how long the owner has used Pause now in the browser (those presses aren't recorded), a full read of every Codex session.
+**Researched**: 2026-12-16 (three passes); the Pause Now PRD and its rulings, live session control's criteria, its history and the conversation in which it was worked out, the owner's messages of 2026-11-19 asking for Pause now, his ruling on Exit Kiln with several runs, the parallel brief and approved prototype, Kiln's control commands and pause records, Kiln's run records (control receipts and the owner's own pauses, which agents built which PRDs, how long Codex and Claude Code activities run), Argo Workflows' and Airflow's documentation; the second pass found nothing new that changes the answer; the third, on a phase already waiting when the run pauses, read the design's handling of a usage wait under the run's pause and usage-limit recovery's handling of a pause pending through a wait, and widened the answer to cover it; not tried: how often and how long the owner has used Pause now in the browser (those presses aren't recorded), a full read of every Codex session.
 
 ---
 
-### MODE-002. Is In parallel chosen only on Documents found and on a run's page, and not on the final review that starts a build whose requirements Kiln wrote? — ⏳ PENDING (Added 2026-12-16 — new question; 45% confidence)
+### MODE-002. Can a build whose requirements Kiln wrote run in parallel from its first phase, or does it start one at a time until changed on the run's page? — ⏳ PENDING (Added 2026-12-16 — new question; 85% confidence)
 
-**Assumption**: **Yes: the Phases run choice is on the two screens the design names, Documents found and a run's page, and nowhere else.** A build whose requirements Kiln wrote starts from the final review, which keeps its settings as they are, so it starts **One at a time**. The person chooses In parallel with **Change** on the run's page once the build is running: the phase working at that moment finishes with nothing beside it, and the phases after it run in parallel. The setup panel shown when a PRD's folder has gone missing is unchanged too.
+**Assumption**: **It can run in parallel from its first phase: the Phases run choice, the number and the estimate are also on the final review,** the requirements run's last screen, in its How Kiln will deliver it panel beside **Start the build**, and the build starts as chosen there. The screen before a requirements run starts has no phase plan yet, so it doesn't offer the choice. The setup panel shown when a PRD's folder has gone missing is unchanged.
 
 **Why we think so**:
-- The approved design drew the choice on Documents found (mockups 1 to 4) and on a run's page (mockup 14), and the PRD's Design to Build names those two screens.
-- The final review shows the phase plan and **Start the build**, with the delivery settings beside it, so it is a second place a build starts from that the design never drew.
-- **Against:** the optional steps were put on the final review as well, "so both can be set before the run or the build starts" (Kiln Optional Implementation Steps, AC-STEPS-01), and a person who wants a build in parallel from its first phase can't have it from that screen.
+- **The owner has ruled on this kind of setting.** Of a run that began from requirements: "it didn't give me the ability anywhere to change things like what each implementation phase runs … it seems like you should be able to set that before you even start. That's what I want to address here" (2026-12-08). That was fixed by putting the optional steps on the final review "so both can be set before the run or the build starts" (Kiln Optional Implementation Steps, AC-STEPS-01). His brief places the Phases run choice "in the settings for a PRD" too.
+- **Starting one at a time costs a whole phase.** Changed on the run's page, the phase already working finishes with nothing beside it (AC-MODE-04), a median **2.3 hours**. **4 of 20** PRDs Kiln has started since 2026-12-02 began from source material.
+- **Against:** the approved design drew the choice only on Documents found and a run's page, and the owner does "not want to over-optimize for parallelization" (December 2026).
 
-**If they choose otherwise**: The Phases run choice, the number and the estimate are also on the final review, beside Start the build, and the build starts as chosen there.
+**If they choose otherwise**: The final review keeps its delivery settings as they are, so a build whose requirements Kiln wrote starts **One at a time**. The person chooses In parallel with **Change** on the run's page once the build is running, and its first phase runs with nothing beside it.
 
 **Confirm or Correct**:
-- [ ] Correct — Documents found and a run's page only
-- [ ] Wrong — also on the final review, beside Start the build
+- [ ] Correct — the choice is on the final review too, so the build can run in parallel from its first phase
+- [ ] Wrong — leave the final review as it is; In parallel is chosen with Change on the run's page
 - [ ] Wrong — different approach: _______________
 
-**Confidence**: 45% | **Impact**: 🟡 MEDIUM
+**Confidence**: 85% | **Impact**: 🟢 LOW
+
+**Researched**: 2026-12-16; the owner's brief, his messages of 2026-12-08 about setting a build's options before a requirements run, Kiln Optional Implementation Steps' and Kiln Requirements Stages' criteria for the final review, Kiln's final review and Documents found screens, the approved prototype and mockups, Kiln's run records (how PRDs began since 2026-12-02, how long phases run).
+
+---
+
+### PAGE-001. With more than one phase running, does the run's working line on the home screen still say the step it is on and the step that follows? — ⏳ PENDING (Added 2026-12-16 — new question; 70% confidence)
+
+**Assumption**: **Yes: it keeps its Running now lead and names the phases being implemented.** After the header's words, as in "Implementing 2 phases", it says **Running now** `implement-from-requirements` **"Phases 3 and 4"**, then the skill of the step the run's page marks **Next**: `implement-from-requirements` while a phase is left to start, or `delivery-audit` once none is. Each running phase's Build piece is outlined on the track.
+
+**Example**: At up to 2 at once, phases 3 and 4 are running and phase 6 is marked Next on the run's page. The line reads "Implementing 2 phases", then Running now `implement-from-requirements` "Phases 3 and 4", then `implement-from-requirements`. Once every planned phase has started, the step after is `delivery-audit`.
+
+**Why we think so**:
+- In the brief for the home screen's next step (2026-12-08), the owner asked that steps be "never left as a bare count": "there's always a very specific next step … run a particular skill".
+- Only phases that implement can hold a place beside another (AC-AUDIT-01), so the skill named for the step it is on is never in doubt.
+- **Against:** the header already gives the count, and the line was designed for one step at a time; naming several phases on it is our reading, not something the owner drew. Hence **70%** that it names the phases, against **85%** that it keeps a lead at all.
+
+**If they choose otherwise**: The working line gives only the header's words, as in "Implementing 2 phases", with no skill and no step after it, while more than one phase holds a place.
+
+**Confirm or Correct**:
+- [ ] Correct — it names the phases being implemented and the step marked Next
+- [ ] Wrong — just the count, with no skills
+- [ ] Wrong — different approach: _______________
+
+**Confidence**: 70% | **Impact**: 🟢 LOW
+
+**Researched**: 2026-12-16; the owner's brief for the home screen's next step and his feedback on it, Kiln Home Next Step's criteria, how the home screen's working line builds its words today, which work can hold a place beside a phase in this PRD.
 
 ---
 
@@ -184,6 +204,7 @@ A phase whose agent the run's Pause now can't pause:
 | EST-001 (part) | Beside the Time figure, the person is told that it covers the planned phases only and that the audits and delivery aren't counted | Written up 2026-12-15 | Research settled it at 95%: trust is the gate for the feature, the owner thinks in whole-build hours, so a bare "Half the time" would read as the whole build, about twice the real saving; the first wording he saw named the planned phases. The words drawn may be reworded in the build (Design to Build). In the PRD: AC-EST-02, mockups 2, 3, 4 and 14 |
 | EST-001 (part) | The Time figure never rounds the saving up, and gives no figure in hours | Written up 2026-12-15 | One sensible answer: a figure rounded up overstates the saving (the prototype's placeholder showed any saving under 30% as "A quarter less", so plans saving 20% and 9% would both have read so), and Kiln keeps no timing across PRDs, so hours would look precise without being so. In the PRD: AC-EST-02 |
 | STOP-002 (part) | With several phases running, Pause now on the run's page pauses the whole run: every running phase, and nothing new starts | Written up 2026-12-15 | Research settled it at 95%. The owner asked for Pause now so he could "shut my laptop and go somewhere ... pause it until I come back" (2026-11-19), which a pause of one phase wouldn't do, and each phase's own Pause now is already one link away on its card. In the PRD: AC-STOP-02, AC-STOP-03 |
+| STOP-002 (part) | In a parallel run, pausing one phase, or taking it over in a terminal, holds only that phase: the others carry on, phases that don't need its work keep starting, and it keeps its place | Written up 2026-12-16 | The team's call, one sensible answer: with In parallel the run has its own Pause now and Pause after these phases, so a pause of one phase holding everything would only copy those controls. It follows the owner's wish that anything stopping a run be "prevented if at all possible" (December 2026) and the confirmed STOP-001; the case for holding everything was imagined, not something he said. In the PRD: AC-STOP-03; Technical Design §Pausing, One phase |
 | THRESH-001 (part) | With In parallel chosen, only the phases on an account lower its threshold; an account no phase is on, a fallback included, keeps its agent's own | Written up 2026-12-15 | Research settled it at 95%. Counting only the phases on an account and counting every phase of the PRD make the same launch decision in nearly every case, about 1 launch in 1,000 builds apart on real plans. Where they differ, only counting every phase works against the reason for lowering the threshold: it can skip a fallback because of phases running elsewhere, and leave the phase on the account the lowering was meant to protect. The design the owner approved says "while two phases run on an account", and its card keeps the fallback at its own figure (2026-12-15). In the PRD: AC-THRESH-01 |
 | THRESH-001 | With In parallel chosen, an account's threshold comes down 5 points for each phase in progress on it beyond the first, and moves as phases start and finish; it is not one fixed figure set by the number chosen | 2026-12-16 | Per the reply to the stakeholder review (2026-12-16): Confirmed, the moving figure and the 5 points both. A session with nothing beside it on its account, an audit included, meets its agent's own threshold. In the PRD: AC-THRESH-01 to AC-THRESH-03, Out of Scope |
 | STOP-001 | While a phase is stopped with a question for the person, phases that don't depend on it keep starting and those that do wait; while a phase planned as needing the person is stopped, nothing else starts; a phase that is stopped or waiting for usage keeps its place, so while waiting phases hold every place nothing new starts, on the fallback included | 2026-12-16 | Per the reply to the stakeholder review (2026-12-16): Confirmed, all four parts. In the PRD: the term "holds a place", AC-START-01, AC-ALONE-01, AC-STOP-01 |
