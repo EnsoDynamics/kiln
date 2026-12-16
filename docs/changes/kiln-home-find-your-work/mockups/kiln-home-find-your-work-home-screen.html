@@ -555,7 +555,7 @@ class Component extends DCLogic {
       folder: !st.single, single: st.single, runsFrom: st.single ? '~/code/acme/storefront' : '~/code/acme',
       loadingWords: planOnly ? 'Reading the requirements plan' : reading ? (st.single ? 'Reading the repository' : 'Reading repositories') : 'Working out next steps',
       loadingCount: planOnly ? '' : reading ? (st.single ? '' : reposRead + ' of ' + repos.length) : worked + ' of ' + checks.length + ' lines',
-      loadingNote: planOnly ? '' : reading ? (st.single ? '' : 'now ' + repos[reposRead]) : (st.single ? 'The repository is read' : 'Every repository is read'),
+      loadingNote: planOnly ? '' : reading ? (st.single ? '' : 'now ' + repos[reposRead]) : (steps < 1 || st.planReading) ? 'Reading the requirements plan' : (st.single ? 'The repository is read' : 'Every repository is read'),
       noMatchWords: st.repo ? 'Kiln searched the names, branches and folders of everything it found in ' + st.repo + ', including Finished and Set aside.' : repoMatched ? 'Kiln searched the names, repositories, branches and folders of everything it found, including Finished and Set aside.' : 'Kiln searched the names, branches and folders of everything it found, including Finished and Set aside.',
       loadingBar: planOnly ? 'indet' : '',
       loadingPct: planOnly ? '30%' : Math.round(((reposRead + (reading ? 0 : worked)) / (repos.length + checks.length)) * 100) + '%',
@@ -617,6 +617,7 @@ function render() {
 // With no state named, the page plays the reading of the folder. Each state below holds it still.
 const STATES = {
   '#reading': { tick: 8 },                                              // part way through reading the repositories
+  '#plan-first-read': { tick: 14 },                                    // a first open with no saved plan: every repository read, Ready to start lines still checking while the requirements plan is read
   '#checking': { tick: 15 },                                            // every repository read, next steps still being worked out
   '#read': { tick: 60 },                                                // everything read
   '#plan-reading': { tick: 60, planReading: true },                     // every repository read and checked, the requirements plan still being read (Read again, or a read once billing is approved)

@@ -6,7 +6,7 @@
 
 **Assumptions:** [Kiln Home Find Your Work assumptions](kiln-home-find-your-work-assumptions.md)
 
-**Review alongside:** [the home screen](mockups/kiln-home-find-your-work-home-screen.html), one page to click through, and [the terminal](mockups/kiln-home-find-your-work-terminal.html), whose first state draws the terminal tab in front of the home page. The home screen opens by playing the reading of a folder. Add one of these to its address to hold it in a state: `#reading`, `#checking`, `#read`, `#plan-reading`, `#search`, `#no-match`, `#folded-open`, `#one-repository`, `#panels-open`.
+**Review alongside:** [the home screen](mockups/kiln-home-find-your-work-home-screen.html), one page to click through, and [the terminal](mockups/kiln-home-find-your-work-terminal.html), whose first state draws the terminal tab in front of the home page. The home screen opens by playing the reading of a folder. Add one of these to its address to hold it in a state: `#reading`, `#plan-first-read`, `#checking`, `#read`, `#plan-reading`, `#search`, `#no-match`, `#folded-open`, `#one-repository`, `#panels-open`.
 
 ## Summary
 
@@ -50,7 +50,7 @@ A person can tell at any moment whether the list is complete. One line at the to
   |---|---|
   | A folder's repositories are being read | How many of them are read, out of how many, and the name of one being read |
   | The one repository is being read | That Kiln is reading the repository |
-  | Every repository is read, and a line still says Checking next step… | That every repository is read, and how many lines have finished checking, out of every line that has said Checking next step… since the progress line showed, source material included |
+  | Every repository is read, and a line still says Checking next step… | That every repository is read, or, while the requirements plan is being read, that Kiln is reading it; and how many lines have finished checking, out of every line that has said Checking next step… since the progress line showed, source material included |
   | Every repository is read, no line says Checking next step…, and the requirements plan is being read | That Kiln is reading the requirements plan, with no count, and a bar that moves without filling |
 
 - [ ] **AC-READING-02 — The progress line stays in view and leaves when reading is done.** It stays at the top of the window while the page scrolls. It leaves once every repository is read, no line says Checking next step… and the requirements plan is not being read, and shows again whenever any of these is no longer true.
