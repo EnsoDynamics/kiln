@@ -16,13 +16,13 @@ The rest follows from those three: pause holds and usage waits become per phase,
 
 **Posture: Preserve.** Everything this design touches is published and in use.
 
-- Reused unchanged: the plan reader and its Start checks; route choice (`chooseRoute`) and its forecast; a session's launch, output reading, progress steps and recovery; the usage wait and its resume; the takeover gate, its stop, Cancel and hand-back; the done check's Closed, Committed, Pushed and Stayed in the workspace rows for a phase in the PRD's worktree; worktree setup (`addEntryWorktree`); the command journal; the completion audits, the preflight, the test-fix batches and the pull request session.
+- Reused unchanged: the plan reader and its Start checks; route choice (`chooseRoute`) and its forecast; a session's launch, output reading, progress steps and recovery; the usage wait and its resume; the takeover gate, its stop, Cancel and hand-back; the done check's Closed, Committed and Pushed rows for a phase in the PRD's worktree; worktree setup (`addEntryWorktree`); the catch-up's way of bringing a commit in from origin and fast-forwarding a worktree to it; the command journal; the completion audits, the preflight, the test-fix batches and the pull request session.
 - Reused, held once per phase where it is held once today: the engine's current session and everything keyed to it. `record.phases[key]` already holds a phase's stop, wait, sessions and repository facts by phase, and stays the durable truth.
 - Reused, with a field added: settings, phase facts, the recorded plan, the takeover record, the snapshot, the status report, journal instructions.
 - Behavior to keep that the code alone doesn't make obvious:
   - **With One at a time and no parallel phase in progress, nothing a person or a script can observe changes** (AC-MODE-01). The existing suites are the proof and are not edited to fit.
   - A hold reaches a running session only through the gate's three responses. A per-phase hold adds no other effect.
-  - The journal applies one instruction at a time and an instruction settles when its effect is recorded, never when a session ends. That is what lets one journal serve several lanes.
+  - The journal applies one instruction at a time and refuses another while one is applying; it doesn't queue. Every instruction but a launch settles when its effect is recorded. A launch settles when its session's start is seen, or, when none is seen, when its process ends. §Phases in Progress says how several lanes share it.
   - Kiln has never deleted a branch or removed a worktree it could still need. The removal here is the one exception and is bounded by §A Parallel Phase's Workspace, Removal.
 - **Design to Build:** the Phases run choice and its block are built on Documents found and in a run's Settings for this PRD, the two screens the PRD names. The final review that starts a build whose requirements Kiln wrote, and the setup panel shown when a PRD's folder is missing, show the same How Kiln will deliver it part and keep it as it is (MODE-002).
 
@@ -100,8 +100,9 @@ A phase working in the PRD's worktree keeps today's done check in full, working 
 **A lane** holds, for one phase in progress, what the engine holds once today: the session and its process control, a pending resume or launch request, the usage wait's watch, the done check in flight, the work and commits shown at a stop, the launch's billing summary and the takeover's reconciliation. The run keeps one each of: the journal, the plan, the account readings, the exit hold, the Pause after request, the billing hold and the completion audits.
 
 - **The scheduler** runs after every event that can change the schedule's answer (a session ends, a check finishes, an instruction settles, the plan moves, a wait ends, a setting changes) and starts what the schedule says. It never waits on a session.
-- **Saved state.** Lanes write the one record. No path may copy the whole record, await, and write the copy back, since that would undo another lane's write: each write changes its own phase's facts and the fields it owns.
+- **Saved state.** Lanes write the one record. No path may copy the whole record, await, and write the copy back, since that would undo another lane's write: each write changes its own phase's facts and the fields it owns. Mark complete and Check again's verify do this today when a step of theirs fails, and are changed to put back only the fields they own. The audit paths that do the same run with no phase in progress and stay as they are.
 - **Instructions name their phase.** Every journal instruction that acts on one phase, automatic ones included (a launch, the resume after a usage wait), carries the phase and is admitted against that phase's status token. Instructions that act on the run are admitted against the run's.
+- **One journal, one instruction at a time.** Launches of two phases follow one another: the second is admitted once the first's session has been seen to start. An automatic instruction that finds the journal busy is not a failure and leaves no failed receipt; the scheduler takes it up again at its next pass. A person's command that finds it busy is refused as busy, as today.
 - **Restart.** Each phase holding a place is recovered by today's rule for the one activity, applied to its own latest session, and the run is held as §The Schedule says until that is done (AC-STOP-01, last row).
 - **Exit, Ctrl+C and keep-awake** act on every lane's session as they act on the one today: an exit is finished when every session has reached the point it waits for, and Kiln keeps the computer awake while any lane is working.
 - **Usage waits** are per phase already in the record; each lane watches its own and resumes its own. A wait's automatic resume doesn't run while the run is paused.
@@ -113,11 +114,11 @@ A phase working in the PRD's worktree keeps today's done check in full, working 
 
 When a parallel phase's turn comes, and before any session:
 
-1. **Bring the PRD's worktree current.** In each repository whose feature branch is on origin, fetch it and fast-forward the PRD's worktree to it (`merge --ff-only`). A refusal, from diverged history or files in the way, is a stop of the whole run that names the repository and both tips; Kiln doesn't merge or reset. Kiln does the same before starting anything that works in the PRD's worktree.
+1. **Bring the PRD's worktree current.** In each repository whose feature branch is on origin, read origin's tip, bring that commit in and fast-forward the PRD's worktree to it (`merge --ff-only`), as the catch-up does. No remote-tracking ref is written, so the read can't make a session's own fetch fail. A refusal, from diverged history or files in the way, is a stop of the whole run that names the repository and both tips; Kiln doesn't merge or reset. A fast-forward that fails only because another git process holds that worktree's lock is tried again for a bounded time and is not a refusal: a landing session's last step fast-forwards the same worktree. Once a parallel phase has started in the run, Kiln does the same before starting anything that works in the PRD's worktree. A run that has had no parallel phase makes no fast-forward, as today.
 2. **Make the workspace.** The folder is the PRD's workspace folder, or for a one-repository PRD the folder that holds its worktree, with `-phase-<id>` appended. It holds a worktree of every repository set up in the PRD's workspace, each under the folder name it has there, each on the new branch `wt/<PRD folder name>-phase-<id>` cut from the tip of that repository's feature branch in the PRD's worktree.
 3. **Refuse what it didn't make.** If the folder or the branch already exists and this phase's record doesn't list it, the phase stops at Needs you before any session, naming both. It may hold work from an earlier run (AC-TREE-02).
 
-The session's working folder is the phase's workspace, with the PRD's workspace allowed as the workspace's repositories are allowed today, since the method's last landing step acts there. The Stayed in the workspace row accepts writes in either. The workspace, its worktrees, the branch and each repository's starting commit are saved in the phase's facts.
+The session's working folder is the phase's workspace, with the PRD's workspace allowed as the workspace's repositories are allowed today, since the method's last landing step acts there. The workspace, its worktrees, the branch and each repository's starting commit are saved in the phase's facts.
 
 When a parallel phase's session asks for a repository (`kiln add-repository`), the engine adds it to the PRD's workspace by today's rules if it isn't there, then adds the phase's own worktree of it on the phase's branch, and answers with that path.
 
@@ -135,7 +136,7 @@ The prompt names the method's rules and does not restate them. It doesn't use th
 
 ### Removal (AC-TREE-02)
 
-After a parallel phase's done check passes, and at no other time, Kiln removes each of its worktrees (`git worktree remove`, never forced), deletes the branch in each repository after confirming again that its tip is in origin's feature tip, and removes the empty workspace folder. A worktree or branch the session already removed is passed over. A removal git refuses is left, recorded on the phase and shown on its row; the phase stays done and the run carries on.
+After a parallel phase's done check passes, and at no other time, Kiln removes each of its worktrees (`git worktree remove`, never forced), then deletes the branch in each repository, then removes the empty workspace folder. The branch has no upstream, so git's unforced delete (`branch -d`) judges it against the branch checked out where the command runs. Kiln therefore confirms again that the branch's tip is in origin's feature tip, brings the PRD's worktree current (§Made by Kiln, step 1) and deletes the branch from there. A worktree or branch the session already removed is passed over. A removal git refuses, or a branch whose PRD worktree can't be brought current, is left, recorded on the phase and shown on its row; the phase stays done and the run carries on, and the next start meets that fast-forward as step 1 does.
 
 A phase marked complete keeps its workspace and branch (AC-MERGE-03), and so does one left by a reset or a run that never finishes. Before a resume, a worktree that has gone while its branch remains is made again from the branch; with the branch gone too, both are made again from the feature branch and the Needs you page says so.
 
@@ -149,8 +150,7 @@ For a parallel phase the rows are:
 |---|---|
 | Phase doc closed | In the plan at origin's feature tip (§The Schedule, The plan) |
 | Everything committed | In each of its own worktrees that exists |
-| Pushed, shown as **Merged back** | In every repository of the PRD, after a fetch: the phase's branch tip is an ancestor of origin's feature tip. A repository the phase didn't change passes at its starting commit. Where the branch is gone, the row fails and says Kiln can't tell |
-| Stayed in the workspace | As today, over its own workspace and the PRD's |
+| Pushed, shown as **Merged back** | In every repository of the PRD, with origin's feature tip read and its commit brought in: the phase's branch tip is an ancestor of that tip. A repository the phase didn't change passes at its starting commit. Where the branch is gone, the row fails and says Kiln can't tell. An origin that can't be reached is retried and then reported as unreachable, as today, never as work that hasn't merged back |
 
 Passing records, per repository, the branch tip as the phase's pushed commit, so the readers that later prove a completed phase's scope and its place in the feature branch work unchanged. Its commit count is the commits reachable from that tip and from neither its starting commit nor another phase's recorded tip.
 
@@ -237,8 +237,8 @@ The snapshot carries the estimate for 2 and for 3, so the block changes at once.
 
 ## The Run's Page
 
-- **Cards (AC-PAGE-01).** While more than one phase holds a place, the Running screen stays up whatever state any phase is in, and shows one current-phase card per lane in plan order. Each card is built from today's view for a phase in its state: its steps, its Control live session link and that state's actions, and for a waiting phase the waiting screen's facts and actions, saying action is required while a run pause holds its automatic resume. A phase's full Needs you or Paused page is its own session page. With one phase holding a place the screens are today's.
-- **Header (AC-PAGE-03).** One function, the existing source of the header's words, takes the lanes' states in the PRD's order of precedence and the schedule's reason for the next phase, and returns the state, the phases it names or their count, the maximum and the line's addition. The run's line on the home screen and the lines Kiln prints in the terminal call it, so the three agree. The run's saved state is the state of the first phase the header names, so everything that reads a run's state from outside keeps one value.
+- **Cards (AC-PAGE-01).** While more than one phase holds a place, the Running screen stays up whatever state any phase is in, and shows one current-phase card per lane in plan order. Each card is built from today's view for a phase in its state: its steps, its Control live session link and that state's actions, and for a waiting phase the waiting screen's facts and actions, saying action is required while a run pause holds its automatic resume. A phase's full Needs you, hand-off or Paused screen opens from its card at the phase's own page (§Interfaces, HTTP). With one phase holding a place the screens are today's.
+- **Header (AC-PAGE-03).** One function, the existing source of the header's words, takes the lanes' states in the PRD's order of precedence and the schedule's reason for the next phase, and returns the state, the phases it names or their count, the maximum and the line's addition. The run's line on the home screen already calls it. The lines Kiln prints in the terminal build their own words today and are moved onto it, so the three agree. The run's saved state is the state of the first phase the header names, so everything that reads a run's state from outside keeps one value.
 - **Plan rows (AC-PAGE-04).** Each row that hasn't started carries the schedule's reason for it, already one of the table's five; a stopped phase it waits for is named with why. A phase that runs alone carries the tag and which of the three reasons applies. The earliest phase waiting only for a place is the row marked Next.
 - **The total (AC-PAGE-05).** The running total already counts overlapping sessions once. The one change is that "a session is working now" is asked of every lane.
 
@@ -251,7 +251,7 @@ The snapshot carries the estimate for 2 and for 3, so the block changes at once.
 | `POST /api/settings` | Accepts the Phases run choice and number, before and after Start |
 | Every route that acts on one phase: resume, reply and message, check again, mark complete, carry on, start again, the takeover and its cancel, Resume now | Takes the phase. Required while more than one phase holds a place: without it the answer is `409 phase_required` with the phases the action can act on now, and nothing changes |
 | `POST /api/live/pause-run`, `POST /api/live/cancel-pause-run` | New, browser only: the run's Pause now and its Cancel, each carrying the live targets the page saw |
-| `/<PRD folder>/phase/<phaseId>` | Unchanged; it is where a card's actions and full state live |
+| `/<PRD folder>/phase/<phaseId>` | Today it shows a session's output, steps and live controls, and the Needs you, hand-off, Paused and waiting screens are the run's page, chosen from the run's one state. While more than one phase holds a place, this page shows that phase's screen for its state, built from its `inProgress` entry, with the actions that screen has today. Otherwise unchanged |
 
 ### Snapshot
 
@@ -274,7 +274,7 @@ With one phase holding a place, the existing single fields are filled as today a
 - **`kiln settings`** shows the choice and takes `--phases-run one-at-a-time|in-parallel` and `--at-most 2|3`.
 - **Compatibility.** The controller advertises a `parallel_phases` feature; the client refuses the new options against a controller without it, as it does for other features. Command contracts and help are extended in the one contracts file.
 
-Commands that act on the run (`request-pause`, `cancel-pause`, `continue`, `exit`, `settings`, `merge`) are unchanged.
+`kiln model` already takes `--phase` and keeps it. Every other command acts on the run and takes no phase: `request-pause`, `cancel-pause`, `continue`, `exit`, `cancel-exit`, `merge`, `reset`, `start-build`, `feedback`, `check-for-new-phases`, `continue-with-phases`, `account` and `command-status`.
 
 ## Data Models
 
@@ -301,7 +301,7 @@ Each line is added to the earlier section, as `Superseded in part by:`, in the c
   - §The Done Check (a parallel phase's Closed and Pushed rows).
   - §Worktree and Branch Setup (Kiln makes and removes a parallel phase's worktrees and branch, and fast-forwards the PRD's worktree).
   - §Interfaces, HTTP API and Snapshot, and §Kiln's State on Disk (the fields above).
-- Replaces in part: `docs/changes/kiln-multi-repo-delivery/technical-design.md`, §The Workspace and §Sessions (a parallel phase's workspace, where its session starts and may write), §Adding a Repository, In the engine (the phase's own worktree of an added repository) and §The Done Check (Committed and Pushed for a parallel phase; Stayed in the workspace over two workspaces).
+- Replaces in part: `docs/changes/kiln-multi-repo-delivery/technical-design.md`, §The Workspace and §Sessions (a parallel phase's workspace, where its session starts and may write), §Adding a Repository, In the engine (the phase's own worktree of an added repository) and §The Done Check (Committed and Pushed for a parallel phase).
 - Replaces in part: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Thresholds (with In parallel chosen, the figure read at a launch and on the card) and §The Accounts Card (tags, order, the first entry's line, the line beneath the limits).
 - Replaces in part: `docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md`, §Forecast, dispatch and recovery (the threshold each choice is read against; a forecast is made before a parallel phase starts and can hold it back).
 - Replaces in part: `docs/changes/kiln-build-preflight/kiln-build-preflight-technical-design.md`, §Phase Document Lines (with In parallel chosen, an Attended or Early merge line makes its phase run alone; the lines are no longer display only).
@@ -314,7 +314,7 @@ Each line is added to the earlier section, as `Superseded in part by:`, in the c
 
 ## Integration Points
 
-- **Git**, through the existing runner: `fetch`, `merge --ff-only`, `worktree add`, `worktree remove`, `branch -d`, `merge-base --is-ancestor`, `rev-list`. No force, no push, no commit. The test harness's list of forbidden git commands is narrowed to allow the removal of a parallel phase's worktree and branch and nothing else.
+- **Git**, through the existing runner: `fetch`, `merge --ff-only`, `worktree add`, `worktree remove`, `branch -d`, `merge-base --is-ancestor`, `rev-list`. No force, no push, no commit, and no merge but a fast-forward. The Git limits a start from the Folder missing page is tested against forbid any merge and any branch deletion while it starts, and say nothing of removing a worktree. They stand as they are; Open Question 8 asks whether a parallel phase's first fast-forward can fall inside such a Start.
 - **The Enso Method**, as published on 2026-12-15: the rule for which phases may be built at once, the landing steps, "Share nothing that runs", and the allowance for an orchestrator to assign the branch. Kiln names them in a prompt and reads the dependency lists; it changes no skill and writes nothing into a repository.
 - **Agents.** Claude Code and Cursor can take a hold; Codex can't, so it is a finishing phase under the run's Pause now. Codex and Cursor reopen a conversation only in its folder, which is why a phase's workspace outlives its session.
 
@@ -361,3 +361,5 @@ Each line is added to the earlier section, as `Superseded in part by:`, in the c
 4. **A continuation's preparation** is treated as work that isn't a phase and runs with nothing beside it. No criterion names it.
 5. **Reading `git fetch` as the start of Merge back** was left out because sessions fetch for other reasons; the step therefore starts at the rebase. Refinement should confirm against real session output that this isn't late enough to matter.
 6. **The final review screen** doesn't offer the choice (MODE-002), so a build whose requirements Kiln wrote starts One at a time.
+7. **A launch whose start is never seen** holds the journal until its process ends, as today. With several phases in progress it then also refuses every other phase's instructions and the run's Pause now for that long. Refinement should find how long such a launch can last in Kiln's run records, and decide whether that is acceptable or the journal must apply one instruction per phase. If per phase, the record's proof of the last applied instruction (`controlApplied`, one slot, read when a restart settles an open receipt) has to be kept per instruction.
+8. **Whether the first fast-forward can come during a Start.** If the Start a Folder missing page makes ends before the scheduler's first pass, no merge runs inside it and its limits hold untouched. If the first parallel phase's workspace is made inside it, those limits need the fast-forward named as an exception, as clearing a stale worktree record is.
