@@ -167,7 +167,7 @@ Kiln's home screen stopped.</pre>
 
 <section id="status">
 <h2>4. <code>kiln status</code> lists home screens</h2>
-<p>From any folder. The runs under it are listed as today. Covers AC-WHERE-03.</p>
+<p>From any folder. After a blank line, the result <code>kiln status</code> prints today follows, with the home screens added to it. Covers AC-WHERE-03.</p>
 <pre class="alone"><span class="dim">$</span> kiln status
 Home screens: 2
 
@@ -178,7 +178,14 @@ Home screens: 2
   ~/code/garden-planner        started Dec 13, 4:40 PM EST    http://127.0.0.1:4802/home
     nothing it started is working
 
-<span class="dim">Runs: 3 live, 2 working …</span></pre>
+<span class="dim">schema_version: 1
+ok: true
+observed_at: 2026-12-15 10:20:41.000 UTC-05:00
+collection_started_at: 2026-12-15 10:20:40.000 UTC-05:00
+inventory_complete: true
+counts:   live_controllers: 3
+  working: 2
+…</span></pre>
 </section>
 </main>
 </body>

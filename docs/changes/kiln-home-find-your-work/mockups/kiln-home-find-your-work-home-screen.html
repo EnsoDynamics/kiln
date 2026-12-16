@@ -344,7 +344,7 @@ class Component extends DCLogic {
     ];
   }
 
-  // Finished lines, one row each (AC-FINISHED-01), with Kiln's words for a pull request, a merge or a commit.
+  // Finished lines, one row each (AC-FINISHED-01), with Kiln's words for a pull request, a merge or a commit, and for a plan cancelled whole.
   finished() {
     return [
       { title: 'Holiday Cutoff Banner', repo: 'storefront', merged: 'Merged into develop Dec 12, 2026', ref: 'Pull request #412', branch: 'develop', path: 'docs/changes/holiday-cutoff-banner/' },
@@ -352,7 +352,8 @@ class Component extends DCLogic {
       { title: 'Vendor Scorecards', repo: 'supplier-feeds', merged: 'Merged into develop Dec 4, 2026', ref: 'Pull request #51', branch: 'develop', path: 'docs/prds/vendor-scorecards/' },
       { title: 'Loyalty Points Ledger', repo: 'storefront', merged: 'On develop Nov 28, 2026', ref: 'No pull request recorded · commit c21e655a', branch: 'develop', path: 'docs/prds/loyalty-points-ledger/' },
       { title: 'Price Rounding Rules', repo: 'pricing-rules', merged: 'Merged into develop Nov 21, 2026', ref: 'No pull request · merge 361d5412', branch: 'develop', path: 'docs/changes/price-rounding-rules/' },
-      { title: 'Refund Approvals', repo: 'returns-portal', merged: 'Merged into develop Nov 13, 2026', ref: 'Pull request #140', branch: 'develop', path: 'docs/changes/refund-approvals/' }
+      { title: 'Refund Approvals', repo: 'returns-portal', merged: 'Merged into develop Nov 13, 2026', ref: 'Pull request #140', branch: 'develop', path: 'docs/changes/refund-approvals/' },
+      { title: 'Product Bundles', repo: 'storefront', merged: 'Cancellation on develop Nov 12, 2026', ref: 'No pull request recorded · commit 7e3b90a4', branch: 'develop', path: 'docs/changes/product-bundles/' }
     ].filter((f) => !this.state.single || f.repo === 'storefront');
   }
 

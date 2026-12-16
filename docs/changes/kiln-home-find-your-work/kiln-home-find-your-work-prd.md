@@ -54,6 +54,7 @@ A person can tell at any moment whether the list is complete. One line at the to
 
 - [ ] **AC-READING-02 — The progress line stays in view and leaves when reading is done.** It stays at the top of the window while the page scrolls. It leaves once every repository is read and no line says Checking next step…, and shows again whenever either is no longer true.
 - [ ] **AC-READING-03 — The page's separate reading lines go.** The list page no longer shows the line that names the repositories being read, or the line that says the requirements plan is being read: the progress line covers both. What the page says when the plan can't be read, or waits for billing, stays.
+  - Replaces in part: AC-PLAN-04 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (on the home screen's list page, the progress line stands in for the line saying the plan is being read; the rest remains).
 - [ ] **AC-READING-04 — A line being checked shows that something is happening.** A moving mark sits beside **Checking next step…**, on the line and on its Recently changed row. Neither it nor the progress line's mark moves for a person who has asked for reduced motion.
   - Replaces in part: AC-NEXT-08 in `docs/changes/kiln-home-next-step/kiln-home-next-step-prd.md` (a line being checked also shows a moving mark; the rest remains).
 
@@ -63,6 +64,7 @@ Someone who knows any part of what they are looking for gets to it without scrol
 
 - [ ] **AC-SEARCH-01 — Typing narrows the whole list at once.** Whenever anything is listed, or Kiln is still reading, a search field sits under the heading, in one repository and in a folder of repositories. As each letter is typed, the list shows only the lines whose title, repository, branch or documents folder contains the typed text, ignoring upper and lower case. Every group is searched, Finished and Set aside included. With a repository chosen in the row of filters, only that repository's lines are searched. Lines Kiln reads after the text was typed are narrowed the same way.
 - [ ] **AC-SEARCH-02 — The page says how many lines match.** While text is typed and something matches, one line under the filters gives the number of matching lines and the typed text, names the repository when one is chosen, and offers **Clear search**. A group with no match is not shown, and each group's heading counts only its matches; the repository filters and their counts stay as they are. Finished and Set aside open to show their matches, and go back to how the person left them when the search is cleared.
+  - Replaces in part: AC-GROUP-01, AC-DONE-01 and AC-ASIDE-01 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md` (while text is typed and something matches, each group's heading counts only its matches, a group with no match is not shown, and Finished and Set aside open to show their matches; the rest remains).
 - [ ] **AC-SEARCH-03 — A search nothing matches says what to do.** In place of the list, the page says nothing matches the typed text, says what was searched (the names, repositories, branches and folders of everything Kiln found, Finished and Set aside included, or of everything in the chosen repository), and offers **Clear search**.
 
 ### Put the work changed most recently on top
@@ -70,8 +72,10 @@ Someone who knows any part of what they are looking for gets to it without scrol
 The line someone was just working on sits near the top of the page, right under anything that needs them, with what would run and a button to run it.
 
 - [ ] **AC-RECENT-01 — The lines changed most recently are listed again near the top.** A list headed **Recently changed** sits directly under Needs you, or first when nothing needs the person, above every other group. It holds a small, fixed number of the lines whose Last changed is newest among those under Idle, Ready to start and Not ready yet, newest first; the mockup draws three. Each of them also stays in its own group below. The list is not shown while search text is typed. With a repository chosen in the row of filters, it is drawn from that repository's lines.
+  - Replaces in part: AC-GROUP-01 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md` and AC-HOME-13 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (the lines changed most recently are also listed under Recently changed, and each stays in its own group; the rest remains).
 - [ ] **AC-RECENT-02 — A row says what would run before it is opened.** Each row shows the line's title, its repository in a folder of repositories, its next step in the same words as the line itself, when it changed, the group it is in, and its branch.
 - [ ] **AC-RECENT-03 — A row has one button, the line's own.** The row carries the line's main button, **Open**, **Review and start** or **See what to fix**, and pressing it does what it does on the line; what **See what to fix** opens also shows under the row. A line with no such button has none on its row. A row has no **Set aside**, **Why is this here?** or **More**, and pressing a row never moves the page to its line.
+  - Replaces in part: AC-FIX-01 in `docs/changes/kiln-home-unrecognized-source-folders/kiln-home-unrecognized-source-folders-prd.md` (pressed on a Recently changed row, the panel shows under that row; the rest remains).
 
 ### Put each line's facts on the line
 
@@ -91,18 +95,19 @@ Which branch, which folder and how recently are what tell two similar lines apar
 A track with nothing filled says nothing, and on source material it was most of the line's height.
 
 - [ ] **AC-TRACK-01 — Source material carries no track.** A line under Ready to start or Not ready yet, and such a line once set aside, has no track. It keeps its next step, as in **Next session runs** `prd-writing-standards`. On these lines the **Why is this here?** panel opens under the next step. Every other line outside Finished keeps its track.
-  - Replaces in part: AC-PATH-01 in `docs/changes/kiln-home-next-step/kiln-home-next-step-prd.md` (a Set aside line carries a track only when its line had one, so source material carries none, set aside or not; the rest remains).
+  - Replaces in part: AC-PATH-01 and AC-PATH-08 in `docs/changes/kiln-home-next-step/kiln-home-next-step-prd.md` (source material under Ready to start or Not ready yet, set aside or not, carries no track, so it shows no Source material mark or tip; the rest remains).
   - Replaces in part: AC-WHY-02 in `docs/changes/kiln-home-why-is-this-here/kiln-home-why-is-this-here-prd.md` (on a line with no track the panel opens under its next step; the rest remains).
 
 ### Keep finished work to one row
 
 Finished work is most of what Kiln finds in a busy folder, so opened it reads as a short list.
 
-- [ ] **AC-FINISHED-01 — A Finished line is one row.** It shows its title, its repository in a folder of repositories, where and when its build reached the shared branch, and its link to the pull request, merge or commit, all as today. Its summary and how it was built no longer show.
+- [ ] **AC-FINISHED-01 — A Finished line is one row.** It shows its title, its repository in a folder of repositories, where and when its build reached the shared branch, and its link to the pull request, merge or commit, all as today. A plan cancelled in full before any phase was built says so in that place, as in "Cancellation on develop Nov 12, 2026", and links the pull request, merge or commit that carried the cancellation, as today. Like every Finished line, it gives no count of phases built or cancelled. Its summary and how it was built no longer show.
   - Replaces in part: AC-FIN-01 in `docs/changes/kiln-home-next-step/kiln-home-next-step-prd.md` (no summary, More or Less, or how it was built; the rest remains).
   - Replaces in part: AC-DONE-01 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md` (no count of phases, More or Less; the rest remains).
   - Replaces in part: AC-LINE-01 in `docs/changes/kiln-home-next-step/kiln-home-next-step-prd.md` (a Finished line shows no summary, so no More; the rest remains).
   - Replaces in part: AC-TRACK-05 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md` (a Finished line shows no summary; the rest remains).
+  - Replaces in part: AC-READ-01 in `docs/changes/kiln-home-next-step/kiln-home-next-step-prd.md` (a Finished line no longer says how many phases were built or cancelled, as in "11 phases built, 1 cancelled" or "0 phases built, 2 cancelled"; the rest remains).
   - Added in refinement.
 
 ### Shorten the top of the page
@@ -118,6 +123,7 @@ The list starts sooner. What the top of the page said in a paragraph, the list a
 Someone with many terminals open can find the one a home screen runs in, and can see from any of them which home screens are running and what each is doing.
 
 - [ ] **AC-WHERE-01 — The home page says where it runs from.** The header of the home screen's own pages shows, beside **Exit Kiln**, the path of the repository or folder the home screen is for, with the person's home folder shortened to `~`, and when this home screen started.
+  - Replaces in part: AC-LOOK-05 in `docs/prds/kiln-v1/kiln-v1-prd.md` (the home screen's header also shows where it runs from and when it started; the rest remains).
 - [ ] **AC-WHERE-02 — The home screen names its terminal tab.** While a home screen runs in a terminal, it sets that terminal's title to name, in this order, Kiln, the repository or folder it is for, and how many runs a Ctrl+C there would interrupt (AC-STOP-01), kept current as that number changes, so a title the terminal cuts short still starts with Kiln and as much of that name as fits. With none, the title gives no number. When the home screen ends, by any exit or by handing over to a newer Kiln, the tab no longer shows the title it set. When its output is not a terminal, it writes no title. A run started with `kiln run` in its own terminal is not named.
 - [ ] **AC-WHERE-03 — `kiln status` lists home screens.** With no PRD named, from any folder, `kiln status` also lists every home screen the current user has running: the path of the repository or folder it is for, its address, when it started, and each run a Ctrl+C there would interrupt, named as AC-STOP-01's list names it. A home screen with none says nothing it started is working. The text and `--json` forms carry the same facts. A home screen started by a Kiln from before this change is listed with what Kiln can tell of it, and the rest is given as unknown.
   - Replaces in part: AC-SEE-01 in `docs/prds/kiln-bot-control/kiln-bot-control-prd.md` (`kiln status` also lists home screens; the rest remains).
@@ -127,6 +133,8 @@ Someone with many terminals open can find the one a home screen runs in, and can
 A stray Ctrl+C in the wrong terminal no longer ends hours of work. Stopping on purpose takes one more key press.
 
 - [ ] **AC-STOP-01 — Ctrl+C in a home screen's terminal asks first while it would interrupt a run.** A Ctrl+C there **interrupts** the runs the exit page lists (AC-EXIT-02 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md`): those the home screen started that are working, and those whose state can't be read. The others it started end with it, unlisted, as on exit (AC-EXIT-03 there). What Ctrl+C does is in the table. Once Kiln asks, a second Ctrl+C counts for a fixed number of seconds (10 in the mockup) while it would interrupt the same runs; any other press is a first press again.
+  - Replaces in part: AC-KEEP-01 and AC-KEEP-02 in `docs/prds/kiln-v1/kiln-v1-prd.md` (in a home screen's terminal, a first Ctrl+C that would interrupt a run stops nothing and asks; a second within the time stops as before; the rest remains).
+  - Replaces in part: AC-AUTO-03 in `docs/changes/kiln-usage-limit-recovery/kiln-usage-limit-recovery-prd.md` (in a home screen's terminal, a first Ctrl+C during a wait asks instead of ending it; the rest remains).
 
   | When Ctrl+C is pressed | What happens |
   |---|---|

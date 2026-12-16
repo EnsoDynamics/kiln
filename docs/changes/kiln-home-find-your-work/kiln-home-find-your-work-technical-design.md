@@ -10,7 +10,7 @@ The home screen stays one Kiln process with no engine, serving one list to its p
 - **The scan decides which lines have a track.** Source material leaves the scan with no track, so the page and the list command agree without either deciding (§The List Page, Lines).
 - **One list says what Ctrl+C would interrupt.** The exit page's `exit.stops` is also the Ctrl+C question's list, the number in the terminal tab's title and what `kiln status` prints for a home screen. Nothing derives it a second way (§Ctrl+C).
 - **A home screen describes itself.** The list carries where the home screen runs from and when it started. `kiln status` finds each running home screen from its lock and asks it, as `kiln home` already does for one folder (§Where Kiln Is Running).
-- **The terminal tab's title is saved, set and put back** with the terminal's own title stack, and only when the home's output is a terminal (§Where Kiln Is Running, The tab's title).
+- **The terminal tab's title is saved, set and put back,** by the terminal's own title stack where it keeps one and by an empty title where it doesn't, and only when the home's output is a terminal (§Where Kiln Is Running, The tab's title).
 
 No new service, storage, dependency or saved file. Nothing here writes into a repository or changes an Enso Method skill.
 
@@ -42,7 +42,8 @@ No new service, storage, dependency or saved file. Nothing here writes into a re
 | How long a press waits for that read | 3 seconds, one named constant. Past it the home asks, as when the read fails | A repository's read has no limit of its own and waits behind one already running, and a Ctrl+C that shows nothing gets pressed again. It is longer than the 2 seconds a run has to answer, so a slow run is still read as one whose state can't be read |
 | How long the second press counts (RULE-001, seconds) | 10 seconds from the question being printed, one named constant | Long enough to read a list of a few runs and press again; short enough that a stray press later is a first press |
 | The terminal's wording (UI-005, rest) | The terminal mockup's words | They say what would stop and that nothing has, which the owner asked for: "what it's stopping and what it's not" |
-| How the tab's title is put back | Push the terminal's title before the first set; at the end set an empty title, then pop | A terminal with a title stack shows its earlier title again. One without takes the empty title and shows its own. Either way the tab no longer shows Kiln's (AC-WHERE-02) |
+| How the tab's title is put back | Push the terminal's title before the first set; at the end set an empty title, then pop | A terminal with a title stack shows its earlier title again. One without ignores the pop and falls back to its own title on the empty one. Either way the tab no longer shows Kiln's (AC-WHERE-02). The empty title goes first because, sent after the pop, it would wipe the title the pop restored |
+| When the tab's title is set and put back | Set in the step that starts listening for Ctrl+C and stop signals, once start-up is complete; put back in the home's ending, right after it releases its lock, and nowhere else | Every ending the home sees passes that point, so the title is put back exactly once, through the home's own output. A handler on the process's exit would not run when a default signal ends the process, would write around the home's own output, and could pop a second time, taking the terminal's earlier title off its stack |
 | How `kiln status` learns of home screens | Each live lock under the state root's `home/` folder, then that home's own list, asked with its token | Only a home knows which runs it started. Its lock and token are where `kiln home` already finds it, and they belong to the current user |
 | Where the home's path and start time come from | The home's list (`runsFrom`), set once when the home takes its place | The page can't know the person's home folder, and `kiln status` asks the same list, so one field serves both |
 
@@ -70,7 +71,7 @@ The bar fills by repositories read plus lines checked, over repositories plus re
 - More shows only where the measured summary is cut at the end of its first line, measured again when the width or the words change. It opens the summary and nothing else.
 - Last changed is drawn stronger while it is under 24 hours before the page's clock, which already ticks each second.
 - The scan builds no track for source material, set aside or not. The Why is this here? panel already follows the next step and the track, so with no track it sits under the next step.
-- A Finished line is one row: title, repository in a folder, where and when it landed, its link. Its `finished` record is unchanged; the page stops drawing the summary and how it was built.
+- A Finished line is one row: title, repository in a folder, where and when it landed, its link. For a plan cancelled whole, that is its cancellation's landing, as `landedWords` and `landingReference` already give it (AC-FINISHED-01). Its `finished` record is unchanged; the page stops drawing the summary and how it was built.
 
 **Top of the page (AC-TOP-01, AC-TOP-02).** The paragraph under the heading is drawn only on the page that found nothing. In a folder, once `scope.scanning` is empty and `scope.nothingFound` has names, one line after the filters counts them; Show and Hide are page state.
 
@@ -85,9 +86,13 @@ Replaces in part: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-t
 **The tab's title (AC-WHERE-02).** Written only when the home's output is a terminal, each as one write so a run's relayed lines can't split it:
 
 - **Text:** `Kiln · <name>`, and ` · <n> working` when `exit.stops` holds `n` runs. `<name>` is the scope's name with control characters removed, so a folder's name can't carry an escape sequence.
-- **Set:** once the home has taken its place, after saving the terminal's title. A `kiln` that finds a home already running, or fails before taking its place, writes nothing. A start that fails after the title is set puts it back before the process ends.
-- **Kept current:** after each list the home builds, when the text differs from the last one written.
-- **Put back:** at the one point every ending of the home reaches, where it releases its lock: Ctrl+C, a stop signal, Exit Kiln from the page or the command line, and a hand-over to a newer Kiln. An end the process never sees, such as a hard kill, leaves the title as it leaves the lock.
+- **Set:** once start-up is complete, after the address line and the browser opening, in the same synchronous step that starts listening for Ctrl+C and stop signals, after saving the terminal's title. Nothing that can end the home lies between the two, so a home that sets the title always reaches the point that puts it back. A `kiln` that finds a home already running, or that is interrupted or fails during start-up, writes nothing: a Ctrl+C then ends the process by Node's default before any title is written.
+- **Kept current:** after each list the home builds once the title is set, when the text differs from the last one written. Lists built before then write no title.
+- **Put back:** right after the home releases its lock, before its last line, a point every ending reaches: Ctrl+C, a stop signal (closing the terminal included), Exit Kiln from the page or the command line, and a hand-over to a newer Kiln. It goes through the home's own output, like the rest of what the home prints. When the terminal has closed, the write fails as the home's last line already does, after the lock is released and with no one to see it; writing on that signal also puts the title back when the signal is sent with the terminal still open. An end that skips this point, such as a hard kill or an uncaught error, leaves the title as it leaves the lock: a later `kiln` replaces the stale lock, and the terminal's next title replaces the title.
+- **What the tab shows then.** A terminal with a title stack shows its earlier title when the pop arrives; one without ignores the pop and falls back to its own title on the empty one, never a blank. A shell that sets the title at each prompt replaces it at the next prompt anyway.
+  - iTerm2 keeps the stack: the pop restores the earlier title, or resets the tab to the profile's name where none had been set (its source: `VT100Terminal.m`, `iTermSessionNameController.m`, `PTYSession.m`).
+  - The integrated terminals of VS Code and Cursor (xterm.js) ignore push and pop, because the host never turns them on. Their tab is titled by its process unless the person adds `${sequence}` to `terminal.integrated.tabs.title`, so Kiln's title shows there only then, and the empty title falls back to the process name (xterm.js `InputHandler.ts`; VS Code's `xtermTerminal.ts`, `terminalConfiguration.ts`, `terminalInstance.ts`; checked in VS Code 1.145.1 and Cursor 3.22.7). This is the terminal set not to take a program's title that the PRD's Design to Build already allows for.
+  - Terminal.app publishes no source. An empty title is the documented way to clear a program's title there, so the design builds on its ending on its own title whether or not it keeps the stack (PLAT-002).
 
 **`kiln status` (AC-WHERE-03).** With no PRD named, the inventory also reads each folder under the state root's `home/` whose lock names a live process, checked by process id and start time as today, and asks that home for its list with the token beside the lock. The homes are asked all at once, alongside the runs' probes and not after them, within the inventory's own deadline.
 
@@ -97,13 +102,15 @@ Replaces in part: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-t
 | Is from before this change | Address, its name, its runs where its list has `exit`, and its process's start time on macOS and Linux; the path is unknown, and so is the start time on Windows |
 | Doesn't answer | Address and process id; the rest unknown, with the reason, and the inventory is incomplete as for a run that doesn't answer |
 
-The text form opens with the home screens, in the terminal mockup's layout, before the runs it prints today; `--json` carries the same facts as `home_screens`.
+The text form opens with a lead, as `kiln status <PRD-path>` does: `Home screens: N`, then one block per home screen in the terminal mockup's layout. A block's first line is the path with the home folder as `~`, `started` and the time in the words Kiln's already-running line uses (`Dec 15, 9:12 AM EST`), and the address. One line follows per run a Ctrl+C there would interrupt (`working`, its title, what it is doing), or "nothing it started is working". A fact Kiln can't tell reads `unknown`; a home screen that doesn't answer shows its address, process id and the reason. With none running, the lead is `Home screens: none`. The lead goes out the way the targeted status's does, so it prints only in text mode and is dropped when the result can't be written. A blank line follows it, then the key/value dump `kiln status` prints today.
+
+Text and JSON share one result object (`docs/prds/kiln-bot-control/kiln-bot-control-technical-design.md`, §Common result and errors), so the home screens join it as `home_screens` (§Interfaces) and the text dump lists them too. Every existing key, `runs` and `counts` included, stays byte-for-byte as today in both forms; the text form gains only the lead and the `home_screens:` key. The text form is not a machine contract: the docs send bots to `--json`.
 
 Replaces in part: `docs/prds/kiln-bot-control/kiln-bot-control-technical-design.md`, §Outstanding-work inventory (the inventory also lists running home screens).
 
 ## Ctrl+C
 
-The home asks only when all three hold: the signal is an interrupt, the home's output is a terminal, and the platform is not Windows. Otherwise it stops at once, as today (AC-STOP-02).
+The home asks only when all three hold: the signal is an interrupt, the home's output is a terminal, and the platform is not Windows. Otherwise it stops at once, as today (AC-STOP-02, PLAT-001).
 
 | Press | The home |
 |---|---|
@@ -132,12 +139,12 @@ runsFrom:
 
 **`kiln home list`:** a line outside Finished with no track gives `track: null`. Nothing else changes.
 
-**`kiln status --json`,** beside `runs`:
+**`kiln status`'s result** with no PRD named gains `home_screens`, after `runs` and before `errors`, in both forms:
 
 ```
 home_screens: [
   name: string | null            the repository's or folder's name
-  path: string | null            its absolute path; the text form shortens the home folder to "~"
+  path: string | null            its absolute path; the lead shortens the home folder to "~"
   address: string                http://127.0.0.1:<port>/home
   pid: number
   started_at: string | null      ISO 8601 instant, UTC
@@ -151,7 +158,7 @@ home_screens: [
 ]
 ```
 
-`null` means unknown, never empty: a home with nothing working gives `interrupts: []`. Home screens are ordered by path, then address.
+`null` means unknown, never empty: a home with nothing working gives `interrupts: []`. Home screens are ordered by path, then address; one whose path is unknown comes after the known ones, by address. `counts` is unchanged. `home_screens` is an added optional field within `schema_version` "1", which Bot Control's readers already accept, so the version stays.
 
 **The terminal,** on the home's output and only when it is a terminal: save the title (`CSI 22 ; 0 t`), set it (`OSC 0`), and at the end set it empty, then restore (`CSI 23 ; 0 t`).
 
@@ -160,14 +167,17 @@ home_screens: [
 - **The scan and the command:** in disposable repositories, a brief, an intake record, a planned PRD, each of them set aside, and a folder Kiln can't start from have no track, and `kiln home list` gives `null` for each with every other field as before. The existing tests that expect a source line's track change with AC-TRACK-01.
 - **The page's rules:** the functions for the shown lines, Recently changed and the reading record are tested alone, fed successive lists: repositories landing one by one, lines settling, a line checking again after the progress line left, text typed before a repository is read, a chosen repository, and no match.
 - **The real page:** in the headless browser the screen tests already use, against a real home: the progress line stays in view while scrolling and leaves when reading ends; More shows only on a summary that is cut, at a narrow and a wide window; a Recently changed button opens what the line's does; the folds return to how they were left when search is cleared; the header's path and time; each mockup state side by side.
-- **The terminal:** a real home process whose output is a pseudo-terminal, with a scripted session held working as the exit tests hold one. The test opens it with the system's `script` program, so no library is added, and types Ctrl+C into it, which proves the press reaches the home and not the runs it started. The title's sequences at start, at each change of the number and at each ending; none with piped output. A first press that stops nothing and prints the list, a second that stops with Ctrl+C's exit code, a press after the window, a press after the runs changed, a press with nothing working, and an interrupt with piped output.
-- **`kiln status`:** two real home screens for different folders, in text and `--json`, from a third folder; and a stand-in answering the list as a Kiln before this change gives it, for the unknowns.
-- Not proved: anything on Windows (PLAT-001), and what a given terminal program draws once it has been sent the sequences (§Open Questions).
+- **The terminal:** a real home process whose output is a pseudo-terminal, with a scripted session held working as the exit tests hold one. The test starts the home under the system's `script` program, so no library is added, and types Ctrl+C (`\x03`) into script's input, which proves the press reaches the home and not the runs it started. It types only after the home's first output has arrived: a byte typed earlier arrives before the session has a process in the foreground, and no interrupt is sent (seen on macOS). It keeps script's input open between the two presses: closing it sends the home end-of-input, which doesn't end it, and script waits for the home. What it checks: the title's sequences once start-up is complete, at each change of the number and at each ending; none with piped output. A first press that stops nothing and prints the list, a second that stops with Ctrl+C's exit code, a press after the window, a press after the runs changed, a press with nothing working, and an interrupt with piped output.
+  - **On Linux** (util-linux 2.35 or later; `ubuntu-latest`, Ubuntu 24.04, carries 2.39.3): `script -q -e -E never -c '<command>' /dev/null`, run with `SHELL=/bin/sh`. `-c` takes one string the shell runs, so the command's arguments are shell-quoted; `-e` makes script exit with the command's code, where it otherwise exits 0 whatever the command returns; `-E never` keeps the typed ^C out of the output. The test's input pipe goes to script as it is. By util-linux's source, script opens the pseudo-terminal with the default settings, Ctrl+C as the interrupt, and makes it the command's controlling terminal. Untried (PLAT-003).
+  - **On macOS:** `/bin/sh -c 'cat | script -q /dev/null "$@"' sh <command> <arguments…>`. BSD script refuses a socket as its input, and Node's piped input is one, so `cat` puts a real pipe between them. Tried: the command sees a terminal, gets the interrupt, and script passes its exit code on (130).
+  - **If PLAT-003 is wrong,** the terminal tests are gated to macOS one by one, as the tmux tests are (`src/engine/cursor-build.integration.test.ts`). That is the fallback, not the plan: CI's `macos-integration` job runs only for a `main` candidate, so a macOS-only test never runs on a pull request. The build first runs `node scripts/exploration/pty-ctrl-c-under-script.mjs` on the Ubuntu runner, as a CI step, which settles PLAT-003 (it passes on macOS).
+- **`kiln status`:** two real home screens for different folders, in text and `--json`, from a third folder; and a stand-in answering the list as a Kiln before this change gives it, for the unknowns. With none running, the lead is `Home screens: none`; with or without, every key the result had before reads as it did.
+- Not proved: anything on Windows, where the question is not built and the title and `kiln status` run the same code untested (PLAT-001); and what Terminal.app draws once the home ends (PLAT-002). What iTerm2 and the VS Code and Cursor terminals draw is settled from their source (§Where Kiln Is Running, The tab's title).
 
 ## Delivery
 
 - **Before the build:** nothing from a person. The tests use scripted sessions and make no paid calls.
-- **In the build:** the README, `docs/kiln-command-line-and-bot-control.md` and the changelog's Unreleased entries with a highlight (AC-GUIDE-01), and the `Superseded in part by:` lines under each earlier criterion and design section named above, in the same commits as the code.
+- **In the build:** the README, `docs/kiln-command-line-and-bot-control.md` and the changelog's Unreleased entries with a highlight (AC-GUIDE-01), and the `Superseded in part by:` lines under each earlier criterion the PRD's `Replaces in part:` lines name and each earlier design section named above, in the same commits as the code.
 - **After the build:** once the PRD's audits have closed, its pull request merges. It adds functionality, so the release that carries it is a minor one.
 
 ## Criteria Coverage
@@ -186,6 +196,4 @@ home_screens: [
 
 ## Open Questions
 
-- **What terminals draw after the home ends.** Published support tables for the title stack disagree: one lists Alacritty as taking it, xterm.js only where the program hosting it turns it on, WezTerm and Windows Terminal as ignoring it, and does not list Terminal.app. None says what a terminal shows for an empty title. The design does not depend on which terminals take the stack: one that does shows its earlier title, and one that doesn't is left with the empty title. What has to be seen on screen, on the terminals Kiln is validated with, is that after the home ends the tab shows neither Kiln's title nor a blank one. Refinement confirms it there, or records it as a technical assumption.
-- **The pseudo-terminal on Linux.** On macOS, `script -q /dev/null <command>` gives the command a terminal, turns a typed Ctrl+C into its interrupt and passes its exit code on (tried). Linux's `script` takes the command differently and is untried on the Ubuntu runners the integration tests use by default. If it can't be made to behave there, the terminal tests run on macOS only, as the tests that need tmux already do.
-- **PLAT-001** stays open: on Windows the question is not built, and the title and `kiln status` run the same code there untested.
+None.

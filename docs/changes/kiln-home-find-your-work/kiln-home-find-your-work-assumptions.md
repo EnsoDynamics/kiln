@@ -19,7 +19,7 @@
      when assumptions are validated and moved. NEVER close gaps. -->
 
 **Last Updated**: 2026-12-15
-**Status**: No business assumption open - one technical assumption open
+**Status**: No business assumption open - three technical assumptions open
 
 **Document Purpose**: This document lists the assumptions we're making to proceed with Kiln Home Find Your Work. We're not waiting for answers—we're proceeding with these assumptions and need stakeholders to validate or correct any that are wrong. Every numbered entry before the Technical Assumptions section is a business assumption.
 
@@ -46,6 +46,42 @@
 - [ ] Wrong — the fact is: _______________
 
 **Confidence**: 80% | **Impact**: 🟢 LOW
+
+---
+
+### PLAT-002. In Terminal.app, does the tab go back to its own title when the home screen ends?
+
+**Assumption**: **Yes.** After the home screen sends its **empty title and then the pop** (Technical Design §Where Kiln Is Running, The tab's title), a Terminal.app tab shows its **own title again**, the process name and folder, never Kiln's and never a blank. Whether it keeps a title stack doesn't change that.
+
+**Evidence**: An empty title is the documented way to clear a program's title in Terminal.app (brianreiter.org, 2020; Claude Code issues #85776 and #27197). Whether it honours push and pop is unknown; with the empty title sent first, it ends on its own title either way. iTerm2 and the VS Code and Cursor terminals are settled from their source; Terminal.app has none published.
+
+**Blocked by**: no source to read, and no agent session can open a visible Terminal.app tab and look at it; a person must.
+
+**Would settle it**: in a Terminal.app tab, run `printf '\e[22;0t\e]0;Kiln · test\a'; sleep 3; printf '\e]0;\a\e[23;0t'` and look at the tab after the three seconds (about 30 seconds).
+
+**Confirm or Correct**:
+- [ ] Correct as stated
+- [ ] Wrong — the fact is: _______________
+
+**Confidence**: 85% | **Impact**: 🟢 LOW
+
+---
+
+### PLAT-003. On the Ubuntu runners, does `script` turn a typed Ctrl+C into the home screen's interrupt and pass its exit code on?
+
+**Assumption**: **Yes.** Under `script -q -e -E never -c '<command>' /dev/null` with `SHELL=/bin/sh`, the home screen's output is a terminal, a Ctrl+C typed into script's input reaches it as an interrupt, and script exits with the home screen's exit code, so the terminal tests (Technical Design §Verification, The terminal) run on Linux in every pull request's CI.
+
+**Evidence**: util-linux's source, at 2.39.3, the version `ubuntu-latest` (Ubuntu 24.04) carries: when its input is not a terminal, script opens a pseudo-terminal with the default settings, where Ctrl+C is the interrupt, and makes it the command's controlling terminal in a session of its own (`lib/pty-session.c`); it passes the command's exit code on only with `-e` (`term-utils/script.c`). The same test, with macOS's own form of the command, passes on macOS: the command sees a terminal, gets the interrupt and exits 130.
+
+**Blocked by**: no Linux host, and no running Docker, was reachable in the design refinement session.
+
+**Would settle it**: run `node scripts/exploration/pty-ctrl-c-under-script.mjs` on an Ubuntu host or as a CI step on the Ubuntu runner, and check it prints `isTTY=true`, the title, `got SIGINT` and exit code 130 (a minute).
+
+**Confirm or Correct**:
+- [ ] Correct as stated
+- [ ] Wrong — the fact is: _______________
+
+**Confidence**: 85% | **Impact**: 🟢 LOW
 
 ---
 
