@@ -46,7 +46,8 @@ Terms used below:
 
 A person chooses one at a time or in parallel, and two or three. That is all the setup.
 
-- [ ] **AC-MODE-01 — The settings for a PRD offer One at a time or In parallel.** How Kiln will deliver it has a choice labelled **Phases run**, with **One at a time** and **In parallel**, on Documents found below its worktree and branch fields, and on a requirements run's final review beside **Start the build**, so a build whose requirements Kiln wrote can run in parallel from its first phase (mockup 1, MODE-002). Every PRD has One at a time until the person chooses otherwise, and the choice belongs to that PRD alone. In parallel is offered for every plan, whenever it was split, and nothing on the screen differs for a plan split before the Enso Method's dependency rules of 2026-12-15. With One at a time chosen, Kiln runs the PRD exactly as it does today, apart from phases started under In parallel that still hold a place (AC-MODE-04).
+- [ ] **AC-MODE-01 — The settings for a PRD offer One at a time or In parallel.** How Kiln will deliver it has a choice labelled **Phases run**, with **One at a time** and **In parallel**, on Documents found below its worktree and branch fields, and on a requirements run's final review beside **Start the build**, so a build whose requirements Kiln wrote can run in parallel from its first phase (mockup 1, MODE-002). Every PRD has One at a time until the person chooses otherwise, and the choice belongs to that PRD alone. In parallel is offered for every plan, whenever it was split, and nothing on the screen differs for a plan split before the Enso Method's dependency rules of 2026-12-15. With One at a time chosen, Kiln runs the PRD exactly as it does today until a parallel phase has started. From then until the run ends, a phase started under In parallel that still holds a place carries on as it started (AC-MODE-04), and Kiln keeps reading the plan from the PRD's feature branch and bringing the PRD's worktree up to it before each phase starts.
+  - Added in refinement: after a parallel phase has started, the plan still read from the PRD's feature branch and the PRD's worktree brought up to it, until the run ends.
   - Replaces in part: AC-FINAL-02 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (the final review also shows the Phases run choice, the number and the estimate beside Start the build; the rest remains).
 
 - [ ] **AC-MODE-02 — In parallel asks for one number: two or three.** Choosing In parallel shows **At most, at once** with **2** and **3**, and 2 chosen first (mockups 2 and 3). No other number can be chosen.
@@ -169,6 +170,7 @@ One phase stopping shouldn't waste the others' work or hold up work that doesn't
   - Added in refinement: a pending billing approval as a stop of the whole run.
   - Replaces in part: AC-STOP-01 in `docs/prds/kiln-v1/kiln-v1-prd.md` and AC-AUTO-01 in `docs/changes/kiln-usage-limit-recovery/kiln-usage-limit-recovery-prd.md` (with In parallel chosen, what the other phases do when one stops or waits; one at a time is unchanged).
   - Replaces in part: AC-STOP-08 in `docs/prds/kiln-v1/kiln-v1-prd.md` (with In parallel chosen, a stop holds only the phases that wait for the stopped phase; the rest remains).
+  - Replaces in part: AC-SETUP-05 in `docs/changes/kiln-missing-worktree-recovery/kiln-missing-worktree-recovery-prd.md` (in a parallel run, Start judges and resumes every phase holding a place; the rest remains).
 
 - [ ] **AC-STOP-02 — Each pause control acts on the run or on one phase.** In a parallel run, the controls act as the table says. Work that isn't a phase, such as an audit, keeps today's pause controls.
 
@@ -189,6 +191,7 @@ One phase stopping shouldn't waste the others' work or hold up work that doesn't
 
 - [ ] **AC-STOP-03 — Only a pause of the run holds the other phases.** In a parallel run, a phase paused on its own, or taken over in a terminal, holds up only the phases that wait for it (STOP-002). While another phase is running or can start, its pausing panel says the others carry on in place of the line about closing the lid; if none is, the panel is today's. The run's Pause now holds the run as today's pause holds one activity (AC-TAKE-01), until the person hands back any phase holding a place, however it came to rest, or cancels the pause (STOP-002).
   - Replaces in part: AC-TAKE-01 in `docs/changes/kiln-live-session-control/kiln-live-session-control-prd.md`, and AC-PAUSE-02 and AC-PAUSE-03 in `docs/changes/kiln-pause-now/kiln-pause-now-prd.md` (in a parallel run, what a pause of one phase holds, its panel's line, and what ends the run's hold; the rest remains).
+  - Replaces in part: AC-SAFE-03 in `docs/changes/kiln-missing-worktree-recovery/kiln-missing-worktree-recovery-prd.md` (in a parallel run, Start from the existing feature branch ends the run's Pause now and hands back the phases it paused; a phase paused or taken over on its own stays paused; the rest remains).
 
 ### Hand over to a fallback earlier when phases run in parallel
 
