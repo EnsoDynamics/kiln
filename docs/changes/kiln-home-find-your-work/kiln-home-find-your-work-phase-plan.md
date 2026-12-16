@@ -1,0 +1,28 @@
+# Kiln Home Find Your Work — implementation phase plan
+
+**Parent PRD:** [Kiln Home Find Your Work](kiln-home-find-your-work-prd.md)
+**Technical design:** [Kiln Home Find Your Work technical design](kiln-home-find-your-work-technical-design.md)
+
+## Sizing decision
+
+Two phases, executed in order. The PRD holds 24 criteria across two capabilities that change different parts of Kiln and are drawn in different mockups: finding work on the home screen's list page, worked out in the browser from the list the home already sends, and finding and safely stopping the home screen's terminal, which changes the home process's signals and output and `kiln status`. Each fits one session; together they are two unrelated capabilities. The list page is not cut again: its 18 criteria rework the same page against one mockup, and any cut inside it would have two phases reworking the same screen. The guides ride with the second phase because they describe both phases' work as built. The Delivery section names no early merge, planned stop or hands-on work.
+
+## Execution order
+
+| Phase | What it does | Depends on |
+|---|---|---|
+| [1 find work on the list page](phase-1-find-work-on-the-list-page.md) | The home screen's list page gets a search field, a Recently changed list near the top and one progress line that stays until Kiln has finished reading; every unfinished line shows its branch, documents folder and last change without More, source material loses its empty track on the page and in the list command, a Finished line is one row, and the top of the page is shorter. | None |
+| [2 where Kiln is running, Ctrl+C and the guides](phase-2-where-kiln-is-running-ctrl-c-and-guides.md) | The home screen names its terminal tab and says in its header which folder it runs from and since when, `kiln status` lists every home screen running on the computer, and Ctrl+C in a home screen's terminal asks before it interrupts runs that are working; the README, the command-line guide and the changelog describe both phases as built. | 1 (the rebuilt list page, whose header gains where it runs from; the page and list command the guides describe) |
+
+## Acceptance-criterion ownership
+
+| Owning phase | Criteria |
+|---|---|
+| 1 | AC-READING-01, AC-READING-02, AC-READING-03, AC-READING-04; AC-SEARCH-01, AC-SEARCH-02, AC-SEARCH-03; AC-RECENT-01, AC-RECENT-02, AC-RECENT-03; AC-FACTS-01, AC-FACTS-02, AC-FACTS-03; AC-TRACK-01; AC-FINISHED-01; AC-TOP-01, AC-TOP-02; AC-CLI-01 |
+| 2 | AC-WHERE-01, AC-WHERE-02, AC-WHERE-03; AC-STOP-01, AC-STOP-02; AC-GUIDE-01 |
+
+Each phase adds the `Superseded in part by:` lines the PRD's `Replaces in part:` lines and the design's call for, for what that phase builds, in its own feature commit.
+
+## Before the build
+
+From the technical design's Delivery section: nothing from a person. The tests use scripted sessions and make no paid calls.
