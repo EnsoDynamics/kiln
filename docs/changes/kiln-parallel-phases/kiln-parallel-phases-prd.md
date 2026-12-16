@@ -334,7 +334,7 @@ Every phase, time, percentage, account and model in the mockups is invented, and
 - Keeping phases apart outside git: dev server ports, local databases, test records. The sessions follow the method's rule for work that runs beside another session, and Kiln adds nothing of its own (AC-TREE-03).
 - Running a test audit's batches of test fixes in parallel. The method's test audit doesn't say which batches can run together (AC-AUDIT-01).
 - Running an audit beside a phase or beside another audit.
-- A threshold the person sets for running in parallel. An account's threshold comes down 5 points for each other phase on it (AC-THRESH-01).
+- A threshold the person sets for running in parallel (AC-THRESH-01).
 - A default for every PRD. The choice is made for each PRD.
 - A limit across PRDs. Several PRDs can still run at once, and each PRD's number is its own (SCOPE-002).
 - The requirements stages. They run one at a time, as today.
