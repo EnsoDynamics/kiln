@@ -820,6 +820,12 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
   };
   const timer = setInterval(() => { void checkFingerprint().catch(() => undefined); void recheckPlans().catch(() => undefined); }, FINGERPRINT_MS);
   timer.unref();
+  const stopBackgroundWork = () => {
+    abort.abort();
+    clearTimeout(checksSettled);
+    pendingChecks.clear();
+    clearInterval(timer);
+  };
 
   const viewDirectory = options.viewDirectory ?? fileURLToPath(new URL("../../dist/view/", import.meta.url));
   const viewRoot = existsSync(viewDirectory) ? realpathSync.native(viewDirectory) : viewDirectory;
@@ -1020,8 +1026,7 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
       ...(keepsRunning.length ? { keepsRunning: keepsRunning.map(one => ({ title: one.title, ...(one.doing ? { doing: one.doing.text } : {}) })) } : {}) };
     exitNotice = notice; exitVia = via;
     for (const stream of streams) void stream.writeSSE({ event: "exited", data: JSON.stringify(notice) });
-    abort.abort(); clearTimeout(checksSettled); pendingChecks.clear();
-    clearInterval(timer);
+    stopBackgroundWork();
     await Promise.all([...children].map(child => stopChild(child, notice)));
     // The exit's answer and the pages' `exited` event go out before the server closes, as a run's own exit waits.
     setTimeout(() => finishHome(0), HOME_EXIT_DELAY_MS);
@@ -1048,8 +1053,7 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
    */
   function handOverHome(keepsRunning: string[]): void {
     for (const stream of streams) void stream.writeSSE({ event: "replaced", data: JSON.stringify({ by: handOver!.by }) });
-    abort.abort(); clearTimeout(checksSettled); pendingChecks.clear();
-    clearInterval(timer);
+    stopBackgroundWork();
     handedOver = keepsRunning;
     for (const child of children) {
       child.process.removeAllListeners("exit");
@@ -1093,8 +1097,7 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
   const stop = (signal: NodeJS.Signals) => {
     if (stopping) return;
     stopping = true;
-    abort.abort(); clearTimeout(checksSettled); pendingChecks.clear();
-    clearInterval(timer);
+    stopBackgroundWork();
     const waits = liveChildren().filter(child => child.process.pid !== undefined).map(child => new Promise<void>(ended => {
       child.process.once("exit", () => ended());
       child.process.kill(signal);
