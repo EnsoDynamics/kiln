@@ -63,7 +63,7 @@ it("opens See what to fix under its line, copies the command and prompt, keeps t
     expect(await page.evaluate<string>(`document.querySelector('${LINE} [data-kind]').textContent`)).toBe("In source-material/, 2 files, none named as a brief.");
     expect(await page.evaluate<string>(`document.querySelector('${LINE} [data-kind] .mono').textContent`)).toBe("source-material/");
     expect(await page.evaluate<string>(`getComputedStyle(document.querySelector('${LINE} [data-kind]')).color`)).toBe(AMBER);
-    expect(await page.evaluate<boolean>(`!document.querySelector('${LINE} [data-summary]') && !document.querySelector('${LINE} button.more')`)).toBe(true);
+    expect(await page.evaluate<boolean>(`!!document.querySelector('${LINE} [data-facts] [data-summary]') && !document.querySelector('${LINE} button.more')`)).toBe(true);
     expect(await page.evaluate<boolean>(`!document.querySelector('${LINE} [data-track]') && !document.querySelector('${LINE} [data-open]') && !document.querySelector('[data-fix-panel]')`)).toBe(true);
 
     // Pressed: the panel opens directly under the line, and the button reads Close and says it is open.

@@ -20,7 +20,7 @@ const text = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "").replace(
 const toCome = { delivery: { status: "to_come" }, test: { status: "to_come" } } as const;
 /** A line's track as the scan builds it, from the method's plan as Kiln reads it today. */
 const track = (change: Partial<TrackInput> = {}) => buildTrack({ stages: METHOD_STAGES, source: { done: true }, requirements: { finished: false, done: 0 }, build: { kind: "placeholder" }, audits: toCome, merge: "Merge into develop", ...change });
-const item = (title: string, change: Partial<HomeItem> = {}): HomeItem => ({ id: `acme-shop:${title}`, repository: "acme-shop", checkout: "/x/acme-shop", title, path: `docs/prds/${title}`, where: `docs/prds/${title}/`, group: "idle", track: track({ requirements: { finished: false, done: 2 } }), canSetAside: false, canPutBack: false, alsoChanges: [], ...change });
+const item = (title: string, change: Partial<HomeItem> = {}): HomeItem => ({ id: `acme-shop:${title}`, repository: "acme-shop", checkout: `/x/${change.repository ?? "acme-shop"}`, title, path: `docs/prds/${title}`, where: `docs/prds/${title}/`, group: "idle", track: track({ requirements: { finished: false, done: 2 } }), canSetAside: false, canPutBack: false, alsoChanges: [], ...change });
 const building = (closed: number, of: number, status: "next" | "running_now" | "waiting_for_usage" = "running_now") => track({ requirements: { finished: true }, build: { kind: "phases", leaves: phases(of, closed) }, next: { at: { phase: String(closed + 1) }, status } });
 /** A line with no track, as a Finished line and source material are given (Kiln Home Find Your Work AC-TRACK-01). */
 const untracked = (line: HomeItem): HomeItem => { const shown = { ...line }; delete shown.track; return shown; };
@@ -340,11 +340,11 @@ it("lists the lines changed most recently under Needs you, each row with its nex
 it("draws a Finished line as one row: title, repository in a folder, where and when it landed, and its link, with no summary or count of phases (Kiln Home Find Your Work AC-FINISHED-01)", () => {
   const landing = { subject: "cancellation" as const, kind: "commit" as const, commit: "7e3b90a4aa", url: "https://github.com/acme/shop/commit/7e3b90a4aa" };
   const finished = { build: "phased" as const, phases: 0, cancelled: 2, sharedBranch: "develop", landedAt: "2026-11-12T15:00:00Z", landing };
-  const row = render(FinishedLine, { props: { item: { ...item("Product bundles", { group: "finished", summary: "Bundles of products for the shop." }), finished }, folder: true } }).body;
+  const row = render(FinishedLine, { props: { item: { ...item("Product bundles", { group: "finished", summary: "Bundles of products for the shop." }), finished }, repository: "acme-shop" } }).body;
   expect(text(row)).toBe("Product bundles acme-shop Cancellation on develop Nov 12, 2026 No pull request recorded · commit 7e3b90a4");
   expect(row).toContain('href="https://github.com/acme/shop/commit/7e3b90a4aa"');
   expect(text(row)).not.toMatch(/phases|cancelled|Bundles of products|More/);
-  expect(text(render(FinishedLine, { props: { item: { ...item("Saved addresses", { group: "finished" }), finished: { build: "whole", phases: 0, sharedBranch: "develop" } }, folder: false } }).body)).toBe("Saved addresses On develop");
+  expect(text(render(FinishedLine, { props: { item: { ...item("Saved addresses", { group: "finished" }), finished: { build: "whole", phases: 0, sharedBranch: "develop" } } } }).body)).toBe("Saved addresses On develop");
 });
 
 // Catches the facts hidden behind More, a recent change drawn like an old one, or a folder Kiln can't start from losing its
@@ -357,6 +357,6 @@ it("shows each line's facts, a change in the last day brighter, and a folder Kil
   const lineOf = (title: string) => html.match(new RegExp(`<li class="item[^"]*" data-item="acme-shop:${title}"[\\s\\S]*?</li>`))![0];
   expect(lineOf("Fresh")).toMatch(/data-fact="last-changed">Last changed <span class="value[^"]*\brecent\b/);
   expect(lineOf("Stale")).not.toMatch(/\brecent\b/);
-  expect(text(lineOf("photos"))).toContain("See what to fix In source-material/, 3 files, none named as a brief. Documents source-material/photos/ Needs you Name the brief.");
-  expect(lineOf("photos")).not.toContain("data-summary");
+  expect(lineOf("photos")).toMatch(/data-summary.*data-kind.*source-material\//s);
+  expect(text(lineOf("photos"))).toContain("Documents source-material/photos/ Needs you Name the brief.");
 });

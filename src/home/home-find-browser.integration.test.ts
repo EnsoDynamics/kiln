@@ -121,6 +121,64 @@ it("lists the three lines changed most recently under Needs you, and a row's but
     expect(await page.evaluate<boolean>(`!!document.querySelector('[data-recent-row="warehouse-tools:damaged-goods-photos"] [data-fix-panel]') && !!document.querySelector('li[data-item="warehouse-tools:damaged-goods-photos"] [data-fix-panel]')`)).toBe(true);
     // Rows carry only the line's main button.
     expect(await page.evaluate<string[]>(`[...document.querySelectorAll("[data-recent-row] .actions button")].map(button => button.textContent.trim())`)).toEqual(["Open", "Close", "Review and start"]);
+    // Another checkout of the same name and source path has its own panel in both render sites.
+    const original = home().notReady[0]!;
+    const duplicate = { ...original, id: "warehouse-tools:other-checkout", checkout: "/other/warehouse-tools", lastChanged: hoursAgo(1.5) };
+    server.send("home", home({ scope: { ...home().scope, repositories: [...home().scope.repositories, "warehouse-tools"] }, notReady: [original, duplicate] }));
+    const otherFix = '[data-recent-row="warehouse-tools:other-checkout"] [data-fix]';
+    await page.waitFor(`document.querySelector('${otherFix}')?.getAttribute('aria-expanded') === 'false'`);
+    await page.click(otherFix);
+    await page.waitFor(`document.querySelectorAll('[data-fix-panel]').length === 4`);
+    await page.click('[data-recent-row="warehouse-tools:damaged-goods-photos"] [data-fix]');
+    expect(await page.evaluate(`!!document.querySelector('[data-recent-row="warehouse-tools:other-checkout"] [data-fix-panel]') && !!document.querySelector('[data-item="warehouse-tools:other-checkout"] [data-fix-panel]')`)).toBe(true);
+  } finally { await page.close(); }
+}, 60_000);
+
+it.each(["repository", "folder"] as const)("keeps search available through a plan-only read and a final empty %s list (AC-SEARCH-01, AC-SEARCH-03)", async kind => {
+  const blank = home({ scope: { kind, name: "shop", repositories: ["shop"], nothingFound: ["shop"] }, idle: [], ready: [], notReady: [], finished: [], setAside: [] });
+  server = await serveViewFixture({ port: 0, folder: "home", snapshot: runningSnapshot(), home: { ...blank, plan: { status: "reading" } } });
+  const page = await chrome.open(`${new URL(server.address).origin}/home`, { width: 420, height: 850 });
+  try {
+    await page.waitFor(`!!document.querySelector('[data-search]') && !!document.querySelector('[data-indeterminate]')`);
+    await type(page, "Σ");
+    await page.waitFor(`!!document.querySelector('[data-no-match]')`);
+    server.send("home", { ...blank, scope: { ...blank.scope, scanning: ["shop"] } });
+    await page.waitFor(`document.querySelector('[data-reading-words]')?.textContent === '${kind === "folder" ? "Reading repositories" : "Reading the repository"}'`);
+    server.send("home", blank);
+    await page.waitFor(`!document.querySelector('[data-reading]') && document.querySelector('[data-no-match] h2')?.textContent === 'Nothing matches “Σ”'`);
+    const idle = [line("ΤΑΞΙΣ", "shop")];
+    server.send("home", { ...blank, idle });
+    await page.waitFor(`document.querySelector('[data-matches]')?.textContent.includes('1 match for “Σ”')`);
+    server.send("home", blank);
+    await page.waitFor(`document.querySelector('[data-no-match] h2')?.textContent === 'Nothing matches “Σ”'`);
+    await page.click("[data-no-match] button");
+    await page.waitFor(`!!document.querySelector('.lead-in') && !document.querySelector('[data-search]')`);
+  } finally { await page.close(); }
+}, 60_000);
+
+it("filters same-named repositories by checkout, and counts only checks shown since returning from Exit Kiln (AC-SEARCH-01, AC-RECENT-01, AC-READING-01)", async () => {
+  const checking = { state: "checking", lead: "Checking next step…" } as const;
+  const east = { ...line("Pickup east", "shop", { checkout: "/east/shop", lastChanged: hoursAgo(1), nextStep: checking }), path: "source-material/pickup" };
+  const west = { ...line("Pickup west", "shop", { checkout: "/west/shop", lastChanged: hoursAgo(2), nextStep: checking }), path: east.path };
+  const both = home({ scope: { kind: "folder", name: "clients", repositories: ["shop", "shop"], nothingFound: [] }, idle: [east], ready: [withoutTrack({ ...west, group: "ready", kind: "brief", button: "review_and_start" })], notReady: [], finished: [], setAside: [] });
+  server = await serveViewFixture({ port: 0, folder: "home", snapshot: runningSnapshot(), home: both });
+  const page = await chrome.open(`${new URL(server.address).origin}/home`);
+  try {
+    await page.waitFor(`document.querySelector('[data-reading-count]')?.textContent === '0 of 2 lines'`);
+    await page.evaluate(`[...document.querySelectorAll('.chip')].find(one => one.textContent.includes('/west/shop')).click()`);
+    await page.waitFor(`document.querySelectorAll('[data-recent-row]').length === 1`);
+    expect(await titles(page)).toEqual(["Pickup west"]);
+    expect(await page.evaluate(`document.querySelector('[data-recent-row] [data-title]').textContent`)).toBe("Pickup west");
+    expect(await page.evaluate(`document.querySelector('[data-recent-row] .repo').textContent`)).toBe("shop (/west/shop)");
+    expect(await page.evaluate(`document.querySelector('[data-group="ready"] [data-item] .repo').textContent`)).toBe("shop (/west/shop)");
+    await type(page, "Pickup");
+    await page.waitFor(`document.querySelector('[data-matches]')?.textContent.includes('1 match for “Pickup” in shop (/west/shop)')`);
+    await page.click("[data-exit-kiln]");
+    await page.waitFor(`location.pathname === '/home/exit' && !document.querySelector('[data-reading]')`);
+    server.send("home", { ...both, exit: { ...both.exit, state: "waiting" }, idle: [{ ...east, nextStep: { state: "known", lead: "Next session runs", title: "Build the PRD" } }] });
+    await page.waitFor(`!!document.querySelector('[data-exit-waiting]')`);
+    await page.evaluate("history.back()");
+    await page.waitFor(`document.querySelector('[data-reading-count]')?.textContent === '0 of 1 lines'`);
   } finally { await page.close(); }
 }, 60_000);
 
@@ -149,6 +207,36 @@ it("offers More only where a summary is cut, at a narrow and a wide window, and 
       await page.waitFor(`document.querySelector('li[data-item="storefront:Store Pickup Windows"] [data-summary] .more')?.textContent === "More"`);
     } finally { await page.close(); }
   }
+}, 60_000);
+
+it("remeasures an unrecognized folder summary while open and offers More for a one-pixel overflow (AC-FACTS-02)", async () => {
+  const original = home().notReady[0]!;
+  const summary = { ...original, summary: `In source-material/, ${LONG}` };
+  const withFolder = (item: HomeItem) => home({ notReady: [item] });
+  server = await serveViewFixture({ port: 0, folder: "home", snapshot: runningSnapshot(), home: withFolder(summary) });
+  const page = await chrome.open(`${new URL(server.address).origin}/home`, { width: 420, height: 900 });
+  const row = '[data-group="notReady"] [data-summary]';
+  const button = `document.querySelector('${row} button')`;
+  try {
+    await page.waitFor(`${button}?.textContent === 'More'`);
+    await page.click(`${row} button`);
+    await page.waitFor(`${button}?.textContent === 'Less'`);
+    server.send("home", withFolder({ ...summary, summary: "In source-material/, 2 files." }));
+    await page.waitFor(`document.querySelector('${row} [data-kind]')?.textContent.includes('2 files.') && !${button}`);
+    // Set the available width from the rendered text, so the test measures the boundary with any installed fonts.
+    await page.evaluate(`(() => {
+      const row = document.querySelector('${row}');
+      const range = document.createRange();
+      range.selectNodeContents(row.querySelector('[data-kind]'));
+      row.parentElement.style.width = (range.getBoundingClientRect().width - 1) + 'px';
+    })()`);
+    await page.waitFor(`${button}?.textContent === 'More'`);
+    await page.click(`${row} button`);
+    await page.waitFor(`${button}?.textContent === 'Less'`);
+    await page.evaluate(`document.querySelector('${row}').parentElement.style.width = ''`);
+    await page.waitFor(`!${button}`);
+    expect(await page.evaluate(`document.documentElement.scrollWidth === innerWidth`)).toBe(true);
+  } finally { await page.close(); }
 }, 60_000);
 
 // Catches a progress line that scrolls away, stays after reading ends, or still moves for a person who asked for reduced motion
@@ -184,6 +272,8 @@ it("keeps the progress line in view while the page scrolls, leaves it once readi
       expect(await page.evaluate<boolean>(`!!document.querySelector("[data-reading-count]")`)).toBe(false);
       const segment = await page.evaluate<{ visibility: string; animation: string }>(`(() => { const style = getComputedStyle(document.querySelector("[data-indeterminate]")); return { visibility: style.visibility, animation: style.animationName }; })()`);
       expect(segment).toEqual(reducedMotion ? { visibility: "hidden", animation: "none" } : { visibility: "visible", animation: expect.not.stringMatching(/^none$/) });
+      server.send("home", home({ plan: { status: "none", waitsForBilling: true, reading: { agent: "Codex" } } }));
+      await page.waitFor(`!!document.querySelector('[data-plan="waits"]') && !!document.querySelector('[data-indeterminate]')`);
       // Reading done: the progress line leaves, and the repositories with nothing found are one line, named on Show.
       server.send("home", home());
       await page.waitFor(`!document.querySelector("[data-reading]")`);

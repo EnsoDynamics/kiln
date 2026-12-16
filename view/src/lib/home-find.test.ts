@@ -7,7 +7,7 @@ import type { HomeItem } from "../../../src/home/scan.js";
 import { changedRecently, matchWords, nextReadingRecord, noMatchWords, readingProgress, recentlyChanged, searchHint, shownLines } from "./home-find.js";
 
 const at = (hoursAgo: number) => new Date(Date.parse("2026-12-16T12:00:00Z") - hoursAgo * 3_600_000).toISOString();
-const line = (title: string, change: Partial<HomeItem> = {}): HomeItem => ({ id: `${change.repository ?? "storefront"}:${title}`, repository: "storefront", checkout: "/x", title, path: `docs/prds/${title}`, where: `docs/prds/${title}/`, group: "idle", canSetAside: false, canPutBack: false, alsoChanges: [], ...change });
+const line = (title: string, change: Partial<HomeItem> = {}): HomeItem => ({ id: `${change.repository ?? "storefront"}:${title}`, repository: "storefront", checkout: `/x/${change.repository ?? "storefront"}`, title, path: `docs/prds/${title}`, where: `docs/prds/${title}/`, group: "idle", canSetAside: false, canPutBack: false, alsoChanges: [], ...change });
 const checking = { state: "checking", lead: "Checking next step…" } as const;
 const settled = { state: "known", lead: "Next session runs", title: "Write the PRD" } as const;
 const empty = { needsYou: [], workingNow: [], idle: [], ready: [], notReady: [], finished: [], setAside: [] };
@@ -37,11 +37,18 @@ describe("search (AC-SEARCH-01)", () => {
     expect(ids(shownLines(list, undefined, "   "))).toHaveLength(5);
   });
 
+  it("matches Greek sigma at the end of a title and treats punctuation as literal", () => {
+    const greek = folder({ idle: [line("ΤΑΞΙΣ"), line("Pick [1]"), line("Pick 1")] });
+    expect(ids(shownLines(greek, undefined, "Σ"))).toEqual(["ΤΑΞΙΣ"]);
+    expect(ids(shownLines(greek, undefined, "[1]"))).toEqual(["Pick [1]"]);
+    expect(ids(shownLines(greek, undefined, "."))).toEqual([]);
+  });
+
   // Catches a repository name matched with a repository chosen, or in one repository, where the page doesn't say it searches them.
   it("matches a repository's name only in a folder of several with none chosen, and searches only the chosen repository's lines", () => {
     expect(ids(shownLines(list, undefined, "warehouse"))).toEqual(["Old price idea"]);
-    expect(ids(shownLines(list, "warehouse-tools", "warehouse"))).toEqual([]);
-    expect(ids(shownLines(list, "pricing-rules", "price"))).toEqual(["Bulk Price Import", "Price Rounding"]);
+    expect(ids(shownLines(list, "/x/warehouse-tools", "warehouse"))).toEqual([]);
+    expect(ids(shownLines(list, "/x/pricing-rules", "price"))).toEqual(["Bulk Price Import", "Price Rounding"]);
     const one = folder({ setAside: [line("Old idea", { group: "setAside", repository: "storefront" })] }, ["storefront"]);
     expect(ids(shownLines(one, undefined, "storefront"))).toEqual([]);
     expect(searchHint(list, undefined)).toBe("Search by name, repository, branch or folder");
@@ -75,14 +82,16 @@ describe("Recently changed (AC-RECENT-01)", () => {
       finished: [line("Done", { group: "finished", lastChanged: at(0) })], setAside: [line("Aside", { group: "setAside", lastChanged: at(0) })],
     });
     expect(recentlyChanged(list, undefined).map(item => item.title)).toEqual(["Idle new", "Not ready", "Ready"]);
-    expect(recentlyChanged(list, "storefront").map(item => item.title)).toEqual(["Not ready", "Ready", "Idle old"]);
+    expect(recentlyChanged(list, "/x/storefront").map(item => item.title)).toEqual(["Not ready", "Ready", "Idle old"]);
   });
 });
 
 it("draws a Last changed within the last 24 hours, counted back from now, as recent (AC-FACTS-03)", () => {
   const now = new Date("2026-12-16T12:00:00Z");
   expect(changedRecently(at(23.9), now)).toBe(true);
+  expect(changedRecently(at(24), now)).toBe(false);
   expect(changedRecently(at(24.1), now)).toBe(false);
+  expect(changedRecently(at(-1), now)).toBe(false);
 });
 
 describe("the progress line (AC-READING-01, AC-READING-02)", () => {

@@ -124,7 +124,8 @@ async function readPlan(options: HomePlanOptions): Promise<HomePlanOutcome | Hom
   // and a failure is saved on the plan, so each scan doesn't read again (Kiln Home Next Step).
   let kept: KnownPlan | undefined = tentative.known;
   // What came of that read is said beside those rows (AC-MODEL-06).
-  const beside = (result: HomePlanResult): HomePlanResult => kept && !result.plan ? { ...result, outcome: "known", plan: kept.plan } : result;
+  const beside = (result: HomePlanResult): HomePlanResult => kept && !result.plan
+    ? { ...result, outcome: result.outcome === "busy" ? "busy" : "known", plan: kept.plan } : result;
   // A read that couldn't launch, or that its provider refused, is reported and never saved: nothing about the method was learned, so it is tried again (AC-PLAN-05).
   const held = (reason: string, refusal?: Refusal): HomePlanResult => beside({ outcome: "failed", failure: reason, held: true, ...(refusal ? { ...homeRoute(refusal.ranOn), refusedOn: refusal.route } : {}) });
   const waits = (refusal?: Refusal): HomePlanResult => beside({ outcome: "metered", waitsForBilling: true, held: true, ...(refusal ? { failure: refusal.reason, ...homeRoute(refusal.ranOn), refusedOn: refusal.route } : {}) });
@@ -202,7 +203,7 @@ async function readPlan(options: HomePlanOptions): Promise<HomePlanOutcome | Hom
       const ranOn = planRanOn(choice, launch);
       const startedAt = new Date().toISOString();
       const release = await takePlanLock(root, { agentId: picked.agentId, fingerprint, startedAt, pid: process.pid, processStartTime: await processStartTime(process.pid) ?? "", ranOn });
-      if (!release) return beside({ outcome: "busy", held: true });
+      if (!release) return beside(busyResult(readPlanFile(root).reading?.ranOn));
       try {
         // Another Kiln may have read it while this one chose its route and waited for the lock: what it saved stands (AC-ROUTE-03).
         const now = readPlanFile(root);
@@ -272,6 +273,8 @@ const planResult = (outcome: "read" | "known", plan: RequirementsPlan): HomePlan
   return { outcome, plan, ...(missing ? { failure: missing.reason } : {}), ...homeRoute(missing?.ranOn ?? plan.ranOn) };
 };
 const knownResult = (plan: RequirementsPlan): HomePlanResult => planResult("known", plan);
+const busyResult = (ranOn: PlanRanOn | undefined, plan?: RequirementsPlan): HomePlanResult =>
+  ({ outcome: "busy", held: true, ...homeRoute(ranOn), ...(plan ? { plan } : {}) });
 
 /** What the plan file already answers for one agent's copy of the method: a plan with nothing left to read, or a read that failed. */
 function savedAnswer(file: PlanFile, agentId: AgentId, fingerprint: string): HomePlanResult | undefined {
@@ -293,7 +296,7 @@ async function lookup(options: HomePlanOptions, root: string, agentId: AgentId):
   if (saved) return { outcome: saved };
   const plan = findPlan(file, agentId, method.fingerprint);
   if (options.knownOnly) return { outcome: plan ? knownResult(plan) : { outcome: "unavailable" } };
-  if (file.reading && await isProcessLive(file.reading.pid, file.reading.processStartTime)) return { outcome: plan ? { ...knownResult(plan), held: true } : { outcome: "busy", held: true } };
+  if (file.reading && await isProcessLive(file.reading.pid, file.reading.processStartTime)) return { outcome: busyResult(file.reading.ranOn, plan) };
   return { method, skillPath: found.skill.path, ...(plan ? { known: { agentId, fingerprint: method.fingerprint, plan } } : {}) };
 }
 

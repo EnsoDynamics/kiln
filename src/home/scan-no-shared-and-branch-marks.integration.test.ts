@@ -77,6 +77,11 @@ it("places a started run where Kiln can't tell the shared branch against its rec
   git(sandbox!, repo, "branch", "-qD", "feature/done");
   const merged = line(await scanOf(repo, [work]), "Done");
   expect([merged.group, merged.finished?.sharedBranch, merged.finished?.phases, merged.branch]).toEqual(["finished", "trunk", 2, undefined]);
+  // A new open phase on the recorded base makes the completed run Idle again. It still names the branch it reads.
+  git(sandbox!, repo, "merge", "-q", "--ff-only", "origin/trunk");
+  commitFiles(sandbox!, repo, "docs/prds/done", { "phase-3-three.md": "# Phase 3: Three\n" });
+  git(sandbox!, repo, "push", "-q", "origin", "trunk");
+  expect(line(await scanOf(repo, [work]), "Done")).toMatchObject({ group: "idle", branch: { name: "trunk", marks: [] }, lastChanged: expect.any(String) });
 });
 
 // Catches the only line for a run from source material naming its unmerged branch with no Not merged when a Draft PRD session committed documents there.
@@ -126,7 +131,7 @@ it("marks Not committed an initiative list whose rows can't be read when it has 
   commitFiles(sandbox, repo, "docs/initiatives/growth", { "growth-initiative-prds.md": list });
   git(sandbox, repo, "push", "-qu", "origin", "develop");
   const clean = line(await scanOf(repo, []), "Growth");
-  expect([clean.group, clean.branch]).toEqual(["notReady", { name: "develop", marks: [] }]);
+  expect([clean.group, clean.branch, clean.kind]).toEqual(["notReady", { name: "develop", marks: [] }, "planned_prd"]);
   // Its reason gives the line's own sentence and what would move it (Kiln Home Why Is This Here AC-WHY-04, AC-WHY-05, Not ready yet row).
   const unreadable = { because: "Commit the planned PRD contracts file docs/initiatives/growth/c.md on the shared branch.", facts: ["It's in docs/initiatives/growth/.", "Kiln can't read the planned PRDs docs/initiatives/growth/growth-initiative-prds.md lists, on develop."],
     move: "Kiln shows its planned PRDs once docs/initiatives/growth/growth-initiative-prds.md and what it links can be read on develop.", sharedBranch: "develop" };
@@ -150,7 +155,21 @@ it("names source material on disk only in a linked worktree by that worktree's b
   writeFileSync(join(repo, "source-material", "loose", "loose-brief.md"), "# Brief: Loose\n");
   const scan = await scanOf(repo, []);
   expect(scan.sharedBranch).toBeUndefined();
-  expect(line(scan, "Crates").branch).toEqual({ name: "brief/side", marks: ["not_committed"] });
+  expect(line(scan, "Crates")).toMatchObject({ kind: "brief", branch: { name: "brief/side", marks: ["not_committed"] } });
   // In the main checkout, the checkout's own branch.
   expect(line(scan, "Loose").branch).toEqual({ name: "trunk", marks: ["not_committed"] });
+});
+
+it("uses detached HEAD and its document commit for source material that exists only in a detached checkout (AC-FACTS-01, AC-RECENT-02)", async () => {
+  const repo = noSharedRepository();
+  commitFiles(sandbox!, repo, "source-material/crates", { "notes.md": "Notes on trunk, without the intake record.\n" });
+  const side = join(sandbox!.root, "side");
+  git(sandbox!, repo, "worktree", "add", "-q", "--detach", side, "HEAD");
+  sandbox!.env.GIT_COMMITTER_DATE = at;
+  commitFiles(sandbox!, side, "source-material/crates", { "crates-requirements-intake.md": "# Requirements intake: Crates\n" });
+  commitFiles(sandbox!, side, "source-material/photos", { "photos.md": "# Notes\n" });
+  const scanned = await scanOf(repo, []);
+  const branch = { name: "Detached HEAD", marks: ["not_committed"] };
+  expect(line(scanned, "Crates")).toMatchObject({ branch, kind: "intake", lastChanged: new Date(at).toISOString() });
+  expect(line(scanned, "Photos")).toMatchObject({ branch, unstartable: { files: ["photos.md"] }, lastChanged: new Date(at).toISOString() });
 });

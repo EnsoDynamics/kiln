@@ -182,7 +182,9 @@ it("places what only origin or another branch holds, uncommitted material, rows 
     ["Visits", "Write the intake record"],
   ]);
   // Writing the intake record is the session its line leads with; what is missing stays beside it (AC-NEXT-06).
-  expect(of(scan, "notReady").find(one => one.title === "Visits")?.nextStep).toMatchObject({ skill: "requirements-intake", detail: "Material brought in under received/, only on intake-work, and its intake record isn't written yet. When it is, this moves up." });
+  const visits = of(scan, "notReady").find(one => one.title === "Visits")!;
+  expect(visits.kind).toBeUndefined();
+  expect(visits.nextStep).toMatchObject({ skill: "requirements-intake", detail: "Material brought in under received/, only on intake-work, and its intake record isn't written yet. When it is, this moves up." });
   // Each line's branch marks (AC-BRANCH-02).
   expect(of(scan, "notReady").find(item => item.title === "Dirty")).toMatchObject({ branch: { name: "develop", marks: ["not_committed"] } });
   expect(of(scan, "notReady").find(item => item.title === "Rewards: Tiers")).toMatchObject({ branch: { name: "develop", marks: ["origin_only"] } });
@@ -345,10 +347,10 @@ it("places origin-only PRDs, uncommitted initiative lists, written PRD-list rows
   expect(redeem).not.toHaveProperty("buildWaitsFor");
   // A dependency whose row links its PRD but isn't in production still holds the build back.
   expect(of(scan, "ready").find(one => one.title === "Loyalty: Bonus")).toMatchObject({ buildWaitsFor: ["Tiers"] });
-  expect(of(scan, "notReady").find(one => one.path === "source-material/mixed")?.nextStep).toMatchObject({ title: "Write the intake record", detail: expect.stringContaining("intake record isn't written yet") });
+  expect(of(scan, "notReady").find(one => one.path === "source-material/mixed")).toMatchObject({ kind: "brief", nextStep: { title: "Write the intake record", detail: expect.stringContaining("intake record isn't written yet") } });
   expect(of(scan, "notReady").find(one => one.title === "Rota: Swaps")?.nextStep?.title).toBe("Its initiative's PRD list isn't committed on develop, only on plan/rota. Commit docs/initiatives/rota/rota-initiative-prds.md there and it moves up.");
   // Its contracts file isn't committed either, so the list is one line.
-  expect(of(scan, "notReady").find(one => one.path === "docs/initiatives/draft")?.nextStep?.title).toBe("Its initiative's PRD list isn't committed on develop. Commit docs/initiatives/draft/draft-initiative-prds.md there and it moves up.");
+  expect(of(scan, "notReady").find(one => one.path === "docs/initiatives/draft")).toMatchObject({ kind: "planned_prd", nextStep: { title: "Its initiative's PRD list isn't committed on develop. Commit docs/initiatives/draft/draft-initiative-prds.md there and it moves up." } });
   const merged = of(scan, "idle").find(one => one.path === "docs/prds/merged");
   // Only origin's copy holds it: the step kiln run needs, in place of what comes next (technical design, "What a line says").
   expect(merged).toMatchObject({ nextStep: { title: "Bring your local develop up to date to open it." }, branch: { name: "develop", marks: ["origin_only"] } });

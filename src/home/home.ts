@@ -28,8 +28,10 @@ import { SECURITY_HEADERS, TOKEN_HEADER } from "../server/local-server.js";
 import { takeInstanceLock, viewAddress, PORT_RANGE, type InstanceLockContent } from "../state/instance-lock.js";
 import { ensurePrivateDirectory, newToken, prdStateDirectory, stateRoot } from "../state/state-files.js";
 import { readPlanForHome, type HomePlanResult, type HomePlanRoute } from "./home-plan.js";
-import { linePath, newestFirst, repositoriesIn, runActivity, scanRepository, type HomeItem, type MethodForHome, type RepositoryScan } from "./scan.js";
+import { homeLineId, linePath, newestFirst, repositoriesIn, runActivity, scanRepository, type HomeItem, type MethodForHome, type RepositoryScan } from "./scan.js";
 import { allLines, GROUPS, type Group } from "./place.js";
+import { unknown } from "./next-step.js";
+import { withUnknownNextStep } from "./why.js";
 import { stopLine } from "./stop-line.js";
 import { changeSetAside, isSetAside, readSetAside, setAsideStamp } from "./set-aside.js";
 import { OriginFetcher, type FetchState } from "./fetch.js";
@@ -48,7 +50,7 @@ export interface HomeList extends Record<Group, HomeItem[]> {
    * `failure` says why a read failed or couldn't launch, and beside a wait, why the provider refused it first; `kept`: the lines
    * still use the plan read before. The rest is what the read ran on and why (Kiln Cursor CLI and Ordered Fallbacks AC-MODEL-06, AC-ROUTE-04).
    */
-  plan: { status: "reading" | "read" | "failed" | "none"; failure?: string; waitsForBilling?: true; kept?: true } & HomePlanRoute;
+  plan: { status: "reading" | "read" | "failed" | "none"; failure?: string; waitsForBilling?: true; kept?: true; reading?: HomePlanRoute } & HomePlanRoute;
   /** How many lines are under Needs you and under Working now, whatever repository filter is chosen. */
   counts: { needsYou: number; working: number };
   /** The fetch of each repository's origin: under way, or when the last finished and which origins couldn't be reached (AC-FETCH-01 to 04). */
@@ -316,13 +318,16 @@ export async function knownMethods(scope: HomeScope, env: NodeJS.ProcessEnv, hom
  * One line for the scope's reads: a failed read first, then a wait for billing, then read, each with what that read ran on and why
  * (Kiln Cursor CLI and Ordered Fallbacks AC-MODEL-06). Its reason is that read's own, never an older failure saved for another method (AC-PLAN-05).
  */
-export function planLine(results: HomePlanResult[]): HomeList["plan"] {
+export function planLine(results: HomePlanResult[], active?: HomePlanRoute): HomeList["plan"] {
   const about = ({ agent, ranOn, fallback, claudeCodeMissing, substituteSlot, savedPrimary }: HomePlanResult): HomePlanRoute => ({ ...(agent ? { agent } : {}), ...(ranOn ? { ranOn } : {}), ...(fallback ? { fallback } : {}), ...(claudeCodeMissing ? { claudeCodeMissing } : {}), ...(substituteSlot ? { substituteSlot } : {}), ...(savedPrimary ? { savedPrimary } : {}) });
   const said = (one: HomePlanResult) => ({ ...(one.failure ? { failure: one.failure } : {}), ...(one.plan ? { kept: true as const } : {}), ...about(one) });
+  const busy = results.find(one => one.outcome === "busy");
+  const reading = active ?? (busy ? about(busy) : undefined);
   const failed = results.find(one => !one.waitsForBilling && (one.failure || one.outcome === "failed"));
-  if (failed) return { status: "failed", ...said(failed) };
+  if (failed) return { status: "failed", ...said(failed), ...(reading ? { reading } : {}) };
   const waiting = results.find(one => one.waitsForBilling);
-  if (waiting) return { status: "none", waitsForBilling: true, ...said(waiting) };
+  if (waiting) return { status: "none", waitsForBilling: true, ...said(waiting), ...(reading ? { reading } : {}) };
+  if (reading) return { status: "reading", ...reading };
   const read = results.filter(one => one.plan);
   if (!read.length) return { status: "none" };
   return { status: "read", ...about(read.find(one => one.fallback || one.claudeCodeMissing) ?? read[0]!) };
@@ -587,8 +592,10 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
   const probedBy: Map<string, { work: SavedWork; probe: RunProbe }>[] = scope.repositories.map(() => new Map());
   const probed = () => new Map(probedBy.flatMap(one => [...one]));
   // The fetch state the page was last told, as it is when the list is made: a slow scan must not bring back "fetching".
-  const compose = async (fresh: RepositoryScan[] = []) => ({ ...await composeHomeList(scope, context.env, scans, plan, { startedHere: startedHere(), exitState, fresh }), fetch: shownFetch, runsFrom });
-  let list: HomeList = await compose();
+  const compose = (fresh: RepositoryScan[] = []) => composeHomeList(scope, context.env, scans, plan, { startedHere: startedHere(), exitState, fresh });
+  // A scan can yield while composing. Always install it with the plan and fetch state current at publication.
+  const withLiveState = (scanned: HomeList): HomeList => ({ ...scanned, plan, fetch: shownFetch, runsFrom });
+  let list: HomeList = withLiveState(await compose());
   // The fingerprint the list was last scanned from: until the first rescan takes it, the timer has nothing to compare.
   let print: string | undefined;
   /**
@@ -607,13 +614,31 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     let landed = false;
     await given.part?.catch(() => undefined);
     // A probe that lands after the scan, from a run the scan placed without waiting for it, still tells that run about the home.
-    const scanned = await scanForHome(repository, context.env, git, { onProbe: (work, probe) => { seen.set(work.directory, { work, probe }); if (landed) tellRunsSoon(); }, starting, methods, evidence: "defer", ...(given.probe ? { probe: given.probe } : {}) });
+    let scanned: RepositoryScan;
+    try {
+      scanned = await scanForHome(repository, context.env, git, { onProbe: (work, probe) => { seen.set(work.directory, { work, probe }); if (landed) tellRunsSoon(); }, starting, methods, evidence: "defer", ...(given.probe ? { probe: given.probe } : {}) });
+    } catch (error) {
+      const previous = scans[index];
+      if (previous?.items.some(one => one.nextStep?.state === "checking") && methods.get(repository.path)?.status !== "reading") {
+        // The refresh could not settle the steps it was checking. Keep the last facts and show why no step is known.
+        const detail = `Kiln couldn't refresh the repository: ${error instanceof Error ? error.message : String(error)}`;
+        const items = previous.items.map(one => {
+          if (one.nextStep?.state !== "checking") return one;
+          const nextStep = unknown(detail, one.nextStep.title);
+          return { ...one, nextStep, ...(one.why ? { why: withUnknownNextStep(one.why, one.nextStep, nextStep) } : {}) };
+        });
+        scans[index] = { ...previous, items };
+        list = withLiveState(await compose());
+        if (!exitNotice) publish();
+      }
+      throw error;
+    }
     landed = true;
     scans[index] = scanned;
     probedBy[index] = seen;
     pendingChecks.set(repository.path, [...scanned.checks]);
     queueMicrotask(runChecks);
-    list = await compose([scanned]);
+    list = withLiveState(await compose([scanned]));
     latestLanded = Math.max(latestLanded, begun);
     if (!exitNotice) publish();
   };
@@ -634,7 +659,7 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
   const rebuild = async (given: { parts?: Promise<string>[]; probe?: ProbeRun } = {}) => {
     await Promise.all(scope.repositories.map((_, index) => rescanOne(index, { ...(given.parts ? { part: given.parts[index]! } : {}), ...(given.probe ? { probe: given.probe } : {}) })));
     // Exit state or a run started here may have changed while the scans ran.
-    list = await compose();
+    list = withLiveState(await compose());
   };
   // Known once the server is listening; until then no run is told anything.
   let homeAddress: string | undefined = undefined;
@@ -689,7 +714,12 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
   const readPlans = async ({ force = false, only }: { force?: boolean; only?: Set<number> } = {}) => {
     if (readingPlans) return;
     readingPlans = true;
-    const { settings } = planInputs();
+    const { settings, file } = planInputs();
+    const showPlan = (next: HomeList["plan"]) => {
+      plan = next;
+      list = { ...list, plan };
+      if (!exitNotice && !handOver) publish();
+    };
     try {
       const tools = planTools(context.env);
       // Read again asks for a fresh read: the failures saved for it no longer hold it back.
@@ -697,18 +727,24 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
         for (const agent of Object.keys(file.failures)) file.failures[agent] = {};
         for (const plans of Object.values(file.plans)) for (const one of Object.values(plans)) if (one.bindings?.version !== BINDINGS_VERSION) delete one.bindingsFailure;
       });
-      if (!only) { plan = { status: "reading" }; void rescan().catch(() => undefined); }
-      const reading = (route: HomePlanRoute) => { plan = { status: "reading", ...route }; list = { ...list, plan }; if (!exitNotice) publish(); };
-      const read = (index: number, knownOnly: boolean) => readPlanForHome({ repository: scope.repositories[index]!.path, tools, env: context.env, homeState: directory, signal: abort.signal, reading, ...(knownOnly ? { knownOnly } : {}), ...(only && planResults[index] ? { refused: planResults[index] } : {}) })
+      if (!only) {
+        showPlan({ status: "reading" });
+        if (!force) void rescan().catch(() => undefined);
+      }
+      const resultsExcept = (index?: number) => planResults.filter((one, slot): one is HomePlanResult => one !== undefined && slot !== index);
+      const read = (index: number, knownOnly: boolean) => readPlanForHome({ repository: scope.repositories[index]!.path, tools, env: context.env, homeState: directory, signal: abort.signal,
+        reading: route => showPlan(planLine(resultsExcept(index), route)), ...(knownOnly ? { knownOnly } : {}), ...(only && planResults[index] ? { refused: planResults[index] } : {}) })
         .catch((error: unknown): HomePlanResult => ({ outcome: "failed", failure: error instanceof Error ? error.message : "Kiln couldn't prepare the plan read.", held: true }));
       const keep = (index: number, result: HomePlanResult) => {
         planResults[index] = result;
-        methods.set(scope.repositories[index]!.path, result.plan ? { status: "read", plan: result.plan, retained: retainedPlans(context.env) } : { status: "unavailable", retained: retainedPlans(context.env) });
+        const retained = retainedPlans(context.env);
+        methods.set(scope.repositories[index]!.path, result.plan ? { status: "read", plan: result.plan, retained }
+          : { status: result.outcome === "busy" ? "reading" : "unavailable", retained });
       };
       // Each repository's lines settle as its own plan arrives, not after every other repository's read (AC-NEXT-08).
       const settle = (index: number, result: HomePlanResult) => {
         keep(index, result);
-        void rescanOne(index).then(async () => { list = await compose(); if (!exitNotice) publish(); }).catch(() => undefined);
+        void rescanOne(index).catch(() => undefined);
       };
       const asked = scope.repositories.map((_, index) => index).filter(index => !only || only.has(index));
       // A plan already saved for a repository's method is found for every repository at once, so none waits on another's read.
@@ -726,11 +762,12 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
         if (index === rest.at(-1)) keep(index, result); else settle(index, result);
       }
       if (abort.signal.aborted) return;
-      plan = planLine(planResults.flatMap(one => one ? [one] : []));
-      await rescan();
+      showPlan(planLine(resultsExcept()));
+      void rescan().catch(() => undefined);
     } finally {
       readingPlans = false;
-      plansReadOn = { settings, file: planInputs().file, at: Date.now() };
+      // A lock holder can finish while we publish its busy result. Compare with the file from before the attempt in that case.
+      plansReadOn = { settings, file: planResults.some(one => one?.outcome === "busy") ? file : planInputs().file, at: Date.now() };
       if (readAgainNext && !abort.signal.aborted) { readAgainNext = false; void readPlans({ force: true }).catch(() => undefined); }
     }
   };
@@ -851,7 +888,7 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     return c.json({ ok: true, outcome: "not_waiting" });
   });
   app.post("/api/requirements-plan/read", async (c) => {
-    if (plan.status === "reading") return refuse(c, 409, "Kiln is reading the plan now.");
+    if (plan.status === "reading" || plan.reading) return refuse(c, 409, "Kiln is reading the plan now.");
     // Nothing more starts from a home screen waiting to exit.
     if (exitState === "waiting" || exitNotice) return refuse(c, 409, "The home screen is exiting.");
     if (readingPlans) readAgainNext = true; else void readPlans({ force: true });
@@ -1018,7 +1055,7 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     for (const { child, work } of runs) {
       const activity = runActivity(work.record, await answers.get(work.directory)!.result);
       if (!activity.ownLine || activity.state === "neither") continue;
-      const id = `${child.item.repository}:${linePath(work.record, work.record.prdDirectory ?? child.item.path)}`;
+      const id = homeLineId(child.item.checkout, linePath(work.record, work.record.prdDirectory ?? child.item.path));
       const title = allLines(list).find(line => line.id === id)?.title ?? child.item.title;
       named.push(activity.state === "unreadable" ? { id, title, unreadable: true } : { id, title, doing: { text: activity.doing!.words, ...(activity.doing!.since ? { since: activity.doing!.since } : {}) } });
     }

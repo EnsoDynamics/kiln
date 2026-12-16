@@ -7,7 +7,7 @@
 import { statuses } from "../test-support/home-track.js";
 import { execFileSync, spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -20,7 +20,8 @@ import { runHome, type HomeList } from "./home.js";
 import { sessionCommand } from "./session-command.js";
 import { countsText } from "../../view/src/lib/home.js";
 import { allLines } from "./place.js";
-import { methodOf, updatePlanFile } from "../requirements/plan.js";
+import { methodOf, takePlanLock, updatePlanFile } from "../requirements/plan.js";
+import { processStartTime } from "../platform/process-start-time.js";
 import { modelDefaultsPath } from "../models/model-defaults.js";
 import { writeSettings } from "../test-support/model-choices.js";
 import { newPrdRecord } from "../state/new-record.js";
@@ -1061,6 +1062,110 @@ function knownTwoStageMethod(): NodeJS.ProcessEnv {
     bindings: { version: 2, routes: [], stages: [{ done: [{ file: "{name}-prd.md" }, { commit: "draft PRD" }], fact: "PRD draft recorded" }, { done: [{ commit: "PRD refinement complete" }] }] } } }; });
   return runEnv;
 }
+
+it("keeps source checks visible for a live plan lock and publishes its failure even when the repository refresh rejects (AC-READING-01 to 03)", async () => {
+  sandbox = createSandbox();
+  const repo = repository("shop");
+  commitFiles(sandbox, repo.path, "source-material/pickup", { "pickup-brief.md": "# Brief: Pickup\n" });
+  const runEnv = knownTwoStageMethod();
+  const root = dirname(modelDefaultsPath(runEnv));
+  const { fingerprint } = methodOf(join(sandbox.root, "claude-config/skills/using-the-enso-method/SKILL.md"), runEnv);
+  updatePlanFile(root, file => { delete file.plans.claude_code?.[fingerprint]; });
+  const release = await takePlanLock(root, { agentId: "claude_code", fingerprint, pid: process.pid, processStartTime: (await processStartTime(process.pid))!, startedAt: new Date().toISOString(), ranOn: { agentId: "claude_code", from: "model_defaults" } });
+  expect(release).toBeTypeOf("function");
+  try {
+    await home(repo.path, async page => {
+      await waitFor(async () => (await page.list()).plan.agent === "Claude Code");
+      chrome = await launchChrome();
+      const view = await chrome.open(page.address);
+      try {
+        await view.waitFor(`document.querySelector('[data-reading-count]')?.textContent === '0 of 1 lines' && document.querySelector('[data-reading-note]')?.textContent === 'Reading the requirements plan'`);
+        expect((await page.list()).scope.scanning).toBeUndefined();
+        // Reject at readdirSync without changing the brief's Git or checkout state.
+        mkdirSync(join(repo.path, "docs"));
+        writeFileSync(join(repo.path, "docs", "initiatives"), "file in place of a directory\n");
+        updatePlanFile(root, file => { file.failures.claude_code = { [fingerprint]: { reason: "The plan read in the other Kiln failed.", at: new Date().toISOString() } }; });
+        release!();
+        await view.waitFor(`document.querySelector('[data-plan="failed"]')?.textContent.includes('The plan read in the other Kiln failed')`, 20_000);
+        await view.waitFor(`!document.querySelector('[data-reading]') && document.querySelector('[data-item] .next')?.textContent.includes('Next step unknown')`);
+        expect((await page.list()).ready[0]?.nextStep).toMatchObject({ state: "unknown", detail: expect.stringContaining("couldn't refresh the repository") });
+      } finally { await view.close(); }
+    });
+  } finally { release?.(); }
+});
+
+it("resumes a plan-only read after a billing wait and removes progress on success even when refresh fails (AC-READING-02, AC-READING-03)", async () => {
+  sandbox = createSandbox();
+  const repo = repository("shop");
+  const runEnv = knownTwoStageMethod();
+  const root = dirname(modelDefaultsPath(runEnv));
+  updatePlanFile(root, file => { delete file.plans.claude_code; });
+  const account = join(sandbox.root, "account.json");
+  sandbox.env.KILN_STANDIN_ACCOUNT = account;
+  sandbox.env.PATH = fixtureAgentPath(process.env);
+  writeFileSync(account, JSON.stringify({ loggedIn: true, authMethod: "api_key", apiProvider: "firstParty", orgId: "fixture-api-org" }));
+  const release = join(sandbox.root, "finish-plan");
+  const plan = "```kiln-plan\n" + JSON.stringify({ kilnPlan: 1, evidence: 2, stages: [{ skill: "prd-writing-standards", title: "Write the PRD", reaches: [], done: [{ file: "{name}-prd.md" }] }, { skill: "phase-split", title: "Phase plan", reaches: ["requirements_finished"], done: [{ file: "{name}-technical-design.md" }] }], reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" } }) + "\n```";
+  scriptedPlanRead = { sessions: [], planSessions: [{ actions: [{ waitForFile: release }, { result: plan }, { exit: 0 }] }] };
+  await home(repo.path, async page => {
+    chrome = await launchChrome();
+    const view = await chrome.open(page.address);
+    try {
+      await view.waitFor(`document.querySelector('[data-plan="waits"]')?.textContent.includes('once billing is approved') && !document.querySelector('[data-reading]')`);
+      writeFileSync(account, JSON.stringify({ loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty", orgId: "fixture-subscription-org", subscriptionType: "max" }));
+      await view.waitFor(`document.querySelector('[data-reading-words]')?.textContent === 'Reading the requirements plan' && !!document.querySelector('[data-indeterminate]')`, 20_000);
+      writeFileSync(join(repo.path, "source-material"), "file in place of the source folder\n");
+      writeFileSync(release, "");
+      await view.waitFor(`document.querySelector('[data-plan-fallback]')?.textContent.startsWith('Read on') && !document.querySelector('[data-reading]')`);
+      expect((await page.list()).plan).toMatchObject({ status: "read", agent: "Claude Code" });
+    } finally {
+      writeFileSync(release, "");
+      await view.close();
+    }
+  }, [], {}, { planRecheckMs: 0 });
+});
+
+it("opens the Recently changed source row in its own checkout when repository names and document paths match (AC-RECENT-03)", async () => {
+  sandbox = createSandbox();
+  const folder = join(sandbox.root, "siblings");
+  mkdirSync(folder);
+  const make = (parent: string, title: string, date: string) => {
+    const origin = createGithubOrigin(sandbox!, parent, "shop");
+    const repo = createRepository(sandbox!, `${parent}/shop`, origin.url);
+    sandbox!.env.GIT_COMMITTER_DATE = date;
+    commitFiles(sandbox!, repo, "source-material/pickup", { "pickup-brief.md": `# Brief: ${title}\n` });
+    git(sandbox!, repo, "push", "-qu", "origin", "develop");
+    git(sandbox!, repo, "worktree", "add", "-q", "--detach", join(folder, parent));
+    return realpathSync.native(repo);
+  };
+  const first = make("a", "Pickup east", "2026-11-01T10:00:00Z");
+  const second = make("b", "Pickup west", "2026-11-02T10:00:00Z");
+  delete sandbox.env.GIT_COMMITTER_DATE;
+  knownTwoStageMethod();
+  saveRun(first, "pickup", "Pickup east", record => {
+    record.origin = { kind: "brief", title: "Pickup east", path: "source-material/pickup", files: [], commit: "a".repeat(40), committedAt: "2026-11-01T10:00:00Z" };
+    delete record.prdDirectory;
+  });
+
+  await home(folder, async page => {
+    const list = await page.list();
+    const east = list.idle.find(one => one.checkout === first)!;
+    const west = list.ready.find(one => one.checkout === second)!;
+    expect(east.path).toBe(west.path);
+    expect(east.id).not.toBe(west.id);
+    chrome = await launchChrome();
+    const view = await chrome.open(page.address);
+    try {
+      const action = `[data-recent-row=${JSON.stringify(west.id)}] [data-open]`;
+      await view.waitFor(`document.querySelector(${JSON.stringify(action)})?.textContent.trim() === 'Review and start'`);
+      await view.click(action);
+      await view.waitFor(`location.pathname !== '/home' || !!document.querySelector('.recent-row .problem')`, 30_000);
+      expect(await view.evaluate(`document.querySelector('.recent-row .problem')?.textContent`)).toBeUndefined();
+      const address = await view.evaluate<string>("location.href");
+      expect((await (await openedRun(address)).snapshot()).requirements?.origin.title).toBe("Pickup west");
+    } finally { await view.close(); }
+  });
+});
 
 // Catches a next step that needs a page reload to settle, a slow check holding the other lines back, and a terminal answer that
 // disagrees with the page's (Kiln Home Next Step AC-NEXT-08; technical design, "Progressive display").

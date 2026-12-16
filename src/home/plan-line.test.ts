@@ -14,5 +14,7 @@ it.each<[string, HomePlanResult[], object]>([
   ["a refusal before a wait for billing", [{ outcome: "metered", waitsForBilling: true, failure: "Refused.", agent: "Codex" }], { status: "none", waitsForBilling: true, failure: "Refused.", agent: "Codex" }],
   ["a plan read on a fallback, beside one that wasn't", [{ outcome: "known", plan, agent: "Claude Code" }, { outcome: "known", plan, agent: "Codex", fallback }], { status: "read", agent: "Codex", fallback }],
   ["a failed read among others", [{ outcome: "known", plan }, { outcome: "metered", waitsForBilling: true }, { outcome: "failed", failure: "Codex is not on PATH." }], { status: "failed", failure: "Codex is not on PATH." }],
+  ["a live plan lock beside a failure", [{ outcome: "busy", agent: "Claude Code" }, { outcome: "failed", failure: "Codex is not on PATH." }], { status: "failed", failure: "Codex is not on PATH.", reading: { agent: "Claude Code" } }],
+  ["a live plan lock beside a billing wait", [{ outcome: "busy", agent: "Codex" }, { outcome: "metered", waitsForBilling: true }], { status: "none", waitsForBilling: true, reading: { agent: "Codex" } }],
   ["no read", [{ outcome: "unavailable" }], { status: "none" }],
 ])("says %s", (_, results, line) => { expect(planLine(results)).toEqual(line); });

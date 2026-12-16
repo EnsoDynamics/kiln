@@ -1,5 +1,7 @@
 # Phase 3: Complete progress, search and facts on the home list
 
+**Closed:** 2026-12-16
+
 **Added by delivery audit:** 2026-12-16, after every planned phase closed. It builds what Phase 1 left out of the criteria below.
 **Parent PRD:** [Kiln Home Find Your Work](kiln-home-find-your-work-prd.md)
 **Technical design:** [Kiln Home Find Your Work technical design](kiln-home-find-your-work-technical-design.md) — relevant sections: "The List Page" and "Design Decisions"

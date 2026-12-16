@@ -12,48 +12,63 @@
   let { item, now }: { item: HomeItem; now: Date } = $props();
   let open = $state(false);
   let cut = $state(false);
-  let measured: HTMLSpanElement | undefined = $state();
+  let row: HTMLParagraphElement | undefined = $state();
+  let unwrapped: HTMLSpanElement | undefined = $state();
 
-  // The words that sit first among the facts: a folder Kiln can't start from shows its summary there, source material its kind.
-  const first = $derived(item.unstartable ? item.summary : item.kind ? KIND_WORDS[item.kind] : undefined);
-  const summary = $derived(item.unstartable ? undefined : item.summary);
+  const kind = $derived(item.kind ? KIND_WORDS[item.kind] : undefined);
+  const summary = $derived(item.summary);
   // A folder Kiln can't start from shows source-material/ in mono, as its mockup does (Kiln Home Unrecognized Source Folders AC-FOLDER-03).
-  const folderPath = $derived(item.unstartable && first?.startsWith("In source-material/") ? "In source-material/" : undefined);
+  const folderPath = $derived(item.unstartable && summary?.startsWith("In source-material/") ? "In source-material/" : undefined);
   const recent = $derived(!!item.lastChanged && changedRecently(item.lastChanged, now));
 
-  // More shows only where the summary is cut, measured again when the width or the words change (AC-FACTS-02).
+  // Measure the whole row against unwrapped text, regardless of whether More takes space or Less is already showing.
   $effect(() => {
-    const element = measured;
-    void summary; // A new summary is measured again, since a change of words alone fires no resize.
-    if (!element || open) return;
-    const measure = () => { cut = element.scrollWidth > element.clientWidth + 1; };
+    const container = row;
+    const text = unwrapped;
+    const available = item.unstartable ? container?.parentElement : container;
+    if (!available || !text) { cut = open = false; return; }
+    const measure = () => {
+      cut = text.getBoundingClientRect().width > available.getBoundingClientRect().width;
+      if (!cut) open = false;
+    };
     measure();
     const watch = new ResizeObserver(measure);
-    watch.observe(element);
+    watch.observe(available);
+    watch.observe(text);
     return () => watch.disconnect();
   });
 </script>
 
-{#if summary}
-  {#if open}<p class="summary" data-summary>{summary} <button type="button" class="more" aria-expanded="true" onclick={() => (open = false)}>Less</button></p>
-  {:else}<p class="summary cut" data-summary><span class="text" bind:this={measured}>{summary}</span>{#if cut}<button type="button" class="more" aria-expanded="false" onclick={() => (open = true)}>More</button>{/if}</p>{/if}
-{/if}
+{#snippet summaryRow(value: string)}
+  {#snippet words()}{#if folderPath}In <span class="mono">source-material/</span>{value.slice(folderPath.length)}{:else}{value}{/if}{/snippet}
+  <p class="summary" class:collapsed={!open} class:folder={!!item.unstartable} class:amber={!!item.unstartable?.fix} bind:this={row} data-summary>
+    <span class="measure" aria-hidden="true"><span bind:this={unwrapped}>{@render words()}</span></span>
+    <span class="text" data-kind={item.unstartable ? "" : undefined}>{@render words()}</span>
+    {#if cut}<button type="button" class="more" aria-expanded={open} onclick={() => (open = !open)}>{open ? "Less" : "More"}</button>{/if}
+  </p>
+{/snippet}
+
+{#if summary && !item.unstartable}{@render summaryRow(summary)}{/if}
 <div class="facts" data-facts>
-  {#if first}<span class="kind" class:amber={!!item.unstartable?.fix} data-kind>{#if folderPath}In <span class="mono">source-material/</span>{first.slice(folderPath.length)}{:else}{first}{/if}</span>{/if}
+  {#if summary && item.unstartable}{@render summaryRow(summary)}{/if}
+  {#if kind}<span class="kind" data-kind>{kind}</span>{/if}
   {#if item.branch}<span data-fact="branch">Branch <span class="value mono" data-branch={item.branch.name}>{item.branch.name}</span>{#each item.branch.marks as mark (mark)}<span class="mark" data-mark={mark}>{MARK_WORDS[mark]}</span>{/each}</span>{/if}
   <span data-fact="documents">Documents <span class="value mono">{item.where}</span></span>
   {#if item.lastChanged}<span data-fact="last-changed">Last changed <span class="value" class:recent data-recent={recent || undefined}>{lastChangedWords(item.lastChanged, now)}</span></span>{/if}
 </div>
 
 <style>
-  .summary { margin: 0; max-width: 860px; font-size: 14px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
-  .summary.cut { display: flex; align-items: baseline; gap: 8px; }
-  .summary.cut .text { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .summary { position: relative; margin: 0; max-width: 860px; font-size: 14px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
+  .summary.folder { max-width: 100%; min-width: 0; font-size: 13px; }
+  .summary.amber { color: var(--amber); }
+  .summary.collapsed { display: flex; align-items: baseline; gap: 8px; }
+  .summary.collapsed .text { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .measure { position: absolute; width: 0; height: 0; overflow: hidden; visibility: hidden; }
+  .measure > span { display: inline-block; width: max-content; white-space: nowrap; }
   .more { flex: none; min-height: 44px; margin: -12px 0; padding: 0 4px; border: 0; background: none; font: inherit; font-size: 14px; color: var(--red); cursor: pointer; }
   .more:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
   .facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 26px; font-size: 13px; color: var(--dim); }
   .kind { color: var(--muted); overflow-wrap: anywhere; }
-  .kind.amber { color: var(--amber); }
   .value { margin-left: 6px; color: var(--muted); overflow-wrap: anywhere; }
   .value.recent { color: var(--text); font-weight: 600; }
   .mono { font-family: var(--mono); font-size: 12.5px; }

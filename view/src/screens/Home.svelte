@@ -36,8 +36,8 @@
   import type { PageConfig } from "../lib/api.js";
   import { planReadRouteText } from "../lib/models.js";
   import { allLines, type Group } from "../../../src/home/place.js";
-  import { atItFor, bringInPrompt, doingWords, fetchWords, GROUP_HEADINGS, lastChangedWords, OPEN_GROUPS, repositoryFilters, unreachableWords } from "../lib/home.js";
-  import { matchWords, nextReadingRecord, noMatchWords, readingProgress, recentlyChanged, searchHint, searchText, shownLines } from "../lib/home-find.js";
+  import { atItFor, bringInPrompt, doingWords, fetchWords, GROUP_HEADINGS, lastChangedWords, OPEN_GROUPS, repositoryFilters, repositoryLabel, unreachableWords } from "../lib/home.js";
+  import { matchWords, nextReadingRecord, noMatchWords, planIsReading, readingProgress, recentlyChanged, searchHint, searchText, shownLines } from "../lib/home-find.js";
 
   // `initial`: a list to show before the event stream's first, as the screen tests render it; `path`
   // the address to render at before the router reads the browser's, and `exited` a notice already heard.
@@ -57,16 +57,15 @@
   let list = $state<HomeList | undefined>(initial);
   // svelte-ignore state_referenced_locally
   let connected = $state(!!initial);
-  let filter = $state<string | undefined>();
+  let filter = $state<{ checkout: string; label: string }>();
   // The search text (AC-SEARCH-01), page state gone when the page is left; the names of the repositories nothing was found in, shown on request (AC-TOP-02).
   let query = $state("");
   let othersShown = $state(false);
   // The ids of the lines that have said Checking next step… since the progress line showed, cleared when it leaves (AC-READING-01).
   let reading = $state<string[]>([]);
   $effect(() => {
-    if (!list) return;
-    const shown = list;
-    reading = untrack(() => nextReadingRecord(shown, reading));
+    const shown = router.route.screen !== "exit" && !exited && !movingTo ? list : undefined;
+    reading = shown ? untrack(() => nextReadingRecord(shown, reading)) : [];
   });
   let reason = $state("");
   let opening = $state<string | undefined>();
@@ -158,15 +157,17 @@
   onDestroy(() => { source?.close(); stopRouting?.(); clearInterval(ticker); clearInterval(moving); if (typeof document !== "undefined") { document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("pageshow", onPageShow); } });
 
   const folder = $derived(list?.scope.kind === "folder");
+  const labelFor = (item: HomeItem) => repositoryLabel(list?.scope.repositories ?? [], item.repository, item.checkout);
   // The lines the page shows: narrowed by the chosen repository, then by the search text; every group reads them (AC-SEARCH-01, AC-SEARCH-02).
-  const shown = $derived(list ? shownLines(list, filter, query) : undefined);
+  const shown = $derived(list ? shownLines(list, filter?.checkout, query) : undefined);
   const searching = $derived(!!searchText(query));
   const matches = $derived(shown ? allLines(shown).length : 0);
   // Recently changed reads the repository's lines before search, and isn't shown while text is typed (AC-RECENT-01).
-  const recent = $derived(list && !searching ? recentlyChanged(list, filter) : []);
+  const recent = $derived(list && !searching ? recentlyChanged(list, filter?.checkout) : []);
   const progress = $derived(list ? readingProgress(list, reading) : undefined);
+  const planRoute = $derived(list ? planReadRouteText(list.plan.reading ?? list.plan, planIsReading(list.plan) ? "reading" : list.plan.status) : undefined);
   // Nothing found only once every repository has been read: until then the lines already read show, and the progress line says how far the reading has got (AC-NEXT-08, AC-READING-01).
-  const empty = $derived(!!list && !allLines(list).length && !list.scope.scanning?.length);
+  const empty = $derived(!!list && !allLines(list).length && !progress && !searching);
   const prompt = $derived(list ? bringInPrompt(list) : "");
   // The command that starts the person's agent in the repository, when the home process could build one (AC-HOME-06).
   const command = $derived(list?.scope.sessionCommand);
@@ -252,7 +253,7 @@
   <li class="item" class:needs-panel={needs} data-item={item.id} data-group={group}>
     <div class="top">
       <div class="head">
-        <h3 class="title"><span data-title>{item.title}</span>{#if folder}<span class="repo mono">{item.repository}</span>{/if}</h3>
+        <h3 class="title"><span data-title>{item.title}</span>{#if folder}<span class="repo mono">{labelFor(item)}</span>{/if}</h3>
         <div class="actions">
           {#if working && item.state}
             <span class="doing" data-state={item.state.kind}><span class="act">{#if item.moving}<span class="spin" aria-hidden="true"></span>{/if}{doingWords(item, new Date(now))}</span>{#if item.waitedFor}<span class="since" data-waited-for>Home screen exits after this</span>{:else if atIt}<span class="since">{atIt}</span>{/if}</span>
@@ -323,7 +324,7 @@
   {@const fixShown = !!fix && !!fixOpen[item.id]}
   <li class="recent-row" data-recent-row={item.id}>
     <div class="recent-what">
-      <h3 class="recent-title"><span data-title>{item.title}</span>{#if folder}<span class="repo mono">{item.repository}</span>{/if}</h3>
+      <h3 class="recent-title"><span data-title>{item.title}</span>{#if folder}<span class="repo mono">{labelFor(item)}</span>{/if}</h3>
       {#if item.nextStep}<NextStepLine step={item.nextStep} amber={!!item.unstartable?.fix} code={item.unstartable?.brief} live={false} />{/if}
       <p class="recent-facts">{#if item.lastChanged}<span class="changed" data-changed>Changed {lastChangedWords(item.lastChanged, new Date(now))}</span>{/if}<span data-recent-group>{GROUP_HEADINGS[item.group]}</span>{#if item.branch}<span>Branch <span class="value mono">{item.branch.name}</span></span>{/if}</p>
       {#if failed?.id === item.id}<p class="problem">{failed.reason}</p>{/if}
@@ -339,7 +340,7 @@
   <section class="group folded" aria-label={searching ? GROUP_HEADINGS[key] : undefined} data-group={key}>
     {#if searching}<div class="group-head"><h2 class="eyebrow">{GROUP_HEADINGS[key]} <span class="count">{items.length}</span></h2></div>
     {:else}<button type="button" class="fold" aria-expanded={open} onclick={toggle}><span class="turn" class:open aria-hidden="true">▸</span>{GROUP_HEADINGS[key]} <span class="count">{items.length}</span></button>{/if}
-    {#if open || searching}<ul class="items">{#each items as item (item.id)}{#if item.finished}<FinishedLine item={{ ...item, finished: item.finished }} {folder} />{:else}{@render line(item, key)}{/if}{/each}</ul>{/if}
+    {#if open || searching}<ul class="items">{#each items as item (item.id)}{#if item.finished}<FinishedLine item={{ ...item, finished: item.finished }} repository={folder ? labelFor(item) : undefined} />{:else}{@render line(item, key)}{/if}{/each}</ul>{/if}
   </section>
 {/snippet}
 
@@ -419,17 +420,17 @@
       <div class="heading-row"><h1>What are we building?</h1>{#if !empty}<button type="button" class="button" aria-expanded={bringOpen} onclick={() => (bringOpen = !bringOpen)}>Bring in something new</button>{/if}</div>
       <!-- Only the page that found nothing keeps a sentence under the heading (AC-TOP-01); every other page has the search field there (AC-SEARCH-01). -->
       {#if empty}<p class="lead-in">Kiln found no source material and no PRDs in this {folder ? "folder's repositories" : "repository"} yet. It starts from source material, so that comes first.</p>
-      {:else}<label class="search"><span class="search-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="8" cy="8" r="5.5"></circle><path d="M12.2 12.2L16 16"></path></svg></span><input type="search" aria-label="Search everything Kiln found" placeholder={searchHint(list, filter)} bind:value={query} data-search /></label>{/if}
+      {:else}<label class="search"><span class="search-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="8" cy="8" r="5.5"></circle><path d="M12.2 12.2L16 16"></path></svg></span><input type="search" aria-label="Search everything Kiln found" placeholder={searchHint(list, filter?.checkout)} bind:value={query} data-search /></label>{/if}
     </header>
     <!-- While the home screen waits to exit it says so, and Keep Kiln open cancels the exit (AC-EXIT-05). -->
     {#if list.exit?.state === "waiting"}<div class="exiting" role="status" data-home-exiting><span>{homeWaitingText(list.exit)}</span><button type="button" class="button" disabled={!connected || pressing !== undefined} onclick={keepOpen} data-keep-open>{pressing === "keep_open" ? "Keeping Kiln open…" : "Keep Kiln open"}</button>{#if exitProblem}<p class="problem" role="alert">{exitProblem}</p>{/if}</div>{/if}
     {#if reason}<p class="problem" role="alert">{reason}</p>{/if}
-    {#snippet planAgain()}<button type="button" class="button small" disabled={!connected} onclick={readAgain}>Read again</button>{/snippet}
+    {#snippet planAgain()}<button type="button" class="button small" disabled={!connected || !!list && planIsReading(list.plan)} onclick={readAgain}>Read again</button>{/snippet}
     <!-- The requirements plan the home screen reads when it opens (AC-PLAN-03): the progress line says it is being read (Kiln Home Find Your Work AC-READING-03). -->
     {#if list.plan.status === "failed"}<p class="status" data-plan="failed">{#if list.plan.kept}Kiln has the requirements plan's stages, but couldn't read what shows each one is done{:else}Kiln couldn't read the requirements plan{/if}{#if list.plan.failure}: {list.plan.failure.replace(/\.$/, "")}{/if}. Each PRD's stages still run. {@render planAgain()}</p>
     {:else if list.plan.waitsForBilling}<p class="status" data-plan="waits">Kiln reads {list.plan.kept ? "what shows each requirements stage is done" : "the requirements plan"} once billing is approved for a PRD{#if list.plan.failure}: {list.plan.failure.replace(/\.$/, "")}{/if}. {@render planAgain()}</p>{/if}
     <!-- The choice the read ran on, and why it was that one (AC-MODEL-06, AC-ROUTE-04). -->
-    {#if planReadRouteText(list.plan, list.plan.status)}<p class="status" data-plan-fallback>{planReadRouteText(list.plan, list.plan.status)}</p>{/if}
+    {#if planRoute}<p class="status" data-plan-fallback>{planRoute}</p>{/if}
     {#if empty}
       <!-- Each repository is named even when nothing was found in any of them (AC-HOME-09). -->
       {#if folder && list.scope.nothingFound.length}<p class="status">Nothing found in {list.scope.nothingFound.join(" or ")}</p>{/if}
@@ -438,13 +439,13 @@
       {#if folder}
         <nav class="filters" aria-label="Repositories">
           <button type="button" class="chip" aria-pressed={!filter} onclick={() => (filter = undefined)}>All repositories <span class="n">{allLines(list).length}</span></button>
-          {#each repositoryFilters(list) as one}<button type="button" class="chip" aria-pressed={filter === one.name} onclick={() => (filter = one.name)}>{one.name} <span class="n">{one.count}</span></button>{/each}
+          {#each repositoryFilters(list) as one (one.checkout)}<button type="button" class="chip" aria-pressed={filter?.checkout === one.checkout} onclick={() => (filter = one)}><span class="chip-label">{one.label}</span> <span class="n">{one.count}</span></button>{/each}
           <!-- Once every repository is read, the repositories with nothing in them are one short line, named on request (AC-TOP-02). -->
           {#if !list.scope.scanning?.length && list.scope.nothingFound.length}<button type="button" class="others" aria-expanded={othersShown} onclick={() => (othersShown = !othersShown)} data-nothing-found>Nothing in {plural(list.scope.nothingFound.length, "other", "others")} <span class="others-toggle">{othersShown ? "Hide" : "Show"}</span></button>{/if}
         </nav>
         {#if othersShown && !list.scope.scanning?.length && list.scope.nothingFound.length}<p class="others-names mono" data-nothing-found-names>{list.scope.nothingFound.join(" · ")}</p>{/if}
       {/if}
-      {#if searching && matches}<p class="matches" data-matches><span>{matchWords(matches, query, filter)}</span><button type="button" class="link" onclick={() => (query = "")}>Clear search</button></p>{/if}
+      {#if searching && matches}<p class="matches" data-matches><span>{matchWords(matches, query, filter?.label)}</span><button type="button" class="link" onclick={() => (query = "")}>Clear search</button></p>{/if}
       {#if bringOpen}{@render bringIn(false)}{/if}
       <div class="columns">
         <div class="found">
@@ -458,7 +459,7 @@
             {#if shown.finished.length}{@render folded("finished", shown.finished, finishedOpen, () => (finishedOpen = !finishedOpen))}{/if}
             {#if shown.setAside.length}{@render folded("setAside", shown.setAside, asideOpen, () => (asideOpen = !asideOpen))}{/if}
             <!-- A search nothing matches says so in place of the list, what was searched, and offers Clear search (AC-SEARCH-03). -->
-            {#if searching && !matches}<section class="no-match" data-no-match><h2>Nothing matches “{query.trim()}”</h2><p class="help">{noMatchWords(list, filter)}</p><button type="button" class="button" onclick={() => (query = "")}>Clear search</button></section>{/if}
+            {#if searching && !matches}<section class="no-match" data-no-match><h2>Nothing matches “{query.trim()}”</h2><p class="help">{noMatchWords(list, filter?.label)}</p><button type="button" class="button" onclick={() => (query = "")}>Clear search</button></section>{/if}
           {/if}
         </div>
       </div>
@@ -520,6 +521,7 @@
   .problem { margin: 0; font-size: 13.5px; color: var(--amber); overflow-wrap: anywhere; }
   .note { margin: 0; font-size: 13px; color: var(--dim); }
   .filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .chip-label { overflow-wrap: anywhere; }
   .chip { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line-strong); background: transparent; color: var(--muted); font: inherit; font-size: 13.5px; cursor: pointer; }
   .chip[aria-pressed="true"] { border-color: var(--text); color: var(--text); }
   .chip:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
@@ -534,7 +536,7 @@
   .top { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
   .head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; }
   .title { flex: 999 1 360px; min-width: 0; margin: 0; font-size: 19px; font-weight: 600; line-height: 1.3; color: var(--text); overflow-wrap: anywhere; }
-  .repo { margin-left: 12px; font-size: 13px; font-weight: 400; color: var(--dim); }
+  .repo { margin-left: 12px; font-size: 13px; font-weight: 400; color: var(--dim); overflow-wrap: anywhere; }
   .mono { font-family: var(--mono); }
   .where-next { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
   .detail { font-size: 13.5px; color: var(--muted); overflow-wrap: anywhere; }

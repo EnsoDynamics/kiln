@@ -12,8 +12,8 @@ export const RECENT_ROWS = 3;
 /** How recent a Last changed time is drawn brighter and bolder (AC-FACTS-03, UI-004): the last 24 hours, counted back from now. */
 export const RECENT_CHANGE_MS = 24 * 60 * 60_000;
 
-/** Search text as matched: trimmed and lower case; text that is only spaces is no search (AC-SEARCH-01). */
-export const searchText = (typed: string): string => typed.trim().toLowerCase();
+/** Text that is only spaces is no search (AC-SEARCH-01). */
+export const searchText = (typed: string): string => typed.trim();
 
 /** Whether a line's repository is matched: only in a folder of more than one repository with none chosen in the filters (AC-SEARCH-01). */
 export const repositoryMatched = (list: Pick<HomeList, "scope">, chosen: string | undefined): boolean =>
@@ -23,19 +23,21 @@ export const repositoryMatched = (list: Pick<HomeList, "scope">, chosen: string 
  * Whether a line matches the search text: its title, branch (a Finished line's shared branch, which its landing words show),
  * documents folder and, where `withRepository`, its repository, ignoring case. Its kind, summary, next step and track are not matched.
  *
- *   matchesSearch({ title: "Bulk Price Import", where: "docs/prds/bulk-price-import/", … }, "price", false)  // true
+ *   matchesSearch({ title: "Bulk Price Import", where: "docs/prds/bulk-price-import/", … }, /price/iu, false)  // true
  */
-export function matchesSearch(item: Pick<HomeItem, "title" | "where" | "branch" | "finished" | "repository">, text: string, withRepository: boolean): boolean {
-  if (!text) return true;
+function matchesSearch(item: HomeItem, pattern: RegExp | undefined, withRepository: boolean): boolean {
+  if (!pattern) return true;
   const branch = item.finished?.sharedBranch ?? item.branch?.name ?? "";
-  return [item.title, branch, item.where, withRepository ? item.repository : ""].some(field => field.toLowerCase().includes(text));
+  return [item.title, branch, item.where, withRepository ? item.repository : ""].some(field => pattern.test(field));
 }
 
 /** The lines the page shows in each group: the list narrowed by the chosen repository, then by the search text (AC-SEARCH-01). */
 export function shownLines(list: HomeList, chosen: string | undefined, typed: string): Record<Group, HomeItem[]> {
   const text = searchText(typed);
+  // Unicode folding equates final and ordinary sigma. Escape the query to keep it literal.
+  const pattern = text ? new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "iu") : undefined;
   const withRepository = repositoryMatched(list, chosen);
-  const keep = (item: HomeItem) => (!chosen || item.repository === chosen) && matchesSearch(item, text, withRepository);
+  const keep = (item: HomeItem) => (!chosen || item.checkout === chosen) && matchesSearch(item, pattern, withRepository);
   return Object.fromEntries(GROUPS.map(group => [group, list[group].filter(keep)])) as Record<Group, HomeItem[]>;
 }
 
@@ -45,13 +47,16 @@ export function shownLines(list: HomeList, chosen: string | undefined, typed: st
  */
 export function recentlyChanged(list: HomeList, chosen: string | undefined): HomeItem[] {
   return [...list.idle, ...list.ready, ...list.notReady]
-    .filter(item => !!item.lastChanged && (!chosen || item.repository === chosen))
+    .filter(item => !!item.lastChanged && (!chosen || item.checkout === chosen))
     .sort((a, b) => Date.parse(b.lastChanged!) - Date.parse(a.lastChanged!))
     .slice(0, RECENT_ROWS);
 }
 
 /** Whether a Last changed time is within the last 24 hours, counted back from now (AC-FACTS-03). */
-export const changedRecently = (iso: string, now: Date): boolean => now.getTime() - Date.parse(iso) < RECENT_CHANGE_MS;
+export function changedRecently(iso: string, now: Date): boolean {
+  const age = now.getTime() - Date.parse(iso);
+  return age >= 0 && age < RECENT_CHANGE_MS;
+}
 
 /**
  * The page's matches line (AC-SEARCH-02): the number of matching lines and the typed text, naming the repository when one is chosen.
@@ -74,10 +79,11 @@ export const searchHint = (list: Pick<HomeList, "scope">, chosen: string | undef
   `Search by name, ${repositoryMatched(list, chosen) ? "repository, " : ""}branch or folder`;
 
 const isChecking = (item: HomeItem) => item.nextStep?.state === "checking";
+export const planIsReading = (plan: HomeList["plan"]): boolean => plan.status === "reading" || !!plan.reading;
 
 /** Whether the progress line shows (AC-READING-01, AC-READING-02): a repository still to be read, a line checking, or the plan being read. */
 export const readingGoesOn = (list: HomeList): boolean =>
-  !!list.scope.scanning?.length || allLines(list).some(isChecking) || list.plan.status === "reading";
+  !!list.scope.scanning?.length || allLines(list).some(isChecking) || planIsReading(list.plan);
 
 /**
  * The page's one record while reading goes on (technical design, The List Page, Progress line): the ids of the lines that have
@@ -110,7 +116,7 @@ export function readingProgress(list: HomeList, record: readonly string[]): Read
   const read = total - scanning.length;
   const fill = (total + recorded.size) ? (read + checked) / (total + recorded.size) : 0;
   const folder = list.scope.kind === "folder";
-  const planReading = list.plan.status === "reading";
+  const planReading = planIsReading(list.plan);
   if (scanning.length) return folder ? { words: "Reading repositories", count: `${read} of ${total}`, note: `now ${scanning[0]}`, fill } : { words: "Reading the repository", fill };
   if (checkingNow.size) return { words: "Working out next steps", count: `${checked} of ${recorded.size} lines`, note: planReading ? "Reading the requirements plan" : folder ? "Every repository is read" : "The repository is read", fill };
   return { words: "Reading the requirements plan" };

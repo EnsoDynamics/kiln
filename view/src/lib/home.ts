@@ -106,10 +106,22 @@ export function landingReference(finished: Pick<Finished, "landing">): { words: 
   return { words, ...(landing.url ? { url: landing.url } : {}) };
 }
 
-/** Each repository with the number of lines it holds, and the repositories with nothing found (AC-HOME-09). */
-export function repositoryFilters(list: HomeList): { name: string; count: number }[] {
-  const items = allLines(list);
-  return list.scope.repositories.map(name => ({ name, count: items.filter(item => item.repository === name).length })).filter(one => one.count > 0);
+/** Where checkout names coincide, include their paths so a filter or a line identifies one checkout. */
+export function repositoryLabel(names: string[], name: string, checkout: string): string {
+  return names.indexOf(name) !== names.lastIndexOf(name) ? `${name} (${checkout})` : name;
+}
+
+/** Each repository with the number of lines it holds (AC-HOME-09). */
+export function repositoryFilters(list: HomeList): { checkout: string; label: string; count: number }[] {
+  const byCheckout = new Map<string, { name: string; count: number }>();
+  for (const item of allLines(list)) {
+    const filter = byCheckout.get(item.checkout);
+    if (filter) filter.count++;
+    else byCheckout.set(item.checkout, { name: item.repository, count: 1 });
+  }
+  const names = list.scope.repositories;
+  return [...byCheckout].sort(([left, a], [right, b]) => names.indexOf(a.name) - names.indexOf(b.name) || left.localeCompare(right))
+    .map(([checkout, { name, count }]) => ({ checkout, label: repositoryLabel(names, name, checkout), count }));
 }
 
 /**
