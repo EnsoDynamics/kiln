@@ -29,19 +29,19 @@ section{display:flex;flex-direction:column}
 
 <section id="tab-title">
 <h2>1. The home screen names its terminal tab</h2>
-<p>The tab of the terminal <code>kiln</code> was run in, among others. With nothing working, the title is “Kiln · acme”. Covers AC-WHERE-02.</p>
+<p>The tab of the terminal <code>kiln</code> was run in, among others. The number is the runs a Ctrl+C here would interrupt; with none, the title is “Kiln · acme”. Covers AC-WHERE-02.</p>
 <div class="tabs"><span class="tab">zsh</span><span class="tab">vim README.md</span><span class="tab on">Kiln · acme · 2 working</span><span class="tab">zsh</span><span class="tab">npm run dev</span></div>
 <pre>● Kiln's home screen for acme is at http://127.0.0.1:4790/home</pre>
 </section>
 
 <section id="ctrl-c-asks">
-<h2>2. Ctrl+C asks first while runs are working</h2>
-<p>The first Ctrl+C stops nothing and lists what a second one would interrupt. Covers AC-WHERE-03.</p>
+<h2>2. Ctrl+C asks first while it would interrupt runs</h2>
+<p>The first Ctrl+C stops nothing and lists what a second one would interrupt. Covers AC-STOP-01.</p>
 <pre class="alone"><span class="key">^C</span>
 Ctrl+C would interrupt 2 runs this home screen started:
 
-  Warehouse Pick Lists     Implementing phase 3 of 5, 42 min on this phase
-  Supplier price updates   Refining the design, 18 min on this step
+  Warehouse Pick Lists     Implementing phase 3 · 42 min on this step
+  Supplier price updates   Refining the design · 18 min on this step
 
 Nothing has stopped. Press Ctrl+C again within 10 seconds to stop them and exit.
 <span class="dim">To let each finish its current step first, use Exit Kiln on the page.</span></pre>
@@ -49,7 +49,7 @@ Nothing has stopped. Press Ctrl+C again within 10 seconds to stop them and exit.
 
 <section id="ctrl-c-again">
 <h2>3. A second Ctrl+C stops them</h2>
-<p>Pressed within the 10 seconds, it stops what Ctrl+C stops today. Pressed later, Kiln asks again as in state 2.</p>
+<p>Pressed within the 10 seconds, while it would interrupt the same runs, it stops what Ctrl+C stops today. Otherwise Kiln asks again as in state 2. Covers AC-STOP-01.</p>
 <pre class="alone"><span class="key">^C</span>
 Interrupting Warehouse Pick Lists and Supplier price updates…
 Kiln's home screen stopped.</pre>
@@ -57,15 +57,15 @@ Kiln's home screen stopped.</pre>
 
 <section id="status">
 <h2>4. <code>kiln status</code> lists home screens</h2>
-<p>From any folder. The runs under it are listed as today. Covers AC-WHERE-04.</p>
+<p>From any folder. The runs under it are listed as today. Covers AC-WHERE-03.</p>
 <pre class="alone"><span class="dim">$</span> kiln status
 Home screens: 2
 
-  ~/code/acme                  started Dec 15, 9:12 AM    http://127.0.0.1:4790/home
-    working   Warehouse Pick Lists     Implementing phase 3 of 5
+  ~/code/acme                  started Dec 15, 9:12 AM EST    http://127.0.0.1:4790/home
+    working   Warehouse Pick Lists     Implementing phase 3
     working   Supplier price updates   Refining the design
 
-  ~/code/garden-planner        started Dec 13, 4:40 PM    http://127.0.0.1:4802/home
+  ~/code/garden-planner        started Dec 13, 4:40 PM EST    http://127.0.0.1:4802/home
     nothing it started is working
 
 <span class="dim">Runs: 3 live, 2 working …</span></pre>
