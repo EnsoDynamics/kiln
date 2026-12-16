@@ -6,7 +6,7 @@
 
 **Assumptions:** [Kiln Home Find Your Work assumptions](kiln-home-find-your-work-assumptions.md)
 
-**Review alongside:** [the home screen](mockups/kiln-home-find-your-work-home-screen.html), one page to click through, and [the terminal](mockups/kiln-home-find-your-work-terminal.html). The home screen opens by playing the reading of a folder. Add one of these to its address to hold it in a state: `#reading`, `#checking`, `#read`, `#search`, `#no-match`, `#folded-open`, `#one-repository`, `#panels-open`.
+**Review alongside:** [the home screen](mockups/kiln-home-find-your-work-home-screen.html), one page to click through, and [the terminal](mockups/kiln-home-find-your-work-terminal.html), whose first state draws the terminal tab in front of the home page. The home screen opens by playing the reading of a folder. Add one of these to its address to hold it in a state: `#reading`, `#checking`, `#read`, `#search`, `#no-match`, `#folded-open`, `#one-repository`, `#panels-open`.
 
 ## Summary
 
@@ -98,7 +98,7 @@ A track with nothing filled says nothing, and on source material it was most of 
 
 Finished work is most of what Kiln finds in a busy folder, so opened it reads as a short list.
 
-- [ ] **AC-FINISHED-01 — A Finished line is one row.** It shows its title, its repository in a folder of repositories, where and when its build reached the shared branch, and its link to the pull request, merge or commit, all as today (UI-001). Its summary and how it was built no longer show.
+- [ ] **AC-FINISHED-01 — A Finished line is one row.** It shows its title, its repository in a folder of repositories, where and when its build reached the shared branch, and its link to the pull request, merge or commit, all as today. Its summary and how it was built no longer show.
   - Replaces in part: AC-FIN-01 in `docs/changes/kiln-home-next-step/kiln-home-next-step-prd.md` (no summary, More or Less, or how it was built; the rest remains).
   - Replaces in part: AC-DONE-01 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md` (no count of phases, More or Less; the rest remains).
   - Replaces in part: AC-LINE-01 in `docs/changes/kiln-home-next-step/kiln-home-next-step-prd.md` (a Finished line shows no summary, so no More; the rest remains).
@@ -118,7 +118,7 @@ The list starts sooner. What the top of the page said in a paragraph, the list a
 Someone with many terminals open can find the one a home screen runs in, and can see from any of them which home screens are running and what each is doing.
 
 - [ ] **AC-WHERE-01 — The home page says where it runs from.** The header of the home screen's own pages shows, beside **Exit Kiln**, the path of the repository or folder the home screen is for, with the person's home folder shortened to `~`, and when this home screen started.
-- [ ] **AC-WHERE-02 — The home screen names its terminal tab.** While a home screen runs in a terminal, it sets that terminal's title to name Kiln, the repository or folder it is for, and how many runs a Ctrl+C there would interrupt (AC-STOP-01), kept current as that number changes. With none, the title gives no number. When the home screen ends, by any exit or by handing over to a newer Kiln, the tab no longer shows the title it set. When its output is not a terminal, it writes no title. A run started with `kiln run` in its own terminal is not named (SCOPE-001).
+- [ ] **AC-WHERE-02 — The home screen names its terminal tab.** While a home screen runs in a terminal, it sets that terminal's title to name, in this order, Kiln, the repository or folder it is for, and how many runs a Ctrl+C there would interrupt (AC-STOP-01), kept current as that number changes, so a title the terminal cuts short still starts with Kiln and as much of that name as fits. With none, the title gives no number. When the home screen ends, by any exit or by handing over to a newer Kiln, the tab no longer shows the title it set. When its output is not a terminal, it writes no title. A run started with `kiln run` in its own terminal is not named.
 - [ ] **AC-WHERE-03 — `kiln status` lists home screens.** With no PRD named, from any folder, `kiln status` also lists every home screen the current user has running: the path of the repository or folder it is for, its address, when it started, and each run a Ctrl+C there would interrupt, named as AC-STOP-01's list names it. A home screen with none says nothing it started is working. The text and `--json` forms carry the same facts. A home screen started by a Kiln from before this change is listed with what Kiln can tell of it, and the rest is given as unknown.
   - Replaces in part: AC-SEE-01 in `docs/prds/kiln-bot-control/kiln-bot-control-prd.md` (`kiln status` also lists home screens; the rest remains).
 
@@ -157,7 +157,7 @@ The home screen mockup starts from the prototype the owner approved on 2026-12-1
 - The Recently changed list and its rows.
 - The line in every group but Finished, Set aside included: its title and buttons, its summary with More only where it is cut, its facts, its next step, and its track where it has one.
 - Source material's line, with its kind first among its facts and no track.
-- The Finished and Set aside folds, which open to show their matches during a search, and the Finished line's one row, with its pull request link added (UI-001).
+- The Finished and Set aside folds, which open to show their matches during a search, and the Finished line's one row, with its pull request link added.
 - Where the home screen runs from, beside Exit Kiln in the header. The prototype did not draw it.
 
 **Context**, drawn only to show where the design sits:
@@ -169,12 +169,14 @@ The home screen mockup starts from the prototype the owner approved on 2026-12-1
 The mockup departs from the approved prototype in five places:
 
 - It adds where the home screen runs from, the one-repository state and the states the prototype did not hold still.
-- A Set aside line is today's whole line, not the prototype's one-line row, and a Finished line's row adds its pull request link (UI-001).
+- A Set aside line is today's whole line, not the prototype's one-line row, and a Finished line's row adds its pull request link.
 - Source material ready to start names the plan's first stage, `prd-writing-standards`, as today.
 - A folder Kiln can't start from keeps today's summary, shown where source material now shows its kind, and today's sentence, and has no Why is this here? button, as today.
 - Search covers the title, repository, branch and documents folder, and not a line's kind.
 
 The terminal mockup is new; no prototype drew the terminal. Where it names something Kiln already has words for (working, Ctrl+C, the repository's or folder's name, a run's line, a time), it uses Kiln's words. The rest of its wording is an example.
+
+Its first state draws the tab's title three ways: in front of the home page, whose header names the same folder; as runs start and stop; and where a terminal has less room for it or has no tabs. Of what it draws there, only the tab's title is Kiln's (AC-WHERE-02). The windows, the tabs and the other tabs' names are the terminal's and the browser's own: the terminal decides how wide a tab is, cuts a title too long for it, and shows a name of its own where it is set not to take one from the program running in it.
 
 ## Out of Scope
 
@@ -182,7 +184,7 @@ The terminal mockup is new; no prototype drew the terminal. Where it names somet
 - Any change to what closing the terminal does.
 - Ctrl+C in the terminal of a run started with `kiln run`. It stops that run as today.
 - Asking first before Ctrl+C stops work on Windows (AC-STOP-02, PLAT-001).
-- Naming the terminal tab of a run started with `kiln run` (SCOPE-001).
+- Naming the terminal tab of a run started with `kiln run`.
 - Where the home screen runs from on a run's own pages. Only the home screen's pages say it.
 - Search, Recently changed or the reading counts in the list command. It already gives each line's title, repository, branch, documents folder and last change, and names the repositories not yet read.
 - Any change to which group a line is in, to the track's stages and steps, or to what Open, Review and start, See what to fix, Why is this here?, Set aside, Put back, Fetch, Bring in something new and Exit Kiln do.

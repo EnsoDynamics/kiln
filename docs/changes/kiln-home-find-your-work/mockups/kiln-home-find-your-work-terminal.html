@@ -4,34 +4,144 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mockup: Kiln Home Find Your Work, the terminal</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
 body{margin:0;background:#12110e;color:#ede8dd;font-family:Inter,-apple-system,'Segoe UI',sans-serif;font-size:15px;line-height:1.55}
-main{max-width:980px;margin:0 auto;padding:40px clamp(16px,4vw,32px) 96px;display:flex;flex-direction:column;gap:44px}
+main{max-width:1180px;margin:0 auto;padding:40px clamp(16px,4vw,32px) 96px;display:flex;flex-direction:column;gap:56px}
 h1{margin:0;font-family:'Instrument Serif',Georgia,serif;font-weight:400;font-size:40px;line-height:1.1}
 h2{margin:0 0 6px;font-size:19px;font-weight:600}
+h3{margin:0 0 4px;font-size:15px;font-weight:600;color:#ede8dd}
 p{margin:0;color:#bdb6a8;max-width:760px}
-.note{font-size:13.5px;color:#8c8577}
-.tabs{display:flex;gap:2px;margin-top:14px;font-size:13px}
-.tab{padding:7px 16px;border-radius:9px 9px 0 0;background:#1b1a16;color:#8c8577;white-space:nowrap;border:1px solid rgba(237,232,221,.12);border-bottom:0}
-.tab.on{background:#25231d;color:#ede8dd}
-pre{margin:0;padding:18px 20px;border-radius:0 12px 12px 12px;background:#0b0a08;border:1px solid rgba(237,232,221,.16);font-family:'JetBrains Mono',ui-monospace,Menlo,monospace;font-size:13px;line-height:1.65;color:#ede8dd;white-space:pre-wrap;overflow-wrap:anywhere}
-pre.alone{border-radius:12px;margin-top:14px}
+code{font-family:'JetBrains Mono',ui-monospace,Menlo,monospace;font-size:.9em}
+pre{margin:0;padding:18px 20px;border-radius:12px;background:#0b0a08;border:1px solid rgba(237,232,221,.16);font-family:'JetBrains Mono',ui-monospace,Menlo,monospace;font-size:13px;line-height:1.65;color:#ede8dd;white-space:pre-wrap;overflow-wrap:anywhere}
+pre.alone{margin-top:14px}
 .dim{color:#8c8577}.key{color:#e6b450}.ok{color:#9cc49a}
 section{display:flex;flex-direction:column}
+.part{display:flex;flex-direction:column;margin-top:30px}
+.part>p{font-size:14px}
+
+/* A window, as a terminal or a browser draws one. Kiln draws none of this. */
+.win{border-radius:11px;background:#0b0a08;border:1px solid rgba(237,232,221,.2);box-shadow:0 22px 60px rgba(0,0,0,.55);overflow:hidden}
+.bar{display:flex;align-items:center;gap:14px;height:38px;padding:0 14px;background:#211f1a;border-bottom:1px solid rgba(237,232,221,.1)}
+.dots{display:flex;gap:7px;flex:none}
+.dots i{width:11px;height:11px;border-radius:50%;background:#4a463e}
+.bar .name{flex:1;text-align:center;font-size:12.5px;color:#bdb6a8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar .name.left{text-align:left}
+.strip{display:flex;gap:1px;background:#191713;border-bottom:1px solid rgba(237,232,221,.1);padding:0 6px}
+.strip .t{flex:1 1 0;min-width:0;padding:7px 12px 8px;font-size:12.5px;color:#8c8577;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;border-radius:7px 7px 0 0;margin-top:5px}
+.strip .t.on{background:#0b0a08;color:#ede8dd}
+.strip .t.kiln{color:#ede8dd;font-weight:500}
+.strip.fit .t{flex:0 0 auto;padding-left:18px;padding-right:18px}
+.out{padding:14px 18px 18px;font-family:'JetBrains Mono',ui-monospace,Menlo,monospace;font-size:13px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere}
+.cur{display:inline-block;width:8px;height:15px;background:#bdb6a8;vertical-align:-2px}
+
+/* 1a. The terminal in front of the home page. */
+.desk{position:relative;margin-top:16px;padding:26px 26px 0;border-radius:14px;background:linear-gradient(160deg,#1c1a15,#15130f);border:1px solid rgba(237,232,221,.08);overflow-x:auto}
+.desk-in{position:relative;width:1064px;height:668px;margin:0 auto}
+.browser{position:absolute;left:0;top:0;width:1064px}
+.browser .addr{flex:1;height:24px;line-height:24px;border-radius:7px;background:#15130f;padding:0 12px;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:11.5px;color:#8c8577}
+.browser .btab{flex:none;padding:5px 14px;border-radius:7px;background:#15130f;font-size:12px;color:#ede8dd}
+.page{position:relative;width:1064px;height:540px;overflow:hidden;background:#12110e}
+.page iframe{position:absolute;left:0;top:0;width:1280px;height:650px;border:0;transform:scale(.83125);transform-origin:0 0;pointer-events:none}
+.term{position:absolute;right:-8px;top:418px;width:640px}
+.term .out{min-height:104px}
+
+/* 1b. The tab at four moments. */
+.moments{display:grid;grid-template-columns:86px minmax(0,400px) minmax(0,1fr);column-gap:22px;row-gap:14px;align-items:center;margin-top:16px}
+.moments .when{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12.5px;color:#8c8577}
+.moments .what{font-size:14px;color:#bdb6a8}
+.mini{border-radius:9px;border:1px solid rgba(237,232,221,.16);overflow:hidden;background:#0b0a08}
+.mini .strip{border-bottom:0;padding:0 5px}
+
+/* 1c. Other places a terminal shows the title. */
+.places{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:22px;margin-top:16px;align-items:start}
+.place{display:flex;flex-direction:column;gap:9px;min-width:0}
+.place.wide{grid-column:1 / -1}
+.place .cap{font-size:13.5px;color:#8c8577}
+.stub{height:46px;padding:12px 18px;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:13px;color:#8c8577}
+.side{display:grid;grid-template-columns:230px 1fr}
+.side ul{list-style:none;margin:0;padding:8px;background:#191713;border-right:1px solid rgba(237,232,221,.1);display:flex;flex-direction:column;gap:2px}
+.side li{padding:7px 11px;border-radius:7px;font-size:12.5px;color:#8c8577;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.side li.on{background:#2a2721;color:#ede8dd}
+.side li.kiln{color:#ede8dd;font-weight:500}
+@media (max-width:760px){.moments{grid-template-columns:1fr;row-gap:6px}.moments .what{margin-bottom:12px}.places{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
 <main>
 <div>
 <h1>Where Kiln is running, in the terminal</h1>
-<p style="margin-top:12px">Four states. The folder, the runs, the times and the address stand in for real ones.</p>
+<p style="margin-top:12px">Four states; the first is drawn three ways. The folder, the runs, the times and the address stand in for real ones. The windows, their tabs and the other tabs' names are the terminal's and the browser's own, drawn plain: Kiln gives a tab only its title.</p>
 </div>
 
 <section id="tab-title">
 <h2>1. The home screen names its terminal tab</h2>
-<p>The tab of the terminal <code>kiln</code> was run in, among others. The number is the runs a Ctrl+C here would interrupt; with none, the title is “Kiln · acme”. Covers AC-WHERE-02.</p>
-<div class="tabs"><span class="tab">zsh</span><span class="tab">vim README.md</span><span class="tab on">Kiln · acme · 2 working</span><span class="tab">zsh</span><span class="tab">npm run dev</span></div>
-<pre>● Kiln's home screen for acme is at http://127.0.0.1:4790/home</pre>
+<p>The tab's title, drawn three ways. Covers AC-WHERE-02.</p>
+
+<div class="part" id="tab-title-scene">
+<h3>Beside the home page</h3>
+<p>The terminal <code>kiln</code> was run in, in front of the page it opened. The tab and the page's header name the same folder.</p>
+<div class="desk"><div class="desk-in">
+  <div class="win browser">
+    <div class="bar"><span class="dots"><i></i><i></i><i></i></span><span class="btab">acme · Kiln</span><span class="addr">127.0.0.1:4790/home</span></div>
+    <div class="page"><iframe src="kiln-home-find-your-work-home-screen.html#read" title="The home screen mockup, everything read" tabindex="-1" scrolling="no"></iframe></div>
+  </div>
+  <div class="win term">
+    <div class="bar"><span class="dots"><i></i><i></i><i></i></span><span class="name">Kiln · acme · 2 working</span><span style="width:47px"></span></div>
+    <div class="strip fit"><span class="t">zsh</span><span class="t">vim README.md</span><span class="t on kiln">Kiln · acme · 2 working</span><span class="t">npm run dev</span></div>
+    <div class="out"><span class="dim">~/code/acme $</span> kiln
+Kiln 1.6.0 · reading 14 repositories in acme…
+● Kiln's home screen for acme is at http://127.0.0.1:4790/home
+<span class="cur"></span></div>
+  </div>
+</div></div>
+</div>
+
+<div class="part" id="tab-title-changes">
+<h3>As runs start and stop</h3>
+<p>One tab at four moments, from <code>kiln</code> being run to the home screen ending.</p>
+<div class="moments">
+  <span class="when">9:12 AM</span>
+  <div class="mini"><div class="strip fit"><span class="t">zsh</span><span class="t on kiln">Kiln · acme</span><span class="t">npm run dev</span></div></div>
+  <span class="what"><code>kiln</code> is run in <code>~/code/acme</code>. Nothing is working yet.</span>
+
+  <span class="when">9:20 AM</span>
+  <div class="mini"><div class="strip fit"><span class="t">zsh</span><span class="t on kiln">Kiln · acme · 2 working</span><span class="t">npm run dev</span></div></div>
+  <span class="what">Two runs are started from the page.</span>
+
+  <span class="when">10:02 AM</span>
+  <div class="mini"><div class="strip fit"><span class="t">zsh</span><span class="t on kiln">Kiln · acme · 1 working</span><span class="t">npm run dev</span></div></div>
+  <span class="what">One of them stops to wait for a person.</span>
+
+  <span class="when">11:30 AM</span>
+  <div class="mini"><div class="strip fit"><span class="t">zsh</span><span class="t on">zsh</span><span class="t">npm run dev</span></div></div>
+  <span class="what">The home screen has ended, here by Exit Kiln on the page.</span>
+</div>
+</div>
+
+<div class="part" id="tab-title-narrow">
+<h3>Where the terminal has less room, or no tabs</h3>
+<p>Two home screens are running, for acme and for garden-planner, in three kinds of terminal window.</p>
+<div class="places">
+  <div class="place wide">
+    <div class="win"><div class="bar"><span class="dots"><i></i><i></i><i></i></span><span class="name">Kiln · acme · 2 working</span><span style="width:47px"></span></div>
+    <div class="strip"><span class="t">zsh</span><span class="t">vim README.md</span><span class="t">git log --oneline</span><span class="t on kiln">Kiln · acme · 2 working</span><span class="t">npm run dev</span><span class="t">zsh</span><span class="t kiln">Kiln · garden-planner</span><span class="t">psql inventory</span><span class="t">tail -f server.log</span></div>
+    <div class="stub">● Kiln's home screen for acme is at http://127.0.0.1:4790/home</div></div>
+    <span class="cap">Nine tabs in one window, each title cut to fit.</span>
+  </div>
+  <div class="place">
+    <div class="win"><div class="bar"><span class="dots"><i></i><i></i><i></i></span><span class="name">Kiln · acme · 2 working</span><span style="width:47px"></span></div>
+    <div class="side"><ul><li>zsh</li><li>vim README.md</li><li class="on kiln">Kiln · acme · 2 working</li><li>npm run dev</li><li class="kiln">Kiln · garden-planner</li><li>psql inventory</li></ul>
+    <div class="stub" style="height:auto">● Kiln's home screen for acme is at http://127.0.0.1:4790/home</div></div></div>
+    <span class="cap">Tabs listed down the side.</span>
+  </div>
+  <div class="place">
+    <div class="win"><div class="bar"><span class="dots"><i></i><i></i><i></i></span><span class="name">Kiln · acme · 2 working</span><span style="width:47px"></span></div>
+    <div class="stub" style="height:auto;min-height:120px">● Kiln's home screen for acme is at http://127.0.0.1:4790/home</div></div>
+    <span class="cap">No tabs: the title is in the window's bar.</span>
+  </div>
+</div>
+</div>
 </section>
 
 <section id="ctrl-c-asks">
