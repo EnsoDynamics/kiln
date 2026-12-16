@@ -181,7 +181,7 @@ The mockup departs from the approved prototype in five places:
 - A Set aside line is today's whole line, not the prototype's one-line row, and a Finished line's row adds its pull request link.
 - Source material ready to start names the plan's first stage, `prd-writing-standards`, as today.
 - A folder Kiln can't start from keeps today's summary, shown where source material now shows its kind, and today's sentence, and has no Why is this here? button, as today.
-- Search covers the title, branch and documents folder, and the repository only in a folder of more than one repository with none chosen, and not a line's kind.
+- Search covers what AC-SEARCH-01 names, and not a line's kind.
 
 The terminal mockup is new; no prototype drew the terminal. Where it names something Kiln already has words for (working, Ctrl+C, the repository's or folder's name, a run's line, a time), it uses Kiln's words. The rest of its wording is an example.
 
