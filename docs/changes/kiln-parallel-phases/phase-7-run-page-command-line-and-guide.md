@@ -16,5 +16,8 @@ The Accounts card (Phase 6).
 ## Phase dependencies
 1 (the In parallel block, the estimate, and each phase's recorded reading); 2 (a parallel phase's workspace and its Merge back step); 3 (several phases in progress in the snapshot, and routes that take the phase); 4 (the run's stops, the restart review, and a usage wait for each phase); 5 (the run pause, and each phase's own pause)
 
+## Carried forward from stakeholder feedback, 2026-12-16
+- AC-CLI-01 now also says `kiln settings` sets the choice and the number at a requirements run's final review, before `kiln start-build`. Prove it with the built `kiln`: a requirements run at its final review, `kiln settings --phases-run in-parallel --at-most 3`, then `kiln start-build`, and after the start preflight two phases with no dependency between them start together. AC-GUIDE-01 now has the guide say so.
+
 ## Phase-specific notes
 - Writes the changelog entries under Unreleased, with the Highlight, as the design's Delivery section lists them.
