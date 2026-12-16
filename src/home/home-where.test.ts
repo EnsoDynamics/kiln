@@ -3,13 +3,15 @@
 // share, the terminal tab's title, the question and the line a second press prints, and `kiln status`'s lead.
 
 import { expect, it } from "vitest";
+import { join, parse, resolve } from "node:path";
+import { createSandbox } from "../test-support/git-repositories.js";
 import type { RunProbe } from "../control/client.js";
 import type { RunLine } from "../control/run-line.js";
 import type { PrdRecord } from "../state/records.js";
-import { ctrlCQuestion, interruptingLine, shownPath, terminalTitle } from "./home.js";
+import { composeHomeList, ctrlCQuestion, homeScope, interruptingLine, shownPath, terminalTitle, type HomeScope } from "./home.js";
 import { homeScreensLead, type HomeScreenRow } from "./home-screens.js";
 import { placeWork, type PlaceFacts } from "./place.js";
-import { linePath, runActivity } from "./scan.js";
+import { linePath, runActivity, type HomeItem, type RepositoryScan } from "./scan.js";
 
 const prd = { prdDirectory: "docs/prds/store-credit", startedAt: "2026-12-15T14:00:00Z" } as unknown as PrdRecord;
 const line = (change: Partial<RunLine>): RunLine => ({ working: false, held: false, paused: false, ...change });
@@ -49,11 +51,43 @@ it("titles the tab Kiln, then what it is for, then the number Ctrl+C would inter
   expect(terminalTitle("ac\x1b]0;evil\x07me", 1)).toBe("Kiln · ac]0;evilme · 1 working");
 });
 
+it("uses the filesystem root as Home's scope name when it has no basename (AC-WHERE-02)", async () => {
+  const root = parse(process.cwd()).root;
+  const scope = await homeScope(root, "git", process.env);
+  expect(scope.path).toBe(root);
+  expect(terminalTitle(scope.name, 0)).toBe(`Kiln · ${root}`);
+});
+
 it("shows a path under the person's home folder with ~ (AC-WHERE-01)", () => {
   expect(shownPath("/home/sam/code/acme", "/home/sam")).toBe("~/code/acme");
   expect(shownPath("/home/sam", "/home/sam/")).toBe("~");
   expect(shownPath("/home/samuel/code", "/home/sam")).toBe("/home/samuel/code");
   expect(shownPath("/srv/acme", undefined)).toBe("/srv/acme");
+  const root = parse(resolve("/")).root;
+  expect(shownPath(root, root)).toBe("~");
+  expect(shownPath(join(root, "code", "acme"), root)).toBe(join("~", "code", "acme"));
+});
+
+it("does not retain ownership on a reused scan when a run ends before the next repository publishes (AC-WHERE-02, AC-STOP-01)", async () => {
+  const sandbox = createSandbox();
+  try {
+    const paths = ["shop", "warehouse"].map(name => ({ name, path: join(sandbox.root, name) }));
+    const scope: HomeScope = { kind: "folder", name: "work", path: sandbox.root, repositories: paths };
+    const scans: RepositoryScan[] = paths.map(({ name, path }) => {
+      const item: HomeItem = { id: name, title: name, group: "workingNow", repository: name, checkout: path, path: "docs/prds/returns", where: "docs/prds/returns/", alsoChanges: [], canSetAside: false, canPutBack: false };
+      return { name, path, items: [item], workedSinceAside: [], checks: [] };
+    });
+    const first = await composeHomeList(scope, sandbox.env, scans, { status: "none" }, { startedHere: () => true, exitState: "waiting" });
+    expect(first.exit.stops.map(run => run.id)).toEqual(["shop", "warehouse"]);
+    expect(first.workingNow.every(line => line.waitedFor)).toBe(true);
+    // The warehouse refresh lands first. The shop's earlier scan still shows it working.
+    const refreshed = { ...scans[1]!, items: scans[1]!.items.map(line => ({ ...line })) };
+    const second = await composeHomeList(scope, sandbox.env, [scans[0], refreshed], { status: "none" }, { startedHere: line => line.checkout === refreshed.path });
+    expect(second.exit.stops.map(run => run.id)).toEqual(["warehouse"]);
+    expect(second.workingNow.find(line => line.id === "shop")).not.toHaveProperty("startedHere");
+    expect(second.workingNow.every(line => !line.waitedFor)).toBe(true);
+    expect(first.workingNow.every(line => line.waitedFor)).toBe(true);
+  } finally { await sandbox.cleanup(); }
 });
 
 it("asks with each run by name and what it is in the middle of, or that its state can't be read, says nothing has stopped and gives the seconds (AC-STOP-01)", () => {

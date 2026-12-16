@@ -7,7 +7,7 @@
 import { statuses } from "../test-support/home-track.js";
 import { execFileSync, spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -16,7 +16,7 @@ import { waitFor } from "../test-support/engine-harness.js";
 import { PRD, PHASES, DESIGN } from "../test-support/fixture-documents.js";
 import { commitFiles, commitWholePrdAudits, createBareOrigin, createGithubOrigin, createRepository, createSandbox, fixtureAgentPath, git, installStandIns, type Sandbox } from "../test-support/git-repositories.js";
 import { reservePortRange } from "../test-support/os-ports.js";
-import { runHome, type HomeList } from "./home.js";
+import { runHome, TITLE_PUT_BACK, titleSaveAndSet, type HomeList } from "./home.js";
 import { sessionCommand } from "./session-command.js";
 import { countsText } from "../../view/src/lib/home.js";
 import { allLines } from "./place.js";
@@ -41,6 +41,39 @@ afterEach(async () => { await chrome?.close(); chrome = undefined; await sandbox
 const CLI = fileURLToPath(new URL("../../dist/cli.js", import.meta.url));
 const VERSION = (JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string }).version;
 const closed = (markdown: string) => markdown.replace(/^(# .+)$/m, "$1\n\n**Closed:** 2026-11-01");
+
+/** A real Home server whose browser opener is still pending when the test takes its next action. */
+async function homeWithPendingOpener(cwd: string, options: { home?: string; kilnCommand?: string[] } = {}) {
+  const signals = new EventEmitter();
+  const environment = { ...env(), ...(options.home ? { HOME: options.home } : {}) };
+  let address = "";
+  let output = "";
+  let releaseOpener!: () => void;
+  const done = runHome({
+    cwd, env: environment, signals,
+    stdout: { isTTY: true, write: text => (output += text) },
+    stderr: { write: text => (output += text) },
+    openBrowser: url => new Promise(resolve => {
+      address = url;
+      releaseOpener = () => resolve({ kind: "opened" });
+    }),
+  }, { ...(options.kilnCommand ? { kilnCommand: options.kilnCommand } : {}) });
+  const stop = async () => { releaseOpener?.(); signals.emit("SIGTERM"); await done; };
+  try {
+    await waitFor(() => !!address);
+    const origin = new URL(address).origin;
+    const token = /name="kiln-token" content="([^"]+)"/.exec(await (await fetch(address)).text())![1]!;
+    const headers = { "X-Kiln-Token": token, Origin: origin, "Content-Type": "application/json" };
+    return {
+      address, done, signals, stop, output: () => output,
+      list: async () => await (await fetch(`${origin}/api/home/list`, { headers })).json() as HomeList,
+      post: (route: string, body: unknown) => fetch(`${origin}/api/home/${route}`, { method: "POST", headers, body: JSON.stringify(body) }),
+    };
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+}
 
 function repository(name: string) {
   const origin = createGithubOrigin(sandbox!, "acme", name);
@@ -1360,3 +1393,102 @@ exec "${realGit}" "$@"
     await waitFor(async () => !!line(await page.list(), "Credits"), 30_000);
   }, [], {}, { firstScan: "skip" });
 });
+
+it("shows a symlinked home as ~ on both home pages, and finishes browser exit while the opener is pending (AC-WHERE-01, AC-WHERE-02, AC-STOP-02)", async () => {
+  sandbox = createSandbox();
+  const { path: repo } = repository("shop");
+  const alias = join(sandbox.root, "home-alias");
+  symlinkSync(sandbox.root, alias, "junction");
+  const running = await homeWithPendingOpener(repo, { home: alias });
+  try {
+    const { runsFrom } = await running.list();
+    expect(runsFrom).toEqual({ path: repo, shown: join("~", "shop"), startedAt: expect.any(String) });
+    chrome = await launchChrome();
+    for (const url of [running.address, running.address + "/exit"]) {
+      const page = await chrome.open(url);
+      try {
+        await page.waitFor(`document.querySelector("header [data-runs-from]")?.textContent.includes(${JSON.stringify(runsFrom!.shown)}) === true`);
+        expect(await page.evaluate(`document.querySelector("header [data-runs-from]").nextElementSibling.hasAttribute("data-exit-kiln")`)).toBe(true);
+      } finally { await page.close(); }
+    }
+    expect(running.output()).toContain(titleSaveAndSet("Kiln · shop"));
+    const answer = await running.post("exit", { mode: "nothing_working", stops: (await running.list()).exit.token });
+    expect(answer.status, await answer.clone().text()).toBe(200);
+    await waitFor(() => running.output().includes(TITLE_PUT_BACK), 5_000);
+    expect(await running.done).toBe(0);
+    await expect(fetch(running.address)).rejects.toThrow();
+  } finally { await running.stop(); }
+}, 45_000);
+
+it.runIf(process.platform !== "win32")("finishes handover and restores the title while the opener is pending (AC-WHERE-02)", async () => {
+  sandbox = createSandbox();
+  const { path: repo } = repository("shop");
+  const running = await homeWithPendingOpener(repo);
+  try {
+    const answer = await running.post("hand-over", { by: "9.9.9", pid: process.pid, from: { pid: process.pid, processStartTime: await processStartTime(process.pid) } });
+    expect(answer.status).toBe(202);
+    await waitFor(() => running.output().includes(TITLE_PUT_BACK), 5_000);
+    expect(await running.done).toBe(0);
+    expect(running.output()).toContain("handed over to Kiln 9.9.9");
+    expect(running.signals.listenerCount("SIGINT")).toBe(0);
+    await expect(fetch(running.address)).rejects.toThrow();
+  } finally { await running.stop(); }
+});
+
+it.runIf(process.platform !== "win32").each([["SIGINT", "saved", 130], ["SIGINT", "unsaved", 130], ["SIGHUP", "saved", 129], ["SIGTERM", "saved", 143]] as const)(
+  "%s stops a child with %s state before its controller takes a lock and Home refuses any new open during shutdown (AC-STOP-01, AC-STOP-02)", async (signal, record, exitCode) => {
+    sandbox = createSandbox();
+    const { path: repo } = repository("acme-shop");
+    for (const folder of ["existing", "new"]) {
+      commitFiles(sandbox, repo, `docs/prds/${folder}`, { [`${folder}-prd.md`]: `# PRD: ${folder}\n` });
+    }
+    git(sandbox, repo, "push", "-qu", "origin", "develop");
+    if (record === "saved") saveRun(repo, "existing", "existing", () => undefined);
+    const childScript = join(sandbox.root, "starting-run.cjs");
+    const childPid = join(sandbox.root, "child-pid");
+    const caught = join(sandbox.root, "child-signal");
+    const release = join(sandbox.root, "child-release");
+    // A real child in the pre-lock window. Keep it alive after the signal so HTTP requests can exercise closing Home.
+    writeFileSync(childScript, `
+      const { writeFileSync, existsSync } = require("node:fs");
+      for (const signal of ["SIGINT", "SIGHUP", "SIGTERM"]) {
+        process.on(signal, () => writeFileSync(${JSON.stringify(caught)}, signal));
+      }
+      setInterval(() => { if (existsSync(${JSON.stringify(release)})) process.exit(0); }, 25);
+      writeFileSync(${JSON.stringify(childPid)}, String(process.pid), { flag: "wx" });
+    `);
+    const running = await homeWithPendingOpener(repo, { kilnCommand: [process.execPath, childScript] });
+    let pendingOpen: Promise<Response> | undefined;
+    try {
+      await waitFor(async () => allLines(await running.list()).length === 2);
+      const items = allLines(await running.list());
+      const id = (title: string) => items.find(one => one.title === title)!.id;
+      pendingOpen = running.post("open", { item: id("existing") });
+      await waitFor(() => existsSync(childPid));
+      const pid = Number(readFileSync(childPid, "utf8"));
+      if (record === "saved") {
+        await waitFor(async () => (await running.list()).exit.stops.some(run => run.id === id("existing") && run.unreadable));
+        expect((await running.list()).exit.stops).toMatchObject([{ title: "existing", unreadable: true }]);
+      } else expect((await running.list()).exit.stops).toEqual([]);
+      expect(existsSync(join(prdStateDirectory(stateRoot(sandbox.env), repo, "acme-shop", "docs/prds/existing"), "instance.lock"))).toBe(false);
+      if (signal === "SIGINT" && record === "saved") {
+        running.signals.emit(signal);
+        await waitFor(() => running.output().includes("existing   Kiln can't read its state"));
+        expect(existsSync(caught)).toBe(false);
+      }
+      running.signals.emit(signal);
+      await waitFor(() => existsSync(caught), 5_000);
+      expect(readFileSync(caught, "utf8")).toBe(signal);
+      expect((await running.post("open", { item: id("new") })).status).toBe(409);
+      expect((await pendingOpen).status).toBe(502);
+      writeFileSync(release, "go");
+      await waitFor(() => running.output().includes(TITLE_PUT_BACK), 5_000);
+      expect(await running.done).toBe(exitCode);
+      expect(() => process.kill(pid, 0)).toThrow();
+      if (signal !== "SIGINT" || record === "unsaved") expect(running.output()).not.toContain("Ctrl+C would interrupt");
+    } finally {
+      writeFileSync(release, "go");
+      await running.stop();
+      await pendingOpen?.catch(() => undefined);
+    }
+  }, 30_000);

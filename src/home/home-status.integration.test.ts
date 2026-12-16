@@ -4,6 +4,7 @@
 // handing over and one whose token is gone. No paid calls.
 
 import { spawn, type ChildProcess } from "node:child_process";
+import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
@@ -12,9 +13,9 @@ import { afterEach, expect, it } from "vitest";
 import { landingSession, waitFor } from "../test-support/engine-harness.js";
 import { prdDirectoryFiles } from "../test-support/fixture-documents.js";
 import { commitFiles, createGithubOrigin, createRepository, createSandbox, git, installStandIns, type Sandbox } from "../test-support/git-repositories.js";
-import { reservePortRange } from "../test-support/os-ports.js";
+import { reservePort } from "../test-support/os-ports.js";
 import { processStartTime } from "../platform/process-start-time.js";
-import { stateRoot } from "../state/state-files.js";
+import { prdStateDirectory, readJson, stateRoot, writeJsonAtomically } from "../state/state-files.js";
 import { allLines } from "./place.js";
 import type { HomeList } from "./home.js";
 import { homeScreens, type HomeScreenRow } from "./home-screens.js";
@@ -73,8 +74,15 @@ async function setUp() {
     const repo = createRepository(sandbox!, name, origin.url);
     commitFiles(sandbox!, repo, "docs/prds/customer-returns", prdDirectoryFiles());
     git(sandbox!, repo, "push", "-qu", "origin", "develop");
-    const first = Number((await reservePortRange()).split("-")[0]);
-    const one = kiln(repo, [], { ...env(), KILN_PORT_RANGE: `${first}-${Math.min(first + 40, 65535)}` });
+    const root = stateRoot(env());
+    const homeDirectory = join(root, "home", createHash("sha256").update(repo).digest("hex").slice(0, 8));
+    const runDirectory = prdStateDirectory(root, repo, name, "docs/prds/customer-returns");
+    const [homePort, runPort] = await Promise.all([reservePort(), reservePort()]);
+    const registry = join(root, "ports.json");
+    const lastServedAt = new Date().toISOString();
+    // Home and its run each get an OS-assigned port so neither can use another fixture's adjacent port.
+    writeJsonAtomically(registry, { ...readJson<Record<string, unknown>>(registry), [homeDirectory]: { port: homePort, lastServedAt }, [runDirectory]: { port: runPort, lastServedAt } });
+    const one = kiln(repo, [], { ...env(), KILN_PORT_RANGE: `${Math.min(homePort, runPort)}-${Math.max(homePort, runPort)}` });
     await waitFor(() => /is at (http:\S+\/home)/.test(one.out()), 30_000);
     const address = /is at (http:\S+\/home)/.exec(one.out())![1]!;
     const homeOrigin = new URL(address).origin;
@@ -84,7 +92,11 @@ async function setUp() {
     const startWorking = async (title: string) => {
       await waitFor(async () => allLines(await list()).some(item => item.title === title), 20_000);
       const item = allLines(await list()).find(line => line.title === title)!;
-      const runAddress = (await (await fetch(`${homeOrigin}/api/home/open`, { method: "POST", headers, body: JSON.stringify({ item: item.id }) })).json() as { address: string }).address;
+      const opened = await fetch(`${homeOrigin}/api/home/open`, { method: "POST", headers, body: JSON.stringify({ item: item.id }) });
+      const openedRun = await opened.json() as { address: string; reason?: string };
+      expect(opened.status, openedRun.reason).toBe(200);
+      const runAddress = openedRun.address;
+      expect(new URL(runAddress).port).toBe(String(runPort));
       const runOrigin = new URL(runAddress).origin;
       const runToken = /name="kiln-token" content="([^"]+)"/.exec(await (await fetch(runAddress)).text())![1]!;
       const runHeaders = { "X-Kiln-Token": runToken, Origin: runOrigin, "Content-Type": "application/json" };
@@ -96,7 +108,7 @@ async function setUp() {
         answer = await response.text();
         return response.status === 200;
       }, 30_000).catch(error => { throw new Error(answer, { cause: error }); });
-      await waitFor(async () => (await list()).exit.stops.some(stop => stop.doing?.text === "Implementing phase 1"), 45_000);
+      await waitFor(async () => (await list()).exit.stops.some(stop => stop.doing?.text === "Implementing phase 1" && !!stop.doing.since), 45_000);
     };
     return { repo, address, pid: one.child.pid!, startWorking, list };
   };
