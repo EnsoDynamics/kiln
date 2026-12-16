@@ -6,7 +6,7 @@
 
 **Assumptions:** [Kiln Home Find Your Work assumptions](kiln-home-find-your-work-assumptions.md)
 
-**Review alongside:** [the home screen](mockups/kiln-home-find-your-work-home-screen.html), one page to click through, and [the terminal](mockups/kiln-home-find-your-work-terminal.html), whose first state draws the terminal tab in front of the home page. The home screen opens by playing the reading of a folder. Add one of these to its address to hold it in a state: `#reading`, `#checking`, `#read`, `#search`, `#no-match`, `#folded-open`, `#one-repository`, `#panels-open`.
+**Review alongside:** [the home screen](mockups/kiln-home-find-your-work-home-screen.html), one page to click through, and [the terminal](mockups/kiln-home-find-your-work-terminal.html), whose first state draws the terminal tab in front of the home page. The home screen opens by playing the reading of a folder. Add one of these to its address to hold it in a state: `#reading`, `#checking`, `#read`, `#plan-reading`, `#search`, `#no-match`, `#folded-open`, `#one-repository`, `#panels-open`.
 
 ## Summary
 
@@ -44,15 +44,16 @@ Terms used below:
 
 A person can tell at any moment whether the list is complete. One line at the top says how far the reading has got and stays until it is done.
 
-- [ ] **AC-READING-01 — One progress line says how far the reading has got.** On the list page, while any repository is still to be read or any line says **Checking next step…**, one progress line shows at the top of the page, under the header, with a moving mark and a bar that fills as the reading goes. It says what the table says.
+- [ ] **AC-READING-01 — One progress line says how far the reading has got.** On the list page, while any repository is still to be read, any line says **Checking next step…**, or the requirements plan is being read, one progress line shows at the top of the page, under the header, with a moving mark and a bar that fills as the reading goes, except where the table says otherwise. It says what the table says.
 
   | While | The progress line says |
   |---|---|
   | A folder's repositories are being read | How many of them are read, out of how many, and the name of one being read |
   | The one repository is being read | That Kiln is reading the repository |
   | Every repository is read, and a line still says Checking next step… | That every repository is read, and how many lines have finished checking, out of every line that has said Checking next step… since the progress line showed, source material included |
+  | Every repository is read, no line says Checking next step…, and the requirements plan is being read | That Kiln is reading the requirements plan, with no count, and a bar that moves without filling |
 
-- [ ] **AC-READING-02 — The progress line stays in view and leaves when reading is done.** It stays at the top of the window while the page scrolls. It leaves once every repository is read and no line says Checking next step…, and shows again whenever either is no longer true.
+- [ ] **AC-READING-02 — The progress line stays in view and leaves when reading is done.** It stays at the top of the window while the page scrolls. It leaves once every repository is read, no line says Checking next step… and the requirements plan is not being read, and shows again whenever any of these is no longer true.
 - [ ] **AC-READING-03 — The page's separate reading lines go.** The list page no longer shows the line that names the repositories being read, or the line that says the requirements plan is being read: the progress line covers both. What the page says when the plan can't be read, or waits for billing, stays.
   - Replaces in part: AC-PLAN-04 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (on the home screen's list page, the progress line stands in for the line saying the plan is being read; the rest remains).
 - [ ] **AC-READING-04 — A line being checked shows that something is happening.** A moving mark sits beside **Checking next step…**, on the line and on its Recently changed row. Neither it nor the progress line's mark moves for a person who has asked for reduced motion.
@@ -124,9 +125,9 @@ Someone with many terminals open can find the one a home screen runs in, and can
 
 - [ ] **AC-WHERE-01 — The home page says where it runs from.** The header of the home screen's own pages shows, beside **Exit Kiln**, the path of the repository or folder the home screen is for, with the person's home folder shortened to `~`, and when this home screen started.
   - Replaces in part: AC-LOOK-05 in `docs/prds/kiln-v1/kiln-v1-prd.md` (the home screen's header also shows where it runs from and when it started; the rest remains).
-- [ ] **AC-WHERE-02 — The home screen names its terminal tab.** While a home screen runs in a terminal, it sets that terminal's title to name, in this order, Kiln, the repository or folder it is for, and how many runs a Ctrl+C there would interrupt (AC-STOP-01), kept current as that number changes, so a title the terminal cuts short still starts with Kiln and as much of that name as fits. With none, the title gives no number. When the home screen ends, by any exit or by handing over to a newer Kiln, the tab no longer shows the title it set. When its output is not a terminal, it writes no title. A run started with `kiln run` in its own terminal is not named.
-- [ ] **AC-WHERE-03 — `kiln status` lists home screens.** With no PRD named, from any folder, `kiln status` also lists every home screen the current user has running: the path of the repository or folder it is for, its address, when it started, and each run a Ctrl+C there would interrupt, named as AC-STOP-01's list names it. A home screen with none says nothing it started is working. The text and `--json` forms carry the same facts. A home screen started by a Kiln from before this change is listed with what Kiln can tell of it, and the rest is given as unknown.
-  - Replaces in part: AC-SEE-01 in `docs/prds/kiln-bot-control/kiln-bot-control-prd.md` (`kiln status` also lists home screens; the rest remains).
+- [ ] **AC-WHERE-02 — The home screen names its terminal tab.** While a home screen runs in a terminal, it sets that terminal's title to name, in this order, Kiln, the repository or folder it is for, and how many runs a Ctrl+C there would interrupt (AC-STOP-01), kept current as that number changes, so a title the terminal cuts short still starts with Kiln and as much of that name as fits. With none, the title gives no number. When the home screen ends, by any exit (Ctrl+C, a stop signal, closing its terminal, or **Exit Kiln**) or by handing over to a newer Kiln, the tab no longer shows the title it set. When its output is not a terminal, it writes no title. A run started with `kiln run` in its own terminal is not named.
+- [ ] **AC-WHERE-03 — `kiln status` lists home screens.** With no PRD named, from any folder, `kiln status` also lists every home screen the current user has running: the path of the repository or folder it is for, its address, when it started, and each run a Ctrl+C there would interrupt, named as AC-STOP-01's list names it. A home screen with none says nothing it started is working. The text and `--json` forms carry the same facts. A home screen started by a Kiln from before this change is listed with what Kiln can tell of it, and the rest is given as unknown. A home screen that doesn't answer is listed with its address and why, and makes the list visibly incomplete, as a run whose controller can't be reached does (AC-SEE-01).
+  - Replaces in part: AC-SEE-01 in `docs/prds/kiln-bot-control/kiln-bot-control-prd.md` (`kiln status` also lists home screens, and one that doesn't answer makes the inventory incomplete; the rest remains).
 
 ### Ask before Ctrl+C interrupts work
 

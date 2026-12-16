@@ -14,7 +14,9 @@ input::placeholder{color:#8c8577}
 .ghost:hover{background:rgba(237,232,221,0.06)}
 @keyframes spin{to{transform:rotate(360deg)}}
 .spin{box-sizing:border-box;display:inline-block;flex:none;width:14px;height:14px;border-radius:999px;border:2px solid currentColor;border-right-color:transparent;animation:spin 1s linear infinite}
-@media (prefers-reduced-motion: reduce){.spin{animation:none}}
+@keyframes indet{from{transform:translateX(-100%)}to{transform:translateX(340%)}}
+.indet{animation:indet 1.4s ease-in-out infinite}
+@media (prefers-reduced-motion: reduce){.spin,.indet{animation:none}}
 </style>
 </head>
 <body>
@@ -46,7 +48,7 @@ input::placeholder{color:#8c8577}
 <span style="font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 13px; color: #bdb6a8">{{ loadingCount }}</span>
 <span style="color: #8c8577">{{ loadingNote }}</span>
 </div>
-<div style="height: 3px; background: rgba(237,232,221,0.1)"><div style="height: 3px; width: {{ loadingPct }}; background: #e2694f; transition: width 0.3s"></div></div>
+<div style="height: 3px; overflow: hidden; background: rgba(237,232,221,0.1)"><div class="{{ loadingBar }}" style="height: 3px; width: {{ loadingPct }}; background: #e2694f; transition: width 0.3s"></div></div>
 </div>
 </sc-if>
 
@@ -263,7 +265,7 @@ class DCLogic {
   setState(u) { const p = typeof u === 'function' ? u(this.state) : u; this.state = Object.assign({}, this.state, p); render(); }
 }
 class Component extends DCLogic {
-  state = { tick: 0, query: '', repo: '', more: {}, aside: { low: true }, toast: '', finishedOpen: false, asideOpen: false, othersOpen: false, single: false, fix: false, why: {} };
+  state = { tick: 0, query: '', repo: '', more: {}, aside: { low: true }, toast: '', finishedOpen: false, asideOpen: false, othersOpen: false, single: false, fix: false, why: {}, planReading: false };
 
   componentDidMount() { this.play(); }
   componentWillUnmount() { clearInterval(this.timer); }
@@ -489,7 +491,8 @@ class Component extends DCLogic {
     const reading = reposRead < repos.length;
     const isChecking = (l) => l.g === 'ready' ? steps < 1 : l.g === 'idle' ? idle.indexOf(l) >= steps - 1 : false;
     const worked = checks.filter((l) => !isChecking(l)).length;
-    const loading = reading || worked < checks.length;
+    const planOnly = !reading && worked === checks.length && st.planReading; // only the requirements plan is still being read
+    const loading = reading || worked < checks.length || st.planReading;
     const found = all.filter((l) => repos.indexOf(l.repo) < reposRead);
 
     const q = st.query.trim().toLowerCase();
@@ -528,9 +531,12 @@ class Component extends DCLogic {
       v.press = () => this.setState((s) => ({ aside: { ...s.aside, [l.id]: false }, toast: '' }));
       return v;
     });
-    const fold = (heading, rows, isOpen, key) => ({ plain: false, isFold: true, rule: '1px solid rgba(237,232,221,0.12)', heading: heading, count: rows.length, open: isOpen, turn: isOpen ? '90deg' : '0deg', rows: isOpen ? rows : [], toggle: () => this.setState((s) => ({ [key]: !s[key] })) });
-    if (fin.length) sections.push(fold('Finished', fin, st.finishedOpen || !!q, 'finishedOpen'));
-    if (asideRows.length) sections.push(fold('Set aside', asideRows, st.asideOpen || !!q, 'asideOpen'));
+    // While searching, a fold is drawn open under a plain heading with no button, so nothing pressed can change how it was left.
+    const fold = (heading, rows, isOpen, key) => q
+      ? { plain: true, isFold: false, rule: '0', heading: heading, count: rows.length, note: '', color: '#8c8577', rows: rows }
+      : { plain: false, isFold: true, rule: '1px solid rgba(237,232,221,0.12)', heading: heading, count: rows.length, open: isOpen, turn: isOpen ? '90deg' : '0deg', rows: isOpen ? rows : [], toggle: () => this.setState((s) => ({ [key]: !s[key] })) };
+    if (fin.length) sections.push(fold('Finished', fin, st.finishedOpen, 'finishedOpen'));
+    if (asideRows.length) sections.push(fold('Set aside', asideRows, st.asideOpen, 'asideOpen'));
 
     const everything = found.concat(this.finished().filter((f) => repos.indexOf(f.repo) < reposRead));
     const chipNames = repos.filter((r) => everything.some((l) => l.repo === r));
@@ -544,11 +550,12 @@ class Component extends DCLogic {
       searchHint: st.single ? 'Search by name, branch or folder' : 'Search by name, repository, branch or folder',
       headerCounts: (() => { const n = found.filter((l) => l.g === 'needs').length, w = found.filter((l) => l.g === 'working').length; const parts = (n ? [n + ' need' + (n === 1 ? 's' : '') + ' you'] : []).concat(w ? [w + ' working'] : []); return parts.length ? parts.join(' \u00b7 ') : 'Nothing needs you or is working'; })(),
       folder: !st.single, single: st.single, runsFrom: st.single ? '~/code/acme/storefront' : '~/code/acme',
-      loadingWords: reading ? (st.single ? 'Reading the repository' : 'Reading repositories') : 'Working out next steps',
-      loadingCount: reading ? (st.single ? '' : reposRead + ' of ' + repos.length) : worked + ' of ' + checks.length + ' lines',
-      loadingNote: reading ? (st.single ? '' : 'now ' + repos[reposRead]) : (st.single ? 'The repository is read' : 'Every repository is read'),
+      loadingWords: planOnly ? 'Reading the requirements plan' : reading ? (st.single ? 'Reading the repository' : 'Reading repositories') : 'Working out next steps',
+      loadingCount: planOnly ? '' : reading ? (st.single ? '' : reposRead + ' of ' + repos.length) : worked + ' of ' + checks.length + ' lines',
+      loadingNote: planOnly ? '' : reading ? (st.single ? '' : 'now ' + repos[reposRead]) : (st.single ? 'The repository is read' : 'Every repository is read'),
       noMatchWords: st.repo ? 'Kiln searched the names, branches and folders of everything it found in ' + st.repo + ', including Finished and Set aside.' : 'Kiln searched the names, repositories, branches and folders of everything it found, including Finished and Set aside.',
-      loadingPct: Math.round(((reposRead + (reading ? 0 : worked)) / (repos.length + checks.length)) * 100) + '%',
+      loadingBar: planOnly ? 'indet' : '',
+      loadingPct: planOnly ? '30%' : Math.round(((reposRead + (reading ? 0 : worked)) / (repos.length + checks.length)) * 100) + '%',
       replay: () => this.play(),
       query: st.query, onQuery: (e) => this.setState({ query: e.target.value }), clearQuery: () => this.setState({ query: '' }),
       searching: !!q && matches > 0, noMatches: !!q && matches === 0,
@@ -609,6 +616,7 @@ const STATES = {
   '#reading': { tick: 8 },                                              // part way through reading the repositories
   '#checking': { tick: 15 },                                            // every repository read, next steps still being worked out
   '#read': { tick: 60 },                                                // everything read
+  '#plan-reading': { tick: 60, planReading: true },                     // every repository read and checked, the requirements plan still being read (Read again, or a read once billing is approved)
   '#search': { tick: 60, query: 'price' },                              // a search with matches, Finished included
   '#no-match': { tick: 60, query: 'invoice' },                          // a search nothing matches
   '#folded-open': { tick: 60, finishedOpen: true, asideOpen: true },    // Finished and Set aside opened
