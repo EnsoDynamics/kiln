@@ -91,11 +91,13 @@ input[type="checkbox"]{width:18px;height:18px;margin:0;accent-color:#e2694f;flex
 .circle.stop{border:1px solid rgba(224,180,92,.55);background:rgba(224,180,92,.12);color:#e0b45c;font-weight:600}
 .nowcard.stop{border-color:rgba(224,180,92,.55)}
 .st.halted{font-weight:600;color:#e0b45c}
+.checkrow{display:flex;flex-direction:column;gap:4px;padding:12px 14px;border-radius:12px;border:1px solid rgba(224,180,92,.35)}
+.checkrow strong{font-size:14px;font-weight:600;color:#e0b45c}
 </style>
 </head>
 <body>
 <div class="top">
-<p><strong>Kiln Parallel Phases: mockups.</strong> Fifteen states, each a whole page, numbered as the PRD cites them. Each state's note says what it shows and which criteria it covers. The controls don't respond. Every phase, time, percentage, account and model is invented.</p>
+<p><strong>Kiln Parallel Phases: mockups.</strong> Sixteen states, each a whole page, numbered as the PRD cites them. Each state's note says what it shows and which criteria it covers. The controls don't respond. Every phase, time, percentage, account and model is invented.</p>
 </div>
 <div id="app"></div>
 <template id="page">
@@ -194,6 +196,23 @@ input[type="checkbox"]{width:18px;height:18px;margin:0;accent-color:#e2694f;flex
 <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px"><span class="pill {{ headPillCls }}" style="padding: 8px 16px; font-size: 14px"><sc-if value="{{ headSpin }}"><svg class="ic spin" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 1-6 6"></path></svg></sc-if>{{ headPill }}</span><span style="font-size: 14px; color: #bdb6a8">{{ headFact }}</span></div>
 <div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; padding-top: 12px; border-top: 1px solid rgba(237,232,221,.12); max-width: 640px; font-size: 14px; color: #bdb6a8"><span class="eyebrow" style="font-size: 11px">PRD total</span><span><strong style="color: #ede8dd">{{ totalRunning }}</strong> running</span><span>·</span><span><strong style="color: #ede8dd">{{ totalWaiting }}</strong> waiting</span><span>·</span><span>since 7:04 AM</span></div>
 </div>
+
+<sc-if value="{{ hasRunStop }}">
+<section class="nowcard stop" aria-label="The whole run, needs you">
+<div style="display: flex; align-items: center; gap: 14px; min-width: 0"><span class="circle stop mono">!</span><div style="display: flex; flex-direction: column; gap: 1px; min-width: 0"><span class="eyebrow">Needs you · the whole run</span><h2 style="margin: 0; font-size: 19px; font-weight: 600">{{ runStop.headline }}</h2></div></div>
+<p style="margin: 0; font-size: 14px; color: #bdb6a8">{{ runStop.line }}</p>
+<div style="display: flex; flex-direction: column; gap: 6px"><span class="eyebrow">Kiln continues when</span><div class="checkrow"><strong>{{ runStop.check }}</strong><span class="mono" style="font-size: 12.5px; color: #bdb6a8; overflow-wrap: anywhere">{{ runStop.fact }}</span></div></div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; border-top: 1px solid rgba(237,232,221,.12); padding-top: 12px">
+<button type="button" class="btn primary">Check again</button>
+<span style="font-size: 13px; color: #8c8577">{{ runStop.checked }}</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; border-top: 1px solid rgba(237,232,221,.12); padding-top: 12px">
+<span class="flabel">Kiln can’t work out the next step, and you want it to carry on?</span>
+<button type="button" class="btn" disabled style="align-self: flex-start; opacity: .5; cursor: default">Continue in normal order</button>
+<span class="help">Check again first. If a check still fails, this button becomes available.</span>
+</div>
+</section>
+</sc-if>
 
 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px">
 <sc-for list="{{ cards }}" as="c">
@@ -328,11 +347,12 @@ const STATES = [
   { num: 12, view: 'run', mode: 'parallel', max: 2, scenario: 'needs', title: 'One phase needs the person while another is still running.', note: 'Phase 3’s session ended with a question. Phase 4 carried on and merged back, and phase 6, which doesn’t depend on phase 3, took its place; phase 3 keeps its own. Phases 5 and 7 depend on phase 3 and wait for it. The header names phase 3 and when it stopped, as today’s Needs you header does. Phase 3\u2019s card says where its work is, since its worktree is kept until it merges back. Phase 3 keeps its place, so Claude Code counts it among its phases and its threshold in force is the one for two. AC-START-01, AC-STOP-01, AC-STOP-03, AC-TREE-02, AC-THRESH-01, AC-THRESH-02, AC-CARD-01, AC-PAGE-01, AC-PAGE-03, AC-PAGE-04. What a Needs you page shows for the stopped phase is Kiln’s own; only its reply actions are drawn here.' },
   { num: 13, view: 'run', mode: 'sequential', scenario: 'planned', done: ['1', '2'], title: 'A run’s page with phases running one at a time.', note: 'As Kiln shows it today, with one line added: Settings for this PRD says Phases run, One at a time, with Change. The plan’s rows add no waiting lines. AC-MODE-01, AC-MODE-04, AC-PAGE-04.' },
   { num: 14, view: 'setup', during: true, mode: 'parallel', max: 2, done: ['1', '2'], running: ['3', '4'], title: 'Changing the choice while the PRD runs.', note: 'Change on the run’s page opens the same choice. The estimate covers the phases that haven’t started; phases 3 and 4 carry on as they started. The worktree and branches were set before the first phase and can’t change. AC-MODE-04, AC-EST-02, AC-PAGE-03.' },
-  { num: 15, view: 'run', mode: 'parallel', max: 2, scenario: 'planned', done: ['1', '2'], codex: ['4'], weekly: 92, title: 'Phases on two accounts.', note: 'Phase 4 started on Codex: beside phase 3 on Claude Code it met 90%, and Weekly was past it. Both accounts are In use now, Claude Code first, since phase 3 is the earlier phase. With one phase on each, each marks its agent’s own 95%, so Claude Code at 92% reads close; its entry says the next phase, 6, starts on Codex, past the 90% it would meet beside phase 3, and why phase 4 did. AC-THRESH-01, AC-THRESH-02, AC-CARD-01, AC-PAGE-01.' }
+  { num: 15, view: 'run', mode: 'parallel', max: 2, scenario: 'planned', done: ['1', '2'], codex: ['4'], weekly: 92, title: 'Phases on two accounts.', note: 'Phase 4 started on Codex: beside phase 3 on Claude Code it met 90%, and Weekly was past it. Both accounts are In use now, Claude Code first, since phase 3 is the earlier phase. With one phase on each, each marks its agent’s own 95%, so Claude Code at 92% reads close; its entry says the next phase, 6, starts on Codex, past the 90% it would meet beside phase 3, and why phase 4 did. AC-THRESH-01, AC-THRESH-02, AC-CARD-01, AC-PAGE-01.' },
+  { num: 16, view: 'run', mode: 'parallel', max: 2, scenario: 'runstop', running: ['3'], runStop: { headline: 'The phase plan doesn’t read', at: '10:12 AM', line: 'Kiln read the phase plan from the feature branch before starting phase 6 and found the problem below. Phase 3 carries on and merges back when it finishes; nothing new starts until this is resolved.', check: 'Phase plan reads', fact: 'customer-returns-phase-7.md is in the PRD folder but not listed in the phase plan', checked: 'Reads the plan again. Checked 10:12 AM.', waits: 'Waits for the phase plan to read' }, title: 'A stop of the whole run while a phase runs.', note: 'Phase 4 merged back, and the plan Kiln read before starting phase 6 doesn’t read. The run’s card sits above phase 3’s and shows what today’s Needs you page shows for a plan stop: the problem, Check again, and the waiver, unusable until a check after the stop has failed. Phase 3 carries on. The header says Needs you, names the stop and when it stopped, and says nothing new starts until it is resolved. Phase 6 could otherwise start and says what it waits on. AC-STOP-01, AC-PAGE-01, AC-PAGE-03, AC-PAGE-04.' }
 ];
 
 // The PRD total's running time, each stretch counted once (AC-PAGE-05), from the plan's phase times: phases 1 and 2 one after another, then two or three at once.
-const TOTALS = { planned: '2h 51m', merging: '3h 12m', 'alone-merge': '3h 34m', 'alone-attended': '3h 34m', audit: '5h 49m', split: '3h 24m', needs: '3h 01m' };
+const TOTALS = { planned: '2h 51m', merging: '3h 12m', 'alone-merge': '3h 34m', 'alone-attended': '3h 34m', audit: '5h 49m', split: '3h 24m', needs: '3h 01m', runstop: '3h 08m' };
 
 const STEP_NAMES = ['Build', 'Deliverable review', 'Test hardening', 'Test & commit', 'Refactor pass'];
 const SEEN = {
@@ -389,6 +409,11 @@ function plan(spec) {
     done(['1', '2', '4', '3a']);
     return base;
   }
+  if (sc === 'runstop') {
+    done(['1', '2', '4']);
+    by('3').since = '58m';
+    return base;
+  }
   if (sc === 'needs') {
     done(['1', '2', '4']);
     by('3').needsYou = true;
@@ -426,7 +451,10 @@ function vals(spec) {
   const can = ready.filter((p) => !p.needsYou);
   // A stopped phase keeps its place; phases that don't wait for it start in the places left.
   let run = [];
-  if (!stopped.length && can.length && can[0].alone) run = [can[0]];
+  // While the whole run is stopped (AC-STOP-01), only the phases already holding a place run; nothing new starts.
+  const runStop = spec.runStop || null;
+  if (runStop) run = can.filter((p) => (spec.running || []).indexOf(p.id) >= 0);
+  else if (!stopped.length && can.length && can[0].alone) run = [can[0]];
   else run = can.filter((p) => !p.alone).slice(0, limit - stopped.length);
   const stoppedIds = stopped.map((p) => p.id);
   const held = open.filter((p) => !p.needsYou && unmetLeaves(p).some((id) => stoppedIds.indexOf(id) >= 0)).map((p) => p.id);
@@ -442,7 +470,7 @@ function vals(spec) {
       id: p.id, name: p.name, aria: 'Phase ' + p.id + (stoppedCard ? ', needs you' : ', implementing'),
       eyebrow: (stoppedCard ? 'Needs you' : 'Now implementing') + ' · phase ' + p.id + ' of ' + leaves.length,
       cardCls: stoppedCard ? 'stop' : '', circleCls: stoppedCard ? 'stop' : 'now',
-      model: p.model, tier: p.tier, time: 'started ' + (p.step === 5 ? '1h 02m' : (times[p.id] || '12m')) + ' ago',
+      model: p.model, tier: p.tier, time: 'started ' + (p.since || (p.step === 5 ? '1h 02m' : (times[p.id] || '12m'))) + ' ago',
       hasStory: !!p.story, storyHead: p.story ? p.story[0] : '', storyBody: p.story ? p.story[1] : '',
       hasSeen: !stoppedCard && !p.story, seen: SEEN[p.id] || '',
       working: !stoppedCard, stopped: stoppedCard,
@@ -465,6 +493,7 @@ function vals(spec) {
     else if (isRun) { word = 'Implementing'; cls = 'now'; if (p.alone) sub = p.aloneWhy; }
     else if (par && need.length) { sub = 'After phase' + (need.length > 1 ? 's ' : ' ') + list(need); if (p.needs.some((n) => byId[n].split && !isDone(n))) sub += ', the last part of phase ' + p.needs.filter((n) => byId[n].split)[0]; if (need.length === 1 && stoppedIds.indexOf(need[0]) >= 0) sub += ', which needs you'; }
     else if (par && run.length && run[0].alone) sub = 'After phase ' + run[0].id + ', which runs alone';
+    else if (par && runStop) sub = runStop.waits;
     else if (par) { sub = 'Starts when a phase in progress finishes'; if (first) { word = 'Next'; cls = 'next'; } }
     else if (first) { word = 'Next'; cls = 'next'; }
     const tag = p.added ? 'Added by the delivery audit' : (p.alone && !p.done ? 'Runs alone' : '');
@@ -473,11 +502,13 @@ function vals(spec) {
   const n = run.length;
   const doneLeaves = leaves.filter((p) => p.done).length;
   // As today's header: Needs you names the stopped phase and when it stopped in place of the phases done (AC-PAGE-03, kiln-v1 AC-WATCH-02).
-  let headFact = stopped.length ? (stopped.length > 1 ? 'Phases ' + list(stopped.map((p) => p.id)) : 'Phase ' + stopped[0].id + ' · ' + stopped[0].name) + ' · Stopped 9:58 AM' : doneLeaves + ' of ' + leaves.length + ' phases done';
+  // A stop of the whole run counts as Needs the person ahead of any phase's: the state row names it and when it stopped (AC-PAGE-03).
+  let headFact = runStop ? runStop.headline + ' · Stopped ' + runStop.at : stopped.length ? (stopped.length > 1 ? 'Phases ' + list(stopped.map((p) => p.id)) : 'Phase ' + stopped[0].id + ' · ' + stopped[0].name) + ' · Stopped 9:58 AM' : doneLeaves + ' of ' + leaves.length + ' phases done';
   if (par) {
     headFact += ' · up to ' + max + ' at once';
     // The first row of AC-PAGE-03's table that applies.
-    if (stopped.length && held.length) headFact += ' · phase' + (held.length > 1 ? 's ' + list(held) + ' wait' : ' ' + list(held) + ' waits') + ' for phase ' + stopped[0].id;
+    if (runStop) headFact += ' · nothing new starts until it is resolved';
+    else if (stopped.length && held.length) headFact += ' · phase' + (held.length > 1 ? 's ' + list(held) + ' wait' : ' ' + list(held) + ' waits') + ' for phase ' + stopped[0].id;
     else if (n && run[0].alone) headFact += ' · phase ' + run[0].id + ' runs alone';
     else if (waiting.length && waiting[0].alone) headFact += ' · phase ' + waiting[0].id + ' runs alone';
     else if (waiting.length) headFact += ' · phase ' + waiting[0].id + ' starts when one finishes';
@@ -557,8 +588,9 @@ function vals(spec) {
     roundsAria: rounds.map((r) => (r.length > 1 ? 'phases ' + list(r) + ' together' : 'phase ' + r[0])).join(', then '),
     autoLine: max === 3 ? 'At 85% of a limit while three phases are in progress on an account, 90% with two, 95% with one.' : 'At 90% of a limit while two phases are in progress on an account, 95% with one.',
     startFact: during ? 'A change applies to the phases that haven’t started. The 2 running now carry on.' : '',
-    headPill: stopped.length ? 'Needs you' : (n > 1 ? 'Implementing ' + n + ' phases' : 'Implementing phase ' + (n ? run[0].id : '')),
-    headPillCls: stopped.length ? 'stop' : 'now', headSpin: !stopped.length, headFact: headFact,
+    headPill: runStop || stopped.length ? 'Needs you' : (n > 1 ? 'Implementing ' + n + ' phases' : 'Implementing phase ' + (n ? run[0].id : '')),
+    headPillCls: runStop || stopped.length ? 'stop' : 'now', headSpin: !runStop && !stopped.length,
+    hasRunStop: !!runStop, runStop: runStop || {}, headFact: headFact,
     totalRunning: TOTALS[spec.scenario || 'planned'], totalWaiting: '0m',
     cards: cards, rows: rows, planCount: rowsDone + ' of ' + rows.filter((r) => r.word.indexOf('Split into') !== 0).length + ' done',
     accounts: accounts, modeText: par ? 'In parallel, up to ' + max + ' at once' : 'One at a time',

@@ -6,7 +6,7 @@
 
 **Assumptions:** [Kiln Parallel Phases assumptions](kiln-parallel-phases-assumptions.md)
 
-**Review alongside:** [the mockups](mockups/kiln-parallel-phases.html), fifteen numbered states on one page: the choice before Start (1 to 4), a run's page with phases in parallel (5 to 12), a run one at a time (13), changing the choice during a run (14), and phases on two accounts (15).
+**Review alongside:** [the mockups](mockups/kiln-parallel-phases.html), sixteen numbered states on one page: the choice before Start (1 to 4), a run's page with phases in parallel (5 to 12), a run one at a time (13), changing the choice during a run (14), phases on two accounts (15), and a stop of the whole run while a phase runs (16).
 
 ## Summary
 
@@ -225,7 +225,8 @@ Several sessions on one account use its limit faster, and a phase moves to a fal
 
 The page shows every phase working, and the plan says why each phase that hasn't started is waiting.
 
-- [ ] **AC-PAGE-01 — Each phase in progress has its own card.** While more than one phase holds a place, a run's page shows one current-phase card for each, in plan order, side by side where the page is wide enough and one above another where it isn't. Each card shows what today's page shows for one phase in the same state, with its progress steps, its own **Control live session** link and that state's actions; the card of a phase waiting for usage holds the waiting screen's facts and actions (AC-LIMIT-01 to AC-LIMIT-04), saying action is required while the run's pause holds it (AC-LIMIT-02) (mockups 5, 6 and 12).
+- [ ] **AC-PAGE-01 — Each phase in progress has its own card.** While more than one phase holds a place, a run's page shows one current-phase card for each, in plan order, side by side where the page is wide enough and one above another where it isn't. Each card shows what today's page shows for one phase in the same state, with its progress steps, its own **Control live session** link and that state's actions; the card of a phase waiting for usage holds the waiting screen's facts and actions (AC-LIMIT-01 to AC-LIMIT-04), saying action is required while the run's pause holds it (AC-LIMIT-02) (mockups 5, 6 and 12). While the whole run is stopped for a reason that isn't one phase's (AC-STOP-01) and any phase holds a place, a card for the run sits above the card of every phase that holds a place and shows what today's Needs you page shows for that stop: the problem found, any repository it asks for, **Check again**, and the waiver today's plan stop offers (mockup 16). While no phase holds a place, today's Needs you page shows that stop, as it does today.
+  - Added in refinement: the card for a stop of the whole run.
   - Replaces in part: AC-LIMIT-04 in `docs/changes/kiln-usage-limit-recovery/kiln-usage-limit-recovery-prd.md` (while more than one phase holds a place, a phase waiting for usage has its facts and actions on its card, not a screen of its own; the rest remains).
   - Replaces in part: AC-WATCH-03 in `docs/prds/kiln-v1/kiln-v1-prd.md` (while more than one phase holds a place, one card for each, side by side or stacked, in place of the one full-width panel; what each card holds remains).
   - Replaces in part: AC-LIMIT-02 in `docs/changes/kiln-usage-limit-recovery/kiln-usage-limit-recovery-prd.md` (a waiting phase's card says action is required while the run's pause holds it; the rest remains).
@@ -243,13 +244,17 @@ The page shows every phase working, and the plan says why each phase that hasn't
 
   It names the phases in that state, as in "Paused in phases 3 and 4", or, when more than one is running, says how many, as in "Implementing 2 phases". With In parallel chosen, the line beside it adds the maximum, as in "up to 2 at once", and the first row below that applies. The run's line on the home screen and Kiln's line in the terminal say the same. On the home screen, Running now names the phases being implemented, as in `implement-from-requirements` "Phases 3 and 4", each outlined on the track, then the skill of the step the phase plan marks Next (PAGE-001).
 
+  While any phase holds a place, a stop of the whole run (AC-STOP-01) counts as Needs the person, ahead of any phase's: the state row names the stop and when it stopped, as in "The phase plan doesn't read · Stopped 10:12 AM" (mockup 16).
+
   | When | The line adds |
   |---|---|
+  | The whole run is stopped | "Nothing new starts until it is resolved" (mockup 16) |
   | Phases wait for one that needs the person | Which, as in "phases 5 and 7 wait for phase 3" (mockup 12) |
   | A phase that runs alone holds a place or can start next | Which, as in "phase 5 runs alone" (mockups 8 and 9) |
   | A phase can start, and every place is held | Which, as in "phase 6 starts when one finishes" (mockups 5 and 14) |
   | Otherwise | "Nothing else can start yet" (mockup 6) |
 
+  - Added in refinement: a stop of the whole run in the state row and the line.
   - Replaces in part: AC-WATCH-02 in `docs/prds/kiln-v1/kiln-v1-prd.md`, AC-LIMIT-04 in `docs/changes/kiln-usage-limit-recovery/kiln-usage-limit-recovery-prd.md`, and AC-PAUSE-03 and AC-PAUSE-05 in `docs/changes/kiln-pause-now/kiln-pause-now-prd.md` (while more than one phase holds a place, which state the header shows and which phases it names).
   - Replaces in part: AC-START-09 in `docs/prds/kiln-v1/kiln-v1-prd.md` (while more than one phase holds a place, the terminal's account of where the PRD stands; the rest remains).
   - Replaces in part: AC-GROUP-03 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md` (while more than one phase holds a place, the working line's words follow the run's header; the rest remains).
@@ -274,7 +279,8 @@ The page shows every phase working, and the plan says why each phase that hasn't
 
 A script or a chat bot sees every phase in progress, and says which phase a command is for.
 
-- [ ] **AC-CLI-01 — Status lists every phase in progress, and a command says which phase it means.** `kiln status` and a run's detail report the run's state as the page's header does (AC-PAGE-03), the choice and the maximum, every phase that holds a place as today's report for one phase, its controls' availability included, and what each phase that hasn't started waits for. Every command that acts on one phase names the phase when more than one holds a place; given none, it changes nothing and lists the phases it can act on now. The command that changes a PRD's settings shows and sets the choice and the number.
+- [ ] **AC-CLI-01 — Status lists every phase in progress, and a command says which phase it means.** `kiln status` and a run's detail report the run's state as the page's header does (AC-PAGE-03), the choice and the maximum, every phase that holds a place as today's report for one phase, its controls' availability included, and what each phase that hasn't started waits for. Every command that acts on one phase names the phase when more than one holds a place; given none, it changes nothing and lists the phases it can act on now. While the whole run is stopped for a reason that isn't one phase's (AC-STOP-01), a command that resolves a stop, given no phase, acts on the run's stop. The command that changes a PRD's settings shows and sets the choice and the number.
+  - Added in refinement: a command given no phase acts on the run's stop.
   - Replaces in part: AC-SEE-02 and AC-ACT-01 in `docs/prds/kiln-bot-control/kiln-bot-control-prd.md` (a run's detail with several phases holding a place; the rest remains).
   - Replaces in part: AC-ACT-04 in `docs/prds/kiln-bot-control/kiln-bot-control-prd.md` (a command acting on one phase also names the phase while more than one holds a place; the rest remains).
 
@@ -284,12 +290,12 @@ A script or a chat bot sees every phase in progress, and says which phase a comm
 
 ## Design to Build
 
-The mockups start from a prototype the owner approved on 2026-12-15. The owner worked through the settings for a PRD with In parallel chosen, above all the estimate, which was reworked at the owner's request to be seen at a glance. The run's page was drawn to show where the design sits and was approved with the rest, without being walked through state by state. Five states are added that the prototype didn't draw: a phase planned as needing the person (9), a phase that split mid-build (11), a phase that needs the person while another runs (12), changing the choice during a run (14), and phases on two accounts (15).
+The mockups start from a prototype the owner approved on 2026-12-15. The owner worked through the settings for a PRD with In parallel chosen, above all the estimate, which was reworked at the owner's request to be seen at a glance. The run's page was drawn to show where the design sits and was approved with the rest, without being walked through state by state. Six states are added that the prototype didn't draw: a phase planned as needing the person (9), a phase that split mid-build (11), a phase that needs the person while another runs (12), changing the choice during a run (14), phases on two accounts (15), and a stop of the whole run while a phase runs (16).
 
 **Design.** These are built in the mockups' arrangement, on the screens named:
 
 - The Phases run choice, the At most, at once choice, and the In parallel block in this order: the three figures (Phases, Time, Tokens), the diagram with its line, the Fallback line, the worktree line. In How Kiln will deliver it on Documents found (mockups 1 to 4) and on a requirements run's final review, beside Start the build (MODE-002), and where the choice is changed during a run (mockup 14).
-- On a run's page (mockups 5 to 13 and 15), where each new part sits, not how it is arranged inside: one card for each phase in progress, side by side above the phase plan; the line on the card of a phase bringing in another's work; the header's count and what comes next; the line on the row of each phase that hasn't started, and the Runs alone tag; the Accounts entry's tag and threshold line; the Phases run line in Settings for this PRD; and the Pause card's After label.
+- On a run's page (mockups 5 to 13, 15 and 16), where each new part sits, not how it is arranged inside: one card for each phase in progress, side by side above the phase plan; the card for a stop of the whole run, above the phases' cards; the line on the card of a phase bringing in another's work; the header's count and what comes next; the line on the row of each phase that hasn't started, and the Runs alone tag; the Accounts entry's tag and threshold line; the Phases run line in Settings for this PRD; and the Pause card's After label.
 
 **Context.** These stay as Kiln has them:
 
