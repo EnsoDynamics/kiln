@@ -1,0 +1,189 @@
+# Technical Design: Kiln Home Find Your Work
+
+**PRD:** [Kiln Home Find Your Work](kiln-home-find-your-work-prd.md) · **Assumptions:** [assumptions](kiln-home-find-your-work-assumptions.md) · **Design references:** [the home screen](mockups/kiln-home-find-your-work-home-screen.html) and [the terminal](mockups/kiln-home-find-your-work-terminal.html)
+
+## Overview
+
+The home screen stays one Kiln process with no engine, serving one list to its page and to `kiln home list`. Five things carry the design:
+
+- **Finding work is the page's job.** Search, Recently changed, the progress line and the folds are worked out in the browser from the list the home already sends. The list gains no search, no ordering and no reading counts, so `kiln home list` stays as the PRD's Out of Scope leaves it (§The List Page).
+- **The scan decides which lines have a track.** Source material leaves the scan with no track, so the page and the list command agree without either deciding (§The List Page, Lines).
+- **One list says what Ctrl+C would interrupt.** The exit page's `exit.stops` is also the Ctrl+C question's list, the number in the terminal tab's title and what `kiln status` prints for a home screen. Nothing derives it a second way (§Ctrl+C).
+- **A home screen describes itself.** The list carries where the home screen runs from and when it started. `kiln status` finds each running home screen from its lock and asks it, as `kiln home` already does for one folder (§Where Kiln Is Running).
+- **The terminal tab's title is saved, set and put back** with the terminal's own title stack, and only when the home's output is a terminal (§Where Kiln Is Running, The tab's title).
+
+No new service, storage, dependency or saved file. Nothing here writes into a repository or changes an Enso Method skill.
+
+## Existing Code
+
+**Posture: Preserve.** Kiln is released; nobody said otherwise, so this is the default. The parts on the PRD's design list are used only by the home screen's pages, except the header, which a run's pages share: there it changes only on the home screen's pages, as the PRD's Out of Scope says.
+
+- **Reused:** the home process, its lock, token, event stream and list; the per-repository scan and rescan; `exit.stops` and its token; each line's `nextStep.state`, `branch`, `where`, `lastChanged`, `kind` and `finished`; the page's repository filter, folds and panels; the measuring that shows a Finished line's More only where its summary is cut; the words the exit page gives a run it stops; the reader that says when a process started; `kiln status`'s inventory and its result shape; `kiln home`'s way of finding and asking a running home screen.
+- **Kept, and not visible from the code alone:**
+  - A run started with `kiln run` in its own terminal is untouched: no title, no question, never listed under a home screen.
+  - Closing the terminal, a stop signal, and Ctrl+C on Windows stop the home screen and the runs it started at once (AC-STOP-02, PLAT-001).
+  - A second press that stops runs the same stop path, with the same exit code, as Ctrl+C today.
+  - Exit Kiln, its page, its token check and Exit after the current step are unchanged.
+  - A line's group, its buttons and what they do, and every fact the list command gives for a line except a source line's `track`.
+
+## Architecture
+
+**Workload and starting point.** A change inside Kiln's existing local process and its Svelte page; it copies the patterns of the home screen code it changes. **Storage:** none added. Search text, the open folds, the Show/Hide of empty repositories and the reading counts are page state and are gone when the page is left (Out of Scope: remembering the search). **Dependencies:** none added. The terminal title uses escape sequences written to the home's own output.
+
+## Design Decisions
+
+| Decision | Choice | Rationale |
+|---|---|---|
+| Where search, Recently changed and the reading counts are worked out | In the page, by pure functions over the list and the page's state | Every fact they need is already on each line. Out of Scope keeps them out of the list command, and the criterion counts what the page has shown since its progress line appeared, which is the page's own history |
+| How many rows Recently changed holds (UI-003, rows) | Three, whenever no search text is typed | The approved prototype draws three, and more rows push the groups the person still needs further down. The list is drawn even when its groups hold few lines, because a list that comes and goes moves everything under it |
+| Which lines carry a track | The scan builds none for source material; the list command gives `null` | One fact for the page and the command (AC-TRACK-01, AC-CLI-01). The command already gives `null` for a folder Kiln can't start from |
+| What Ctrl+C would interrupt | The list's `exit.stops`, read again for the repositories of the runs this home started before a press is decided | AC-STOP-01 defines the runs as the exit page's. One source keeps the question, the title, `kiln status` and the exit page from disagreeing |
+| When a first press may stop at once | Only with no live run this home started, or after a fresh read that lists none | The list is otherwise up to five seconds old, and a run that began working in that time would be stopped by the accident this change prevents |
+| How long the second press counts (RULE-001, seconds) | 10 seconds from the question being printed, one named constant | Long enough to read a list of a few runs and press again; short enough that a stray press later is a first press |
+| The terminal's wording (UI-005, rest) | The terminal mockup's words | They say what would stop and that nothing has, which the owner asked for: "what it's stopping and what it's not" |
+| How the tab's title is put back | Push the terminal's title before the first set; at the end set an empty title, then pop | A terminal with a title stack shows its earlier title again. One without takes the empty title and shows its own. Either way the tab no longer shows Kiln's (AC-WHERE-02) |
+| How `kiln status` learns of home screens | Each live lock under the state root's `home/` folder, then that home's own list, asked with its token | Only a home knows which runs it started. Its lock and token are where `kiln home` already finds it, and they belong to the current user |
+| Where the home's path and start time come from | The home's list (`runsFrom`), set once when the home takes its place | The page can't know the person's home folder, and `kiln status` asks the same list, so one field serves both |
+
+## The List Page
+
+One function gives the lines the page shows: the list, narrowed by the chosen repository, then by the search text. The groups, their counts, the folds and the match count all read its result, so a line Kiln reads after the text was typed is narrowed like the rest (AC-SEARCH-01). Recently changed reads the repository-narrowed lines before search.
+
+**Progress line (AC-READING-01 to 04).** The page keeps one small record while reading goes on: the ids of the lines that have said Checking next step… since the progress line showed. It is updated from each list the stream delivers and cleared when the line leaves.
+
+| Shown while | Words | Count | Note |
+|---|---|---|---|
+| A folder has `scope.scanning` | Reading repositories | read of total | the first name in `scope.scanning` |
+| The one repository is in `scope.scanning` | Reading the repository | none | none |
+| Nothing is scanning and a line's `nextStep.state` is `checking` | Working out next steps | checked of recorded lines | that every repository is read |
+
+The bar fills by repositories read plus lines checked, over repositories plus recorded lines. A recorded line that has settled or left the list counts as checked. A Finished line still finding its landing says something else and is not counted. The counts are for everything Kiln reads, whatever repository or search is chosen. The line is sticky at the top of the window, announces its words politely and not each count, and shows again whenever either condition returns. The two status lines it replaces go; the plan's failed and waits-for-billing lines stay. The moving mark beside Checking next step… is the page's existing spinner, which already stands still under reduced motion.
+
+**Search (AC-SEARCH-01 to 03).** The field shows whenever the list has a line or `scope.scanning` is not empty. Matching is a case-insensitive substring test of the trimmed text against a line's title, repository, branch name and `where`; text that is only spaces is no search. While searching, a group with no match is not drawn, Finished and Set aside are drawn open without changing what the person last chose for them, and Recently changed is not drawn. The repository filters and their counts ignore the search.
+
+**Recently changed (AC-RECENT-01 to 03).** The three lines with the newest `lastChanged` among Idle, Ready to start and Not ready yet, newest first; a line with no `lastChanged` is never among them. A row's button and the line's button share one handler and one state, keyed by the line's id: Opening…, the reason a line didn't open, and an open See what to fix panel show in both places. A row is not a link and moves nothing.
+
+**Lines (AC-FACTS-01 to 03, AC-TRACK-01, AC-FINISHED-01).**
+
+- The facts sit under the summary on every line outside Finished. Source material has no summary and shows its kind first among the facts; a folder Kiln can't start from shows its summary there.
+- More shows only where the measured summary is cut at the end of its first line, measured again when the width or the words change. It opens the summary and nothing else.
+- Last changed is drawn stronger while it is under 24 hours before the page's clock, which already ticks each second.
+- The scan builds no track for source material, set aside or not. The Why is this here? panel already follows the next step and the track, so with no track it sits under the next step.
+- A Finished line is one row: title, repository in a folder, where and when it landed, its link. Its `finished` record is unchanged; the page stops drawing the summary and how it was built.
+
+**Top of the page (AC-TOP-01, AC-TOP-02).** The paragraph under the heading is drawn only on the page that found nothing. In a folder, once `scope.scanning` is empty and `scope.nothingFound` has names, one line after the filters counts them; Show and Hide are page state.
+
+Replaces in part: `docs/changes/kiln-home-next-step/kiln-home-next-step-technical-design.md`, §The home list contract, Line layout (the facts show without More, More is offered only where the summary is cut, and a Finished line shows no summary) and Drawing the track (source material has no track).
+
+Replaces in part: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md`, §The Home Screen (the paragraph under the heading, the reading lines and naming the repositories with nothing found).
+
+## Where Kiln Is Running
+
+**On the page (AC-WHERE-01).** The list carries `runsFrom` (§Interfaces). The header shows it beside Exit Kiln on the home screen's list page and exit page, and not once the home screen has exited or is handing over, when the header already drops Exit Kiln. A run's pages pass nothing and show nothing.
+
+**The tab's title (AC-WHERE-02).** Written only when the home's output is a terminal, each as one write so a run's relayed lines can't split it:
+
+- **Text:** `Kiln · <name>`, and ` · <n> working` when `exit.stops` holds `n` runs. `<name>` is the scope's name with control characters removed, so a folder's name can't carry an escape sequence.
+- **Set:** once the home has taken its place, after saving the terminal's title. A `kiln` that finds a home already running, or fails before taking its place, writes nothing.
+- **Kept current:** after each list the home builds, when the text differs from the last one written.
+- **Put back:** at the one point every ending of the home reaches, where it releases its lock: Ctrl+C, a stop signal, Exit Kiln from the page or the command line, and a hand-over to a newer Kiln. An end the process never sees, such as a hard kill, leaves the title as it leaves the lock.
+
+**`kiln status` (AC-WHERE-03).** With no PRD named, the inventory also reads each folder under the state root's `home/` whose lock names a live process, checked by process id and start time as today, and asks that home for its list with the token beside the lock, all at once and within the inventory's own deadline.
+
+| The home | Its row |
+|---|---|
+| Gives `runsFrom` and `exit` | Path, address, start time, and each of `exit.stops` |
+| Is from before this change | Address, its name, its runs where its list has `exit`, and its start time where the operating system gives the process's; the path is unknown |
+| Doesn't answer | Address and process id; the rest unknown, with the reason, and the inventory is incomplete as for a run that doesn't answer |
+
+The text form opens with the home screens, in the terminal mockup's layout, before the runs it prints today; `--json` carries the same facts as `home_screens`.
+
+Replaces in part: `docs/prds/kiln-bot-control/kiln-bot-control-technical-design.md`, §Outstanding-work inventory (the inventory also lists running home screens).
+
+## Ctrl+C
+
+The home asks only when all three hold: the signal is an interrupt, the home's output is a terminal, and the platform is not Windows. Otherwise it stops at once, as today (AC-STOP-02).
+
+| Press | The home |
+|---|---|
+| No run it started is alive | Stops at once |
+| A first press, with a run it started alive | Reads those runs' repositories again, then decides on `exit.stops`: empty, it stops at once; otherwise it prints the question and records the list's token and the time |
+| A press while that read is under way | Does nothing more: the window opens when the question is printed |
+| Within 10 seconds of the question, and the list's token is the recorded one | Stops everything, by the stop path Ctrl+C runs today |
+| Any other press | Is a first press |
+
+The fresh read is the per-repository rescan Set aside already uses, so it never waits on a repository that holds none of this home's runs. A run that doesn't answer is already listed there as one whose state can't be read, so a slow run needs no rule of its own. If the read itself fails, the home asks, naming each live run it started as one whose state can't be read: it never stops runs on a list it couldn't refresh.
+
+The question lists each of `exit.stops` by title with the exit page's own words for it, from one function the page and the terminal share, then the mockup's two closing lines with the constant's seconds. A stop signal that arrives while the home is asking stops at once. A home waiting to exit after the current step asks like any other; one already exiting or handing over stops as today.
+
+Replaces in part: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Existing Code (Ctrl+C in the home's terminal asks first while it would interrupt a run) and §Interfaces, The home list (the list carries `runsFrom`).
+
+## Interfaces
+
+**The home list** (`GET /api/home/list` and the event stream) gains one field. `kiln home list` does not give it.
+
+```
+runsFrom:
+  path: string        absolute path of the repository or folder the home screen is for
+  shown: string       the same, with the person's home folder as "~"
+  startedAt: string   ISO 8601 instant, UTC, when this home screen took its place
+```
+
+**`kiln home list`:** a line outside Finished with no track gives `track: null`. Nothing else changes.
+
+**`kiln status --json`,** beside `runs`:
+
+```
+home_screens: [
+  name: string | null            the repository's or folder's name
+  path: string | null            its absolute path; the text form shortens the home folder to "~"
+  address: string                http://127.0.0.1:<port>/home
+  pid: number
+  started_at: string | null      ISO 8601 instant, UTC
+  interrupts: [                  the runs a Ctrl+C there would interrupt; null when unknown
+    title: string
+    doing: string | null         what it is in the middle of
+    since: string | null         ISO 8601 instant, when that step began
+    unreadable: boolean          Kiln can't read its state
+  ] | null
+  unknown_reason: string | null  why a null above is unknown
+]
+```
+
+`null` means unknown, never empty: a home with nothing working gives `interrupts: []`. Home screens are ordered by path, then address.
+
+**The terminal,** on the home's output and only when it is a terminal: save the title (`CSI 22 ; 0 t`), set it (`OSC 0`), and at the end set it empty, then restore (`CSI 23 ; 0 t`).
+
+## Verification
+
+- **The scan and the command:** in disposable repositories, a brief, an intake record, a planned PRD, each of them set aside, and a folder Kiln can't start from have no track, and `kiln home list` gives `null` for each with every other field as before. The existing tests that expect a source line's track change with AC-TRACK-01.
+- **The page's rules:** the functions for the shown lines, Recently changed and the reading record are tested alone, fed successive lists: repositories landing one by one, lines settling, a line checking again after the progress line left, text typed before a repository is read, a chosen repository, and no match.
+- **The real page:** in the headless browser the screen tests already use, against a real home: the progress line stays in view while scrolling and leaves when reading ends; More shows only on a summary that is cut, at a narrow and a wide window; a Recently changed button opens what the line's does; the folds return to how they were left when search is cleared; the header's path and time; each mockup state side by side.
+- **The terminal:** a real home process whose output is a pseudo-terminal the test opens, with a scripted session held working as the exit tests hold one. The title's sequences at start, at each change of the number and at each ending; none with piped output. A first press that stops nothing and prints the list, a second that stops with Ctrl+C's exit code, a press after the window, a press after the runs changed, a press with nothing working, and an interrupt with piped output.
+- **`kiln status`:** two real home screens for different folders, in text and `--json`, from a third folder; and a stand-in answering the list as a Kiln before this change gives it, for the unknowns.
+- Not proved: anything on Windows (PLAT-001), and what a given terminal program draws once it has been sent the sequences (§Open Questions).
+
+## Delivery
+
+- **Before the build:** nothing from a person. The tests use scripted sessions and make no paid calls.
+- **In the build:** the README, `docs/kiln-command-line-and-bot-control.md` and the changelog's Unreleased entries with a highlight (AC-GUIDE-01), and the `Superseded in part by:` lines under each earlier criterion and design section named above, in the same commits as the code.
+- **After the build:** once the PRD's audits have closed, its pull request merges. It adds functionality, so the release that carries it is a minor one.
+
+## Criteria Coverage
+
+| Criteria | Section |
+|---|---|
+| AC-READING-01 to 04 | The List Page, Progress line |
+| AC-SEARCH-01 to 03 | The List Page, Search |
+| AC-RECENT-01 to 03 | The List Page, Recently changed; Design Decisions |
+| AC-FACTS-01 to 03, AC-TRACK-01, AC-FINISHED-01 | The List Page, Lines |
+| AC-TOP-01, AC-TOP-02 | The List Page, Top of the page |
+| AC-WHERE-01 to 03 | Where Kiln Is Running; Interfaces |
+| AC-STOP-01, AC-STOP-02 | Ctrl+C |
+| AC-CLI-01 | The List Page, Lines; Interfaces |
+| AC-GUIDE-01 | Delivery |
+
+## Open Questions
+
+- **What terminals draw after the home ends.** The title stack is accepted by Terminal.app, iTerm2, Ghostty, kitty, the editors' terminals and tmux, and not by Alacritty, by a published support table that tests only that the sequences are taken. Whether each shows its earlier title again, and what it shows for an empty title, is not confirmed on screen. The design's two steps are meant to cover both cases; refinement should confirm it on the terminals Kiln is validated with, or record it as a technical assumption.
+- **PLAT-001** stays open: on Windows the question is not built, and the title and `kiln status` run the same code there untested.
