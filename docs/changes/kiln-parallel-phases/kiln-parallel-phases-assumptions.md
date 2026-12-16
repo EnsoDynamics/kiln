@@ -18,124 +18,12 @@
      Gaps in numbering (e.g., DATA-001, DATA-003) are expected
      when assumptions are validated and moved. NEVER close gaps. -->
 
-**Last Updated**: 2026-12-15
+**Last Updated**: 2026-12-16
 **Status**: DRAFT - Pending business validation
 
 **Document Purpose**: This document lists the assumptions we're making to proceed with [Kiln Parallel Phases](kiln-parallel-phases-prd.md). We're not waiting for answers—we're proceeding with these assumptions and need stakeholders to validate or correct any that are wrong. Every numbered entry before the Technical Assumptions section is a business assumption.
 
 **Technical details** will be documented in the technical design, once it is written.
-
----
-
-## Fallback Assumptions
-
-### THRESH-001. With In parallel chosen, does each account's threshold come down with how many phases are in progress on it, rather than to one fixed figure set by the number chosen?
-
-**Assumption**: **Yes: it moves with the phases in progress on each account, 5 points lower for each one there beyond the first.** The threshold is how much of a usage limit an account may have used before Kiln starts the next session on its fallback instead: 95% unless the person changed it. With In parallel chosen, a session meets the figure for the phases that will be in progress on its account once it has started: for an agent at 95%, **95%** with none beside it there, as for an audit or a phase that runs alone, **90%** beside one other phase and **85%** beside two. An account no phase is on, such as an unused fallback, keeps its own threshold. A phase stopped for the person, paused or waiting for usage still counts on its account, since it keeps its place (STOP-001). The number chosen only limits how many phases can be in progress.
-
-**Depends on**: STOP-001
-
-**Example**: At up to 2 at once, with Claude Code's weekly limit at 92% and phase 3 running on it, phase 4 starts on Codex, since on Claude Code it would start beside phase 3. When phase 3 finishes, phase 5 starts on Claude Code, meeting its own 95% with nothing else on it, and so does the delivery audit once every phase is done, as it would one at a time.
-
-**Why we think so**:
-- **It has to come down.** A running session never moves to a fallback: one that reaches a limit waits for it to reset, and two or three sessions on one account reach it sooner. The two answers differ only for a session that starts with fewer phases in progress on its account than could run beside it.
-- The owner asked for it to come down "the more I'm running in parallel", without getting "too crazy with that" (December 2026); his "pulls it down based on the number that you have in parallel" reads either way. The design he approved draws this answer: its settings read "At 90% of a limit while two phases run on an account, 95% with one" (2026-12-15). It doesn't settle the question, because he approved that design without speaking to the threshold, and left how it comes down open.
-- **Few sessions start beside another phase.** In a replay of 20 real builds from Kiln's records, fewer than **1** of a build's **14** launches, on average, started while another phase was in progress, and two or more were in progress for about **5%** of build hours. So a moving figure changes little from one at a time: about **3** launches per build go to the fallback, and about **19** builds in 100 reach a limit mid-session, as today.
-- **What one fixed figure would buy:** it works much like running the whole PRD at 90 (or 85), so a build reaches a limit mid-session about a third as often, about **6** builds in 100 at up to 2 and **3** at up to 3, against about **19**. It costs about **1.7 more launches** per build sent to the fallback at up to 2 (**2.5** at up to 3), nearly all of them work running alone, and the card shows one figure that never moves.
-- **Against a moving figure:** the account's mark moves as phases start and finish; with one phase on an account at 92%, the mark reads 95 while a second phase there would start on the fallback.
-
-**If they choose otherwise**: With one fixed figure, every session the PRD starts, the audits included, meets 90% at up to 2 at once and 85% at up to 3, whatever is in progress, and it changes only when the person changes the number; the Accounts card and settings read "Falls back at 90% while up to 2 run at once · 95% one at a time". A different amount per extra phase changes the 5 points.
-
-**Confirm or Correct**:
-
-A figure that moves, or one fixed figure:
-- [ ] Correct — let it move with how many phases are in progress on the account when each session starts
-- [ ] Wrong — one fixed figure for the whole run, set by the number chosen
-
-How much lower for each extra phase:
-- [ ] Correct — 5 points
-- [ ] Wrong — a different amount: _______________
-
-- [ ] Wrong — different approach: _______________
-
-**Confidence**: 70% | **Impact**: 🟡 MEDIUM
-
-**Researched**: 2026-12-15 (four passes); the owner's brief, the approved prototype and design canvas, Accounts and Usage's brief and criteria, Kiln's launch rules and how often it reads usage, usage-limit recovery, how much of the weekly limit 288 Claude Code sessions used, by kind of session (Kiln's records, 20 October to 15 December), Kiln's share of all Claude Code use on the owner's computer, what became of launches near the threshold, a simulation of the risk of reaching the limit under each answer, a replay of 20 real builds under each answer and counted per account, every message of the owner's since mid-November that mentions the threshold, Codex's own usage readings; the third pass found nothing new beyond the replay, and the owner's words add nothing beyond the brief; the fourth settled which phases count (THRESH-001 (part)) and found nothing new on the rest; not tried: Cursor use (no records), each account's real usage over a week, what work moved to the fallback costs, the second computer's records.
-
----
-
-## Workflow Assumptions
-
-### STOP-001. While a phase is stopped with a question for the person, does Kiln keep starting the phases that don't need its work, unless that phase was planned as needing the person? And does a phase that is stopped, or waiting for usage, keep its place?
-
-**Assumption**: **Yes to both: Kiln keeps starting what doesn't need a stopped phase's work, except while a phase planned as needing the person is stopped, and a stopped or waiting phase keeps its place.**
-
-1. **After an ordinary phase's question:** the phases already running finish and put their work into the PRD's branch, and phases that don't depend on the stopped one keep starting. Those that depend on it wait for it.
-2. **A phase planned as needing the person** runs with nothing beside it, so while it is stopped nothing else starts, and the person comes back to it alone.
-3. **The stopped phase keeps its place** among the two or three at once, so it carries on as soon as the person replies.
-4. **A phase waiting for usage keeps its place too,** so it carries on as soon as its limit resets. This changes what is built only when the run's fallback has usage left: while waiting phases hold every place, nothing new starts on the fallback until a limit resets.
-
-**Example**: At up to 2 at once, phase 3 ends with a question at 1 AM while phase 4 runs. Phase 4 finishes and puts its work in, then phase 6, which needs only phase 2, starts. Phases 5 and 7 need phase 3 and wait for it.
-
-**Why we think so**:
-- **Part 1:** for this work the owner wants anything that makes a run stop "prevented if at all possible" (December 2026). A phase that doesn't depend on the stopped one is, by the plan's own dependency lists, as safe to build as any other phase started in parallel. Starting nothing new leaves the build idle until the person replies: in Kiln's records the person resumed 23 stopped phase sessions, 5 of them 3 hours or more later, the longest overnight.
-- **Against part 1:** the owner makes trust the gate for the whole feature and doesn't want parallel over-built, and Kiln can't tell an ordinary stop from one that undermines the plan. Starting nothing new is more cautious, and is what Kiln does today one phase at a time.
-- **Part 2:** the owner agreed that such a phase runs alone (December 2026). The method puts hands-on work in the earliest phases it can, so such a phase usually stops early, while the person is there, with little that doesn't depend on it. Starting others while it waits would put them beside it when the person replies, or make the person wait for them, a median 2.3 hours each.
-- **Against part 2:** a stop that waits on someone outside, such as a vendor, leaves the PRD idle until they answer; and the owner ruled of such phases that a run "should do what it can until it gets to that point" (2026-11-15).
-- **Part 3:** a stopped phase still holds a branch that hasn't merged back, so if it gave up its place, "up to 2" could mean three branches waiting to merge back, and the owner counts "the cost of doing the merge" against running in parallel (December 2026). After the reply it would wait for a place, or run over the number chosen.
-- **Part 4:** all of a run's Claude Code phases use one account, so when one reaches a limit the others do too. Giving up a waiting phase's place helps only when a fallback account has usage left, and when usage returns every waiting phase resumes together, over the number chosen or queued behind the phases that took their places. Usage waits in Kiln's records ended within **0.4 to 1.6 hours**.
-- **Against parts 3 and 4:** meanwhile another phase could use the place, as "do what it can" would have it. Over **137** real plans, giving up the place would let more work start in **37–44%** of stops at up to 2, nearly all of it in the plans where many phases can run together.
-
-**If they choose otherwise**: Starting nothing new after a question, Kiln builds nothing more until the stopped phase is resolved, and every phase that hasn't started says it waits on the stopped one. Starting phases while a phase planned as needing the person is stopped, Kiln builds what doesn't depend on it, and that phase carries on only once they have finished. A stopped phase that gives up its place lets another start meanwhile, and then waits for a place; a phase waiting for usage that gives up its place lets another start on the fallback, and waits for a place once the limit resets.
-
-**Confirm or Correct**:
-
-After an ordinary phase's question:
-- [ ] Correct — keep starting the phases that don't depend on it
-- [ ] Wrong — start nothing new until it is resolved
-
-While a phase planned as needing the person is stopped:
-- [ ] Correct — start nothing else
-- [ ] Wrong — keep starting the phases that don't depend on it, and carry it on once they have finished
-
-A stopped phase's place:
-- [ ] Correct — it keeps it
-- [ ] Wrong — another phase may take it; after the reply it waits for a place
-
-The place of a phase waiting for usage, while the fallback has usage left:
-- [ ] Correct — it keeps it; nothing new starts on the fallback while waiting phases hold every place
-- [ ] Wrong — another phase may take it and start on the fallback; once the limit resets, the waiting phase waits for a place
-
-- [ ] Wrong — different approach: _______________
-
-**Confidence**: 65% | **Impact**: 🔴 HIGH
-
-**Researched**: 2026-12-15 (three passes); the owner's brief, the approved prototype's run logic, the roadmap idea, the earlier rules for stops and usage waits (Kiln v1, usage-limit recovery, build preflight's criteria, rulings and design), the method's rules for hands-on phases, Kiln's launch rules, kinds of stop and the account its sessions use, live session control, Kiln's run records (167 phase sessions: how much later the person resumed them; how each usage wait ended), a simulation over 137 real plans of a stopped phase giving up its place; the second pass found nothing new on whether phases keep starting after a question, and the third nothing new that changes whether a stopped or waiting phase keeps its place; not tried: other agent orchestrators, conversations with the owner beyond the briefs (none found), GitLab's manual jobs.
-
----
-
-## Plan Assumptions
-
-### PLAN-001. Is In parallel offered for a plan split before the Enso Method tightened its dependency rules on 2026-12-15?
-
-**Assumption**: **Yes: In parallel is offered for every plan, whenever it was split, and nothing on the screen differs for an older one.**
-
-**Why we think so**:
-- The owner made dependable lists the gate for this feature: "We would want to make sure that we can actually rely on the dependencies" (December 2026). The method was tightened for that on 2026-12-15: a phase now lists any phase whose work it reworks, not only those it builds on. Before then he said of the lists "I haven't really been using it or relying on it".
-- **Older lists miss little.** Of the 16 pairs of Kiln's own phases that their lists, counting every phase they name, would have let run together, **10** merge cleanly, **5** only add lines next to each other in the same file, which the new rules allow, and **1** reworks the other's code. A missed dependency mostly shows as a merge conflict, which the phase that merges back second resolves.
-- **Kiln can't tell an older plan from a newer one.** The method writes no date or version into a phase document. Going by when the documents were first committed would be a rule of Kiln's own, would misjudge a plan changed since (split again, or added to by an audit), and would leave no plan that exists today able to run in parallel.
-- One at a time stays the default, so an older plan runs in parallel only when the person chooses it for that PRD, and Kiln's guide says such a plan's lists may be worth re-checking first.
-
-**If they choose otherwise**: Offered only for plans first committed on or after 2026-12-15, In parallel can't be chosen for any plan that exists today, and Kiln tells plans apart by their history in git.
-
-**Confirm or Correct**:
-- [ ] Correct — offer In parallel for every plan
-- [ ] Wrong — offer it only for plans first committed on or after 2026-12-15
-- [ ] Wrong — different approach: _______________
-
-**Confidence**: 75% | **Impact**: 🟡 MEDIUM
-
-**Researched**: 2026-12-15; the owner's brief and the roadmap idea, the Enso Method's 2026-12-15 change and its phase-document format, Kiln's reading of dependency lists run over every phase document in the plans on the owner's computer (1,987), a merge of every pair of Kiln's own phases that their lists would have let run together, how much of each plan could run in parallel under each reading of its lists; not tried: running the tests on those merges, pairs of phases that weren't built one after the other, merges in other repositories, how long a re-check with phase-split takes.
 
 ---
 
@@ -193,16 +81,14 @@ The place of a phase waiting for usage, while the fallback has usage left:
 
 **Assumption**: **A pause of one phase holds that phase alone; a pause of the whole run holds everything until any phase it paused is handed back, and lets a phase whose agent it can't pause run on to its end and merge back.**
 
-1. **Pausing one phase** (Pause now on its own session page, `kiln take-over`, or taking it over in a terminal): the other phases carry on, phases that don't need its work keep starting, and those that need it wait. It keeps its place among the two or three at once, as a stopped phase does (STOP-001).
+1. **Pausing one phase** (Pause now on its own session page, `kiln take-over`, or taking it over in a terminal): the other phases carry on, phases that don't need its work keep starting, and those that need it wait. It keeps its place among the two or three at once, as a stopped phase does.
 2. **After Pause now on the run's page,** Kiln starts nothing on its own, not even after a usage wait or a restart, until the person hands back **any one** of the phases that came to rest during it (with its Resume, or any other way a paused phase is handed back now), or cancels the pause before every phase has stopped. Each phase keeps its own Resume.
 3. **A phase whose agent the run's Pause now can't pause,** such as one on Codex, runs on to the end of its phase and merges back, as Pause after lets a phase do; it is then done and frees its place, though nothing new starts while the pause holds. Until it finishes, the page names it and says why.
-
-**Depends on**: STOP-001
 
 **Example**: At up to 2 at once, phase 3 runs on Claude Code and phase 4 on Codex. The person presses Pause now on the run's page to close the laptop. Phase 3 stops after its current command; the page says phase 4 runs on Codex and finishes its phase first, which it does and merges back. Back the next morning, the person presses Resume on phase 3, which ends the run's pause, and phase 6 starts in the place phase 4 left.
 
 **Why we think so**:
-- **Part 1:** the owner wants anything that makes a run stop "prevented if at all possible" (December 2026). The run's own Pause now is one click away, so pausing one phase is a choice to pause only that one.
+- **Part 1:** the owner wants anything that makes a run stop "prevented if at all possible" (December 2026). The run's own Pause now is one click away, so pausing one phase is a choice to pause only that one. For a phase stopped with a question, the stakeholder review confirmed the same on 2026-12-16: the others keep starting, and it keeps its place.
 - Today's pause also holds the plan, though the owner asked only to "stop the session at a safe point … They then hand it back" (October 2026). What the hold protects, one owner for the terminal conversation and its folder, covers only the held phase once each phase has its own worktree.
 - **Against part 1:** a person who takes over because something has gone wrong, or to change the plan, may not want new phases starting on the old one.
 - **Part 2:** the owner asked for Pause now to "shut my laptop and go somewhere ... pause it until I come back", and "easily resume it later" (2026-11-19). Starting again at the first phase handed back means the run doesn't wait on which card he presses last. **Against:** waiting until every paused phase is handed back is the more predictable reading.
@@ -279,3 +165,6 @@ A phase whose agent the run's Pause now can't pause:
 | EST-001 (part) | The Time figure never rounds the saving up, and gives no figure in hours | Written up 2026-12-15 | One sensible answer: a figure rounded up overstates the saving (the prototype's placeholder showed any saving under 30% as "A quarter less", so plans saving 20% and 9% would both have read so), and Kiln keeps no timing across PRDs, so hours would look precise without being so. In the PRD: AC-EST-02 |
 | STOP-002 (part) | With several phases running, Pause now on the run's page pauses the whole run: every running phase, and nothing new starts | Written up 2026-12-15 | Research settled it at 95%. The owner asked for Pause now so he could "shut my laptop and go somewhere ... pause it until I come back" (2026-11-19), which a pause of one phase wouldn't do, and each phase's own Pause now is already one link away on its card. In the PRD: AC-STOP-02, AC-STOP-03 |
 | THRESH-001 (part) | With In parallel chosen, only the phases on an account lower its threshold; an account no phase is on, a fallback included, keeps its agent's own | Written up 2026-12-15 | Research settled it at 95%. Counting only the phases on an account and counting every phase of the PRD make the same launch decision in nearly every case, about 1 launch in 1,000 builds apart on real plans. Where they differ, only counting every phase works against the reason for lowering the threshold: it can skip a fallback because of phases running elsewhere, and leave the phase on the account the lowering was meant to protect. The design the owner approved says "while two phases run on an account", and its card keeps the fallback at its own figure (2026-12-15). In the PRD: AC-THRESH-01 |
+| THRESH-001 | With In parallel chosen, an account's threshold comes down 5 points for each phase in progress on it beyond the first, and moves as phases start and finish; it is not one fixed figure set by the number chosen | 2026-12-16 | Per the reply to the stakeholder review (2026-12-16): Confirmed, the moving figure and the 5 points both. A session with nothing beside it on its account, an audit included, meets its agent's own threshold. In the PRD: AC-THRESH-01 to AC-THRESH-03, Out of Scope |
+| STOP-001 | While a phase is stopped with a question for the person, phases that don't depend on it keep starting and those that do wait; while a phase planned as needing the person is stopped, nothing else starts; a phase that is stopped or waiting for usage keeps its place, so while waiting phases hold every place nothing new starts, on the fallback included | 2026-12-16 | Per the reply to the stakeholder review (2026-12-16): Confirmed, all four parts. In the PRD: the term "holds a place", AC-START-01, AC-ALONE-01, AC-STOP-01 |
+| PLAN-001 | In parallel is offered for every plan, whenever it was split, and nothing on the screen differs for one split before the Enso Method tightened its dependency rules on 2026-12-15 | 2026-12-16 | Per the reply to the stakeholder review (2026-12-16): Confirmed. In the PRD: Business Context, AC-MODE-01, Out of Scope; what the guide says of an older plan is AC-GUIDE-01 |

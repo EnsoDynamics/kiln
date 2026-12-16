@@ -1,6 +1,6 @@
 # PRD: Kiln Parallel Phases
 
-**Source:** The product owner's requests and decisions, 2026-12-14 and 2026-12-15, and the design the owner approved on 2026-12-15.
+**Source:** The product owner's requests and decisions, 2026-12-14 and 2026-12-15, the design the owner approved on 2026-12-15, and the reply to the stakeholder review on 2026-12-16, which confirmed how an account's threshold comes down, what a stopped phase holds up, and that In parallel is offered for every plan.
 
 **Changes:** how Kiln picks the next phase, how many sessions work on one PRD at once, where each works, which branches are deleted, what a stop holds up and what the header says ([Kiln v1](../../prds/kiln-v1/kiln-v1-prd.md)), the fallback thresholds and the Accounts card of [Kiln Accounts and Usage](../kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md), how a phase planned as needing a person runs, from [Kiln Build Preflight](../kiln-build-preflight/kiln-build-preflight-prd.md), the PRD total of [Kiln PRD Time Totals](../kiln-prd-time-totals/kiln-prd-time-totals-prd.md), where a session works and when its phase is done in a PRD with several repositories ([Kiln Multi-Repository Delivery](../kiln-multi-repo-delivery/kiln-multi-repo-delivery-prd.md)), the name of a phase's last progress step ([Kiln Phase Progress Steps](../kiln-phase-progress-steps/kiln-phase-progress-steps-prd.md)), the order the phases an audit adds are built in ([Kiln Completion Audits](../kiln-completion-audits/kiln-completion-audits-prd.md)), what the other phases do while one waits for usage, and where its wait and the header show ([Kiln Usage-Limit Recovery](../kiln-usage-limit-recovery/kiln-usage-limit-recovery-prd.md)), what each pause control acts on and what the header says while phases pause ([Kiln Pause Now](../kiln-pause-now/kiln-pause-now-prd.md), [Kiln Live Session Control](../kiln-live-session-control/kiln-live-session-control-prd.md)), and what a run's detail reports ([Kiln Bot Control](../../prds/kiln-bot-control/kiln-bot-control-prd.md)).
 
@@ -20,7 +20,7 @@ Some work always runs with nothing beside it: a phase planned as needing a perso
 
 A PRD takes too long to build one phase at a time: about 40 hours of continuous running for most, and 55 or more for some. Running some phases at the same time shortens that, and the owner counts it a meaningful improvement even if only a quarter of a plan's phases can run beside another. The goal is a build that ends noticeably sooner; it is not a criterion.
 
-- **The plan already says which phases can run together.** The Enso Method's phase documents have always listed what each phase depends on, but nothing relied on those lists. The method was tightened first, on 2026-12-15: it now says exactly when one phase depends on another, when two may be built at once, and how the one that finishes second brings in the first one's work. Kiln follows those rules for which phases run together; the only rules it adds say which work runs with nothing beside it (AC-ALONE-01, AC-AUDIT-01) and that a phase whose dependency list it can't read in full waits for every phase before it (AC-START-02). Kiln writes nothing into the repository that the method doesn't, so the same plan can be run in parallel by hand. Plans split before 2026-12-15 were written under looser rules; Kiln can't tell them apart and reads their lists by the same rule (AC-START-02, PLAN-001).
+- **The plan already says which phases can run together.** The Enso Method's phase documents have always listed what each phase depends on, but nothing relied on those lists. The method was tightened first, on 2026-12-15: it now says exactly when one phase depends on another, when two may be built at once, and how the one that finishes second brings in the first one's work. Kiln follows those rules for which phases run together; the only rules it adds say which work runs with nothing beside it (AC-ALONE-01, AC-AUDIT-01) and that a phase whose dependency list it can't read in full waits for every phase before it (AC-START-02). Kiln writes nothing into the repository that the method doesn't, so the same plan can be run in parallel by hand. Plans split before 2026-12-15 were written under looser rules; Kiln can't tell them apart, offers In parallel for them as for any other (AC-MODE-01) and reads their lists by the same rule (AC-START-02).
 - **It has to be trustworthy, or it isn't worth having.** A phase never starts before the work it depends on is in place, and running in parallel gives a run no reason to stop and ask the person that could be avoided.
 - **It costs more, so it stays a choice.** Merging phases back and re-running tests uses tokens that one phase at a time doesn't, and several sessions use an account's limit faster. One at a time stays the default, and the person sees what parallel buys and costs before choosing it.
 - **Setup stays as simple as it is.** The person chooses the way phases run and a number, and never thinks about worktrees.
@@ -33,7 +33,7 @@ Terms used below:
 - A phase is **done** when it has passed Kiln's done check (AC-MERGE-01).
 - A phase **runs beside another** when its session and another phase's session of the same PRD are working at the same time. A phase **runs alone** when no other phase of the PRD may run while it holds a place (AC-ALONE-01).
 - A **parallel phase** is a phase that starts while In parallel is chosen and doesn't run alone. Another phase may start beside it at any time, so it works as one that runs beside another from its start, even when it starts with nothing else running.
-- A phase **holds a place** from when it starts until it is done: while it is running, paused, waiting for usage, at Needs you or interrupted (STOP-001, STOP-002).
+- A phase **holds a place** from when it starts until it is done: while it is running, paused, waiting for usage, at Needs you or interrupted (for a paused phase, STOP-002).
 - A run is a **parallel run** while In parallel is chosen, or while more than one phase holds a place, as after a change to One at a time (AC-MODE-04).
 - **Merging back** is a parallel phase bringing its work into the PRD's feature branch.
 - **The maximum** is the number chosen under In parallel: 2 or 3.
@@ -46,7 +46,7 @@ Terms used below:
 
 A person chooses one at a time or in parallel, and two or three. That is all the setup.
 
-- [ ] **AC-MODE-01 — The settings for a PRD offer One at a time or In parallel.** On Documents found, How Kiln will deliver it has a choice labelled **Phases run**, with **One at a time** and **In parallel**, below the worktree and branch fields (mockup 1). Every PRD has One at a time until the person chooses otherwise, and the choice belongs to that PRD alone. With One at a time chosen, Kiln runs the PRD exactly as it does today, apart from phases started under In parallel that still hold a place (AC-MODE-04).
+- [ ] **AC-MODE-01 — The settings for a PRD offer One at a time or In parallel.** On Documents found, How Kiln will deliver it has a choice labelled **Phases run**, with **One at a time** and **In parallel**, below the worktree and branch fields (mockup 1). Every PRD has One at a time until the person chooses otherwise, and the choice belongs to that PRD alone. In parallel is offered for every plan, whenever it was split, and nothing on the screen differs for a plan split before the Enso Method's dependency rules of 2026-12-15. With One at a time chosen, Kiln runs the PRD exactly as it does today, apart from phases started under In parallel that still hold a place (AC-MODE-04).
 
 - [ ] **AC-MODE-02 — In parallel asks for one number: two or three.** Choosing In parallel shows **At most, at once** with **2** and **3**, and 2 chosen first (mockups 2 and 3). No other number can be chosen.
 
@@ -127,7 +127,7 @@ A parallel phase's own session puts its work into the PRD's feature branch by th
 
 Some work can't safely share the PRD with another session: a phase a person has to be there for, a phase that merges to a shared branch, and the audits, which judge the whole PRD.
 
-- [ ] **AC-ALONE-01 — A phase planned as needing a person, and a phase that merges early, run alone.** A phase whose document has an Attended line or an Early merge line runs alone, including while it is stopped (for an Attended line, STOP-001). While it is the earliest phase in the plan that can start, Kiln starts no other phase, and runs it as soon as every phase already started is done, one stopped at Needs you included (mockups 8 and 9).
+- [ ] **AC-ALONE-01 — A phase planned as needing a person, and a phase that merges early, run alone.** A phase whose document has an Attended line or an Early merge line runs alone, including while it is stopped. While it is the earliest phase in the plan that can start, Kiln starts no other phase, and runs it as soon as every phase already started is done, one stopped at Needs you included (mockups 8 and 9).
   - Replaces in part: AC-ATTEND-04 in `docs/changes/kiln-build-preflight/kiln-build-preflight-prd.md` (with In parallel chosen, a marked phase runs alone; the rest remains).
 
 - [ ] **AC-AUDIT-01 — Audits run alone, and the phases they add run in parallel.**
@@ -148,11 +148,11 @@ Some work can't safely share the PRD with another session: a phase a person has 
 
 One phase stopping shouldn't waste the others' work or hold up work that doesn't depend on it, and nothing is built on top of it until the person has dealt with it.
 
-- [ ] **AC-STOP-01 — When one phase stops, the others carry on, and only the phases that wait for it are held.** A phase that stops is handled as it is today and keeps its place (STOP-001); the table says what happens around it.
+- [ ] **AC-STOP-01 — When one phase stops, the others carry on, and only the phases that wait for it are held.** A phase that stops is handled as it is today and keeps its place; the table says what happens around it.
 
   | What stopped | The other running phases | Phases that haven't started |
   |---|---|---|
-  | A parallel phase needs the person | Carry on, and merge back when they finish | Start as usual (AC-START-01), apart from those that wait for the stopped phase (AC-START-02), which start once it is done (STOP-001) |
+  | A parallel phase needs the person | Carry on, and merge back when they finish | Start as usual (AC-START-01), apart from those that wait for the stopped phase (AC-START-02), which start once it is done |
   | A parallel phase waits for usage | Carry on; each that reaches the same limit waits as well | As above; one that Kiln's launch rules would put on the account at its limit waits for that account's usage too |
   | A phase that runs alone | None is running | None starts until it is done (AC-ALONE-01) |
   | The whole run, for a reason that isn't one phase's, such as a broken plan | Carry on, and merge back when they finish | None starts until the person has resolved it |
@@ -187,7 +187,7 @@ Several sessions on one account use its limit faster, and a phase moves to a fal
   | Its **threshold in force** | Now; a phase holding a place is on its session's account, running or not |
   | What a session Kiln starts is measured against, on each account it considers | Once that session has started there: its agent's own with no other phase there, as for a phase that runs alone, an audit, or a session on a fallback no phase is on. Of two phases that can start together, the first is counted without the second |
 
-  With One at a time or another fallback setting, on Model defaults and in other PRDs, each agent's own threshold stands (THRESH-001).
+  With One at a time or another fallback setting, on Model defaults and in other PRDs, each agent's own threshold stands.
   - Replaces in part: AC-THRESH-02 in `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md` (with In parallel chosen, the figure each choice is measured against; the rest remains).
 
 - [ ] **AC-THRESH-02 — The Accounts card marks the threshold in force, and places the next activity by the figure it would meet.** With In parallel chosen, the card uses these figures (mockups 5 to 12 and 15):
@@ -264,7 +264,7 @@ A script or a chat bot sees every phase in progress, and says which phase a comm
 
 ### Explain it where people install Kiln
 
-- [ ] **AC-GUIDE-01 — The public guide describes running phases in parallel.** Kiln's installation and usage documentation, and its command line guide, describe the choice and the number, what the estimate shows, that parallel uses more tokens, which work runs alone, the worktrees each parallel phase gets and when they are removed, how an account's threshold comes down, what the other phases do when one stops or is paused, and how a command names a phase. They also say that a plan split before the Enso Method's dependency rules of 2026-12-15 may leave a dependency unlisted, and that the method's phase-split can re-check its lists before In parallel is chosen (PLAN-001).
+- [ ] **AC-GUIDE-01 — The public guide describes running phases in parallel.** Kiln's installation and usage documentation, and its command line guide, describe the choice and the number, what the estimate shows, that parallel uses more tokens, which work runs alone, the worktrees each parallel phase gets and when they are removed, how an account's threshold comes down, what the other phases do when one stops or is paused, and how a command names a phase. They also say that a plan split before the Enso Method's dependency rules of 2026-12-15 may leave a dependency unlisted, and that the method's phase-split can re-check its lists before In parallel is chosen.
 
 ## Design to Build
 
@@ -287,12 +287,12 @@ Every phase, time, percentage, account and model in the mockups is invented, and
 
 - More than three phases at once.
 - Running phases on more than one computer.
-- Checking that a plan's dependency lists are right, telling when a plan was split, or working out which phases are independent any other way. Kiln trusts the phase documents as written, whenever the plan was split (AC-START-02, PLAN-001).
+- Checking that a plan's dependency lists are right, telling when a plan was split, or working out which phases are independent any other way. Kiln trusts the phase documents as written, whenever the plan was split (AC-MODE-01, AC-START-02).
 - Any change to an Enso Method skill. Kiln follows the method's rules for building two phases at once as published.
 - Keeping phases apart outside git: dev server ports, local databases, test records. The sessions follow the method's rule for work that runs beside another session, and Kiln adds nothing of its own (AC-TREE-03).
 - Running a test audit's batches of test fixes in parallel. The method's test audit doesn't say which batches can run together (AC-AUDIT-01).
 - Running an audit beside a phase or beside another audit.
-- A threshold the person sets for running in parallel. An account's threshold comes down 5 points for each other phase on it (AC-THRESH-01, THRESH-001).
+- A threshold the person sets for running in parallel. An account's threshold comes down 5 points for each other phase on it (AC-THRESH-01).
 - A default for every PRD. The choice is made for each PRD.
 - A limit across PRDs. Several PRDs can still run at once, and each PRD's number is its own (SCOPE-002).
 - The requirements stages. They run one at a time, as today.
