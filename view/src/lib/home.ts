@@ -57,25 +57,12 @@ export function atItFor(item: Pick<HomeItem, "state">, now: Date): string | unde
   return `${elapsed(now.getTime() - Date.parse(state.since))} on this step`;
 }
 
-/** When a line's documents last changed, under More (AC-LINE-02): "12 min ago", "2h 30m ago". */
+/** When a line's documents last changed, among its facts (Kiln Home Find Your Work AC-FACTS-01): "12 min ago", "2h 30m ago". */
 export function lastChangedWords(iso: string, now: Date): string {
   return ago(iso, now);
 }
 
 type Finished = NonNullable<HomeItem["finished"]>;
-
-/**
- * How a Finished line was built (AC-FIN-01): its phases, cancelled ones apart (AC-READ-01), or that it was built whole.
- *
- *   finishedPhases({ build: "phased", phases: 11, cancelled: 1 })  // "11 phases built, 1 cancelled"
- *   finishedPhases({ build: "phased", phases: 0, cancelled: 2 })   // "0 phases built, 2 cancelled"
- *   finishedPhases({ build: "whole", phases: 0 })                  // "Built whole, not split into phases"
- */
-export function finishedPhases(finished: Pick<Finished, "build" | "phases" | "cancelled">): string {
-  const { phases, cancelled = 0 } = finished;
-  if (finished.build === "whole") return "Built whole, not split into phases";
-  return `${phases} ${phases === 1 ? "phase" : "phases"}${cancelled ? ` built, ${cancelled} cancelled` : ""}`;
-}
 
 /** A Finished line's date. */
 export function mergedOn(iso: string | undefined): string | undefined {

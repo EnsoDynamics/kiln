@@ -2,7 +2,7 @@
 process.env.TZ = "America/New_York";
 
 import { describe, expect, it } from "vitest";
-import { atItFor, doingWords, finishedPhases, landedWords, landingReference, lastChangedWords, trackStepLabel } from "./home.js";
+import { atItFor, doingWords, landedWords, landingReference, lastChangedWords, trackStepLabel } from "./home.js";
 
 const now = new Date("2026-12-03T15:42:00Z");
 
@@ -37,15 +37,7 @@ it("gives a track step's tip words as its accessible name, with its skill, statu
   expect(trackStepLabel({ title: "Merge feature/a into develop", status: "needs_you" }, "Merge")).toBe("Merge: Merge feature/a into develop. Needs you.");
 });
 
-describe("a Finished line's words (Kiln Home Next Step AC-READ-01, AC-FIN-01, AC-FIN-02)", () => {
-  it("says how it was built, cancelled phases apart from built ones, including a plan cancelled in full", () => {
-    expect(finishedPhases({ build: "phased", phases: 11, cancelled: 1 })).toBe("11 phases built, 1 cancelled");
-    expect(finishedPhases({ build: "phased", phases: 0, cancelled: 2 })).toBe("0 phases built, 2 cancelled");
-    expect(finishedPhases({ build: "phased", phases: 2 })).toBe("2 phases");
-    expect(finishedPhases({ build: "phased", phases: 1 })).toBe("1 phase");
-    expect(finishedPhases({ build: "whole", phases: 0 })).toBe("Built whole, not split into phases");
-  });
-
+describe("a Finished line's words (Kiln Home Next Step AC-FIN-01, AC-FIN-02)", () => {
   // Catches a direct commit said to be merged, a cancellation dated as a build, and a reference that hides how the work got there.
   it("says merged into, or on, the shared branch with the date, and names the pull request or the commit", () => {
     const landedAt = "2026-12-08T14:04:27Z";

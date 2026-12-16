@@ -1,5 +1,7 @@
 # Phase 1: Find work on the home screen's list page
 
+**Closed:** 2026-12-16
+
 **Parent PRD:** [Kiln Home Find Your Work](kiln-home-find-your-work-prd.md)
 **Technical design:** [Kiln Home Find Your Work technical design](kiln-home-find-your-work-technical-design.md) — relevant sections: "Existing Code"; "Design Decisions" (where search, Recently changed and the reading counts are worked out; how many rows Recently changed holds; Finished's and Set aside's headings during a search; which lines carry a track); "The List Page"; "Interfaces" (`kiln home list`); "Verification" (The scan and the command; The page's rules; The real page, apart from the header's path and time)
 **Phase plan:** [Execution order](kiln-home-find-your-work-phase-plan.md)

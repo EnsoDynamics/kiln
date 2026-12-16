@@ -361,6 +361,8 @@ The panel's prompt and its copy (AC-HOME-06, AC-HOME-11) are view text, with the
 
 Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Fetching Origin (the home also fetches each repository's origin when the page is shown, and rebuilds the list when the fetch brings something new).
 
+Superseded in part by: `docs/changes/kiln-home-find-your-work/kiln-home-find-your-work-technical-design.md`, §The List Page (no paragraph under the heading, one progress line in place of the reading lines, and the repositories with nothing found counted and named on request).
+
 ## Interfaces
 
 ### The report

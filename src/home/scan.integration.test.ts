@@ -87,10 +87,9 @@ it("places recorded runs, material Kiln or a PRD was started from, origin-only m
   expect(of(scan, "ready").map(item => item.title)).toEqual(["Loyalty: Redeem"]);
   // Its dependency is marked in production, so its build waits for nothing (AC-HOME-02).
   expect(of(scan, "ready")[0]!.buildWaitsFor).toBeUndefined();
-  // Ready material has its Source material mark done; material not ready yet has it next (AC-PATH-03). Each names the shared branch it was read from (AC-BRANCH-02).
+  // Ready material and material not ready yet carry no track (Kiln Home Find Your Work AC-TRACK-01). Each names the shared branch it was read from (AC-BRANCH-02).
   expect(of(scan, "ready")[0]).toMatchObject({ branch: { name: "develop", marks: [] }, button: "review_and_start" });
-  expect(statuses(of(scan, "ready")[0]!)).toMatchObject({ source: "done", "requirement:prd": "to_come", build: "to_come", merge: "to_come" });
-  expect(statuses(of(scan, "notReady")[0]!)).toMatchObject({ source: "next", "requirement:prd": "to_come" });
+  for (const source of [of(scan, "ready")[0]!, of(scan, "notReady")[0]!]) expect(source).not.toHaveProperty("track");
   // Lines under Ready to start and Not ready yet can be set aside (AC-ASIDE-01).
   expect([...of(scan, "ready"), ...of(scan, "notReady")].map(item => item.canSetAside)).toEqual([true, true]);
   expect(of(scan, "notReady").map(item => [item.title, item.nextStep?.title])).toEqual([["Origin only", "Committed on origin's develop only. Bring your local develop up to date and it moves up."]]);

@@ -38,6 +38,9 @@ function home(lines: Partial<Pick<HomeList, "ready" | "notReady">>): HomeList {
 const FILES = ["store-hours-export-email-thread-2026-12-10.md", "store-hours-export-requirements-brief-2026-12-11.md"];
 const LINE = 'li[data-item="acme-shop:source-material/store-hours-export"]';
 const AMBER = "rgb(230, 180, 80)";
+// The panel under the line. The line changed within the hour, so it is also a Recently changed row, whose panel opens with it
+// (Kiln Home Find Your Work AC-RECENT-03); that one is proved in home-find-browser.integration.test.ts.
+const PANEL = `${LINE} [data-fix-panel]`;
 
 // Catches a line that looks like ordinary work (red or filled Needs you, a dark button, Open or Review and start), a panel that
 // opens anywhere but under its line, a button that doesn't say Close or tell assistive technology, wrong copy, a panel closed by
@@ -48,7 +51,8 @@ it("opens See what to fix under its line, copies the command and prompt, keeps t
   try {
     await page.waitFor(`!!document.querySelector('${LINE} [data-fix]')`, 15_000);
     await page.evaluate(`window.__copied = []; Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text) => { window.__copied.push(text); } } }); true`);
-    // The line: Set aside and an amber See what to fix, its summary with More, an amber Needs you label and its sentence, and no track.
+    // The line: Set aside and an amber See what to fix, an amber Needs you label and its sentence, its summary first among its facts in
+    // amber with source-material/ in mono and no More (Kiln Home Find Your Work AC-FACTS-01), and no track.
     expect(await page.evaluate<string[]>(`[...document.querySelector('${LINE} .actions').querySelectorAll("button")].map(b => b.innerText.trim())`)).toEqual(["Set aside", "See what to fix"]);
     const button = await page.evaluate<{ background: string; expanded: string | null }>(`(() => { const b = document.querySelector('${LINE} [data-fix]'); return { background: getComputedStyle(b).backgroundColor, expanded: b.getAttribute("aria-expanded") }; })()`);
     expect(button).toEqual({ background: AMBER, expanded: "false" });
@@ -56,19 +60,20 @@ it("opens See what to fix under its line, copies the command and prompt, keeps t
     expect(lead).toEqual({ text: "NEEDS YOU", color: AMBER, background: "rgba(0, 0, 0, 0)" });
     expect(await page.evaluate<string>(`document.querySelector('${LINE} .next .words').innerText`)).toBe(SENTENCE);
     expect(await page.evaluate<string>(`document.querySelector('${LINE} .next .words .mono').innerText`)).toBe("store-hours-export-brief.md");
-    expect(await page.evaluate<string>(`document.querySelector('${LINE} [data-summary] .text').textContent`)).toBe("In source-material/, 2 files, none named as a brief.");
-    expect(await page.evaluate<string>(`document.querySelector('${LINE} [data-summary] .text .mono').textContent`)).toBe("source-material/");
-    expect(await page.evaluate<string>(`document.querySelector('${LINE} [data-summary] .more').textContent`)).toBe("More");
+    expect(await page.evaluate<string>(`document.querySelector('${LINE} [data-kind]').textContent`)).toBe("In source-material/, 2 files, none named as a brief.");
+    expect(await page.evaluate<string>(`document.querySelector('${LINE} [data-kind] .mono').textContent`)).toBe("source-material/");
+    expect(await page.evaluate<string>(`getComputedStyle(document.querySelector('${LINE} [data-kind]')).color`)).toBe(AMBER);
+    expect(await page.evaluate<boolean>(`!document.querySelector('${LINE} [data-summary]') && !document.querySelector('${LINE} button.more')`)).toBe(true);
     expect(await page.evaluate<boolean>(`!document.querySelector('${LINE} [data-track]') && !document.querySelector('${LINE} [data-open]') && !document.querySelector('[data-fix-panel]')`)).toBe(true);
 
     // Pressed: the panel opens directly under the line, and the button reads Close and says it is open.
     const asked = [...server.commands];
     await page.click(`${LINE} [data-fix]`);
     await page.waitFor(`!!document.querySelector('${LINE} [data-fix-panel]')`);
-    expect(await page.evaluate<boolean>(`document.querySelector('${LINE}').lastElementChild === document.querySelector('[data-fix-panel]')`)).toBe(true);
-    expect(await page.evaluate<{ text: string; expanded: string | null; controls: string | null; panel: string }>(`(() => { const b = document.querySelector('${LINE} [data-fix]'); return { text: b.innerText.trim(), expanded: b.getAttribute("aria-expanded"), controls: b.getAttribute("aria-controls"), panel: document.querySelector('[data-fix-panel]').id }; })()`))
+    expect(await page.evaluate<boolean>(`document.querySelector('${LINE}').lastElementChild === document.querySelector('${PANEL}')`)).toBe(true);
+    expect(await page.evaluate<{ text: string; expanded: string | null; controls: string | null; panel: string }>(`(() => { const b = document.querySelector('${LINE} [data-fix]'); return { text: b.innerText.trim(), expanded: b.getAttribute("aria-expanded"), controls: b.getAttribute("aria-controls"), panel: document.querySelector('${PANEL}').id }; })()`))
       .toEqual({ text: "Close", expanded: "true", controls: "fix-acme-shop:source-material/store-hours-export", panel: "fix-acme-shop:source-material/store-hours-export" });
-    const panel = await page.evaluate<string>(`document.querySelector('[data-fix-panel]').innerText.replace(/\\s+/g, " ").trim()`);
+    const panel = await page.evaluate<string>(`document.querySelector('${PANEL}').innerText.replace(/\\s+/g, " ").trim()`);
     expect(panel).toBe(["WHY IT ISN'T READY",
       "Kiln starts a folder from a brief named store-hours-export-brief.md, or from an intake record. None of the files in this folder has either name, so Kiln can't tell which one says what to build. Nothing new needs bringing in; the folder just needs finishing.",
       ...FILES,
@@ -76,21 +81,21 @@ it("opens See what to fix under its line, copies the command and prompt, keeps t
       "Paste this. It's complete; there's nothing to add.", PROMPT, "Copy prompt",
       "The session names the brief, or asks you which file it is, and commits. This line then moves up to Ready to start by itself."].join(" "));
     // Three numbered steps, as the Bring in panel numbers its own.
-    expect(await page.evaluate<string[]>(`[...document.querySelectorAll('[data-fix-panel] ol.steps > li')].map(li => getComputedStyle(li, "::before").content)`)).toEqual(["counter(step)", "counter(step)", "counter(step)"]);
+    expect(await page.evaluate<string[]>(`[...document.querySelectorAll('${PANEL} ol.steps > li')].map(li => getComputedStyle(li, "::before").content)`)).toEqual(["counter(step)", "counter(step)", "counter(step)"]);
 
     // Both copy buttons copy and say so.
-    await page.evaluate(`[...document.querySelectorAll('[data-fix-panel] button')].find(b => b.innerText.includes("Copy command")).click()`);
-    await page.evaluate(`[...document.querySelectorAll('[data-fix-panel] button')].find(b => b.innerText.includes("Copy prompt")).click()`);
+    await page.evaluate(`[...document.querySelectorAll('${PANEL} button')].find(b => b.innerText.includes("Copy command")).click()`);
+    await page.evaluate(`[...document.querySelectorAll('${PANEL} button')].find(b => b.innerText.includes("Copy prompt")).click()`);
     await page.waitFor(`window.__copied.length === 2`);
     expect(await page.evaluate<string[]>(`window.__copied`)).toEqual([COMMAND, PROMPT]);
-    expect(await page.evaluate<string[]>(`[...document.querySelectorAll('[data-fix-panel] button')].map(b => b.innerText.trim())`)).toEqual(["Copied", "Copied"]);
+    expect(await page.evaluate<string[]>(`[...document.querySelectorAll('${PANEL} button')].map(b => b.innerText.trim())`)).toEqual(["Copied", "Copied"]);
     // Opening it and copying changed nothing: the home was asked for nothing after the page's own start.
     expect(server.commands).toEqual(asked);
     expect(await page.evaluate<string>(`document.querySelector('${LINE} [data-fix]').innerText.trim()`)).toBe("Close");
 
     // The list updates with a third file: the panel stays open and shows it.
     server.send("home", home({ notReady: [folder([...FILES, "store-hours-export-sketch.png"])] }));
-    await page.waitFor(`document.querySelectorAll('[data-fix-panel] [data-files] li').length === 3`);
+    await page.waitFor(`document.querySelectorAll('${PANEL} [data-files] li').length === 3`);
     expect(await page.evaluate<boolean>(`!!document.querySelector('${LINE} [data-fix-panel]')`)).toBe(true);
 
     // Pressed again it closes.
@@ -136,11 +141,11 @@ it("handles a copy the browser refuses as the Bring in panel does (AC-FIX-04)", 
     await page.evaluate(`[...document.querySelectorAll("button")].find(b => b.innerText.trim() === "Bring in something new").click()`);
     await page.waitFor(`!!document.querySelector('[data-fix-panel]') && !!document.querySelector('[aria-label="Bring your source material in"]')`);
     const press = (scope: string, label: string) => page.evaluate(`[...document.querySelectorAll('${scope} button')].find(b => b.innerText.includes("${label}")).click()`);
-    await press("[data-fix-panel]", "Copy prompt");
+    await press(PANEL, "Copy prompt");
     await press('[aria-label="Bring your source material in"]', "Copy prompt");
     await page.waitFor(`window.__tried.length === 2`);
     const labels = (scope: string) => page.evaluate<string[]>(`[...document.querySelectorAll('${scope} button')].map(b => b.innerText.trim()).filter(t => t.startsWith("Cop"))`);
-    expect(await labels("[data-fix-panel]")).toEqual(["Copy command", "Copy prompt"]);
+    expect(await labels(PANEL)).toEqual(["Copy command", "Copy prompt"]);
     expect(await labels('[aria-label="Bring your source material in"]')).toEqual(["Copy command", "Copy prompt"]);
   } finally { await page.close(); }
 }, 60_000);

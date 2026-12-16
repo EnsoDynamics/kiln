@@ -68,7 +68,7 @@ export interface HomeItem {
   summary?: string;
   /** What runs next, on every line but a Finished one (Kiln Home Next Step AC-NEXT-01 to 08). */
   nextStep?: NextStep;
-  /** Where the work stands, from source material to merge, on every line but a Finished one (Kiln Home Next Step AC-PATH-01 to 09). */
+  /** Where the work stands, from source material to merge, on every unfinished line but source material and a folder Kiln can't start from (Kiln Home Next Step AC-PATH-01 to 09; Kiln Home Find Your Work AC-TRACK-01). */
   track?: TrackStage[];
   state?: { kind: LineStateKind; words: string; since?: string; resetsAt?: string; address?: string };
   /** The branch its documents are on, outside Finished (AC-BRANCH-02). */
@@ -296,13 +296,14 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     const marks = draft.marks ?? [];
     // The branch the material was found on: the shared branch, or, where Kiln can't tell it, the branch that holds it (AC-BRANCH-02).
     const branchName = draft.branchName ?? shared;
-    // A folder Kiln can't start from leads with Needs you where its panel says what to fix, has no track, and shows its summary (AC-FOLDER-03, AC-FOLDER-05).
+    // Source material carries no track, set aside or not (Kiln Home Find Your Work AC-TRACK-01). A folder Kiln can't start from
+    // leads with Needs you where its panel says what to fix, and shows its summary (AC-FOLDER-03, AC-FOLDER-05).
     const unstartable = draft.unstartable;
     const nextStep = unstartable ? known(unstartable.fix ? "Needs you" : "Next step", draft.sentence) : sourceNext(where, draft.sentence);
     const lastChanged = await sourceChanged(draft.where.replace(/\/$/, ""), branchName, draft.changedOn);
     scan.items.push({ id: draft.id, repository: name, checkout: cwd, title: draft.title, path: draft.path, where: draft.where, ...(draft.kind ? { kind: draft.kind } : {}), group,
       ...(draft.summary ? { summary: draft.summary } : {}),
-      nextStep, ...(unstartable ? { unstartable } : { track: sourceTrack(where, !!draft.intakeRecord, nextStep) }),
+      nextStep, ...(unstartable ? { unstartable } : {}),
       ...(branchName ? { branch: { name: branchName, marks } } : {}),
       ...(group === "ready" ? { button: "review_and_start" as const } : {}),
       canSetAside: !!asideFile && (group === "ready" || group === "notReady"), canPutBack: !!asideFile && group === "setAside",
@@ -506,7 +507,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
         continue;
       }
       const markdown = await showAt(git, cwd, sharedLocal, `${path}/${local}`);
-      await addSource("ready", item(path, { title: titleOf(markdown, /^(?:brief|requirements intake):\s*/i) ?? words, where: `${path}/`, kind, ...(found.local.includes(intake) ? { intakeRecord: true as const } : {}), sentence: "",
+      await addSource("ready", item(path, { title: titleOf(markdown, /^(?:brief|requirements intake):\s*/i) ?? words, where: `${path}/`, kind, sentence: "",
         why: readySourceWhy({ kind, where: `${path}/`, folder, shared }) }));
       continue;
     }
@@ -1265,15 +1266,6 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     return index >= 0 ? { requirement: index } : undefined;
   }
 
-  /** Source material's track (AC-PATH-03, AC-PATH-08): ready material has its source done and the plan's first stage next; material one step from ready has the source mark next. */
-  function sourceTrack(where: "ready" | "notReady", intakeRecord: boolean, next: NextStep): TrackStage[] {
-    const ready = where === "ready";
-    const at: TrackInput["next"] = next.state !== "known" ? undefined : !ready ? { at: "source", status: "next" } : method.plan?.stages.length ? { at: { requirement: 0 }, status: "next" } : undefined;
-    const skill = ready ? (intakeRecord ? INTAKE_SKILL : undefined) : next.state === "known" ? next.skill : undefined;
-    return buildTrack({ ...(method.plan ? { stages: method.plan.stages } : {}), source: { done: ready, ...(skill ? { skill } : {}) }, requirements: { finished: false, done: 0 },
-      build: { kind: "placeholder" }, audits: { delivery: { status: "to_come" }, test: { status: "to_come" } }, merge: mergeStep(undefined, shared ?? "the shared branch"), ...(at ? { next: at } : {}) });
-  }
-
   /** Whether a PRD came from an intake record: its run's origin says so, or the shared branch holds one of its name (AC-PATH-08, the Source material mark). */
   async function fromIntake(folder: string, record: PrdRecord | undefined): Promise<boolean> {
     if (record?.origin) return hasIntakeRecord(record.origin);
@@ -1509,7 +1501,7 @@ function buildReached(input: { record: PrdRecord | undefined; leaves: PlannedPha
 }
 
 /** A line found for source material, before it is placed. */
-interface SourceDraft { id: string; path: string; title: string; where: string; summary?: string; unstartable?: Unstartable; /** The folder holds an intake record, beside a brief or alone (AC-PATH-08). */ intakeRecord?: true; /** A commit the line was read from beyond the branches it names, dating its folder. */ changedOn?: string; kind?: HomeKind; sentence: string; marks?: BranchMark[]; branchName?: string; buildWaitsFor?: string[]; /** Why it is in its group, given while it isn't set aside (AC-WHY-04). */ why?: LineWhy }
+interface SourceDraft { id: string; path: string; title: string; where: string; summary?: string; unstartable?: Unstartable; /** A commit the line was read from beyond the branches it names, dating its folder. */ changedOn?: string; kind?: HomeKind; sentence: string; marks?: BranchMark[]; branchName?: string; buildWaitsFor?: string[]; /** Why it is in its group, given while it isn't set aside (AC-WHY-04). */ why?: LineWhy }
 
 const worktreePathsOf = (listed: Awaited<ReturnType<typeof listWorktrees>>, cwd: string) => listed.ok ? listed.worktrees.map(one => one.path) : [cwd];
 

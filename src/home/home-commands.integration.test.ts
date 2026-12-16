@@ -168,6 +168,28 @@ it("lists a folder Kiln can't start from under not_ready with its summary, a Nee
   expect(folder).not.toHaveProperty("button");
 });
 
+// Catches source material listed with an empty track, or losing its branch, documents folder or last change with it (Kiln Home
+// Find Your Work AC-CLI-01).
+it("gives a null track for a brief, an intake record and a planned PRD, set aside or not, with every other fact as before (Kiln Home Find Your Work AC-CLI-01)", async () => {
+  sandbox = createSandbox();
+  const { repo } = shop();
+  commitFiles(sandbox, repo, "source-material/gift-wrap", { "gift-wrap-brief.md": "# Brief: Gift wrap\n" });
+  commitFiles(sandbox, repo, "source-material/returns-codes", { "returns-codes-requirements-intake.md": "# Requirements intake: Returns codes\n" });
+  commitFiles(sandbox, repo, "source-material/old-idea", { "old-idea-brief.md": "# Brief: Old idea\n" });
+  commitFiles(sandbox, repo, "docs/initiatives/checkout", { "checkout-initiative-prds.md": "# Checkout Initiative PRDs\n\n| # | PRD | Depends on | Status |\n|---|---|---|---|\n| 1 | [Saved carts](c.md#saved-carts) | None | planned |\n", "c.md": "## Saved carts\n\n**PRD directory, when written:** `docs/prds/saved-carts`\n" });
+  git(sandbox, repo, "push", "-q", "origin", "develop");
+  const environment = env();
+  expect((await kiln(repo, ["home", "set-aside", "source-material/old-idea", "--json"], environment)).code).toBe(0);
+  const answer = (await kiln(repo, ["home", "list", "--json"], environment)).json();
+  const source = lines(answer).filter(one => ["Gift wrap", "Returns codes", "Old idea"].includes(one.title) || one.title.endsWith("Saved carts")) as unknown as Record<string, unknown>[];
+  expect(source.map(one => `${String(one.title).replace(/^.*Saved carts$/, "Saved carts")} ${String(one.group)} ${String(one.kind)}`).sort()).toEqual(["Gift wrap ready brief", "Old idea set_aside brief", "Returns codes ready intake", "Saved carts ready planned_prd"]);
+  for (const one of source) {
+    expect(one, String(one.title)).toMatchObject({ track: null, branch: { name: "develop", marks: [] }, where: expect.stringMatching(/\/$|\.md$/), last_changed: expect.any(String), next_step: expect.objectContaining({ state: expect.any(String) }) });
+  }
+  // A line with a PRD keeps its track.
+  expect(line(answer, "Saved addresses") as unknown as Record<string, unknown>).toMatchObject({ track: expect.any(Array) });
+});
+
 it("answers kiln home --help and each subcommand's help, and refuses kiln home with no subcommand", async () => {
   sandbox = createSandbox();
   const help = await kiln(sandbox.root, ["home", "--help"]);

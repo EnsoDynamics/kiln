@@ -799,19 +799,15 @@ it("sets a line aside and puts it back from the page, keeps the choice in the st
     expect(saved.ok && Object.keys(saved.file.repositories[repo] ?? {})).toEqual(["source-material/gift-card-balance"]);
     // Nothing is written into the repository for it (AC-ASIDE-03).
     expect(git(sandbox!, repo, "status", "--porcelain")).toBe("");
-    // A folded line shows the same track, in order, once its group is opened (Kiln Home Next Step AC-PATH-01).
+    // A folded source line, once its group is opened, carries no track (Kiln Home Find Your Work AC-TRACK-01).
     const stepsIn = (group: string) => browser.evaluate<string[][]>(`Array.from(document.querySelectorAll('section[data-group="${group}"] li'), li => Array.from(li.querySelectorAll("[data-track] [data-step]"), step => step.dataset.step + ":" + step.dataset.status))`);
     await browser.click('section[data-group="setAside"] button.fold');
     await browser.waitFor(`document.querySelectorAll('section[data-group="setAside"] li').length === 1`);
-    expect(await stepsIn("setAside")).toEqual([["source:done", "requirement:prd:to_come", "requirement:design:to_come", "requirement:review_plan:to_come", "build:to_come", "delivery_audit:to_come", "test_audit:to_come", "merge:to_come"]]);
-    // A set-aside line has More, which opens its details and reads Less, and Less closes them (Kiln Home Next Step AC-LINE-01).
+    expect(await stepsIn("setAside")).toEqual([[]]);
+    // A set-aside line shows its kind and facts without More, and has no summary to open (Kiln Home Find Your Work AC-FACTS-01, AC-FACTS-02).
     const aside = `section[data-group="setAside"] ${row}`;
-    await browser.click(`${aside} button.more`);
-    await browser.waitFor(`!!document.querySelector('${aside} [data-details]')`);
-    expect(await browser.evaluate<string>(`document.querySelector('${aside} button.more').textContent.trim()`)).toBe("Less");
-    await browser.click(`${aside} button.more`);
-    await browser.waitFor(`!document.querySelector('${aside} [data-details]')`);
-    expect(await browser.evaluate<string>(`document.querySelector('${aside} button.more').textContent.trim()`)).toBe("More");
+    expect(await browser.evaluate<string>(`document.querySelector('${aside} [data-facts]').innerText.replace(/\\s+/g, " ")`)).toMatch(/^Brief Branch develop ?Documents source-material\/gift-card-balance\/ Last changed /);
+    expect(await browser.evaluate<boolean>(`!!document.querySelector('${aside} button.more')`)).toBe(false);
     await browser.evaluate(`${button("Undo")}.click()`);
     await browser.waitFor(`!!document.querySelector('section[data-group="ready"] ${row}')`);
     // Later, in the opened Set aside group, the line's only control is Put back, which returns it to its group (AC-ASIDE-02).
@@ -822,14 +818,14 @@ it("sets a line aside and puts it back from the page, keeps the choice in the st
     await browser.evaluate(`document.querySelector('section[data-group="setAside"] ${row} .actions button').click()`);
     await browser.waitFor(`!!document.querySelector('section[data-group="ready"] ${row}')`);
     expect((await page.list()).setAside).toEqual([]);
-    // Finished folds shut; opened, each line says its phases, where its build reached develop and when, and links the commit
-    // that brought it there, with no track and no buttons (AC-DONE-01, AC-FIN-01, AC-FIN-02).
+    // Finished folds shut; opened, each line is one row saying where its build reached develop and when, and linking the commit
+    // that brought it there, with no count of phases, no track and no buttons (AC-DONE-01, AC-FIN-01, AC-FIN-02; Kiln Home Find Your Work AC-FINISHED-01).
     expect(await browser.evaluate(`document.querySelectorAll('section[data-group="finished"] li').length`)).toBe(0);
     await browser.click('section[data-group="finished"] button.fold');
     await browser.waitFor(`document.querySelectorAll('section[data-group="finished"] li').length === 2`);
     const finished = await browser.evaluate<string[]>(`Array.from(document.querySelectorAll('section[data-group="finished"] li'), li => li.innerText.replace(/\\s+/g, " "))`);
-    expect(finished[0]).toMatch(/^newer-merge 2 phases On develop Nov 20, 2026 No pull request recorded · commit [0-9a-f]{8}$/);
-    expect(finished[1]).toMatch(/^earlier-merge 2 phases On develop Nov 10, 2026 No pull request recorded · commit [0-9a-f]{8}$/);
+    expect(finished[0]).toMatch(/^newer-merge On develop Nov 20, 2026 No pull request recorded · commit [0-9a-f]{8}$/);
+    expect(finished[1]).toMatch(/^earlier-merge On develop Nov 10, 2026 No pull request recorded · commit [0-9a-f]{8}$/);
     expect(await browser.evaluate<string[]>(`Array.from(document.querySelectorAll('section[data-group="finished"] li a'), a => a.getAttribute("href"))`)).toEqual(
       first.finished.map(item => `https://github.com/acme/acme-shop/commit/${item.finished!.landing!.commit}`));
     expect(await stepsIn("finished")).toEqual([[], []]);

@@ -252,10 +252,9 @@ it("names the step left on source material, the intake session or the person's o
   const scan = await scanOf(repo, { status: "read", plan: methodPlan() });
   expect(lineIn(scan.items, "source-material/raw").nextStep).toMatchObject({ state: "known", lead: "Next session runs", skill: "requirements-intake", title: "Write the intake record" });
   expect(lineIn(scan.items, "source-material/draft").nextStep).toEqual({ state: "known", lead: "Next step", title: "A brief not yet committed on develop. Commit it there and it moves up." });
-  // Source material not ready: its mark not done but next, the intake session's or the person's step (Kiln Home Next Step AC-PATH-03).
-  expect(statuses(lineIn(scan.items, "source-material/raw"))).toMatchObject({ source: "next", "requirement:prd-writing-standards#1": "to_come" });
-  expect(lineIn(scan.items, "source-material/raw").track![0]!.steps[0]).toMatchObject({ skill: "requirements-intake" });
-  expect(statuses(lineIn(scan.items, "source-material/draft"))).toMatchObject({ source: "next", "requirement:prd-writing-standards#1": "to_come" });
+  // Source material not ready carries no track: its next step says it all (Kiln Home Find Your Work AC-TRACK-01).
+  expect(lineIn(scan.items, "source-material/raw")).not.toHaveProperty("track");
+  expect(lineIn(scan.items, "source-material/draft")).not.toHaveProperty("track");
 });
 
 function record(repo: string, path: string, change: (one: ReturnType<typeof newPrdRecord>) => void): SavedWork {
@@ -446,9 +445,8 @@ it("marks the step a usage wait interrupted, a person's own step with no skill, 
 
   const scan = await scanOf(repo, { status: "read", plan: methodPlan() }, { works: [limited], probe });
   expect(statuses(lineIn(scan.items, "limited"))).toMatchObject({ "phase:2": "done", "phase:3": "waiting_for_usage", "phase:4": "to_come" });
-  const draft = lineIn(scan.items, "source-material/draft").track![0]!.steps[0]!;
-  expect(draft).toMatchObject({ key: "source", status: "next" });
-  expect(draft).not.toHaveProperty("skill");
+  // Source material carries no track, so a person's own step on it has no mark to name (Kiln Home Find Your Work AC-TRACK-01).
+  expect(lineIn(scan.items, "source-material/draft")).not.toHaveProperty("track");
   const onshared = lineIn(scan.items, "onshared");
   // A PRD with no intake record: its Source mark is done, named, and runs no skill.
   expect(onshared.track![0]!.steps).toEqual([{ key: "source", title: "Bring in the source material", status: "done" }]);
@@ -802,5 +800,7 @@ it("draws each track step by its own evidence (Phase 12 of Kiln Home Next Step, 
   expect(passed).toMatchObject({ "requirement:autonomous-design-refinement#1": "done", "requirement:stakeholder-review-package#1": "skipped", "requirement:phase-split#1": "done" });
   expect(lineIn(scan.items, "passing").track!.flatMap(stage => stage.steps).find(step => step.key === "requirement:stakeholder-review-package#1")).toMatchObject({ reason: "The method doesn't run it for this PRD." });
   expect(statuses(lineIn(scan.items, "madereview"))).toMatchObject({ "requirement:stakeholder-review-package#1": "done" });
-  for (const name of ["source-material/both", "source-material/begun", "madereview"]) expect(lineIn(scan.items, name).track![0]!.steps[0], name).toMatchObject({ status: "done", skill: "requirements-intake" });
+  // Source material ready to start carries no track (Kiln Home Find Your Work AC-TRACK-01); a run started from it keeps its mark.
+  expect(lineIn(scan.items, "source-material/both")).not.toHaveProperty("track");
+  for (const name of ["source-material/begun", "madereview"]) expect(lineIn(scan.items, name).track![0]!.steps[0], name).toMatchObject({ status: "done", skill: "requirements-intake" });
 });

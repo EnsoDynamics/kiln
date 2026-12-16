@@ -10,6 +10,7 @@
 // Usage: node scripts/exploration/pty-ctrl-c-under-script.mjs
 // Expected: "isTTY=true", the title sequence seen, "got SIGINT", exit code 130 on both platforms.
 import { spawn } from "node:child_process";
+import { clearTimeout } from "node:timers";
 
 if (process.argv[2] === "--child") {
   process.stdout.write(`\x1b]0;probe title\x07isTTY=${process.stdout.isTTY === true}\n`);

@@ -158,3 +158,17 @@ it("keeps an open panel as the person left it while the list updates, follows th
     expect([await page.evaluate<string>(expanded), await page.evaluate<string | null>(panelText)]).toEqual(["false", null]);
   } finally { await page.close(); }
 });
+
+// Catches the panel left looking for a track that source material no longer has (Kiln Home Find Your Work AC-TRACK-01).
+it("opens the panel under the next step on a line with no track (Kiln Home Find Your Work AC-TRACK-01)", async () => {
+  const brief = recovery("No Kiln run started from it.", { group: "ready", kind: "brief", button: "review_and_start", where: "source-material/recovery/", nextStep: { state: "known", lead: "Next session runs", title: "Write the PRD", skill: "prd-writing-standards" } });
+  delete brief.track;
+  const page = await opened(brief);
+  try {
+    await page.click(`${LINE} [data-why-button]`);
+    await page.waitFor(`${panelText} !== null`);
+    expect(await page.evaluate<boolean>(`!!document.querySelector('${LINE} [data-track]')`)).toBe(false);
+    expect(await page.evaluate<string>(`document.querySelector('${LINE} .where-next').lastElementChild.getAttribute("data-next")`)).toBe("known");
+    expect(await page.evaluate<boolean>(`document.querySelector('${LINE} .where-next').nextElementSibling.hasAttribute("data-why-panel")`)).toBe(true);
+  } finally { await page.close(); }
+}, 30_000);
