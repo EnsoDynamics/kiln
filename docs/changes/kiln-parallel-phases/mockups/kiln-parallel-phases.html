@@ -93,11 +93,20 @@ input[type="checkbox"]{width:18px;height:18px;margin:0;accent-color:#e2694f;flex
 .st.halted{font-weight:600;color:#e0b45c}
 .checkrow{display:flex;flex-direction:column;gap:4px;padding:12px 14px;border-radius:12px;border:1px solid rgba(224,180,92,.35)}
 .checkrow strong{font-size:14px;font-weight:600;color:#e0b45c}
+.pill.int{color:#e0b45c;border-color:rgba(224,180,92,.55)}
+.circle.held{border:1px solid rgba(237,232,221,.5);color:#ede8dd;font-weight:600}
+/* a card held at the restart review */
+.nowcard.rest{border-color:rgba(237,232,221,.24)}
+.st.held{font-weight:600;color:#ede8dd}
+.cardline{margin:0;font-size:13.5px;line-height:1.5;color:#bdb6a8}
+.cardline.lead{font-size:14px;font-weight:600;color:#ede8dd}
+.cardline.act{font-weight:600;color:#e0b45c}
+.reviewrow{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid rgba(237,232,221,.12);font-size:14px}
 </style>
 </head>
 <body>
 <div class="top">
-<p><strong>Kiln Parallel Phases: mockups.</strong> Sixteen states, each a whole page, numbered as the PRD cites them. Each state's note says what it shows and which criteria it covers. The controls don't respond. Every phase, time, percentage, account and model is invented.</p>
+<p><strong>Kiln Parallel Phases: mockups.</strong> Seventeen states, each a whole page, numbered as the PRD cites them. Each state's note says what it shows and which criteria it covers. The controls don't respond. Every phase, time, percentage, account and model is invented.</p>
 </div>
 <div id="app"></div>
 <template id="page">
@@ -214,6 +223,17 @@ input[type="checkbox"]{width:18px;height:18px;margin:0;accent-color:#e2694f;flex
 </section>
 </sc-if>
 
+<sc-if value="{{ hasReview }}">
+<section class="nowcard rest" aria-label="The whole run, ready to resume">
+<div style="display: flex; align-items: center; gap: 14px; min-width: 0"><span class="circle held mono">↻</span><div style="display: flex; flex-direction: column; gap: 1px; min-width: 0"><span class="eyebrow">Ready to resume · the whole run</span><h2 style="margin: 0; font-size: 19px; font-weight: 600">{{ review.headline }}</h2></div></div>
+<p style="margin: 0; font-size: 14px; color: #bdb6a8">{{ review.line }}</p>
+<div><sc-for list="{{ review.phases }}" as="rp"><div class="reviewrow"><span class="circle held mono">{{ rp.id }}</span><span>{{ rp.text }}</span></div></sc-for></div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; border-top: 1px solid rgba(237,232,221,.12); padding-top: 12px">
+<button type="button" class="btn primary">Resume Kiln</button>
+</div>
+</section>
+</sc-if>
+
 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px">
 <sc-for list="{{ cards }}" as="c">
 <section class="nowcard {{ c.cardCls }}" aria-label="{{ c.aria }}">
@@ -222,6 +242,7 @@ input[type="checkbox"]{width:18px;height:18px;margin:0;accent-color:#e2694f;flex
 <div class="steps">
 <sc-for list="{{ c.steps }}" as="st"><sc-if value="{{ st.rule }}"><span class="rule" aria-hidden="true"></span></sc-if><span class="st {{ st.cls }}"><sc-if value="{{ st.finished }}"><svg class="ic" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" style="stroke-width: 2"><path d="M3 8.5l3.2 3.2L13 5"></path></svg></sc-if><sc-if value="{{ st.current }}"><svg class="ic spin" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 1-6 6"></path></svg></sc-if>{{ st.name }}</span></sc-for>
 </div>
+<sc-for list="{{ c.lines }}" as="ln"><p class="cardline {{ ln.cls }}">{{ ln.text }}</p></sc-for>
 <sc-if value="{{ c.hasSeen }}"><p style="margin: 0; font-size: 13.5px; color: #bdb6a8">Seen in the session: <strong style="color: #ede8dd; font-weight: 600">{{ c.seen }}</strong></p></sc-if>
 <sc-if value="{{ c.working }}">
 <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 16px; border-top: 1px solid rgba(237,232,221,.12); padding-top: 10px">
@@ -284,11 +305,13 @@ input[type="checkbox"]{width:18px;height:18px;margin:0;accent-color:#e2694f;flex
 <div class="kv"><span class="k">Worktree</span><span class="mono" style="font-size: 12.5px; overflow-wrap: anywhere">~/devel/acme/.worktrees/customer-returns/acme-shop</span></div>
 </section>
 
+<sc-if value="{{ pauseOffered }}">
 <section class="card" style="gap: 14px">
 <h2 class="eyebrow">Pause</h2>
 <div style="display: flex; flex-direction: column; gap: 6px"><span class="flabel">Now</span><button type="button" class="btn" style="align-self: flex-start">Pause now</button></div>
 <div style="display: flex; flex-direction: column; gap: 6px"><span class="flabel">After</span><button type="button" class="btn" style="align-self: flex-start">{{ pauseLabel }}</button></div>
 </section>
+</sc-if>
 
 </div>
 </div>
@@ -348,11 +371,12 @@ const STATES = [
   { num: 13, view: 'run', mode: 'sequential', scenario: 'planned', done: ['1', '2'], title: 'A run’s page with phases running one at a time.', note: 'As Kiln shows it today, with one line added: Settings for this PRD says Phases run, One at a time, with Change. The plan’s rows add no waiting lines. AC-MODE-01, AC-MODE-04, AC-PAGE-04.' },
   { num: 14, view: 'setup', during: true, mode: 'parallel', max: 2, done: ['1', '2'], running: ['3', '4'], title: 'Changing the choice while the PRD runs.', note: 'Change on the run’s page opens the same choice. The estimate covers the phases that haven’t started; phases 3 and 4 carry on as they started. The worktree and branches were set before the first phase and can’t change. AC-MODE-04, AC-EST-02, AC-PAGE-03.' },
   { num: 15, view: 'run', mode: 'parallel', max: 2, scenario: 'planned', done: ['1', '2'], codex: ['4'], weekly: 92, title: 'Phases on two accounts.', note: 'Phase 4 started on Codex: beside phase 3 on Claude Code it met 90%, and Weekly was past it. Both accounts are In use now, Claude Code first, since phase 3 is the earlier phase. With one phase on each, each marks its agent’s own 95%, so Claude Code at 92% reads close; its entry says the next phase, 6, starts on Codex, past the 90% it would meet beside phase 3, and why phase 4 did. AC-THRESH-01, AC-THRESH-02, AC-CARD-01, AC-PAGE-01.' },
-  { num: 16, view: 'run', mode: 'parallel', max: 2, scenario: 'runstop', running: ['3'], runStop: { headline: 'The phase plan doesn’t read', at: '10:12 AM', line: 'Kiln read the phase plan from the feature branch before starting phase 6 and found the problem below. Phase 3 carries on and merges back when it finishes; nothing new starts until this is resolved.', check: 'Phase plan reads', fact: 'customer-returns-phase-7.md is in the PRD folder but not listed in the phase plan', checked: 'Reads the plan again. Checked 10:12 AM.', waits: 'Waits for the phase plan to read' }, title: 'A stop of the whole run while a phase runs.', note: 'Phase 4 merged back, and the plan Kiln read before starting phase 6 doesn’t read. The run’s card sits above phase 3’s and shows what today’s Needs you page shows for a plan stop: the problem, Check again, and the waiver, unusable until a check after the stop has failed. Phase 3 carries on. The header says Needs you, names the stop and when it stopped, and says nothing new starts until it is resolved. Phase 6 could otherwise start and says what it waits on. AC-STOP-01, AC-PAGE-01, AC-PAGE-03, AC-PAGE-04.' }
+  { num: 16, view: 'run', mode: 'parallel', max: 2, scenario: 'runstop', running: ['3'], runStop: { headline: 'The phase plan doesn’t read', at: '10:12 AM', line: 'Kiln read the phase plan from the feature branch before starting phase 6 and found the problem below. Phase 3 carries on and merges back when it finishes; nothing new starts until this is resolved.', check: 'Phase plan reads', fact: 'customer-returns-phase-7.md is in the PRD folder but not listed in the phase plan', checked: 'Reads the plan again. Checked 10:12 AM.', waits: 'Waits for the phase plan to read' }, title: 'A stop of the whole run while a phase runs.', note: 'Phase 4 merged back, and the plan Kiln read before starting phase 6 doesn’t read. The run’s card sits above phase 3’s and shows what today’s Needs you page shows for a plan stop: the problem, Check again, and the waiver, unusable until a check after the stop has failed. Phase 3 carries on. The header says Needs you, names the stop and when it stopped, and says nothing new starts until it is resolved. Phase 6 could otherwise start and says what it waits on. AC-STOP-01, AC-PAGE-01, AC-PAGE-03, AC-PAGE-04.' },
+  { num: 17, view: 'run', mode: 'parallel', max: 2, scenario: 'restart', codex: ['4'], weekly: 92, codexFiveHour: 100, totalWaiting: '1h 06m', review: { headline: 'Kiln restarted while phases 3 and 4 were in progress', line: 'Nothing starts until you resume. The saved conversations keep their original model and effort.', phases: [{ id: '3', text: 'Phase 3 — resumes its conversation' }, { id: '4', text: 'Phase 4 — starts its usage wait again' }] }, title: 'A run reopened after Kiln restarted.', note: 'Kiln stopped while phase 3 was building on Claude Code and phase 4, started on Codex as in state 15, waited for usage. One card for the run, built from today’s Ready to resume view, lists what Resume Kiln does for each phase. Phase 3’s card shows its steps as they stood. Phase 4’s card holds the waiting facts and says action is required while the restart review holds its resume. Neither card has actions of its own, and with nothing running the Pause card isn’t shown. The header names the interrupted phase. AC-PAGE-01, AC-PAGE-03, AC-PAGE-04, AC-STOP-01.' }
 ];
 
 // The PRD total's running time, each stretch counted once (AC-PAGE-05), from the plan's phase times: phases 1 and 2 one after another, then two or three at once.
-const TOTALS = { planned: '2h 51m', merging: '3h 12m', 'alone-merge': '3h 34m', 'alone-attended': '3h 34m', audit: '5h 49m', split: '3h 24m', needs: '3h 01m', runstop: '3h 08m' };
+const TOTALS = { planned: '2h 51m', merging: '3h 12m', 'alone-merge': '3h 34m', 'alone-attended': '3h 34m', audit: '5h 49m', split: '3h 24m', needs: '3h 01m', runstop: '3h 08m', restart: '2h 58m' };
 
 const STEP_NAMES = ['Build', 'Deliverable review', 'Test hardening', 'Test & commit', 'Refactor pass'];
 const SEEN = {
@@ -414,6 +438,14 @@ function plan(spec) {
     by('3').since = '58m';
     return base;
   }
+  if (sc === 'restart') {
+    done(['1', '2']);
+    by('3').interrupted = true;
+    by('3').step = 2;
+    by('4').waiting = true;
+    by('4').step = 3;
+    return base;
+  }
   if (sc === 'needs') {
     done(['1', '2', '4']);
     by('3').needsYou = true;
@@ -448,13 +480,17 @@ function vals(spec) {
   const open = leaves.filter((p) => !p.done);
   const ready = open.filter((p) => unmetLeaves(p).length === 0);
   const stopped = open.filter((p) => p.needsYou);
-  const can = ready.filter((p) => !p.needsYou);
+  // After a restart, an interrupted phase and a waiting one keep their places until Resume Kiln (state 17).
+  const resting = open.filter((p) => p.interrupted || p.waiting);
+  const interrupted = resting.filter((p) => p.interrupted);
+  const can = ready.filter((p) => !p.needsYou && !p.interrupted && !p.waiting);
   // A stopped phase keeps its place; phases that don't wait for it start in the places left.
   let run = [];
   // While the whole run is stopped (AC-STOP-01), only the phases already holding a place run; nothing new starts.
   const runStop = spec.runStop || null;
   if (runStop) run = can.filter((p) => (spec.running || []).indexOf(p.id) >= 0);
   else if (!stopped.length && can.length && can[0].alone) run = [can[0]];
+  else if (spec.review) run = [];
   else run = can.filter((p) => !p.alone).slice(0, limit - stopped.length);
   const stoppedIds = stopped.map((p) => p.id);
   const held = open.filter((p) => !p.needsYou && unmetLeaves(p).some((id) => stoppedIds.indexOf(id) >= 0)).map((p) => p.id);
@@ -464,6 +500,23 @@ function vals(spec) {
   const at = { '3': 0, '4': 3, '5': 0, '6': limit === 3 ? 2 : 0, '3b': 0, '9': 2, '10': 0 };
   const merging = all.some((p) => p.story && !p.needsYou);
   const times = { '3': '41m', '4': '38m', '5': '6m', '6': limit === 3 ? '39m' : (merging ? '15m' : (spec.scenario === 'split' ? '27m' : '4m')), '3b': '9m', '9': '22m', '10': '21m' };
+  // An interrupted or waiting phase in the restart review: its steps as they stood, its facts, and no actions of its own (AC-PAGE-01).
+  const restingCard = (p) => {
+    const cur = p.step || 0;
+    const word = p.interrupted ? 'Interrupted' : 'Waiting for usage';
+    const lines = p.interrupted ? [{ cls: 'lead', text: 'Interrupted. Resume Kiln carries it on.' }] : [
+      { cls: 'lead', text: 'Phase ' + p.id + ' is waiting for Codex usage permission.' },
+      { cls: '', text: 'Codex reported an exhausted allowance.' },
+      { cls: 'act', text: 'Action required: the restart review holds its automatic resume. Resume Kiln above starts its wait again with a fresh reading.' }
+    ];
+    return {
+      id: p.id, name: p.name, aria: 'Phase ' + p.id + ', ' + word.toLowerCase(),
+      eyebrow: word + ' · phase ' + p.id + ' of ' + leaves.length,
+      cardCls: 'rest', circleCls: 'held', model: p.model, tier: p.tier, time: '',
+      hasStory: false, storyHead: '', storyBody: '', hasSeen: false, seen: '', working: false, stopped: false, lines: lines,
+      steps: stepsOf(p).map((n, i) => ({ name: n, rule: i > 0, finished: i < cur, current: false, cls: i < cur ? 'finished' : (i === cur ? 'held' : 'unreached') }))
+    };
+  };
   const card = (p, stoppedCard) => {
     const cur = p.step != null ? p.step : (at[p.id] || 0);
     return {
@@ -477,7 +530,7 @@ function vals(spec) {
       steps: stepsOf(p).map((n, i) => ({ name: n, rule: i > 0, finished: i < cur, current: !stoppedCard && i === cur, cls: i < cur ? 'finished' : (i === cur ? (stoppedCard ? 'halted' : 'current') : 'unreached') }))
     };
   };
-  const cards = stopped.map((p) => card(p, true)).concat(run.map((p) => card(p, false)));
+  const cards = stopped.map((p) => card(p, true)).concat(resting.map(restingCard), run.map((p) => card(p, false)));
   const rows = all.map((p) => {
     if (p.audit) return { mark: p.mark, name: p.name, titleCls: p.done ? '' : 'quiet', hasTier: false, attended: false, hasTag: false, hasSub: !p.done, sub: p.sub, hasSub2: !!p.done, sub2: p.sub, hasFacts: !!p.done, facts: p.facts || '', done: !!p.done, running: false, word: p.done ? 'Done' : 'Planned', pillCls: p.done ? 'done' : 'planned', circleCls: p.done ? 'done' : '' };
     if (p.split) return { mark: p.id, name: p.name, titleCls: isDone(p.id) ? '' : 'quiet', hasTier: false, attended: false, hasTag: false, hasSub: false, sub: '', hasSub2: false, sub2: '', hasFacts: false, facts: '', done: false, running: false, word: 'Split into ' + p.split.join(', '), pillCls: 'planned', circleCls: '' };
@@ -490,6 +543,8 @@ function vals(spec) {
     let cls = 'planned';
     if (p.done) { word = 'Done'; cls = 'done'; sub2 = 'Ran on ' + p.model; }
     else if (p.needsYou) { word = 'Needs you'; cls = 'stop'; sub2 = 'Stopped on ' + p.model; }
+    else if (p.interrupted) { word = 'Interrupted'; cls = 'int'; sub2 = 'Interrupted on ' + p.model; }
+    else if (p.waiting) { word = 'Waiting for usage'; cls = 'wait'; sub2 = 'Waiting on ' + p.model; }
     else if (isRun) { word = 'Implementing'; cls = 'now'; if (p.alone) sub = p.aloneWhy; }
     else if (par && need.length) { sub = 'After phase' + (need.length > 1 ? 's ' : ' ') + list(need); if (p.needs.some((n) => byId[n].split && !isDone(n))) sub += ', the last part of phase ' + p.needs.filter((n) => byId[n].split)[0]; if (need.length === 1 && stoppedIds.indexOf(need[0]) >= 0) sub += ', which needs you'; }
     else if (par && run.length && run[0].alone) sub = 'After phase ' + run[0].id + ', which runs alone';
@@ -497,13 +552,13 @@ function vals(spec) {
     else if (par) { sub = 'Starts when a phase in progress finishes'; if (first) { word = 'Next'; cls = 'next'; } }
     else if (first) { word = 'Next'; cls = 'next'; }
     const tag = p.added ? 'Added by the delivery audit' : (p.alone && !p.done ? 'Runs alone' : '');
-    return { mark: p.id, name: p.name, titleCls: p.done || isRun || p.needsYou ? '' : 'quiet', hasTier: true, tier: p.tier, attended: !!p.attended, hasTag: !!tag, tag: tag, hasSub: !!sub, sub: sub, hasSub2: true, sub2: sub2, hasFacts: !!p.done, facts: p.facts + ' · pushed', done: !!p.done, running: isRun, word: word, pillCls: cls, circleCls: p.done ? 'done' : (isRun ? 'now' : (p.needsYou ? 'stop' : (cls === 'next' ? 'next' : ''))) };
+    return { mark: p.id, name: p.name, titleCls: p.done || isRun || p.needsYou || p.interrupted || p.waiting ? '' : 'quiet', hasTier: true, tier: p.tier, attended: !!p.attended, hasTag: !!tag, tag: tag, hasSub: !!sub, sub: sub, hasSub2: true, sub2: sub2, hasFacts: !!p.done, facts: p.facts + ' · pushed', done: !!p.done, running: isRun, word: word, pillCls: cls, circleCls: p.done ? 'done' : (isRun ? 'now' : (p.needsYou ? 'stop' : (p.interrupted || p.waiting ? 'held' : (cls === 'next' ? 'next' : '')))) };
   });
   const n = run.length;
   const doneLeaves = leaves.filter((p) => p.done).length;
   // As today's header: Needs you names the stopped phase and when it stopped in place of the phases done (AC-PAGE-03, kiln-v1 AC-WATCH-02).
   // A stop of the whole run counts as Needs the person ahead of any phase's: the state row names it and when it stopped (AC-PAGE-03).
-  let headFact = runStop ? runStop.headline + ' · Stopped ' + runStop.at : stopped.length ? (stopped.length > 1 ? 'Phases ' + list(stopped.map((p) => p.id)) : 'Phase ' + stopped[0].id + ' · ' + stopped[0].name) + ' · Stopped 9:58 AM' : doneLeaves + ' of ' + leaves.length + ' phases done';
+  let headFact = runStop ? runStop.headline + ' · Stopped ' + runStop.at : stopped.length ? (stopped.length > 1 ? 'Phases ' + list(stopped.map((p) => p.id)) : 'Phase ' + stopped[0].id + ' · ' + stopped[0].name) + ' · Stopped 9:58 AM' : interrupted.length ? 'Phase ' + interrupted[0].id + ' · ' + interrupted[0].name : doneLeaves + ' of ' + leaves.length + ' phases done';
   if (par) {
     headFact += ' · up to ' + max + ' at once';
     // The first row of AC-PAGE-03's table that applies.
@@ -515,7 +570,7 @@ function vals(spec) {
     else if (open.length > n) headFact += ' · nothing else can start yet';
   }
   // Each phase holding a place is on its session's account: Claude Code, or Codex for a phase started there (state 15).
-  const inPlace = stopped.concat(run);
+  const inPlace = stopped.concat(resting, run);
   const onX = inPlace.filter((p) => p.codex);
   const onAcct = inPlace.length - onX.length;
   // AC-THRESH-01: an account's own threshold less 5 points for each phase on it beyond the first.
@@ -547,7 +602,7 @@ function vals(spec) {
   // AC-CARD-01: the account most phases are on leads; on a tie, the one the earliest phase is on (Claude Code in every state drawn).
   const accounts = [
     { agent: 'Claude Code', role: tagOf(onAcct, 'In use now'), roleCls: 'on', limits: [lim('Weekly', weekly, 'resets in 3d', eff, marked), lim('Weekly · Fable', 13, 'resets in 3d', eff, false)], keyText: fallKey(onAcct), hasNote: marked || !!onX.length, note: ((marked ? (weekly >= eff ? 'Past its threshold.' : 'Close to its threshold.') + nextLine : '') + startedX).trim() },
-    { agent: 'Codex', role: tagOf(onX.length, 'Fallback 1'), roleCls: onX.length ? 'on' : '', limits: [lim('5-hour', 12, 'resets in 2h 10m', effX, false), lim('Weekly', 31, 'resets in 5d', effX, false)], keyText: fallKey(onX.length), hasNote: false, note: '' }
+    { agent: 'Codex', role: tagOf(onX.length, 'Fallback 1'), roleCls: onX.length ? 'on' : '', limits: [lim('5-hour', spec.codexFiveHour || 12, 'resets in 2h 10m', effX, (spec.codexFiveHour || 12) >= effX), lim('Weekly', 31, 'resets in 5d', effX, false)], keyText: fallKey(onX.length), hasNote: false, note: '' }
   ];
   // The phases in the plan that haven't started, audit-added ones included (AC-EST-03); running ones carry on.
   const started = spec.running || [];
@@ -588,13 +643,16 @@ function vals(spec) {
     roundsAria: rounds.map((r) => (r.length > 1 ? 'phases ' + list(r) + ' together' : 'phase ' + r[0])).join(', then '),
     autoLine: max === 3 ? 'At 85% of a limit while three phases are in progress on an account, 90% with two, 95% with one.' : 'At 90% of a limit while two phases are in progress on an account, 95% with one.',
     startFact: during ? 'A change applies to the phases that haven’t started. The 2 running now carry on.' : '',
-    headPill: runStop || stopped.length ? 'Needs you' : (n > 1 ? 'Implementing ' + n + ' phases' : 'Implementing phase ' + (n ? run[0].id : '')),
-    headPillCls: runStop || stopped.length ? 'stop' : 'now', headSpin: !runStop && !stopped.length,
+    headPill: runStop || stopped.length ? 'Needs you' : interrupted.length ? 'Interrupted' : (n > 1 ? 'Implementing ' + n + ' phases' : 'Implementing phase ' + (n ? run[0].id : '')),
+    headPillCls: runStop || stopped.length ? 'stop' : interrupted.length ? 'int' : 'now', headSpin: !runStop && !stopped.length && !interrupted.length,
+    hasReview: !!spec.review, review: spec.review || {},
     hasRunStop: !!runStop, runStop: runStop || {}, headFact: headFact,
-    totalRunning: TOTALS[spec.scenario || 'planned'], totalWaiting: '0m',
+    totalRunning: TOTALS[spec.scenario || 'planned'], totalWaiting: spec.totalWaiting || '0m',
     cards: cards, rows: rows, planCount: rowsDone + ' of ' + rows.filter((r) => r.word.indexOf('Split into') !== 0).length + ' done',
     accounts: accounts, modeText: par ? 'In parallel, up to ' + max + ' at once' : 'One at a time',
-    pauseLabel: n > 1 ? 'Pause after these phases' : 'Pause after phase ' + (n ? run[0].id : '')
+    // Pause after acts on every phase holding a place; with nothing running, neither Pause choice is offered (AC-STOP-02).
+    pauseOffered: n > 0,
+    pauseLabel: inPlace.length > 1 ? 'Pause after these phases' : 'Pause after phase ' + (inPlace.length ? inPlace[0].id : '')
   };
 }
 
