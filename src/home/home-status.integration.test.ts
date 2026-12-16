@@ -1,0 +1,181 @@
+// `kiln status` lists the running home screens (Kiln Home Find Your Work AC-WHERE-03; technical
+// design "Verification", `kiln status`): two real home screens for different folders, asked from a
+// third, in text and `--json`, and stand-ins for a home from before this change, one that hangs, one
+// handing over and one whose token is gone. No paid calls.
+
+import { spawn, type ChildProcess } from "node:child_process";
+import { createServer, type Server } from "node:http";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { delimiter, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, expect, it } from "vitest";
+import { landingSession, waitFor } from "../test-support/engine-harness.js";
+import { prdDirectoryFiles } from "../test-support/fixture-documents.js";
+import { commitFiles, createGithubOrigin, createRepository, createSandbox, git, installStandIns, type Sandbox } from "../test-support/git-repositories.js";
+import { reservePortRange } from "../test-support/os-ports.js";
+import { processStartTime } from "../platform/process-start-time.js";
+import { stateRoot } from "../state/state-files.js";
+import { allLines } from "./place.js";
+import type { HomeList } from "./home.js";
+import { homeScreens, type HomeScreenRow } from "./home-screens.js";
+
+const CLI = fileURLToPath(new URL("../../dist/cli.js", import.meta.url));
+let sandbox: Sandbox | undefined;
+const started: ChildProcess[] = [];
+const pids: number[] = [];
+const servers: Server[] = [];
+const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+afterEach(async () => {
+  for (const server of servers.splice(0)) { server.closeAllConnections(); server.close(); }
+  const live = [...started.filter(one => one.exitCode === null).map(one => one.pid!), ...pids];
+  for (const pid of live) { try { process.kill(pid, "SIGTERM"); } catch { /* Already ended. */ } }
+  const deadline = Date.now() + 20_000;
+  while (live.some(alive) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 100));
+  for (const pid of live) { try { process.kill(pid, "SIGKILL"); } catch { /* Already ended. */ } }
+  started.length = 0; pids.length = 0;
+  await sandbox?.cleanup(); sandbox = undefined;
+});
+
+function kiln(cwd: string, args: string[], env: NodeJS.ProcessEnv) {
+  const child = spawn(process.execPath, [CLI, ...args], { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+  started.push(child);
+  let out = "";
+  child.stdout!.setEncoding("utf8").on("data", (text: string) => (out += text));
+  child.stderr!.setEncoding("utf8").on("data", (text: string) => (out += text));
+  const exited = new Promise<number | null>(resolve => child.once("exit", code => resolve(code)));
+  return { child, out: () => out, exited };
+}
+
+interface StatusAnswer { ok: boolean; inventory_complete: boolean; counts: Record<string, number>; runs: unknown[]; home_screens: HomeScreenRow[]; errors: { code: string; message: string }[] }
+
+async function setUp() {
+  sandbox = createSandbox();
+  const bin = join(sandbox.root, "bin");
+  installStandIns(bin);
+  const release = join(sandbox.root, "release");
+  const scenario = join(sandbox.root, "sessions.json");
+  writeFileSync(scenario, JSON.stringify({ sessions: [{ actions: [{ waitForFile: release }, ...landingSession("src/intake.txt").actions] }] }));
+  // Read at each use: creating an origin adds what reaches it to the sandbox's environment.
+  const env = () => ({ ...sandbox!.env, GIT_OPTIONAL_LOCKS: "0", KILN_STANDIN_SCENARIO: scenario, KILN_STANDIN_GH_STATE: join(sandbox!.root, "gh-state.json"), KILN_NO_BROWSER: "1", PATH: [bin, sandbox!.env.PATH ?? process.env.PATH ?? ""].join(delimiter) });
+  const elsewhere = join(sandbox.root, "elsewhere");
+  mkdirSync(elsewhere);
+  /** `kiln status` from a third folder, as text and as JSON. */
+  const status = async () => {
+    // The person's home folder is the sandbox here, so the lead shows each path under it with "~".
+    const text = kiln(elsewhere, ["status"], { ...env(), HOME: sandbox!.root });
+    const json = kiln(elsewhere, ["status", "--json"], { ...env(), HOME: sandbox!.root });
+    const [textCode, jsonCode] = await Promise.all([text.exited, json.exited]);
+    return { text: text.out(), textCode, jsonCode, json: JSON.parse(json.out()) as StatusAnswer };
+  };
+  /** A home screen for a new repository, started in it; `open` opens and starts a line in a Kiln the home starts. */
+  const home = async (name: string) => {
+    const origin = createGithubOrigin(sandbox!, "acme", name);
+    const repo = createRepository(sandbox!, name, origin.url);
+    commitFiles(sandbox!, repo, "docs/prds/customer-returns", prdDirectoryFiles());
+    git(sandbox!, repo, "push", "-qu", "origin", "develop");
+    const first = Number((await reservePortRange()).split("-")[0]);
+    const one = kiln(repo, [], { ...env(), KILN_PORT_RANGE: `${first}-${Math.min(first + 40, 65535)}` });
+    await waitFor(() => /is at (http:\S+\/home)/.test(one.out()), 30_000);
+    const address = /is at (http:\S+\/home)/.exec(one.out())![1]!;
+    const homeOrigin = new URL(address).origin;
+    const token = /name="kiln-token" content="([^"]+)"/.exec(await (await fetch(address)).text())![1]!;
+    const headers = { "X-Kiln-Token": token, Origin: homeOrigin, "Content-Type": "application/json" };
+    const list = async () => await (await fetch(`${homeOrigin}/api/home/list`, { headers })).json() as HomeList;
+    const startWorking = async (title: string) => {
+      await waitFor(async () => allLines(await list()).some(item => item.title === title), 20_000);
+      const item = allLines(await list()).find(line => line.title === title)!;
+      const runAddress = (await (await fetch(`${homeOrigin}/api/home/open`, { method: "POST", headers, body: JSON.stringify({ item: item.id }) })).json() as { address: string }).address;
+      const runOrigin = new URL(runAddress).origin;
+      const runToken = /name="kiln-token" content="([^"]+)"/.exec(await (await fetch(runAddress)).text())![1]!;
+      const runHeaders = { "X-Kiln-Token": runToken, Origin: runOrigin, "Content-Type": "application/json" };
+      pids.push((await (await fetch(`${runOrigin}/api/control/v1/capabilities`, { headers: runHeaders })).json() as { instance: { pid: number } }).instance.pid);
+      await waitFor(async () => (await (await fetch(`${runOrigin}/api/snapshot`, { headers: runHeaders })).json() as { home?: { startedHere?: boolean } }).home?.startedHere === true, 20_000);
+      let answer = "";
+      await waitFor(async () => {
+        const response = await fetch(`${runOrigin}/api/start`, { method: "POST", headers: runHeaders, body: JSON.stringify({ refinementConfirmed: true }) });
+        answer = await response.text();
+        return response.status === 200;
+      }, 30_000).catch(error => { throw new Error(answer, { cause: error }); });
+      await waitFor(async () => (await list()).exit.stops.some(stop => stop.doing?.text === "Implementing phase 1"), 45_000);
+    };
+    return { repo, address, pid: one.child.pid!, startWorking, list };
+  };
+  /**
+   * A stand-in home screen: a lock naming this live test process and a port it serves `handle` on, with a token beside it unless
+   * `token` is false, as an older Kiln, a hung home or a home handing over leaves them.
+   */
+  const standIn = async (folder: string, handle: (respond: (status: number, body: unknown) => void) => void, token = true) => {
+    const directory = join(stateRoot(env()), "home", folder);
+    mkdirSync(directory, { recursive: true });
+    const server = createServer((_request, response) => handle((status, body) => { response.writeHead(status, { "Content-Type": "application/json" }); response.end(JSON.stringify(body)); }));
+    servers.push(server);
+    await new Promise<void>(done => server.listen(0, "127.0.0.1", done));
+    const port = (server.address() as { port: number }).port;
+    if (token) writeFileSync(join(directory, "token"), "stand-in-token", { mode: 0o600 });
+    writeFileSync(join(directory, "instance.lock"), JSON.stringify({ modelSettingsSchema: 3, pid: process.pid, processStartTime: await processStartTime(process.pid), port }), { mode: 0o600 });
+    return { address: `http://127.0.0.1:${port}/home`, pid: process.pid };
+  };
+  return { status, home, standIn, env };
+}
+
+it("with no home screen running, leads with Home screens: none and keeps every key it had (AC-WHERE-03)", async () => {
+  const s = await setUp();
+  const answer = await s.status();
+  expect(answer.text.startsWith("Home screens: none\n\nschema_version: 1\n")).toBe(true);
+  expect(answer.text).toContain("\nhome_screens: none\n");
+  expect([answer.textCode, answer.jsonCode]).toEqual([0, 0]);
+  expect(answer.json).toMatchObject({ ok: true, inventory_complete: true, runs: [], home_screens: [], errors: [] });
+  expect(Object.keys(answer.json)).toEqual(["schema_version", "ok", "observed_at", "collection_started_at", "inventory_complete", "counts", "runs", "home_screens", "errors"]);
+}, 60_000);
+
+it("lists two real home screens from a third folder, each with the runs a Ctrl+C there would interrupt, the same in text and JSON (AC-WHERE-03)", async () => {
+  const s = await setUp();
+  const beforeStart = Date.now();
+  const acme = await s.home("acme-shop");
+  const garden = await s.home("garden-planner");
+  await acme.startWorking("Customer returns");
+  const answer = await s.status();
+  expect([answer.textCode, answer.jsonCode]).toEqual([0, 0]);
+  const [first, second] = answer.json.home_screens;
+  expect(answer.json.home_screens).toHaveLength(2);
+  expect(first).toMatchObject({ name: "acme-shop", path: acme.repo, address: acme.address, pid: acme.pid, unknown_reason: null,
+    interrupts: [{ title: "Customer returns", doing: "Implementing phase 1", unreadable: false }] });
+  for (const at of [first!.started_at!, first!.interrupts![0]!.since!]) expect(Date.parse(at)).toBeGreaterThanOrEqual(Math.floor(beforeStart / 1000) * 1000);
+  for (const at of [first!.started_at!, first!.interrupts![0]!.since!]) expect(Date.parse(at)).toBeLessThanOrEqual(Date.now());
+  expect(second).toMatchObject({ name: "garden-planner", path: garden.repo, address: garden.address, pid: garden.pid, interrupts: [], unknown_reason: null });
+  expect(answer.json).toMatchObject({ ok: true, inventory_complete: true, errors: [] });
+  // The text leads with the home screens in the terminal mockup's layout, the home folder as "~", then the dump it gave before.
+  const lead = answer.text.slice(0, answer.text.indexOf("\n\nschema_version: 1"));
+  expect(lead).toMatch(new RegExp(`^Home screens: 2\\n {2}~/acme-shop {8}started \\w{3} \\d+, \\d+:\\d\\d [AP]M \\S+ {3}${acme.address.replace(/\./g, "\\.")}\\n {4}working {3}Customer returns {3}Implementing phase 1\\n {2}~/garden-planner {3}started .+ {3}${garden.address.replace(/\./g, "\\.")}\\n {4}nothing it started is working$`));
+  expect(answer.text).toMatch(/\nhome_screens: +- +name: acme-shop\n/);
+}, 240_000);
+
+it("lists a home from before this change with what it can tell, and one that hangs, hands over or lost its token with its address and why, making the inventory incomplete (AC-WHERE-03)", async () => {
+  const s = await setUp();
+  const older = await s.standIn("older", respond => respond(200, { scope: { kind: "repository", name: "old-shop" }, exit: { state: "open", token: "x", stops: [{ id: "old-shop:docs/prds/a", title: "Price updates", doing: { text: "Refining the design" } }], keepsRunning: [] } }));
+  const hung = await s.standIn("hung", () => undefined);
+  const leaving = await s.standIn("leaving", respond => respond(503, { ok: false, reason: "This home screen is handing over to a newer Kiln." }));
+  const tokenless = await s.standIn("tokenless", respond => respond(200, {}), false);
+  const before = await s.status();
+  expect([before.textCode, before.jsonCode]).toEqual([4, 4]);
+  const rows = before.json.home_screens;
+  const row = (address: string) => rows.find(one => one.address === address);
+  expect(row(older.address)).toMatchObject({ name: "old-shop", path: null, pid: older.pid, interrupts: [{ title: "Price updates", doing: "Refining the design", since: null, unreadable: false }], unknown_reason: "It runs a Kiln from before home screens said where they run from." });
+  expect(row(older.address)!.started_at).not.toBeNull();
+  expect(row(hung.address)).toEqual({ name: null, path: null, address: hung.address, pid: hung.pid, started_at: null, interrupts: null, unknown_reason: "it gave no answer in time." });
+  expect(row(leaving.address)).toMatchObject({ name: null, interrupts: null, unknown_reason: "This home screen is handing over to a newer Kiln." });
+  expect(row(tokenless.address)).toMatchObject({ name: null, interrupts: null, unknown_reason: "Kiln couldn't read its token" });
+  expect(before.json).toMatchObject({ ok: false, inventory_complete: false, counts: { live_controllers: 0, working: 0, waiting: 0, needs_you: 0, paused: 0, stopped_unfinished: 0, unknown: 0 } });
+  const codes = before.json.errors.map(one => one.code);
+  expect(codes[0]).toBe("inventory_incomplete");
+  expect(codes.filter(code => code === "controller_unreachable")).toHaveLength(2);
+  expect(before.json.errors.find(one => one.code === "state_unavailable")!.message).toBe(`A home screen is running at ${tokenless.address} (process ${tokenless.pid}), but Kiln couldn't read its token.`);
+  expect(before.json.errors.find(one => one.message.includes(hung.address))!.message).toContain(`(process ${hung.pid})`);
+  // The text names each home that didn't answer by its address, process and why.
+  expect(before.text).toContain(`  ${hung.address}   process ${hung.pid}   it gave no answer in time.`);
+  expect(before.text).toMatch(/^Home screens: 4\n {2}unknown {3}started .+\n {4}working {3}Price updates {3}Refining the design\n/);
+  // A home not asked before the inventory's deadline is unprobed, as a run is; the one whose token is gone is never asked.
+  const late = await homeScreens(s.env(), Date.now() - 1);
+  for (const address of [older.address, hung.address, leaving.address]) expect(late.rows.find(one => one.address === address)).toMatchObject({ name: null, interrupts: null, unknown_reason: "the inventory ran out of time before asking it." });
+  expect(late.errors.map(one => one.code).sort()).toEqual(["inventory_incomplete", "inventory_incomplete", "inventory_incomplete", "state_unavailable"]);
+}, 60_000);

@@ -9,6 +9,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import type { Server } from "node:http";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,8 +28,9 @@ import { SECURITY_HEADERS, TOKEN_HEADER } from "../server/local-server.js";
 import { takeInstanceLock, viewAddress, PORT_RANGE, type InstanceLockContent } from "../state/instance-lock.js";
 import { ensurePrivateDirectory, newToken, prdStateDirectory, stateRoot } from "../state/state-files.js";
 import { readPlanForHome, type HomePlanResult, type HomePlanRoute } from "./home-plan.js";
-import { newestFirst, repositoriesIn, scanRepository, type HomeItem, type MethodForHome, type RepositoryScan } from "./scan.js";
+import { linePath, newestFirst, repositoriesIn, runActivity, scanRepository, type HomeItem, type MethodForHome, type RepositoryScan } from "./scan.js";
 import { allLines, GROUPS, type Group } from "./place.js";
+import { stopLine } from "./stop-line.js";
 import { changeSetAside, isSetAside, readSetAside, setAsideStamp } from "./set-aside.js";
 import { OriginFetcher, type FetchState } from "./fetch.js";
 import { HOME_EXIT_WAITING_ENV, HOME_PID_ENV, HOME_START_TIME_ENV, type HomeMessage } from "./home-link.js";
@@ -55,6 +57,18 @@ export interface HomeList extends Record<Group, HomeItem[]> {
   setAsideProblem?: string;
   /** Exit Kiln (AC-EXIT-02 to 06): open or waiting; the token for exactly the runs it stops; those runs; and the working runs it doesn't stop. */
   exit: HomeExit;
+  /** Where this home screen runs from and since when (Kiln Home Find Your Work AC-WHERE-01, AC-WHERE-03): only a running home's list carries it. */
+  runsFrom?: HomeRunsFrom;
+}
+
+/** The home list's `runsFrom` (Kiln Home Find Your Work, technical design "Interfaces"). */
+export interface HomeRunsFrom {
+  /** The absolute path of the repository or folder the home screen is for. */
+  path: string;
+  /** The same, with the person's home folder as "~". */
+  shown: string;
+  /** When this home screen took its place, ISO 8601, UTC. */
+  startedAt: string;
 }
 
 /** The home list's `exit` (technical design, "The home list"). */
@@ -83,6 +97,68 @@ const CHILD_READY_MS = 60_000;
 const HOME_EXIT_DELAY_MS = 250;
 /** The longest a newer `kiln` waits for an older home that agreed to hand over to end (Kiln One Home Screen AC-ONE-06). */
 const HAND_OVER_WAIT_MS = 30_000;
+/** How long a first Ctrl+C waits for the rescan of its runs' repositories before it decides from its own probes (Kiln Home Find Your Work, technical design "Ctrl+C"). */
+export const CTRL_C_READ_MS = 3_000;
+/** How long, from the question being printed, a second Ctrl+C counts (RULE-001, seconds). */
+export const CTRL_C_WINDOW_MS = 10_000;
+
+/**
+ * A path with the person's home folder as "~" (AC-WHERE-01).
+ *
+ *   shownPath("/home/sam/code/acme", "/home/sam")  // "~/code/acme"
+ */
+export function shownPath(path: string, home: string | undefined): string {
+  const base = home?.replace(/[\\/]+$/, "");
+  if (!base) return path;
+  return path === base ? "~" : path.startsWith(base + sep) ? `~${path.slice(base.length)}` : path;
+}
+
+/**
+ * The terminal tab's title a home screen sets (AC-WHERE-02): Kiln, what it is for, then how many runs a Ctrl+C there would
+ * interrupt, if any. The name loses its control characters, so a folder's name can't carry an escape sequence.
+ *
+ *   terminalTitle("acme", 2)  // "Kiln · acme · 2 working"
+ *   terminalTitle("acme", 0)  // "Kiln · acme"
+ */
+export function terminalTitle(name: string, interrupts: number): string {
+  // eslint-disable-next-line no-control-regex
+  return `Kiln · ${name.replace(/[\u0000-\u001f\u007f-\u009f]/g, "")}${interrupts ? ` · ${interrupts} working` : ""}`;
+}
+
+/** What the terminal is sent to save its title and set Kiln's, in one write (technical design "Interfaces", the terminal). */
+export const titleSaveAndSet = (title: string): string => `\x1b[22;0t\x1b]0;${title}\x07`;
+/** What it is sent to set Kiln's title again as the number changes. */
+export const titleSet = (title: string): string => `\x1b]0;${title}\x07`;
+/** What it is sent at the end: an empty title, then the saved one restored where the terminal keeps one. */
+export const TITLE_PUT_BACK = "\x1b]0;\x07\x1b[23;0t";
+
+/** A run a Ctrl+C would interrupt, as the exit page lists it (AC-STOP-01). */
+type Interrupted = HomeExit["stops"][number];
+
+/**
+ * What a first Ctrl+C prints when it would interrupt runs (AC-STOP-01; the terminal mockup's state 2): each run by name with the
+ * exit page's own words for it, then that nothing has stopped and how long a second press counts.
+ *
+ *   ctrlCQuestion([{ id, title: "Warehouse Pick Lists", doing: { text: "Implementing phase 3", since } }], now)
+ *   // "Ctrl+C would interrupt 1 run this home screen started:\n  Warehouse Pick Lists   Implementing phase 3 · 42 min on this step\n…"
+ */
+export function ctrlCQuestion(named: Pick<Interrupted, "title" | "doing" | "unreadable">[], now: Date, windowMs = CTRL_C_WINDOW_MS): string {
+  const width = Math.max(...named.map(one => one.title.length));
+  const one = named.length === 1;
+  return [`Ctrl+C would interrupt ${named.length} ${one ? "run" : "runs"} this home screen started:`,
+    ...named.map(run => `  ${run.title.padEnd(width)}   ${stopLine(run, now)}`),
+    `Nothing has stopped. Press Ctrl+C again within ${Math.round(windowMs / 1000)} seconds to stop ${one ? "it" : "them"} and exit.`,
+    `To let ${one ? "it finish its" : "each finish its"} current step first, use Exit Kiln on the page.`].join("\n") + "\n";
+}
+
+/**
+ * What a second Ctrl+C prints as it stops the runs the question named (the terminal mockup's state 3).
+ *
+ *   interruptingLine(["Warehouse Pick Lists", "Supplier price updates"])  // "Interrupting Warehouse Pick Lists and Supplier price updates…"
+ */
+export function interruptingLine(titles: string[]): string {
+  return `Interrupting ${titles.length <= 1 ? titles.join("") : `${titles.slice(0, -1).join(", ")} and ${titles.at(-1)!}`}…`;
+}
 
 /** The repository the folder is in, found from any folder inside it, else the folder with the repositories directly inside it (AC-HOME-08, AC-HOME-09). */
 export async function homeScope(cwd: string, git: string, env: NodeJS.ProcessEnv): Promise<HomeScope> {
@@ -424,6 +500,8 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
 
   // Reading a folder of many repositories takes a while before the address can be printed; say so first.
   context.stdout.write(`${startingLine(scope, options.version)}\n`);
+  // Where this home screen runs from and since when, on its page and in `kiln status` (Kiln Home Find Your Work AC-WHERE-01, AC-WHERE-03).
+  const runsFrom: HomeRunsFrom = { path: scope.path, shown: shownPath(scope.path, context.env.HOME || homedir()), startedAt: new Date().toISOString() };
 
   const abort = new AbortController();
   const children = new Set<Child>();
@@ -493,14 +571,23 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     }
   };
   const listeners = new Set<() => void>();
-  const publish = () => { for (const listener of listeners) listener(); };
+  // The terminal tab's title (AC-WHERE-02): written only to a terminal, once start-up is complete, and kept current with the list.
+  const terminal = context.stdout.isTTY === true;
+  let titleShown: string | undefined;
+  const refreshTitle = () => {
+    // Nothing more once the home is ending: the title is put back after its last scan could land.
+    if (titleShown === undefined || stopping || exitNotice || handOver) return;
+    const next = terminalTitle(scope.name, list.exit.stops.length);
+    if (next !== titleShown) { titleShown = next; context.stdout.write(titleSet(next)); }
+  };
+  const publish = () => { refreshTitle(); for (const listener of listeners) listener(); };
   // Each repository's latest scan, in the scope's order, and the runs it probed for the message the home sends each live one.
   // Until a repository's first scan lands it has none, and the page names it as still being read (AC-NEXT-08).
   const scans: (RepositoryScan | undefined)[] = scope.repositories.map(() => undefined);
   const probedBy: Map<string, { work: SavedWork; probe: RunProbe }>[] = scope.repositories.map(() => new Map());
   const probed = () => new Map(probedBy.flatMap(one => [...one]));
   // The fetch state the page was last told, as it is when the list is made: a slow scan must not bring back "fetching".
-  const compose = async (fresh: RepositoryScan[] = []) => ({ ...await composeHomeList(scope, context.env, scans, plan, { startedHere: startedHere(), exitState, fresh }), fetch: shownFetch });
+  const compose = async (fresh: RepositoryScan[] = []) => ({ ...await composeHomeList(scope, context.env, scans, plan, { startedHere: startedHere(), exitState, fresh }), fetch: shownFetch, runsFrom });
   let list: HomeList = await compose();
   // The fingerprint the list was last scanned from: until the first rescan takes it, the timer has nothing to compare.
   let print: string | undefined;
@@ -509,8 +596,13 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
    * `given`: the repository's fingerprint part, taken before the scan reads anything, and the rescan's one probe of each run.
    */
   type Given = { part?: Promise<string>; probe?: ProbeRun };
+  // Each scan's place in the order scans began, and the latest of them to land: a second Ctrl+C reads whether a list from a scan
+  // begun after the first press has landed (technical design, "Ctrl+C").
+  let scansBegun = 0;
+  let latestLanded = 0;
   const scanOne = async (index: number, given: Given = {}) => {
     const repository = scope.repositories[index]!;
+    const begun = ++scansBegun;
     const seen = new Map<string, { work: SavedWork; probe: RunProbe }>();
     let landed = false;
     await given.part?.catch(() => undefined);
@@ -522,6 +614,7 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     pendingChecks.set(repository.path, [...scanned.checks]);
     queueMicrotask(runChecks);
     list = await compose([scanned]);
+    latestLanded = Math.max(latestLanded, begun);
     if (!exitNotice) publish();
   };
   // At most one scan of a repository runs at a time, and the requests that arrive meanwhile share one more scan after it, begun
@@ -533,7 +626,8 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
   const againGiven: Given[] = scope.repositories.map(() => ({}));
   const rescanOne = (index: number, given: Given = {}): Promise<void> => {
     if (!running[index]) return (running[index] = scanOne(index, given).finally(() => { running[index] = undefined; }));
-    if (given.part || given.probe || !again[index]) againGiven[index] = given;
+    // A request with answers and no fingerprint part, such as a Ctrl+C press's, keeps the part an earlier request queued.
+    if (given.part || given.probe || !again[index]) againGiven[index] = again[index] && !given.part ? { ...againGiven[index], ...given } : given;
     return (again[index] ??= running[index]!.catch(() => undefined).then(() => { again[index] = undefined; return rescanOne(index, againGiven[index]); }));
   };
   /** Scans every repository side by side; resolves once each has a scan begun after this call has landed (AC-HOME-09, AC-NEXT-08). */
@@ -821,7 +915,7 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     child.stdout!.on("data", (chunk: Buffer) => relay(chunk, context.stdout));
     child.stderr!.on("data", (chunk: Buffer) => relay(chunk, context.stderr));
     let exited: number | null | undefined;
-    child.once("exit", (code) => { exited = code; children.delete(entry); void rescan(); });
+    child.once("exit", (code) => { exited = code; children.delete(entry); void rescan().catch(() => undefined); });
     const deadline = Date.now() + CHILD_READY_MS;
     while (Date.now() < deadline) {
       if (handOver) throw new Error("The home screen handed over to a newer Kiln.");
@@ -829,7 +923,7 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
       if (held && held.pid === child.pid) {
         // The lock names the port before the view is served; wait for it to answer.
         const at = viewAddress(held.port, folder);
-        try { await fetch(at, { signal: AbortSignal.timeout(1000) }); entry.readyAt = performance.now(); void rescan(); return at; } catch { /* Not serving yet. */ }
+        try { await fetch(at, { signal: AbortSignal.timeout(1000) }); entry.readyAt = performance.now(); void rescan().catch(() => undefined); return at; } catch { /* Not serving yet. */ }
       }
       if (exited !== undefined) throw new Error(lastLines(tail) || `kiln run ${item.path} ended before it opened.`);
       await new Promise(done => setTimeout(done, 100));
@@ -899,7 +993,40 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     setTimeout(() => finishHome?.(0), HOME_EXIT_DELAY_MS);
   }
 
-  // Ctrl+C stops the home screen and every Kiln it started, each as its own Ctrl+C would.
+  /** The runs this home started that are still running. */
+  const liveChildren = () => [...children].filter(child => child.process.exitCode === null && child.process.signalCode === null);
+  /**
+   * What a first Ctrl+C would interrupt (AC-STOP-01; technical design, "Ctrl+C"): each live run this home started is probed once,
+   * all at once, and the repositories holding them are rescanned with those answers. If the rescan lands within CTRL_C_READ_MS, the
+   * list's `exit.stops` decides; as soon as it fails, or once the time passes, the press decides on its own probes by the scan's
+   * placing rule. A run with no line of its own yet is not named, as Exit Kiln doesn't name it.
+   */
+  const wouldInterrupt = async (): Promise<Interrupted[]> => {
+    const runs = liveChildren().flatMap(child => { const work = findWork(context.env, child.item); return work ? [{ child, work }] : []; });
+    const answers = new Map(runs.map(({ work }) => [work.directory, timedProbe(work)]));
+    const probe: ProbeRun = work => answers.get(work.directory) ?? timedProbe(work);
+    const indexes = [...new Set(runs.map(({ child }) => scope.repositories.findIndex(one => one.path === child.item.checkout)).filter(index => index >= 0))];
+    const rescanned = Promise.all(indexes.map(index => rescanOne(index, { probe }))).then(async () => { list = await compose(); });
+    // A late rescan still lands to refresh the page and the title; one that fails changes nothing.
+    void rescanned.then(() => { if (!exitNotice && !handOver) publish(); }, () => undefined);
+    const read = await new Promise<boolean>(done => {
+      const late = setTimeout(() => done(false), CTRL_C_READ_MS);
+      rescanned.then(() => { clearTimeout(late); done(true); }, () => { clearTimeout(late); done(false); });
+    });
+    if (read) return list.exit.stops;
+    const named: Interrupted[] = [];
+    for (const { child, work } of runs) {
+      const activity = runActivity(work.record, await answers.get(work.directory)!.result);
+      if (!activity.ownLine || activity.state === "neither") continue;
+      const id = `${child.item.repository}:${linePath(work.record, work.record.prdDirectory ?? child.item.path)}`;
+      const title = allLines(list).find(line => line.id === id)?.title ?? child.item.title;
+      named.push(activity.state === "unreadable" ? { id, title, unreadable: true } : { id, title, doing: { text: activity.doing!.words, ...(activity.doing!.since ? { since: activity.doing!.since } : {}) } });
+    }
+    return named;
+  };
+
+  // Ctrl+C stops the home screen and every Kiln it started, each as its own Ctrl+C would. In a terminal, on macOS and Linux, a first
+  // Ctrl+C that would interrupt a working run asks instead, and a second within CTRL_C_WINDOW_MS stops (Kiln Home Find Your Work AC-STOP-01, AC-STOP-02).
   const stopped = new Promise<number>((done) => {
     finishHome = done;
     const stop = (signal: NodeJS.Signals) => {
@@ -909,13 +1036,46 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
       const waits = [...children].map(child => new Promise<void>(ended => { child.process.once("exit", () => ended()); child.process.kill(signal); }));
       void Promise.all(waits).then(() => done(signal === "SIGINT" ? 130 : signal === "SIGHUP" ? 129 : 143));
     };
-    for (const signal of ["SIGINT", "SIGHUP", "SIGTERM"] as const) context.signals?.on(signal, () => stop(signal));
+    // The question asked, with the runs it named, when, which runs were live and how many scans had begun then.
+    let asked: { named: Interrupted[]; at: number; live: Set<Child>; scansBegun: number } | undefined;
+    let deciding = false;
+    const asks = terminal && process.platform !== "win32";
+    const interrupt = () => {
+      if (!asks || stopping || exitNotice || handOver) { stop("SIGINT"); return; }
+      if (deciding) return;
+      const live = liveChildren();
+      const same = (ids: string[]) => ids.length === asked!.named.length && asked!.named.every(one => ids.includes(one.id));
+      if (asked && Date.now() - asked.at <= CTRL_C_WINDOW_MS && live.length === asked.live.size && live.every(child => asked!.live.has(child))
+        && (latestLanded <= asked.scansBegun || same(list.exit.stops.map(one => one.id)))) {
+        context.stdout.write(`${interruptingLine(asked.named.map(one => one.title))}\n`);
+        stop("SIGINT");
+        return;
+      }
+      asked = undefined;
+      if (!live.length) { stop("SIGINT"); return; }
+      deciding = true;
+      const begun = scansBegun;
+      void wouldInterrupt().catch((): Interrupted[] => []).then(named => {
+        deciding = false;
+        if (stopping) return;
+        if (!named.length) { stop("SIGINT"); return; }
+        context.stdout.write(`\n${ctrlCQuestion(named, new Date())}`);
+        asked = { named, at: Date.now(), live: new Set(liveChildren()), scansBegun: begun };
+      });
+    };
+    // Once start-up is complete: the terminal's title is saved and Kiln's set in the same step that starts listening, so a home
+    // that sets the title always reaches the point that puts it back (AC-WHERE-02).
+    if (terminal) { titleShown = terminalTitle(scope.name, list.exit.stops.length); context.stdout.write(titleSaveAndSet(titleShown)); }
+    context.signals?.on("SIGINT", interrupt);
+    for (const signal of ["SIGHUP", "SIGTERM"] as const) context.signals?.on(signal, () => stop(signal));
   });
   try { return await stopped; }
   finally {
     for (const stream of streams) stream.abort();
     await new Promise<void>((done) => { server.close(() => done()); server.closeAllConnections(); });
     lock.release();
+    // The tab no longer shows Kiln's title, however the home ended (AC-WHERE-02).
+    if (titleShown !== undefined) context.stdout.write(TITLE_PUT_BACK);
     // Where it was exited from, and the command that opens it again (AC-EXIT-04).
     if (handOver && handedOver) context.stdout.write(`Kiln's home screen handed over to Kiln ${handOver.by} (process ${handOver.pid}).${handedOver.length ? ` ${keepsRunningText(handedOver)}; ${handedOver.length === 1 ? "its lines now show" : "their lines now show"} only on ${handedOver.length === 1 ? "its page" : "their pages"}.` : ""}\n`);
     else context.stdout.write(exitNotice ? `Kiln's home screen exited from ${exitNotice.via === "browser" ? "the page" : "the command line"}. Run ${exitNotice.command} to open it again.\n` : "Kiln's home screen stopped.\n");

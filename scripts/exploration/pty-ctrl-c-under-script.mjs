@@ -7,7 +7,7 @@
 // Result (2026-12-15): passes on macOS with the cat wrapper below; Linux untried (no Linux host
 // reachable), invocation taken from util-linux 2.39.3 source (lib/pty-session.c, term-utils/script.c).
 //
-// Usage: node scripts/exploration/pty-ctrl-c-under-script.mjs
+// Usage: node scripts/exploration/pty-ctrl-c-under-script.mjs (CI runs it on Ubuntu; it exits 1 unless all four hold)
 // Expected: "isTTY=true", the title sequence seen, "got SIGINT", exit code 130 on both platforms.
 import { spawn } from "node:child_process";
 import { clearTimeout } from "node:timers";
@@ -33,6 +33,9 @@ if (process.argv[2] === "--child") {
   const timer = setTimeout(() => { console.log("TIMEOUT"); p.kill("SIGKILL"); }, 10000);
   p.on("exit", code => {
     clearTimeout(timer);
-    console.log(JSON.stringify({ platform: process.platform, out, titleSeen: out.includes("\x1b]0;probe title\x07"), code }));
+    const titleSeen = out.includes("\x1b]0;probe title\x07");
+    console.log(JSON.stringify({ platform: process.platform, out, titleSeen, code }));
+    // Fails unless every expectation holds, so CI's step settles PLAT-003 on the Ubuntu runner.
+    if (!(out.includes("isTTY=true") && titleSeen && out.includes("got SIGINT") && code === 130)) process.exitCode = 1;
   });
 }

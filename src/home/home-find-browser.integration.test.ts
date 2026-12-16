@@ -199,3 +199,33 @@ it("keeps the progress line in view while the page scrolls, leaves it once readi
     } finally { await page.close(); }
   }
 }, 60_000);
+
+// Catches a header that doesn't say where the home screen runs from, or says it on a run's pages too.
+it("says beside Exit Kiln where the home screen runs from and when it started, on its list page and exit page, and not on a run's page (AC-WHERE-01)", async () => {
+  // Started yesterday at 10:15 AM, so the time carries its day as every other time on the page does.
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  yesterday.setHours(10, 15, 0, 0);
+  const startedAt = yesterday.toISOString();
+  server = await serveViewFixture({ port: 0, folder: "home", snapshot: runningSnapshot(), home: home({ runsFrom: { path: "/home/sam/code/acme", shown: "~/code/acme", startedAt } }) });
+  const origin = new URL(server.address).origin;
+  const page = await chrome.open(`${origin}/home`, { width: 1280, height: 900 });
+  try {
+    await page.waitFor(`!!document.querySelector("[data-runs-from]")`, 15_000);
+    const said = await page.evaluate<string>(`document.querySelector("[data-runs-from]").innerText.replace(/\\s+/g, " ").trim()`);
+    expect(said).toBe("Running from ~/code/acme · started Yesterday 10:15 AM");
+    // It sits in the header, just before Exit Kiln.
+    expect(await page.evaluate<boolean>(`document.querySelector("header [data-runs-from]").nextElementSibling === document.querySelector("header [data-exit-kiln]")`)).toBe(true);
+    await page.click("[data-exit-kiln]");
+    await page.waitFor(`location.pathname === "/home/exit"`, 15_000);
+    expect(await page.evaluate<string>(`document.querySelector("header [data-runs-from]").innerText.replace(/\\s+/g, " ").trim()`)).toBe(said);
+  } finally { await page.close(); }
+  // A run's own page shows nothing of where the home screen runs from.
+  await server.close();
+  server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: runningSnapshot() });
+  const run = await chrome.open(server.address, { width: 1280, height: 900 });
+  try {
+    await run.waitFor(`!!document.querySelector("header [data-exit-kiln]")`, 15_000);
+    expect(await run.evaluate<boolean>(`!!document.querySelector("[data-runs-from]")`)).toBe(false);
+  } finally { await run.close(); }
+}, 60_000);

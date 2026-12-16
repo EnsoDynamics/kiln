@@ -385,7 +385,7 @@
   </section>
 {/snippet}
 
-<TopBar {connected} {lastEventAt} {now} home="/home" {router} counts={list?.counts} countsHref="/home" exitHref={HOME_EXIT_PATH} exited={exited ? exitedLabel(exited) : undefined} />
+<TopBar {connected} {lastEventAt} {now} home="/home" {router} counts={list?.counts} countsHref="/home" exitHref={HOME_EXIT_PATH} exited={exited ? exitedLabel(exited) : undefined} runsFrom={movingTo ? undefined : list?.runsFrom} />
 {#if exited}
   <Exited exit={exited} {now} />
 {:else if movingTo}

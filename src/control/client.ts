@@ -81,6 +81,9 @@ async function inventory(env: NodeJS.ProcessEnv): Promise<Result> {
   const started = new Date().toISOString(); const deadline = Date.now() + 15000;
   const saved = enumerateWork(env, Math.min(deadline, Date.now() + 5000)); const runs: Result[] = []; const errors = [...saved.errors]; let index = 0;
   const counts = { live_controllers: 0, working: 0, waiting: 0, needs_you: 0, paused: 0, stopped_unfinished: 0, unknown: saved.errors.length };
+  // The running home screens are asked alongside the runs, within the same deadline (Kiln Home Find Your Work AC-WHERE-03).
+  const { homeScreens } = await import("../home/home-screens.js");
+  const homes = homeScreens(env, deadline);
   await Promise.all(Array.from({ length: Math.min(4, saved.work.length) }, async () => {
     while (index < saved.work.length) {
       const work = saved.work[index++]!;
@@ -118,8 +121,11 @@ async function inventory(env: NodeJS.ProcessEnv): Promise<Result> {
       }
     }
   }));
+  // A home screen that doesn't answer, or whose token can't be read, makes the inventory incomplete as a run that doesn't answer does; `counts` counts saved runs only.
+  const { rows, errors: homeErrors } = await homes;
+  errors.push(...homeErrors);
   if (errors.length) errors.unshift(errorFact("inventory_incomplete", "Some saved work or controller facts are unavailable; counts are incomplete."));
-  return result({ collection_started_at: started, inventory_complete: !errors.length, counts, runs: runs.sort((a, b) => a.prd_path!.localeCompare(b.prd_path!)) }, errors);
+  return result({ collection_started_at: started, inventory_complete: !errors.length, counts, runs: runs.sort((a, b) => a.prd_path!.localeCompare(b.prd_path!)), home_screens: rows }, errors);
 }
 const INCOMPATIBLE_LOOPS = "This controller does not support the new audit loop limits. Restart it with updated Kiln.";
 
@@ -191,7 +197,10 @@ export async function runInspectionCommand(args: string[], context: CommandConte
 
     if (name === "status" && !parsed.positionals.length) {
       if (flags.detail) throw new ControlFailure("invalid_input", "--detail full requires a PRD path.", 2);
-      return write(await inventory(context.env));
+      const answer = await inventory(context.env);
+      // Text mode leads with the home screens, as the targeted status leads with its own lines (AC-WHERE-03).
+      const { homeScreensLead } = await import("../home/home-screens.js");
+      return write(answer, homeScreensLead(answer.home_screens as Parameters<typeof homeScreensLead>[0], new Date()));
     }
     if (flags.detail && flags.detail !== "full") throw new ControlFailure("invalid_input", "--detail accepts full only.", 2);
     const max = String(flags["max-lines"] ?? "50");

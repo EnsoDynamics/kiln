@@ -162,6 +162,7 @@ A script sees what a person sees, and the guides describe the screen as built.
   - Superseded in part by: AC-CLI-01 in `docs/changes/kiln-home-find-your-work/kiln-home-find-your-work-prd.md` (source material gives no track; the rest remains).
 - [ ] **AC-GUIDE-01 — The guides describe the line as built.** The README, `docs/kiln-command-line-and-bot-control.md` and the changelog's Unreleased entry describe the line as built: its next step, the track by its stage names, what opens with More, and the pull request link on Finished lines. None still describes it as it was, such as its five steps or sentence.
   - Replaces in part: AC-GUIDE-01 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md` (the guide describes the next step and the track in place of the five steps; the rest remains).
+  - Superseded in part by: AC-GUIDE-01 in `docs/changes/kiln-home-find-your-work/kiln-home-find-your-work-prd.md` (the guides describe the facts on the line, More as opening a long summary only, and the one-row Finished line; the rest remains).
 
 ## Design to Build
 

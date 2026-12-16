@@ -255,6 +255,40 @@ function activityName(record: PrdRecord, key: string): string {
 /** A Pause now hold, read as the run's own header reads it: a takeover hold of any kind except delivery recovery (technical design, "Placing"). */
 const pauseNowHold = (record: PrdRecord | undefined) => record?.liveControl?.takeover && record.liveControl.takeover.kind !== "delivery_recovery" ? record.liveControl.takeover : undefined;
 
+/**
+ * The path in a line's id: the source folder a started run began from, else the folder the line reads. A run started from source
+ * material keeps the id its line had before its PRD folder existed, and a Ctrl+C press names a run by the same id (Kiln Home Find Your
+ * Work, technical design "Ctrl+C").
+ *
+ *   linePath({ startedAt: "…", origin: { path: "source-material/returns" }, prdDirectory: "docs/prds/returns" }, "docs/prds/returns")
+ *   // "source-material/returns"
+ */
+export function linePath(record: PrdRecord | undefined, directory: string): string {
+  return (record?.startedAt !== undefined ? record.origin?.path : undefined) ?? directory;
+}
+
+/**
+ * What one run is doing, read from its record and its probe answer (Kiln Home Find Your Work, technical design "Ctrl+C"): the
+ * scan's placing and a Ctrl+C press both read a run this way, so the run a press names is the one the scan puts under Working now.
+ * `ownLine`: the run has a line of its own, so Exit Kiln and Ctrl+C can name it; a record never started from source material has
+ * none, and neither has a run with no record. `working`: the status line says so, or, from an older Kiln with no status line, its
+ * feature state is implementing or waiting for usage. A run that doesn't answer can't be read.
+ *
+ *   runActivity(record, { state: "working", feature: "implementing", line: { working: true, doing: { text: "Implementing phase 3" }, … } })
+ *   // { ownLine: true, state: "working", doing: { kind: "working", words: "Implementing phase 3" } }
+ */
+export function runActivity(record: PrdRecord | undefined, probe: RunProbe | undefined): { ownLine: boolean; state: "working" | "unreadable" | "neither"; doing?: NonNullable<HomeItem["state"]> } {
+  const ownLine = !!record && (!!record.prdDirectory || record.startedAt !== undefined);
+  if (probe?.state === "unreadable") return { ownLine, state: "unreadable" };
+  const live = probe && probe.state !== "not_running" ? probe : undefined;
+  const working = live ? live.line ? live.line.working : live.feature === "implementing" || live.feature === "waiting" : false;
+  if (!working) return { ownLine, state: "neither" };
+  const limit = live?.line?.limit;
+  const since = live?.line?.doing?.since;
+  return { ownLine, state: "working", doing: limit ? { kind: "usage_limit", words: `Waiting for ${limitSentence(limit.label)}`, ...(since ? { since } : {}), ...(limit.resets_at ? { resetsAt: limit.resets_at } : {}) }
+    : { kind: "working", words: live?.line?.doing?.text ?? "Working", ...(since ? { since } : {}) } };
+}
+
 /** Scans one repository (technical design, "One scan function per repository"). */
 export async function scanRepository(input: ScanInput): Promise<RepositoryScan> {
   const { git, works } = input;
@@ -734,7 +768,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     const notCommitted = anywhere ? new Set((await roundsNotCommitted(git, cwd, directory)).map(one => one.file)) : new Set<string>();
     const present = (file: string) => names.includes(file) || notCommitted.has(file);
     const inProgress = partWayFiles(folder).some(([file]) => present(file));
-    const path = running?.origin?.path ?? begun?.origin?.path ?? directory;
+    const path = linePath(record, directory);
     // The round part-way through whose work isn't committed: `kiln run` refuses the start until it finishes or stops (AC-BEGIN-04).
     const heldRound = begun ? new Set<string>() : notCommitted;
 
@@ -1287,10 +1321,10 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     const startingHere = input.probe?.state === "unreadable" && !!input.work && !!starting?.(input.work);
     const probe = startingHere ? { state: "not_running" as const } : input.probe;
     const live = probe && probe.state !== "not_running" && probe.state !== "unreadable" ? probe : undefined;
-    const unreadable = probe?.state === "unreadable";
+    const activity = runActivity(record, probe);
+    const unreadable = activity.state === "unreadable";
     const feature = live?.feature;
-    // A run without the status `line`, from an older Kiln, is placed from the feature state its status answer gives.
-    const working = live ? live.line ? live.line.working : feature === "implementing" || feature === "waiting" : false;
+    const working = activity.state === "working";
     const hold = pauseNowHold(record);
     const paused = live ? live.line ? live.line.paused : feature === "paused" : !!hold?.releasedAt;
     // A stop saved by a run that isn't running, from before its branch was merged into the shared branch, is settled by that merge; a plan push comes after the merge, so its stop still counts (AC-GROUP-01).
@@ -1311,12 +1345,8 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     const place: PlaceFacts = { unreadable, everyPhaseBuilt: input.everyPhaseBuilt, merged: !input.noShared && input.merged, working, stoppedAtNeedsYou, reviewReady, onlyMergeLeft, folderMissing, roundPartWay: input.roundPartWay, setAside: !!asideAt && !workedSince };
     let state: HomeItem["state"];
     if (unreadable) state = { kind: "unreadable", words: "Kiln can't read its state", ...(probe?.address ? { address: probe.address } : {}) };
-    else if (working) {
-      const limit = live?.line?.limit;
-      const since = live?.line?.doing?.since;
-      state = limit ? { kind: "usage_limit", words: `Waiting for ${limitSentence(limit.label)}`, ...(since ? { since } : {}), ...(limit.resets_at ? { resetsAt: limit.resets_at } : {}) }
-        : { kind: "working", words: live?.line?.doing?.text ?? "Working", ...(since ? { since } : {}) };
-    } else if (paused) state = { kind: "paused", words: hold?.releasedAt ? `Paused in ${record ? activityName(record, hold.target.activityKey).replace(/^Phase /, "phase ") : "the activity"}` : "Paused" };
+    else if (activity.state === "working") state = activity.doing;
+    else if (paused) state = { kind: "paused", words: hold?.releasedAt ? `Paused in ${record ? activityName(record, hold.target.activityKey).replace(/^Phase /, "phase ") : "the activity"}` : "Paused" };
     else if (live && feature === "not_started") state = { kind: "not_started", words: "Open, not started" };
     // A run that finished its current step and holds until the waiting home exits (technical design, "What a line says", A held line).
     else if (live?.line?.held) state = { kind: "held", words: "Step finished · ends when the home screen exits" };

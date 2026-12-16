@@ -93,6 +93,10 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
+      # Whether script on this runner gives a program a terminal, turns a typed Ctrl+C into its interrupt and passes its exit
+      # code on, as the home screen's terminal tests need (Kiln Home Find Your Work, technical assumption PLAT-003).
+      - name: Check that script passes a typed Ctrl+C on as an interrupt
+        run: node scripts/exploration/pty-ctrl-c-under-script.mjs
       # Everything in npm run verify except the integration suite, which the shard jobs below run.
       - run: npm run verify:development
       - id: pack

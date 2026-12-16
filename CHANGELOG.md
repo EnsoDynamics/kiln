@@ -14,11 +14,40 @@ section to the new version.
 
 ### Highlights
 
+- Home is easier to find work on: type to search the whole list, and the lines you changed
+  most recently sit near the top with a button to carry on.
+- A stray Ctrl+C in the home screen's terminal no longer stops work in progress: it lists what a
+  second Ctrl+C would interrupt, and the terminal tab and `kiln status` say where each home
+  screen runs.
 - Merge with the agent finishes sooner, and no longer leaves a passing pull request unmerged
   because its CI took longer than 30 minutes.
 
+### Added
+
+- A search field on the home screen narrows the whole list as you type, Finished and Set aside
+  included, by title, branch, documents folder or, in a folder of repositories, repository.
+- **Recently changed**, under Needs you, lists again the three lines you changed last under Idle,
+  Ready to start and Not ready yet, each with its next step and its own button.
+- One progress line at the top of the home screen says how far Kiln has got reading the
+  repositories, checking next steps and reading the requirements plan, and stays in view until
+  it has finished.
+- The home screen names its terminal tab, as in `Kiln · acme · 2 working`, and its page's header
+  says which folder it runs from and since when.
+- `kiln status` with no PRD named lists every home screen you have running, with the runs a
+  Ctrl+C there would interrupt, under `home_screens` in `--json`.
+
 ### Changed
 
+- Ctrl+C in the home screen's terminal on macOS and Linux asks first while a run it started is
+  working: the first press lists the runs and stops nothing, and a second within 10 seconds stops
+  them. Closing the terminal, and Ctrl+C with nothing working, still stop at once.
+- Every unfinished line on the home screen shows its branch, documents folder and last change
+  without **More**, a change in the last day stands out, and **More** shows only where the
+  summary is cut.
+- A Finished line is one row with its pull request link, and source material no longer carries an
+  empty track; `kiln home list` gives its `track` as `null`.
+- The paragraph under the home screen's heading is gone, and repositories with nothing in them
+  are counted in one line, with **Show** to name them.
 - Merge with Claude Code, Codex or Cursor pushes the base branch merge straight away and runs
   the local tests while the pull request's checks run, instead of one after the other. It waits
   for the required checks for as long as they run, and stops only when one fails, when none has
