@@ -1,6 +1,6 @@
 # Design Refinement State — kiln-home-find-your-work
 
-Started: 2026-12-16   Current pass: 3   Status: In progress
+Started: 2026-12-16   Current pass: 4   Status: In progress
 Branch: feature/kiln-home-find-your-work
 Existing code posture: Preserve (source: TD)
 PRD words: at start 4119 · growth baseline 4119, blob 5b1431f0b6980eba5eecac591bbdcd81aa881a73 (reset by each growth check, and by a feedback amendment applied on a resume)
@@ -19,6 +19,7 @@ Last updated: 2026-12-16 01:21 UTC
 |---|---|---|---|---|---|---|---|
 | 1 | 5 (4 discovery + 1 conflict check; 2 repeats) + 3 carried from TD Open Questions | 8 | 3 | 3 | 2 | 0 | 0 |
 | 2 | 3 (3 repeats) + 3 carried (Q5, Q8, Q9) | 6 | 5 | 0 | 1 | 0 | 0 |
+| 3 | 2 (1 repeat) + 1 carried (Q11) | 3 | 1 | 0 | 2 | 0 | 0 |
 
 ## Questions
 | ID | Pass | Question (one line) | Type | Impact | Conf. start → now | Status | Landed in |
@@ -33,8 +34,12 @@ Last updated: 2026-12-16 01:21 UTC
 | Q8 | 1 | Pressing the Finished/Set aside fold while a search forces it open flips the remembered state unseen (mockup line 530) — what does a press do? | Technical | LOW | 70 → 92 | Resolved | TD §Design Decisions, search paragraph, §Verification; home-screen mockup |
 | Q9 | 1 | (Conformance) AC-WHERE-02 says the title goes on any exit, but the TD leaves it on an uncaught error, which the process does see — put it back there too (without a double pop) or narrow? | Technical | LOW | ? → 90 | Resolved | TD §Where Kiln Is Running; PRD AC-WHERE-02 |
 | Q10 | 2 | Read again / quiet retry after billing approval set plan.status reading without changing methods, so no line says Checking and the progress line never shows — AC-READING-03 leaves the page silent through a paid plan read; add a plan-reading row? | Technical | MEDIUM | 70 → 90 | Resolved | PRD AC-READING-01/02; TD §The List Page, §Verification; home-screen mockup #plan-reading |
-| Q11 | 2 | Which fields does search match on a line that doesn't show them (Finished line's shared branch; repository in a one-repository home)? | Technical | LOW | 70 → 88 | Deferred | — |
+| Q11 | 2 | Which fields does search match on a line that doesn't show them (Finished line's shared branch; repository in a one-repository home)? | Technical | LOW | 70 → 93 | Resolved | PRD AC-SEARCH-01/03; TD Search; home-screen mockup |
 | Q12 | 2 | A home that doesn't answer in `kiln status --json`: which error code, counts.unknown, ok/exit 4? | Technical | LOW | 75 → 90 | Resolved | TD §Where Kiln Is Running, §Interfaces, §Verification |
+| Q13 | 3 | Under reduced motion, what does the plan row's indeterminate bar draw (mockup leaves a fixed 30% segment that reads as progress)? | Technical | LOW | 75 → 88 | Deferred | — |
+| Q14 | 3 | Ctrl+C's probe path and exit.stops can name different runs (no-record runs; Needs-you-before-working ordering), and the second-press "exactly the runs" rule compares across them — how do they line up? | Technical | LOW | 70 → 85 | Deferred | — |
+| Q15 | 3 | (Conformance) How do the terminal tests hold a press's rescan past 3 s, and make it fail, against a real home? | Technical | LOW | ? → ? | Pending | — |
+| Q16 | 3 | (Conformance) What does a failed press rescan leave on the page and the title (existing scan-failure handling)? | Technical | LOW | ? → ? | Pending | — |
 
 ## Question notes
 
@@ -70,7 +75,13 @@ Pass 2 (90%, build choice): leave as is. No process-level crash handler exists (
 Pass 2 (90%, technical, makes AC-READING-01/02 precise): Read again (readPlans({force}) home.ts:606, from :763) sets plan.status reading with methods unchanged and scope.scanning empty (only first scans, :173) → progress line never shows. Quiet retry sets reading only via reading(route) once a read launches (:607, comment :594). Owner: brief:22 "the spinner kind of goes away"; brief:135 "tell at any moment whether the page is still reading"; brief:59 folds the Reading lines into the progress line. PRD: AC-READING-01 opening adds "or the requirements plan is being read"; new last row "Every repository is read, no line says Checking next step…, and the requirements plan is being read | That Kiln is reading the requirements plan, with no count, and a bar that moves without filling"; AC-READING-02 leave rule adds "and the requirements plan is not being read". TD §The List Page row: nothing scanning, no checking, list.plan.status reading → "Reading the requirements plan", no count, indeterminate bar; paragraph: route text (data-plan-fallback, AC-MODEL-06/AC-ROUTE-04) stays its own line. Mockup: optional #plan-reading state.
 
 ### Q11
-Pass 2 (88%): repository matched only when the page lists more than one repository's lines (folder home, none chosen) — one-repo home shows no repository on lines (Home.svelte:227, FinishedLine.svelte:37 {#if folder}); AC-SEARCH-03 already drops it once chosen. Finished line: keep matching its shared branch (landing words "Merged into develop…" show it, view/src/lib/home.ts:93-102, FinishedLine.svelte:38) and `where` (AC-SEARCH-01 searches every group's documents folder). Kind not matched (PRD Out of Scope :183). PRD clarifications: AC-SEARCH-01 "its repository when the page lists more than one repository"; AC-SEARCH-03 "chosen or only repository". Mockup :496 matcher `[l.title, (st.single || st.repo) ? '' : l.repo, l.path || '', l.branch || '']`; :553 hint without "repositories" when st.single. Next pass: confirm, then fold.
+Pass 2 (88%): repository matched only when the page lists more than one repository's lines (folder home, none chosen) — one-repo home shows no repository on lines (Home.svelte:227, FinishedLine.svelte:37 {#if folder}); AC-SEARCH-03 already drops it once chosen. Finished line: keep matching its shared branch (landing words "Merged into develop…" show it, view/src/lib/home.ts:93-102, FinishedLine.svelte:38) and `where` (AC-SEARCH-01 searches every group's documents folder). Kind not matched (PRD Out of Scope :183). PRD clarifications: AC-SEARCH-01 "its repository when the page lists more than one repository"; AC-SEARCH-03 "chosen or only repository". Mockup :496 matcher `[l.title, (st.single || st.repo) ? '' : l.repo, l.path || '', l.branch || '']`; :553 hint without "repositories" when st.single. Pass 3 (93%): confirmed; repository condition tied to scope (folder home with scope.repositories.length > 1, none chosen), not to lines listed (changes as repos are read). Kind/summary/next step/track never matched (AC-SEARCH-01 lists four fields; the :183 Out of Scope pointer was wrong). Placeholder and no-match words name repositories only where matched. Folding.
+
+### Q13
+Pass 3 (88%): AC-READING-04 stops only "the progress line's mark" (spinner); the mockup's fixed 30% segment is a side effect of inline width:30%. Proposed: under reduced motion nothing on the progress line moves — mark still, fill changes width without its 0.3 s slide, plan row's track empty with no segment; words + polite announcement say the plan is being read. PRD AC-READING-04 last sentence → "Neither it, the progress line's mark nor the bar moves for a person who has asked for reduced motion; on the plan's row the bar stays empty." TD progress-line paragraph + §Verification real page (plan row with reduced motion: no animation, no segment, no fill transition). Mockup line 19: `@media (prefers-reduced-motion: reduce){.spin,.indet{animation:none}.indet{visibility:hidden}.fill{transition:none}}`, class fill on the bar's inner div. Evidence: Home.svelte:446 and AccountsCard.svelte:75 `.spin{animation:none}`; theme.css:55 busy button slows instead; src/test-support/headless-chrome.ts:57,157 reducedMotion option; home-exit-page-browser.integration.test.ts:62-67. Outside practice varies (slow fade, 10 s loop); Kiln's convention is stopping motion. Next pass: confirm, then fold.
+
+### Q14
+Pass 3 (85%): AC-STOP-01 governs: name exactly what homeExit would for the same answers. (a) confirmed: a no-record child has no SavedWork, findWork returns nothing (home.ts:933), can't be probed, `starting` requires a record (scan.ts:1295); it isn't working (Start not pressed) → take the alternative: drop "no saved record yet" from the probe path (not named), matching Exit Kiln. (b) Needs-you-before-working: working + waiting-for-review not reachable in practice (run-line.ts:32; run-words.ts:55-57,82) but guard cheaply: a run waiting for a review is not named. NEW defect: TD must say which signal is "working" — the scan's own rule (scan.ts:1301: status line's `working`, or for a run without one implementing / waiting for usage), not the probe's `runStateOf` state (client.ts:349), which calls merging/pushing (feature state complete) and setting up after Start `waiting_for_you` and a run held for exit `working`. One shared function decides working/unreadable from a probe for both the scan's placing and the press. Record named runs by line id; second press compared by line id. Verification: unit test of the shared function (merging → named; held for exit → not; waiting for review reporting working → not); a press with a just-spawned no-record run (not named, stops at once). Design Decisions "How long a press waits" reason: "…each run's answer, read by the scan's own rule". Next pass: confirm, then fold.
 
 ## Exploration scripts
 | Script | Question | Finding |
@@ -80,12 +91,14 @@ Pass 2 (88%): repository matched only when the page lists more than one reposito
 
 ## Conflict check
 Pass 1: 2026-12-16 · 16 existing Replaces lines verified · 8 earlier criteria changed without a pointer → Replaces lines to write (FINISHED-01→Next Step READ-01; STOP-01→v1 KEEP-01/KEEP-02 and Usage Limit Recovery AUTO-03; RECENT-01→Status&Nav GROUP-01 and Req Stages HOME-13; SEARCH-02→GROUP-01/DONE-01/ASIDE-01; READING-03→Req Stages PLAN-04; WHERE-01→v1 LOOK-05; TRACK-01 PATH-01 line + PATH-08; RECENT-03→Unrecognized Source Folders FIX-01) · 8 Replaces lines written · 1 raised as a question (Q4)
-Changed after pass 1: AC-FINISHED-01, AC-WHERE-02, AC-READING-01, AC-READING-02, AC-WHERE-03
+Changed after pass 1: AC-FINISHED-01, AC-WHERE-02, AC-READING-01, AC-READING-02, AC-WHERE-03, AC-SEARCH-01, AC-SEARCH-03
 
 ## Register re-sort
 Pass 1: 2026-12-16 · 1 open entry (PLAT-001, already in Technical Assumptions with its blocker named) · 0 moved to design · 0 written up · 0 settled by lookup · 0 moved to technical · 0 raised as Technical questions · 0 stay business (none open, so no second-reader check)
 
 ## Noticed, out of scope
+- A home takes its lock before its server listens (home.ts:380 vs :782), so `kiln status` in that start-up window lists it as not answering, exit 4 — as `kiln home list` already does.
+- After a press, the regular 5-second rescan can replace the press's queued probe with a newer one; the question and later list can disagree and the second press asks again. Fails safe.
 - The exit page's exit.stops leaves out a live run with no saved record yet (just started), so Exit Kiln (and a Ctrl+C whose rescan lands in time) can end it without naming it. Existing behaviour of the exit page.
 - Kiln Home Next Step's assumptions register still lists PHASE-002 as open, though it stood as decided in review 0b115045 (another PRD's register).
 - A deferred check whose read throws is never cached (src commit-reads.ts:12-18), so its line stays "Checking next step…" forever; with the new progress line the page would say it is still reading. Existing behaviour.
@@ -97,4 +110,4 @@ Pass 1: 2026-12-16 · 1 open entry (PLAT-001, already in Technical Assumptions w
 | No Windows machine available (owner's ruling 2026-10-25: Kiln validated on macOS only) | Q3 / PLAT-001 | A Windows machine |
 
 ## Next action
-Pass 2 committed. Pass 3: discovery (with the state file) and Q11 (deferred, notes) first.
+Pass 3 committed. Pass 4: discovery; Q13, Q14 (deferred, notes), Q15, Q16 first.

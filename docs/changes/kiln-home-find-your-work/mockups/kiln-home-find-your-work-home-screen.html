@@ -496,7 +496,9 @@ class Component extends DCLogic {
     const found = all.filter((l) => repos.indexOf(l.repo) < reposRead);
 
     const q = st.query.trim().toLowerCase();
-    const hit = (l) => !q || [l.title, l.repo, l.path || '', l.branch || ''].join(' ').toLowerCase().indexOf(q) >= 0;
+    // The repository is matched only in a folder of more than one repository with none chosen in the filters.
+    const repoMatched = repos.length > 1 && !st.repo;
+    const hit = (l) => !q || [l.title, repoMatched ? l.repo : '', l.path || '', l.branch || ''].join(' ').toLowerCase().indexOf(q) >= 0;
     const inRepo = (l) => !st.repo || l.repo === st.repo;
     const open = found.filter((l) => !st.aside[l.id]);
     const shown = open.filter((l) => hit(l) && inRepo(l));
@@ -547,13 +549,13 @@ class Component extends DCLogic {
     const toastLine = all.find((l) => l.id === st.toast);
     return {
       loading: loading,
-      searchHint: st.single ? 'Search by name, branch or folder' : 'Search by name, repository, branch or folder',
+      searchHint: repoMatched ? 'Search by name, repository, branch or folder' : 'Search by name, branch or folder',
       headerCounts: (() => { const n = found.filter((l) => l.g === 'needs').length, w = found.filter((l) => l.g === 'working').length; const parts = (n ? [n + ' need' + (n === 1 ? 's' : '') + ' you'] : []).concat(w ? [w + ' working'] : []); return parts.length ? parts.join(' \u00b7 ') : 'Nothing needs you or is working'; })(),
       folder: !st.single, single: st.single, runsFrom: st.single ? '~/code/acme/storefront' : '~/code/acme',
       loadingWords: planOnly ? 'Reading the requirements plan' : reading ? (st.single ? 'Reading the repository' : 'Reading repositories') : 'Working out next steps',
       loadingCount: planOnly ? '' : reading ? (st.single ? '' : reposRead + ' of ' + repos.length) : worked + ' of ' + checks.length + ' lines',
       loadingNote: planOnly ? '' : reading ? (st.single ? '' : 'now ' + repos[reposRead]) : (st.single ? 'The repository is read' : 'Every repository is read'),
-      noMatchWords: st.repo ? 'Kiln searched the names, branches and folders of everything it found in ' + st.repo + ', including Finished and Set aside.' : 'Kiln searched the names, repositories, branches and folders of everything it found, including Finished and Set aside.',
+      noMatchWords: st.repo ? 'Kiln searched the names, branches and folders of everything it found in ' + st.repo + ', including Finished and Set aside.' : repoMatched ? 'Kiln searched the names, repositories, branches and folders of everything it found, including Finished and Set aside.' : 'Kiln searched the names, branches and folders of everything it found, including Finished and Set aside.',
       loadingBar: planOnly ? 'indet' : '',
       loadingPct: planOnly ? '30%' : Math.round(((reposRead + (reading ? 0 : worked)) / (repos.length + checks.length)) * 100) + '%',
       replay: () => this.play(),

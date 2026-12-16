@@ -63,10 +63,10 @@ A person can tell at any moment whether the list is complete. One line at the to
 
 Someone who knows any part of what they are looking for gets to it without scrolling.
 
-- [ ] **AC-SEARCH-01 — Typing narrows the whole list at once.** Whenever anything is listed, or Kiln is still reading, a search field sits under the heading, in one repository and in a folder of repositories. As each letter is typed, the list shows only the lines whose title, repository, branch or documents folder contains the typed text, ignoring upper and lower case. Every group is searched, Finished and Set aside included. With a repository chosen in the row of filters, only that repository's lines are searched. Lines Kiln reads after the text was typed are narrowed the same way.
+- [ ] **AC-SEARCH-01 — Typing narrows the whole list at once.** Whenever anything is listed, or Kiln is still reading, a search field sits under the heading, in one repository and in a folder of repositories. As each letter is typed, the list shows only the lines whose title, branch or documents folder contains the typed text, or, in a folder of more than one repository with none chosen in the row of filters, whose repository does, ignoring upper and lower case. Every group is searched, Finished and Set aside included. With a repository chosen in the row of filters, only that repository's lines are searched. Lines Kiln reads after the text was typed are narrowed the same way.
 - [ ] **AC-SEARCH-02 — The page says how many lines match.** While text is typed and something matches, one line under the filters gives the number of matching lines and the typed text, names the repository when one is chosen, and offers **Clear search**. A group with no match is not shown, and each group's heading counts only its matches; the repository filters and their counts stay as they are. Finished and Set aside open to show their matches, and go back to how the person left them when the search is cleared.
   - Replaces in part: AC-GROUP-01, AC-DONE-01 and AC-ASIDE-01 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md` (while text is typed and something matches, each group's heading counts only its matches, a group with no match is not shown, and Finished and Set aside open to show their matches; the rest remains).
-- [ ] **AC-SEARCH-03 — A search nothing matches says what to do.** In place of the list, the page says nothing matches the typed text, says what was searched (the names, repositories, branches and folders of everything Kiln found, Finished and Set aside included, or of everything in the chosen repository), and offers **Clear search**.
+- [ ] **AC-SEARCH-03 — A search nothing matches says what to do.** In place of the list, the page says nothing matches the typed text, says what was searched (the names, branches and folders of everything Kiln found, Finished and Set aside included, with their repositories in a folder of more than one repository, or of everything in the chosen repository), and offers **Clear search**.
 
 ### Put the work changed most recently on top
 
@@ -181,7 +181,7 @@ The mockup departs from the approved prototype in five places:
 - A Set aside line is today's whole line, not the prototype's one-line row, and a Finished line's row adds its pull request link.
 - Source material ready to start names the plan's first stage, `prd-writing-standards`, as today.
 - A folder Kiln can't start from keeps today's summary, shown where source material now shows its kind, and today's sentence, and has no Why is this here? button, as today.
-- Search covers the title, repository, branch and documents folder, and not a line's kind.
+- Search covers the title, branch and documents folder, and the repository only in a folder of more than one repository with none chosen, and not a line's kind.
 
 The terminal mockup is new; no prototype drew the terminal. Where it names something Kiln already has words for (working, Ctrl+C, the repository's or folder's name, a run's line, a time), it uses Kiln's words. The rest of its wording is an example.
 
