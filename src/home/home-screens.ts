@@ -4,13 +4,13 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { errorFact, type ControlError } from "../control/result.js";
 import { liveInstance } from "../state/instance-lock.js";
 import { stateRoot } from "../state/state-files.js";
 import { TOKEN_HEADER } from "../server/local-server.js";
 import { moment, processPlace } from "./hand-over.js";
-import { shownPath, type HomeList } from "./home.js";
+import { shownPath } from "./home.js";
 
 /** One running home screen in `kiln status`'s result (technical design "Interfaces"): `null` is unknown, never empty. */
 export interface HomeScreenRow {
@@ -67,16 +67,59 @@ async function homeScreen(directory: string, pid: number, port: number, env: Nod
   } catch (error) {
     return unreachable((error as Error).name === "TimeoutError" ? "it gave no answer in time." : "its answer couldn't be read.");
   }
-  let body: Partial<HomeList> & { reason?: unknown };
-  try { body = await response.json() as typeof body; } catch { return unreachable("its answer couldn't be read."); }
+  const unreadableAnswer = "its answer couldn't be read.";
+  let body: unknown;
+  try { body = await response.json(); } catch { return unreachable(unreadableAnswer); }
   // The home's own reason, such as handing over to a newer Kiln.
-  if (!response.ok) return unreachable(typeof body.reason === "string" ? body.reason : `it refused the request (${response.status}).`);
-  if (!body.scope || !body.exit) return unreachable("its answer couldn't be read.");
-  const interrupts = body.exit.stops.map(stop => ({ title: stop.title, doing: stop.doing?.text ?? null, since: stop.doing?.since ?? null, unreadable: !!stop.unreadable }));
-  if (body.runsFrom) return { row: { name: body.scope.name, path: body.runsFrom.path, address, pid, started_at: body.runsFrom.startedAt, interrupts, unknown_reason: null } };
+  if (!response.ok) return unreachable(isObject(body) && typeof body.reason === "string" ? body.reason : `it refused the request (${response.status}).`);
+  if (!isObject(body) || !isObject(body.scope) || typeof body.scope.name !== "string") return unreachable(unreadableAnswer);
+  const name = body.scope.name;
+  const interrupts = body.exit === undefined ? null : readInterrupts(body.exit);
+  if (body.exit !== undefined && interrupts === null) return unreachable(unreadableAnswer);
+  if (body.runsFrom !== undefined) {
+    const { runsFrom } = body;
+    if (!isObject(runsFrom) || typeof runsFrom.path !== "string" || !isAbsolute(runsFrom.path) || !isTimestamp(runsFrom.startedAt) || interrupts === null) {
+      return unreachable(unreadableAnswer);
+    }
+    return { row: { name, path: runsFrom.path, address, pid, started_at: runsFrom.startedAt, interrupts, unknown_reason: null } };
+  }
   // A home from before it said where it runs from: its process's start time where the computer says, and the path unknown.
   const started = (await processPlace(pid, env).catch(() => ({ startedAt: undefined }))).startedAt;
-  return { row: { name: body.scope.name, path: null, address, pid, started_at: started ? started.toISOString() : null, interrupts, unknown_reason: "It runs a Kiln from before home screens said where they run from." } };
+  const unknownReason = interrupts === null
+    ? "It runs a Kiln from before home screens reported their location and interrupt list."
+    : "It runs a Kiln from before home screens said where they run from.";
+  return { row: { name, path: null, address, pid, started_at: started?.toISOString() ?? null, interrupts, unknown_reason: unknownReason } };
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isTimestamp(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const utc = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,3}))?(?:Z|\+00:00)$/.exec(value);
+  if (!utc) return false;
+  const time = Date.parse(value);
+  // Date.parse can normalize an impossible day of the month.
+  return Number.isFinite(time) && new Date(time).toISOString() === `${utc[1]}.${(utc[2] ?? "").padEnd(3, "0")}Z`;
+}
+
+/** Read only the exit facts status shares. Older lists may omit the step or its start time. */
+function readInterrupts(exit: unknown): HomeScreenRow["interrupts"] {
+  if (!isObject(exit) || !Array.isArray(exit.stops)) return null;
+  const interrupts: NonNullable<HomeScreenRow["interrupts"]> = [];
+  for (const stop of exit.stops as unknown[]) {
+    if (!isObject(stop) || typeof stop.title !== "string") return null;
+    const { doing, unreadable } = stop;
+    if (unreadable !== undefined && typeof unreadable !== "boolean") return null;
+    if (doing === undefined) {
+      interrupts.push({ title: stop.title, doing: null, since: null, unreadable: unreadable ?? false });
+    } else {
+      if (!isObject(doing) || typeof doing.text !== "string" || (doing.since !== undefined && !isTimestamp(doing.since))) return null;
+      interrupts.push({ title: stop.title, doing: doing.text, since: doing.since ?? null, unreadable: unreadable ?? false });
+    }
+  }
+  return interrupts;
 }
 
 /**

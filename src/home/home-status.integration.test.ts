@@ -116,10 +116,13 @@ async function setUp() {
    * A stand-in home screen: a lock naming this live test process and a port it serves `handle` on, with a token beside it unless
    * `token` is false, as an older Kiln, a hung home or a home handing over leaves them.
    */
-  const standIn = async (folder: string, handle: (respond: (status: number, body: unknown) => void) => void, token = true) => {
+  const standIn = async (folder: string, handle: (respond: (status: number, body: unknown, type?: "text/plain") => void) => void, token = true) => {
     const directory = join(stateRoot(env()), "home", folder);
     mkdirSync(directory, { recursive: true });
-    const server = createServer((_request, response) => handle((status, body) => { response.writeHead(status, { "Content-Type": "application/json" }); response.end(JSON.stringify(body)); }));
+    const server = createServer((_request, response) => handle((status, body, type) => {
+      response.writeHead(status, { "Content-Type": type ?? "application/json" });
+      response.end(type === "text/plain" ? String(body) : JSON.stringify(body));
+    }));
     servers.push(server);
     await new Promise<void>(done => server.listen(0, "127.0.0.1", done));
     const port = (server.address() as { port: number }).port;
@@ -190,4 +193,73 @@ it("lists a home from before this change with what it can tell, and one that han
   const late = await homeScreens(s.env(), Date.now() - 1);
   for (const address of [older.address, hung.address, leaving.address]) expect(late.rows.find(one => one.address === address)).toMatchObject({ name: null, interrupts: null, unknown_reason: "the inventory ran out of time before asking it." });
   expect(late.errors.map(one => one.code).sort()).toEqual(["inventory_incomplete", "inventory_incomplete", "inventory_incomplete", "state_unavailable"]);
+}, 60_000);
+
+it("keeps the name and process start of a home whose older list has no exit section (AC-WHERE-03)", async () => {
+  const s = await setUp();
+  const older = await s.standIn("before-exit", respond => respond(200, {
+    scope: { kind: "repository", name: "pre-exit-shop", repositories: ["pre-exit-shop"], nothingFound: [] },
+    counts: { needsYou: 0, working: 0 },
+  }));
+  const answer = await s.status();
+  expect([answer.textCode, answer.jsonCode]).toEqual([0, 0]);
+  expect(answer.json).toMatchObject({ ok: true, inventory_complete: true, errors: [] });
+  expect(answer.json.home_screens).toEqual([{
+    ...older, name: "pre-exit-shop", path: null,
+    started_at: process.platform === "win32" ? null : expect.any(String),
+    interrupts: null, unknown_reason: expect.stringContaining("before"),
+  }]);
+  if (process.platform !== "win32") {
+    const processStartedAt = Date.now() - process.uptime() * 1000;
+    expect(Math.abs(Date.parse(answer.json.home_screens[0]!.started_at!) - processStartedAt)).toBeLessThan(2_000);
+  }
+  const [heading, location, interrupt] = answer.text.split("\n");
+  expect(heading).toBe("Home screens: 1");
+  expect(location).toMatch(process.platform === "win32" ? /^ {2}unknown {3}started unknown {3}/ : /^ {2}unknown {3}started (?!unknown)/);
+  expect(location).toContain(`   ${older.address}`);
+  expect(interrupt).toBe("    what it started is unknown");
+  expect(answer.text).toContain("name: pre-exit-shop");
+}, 60_000);
+
+it("reports each unreadable reply without losing the healthy home or its unreadable run in either status format (AC-WHERE-03)", async () => {
+  const s = await setUp();
+  const scope = { kind: "repository", name: "shop" };
+  const runsFrom = { path: process.cwd(), startedAt: "2026-12-16T12:00:00.000Z" };
+  const healthy = await s.standIn("healthy", respond => respond(200, {
+    scope, runsFrom, exit: { stops: [{ id: "returns", title: "Customer returns", unreadable: true }] },
+  }));
+  const invalid = [
+    ["null-body", 200, null],
+    ["non-json", 200, "not a JSON answer", "text/plain"],
+    ["null-refusal", 503, null],
+    ["scope", 200, { scope: { name: 5 }, exit: { stops: [] } }],
+    ["null-exit", 200, { scope, exit: null }],
+    ["stops", 200, { scope, exit: { stops: {} } }],
+    ["null-stop", 200, { scope, exit: { stops: [null] } }],
+    ["title", 200, { scope, exit: { stops: [{ title: {} }] } }],
+    ["doing", 200, { scope, exit: { stops: [{ title: "Returns", doing: { text: 5 } }] } }],
+    ["runs-from", 200, { scope, exit: { stops: [] }, runsFrom: { ...runsFrom, path: null } }],
+    ["date-only", 200, { scope, exit: { stops: [] }, runsFrom: { ...runsFrom, startedAt: "2026-12-16" } }],
+    ["impossible-date", 200, { scope, exit: { stops: [] }, runsFrom: { ...runsFrom, startedAt: "2026-02-30T12:00:00.000Z" } }],
+  ] as const;
+  const broken = await Promise.all(invalid.map(([folder, status, body, type]) =>
+    s.standIn(folder, respond => respond(status, body, type))));
+  const answer = await s.status();
+  expect([answer.textCode, answer.jsonCode]).toEqual([4, 4]);
+  expect(answer.json).toMatchObject({ ok: false, inventory_complete: false, runs: [], counts: { live_controllers: 0, working: 0, unknown: 0 } });
+  expect(answer.json.home_screens).toHaveLength(broken.length + 1);
+  expect(answer.json.home_screens[0]).toEqual({
+    ...healthy, name: scope.name, path: runsFrom.path, started_at: runsFrom.startedAt, unknown_reason: null,
+    interrupts: [{ title: "Customer returns", doing: null, since: null, unreadable: true }],
+  });
+  expect(answer.text).toContain(healthy.address);
+  expect(answer.text).toContain("    unknown   Customer returns   Kiln can't read its state");
+  expect(answer.text).toContain("\ninventory_complete: false\n");
+  expect(answer.json.errors.map(error => error.code)).toEqual(["inventory_incomplete", ...broken.map(() => "controller_unreachable")]);
+  for (const [index, { address, pid }] of broken.entries()) {
+    const reason = invalid[index]![1] === 503 ? "it refused the request (503)." : "its answer couldn't be read.";
+    expect(answer.json.home_screens).toContainEqual({ address, pid, name: null, path: null, started_at: null, interrupts: null, unknown_reason: reason });
+    expect(answer.json.errors).toContainEqual(expect.objectContaining({ code: "controller_unreachable", message: `The home screen at ${address} (process ${pid}) didn't answer: ${reason}` }));
+    expect(answer.text).toContain(`  ${address}   process ${pid}   ${reason}`);
+  }
 }, 60_000);

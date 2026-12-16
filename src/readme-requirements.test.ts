@@ -295,7 +295,7 @@ describe("the guides to the home line as built (Kiln Home Next Step AC-GUIDE-01)
     const text = guides.readme;
     expect(text).toContain("Each unfinished line leads with its next step: the skill the next session runs and the step in plain words");
     expect(text).toContain("a track runs from **Source material** to **Merge**, with **PRD**, **Technical design**, **Review & plan**, **Build** and **Audits** between");
-    expect(text).toContain("a link to the pull request, or the merge or commit, that brought it there");
+    expect(text).toContain("When a link is available, it points to the pull request, merge or commit that brought it there");
   });
 
   it("the command-line guide gives each line's next_step, its track by the seven stages in order, and a Finished line's pull request with its url", () => {
@@ -375,20 +375,39 @@ describe("the guides to finding work and where Kiln is running (Kiln Home Find Y
       "**Recently changed**, directly under Needs you", "every line outside Finished shows its **Branch**, the folder its **Documents** are in, and when it **Last changed**",
       "**More** shows only where it is cut", "Finished is one row a line", "one progress line at the top of the page says how far it has got",
       "names the tab of the terminal it runs in, as in `Kiln · acme · 2 working`", "**Ctrl+C in the home screen's terminal** asks first",
-      "pressing Ctrl+C again within 10 seconds stops the home screen", "its page's header says which folder it runs from and when it started"]) expect(readmeText).toContain(words);
+      "Pressing Ctrl+C again within 10 seconds stops the home screen", "if it would interrupt the same runs",
+      "its page's header says which folder it runs from and when it started"]) expect(readmeText).toContain(words);
+    expect(readmeText).toContain("includes its main button when the line offers one");
+    expect(readmeText).toContain("With a repository chosen, search covers only that repository's lines");
+    expect(readmeText).toMatch(/\*\*Finished\*\* \| .*a plan cancelled in full before any phase was built/);
+    expect(readmeText).toContain("the shared branch where the build or full cancellation landed, with the date when Kiln can find it");
+    expect(readmeText).toContain("includes runs that are working or whose state Kiln can't read");
+    const update = flat(section("Update"));
+    expect(update).toContain("if any run it started is working or has a state Kiln can't read");
+    expect(update).toContain("Press Ctrl+C again within 10 seconds while it would interrupt the same runs");
   });
 
   it("the command-line guide describes the home screens kiln status lists and the null track", () => {
     expect(cli).toContain("`kiln status` with no PRD named, from any folder, also lists every home screen you have running, under `home_screens`");
     expect(cli).toContain("`interrupts`, each run a Ctrl+C in its terminal would interrupt");
+    expect(cli).toContain("`interrupts: []` when none of the runs it started is working or has an unreadable state");
+    expect(cli).toContain("and its interrupt list if that version provides one");
+    expect(cli).toContain("gives an unreadable reply");
     expect(cli).toContain("`null` for source material under `ready` or `not_ready`");
   });
 
   it("the changelog's Unreleased section has entries for these, with a highlight", () => {
     const highlights = unreleased.slice(unreleased.indexOf("### Highlights"), unreleased.indexOf("\n### ", unreleased.indexOf("### Highlights") + 1));
     expect(highlights).toContain("type to search the whole list");
-    expect(highlights).toContain("A stray Ctrl+C in the home screen's terminal no longer stops work in progress");
+    expect(flat(highlights)).toContain("with their next step and any button the original line offers");
+    expect(flat(highlights)).toContain("Ctrl+C in the home screen's terminal on macOS and Linux asks before interrupting work or a run whose state Kiln can't read.");
+    expect(flat(highlights)).toContain("A second press within 10 seconds confirms the same set of runs");
     for (const words of ["A search field on the home screen", "**Recently changed**", "One progress line", "names its terminal tab", "`kiln status` with no PRD named lists every home screen", "asks first", "A Finished line is one row", "`track` as `null`"]) expect(unreleased).toContain(words);
+    expect(flat(unreleased)).toContain("matches repository names in a folder of repositories when none is selected");
+    expect(flat(unreleased)).toContain("its main button when the line offers one");
+    expect(flat(unreleased)).toContain("its build or full cancellation landed");
+    expect(flat(unreleased)).toContain("reports unreadable replies alongside the other screens");
+    expect(flat(unreleased)).toContain("A second within 10 seconds stops them if it would interrupt the same runs");
   });
 
   it("none still says More shows a line's branch, folder and last change, or that a Finished line on the page says how it was built", () => {

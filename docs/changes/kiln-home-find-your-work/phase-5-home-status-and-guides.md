@@ -1,5 +1,7 @@
 # Phase 5: Complete home status and the guides
 
+**Closed:** 2026-12-16
+
 **Added by delivery audit:** 2026-12-16, after every planned phase closed. It builds what Phase 2 left out of the criteria below.
 **Parent PRD:** [Kiln Home Find Your Work](kiln-home-find-your-work-prd.md)
 **Technical design:** [Kiln Home Find Your Work technical design](kiln-home-find-your-work-technical-design.md) — relevant sections: "Where Kiln Is Running", "Interfaces" and "Delivery"
@@ -18,3 +20,8 @@ AC-WHERE-03 (completes it; owned by phase 2), AC-GUIDE-01 (completes it; owned b
 
 ## Phase dependencies
 2 (home status inventory and guide coverage), 3 (the completed home list), 4 (the completed stop and terminal behavior).
+
+## What Phase 5 hands the closing audits
+
+- `src/home/home-status.integration.test.ts` covers the pre-exit list and unreadable replies in both status formats. `src/readme-requirements.test.ts` checks the current guide wording.
+- When running the standalone exit tests from a session started by Kiln Home, unset `KILN_HOME_PID` and `KILN_HOME_PROCESS_START_TIME` for the test command. Both tests inherited the live home identity on the full run and passed with those variables unset.
