@@ -22,6 +22,7 @@
   import { viewContext } from "../lib/view-context.js";
   import { mergeAgent } from "../lib/agents.js";
   import AuditLoopSettings from "./AuditLoopSettings.svelte";
+  import PhasesRunSettings from "./PhasesRunSettings.svelte";
   import OptionalStepsSettings from "./OptionalStepsSettings.svelte";
   import { auditsCanRun } from "../lib/optional-steps.js";
   import ModelsCard from "./ModelsCard.svelte";
@@ -30,6 +31,7 @@
   let { snapshot, connected }: { snapshot: Snapshot; connected: boolean } = $props();
   const { config } = viewContext();
   const settings = $derived(snapshot.settings);
+  const parallel = $derived(settings.phasesRun?.choice === "in_parallel");
   const folder = $derived(folderShown(settings.workspaceFolder));
   let reason = $state<string | undefined>(undefined);
 
@@ -37,7 +39,7 @@
   const inRequirements = $derived(!!snapshot.requirements && snapshot.feature.phasesTotal === 0);
   const note = $derived(connected ? `A ${inRequirements ? "stage" : "phase"} that has started keeps the model it started with.` : "Reconnect to Kiln before changing settings.");
 
-  async function save(change: Partial<Settings>) {
+  async function save(change: Partial<Omit<Settings, "phasesRun">>) {
     const answer = await changeSettings(config, change);
     reason = answer.ok ? undefined : answer.reason;
   }
@@ -95,8 +97,8 @@
         </dd>
       </div>
       <div class="more">
-        <dt>The same for every phase</dt>
-        <dd>Workspace folder, feature branch, and {snapshot.developmentDelivery?.authorization.enabled ? "approved delivery targets and remaining review work" : "one PR in each repository into its base"}, set before the first phase. Each phase builds on the one before, so they can’t change.</dd>
+        <dt>{parallel ? "For this PRD" : "The same for every phase"}</dt>
+        <dd>Workspace folder, feature branch, and {snapshot.developmentDelivery?.authorization.enabled ? "approved delivery targets and remaining review work" : "one PR in each repository into its base"}, set before the first phase. {#if !parallel}Each phase builds on the one before, so they can’t change.{/if}</dd>
       </div>
       <div class="more">
         <dt>In each repository</dt>
@@ -104,13 +106,14 @@
       </div>
     {:else}
       <div class="fixed">
-        <dt>{inRequirements ? "The same for every stage and phase" : "The same for every phase"}</dt>
-        <dd>{#if inRequirements}Worktree, feature branch, and one PR into <span class="code-inline">{settings.baseBranch}</span> at the end of the build, set before the first stage. Each stage builds on the one before, so they can’t change.{:else if snapshot.developmentDelivery?.authorization.enabled}Worktree and feature branch are fixed; approved early merges and any remaining review PRs target <span class="code-inline">{settings.baseBranch}</span>.{:else}Worktree, feature branch, and one PR into <span class="code-inline">{settings.baseBranch}</span>, set before the first phase.{/if}{" "}{#if !inRequirements}Each phase builds on the one before, so they can’t change.{/if}</dd>
+        <dt>{inRequirements ? "The same for every stage and phase" : parallel ? "For this PRD" : "The same for every phase"}</dt>
+        <dd>{#if inRequirements}Worktree, feature branch, and one PR into <span class="code-inline">{settings.baseBranch}</span> at the end of the build, set before the first stage. Each stage builds on the one before, so they can’t change.{:else if snapshot.developmentDelivery?.authorization.enabled}Worktree and feature branch are fixed; approved early merges and any remaining review PRs target <span class="code-inline">{settings.baseBranch}</span>.{:else}Worktree, feature branch, and one PR into <span class="code-inline">{settings.baseBranch}</span>, set before the first phase.{/if}{" "}{#if !inRequirements && !parallel}Each phase builds on the one before, so they can’t change.{/if}</dd>
       </div>
     {/if}
     <!-- The commit Kiln started from, and what changed since Documents found was drawn (run restart AC-FROM-06). -->
     {#if settings.startedFrom}<div class="more"><dt>Starting point</dt><dd class="started-from">{settings.startedFrom}</dd></div>{/if}
   </dl>
+  {#if !inRequirements && snapshot.estimates}<PhasesRunSettings {snapshot} {config} disabled={!connected} editInline />{/if}
   <!-- Each implementation phase runs, directly above the Audit loops settings and disabled as they are (Kiln Optional Implementation Steps AC-STEPS-01, AC-STEPS-05). -->
   <OptionalStepsSettings steps={settings.steps} canRun={auditsCanRun(snapshot)} {config} disabled={!connected} />
   <AuditLoopSettings settings={shownLoopSettings(snapshot)} {config} view={snapshot.auditLoops} disabled={!connected} short />

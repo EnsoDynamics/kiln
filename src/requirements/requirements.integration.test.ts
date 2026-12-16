@@ -261,8 +261,23 @@ it("holds at both reviews and refuses a build without phase documents, including
     const startButton = 'main.requirements [data-action="start-build"]';
     await page.waitFor('document.querySelector(\'[data-action="start-build"]\')?.textContent.trim() === "Start the build"');
     await page.waitFor('document.querySelector(\'[data-action="start-build"]\')?.disabled === false');
+    // The final review saves Phases run through the active settings journal before Start the build.
+    const phaseChoice = 'main.requirements [aria-label="Phases run"] button';
+    await page.click(phaseChoice + ":last-child");
+    await page.waitFor('document.body.innerText.includes("ESTIMATE FOR THIS PLAN") && !document.querySelector(\'main.requirements [aria-label="At most, at once"] button:last-child\').disabled');
+    const estimate = await page.evaluate<string>('document.querySelector("main.requirements .phases-setting .estimate").innerText');
+    expect(estimate).toContain("0 of 1");
+    expect(estimate.match(/No change/g)).toHaveLength(2);
+    expect(estimate).toContain("Phases the audits add may still run together");
+    expect(await page.evaluate<string>('document.querySelector("main.requirements .groups").getAttribute("aria-label")')).toBe("Phase 1");
+    await page.click('main.requirements [aria-label="At most, at once"] button:last-child');
+    await waitFor(() => reopened.record.settings.phasesRun?.max === 3);
+    expect(reopened.record.controlApplied?.settings).toMatchObject({ phases_run: "in_parallel", at_most: 3 });
+    if (process.env.KILN_SCREENSHOTS) writeFileSync(join(process.env.KILN_SCREENSHOTS, "parallel-final-review.png"), await page.screenshot());
+    await page.waitFor('!document.querySelector(\'[data-action="start-build"]\').disabled');
     await page.click(startButton);
     await waitFor(() => reopened.record.requirements?.phase === "closed");
+    expect(reopened.record.settings.phasesRun).toEqual({ max: 3 });
     await reopened.settled();
     expect(reopened.record.requirements?.phase).toBe("closed");
     expect(reopened.record.planReconciliation?.baselineId, JSON.stringify({ phases: reopened.record.phases, reconcile: reopened.record.planReconciliation, preflight: reopened.record.preflight })).toBeTruthy();

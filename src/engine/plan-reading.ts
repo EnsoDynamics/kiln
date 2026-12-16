@@ -6,6 +6,8 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isAncestorOf, isPhaseFileName } from "../plan/phase-ids.js";
 import { leavesOf, readPhasePlan, type PhasePlan, type PlannedPhase } from "../plan/phase-plan.js";
+import { parallelDependencies } from "../plan/parallel-dependencies.js";
+import { recordedRunsAlone } from "./phase-schedule.js";
 import type { RecordedPlanPhase } from "../state/records.js";
 
 export type PlanRead = { ok: true; plan: PhasePlan } | { ok: false; problem: string; unavailable?: true };
@@ -59,17 +61,23 @@ export function judgedPhase<T extends { id: string; splitInto?: string[] | undef
 }
 
 export function recordedPlan(plan: PhasePlan): RecordedPlanPhase[] {
-  return plan.phases.map((phase) => ({
-    id: phase.id,
-    title: phase.title,
-    file: phase.fileName,
-    ...(phase.splitInto === undefined ? {} : { splitInto: phase.splitInto }),
-    closed: phase.closed,
-    repositories: phase.repositories,
-    ...(phase.attended === undefined ? {} : { attended: phase.attended }),
-    ...(phase.earlyMerge === undefined ? {} : { earlyMerge: phase.earlyMerge }),
-    ...(phase.modelTier === undefined ? {} : { modelTier: phase.modelTier }),
-  }));
+  const waits = parallelDependencies(plan);
+  return plan.phases.map((phase) => {
+    const runsAlone = recordedRunsAlone(phase);
+    return {
+      id: phase.id,
+      title: phase.title,
+      file: phase.fileName,
+      ...(phase.splitInto === undefined ? {} : { splitInto: phase.splitInto }),
+      closed: phase.closed,
+      repositories: phase.repositories,
+      ...(phase.attended === undefined ? {} : { attended: phase.attended }),
+      ...(phase.earlyMerge === undefined ? {} : { earlyMerge: phase.earlyMerge }),
+      ...(phase.modelTier === undefined ? {} : { modelTier: phase.modelTier }),
+      waits: waits.get(phase.id) ?? "every_earlier",
+      ...(runsAlone ? { runsAlone } : {}),
+    };
+  });
 }
 
 /**
@@ -79,12 +87,14 @@ export function recordedPlan(plan: PhasePlan): RecordedPlanPhase[] {
  *
  *   planStructure(recordedPlan(plan))  // [{ id: "1", title, file, closed, repositories }, ...]
  */
-export function planStructure(plan: RecordedPlanPhase[]): Omit<RecordedPlanPhase, "attended" | "earlyMerge" | "modelTier">[] {
+export function planStructure(plan: RecordedPlanPhase[]): Omit<RecordedPlanPhase, "attended" | "earlyMerge" | "modelTier" | "waits" | "runsAlone">[] {
   return plan.map((phase) => {
     const structure = { ...phase };
     delete structure.attended;
     delete structure.earlyMerge;
     delete structure.modelTier;
+    delete structure.waits;
+    delete structure.runsAlone;
     return structure;
   });
 }

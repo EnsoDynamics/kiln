@@ -45,3 +45,8 @@ export function sharedThreshold(thresholds: Thresholds): number | undefined {
   const values = new Set(THRESHOLD_AGENTS.map(agentId => thresholds[agentId]));
   return values.size === 1 ? [...values][0] : undefined;
 }
+
+/** The threshold for an account with this many phases on it (Kiln Parallel Phases AC-THRESH-01). */
+export function thresholdWithPhases(base: number, phases: number): number {
+  return Math.max(1, base - 5 * Math.max(0, phases - 1));
+}

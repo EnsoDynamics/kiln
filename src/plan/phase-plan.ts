@@ -17,6 +17,7 @@ export interface PlannedPhase {
   attended?: string;
   /** The `**Early merge:**` line's text, when the document has one (AC-ATTEND-05). Display only. */
   earlyMerge?: string;
+  mergePrerequisites?: string[];
   /** The `**Model tier:**` line's tier and reason (Kiln Phase Model Tiers AC-TIER-01). Display and model choice only. */
   modelTier?: ModelTier;
   /** Child ids in `## Split into` order, for a split record; undefined for a leaf. */
@@ -166,6 +167,7 @@ function toPlannedPhase(document: PhaseDocument): PlannedPhase {
     repositories: document.repositories,
     ...(document.attended === undefined ? {} : { attended: document.attended }),
     ...(document.earlyMerge === undefined ? {} : { earlyMerge: document.earlyMerge }),
+    ...(document.mergePrerequisites ? { mergePrerequisites: document.mergePrerequisites } : {}),
     ...(document.modelTier === undefined ? {} : { modelTier: document.modelTier }),
     splitInto: document.splitInto?.map((row) => row.id),
     citedCriteria: document.citedCriteria,

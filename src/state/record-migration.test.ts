@@ -91,7 +91,16 @@ describe("migrating a schema 1 record", () => {
     expect(migrateRecord(record)).toBe(record);
     expect(record).toMatchObject({ ...before, schemaVersion: SCHEMA_VERSION, settings: { ...record.settings, modelChoices: { phases: {}, kept: { agentId: "claude_code", model: "opus", effort: "high" } }, resumeAfterUsageLimit: true } });
     for (const retired of ["model", "effort", "agentId", "agentChoices", "selectionGeneration"]) expect(record.settings).not.toHaveProperty(retired);
-    expect(SCHEMA_VERSION).toBe(33);
+    expect(SCHEMA_VERSION).toBe(34);
+  });
+
+  it("keeps a schema 33 active run one at a time, with its phase facts intact (AC-MODE-05)", () => {
+    const record = migrateRecord(schemaOne({ startedAt: "2026-12-15T14:00:00Z" }));
+    record.schemaVersion = 33;
+    record.phases["1"] = { sessionIds: ["existing-session"], repositories: {}, finishedByPerson: false };
+    const before = structuredClone(record.phases);
+    expect(migrateRecord(record)).toMatchObject({ schemaVersion: 34, phases: before });
+    expect(record.settings).not.toHaveProperty("phasesRun");
   });
 
   it("retires legacy spending permission while retaining launch evidence and the execution", () => {

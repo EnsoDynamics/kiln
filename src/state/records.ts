@@ -27,10 +27,13 @@ import { migrateModelChoices, migratePreflightPrChoice, splitPreflightPrChoice, 
 import { assertPhaseSteps, assertStepsOff, type OptionalStep, type PhaseSteps } from "./optional-steps.js";
 import { assertAuditLoopSettings, assertLedger, defaultLoopSettings, rebuiltLedger, type AuditLoopLedger, type AuditLoopSettings } from "./audit-loops.js";
 
+import { isParallelMaximum, type PhasesRunChoice, type PhasesRunSetting, type ParallelMaximum } from "./phases-run.js";
+import type { PhaseWaits } from "../plan/parallel-dependencies.js";
+import type { RunsAlone } from "../engine/phase-schedule.js";
 import type { RequirementsOrigin, RequirementsState } from "../requirements/stages.js";
 
 // Schema 29 had two meanings on two branches, Cursor CLI's agent and Kiln Requirements Stages' records; schema 30 reads both.
-export const SCHEMA_VERSION = 33;
+export const SCHEMA_VERSION = 34;
 
 export type Effort = string;
 import type { AgentId } from "./agent-ids.js";
@@ -40,6 +43,8 @@ export type { ModelChoice } from "../models/model-defaults.js";
 export const EFFORT_LEVELS: Effort[] = ["low", "medium", "high", "xhigh", "max"];
 
 export interface Settings {
+  /** Absent means One at a time, including records saved before schema 34. */
+  phasesRun?: PhasesRunSetting;
   developmentDeployments?: DevelopmentSettings;
   /** The folder every worktree of a multi-repository PRD is made in, `<workspace folder>/<name>`. */
   workspaceFolder: string;
@@ -323,7 +328,10 @@ export interface RecordedPlanPhase {
   closed: boolean;
   /** The names on the document's `**Repositories:**` line; empty when it has none. */
   repositories: string[];
-  /** The `**Attended:**` line's text (build preflight, schema 23). Display only: nothing that orders, starts or stops work reads it. */
+  /** Strict dependency reading for parallel scheduling. Older records are read in sequential order until the plan is read again. */
+  waits?: PhaseWaits;
+  runsAlone?: RunsAlone;
+  /** The `**Attended:**` line's text (build preflight, schema 23). */
   attended?: string;
   /** The `**Early merge:**` line's text (build preflight, schema 23). Display only. */
   earlyMerge?: string;
@@ -403,7 +411,7 @@ export interface CompatibilityNotice {
 
 /** The `settings` receipt's echo; the loop fields are absent on a receipt saved before them. */
 /** The settings a `settings` receipt echoes; the three optional steps true for on (Kiln Optional Implementation Steps, "Interfaces"). */
-export interface ControlSettingsEcho { keep_awake: boolean; resume_after_usage_limit: boolean; delivery_audit_loops?: number; test_audit_loops?: number; deliverable_review?: boolean; test_hardening?: boolean; refactor_pass?: boolean }
+export interface ControlSettingsEcho { phases_run?: PhasesRunChoice; at_most?: ParallelMaximum; keep_awake: boolean; resume_after_usage_limit: boolean; delivery_audit_loops?: number; test_audit_loops?: number; deliverable_review?: boolean; test_hardening?: boolean; refactor_pass?: boolean }
 
 export interface PrdRecord {
   /** The audit loop ledger, append-only (Kiln Deliver When Audit Loops Run Out, "Loops and the Ledger"); absent before Start. */
@@ -869,6 +877,9 @@ export function migrateRecord(record: PrdRecord, stateDirectory?: string): PrdRe
   assertLedger(record.auditLoops);
   // Schema 32 adds the optional steps (Kiln Optional Implementation Steps, "Data Models"); nothing migrates.
   assertStepsOff(record.settings.stepsOff);
+  // Schema 34 adds the optional parallel setting. Older PRDs continue one at a time.
+  const phasesRun = record.settings.phasesRun;
+  if (phasesRun !== undefined && (!phasesRun || !isParallelMaximum(phasesRun.max))) throw new Error("Malformed Phases run setting.");
   for (const facts of Object.values(record.phases)) assertPhaseSteps(facts.steps);
   // Schema 25: a check result saved under the old rules is dropped, so no stale "Plan needs reconciliation"
   // or waiting panel renders before the first new check (Kiln After Delivery "Data Models and Upgrade").

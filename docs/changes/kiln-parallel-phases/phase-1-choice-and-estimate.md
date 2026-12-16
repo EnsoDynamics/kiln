@@ -1,5 +1,7 @@
 # Phase 1: The Phases run choice, what each phase waits for, and the estimate
 
+**Closed:** 2026-12-16
+
 **Parent PRD:** docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md
 **Technical design:** docs/changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md — relevant sections: "The Schedule" (What a phase waits for; Which phases start: Places, In parallel, Runs alone, One at a time), "The Choice and the Estimate", "Interfaces" (HTTP: `POST /api/settings`; Snapshot: `settings.phasesRun`, `estimates`, each plan phase), "Data Models" (Settings; A recorded plan phase)
 **Model tier:** standard

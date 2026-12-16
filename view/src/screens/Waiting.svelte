@@ -2,6 +2,7 @@
   import RequirementsFeedback from "../components/RequirementsFeedback.svelte";
   import ModelChanges from "../components/ModelChanges.svelte";
   import BusyStatus from "../components/BusyStatus.svelte";
+  import PhasesRunSettings from "../components/PhasesRunSettings.svelte";
   import AccountsCard from "../components/AccountsCard.svelte";
   // Waiting for usage (docs/changes/kiln-usage-limit-recovery/mockups/kiln-screen-waiting-for-usage.html):
   // the limit the session stopped at and its reset, counting down (usage-limit recovery
@@ -54,7 +55,7 @@
     reason = answer.ok ? undefined : answer.reason;
   }
 
-  async function save(change: Partial<Settings>) {
+  async function save(change: Partial<Pick<Settings, "keepAwake" | "resumeAfterUsageLimit">>) {
     const answer = await changeSettings(config, change);
     settingReason = answer.ok ? undefined : answer.reason;
   }
@@ -137,6 +138,7 @@
           <div class="words"><span class="term">Resume after a usage limit</span><span class="help wide">Switch off to finish the {snapshot.waiting?.phaseId.startsWith("req-") ? "stage" : "phase"} yourself; Needs you then shows how.</span></div>
           <label class="toggle"><input type="checkbox" checked={settings.resumeAfterUsageLimit} aria-label="Resume after a usage limit" onchange={(event) => save({ resumeAfterUsageLimit: event.currentTarget.checked })} />{settings.resumeAfterUsageLimit ? "On" : "Off"}</label>
         </div>
+        {#if snapshot.estimates}<PhasesRunSettings {snapshot} {config} disabled={!connection?.connected} editInline />{/if}
         {#if settingReason}<span class="reason">{settingReason}</span>{/if}
       </aside>
     </div>

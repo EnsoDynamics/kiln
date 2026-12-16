@@ -1,3 +1,5 @@
+import { phasesRunOf, type PhasesRunView, type ParallelMaximum } from "../state/phases-run.js";
+import type { ParallelEstimate } from "./parallel-estimate.js";
 import { editorKey } from "../models/cursor-choice.js";
 import { cursorModelArguments } from "../session/cursor-admission.js";
 import { expectedStage, nextStageKey, type FeedbackMessage, type RequirementsOrigin } from "../requirements/stages.js";
@@ -540,7 +542,9 @@ export interface Snapshot {
   documents?: DocumentsFound & { starting?: true; startError?: string };
   /** Started PRDs only: present means the reset line shows (run restart "Availability"). */
   reset?: { available: boolean; reason?: string };
+  estimates?: Record<ParallelMaximum, ParallelEstimate>;
   settings: {
+    phasesRun?: PhasesRunView;
     developmentDeployments?: DevelopmentSettings;
     /** The reason under Start while a repository row asks (find repositories anywhere "Asking Before Start"). */
     startBlockedBy?: string;
@@ -1000,7 +1004,9 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
     ...optional("liveControl", engine.liveView()),
     ...(engine.record.compatibility?.length ? { compatibility: noticeLines(engine.record) } : {}),
     ...(stoppedKey !== undefined || deliveryEnabled(record) ? { developmentDelivery: engine.deliveryStatus() } : {}),
+    ...(state === "not_started" || state === "final_review" || !engine.requirementsOpen && state !== "folder_missing" && state !== "complete" ? { estimates: engine.parallelEstimates() } : {}),
     settings: {
+      phasesRun: phasesRunOf(settings.phasesRun),
       ...optional("developmentDeployments", settings.developmentDeployments),
       ...(state === "not_started" ? optional("startBlockedBy", engine.startBlockedBy) : {}),
       ...(record.startedAt !== undefined ? optional("startedFrom", record.startedFrom) : {}),

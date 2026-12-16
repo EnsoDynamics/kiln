@@ -47,7 +47,9 @@ describe("Documents found", () => {
     expect(page).toMatch(/<input id="branch"[^>]*value="feature\/customer-returns"/);
     expect(page).toMatch(/<option value="develop"[^>]*>develop<\/option><option value="main"[^>]*>main<\/option>/);
     // The Models card says how models are picked; no Agent, Model or Effort while Model for each kind of work is in force (Kiln Accounts and Usage AC-MODELS-01).
-    expect(page).not.toMatch(/id="agent"|id="model"|aria-pressed=/);
+    expect(page).not.toMatch(/id="agent"|id="model"/);
+    const pressedButtons = [...page.matchAll(/<button[^>]*aria-pressed="(true|false)"[^>]*>([^<]+)<\/button>/g)];
+    expect(pressedButtons.map(([, pressed, label]) => [label, pressed])).toEqual([["One at a time", "true"], ["In parallel", "false"]]);
     const words = text(page);
     // The delivery panel's Models card: its two labelled settings and its one link, with no Audits line (Kiln Accounts and Usage AC-MODELS-01; mockup 10, state E).
     expect(words).toContain("Models Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change in Model defaults Listed models do not guarantee account access.");
@@ -184,7 +186,7 @@ describe("Documents found across repositories (multi-repo AC-REPO-03, AC-SPACE-0
 
   it("adds the sessions-can-add line to a one-repository PRD, without the CLAUDE.md line (multi-repo AC-SPACE-03)", () => {
     const words = text(html());
-    expect(words).toContain(`Branch from, and PR into develop main ${sessionsAdd} Models`);
+    expect(words).toContain(`Branch from, and PR into develop main ${sessionsAdd} Phases run One at a time In parallel Models`);
     expect(words).not.toContain("CLAUDE.md");
     expect(words).not.toContain("Workspace folder");
   });

@@ -178,6 +178,7 @@ const WITH_LIMIT_CHECKBOX = `(() => {
 })()`;
 /** Documents found's line on what sessions may do in a repository they add (multi-repo AC-SPACE-03, AC-PRS-04). */
 const SESSIONS_ADD = "Sessions can add a repository they find they need. There Kiln may commit and push to the feature branch, started from develop or its default branch, and open one pull request into that base.";
+const PHASES_RUN = "Phases run One at a time In parallel";
 const AMBER = "rgb(230, 180, 80)";
 const GREEN = "rgb(156, 196, 154)";
 const TIME_ZONE = "America/New_York";
@@ -617,7 +618,7 @@ const SCREENS: {
       "Repository acme-shop PRD folder docs/prds/customer-returns/ Customer returns Not started Review what Kiln found and how it will deliver, then start.",
       "PRD customer-returns-prd.md 14 acceptance criteria, AC-RET-01 to AC-RET-14 Technical design technical-design.md Cites all 14 criteria",
       "Every phase cites its criteria Dependencies point backward This PRD’s documents are committed",
-      `${SESSIONS_ADD} Models Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change in Model defaults`,
+      `${SESSIONS_ADD} ${PHASES_RUN} Models Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change in Model defaults`,
       // The Accounts card in place of the account lines (Kiln Accounts and Usage AC-ACCT-01).
       "Accounts Read 2h 32m ago Refresh Claude Code First choice alex@acme-shop.dev · Max plan 5-hour 13% Weekly 22% Weekly · Fable 0% Claude subscription. Details",
       "Keep this computer awake while a session works or Kiln waits Stops idle sleep only.",
@@ -639,7 +640,7 @@ const SCREENS: {
       "Every phase cites its criteria Dependencies point backward Repositories found on this computer This PRD’s documents are committed",
       "Holds a worktree of each repository below, all on the feature branch. Every phase works here in turn.",
       "Used in every repository. Repositories Branch from, and PR into product PRD’s repository",
-      `${SESSIONS_ADD} Sessions follow each repository’s CLAUDE.md, but not its .claude/settings.json or hooks. Models Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change in Model defaults`,
+      `${SESSIONS_ADD} Sessions follow each repository’s CLAUDE.md, but not its .claude/settings.json or hooks. ${PHASES_RUN} Models Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change in Model defaults`,
       "Pushes After every phase Ends at One PR in each repository that changed, ready for review. Kiln won’t merge.",
       // The Accounts card in place of the account lines (Kiln Accounts and Usage AC-ACCT-01).
       "Accounts Read 2h 32m ago Refresh Claude Code First choice alex@acme-shop.dev · Max plan 5-hour 13% Weekly 22% Weekly · Fable 0% Claude subscription. Details",
@@ -887,7 +888,9 @@ describe("each screen in a real browser, from its mockup's sample data", () => {
         // The added sections are covered in view/src/screens/audit-loops-screens.test.ts. Kiln Optional
         // Implementation Steps AC-STEPS-01 adds Each implementation phase runs above Audit loops, drawn by
         // that change's mockups and covered in view/src/screens/optional-steps-screens.test.ts.
-        await page.evaluate("document.querySelectorAll('fieldset.loops, fieldset.steps-settings, .effort-default').forEach(element => element.remove())");
+        // Kiln Parallel Phases AC-MODE-01 adds Phases run to Documents found. Its design is
+        // checked in parallel-choice-browser.integration.test.ts; compare the legacy panels here.
+        await page.evaluate("document.querySelectorAll('fieldset.loops, fieldset.steps-settings, .effort-default, .phases-setting').forEach(element => element.remove())");
         await page.evaluate("document.querySelectorAll('[data-models-card]').forEach(element => element.replaceChildren())");
         await page.evaluate(ACCOUNTS_CARD_APART);
         const decided = mockup.map((box) => ({ ...box, text: screen.decided?.[box.text] ?? box.text }));

@@ -75,6 +75,9 @@ import { runTiming } from "../session/timing.js";
 import { auditSessionPrompt, planPushPrompt, preflightSessionPrompt } from "../session/prompts.js";
 import { isPreflightKey, activityKeyKind, isAfterDeliveryKey, isPlanPushKey, MERGE_KEY, planPushKey } from "../state/activity-keys.js";
 import { keyOf as preflightKeyOf, latestPreflight, preflightActivity, preflightSettled, readPreflightReport, setPreflightDue, unfinishedPreflight, PREFLIGHT_CHECK, PREFLIGHT_LIVE_REASON, PREFLIGHT_PAUSE_REASON, PREFLIGHT_SKILL, PREFLIGHT_STOP_REASON, PREFLIGHT_TITLE, type PreflightActivity, type PreflightReport, type PreflightTrigger } from "./preflight.js";
+import { isParallelMaximum, phasesRunChangeProblem, phasesRunOf, type PhasesRunChange } from "../state/phases-run.js";
+import { estimateParallelPhases, type ParallelEstimate } from "./parallel-estimate.js";
+import { startedLeafIds } from "./phase-schedule.js";
 import { changedStepsOff, inStepOrder, OPTIONAL_STEPS, optionalStepOf, phaseSkips, skippedStepsSentence, stepsOffOf, stepsOn, type OptionalStep, type PhaseSteps, type RowSkips } from "../state/optional-steps.js";
 import { appendLoop, closedKinds, closingAudits, limitFloor, limitsInForce, LOOP_STOP_LINE, loopSettings, REMOVED_LOOP_COMMAND, startedLedger, validLimit, type AuditLoopSettings } from "../state/audit-loops.js";
 import { nextStepsForecast } from "./next-steps.js";
@@ -299,7 +302,7 @@ class TakeoverAlreadyComplete extends Error {}
 const GATELESS_PAUSE_REASON = "Input connection lost. Pause now waits for this session to end on its own; no forced interruption.";
 
 /** A settings change: the record's settings, and the optional steps that change, each true for on (Kiln Optional Implementation Steps, "Interfaces"). */
-export type SettingsChange = Partial<Settings> & { steps?: Partial<Record<OptionalStep, boolean>> };
+export type SettingsChange = Partial<Omit<Settings, "phasesRun">> & { phasesRun?: PhasesRunChange; steps?: Partial<Record<OptionalStep, boolean>> };
 
 export type FeedbackAnswer = { ok: true; outcome: "feedback_sent" | "feedback_delivered" } | { ok: false; status: 400 | 409 | 413; code: string; reason: string };
 export type CommandResult =
@@ -1103,7 +1106,11 @@ export class Engine {
         const loops = { ...(typeof inputs.delivery_audit_loops === "number" ? { deliveryLimit: inputs.delivery_audit_loops } : {}), ...(typeof inputs.test_audit_loops === "number" ? { testLimit: inputs.test_audit_loops } : {}) } as Partial<AuditLoopSettings>;
         // The optional steps, each true for on (Kiln Optional Implementation Steps AC-BOT-01).
         const steps = Object.fromEntries(OPTIONAL_STEPS.filter(step => typeof inputs[step] === "boolean").map(step => [step, inputs[step] as boolean])) as Partial<Record<OptionalStep, boolean>>;
-        answer = await this.changeSettings({ ...(typeof inputs.keep_awake === "boolean" ? { keepAwake: inputs.keep_awake } : {}), ...(typeof inputs.resume_after_usage_limit === "boolean" ? { resumeAfterUsageLimit: inputs.resume_after_usage_limit } : {}), ...(typeof inputs.wait_at_early_review === "boolean" ? { waitAtEarlyReview: inputs.wait_at_early_review } : {}) }, Object.keys(loops).length ? loops : undefined, Object.keys(steps).length ? steps : undefined);
+        const phasesRun: PhasesRunChange = {
+          ...(inputs.phases_run === "one_at_a_time" || inputs.phases_run === "in_parallel" ? { choice: inputs.phases_run } : {}),
+          ...(isParallelMaximum(inputs.at_most) ? { atMost: inputs.at_most } : {}),
+        };
+        answer = await this.changeSettings({ ...(Object.keys(phasesRun).length ? { phasesRun } : {}), ...(typeof inputs.keep_awake === "boolean" ? { keepAwake: inputs.keep_awake } : {}), ...(typeof inputs.resume_after_usage_limit === "boolean" ? { resumeAfterUsageLimit: inputs.resume_after_usage_limit } : {}), ...(typeof inputs.wait_at_early_review === "boolean" ? { waitAtEarlyReview: inputs.wait_at_early_review } : {}) }, Object.keys(loops).length ? loops : undefined, Object.keys(steps).length ? steps : undefined);
         // A limit below its floor says which, as the page's field error does (AC-CHOICE-02).
         if (!answer.ok && answer.fieldErrors) return { ok: false, code: "invalid_input", reason: Object.values(answer.fieldErrors).join(" ") };
         break;
@@ -2178,6 +2185,26 @@ export class Engine {
     return plan ? recordedPlan(plan) : [];
   }
 
+  /** Estimates share the same plan as the page and both maxima are calculated before the choice changes. */
+  parallelEstimates(): Record<2 | 3, ParallelEstimate> {
+    const context = this.modelContext;
+    const plan = context.plan;
+    const leaves = recordedLeaves(plan);
+    const started = Object.keys(this.record.phases).filter(key => this.phaseStarted(key) || this.record.phases[key]?.doneAt);
+    if (this.current) started.push(this.current.phaseKey);
+    const excluded = startedLeafIds(leaves, started);
+    for (const phase of leaves) if (phaseFinished(this.record, phase, phase.id)) excluded.add(phase.id);
+    const thresholds = this.fallbackThresholds;
+    const values = thresholds === undefined ? undefined : new Set<number>();
+    if (thresholds && values) {
+      for (const { key } of this.buildActivityKeys(this.reviewStop === "final", plan)) {
+        const route = this.routesFor(key, context);
+        for (const choice of [route.first, ...route.alternatives]) values.add(thresholds[choice.agentId]);
+      }
+    }
+    return { 2: estimateParallelPhases(plan, excluded, 2, values), 3: estimateParallelPhases(plan, excluded, 3, values) };
+  }
+
   /** A phase's tag (AC-TIER-02). */
   tierOf(phaseId: string): TierView { return tierView(this.shownPlan.find(phase => phase.id === phaseId)); }
 
@@ -2476,7 +2503,7 @@ export class Engine {
     // The route reads each choice against its own agent's threshold (AC-THRESH-02); only the threshold setting reads them.
     const thresholds = everyThreshold("defaults" in settings ? settings.defaults.fallback.thresholds : {});
     const alternatives = policy !== "never" && "defaults" in settings
-      ? configuredFallbacks({ defaults: settings.defaults, lists: context.lists, row: this.rowOf(key) }, first) : [];
+      ? configuredFallbacks({ defaults: settings.defaults, lists: context.lists, row: rowOfActivity(context.plan, key, context.record, context.stageInfo) }, first) : [];
     return { resolved, policy, thresholds, first: { ...first, slot: resolved.substituteSlot ?? 0 }, alternatives };
   }
 
@@ -3091,13 +3118,13 @@ export class Engine {
   }
 
   /** The build's unfinished activities; `startingBuild`: as Start the build will run them, with the preflight it makes due. */
-  private buildActivityKeys(startingBuild: boolean): { key: string; row: string }[] {
+  private buildActivityKeys(startingBuild: boolean, plan = this.shownPlan): { key: string; row: string }[] {
     const rows: { key: string; row: string }[] = [];
     const finished = (key: string) => !!this.record.phases[key]?.doneAt;
     const preflight = latestPreflight(this.record);
     if (preflight && !finished(preflightKeyOf(preflight))) rows.push({ key: preflightKeyOf(preflight), row: "the preflight" });
     else if (!this.record.completedAt && this.readers[this.forecastAgent(PLANNED_PREFLIGHT_KEY)].state.optionalSkills?.buildPreflight && (!this.isUnderway || startingBuild || this.record.preflight?.due)) rows.push({ key: PLANNED_PREFLIGHT_KEY, row: "the preflight" });
-    for (const phase of this.shownPlan) {
+    for (const phase of plan) {
       if (phase.splitInto !== undefined) continue;
       const key = this.factsKeyOf(phase.id);
       if (!phaseFinished(this.record, phase, key)) rows.push({ key, row: `Phase ${phase.id}` });
@@ -5142,12 +5169,22 @@ export class Engine {
     };
     const fixedBases = [...(change.baseBranch !== undefined ? [this.paths.repositoryName] : []), ...Object.keys(change.bases ?? {})].filter(fixedBase);
     if (fixedBases.length > 0) return refuse(`The base of ${fixedBases.join(" and ")} is fixed: Kiln already made its branch.`);
+    const phasesRun = change.phasesRun;
+    if (phasesRun) {
+      const problem = phasesRunChangeProblem(phasesRun);
+      if (problem) return { ok: false, status: 400, reason: problem };
+      const current = this.record.settings.phasesRun;
+      if (phasesRun.choice === undefined && !current) return { ok: false, status: 400, reason: "At most, at once applies only to In parallel. Choose In parallel first." };
+      if (phasesRun.choice === "one_at_a_time") delete this.record.settings.phasesRun;
+      else this.record.settings.phasesRun = { max: phasesRun.atMost ?? current?.max ?? 2 };
+    }
+
     // Paths are stored absolute (technical design, "Paths shown"); a leading ~ is expanded.
     if (change.worktreePath !== undefined) change = { ...change, worktreePath: expandHome(change.worktreePath) };
     if (change.workspaceFolder !== undefined) change = { ...change, workspaceFolder: expandHome(change.workspaceFolder) };
     if (change.bases !== undefined) change = { ...change, bases: { ...this.record.settings.bases, ...change.bases } };
     for (const [field, value] of Object.entries(change)) {
-      if (value !== undefined && field !== "modelChoices") (this.record.settings as unknown as Record<string, unknown>)[field] = value;
+      if (value !== undefined && field !== "modelChoices" && field !== "phasesRun") (this.record.settings as unknown as Record<string, unknown>)[field] = value;
     }
 
     // A feature branch chosen or typed keeps the starting point it was chosen under (run restart "The starting point").
@@ -13877,7 +13914,8 @@ export class Engine {
   private runtimeControlSettings() {
     const loops = loopSettings(this.record.settings);
     const wait = this.waitAtEarlyReviewSetting();
-    return { keep_awake: this.record.settings.keepAwake, resume_after_usage_limit: this.record.settings.resumeAfterUsageLimit, delivery_audit_loops: loops.deliveryLimit, test_audit_loops: loops.testLimit, ...stepsOn(this.record.settings), ...(wait ? { wait_at_early_review: wait.value } : {}) };
+    const phasesRun = phasesRunOf(this.record.settings.phasesRun);
+    return { phases_run: phasesRun.choice, ...(phasesRun.choice === "in_parallel" ? { at_most: phasesRun.atMost } : {}), keep_awake: this.record.settings.keepAwake, resume_after_usage_limit: this.record.settings.resumeAfterUsageLimit, delivery_audit_loops: loops.deliveryLimit, test_audit_loops: loops.testLimit, ...stepsOn(this.record.settings), ...(wait ? { wait_at_early_review: wait.value } : {}) };
   }
 
   /**
