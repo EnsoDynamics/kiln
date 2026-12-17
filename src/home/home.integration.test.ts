@@ -43,7 +43,7 @@ const VERSION = (JSON.parse(readFileSync(new URL("../../package.json", import.me
 const closed = (markdown: string) => markdown.replace(/^(# .+)$/m, "$1\n\n**Closed:** 2026-11-01");
 
 /** A real Home server whose browser opener is still pending when the test takes its next action. */
-async function homeWithPendingOpener(cwd: string, options: { home?: string; kilnCommand?: string[] } = {}) {
+async function homeWithPendingOpener(cwd: string, options: { home?: string; kilnCommand?: string[]; terminal?: boolean; platform?: NodeJS.Platform } = {}) {
   const signals = new EventEmitter();
   const environment = { ...env(), ...(options.home ? { HOME: options.home } : {}) };
   let address = "";
@@ -51,13 +51,13 @@ async function homeWithPendingOpener(cwd: string, options: { home?: string; kiln
   let releaseOpener!: () => void;
   const done = runHome({
     cwd, env: environment, signals,
-    stdout: { isTTY: true, write: text => (output += text) },
+    stdout: { isTTY: options.terminal ?? true, write: text => (output += text) },
     stderr: { write: text => (output += text) },
     openBrowser: url => new Promise(resolve => {
       address = url;
       releaseOpener = () => resolve({ kind: "opened" });
     }),
-  }, { ...(options.kilnCommand ? { kilnCommand: options.kilnCommand } : {}) });
+  }, { ...(options.kilnCommand ? { kilnCommand: options.kilnCommand } : {}), ...(options.platform ? { platform: options.platform } : {}) });
   const stop = async () => { releaseOpener?.(); signals.emit("SIGTERM"); await done; };
   try {
     await waitFor(() => !!address);
@@ -532,7 +532,7 @@ it("starts a planned PRD and its first build phase while its built dependency is
   });
 });
 
-it("covers each repository directly inside a folder in one list, naming its repository and those with nothing found (AC-HOME-09, AC-HOME-10, AC-HOME-11)", async () => {
+it("covers each repository directly inside a folder in one list, naming its repository and those with nothing found, and says the folder it runs from (AC-HOME-09, AC-HOME-10, AC-HOME-11; Kiln Home Find Your Work AC-WHERE-01)", async () => {
   sandbox = createSandbox();
   const folder = join(sandbox.root, "acme");
   mkdirSync(folder);
@@ -564,6 +564,8 @@ it("covers each repository directly inside a folder in one list, naming its repo
   });
   // A linked worktree inside the folder counts as its main checkout's repository, never as a second one.
   git(sandbox, shop, "worktree", "add", "-q", "-b", "feature/side", join(folder, "acme-shop-side"));
+  // The person's home folder holds the folder, so the header shows it under "~" (Kiln Home Find Your Work AC-WHERE-01).
+  sandbox.env.HOME = sandbox.root;
   await home(folder, async (page) => {
     // A second kiln for the same scope, of the same build, opens the first one's address, says which Kiln it is and where, and exits (AC-HOME-01; Kiln One Home Screen AC-ONE-05).
     let second = "";
@@ -577,6 +579,7 @@ it("covers each repository directly inside a folder in one list, naming its repo
     expect(refused).toBe("kiln: kiln new takes no arguments.\nUsage: kiln new\nUse kiln new --help for details.\n");
     const list = await page.list();
     expect(list.scope).toMatchObject({ kind: "folder", name: "acme", repositories: ["acme-admin", "acme-docs", "acme-ops", "acme-shop"], nothingFound: ["acme-admin", "acme-docs"] });
+    expect(list.runsFrom).toEqual({ path: folder, shown: join("~", "acme"), startedAt: expect.any(String) });
     expect(list.ready.map(item => [item.repository, item.title])).toEqual([["acme-ops", "Stock counts"], ["acme-shop", "Gift card balance lookup"]]);
     // The run stopped in phase 1 is Needs you; the PRD with a phase open and no run is Idle.
     expect([...list.needsYou, ...list.workingNow, ...list.idle].map(item => [item.repository, item.group, item.title, item.alsoChanges])).toEqual([["acme-shop", "needsYou", "Customer returns", ["acme-admin"]], ["acme-ops", "idle", "Restock", []]]);
@@ -1492,10 +1495,18 @@ it("shows a symlinked home as ~ on both home pages, and finishes browser exit wh
   const { path: repo } = repository("shop");
   const alias = join(sandbox.root, "home-alias");
   symlinkSync(sandbox.root, alias, "junction");
+  const beforeStart = Date.now();
   const running = await homeWithPendingOpener(repo, { home: alias });
+  const served = Date.now();
   try {
+    // When it started is when this home screen started, the same on every read, not when the list was asked for.
+    await new Promise(resolve => setTimeout(resolve, 20));
     const { runsFrom } = await running.list();
     expect(runsFrom).toEqual({ path: repo, shown: join("~", "shop"), startedAt: expect.any(String) });
+    expect(Date.parse(runsFrom!.startedAt)).toBeGreaterThanOrEqual(beforeStart);
+    expect(Date.parse(runsFrom!.startedAt)).toBeLessThanOrEqual(served);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect((await running.list()).runsFrom!.startedAt).toBe(runsFrom!.startedAt);
     chrome = await launchChrome();
     for (const url of [running.address, running.address + "/exit"]) {
       const page = await chrome.open(url);
@@ -1585,3 +1596,163 @@ it.runIf(process.platform !== "win32").each([["SIGINT", "saved", 130], ["SIGINT"
       await pendingOpen?.catch(() => undefined);
     }
   }, 30_000);
+
+/**
+ * A stand-in for the Kiln a home starts for a line, that never takes its lock: each one adds its process id to `pids`, appends
+ * every stop signal it gets to `signals-<pid>`, and ends once `release-<pid>` or `release` exists. With a saved record and no
+ * lock its state can't be read, so the home lists it as a run a Ctrl+C would interrupt; with no record it is listed as none.
+ */
+function standInRuns(root: string) {
+  const script = join(root, "stand-in-run.cjs");
+  const at = (name: string) => join(root, name);
+  writeFileSync(script, `
+    const { appendFileSync, existsSync } = require("node:fs");
+    const at = name => require("node:path").join(${JSON.stringify(root)}, name);
+    for (const signal of ["SIGINT", "SIGHUP", "SIGTERM"]) process.on(signal, () => appendFileSync(at("signals-" + process.pid), signal + "\\n"));
+    setInterval(() => { if (existsSync(at("release")) || existsSync(at("release-" + process.pid))) process.exit(0); }, 25);
+    appendFileSync(at("pids"), process.pid + "\\n");
+  `);
+  const pids = () => existsSync(at("pids")) ? readFileSync(at("pids"), "utf8").trim().split("\n").map(Number) : [];
+  return {
+    kilnCommand: [process.execPath, script],
+    pids,
+    /** The stop signals run `pid` has had, in order. */
+    signals: (pid: number) => existsSync(at(`signals-${pid}`)) ? readFileSync(at(`signals-${pid}`), "utf8").trim().split("\n") : [],
+    release: (pid?: number) => writeFileSync(at(pid === undefined ? "release" : `release-${pid}`), "go"),
+  };
+}
+
+const live = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+
+// Catches a second press that confirms after the runs it would interrupt changed, and a window shorter than the ten seconds the
+// question gives (AC-STOP-01).
+it.runIf(process.platform !== "win32")("asks again when a press inside the window would interrupt fewer runs, and a press nine seconds after the question still stops (AC-STOP-01)", async () => {
+  sandbox = createSandbox();
+  const { path: repo } = repository("acme-shop");
+  for (const folder of ["alpha", "beta"]) commitFiles(sandbox, repo, `docs/prds/${folder}`, { [`${folder}-prd.md`]: `# PRD: ${folder}\n` });
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  for (const folder of ["alpha", "beta"]) saveRun(repo, folder, folder, () => undefined);
+  const runs = standInRuns(sandbox.root);
+  const running = await homeWithPendingOpener(repo, { kilnCommand: runs.kilnCommand });
+  const opens: Promise<Response>[] = [];
+  try {
+    await waitFor(async () => allLines(await running.list()).length === 2);
+    for (const title of ["alpha", "beta"]) {
+      opens.push(running.post("open", { item: allLines(await running.list()).find(one => one.title === title)!.id }));
+      await waitFor(() => runs.pids().length === opens.length);
+    }
+    const [alpha, beta] = runs.pids() as [number, number];
+    await waitFor(async () => (await running.list()).exit.stops.length === 2);
+    const asked = () => running.output().split("Ctrl+C would interrupt").length - 1;
+    const question = () => running.output().slice(running.output().lastIndexOf("Ctrl+C would interrupt"));
+    running.signals.emit("SIGINT");
+    await waitFor(() => asked() === 1);
+    expect(question()).toMatch(/^Ctrl\+C would interrupt 2 runs this home screen started:\n {2}alpha {3}Kiln can't read its state\n {2}beta {4}Kiln can't read its state\n/);
+    // One of the named runs ends: a press within the window would now interrupt only the other, so it asks again.
+    runs.release(alpha);
+    await waitFor(() => !live(alpha));
+    await waitFor(async () => (await running.list()).exit.stops.length === 1);
+    running.signals.emit("SIGINT");
+    await waitFor(() => asked() === 2);
+    expect(question()).toMatch(/^Ctrl\+C would interrupt 1 run this home screen started:\n {2}beta {3}Kiln can't read its state\nNothing has stopped\. Press Ctrl\+C again within 10 seconds/);
+    expect(runs.signals(beta)).toEqual([]);
+    // Just inside the ten seconds the question gives, the same run named: the press stops it and the home.
+    await new Promise(resolve => setTimeout(resolve, 9_000));
+    running.signals.emit("SIGINT");
+    await waitFor(() => running.output().includes("Interrupting beta…"));
+    expect(asked()).toBe(2);
+    await waitFor(() => runs.signals(beta).length === 1);
+    expect(runs.signals(beta)).toEqual(["SIGINT"]);
+    runs.release();
+    expect(await running.done).toBe(130);
+  } finally {
+    runs.release();
+    await running.stop();
+    await Promise.all(opens.map(one => one.catch(() => undefined)));
+  }
+}, 45_000);
+
+// Catches a home that asks on Windows, asks when its output isn't a terminal, or ignores each stop after the first rather than
+// passing it on, so a run's wait for a session that doesn't stop can't be cut short (AC-STOP-02).
+it.runIf(process.platform !== "win32").each([
+  { how: "a confirmed Ctrl+C", signal: "SIGINT", presses: 2, code: 130, terminal: true },
+  { how: "an interrupt with no terminal", signal: "SIGINT", presses: 1, code: 130, terminal: false },
+  { how: "Ctrl+C on Windows", signal: "SIGINT", presses: 1, code: 130, terminal: true, platform: "win32" },
+  { how: "closing the terminal", signal: "SIGHUP", presses: 1, code: 129, terminal: true },
+  { how: "a stop signal", signal: "SIGTERM", presses: 1, code: 143, terminal: true },
+] as const)("$how stops the home and a run it would interrupt, and passes each further one to that run (AC-STOP-02)", async ({ signal, presses, code, terminal, ...rest }) => {
+  sandbox = createSandbox();
+  const { path: repo } = repository("acme-shop");
+  commitFiles(sandbox, repo, "docs/prds/existing", { "existing-prd.md": "# PRD: existing\n" });
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  saveRun(repo, "existing", "existing", () => undefined);
+  const runs = standInRuns(sandbox.root);
+  const running = await homeWithPendingOpener(repo, { kilnCommand: runs.kilnCommand, terminal, ...("platform" in rest ? { platform: rest.platform } : {}) });
+  let opening: Promise<Response> | undefined;
+  try {
+    await waitFor(async () => allLines(await running.list()).length === 1);
+    opening = running.post("open", { item: allLines(await running.list())[0]!.id });
+    await waitFor(() => runs.pids().length === 1);
+    const [run] = runs.pids() as [number];
+    await waitFor(async () => (await running.list()).exit.stops.length === 1);
+    for (let press = 1; press <= presses; press++) {
+      running.signals.emit(signal);
+      if (press < presses) await waitFor(() => running.output().includes("Ctrl+C would interrupt"));
+    }
+    await waitFor(() => runs.signals(run).length === 1);
+    expect(runs.signals(run)).toEqual([signal]);
+    expect(running.output().includes("Ctrl+C would interrupt")).toBe(presses > 1);
+    // The run doesn't stop for the first: the next one reaches it too.
+    running.signals.emit(signal);
+    await waitFor(() => runs.signals(run).length === 2);
+    expect(runs.signals(run)).toEqual([signal, signal]);
+    runs.release();
+    expect(await running.done).toBe(code);
+  } finally {
+    runs.release();
+    await running.stop();
+    await opening?.catch(() => undefined);
+  }
+}, 30_000);
+
+// Catches a plan line that loses its wait for billing when a recheck runs while the home waits to exit: the retry it makes then
+// is held before it launches and learns nothing, so it must not replace the reason the page gives (AC-READING-03).
+it.runIf(process.platform !== "win32")("keeps the plan's wait for billing through a recheck while the home waits to exit after the current step (AC-READING-03)", async () => {
+  sandbox = createSandbox();
+  const repo = repository("shop");
+  commitFiles(sandbox, repo.path, "docs/prds/existing", { "existing-prd.md": "# PRD: existing\n" });
+  git(sandbox, repo.path, "push", "-qu", "origin", "develop");
+  saveRun(repo.path, "existing", "existing", () => undefined);
+  const runEnv = knownTwoStageMethod();
+  const root = dirname(modelDefaultsPath(runEnv));
+  updatePlanFile(root, file => { delete file.plans.claude_code; });
+  const account = join(sandbox.root, "account.json");
+  sandbox.env.KILN_STANDIN_ACCOUNT = account;
+  sandbox.env.PATH = fixtureAgentPath(process.env);
+  writeFileSync(account, JSON.stringify({ loggedIn: true, authMethod: "api_key", apiProvider: "firstParty", orgId: "fixture-api-org" }));
+  const runs = standInRuns(sandbox.root);
+  const running = await homeWithPendingOpener(repo.path, { kilnCommand: runs.kilnCommand });
+  let opening: Promise<Response> | undefined;
+  try {
+    await waitFor(async () => (await running.list()).plan.waitsForBilling === true, 20_000);
+    const waiting = (await running.list()).plan;
+    expect(waiting).toMatchObject({ status: "none", waitsForBilling: true });
+    opening = running.post("open", { item: allLines(await running.list()).find(one => one.title === "existing")!.id });
+    await waitFor(async () => (await running.list()).exit.stops.length === 1);
+    const exit = await running.post("exit", { mode: "after_current_step", stops: (await running.list()).exit.token });
+    expect(await exit.json()).toEqual({ ok: true, outcome: "exit_waiting" });
+    // The plan file changes, so the home reads the plan again; the read is held, because nothing starts while the home waits to exit.
+    const plan = join(root, "requirements-plan.json");
+    const later = new Date(Date.now() + 60_000);
+    utimesSync(plan, later, later);
+    // The home rechecks on its five-second tick; the held read it makes then returns at once.
+    await new Promise(resolve => setTimeout(resolve, 7_000));
+    const after = await running.list();
+    expect(after.exit.state).toBe("waiting");
+    expect(after.plan).toEqual(waiting);
+  } finally {
+    runs.release();
+    await running.stop();
+    await opening?.catch(() => undefined);
+  }
+}, 60_000);

@@ -147,7 +147,9 @@ it("lists two real home screens from a third folder, each with the runs a Ctrl+C
   const s = await setUp();
   const beforeStart = Date.now();
   const acme = await s.home("acme-shop");
+  const acmeUp = Date.now();
   const garden = await s.home("garden-planner");
+  const gardenUp = Date.now();
   await acme.startWorking("Customer returns");
   const answer = await s.status();
   expect([answer.textCode, answer.jsonCode]).toEqual([0, 0]);
@@ -157,6 +159,10 @@ it("lists two real home screens from a third folder, each with the runs a Ctrl+C
     interrupts: [{ title: "Customer returns", doing: "Implementing phase 1", unreadable: false }] });
   for (const at of [first!.started_at!, first!.interrupts![0]!.since!]) expect(Date.parse(at)).toBeGreaterThanOrEqual(Math.floor(beforeStart / 1000) * 1000);
   for (const at of [first!.started_at!, first!.interrupts![0]!.since!]) expect(Date.parse(at)).toBeLessThanOrEqual(Date.now());
+  // Each home's start is its own, from before its address was served, not the time the list was asked for.
+  expect(Date.parse(first!.started_at!)).toBeLessThanOrEqual(acmeUp);
+  expect(Date.parse(second!.started_at!)).toBeGreaterThanOrEqual(Math.floor(acmeUp / 1000) * 1000);
+  expect(Date.parse(second!.started_at!)).toBeLessThanOrEqual(gardenUp);
   expect(second).toMatchObject({ name: "garden-planner", path: garden.repo, address: garden.address, pid: garden.pid, interrupts: [], unknown_reason: null });
   expect(answer.json).toMatchObject({ ok: true, inventory_complete: true, errors: [] });
   // The text leads with the home screens in the terminal mockup's layout, the home folder as "~", then the dump it gave before.

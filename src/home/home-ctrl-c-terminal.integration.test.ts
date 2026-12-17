@@ -48,11 +48,11 @@ afterEach(async () => {
  * `kiln` in `cwd`, its output a pseudo-terminal when `terminal`: under util-linux `script -e -E never -c` on Linux, and on macOS
  * under BSD script with `cat` in front, since BSD script refuses a socket as its input. Its input stays open between presses.
  */
-function homeProcess(cwd: string, env: NodeJS.ProcessEnv, terminal = true) {
+function homeProcess(cwd: string, env: NodeJS.ProcessEnv, terminal = true, kilnArgs: string[] = []) {
   const quote = (one: string) => `'${one.replace(/'/g, "'\\''")}'`;
-  const [command, args] = !terminal ? [process.execPath, [CLI]]
-    : process.platform === "darwin" ? ["/bin/sh", ["-c", 'cat | script -q /dev/null "$@"', "sh", process.execPath, CLI]]
-      : ["script", ["-q", "-e", "-E", "never", "-c", [process.execPath, CLI].map(quote).join(" "), "/dev/null"]];
+  const [command, args] = !terminal ? [process.execPath, [CLI, ...kilnArgs]]
+    : process.platform === "darwin" ? ["/bin/sh", ["-c", 'cat | script -q /dev/null "$@"', "sh", process.execPath, CLI, ...kilnArgs]]
+      : ["script", ["-q", "-e", "-E", "never", "-c", [process.execPath, CLI, ...kilnArgs].map(quote).join(" "), "/dev/null"]];
   const child = spawn(command as string, args as string[], { cwd, env: { ...env, SHELL: "/bin/sh" }, stdio: ["pipe", "pipe", "pipe"] });
   started.push(child);
   let out = "";
@@ -248,10 +248,12 @@ it.runIf(unix)("names its terminal tab, asks before a Ctrl+C interrupts a workin
   expect(end.lastIndexOf("\x1b]0;Kiln")).toBe(-1);
 }, 240_000);
 
-it.runIf(unix)("names a live run with unreadable saved state in both Exit Kiln and the terminal (AC-STOP-01)", async () => {
+it.runIf(unix)("names a live run with unreadable saved state in both Exit Kiln and the terminal, and a second press also ends the idle run it doesn't name (AC-STOP-01)", async () => {
   const s = await setUp(() => []);
   const home = await startHome(s);
   const gift = await home.open("Gift wrap");
+  // Open and not working: a Ctrl+C doesn't name it, and it ends with the home.
+  const idle = await home.open("Customer returns");
   const directory = prdStateDirectory(stateRoot(s.env), s.repo, "acme-shop", "docs/changes/gift-wrap");
   const recordPath = join(directory, "prd.json");
   const saved = readFileSync(recordPath, "utf8");
@@ -261,11 +263,12 @@ it.runIf(unix)("names a live run with unreadable saved state in both Exit Kiln a
     await waitFor(() => questions(home.out()) === 1);
     expect(after(home.out(), QUESTION)).toMatch(/would interrupt 1 run[\s\S]*Gift wrap {3}Kiln can't read its state/);
     expect((await home.list()).exit.stops).toMatchObject([{ title: "Gift wrap", unreadable: true }]);
-    expect(alive(gift.pid)).toBe(true);
+    expect(after(home.out(), QUESTION)).not.toContain("Customer returns");
+    expect([alive(gift.pid), alive(idle.pid)]).toEqual([true, true]);
     home.press();
     expect(await home.ended()).toBe(130);
-    expect(home.out()).toContain("Interrupting Gift wrap…");
-    expect(alive(gift.pid)).toBe(false);
+    expect(after(home.out(), "Interrupting")).toMatch(/^Interrupting Gift wrap…\r?\n/);
+    await waitFor(() => !alive(gift.pid) && !alive(idle.pid), 30_000);
   } finally { writeFileSync(recordPath, saved); }
 }, 90_000);
 
@@ -365,6 +368,29 @@ it.runIf(unix).each([["SIGTERM", 143], ["SIGHUP", 129]] as const)("a stop signal
   expect(home.out()).not.toContain(QUESTION);
   expect(home.out()).toContain(TITLE_PUT_BACK);
 }, 180_000);
+
+// Catches a home that doesn't stop, or doesn't stop its runs, when its terminal itself goes away rather than being sent a signal (AC-STOP-02).
+it.runIf(unix)("closing its terminal stops the home, a run a Ctrl+C would interrupt and an idle run at once, asking nothing (AC-STOP-02)", async () => {
+  const s = await setUp(() => []);
+  const home = await startHome(s);
+  const gift = await home.open("Gift wrap");
+  const idle = await home.open("Customer returns");
+  // A run whose saved state can't be read is one a Ctrl+C would ask about, and it stops as soon as it is told to.
+  const recordPath = join(prdStateDirectory(stateRoot(s.env), s.repo, "acme-shop", "docs/changes/gift-wrap"), "prd.json");
+  const saved = readFileSync(recordPath, "utf8");
+  try {
+    writeFileSync(recordPath, "{");
+    await waitFor(async () => (await home.list()).exit.stops.some(one => one.title === "Gift wrap" && one.unreadable));
+    // The terminal closes: `script` holds its only handle, so ending it hangs the terminal up under the home.
+    const script = process.platform === "darwin"
+      ? Number(execFileSync("pgrep", ["-P", String(home.child.pid), "script"], { encoding: "utf8" }).trim())
+      : home.child.pid!;
+    process.kill(script, "SIGKILL");
+    await waitFor(() => !alive(home.pid) && !alive(gift.pid) && !alive(idle.pid), 30_000);
+    expect(home.out()).not.toContain(QUESTION);
+    expect(existsSync(join(homeStateDirectory(s.env, s.cwd), "instance.lock"))).toBe(false);
+  } finally { writeFileSync(recordPath, saved); }
+}, 90_000);
 
 it.runIf(unix && process.getuid?.() !== 0)("a press whose rescan fails decides at once on its own probes, and a second press stops (AC-STOP-01)", async () => {
   const s = await setUp(release => [{ actions: [{ waitForFile: release }, ...landingSession("src/intake.txt").actions] }]);
@@ -563,6 +589,26 @@ exec '${REAL_GIT}' "$@"
     expect(existsSync(hold)).toBe(true);
   } finally { rmSync(hold, { force: true }); }
 }, 180_000);
+
+// Catches a title written by a run started with `kiln run` in its own terminal, which the tab's name is not about (AC-WHERE-02).
+it.runIf(unix)("a run started with kiln run in its own terminal writes no title (AC-WHERE-02)", async () => {
+  const s = await setUp(() => []);
+  const run = homeProcess(s.repo, s.env, true, ["run", "docs/prds/customer-returns"]);
+  onTestFailed(() => { console.log(JSON.stringify(run.out().slice(-4000))); });
+  await waitFor(() => /http:\/\/127\.0\.0\.1:\d+\/[\w-]+/.test(run.out()), 30_000);
+  const address = /(http:\/\/127\.0\.0\.1:\d+\/[\w-]+)/.exec(run.out())![1]!;
+  const origin = new URL(address).origin;
+  const token = /name="kiln-token" content="([^"]+)"/.exec(await (await fetch(address)).text())![1]!;
+  const pid = (await (await fetch(`${origin}/api/control/v1/capabilities`, { headers: { "X-Kiln-Token": token, Origin: origin } })).json() as { instance: { pid: number } }).instance.pid;
+  pids.push(pid);
+  process.kill(pid, "SIGTERM");
+  await waitFor(() => !alive(pid), 30_000);
+  run.child.stdin!.end();
+  await run.exited;
+  expect(run.out()).toContain(address);
+  expect(run.out()).not.toContain("\x1b]0;");
+  expect(run.out()).not.toContain("\x1b[22;0t");
+}, 90_000);
 
 // Catches a home that ignores every signal after the first, so a run's wait of up to 30 seconds for a session that doesn't stop
 // can't be cut short (AC-STOP-02).

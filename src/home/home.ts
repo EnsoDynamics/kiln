@@ -529,7 +529,7 @@ export function startingRuns(children: Iterable<{ process: Pick<ChildProcess, "e
  *
  *   await runHome(context)  // 130 after Ctrl+C
  */
-export async function runHome(context: CommandContext, options: { viewDirectory?: string; kilnCommand?: string[]; childEnv?: NodeJS.ProcessEnv; version?: string; build?: KilnBuild; handOverWaitMs?: number; handOverAskMs?: number; planRecheckMs?: number } = {}): Promise<number> {
+export async function runHome(context: CommandContext, options: { viewDirectory?: string; kilnCommand?: string[]; childEnv?: NodeJS.ProcessEnv; version?: string; build?: KilnBuild; handOverWaitMs?: number; handOverAskMs?: number; planRecheckMs?: number; platform?: NodeJS.Platform } = {}): Promise<number> {
   const git = findExecutable("git", context.env);
   if (!git) { context.stderr.write("kiln: git isn't on the PATH.\n"); return 1; }
   const scope = await homeScope(context.cwd, git, context.env);
@@ -1250,7 +1250,8 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
   // A question is valid only for the same interrupted lines. Presses while a check is pending do nothing.
   let asked: { ids: Set<string>; at: number } | undefined;
   let deciding = false;
-  const asks = terminal && process.platform !== "win32";
+  // On Windows a Ctrl+C reaches the runs too, sharing the console, so it stops everything at once (AC-STOP-02, PLAT-001). `platform` is for tests and decides only this: how runs are spawned, handed over and opened still follows the real platform.
+  const asks = terminal && (options.platform ?? process.platform) !== "win32";
   const interrupt = () => {
     if (!asks || abort.signal.aborted) { stop("SIGINT"); return; }
     if (deciding) return;
