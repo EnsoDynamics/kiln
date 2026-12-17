@@ -23,11 +23,11 @@ import { chooseRoute, passedOver, toDecisionChoice, type RouteCandidate } from "
 import { configuredFallbacks, resolveNotStarted, type ModelList, type ResolvedChoice } from "../models/resolver.js";
 import { everyThreshold } from "../models/thresholds.js";
 import { executableAvailable } from "../platform/helper-process.js";
-import { isProcessLive, processStartTime } from "../platform/process-start-time.js";
+import { processStartTime } from "../platform/process-start-time.js";
 import { cursorParent, CURSOR_PARENT_UNQUALIFIED } from "../session/cursor-admission.js";
 import { launchArguments } from "../session/claude-session.js";
 import { AGENT_IDS, AGENT_NAMES, type AgentId } from "../state/records.js";
-import { bindingsSettled, findFailure, findPlan, methodOf, planEntry, planRanOn, readPlanFile, takePlanLock, updatePlanFile, type PlanFailure, type PlanFile, type PlanRanOn, type RequirementsPlan } from "../requirements/plan.js";
+import { activePlanRead, bindingsSettled, findFailure, findPlan, methodOf, planEntry, planRanOn, readPlanFile, takePlanLock, updatePlanFile, type PlanFailure, type PlanFile, type PlanRanOn, type RequirementsPlan } from "../requirements/plan.js";
 import { runPlanRead } from "../requirements/plan-read.js";
 
 export interface HomePlanOptions {
@@ -115,8 +115,8 @@ async function readPlan(options: HomePlanOptions): Promise<HomePlanOutcome | Hom
     if (own.outcome === "busy" || options.knownOnly && !options.fallbackPlans || own.plan && bindingsSettled(own.plan)) return own;
     if (!options.knownOnly) {
       // An observed read may be on a fallback even when the first choice couldn't be looked up.
-      const holder = readPlanFile(root).reading;
-      if (holder && await isProcessLive(holder.pid, holder.processStartTime)) return busyResult(holder.ranOn, own.plan);
+      const holder = await activePlanRead(root);
+      if (holder) return busyResult(holder.ranOn, own.plan);
     }
     let failure: HomePlanResult | undefined = own.failure ? own : undefined;
     for (const { agentId } of named.alternatives) {
@@ -276,7 +276,8 @@ interface Refusal { reason: string; ranOn: PlanRanOn; route: string }
 /** `outcome` when the plan file already answers; `missing` when the agent has no copy of the method Kiln can read; otherwise the method to read, and the plan saved for it whose display bindings are still to be read. */
 interface Lookup { outcome?: HomePlanResult; missing?: string; method?: ReturnType<typeof methodOf>; skillPath?: string; known?: KnownPlan }
 
-const homeRoute = (ranOn: PlanRanOn | undefined): HomePlanRoute => {
+/** What a plan read runs on, as the home list names it. */
+export const homeRoute = (ranOn: PlanRanOn | undefined): HomePlanRoute => {
   const { ranOnAgent, ...route } = planReadRoute(ranOn);
   return { ...(ranOnAgent ? { agent: ranOnAgent } : {}), ...route };
 };
@@ -310,7 +311,8 @@ async function lookup(options: HomePlanOptions, root: string, agentId: AgentId):
   if (saved) return { outcome: saved };
   const plan = findPlan(file, agentId, method.fingerprint);
   if (options.knownOnly) return { outcome: plan ? knownResult(plan) : { outcome: "unavailable" } };
-  if (file.reading && await isProcessLive(file.reading.pid, file.reading.processStartTime)) return { outcome: busyResult(file.reading.ranOn, plan) };
+  const holder = await activePlanRead(root);
+  if (holder) return { outcome: busyResult(holder.ranOn, plan) };
   return { method, skillPath: found.skill.path, ...(plan ? { known: { agentId, fingerprint: method.fingerprint, plan } } : {}) };
 }
 

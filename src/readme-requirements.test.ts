@@ -393,13 +393,15 @@ describe("the guides to finding work and where Kiln is running (Kiln Home Find Y
     expect(cli).toContain("`interrupts: []` when none of the runs it started is working or has an unreadable state");
     expect(cli).toContain("and its interrupt list if that version provides one");
     expect(cli).toContain("gives an unreadable reply");
+    expect(cli).toContain("`pid` and `since` are in the full answer printed after the lead and in `--json`");
+    expect(cli).toContain("A home screen is asked even where Kiln can't check whether its process is running");
     expect(cli).toContain("`null` for source material under `ready` or `not_ready`");
   });
 
   it("the changelog's Unreleased section has entries for these, with a highlight", () => {
     const highlights = unreleased.slice(unreleased.indexOf("### Highlights"), unreleased.indexOf("\n### ", unreleased.indexOf("### Highlights") + 1));
     expect(highlights).toContain("type to search the whole list");
-    expect(flat(highlights)).toContain("with their next step and any button the original line offers");
+    expect(flat(highlights)).toContain("with their next step and the line's main button");
     expect(flat(highlights)).toContain("Ctrl+C in the home screen's terminal on macOS and Linux asks before interrupting work or a run whose state Kiln can't read.");
     expect(flat(highlights)).toContain("A second press within 10 seconds confirms the same set of runs");
     for (const words of ["A search field on the home screen", "**Recently changed**", "One progress line", "names its terminal tab", "`kiln status` with no PRD named lists every home screen", "asks first", "A Finished line is one row", "`track` as `null`"]) expect(unreleased).toContain(words);

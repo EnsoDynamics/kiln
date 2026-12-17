@@ -21,13 +21,13 @@ import { probeRun, tellRun, type RunProbe } from "../control/client.js";
 import { runGit } from "../engine/git-reads.js";
 import { findExecutable } from "../platform/helper-process.js";
 import { openBrowser, type BrowserOpening } from "../platform/open-browser.js";
-import { BINDINGS_VERSION, bindingsSettled, readPlanFile, updatePlanFile, type RequirementsPlan } from "../requirements/plan.js";
+import { activePlanRead, BINDINGS_VERSION, bindingsSettled, readPlanFile, updatePlanFile, type RequirementsPlan } from "../requirements/plan.js";
 import { modelDefaultsPath, settingsRevision } from "../models/model-defaults.js";
 import { sessionCommand } from "./session-command.js";
 import { SECURITY_HEADERS, TOKEN_HEADER } from "../server/local-server.js";
 import { takeInstanceLock, viewAddress, PORT_RANGE, type InstanceLockContent } from "../state/instance-lock.js";
 import { ensurePrivateDirectory, newToken, prdStateDirectory, stateRoot } from "../state/state-files.js";
-import { readPlanForHome, type HomePlanResult, type HomePlanRoute } from "./home-plan.js";
+import { homeRoute, readPlanForHome, type HomePlanResult, type HomePlanRoute } from "./home-plan.js";
 import { ignoredMaterial, LISTING_FILES, savedTimes, uncommittedFiles } from "./source-files.js";
 import { homeLineId, linePath, newestFirst, repositoriesIn, runActivity, scanRepository, type HomeItem, type MethodForHome, type RepositoryScan } from "./scan.js";
 import { allLines, GROUPS, type Group } from "./place.js";
@@ -363,6 +363,18 @@ export function planLine(results: HomePlanResult[], active?: HomePlanRoute): Hom
   const read = results.filter(one => one.plan);
   if (!read.length) return { status: "none" };
   return { status: "read", ...about(read.find(one => one.fallback || one.claudeCodeMissing) ?? read[0]!) };
+}
+
+/**
+ * Whether a repository's plan result stays as it was rather than taking `result`: a retry of a held read that the wait to exit
+ * held before it launched learned nothing, so the reason it was held for, or its wait for billing, stays on the page (AC-READING-03).
+ *
+ *   keepsEarlierResult({ outcome: "metered", waitsForBilling: true, held: true }, { outcome: "unavailable", held: true }, false)  // true
+ */
+export function keepsEarlierResult(earlier: HomePlanResult | undefined, result: HomePlanResult, mayStart: boolean): boolean {
+  // Held with nothing to say: no plan, or only the plan already kept beside the read (`beside` in home-plan.ts).
+  const learnedNothing = !!result.held && !result.failure && !result.waitsForBilling && (result.outcome === "unavailable" || result.outcome === "known" && !!earlier?.plan);
+  return learnedNothing && !mayStart && !!earlier?.held && earlier.outcome !== "busy";
 }
 
 /** Every plan saved on this computer, for any agent and method. */
@@ -802,8 +814,22 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
   };
   afterChecks.scan = () => void rescan().catch(() => undefined);
   if (owedScan) afterChecks.scan();
+  // Until the first rescan has every repository's fingerprint, the runs this home started are still asked on each tick, so the
+  // title's count and the exit list follow them while one slow repository is read (AC-WHERE-02, AC-WHERE-03).
+  let askingOwned = false;
+  const askOwnedRuns = async () => {
+    if (askingOwned) return;
+    askingOwned = true;
+    try {
+      await Promise.all(liveChildren().flatMap(child => {
+        if (!existsSync(join(child.stateDirectory, "instance.lock"))) return [];
+        try { return [askRun(readWork(root, child.stateDirectory)).result.catch(() => undefined)]; } catch { return []; }
+      }));
+    } finally { askingOwned = false; }
+  };
   const checkFingerprint = async () => {
-    if (print === undefined || abort.signal.aborted) return;
+    if (abort.signal.aborted) return;
+    if (print === undefined) return askOwnedRuns();
     const taken = takeFingerprint();
     const before = new Set(children);
     const next = await taken.value;
@@ -825,16 +851,21 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     try { file = String(statSync(join(root, "requirements-plan.json")).mtimeMs); } catch { /* No plan file yet. */ }
     return { settings: settingsRevision({ defaultsPath: modelDefaultsPath(context.env) }), file };
   };
+  const showPlan = (next: HomeList["plan"]) => {
+    plan = next;
+    list = { ...list, plan };
+    if (!exitNotice && !handOver) publish();
+  };
+  // A plan read another Kiln has under way, such as Read again on a run's page: the progress line shows it as this home's own
+  // read would (AC-READING-01, AC-READING-02). Its key tells when it starts, changes or ends.
+  let observed: { route?: HomePlanRoute; key: string } = { key: "" };
+  const observation = (other: Awaited<ReturnType<typeof activePlanRead>>): typeof observed =>
+    other ? { route: homeRoute(other.ranOn), key: JSON.stringify([other.pid, other.startedAt, homeRoute(other.ranOn)]) } : { key: "" };
   /** `force`: Read again. `only`: the repositories whose read couldn't launch, tried again quietly, so the page says Reading only once one starts. */
   const readPlans = async ({ force = false, only }: { force?: boolean; only?: Set<number> } = {}) => {
     if (readingPlans) return;
     readingPlans = true;
     const { settings, file } = planInputs();
-    const showPlan = (next: HomeList["plan"]) => {
-      plan = next;
-      list = { ...list, plan };
-      if (!exitNotice && !handOver) publish();
-    };
     try {
       const tools = planTools(context.env);
       // Read again asks for a fresh read: the failures saved for it no longer hold it back.
@@ -859,6 +890,7 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
         reading: route => showPlan(planLine(resultsExcept(index), route)), ...(knownOnly ? { knownOnly } : {}), ...(only && planResults[index] ? { refused: planResults[index] } : {}) })
         .catch((error: unknown): HomePlanResult => ({ outcome: "failed", failure: error instanceof Error ? error.message : "Kiln couldn't prepare the plan read.", held: true }));
       const keep = (index: number, result: HomePlanResult) => {
+        if (keepsEarlierResult(planResults[index], result, planMayStart())) return;
         planResults[index] = result;
         const retained = retainedPlans(context.env);
         methods.set(scope.repositories[index]!.path, result.plan ? { status: "read", plan: result.plan, retained }
@@ -885,7 +917,9 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
         if (index === rest.at(-1)) keep(index, result); else settle(index, result);
       }
       if (abort.signal.aborted) return;
-      showPlan(planLine(resultsExcept()));
+      // Another Kiln's read may have ended while this one ran: what is under way now is shown, not what was.
+      observed = observation(await activePlanRead(root).catch(() => undefined));
+      showPlan(planLine(resultsExcept(), observed.route));
       void rescan().catch(() => undefined);
     } finally {
       readingPlans = false;
@@ -903,12 +937,23 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
   // screen waiting to exit (AC-CHOICE-01, AC-SPEND-01).
   const recheckPlans = async () => {
     if (readingPlans || stopping || exitNotice || handOver || abort.signal.aborted) return;
-    const now = planInputs();
-    const settings = now.settings !== plansReadOn.settings;
-    if (!settings && now.file === plansReadOn.file && Date.now() - plansReadOn.at < (options.planRecheckMs ?? PLAN_RECHECK_MS)) return;
-    // A wait still needs to notice the end of a plan read that another Kiln started.
-    const only = new Set(planResults.flatMap((one, index) => (planMayStart() ? one?.held || settings && one?.failure : one?.outcome === "busy") ? [index] : []));
-    if (only.size) await readPlans({ only }); else plansReadOn = { ...now, at: Date.now() };
+    // A read another Kiln starts once this home's own reads have settled, or while it waits to exit, shows too.
+    const now = observation(await activePlanRead(root).catch(() => undefined));
+    const ended = !!observed.key && observed.key !== now.key;
+    if (now.key !== observed.key) {
+      observed = now;
+      if (!readingPlans && planResults.some(one => one)) showPlan(planLine(planResults.filter((one): one is HomePlanResult => !!one), now.route));
+    }
+    if (readingPlans || stopping || exitNotice || handOver || abort.signal.aborted) return;
+    const inputs = planInputs();
+    const settings = inputs.settings !== plansReadOn.settings;
+    const changed = ended || inputs.file !== plansReadOn.file;
+    if (!settings && !changed && Date.now() - plansReadOn.at < (options.planRecheckMs ?? PLAN_RECHECK_MS)) return;
+    // A wait still needs to notice the end of a plan read that another Kiln started. Once the plan file changes, what another
+    // Kiln saved replaces a failure shown here, and a plan it read replaces "couldn't be read".
+    const unsettled = (one: HomePlanResult | undefined) => !!one && !(one.plan && bindingsSettled(one.plan) && !one.failure);
+    const only = new Set(planResults.flatMap((one, index) => (planMayStart() ? one?.held || settings && one?.failure : one?.outcome === "busy") || changed && unsettled(one) ? [index] : []));
+    if (only.size) await readPlans({ only }); else plansReadOn = { ...inputs, at: Date.now() };
   };
   const timer = setInterval(() => { void checkFingerprint().catch(() => undefined); void recheckPlans().catch(() => undefined); }, FINGERPRINT_MS);
   timer.unref();
@@ -1191,7 +1236,9 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
   };
 
   const stop = (signal: NodeJS.Signals) => {
-    if (stopping) return;
+    // Each further Ctrl+C, stop signal or closed terminal reaches the runs too, as before this home asked first: a second one cuts
+    // short a run's wait for a session that doesn't stop (AC-STOP-02). The runs are in their own process groups, so only this reaches them.
+    if (stopping) { for (const child of liveChildren()) if (child.process.pid !== undefined) child.process.kill(signal); return; }
     stopping = true;
     stopBackgroundWork();
     const waits = liveChildren().filter(child => child.process.pid !== undefined).map(child => new Promise<void>(ended => {

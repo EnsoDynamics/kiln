@@ -6,7 +6,8 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { errorFact, type ControlError } from "../control/result.js";
-import { liveInstance } from "../state/instance-lock.js";
+import { processStartTime } from "../platform/process-start-time.js";
+import { readInstanceLock } from "../state/instance-lock.js";
 import { stateRoot } from "../state/state-files.js";
 import { TOKEN_HEADER } from "../server/local-server.js";
 import { moment, processPlace } from "./hand-over.js";
@@ -29,7 +30,9 @@ const HOME_ANSWER_MS = 2_000;
 
 /**
  * Every home screen the current user has running, asked all at once, with an error for each that doesn't answer or whose
- * token can't be read. A lock that can't be read, or names a process that has ended, is a home that isn't running.
+ * token can't be read. A lock that can't be read, or names a process that has ended, is a home that isn't running. Where Kiln
+ * can't check the process, as when a sandboxed shell can't run `/bin/ps`, the home is asked anyway: one that answers is listed,
+ * and one that doesn't is listed as not answering, never left out.
  *
  *   await homeScreens(env, Date.now() + 15000)  // { rows: [{ name: "acme", path: "/home/sam/code/acme", … }], errors: [] }
  */
@@ -40,8 +43,17 @@ export async function homeScreens(env: NodeJS.ProcessEnv, deadline: number): Pro
   // A folder Kiln can't read hides whatever home screens it holds: the inventory says it is incomplete rather than listing none.
   catch { return { rows: [], errors: [errorFact("state_unavailable", `Kiln couldn't read ${folder}, so it can't list the home screens running.`)] }; }
   const found = await Promise.all(directories.map(async directory => {
-    const lock = await liveInstance(directory).catch(() => undefined);
-    return lock ? await homeScreen(directory, lock.pid, lock.port, env, deadline) : undefined;
+    const lock = readInstanceLock(directory);
+    if (!lock) return undefined;
+    let unchecked: string | undefined;
+    // Past the deadline the home isn't asked, so neither is the computer.
+    if (Date.now() < deadline) try {
+      if (await processStartTime(lock.pid, { timeoutMs: Math.max(1, Math.min(HOME_ANSWER_MS, deadline - Date.now())) }) !== lock.processStartTime) return undefined;
+    } catch (error) { unchecked = error instanceof Error ? error.message : String(error); }
+    const screen = await homeScreen(directory, lock.pid, lock.port, env, deadline);
+    if (unchecked === undefined || !screen.error) return screen;
+    const why = ` Kiln couldn't check whether its process is still running either (${unchecked}).`;
+    return { row: { ...screen.row, unknown_reason: `${screen.row.unknown_reason ?? ""}${why}` }, error: { ...screen.error, message: `${screen.error.message}${why}` } };
   }));
   const answered = found.filter(one => !!one);
   // By path, then address; one whose path is unknown after the known ones, by address.

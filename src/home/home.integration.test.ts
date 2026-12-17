@@ -20,7 +20,7 @@ import { runHome, TITLE_PUT_BACK, titleSaveAndSet, type HomeList } from "./home.
 import { sessionCommand } from "./session-command.js";
 import { countsText } from "../../view/src/lib/home.js";
 import { allLines } from "./place.js";
-import { methodOf, planPath, takePlanLock, updatePlanFile } from "../requirements/plan.js";
+import { methodOf, planPath, readPlanFile, takePlanLock, updatePlanFile } from "../requirements/plan.js";
 import { processStartTime } from "../platform/process-start-time.js";
 import { modelDefaultsPath } from "../models/model-defaults.js";
 import { writeSettings } from "../test-support/model-choices.js";
@@ -1185,6 +1185,39 @@ it("keeps source checks visible for a live plan lock and publishes its failure e
       } finally { await view.close(); }
     });
   } finally { release?.(); }
+});
+
+// Catches a home that looks at the plan file again only for its own held reads: a read another Kiln starts later, such as Read again
+// on a run's page, shows no progress line, and its result never replaces "couldn't be read" (AC-READING-01, AC-READING-02).
+it("shows a plan read another Kiln starts once its own read has settled, takes what that read saves, and drops a reading its holder left behind", async () => {
+  sandbox = createSandbox();
+  const repo = repository("shop");
+  const runEnv = knownTwoStageMethod();
+  const root = dirname(modelDefaultsPath(runEnv));
+  const { fingerprint } = methodOf(join(sandbox.root, "claude-config/skills/using-the-enso-method/SKILL.md"), runEnv);
+  const known = readPlanFile(root).plans.claude_code![fingerprint]!;
+  updatePlanFile(root, file => { delete file.plans.claude_code?.[fingerprint]; file.failures.claude_code = { [fingerprint]: { reason: "The first read failed.", at: new Date().toISOString() } }; });
+  const holder = { agentId: "claude_code", fingerprint, pid: process.pid, processStartTime: (await processStartTime(process.pid))!, ranOn: { agentId: "claude_code" as const, from: "model_defaults" as const } };
+  await home(repo.path, async page => {
+    await waitFor(async () => (await page.list()).plan.failure === "The first read failed.", 20_000);
+    expect((await page.list()).plan.reading).toBeUndefined();
+    // Another Kiln reads it again: the progress line shows, over the failure the page still names.
+    const release = await takePlanLock(root, { ...holder, startedAt: new Date().toISOString() });
+    await waitFor(async () => (await page.list()).plan.reading?.agent === "Claude Code", 20_000);
+    expect((await page.list()).plan).toMatchObject({ status: "failed", failure: "The first read failed." });
+    // It succeeds: the page takes its plan, and the progress line leaves.
+    updatePlanFile(root, file => { delete file.failures.claude_code?.[fingerprint]; (file.plans.claude_code ??= {})[fingerprint] = known; });
+    release!();
+    await waitFor(async () => { const { plan } = await page.list(); return plan.status === "read" && !plan.reading; }, 20_000);
+    // Another read starts and shows; its last write fails, leaving `reading` naming a live process but no lock: the line leaves.
+    const again = await takePlanLock(root, { ...holder, startedAt: new Date().toISOString() });
+    await waitFor(async () => (await page.list()).plan.status === "reading", 20_000);
+    const left = readFileSync(planPath(root), "utf8");
+    again!();
+    writeFileSync(planPath(root), left);
+    expect(readPlanFile(root).reading).toBeDefined();
+    await waitFor(async () => { const { plan } = await page.list(); return plan.status === "read" && !plan.reading; }, 20_000);
+  });
 });
 
 it("resumes a plan-only read after a billing wait and removes progress on success even when refresh fails (AC-READING-02, AC-READING-03)", async () => {

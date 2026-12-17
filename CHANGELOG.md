@@ -15,7 +15,7 @@ section to the new version.
 ### Highlights
 
 - On Home, type to search the whole list. The lines you changed
-  most recently sit near the top with their next step and any button the original line offers.
+  most recently sit near the top with their next step and the line's main button.
 - Ctrl+C in the home screen's terminal on macOS and Linux asks before interrupting work or a
   run whose state Kiln can't read. A second press within 10 seconds confirms the same set of
   runs. The terminal tab and `kiln status` say where each home screen runs.

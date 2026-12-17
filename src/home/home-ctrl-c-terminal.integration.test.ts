@@ -7,7 +7,7 @@
 
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { basename, delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -532,3 +532,54 @@ it.runIf(unix && process.getuid?.() !== 0)("keeps the title and both status form
     expect(alive(exportRun.pid)).toBe(true);
   } finally { chmodSync(spare, 0o755); }
 }, 240_000);
+
+// Catches a home that takes the first fingerprint of every repository before it follows the runs it started, so one slow repository
+// at start-up leaves the title's count, and what `kiln status` says a Ctrl+C would interrupt, out of date (AC-WHERE-02, AC-WHERE-03).
+it.runIf(unix)("keeps the title and status current as a run it started begins and stops working, while another repository's first read is held (AC-WHERE-02, AC-WHERE-03)", async () => {
+  const s = await setUp(release => [{ actions: [{ waitForFile: release }, ...landingSession("src/returns.txt").actions] }], true);
+  // The home's fingerprint read of acme-ops's refs waits, bounded, while `hold` exists: its first fingerprint never completes.
+  const hold = join(s.sandbox.root, "hold-ops");
+  const ops = join(s.sandbox.root, "shops", "acme-ops");
+  writeFileSync(hold, "");
+  writeFileSync(join(s.sandbox.root, "bin", "git"), `#!/bin/sh
+if [ "$PWD" = '${ops}' ] && [ -f '${hold}' ]; then
+  case "$*" in *"%(refname) %(objectname)"*) n=0; while [ -f '${hold}' ] && [ $n -lt 900 ]; do sleep 0.1; n=$((n+1)); done;; esac
+fi
+exec '${REAL_GIT}' "$@"
+`);
+  try {
+    const home = await startHome(s);
+    const title = (suffix: string) => waitFor(() => after(home.out(), "\x1b]0;").startsWith(titleSet(`Kiln · shops${suffix}`)), 20_000);
+    const returns = await home.open("Customer returns");
+    await returns.start();
+    await title(" · 1 working");
+    let status = await homeStatus(s.env, s.sandbox.root);
+    expect(status.interrupts!.map(one => one.title)).toEqual(["Customer returns"]);
+    s.release();
+    await title("");
+    status = await homeStatus(s.env, s.sandbox.root);
+    expect(status.interrupts).toEqual([]);
+    // The held read is still held: nothing above waited for it.
+    expect(existsSync(hold)).toBe(true);
+  } finally { rmSync(hold, { force: true }); }
+}, 180_000);
+
+// Catches a home that ignores every signal after the first, so a run's wait of up to 30 seconds for a session that doesn't stop
+// can't be cut short (AC-STOP-02).
+it.runIf(unix)("passes each further stop signal to the runs it started, so a second one ends a slow stop at once (AC-STOP-02)", async () => {
+  const s = await setUp(release => [{ actions: [{ waitForFile: release }, ...landingSession("src/returns.txt").actions] }]);
+  const home = await startHome(s);
+  const returns = await home.open("Customer returns");
+  await returns.start();
+  await home.interrupts(["Customer returns"]);
+  process.kill(home.pid, "SIGTERM");
+  // The run gives its scripted session, which doesn't heed the first signal, up to thirty seconds.
+  await new Promise(resolve => setTimeout(resolve, 1_000));
+  expect(alive(returns.pid)).toBe(true);
+  const second = Date.now();
+  process.kill(home.pid, "SIGTERM");
+  await waitFor(() => !alive(returns.pid), 15_000);
+  expect(await home.ended()).toBe(143);
+  // Well short of the thirty seconds the run would otherwise give its session.
+  expect(Date.now() - second).toBeLessThan(10_000);
+}, 180_000);

@@ -269,6 +269,11 @@ it("refuses a stale token, observes a plan read while waiting for a working run,
     return list.exit.state === "waiting" && list.plan.status === "none" && !list.plan.reading
       && list.ready.some(item => item.title === "Pickup" && item.nextStep?.state === "unknown");
   }, 20_000);
+  // A read another Kiln starts while the home waits shows on the progress line too, and leaves once it ends (AC-READING-01, AC-READING-02).
+  const duringWait = await holdExternalPlan!();
+  await waitFor(async () => { const list = await s.list(); return list.exit.state === "waiting" && list.plan.status === "reading"; }, 20_000);
+  duringWait();
+  await waitFor(async () => { const list = await s.list(); return list.exit.state === "waiting" && list.plan.status === "none" && !list.plan.reading; }, 20_000);
   expect(await s.post("/api/requirements-plan/read")).toMatchObject({ status: 409, body: { reason: "The home screen is exiting." } });
   // Keep Kiln open: the wait is cancelled everywhere.
   savePlanFailure!();
