@@ -65,8 +65,10 @@ Antigravity's account shows beside the others with all four of its limits. Only 
 - [ ] **AC-LIMIT-02 — Only the chosen model's pair of limits counts.** Kiln reads only the limits the chosen model draws on, never the other pair, to decide where an activity starts and whether a session waiting after a limit can resume, and to say what happens next and show that model's usage. With the weekly Claude and GPT limit at 100%, a phase set to Gemini Neon starts on Antigravity while both Gemini limits are below the threshold, and a Gemini session waiting on **5-hour · Gemini** resumes at the first reading that shows neither Gemini limit at 100%.
 
 - [ ] **AC-LIMIT-03 — Antigravity CLI has its own threshold.** It sits with the other agents' on Model defaults, is 95% until the person changes it, and can be read and set by the same commands.
+  - Replaces in part: AC-THRESH-03 in `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md` (a single threshold saved before thresholds were set for each agent carries over to Claude Code, Codex and Cursor CLI, not to Antigravity CLI, which starts at 95%; the rest remains).
 
 - [ ] **AC-LIMIT-04 — A limit reached during work keeps the conversation.** When Antigravity stops because a limit of the running model's pair is used up, Kiln follows [Kiln Usage Limit Recovery](../kiln-usage-limit-recovery/kiln-usage-limit-recovery-prd.md), as for Claude Code: it names the limit, here as the Accounts card does, such as **Weekly · Gemini**, waits or stops as the person's settings say, and resumes the same conversation on the same model.
+  - Replaces in part: AC-ACCT-03 in `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md` (the waiting screen and a usage-limit Needs you name an Antigravity limit as the Accounts card names it, such as Weekly · Gemini, while the other agents keep today's labels; the rest remains).
 
 ### Know when Antigravity isn't ready
 
@@ -74,7 +76,7 @@ A person who hasn't finished setting up Antigravity is told the next thing to do
 
 - [ ] **AC-READY-01 — An account that isn't signed in says which command to run.** With Antigravity CLI installed and not signed in, its entry and the picker say "Not signed in. Run agy login in a terminal, then press Refresh in the Accounts card." The picker shows no models and **Done** can't be pressed. A command that tries to save an Antigravity choice is refused with the same instruction. Once the person signs in and refreshes, the models show.
 
-- [ ] **AC-READY-02 — Kiln checks Antigravity before it relies on it.** Before Start, for a run that can use it, Kiln checks that Antigravity CLI is installed at a version it supports, is signed in, offers the chosen model, and can find every Enso Method skill the run needs. Each failed check says what is wrong and how to fix it, and affects Start as the same failure does for the other agents. A saved choice that can no longer run stays visible until the person changes it.
+- [ ] **AC-READY-02 — Kiln checks Antigravity before it relies on it.** Before Start, for a run that can use it, Kiln checks that Antigravity CLI is installed at a version it supports, is signed in, offers the chosen model, has settings that let it work with nobody there, and can find every Enso Method skill the run needs. Each failed check says what is wrong and how to fix it, and affects Start as the same failure does for the other agents. A saved choice that can no longer run stays visible until the person changes it.
 
 ### Keep charges outside the plan in view
 
@@ -87,6 +89,8 @@ Using a plan needs no approval. Billing with no plan behind it is shown, and all
   | A personal Google account, free or on any Google AI plan | Uses it without asking |
   | A Gemini API key or a Google Cloud project | Uses it only after AC-BILL-02's warning and choice |
   | A Google Workspace account (a seat, its starter quota or Workspace Pay-As-You-Go), Gemini Enterprise, or anything Kiln can't identify, including a Google account it can't tell is personal | Can't use it; the entry says why and what does work |
+
+  The table decides whether a new conversation can start. A conversation that started on an account Kiln uses carries on at resume, restart, retry and hand-back on whichever account Antigravity CLI is signed in to now, even after a reading fails or the person switches accounts (AC-SPEND-04 in Kiln Cursor CLI and Ordered Fallbacks, BILL-001). Only an account identified as a Gemini API key or a Google Cloud project stops it: AC-BILL-02's warning and choice come before any further request, and the conversation is kept.
 
 - [ ] **AC-BILL-02 — Billing with no plan behind it is allowed before it is used.** When Antigravity CLI would run on billing with no plan behind it, its entry carries the warning and the choice every separately billed account carries: who bills, for what, the spending limit if known, and which activities would use it. Kiln makes no request on it until the person allows it for that run, and skips it where it is a fallback that hasn't been allowed.
 
@@ -103,7 +107,7 @@ An activity on Antigravity reaches the same result, with the same proof, as on a
 - [ ] **AC-RUN-03 — Kiln's checks, not Antigravity's word, decide that work is done.** An Antigravity session that reports success without the commits, pushes and closed documents its activity requires isn't counted as done. Where Git or GitHub shows the result, that decides, so a refused action the work didn't need doesn't fail it. A preflight leaves nothing in Git, so one that reports ready after Antigravity refused any of its actions isn't taken as ready: it stops at the preflight's Needs you page with its usual controls. Any stop that follows a refusal names the refused action, as Antigravity reported it (RUN-001).
   - Replaces in part: AC-STOP-02 in `docs/prds/kiln-v1/kiln-v1-prd.md` (the Needs you screen also shows an action Antigravity refused in that session; the rest remains).
   - Replaces in part: AC-PREFLIGHT-02 in `docs/changes/kiln-build-preflight/kiln-build-preflight-prd.md` (an Antigravity preflight that reports ready after a refused action stops instead of going on; the rest remains).
-  - Replaces in part: AC-PREFLIGHT-03 in `docs/changes/kiln-build-preflight/kiln-build-preflight-prd.md` (at that stop, the headline and items name the refused actions in place of the report's opening line and items; the controls remain).
+  - Replaces in part: AC-PREFLIGHT-03 in `docs/changes/kiln-build-preflight/kiln-build-preflight-prd.md` (when an Antigravity preflight reports ready after a refused action, the headline and items name the refused actions in place of the report's opening line and items; when it stops on its own items, the page also shows any refused actions; the controls remain).
 
 - [ ] **AC-RUN-04 — Kiln runs Google's own program and leaves the person's setup alone.** Kiln reaches Antigravity only by running the installed `agy` program, unmodified. It never reads, copies or uses Antigravity's sign-in credentials, and never changes the person's own Antigravity setup (CTRL-003). What Kiln permits applies only to the sessions it starts.
 
@@ -119,9 +123,13 @@ A person watching an Antigravity session has every control Kiln offers today, as
   |---|---|
   | Send a message | The running session receives the exact text at its next opportunity |
   | Pause after this phase | The phase finishes, and nothing new starts |
-  | Pause now | The action under way finishes, no other starts, and the conversation is released. A command the agent left running in the background, such as a server, is stopped if the agent moves on to something else first (CTRL-003). It can be cancelled until then |
+  | Pause now | The action under way finishes, no other starts, and the conversation is released. A command the agent left running in the background, such as a server, is stopped if the agent moves on to something else first, or at the release if the agent's turn ends with it still running, and a file edit announced as the pause takes effect may still be written (CTRL-003). The paused page names a background command that was stopped, beside the last command that finished. The pause can be cancelled until the stop takes effect (AC-PAUSE-04 in Kiln Pause Now) |
   | Take over | The paused page gives a command that opens the same conversation, on the same model, in the person's terminal |
   | Hand back | **Resume** continues that conversation, or offers to move on when Kiln's checks find the work already done (AC-PAUSE-06 in Kiln Pause Now). **Check again** moves on only if the work passes them (AC-NEXT-02 in Kiln Completion Waivers) |
+
+  - Replaces in part: AC-PAUSE-02 and AC-PAUSE-03 in `docs/changes/kiln-pause-now/kiln-pause-now-prd.md` (in an Antigravity session, Kiln stops a command the agent left running in the background once the agent moves on to something else, or at the release if the agent's turn ends with it still running, instead of waiting for it to end, and a file edit announced as the pause takes effect may still be written; the command the agent is waiting on still finishes; the rest remains).
+  - Replaces in part: AC-PAUSE-05 in `docs/changes/kiln-pause-now/kiln-pause-now-prd.md` (in an Antigravity session, the paused activity's card also names a background command that was stopped, beside the last command that finished; the rest remains).
+  - Replaces in part: AC-TAKE-02 in `docs/changes/kiln-live-session-control/kiln-live-session-control-prd.md` (for an Antigravity session, Kiln cancels the turn to release the conversation, which also ends background commands, and stops any background command a turn that ended by itself left running; the rest of the release requirement remains).
 
 - [ ] **AC-CTRL-02 — Messages follow the rules for Claude Code's.** A message to an Antigravity session is sent once, shown and recovered as one to Claude Code is in the same activity, with Antigravity named where those rules name Claude: in a phase or audit by AC-LIVE-02, AC-MSG-01 to AC-MSG-05 and AC-BOT-02 of [Kiln Live Session Control](../kiln-live-session-control/kiln-live-session-control-prd.md), and in a requirements stage by AC-TALK-01 and AC-TALK-02 of [Kiln Requirements Stages](../../prds/kiln-requirements-stages/kiln-requirements-stages-prd.md).
 
