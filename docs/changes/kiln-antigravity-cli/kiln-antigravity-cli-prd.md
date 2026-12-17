@@ -2,7 +2,7 @@
 
 **Assumptions:** [Kiln Antigravity CLI assumptions](kiln-antigravity-cli-assumptions.md)
 
-**Review alongside:** the mockup, in eight states: [Model defaults](mockups/kiln-antigravity-cli-mockup.html#model-defaults), [choosing Antigravity in a cell](mockups/kiln-antigravity-cli-mockup.html#choosing), [a phase running on Antigravity](mockups/kiln-antigravity-cli-mockup.html#fallback-in-use), [not signed in](mockups/kiln-antigravity-cli-mockup.html#not-signed-in), [charged separately](mockups/kiln-antigravity-cli-mockup.html#separate-charges), [a computer with only Antigravity](mockups/kiln-antigravity-cli-mockup.html#only-antigravity), [the preflight after a refused action](mockups/kiln-antigravity-cli-mockup.html#preflight-refused) and [Needs you after a refused action](mockups/kiln-antigravity-cli-mockup.html#phase-refused).
+**Review alongside:** the mockup, in seven states: [Model defaults](mockups/kiln-antigravity-cli-mockup.html#model-defaults), [choosing Antigravity in a cell](mockups/kiln-antigravity-cli-mockup.html#choosing), [a phase running on Antigravity](mockups/kiln-antigravity-cli-mockup.html#fallback-in-use), [not signed in](mockups/kiln-antigravity-cli-mockup.html#not-signed-in), [charged separately](mockups/kiln-antigravity-cli-mockup.html#separate-charges), [a computer with only Antigravity](mockups/kiln-antigravity-cli-mockup.html#only-antigravity) and [Needs you after a refused action](mockups/kiln-antigravity-cli-mockup.html#phase-refused).
 
 ## Summary
 
@@ -104,10 +104,8 @@ An activity on Antigravity reaches the same result, with the same proof, as on a
 
 - [ ] **AC-RUN-02 — It edits, tests, commits and pushes with nobody there.** An Antigravity session edits files, runs the project's own tests and commands, commits and pushes without stopping for a person. It does so without always-approve unless nothing less lets a phase complete (PERM-001); only then does Antigravity CLI carry the **Always-approve** tag, where Cursor CLI carries it and with the same kind of explanation.
 
-- [ ] **AC-RUN-03 — Kiln's checks, not Antigravity's word, decide that work is done.** An Antigravity session that reports success without the commits, pushes and closed documents its activity requires isn't counted as done. Where Git or GitHub shows the result, that decides, so a refused action the work didn't need doesn't fail it. A preflight leaves nothing in Git, so one that reports ready after Antigravity refused any of its actions isn't taken as ready: it stops at the preflight's Needs you page with its usual controls. So does one that reports ready after Antigravity handed part of its work to a subagent, whose refused actions Kiln can't always see. Any stop that follows a refusal names the refused action, as Antigravity reported it (RUN-001).
-  - Replaces in part: AC-STOP-02 in `docs/prds/kiln-v1/kiln-v1-prd.md` (the Needs you screen also shows an action Antigravity refused in that session; the rest remains).
-  - Replaces in part: AC-PREFLIGHT-02 in `docs/changes/kiln-build-preflight/kiln-build-preflight-prd.md` (an Antigravity preflight that reports ready after a refused action, or after handing part of its work to a subagent, stops instead of going on; the rest remains).
-  - Replaces in part: AC-PREFLIGHT-03 in `docs/changes/kiln-build-preflight/kiln-build-preflight-prd.md` (when an Antigravity preflight reports ready after a refused action or a subagent, the headline and items name any refused actions and, after a subagent, say part of it ran in one, in place of the report's opening line and items; when it stops on its own items, the page also shows any refused actions; the controls remain).
+- [ ] **AC-RUN-03 — Kiln's checks, not Antigravity's word, decide that work is done.** They are the checks every agent's work gets: an Antigravity session that reports success without the commits, pushes and closed documents its activity requires isn't counted as done. Where Git or GitHub shows the result, that decides, so a refused action the work didn't need doesn't fail it. A preflight leaves nothing in Git, so Kiln takes its report as it takes any agent's, and neither a refused action nor a subagent overrides it (RUN-002). When Antigravity asks for approval, nobody is there to give it: the action is refused, and the session is told to carry on and say what it couldn't do. When an activity other than a preflight then stops, the Needs you screen names the refused action, as Antigravity reported it (RUN-001).
+  - Replaces in part: AC-STOP-02 in `docs/prds/kiln-v1/kiln-v1-prd.md` (the Needs you screen also shows an action that needed approval and was refused in that session; the rest remains).
 
 - [ ] **AC-RUN-04 — Kiln runs Google's own program and leaves the person's setup alone.** Kiln reaches Antigravity only by running the installed `agy` program, unmodified. It never reads, copies or uses Antigravity's sign-in credentials, and never changes the person's own Antigravity setup (CTRL-003). What Kiln permits applies only to the sessions it starts.
 
@@ -161,13 +159,13 @@ Four of the mockup's states come from a prototype the product owner approved on 
 
 **Context.** These stay as Kiln has them: the run page's and Model defaults' layout, the current phase's card, the phase plan, the Models and Pause cards, the other agents' entries, the form of the separate-charges warning, and Kiln's colors, type and controls.
 
-**The team's drawing.** The team drew the other four states, which the product owner hasn't reviewed. In each, what the criterion says is built and the rest is context:
+**The team's drawing.** The team drew the other three states, which the product owner hasn't reviewed. In each, what the criterion says is built and the rest is context:
 
 - Charged separately: the warning and the choice in Antigravity CLI's entry (AC-BILL-02).
 - A computer with only Antigravity: the choice Kiln starts with (AC-CHOOSE-06).
-- The two stops after a refused action: the refused actions, in the preflight's headline and items and in a block on the Needs you screen (AC-RUN-03).
+- The stop after a refused action: the refused action, in a block on the Needs you screen (AC-RUN-03).
 
-Every account, percentage, reset time and phase is invented, as are the 80% threshold on Cursor CLI, which rows use Antigravity, and the refused commands and Antigravity's wording of them (RUN-001). Antigravity's plan name, Google AI Pro, shows only if Kiln can read it (AC-LIMIT-01, ACCT-001).
+Every account, percentage, reset time and phase is invented, as are the 80% threshold on Cursor CLI, which rows use Antigravity, and the refused command (RUN-001). Antigravity's plan name, Google AI Pro, shows only if Kiln can read it (AC-LIMIT-01, ACCT-001).
 
 ## Out of Scope
 

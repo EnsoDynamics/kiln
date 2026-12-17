@@ -170,10 +170,6 @@ input[type="radio"],input[type="checkbox"]{width:18px;height:18px;margin:0;accen
 .stop{border-color:rgba(224,180,92,.5);gap:22px}
 .bighead{margin:0;font-size:40px;line-height:1.1}
 .sline{margin:0;font-size:15.5px;line-height:1.6;color:#bdb6a8}
-.items{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
-.items li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:0 10px;font-size:15px;line-height:1.6}
-.items .n{color:#e0b45c}
-.said{display:block;font-size:14px;color:#bdb6a8}
 code.c{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:13px;background:#12110e;border:1px solid rgba(237,232,221,.14);border-radius:6px;padding:2px 6px;overflow-wrap:anywhere}
 .term{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:13px;line-height:1.7;background:#0d0c0a;border:1px solid rgba(237,232,221,.12);border-radius:12px;padding:14px 16px}
 .hint{margin:0;font-size:13.5px;line-height:1.6;color:#8c8577}
@@ -205,7 +201,7 @@ code.c{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:13px;
 <body>
 <div id="app"></div>
 <template id="page">
-<div class="mock-note"><span><strong>{{ mockTitle }}.</strong> {{ mockBody }}</span><nav aria-label="Mockup states"><a href="#model-defaults">Model defaults</a><a href="#choosing">Choosing Antigravity</a><a href="#fallback-in-use">A phase on Antigravity</a><a href="#not-signed-in">Not signed in</a><a href="#separate-charges">Charged separately</a><a href="#only-antigravity">Only Antigravity installed</a><a href="#preflight-refused">Preflight after a refusal</a><a href="#phase-refused">Needs you after a refusal</a></nav></div>
+<div class="mock-note"><span><strong>{{ mockTitle }}.</strong> {{ mockBody }}</span><nav aria-label="Mockup states"><a href="#model-defaults">Model defaults</a><a href="#choosing">Choosing Antigravity</a><a href="#fallback-in-use">A phase on Antigravity</a><a href="#not-signed-in">Not signed in</a><a href="#separate-charges">Charged separately</a><a href="#only-antigravity">Only Antigravity installed</a><a href="#phase-refused">Needs you after a refusal</a></nav></div>
 <div style="min-height: 100%; background: #12110e">
 
 <header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 10px 32px; border-bottom: 1px solid rgba(237,232,221,.12)">
@@ -516,29 +512,6 @@ code.c{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:13px;
 <p class="totals"><span class="eyebrow" style="font-size: 11px">PRD total</span><span><b>{{ stopRunning }}</b> running</span><span style="color: #8c8577" aria-hidden="true">·</span><span><b>0m</b> waiting</span><span style="color: #8c8577" aria-hidden="true">·</span><span style="color: #8c8577">since 7:04 AM</span></p>
 </div>
 
-<sc-if value="{{ isPreflightStop }}" hint-placeholder-val="{{ false }}">
-<section class="card stop" aria-labelledby="pf-h" style="max-width: 1120px">
-<div style="display: flex; flex-direction: column; gap: 8px">
-<h2 id="pf-h" class="serif bighead">Preflight: Antigravity CLI refused 2 actions</h2>
-</div>
-<div style="display: flex; flex-direction: column; gap: 12px">
-<span class="eyebrow">What Antigravity CLI refused</span>
-<ol class="items">
-<li><span class="mono n">1.</span><span><code class="c">aws sts get-caller-identity --profile acme-dev</code></span></li>
-<li><span class="mono n">2.</span><span><code class="c">gh auth status</code><span class="said">Network checks run only in CI for this repository.</span></span></li>
-</ol>
-</div>
-<div style="display: flex; flex-direction: column; gap: 10px">
-<p class="sline" style="font-size: 14.5px">Open the preflight session in a terminal to work through an item with it:</p>
-<pre class="term">cd ~/worktrees/acme-shop-customer-returns &amp;&amp; agy --conversation 019b7e3a-2f61-7c48-9d05-6e1a4b8c2f93 --model gemini-4-neon-high</pre>
-<div><button type="button" class="btn" style="min-height: 36px"><svg class="ic" aria-hidden="true" width="14" height="14" viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"></rect><path d="M3 10.5V3.8A1.3 1.3 0 0 1 4.3 2.5H11"></path></svg>Copy</button></div>
-<p class="hint">When you're done there, press Check Preflight again.</p>
-</div>
-<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px"><button type="button" class="btn primary"><svg class="ic" aria-hidden="true" width="15" height="15" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.4"></circle><path d="M1.5 8h4.1M10.4 8h4.1"></path></svg>Check Preflight again</button><button type="button" class="btn">Mark complete</button></div>
-<p class="hint">Check Preflight again runs a fresh preflight. Mark complete starts Phase 1 with the items as they are, and the Preflight row shows it was marked complete.</p>
-</section>
-</sc-if>
-
 <sc-if value="{{ isPhaseStop }}" hint-placeholder-val="{{ false }}">
 <div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 24px">
 <div style="flex: 999 1 600px; min-width: 0; display: flex; flex-direction: column; gap: 20px">
@@ -602,7 +575,7 @@ code.c{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:13px;
 <script>
 // Minimal renderer for this one page: fills {{ holes }}, repeats <sc-for>, shows <sc-if>, binds on* handlers.
 // The state shown comes from the address, as the links at the top set it (default: Model defaults).
-const STATES = { 'choosing': 'Choosing', 'fallback-in-use': 'Fallback in use', 'not-signed-in': 'Not signed in', 'separate-charges': 'Separate charges', 'only-antigravity': 'Only Antigravity', 'preflight-refused': 'Preflight refused', 'phase-refused': 'Phase refused' };
+const STATES = { 'choosing': 'Choosing', 'fallback-in-use': 'Fallback in use', 'not-signed-in': 'Not signed in', 'separate-charges': 'Separate charges', 'only-antigravity': 'Only Antigravity', 'phase-refused': 'Phase refused' };
 const NOTES = {
 'Model defaults': ['Model defaults with Antigravity CLI signed in', 'The fourth account with its four limits, Antigravity as Fallback 1 on the Mechanical row, and its own threshold. AC-LIMIT-01, AC-LIMIT-03, AC-CHOOSE-01.'],
 'Choosing': ['Choosing Antigravity in a cell', 'The agent options with their usage, and the models under the limits they draw on, for a cell already on Antigravity. AC-CHOOSE-01 to AC-CHOOSE-03, AC-LIMIT-02.'],
@@ -610,7 +583,6 @@ const NOTES = {
 'Not signed in': ['Antigravity CLI installed but not signed in', 'The command to run, in the Accounts card and the picker, where Done waits for the sign-in. AC-READY-01.'],
 'Separate charges': ['Antigravity CLI on a Gemini API key', 'The warning and the choice, in the entry of the account that pays. AC-BILL-02.'],
 'Only Antigravity': ['A computer with only Antigravity CLI', 'The choices Kiln starts with, before the person changes anything. AC-CHOOSE-06.'],
-'Preflight refused': ['A preflight on Antigravity reported ready after refusing actions', 'The preflight\'s Needs you page, its headline and items naming the refused actions, with its usual controls. AC-RUN-03.'],
 'Phase refused': ['Needs you after Antigravity refused an action', 'Phase 4 reported success, but its push was refused. The page also names the refused action. AC-RUN-03.']
 };
 const stateFromAddress = () => STATES[location.hash.slice(1)] || 'Model defaults';
@@ -661,7 +633,7 @@ function render() {
 
 class Component extends DCLogic {
 state = {
-view: ['Preflight refused', 'Phase refused'].includes(this.scenario()) ? 'needs' : ['Fallback in use', 'Separate charges'].includes(this.scenario()) ? 'run' : 'defaults', allowed: false, reading: false, readAt: '2 min ago', signedIn: this.scenario() !== 'Not signed in', open: {}, shown: {}, aa: '', pausing: false,
+view: this.scenario() === 'Phase refused' ? 'needs' : ['Fallback in use', 'Separate charges'].includes(this.scenario()) ? 'run' : 'defaults', allowed: false, reading: false, readAt: '2 min ago', signedIn: this.scenario() !== 'Not signed in', open: {}, shown: {}, aa: '', pausing: false,
 mode: this.scenario() === 'Only Antigravity' ? 'one' : 'each', one: this.scenario() === 'Only Antigravity' ? { agent: 'antigravity', model: 'Gemini Neon', effort: 'high' } : { agent: 'claude', model: 'Opus', effort: 'high' },
 use: 'threshold', thresholds: { claude: 95, codex: 95, cursor: 80, antigravity: 95 }, thresholdTexts: { claude: '95', codex: '95', cursor: '80', antigravity: '95' },
 rows: this.initialRows(), edit: this.initialEdit(), target: 'every', saved: '', tip: '', pdet: {}, nowDet: false, pchoice: {}, pedit: null
@@ -964,10 +936,10 @@ const pausePhase = switched ? 'phase 4' : 'phase 3';
 return {
 isRun: s.view === 'run',
 isDefaults: s.view === 'defaults',
-isNeeds: s.view === 'needs', isPreflightStop: this.scenario() === 'Preflight refused', isPhaseStop: this.scenario() === 'Phase refused',
-stopFact: this.scenario() === 'Preflight refused' ? 'Preflight · Stopped at 7:06 AM' : 'Phase 4 · Admin returns queue · Stopped at 10:31 AM',
-stopRunning: this.scenario() === 'Preflight refused' ? '2m' : '3h 23m',
-goRun: () => { if (!['Only Antigravity', 'Preflight refused', 'Phase refused'].includes(this.scenario())) this.setState({ view: 'run', edit: null }); },
+isNeeds: s.view === 'needs', isPhaseStop: this.scenario() === 'Phase refused',
+stopFact: 'Phase 4 · Admin returns queue · Stopped at 10:31 AM',
+stopRunning: '3h 23m',
+goRun: () => { if (!['Only Antigravity', 'Phase refused'].includes(this.scenario())) this.setState({ view: 'run', edit: null }); },
 mockTitle: NOTES[this.scenario()][0], mockBody: NOTES[this.scenario()][1],
 goDefaults: () => this.setState({ view: 'defaults', pedit: null, tip: '' }),
 phases: this.phases(r),

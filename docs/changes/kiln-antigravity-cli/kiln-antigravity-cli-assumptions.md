@@ -194,28 +194,6 @@ The program itself names only two tiers, `g1-pro-tier` and `free-tier`, so the U
 
 ---
 
-### PERM-002. Does a saved deny rule block an action over ACP the way a hook's deny does?
-
-**Assumption**: Yes: an action a saved deny rule blocks **ends `failed`** with the text "'<action> <target>' is denied by your permission settings (<rule>)", without asking, so Kiln's test for a `failed` action whose text contains "denied" **records it as a refused action**.
-
-If such a block went unseen, a preflight that reported ready after one would be taken as ready.
-
-**Evidence**: On version 1.5.32, a hook's deny ended the announced action at once with status `failed` and the text "tool call denied by pre-tool hook: <the hook's reason>", in three live turns in `auto` mode. The program holds the strings "'%s %s' is denied by your permission settings (%s)" and "Matches user-configured deny rule." Google's docs say ACP applies saved rules without asking.
-
-**Blocked by**: Saved rules live only in the person's own Antigravity setup: `agy acp` refuses `--settings`, and its app-data folder must sit inside the person's own. Kiln's research doesn't change that setup.
-
-**Would settle it**: A saved deny rule on a build computer whose owner agrees to one, or a recorded session from one.
-
-**Researched**: 2026-12-17. Tried: a hook's deny in live sessions; the program's own strings; Google's docs on ACP permissions.
-
-**Confirm or Correct**:
-- [ ] Correct as stated
-- [ ] Wrong — the fact is: _______________
-
-**Confidence**: 75% | **Impact**: 🟡 MEDIUM
-
----
-
 ## Validated Assumptions
 
 | ID | Assumption | Validated | Notes |
@@ -224,6 +202,8 @@ If such a block went unseen, a preflight that reported ready after one would be 
 | CTRL-001 | Every live control works on Antigravity as on Claude Code | Answered 2026-12-16 | The owner, 2026-11-28, on Cursor CLI: "why wouldn't that be everything? We need the Cursor CLI to support every control that we have within Kiln now, the same as it does for Claude Code and Codex. So it has to have full support of all the existing functionality." And on this work, 2026-12-16: "as similar an experience to Claude Code and Codex support as possible." PRD AC-CTRL-01. Pause now included, with one difference: CTRL-003 |
 | CTRL-002 | A running Antigravity session takes a message during its work and can be stopped between actions, with nothing added to the person's setup or the repository | Answered 2026-12-16 | Live sessions on 1.5.32: a second prompt reached the agent after the running command finished, and cancelling as an action finished left the three queued ones unrun, in two trials. Cancelling also ends background work: CTRL-003. Technical Design §Send a message, §Pause now |
 | PERM-001 | Antigravity finishes work unattended without always-approve | Answered 2026-12-16 | Live sessions on 1.5.32 in `auto` mode edited, tested, committed and pushed, in a worktree too, with no approval asked. No whole phase was run; AC-PROOF-01 proves that. Technical Design §Running a Session |
+| PERM-002 | A saved deny rule ends an action the way a hook's deny does | No longer relied on, 2026-12-17 | Kiln records only the approvals Antigravity asks for, so nothing depends on how a deny rule words its block (RUN-002). Technical Design §Refused Actions, "A block without asking" |
 | PROOF-001 (models) | Antigravity's Claude models are offered without a run of their own, and the validation page lists them as not tested | Answered 2026-12-16 | The owner, 2026-12-16: "I guess you should be able to use any other models that it offers as well." The approved prototype's picker offers them. PRD AC-CHOOSE-02 and AC-PROOF-03 |
 | ROW-001 | A row's first choice and fallbacks each use a different agent, so a row can't use Antigravity on both pairs of limits, and a computer with only Antigravity CLI never has a fallback | Answered 2026-12-16 | The owner approved the prototype on 2026-12-16: "Okay, the mockups look good." Its picker disables an agent already on the row, Antigravity included. Every agent already follows the rule: Cursor CLI AC-CHOICE-02 requires a different CLI in each position, and Phase Model Tiers left out a fallback on the same agent. PRD AC-CHOOSE-01 |
 | RUN-001 | Kiln can tell a refused action from a command that ran and failed | Answered 2026-12-16 | Live sessions on 1.5.32: a failed command finishes with its exit code; a refused one arrives as an approval request naming the action, from a subagent too. Technical Design §Refused Actions |
+| RUN-002 | A preflight on Antigravity is taken at its report, as on every other agent: neither a refused action nor a subagent overrides a ready report, and Kiln never reads an action's output to guess whether it was refused | Answered 2026-12-17 | The owner, on Kiln overriding Antigravity's own report: "if it's doing these brittle checks all over the place, I feel like we ran into trouble with that previously", and, told that only Antigravity would have had this check, "it sounds like we should drop it then." Claude Code's ready report is taken at its word, a preflight with no report already lets the run go on, and the method tells a preflight to run checks in parallel, so a stop on any subagent would have held back good runs. A wrong ready shows up at the phase that needs what was missing. PRD AC-RUN-03; Technical Design §Refused Actions |
