@@ -1,0 +1,313 @@
+// Pausing in a parallel run (Kiln Parallel Phases AC-STOP-02, AC-STOP-03): the run's Pause now over
+// every running phase, one with no live control finishing and merging back first, its Cancel, a
+// hand-back ending it while the other phases stay paused, the refusals while it stands, and a
+// phase's own Pause now holding up only the phases that wait for it. Real engine, journal, gates,
+// checkpoint hook and HTTP routes, with the scripted Claude stand-in running Kiln's hooks.
+import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, expect, it } from "vitest";
+import { buildSnapshot } from "../engine/snapshot.js";
+import type { Engine } from "../engine/engine.js";
+import { startFixtureController } from "../test-support/controller-server.js";
+import { waitFor as poll, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
+import { drivenRun, LAND } from "../test-support/parallel-run.js";
+import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
+import type { Receipt } from "../control/commands.js";
+import { holdOn } from "./holds.js";
+import { OTHERS_CARRY_ON } from "./pause-now.js";
+import { lines, panelOf } from "../test-support/folder-setup-fixture.js";
+
+const darwin = it.skipIf(process.platform !== "darwin");
+let h: Harness | undefined; let release: (() => void) | undefined; let hosted: Awaited<ReturnType<typeof startFixtureController>> | undefined; let origin = "";
+afterEach(async () => { release?.(); release = undefined; hosted?.release(); await hosted?.server.close(); hosted = undefined; await h?.cleanup(); h = undefined; });
+
+/** Several phases share the machine with the suite's other runs, so each wait is given a minute. */
+const waitFor = (condition: () => boolean | Promise<boolean>) => poll(condition, 60_000);
+/** A phase's session that runs `npm test` until its gate opens, then finishes, commits and lands. */
+const working = (gate: string, id: string): ScenarioSession => ({ actions: [{ skill: "enso-method:implement-from-requirements" }, { runUntil: { command: `npm test -- src/${id}`, file: gate } }, { write: { path: `src/${id}.txt`, content: `${id}\n` } }, { close: true }, { commit: `feat: ${id}` }, LAND, { result: "The phase is finished." }, { exit: 0 }] });
+/** A resumed session that finishes the phase. */
+const finishing = (id: string): ScenarioSession => ({ actions: [{ write: { path: `src/${id}.txt`, content: `${id}\n` } }, { close: true }, { commit: `feat: ${id}` }, LAND, { result: "Finished after the pause." }, { exit: 0 }] });
+
+/**
+ * A parallel run whose phases run `npm test` until their gates open, with live control on every
+ * phase.
+ */
+async function pausable(dependencies: string[], options: { atMost?: 2 | 3; stopWaitMs?: number; engineOptions?: Record<string, unknown> } = {}) {
+  const made = await drivenRun(dependencies, { ...(options.atMost ? { atMost: options.atMost } : {}), engineOptions: { ...(options.stopWaitMs ? { stopWaitMs: options.stopWaitMs } : {}), ...options.engineOptions } });
+  h = made.h;
+  h.env.KILN_STANDIN_VERSION = "2.1.311";
+  mkdirSync(join(h.env.CLAUDE_CONFIG_DIR!, "sessions"), { recursive: true });
+  return made;
+}
+async function host(engine: Engine) {
+  hosted = await startFixtureController({ engine, folderName: "customer-returns", featureName: "Returns", token: engine.record.token });
+  origin = `http://127.0.0.1:${hosted.port}`;
+}
+async function post(path: string, body: unknown, phase?: string) {
+  const response = await fetch(`${origin}/api/${path}`, { method: "POST", headers: { Origin: origin, "X-Kiln-Token": h!.engine.record.token, "Content-Type": "application/json", ...(phase ? { "X-Kiln-Phase": phase } : {}) }, body: JSON.stringify(body) });
+  return { status: response.status, body: await response.json() as Record<string, unknown> };
+}
+/** A phase's session is running the command its gate holds, under live control. */
+const running = (engine: Engine, id: string) => { const run = engine.latestSession(id)?.runs.at(-1); return !!run?.live && !engine.commands.busy && engine.forPhase(id, () => engine.liveView()?.available === true); };
+let commands = 0;
+async function submit(engine: Engine, action: string, phase?: string, inputs: Record<string, unknown> = {}): Promise<Pick<Receipt, "state" | "outcome" | "reason">> {
+  const id = `pausing-${++commands}`;
+  engine.commands.submit({ command_id: id, execution_id: engine.record.executionId, status_token: engine.controlView(phase).token, action, inputs, ...(phase ? { phase } : {}) }, "caller", true);
+  const receipt = () => engine.commands.all().find(one => one.command_id === id)!;
+  await waitFor(() => !["accepted", "in_progress"].includes(receipt().state));
+  return receipt();
+}
+const control = (engine: Engine, name: string) => engine.controlView().controls.find(one => one.name === name);
+const rowsOf = (engine: Engine) => buildSnapshot(engine).pause.run?.rows.map(row => [row.activityKey, row.kind]);
+async function settle(engine: Engine) { await engine.reconcileTakeover(); }
+
+darwin("the run's Pause now pauses both running phases, refuses Start and continue while it stands, and a Resume of one ends it while the other stays paused (AC-STOP-02, AC-STOP-03)", async () => {
+  const { h, gate, script, done } = await pausable(["None", "None", "None"], { atMost: 2 });
+  const { engine } = h;
+  script({ 1: [working(gate.path("1"), "1"), finishing("1")], 2: [working(gate.path("2"), "2"), finishing("2")], 3: [finishing("3")] });
+  await engine.start({ refinementConfirmed: true });
+  await host(engine);
+  await waitFor(() => running(engine, "1") && running(engine, "2"));
+
+  // Before the press: the run's Pause card offers Now over both phases, and After reads Pause after these phases.
+  const before = buildSnapshot(engine).pause;
+  expect(before, JSON.stringify(before)).toMatchObject({ afterLabel: "Pause after these phases", runOffer: { available: true } });
+  expect(before.runOffer!.targets.map(one => one.activityKey).sort()).toEqual(["1", "2"]);
+
+  // A press over fewer phases than are running is refused, and holds nothing.
+  const stale = await post("live/pause-run", { instructionId: "run-stale", targets: before.runOffer!.targets.slice(0, 1) });
+  expect(stale.body).toMatchObject({ ok: false, code: "stale_target" });
+  expect(engine.record.liveControl).toBeUndefined();
+  const pressed = await post("live/pause-run", { instructionId: "run-1", targets: before.runOffer!.targets });
+  expect(pressed.status, JSON.stringify(pressed.body)).toBe(202);
+  expect(pressed.body).toMatchObject({ ok: true, outcome: "run_pause_requested" });
+  // One instruction wrote a hold on each running phase, carrying its id, and the run pause listing them.
+  expect(engine.record.liveControl?.run).toMatchObject({ instructionId: "run-1", held: ["1", "2"], finishing: [] });
+  expect([holdOn(engine.record, "1")?.instructionId, holdOn(engine.record, "2")?.instructionId]).toEqual(["run-1", "run-1"]);
+  // A same-id retry keeps its first answer.
+  const retried = await post("live/pause-run", { instructionId: "run-1", targets: before.runOffer!.targets });
+  expect((retried.body.receipt as Receipt).id).toBe((pressed.body.receipt as Receipt).id);
+
+  const pausing = buildSnapshot(engine).pause;
+  expect(pausing.runOffer).toBeUndefined();
+  expect(pausing.run).toMatchObject({ phase: "pausing", cancel: { available: true } });
+  expect(pausing.run!.finishingFirst).toBeUndefined();
+  expect(rowsOf(engine)).toEqual([["1", "pausing"], ["2", "pausing"]]);
+  // While the run pause stands: Pause after, Start and kiln continue are refused, with the run's words.
+  await waitFor(() => !engine.commands.busy);
+  expect(control(engine, "request-pause")).toMatchObject({ available: false, reason: "The run is pausing or paused." });
+  expect(control(engine, "continue")).toMatchObject({ available: false, reason: "The run is paused. Resume a paused phase or Cancel the pause to carry on." });
+  expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: false, reason: "The run is paused. Resume a paused phase or Cancel the pause to carry on." });
+
+  // Each command ends; each phase stops at its gate, and the run is paused.
+  gate.open("1"); gate.open("2");
+  await waitFor(async () => { await settle(engine); return buildSnapshot(engine).pause.run?.phase === "paused"; });
+  expect(rowsOf(engine)).toEqual([["1", "paused"], ["2", "paused"]]);
+  expect(buildSnapshot(engine).pause.run!.cancel.available).toBe(false);
+  expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: false, reason: "The run is paused. Resume a paused phase to carry on." });
+
+  // Resume on phase 1 is its hand-back: the run pause ends, phase 2 stays paused with its own hold.
+  await waitFor(() => engine.controlView("1").controls.some(one => one.name === "resume" && one.available));
+  const target = engine.forPhase("1", () => engine.phaseRecoveryView()?.target)!;
+  const resumed = await post("resume", { target }, "1");
+  expect(resumed.body, JSON.stringify(resumed.body)).toMatchObject({ ok: true });
+  expect(engine.record.liveControl?.run).toBeUndefined();
+  expect(holdOn(engine.record, "1")).toBeUndefined();
+  expect(holdOn(engine.record, "2")).toMatchObject({ instructionId: "run-1" });
+  expect(buildSnapshot(engine).pause.run).toBeUndefined();
+  await done("1");
+  // Phase 1's place goes to phase 3 once the run pause has ended; phase 2 is still paused.
+  await waitFor(() => engine.record.phases["3"] !== undefined);
+  expect(holdOn(engine.record, "2")).toBeDefined();
+}, 240_000);
+
+darwin("Cancel before the stop lets every phase the run was pausing carry on, and leaves a phase paused on its own paused (AC-STOP-02)", async () => {
+  const { h, gate, script, done } = await pausable(["None", "None", "None"], { atMost: 3 });
+  const { engine } = h;
+  script({ 1: [working(gate.path("1"), "1"), finishing("1")], 2: [working(gate.path("2"), "2"), finishing("2")], 3: [working(gate.path("3"), "3"), finishing("3")] });
+  await engine.start({ refinementConfirmed: true });
+  await host(engine);
+  await waitFor(() => running(engine, "1") && running(engine, "2") && running(engine, "3"));
+
+  // Phase 3 is paused by its own Pause now first: the run's Pause now leaves it alone.
+  const own = engine.forPhase("3", () => engine.liveTarget())!;
+  const own3 = await post("live/take-over", { instructionId: "own-3", target: own }, "3");
+  expect(own3.status, JSON.stringify(own3.body)).toBe(202);
+  const { targets } = buildSnapshot(engine).pause.runOffer!;
+  expect(targets.map(one => one.activityKey).sort()).toEqual(["1", "2"]);
+  expect((await post("live/pause-run", { instructionId: "run-2", targets })).status).toBe(202);
+  expect(engine.record.liveControl?.run?.held).toEqual(["1", "2"]);
+  expect(rowsOf(engine)).toContainEqual(["3", "on_its_own"]);
+
+  // Phase 1 reaches its stop before the Cancel; phase 2 is still pausing.
+  gate.open("1");
+  await waitFor(async () => { await settle(engine); return rowsOf(engine)?.some(([key, kind]) => key === "1" && kind === "paused") === true; });
+  const cancelled = await post("live/cancel-pause-run", { instructionId: "cancel-2", runInstructionId: "run-2", targets: buildSnapshot(engine).pause.run!.targets });
+  expect(cancelled.status, JSON.stringify(cancelled.body)).toBe(202);
+  expect(cancelled.body).toMatchObject({ ok: true, outcome: "run_pause_withdrawn" });
+  expect(engine.record.liveControl?.run).toBeUndefined();
+  // Phase 1 had stopped, so it stays paused with its own Resume; phase 2 carries on in the same session and finishes.
+  expect(holdOn(engine.record, "1")).toMatchObject({ instructionId: "run-2" });
+  expect(holdOn(engine.record, "2")).toBeUndefined();
+  expect(holdOn(engine.record, "3")).toMatchObject({ instructionId: "own-3" });
+  gate.open("2");
+  await done("2");
+  expect(engine.latestSession("2")!.runs).toHaveLength(1);
+  expect(holdOn(engine.record, "1")).toBeDefined();
+  expect(engine.record.phases["1"]!.doneAt).toBeUndefined();
+}, 240_000);
+
+darwin("a phase with no live control finishes its phase and merges back first, and the panel says so in place of the lid line (AC-STOP-02)", async () => {
+  const { h, gate, script, done } = await pausable(["None", "None", "None"], { atMost: 2 });
+  const { engine } = h;
+  script({ 1: [working(gate.path("1"), "1"), finishing("1")], 2: [working(gate.path("2"), "2")], 3: [finishing("3")] });
+  await engine.start({ refinementConfirmed: true });
+  await host(engine);
+  await waitFor(() => running(engine, "1") && running(engine, "2"));
+  // Phase 2 stands in for a Codex session: Kiln reads its agent from the session it is running, and has no live control over Codex.
+  engine.forPhase("2", () => { (engine as unknown as { current: { session: { agentId: string } } }).current.session.agentId = "codex"; });
+  expect(engine.forPhase("2", () => engine.liveTarget())).toBeUndefined();
+
+  const { targets } = buildSnapshot(engine).pause.runOffer!;
+  expect(targets.map(one => one.activityKey)).toEqual(["1"]);
+  expect((await post("live/pause-run", { instructionId: "run-3", targets })).status).toBe(202);
+  expect(engine.record.liveControl?.run).toMatchObject({ held: ["1"], finishing: [{ phase: "2" }] });
+  const pausing = buildSnapshot(engine).pause.run!;
+  expect(pausing.finishingFirst).toBe("Phase 2 finishes first: Codex can't be paused part way, so it finishes its phase and merges back first.");
+  expect(rowsOf(engine)).toEqual([["1", "pausing"], ["2", "finishing"]]);
+
+  gate.open("1");
+  await waitFor(async () => { await settle(engine); return holdOn(engine.record, "1")?.releasedAt !== undefined; });
+  // Phase 1 is paused, the run still pausing until phase 2 lands.
+  expect(buildSnapshot(engine).pause.run!.phase).toBe("pausing");
+  gate.open("2");
+  await done("2");
+  await waitFor(async () => { await settle(engine); return buildSnapshot(engine).pause.run?.phase === "paused"; });
+  expect(rowsOf(engine)).toEqual([["1", "paused"], ["2", "finished"]]);
+  expect(buildSnapshot(engine).pause.run!.finishingFirst).toBeUndefined();
+  // Phase 2's place is free, but the run pause holds the run: phase 3 doesn't start.
+  await engine.settled();
+  expect(engine.record.phases["3"]).toBeUndefined();
+}, 240_000);
+
+darwin("a phase paused on its own holds up only the phases that wait for it, says the others carry on, and Pause after stays offered (AC-STOP-03)", async () => {
+  const { h, gate, script, done } = await pausable(["None", "None", "1", "None"], { atMost: 2 });
+  const { engine } = h;
+  script({ 1: [working(gate.path("1"), "1"), finishing("1")], 2: [working(gate.path("2"), "2")], 3: [finishing("3")], 4: [finishing("4")] });
+  await engine.start({ refinementConfirmed: true });
+  await host(engine);
+  await waitFor(() => running(engine, "1") && running(engine, "2"));
+
+  // `kiln take-over --phase 1`, through the controller as the command line sends it.
+  const own = engine.forPhase("1", () => engine.liveTarget())!;
+  expect(await submit(engine, "take-over", "1", { target: own })).toMatchObject({ state: "completed" });
+  expect(engine.record.liveControl?.run).toBeUndefined();
+  expect(engine.forPhase("1", () => engine.liveView()?.pauseNow)).toMatchObject({ phase: "pausing", othersCarryOn: true });
+  expect(OTHERS_CARRY_ON).toBe("The other phases carry on. Only the phases that wait for this one are held.");
+  // Another phase's pause doesn't withhold Pause after these phases.
+  expect(control(engine, "request-pause")).toMatchObject({ available: true });
+  gate.open("1");
+  await waitFor(async () => { await settle(engine); return holdOn(engine.record, "1")?.releasedAt !== undefined; });
+  // Phase 2 carries on and lands. Phase 4, which doesn't wait for phase 1, takes the place it frees; phase 3, which does, waits.
+  gate.open("2");
+  await done("2");
+  await done("4");
+  await engine.settled();
+  expect(engine.record.phases["3"]).toBeUndefined();
+  // Alone in progress, its panel is today's, and Pause after is as today: not offered while the one phase is paused.
+  expect(engine.forPhase("1", () => engine.liveView()?.pauseNow)?.othersCarryOn).toBeUndefined();
+  expect(control(engine, "request-pause")).toMatchObject({ available: false, reason: "Phase 1 is pausing or paused, which offers no pause after." });
+}, 240_000);
+
+darwin("after a restart the run pause still stands, and a Folder missing Start from the existing branch ends it, handing back the phases it paused while one paused on its own stays paused (AC-STOP-03)", async () => {
+  const { h, gate, script, own: folder } = await pausable(["None", "None", "None"], { atMost: 3, stopWaitMs: 500 });
+  const { engine } = h;
+  script({ 1: [working(gate.path("1"), "1"), finishing("1")], 2: [working(gate.path("2"), "2"), finishing("2")], 3: [working(gate.path("3"), "3"), finishing("3")] });
+  await engine.start({ refinementConfirmed: true });
+  await host(engine);
+  await waitFor(() => running(engine, "1") && running(engine, "2") && running(engine, "3"));
+  const own = engine.forPhase("3", () => engine.liveTarget())!;
+  expect((await post("live/take-over", { instructionId: "own-3", target: own }, "3")).status).toBe(202);
+  await waitFor(() => buildSnapshot(engine).pause.runOffer?.available === true);
+  expect((await post("live/pause-run", { instructionId: "run-5", targets: buildSnapshot(engine).pause.runOffer!.targets })).status).toBe(202);
+  gate.open("1"); gate.open("2"); gate.open("3");
+  await waitFor(async () => { await settle(engine); return buildSnapshot(engine).pause.run?.phase === "paused" && engine.forPhase("3", () => engine.liveView()?.pauseNow?.phase) === "paused"; });
+  hosted?.release(); await hosted?.server.close(); hosted = undefined;
+  await engine.stop("sigint");
+
+  // Kiln restarts: the run pause and every hold still stand, and nothing starts.
+  h.engine = h.reopenFromDisk();
+  await h.engine.decide({ review: true });
+  expect(h.engine.record.liveControl?.run).toMatchObject({ instructionId: "run-5", held: ["1", "2"] });
+  expect(["1", "2", "3"].map(id => holdOn(h.engine.record, id)?.instructionId)).toEqual(["run-5", "run-5", "own-3"]);
+  expect(buildSnapshot(h.engine).pause.run).toMatchObject({ phase: "paused" });
+  expect(await h.engine.start()).toMatchObject({ ok: false, reason: "The run is paused. Resume a paused phase to carry on." });
+  expect(h.engine.latestSession("1")!.runs).toHaveLength(1);
+
+  // The PRD's folder goes missing. Start from the existing branch names phase 3 as staying paused, and hands the others back.
+  rmSync(h.engine.worktreePath, { recursive: true, force: true });
+  await h.engine.folderGuard({ gather: true });
+  await h.engine.changeFolderPanel({ start: "branch", fields: {} });
+  expect(panelOf(h).selected, JSON.stringify(panelOf(h))).toBe("branch");
+  expect(lines(panelOf(h))).toContain("End the pause on Phase 3, which stays paused until you resume it");
+  const panel = panelOf(h);
+  expect(await h.engine.folderSetupStartCommand({ commandId: "folder-start", factsId: h.engine.folderMissing!.factsId, previewId: panel.previewId, start: panel.selected, fields: {} })).toEqual({ ok: true, status: 200 });
+  expect(h.engine.record.liveControl?.run).toBeUndefined();
+  expect([holdOn(h.engine.record, "1"), holdOn(h.engine.record, "2")]).toEqual([undefined, undefined]);
+  expect(holdOn(h.engine.record, "3")).toMatchObject({ instructionId: "own-3" });
+  // Phases 1 and 2 are handed back and judged by their own done checks: neither built anything, so each is at Needs you with its own Resume. Phase 3 stays paused in its own folder.
+  await waitFor(() => ["1", "2"].every(id => h.engine.record.phases[id]?.stop !== undefined));
+  expect(Object.fromEntries(buildSnapshot(h.engine).inProgress!.map(one => [one.key, one.state]))).toMatchObject({ 1: "needs_you", 2: "needs_you" });
+  expect(h.engine.controlView("1").controls.find(one => one.name === "resume")?.available).toBe(true);
+  expect(existsSync(folder("3"))).toBe(true);
+  expect(holdOn(h.engine.record, "3")).toMatchObject({ instructionId: "own-3" });
+  expect(h.engine.record.liveControl?.run).toBeUndefined();
+}, 240_000);
+
+/** Real time moved forward by `to`, with a reader of the account's usage the test answers. */
+function usage() {
+  let offset = 0;
+  const now = () => new Date(Date.now() + offset);
+  const claude = new ScriptedClaude(now);
+  const reset = Math.floor(now().getTime() / 1000) + 3_600;
+  let full = false;
+  const answering = setInterval(() => { if (claude.waiting) claude.deliver(signedIn([full && now().getTime() < reset * 1000 ? usageRow("session", 100, new Date(reset * 1000).toISOString()) : usageRow("session", 12)])); }, 10);
+  release = () => clearInterval(answering);
+  return { claude, now, reset, fill: () => { full = true; }, to: (ms: number) => { offset += ms - now().getTime(); }, options: { claude, now } };
+}
+
+darwin("the run pause holds a phase's resume at its usage reset, naming the pause as what holds it, and Resume now on that phase ends the run pause while the held one stays paused (AC-STOP-03)", async () => {
+  const account = usage();
+  const { h, gate, script, done } = await pausable(["None", "None"], { atMost: 2, engineOptions: account.options });
+  const { engine } = h;
+  const refused: ScenarioSession = { actions: [{ touch: `${gate.path("w")}.here` }, { waitForFile: gate.path("w") }, { refuse: { rateLimitType: "five_hour", resetsAt: account.reset } }, { exit: 1 }] };
+  script({ 1: [refused, finishing("1")], 2: [working(gate.path("2"), "2"), finishing("2")] });
+  await engine.start({ refinementConfirmed: true });
+  await host(engine);
+  await gate.reached("w");
+  account.fill(); gate.open("w");
+  await waitFor(() => engine.record.phases["1"]?.wait !== undefined && running(engine, "2"));
+
+  const { targets } = buildSnapshot(engine).pause.runOffer!;
+  expect(targets.map(one => one.activityKey)).toEqual(["2"]);
+  expect((await post("live/pause-run", { instructionId: "run-6", targets })).status).toBe(202);
+  expect(rowsOf(engine)).toEqual([["1", "starts_after"], ["2", "pausing"]]);
+
+  // The reset passes while the run pause stands: phase 1's resume is held, and the pause is what holds it.
+  account.to(account.reset * 1000 + 61_000);
+  void account.claude.refreshAccount();
+  await waitFor(() => buildSnapshot(engine).inProgress!.find(one => one.key === "1")!.resumeHeldBy?.reason === "pause");
+  expect(engine.latestSession("1")!.runs).toHaveLength(1);
+
+  gate.open("2");
+  await waitFor(async () => { await settle(engine); return buildSnapshot(engine).pause.run?.phase === "paused"; });
+
+  // Resume now on the waiting phase, which the run didn't hold, is a hand-back: the run pause ends, phase 2 stays paused.
+  await waitFor(() => engine.controlView("1").controls.some(one => one.name === "resume" && one.available));
+  expect(await submit(engine, "resume", "1")).toMatchObject({ state: "completed" });
+  expect(engine.record.liveControl?.run).toBeUndefined();
+  expect(holdOn(engine.record, "2")).toMatchObject({ instructionId: "run-6" });
+  await done("1");
+  expect(engine.latestSession("1")!.runs).toHaveLength(2);
+  expect(engine.record.phases["2"]!.doneAt).toBeUndefined();
+}, 240_000);

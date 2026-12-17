@@ -13,6 +13,7 @@ import { findTranscripts } from "../session/transcripts.js";
 import type { Receipt } from "../control/commands.js";
 import type { LiveTarget } from "./target.js";
 import * as ownership from "./ownership.js";
+import { soleHold } from "../test-support/holds.js";
 
 let h: Harness;
 let server: LocalServer | undefined;
@@ -40,7 +41,7 @@ async function cli(args: string[]) {
   expect(stderr).toBe(""); return { code, body: JSON.parse(stdout) as Record<string, unknown> };
 }
 async function released() {
-  await waitFor(async () => { await h.engine.reconcileTakeover(); return h.engine.record.liveControl?.takeover.state === "released"; }, 10000);
+  await waitFor(async () => { await h.engine.reconcileTakeover(); return soleHold(h.engine.record)?.state === "released"; }, 10000);
 }
 const reply = "Keep this stopped reply until a successful explicit retry.";
 const uncertainText = "  Inspect this uncertain instruction; never resend it.\n ";
@@ -144,7 +145,7 @@ describe.skipIf(process.platform !== "darwin").each(cases)("$kind $channel $acti
     expect(session.runs.at(-1)!.endedAt).toEqual(expect.any(String));
     expect(session.runs.at(-1)!.control?.submitted).not.toBe(true);
     expect(session.runs.at(-1)!.signal).toBeUndefined();
-    expect(h.engine.record.liveControl?.takeover.target).toEqual(target);
+    expect(soleHold(h.engine.record)!.target).toEqual(target);
     expect(h.engine.record.phases[target.activityKey]!.doneAt).toBeUndefined();
     expect(h.engine.record.pause.requestedAt).toBeDefined();
     const receipt = h.engine.commands.lookup("lost-final-history").operation as Receipt;

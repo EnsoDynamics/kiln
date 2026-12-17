@@ -1,3 +1,4 @@
+import { holdOn } from "../live/holds.js";
 import { phasesRunOf, type PhasesRunView, type ParallelMaximum } from "../state/phases-run.js";
 import type { ParallelEstimate } from "./parallel-estimate.js";
 import { editorKey } from "../models/cursor-choice.js";
@@ -468,7 +469,7 @@ export interface PhaseInProgressView {
   needsYou?: Snapshot["needsYou"];
   waiting?: Snapshot["waiting"];
   /** What keeps a waiting phase from resuming by itself: a billing approval, with the activity it is pending on, or the restart review. */
-  resumeHeldBy?: { reason: "billing"; activityKey: string } | { reason: "restart" };
+  resumeHeldBy?: { reason: "pause" } | { reason: "billing"; activityKey: string } | { reason: "restart" };
   liveControl?: Snapshot["liveControl"];
   workspace: { folder: string; branch: string };
   /** Covers this phase's own state: a change in another leaves it current. */
@@ -797,7 +798,17 @@ export interface Snapshot {
     /** The phase's commits by repository, read from Git when the wait started. */
     repositories: RepositoryCommits[];
   };
-  pause: { pending: boolean; active: boolean };
+  pause: {
+    pending: boolean; active: boolean;
+    /** While more than one phase holds a place, the After choice's label: "Pause after these phases" (Kiln Parallel Phases AC-STOP-02). */
+    afterLabel?: string;
+    /** On the run's Pause card: whether its After choice, or that choice's Cancel while one is requested, is offered now, and why not. */
+    after?: { available: boolean; reason?: string };
+    /** In a parallel run, Pause now on the run's page is the run's: offered with the live targets it would hold. */
+    runOffer?: { available: boolean; reason?: string; targets: import("../live/target.js").LiveTarget[] };
+    /** The run's Pause now, while it stands. */
+    run?: import("../live/pause-now.js").RunPauseView;
+  };
   restartReview?: import("./engine.js").ReviewedActivity & { /** Everything one Resume Kiln acts on, first things first, when phases can run side by side. */ phases?: import("./engine.js").ReviewedActivity[] };
   /** Each stopped, waiting or held activity whose Resume reopens its saved conversation, and whether that conversation's billing permits it (Kiln Cursor CLI and Ordered Fallbacks AC-SPEND-04). */
   resumes?: { activityKey: string; billingPermits: boolean }[];
@@ -1070,8 +1081,8 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
     phases: views,
     ...(record.waivers?.length ? { waivers: record.waivers.map(waiver => waiverView(engine, waiver)) } : {}),
     ...optional("restartReview", engine.restartReview),
-    ...optional("resumes", resumesView(engine, [stoppedKey, waitingKey, engine.restartReview?.activityKey, ...(engine.restartReview?.phases ?? []).map(one => one.activityKey), record.liveControl?.takeover.target.activityKey])),
-    pause: { pending: record.pause.requestedAt !== undefined && record.pause.activeSince === undefined, active: record.pause.activeSince !== undefined },
+    ...optional("resumes", resumesView(engine, [stoppedKey, waitingKey, engine.restartReview?.activityKey, ...(engine.restartReview?.phases ?? []).map(one => one.activityKey), ...Object.keys(record.liveControl?.holds ?? {})])),
+    pause: pauseView(engine),
     agents: agentViews(engine, needsYou?.phaseId ?? waiting?.phaseId ?? current?.phaseId),
     billingCards: cards,
     accounts: accountsView(engine, needsYou?.phaseId ?? waiting?.phaseId ?? current?.phaseId, state === "paused", cards),
@@ -1562,7 +1573,7 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
   // For an activity that hasn't started, only while its current choice is the one that session ran on (AC-PICK-07).
   // The saved conversation is judged as Kiln's own Resume judges it: an optional account reading that failed doesn't withhold it (AC-SPEND-04).
   const permitted = resumeBillingPermits(engine, recovery!);
-  const resumable = permitted && recovery!.runs.some(candidate => candidate.pid !== undefined) && engine.reopenMatchesChoice(phaseKey, recovery!) && engine.reopenCheck(phaseKey).state === "available" && (!record.liveControl || record.liveControl.takeover.state === "released" || record.liveControl.takeover.kind !== "delivery_recovery" && record.liveControl.takeover.releasedAt !== undefined);
+  const resumable = permitted && recovery!.runs.some(candidate => candidate.pid !== undefined) && engine.reopenMatchesChoice(phaseKey, recovery!) && engine.reopenCheck(phaseKey).state === "available" && (() => { const hold = holdOn(record, phaseKey); return !hold || hold.state === "released" || hold.kind !== "delivery_recovery" && hold.releasedAt !== undefined; })();
   // A held Pause now keeps its command from the release on, whatever later readings find (Kiln Pause Now, "The Paused Page").
   const resumeFolder = engine.workingDirectoryOf(recovery!);
   return {
@@ -1670,7 +1681,7 @@ function preflightStopFacts(engine: Engine, phaseKey: string): Partial<NonNullab
 }
 
 function restartFacts(engine: Engine, phaseKey: string, checkRun: CheckRun | undefined): Partial<NonNullable<Snapshot["needsYou"]>> {
-  const hold = engine.record.liveControl?.takeover;
+  const hold = holdOn(engine.record, phaseKey);
   const work = engine.workOf(phaseKey);
   const carry = engine.carryOnControl();
   const carryOn = carry.offered ? { available: carry.available, ...optional("reason", carry.reason) } : undefined;
@@ -2876,4 +2887,24 @@ function locationLabel(record: Engine["record"]): Snapshot["feature"]["location"
   if (!origin || record.prdDirectory || origin.kind === "prd") return undefined;
   if (origin.kind === "planned_prd" && origin.initiative) return { kind: "planned_prd", initiative: `${origin.initiative.path}/`, prd: origin.path.slice(origin.path.lastIndexOf("/") + 1) };
   return { kind: "source_material", folder: `${origin.path}/` };
+}
+
+/** The Pause card's state: today's two flags, and in a parallel run the run's Pause now and the After label (Kiln Parallel Phases, "Pausing"). */
+function pauseView(engine: Engine): Snapshot["pause"] {
+  const { record } = engine;
+  const run = engine.runPauseView();
+  const offer = engine.runPauseApplies && !run ? engine.runPauseControl() : undefined;
+  return {
+    pending: record.pause.requestedAt !== undefined && record.pause.activeSince === undefined, active: record.pause.activeSince !== undefined,
+    ...(engine.severalInProgress ? { afterLabel: "Pause after these phases" } : {}),
+    ...(offer || run ? { after: afterControl(engine, record.pause.requestedAt !== undefined ? "cancel-pause" : "request-pause") } : {}),
+    ...(offer ? { runOffer: { available: offer.available, ...optional("reason", offer.reason ?? undefined), targets: engine.runPauseTargetsSeen() } } : {}),
+    ...optional("run", run),
+  };
+}
+
+/** Whether Pause after, or its Cancel, is offered now, as the run's Pause card shows it. */
+function afterControl(engine: Engine, name: "request-pause" | "cancel-pause"): { available: boolean; reason?: string } {
+  const control = engine.controlView().controls.find(one => one.name === name);
+  return control?.available ? { available: true } : { available: false, ...optional("reason", control?.reason ?? undefined) };
 }

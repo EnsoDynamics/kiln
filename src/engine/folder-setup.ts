@@ -14,6 +14,7 @@ import type { PlannedPhase } from "../plan/phase-plan.js";
 import type { PrdRecord, RepositoryEntry, RepositoryKind } from "../state/records.js";
 import { ensureObjects, listWorktrees, originBranches, runGit, localBranchCommit, type GitContext, type OriginBranches, type WorktreeEntry } from "./git-reads.js";
 import { observeGitPlan } from "./completed-plan-sources.js";
+import { listed } from "../live/holds.js";
 import { ancestry, inBaseBranch, type FolderMissingView, type RepositoryRead } from "./folder-facts.js";
 import { worktreeAt } from "./folder-check.js";
 import { findRepository, repositoriesParent } from "./repositories.js";
@@ -91,8 +92,10 @@ export interface PanelContext {
   intent?: FolderSetupStart;
   /** Each process left by an earlier Kiln, which Start stops before any Git write. */
   stopsLeftOver: number[];
-  /** A parallel phase paused or taken over by its own Pause now, whose hold a start on the existing branch keeps (Kiln Parallel Phases, "The run"). */
-  staysPaused?: string;
+  /** Each parallel phase paused or taken over by its own Pause now, whose hold a start on the existing branch keeps (Kiln Parallel Phases, "The run"). */
+  staysPaused?: string[];
+  /** A start on the existing branch hands back a hold or ends the run's Pause now: the phases the run paused, or one working in the PRD's worktree. */
+  handsBack?: boolean;
   busy?: string;
   /** The merge session's agent, for what Start lets Kiln do (Kiln After Delivery AC-MERGE-08). */
   mergeAgent?: string;
@@ -198,8 +201,9 @@ export async function buildPanel(context: PanelContext, draft: PanelDraft): Prom
     lets.push({ allowed: true, parts: early ? [{ text: "Early merges may happen on approved repository branches; remaining work stays open for review" }] : [{ text: "Open one pull request into " }, { text: chosen.fields.baseBranch, tone: "code" }, { text: " once every phase closes" }] });
   }
   for (const pid of context.stopsLeftOver) lets.push({ allowed: true, parts: [{ text: `Stop the session left by an earlier Kiln (process ${pid})` }] });
-  if (context.staysPaused !== undefined && selected === "branch") lets.push({ allowed: false, parts: [{ text: `End the pause on Phase ${context.staysPaused}, which stays paused until you resume it` }] });
-  else if (record.liveControl?.takeover) lets.push({ allowed: true, parts: [{ text: "End your terminal takeover and take control back" }] });
+  const staying = selected === "branch" ? context.staysPaused ?? [] : [];
+  if (staying.length) lets.push({ allowed: false, parts: [{ text: staying.length === 1 ? `End the pause on Phase ${staying[0]}, which stays paused until you resume it` : `End the pause on Phases ${listed(staying)}, which stay paused until you resume them` }] });
+  if (selected === "branch" ? context.handsBack : record.liveControl !== undefined) lets.push({ allowed: true, parts: [{ text: "End your terminal takeover and take control back" }] });
   const pauseFor = pauseCarried(context, selected, chosen);
   if (pauseFor) lets.push({ allowed: true, parts: [{ text: `Kiln will pause after Phase ${pauseFor} is Done` }] });
   for (const path of chosen.clearRecords) lets.push({ allowed: true, parts: [{ text: "Clear git’s record of the missing folder " }, { text: displayPath(path), tone: "code" }] });

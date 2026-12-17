@@ -374,6 +374,7 @@ The terminal only starts Kiln and hosts it. Everything the person does after tha
   - Superseded in part by: AC-PREFLIGHT-01 in `docs/changes/kiln-build-preflight/kiln-build-preflight-prd.md` (a Start that ends a pause runs a preflight before the next activity).
   - Superseded in part by: AC-PAUSE-01 in `docs/changes/kiln-pause-now/kiln-pause-now-prd.md` (the end-of-phase pause's button label).
   - Superseded in part by: AC-STAGE-04 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (a stop at either review ends a pending end-of-activity pause, so none carries past Continue or into the build).
+  - Superseded in part by: AC-STOP-02 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (in a parallel run, the end-of-activity pause starts no new phase and pauses once every phase holding a place is done)
 - [ ] **AC-VIEW-04 — The browser view stays current.** The browser view updates on its own while Kiln works, without a reload, and shows when it was last updated.
 - [ ] **AC-VIEW-05 — The browser view lasts as long as `kiln run`.** While `kiln run` is running for a feature, its browser view works, including while Kiln is stopped at Needs you, paused or complete.
 - [ ] **AC-VIEW-06 — Other web pages can't use Kiln.** A page from any other site, open in the same browser, can neither read Kiln's state or output nor press Kiln's controls. The person never has to log in or handle a key to use the browser view.

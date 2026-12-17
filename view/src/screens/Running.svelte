@@ -12,6 +12,7 @@
   import DisconnectedBanner from "../components/DisconnectedBanner.svelte";
   import KilnPanel from "../components/KilnPanel.svelte";
   import PausePanel from "../components/PausePanel.svelte";
+  import RunPausePanel from "../components/RunPausePanel.svelte";
   import PhasePlan from "../components/PhasePlan.svelte";
   import RequirementsFeedback from "../components/RequirementsFeedback.svelte";
   import SettingsPanel from "../components/SettingsPanel.svelte";
@@ -45,7 +46,9 @@
     <div class="column-side">
       <AccountsCard {snapshot} {connected} now={shownNow} />
       <SettingsPanel {snapshot} {connected} />
-      {#if connected && snapshot.current && !isPr && !isPreflight}<PausePanel {snapshot} />{/if}
+      <!-- In a parallel run the run's Pause card acts on the whole run (Kiln Parallel Phases AC-STOP-02). -->
+      {#if connected && (snapshot.pause.run || snapshot.pause.runOffer)}<RunPausePanel {snapshot} />
+      {:else if connected && snapshot.current && !isPr && !isPreflight}<PausePanel {snapshot} />{/if}
       <KilnPanel {connected} text={kilnText} />
     </div>
   </div>

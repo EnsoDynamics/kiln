@@ -30,3 +30,8 @@ The Accounts card (Phase 6).
 - The snapshot carries what the new cards need, with nothing drawn from it yet: `runStops` (the run's stop, then the billing hold), `restartReview.phases`, the `interrupted` state on an `inProgress` entry and on its plan row, and `resumeHeldBy` on a waiting phase.
 - A phase held back for an account has the schedule reason `account_at_limit`, with the agent (`src/engine/phase-schedule.ts`). A stopped phase's recorded refusal holds others back the same way, so the row's words can't assume that a phase is waiting for usage there.
 - Check again on the run's card settles every stop it shows. Once the spending a billing hold asked about is allowed, the resume it held goes ahead, so that card needs no Resume.
+
+## Carried forward from Phase 5
+- The run's pause is in the snapshot as `pause.run` (`RunPauseView`: each phase's row, `finishingFirst`, and whether it is still pausing or paused), with `pause.runOffer` for the run's Pause now and `pause.after` for the run's Pause after. The header, the home line and each phase's card still need to show it: "Pausing the run" or "The run is paused" in the header and on home, and a paused phase's card with its Resume.
+- A phase waiting for usage under the run's pause has `resumeHeldBy` set to `"pause"`. Its card says the pause holds it, not the usage limit.
+- The run's pause panel (`view/src/components/RunPausePanel.svelte`) takes the place of the phase's pause panel while the run is pausing or paused. It is a stopgap until the cards exist: move its rows onto the cards or keep it above them.

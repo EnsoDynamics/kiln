@@ -6,6 +6,7 @@ import type { AuditActivity } from "../audit/contracts.js";
 import { PR_PHASE_KEY } from "../state/records.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import type { TerminalEvent } from "./engine.js";
+import { holding } from "../test-support/holds.js";
 
 let h: Harness | undefined;
 afterEach(async () => { await h?.cleanup(); h = undefined; });
@@ -61,7 +62,7 @@ describe("the stopped event", () => {
     const session = h!.engine.latestSession("1")!;
     delete h!.engine.record.phases["1"]!.stop;
     const before = stopped(h!.events).length;
-    h!.engine.record.liveControl = { version: 1, revision: 1, takeover: { kind: "delivery_recovery", target: { activityKey: "1", sessionId: session.sessionId, attemptId: "missing", providerSessionId: session.sessionId }, operationId: "op", instructionId: "instruction", requestedAt: "2026-11-08T00:00:00Z", state: "pending", observedAt: "2026-11-08T00:00:00Z", reason: "Message delivery is uncertain." } } as never;
+    h!.engine.record.liveControl = holding({ kind: "delivery_recovery", target: { activityKey: "1", sessionId: session.sessionId, attemptId: "missing", providerSessionId: session.sessionId }, operationId: "op", instructionId: "instruction", requestedAt: "2026-11-08T00:00:00Z", state: "pending", observedAt: "2026-11-08T00:00:00Z", reason: "Message delivery is uncertain." } as never);
     await h!.engine.reconcileTakeover();
     await h!.engine.reconcileTakeover();
     expect(h!.engine.record.phases["1"]!.stop).toBeDefined();

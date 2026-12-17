@@ -77,6 +77,14 @@ export class Lane {
   /** A session a killed Kiln left running, which this one only observes. */
   recoveredLive = false;
   recoveredTimer: NodeJS.Timeout | undefined;
+  /** The reading of this lane's takeover hold under way. */
+  takeoverReading: Promise<void> | undefined;
+  /** A Resume or carry-on from this lane's hold is starting its session. */
+  returningTakeover = false;
+  /** The background-process lookup's last result, keyed by the hold it was read for; derived each second, never saved. */
+  pauseNowProcesses: { operationId: string; entries: { pid: number; command?: string }[] } | undefined;
+  /** The last thing the agent said before a Pause now stop, read once per hold from its saved events. */
+  pauseNowSaid: { operationId: string; text: string | undefined } | undefined;
 
   /** Whether a phase's own controls wait on it: something is running, starting or being checked here. */
   get busy(): boolean { return this.checking || this.driving !== undefined; }

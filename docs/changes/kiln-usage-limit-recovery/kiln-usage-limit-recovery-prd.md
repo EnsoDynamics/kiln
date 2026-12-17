@@ -90,6 +90,7 @@ While Kiln waits, the person can see why, until when (and, once that time has pa
   - Replaces in part: AC-WATCH-02 and AC-LOOK-01 in `docs/prds/kiln-v1/kiln-v1-prd.md` (a new state and its screen)
   - Replaces in part: AC-VIEW-03 in `docs/prds/kiln-v1/kiln-v1-prd.md` (no Pause after this phase or Keep going while waiting; a pending pause stays pending through the wait)
   - Superseded in part by: AC-EXIT-01 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (on a finished run the waiting screen also offers Exit Kiln)
+  - Superseded in part by: AC-STOP-02 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (while more than one phase holds a place, one phase's usage wait doesn't withhold the After choice or its Cancel)
 - [ ] **AC-LIMIT-05 — The terminal says when Kiln waits and resumes.** The terminal prints one line when a wait starts, naming the phase, the limit and its reset time, and one when Kiln resumes.
   - Replaces in part: AC-START-09 in `docs/prds/kiln-v1/kiln-v1-prd.md` (two more lines)
   - Replaces in part: AC-SHOW-01 in `docs/changes/kiln-multi-repo-delivery/kiln-multi-repo-delivery-prd.md` (the terminal gains the wait and resume lines)

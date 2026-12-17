@@ -113,7 +113,7 @@ Superseded in part by: `docs/prds/kiln-codex-support/kiln-codex-support-technica
 
 Superseded in part by: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-technical-design.md`, §An activity that hasn't started goes on in a new session (an activity that hasn't started is launched, not resumed, and its wait watches the launch decision's account).
 
-Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Phases in Progress, Usage waits (in a parallel run each waiting phase resumes by itself, and a pending billing approval or the restart review holds its automatic resume).
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Phases in Progress, Usage waits (in a parallel run each waiting phase resumes by itself, and a pending billing approval or the restart review holds its automatic resume) and §Pausing, The run (the run's Pause now holds it too).
 
 **The command.** `resume({ note? })`, reached by `POST /api/resume`, is allowed at a Needs you whose `resumeOffered` is true and during a wait (Resume now, which takes no note), and refused with 409 at every other state. From a press of Resume or Resume now, or the start of the end-of-wait resume, until the resumed run starts or a stop or Done is recorded, Resume, Resume now and Check again are unavailable, as during Check again's own check: `POST /api/resume` and `POST /api/check-again` return 409, and `checking` stays set so the view shows work under way.
 

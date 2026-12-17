@@ -17,6 +17,7 @@ import { readGate, withGate } from "./gate.js";
 import { pausedSentence, pausingRow } from "./pause-now.js";
 import { writeSessionRecord } from "../state/records.js";
 import type { LiveTarget } from "./target.js";
+import { soleHold } from "../test-support/holds.js";
 
 const darwin = it.skipIf(process.platform !== "darwin");
 let h: Harness; let hosted: Awaited<ReturnType<typeof startFixtureController>> | undefined; let origin: string;
@@ -106,7 +107,7 @@ darwin("cancels during a running command: the session carries on with no denied 
 
   // Pressing Pause now again is a new instruction and a new hold; cancel it too.
   await pressPauseNow("second");
-  expect(h.engine.record.liveControl?.takeover.instructionId).toBe("second");
+  expect(soleHold(h.engine.record)!.instructionId).toBe("second");
   expect((await post("live/cancel-take-over", { instructionId: "cancel-2", target, takeoverInstructionId: "first" })).body).toMatchObject({ ok: false, code: "stale_target" });
   expect((await post("live/cancel-take-over", { instructionId: "cancel-3", target, takeoverInstructionId: "second" })).status).toBe(202);
 
@@ -124,14 +125,14 @@ darwin("refuses Cancel once the stop is recorded, prints the paused line once at
   // What the record held each time the paused line printed: it prints when the pause completes, never at Claude's exit (PAUSE-009, AC-PAUSE-05).
   const releasedWhenPrinted: (string | undefined)[] = [];
   const push = h.events.push.bind(h.events);
-  h.events.push = (...printed) => { for (const e of printed) if (e.kind === "phase" && e.event === "paused") releasedWhenPrinted.push(h.engine.record.liveControl?.takeover.releasedAt); return push(...printed); };
+  h.events.push = (...printed) => { for (const e of printed) if (e.kind === "phase" && e.event === "paused") releasedWhenPrinted.push(soleHold(h.engine.record)?.releasedAt); return push(...printed); };
   await waitFor(() => !!h.engine.latestSession("1")?.runs.at(-1)?.live && Object.values(gateOf().operations).some(o => o.label?.input === "npm test -- src/refunds"));
   const target = await pressPauseNow("pause");
   expect(gateOf().held?.inFlight?.length).toBe(1);
 
   writeFileSync(done, "done");
   await waitFor(() => !!gateOf().stop);
-  expect(gateOf().stop).toMatchObject({ by: "yield", operationId: h.engine.record.liveControl!.takeover.operationId });
+  expect(gateOf().stop).toMatchObject({ by: "yield", operationId: soleHold(h.engine.record)!.operationId });
   const refused = await post("live/cancel-take-over", { instructionId: "late-cancel", target, takeoverInstructionId: "pause" });
   expect(refused.status).toBe(409); expect(refused.body).toMatchObject({ ok: false, code: "already_paused", reason: "Kiln had already paused. Press Resume once it’s paused to carry on." });
   expect(h.engine.record.liveControl).toBeDefined();
@@ -142,7 +143,7 @@ darwin("refuses Cancel once the stop is recorded, prints the paused line once at
   await waitForPaused();
   const view = pauseNow()!;
   expect(view).toMatchObject({ phase: "paused", stopped: true, lastCommand: { tool: "Bash", input: "npm test -- src/refunds" }, cancel: { available: false } });
-  expect(view.releasedAt).toBe(h.engine.record.liveControl!.takeover.releasedAt);
+  expect(view.releasedAt).toBe(soleHold(h.engine.record)!.releasedAt);
   expect(view.lastSaid).toBe("Running the refund tests, then I'll wire store credit into the receipt email.");
   expect(pausedSentence(view)).toBe("Kiln stopped after npm test -- src/refunds finished. Nothing is running.");
   // The yielded turn ended before the later command; it was never run.
@@ -150,7 +151,7 @@ darwin("refuses Cancel once the stop is recorded, prints the paused line once at
   await h.engine.reconcileTakeover(); await h.engine.reconcileTakeover();
   const paused = h.events.filter(e => e.kind === "phase" && e.event === "paused");
   expect(paused).toHaveLength(1);
-  expect(releasedWhenPrinted).toEqual([h.engine.record.liveControl!.takeover.releasedAt]);
+  expect(releasedWhenPrinted).toEqual([soleHold(h.engine.record)!.releasedAt]);
   expect(h.events.filter(e => e.kind === "phase" && e.event === "stopped")).toEqual([]);
 
   // Snapshot: the command is offered from the release; the activity's state stays needs_you underneath.
@@ -229,7 +230,7 @@ darwin("shows the before-its-next-command row, then restores delivery recovery w
   receipts.push(uncertain);
   const cancelled = await post("live/cancel-take-over", { instructionId: "idle-cancel", target, takeoverInstructionId: "idle-pause" });
   expect(cancelled.status, JSON.stringify(cancelled.body)).toBe(202);
-  expect(h.engine.record.liveControl?.takeover).toMatchObject({ kind: "delivery_recovery", operationId: "uncertain-message" });
+  expect(soleHold(h.engine.record)).toMatchObject({ kind: "delivery_recovery", operationId: "uncertain-message" });
   expect(pauseNow()).toBeUndefined();
   receipts.splice(receipts.indexOf(uncertain), 1);
   delete h.engine.record.liveControl;
@@ -286,7 +287,7 @@ darwin("settles an unsettled cancel after a restart: a gate that no longer holds
   expect(again.ok).toBe(true); await h.engine.commands.settled();
   const second = { ...pending("held-cancel"), instruction: { ...pending("held-cancel").instruction, inputs: { target, takeover_instruction_id: "restart-pause-2" } } };
   expect(reconcile(second)).toMatchObject({ state: "failed", outcome: "not_applied" });
-  expect(h.engine.record.liveControl?.takeover.instructionId).toBe("restart-pause-2");
+  expect(soleHold(h.engine.record)!.instructionId).toBe("restart-pause-2");
   writeFileSync(release, "done"); await h.engine.settled();
 }, 120000);
 

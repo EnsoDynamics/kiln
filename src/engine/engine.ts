@@ -34,9 +34,10 @@ import { closedAtStopLine, closedOfferLine, MERGE_LIVE_REASON, PLAN_PUSH_LIVE_RE
 import { captureOwnedProcesses } from "../live/owned-processes.js";
 import { execFileSync } from "node:child_process";
 import { createGate, gateDirectory, readGate, withGate, unsettled, observeGate, type GateState } from "../live/gate.js";
-import { ALREADY_PAUSED, type PauseNowView } from "../live/pause-now.js";
+import { ALREADY_PAUSED, type PauseNowView, type RunPauseRow, type RunPauseView } from "../live/pause-now.js";
 import { aliveTrackedProcesses, backgroundedWork, lastCommandOf, lastSaidOf, runningOperations } from "./pause-now-state.js";
 import { sameLiveTarget, validLiveTarget, consumedUuids, liveAgentName, messageContractProblem, messageProblem, type LiveTarget, type LiveView, type TakeoverHold } from "../live/target.js";
+import { allHolds, dropHold, endRunPause, holdOn, pauseHoldOn, setHold, type RunPause } from "../live/holds.js";
 import { OwnershipError, requireExited, requireHistory, requireNoTerminal } from "../live/ownership.js";
 import { writeDurableMetadata } from "../control/durable-file.js";
 import { runHelper } from "../platform/helper-process.js";
@@ -559,6 +560,11 @@ const FIX_WHAT_FAILED = "Fix what failed, then reload.";
 export interface ReviewedActivity { activityKey: string; action: "start" | "resume" | "wait" }
 interface Recovered { decision?: UnderwayDecision | undefined; doneFirst?: DoneFirst | undefined }
 
+const RUN_PAUSING_REASON = "The run is pausing or paused.";
+
+/** The instructions that hand a phase back or resume it: each ends the run's Pause now (Kiln Parallel Phases, "The run"). */
+const HANDS_BACK = new Set<JournalAction>(["reply", "resume", "verify-and-advance", "waive-and-advance", "carry-on", "start-again"]);
+
 export class Engine {
   readonly commands: CommandJournal;
   private controlEpoch = randomUUID();
@@ -639,12 +645,11 @@ export class Engine {
    */
   private primaryLane(): Lane {
     if (!this.phaseLanes.size) return this.runLane;
-    const { phases, billing, liveControl } = this.record;
+    const { phases, billing } = this.record;
     if (phases[RUN_KEY]?.stop || this.runLane.current || this.inLane(this.runLane, () => this.stoppedPhaseKey()) !== undefined && !billing?.hold) return this.runLane;
     if (billing?.hold) return this.laneOf(billing.hold.phaseKey);
-    const owner = (key: string | undefined) => key === undefined ? undefined : this.phaseLanes.get(key);
     const lanes = this.lanesInPlanOrder;
-    return owner(liveControl?.takeover.target.activityKey) ?? lanes.find(lane => phases[lane.key!]?.stop) ?? lanes[0]!;
+    return lanes.find(lane => holdOn(this.record, lane.key)) ?? lanes.find(lane => phases[lane.key!]?.stop) ?? lanes[0]!;
   }
 
   /** Whether an activity is this lane's to act on: a phase's lane has its one phase, and the run's lane everything no phase's lane has. */
@@ -654,10 +659,19 @@ export class Engine {
   }
 
   /** Whether a held conversation, paused or with a message to review, is this lane's. */
-  private get liveControlHere(): boolean { const held = this.record.liveControl?.takeover.target.activityKey; return held !== undefined && this.laneHas(held); }
+  private get liveControlHere(): boolean { return this.heldHere !== undefined; }
 
-  /** The held conversation, while it is this lane's: one phase's pause is nothing to the others. */
-  private get heldHere(): PrdRecord["liveControl"] { return this.liveControlHere ? this.record.liveControl : undefined; }
+  /** The held conversation, while it is this lane's: one phase's pause is nothing to the others (Kiln Parallel Phases, "One phase"). */
+  private get heldHere(): { takeover: TakeoverHold } | undefined {
+    const holds = this.record.liveControl?.holds;
+    if (!holds) return undefined;
+    const own = this.lane.key;
+    const hold = own !== undefined ? holds[own] : Object.values(holds).find(one => !this.phaseLanes.has(one.target.activityKey));
+    return hold ? { takeover: hold } : undefined;
+  }
+
+  /** Ends this lane's hold, at its hand-back. */
+  private dropHeldHere(): void { const held = this.heldHere; if (held) dropHold(this.record, held.takeover.target.activityKey); }
   /** The run's one billing hold, while it is on this lane's activity. */
   private get billingHoldHere() { const hold = this.record.billing?.hold; return hold && this.laneHas(hold.phaseKey) ? hold : undefined; }
 
@@ -693,6 +707,10 @@ export class Engine {
   private get orphanStop() { return this.lane.orphanStop; } private set orphanStop(value: Lane["orphanStop"]) { this.lane.orphanStop = value; }
   private get recoveredLive() { return this.lane.recoveredLive; } private set recoveredLive(value: Lane["recoveredLive"]) { this.lane.recoveredLive = value; }
   private get recoveredTimer() { return this.lane.recoveredTimer; } private set recoveredTimer(value: Lane["recoveredTimer"]) { this.lane.recoveredTimer = value; }
+  private get takeoverReading() { return this.lane.takeoverReading; } private set takeoverReading(value: Lane["takeoverReading"]) { this.lane.takeoverReading = value; }
+  private get returningTakeover() { return this.lane.returningTakeover; } private set returningTakeover(value: Lane["returningTakeover"]) { this.lane.returningTakeover = value; }
+  private get pauseNowProcesses() { return this.lane.pauseNowProcesses; } private set pauseNowProcesses(value: Lane["pauseNowProcesses"]) { this.lane.pauseNowProcesses = value; }
+  private get pauseNowSaid() { return this.lane.pauseNowSaid; } private set pauseNowSaid(value: Lane["pauseNowSaid"]) { this.lane.pauseNowSaid = value; }
 
   private readonly options: EngineOptions;
   private readonly now: () => Date;
@@ -748,12 +766,6 @@ export class Engine {
   private skipStopWait: (() => void) | undefined;
   private closed = false;
   private takeoverTimer: NodeJS.Timeout | undefined;
-  private takeoverReading: Promise<void> | undefined;
-  private returningTakeover = false;
-  /** The background-process lookup's last result, keyed by the hold it was read for; derived each second, never saved. */
-  private pauseNowProcesses: { operationId: string; entries: { pid: number; command?: string }[] } | undefined;
-  /** The last thing the agent said before a Pause now stop, read once per hold from its saved events. */
-  private pauseNowSaid: { operationId: string; text: string | undefined } | undefined;
   /**
    * Folder missing (missing worktree recovery, "The Folder Check"): computed from disk and Git
    * each time it is checked and never saved. Set while any set-up repository's saved folder is
@@ -952,7 +964,7 @@ export class Engine {
 
   /** The phase the billing hold is on, or one held by a Pause now: only its own controls act on it. */
   private heldApart(key: string): boolean {
-    return this.record.billing?.hold?.phaseKey === key || this.record.liveControl?.takeover.target.activityKey === key;
+    return this.record.billing?.hold?.phaseKey === key || holdOn(this.record, key) !== undefined;
   }
 
   /** A preflight Resume Kiln asked for runs first even while a phase's billing hold stands; its own launch checks its own billing. */
@@ -1034,7 +1046,7 @@ export class Engine {
     const facts = this.record.phases[key];
     const lane = this.phaseLanes.get(key);
     const pickedUp = lane?.pendingResume === undefined || lane.current?.processRunning === true;
-    return facts?.stop || this.record.billing?.hold?.phaseKey === key || this.record.liveControl?.takeover.target.activityKey === key ? "needs_you" : facts?.wait ? "waiting" : pickedUp ? "working" : "interrupted";
+    return facts?.stop || this.record.billing?.hold?.phaseKey === key || holdOn(this.record, key) ? "needs_you" : facts?.wait ? "waiting" : pickedUp ? "working" : "interrupted";
   }
 
   /** The stops of the whole run that stand while any phase holds a place, in the order they are settled: the run's own, then the billing hold's activity. */
@@ -1045,8 +1057,9 @@ export class Engine {
   }
 
   /** What keeps a waiting phase from resuming by itself when its wait ends (Kiln Parallel Phases, "Snapshot"). */
-  automaticResumeHeldBy(key: string): { reason: "billing"; activityKey: string } | { reason: "restart" } | undefined {
+  automaticResumeHeldBy(key: string): { reason: "pause" } | { reason: "billing"; activityKey: string } | { reason: "restart" } | undefined {
     if (!this.record.phases[key]?.wait) return undefined;
+    if (this.runPause) return { reason: "pause" };
     const hold = this.record.billing?.hold?.phaseKey;
     if (hold !== undefined) return { reason: "billing", activityKey: this.judgedId(hold) };
     return this.inLane(this.laneOf(key), () => this.inReview) ? { reason: "restart" } : undefined;
@@ -1089,6 +1102,12 @@ export class Engine {
       // `kiln model` (AC-PICK-05): in a run underway that isn't complete, whatever any activity's state, since --audits is never refused for one; withdrawn only as settings is.
       model: this.isUnderway && !this.record.completedAt && !this.folderMissing && !this.settingUp && !this.completedPlanReading && !journalBusy && !this.billing.busy,
     };
+    // While more than one phase holds a place, the After choice and its Cancel act on the run, whatever one phase's stop, wait or pause (Kiln Parallel Phases, "Pause after").
+    if (this.severalInProgress) {
+      available["request-pause"] = this.isUnderway && !this.currentlyComplete && !this.record.pause.requestedAt && !this.record.pause.activeSince && !this.runPause && !this.restartReview && !journalBusy;
+      available["cancel-pause"] = !!this.record.pause.requestedAt && !this.record.pause.activeSince && !journalBusy;
+    }
+    if (this.runPause) available["request-pause"] = false;
     // At a preflight stop only Check Preflight again and Mark complete are offered (The Preflight Stop).
     if (this.reviewStop) available["request-pause"] = false;
     const lastStage = this.record.requirements?.stages.at(-1);
@@ -1113,8 +1132,9 @@ export class Engine {
       feedback: !this.record.requirements ? "This run has no requirements stages." : this.record.startedAt === undefined ? "Feedback is taken once Start is pressed." : !this.requirementsOpen ? "The build has started. Feedback goes to the requirements before the build." : this.folderMissing ? FOLDER_MISSING_REASON : "Another instruction owns control; send the feedback again in a moment.",
       "take-over": this.liveView()?.reason ?? (preflightRunning ? PREFLIGHT_LIVE_REASON : "Pause now needs an active supported Claude or Cursor phase or audit."),
       message: this.liveView()?.input?.reason ?? (preflightRunning ? PREFLIGHT_LIVE_REASON : "No active supported Claude or Cursor input is available."),
-      "request-pause": !this.isUnderway || this.currentlyComplete ? "Nothing is running to pause after." : !this.record.pause.requestedAt && this.heldHere && this.heldHere.takeover.kind !== "delivery_recovery" && key ? `${this.auditActivity(key) ? auditSentenceStart(this.auditName(key)!) : `Phase ${this.judgedId(key)}`} is pausing or paused, which offers no pause after.` : "A pause is already requested or this activity cannot pause.",
+      "request-pause": !this.isUnderway || this.currentlyComplete ? "Nothing is running to pause after." : this.runPause ? RUN_PAUSING_REASON : !this.record.pause.requestedAt && this.heldHere && this.heldHere.takeover.kind !== "delivery_recovery" && key ? `${this.auditActivity(key) ? auditSentenceStart(this.auditName(key)!) : `Phase ${this.judgedId(key)}`} is pausing or paused, which offers no pause after.` : "A pause is already requested or this activity cannot pause.",
       "cancel-pause": "No pause is requested.",
+      ...(this.runPause ? { continue: this.runPauseRefusal } : {}),
       // A paused Pause now whose later reading found an obstacle (Claude open on the conversation) says so (AC-PAUSE-06).
       resume: this.pausedObstacle() ?? "Resume isn't offered here.", reply: this.pausedObstacle() ?? "Resume isn't offered here.",
       "outside-confirmation": "Workspace confirmations have been retired; recheck the remaining completion requirements.",
@@ -1135,7 +1155,7 @@ export class Engine {
     };
     // Live controls run beside the phase Kiln is driving, so only a pending instruction makes them busy; otherwise they carry the live view's reasons.
     const liveControl = (name: Action) => name === "message" || name === "take-over" || name === "message-review";
-    const fixedReason = (name: Action) => name === "reset" || name === "cancel-exit" || name === "locate-repository" && !(key && this.questionHolder(key)?.locate?.length) || name === "merge" || name === "exit" || name === "model" || afterDeliveryRunning && (name === "take-over" || name === "message" || name === "request-pause") || preflightStop && ["reply", "resume", "carry-on", "start-again", "verify-and-advance"].includes(name) || preflightFirst && (LAUNCHES_PHASE as readonly string[]).includes(name) || preflightRunning && name === "request-pause";
+    const fixedReason = (name: Action) => name === "reset" || name === "cancel-exit" || name === "locate-repository" && !(key && this.questionHolder(key)?.locate?.length) || name === "merge" || name === "exit" || name === "model" || afterDeliveryRunning && (name === "take-over" || name === "message" || name === "request-pause") || preflightStop && ["reply", "resume", "carry-on", "start-again", "verify-and-advance"].includes(name) || preflightFirst && (LAUNCHES_PHASE as readonly string[]).includes(name) || preflightRunning && name === "request-pause" || !!this.runPause && (name === "request-pause" || name === "continue");
     // An exit hold withdraws each control whose own effect is launching a session or setting the run going, with its reason (technical design, "Exit after the current step", Controls).
     const holdReason = this.exitHoldReason;
     const held = new Set<Action>(holdReason ? ["reply", "carry-on", "start-again", "merge", ...(key ? ["resume" as const] : []), ...(preflightStop ? ["check-again" as const] : []), ...(paused ? ["continue" as const] : [])] : []);
@@ -1198,7 +1218,7 @@ export class Engine {
       const target = receipt.instruction.inputs.target; const takeoverId = receipt.instruction.inputs.takeover_instruction_id;
       const session = this.sessionRecord(target.activityKey, target.sessionId);
       const run = session?.runs.find((r, i) => (r.control?.attemptId ?? this.legacyAttempt(session!, i)) === target.attemptId);
-      const saved = this.heldHere?.takeover;
+      const saved = holdOn(this.record, target.activityKey);
       const holdsIt = !!saved && saved.kind !== "delivery_recovery" && saved.instructionId === takeoverId && sameLiveTarget(saved.target, target);
       const settle = (withdrawn: boolean): Receipt => ({ ...receipt, state: withdrawn ? "completed" : "failed", stage: "settled", outcome: withdrawn ? "takeover_withdrawn" : "not_applied", reason: withdrawn ? null : ALREADY_PAUSED, effects: { ...receipt.effects, ...(withdrawn ? { takeover: "withdrawn" as const } : {}) } });
       let gateHolds = false;
@@ -1212,14 +1232,37 @@ export class Engine {
       if (run && !run.endedAt) { this.restoreAfterCancel(saved); return settle(true); }
       return settle(false);
     }
+    if (receipt.instruction.action === "pause-run") {
+      // A restart part way through the run's Pause now: the press applied once its run pause was saved. A hold the gate took
+      // whose saved copy was lost is saved again, as a single Pause now's is; a listed phase with neither holds nothing.
+      const run = this.record.liveControl?.run;
+      if (run?.operationId !== receipt.id) return { ...receipt, state: "failed", stage: "settled", outcome: "not_applied", reason: "Kiln stopped before the pause of the run was saved. Nothing was paused." };
+      for (const key of [...run.held]) {
+        if (holdOn(this.record, key)?.operationId === receipt.id) continue;
+        const target = (receipt.instruction.inputs.targets as LiveTarget[]).find(one => one.activityKey === key);
+        const session = target && this.sessionRecord(target.activityKey, target.sessionId);
+        const attempt = session?.runs.find((r, i) => (r.control?.attemptId ?? this.legacyAttempt(session, i)) === target!.attemptId);
+        let gateHeld: ReturnType<typeof readGate>["held"];
+        try { gateHeld = attempt?.live ? readGate(attempt.live.gateDirectory).held : undefined; } catch { gateHeld = undefined; }
+        if (target && gateHeld?.operationId === receipt.id) setHold(this.record, { target, operationId: receipt.id, instructionId: receipt.command_id, requestedAt: gateHeld.requestedAt ?? receipt.accepted_at, state: "pending", observedAt: this.now().toISOString(), reason: "Reconciling the recovered attempt." });
+        else run.held = run.held.filter(one => one !== key);
+      }
+      // No phase held: nothing would come to rest paused for a Resume to end it, so the pause isn't kept.
+      if (!run.held.length) { endRunPause(this.record); this.save(); return { ...receipt, state: "failed", stage: "settled", outcome: "not_applied", reason: "Kiln stopped before any phase was paused. Nothing was paused." }; }
+      return { ...receipt, state: "completed", stage: "settled", outcome: "run_pause_requested", effects: { ...receipt.effects, takeover: "requested" } };
+    }
+    if (receipt.instruction.action === "cancel-pause-run") {
+      const withdrawn = this.record.liveControl?.run?.instructionId !== receipt.instruction.inputs.run_instruction_id;
+      return { ...receipt, state: withdrawn ? "completed" : "failed", stage: "settled", outcome: withdrawn ? "run_pause_withdrawn" : "not_applied", reason: withdrawn ? null : "Kiln stopped before the cancel finished. The run is still paused; press Cancel again, or Resume a paused phase.", effects: { ...receipt.effects, ...(withdrawn ? { takeover: "withdrawn" as const } : {}) } };
+    }
     if (receipt.instruction.action === "take-over" && validLiveTarget(receipt.instruction.inputs.target)) {
       const target = receipt.instruction.inputs.target;
       const session = this.sessionRecord(target.activityKey, target.sessionId);
       const run = session?.runs.find((r, i) => (r.control?.attemptId ?? this.legacyAttempt(session!, i)) === target.attemptId);
       const held = run?.live ? readGate(run.live.gateDirectory).held : undefined;
-      const saved = this.heldHere?.takeover;
+      const saved = holdOn(this.record, target.activityKey);
       if (held?.operationId === receipt.id || saved?.operationId === receipt.id || receipt.effects.takeover === "requested") {
-        if (!saved) this.record.liveControl = { version: 1, revision: 1, takeover: { target, operationId: receipt.id, instructionId: receipt.command_id, requestedAt: held?.requestedAt ?? receipt.accepted_at, state: "pending", observedAt: this.now().toISOString(), reason: "Reconciling the recovered attempt." } };
+        if (!saved) setHold(this.record, { target, operationId: receipt.id, instructionId: receipt.command_id, requestedAt: held?.requestedAt ?? receipt.accepted_at, state: "pending", observedAt: this.now().toISOString(), reason: "Reconciling the recovered attempt." });
         return { ...receipt, state: "completed", stage: "settled", outcome: "takeover_requested", effects: { ...receipt.effects, takeover: "requested" } };
       }
     }
@@ -1324,8 +1367,12 @@ export class Engine {
     this.applyingIn = lane;
     // Another phase's delivery request or check may be under way; an instruction to this phase takes its turn after it.
     while (this.phaseLanes.size && this.deliveryPending) await this.deliveryPending;
-    try { return await this.inLane(lane, () => this.applyControl(action, inputs, receipt)); }
-    finally {
+    try {
+      const answer = await this.inLane(lane, () => this.applyControl(action, inputs, receipt));
+      // A person's hand-back or resume of any phase ends the run's Pause now (STOP-002).
+      if (HANDS_BACK.has(action) && receipt.source !== "automatic" && answer.ok && (answer as { outcome?: string }).outcome !== "completion_checks_failed") this.endRunPauseAtHandBack();
+      return answer;
+    } finally {
       this.applyingIn = undefined;
       this.endEmptyReview();
       // An instruction that settled may change what the schedule starts beside the phases in progress; with none, it sets off what follows itself.
@@ -1376,6 +1423,8 @@ export class Engine {
     if (action === "continuation-retry") return this.retryContinuation(inputs);
     if (action === "folder-setup-start") return this.applyFolderStart(inputs, receipt);
     if (action === "cancel-take-over") return this.cancelTakeover(inputs.target, inputs.takeover_instruction_id, receipt);
+    if (action === "pause-run") return this.pauseRun(inputs.targets, receipt);
+    if (action === "cancel-pause-run") return this.cancelRunPause(inputs.run_instruction_id, receipt);
     let answer: CommandResult;
     const target = this.phaseRecoveryTarget();
     const priorKey = this.stoppedPhaseKey() ?? this.waitingPhaseKey();
@@ -1513,7 +1562,7 @@ export class Engine {
     const m = r.message!;
     m.delivery = "uncertain"; r.state = "indeterminate"; r.outcome = "delivery_uncertain"; r.effects.message = "unknown";
     r.reason = "Delivery uncertain. Review this exact message in the conversation; it will never be resent automatically.";
-    this.record.liveControl ??= { version: 1, revision: 1, takeover: { kind: "delivery_recovery", target: r.live_target, operationId: r.id, instructionId: r.command_id, requestedAt: r.accepted_at, state: "pending", observedAt: this.now().toISOString(), reason: `Message delivery is uncertain. Review the conversation before explicit hand-back; wait for safe release before opening ${this.liveAgent(r.live_target)}.` } };
+    if (!holdOn(this.record, r.live_target.activityKey)) setHold(this.record, { kind: "delivery_recovery", target: r.live_target, operationId: r.id, instructionId: r.command_id, requestedAt: r.accepted_at, state: "pending", observedAt: this.now().toISOString(), reason: `Message delivery is uncertain. Review the conversation before explicit hand-back; wait for safe release before opening ${this.liveAgent(r.live_target)}.` });
     this.save();
   }
 
@@ -1802,7 +1851,15 @@ export class Engine {
       stopped, running: processRunning ? running : [], ...(background.length ? { background } : {}), ...(lastCommand ? { lastCommand } : {}), ...(lastSaid ? { lastSaid } : {}),
       ...(phase === "pausing" && waited !== undefined && waited >= 30 ? { waitingSeconds: waited } : {}), ...(hold.obstacle ? { obstacle: hold.obstacle } : {}),
       cancel: cancelAvailable ? { available: true } : { available: false, reason: cancelReason }, ...(run && !run.live ? { gateless: true } : {}),
+      ...(this.othersCarryOn(hold) ? { othersCarryOn: true as const } : {}),
     };
+  }
+
+  /** A parallel phase paused on its own while another phase is running or can start: one phase's pause holds only the phases that wait for it (AC-STOP-03). */
+  private othersCarryOn(hold: TakeoverHold): boolean {
+    if (!this.phaseLanes.has(hold.target.activityKey) || this.runPause?.held.includes(hold.target.activityKey)) return false;
+    const otherRunning = this.lanesInPlanOrder.some(lane => lane.key !== hold.target.activityKey && !!lane.current?.processRunning && !pauseHoldOn(this.record, lane.key));
+    return otherRunning || this.runHold === undefined && this.scheduleNow(this.scheduledPlan).starts.length > 0;
   }
 
   /** The agent a live target's conversation belongs to, as the live controls name it. */
@@ -1824,12 +1881,23 @@ export class Engine {
   }
 
   private async acceptTakeover(raw: unknown, receipt: Receipt) {
-    if (!validLiveTarget(raw) || !sameLiveTarget(raw, this.liveTarget()) || this.record.liveControl?.takeover.kind !== "delivery_recovery" && !!this.record.liveControl || !this.current?.processRunning || !this.liveView()?.available) return { ok: false, code: "stale_target", reason: "This attempt ended or changed. Refresh the active session." };
-    const session = this.latestSession(raw.activityKey)!; const run = session.runs.at(-1)!;
+    if (!validLiveTarget(raw) || !sameLiveTarget(raw, this.liveTarget()) || pauseHoldOn(this.record, raw.activityKey) || !this.current?.processRunning || !this.liveView()?.available) return { ok: false, code: "stale_target", reason: "This attempt ended or changed. Refresh the active session." };
+    await this.writePauseHold(raw, receipt, () => { receipt.live_target = raw; receipt.effects.takeover = "requested"; this.commands.checkpoint(receipt); });
+    this.unwatchWait(); this.watchTakeover(); this.changed();
+    return { ok: true, outcome: "takeover_requested" };
+  }
+
+  /**
+   * Writes a Pause now hold on this lane's running attempt, under the gate's boundary: the gate's
+   * hold, then `recorded` (the receipt's evidence), then the saved hold. The run's Pause now writes
+   * one for each phase it holds, each carrying the run instruction's ids (Kiln Parallel Phases, "The run").
+   */
+  private async writePauseHold(raw: LiveTarget, receipt: Pick<Receipt, "id" | "command_id">, recorded: () => void): Promise<void> {
+    const run = this.latestSession(raw.activityKey)!.runs.at(-1)!;
     const held = { operationId: receipt.id, instructionId: receipt.command_id, requestedAt: this.now().toISOString() };
     const persist = () => {
-      receipt.live_target = raw; receipt.effects.takeover = "requested"; this.commands.checkpoint(receipt);
-      this.record.liveControl = { version: 1, revision: 1, takeover: { ...held, target: raw, state: "pending", observedAt: this.now().toISOString(), reason: "Pause now is pausing — finishing the current operation." } };
+      recorded();
+      setHold(this.record, { ...held, target: raw, state: "pending", observedAt: this.now().toISOString(), reason: "Pause now is pausing — finishing the current operation." });
       this.save();
     };
     if (run.live) await withGate(run.live.gateDirectory, state => {
@@ -1840,8 +1908,6 @@ export class Engine {
       persist();
     });
     else persist(); // Legacy attempts wait naturally; never signal or invent a checkpoint.
-    this.unwatchWait(); this.watchTakeover(); this.changed();
-    return { ok: true, outcome: "takeover_requested" };
   }
 
   /**
@@ -1853,14 +1919,19 @@ export class Engine {
   private async cancelTakeover(raw: unknown, takeoverId: unknown, receipt: Receipt) {
     const hold = this.heldHere?.takeover;
     if (!validLiveTarget(raw) || !hold || hold.kind === "delivery_recovery" || !sameLiveTarget(hold.target, raw) || hold.instructionId !== takeoverId) return { ok: false, code: "stale_target", reason: "This pause ended or changed. Refresh the active session." };
+    // A hold the run's Pause now wrote is cancelled with it: Cancel acts on the Pause now it belongs to (AC-STOP-02).
+    if (this.record.liveControl?.run?.instructionId === hold.instructionId) return this.cancelRunPause(this.record.liveControl.run.instructionId, receipt);
+    return this.withdrawHold(hold, receipt, () => { receipt.live_target = hold.target; receipt.effects.takeover = "withdrawn"; this.commands.checkpoint(receipt); });
+  }
+
+  /** Withdraws this lane's Pause now hold before its stop, as Cancel does; `already_paused` once the stop came first. */
+  private async withdrawHold(hold: TakeoverHold, _receipt: Receipt, recorded: () => void) {
+    const raw = hold.target;
     const alreadyPaused = { ok: false, code: "already_paused", reason: ALREADY_PAUSED };
     const session = this.sessionRecord(raw.activityKey, raw.sessionId);
     const run = session?.runs.find((r, i) => (r.control?.attemptId ?? this.legacyAttempt(session!, i)) === raw.attemptId);
     const running = () => !!this.current?.processRunning && this.current.session?.sessionId === raw.sessionId && !run?.endedAt && sameLiveTarget(this.liveTarget(), raw);
-    const withdraw = () => {
-      receipt.live_target = raw; receipt.effects.takeover = "withdrawn"; this.commands.checkpoint(receipt);
-      this.restoreAfterCancel(hold);
-    };
+    const withdraw = () => { recorded(); this.restoreAfterCancel(hold); };
     let refused = false;
     if (run?.live) {
       await withGate(run.live.gateDirectory, state => {
@@ -1880,7 +1951,7 @@ export class Engine {
 
   /** Step 2 of Cancel: the saved hold becomes the delivery recovery re-derived from unresolved uncertain receipts on the attempt, or nothing. */
   private restoreAfterCancel(hold: TakeoverHold): void {
-    if (this.record.liveControl?.takeover.operationId === hold.operationId) delete this.record.liveControl;
+    if (holdOn(this.record, hold.target.activityKey)?.operationId === hold.operationId) dropHold(this.record, hold.target.activityKey);
     // Startup reconciliation runs before the journal is assigned, so it reads the same receipts directly.
     const receipts = this.commands ? this.commands.all() : readReceipts(this.stateDirectory);
     for (const r of receipts) if (r.message && sameLiveTarget(r.live_target, hold.target) && r.message.delivery === "uncertain" && !r.message.resolvedBy) this.holdMessage(r);
@@ -1909,9 +1980,187 @@ export class Engine {
     this.takeoverTimer.unref();
   }
 
+  /** Reads every hold again, each in its own lane. */
   reconcileTakeover(): Promise<void> {
+    const keys = Object.keys(this.record.liveControl?.holds ?? {});
+    return Promise.all(keys.map(key => this.inLane(this.laneOf(key), () => this.reconcileLaneTakeover()))).then(() => undefined);
+  }
+
+  // ---- The run's Pause now (Kiln Parallel Phases, "The run") -------------------------------
+
+  /** Whether the run's page Pause now is the run's: in a parallel run, while a phase works in a workspace of its own. */
+  get runPauseApplies(): boolean { return this.phaseLanes.size > 0; }
+
+  /** The run's Pause now, while it stands. */
+  get runPause(): RunPause | undefined { return this.record.liveControl?.run; }
+
+  /** Each parallel phase paused or taken over by its own Pause now: a hold the run's Pause now didn't write. */
+  pausedOnTheirOwn(): string[] {
+    const run = this.runPause;
+    return Object.entries(this.record.liveControl?.holds ?? {}).filter(([key, hold]) => this.phaseLanes.has(key) && hold.kind !== "delivery_recovery" && !run?.held.includes(key)).map(([key]) => key);
+  }
+
+  /** Each running phase the run's Pause now would act on now: its live target, or why its agent finishes the phase instead. A phase with its own Pause now isn't held again. */
+  private runPauseTargets(): { key: string; target?: LiveTarget; reason?: string }[] {
+    return this.lanesInPlanOrder.flatMap(lane => this.inLane(lane, (): { key: string; target?: LiveTarget; reason?: string }[] => {
+      const key = lane.key!;
+      if (!lane.current?.processRunning || lane.current.phaseKey !== key || pauseHoldOn(this.record, key)) return [];
+      const view = this.liveView();
+      return view?.available ? [{ key, target: view.target }] : [{ key, reason: this.finishingReason(key, view?.reason) }];
+    }));
+  }
+
+  /** Why a running phase finishes under the run's Pause now: its agent can't take a hold. */
+  private finishingReason(key: string, liveReason: string | undefined): string {
+    const agent = (this.laneOf(key).current?.session ?? this.latestSession(key))?.agentId;
+    if (agent === "codex") return "Codex can't be paused part way, so it finishes its phase and merges back first.";
+    return `${liveReason ?? "Its session can't be paused part way"}${/[.!?]$/.test(liveReason ?? "") ? "" : "."} It finishes its phase and merges back first.`;
+  }
+
+  /** The run's pausing panel: a row per phase it acts on, the phase finishing first, and Cancel until the stop. */
+  runPauseView(): RunPauseView | undefined {
+    const run = this.runPause;
+    if (!run) return undefined;
+    const name = (key: string) => `Phase ${this.judgedId(key)}`;
+    const rows: RunPauseRow[] = [];
+    const targets: LiveTarget[] = [];
+    const listed = new Set<string>();
+    const restText = (key: string) => this.record.phases[key]?.doneAt ? "is done." : this.record.phases[key]?.stop ? "needs you." : this.record.phases[key]?.wait ? "is waiting for usage." : "starts again once the pause ends.";
+    for (const key of this.phasesInProgress().concat(run.held, run.finishing.map(one => one.phase))) {
+      if (listed.has(key)) continue;
+      listed.add(key);
+      const activityKey = this.judgedId(key);
+      const hold = holdOn(this.record, key);
+      const finishing = run.finishing.find(one => one.phase === key);
+      if (run.held.includes(key)) {
+        if (hold && hold.instructionId === run.instructionId) {
+          targets.push(hold.target);
+          const view = this.inLane(this.laneOf(key), () => this.pauseNowView(hold, name(key)));
+          rows.push(view.phase === "paused" ? { activityKey, kind: "paused", text: `${name(key)} is paused.` } : view.stopped ? { activityKey, kind: "paused", text: `${name(key)} has stopped; Kiln is finishing the pause.` } : { activityKey, kind: "pausing", text: `${name(key)} stops after the command it is running.` });
+        } else rows.push({ activityKey, kind: "at_rest", text: `${name(key)} ${this.atRest(key) && !hold ? restText(key) : "is paused."}` });
+      } else if (finishing) {
+        rows.push(this.record.phases[key]?.doneAt ? { activityKey, kind: "finished", text: `${name(key)} finished and merged back.` } : this.atRest(key) ? { activityKey, kind: "at_rest", text: `${name(key)} ${restText(key)}` } : { activityKey, kind: "finishing", text: `${name(key)} finishes its phase first. ${finishing.reason}` });
+      } else if (hold && hold.kind !== "delivery_recovery") {
+        rows.push({ activityKey, kind: "on_its_own", text: `${name(key)} is ${hold.releasedAt !== undefined ? "paused" : "pausing"} on its own.` });
+      } else {
+        const lane = this.phaseLanes.get(key);
+        if (lane && !lane.current?.processRunning && !this.record.phases[key]?.stop && (lane.pendingResume !== undefined || lane.resumeDue || this.record.phases[key]?.wait)) rows.push({ activityKey, kind: "starts_after", text: `${name(key)} starts again once the pause ends.` });
+      }
+    }
+    const first = run.finishing.find(one => !this.atRest(one.phase));
+    const stopped = this.runPauseStopped;
+    return {
+      instructionId: run.instructionId, requestedAt: run.requestedAt, phase: stopped ? "paused" : "pausing", rows,
+      ...(first ? { finishingFirst: `${name(first.phase)} finishes first: ${first.reason}` } : {}),
+      cancel: stopped ? { available: false, reason: "Kiln has paused the run. Press Resume on a paused phase to carry on." } : this.commands?.busy ? { available: false, reason: "Kiln is checking, dispatching or reconciling an instruction." } : { available: true },
+      targets,
+    };
+  }
+
+  /** The live targets the run's Pause now would hold, which the page sends back with its press. */
+  runPauseTargetsSeen(): LiveTarget[] { return this.runPauseTargets().flatMap(row => row.target ? [row.target] : []); }
+
+  /** Whether the run's Pause now is offered: a running phase can take a hold now, and no run pause stands. */
+  runPauseControl(journalBusy = !!this.commands?.busy): { available: boolean; reason: string | null } {
+    if (!this.runPauseApplies) return { available: false, reason: "Pause now on the run's page pauses the run only while phases run in parallel." };
+    if (this.runPause) return { available: false, reason: "The run is already pausing or paused." };
+    if (this.stopping || this.exiting) return { available: false, reason: "Kiln is stopping." };
+    if (journalBusy) return { available: false, reason: "Kiln is starting a session. Press Pause now again once it has started." };
+    if (!this.runPauseTargets().some(row => row.target)) return { available: false, reason: "No running phase can be paused now." };
+    return { available: true, reason: null };
+  }
+
+  /** A held phase, or one the run lets finish, that has come to rest: paused, at Needs you, waiting for usage, or done. */
+  private atRest(key: string): boolean {
+    const facts = this.record.phases[key];
+    if (!facts || facts.doneAt || facts.stop || facts.wait) return true;
+    const hold = holdOn(this.record, key);
+    if (hold) return hold.releasedAt !== undefined || hold.state === "released" || this.inLane(this.laneOf(key), () => this.pauseNowView(hold, "").stopped);
+    // A phase still in its session, its checks or its merge back is not at rest; one whose launch the run pause holds is.
+    const lane = this.phaseLanes.get(key);
+    return !lane?.current && !lane?.driving && lane?.activeCheck === undefined;
+  }
+
+  /** The stop of the run's Pause now: every phase it acts on has come to rest or is done. */
+  private get runPauseStopped(): boolean {
+    const run = this.runPause;
+    return !!run && [...run.held, ...run.finishing.map(one => one.phase)].every(key => this.atRest(key));
+  }
+
+  /**
+   * Pause now on the run's page (AC-STOP-02): one instruction, admitted once. Writes a hold on every
+   * running phase that can take one, lists each that can't as finishing, and records the run pause,
+   * which holds the run until a hand-back of any phase or its Cancel.
+   */
+  private async pauseRun(raw: unknown, receipt: Receipt) {
+    const stale = { ok: false, code: "stale_target", reason: "The running phases changed. Refresh the page and press Pause now again." };
+    if (this.runPause) return { ok: false, code: "already_paused", reason: "The run is already pausing or paused." };
+    const rows = this.runPauseTargets();
+    const holdable = rows.filter(row => row.target);
+    const seen = Array.isArray(raw) ? raw : [];
+    if (!holdable.length || seen.length !== holdable.length || !holdable.every(row => seen.some(target => validLiveTarget(target) && sameLiveTarget(target, row.target)))) return stale;
+    // The run pause is written first, naming the phases it holds, so a restart part way finds the press it belongs to.
+    this.record.liveControl ??= { version: 2, revision: 1, holds: {} };
+    const run: RunPause = { operationId: receipt.id, instructionId: receipt.command_id, requestedAt: this.now().toISOString(), held: holdable.map(row => row.key), finishing: rows.filter(row => !row.target).map(row => ({ phase: row.key, reason: row.reason! })) };
+    this.record.liveControl.run = run;
+    receipt.effects.takeover = "requested"; this.commands.checkpoint(receipt);
+    this.save();
+    for (const row of holdable) {
+      const lane = this.laneOf(row.key);
+      try { await this.inLane(lane, async () => { await this.writePauseHold(row.target!, receipt, () => {}); this.unwatchWait(); }); }
+      catch { run.held = run.held.filter(key => key !== row.key); this.save(); } // Its attempt ended meanwhile: it has come to rest, and nothing holds it.
+    }
+    // With no phase held, nothing would come to rest paused and no Resume could end the pause: it is not kept.
+    if (!run.held.length) { endRunPause(this.record); this.save(); this.changed(); this.askForPass(); return stale; }
+    this.watchTakeover(); this.changed();
+    return { ok: true, outcome: "run_pause_requested" };
+  }
+
+  /**
+   * Cancel on the run's pausing panel, before the stop: each hold the run wrote that hasn't reached
+   * its stop is withdrawn as Cancel withdraws one, and the run pause is removed. A phase that had
+   * already stopped stays paused with its own Resume; a phase paused on its own keeps its hold.
+   */
+  private async cancelRunPause(instructionId: unknown, receipt: Receipt) {
+    const run = this.runPause;
+    if (!run || run.instructionId !== instructionId) return { ok: false, code: "stale_target", reason: "This pause ended or changed. Refresh the page." };
+    if (this.runPauseStopped) return { ok: false, code: "already_paused", reason: "Kiln had already paused the run. Press Resume on a paused phase to carry on." };
+    for (const key of run.held) {
+      const hold = holdOn(this.record, key);
+      if (!hold || hold.instructionId !== run.instructionId) continue;
+      await this.inLane(this.laneOf(key), () => this.withdrawHold(hold, receipt, () => {}));
+    }
+    receipt.effects.takeover = "withdrawn"; this.commands.checkpoint(receipt);
+    endRunPause(this.record); this.save();
+    this.changed(); this.askForPass();
+    return { ok: true, outcome: "run_pause_withdrawn" };
+  }
+
+  /** More than one phase holds a place: Pause after reads Pause after these phases and acts on them all. */
+  get severalInProgress(): boolean { return this.phasesInProgress().length > 1; }
+
+  /** The lanes whose hold a Folder missing Start from the existing branch hands back: the PRD's worktree's, and each phase the run's Pause now held. */
+  private folderStartHandsBack(): Lane[] {
+    const held = this.runPause?.held ?? [];
+    return this.lanes.filter(lane => this.inLane(lane, () => this.heldHere !== undefined) && (lane.key === undefined || held.includes(lane.key)));
+  }
+
+  /** Why Start and `kiln continue` are refused while the run's Pause now stands. */
+  get runPauseRefusal(): string {
+    return `The run is paused. Resume a paused phase${this.runPauseStopped ? "" : " or Cancel the pause"} to carry on.`;
+  }
+
+  /** A hand-back or resume of any phase holding a place ends the run pause; every other paused phase stays paused (STOP-002). */
+  private endRunPauseAtHandBack(): void {
+    if (!this.runPause) return;
+    endRunPause(this.record); this.save();
+    this.changed(); this.askForPass();
+  }
+
+  private reconcileLaneTakeover(): Promise<void> {
     if (this.takeoverReading) return this.takeoverReading;
-    const reading = this.inLane(this.laneOf(this.record.liveControl?.takeover.target.activityKey), () => this.reconcileTakeoverOnce()).finally(() => { if (this.takeoverReading === reading) this.takeoverReading = undefined; });
+    const lane = this.lane;
+    const reading = this.reconcileTakeoverOnce().finally(() => { if (lane.takeoverReading === reading) lane.takeoverReading = undefined; });
     this.takeoverReading = reading; return reading;
   }
 
@@ -4365,6 +4614,8 @@ export class Engine {
       this.kick();
       return { ok: true };
     }
+    // Start never ends the run's Pause now: a hand-back of a paused phase, or its Cancel, does (Kiln Parallel Phases, "The run").
+    if (this.runPause) return refuse(this.runPauseRefusal);
     if (record.pause.activeSince !== undefined) {
       record.pause = {};
       // Every Start that ends a pause runs a preflight first, in the write that clears it (RUN-003).
@@ -4534,6 +4785,14 @@ export class Engine {
   pause(): CommandResult {
     const { record } = this;
     if (!this.isUnderway || this.currentlyComplete) return refuse("Nothing is running to pause after.");
+    if (this.runPause) return refuse(RUN_PAUSING_REASON);
+    // While more than one phase holds a place, Pause after these phases acts on the run: another phase's stop, wait or pause doesn't withhold it (Kiln Parallel Phases, "Pause after").
+    if (this.severalInProgress) {
+      if (record.pause.requestedAt !== undefined) return refuse("A pause is already requested.");
+      record.pause.requestedAt = this.now().toISOString();
+      this.save();
+      return { ok: true };
+    }
     if (this.stoppedPhaseKey() !== undefined) return refuse("Kiln is stopped at Needs you, which offers no pause.");
     if (this.waitingPhaseKey() !== undefined) return refuse("Kiln is waiting for usage, which offers no pause.");
     if (this.reviewStop) return refuse("Kiln is waiting at the stakeholder review.");
@@ -4550,7 +4809,7 @@ export class Engine {
   cancelPause(): CommandResult {
     if (this.record.pause.activeSince !== undefined) return refuse("Kiln is paused; press Start to go on.");
     if (this.record.pause.requestedAt === undefined) return refuse("No pause is requested.");
-    if (this.waitingPhaseKey() !== undefined) return refuse("Kiln is waiting for usage; the pause stays pending through the wait.");
+    if (!this.severalInProgress && this.waitingPhaseKey() !== undefined) return refuse("Kiln is waiting for usage; the pause stays pending through the wait.");
     delete this.record.pause.requestedAt;
     delete this.record.pause.requestedFor;
     this.save();
@@ -4614,7 +4873,7 @@ export class Engine {
           if (verdict.kind !== "done" && waive) return await this.waiveStopped(key, waive);
           if (verdict.kind !== "done") return { ok: true, outcome: "still_stopped", target: target! };
           this.resolveMessageHold();
-          delete this.record.liveControl;
+          this.dropHeldHere();
           this.save();
           if (action !== "verify" && note && this.requirementsOpen) await this.addFeedback(note);
           this.kick();
@@ -4629,7 +4888,7 @@ export class Engine {
       }
       // A phase cancelled since it stopped resumes nothing: its stop clears and the run moves to the next eligible leaf (Kiln Home Next Step AC-READ-01).
       if (activityKeyKind(key) === "phase" && this.cancelledInPlan(key)) {
-        if (this.heldHere) { this.resolveMessageHold(); delete this.record.liveControl; }
+        if (this.heldHere) { this.resolveMessageHold(); this.dropHeldHere(); }
         if (this.record.billing?.hold?.phaseKey === key) delete this.record.billing.hold;
         this.clearStop(key);
         this.kick();
@@ -4657,7 +4916,7 @@ export class Engine {
         try {
           if (this.heldHere) await (this.heldHere.takeover.history ? this.requireCarryOnOwnership() : this.requireTakeoverReturn());
           await this.recordDone(key, outcome, true, true, evaluatedMaterial);
-          if (this.heldHere) { this.resolveMessageHold(); delete this.record.liveControl; this.save(); }
+          if (this.heldHere) { this.resolveMessageHold(); this.dropHeldHere(); this.save(); }
         } catch (error) {
           if (this.phaseLanes.size) this.restoreActivity(key, before); else Object.assign(this.record, before);
           throw error;
@@ -5074,7 +5333,7 @@ export class Engine {
         if (facts) { delete facts.stop; if (!audit) this.dropEmptyFacts(key); }
         if (this.record.billing?.hold?.phaseKey === key) delete this.record.billing.hold;
         this.record.controlApplied = { operationId: request.operationId, outcome: "continued" };
-        if (this.heldHere) { this.resolveMessageHold(); delete this.record.liveControl; }
+        if (this.heldHere) { this.resolveMessageHold(); this.dropHeldHere(); }
         this.save();
         return { ok: true, outcome: "continued", waiver_id: waiver.waiverId };
       }
@@ -5099,7 +5358,7 @@ export class Engine {
         if (!done) throw new CompletionCheckUnavailable("The completion check's result is no longer available. Check again, then mark complete.");
         await this.recordDone(key, { ...done, checks, passed: true }, true, true, takeoverMaterial, waiver);
       }
-      if (this.heldHere) { this.resolveMessageHold(); delete this.record.liveControl; this.save(); }
+      if (this.heldHere) { this.resolveMessageHold(); this.dropHeldHere(); this.save(); }
     } catch (error) {
       if (this.phaseLanes.size) this.restoreActivity(key, before); else this.restoreRecord(before);
       throw error;
@@ -5165,7 +5424,8 @@ export class Engine {
     if (before.waivers) record.waivers = before.waivers; else delete record.waivers;
     if (before.controlApplied) record.controlApplied = before.controlApplied; else delete record.controlApplied;
     if (before.billing?.hold?.phaseKey === key) record.billing!.hold = before.billing.hold;
-    if (before.liveControl?.takeover.target.activityKey === key) record.liveControl = before.liveControl;
+    const held = holdOn(before, key);
+    if (held) setHold(record, held);
     const judged = this.judgedId(key);
     if (record.developmentDelivery?.accepted) record.developmentDelivery.accepted = [...record.developmentDelivery.accepted.filter(one => one.phaseId !== judged), ...(before.developmentDelivery?.accepted ?? []).filter(one => one.phaseId === judged)];
   }
@@ -6402,7 +6662,10 @@ export class Engine {
     // Start on the Folder missing page is offered while the mode is set; its own checks say why it can't act.
     if (instruction.action === "folder-setup-start") return { available: !!this.folderMissing, reason: this.folderMissing ? null : "The run’s folders are in place; there is nothing to set up again." };
     // Cancel is admitted wherever a Pause now hold exists; its own step decides stale target or already paused.
-    if (instruction.action === "cancel-take-over") { const held = !!this.record.liveControl && this.record.liveControl.takeover.kind !== "delivery_recovery"; return { available: held, reason: held ? null : "No Pause now is pending." }; }
+    if (instruction.action === "cancel-take-over") { const held = allHolds(this.record).some(hold => hold.kind !== "delivery_recovery"); return { available: held, reason: held ? null : "No Pause now is pending." }; }
+    // The run's Pause now and its Cancel: their own steps decide stale targets and the stop.
+    if (instruction.action === "pause-run") return this.runPauseControl(false);
+    if (instruction.action === "cancel-pause-run") return { available: !!this.runPause, reason: this.runPause ? null : "No pause of the run is pending." };
     const known = instruction.action === "continuation-grant" ? undefined : this.continuationReference(instruction.action, instruction.inputs, instruction.execution_id);
     if (known && (instruction.action === "continuation-accept" || known.state === "active" || known.state === "superseded" || known.state === "preparing" && !!this.driving)) return { available: true, reason: null, alreadyApplied: true };
     // Kiln's own acceptance after a push runs while the push is `accepting`, from the loop (Kiln After Delivery AC-BACK-05).
@@ -7573,8 +7836,8 @@ export class Engine {
     const stoppedStarts = onKey !== undefined && !this.phaseLanes.has(onKey) ? Object.fromEntries(Object.entries(this.record.phases[onKey]?.repositories ?? {}).map(([name, repository]) => [name, repository.startCommit])) : undefined;
     const pausePhaseId = (stoppedKey !== undefined ? (stoppedPhaseId ?? stoppedKey) : undefined) ?? recordedLeaves(this.record.plan ?? []).find(leaf => !leaf.closed && !this.waiverClosed(leaf.id) && !this.record.phases[leaf.id]?.doneAt)?.id;
     const leftOver = (await this.leftOverSessions()).flatMap(session => session.runs.at(-1)?.pid ?? []);
-    const held = this.record.liveControl?.takeover.target.activityKey;
-    const heldLane = held !== undefined && this.phaseLanes.has(held) ? held : undefined;
+    const staying = this.pausedOnTheirOwn();
+    const handsBack = !!this.record.liveControl?.run || Object.keys(this.record.liveControl?.holds ?? {}).some(key => !staying.includes(key));
     const intent = this.failedStartIntent();
     const busy = this.folderBusy();
     return {
@@ -7582,7 +7845,7 @@ export class Engine {
       completedByRun, ...(stoppedPhaseId ? { stoppedPhaseId } : {}), ...(stoppedStarts ? { stoppedStarts } : {}),
       mergeAgent: AGENT_NAMES[this.agentOf(MERGE_KEY)], judgedId: id => this.judgedId(id), label: name => this.labelOf(name), labelWritten: name => this.labelOfWritten(name),
       ...(pausePhaseId ? { pausePhaseId } : {}), ...(intent ? { intent } : {}),
-      ...(heldLane ? { staysPaused: this.judgedId(heldLane) } : {}),
+      ...(staying.length ? { staysPaused: staying.map(key => this.judgedId(key)) } : {}), ...(handsBack ? { handsBack } : {}),
       stopsLeftOver: leftOver, ...(busy ? { busy } : {}),
       originIdentity: async path => { const origin = parseGithubOrigin((await runGit(this.git, path, ["config", "--get", "remote.origin.url"])).stdout); return origin ? `${origin.owner}/${origin.name}` : undefined; },
     };
@@ -7703,9 +7966,11 @@ export class Engine {
     if (Object.keys(panel.fieldErrors).length) return { ok: false, code: "folder_setup_fields", reason: Object.values(panel.fieldErrors).join(" "), status: 409 };
     const build = await buildStart(context, this.folderDraft, kind);
     if ("unavailable" in build) return { ok: false, code: "folder_setup_changed", reason: build.unavailable, status: 409 };
-    if (kind === "branch" && this.heldHere) {
-      // Start is the explicit hand-back that ends a takeover hold, with that Resume's checks (AC-SAFE-03).
-      try { await this.requireTakeoverReturn(); }
+    // Start is the explicit hand-back that ends a takeover hold, with that Resume's checks (AC-SAFE-03): the one in the PRD's
+    // worktree and each the run's Pause now wrote. A phase paused or taken over on its own keeps its hold (Kiln Parallel Phases, "The run").
+    const handedBack = kind === "branch" ? this.folderStartHandsBack() : [];
+    for (const lane of handedBack) {
+      try { await this.inLane(lane, () => this.requireTakeoverReturn()); }
       catch (error) { if (!(error instanceof OwnershipError)) throw error; return { ok: false, code: error.code, reason: error.message, status: 409 }; }
     }
 
@@ -7863,7 +8128,8 @@ export class Engine {
       // A Start that ends a pause runs a preflight first, in the same write (RUN-003).
       // The pause's request was consumed when it became active, so it goes with it, as Start's own clear does.
       if (this.record.pause.activeSince !== undefined) { unpaused = true; setPreflightDue(this.record, "unpause", at); this.record.pause = {}; }
-      if (this.heldHere) { this.resolveMessageHold(); delete this.record.liveControl; }
+      for (const lane of this.folderStartHandsBack()) this.inLane(lane, () => { this.resolveMessageHold(); this.dropHeldHere(); });
+      endRunPause(this.record);
       this.save();
       intent.state = "resumed";
     });
@@ -8051,8 +8317,8 @@ export class Engine {
       // The panel names the phase that session is on (AC-SAFE-02).
       if (this.folderMissing) { await this.refreshFolderPanel(); this.changed(); }
     };
-    if (this.record.liveControl && this.liveControlHere) {
-      const target = this.record.liveControl.takeover.target;
+    if (this.heldHere) {
+      const target = this.heldHere.takeover.target;
       const session = this.sessionRecord(target.activityKey, target.sessionId);
       const run = session?.runs.at(-1);
       if (!session || !run || run.endedAt || (run.control?.attemptId ?? this.legacyAttempt(session, session.runs.length - 1)) !== target.attemptId) return undefined;
@@ -8167,7 +8433,7 @@ export class Engine {
       await this.recoverLanes();
       if (!startingFolder) await this.recheckRunStopFirst();
       await this.reconcileTakeover();
-      return { kind: "needs_you", phaseKey: this.record.liveControl.takeover.target.activityKey, again: true };
+      return { kind: "needs_you", phaseKey: this.inLane(this.primaryLane(), () => this.heldHere?.takeover.target.activityKey) ?? allHolds(this.record)[0]?.target.activityKey ?? this.nextKeyFromRecordedPlan(), again: true };
     }
     const adopted = await this.adoptLeftOverLive();
     if (adopted !== undefined && !this.phaseLanes.size) return { kind: "needs_you", phaseKey: adopted, again: true };
@@ -8307,19 +8573,19 @@ export class Engine {
   /** The same, recovery after a restart left out. */
   private get standingHold(): RunHold | undefined {
     const { pause, phases, billing } = this.record;
-    if (pause.activeSince !== undefined || pause.requestedAt !== undefined) return "pause";
+    if (pause.activeSince !== undefined || pause.requestedAt !== undefined || this.runPause) return "pause";
     if (phases[RUN_KEY]?.stop) return "run_stop";
     if (billing?.hold) return "billing";
     return this.exitHold || this.exiting ? "exit" : undefined;
   }
 
   /**
-   * What keeps a phase that has already started from going on by itself. The run's own stop and a
-   * Pause after aren't among them: phases in progress carry on and merge back under both
-   * (Kiln Parallel Phases, "What holds the run" and "Pause after").
+   * What keeps a phase that has already started from going on by itself: the run's Pause now first.
+   * The run's own stop and a Pause after aren't among them: phases in progress carry on and merge
+   * back under both (Kiln Parallel Phases, "What holds the run", "The run" and "Pause after").
    */
-  private get laneHold(): "billing" | "exit" | "restart" | undefined {
-    return this.record.billing?.hold ? "billing" : this.exitHold || this.exiting ? "exit" : this.reviewingRestart ? "restart" : undefined;
+  private get laneHold(): "pause" | "billing" | "exit" | "restart" | undefined {
+    return this.runPause ? "pause" : this.record.billing?.hold ? "billing" : this.exitHold || this.exiting ? "exit" : this.reviewingRestart ? "restart" : undefined;
   }
 
   /** A phase whose first launch in a workspace of its own was dispatched, in any execution. */
@@ -8494,7 +8760,7 @@ export class Engine {
       if (hold && !(lane.recovering && lane.pendingResume !== undefined)) continue;
       if (facts?.wait && !lane.resumeDue && !lane.waitWatch && !lane.busy) this.inLane(lane, () => this.kickLane());
       if (facts?.wait && lane.resumeDue && !lane.busy) { lane.resumeDue = false; this.inLane(lane, () => void this.resumeWait(lane.key!, "limit_resume")); }
-      if (lane.busy || lane.recoveredLive || lane.current || facts?.stop || facts?.wait || this.record.liveControl?.takeover.target.activityKey === lane.key) continue;
+      if (lane.busy || lane.recoveredLive || lane.current || facts?.stop || facts?.wait || holdOn(this.record, lane.key)) continue;
       woke = true;
       this.inLane(lane, () => this.kickLane());
     }
@@ -11698,7 +11964,7 @@ export class Engine {
     if (!receipt) return;
     const run = session.runs.find(r => r.control?.operationId === receipt.id);
     if (!run?.control?.submitted || !(session.agentId === "cursor" ? run.control?.submitted : session.agentId === "codex" ? run.codex?.turnId : runReportedInit(this.stateDirectory, session, session.runs.indexOf(run)))) return;
-    if (this.returningTakeover && this.liveControlHere) { this.resolveMessageHold(); delete this.record.liveControl; this.returningTakeover = false; this.save(); }
+    if (this.returningTakeover && this.liveControlHere) { this.resolveMessageHold(); this.dropHeldHere(); this.returningTakeover = false; this.save(); }
     receipt.effects.session = isStartingReceipt(receipt) ? "started" : "resumed";
     if (receipt.reply_text !== null) receipt.effects.reply = run.control.delivered ? "delivered" : "submitted";
     this.commands.checkpoint(receipt);

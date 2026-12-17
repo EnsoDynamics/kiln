@@ -14,6 +14,7 @@ import { createHarness, landingSession, type Harness } from "./engine-harness.js
 import { createGithubOrigin, createRepository, git } from "./git-repositories.js";
 import { prdDirectoryFiles } from "./fixture-documents.js";
 import type { SetupPanel } from "../engine/folder-setup.js";
+import { holding } from "./holds.js";
 
 export const panelOf = (h: Harness): SetupPanel => {
   const panel = h.engine.folderPanel;
@@ -73,7 +74,7 @@ export const heldBy = async (h: Harness, key = "2b") => {
     Object.assign(target, state.target);
     state.held = { operationId: "take-over", instructionId: "take-over", requestedAt: at };
   });
-  return { version: 1 as const, revision: 1, takeover: { target, operationId: "take-over", instructionId: "take-over", requestedAt: at, releasedAt: at, state: "released" as const, observedAt: at, reason: "Paused." } };
+  return holding({ target, operationId: "take-over", instructionId: "take-over", requestedAt: at, releasedAt: at, state: "released", observedAt: at, reason: "Paused." });
 };
 
 export const lines = (panel: SetupPanel) => panel.preview.lets.map(row => text(row.parts));

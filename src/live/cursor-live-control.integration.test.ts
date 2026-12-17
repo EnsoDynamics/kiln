@@ -24,6 +24,7 @@ import { createHarness, waitFor, type Harness } from "../test-support/engine-har
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import { readGate } from "./gate.js";
 import type { LiveTarget } from "./target.js";
+import { soleHold } from "../test-support/holds.js";
 
 const supported = process.platform === "darwin" && !!findExecutable("tmux", process.env);
 let h: Harness | undefined; let engine: Engine; let server: LocalServer | undefined; let origin: string; let root: string; let release: string;
@@ -138,12 +139,12 @@ it.skipIf(!supported)("reports a write it cannot account for as uncertain, never
   await engine.commands.settled();
   expect(receipt("lost")).toMatchObject({ state: "indeterminate", outcome: "delivery_uncertain", message: { delivery: "uncertain" }, effects: { message: "unknown" } });
   expect(receipt("lost").reason).toContain("it will never be resent automatically");
-  expect(engine.record.liveControl?.takeover).toMatchObject({ kind: "delivery_recovery", state: "pending", reason: expect.stringContaining("before opening Cursor") });
+  expect(soleHold(engine.record)).toMatchObject({ kind: "delivery_recovery", state: "pending", reason: expect.stringContaining("before opening Cursor") });
   expect(engine.liveView()).toMatchObject({ input: { available: false }, reviewRequired: [receipt("lost").id] });
   expect((await post("live/message", { instructionId: "next", target, text: "another" })).status).toBe(409);
   writeFileSync(release, "go");
   await engine.settled();
-  await waitFor(async () => { await engine.reconcileTakeover(); return engine.record.liveControl?.takeover.state === "released"; });
+  await waitFor(async () => { await engine.reconcileTakeover(); return soleHold(engine.record)?.state === "released"; });
   // The attempt ended; the activity neither advanced nor resumed by itself, and the text reached no conversation.
   expect(run()).toMatchObject({ cursor: { settled: true, inputs: [{ outcome: "uncertain" }] } });
   expect(turns()).toHaveLength(1);
@@ -155,7 +156,7 @@ it.skipIf(!supported)("reports a write it cannot account for as uncertain, never
   expect(await engine.resume(recoveryRequest(engine))).toMatchObject({ ok: false, code: "message_review_required" });
   await engine.settled();
   expect(turns()).toHaveLength(1);
-  expect(engine.record.liveControl?.takeover).toMatchObject({ kind: "delivery_recovery" });
+  expect(soleHold(engine.record)).toMatchObject({ kind: "delivery_recovery" });
   expect(engine.latestSession("1")!.runs).toHaveLength(1);
   expect(engine.reviewMessages(target, [receipt("lost").id])).toMatchObject({ ok: true });
   expect(await engine.resume(recoveryRequest(engine))).toMatchObject({ ok: true });
@@ -223,9 +224,9 @@ it.skipIf(!supported)("keeps a Pause now hold over a Kiln stop and restart, and 
   engine = h!.reopenFromDisk(); await engine.prepare();
   expect((await engine.decide()).kind).toBe("needs_you");
   await engine.reconcileTakeover();
-  expect(engine.record.liveControl?.takeover).toMatchObject({ state: "pending", target, operationId: expect.any(String) });
+  expect(soleHold(engine.record)).toMatchObject({ state: "pending", target, operationId: expect.any(String) });
   // The page names the operation Kiln is waiting on.
-  expect(engine.record.liveControl!.takeover.reason).toMatch(/^Waiting for completed-operation evidence: Shell /);
+  expect(soleHold(engine.record)!.reason).toMatch(/^Waiting for completed-operation evidence: Shell /);
   expect(run().cursor!.failure).toMatch(/unaccounted tool or delegate operations/);
   expect(run()).toMatchObject({ cursor: { outstanding: expect.any(Object) } });
   expect(run().cursor!.settled).toBeUndefined();
@@ -299,10 +300,10 @@ it.skipIf(!supported)("Pause now holds during a command and its cancellation let
 it.skipIf(!supported)("Pause now finishes the command, starts nothing more, releases the conversation, waits for a visible Cursor terminal, and hands back on the saved model", async () => {
   const target = await setup(twoTools);
   expect((await post("live/take-over", { instructionId: "pause", target })).status).toBe(202);
-  expect(engine.record.liveControl?.takeover).toMatchObject({ state: "pending" });
+  expect(soleHold(engine.record)).toMatchObject({ state: "pending" });
   writeFileSync(release, "go");
   await engine.settled();
-  await waitFor(async () => { await engine.reconcileTakeover(); return engine.record.liveControl?.takeover.state === "released"; });
+  await waitFor(async () => { await engine.reconcileTakeover(); return soleHold(engine.record)?.state === "released"; });
   // The admitted command finished and the next was refused with the checkpoint text, never run.
   const ran = tools();
   expect(ran.map(tool => [tool.command, tool.outcome])).toEqual([["first", "ran"], ["second", "denied"]]);
@@ -322,14 +323,14 @@ it.skipIf(!supported)("Pause now finishes the command, starts nothing more, rele
   expect(cursorKey(parseCursorSpec(saved)!)).toBe(cursorKey(parseCursorSpec(SPEC)!));
   // Verify runs the existing checks and advances nothing while they fail; the hold stays.
   expect(await engine.checkAgain({ ...recoveryRequest(engine, "verify") })).toMatchObject({ ok: true, outcome: "still_stopped" });
-  expect(engine.record.liveControl?.takeover.state).toBe("released");
+  expect(soleHold(engine.record)!.state).toBe("released");
   expect(engine.record.phases["1"]?.doneAt).toBeUndefined();
   // A terminal Kiln can see on this conversation holds Resume, an idle one included.
   const elsewhere = join(root, "elsewhere"); mkdirSync(elsewhere);
   writeFileSync(join(elsewhere, "agent"), "setInterval(() => {}, 1 << 30);\n");
   other = spawn(process.execPath, [join(elsewhere, "agent"), "--resume", chat], { stdio: "ignore" });
-  await waitFor(async () => { await engine.reconcileTakeover(); return engine.record.liveControl?.takeover.obstacle?.code === "terminal_in_use"; });
-  expect(engine.record.liveControl?.takeover).toMatchObject({ state: "pending", obstacle: { reason: "Exit Cursor, then press Resume. Another terminal has this conversation open." } });
+  await waitFor(async () => { await engine.reconcileTakeover(); return soleHold(engine.record)?.obstacle?.code === "terminal_in_use"; });
+  expect(soleHold(engine.record)).toMatchObject({ state: "pending", obstacle: { reason: "Exit Cursor, then press Resume. Another terminal has this conversation open." } });
   expect(await engine.resume({ ...recoveryRequest(engine), note: "Too early." })).toMatchObject({ ok: false, code: "recovery_unavailable" });
   await engine.settled();
   expect(turns()).toHaveLength(1);
@@ -338,7 +339,7 @@ it.skipIf(!supported)("Pause now finishes the command, starts nothing more, rele
   // on whichever subscription the CLI is now signed in to.
   h!.env.KILN_CURSOR_FIXTURE_USER = "someone-else";
   other.kill("SIGKILL");
-  await waitFor(async () => { await engine.reconcileTakeover(); return engine.record.liveControl?.takeover.state === "released"; });
+  await waitFor(async () => { await engine.reconcileTakeover(); return soleHold(engine.record)?.state === "released"; });
   scenario({ tools: [] });
   expect(await engine.resume({ ...recoveryRequest(engine), note: "Carry on from the hold." })).toMatchObject({ ok: true });
   await engine.settled();
@@ -364,7 +365,7 @@ it.skipIf(!supported)("Verify under a Pause now hold advances only once the exis
   expect((await post("live/take-over", { instructionId: "pause", target })).status).toBe(202);
   writeFileSync(release, "go");
   await engine.settled();
-  await waitFor(async () => { await engine.reconcileTakeover(); return engine.record.liveControl?.takeover.state === "released"; });
+  await waitFor(async () => { await engine.reconcileTakeover(); return soleHold(engine.record)?.state === "released"; });
   expect(await engine.checkAgain(recoveryRequest(engine, "advance"))).toMatchObject({ ok: true, outcome: "still_stopped" });
   expect(engine.record.phases["1"]?.doneAt).toBeUndefined();
   // The person finishes the phase in their own terminal, then exits it.
@@ -377,11 +378,11 @@ it.skipIf(!supported)("Verify under a Pause now hold advances only once the exis
   const elsewhere = join(root, "elsewhere"); mkdirSync(elsewhere);
   writeFileSync(join(elsewhere, "agent"), "setInterval(() => {}, 1 << 30);\n");
   other = spawn(process.execPath, [join(elsewhere, "agent"), "--resume", target.providerSessionId], { stdio: "ignore" });
-  await waitFor(async () => { await engine.reconcileTakeover(); return engine.record.liveControl?.takeover.obstacle?.code === "terminal_in_use"; });
+  await waitFor(async () => { await engine.reconcileTakeover(); return soleHold(engine.record)?.obstacle?.code === "terminal_in_use"; });
   expect(await engine.checkAgain(recoveryRequest(engine, "advance"))).toMatchObject({ ok: false, reason: expect.stringContaining("Exit Cursor, then press Resume.") });
   expect(engine.record.phases["1"]?.doneAt).toBeUndefined();
   other.kill("SIGKILL");
-  await waitFor(async () => { await engine.reconcileTakeover(); return engine.record.liveControl?.takeover.state === "released"; });
+  await waitFor(async () => { await engine.reconcileTakeover(); return soleHold(engine.record)?.state === "released"; });
   expect(await engine.checkAgain(recoveryRequest(engine, "advance"))).toMatchObject({ ok: true, outcome: "advanced" });
   expect(engine.record.phases["1"]?.doneAt).toBeDefined();
   expect(engine.record.liveControl).toBeUndefined();
@@ -394,7 +395,7 @@ it.skipIf(!supported)("holds advancement under Pause now even when the admitted 
   expect((await post("live/take-over", { instructionId: "pause", target })).status).toBe(202);
   writeFileSync(release, "go");
   await engine.settled();
-  await waitFor(async () => { await engine.reconcileTakeover(); return engine.record.liveControl?.takeover.state === "released"; });
+  await waitFor(async () => { await engine.reconcileTakeover(); return soleHold(engine.record)?.state === "released"; });
   expect(tools().map(tool => [tool.command, tool.outcome])).toEqual([["first", "ran"], ["second", "denied"]]);
   // The completion evidence is on the feature branch, yet the hold keeps the phase open and starts nothing next.
   expect(readFileSync(join(engine.worktreePath, "docs/prds/customer-returns/phase-1-return-intake.md"), "utf8")).toContain("**Closed:** 2026-11-30");
@@ -402,7 +403,7 @@ it.skipIf(!supported)("holds advancement under Pause now even when the admitted 
   expect(engine.record.phases["1"]?.doneAt).toBeUndefined();
   expect(engine.latestSession("2")).toBeUndefined();
   expect(turns()).toHaveLength(1);
-  expect(engine.record.liveControl?.takeover.state).toBe("released");
+  expect(soleHold(engine.record)!.state).toBe("released");
   // Verify runs the existing checks on what landed and advances, still starting no session.
   expect(await engine.checkAgain(recoveryRequest(engine, "advance"))).toMatchObject({ ok: true, outcome: "advanced" });
   expect(engine.record.phases["1"]?.doneAt).toBeDefined();
@@ -420,7 +421,7 @@ it.skipIf(!supported)("turns a written message Cursor never took in into an unce
   await engine.settled();
   expect(receipt("unread")).toMatchObject({ state: "indeterminate", outcome: "delivery_uncertain", message: { delivery: "uncertain" } });
   expect(receipt("unread").message!.receivedAt).toBeUndefined();
-  expect(engine.record.liveControl?.takeover).toMatchObject({ kind: "delivery_recovery" });
+  expect(soleHold(engine.record)).toMatchObject({ kind: "delivery_recovery" });
   expect(engine.liveView()?.reviewRequired).toEqual([receipt("unread").id]);
   expect(engine.record.phases["1"]?.doneAt).toBeUndefined();
   expect(turns()).toHaveLength(1);
@@ -434,7 +435,7 @@ it.skipIf(!supported)("says Cursor CLI opened no conversation when hand-back ask
   expect((await post("live/take-over", { instructionId: "pause", target })).status).toBe(202);
   writeFileSync(release, "go");
   await engine.settled();
-  await waitFor(async () => { await engine.reconcileTakeover(); return engine.record.liveControl?.takeover.state === "released"; });
+  await waitFor(async () => { await engine.reconcileTakeover(); return soleHold(engine.record)?.state === "released"; });
   writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ refuseModel: true }));
   expect(await engine.resume(recoveryRequest(engine))).toMatchObject({ ok: true });
   await engine.settled();
@@ -495,7 +496,7 @@ it.skipIf(!supported)("runs a resumed conversation's delegate that reports a dif
   expect((await post("live/take-over", { instructionId: "pause", target })).status).toBe(202);
   writeFileSync(release, "go");
   await engine.settled();
-  await waitFor(async () => { await engine.reconcileTakeover(); return engine.record.liveControl?.takeover.state === "released"; });
+  await waitFor(async () => { await engine.reconcileTakeover(); return soleHold(engine.record)?.state === "released"; });
   scenario({ tools: [{ task: [{ command: "child-read", model: "composer-2.5" }] }] });
   expect(await engine.resume(recoveryRequest(engine))).toMatchObject({ ok: true });
   await engine.settled();
@@ -510,7 +511,7 @@ it.skipIf(!supported)("refuses a delegate Cursor would start after Pause now, so
   expect((await post("live/take-over", { instructionId: "pause", target })).status).toBe(202);
   writeFileSync(release, "go");
   await engine.settled();
-  await waitFor(async () => { await engine.reconcileTakeover(); return engine.record.liveControl?.takeover.state === "released"; });
+  await waitFor(async () => { await engine.reconcileTakeover(); return soleHold(engine.record)?.state === "released"; });
   expect(tools().filter(tool => tool.command !== "first").every(tool => tool.outcome !== "ran")).toBe(true);
   expect(run().cursor).toMatchObject({ settled: true, outstanding: {} });
 });
@@ -565,7 +566,7 @@ it.skipIf(!supported)("refuses a call Cursor asks for again after Pause now, and
   expect((await post("live/take-over", { instructionId: "pause", target })).status).toBe(202);
   writeFileSync(release, "go");
   await engine.settled();
-  await waitFor(async () => { await engine.reconcileTakeover(); return engine.record.liveControl?.takeover.state === "released"; });
+  await waitFor(async () => { await engine.reconcileTakeover(); return soleHold(engine.record)?.state === "released"; });
   expect(tools().map(tool => [tool.command, tool.outcome])).toEqual([["first", "denied"], ["second", "denied"]]);
   expect(run().cursor).toMatchObject({ settled: true, outstanding: {} });
 });
@@ -602,7 +603,7 @@ it.skipIf(!supported)("releases a Pause now that cuts off a delegate mid-turn, a
   expect((await post("live/take-over", { instructionId: "pause", target })).status).toBe(202);
   writeFileSync(release, "go");
   await engine.settled();
-  await waitFor(async () => { await engine.reconcileTakeover(); return engine.record.liveControl?.takeover.state === "released"; }, 90_000);
+  await waitFor(async () => { await engine.reconcileTakeover(); return soleHold(engine.record)?.state === "released"; }, 90_000);
   expect(tools().find(tool => tool.command === "child-next")?.outcome).toBe("denied");
   const paused = run();
   expect(paused.cursor).toMatchObject({ settled: true, outstanding: {}, interruptedDelegates: [expect.stringMatching(/\.jsonl$/)] });
@@ -710,10 +711,10 @@ it.skipIf(!supported)("takes over a Cursor phase, verifies it and resumes it wit
   const token = async () => String((await kiln(["status"])).body.status_token);
   const taken = await kiln(["take-over", "--command-id", "pause-now", "--only-if-status-matches", await token()]);
   expect(taken.code, JSON.stringify(taken.body)).toBe(0);
-  expect(engine.record.liveControl?.takeover).toMatchObject({ state: "pending" });
+  expect(soleHold(engine.record)).toMatchObject({ state: "pending" });
   writeFileSync(release, "go");
   await engine.settled();
-  await waitFor(async () => { await engine.reconcileTakeover(); return engine.record.liveControl?.takeover.state === "released"; });
+  await waitFor(async () => { await engine.reconcileTakeover(); return soleHold(engine.record)?.state === "released"; });
   expect(tools().map(tool => [tool.command, tool.outcome])).toEqual([["first", "ran"], ["second", "denied"]]);
   const paused = await kiln(["status"]);
   expect(paused.body.live_control).toMatchObject({ agent: "Cursor", pauseNow: { phase: "paused", agent: "Cursor" } });
@@ -723,7 +724,7 @@ it.skipIf(!supported)("takes over a Cursor phase, verifies it and resumes it wit
   await waitFor(() => receipt("verify").state !== "in_progress" && receipt("verify").state !== "accepted", 60_000);
   expect((await kiln(["command-status", "--command-id", "verify"])).body).toMatchObject({ operation: { state: "completed", outcome: "completion_checks_failed", effects: { session: "not_started", plan: "not_advanced" } } });
   expect(engine.record.phases["1"]?.doneAt).toBeUndefined();
-  expect(engine.record.liveControl?.takeover.state).toBe("released");
+  expect(soleHold(engine.record)!.state).toBe("released");
   // A reply hands back to the same conversation, on the saved model, with the instruction.
   scenario({ tools: [] });
   const file = join(root, "reply.txt"); writeFileSync(file, "Pick up after the held step.");

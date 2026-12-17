@@ -1,3 +1,4 @@
+import { allHolds } from "../live/holds.js";
 import { rowSkipsLine, stepsOn, type RowSkips } from "../state/optional-steps.js";
 /** Why a row's latest launch ran, or would have run, where it did, when its model already forecasts the next one (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04). */
 const launchDecisionFacts = (row: PhaseView) => {
@@ -519,7 +520,7 @@ function handoffControl(work: SavedWork, history: History, engine: Engine | unde
   if (!workingDirectoryAvailable(selected.record.workingDirectory ?? work.record.settings.worktreePath)) return control(false, "The recorded working directory is unavailable.");
   const provider = selected.record.agentId === "cursor" ? selected.record.cursor?.chatId : selected.record.agentId === "codex" ? selected.record.conversation?.threadId : selected.record.sessionId;
   if (typeof provider !== "string" || !safeSelector(provider)) return control(false, "Provider conversation identity is unknown.");
-  const hold = engine?.record.liveControl?.takeover ?? work.record.liveControl?.takeover;
+  const hold = heldConversation(engine?.record ?? work.record, selected.record.sessionId);
   const liveRun = selected.record.runs.at(-1);
   if ((hold?.target.sessionId === selected.record.sessionId || !!liveRun?.live && !liveRun.endedAt) && (!engine || hold?.state !== "released")) return control(false, !engine ? "Controller disconnected; reconnect to establish safe terminal release." : hold?.reason ?? "This conversation is still running.");
   return control(true, null);
@@ -627,7 +628,7 @@ export async function handoffProjection(work: SavedWork, selector: string | unde
   if (owned) { available = false; reason = "This conversation is currently owned by Kiln; a concurrent manual resume is unavailable."; }
   const instructionsRecorded = !!(engine && view || saved?.handoffs && Object.hasOwn(saved.handoffs, session.sessionId) || currentStop?.freshSessionPrompt.trim());
   const instructionReason = !instructionsRecorded || !instructions.fresh_session_instructions ? "Some saved recovery instructions are unavailable; their inspection sidecar or activity context is missing." : null;
-  const hold = engine?.record.liveControl?.takeover ?? work.record.liveControl?.takeover;
+  const hold = heldConversation(engine?.record ?? work.record, session.sessionId);
   const heldSession = hold?.target.sessionId === session.sessionId;
   const liveRun = session.runs.at(-1);
   const requiresRelease = heldSession || !!liveRun?.live && !liveRun.endedAt;
@@ -761,4 +762,10 @@ export function locateFacts(record: import("../state/records.js").PrdRecord, can
       next_argv: next, next_command: next ? commandText(next) : null,
     };
   });
+}
+
+/** The hold on a conversation, or the first hold when none is on it: a terminal resume waits for its release. */
+function heldConversation(record: { liveControl?: import("../live/holds.js").LiveControl | undefined }, sessionId: string) {
+  const holds = allHolds(record);
+  return holds.find(hold => hold.target.sessionId === sessionId) ?? holds[0];
 }

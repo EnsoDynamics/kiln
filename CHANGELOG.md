@@ -14,6 +14,8 @@ section to the new version.
 
 ### Highlights
 
+- A PRD can build its phases in parallel, two or three at a time, each in a folder and branch of
+  its own, and **Pause now** on the run's page pauses them all at once.
 - Merge with the agent finishes sooner, and no longer leaves a passing pull request unmerged
   because its CI took longer than 30 minutes.
 
@@ -34,6 +36,13 @@ section to the new version.
   too. A pending billing approval or a plan that can't be read starts nothing new, while the phases
   already running finish. After a restart, one **Resume Kiln** carries on every phase that was in
   progress.
+- With **In parallel** chosen, **Pause now** on the run's page pauses every running phase after
+  the command it is running. A Codex phase, which can't be paused part way, finishes its phase and
+  merges back first, and the pausing panel says so. **Resume** on any paused phase carries the run
+  on, and the others stay paused until you resume them; **Cancel** before the stop lets them all
+  carry on. The After choice reads **Pause after these phases** and pauses once every phase in
+  progress is done. Pausing one phase from its own page, or taking it over in a terminal, holds up
+  only the phases that depend on it.
 
 ### Changed
 

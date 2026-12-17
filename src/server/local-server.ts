@@ -1,3 +1,4 @@
+import { holdOn } from "../live/holds.js";
 import { phasesRunChangeProblem, type PhasesRunChange } from "../state/phases-run.js";
 import { overviewFile, reviewFile } from "../requirements/git.js";
 import { THRESHOLD_AGENTS, type HeldThresholds } from "../models/thresholds.js";
@@ -493,13 +494,31 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
       return c.json({ ok: true, receipt, outcome: "takeover_withdrawn" }, 202);
     } catch { return c.json({ ok: false, code: "state_unavailable", reason: "The cancel could not be durably recorded. Inspect this instruction before retrying." }, 503); }
   });
+  // The run's Pause now and its Cancel (Kiln Parallel Phases, "HTTP"): browser only, each carrying the live targets the page saw.
+  const runPauseRoute = (path: string, action: "pause-run" | "cancel-pause-run") => app.post(path, async c => {
+    const body = await liveBody(c);
+    const keys = action === "pause-run" ? "instructionId,targets" : "instructionId,runInstructionId,targets";
+    if (!body || Object.keys(body).sort().join() !== keys || typeof body.instructionId !== "string" || !/^[A-Za-z0-9_.-]{1,128}$/.test(body.instructionId) || !Array.isArray(body.targets) || body.targets.length > 3 || !body.targets.every(validLiveTarget) || action === "cancel-pause-run" && (typeof body.runInstructionId !== "string" || !/^[A-Za-z0-9_.-]{1,128}$/.test(body.runInstructionId))) return c.json({ ok: false, code: "invalid_request", reason: action === "pause-run" ? "Supply instructionId and the live targets the page saw." : "Supply instructionId, runInstructionId and the live targets the page saw.", observedAt: new Date().toISOString(), remedy: "Refresh the page." }, 400);
+    try {
+      const inputs = action === "pause-run" ? { targets: body.targets } : { targets: body.targets, run_instruction_id: body.runInstructionId };
+      const answer = engine.commands.submitInternal({ command_id: body.instructionId, execution_id: engine.record.executionId, status_token: "run-pause", action, inputs }, false);
+      if (!answer.ok) return c.json({ ok: false, code: answer.errors[0]?.code, reason: answer.errors[0]?.message }, 409);
+      await engine.commands.settled();
+      const receipt = engine.commands.lookup(body.instructionId).operation as Receipt;
+      if (receipt.state !== "completed") return c.json({ ok: false, code: receipt.outcome ?? "state_unavailable", reason: receipt.reason, receipt }, receipt.state === "failed" ? 409 : 503);
+      return c.json({ ok: true, receipt, outcome: receipt.outcome }, 202);
+    } catch { return c.json({ ok: false, code: "state_unavailable", reason: "The pause of the run could not be durably recorded. Inspect this instruction before retrying." }, 503); }
+  });
+  runPauseRoute("/api/live/pause-run", "pause-run");
+  runPauseRoute("/api/live/cancel-pause-run", "cancel-pause-run");
   app.get("/api/live/instructions/:instructionId", c => {
     try { return c.json({ ok: true, receipt: engine.commands.lookup(c.req.param("instructionId")).operation }); }
     catch { return c.json({ ok: false, code: "receipt_not_found", reason: "No instruction with that ID belongs to this saved PRD." }, 404); }
   });
   app.post("/api/live/reconcile", async c => {
-    const body = await liveBody(c); const hold = engine.record.liveControl?.takeover;
+    const body = await liveBody(c);
     if (!body || Object.keys(body).sort().join() !== "instructionId,target" || !validLiveTarget(body.target) || typeof body.instructionId !== "string") return c.json({ ok: false, code: "invalid_request", reason: "Supply the held instruction and target." }, 400);
+    const hold = holdOn(engine.record, body.target.activityKey);
     if (!hold || hold.instructionId !== body.instructionId || !sameLiveTarget(hold.target, body.target)) return c.json({ ok: false, code: "stale_target", reason: "This pause no longer owns the current activity." }, 409);
     await engine.reconcileTakeover();
     return c.json({ ok: true, takeover: engine.forPhase(hold.target.activityKey, () => engine.liveView()?.takeover) });

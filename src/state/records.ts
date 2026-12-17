@@ -1,7 +1,7 @@
 import { writtenDirectory } from "../requirements/run-path.js";
 import { assertPreparationState } from "../engine/preparation-state.js";
 import { assertContinuationState } from "../engine/continuation-state.js";
-import { validLiveTarget } from "../live/target.js";
+import { liveControlProblem, migrateLiveControl } from "../live/holds.js";
 import { assertBillingState, newBillingState, type BillingState } from "../billing/authority.js";
 import type { BillingSummary } from "../billing/inspection.js";
 import { randomUUID } from "node:crypto";
@@ -463,7 +463,8 @@ export interface PrdRecord {
    * "The Plan Check", step 3): its completions with no waiver are this execution's carried-finished set.
    */
   continuationBaselineId?: string;
-  liveControl?: { version: 1; revision: number; takeover: import("../live/target.js").TakeoverHold };
+  /** The takeover record: a hold per activity and the run's Pause now (Kiln Parallel Phases, "Data Models"). */
+  liveControl?: import("../live/holds.js").LiveControl;
   planReconciliation?: import("../engine/plan-reconciliation.js").PlanReconciliationState;
   controlEpoch?: string;
   controlRevision?: number;
@@ -827,7 +828,10 @@ interface SchemaOnePhase {
 export function migrateRecord(record: PrdRecord, stateDirectory?: string): PrdRecord {
   assertContinuationState(record.continuation);
   assertPreparationState(record.preparation);
-  if (record.liveControl && (record.liveControl.version !== 1 || !Number.isSafeInteger(record.liveControl.revision) || !validLiveTarget(record.liveControl.takeover?.target) || record.liveControl.takeover.target.executionId !== record.executionId || !record.liveControl.takeover.operationId || !record.liveControl.takeover.instructionId || !Number.isFinite(Date.parse(record.liveControl.takeover.requestedAt)) || !["pending", "released"].includes(record.liveControl.takeover.state))) throw new Error("Malformed takeover authority; no effects authorized.");
+  // Schema 34 reads version 1's one hold as the one entry of version 2's holds; a run paused or taken over before the upgrade carries on as it was.
+  const liveControl = migrateLiveControl(record.liveControl);
+  if (!liveControl) delete record.liveControl;
+  else { const problem = liveControlProblem(liveControl, record.executionId); if (problem) throw new Error(problem); record.liveControl = liveControl; }
   if (record.controlEpoch !== undefined && typeof record.controlEpoch !== "string" || record.controlRevision !== undefined && (!Number.isSafeInteger(record.controlRevision) || record.controlRevision < 0) || record.controlFingerprint !== undefined && !/^[a-f0-9]{64}$/.test(record.controlFingerprint) || record.controlApplied !== undefined && (typeof record.controlApplied.operationId !== "string" || typeof record.controlApplied.outcome !== "string")) throw new Error("Malformed durable control metadata.");
   if (record.controlApplied?.settings && (typeof record.controlApplied.settings.keep_awake !== "boolean" || typeof record.controlApplied.settings.resume_after_usage_limit !== "boolean")) throw new Error("Malformed durable control settings.");
   for (const phase of Object.values(record.phases ?? {})) if (phase.completedByOperation !== undefined && typeof phase.completedByOperation !== "string") throw new Error("Malformed completion operation reference.");

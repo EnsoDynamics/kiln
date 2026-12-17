@@ -13,6 +13,7 @@ import { writePendingAuthority } from "./continuation-authority.js";
 import { BILLING_CONTRACT } from "../billing/contract.js";
 import { processStartTime } from "../platform/process-start-time.js";
 import { FORBIDDEN_GIT, folderSetupRuns, heldBy, landStoppedPhase, lines, mergedWithClosed, panelOf } from "../test-support/folder-setup-fixture.js";
+import { soleHold } from "../test-support/holds.js";
 let harness: Harness | undefined;
 afterEach(() => harness?.cleanup());
 let commands = 0;
@@ -209,7 +210,7 @@ describe("the limits Start keeps (AC-SAFE-03)", () => {
     expect(await start(h, { start: "base" })).toEqual({ ok: true, status: 200 });
     await h.engine.settled();
     expect(readPrdRecord(h.stateDirectory)!.liveControl).toBeUndefined();
-    expect(h.engine.historicalExecution(oldId)!.record.liveControl?.takeover.target.executionId).toBe(oldId);
+    expect(soleHold(h.engine.historicalExecution(oldId)!.record)!.target.executionId).toBe(oldId);
   });
 
   it.skipIf(process.platform !== "darwin")("ends a released takeover hold on an existing-branch start, as the explicit Resume", async () => {
@@ -235,12 +236,12 @@ describe("the limits Start keeps, on the cases still open (AC-SAFE-03)", () => {
     h.engine.record.liveControl = hold;
     const sessions = join(h.env.CLAUDE_CONFIG_DIR!, "sessions");
     mkdirSync(sessions, { recursive: true });
-    writeFileSync(join(sessions, "owner.json"), JSON.stringify({ pid: process.pid, sessionId: hold.takeover.target.providerSessionId, procStart: await processStartTime(process.pid) }));
+    writeFileSync(join(sessions, "owner.json"), JSON.stringify({ pid: process.pid, sessionId: soleHold({ liveControl: hold })!.target.providerSessionId, procStart: await processStartTime(process.pid) }));
     rmSync(saved, { recursive: true, force: true });
     await h.engine.folderGuard({ gather: true });
     expect(await start(h)).toMatchObject({ ok: false, status: 409, reason: "Exit Claude in your terminal before handing this conversation back to Kiln." });
     expect(existsSync(saved)).toBe(false);
-    expect(h.engine.record.liveControl?.takeover.target).toEqual(hold.takeover.target);
+    expect(soleHold(h.engine.record)!.target).toEqual(soleHold({ liveControl: hold })!.target);
     expect(h.engine.folderMissing).toBeDefined();
   });
 

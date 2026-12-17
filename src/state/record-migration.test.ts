@@ -103,6 +103,23 @@ describe("migrating a schema 1 record", () => {
     expect(record.settings).not.toHaveProperty("phasesRun");
   });
 
+  it("carries a run paused before the upgrade on as it was: version 1's one hold becomes the one entry of the holds, and a malformed one is refused (AC-MODE-05)", () => {
+    const at = "2026-12-15T14:00:00Z";
+    const hold = { target: { executionId: "e", activityId: "a", activityKey: "2b", sessionId: "s", providerSessionId: "s", attemptId: "t" }, operationId: "o", instructionId: "i", requestedAt: at, state: "released", observedAt: at, reason: "Paused.", releasedAt: at };
+    const record = migrateRecord(schemaOne({ startedAt: at, executionId: "e" }));
+    record.liveControl = { version: 1, revision: 4, takeover: hold } as never;
+    expect(migrateRecord(record).liveControl).toEqual({ version: 2, revision: 4, holds: { "2b": hold } });
+    // Read again, version 2 is kept as it is.
+    expect(migrateRecord(record).liveControl).toEqual({ version: 2, revision: 4, holds: { "2b": hold } });
+    // Paused part way at the upgrade: a pending hold carries on pending.
+    record.liveControl = { version: 1, revision: 2, takeover: { ...hold, state: "pending", releasedAt: undefined } } as never;
+    expect(migrateRecord(record).liveControl).toMatchObject({ version: 2, holds: { "2b": { state: "pending" } } });
+    for (const malformed of [{ version: 2, revision: 1, holds: { "3": hold } }, { version: 1, revision: 1, takeover: { ...hold, target: { ...hold.target, executionId: "another" } } }, { version: 1, revision: 1, takeover: { operationId: "o" } }]) {
+      record.liveControl = malformed as never;
+      expect(() => migrateRecord(record)).toThrow("Malformed takeover authority; no effects authorized.");
+    }
+  });
+
   it("retires legacy spending permission while retaining launch evidence and the execution", () => {
     const old = migrateRecord(schemaOne({}));
     old.schemaVersion = 29;

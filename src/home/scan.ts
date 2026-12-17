@@ -1,3 +1,4 @@
+import { allHolds } from "../live/holds.js";
 // What the home screen lists (Kiln Home Status and Navigation AC-TRACK-01 to 04, AC-GROUP-01 to 05,
 // AC-DONE-01, AC-DONE-02, AC-BRANCH-02, AC-ASIDE-01 to 04; Kiln Requirements Stages AC-HOME-02,
 // 03, 10, 13 for source material). One scan per repository reads Kiln's own records, the checkout
@@ -254,7 +255,7 @@ function activityName(record: PrdRecord, key: string): string {
 }
 
 /** A Pause now hold, read as the run's own header reads it: a takeover hold of any kind except delivery recovery (technical design, "Placing"). */
-const pauseNowHold = (record: PrdRecord | undefined) => record?.liveControl?.takeover && record.liveControl.takeover.kind !== "delivery_recovery" ? record.liveControl.takeover : undefined;
+const pauseNowHold = (record: PrdRecord | undefined) => record ? allHolds(record).find(hold => hold.kind !== "delivery_recovery") : undefined;
 
 /** Scans one repository (technical design, "One scan function per repository"). */
 export async function scanRepository(input: ScanInput): Promise<RepositoryScan> {

@@ -180,6 +180,20 @@ export const takeOver = (config: PageConfig, target: import("../../../src/live/t
 export const cancelTakeOver = (config: PageConfig, target: import("../../../src/live/target.js").LiveTarget, takeoverInstructionId: string): Promise<CommandAnswer> =>
   sendLiveInstruction(config, "/api/live/cancel-take-over", JSON.stringify(["cancel-take-over", target, takeoverInstructionId]), { target, takeoverInstructionId });
 
+/**
+ * The run's Pause now (Kiln Parallel Phases AC-STOP-02) and its Cancel: one instruction over the
+ * running phases the page showed, kept while its answer is uncertain like a single Pause now.
+ *
+ *   await pauseRun(config, snapshot.pause.runOffer!.targets)
+ *   // { ok: true, receipt, outcome: "run_pause_requested" }
+ *   await cancelPauseRun(config, run.instructionId, run.targets)
+ *   // { ok: true, receipt, outcome: "run_pause_withdrawn" }, or { ok: false, reason: "Kiln had already paused. …" }
+ */
+export const pauseRun = (config: PageConfig, targets: import("../../../src/live/target.js").LiveTarget[]): Promise<CommandAnswer> =>
+  sendLiveInstruction(config, "/api/live/pause-run", JSON.stringify(["pause-run"]), { targets });
+export const cancelPauseRun = (config: PageConfig, runInstructionId: string, targets: import("../../../src/live/target.js").LiveTarget[]): Promise<CommandAnswer> =>
+  sendLiveInstruction(config, "/api/live/cancel-pause-run", JSON.stringify(["cancel-pause-run", runInstructionId]), { runInstructionId, targets });
+
 const handBackIds = new Map<string, string>();
 async function sendHandBack(config: PageConfig, target: PhaseRecoveryTarget, action: "resume" | "verify" | "advance", note?: string, bringUpToDate = false): Promise<CommandAnswer> {
   const key = JSON.stringify([target, action, note]);

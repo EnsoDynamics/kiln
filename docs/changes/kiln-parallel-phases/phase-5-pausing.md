@@ -1,5 +1,7 @@
 # Phase 5: Pause the run or one phase
 
+**Closed:** 2026-12-17
+
 **Parent PRD:** docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md
 **Technical design:** docs/changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md — relevant sections: "Design Decisions" (A pause of one phase; The run's Pause now), "Pausing", "Interfaces" (HTTP: `/api/live/pause-run`, `/api/live/cancel-pause-run`; Snapshot: `pause`), "Data Models" (The takeover record), "Delivery" (Expected build spend)
 **Model tier:** standard

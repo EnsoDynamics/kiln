@@ -27,7 +27,7 @@ export type Action = typeof ACTIONS[number];
  */
 const RETIRED_ACTIONS = ["allow-more-loops", "accept-and-deliver"] as const;
 /** Browser-only instructions: never in `kiln status`'s controls, and refused on the bot route (Cancel pause, Kiln Pause Now "Interfaces"). */
-const INTERNAL_ACTIONS = ["continuation-accept", "continuation-retry", "continuation-grant", "folder-setup-start", "cancel-take-over"] as const;
+const INTERNAL_ACTIONS = ["continuation-accept", "continuation-retry", "continuation-grant", "folder-setup-start", "cancel-take-over", "pause-run", "cancel-pause-run"] as const;
 export type JournalAction = Action | typeof INTERNAL_ACTIONS[number] | typeof RETIRED_ACTIONS[number];
 export interface Instruction { command_id: string; execution_id: string; status_token: string; action: JournalAction; inputs: Record<string, unknown>; /** The phase it acts on, while more than one is in progress (Kiln Parallel Phases, "Instructions name their phase"). */ phase?: string }
 export interface Effects { message?: "not_sent" | "submitted" | "received" | "unknown"; takeover?: "not_requested" | "requested" | "checkpoint_pending" | "released" | "withdrawn" | "unknown"; reply: "not_applicable" | "not_sent" | "submitted" | "delivered" | "unknown"; session: "not_started" | "starting" | "started" | "resumed" | "unknown"; plan: "not_advanced" | "advanced" | "unknown" }
@@ -245,6 +245,15 @@ function validateInternalInstruction(raw: unknown): Instruction {
     const input = value.inputs;
     if (!input || Object.keys(input).sort().join() !== "takeover_instruction_id,target" || typeof input.takeover_instruction_id !== "string" || !/^[\w.-]{1,128}$/.test(input.takeover_instruction_id) || !validLiveTarget(input.target)) throw new ControlFailure("invalid_input", "Supply the exact live target and the Pause now instruction to cancel.", 2);
     input.target = canonicalLiveTarget(input.target);
+    validateInstruction({ ...value, action: "continue", inputs: {} });
+    return value;
+  }
+  if (value.action === "pause-run" || value.action === "cancel-pause-run") {
+    // The run's Pause now and its Cancel (Kiln Parallel Phases, "The run"): browser only, carrying the live targets the page saw.
+    const input = value.inputs;
+    const targets = input?.targets;
+    if (!input || Object.keys(input).sort().join() !== (value.action === "pause-run" ? "targets" : "run_instruction_id,targets") || !Array.isArray(targets) || targets.length > 3 || !targets.every(validLiveTarget) || value.action === "cancel-pause-run" && (typeof input.run_instruction_id !== "string" || !/^[\w.-]{1,128}$/.test(input.run_instruction_id))) throw new ControlFailure("invalid_input", "Supply the live targets the page saw, and for a cancel the run's Pause now instruction.", 2);
+    input.targets = targets.map(target => canonicalLiveTarget(target as import("../live/target.js").LiveTarget));
     validateInstruction({ ...value, action: "continue", inputs: {} });
     return value;
   }
@@ -477,7 +486,7 @@ export class CommandJournal {
     const waive = instruction.action === "waive-and-advance";
     const offer = waive ? this.host.markCompleteOffer?.(phase) : undefined;
     const unnamed = this.host.phaseRequired?.(instruction);
-    const refusal = this.busy || this.host.reserved?.() ? ["busy", "Another accepted instruction owns control; inspect its receipt."] : unnamed !== undefined ? ["phase_required", unnamed] : instruction.execution_id !== this.host.execution() || (instruction.action === "feedback" ? instruction.status_token.split(":")[0] !== this.host.execution() : matchStatusToken && instruction.status_token !== view.token || (["take-over", "cancel-take-over", "message", "message-review"].includes(instruction.action) || instruction.inputs.live_target ? !sameLiveTarget((instruction.inputs.live_target ?? instruction.inputs.target) as import("../live/target.js").LiveTarget, (JSON.parse(view.target) as { live?: import("../live/target.js").LiveTarget }).live) : instruction.status_token !== view.token)) ? ["stale_status_token", "The observed execution or control state changed. Refresh status."]
+    const refusal = this.busy || this.host.reserved?.() ? ["busy", "Another accepted instruction owns control; inspect its receipt."] : unnamed !== undefined ? ["phase_required", unnamed] : instruction.execution_id !== this.host.execution() || (instruction.action === "feedback" ? instruction.status_token.split(":")[0] !== this.host.execution() : matchStatusToken && instruction.status_token !== view.token || (instruction.action === "pause-run" || instruction.action === "cancel-pause-run" ? false : ["take-over", "cancel-take-over", "message", "message-review"].includes(instruction.action) || instruction.inputs.live_target ? !sameLiveTarget((instruction.inputs.live_target ?? instruction.inputs.target) as import("../live/target.js").LiveTarget, (JSON.parse(view.target) as { live?: import("../live/target.js").LiveTarget }).live) : instruction.status_token !== view.token)) ? ["stale_status_token", "The observed execution or control state changed. Refresh status."]
       : waive && offer && !offer.offered ? ["mark_complete_not_offered", offer.reason]
       : waive && offer?.offered && offer.checkRunId !== instruction.inputs.check_run_id ? ["stale_check_run", "Mark complete was offered on an earlier check run. Refresh status."]
       : !control.available ? [waive && !offer ? "mark_complete_not_offered" : "control_unavailable", instruction.action === "locate-repository" ? this.host.admission?.(instruction) ?? control.reason! : control.reason!]

@@ -21,6 +21,7 @@ import type { Group } from "./place.js";
 import { inspectSource } from "../requirements/source.js";
 import type { PrdRecord } from "../state/records.js";
 import { stageNames, statuses } from "../test-support/home-track.js";
+import { holding } from "../test-support/holds.js";
 
 const of = (scan: RepositoryScan, ...groups: Group[]) => scan.items.filter(item => groups.includes(item.group));
 let sandbox: Sandbox | undefined;
@@ -539,7 +540,7 @@ it("places live runs by their status line, a usage-limit wait and Pause now unde
   const branched = started("branched", one => { one.settings.featureBranch = "feature/x"; });
   // Not running, its Pause now hold released: Paused in the activity it held.
   const released = started("released", one => {
-    one.liveControl = { version: 1, revision: 1, takeover: { target: { executionId: one.executionId ?? "e", activityId: "a", activityKey: "2", sessionId: "s", providerSessionId: "p", attemptId: "t" }, operationId: "o", instructionId: "i", requestedAt: since, state: "released", observedAt: since, reason: "Pause now", releasedAt: since } };
+    one.liveControl = holding({ target: { executionId: one.executionId ?? "e", activityId: "a", activityKey: "2", sessionId: "s", providerSessionId: "p", attemptId: "t" }, operationId: "o", instructionId: "i", requestedAt: since, state: "released", observedAt: since, reason: "Pause now", releasedAt: since });
   });
   // Not running, set up, and its saved folder is gone.
   const gone = started("gone", one => { one.setupCompletedAt = "2026-12-01T00:01:00Z";
