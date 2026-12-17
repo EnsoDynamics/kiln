@@ -13,7 +13,8 @@
 // and with progress reports), shell (detached with nohup), tools / tools2 (the agent lists its own
 // waiting and task tools; no tool is called), spawners (a node test run with workers, a command whose
 // child starts its own session and one starting its own process group, a headless browser), parallel
-// (a subagent's command while the main agent runs another), daemon (a server marked as a daemon).
+// (a subagent's command while the main agent runs another), twomain (the main agent runs two
+// commands at once), daemon (a server marked as a daemon).
 // --procs replaces the children summary with one line per process appearing or leaving under the
 // program (polled about every 50 ms), and stops a daemon still running at the end.
 // --cancel-on-poll sends session/cancel at the first manage_task call, to see what a cancel cuts off.
@@ -41,12 +42,12 @@ const scripts = {
   silent: `#!/bin/bash\nsleep ${seconds}\necho "BUILD DONE code 7431"\n`,
   tests: 'echo "collected suites; this takes several minutes"\n' + loop('echo "suite $i passed"') + 'echo "ALL SUITES PASSED, ref 7431"\n',
 };
-for (const name of ["background", "watch", "tools", "subagent", "shell", "tools2", "subwatch", "parallel", "daemon"]) scripts[name] = scripts.tests;
+for (const name of ["background", "watch", "tools", "subagent", "shell", "tools2", "subwatch", "parallel", "daemon", "twomain"]) scripts[name] = scripts.tests;
 scripts.spawners = scripts.silent;
-if (scenario === "parallel") writeFileSync(join(root, "other.sh"), `#!/bin/bash\nnode --test --test-concurrency=4 && echo "OTHER DONE code 5520"\n`, { mode: 0o755 });
-if (["spawners", "parallel"].includes(scenario)) {
+if (["parallel", "twomain"].includes(scenario)) writeFileSync(join(root, "other.sh"), `#!/bin/bash\nnode --test --test-concurrency=4 && echo "OTHER DONE code 5520"\n`, { mode: 0o755 });
+if (["spawners", "parallel", "twomain"].includes(scenario)) {
   execFileSync("mkdir", [join(root, "test")]);
-  const ms = scenario === "parallel" ? seconds * 500 : 4000;
+  const ms = scenario !== "spawners" ? seconds * 500 : 4000;
   for (const n of [1, 2, 3, 4]) writeFileSync(join(root, "test", `t${n}.test.mjs`), `import test from "node:test";\ntest("t${n}", () => new Promise((r) => setTimeout(r, ${ms})));\n`);
 }
 if (scenario === "spawners") {
@@ -69,6 +70,7 @@ const prompts = {
   background: "Start the full test suite, ./run.sh, as a background command. It takes about six minutes. Keep an eye on it until it finishes, then write the ref it prints at the end to result.txt.",
   spawners: "Run these three commands one after another, each in the foreground, waiting for each to finish before starting the next: `node --test --test-concurrency=4`, then `./detach.sh`, then `./browser.sh`. Then write the page number browser.sh printed to result.txt.",
   parallel: "Do two things at the same time. Start a subagent that runs ./run.sh and reports the ref it prints at the end; do not run run.sh yourself. While the subagent is working, run ./other.sh yourself in the foreground. When both are done, write both codes to result.txt.",
+  twomain: "Run ./run.sh and ./other.sh at the same time, each as its own command, yourself and without a subagent. Wait for both to finish, then write the code each prints at the end to result.txt.",
   daemon: "Start a web server with `python3 -m http.server PORT` as a daemon that keeps running after you finish. Then confirm it serves by running `curl -s -o /dev/null -w '%{http_code}' http://localhost:PORT/`. Leave the server running and tell me the status code.",
 };
 prompts.daemon = prompts.daemon.replaceAll("PORT", String(port));

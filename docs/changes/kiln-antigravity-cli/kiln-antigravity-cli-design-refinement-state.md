@@ -1,6 +1,6 @@
 # Design Refinement State — kiln-antigravity-cli
 
-Started: 2026-12-16   Current pass: 2   Status: In progress
+Started: 2026-12-16   Current pass: 3   Status: In progress
 Branch: feature/kiln-antigravity-cli
 Existing code posture: Preserve (source: TD §Existing Code)
 PRD words: at start 3589 · growth baseline 3589, blob 431d2ce4503f59e1ab892688cd1eacec12776506
@@ -18,6 +18,7 @@ Last updated: 2026-12-17
 | Pass | Surfaced (new) | Taken | Resolved | Assumptions | Deferred | Blocked | Dropped |
 |---|---|---|---|---|---|---|---|
 | 1 | 18 (+2 carried, +2 from conformance) | 14 | 14 | 1 (PERM-002, part of Q4) | 8 (Q15-Q22) | 0 | 0 |
+| 2 | 8 (+1 from investigation, +2 from conformance) | 12 | 12 | 0 | 5 (Q22, Q27, Q30, Q31, Q32) | 0 | 1 (Q33) |
 
 ## Questions
 | ID | Pass | Question (one line) | Type | Impact | Conf. start → now | Status | Landed in |
@@ -36,14 +37,25 @@ Last updated: 2026-12-17
 | Q12 | 1 | How does Kiln know a saved Antigravity conversation still exists (transcriptMissing, reopenCheck, settleRefused, release), and with what reopen wording? | Technical | MEDIUM | 80 → 92 | Resolved | TD §Running a Session, §Take over and hand back |
 | Q13 | 1 | What does the single shared `threshold` in command output and a bare --threshold do once Antigravity's threshold differs after upgrade? | Technical | MEDIUM | 70 → 85 | Resolved by decision | TD §Limits, §Commands and control API |
 | Q14 | 1 | What names the payer and credential when spending is accepted for an API key or Cloud project, and which environment/folder do readings run in? | Technical | MEDIUM | 75 → 85 | Resolved by decision | TD §How the account pays, §One reading, §Design Decisions |
-| Q15 | 1 | On Linux and Windows, does Antigravity run without live controls (as Claude Code) or is it refused (as Cursor)? | Business | MEDIUM | 70 → 70 | Deferred | — |
-| Q16 | 1 | Which lock shows the conversation open in a terminal, and how is its holder checked? | Technical | MEDIUM | 85 → 85 | Deferred | — |
+| Q15 | 1 | On Linux and Windows, does Antigravity run without live controls (as Claude Code) or is it refused (as Cursor)? | Business | MEDIUM | 70 → 92 | Resolved (prior ruling) | TD §Existing Code, §Integration Points |
+| Q16 | 1 | Which lock shows the conversation open in a terminal, and how is its holder checked? | Technical | MEDIUM | 85 → 97 | Resolved | TD §Take over and hand back |
 | Q17 | 1 | How is percent used rounded so 99.6% neither shows nor acts as 100%? | Technical | MEDIUM | 80 → 85 | Resolved by decision | TD §Limits |
-| Q18 | 1 | On an Antigravity-only computer, does a saved threshold or fallback setting alone count as a saved model choice? | Technical | LOW | 80 → 80 | Deferred | — |
-| Q19 | 1 | Gap: AC-SHOW-02 (progress steps) names agents exhaustively; does Antigravity record steps as Claude Code or not, as Cursor? | Technical | MEDIUM | 70 → 70 | Deferred | — |
-| Q20 | 1 | A subagent's blocked action is never announced over ACP: how does Kiln catch it, so a preflight that reports ready after one is not taken as ready (AC-RUN-03)? | Technical | HIGH | 50 → 50 | Deferred (pass 2; cap) | — |
-| Q21 | 1 | (conformance) Where does the paused page's stopped background command come from (run commands[] cancelled, the daemon a claimed process belongs to, or gate/pause state), and does the control API's pause payload show it? | Technical | MEDIUM | 60 → 60 | Pending | — |
-| Q22 | 1 | (conformance) Account reading fields (signIn, tier, project, location, toolPermission): confirm names and which are saved vs used only at check time | Technical | LOW | 70 → 70 | Pending | — |
+| Q18 | 1 | On an Antigravity-only computer, does a saved threshold or fallback setting alone count as a saved model choice? | Technical | LOW | 80 → 90 | Resolved | TD §Choosing a Model |
+| Q19 | 1 | Gap: AC-SHOW-02 (progress steps) names agents exhaustively; does Antigravity record steps as Claude Code or not, as Cursor? | Technical | MEDIUM | 70 → 92 | Resolved | TD §Running a Session; PRD AC-RUN-05 (Replaces AC-SHOW-02) |
+| Q20 | 1 | A subagent's blocked action is never announced over ACP: how does Kiln catch it, so a preflight that reports ready after one is not taken as ready (AC-RUN-03)? | Technical | HIGH | 50 → 85 | Resolved by decision | TD §Refused Actions, §Running a Session; PRD AC-RUN-03 |
+| Q21 | 1 | (conformance) Where does the paused page's stopped background command come from (run commands[] cancelled, the daemon a claimed process belongs to, or gate/pause state), and does the control API's pause payload show it? | Technical | MEDIUM | 60 → 85 | Resolved by decision | TD §Pause now, §Data Models, §Interfaces |
+| Q22 | 1 | (conformance) Account reading fields (signIn, tier, project, location, toolPermission): confirm names and which are saved vs used only at check time | Technical | LOW | 70 → 70 | Deferred | — |
+| Q23 | 2 | §Pause now step 3 cancels at any new action, so a subagent's new command would cut off a foreground command the agent is waiting on, contradicting 'a long test run the agent is waiting on finishes'; commands also move to the background after ~5 s. What exactly is waited for, and what triggers the cancel? | Technical | HIGH | 50 → 85 | Resolved by decision | TD §Pause now |
+| Q24 | 2 | How does Antigravity's limit wait schedule its next reading when a counted limit is at 100% with no reset time, or its reset has passed but it still reads 100%? | Technical | HIGH | 70 → 93 | Resolved | TD §Reaching a Limit During Work |
+| Q25 | 2 | Does a session/resume error caused by being signed out (or quota) count as "can't be reopened"? | Technical | MEDIUM | 70 → 90 | Resolved | TD §Running a Session, §Interfaces |
+| Q26 | 2 | Which Antigravity failures follow AC-AGENT-04 compatibility notices (feature unavailable, run carries on), and does dropping a run_command with unknown fields contradict AC-AGENT-07? | Technical | MEDIUM | 70 → 85 | Resolved by decision | TD §Running a Session, §Data Models, §Existing Code |
+| Q27 | 2 | For a refused permission request, which fields give the action text and reason, and what makes two refusals "the same action"? | Technical | LOW | 70 → 70 | Deferred | — |
+| Q28 | 2 | Which wrapper/switch: cmux's `agy` wrapper and CMUX_ANTIGRAVITY_HOOKS_DISABLED=1, set on every agy process Kiln starts | Technical | MEDIUM | 80 → 90 | Resolved | TD §Running a Session |
+| Q29 | 2 | Does loading a schema 5 settings file write Antigravity's threshold (it mustn't: an absent entry reads 95; "set" = present) | Technical | MEDIUM | 85 → 90 | Resolved | TD §Choosing a Model, §Limits, §Data Models |
+| Q30 | 2 | Is the 'denied' text test case-insensitive, and is a false positive (OS "Permission denied") accepted? | Technical | LOW | 75 → 75 | Deferred | — |
+| Q31 | 2 | Data Models omissions: SessionRun.antigravity processOwner, ownedProcesses[]; session resumeError? | Technical | LOW | 85 → 85 | Deferred | — |
+| Q32 | 2 | (conformance) A pause marks every unsettled top-level action as stopped and names it 'running in the background', including an action announced at the cancel that never ran (second command, a file edit): limit to commands that ran, or say how the others show | Technical | MEDIUM | 60 → 60 | Pending | — |
+| Q33 | 2 | (conformance) Does the subagent preflight stop need a register entry? | Business | LOW | — | Dropped (it is now a PRD statement, AC-RUN-03, following from 'Kiln can't take its word'; no open business choice) | PRD AC-RUN-03 |
 
 Status values: Pending · Investigating · Answered, not folded · Resolved · Assumption · Deferred (carried to next pass) · Blocked · Dropped
 
@@ -93,6 +105,37 @@ countedFor used by: readUsage (src/models/launch-decision.ts:70) start/forecast/
 A conversation started on an identified personal account carries on at resume, restart, retry and hand-back on whatever account agy is signed in to now, including after a failed plan/usage read or an account switch. Stop/ask only on positive evidence: API key or Cloud project -> AC-BILL-02 warning and choice before any further request, conversation kept (AC-SPEND-04 last sentence); Workspace or Gemini Enterprise read positively -> refused. New phase = new conversation, AC-BILL-01 in full. Edge: switched to clean free-tier non-Gmail: carry on (not positive evidence). Owner 2026-11-29 (source-material/kiln-cursor-cli-and-ordered-fallbacks/received/2026-11-29-kiln-subscription-switching-and-api-warning.txt): "I don't want it to stop just because I switch the account"; validated BILLING-002 (kiln-billing-safeguards register) and USAGE-001 across all CLIs; code src/billing/authority.ts forDispatch lets continuing subscription conversation through. Design's same-email rule must gain a continuation rule; cite AC-SPEND-04, don't replace.
 Conflict check: AC-SPEND-04 in docs/changes/kiln-cursor-cli-and-ordered-fallbacks (owner 2026-11-29: "I don't want it to stop just because I switch the account"). Proposed: keep SPEND-04, no Replaces; a conversation already started on a personal account isn't blocked by a failed plan or usage read while the sign-in still reads as Google; an account positively read as unsupported or separately billed follows AC-BILL-01.
 
+### Q26 answer (85%; build choice)
+No-record rule for unknown run_command fields doesn't contradict AC-AGENT-07 (Codex precedent: readiness design row 45, codex-evidence.ts:396-402) but needs an AC-AGENT-04 notice: new feature "Antigravity CLI command evidence" (antigravity_commands) with the agy version from initialize; detail names the field; evidence stays on for other commands; a later read on another version clears it unless it writes its own, as Codex. Missing ACP capability, /skills unreadable, non-JSON-RPC stay failed checks/sessions (Codex PowerShell precedent row 47). Don't reuse live_messages/takeover (clearNoticeForOtherVersion compatibility-notices.ts:25 ignores agent; liveNotice hard-codes claude_code). Data: CompatibilityFeature gains antigravity_commands; SessionRun.antigravity gains version. Update featureNames (compatibility-notices.ts:7) and prompts/kiln-command-contracts.json:56. Out of scope: unrecognised -p command readings show unknown with no notice (toolPermission, /skills); read_file Path rename would silently drop steps (same for Claude); Cursor writes no notices.
+
+### Q25 answer (90%)
+Signed out: session/resume and session/new return ACP auth_required -32000 "Authentication required" before reading the conversation (measured with ADC sign-in, no credentials; Google path per string "Silent sign-in failed; session requests fail with auth_required…"). Match -32000 -> not-signed-in failure (AC-READY-01 sentence), conversation kept and reopenable. Any other error -> not reopenable. Signed-in unknown ID -32603 "Failed to read session <id>; retry, or load it with session/load" (protocol wording; don't show verbatim on the page). Precedent: engine.ts:10199-10205 sign-in read before launch/resume; 13513-13521. Quota on resume shows on the turn, not resume (changelog; inferred).
+
+### Q16 answer (97%)
+Lock = ~/.gemini/antigravity-cli/presence/<id>.lock; terminal session creates it on open, holds exclusive flock (shows as open descriptor; lsof doesn't report flocks on macOS), leaves zero-byte file on exit; taken at once even during first-run setup screen. agy acp never takes it (session/new, session/load). Check: lsof -t <file>; any PID = holder; exit 1 or missing file = none. 0.1-0.35 s. Binary: third_party/jetski/presence/lock_unix.go, tryLockExclusive, "presence: held by another process".
+
+### Q24 answer (93%)
+Readings every 5 min as other agents, plus once at latest reset among counted limits at 100% + 60 s while ahead; no-reset limit (Claude and GPT report none) counts as latest -> 5-min readings only; passed reset still at 100% not re-read. Waiting screen no-reset wording from ULR: "Kiln resumes this session by itself at the first reading that shows usage left." footer "Kiln reads again every 5 minutes". Fix line "longer wait when both are used up" -> "the later reset when both are used up, and none when either has no reset time". ULR design lines 42, 84, 88, 243; usage-limit.ts:31-43; claude-info.ts:21.
+
+### Q19 answer (92%)
+Antigravity has no skill tool; a session opens a skill with read_file of its SKILL.md (measured: kind read, rawInput {Path: absolute SKILL.md}). Record steps as Codex does (real-path match against the skill's file in the /skills list; first read in the main session starts a step). Subagent reads unseen, but invoke_subagent rawInput.Prompt carries the full prompt (measured) -> a reviewer sent to a path ending deliverable-review/SKILL.md or test-hardening/SKILL.md is the run-anyway sign, as Claude Code (Optional Implementation Steps design §Seeing a Step Run Anyway). Precedent: session-output.ts (Claude), codex-output.ts (Codex); Cursor none by scope (STEPS-005). PRD: Replaces in part AC-SHOW-02 in docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-prd.md (Antigravity CLI is an agent where Kiln records a phase's progress steps, as Claude Code and Codex are; the rest remains).
+
+### Q28/Q29 (from discovery evidence)
+Q28: /Applications/cmux.app/Contents/Resources/bin/agy lines 134-152: inside cmux runs `cmux hooks agy install --yes` for anything but --help/--version and listed built-ins (agent, agents, changelog, help, install, mcp, models, plugin, plugins, mic-serve, remote-control, update); acp, usage, -p, login, conversations trigger it; then exec real agy; Homebrew launcher also execs (PID unchanged). Cursor precedent cursor-session.ts:343 (GROK_*_HOOKS_ENABLED=false). Q29: thresholds.ts:1-3, 31-33 (file holds only agents the person set); everyThreshold reads absent as 95; model-defaults.ts:68, 121-122. Reword TD "adds the threshold of 95"/"adds Antigravity's threshold": nothing written.
+Pass 2 discovery out of scope: agy shared CLI server (cli-server.lock) not observed under acp; subagents may run another model (gemini-flash-worker-agy), Claude Haiku subagents precedent; non-JSON stdout line ends attempt (Homebrew sets AGY_CLI_DISABLE_AUTO_UPDATE; others unmeasured); artifactReviewPolicy affects /plan mode only; AGY_ACCOUNT env consistent via launch env; queuedMessages is a terminal-UI setting.
+
+### Q23 answer (85%; build choice)
+At the hold Kiln notes what it waits for: every action announced and not completed (incl. backgrounded commands) and every subagent command then running; never schedule timers or daemons; nothing added after the hold. Cancel at first of: nothing waited for still running; the session announces an action that does more than check (agent moved on); a subagent starts a new command and none of the session's announced actions is still waited for. Measured (twomain, Hydrogen low, WaitMsBeforeAsync 10000): second command announced exactly 10.1 s after the first (agent blocked during wait window); while both ran in background the agent announced nothing until each completed; write_file only after both. Rewording: claim-race sentence (announcement after hold cancels by itself); "What the process check misses" subagent daemon wait. Risk: fan-out where hold falls between announcements stops the first (CTRL-003 wording covers it); same-response tool calls not observed.
+
+### Q21 answer (85%; build choice)
+Home is the live gate: Pause Now keeps each command's label in the gate and derives lastCommand at draw time (pause-now design :32, :113; pause-now-state.ts:26-31; live/pause-now.ts:12-40, 88-91; PausedHold.svelte:121; gate.ts:13-22; Cursor precedent cursor-session.ts:557, 586-590). Mark unsettled top-level actions stopped when the cancelled turn ends; at release before signalling, also mark any action whose claimed process is alive (daemon, or command left by a turn that ended itself). Subagent commands stopped but not named. Card: "Kiln stopped after {last command} finished. It also stopped {a}[ and {b}], which [was/were] running in the background. Nothing is running." / "Kiln stopped before Antigravity's next command." Data: Gate operation gains stopped?: true, process?: { pid, startTime }. Interfaces: pauseNow.stoppedCommands?[]: { tool, input? } oldest first; kiln status text stays "Paused." Note: stopCodexOwnedProcesses returns nothing, so check claimed processes before signalling.
+
+### Q20 answer (85%; build choice)
+invoke_subagent call reaches the stream (update completed 0.4 s later, no output); subagent's report reaches the main agent as a system message. Subagent log records the block ({"status":"ERROR","error":"tool call denied by pre-tool hook: …"}) and sub-id ties via main conversation's subagents/<sub-id>.json, but internal format -> rejected. Decision: the note tells a preflight session to run every check itself, without subagents; a preflight that reports ready after announcing any invoke_subagent stops with refused_actions and the item "Antigravity CLI ran part of this preflight in a subagent, so Kiln can't tell whether any of its actions were refused." Blocks without a request unlikely in a preflight (hooks/deny rules only if person/project adds them; build-preflight skill's "in parallel" means commands). PRD AC-RUN-03 and its AC-PREFLIGHT-02 parenthesis need the clause.
+
+### Q15 answer (settled by prior ruling, 92%)
+Runs off macOS as Claude Code and Codex do, without message/Pause now/takeover; existing reason text names Antigravity too; validation page marks Linux and Windows not tested; README line unchanged. PLAT-002 (docs/prds/kiln-v1/assumptions.md:317, 2026-10-25: "Windows and Linux should definitely build okay. We're just not going to try running them"); Codex AC-COMPAT-02 "best efforts"; public release AC-SYNC-01. Cursor blocked for a technical reason (tmux; metadata.ts:247). Antigravity uses no tmux. Windows leftover cleanup relies on Job Objects (codex-owned-processes.ts:26-28): validation page should say so. agy ships for macOS, Linux, Windows.
+
 ### Q15-Q19
 Deferred to pass 2 (cap). Discovery evidence: Q15 README.md:33, src/agents/metadata.ts, src/live/ownership.ts requireNoTerminal; Q16 ~/.gemini/antigravity-cli/presence/<id>.lock + lsof, leftovers exist; Q17 src/billing/cursor-usage.ts:42, src/account/claude-account.ts:146; Q18 src/models/model-defaults.ts:67, src/models/resolver.ts:62; Q19 AC-SHOW-02 in docs/changes/kiln-optional-implementation-steps.
 
@@ -105,7 +148,7 @@ Deferred to pass 2 (cap). Discovery evidence: Q15 README.md:33, src/agents/metad
 
 ## Conflict check
 Pass 1: 2026-12-17 · 13 earlier criteria changed (8 named) · 5 Replaces lines to write, 1 corrected (AC-PREFLIGHT-03) · 1 raised as a question (Q9); 1 gap deferred (Q19)
-Changed after pass 1: AC-BILL-01, AC-CTRL-01, AC-READY-02, AC-LIMIT-04 (Replaces line re-pointed to AC-ACCT-03)
+Changed after pass 1: AC-BILL-01, AC-CTRL-01, AC-READY-02, AC-RUN-03, AC-RUN-05, AC-LIMIT-04 (Replaces line re-pointed to AC-ACCT-03)
 
 ## Register re-sort
 Pass 1: 2026-12-17 (folded; START-001 Impact raised to MEDIUM as START-002 depends on it, kept below the line) · 8 open entries · 0 moved to design · 0 written up · 1 settled by lookup (ROW-001; PROOF-001's models part) · 0 moved to technical · 0 raised as questions · 5 stay business (PROOF-001, START-002, CTRL-003 above; START-001, BILL-002 below) · 2 technical already
@@ -114,6 +157,7 @@ Pass 1: 2026-12-17 (folded; START-001 Impact raised to MEDIUM as START-002 depen
 - `agy` holds AGY_LLM_GATEWAY_* settings (URL, models), a possible other billing route; how /config or the sign-in reading shows it was not checked.
 - With modelProvider set to gemini and no GEMINI_API_KEY, `agy models` fails with its own message, not "Please sign in".
 - The person's own `ask` rules in Antigravity's permissions turn into permission requests Kiln refuses; they are recorded as refused actions like any other.
+- On a Cursor-only computer, saving a threshold first counts as a saved choice (src/models/model-defaults.ts:67-69) and moves it to Claude Code and Codex rows that can't run there; Cursor's rule is left as it is (Preserve).
 - A command the agent detaches itself (nohup … &) leaves the process tree, so no agent's pause can wait for it.
 - The stakeholder review HTML is stale (old CTRL-003, ROW-001); refreshed by the stakeholder-review-package stage after refinement.
 
@@ -123,4 +167,4 @@ Pass 1: 2026-12-17 (folded; START-001 Impact raised to MEDIUM as START-002 depen
 | Only a personal Google AI Pro account is available; no used-up limit | ACCT-001, LIMIT-001 (already technical assumptions) | An account of each other kind; a real limit running out |
 
 ## Next action
-Pass 2: discovery (with the state file), then Q20, Q15, Q21, Q16, Q18, Q19, Q22 first. Pass 1 growth check not triggered (3589 → 3988).
+Pass 3: discovery (with the state file); Q32, Q31, Q22, Q27, Q30 first. Pass 2 growth check not triggered (3589 → 4077).

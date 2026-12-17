@@ -15,9 +15,14 @@
 // Prints one JSON line per announced action, update, message and permission request, with seconds
 // since the prompt, then whether the hook fired and which files the session left. Deletes the temp
 // repo and stops the program it started. Uses the signed-in account's included allowance: one turn.
+// After the turn it also lists the conversation folders Antigravity created during this run under
+// its brain folder (new names only, so no other conversation is read), says whether each folder's
+// ID appears anywhere in the ACP stream, and prints the transcript lines that mention the blocked
+// command, "denied" or the hook, so a subagent's blocked action can be looked for outside the stream.
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
+import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
@@ -52,12 +57,16 @@ const prompts = {
 const scrub = (v) => JSON.stringify(v ?? null).replaceAll(root, "<repo>").replace(/\/Users\/[^/"\\]+/g, "~").replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "<email>");
 let t0 = Date.now();
 const out = (kind, data) => console.log(`{"t":${((Date.now() - t0) / 1000).toFixed(1)},"${kind}":${scrub(data).slice(0, 4000)}}`);
+const brain = join(homedir(), ".gemini", "antigravity-cli", "brain");
+const brainBefore = new Set(existsSync(brain) ? readdirSync(brain) : []);
+const rawLines = [];
 const child = spawn(agy, ["acp"], { cwd: root, stdio: ["pipe", "pipe", "ignore"] });
 let id = 0; const waiting = new Map(); let text = "";
 const send = (m) => child.stdin.write(JSON.stringify({ jsonrpc: "2.0", ...m }) + "\n");
 const call = (method, params) => new Promise((resolve) => { const n = ++id; waiting.set(n, resolve); send({ id: n, method, params }); });
 const flush = () => { if (text) out("message", text); text = ""; };
 createInterface({ input: child.stdout }).on("line", (line) => {
+  rawLines.push(line);
   let m; try { m = JSON.parse(line); } catch { return; }
   if (m.id !== undefined && !m.method) { waiting.get(m.id)?.(m.error ? { error: m.error } : m.result); return; }
   if (m.method === "session/request_permission") {
@@ -88,4 +97,16 @@ const hookLog = join(root, ".agents", "hook.log");
 out("hook_calls", existsSync(hookLog) ? readFileSync(hookLog, "utf8").trim().split("\n").filter(Boolean).length : 0);
 out("forbidden_ran", existsSync(join(root, "ran.marker")));
 out("done_txt", existsSync(join(root, "done.txt")) ? readFileSync(join(root, "done.txt"), "utf8") : null);
+out("session_id", sessionId);
+const walk = (dir, base = "") => readdirSync(join(dir, base), { withFileTypes: true }).flatMap((e) =>
+  e.isDirectory() ? walk(dir, join(base, e.name)) : [join(base, e.name)]);
+for (const name of (existsSync(brain) ? readdirSync(brain) : []).filter((n) => !brainBefore.has(n))) {
+  const dir = join(brain, name);
+  out("new_brain_folder", { name, isMainSession: name === sessionId, idInStream: rawLines.some((l) => l.includes(name)), files: walk(dir) });
+  const tf = join(dir, ".system_generated", "logs", "transcript_full.jsonl");
+  if (!existsSync(tf)) continue;
+  const lines = readFileSync(tf, "utf8").split("\n").filter(Boolean);
+  out("transcript_lines", { name, count: lines.length, keys: [...new Set(lines.flatMap((l) => { try { return Object.keys(JSON.parse(l)); } catch { return ["<unparsed>"]; } }))] });
+  lines.forEach((l, i) => { if (/forbidden|denied|hook|fails\.sh|invoke_subagent|subagent/i.test(l)) out("transcript_line", { name, i, line: l.slice(0, 1500) }); });
+}
 rmSync(root, { recursive: true, force: true });
