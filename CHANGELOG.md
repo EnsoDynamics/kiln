@@ -58,6 +58,16 @@ section to the new version.
   for the required checks for as long as they run, and stops only when one fails, when none has
   started 15 minutes after its push, or after 3 hours. It used to stop after 30 minutes.
 
+### Fixed
+
+- In a folder whose repositories hold well over a thousand branches, Finished lines no longer stay
+  on "Checking where it reached…" while Home rereads the repositories without end.
+- A Finished line keeps the date and link of the merge that delivered or cancelled the work when its
+  folder or a phase document is moved later, or an older branch is merged after a cancellation.
+- A line's branch, **On origin only**, **Not committed** and **Not merged** marks and last change
+  now describe the copy of the documents Home read. Source material's last change updates each time
+  you save a file you haven't committed.
+
 ## [1.6.0] - 2026-12-13
 
 ### Highlights

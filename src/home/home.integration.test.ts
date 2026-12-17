@@ -7,7 +7,7 @@
 import { statuses } from "../test-support/home-track.js";
 import { execFileSync, spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -317,6 +317,11 @@ it("lists each item in one place by file names and Git, keeps the list current, 
       writeFileSync(join(linked, "source-material/supplier-notes/email.md"), "Email\n");
       await waitFor(async () => (await files())?.length === 2, 20_000);
       expect(await files()).toEqual(["call.md", "email.md"]);
+      // Saving a file that already had changes moves the line's Last changed on the open page (Kiln Home Find Your Work AC-RECENT-01).
+      const saved = new Date(Date.now() + 60_000);
+      writeFileSync(join(linked, "source-material/supplier-notes/email.md"), "Email, edited\n");
+      utimesSync(join(linked, "source-material/supplier-notes/email.md"), saved, saved);
+      await waitFor(() => pushed().includes(`"lastChanged":"${saved.toISOString()}"`), 20_000);
       git(sandbox!, repo, "worktree", "remove", "--force", linked);
       await waitFor(async () => (await files()) === undefined, 20_000);
     }

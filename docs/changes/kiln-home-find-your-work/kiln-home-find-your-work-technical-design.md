@@ -75,6 +75,10 @@ The bar fills by repositories read plus lines checked, over repositories plus re
 - Last changed is drawn stronger while it is under 24 hours before the page's clock, which already ticks each second.
 - The scan builds no track for source material, set aside or not. The Why is this here? panel already follows the next step and the track, so with no track it sits under the next step.
 - A Finished line is one row: title, repository in a folder, where and when it landed, its link. For a plan cancelled whole, that is its cancellation's landing, as `landedWords` and `landingReference` already give it (AC-FINISHED-01). Its `finished` record is unchanged; the page stops drawing the summary and how it was built.
+- A line's branch, marks and Last changed all describe the copy its next step was read from. A mark tests the file that gives the line its kind, such as the brief, not the folder: the folder may be on disk or on a local branch while that file is only at `origin`.
+- An open page rescans a repository when one of its refs or worktrees changes, or when a file Git has no commit for in a folder Home lists is saved. Each such file's save time counts, in every worktree, because saving a file that already had changes leaves `git status` as it was. Files Git ignores count where the folder is listed from one of them.
+- A finished row's landing is the merge that first brought in the closing lines or the cancellation, followed through folder and phase document moves. A later merge of an older branch that still has the uncancelled plan isn't the cancellation's.
+- Answers read from commits are kept while scans ask for them and dropped only after an hour unused, with no cap on how many are in use. A cap smaller than one scan's reads leaves a large folder's lines checking forever.
 
 **Top of the page (AC-TOP-01, AC-TOP-02).** The paragraph under the heading is drawn only on the page that found nothing. In a folder, once `scope.scanning` is empty and `scope.nothingFound` has names, one line after the filters counts them; Show and Hide are page state.
 

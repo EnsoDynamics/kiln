@@ -167,9 +167,15 @@ export async function lineCopy(input: LineCopyInput): Promise<LineCopy> {
 
   const against = base && baseTips.length ? (await heldAgainst(git, cwd, base, refs)).get(directory) ?? [] : [];
   const candidates = against.filter(one => !input.otherRunBranches.has(one.name));
+  // The run's own branch holds its PRD whatever it is named: a `prd/` branch named for another folder holds nothing for any other line (AC-FACTS-01).
+  const ownName = record?.settings.featureBranch;
+  if (ownName?.startsWith("prd/") && ownName !== `prd/${posix.basename(directory)}` && baseTips.length && !candidates.some(one => one.name === ownName)) {
+    candidates.push(...await branchesHolding(git, cwd, directory, base!, input.otherRunBranches, refs, { only: new Set([ownName]), own: ownName }));
+    candidates.sort((a, b) => b.date - a.date);
+  }
   // A branch whose every commit a confirmed merge delivered holds nothing, and one cut from it holds only what it added since.
   const held = !deliveredHeads.length || !candidates.length ? candidates
-    : await branchesHolding(git, cwd, directory, base!, input.otherRunBranches, refs, { only: new Set(candidates.map(one => one.name)), delivered: deliveredHeads });
+    : await branchesHolding(git, cwd, directory, base!, input.otherRunBranches, refs, { only: new Set(candidates.map(one => one.name)), delivered: deliveredHeads, ...(ownName ? { own: ownName } : {}) });
   const phaseWork: HoldingBranch[] = [];
   for (const branch of held) {
     const files = finished ? await phaseWorkFiles(git, cwd, branch.tip, directory, baseTips, deliveredHeads) : await changedPhaseFiles(git, cwd, branch.tip, directory, baseTips);
@@ -202,9 +208,9 @@ export async function lineCopy(input: LineCopyInput): Promise<LineCopy> {
       if (!input.otherRunBranches.has(ref.name) && (await blobsAt(git, cwd, ref.tip, directory)).size) return at("first_found", ref);
     }
   }
-  // A folder only origin's copy of the base holds, the local one being behind, is read there; a started run reads the local copy.
+  // A folder only origin's copy of the base holds, the local one being behind, is read there, a started run's included once its branch and worktree are gone (AC-FACTS-01).
   const [local, remote] = [refs.local.get(base ?? ""), refs.remote.get(base ?? "")];
-  const behind = !record && !!local && !!remote && !(await blobsAt(git, cwd, local.tip, directory)).size && (await blobsAt(git, cwd, remote.tip, directory)).size > 0;
+  const behind = !!local && !!remote && !(await blobsAt(git, cwd, local.tip, directory)).size && (await blobsAt(git, cwd, remote.tip, directory)).size > 0;
   const onBase = behind ? remote : local ?? remote;
   return onBase ? at("shared", onBase) : { kind: "shared", ...(base ? { branch: base } : {}), ...common };
 }

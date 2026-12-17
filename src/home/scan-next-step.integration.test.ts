@@ -159,6 +159,31 @@ it("credits a stage commit on a branch whose tree is the shared branch's, and re
   expect(line.branch).toMatchObject({ name: "prd/reviewed", marks: ["not_merged"] });
 });
 
+// Catches a line naming the branch its next step comes from with another branch's date, or with no On origin only when a stale local
+// branch has the same name.
+it("dates and marks a line by the copy its next step comes from, origin's further copy of a local branch included (Kiln Home Find Your Work AC-FACTS-01, AC-RECENT-02)", async () => {
+  sandbox = createSandbox();
+  const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
+  const on = (day: string, write: () => void) => { sandbox!.env.GIT_COMMITTER_DATE = `2026-10-${day}T12:00:00Z`; write(); delete sandbox!.env.GIT_COMMITTER_DATE; };
+  on("01", () => drafted(repo, "returns"));
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  // The newest branch holds an edit to the PRD; an older one holds the stage commits that are further on.
+  git(sandbox, repo, "switch", "-qc", "prd/returns");
+  on("03", () => commit(repo, "docs/changes/returns", { "notes.md": "Notes\n" }, "docs(returns): PRD refinement complete"));
+  on("04", () => commit(repo, "docs/changes/returns", { "returns-technical-design.md": "# Design\n" }, "docs(returns): write the technical design"));
+  git(sandbox, repo, "push", "-q", "origin", "prd/returns");
+  git(sandbox, repo, "reset", "-q", "--hard", "HEAD~1");
+  git(sandbox, repo, "switch", "-qc", "edits", "develop");
+  on("08", () => commit(repo, "docs/changes/returns", { "returns-prd.md": `${prd("returns")}Edited.\n` }, "docs: edit the PRD"));
+  git(sandbox, repo, "switch", "-q", "develop");
+
+  const line = lineIn((await scanOf(repo, { status: "read", plan: methodPlan() })).items, "returns");
+  expect(line.nextStep).toMatchObject({ skill: "review-technical-design" });
+  expect(line.branch).toEqual({ name: "prd/returns", marks: ["not_merged", "origin_only"] });
+  expect(line.lastChanged).toBe("2026-10-04T12:00:00Z");
+  expect(line.why).toMatchObject({ changed: line.lastChanged });
+});
+
 // Catches a guessed skill while the plan is read or unreadable, and a slow history read holding the whole list up.
 it("says Checking while the plan or history is read and settles it after, and Unknown when the plan can't be read (AC-NEXT-07, AC-NEXT-08)", async () => {
   sandbox = createSandbox();

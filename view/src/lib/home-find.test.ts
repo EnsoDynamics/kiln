@@ -44,6 +44,13 @@ describe("search (AC-SEARCH-01)", () => {
     expect(ids(shownLines(greek, undefined, "."))).toEqual([]);
   });
 
+  // Catches an accent saved as a character of its own, as macOS writes folder names, hiding a line from the same word typed.
+  it("finds an accented title, branch, folder or repository however its accent is saved or typed", () => {
+    const [joined, apart] = ["caf\u00e9", "cafe\u0301"];
+    const accented = folder({ idle: [line(`Menu ${apart}`), line("b", { branch: { name: `prd/${apart}`, marks: [] } }), line("c", { where: `docs/prds/${apart}/` }), line("d", { repository: apart }), line(`Till ${joined}`)] });
+    for (const typed of [joined, apart, joined.toUpperCase()]) expect(ids(shownLines(accented, undefined, typed)), typed).toHaveLength(5);
+  });
+
   // Catches a repository name matched with a repository chosen, or in one repository, where the page doesn't say it searches them.
   it("matches a repository's name only in a folder of several with none chosen, and searches only the chosen repository's lines", () => {
     expect(ids(shownLines(list, undefined, "warehouse"))).toEqual(["Old price idea"]);

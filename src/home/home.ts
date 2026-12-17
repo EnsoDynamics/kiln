@@ -28,6 +28,7 @@ import { SECURITY_HEADERS, TOKEN_HEADER } from "../server/local-server.js";
 import { takeInstanceLock, viewAddress, PORT_RANGE, type InstanceLockContent } from "../state/instance-lock.js";
 import { ensurePrivateDirectory, newToken, prdStateDirectory, stateRoot } from "../state/state-files.js";
 import { readPlanForHome, type HomePlanResult, type HomePlanRoute } from "./home-plan.js";
+import { ignoredMaterial, LISTING_FILES, savedTimes, uncommittedFiles } from "./source-files.js";
 import { homeLineId, linePath, newestFirst, repositoriesIn, runActivity, scanRepository, type HomeItem, type MethodForHome, type RepositoryScan } from "./scan.js";
 import { allLines, GROUPS, type Group } from "./place.js";
 import { unknown } from "./next-step.js";
@@ -372,19 +373,24 @@ export function retainedPlans(env: NodeJS.ProcessEnv): RequirementsPlan[] {
 /** Finished lines, the newest merge first (AC-DONE-01). */
 const newestMerge = (a: HomeItem, b: HomeItem) => (b.finished?.landedAt ? Date.parse(b.finished.landedAt) : 0) - (a.finished?.landedAt ? Date.parse(a.finished.landedAt) : 0);
 
-/** One repository's part of the fingerprint: its refs, the status of the folders it lists and its worktrees, read at once. */
-async function repositoryPrint(repository: { path: string }, env: NodeJS.ProcessEnv, git: string): Promise<string> {
+/** The folders the home lists lines from. */
+const LISTED_FOLDERS = ["source-material", "docs/prds", "docs/changes", "docs/initiatives"];
+
+/** One repository's part of the fingerprint: its refs, its worktrees, and each worktree's files in the folders it lists that Git has no commit for, each with when it was last saved. */
+export async function repositoryPrint(repository: { path: string }, env: NodeJS.ProcessEnv, git: string): Promise<string> {
+  const context = { git, env };
   const reads = await Promise.all([
     ["for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/", "refs/remotes/origin/"],
-    ["status", "--porcelain", "--untracked-files=all", "--", "source-material", "docs/prds", "docs/changes", "docs/initiatives"],
     ["worktree", "list", "--porcelain"],
-  ].map(args => runGit({ git, env }, repository.path, args)));
-  // A folder Kiln can't start from may be on disk only in another worktree, and its panel lists the files there (Kiln Home
-  // Unrecognized Source Folders AC-FIX-06), so each other worktree's source-material/ counts too.
+  ].map(args => runGit(context, repository.path, args)));
   const here = realpathOr(repository.path);
-  const others = [...reads[2]!.stdout.matchAll(/^worktree (.+)$/gm)].map(match => match[1]!).filter(path => realpathOr(path) !== here);
-  const elsewhere = await Promise.all(others.map(path => runGit({ git, env }, path, ["status", "--porcelain", "--untracked-files=all", "--", "source-material"])));
-  return [...reads, ...elsewhere].map(read => read.stdout).join("");
+  const others = [...reads[1]!.stdout.matchAll(/^worktree (.+)$/gm)].map(match => match[1]!).filter(path => realpathOr(path) !== here);
+  // Saving a file that already had changes leaves its status as it was, so its time counts too (Kiln Home Find Your Work AC-RECENT-01).
+  const saved = await Promise.all([repository.path, ...others].map(async worktree => {
+    const [uncommitted, unseen] = await Promise.all([uncommittedFiles(context, worktree, LISTED_FOLDERS), ignoredMaterial(context, worktree, LISTING_FILES)]);
+    return JSON.stringify([...uncommitted, ...unseen.map(file => ({ status: "!!", file }))].map(({ status, file }) => [status, file, savedTimes(worktree, [file])[0] ?? null]));
+  }));
+  return [...reads.map(read => read.stdout), ...saved].join("");
 }
 
 function realpathOr(path: string): string {

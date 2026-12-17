@@ -12,6 +12,9 @@ export const RECENT_ROWS = 3;
 /** How recent a Last changed time is drawn brighter and bolder (AC-FACTS-03, UI-004): the last 24 hours, counted back from now. */
 export const RECENT_CHANGE_MS = 24 * 60 * 60_000;
 
+/** One form for an accent saved as part of its letter or as a character of its own, so either finds the other (AC-SEARCH-01). */
+const oneForm = (text: string): string => text.normalize("NFC");
+
 /** Text that is only spaces is no search (AC-SEARCH-01). */
 export const searchText = (typed: string): string => typed.trim();
 
@@ -28,12 +31,12 @@ export const repositoryMatched = (list: Pick<HomeList, "scope">, chosen: string 
 function matchesSearch(item: HomeItem, pattern: RegExp | undefined, withRepository: boolean): boolean {
   if (!pattern) return true;
   const branch = item.finished?.sharedBranch ?? item.branch?.name ?? "";
-  return [item.title, branch, item.where, withRepository ? item.repository : ""].some(field => pattern.test(field));
+  return [item.title, branch, item.where, withRepository ? item.repository : ""].some(field => pattern.test(oneForm(field)));
 }
 
 /** The lines the page shows in each group: the list narrowed by the chosen repository, then by the search text (AC-SEARCH-01). */
 export function shownLines(list: HomeList, chosen: string | undefined, typed: string): Record<Group, HomeItem[]> {
-  const text = searchText(typed);
+  const text = oneForm(searchText(typed));
   // Unicode folding equates final and ordinary sigma. Escape the query to keep it literal.
   const pattern = text ? new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "iu") : undefined;
   const withRepository = repositoryMatched(list, chosen);

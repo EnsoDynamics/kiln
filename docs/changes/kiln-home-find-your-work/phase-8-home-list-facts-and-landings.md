@@ -1,5 +1,7 @@
 # Phase 8: Show the right facts and landings on every Home line
 
+**Closed:** 2026-12-16
+
 **Added by delivery audit:** 2026-12-16, after every planned phase closed. It builds what earlier phases left out of the criteria below.
 **Parent PRD:** [Kiln Home Find Your Work](kiln-home-find-your-work-prd.md)
 **Technical design:** [Kiln Home Find Your Work technical design](kiln-home-find-your-work-technical-design.md) — relevant section "The List Page"
