@@ -81,7 +81,7 @@ Superseded in part by: docs/prds/kiln-codex-support/kiln-codex-support-technical
 
 ## Where a Feature Stands: what `kiln run` does
 
-Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §The Schedule, Which phases start (with In parallel chosen, which phase starts next and how many are in progress).
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §The Schedule, Which phases start and §Phases in Progress, Restart (with In parallel chosen, which phase starts next and how many are in progress; one restart review listing every phase Resume Kiln acts on).
 
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Starting and Starting the Build, requirements before phase execution).
 

@@ -25,3 +25,8 @@ The Accounts card (Phase 6).
 ## Carried forward from Phase 3
 - The page shows one phase while several are in progress: the `inProgress` entry marked `shown`, whose `key` and token `view/src/lib/api.ts` sends on every route that acts on one phase. Each card needs its own entry's `key` and token there instead.
 - `inProgress` doesn't yet carry the phases a phase is bringing in (design, "Bringing in another's work").
+
+## Carried forward from Phase 4
+- The snapshot carries what the new cards need, with nothing drawn from it yet: `runStops` (the run's stop, then the billing hold), `restartReview.phases`, the `interrupted` state on an `inProgress` entry and on its plan row, and `resumeHeldBy` on a waiting phase.
+- A phase held back for an account has the schedule reason `account_at_limit`, with the agent (`src/engine/phase-schedule.ts`). A stopped phase's recorded refusal holds others back the same way, so the row's words can't assume that a phase is waiting for usage there.
+- Check again on the run's card settles every stop it shows. Once the spending a billing hold asked about is allowed, the resume it held goes ahead, so that card needs no Resume.

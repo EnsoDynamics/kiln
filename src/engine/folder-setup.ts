@@ -89,8 +89,10 @@ export interface PanelContext {
   pausePhaseId?: string;
   /** A failed start intent of this execution, whose names the draft starts from. */
   intent?: FolderSetupStart;
-  /** A process left by an earlier Kiln that Start stops before any Git write. */
-  stopsLeftOver?: number;
+  /** Each process left by an earlier Kiln, which Start stops before any Git write. */
+  stopsLeftOver: number[];
+  /** A parallel phase paused or taken over by its own Pause now, whose hold a start on the existing branch keeps (Kiln Parallel Phases, "The run"). */
+  staysPaused?: string;
   busy?: string;
   /** The merge session's agent, for what Start lets Kiln do (Kiln After Delivery AC-MERGE-08). */
   mergeAgent?: string;
@@ -195,8 +197,9 @@ export async function buildPanel(context: PanelContext, draft: PanelDraft): Prom
     lets.push({ allowed: true, parts: [{ text: "Commit and push to " }, { text: branch, tone: "code" }] });
     lets.push({ allowed: true, parts: early ? [{ text: "Early merges may happen on approved repository branches; remaining work stays open for review" }] : [{ text: "Open one pull request into " }, { text: chosen.fields.baseBranch, tone: "code" }, { text: " once every phase closes" }] });
   }
-  if (context.stopsLeftOver !== undefined) lets.push({ allowed: true, parts: [{ text: `Stop the session left by an earlier Kiln (process ${context.stopsLeftOver})` }] });
-  if (record.liveControl?.takeover) lets.push({ allowed: true, parts: [{ text: "End your terminal takeover and take control back" }] });
+  for (const pid of context.stopsLeftOver) lets.push({ allowed: true, parts: [{ text: `Stop the session left by an earlier Kiln (process ${pid})` }] });
+  if (context.staysPaused !== undefined && selected === "branch") lets.push({ allowed: false, parts: [{ text: `End the pause on Phase ${context.staysPaused}, which stays paused until you resume it` }] });
+  else if (record.liveControl?.takeover) lets.push({ allowed: true, parts: [{ text: "End your terminal takeover and take control back" }] });
   const pauseFor = pauseCarried(context, selected, chosen);
   if (pauseFor) lets.push({ allowed: true, parts: [{ text: `Kiln will pause after Phase ${pauseFor} is Done` }] });
   for (const path of chosen.clearRecords) lets.push({ allowed: true, parts: [{ text: "Clear git’s record of the missing folder " }, { text: displayPath(path), tone: "code" }] });
@@ -637,7 +640,7 @@ async function branchLeftBehind(context: PanelContext, leafIds: string[], runIds
   let unknown = false;
   const missingIn = new Map<string, { names: string[]; shas: string[] }>();
   for (const read of reads) {
-    const tip = read.localSha ?? read.originSha;
+    const tip = read.tip ?? read.localSha ?? read.originSha;
     if (!tip) continue;
     const cwd = expandHome(read.entry.mainCheckoutPath);
     if (createLocal[read.name]) await ensureObjects(git, cwd, tip);

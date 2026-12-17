@@ -6,8 +6,8 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createHarness, landingSession, waitFor, type Harness } from "../test-support/engine-harness.js";
-import { prdDirectoryFiles } from "../test-support/fixture-documents.js";
 import { git } from "../test-support/git-repositories.js";
+import { drivenRun, parallelSession } from "../test-support/parallel-run.js";
 import { PR_PHASE_KEY, readPrdRecord, writePrdRecord } from "../state/records.js";
 import { writePendingAuthority } from "./continuation-authority.js";
 import { BILLING_CONTRACT } from "../billing/contract.js";
@@ -53,23 +53,24 @@ describe("the limits Start keeps (AC-SAFE-03)", () => {
     expect(tips()).toEqual(before);
   });
 
-  it("keeps them while a phase in a worktree of its own turns out finished: its removal, and the fast-forward before it, come after Start (Kiln Parallel Phases)", async () => {
-    const files = { ...prdDirectoryFiles(), "phase-2b-store-credit.md": "# Phase 2b: Store credit\n\n## Acceptance criteria covered\nAC-RET-03\n\n## Phase dependencies\nNone\n" };
-    const land = { bash: "git fetch -q origin; git push -q origin HEAD:feature/customer-returns" };
-    const h = harness = await createHarness({ files, logGit: true, sessions: [
-      { actions: [{ close: true }, { commit: "feat: intake" }, land, { result: "Landed." }, { exit: 0 }] },
-      { actions: [{ close: true }, { commit: "feat: credit" }, { result: "Not landed yet." }, { exit: 0 }] },
-      { actions: [{ result: "Stopping." }, { exit: 0 }] },
-    ] });
-    expect(await h.engine.changeSettings({ phasesRun: { choice: "in_parallel" } })).toMatchObject({ ok: true });
+  it("keeps them while it carries on every phase in a worktree of its own, from a branch only behind origin's: the finished one's removal, and the fast-forward before it, come after Start (Kiln Parallel Phases)", async () => {
+    const { h, own, gate, script, done } = await drivenRun(["None", "None", "None", "None"], { atMost: 3, logGit: true, engineOptions: { stopWaitMs: 500 } });
+    harness = h;
+    script({ 1: [parallelSession("src/1.txt")], 2: [parallelSession("src/2.txt", { land: false })], 3: [parallelSession("src/3.txt", { waits: gate.path("3") }), parallelSession("src/3.txt")], 4: [parallelSession("src/4.txt", { land: false })] });
     await h.engine.start({ refinementConfirmed: true });
-    await h.engine.settled();
-    expect(h.engine.stoppedPhaseKey()).toBe("2b");
-    const own = h.engine.placeOf("2b").prdWorktree;
-    // The phase's work landed by hand, the method's last landing step included.
-    git(h.sandbox, own, "push", "-q", "origin", "HEAD:feature/customer-returns");
-    git(h.sandbox, h.engine.worktreePath, "merge", "-q", "--ff-only", "origin/feature/customer-returns");
+    await gate.reached("3");
+    await done("1");
+    await waitFor(() => ["2", "4"].every(id => h.engine.record.phases[id]?.stop !== undefined));
+    // Phases 2 and 4 are at Needs you, and Kiln's stop interrupts phase 3.
+    await h.engine.stop("sigint");
+    // Phase 2's work landed by hand, and nothing has brought the local branch forward to it.
+    git(h.sandbox, own("2"), "fetch", "-q", "origin");
+    git(h.sandbox, own("2"), "rebase", "-q", "origin/feature/customer-returns");
+    git(h.sandbox, own("2"), "push", "-q", "origin", "HEAD:feature/customer-returns");
+    const local = () => git(h.sandbox, h.repository, "rev-parse", "feature/customer-returns").trim();
+    const before = local();
     rmSync(h.engine.worktreePath, { recursive: true, force: true });
+    h.engine = h.reopenFromDisk();
     await h.engine.folderGuard({ gather: true });
     const calls = h.kilnGitCalls().length;
     expect(panelOf(h).selected).toBe("branch");
@@ -77,13 +78,19 @@ describe("the limits Start keeps (AC-SAFE-03)", () => {
     const made = h.kilnGitCalls().slice(calls);
     expect(made.some(call => call.startsWith("worktree add"))).toBe(true);
     expect(made.filter(call => FORBIDDEN_GIT.test(call))).toEqual([]);
-    expect(existsSync(own)).toBe(true);
+    expect(existsSync(own("2"))).toBe(true);
+    await done("3");
     await h.engine.settled();
-    expect(h.engine.record.phases["2b"]!.doneAt).toBeDefined();
-    expect(existsSync(own)).toBe(false);
+    expect(h.engine.record.phases["2"]!.doneAt).toBeDefined();
+    expect([existsSync(own("2")), existsSync(own("3"))]).toEqual([false, false]);
+    // Phase 2 needed no second run, phase 3's own conversation went on with no press of its own, and phase 4, whose check still fails, stays at Needs you.
+    expect(["2", "3", "4"].map(id => [h.engine.record.phases[id]!.sessionIds.length, h.engine.latestSession(id)!.runs.length])).toEqual([[1, 1], [1, 2], [1, 1]]);
+    expect(h.engine.phasesInProgress()).toEqual(["4"]);
+    expect(h.engine.record.phases["4"]!.stop).toBeDefined();
     const later = h.kilnGitCalls().slice(calls + made.length);
     expect(later.filter(call => FORBIDDEN_GIT.test(call)).every(call => /^(merge --ff-only|branch -d) /.test(call))).toBe(true);
-    expect(later).toContain("branch -d wt/customer-returns-phase-2b");
+    expect(later).toContain("branch -d wt/customer-returns-phase-2");
+    expect(local()).not.toBe(before);
   });
 
   it("gives a base start's new execution its own billing: an earlier approval doesn't carry, and no session launches until it clears", async () => {

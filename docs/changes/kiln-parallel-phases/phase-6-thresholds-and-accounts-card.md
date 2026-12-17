@@ -15,3 +15,6 @@ The Fallback line in the settings (built in Phase 1). The rest of the run's page
 
 ## Phase dependencies
 1 (the threshold rule behind the Fallback line); 3 (the phases holding a place, each on an account); 4 (the forecast of where a phase's launch would land)
+
+## Carried forward from Phase 4
+- The forecast that holds a phase back for an account at its limit (`forecastAgent` in `src/engine/engine.ts`) reads each agent's own threshold. It must count the phases holding a place, and those the same pass has already decided to start (design, "At a launch").

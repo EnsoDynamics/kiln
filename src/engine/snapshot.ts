@@ -283,7 +283,7 @@ export interface PhaseView {
   skips?: RowSkips;
   /** An audit's planned row whose limit in force is 0: it says skipped in place of its model (AC-ZERO-03). */
   skippedByLimit?: true;
-  /** The merge row while its session is held at the restart review (Kiln After Delivery "Display Contract"): it reads Interrupted. */
+  /** The merge row while its session is held at the restart review (Kiln After Delivery "Display Contract"), or a parallel phase not picked up yet after a restart: it reads Interrupted. */
   interrupted?: true;
   details?: SessionIdentityView & Pick<LaunchDecisionView, "claudeCodeMissing" | "substituteSlot" | "savedPrimary" | "unlaunched"> & {
     from: string;
@@ -460,18 +460,24 @@ export interface PhaseInProgressView {
   phaseId: string;
   /** The phase as launched, which an action on it is sent with; a phase its session split goes by its first part's `phaseId`. */
   key: string;
-  state: "working" | "waiting" | "needs_you";
+  /** `interrupted`: a conversation a restart left part-way, not picked up again yet. */
+  state: "working" | "waiting" | "needs_you" | "interrupted";
   /** The one the snapshot's own `current`, `needsYou`, `waiting` and `liveControl` are about. */
   shown?: true;
   current?: Snapshot["current"];
   needsYou?: Snapshot["needsYou"];
   waiting?: Snapshot["waiting"];
+  /** What keeps a waiting phase from resuming by itself: a billing approval, with the activity it is pending on, or the restart review. */
+  resumeHeldBy?: { reason: "billing"; activityKey: string } | { reason: "restart" };
   liveControl?: Snapshot["liveControl"];
   workspace: { folder: string; branch: string };
   /** Covers this phase's own state: a change in another leaves it current. */
   controlToken: string;
   unsentReplies?: { id: string; text: string }[];
 }
+/** A stop of the whole run while phases hold their places: what Needs you shows of it, less what is one session's. */
+export type RunStopView = Pick<NonNullable<Snapshot["needsYou"]>, typeof RUN_STOP_FIELDS[number]>;
+const RUN_STOP_FIELDS = ["phaseId", "kind", "stoppedAt", "checks", "counts", "checkedAt", "checkRun", "rowsAreCompletionChecks", "recheckRunsAll", "markComplete", "checking"] as const;
 export interface Snapshot {
   /** The home screen this run follows: its address and name, and how many lines it has under Needs you and Working now (Kiln Home Status and Navigation AC-NAV-02, AC-NAV-03). Set by the local server. */
   home?: HomeView;
@@ -502,11 +508,13 @@ export interface Snapshot {
   controlToken?: string;
   unsentReplies?: { id: string; text: string }[];
   /**
-   * Each phase holding a place, in plan order, while more than one does (Kiln Parallel Phases,
-   * "Snapshot"): the view the fields below give for one phase, each phase's own. Those fields stay
+   * Each phase holding a place, in plan order, while more than one does, or while one does and the
+   * whole run is stopped (Kiln Parallel Phases, "Snapshot"): the view the fields below give for one phase, each phase's own. Those fields stay
    * filled, with the phase `shown`.
    */
   inProgress?: PhaseInProgressView[];
+  /** While the whole run is stopped and any phase holds a place: the run's own stop, then the billing hold. The fields below carry the first. */
+  runStops?: RunStopView[];
   /**
    * One entry per installed agent, plus one per needed agent that isn't installed (Kiln Phase Model
    * Tiers, "Snapshot"): models for every installed one; readiness, account and billing for each
@@ -790,7 +798,7 @@ export interface Snapshot {
     repositories: RepositoryCommits[];
   };
   pause: { pending: boolean; active: boolean };
-  restartReview?: { activityKey: string; action: "start" | "resume" | "wait" };
+  restartReview?: import("./engine.js").ReviewedActivity & { /** Everything one Resume Kiln acts on, first things first, when phases can run side by side. */ phases?: import("./engine.js").ReviewedActivity[] };
   /** Each stopped, waiting or held activity whose Resume reopens its saved conversation, and whether that conversation's billing permits it (Kiln Cursor CLI and Ordered Fallbacks AC-SPEND-04). */
   resumes?: { activityKey: string; billingPermits: boolean }[];
   /** Every pull request, in list order, once the PRD is complete (multi-repo AC-PRS-03). */
@@ -1062,7 +1070,7 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
     phases: views,
     ...(record.waivers?.length ? { waivers: record.waivers.map(waiver => waiverView(engine, waiver)) } : {}),
     ...optional("restartReview", engine.restartReview),
-    ...optional("resumes", resumesView(engine, [stoppedKey, waitingKey, engine.restartReview?.activityKey, record.liveControl?.takeover.target.activityKey])),
+    ...optional("resumes", resumesView(engine, [stoppedKey, waitingKey, engine.restartReview?.activityKey, ...(engine.restartReview?.phases ?? []).map(one => one.activityKey), record.liveControl?.takeover.target.activityKey])),
     pause: { pending: record.pause.requestedAt !== undefined && record.pause.activeSince === undefined, active: record.pause.activeSince !== undefined },
     agents: agentViews(engine, needsYou?.phaseId ?? waiting?.phaseId ?? current?.phaseId),
     billingCards: cards,
@@ -1076,6 +1084,7 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
     ...optional("needsYou", needsYou),
     ...optional("waiting", waiting),
     ...(folderMissing ? {} : optional("inProgress", phasesInProgress(engine, reads, needsYou?.phaseId ?? waiting?.phaseId ?? current?.phaseId))),
+    ...(folderMissing ? {} : optional("runStops", runStops(engine))),
     ...(folderMissing ? { folderMissing: folderMissingSnapshot(folderMissing, engine) } : {}),
     // Every screen of a started PRD ends with the reset line (run restart AC-RESET-01).
     ...(record.startedAt !== undefined ? { reset: engine.resetControl() } : {}),
@@ -1305,7 +1314,7 @@ function judgedKeyFor(plan: RecordedPlanPhase[], launchedKey: string): string {
 /** Each phase in progress as the run's screens show one, read as that phase's own, while there is more than one. */
 function phasesInProgress(engine: Engine, reads: SnapshotReads, shown: string | undefined): PhaseInProgressView[] | undefined {
   const keys = engine.phasesInProgress();
-  if (keys.length < 2) return undefined;
+  if (keys.length < 2 && !engine.wholeRunStops.length) return undefined;
   return keys.map(key => engine.forPhase(key, () => {
     const state = engine.phaseState(key);
     const phaseId = judgedKeyFor(engine.record.plan ?? [], key);
@@ -1316,9 +1325,10 @@ function phasesInProgress(engine: Engine, reads: SnapshotReads, shown: string | 
     return {
       phaseId, key, state,
       ...(phaseId === shown ? { shown: true as const } : {}),
-      ...optional("current", stopped === undefined && state !== "waiting" ? currentView(engine, reads) : undefined),
+      ...optional("current", stopped === undefined && state === "working" ? currentView(engine, reads) : undefined),
       ...optional("needsYou", stopped === undefined ? undefined : needsYouView(engine, stopped)),
       ...optional("waiting", state === "waiting" ? waitingView(engine, key) : undefined),
+      ...optional("resumeHeldBy", engine.automaticResumeHeldBy(key)),
       ...optional("liveControl", engine.liveView()),
       workspace: { folder: displayPath(place.folder), branch: place.branch },
       controlToken: controls.token,
@@ -1327,9 +1337,18 @@ function phasesInProgress(engine: Engine, reads: SnapshotReads, shown: string | 
   }));
 }
 
+function runStops(engine: Engine): RunStopView[] | undefined {
+  const keys = engine.wholeRunStops;
+  if (!keys.length) return undefined;
+  return keys.map(key => engine.forPhase(key, () => {
+    const stop = needsYouView(engine, key)!;
+    return Object.fromEntries(RUN_STOP_FIELDS.flatMap(name => stop[name] === undefined ? [] : [[name, stop[name]]])) as RunStopView;
+  }));
+}
+
 /** Whether a row's phase has a session under way now, its own when several phases do. */
 function underWay(engine: Engine, state: FeatureState, key: string | undefined, rowId: string): boolean {
-  const beside = engine.phasesInProgress().length > 1;
+  const beside = engine.phasesInProgress().length > 1 || engine.wholeRunStops.length > 0;
   const current = beside && key !== undefined ? engine.forPhase(key, () => engine.current) : engine.current;
   return current !== undefined && judgedKeyFor(engine.record.plan ?? [], current.phaseKey) === rowId && (state === "implementing" || beside);
 }
@@ -1896,6 +1915,7 @@ function phaseViews(engine: Engine, state: FeatureState, includeTiming: boolean)
     else if (facts?.wait) view.state = "waiting";
     else if (underWay(engine, state, key, phase.id)) view.state = "implementing";
     else if (phase.closed) view.state = "done";
+    else if (key !== undefined && engine.phasesInProgress().includes(key) && engine.phaseState(key) === "interrupted") Object.assign(view, { state: "next", interrupted: true });
     else if (state === "paused" && nextLeaf?.id === phase.id) view.state = "next";
     const firstSession = key === undefined ? undefined : engine.sessionRecord(key, facts!.sessionIds[0] ?? "");
     const startedAt = firstSession?.runs[0]?.startedAt;

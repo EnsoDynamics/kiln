@@ -107,6 +107,9 @@ describe("a run with phases in parallel", () => {
     ]);
     await h.engine.start({ refinementConfirmed: true });
     await h.engine.settled();
+    // Nothing that depends on it starts while it is stopped.
+    expect(h.claudeCalls()).toHaveLength(1);
+    expect(h.engine.record.phases["2"]).toBeUndefined();
     await markComplete(h.engine);
     await h.engine.settled();
     expect(h.claudeCalls().map(call => call.cwd)).toEqual([own("1"), own("2"), prd]);

@@ -1,6 +1,8 @@
 import { isAncestorOf } from "../plan/phase-ids.js";
 import type { PhaseWaits } from "../plan/parallel-dependencies.js";
+import type { AgentId } from "../state/agent-ids.js";
 import type { ParallelMaximum } from "../state/phases-run.js";
+import type { PrdRecord } from "../state/records.js";
 
 export type RunsAlone =
   | { reason: "early_merge"; branch: string }
@@ -22,7 +24,8 @@ export type ScheduleWait =
   | { reason: "run_held"; hold: RunHold }
   | { reason: "waits_to_run_alone"; phases: string[] }
   | { reason: "behind_runs_alone"; phase: string }
-  | { reason: "no_place" };
+  | { reason: "no_place" }
+  | { reason: "account_at_limit"; agentId: AgentId };
 
 interface ScheduleState {
   maximum: 1 | ParallelMaximum;
@@ -32,6 +35,10 @@ interface ScheduleState {
   /** The ones of those that have the run to themselves: they work in the PRD's worktree. */
   alone?: ReadonlySet<string>;
   held?: RunHold | undefined;
+  /** The accounts at their usage limit, each by its agent: a phase whose launch would land on one isn't started onto it. */
+  atLimit?: ReadonlySet<AgentId>;
+  /** The agent a phase's launch would choose now. Asked only about a phase that would otherwise start in its own workspace. */
+  forecast?: (phaseId: string) => AgentId;
 }
 
 export interface Schedule {
@@ -48,7 +55,7 @@ export interface Schedule {
  *   schedulePhases(leaves, { maximum: 2, done: new Set(["1"]), holding: new Set(["2"]) })
  *   // { starts: ["3"], waits: Map { "4" => { reason: "waits_for", phases: ["2"] } } }
  */
-export function schedulePhases(leaves: readonly SchedulePhase[], { maximum, done, holding, alone = new Set(), held }: ScheduleState): Schedule {
+export function schedulePhases(leaves: readonly SchedulePhase[], { maximum, done, holding, alone = new Set(), held, atLimit, forecast }: ScheduleState): Schedule {
   const starts: string[] = [];
   const waits = new Map<string, ScheduleWait>();
   const ids = new Set(leaves.map(phase => phase.id));
@@ -73,7 +80,12 @@ export function schedulePhases(leaves: readonly SchedulePhase[], { maximum, done
       else starts.push(phase.id);
     }
     else if (starts.length + holding.size >= maximum) waits.set(phase.id, { reason: "no_place" });
-    else starts.push(phase.id);
+    else {
+      const agentId = maximum > 1 && atLimit?.size ? forecast?.(phase.id) : undefined;
+      // Held back it holds no place, so the next phase that can start takes it (Kiln Parallel Phases, "Held back for an account").
+      if (agentId !== undefined && atLimit!.has(agentId)) waits.set(phase.id, { reason: "account_at_limit", agentId });
+      else starts.push(phase.id);
+    }
   }
   return { starts, waits };
 }
@@ -96,4 +108,9 @@ export function startedLeafIds(leaves: readonly SchedulePhase[], activityIds: re
     const leaf = leaves.find(phase => phase.id === id || isAncestorOf(id, phase.id));
     return leaf ? [leaf.id] : [];
   }));
+}
+
+/** A parallel phase has started in this execution, which fixes how the rest of the run works (Kiln Parallel Phases, "The plan"). */
+export function parallelHasStarted(record: PrdRecord): boolean {
+  return Object.values(record.phases).some(facts => facts.parallel?.startedAt !== undefined && facts.parallel.executionId === record.executionId);
 }

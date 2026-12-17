@@ -33,6 +33,8 @@ export class Lane {
   activeCheck: string | undefined;
   /** An interrupted session `kiln run` decided to resume, once its ● line is printed. */
   pendingResume: string | undefined;
+  /** Being picked up after a restart: nothing new starts until it runs again, waits again, is stopped or is done. */
+  recovering = false;
   /** A Resume, Resume now or end of a wait whose check failed: the loop resumes that session next, with any note. */
   requestedResume: ResumeRequest | undefined;
   /** Carry on or Start again at a stopped phase: the loop launches a new session of the phase next (run restart "Starting a Session at a Stop"). */

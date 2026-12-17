@@ -5,8 +5,8 @@
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { landingSession, pullRequestSession, type Harness, type ScenarioSession, waitFor } from "../test-support/engine-harness.js";
-import { gates, LAND, markComplete, parallelHarness, parallelSession, planOf } from "../test-support/parallel-run.js";
+import { landingSession, type Harness, waitFor } from "../test-support/engine-harness.js";
+import { drivenRun, LAND, markComplete, parallelSession, planOf } from "../test-support/parallel-run.js";
 import { startLocalServer, type LocalServer } from "../server/local-server.js";
 import { startFixtureController } from "../test-support/controller-server.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
@@ -18,16 +18,7 @@ import { buildSnapshot } from "./snapshot.js";
 let harness: Harness | undefined; let server: LocalServer | undefined; let release: (() => void) | undefined;
 afterEach(async () => { await server?.close(); server = undefined; release?.(); release = undefined; await harness?.cleanup(); harness = undefined; });
 
-async function parallelRun(dependencies: string[], options: Parameters<typeof parallelHarness>[2] = {}) {
-  const made = await parallelHarness(dependencies, [], options);
-  harness = made.h;
-  const gate = gates(made.h);
-  const script = (phaseSessions: Record<string, ScenarioSession[]>, rest: { sessions?: ScenarioSession[]; auditSessions?: unknown[] } = {}) =>
-    writeFileSync(made.h.scenarioPath, JSON.stringify({ phaseSessions, sessions: rest.sessions ?? [pullRequestSession()], ...(rest.auditSessions ? { auditSessions: rest.auditSessions } : {}) }));
-  const doing = (engine = made.h.engine) => engine.phasesInProgress();
-  const done = (phase: string) => waitFor(() => made.h.engine.record.phases[phase]?.doneAt !== undefined);
-  return { ...made, gate, script, doing, done };
-}
+const parallelRun: typeof drivenRun = async (...given) => { const made = await drivenRun(...given); harness = made.h; return made; };
 
 const rowStates = (h: Harness) => Object.fromEntries(buildSnapshot(h.engine).phases.map(row => [row.id, row.state]));
 

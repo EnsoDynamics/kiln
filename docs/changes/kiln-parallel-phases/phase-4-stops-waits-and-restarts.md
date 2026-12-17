@@ -1,5 +1,7 @@
 # Phase 4: What one phase's stop holds up, through usage waits, whole-run stops and restarts
 
+**Closed:** 2026-12-17
+
 **Parent PRD:** docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md
 **Technical design:** docs/changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md — relevant sections: "The Schedule" (Which phases start: Work that isn't a phase; What holds the run; Held back for an account), "Phases in Progress" (Restart; Exit, Ctrl+C and keep-awake; Usage waits), "A Parallel Phase's Workspace" (Removal: A start from the Folder missing page), "Interfaces" (Snapshot: `runStops`, `restartReview`), "Verification" (The Folder missing Git limits)
 **Model tier:** demanding — AC-STOP-01 requires that nothing new starts while a billing approval is pending, among holds that combine: a stop of the whole run, a usage wait, a restart (rules that interact; money)

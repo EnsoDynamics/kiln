@@ -29,6 +29,11 @@ section to the new version.
   up to two or three at a time, including phases an audit adds and the parts of a phase that splits
   itself. A phase that needs you, merges early or first merges in earlier work runs by itself.
   Changing the choice during a build applies to phases that haven't started.
+- With **In parallel** chosen, a phase that needs you or waits for usage holds up only the phases
+  that depend on it. One that would start on an account at its usage limit waits for that account
+  too. A pending billing approval or a plan that can't be read starts nothing new, while the phases
+  already running finish. After a restart, one **Resume Kiln** carries on every phase that was in
+  progress.
 
 ### Changed
 

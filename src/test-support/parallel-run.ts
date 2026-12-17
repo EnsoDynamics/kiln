@@ -4,7 +4,7 @@
 
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createHarness, waitFor, type Harness, type HarnessOptions, type ScenarioSession } from "./engine-harness.js";
+import { createHarness, pullRequestSession, waitFor, type Harness, type HarnessOptions, type ScenarioSession } from "./engine-harness.js";
 import { PHASES, prdDirectoryFiles } from "./fixture-documents.js";
 import { git } from "./git-repositories.js";
 import { recoveryRequest } from "./phase-recovery-request.js";
@@ -60,6 +60,22 @@ export async function parallelHarness(dependencies: string[], sessions: Scenario
 export function gates(h: Harness) {
   const path = (name: string) => join(h.sandbox.root, `gate-${name}`);
   return { path, reached: (...names: string[]) => waitFor(() => names.every(name => existsSync(`${path(name)}.here`))), open: (name: string) => writeFileSync(path(name), "") };
+}
+
+/**
+ * A parallel run whose sessions are scripted by phase once its folders are known, with the gates
+ * they wait at and what its phases are doing.
+ *
+ *   const { h, gate, script, done } = await drivenRun(["None", "None", "1"]);
+ *   script({ 1: [parallelSession("src/1.txt", { waits: gate.path("1") })], … });
+ */
+export async function drivenRun(dependencies: string[], options: Parameters<typeof parallelHarness>[2] = {}) {
+  const made = await parallelHarness(dependencies, [], options);
+  const script = (phaseSessions: Record<string, ScenarioSession[]>, rest: { sessions?: ScenarioSession[]; auditSessions?: unknown[]; preflightSessions?: ScenarioSession[] } = {}) =>
+    writeFileSync(made.h.scenarioPath, JSON.stringify({ ...rest, phaseSessions, sessions: rest.sessions ?? [pullRequestSession()] }));
+  const doing = (engine = made.h.engine) => engine.phasesInProgress();
+  const done = (phase: string) => waitFor(() => made.h.engine.record.phases[phase]?.doneAt !== undefined);
+  return { ...made, gate: gates(made.h), script, doing, done };
 }
 
 /** Check again, then Mark complete on the run it left, as a person presses them. */

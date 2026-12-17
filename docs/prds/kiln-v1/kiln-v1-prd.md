@@ -157,6 +157,7 @@ When a phase fails the done check, Kiln stops and gives the person everything ne
 - [ ] **AC-STOP-01 — Kiln stops and doesn't retry.** When a phase is Needs you, no later phase starts and Kiln doesn't rerun the phase on its own. (An interrupted session is resumed instead, per AC-KEEP-04.)
   - Superseded in part by: AC-OUTSIDE-04 in `docs/changes/kiln-multi-repo-delivery/kiln-multi-repo-delivery-prd.md` (an interrupted session that worked outside the workspace goes to Needs you instead of being resumed, shown as interrupted with the resume command)
   - Superseded in part by: AC-AUTO-01 in `docs/changes/kiln-usage-limit-recovery/kiln-usage-limit-recovery-prd.md` (a session that hit a usage limit waits, rather than stopping at Needs you)
+  - Superseded in part by: AC-STOP-01 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (with In parallel chosen, the phases beside a stopped one carry on, and only those that wait for it are held; one at a time is unchanged).
 - [ ] **AC-STOP-02 — The person sees how the session ended, word for word.** The Needs you screen shows:
   - the session's last assistant message, verbatim;
   - the exit code and the time the session stopped;
@@ -197,6 +198,7 @@ When a phase fails the done check, Kiln stops and gives the person everything ne
   - Superseded in part by: AC-SETUP-04 in `docs/changes/kiln-missing-worktree-recovery/kiln-missing-worktree-recovery-prd.md` (Start on the Folder missing page is another way for work to start after a stop).
   - Superseded in part by: AC-CASE-02, AC-CARRY-05 and AC-CARRY-04 in `docs/changes/kiln-run-restart/kiln-run-restart-prd.md` (Start Phase N again and Send reply & continue Phase N are each another way for a session to start after a stop, and their two commands are two more).
   - Superseded in part by: AC-STOP-02 in `docs/changes/kiln-audit-loop-limits/kiln-audit-loop-limits-prd.md` (Allow N more loops and Accept what is left and deliver also start a session after a stop).
+  - Superseded in part by: AC-STOP-01 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (with In parallel chosen, a stop holds only the phases that wait for the stopped phase; the rest remains).
 
 ### Leave the Git Work to the Sessions
 

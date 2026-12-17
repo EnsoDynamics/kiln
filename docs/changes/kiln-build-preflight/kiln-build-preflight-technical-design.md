@@ -44,6 +44,8 @@ An extension of the local TypeScript engine, the browser view and the CLI. No ne
 
 Superseded in part by: `docs/changes/kiln-after-delivery/kiln-after-delivery-technical-design.md`, §Continue and the Push Session (when Continue pushes the plan first, the push session runs before the preflight; the preflight's mark is set when the acceptance that follows the push activates).
 
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §The Schedule, Which phases start and §Phases in Progress, Restart (while phases hold places, a due preflight holds every phase start and automatic resume and is submitted once no phase's session is running or starting; Resume Kiln sets the `resume` mark whenever it acts on any phase; a person's instruction that would launch is refused from the preflight's submission until it finishes).
+
 An execution's preflight is **settled** once one of its preflight activities has `doneAt` and no `no_report` result: it reported ready, or Mark complete finished it at a preflight or launch-check stop before any report was read. So "marked complete" in AC-PREFLIGHT-01 means a Mark complete that finished the preflight: a waived Codex-safety check followed by no report leaves the preflight finished but not settled, and a later Resume runs one (AC-PREFLIGHT-06, Reading the Result).
 
 These entry points set `preflight.due` in the same record write that records the action, with the `trigger` shown (Data Models):

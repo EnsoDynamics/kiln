@@ -33,6 +33,20 @@ describe("the schedule", () => {
     } });
   });
 
+  it("holds back a phase whose launch would land on an account at its limit, with no place, and goes on to the next", () => {
+    const atLimit = new Set(["claude_code"] as const);
+    const forecast = (id: string) => id === "5" ? "codex" as const : "claude_code" as const;
+    expect(answer(plan, { maximum: 3, holding: new Set(["1"]), atLimit, forecast })).toEqual({ starts: ["5"], waits: {
+      2: { reason: "waits_for", phases: ["1"] }, 3: { reason: "account_at_limit", agentId: "claude_code" }, 4: { reason: "waits_for", phases: ["1", "2", "3"] },
+    } });
+    // Its turn comes back when the wait ends, or when the forecast moves off that account.
+    expect(answer(plan, { maximum: 3, holding: new Set(["1"]), atLimit: new Set(), forecast }).starts).toEqual(["3", "5"]);
+    expect(answer(plan, { maximum: 3, holding: new Set(["1"]), atLimit, forecast: () => "codex" }).starts).toEqual(["3", "5"]);
+    // A phase that runs alone, and one under One at a time, launch as they do today.
+    expect(answer([{ id: "1", waits: [], runsAlone: attended }], { atLimit, forecast }).starts).toEqual(["1"]);
+    expect(answer(plan, { maximum: 1, atLimit, forecast }).starts).toEqual(["1"]);
+  });
+
   it("stops at a phase that runs alone until nothing holds a place, then starts nothing beside it", () => {
     const solo = [{ id: "1", waits: [] }, { id: "2", waits: [], runsAlone: attended }, { id: "3", waits: [] }];
     expect(answer(solo, { maximum: 3 })).toEqual({ starts: ["1"], waits: { 2: { reason: "waits_to_run_alone", phases: ["1"] }, 3: { reason: "behind_runs_alone", phase: "2" } } });
