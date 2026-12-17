@@ -21,6 +21,7 @@ Last updated: 2026-12-17
 | 2 | 8 (+1 from investigation, +2 from conformance) | 12 | 12 | 0 | 5 (Q22, Q27, Q30, Q31, Q32) | 0 | 1 (Q33) |
 | 3 | 6 (+3 from investigation, +4 from conformance) | 12 | 12 | 0 | 2 (Q41, Q42) | 0 | 0 |
 | 4 | 5 (+1 from investigation, +1 from conformance) | 12 | 12 | 0 | 0 | 0 | 0 |
+| 5 | 2 (+1 carried) | 3 | 3 | 0 | 0 | 0 | 0 |
 
 ## Questions
 | ID | Pass | Question (one line) | Type | Impact | Conf. start → now | Status | Landed in |
@@ -77,7 +78,9 @@ Last updated: 2026-12-17
 | Q50 | 4 | A refused open-terminal check from a hold: refuse in place keeping the paused page (engine.ts:1825-1828, 4162), or stop at Needs you as pass 3 wrote? | Technical | MEDIUM | 80 → 90 | Resolved | TD §Two controllers, §Existing Code |
 | Q51 | 4 | The "denied" dedupe matches by call ID, but call IDs are reused: scope it to the failed update ending the call Kiln answered reject_once? | Technical | MEDIUM | 80 → 90 | Resolved | TD §Refused Actions, §Interfaces, §Running a Session, §Existing Code |
 | Q52 | 4 | (from Q51 investigation) EvidenceReference.id points at a command by callId (development-delivery.ts:42): ambiguous when two Antigravity commands share an ID — what id does a command record carry? | Technical | LOW | 70 → 90 | Resolved | TD §Running a Session, §Data Models, §Existing Code |
-| Q53 | 4 | (conformance) "A question" isn't limited to the latest prompt's turn: a queued message written at Received can replace a turn that then ends with ask_question pending — stop at Needs you, or let the written message answer it? | Technical | MEDIUM | 60 → 60 | Pending | — |
+| Q53 | 4 | (conformance) "A question" isn't limited to the latest prompt's turn: a queued message written at Received can replace a turn that then ends with ask_question pending — stop at Needs you, or let the written message answer it? | Technical | MEDIUM | 60 → 90 | Resolved | TD §Running a Session, §Send a message, §Interfaces, §Delivery |
+| Q54 | 5 | Does a requirements-stage session take feedback live for Antigravity (feedbackGoesLive, engine.ts:8618, claude_code only), and how do feedback states map onto one message in Antigravity at a time? | Technical | MEDIUM | 80 → 90 | Resolved | TD §Send a message, §Existing Code |
+| Q55 | 5 | In an activity whose stop has no Resume (a preflight; a requirements stage), what does a turn ending on a pending ask_question do? | Technical | MEDIUM | 80 → 90 | Resolved | TD §Running a Session, §Interfaces |
 
 Status values: Pending · Investigating · Answered, not folded · Resolved · Assumption · Deferred (carried to next pass) · Blocked · Dropped
 
@@ -215,6 +218,12 @@ Plain prompt as Claude Code, no skill-path opener; measured with a toy skill and
 ### Q52 (pass 4, answered)
 callId = Antigravity's call ID; when the session already holds a command record with it (any run), append #2, #3… in announcement order; only command records count; updates settle by the plain ID. Evidence: development-delivery.ts:32,42; engine.ts:5259, 5323, 9585 (.find); delivery refuses ambiguous (development-delivery.ts:393-394). Also: deliveryCommands (engine.ts:5317) needs an Antigravity branch (unknown agents fall through to Claude transcripts, :5332).
 
+### Q53 (pass 5, answered; orchestrator 85 → 90: follows from existing rules)
+A question stops only on the turn answering the latest prompt; a later prompt answers it (askreply, long-wait.mjs:174-177). The ask_question tool_call is a model response, so a waiting message is already written and answers it; no hold added. Cursor's any-turn question stop doesn't carry over (its tool blocks). Unmeasured: a prompt written before a question turn's end_turn (proof run).
+
+### Q54, Q55 (pass 5, answered; exact prose in the fold brief)
+Q54: live feedback (AC-CTRL-02 via AC-TALK-01; no Replaces line excuses Antigravity); sent when written, read at first model response; waits in Kiln as waiting behind an unreceived message; unwritten at session end stays waiting (AC-TALK-02). feedbackGoesLive engine.ts:8611; deliverFeedback 8578; observeFeedbackReceipt 8625. Orchestrator 85 → 90: PRD-mandated, mapping follows Q43. Q55: a question is the session's result; the activity ends by its own rules (judgePreflight engine.ts:9058-9074 reads only result text → no_report).
+
 ## Exploration scripts
 | Script | Question | Finding |
 |---|---|---|
@@ -248,6 +257,9 @@ Pass 1: 2026-12-17 (folded; START-001 Impact raised to MEDIUM as START-002 depen
 - (pass 4 discovery) A one-activity Antigravity choice is family-only; how a command naming a versioned ID (gemini-4-neon) is handled isn't stated
 - (pass 4) prompts/audit-session.txt and preflight-session.txt address only Claude Code and Codex ("Codex must… cat {{skillPath}}"); an Antigravity audit or preflight gets lines meant for other agents (likely harmless, untested)
 - (pass 4) Which copy /skills lists when the same skill name is in both the repository's and the home .agents/skills is unmeasured
+- (pass 5 discovery) A Pause now hold whose turn ends by itself on a pending ask_question: paused page or Needs you is unstated; either works (the carry-on prompt answers it)
+- (pass 5 discovery) A message whose turn ends with no model response never reads Received, so queued messages behind it wait; rare, any cutoff works
+- (pass 5) Cursor CLI has live messages and runs requirements stages but gets no live feedback, with no Replaces line excusing it from AC-TALK-01 (predates this PRD)
 
 ## Blockers
 | Blocker | Questions affected | What unblocks it |
@@ -255,4 +267,4 @@ Pass 1: 2026-12-17 (folded; START-001 Impact raised to MEDIUM as START-002 depen
 | Only a personal Google AI Pro account is available; no used-up limit | ACCT-001, LIMIT-001 (already technical assumptions) | An account of each other kind; a real limit running out |
 
 ## Next action
-Pass 5: discovery (with the state file); Q53 first. Pass 4 growth check not triggered (PRD unchanged at 4077).
+Converged after pass 5 (2 new < 3, nothing open). Phase 7: growth check not tripped (4077); pass 5 conformance ran on the final documents; conflict re-check of Changed after pass 1; final verification; completion report; delete state file; completion commit.
