@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 2,
+  "executionId": "281c31fe-0183-4169-bdec-7a1d41d5049e",
+  "activityId": "6ac0c24a-319f-4c26-ae48-331404610f40",
+  "kind": "test_audit",
+  "outcome": "passed",
+  "summary": "The second session of test fixes finished Batch 2. All 11 Weak rows are now Adequate: AC-GUIDE-01, AC-SEARCH-01, AC-SEARCH-02, AC-READING-01, AC-RECENT-01, AC-RECENT-03, AC-FACTS-03, AC-TOP-02, AC-FINISHED-01, AC-TRACK-01 and AC-CLI-01. Each new assertion was seen to fail with the behavior it proves broken, and fresh reviewers re-graded every row. All 24 criteria are now Adequate or better, so the test audit is done. The session also fixed a race in three Home stop tests, where a pid file read before its pid was written gave pid 0; 100 of 100 runs passed under load afterwards. Only tests changed. npm test passed. npm run test:integration was cut off at its two-hour limit on a heavily loaded machine. The 15 tests that had failed by then pass when run alone, except a timeout in src/requirements/feedback.integration.test.ts, a file this branch doesn't change.",
+  "completionPhases": [],
+  "needsYou": [
+    {
+      "id": "item-1",
+      "problem": "For some source material outside the shared branch, Home and Recently changed show the shared destination in Branch. The earlier owner-approved Home requirements say to show the branch that holds the documents.",
+      "action": "Decide whether the shared-destination convention should replace the current requirement and record the decision for Home lines and their Recently changed rows."
+    },
+    {
+      "kind": "other",
+      "problem": "The full integration suite was cut off at its two-hour limit on this machine, so no full run on this branch has finished.",
+      "action": "Before merging, make sure the pull request's CI checks pass: CI runs the whole integration suite on every push, and that run is the branch's full suite run."
+    },
+    {
+      "kind": "other",
+      "problem": "No whole-PRD delivery audit has passed since Phases 8 and 9, which the last delivery audit added, were built. The test audit expects a clean one before the PRD closes.",
+      "action": "Run a whole-PRD delivery audit on the branch before merging."
+    }
+  ],
+  "settled": [],
+  "changedImplementation": false,
+  "afterDeliveryActions": [
+    "Once the pull request has merged, release Kiln as a minor version, as the technical design's Delivery section specifies."
+  ]
+}
