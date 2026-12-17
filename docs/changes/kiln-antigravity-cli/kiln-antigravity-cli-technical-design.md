@@ -44,7 +44,7 @@ No new service or process outlives a session. The Antigravity agent sits beside 
 
 ### Storage
 
-Kiln's existing settings files and PRD records, each one schema version later (§Data Models). The account read uses a temporary private folder that is deleted afterwards.
+Kiln's existing settings files and PRD records, each one schema version later (§Data Models). The account read uses a temporary private folder (§One reading).
 
 ### Dependencies
 
@@ -74,7 +74,7 @@ The installed `agy` program, **1.5.32 or later**, found on `PATH`. It is the fir
 
 Custom models the person has set up in Antigravity aren't offered. Antigravity reads them only when it runs on a Gemini API key and ignores them under a Google sign-in (Google's settings reference), so one can't bill a key while the account reads as a personal plan. `agy models` lists a custom model with the same text as its ID and display name, while every built-in model's ID differs from its name (*measured* with a made-up key), so Kiln drops any entry whose ID equals its name before building families. It doesn't match against `/config`'s `customModelsConfig`, because a custom model can share a built-in's ID. `agy acp` never lists a custom model and refuses to select one ("Unknown model ID") before any prompt, with an API key or a Google sign-in (*measured*), so one that slipped through is refused at launch (Running the pick, below).
 
-**Groups.** A model goes under the usage group whose description lists its display name without the effort, such as "Gemini 4 Neon": **Gemini limits** for "Gemini Models", **Claude and GPT limits** for "Claude and GPT models". Within a group, models keep the order Antigravity lists them in. A model in neither, or any model while usage can't be read, goes under **Limits unknown**. Its usage reads as unknown and existing rules for unknown usage apply. An account charged separately shows one list with no headings.
+**Groups.** A model goes under the usage group whose description lists its display name without the effort, such as "Gemini 4 Neon": **Gemini limits** for "Gemini Models", **Claude and GPT limits** for "Claude and GPT models". Within a group, models keep the order Antigravity lists them in. A model in neither, or any model while usage can't be read, goes under **Limits unknown**. Its usage reads as unknown and existing rules for unknown usage apply. An account charged separately: AC-CHOOSE-02.
 
 **Gemini Pro Orchestrator.** Every ID starting `gemini-pro-orchestrator` is dropped before families are built, so no picker, command or saved choice can hold one. A command that names one gets the reason in AC-CHOOSE-03.
 
@@ -135,7 +135,7 @@ The first matching row applies.
 | Google Cloud sign-in with a Cloud project set, and no plan or license tier | Google Cloud project | Asks first |
 | A Google sign-in, at least one metered limit, and a Google AI tier (`g1-…`) | Personal, on that plan | Uses it |
 | A Google sign-in, at least one metered limit, the free tier, and a `gmail.com` or `googlemail.com` address | Personal, free | Uses it |
-| Anything else, including a Google sign-in whose plan read failed (and a `GOOGLE_GEMINI_BASE_URL` in the environment, or an `AGY_ADC_AUTH` sign-in with no project in `/config`) | Not identified | Can't use it |
+| Anything else, including a Google sign-in whose plan read failed (and the two cases in §How the account pays, "Who pays and which credential") | Not identified | Can't use it |
 
 Google AI plans are sold only to personal accounts, so their tier settles it. A free-tier account with another address could be a Workspace account on its starter quota, so it isn't used (BILL-002). The entry then says Kiln can't tell that this is a personal account, and lists what works. The Pro plan was *measured* on a real account and the API key with a made-up key; the other rows are ACCT-001.
 
@@ -239,7 +239,7 @@ Replaces in part: [Build Preflight, §Reading the Result and §The Preflight Sto
 
 A session records its group at launch. While none is recorded, because usage couldn't be read or the report placed no model, the first later reading that places the session's base model in a group records it, and the reading taken when a turn ends does so before Kiln decides why the turn ended. Once recorded, the group is kept. Detecting a limit and the wait that follows both count the two limits of that group, so a resumed conversation keeps its limits even when the report no longer lists its model. A session with no group recorded has no counted limit, so a model no reading ever places never makes a limit stop.
 
-When a turn ends in an error, or ends normally with the activity not done, Kiln takes a fresh usage reading before deciding why. If one of the session's counted limits is at 100%, the stop is a usage-limit stop: it carries that limit's reset, and the later reset when both are used up, and none when either has no reset time. The stop and the waiting screen name the limit by its card name, and a sentence names it as "the 5-hour Gemini usage limit". From there the existing recovery applies, including the person's settings and resuming the same conversation and model.
+When a turn ends in an error, or ends normally with the activity not done, Kiln takes a fresh usage reading before deciding why. If one of the session's counted limits is at 100%, the stop is a usage-limit stop: it carries that limit's reset, and the later reset when both are used up, and none when either has no reset time. The stop and the waiting screen name the limit by its card name, and a sentence names it as "the 5-hour Gemini usage limit". From there the existing recovery applies (AC-LIMIT-04).
 
 With AI credits on or unknown, a session carries on past a used-up limit, so a normal end is then never read as a limit stop; only an error is. If the fresh reading fails, the stop is handled as an ordinary failed session and the error text is shown.
 
@@ -305,7 +305,7 @@ The paused page's command is `cd <worktree> && agy --conversation <id> --model <
 
 Resume, with or without a note, and Check again are the existing paths and checks. Whether the saved conversation can still be reopened is decided as in §Running a Session, "Whether the conversation still exists".
 
-**Two controllers.** Before reopening the conversation, Kiln looks for it in a terminal: a process holding the lock Antigravity keeps on an open conversation, or a process of the installed program whose arguments name its ID, by any of `--conversation`, `--resume` or `-r`. The running process isn't always named `agy`: Homebrew's runs as `antigravity`. Either one refuses the check with "Exit Antigravity CLI, then press Resume." Antigravity's lock on an open conversation is `~/.gemini/antigravity-cli/presence/<conversation ID>.lock`. A terminal session creates the file as it opens the conversation, even while a first-run screen shows, keeps it open with an exclusive lock, and leaves the empty file behind when it exits (*measured*). Kiln asks `lsof -t <file>` which processes have it open and never opens, locks or removes the file itself. Kiln's own `agy acp` sessions take no lock (*measured*), and Antigravity lets a second program resume an open conversation (*measured*), so this check is the only guard. The check takes about a third of a second. It runs before every launch that reopens the conversation, as Cursor CLI's does: with a hold in place, Resume and Check again from a hold and a carry-on (checking the held conversation); with no hold, Resume from Needs you, the resume after a limit wait and restart recovery. A holder found refuses the check with that sentence, code `terminal_in_use`; on a carry-on the existing wording applies, "Antigravity CLI is open on this conversation in a terminal. Exit it first." (`src/engine/engine.ts:1827`). A check that can't decide fails with code `ownership_unknown` and "Cannot check whether another terminal owns this Antigravity CLI conversation.", as Cursor CLI's does. Kiln looks for the lock file first: a missing file means nobody holds it, and `lsof` is asked only about a file that exists. The check can't decide when `ps` fails, or when `lsof` gives anything other than process IDs with exit 0 (held) or exit 1 with no output (nobody). *Measured:* `lsof` exits 1 both when nobody holds the file and when it is missing, and writes to stderr only when it is missing. While a hold is in place (Resume, Check again or a carry-on from the paused page), a holder found or a check that can't decide refuses the request and the paused page stays, as for Claude Code and Cursor CLI. A launch with no hold (Resume from Needs you, the resume after a limit wait, restart recovery) fails the attempt instead, which stops the activity at Needs you with its sentence, as Cursor CLI's check at launch does. On macOS only; elsewhere Kiln can't see a terminal and doesn't check.
+**Two controllers.** Before reopening the conversation, Kiln looks for it in a terminal: a process holding the lock Antigravity keeps on an open conversation, or a process of the installed program whose arguments name its ID, by any of `--conversation`, `--resume` or `-r`. The running process isn't always named `agy`: Homebrew's runs as `antigravity`. Either one refuses the check with "Exit Antigravity CLI, then press Resume." Antigravity's lock on an open conversation is `~/.gemini/antigravity-cli/presence/<conversation ID>.lock`. A terminal session creates the file as it opens the conversation, even while a first-run screen shows, keeps it open with an exclusive lock, and leaves the empty file behind when it exits (*measured*). Kiln asks `lsof -t <file>` which processes have it open and never opens, locks or removes the file itself. Kiln's own `agy acp` sessions take no lock (*measured*), and Antigravity lets a second program resume an open conversation (*measured*), so this check is the only guard. The check takes about a third of a second. It runs before every launch that reopens the conversation, as Cursor CLI's does: with a hold in place, Resume and Check again from a hold and a carry-on (checking the held conversation); with no hold, Resume from Needs you, the resume after a limit wait and restart recovery. A holder found refuses the check with that sentence, code `terminal_in_use`; on a carry-on the existing wording applies, "Antigravity CLI is open on this conversation in a terminal. Exit it first." (`src/engine/engine.ts:1827`). A check that can't decide fails with code `ownership_unknown` and "Cannot check whether another terminal owns this Antigravity CLI conversation.", as Cursor CLI's does. Kiln looks for the lock file first: a missing file means nobody holds it, and `lsof` is asked only about a file that exists. The check can't decide when `ps` fails, or when `lsof` gives anything other than process IDs with exit 0 (held) or exit 1 with no output (nobody). *Measured:* `lsof` exits 1 both when nobody holds the file and when it is missing, and writes to stderr only when it is missing. While a hold is in place, a holder found or a check that can't decide refuses the request and the paused page stays, as for Claude Code and Cursor CLI. A launch with no hold fails the attempt instead, which stops the activity at Needs you with its sentence, as Cursor CLI's check at launch does. On macOS only; elsewhere Kiln can't see a terminal and doesn't check.
 
 Replaces in part: [Live Session Control, §Terminal Ownership and Hand-back](../kiln-live-session-control/kiln-live-session-control-technical-design.md) (how Kiln sees an Antigravity conversation open in a terminal).
 
@@ -316,18 +316,18 @@ Replaces in part: [Live Session Control, §Terminal Ownership and Hand-back](../
 | Call or event | Use |
 |---|---|
 | `initialize` | Version and capabilities; a missing one this design needs is a failed check |
-| `session/new`, `session/resume` | Start, or continue by conversation ID. Returns models, modes, settings and the plan tier. Error -32000 ("authentication required") from either is the not-signed-in failure; any other error from `session/resume` means the conversation can't be reopened |
+| `session/new`, `session/resume` | Start, or continue by conversation ID. Returns models, modes, settings and the plan tier. Errors: §Running a Session, "Whether the conversation still exists" |
 | `session/set_config_option` with `model`, `thought_level`, `mode` | Set the choice; the reply carries the values in force |
 | `session/prompt` | The activity's prompt, a person's message, a reply on resume, or the follow-up after a refusal |
-| `session/update` | Messages, actions and action results. A `failed` action whose text contains "denied", in any case, is a refused action, unless it ends a call Kiln refused with `reject_once`. A `plan` counts as a model response (§Running a Session) and isn't shown; a `user_message_chunk` is ignored. An `ask_question` call left `pending` when the turn that answers the latest prompt ends is a question (§Running a Session, "A question") |
-| `session/request_permission` | A refused action, carrying the announced action and no reason; Kiln selects the `reject_once` option |
+| `session/update` | Messages, actions and action results. Refused actions: §Refused Actions, "A block without asking". A `plan` counts as a model response (§Running a Session) and isn't shown; a `user_message_chunk` is ignored. An `ask_question` call left `pending` when the turn that answers the latest prompt ends is a question (§Running a Session, "A question") |
+| `session/request_permission` | A refused action (§Refused Actions, "A permission request") |
 | `session/cancel` | Pause now, and Kiln stopping a session |
 
 An unknown event is kept in the raw session log and otherwise ignored. A message that isn't valid JSON-RPC, or an unexpected exit, ends the attempt as a failed session.
 
 ### Commands and control API
 
-No command or route is added. Wherever an agent is named, `antigravity` is accepted and returned, with its name "Antigravity CLI": `--agent antigravity --model gemini-neon --effort high`, `--threshold 90 --agent antigravity` (without `--agent`, `--threshold` sets all four agents), `kiln account`, the model defaults and model routes, and the snapshot's `accounts`.
+No command or route is added. Wherever an agent is named, `antigravity` is accepted and returned, with its name "Antigravity CLI": `--agent antigravity --model gemini-neon --effort high`, `--threshold 90 --agent antigravity` (without `--agent`: §Limits), `kiln account`, the model defaults and model routes, and the snapshot's `accounts`.
 
 Additions to existing payloads:
 
@@ -400,8 +400,8 @@ Gate operation:     gains stopped?: true, process?: { pid, startTime }
 
 **Proof**
 
-- **A real build (AC-PROOF-01):** packaged Kiln takes a small two-phase PRD in a private throwaway GitHub repository from Start to its pull request, every session on a Gemini model.
-- **Fallbacks and controls (AC-PROOF-02):** real sessions with simulated usage readings move one phase to Antigravity and one away from it. A message, Pause now, a takeover in the full-screen terminal and a resume each run on a live session. A second message written at the first one's Received shows whether the first is still answered. A message written while a question's turn is still open, before its `end_turn`, shows that the message answers the question.
+- **A real build (AC-PROOF-01):** packaged Kiln takes a small two-phase PRD in a private throwaway GitHub repository from Start to its pull request.
+- **Fallbacks and controls (AC-PROOF-02):** A message, Pause now, a takeover in the full-screen terminal and a resume each run on a live session. A second message written at the first one's Received shows whether the first is still answered. A message written while a question's turn is still open, before its `end_turn`, shows that the message answers the question.
 - **What only simulation reaches:** a used-up limit, an API key's charges, a Cloud project and an unidentified account use recorded or made-up responses, and the validation page says so.
 - Automated tests run against a stand-in that replays recorded ACP sessions. Recordings have email addresses, paths and conversation IDs replaced before they are committed.
 
@@ -431,6 +431,6 @@ Gate operation:     gains stopped?: true, process?: { pid, startTime }
 
 Three facts research couldn't reach. The design takes the safe side of each, and none blocks the build:
 
-- **ACCT-001:** what the other kinds of account report. One Kiln can't identify can't be used.
-- **LIMIT-001:** how a session stopped by a used-up limit reports it. A usage reading decides.
-- **PERM-002:** whether a saved deny rule ends an action the way a hook's deny does. The same "denied" test records either.
+- **ACCT-001:** what the other kinds of account report (§How the account pays).
+- **LIMIT-001:** how a session stopped by a used-up limit reports it (§Reaching a Limit During Work).
+- **PERM-002:** whether a saved deny rule ends an action the way a hook's deny does (§Refused Actions, "A block without asking").

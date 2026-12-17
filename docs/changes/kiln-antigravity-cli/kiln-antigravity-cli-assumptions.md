@@ -51,7 +51,7 @@
 
 ### START-002. On a computer without Claude Code or Codex, start on Antigravity without asking for a model first?
 
-**Assumption**: Yes: where neither Claude Code nor Codex is installed and Antigravity CLI is, and no model choice is saved, Kiln starts with **Antigravity as the one model for everything**, on Gemini Neon at high effort (Hydrogen on plans without Neon), and a run can **start at once**. That includes a computer that also has **Cursor CLI**: Kiln starts on Antigravity instead of waiting for a Cursor model to be picked. Model defaults shows the choice before Start.
+**Assumption**: Yes: where neither Claude Code nor Codex is installed and Antigravity CLI is, and no model choice is saved, Kiln starts with **Antigravity as the one model for everything** (START-001), and a run can **start at once**. That includes a computer that also has **Cursor CLI**: Kiln starts on Antigravity instead of waiting for a Cursor model to be picked. Model defaults shows the choice before Start.
 
 **Depends on**: START-001
 
