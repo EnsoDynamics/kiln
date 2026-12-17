@@ -167,12 +167,45 @@ input[type="radio"],input[type="checkbox"]{width:18px;height:18px;margin:0;accen
 .mock-note strong{color:#ede8dd;font-weight:600}
 .mock-note nav{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:13px}
 .warnbox{accent-color:#e0664f}
+.stop{border-color:rgba(224,180,92,.5);gap:22px}
+.bighead{margin:0;font-size:40px;line-height:1.1}
+.sline{margin:0;font-size:15.5px;line-height:1.6;color:#bdb6a8}
+.items{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
+.items li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:0 10px;font-size:15px;line-height:1.6}
+.items .n{color:#e0b45c}
+.said{display:block;font-size:14px;color:#bdb6a8}
+code.c{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:13px;background:#12110e;border:1px solid rgba(237,232,221,.14);border-radius:6px;padding:2px 6px;overflow-wrap:anywhere}
+.term{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:13px;line-height:1.7;background:#0d0c0a;border:1px solid rgba(237,232,221,.12);border-radius:12px;padding:14px 16px}
+.hint{margin:0;font-size:13.5px;line-height:1.6;color:#8c8577}
+.checks{list-style:none;margin:0;padding:0;border-top:1px solid rgba(237,232,221,.12)}
+.checks li{display:grid;grid-template-columns:20px minmax(0,1fr);gap:0 12px;padding:14px 0;border-bottom:1px solid rgba(237,232,221,.12)}
+.cmark{width:20px;height:20px;border-radius:999px;border:1px dashed rgba(224,180,92,.5);box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center}
+.cmark.ok{background:rgba(156,196,154,.09);border:1px solid rgba(156,196,154,.45);color:#9cc49a}
+.check{display:flex;flex-direction:column;gap:2px;min-width:0}
+.chead{display:flex;justify-content:space-between;gap:8px;font-size:14px}
+.verdict{font-size:12px;color:#e0b45c}.verdict.ok{color:#9cc49a}
+.cfact{font-size:13px;color:#bdb6a8;overflow-wrap:anywhere}
+.refused{display:flex;flex-direction:column;gap:8px;padding:14px 16px;border-radius:12px;border:1px solid rgba(224,180,92,.5)}
+.sfacts{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;color:#8c8577}
+.final{margin:0;font-size:15px;line-height:1.65;color:#bdb6a8;max-width:45em}
+.final code{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:.88em;color:#ede8dd}
+.arrowlink{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;font-size:13.5px;font-weight:600;color:#e2694f;text-decoration:none}
+.steptitle{font-size:16px;font-weight:600}
+.picksteps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:26px}
+.picksteps>li{display:grid;grid-template-columns:36px minmax(0,1fr);gap:0 16px}
+.stepn{width:36px;height:36px;border-radius:999px;border:1px solid rgba(237,232,221,.3);box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;font-family:"Instrument Serif",Georgia,serif;font-size:20px}
+.step{display:flex;flex-direction:column;gap:12px;padding-top:5px;min-width:0}
+.step p{margin:0;font-size:14.5px;line-height:1.6;color:#bdb6a8}
+.reply{width:100%;box-sizing:border-box;resize:vertical;font:inherit;font-size:14.5px;line-height:1.6;color:#ede8dd;background:#0d0c0a;border:1px solid rgba(237,232,221,.3);border-radius:12px;padding:12px 14px}
+.reply::placeholder{color:#8c8577}
+.freshlink{align-self:flex-start;padding:0;border:0;background:none;font:inherit;font-size:13px;color:#8c8577;text-align:left;cursor:pointer}
+.freshlink span{color:#e2694f;font-weight:600}
 </style>
 </head>
 <body>
 <div id="app"></div>
 <template id="page">
-<div class="mock-note"><span><strong>{{ mockTitle }}.</strong> {{ mockBody }}</span><nav aria-label="Mockup states"><a href="#model-defaults">Model defaults</a><a href="#choosing">Choosing Antigravity</a><a href="#fallback-in-use">A phase on Antigravity</a><a href="#not-signed-in">Not signed in</a><a href="#separate-charges">Charged separately</a><a href="#only-antigravity">Only Antigravity installed</a></nav></div>
+<div class="mock-note"><span><strong>{{ mockTitle }}.</strong> {{ mockBody }}</span><nav aria-label="Mockup states"><a href="#model-defaults">Model defaults</a><a href="#choosing">Choosing Antigravity</a><a href="#fallback-in-use">A phase on Antigravity</a><a href="#not-signed-in">Not signed in</a><a href="#separate-charges">Charged separately</a><a href="#only-antigravity">Only Antigravity installed</a><a href="#preflight-refused">Preflight after a refusal</a><a href="#phase-refused">Needs you after a refusal</a></nav></div>
 <div style="min-height: 100%; background: #12110e">
 
 <header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 10px 32px; border-bottom: 1px solid rgba(237,232,221,.12)">
@@ -473,19 +506,112 @@ input[type="radio"],input[type="checkbox"]{width:18px;height:18px;margin:0;accen
 </main>
 </sc-if>
 
+<sc-if value="{{ isNeeds }}" hint-placeholder-val="{{ false }}">
+<main style="max-width: 1180px; margin: 0 auto; padding: 40px 32px 96px; box-sizing: border-box; display: flex; flex-direction: column; gap: 28px">
+
+<div style="display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 13px; color: #8c8577"><span>Repository <span class="mono" style="color: #ede8dd">acme-shop</span></span><span>PRD folder <span class="mono" style="color: #ede8dd">docs/prds/customer-returns/</span></span></div>
+<h1 class="serif" style="margin: 0; font-size: 64px; line-height: 1.05">Customer returns</h1>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px"><span class="pill" style="padding: 8px 16px; font-size: 14px; border-color: #e0b45c; background: #e0b45c; color: #12110e"><svg class="ic" aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" style="stroke-width: 1.9"><path d="M8 2.5l6.2 11H1.8z"></path><path d="M8 6.8v3.2M8 12.1v.01"></path></svg>Needs you</span><span style="font-size: 14px; color: #bdb6a8">{{ stopFact }}</span></div>
+<p class="totals"><span class="eyebrow" style="font-size: 11px">PRD total</span><span><b>{{ stopRunning }}</b> running</span><span style="color: #8c8577" aria-hidden="true">·</span><span><b>0m</b> waiting</span><span style="color: #8c8577" aria-hidden="true">·</span><span style="color: #8c8577">since 7:04 AM</span></p>
+</div>
+
+<sc-if value="{{ isPreflightStop }}" hint-placeholder-val="{{ false }}">
+<section class="card stop" aria-labelledby="pf-h" style="max-width: 1120px">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h2 id="pf-h" class="serif bighead">Preflight: Antigravity CLI refused 2 actions</h2>
+</div>
+<div style="display: flex; flex-direction: column; gap: 12px">
+<span class="eyebrow">What Antigravity CLI refused</span>
+<ol class="items">
+<li><span class="mono n">1.</span><span><code class="c">aws sts get-caller-identity --profile acme-dev</code><span class="said">Denied: the command runs outside the sandbox, and no rule allows it.</span></span></li>
+<li><span class="mono n">2.</span><span><code class="c">gh auth status</code><span class="said">Denied: the command needs network access, and no rule allows it.</span></span></li>
+</ol>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<p class="sline" style="font-size: 14.5px">Open the preflight session in a terminal to work through an item with it:</p>
+<pre class="term">cd ~/worktrees/acme-shop-customer-returns &amp;&amp; agy --conversation 019b7e3a-2f61-7c48-9d05-6e1a4b8c2f93 --model gemini-4-neon-high</pre>
+<div><button type="button" class="btn" style="min-height: 36px"><svg class="ic" aria-hidden="true" width="14" height="14" viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"></rect><path d="M3 10.5V3.8A1.3 1.3 0 0 1 4.3 2.5H11"></path></svg>Copy</button></div>
+<p class="hint">When you're done there, press Check Preflight again.</p>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px"><button type="button" class="btn primary"><svg class="ic" aria-hidden="true" width="15" height="15" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.4"></circle><path d="M1.5 8h4.1M10.4 8h4.1"></path></svg>Check Preflight again</button><button type="button" class="btn">Mark complete</button></div>
+<p class="hint">Check Preflight again runs a fresh preflight. Mark complete starts Phase 1 with the items as they are, and the Preflight row shows it was marked complete.</p>
+</section>
+</sc-if>
+
+<sc-if value="{{ isPhaseStop }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 24px">
+<div style="flex: 999 1 600px; min-width: 0; display: flex; flex-direction: column; gap: 20px">
+<section class="card stop" aria-labelledby="ph-h">
+<h2 id="ph-h" class="serif bighead">Phase 4 ended before it was done.</h2>
+<div style="display: flex; flex-direction: column; gap: 10px"><span class="eyebrow">Why Kiln stopped</span>
+<ul class="checks"><li><span class="cmark"></span><span class="check"><span class="chead">Pushed<span class="verdict">Not yet</span></span><span class="cfact">prd/customer-returns has 3 commits that aren't on origin</span></span></li></ul>
+</div>
+<div class="refused">
+<span class="eyebrow" style="color: #e0b45c">Refused by Antigravity CLI in this session</span>
+<span><code class="c">git push origin prd/customer-returns</code><span class="said" style="margin-top: 6px">Denied: pushing reaches the network outside the sandbox, and no rule allows it.</span></span>
+</div>
+<div class="sfacts mono"><span>exit code 0</span><span>10:31 AM</span><span>last skill seen: implement-from-requirements, 2 min earlier</span></div>
+<div style="display: flex; flex-direction: column; gap: 10px"><span class="eyebrow">Last message from Antigravity CLI</span>
+<p class="final">Phase 4 is done. The admin returns queue is built, its tests pass, the phase document is closed, and the work is committed and pushed to <code>prd/customer-returns</code>.</p></div>
+<a class="arrowlink" href="#phase-refused">Full session output · 1,284 lines<svg class="ic" aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" style="stroke-width: 1.9"><path d="M3 8h10M9 4l4 4-4 4"></path></svg></a>
+</section>
+
+<section class="card" style="gap: 18px">
+<span class="eyebrow">Let Kiln carry on</span>
+<div style="display: flex; flex-direction: column; gap: 8px"><span class="steptitle">Reply and continue in Kiln</span><p class="sline" style="font-size: 14.5px">Kiln checks Git first. If the phase isn't done, it picks up the same session, with its full history, and sends your reply before continuing with Phase 4. Then the plan continues as usual.</p></div>
+<label style="display: flex; flex-direction: column; gap: 8px"><span style="font-size: 13.5px; color: #bdb6a8">Your reply to Antigravity CLI <span style="color: #8c8577">Optional</span></span><textarea class="reply" rows="3" placeholder="Give instructions, answer its question, or ask what you need to know before it continues."></textarea></label>
+<p class="hint">Your reply goes to the same Antigravity CLI session, with its full history. Kiln checks completion first; if the work is already done, it continues without sending your reply.</p>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px"><button type="button" class="btn primary"><svg class="ic" aria-hidden="true" width="15" height="15" viewBox="0 0 16 16"><path d="M5 3.2v9.6L12.6 8z"></path></svg>Resume</button><span class="hint">Uses whichever Antigravity CLI account is signed in now. Close the session first if you opened it in a terminal.</span></div>
+</section>
+
+<section class="card" style="gap: 18px">
+<span class="eyebrow">Or pick it up yourself</span>
+<ol class="picksteps">
+<li><span class="stepn">1</span><div class="step"><span class="steptitle">Open the same Antigravity CLI session in a terminal</span><pre class="term">cd ~/worktrees/acme-shop-customer-returns &amp;&amp; agy --conversation 019b7e42-6c3a-7d15-8f90-3a2e5b1c4d67 --model gemini-4-neon-high</pre><div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px"><button type="button" class="btn" style="min-height: 36px"><svg class="ic" aria-hidden="true" width="14" height="14" viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"></rect><path d="M3 10.5V3.8A1.3 1.3 0 0 1 4.3 2.5H11"></path></svg>Copy</button><span class="hint">Full history, right where it stopped. Kiln stays out of it.</span></div></div></li>
+<li><span class="stepn">2</span><div class="step"><span class="steptitle">Finish the phase with Antigravity CLI, the way you normally would</span><p>Finish it however you like. It doesn't matter how the phase gets closed, committed and pushed.</p></div></li>
+<li><span class="stepn">3</span><div class="step"><span class="steptitle">Come back and check again</span><p>Kiln re-checks Git. If the phase is done, it starts the next one, or pauses first if you pressed Pause after this phase.</p></div></li>
+</ol>
+<button type="button" class="freshlink">Session can't be opened? <span>Copy a prompt for a fresh session instead</span></button>
+</section>
+</div>
+
+<div style="flex: 1 1 340px; min-width: 0">
+<aside class="card" style="gap: 18px">
+<span class="eyebrow">Also checked when Kiln stopped</span>
+<ul class="checks">
+<li><span class="cmark ok"><svg class="ic" aria-hidden="true" width="11" height="11" viewBox="0 0 16 16" style="stroke-width: 2.4"><path d="M3 8.5l3.2 3.2L13 5"></path></svg></span><span class="check"><span class="chead">Phase doc closed<span class="verdict ok">Yes</span></span><span class="cfact">Closed line in phase-4-admin-returns-queue.md</span></span></li>
+<li><span class="cmark ok"><svg class="ic" aria-hidden="true" width="11" height="11" viewBox="0 0 16 16" style="stroke-width: 2.4"><path d="M3 8.5l3.2 3.2L13 5"></path></svg></span><span class="check"><span class="chead">Everything committed<span class="verdict ok">Yes</span></span><span class="cfact">Latest commit 4e7b2a9, tree clean</span></span></li>
+</ul>
+<div style="display: flex; flex-direction: column; gap: 10px"><button type="button" class="btn primary" style="width: 100%"><svg class="ic" aria-hidden="true" width="15" height="15" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.4"></circle><path d="M1.5 8h4.1M10.4 8h4.1"></path></svg>Check again</button><span class="hint">Checked when Kiln stopped, at 10:31 AM.</span></div>
+<div style="display: flex; flex-direction: column; gap: 12px; padding-top: 18px; border-top: 1px solid rgba(237,232,221,.12)">
+<span class="steptitle">Phase 4 is done, and Kiln’s check is wrong?</span>
+<div><button type="button" class="btn" disabled>Mark phase 4 complete</button></div>
+<p class="hint">Check again first. If a check still fails, this button becomes available.</p>
+</div>
+</aside>
+</div>
+</div>
+</sc-if>
+
+</main>
+</sc-if>
+
 </div>
 </template>
 <script>
 // Minimal renderer for this one page: fills {{ holes }}, repeats <sc-for>, shows <sc-if>, binds on* handlers.
 // The state shown comes from the address, as the links at the top set it (default: Model defaults).
-const STATES = { 'choosing': 'Choosing', 'fallback-in-use': 'Fallback in use', 'not-signed-in': 'Not signed in', 'separate-charges': 'Separate charges', 'only-antigravity': 'Only Antigravity' };
+const STATES = { 'choosing': 'Choosing', 'fallback-in-use': 'Fallback in use', 'not-signed-in': 'Not signed in', 'separate-charges': 'Separate charges', 'only-antigravity': 'Only Antigravity', 'preflight-refused': 'Preflight refused', 'phase-refused': 'Phase refused' };
 const NOTES = {
 'Model defaults': ['Model defaults with Antigravity CLI signed in', 'The fourth account with its four limits, Antigravity as Fallback 1 on the Mechanical row, and its own threshold. AC-LIMIT-01, AC-LIMIT-03, AC-CHOOSE-01.'],
-'Choosing': ['Choosing Antigravity in a cell', 'The agent options with their usage, and the models under the limits they draw on. AC-CHOOSE-01 to AC-CHOOSE-04, AC-LIMIT-02.'],
-'Fallback in use': ['A phase running on Antigravity', 'Phase 4 started on Fallback 1 because Claude Code was past its threshold. AC-RUN-05, AC-LIMIT-01, AC-BILL-01.'],
+'Choosing': ['Choosing Antigravity in a cell', 'The agent options with their usage, and the models under the limits they draw on, for a cell already on Antigravity. AC-CHOOSE-01 to AC-CHOOSE-03, AC-LIMIT-02.'],
+'Fallback in use': ['A phase running on Antigravity', 'Phase 4 started on Fallback 1 because Claude Code was past its threshold. AC-RUN-05, AC-LIMIT-01, AC-BILL-01, AC-BILL-03.'],
 'Not signed in': ['Antigravity CLI installed but not signed in', 'The command to run, in the Accounts card and the picker, where Done waits for the sign-in. AC-READY-01.'],
 'Separate charges': ['Antigravity CLI on a Gemini API key', 'The warning and the choice, in the entry of the account that pays. AC-BILL-02.'],
-'Only Antigravity': ['A computer with only Antigravity CLI', 'The choices Kiln starts with, before the person changes anything. AC-CHOOSE-06.']
+'Only Antigravity': ['A computer with only Antigravity CLI', 'The choices Kiln starts with, before the person changes anything. AC-CHOOSE-06.'],
+'Preflight refused': ['A preflight on Antigravity reported ready after refusing actions', 'The preflight\'s Needs you page, its headline and items naming the refused actions, with its usual controls. AC-RUN-03.'],
+'Phase refused': ['Needs you after Antigravity refused an action', 'Phase 4 reported success, but its push was refused. The page also names the refused action. AC-RUN-03.']
 };
 const stateFromAddress = () => STATES[location.hash.slice(1)] || 'Model defaults';
 class DCLogic {
@@ -535,7 +661,7 @@ function render() {
 
 class Component extends DCLogic {
 state = {
-view: ['Fallback in use', 'Separate charges'].includes(this.scenario()) ? 'run' : 'defaults', allowed: false, reading: false, readAt: '2 min ago', signedIn: this.scenario() !== 'Not signed in', open: {}, shown: {}, aa: '', pausing: false,
+view: ['Preflight refused', 'Phase refused'].includes(this.scenario()) ? 'needs' : ['Fallback in use', 'Separate charges'].includes(this.scenario()) ? 'run' : 'defaults', allowed: false, reading: false, readAt: '2 min ago', signedIn: this.scenario() !== 'Not signed in', open: {}, shown: {}, aa: '', pausing: false,
 mode: this.scenario() === 'Only Antigravity' ? 'one' : 'each', one: this.scenario() === 'Only Antigravity' ? { agent: 'antigravity', model: 'Gemini Neon', effort: 'high' } : { agent: 'claude', model: 'Opus', effort: 'high' },
 use: 'threshold', thresholds: { claude: 95, codex: 95, cursor: 80, antigravity: 95 }, thresholdTexts: { claude: '95', codex: '95', cursor: '80', antigravity: '95' },
 rows: this.initialRows(), edit: this.initialEdit(), target: 'every', saved: '', tip: '', pdet: {}, nowDet: false, pchoice: {}, pedit: null
@@ -590,7 +716,7 @@ scenario() { return this.props.scenario ?? 'Model defaults'; }
 
 readings() {
 const sw = this.scenario() === 'Fallback in use';
-const me = 'sam@acme.example · ';
+const me = 'sam@example.com · ';
 const aa = (name, why) => ({ head: name + ' sessions approve their own actions', body: why, source: 'A later Kiln release goes back to ' + name + '\'s own review once it can approve these commands.' });
 const claude = { id: 'claude', agent: 'Claude Code', plan: 'Max plan', who: me + 'Max plan', limits: [{ id: 'weekly', label: 'Weekly', pct: sw ? 96 : 84, reset: 'resets in 3d' }, { id: 'fable', label: 'Weekly · Fable', pct: 13, reset: 'resets in 3d' }], bill: 'Claude subscription. Usage credits are off.', settingsText: 'Claude usage settings', settingsUrl: 'https://claude.ai/settings/usage', details: [{ k: 'Usage credits', v: 'Off.' }, { k: 'Billing at the last launch', v: 'Claude subscription, Max plan, read today at 7:04 AM' }] };
 const codex = { id: 'codex', agent: 'Codex', plan: 'Pro plan', who: me + 'Pro plan', limits: [{ id: '5h', label: '5-hour', pct: 12, reset: 'resets in 2h 10m' }, { id: 'weekly', label: 'Weekly', pct: 31, reset: 'resets in 5d' }], bill: 'ChatGPT plan.', settingsText: 'ChatGPT usage settings', settingsUrl: 'https://chatgpt.com/codex/settings/usage', details: [{ k: 'Billing at the last launch', v: 'Not launched in this run' }] };
@@ -838,7 +964,10 @@ const pausePhase = switched ? 'phase 4' : 'phase 3';
 return {
 isRun: s.view === 'run',
 isDefaults: s.view === 'defaults',
-goRun: () => { if (this.scenario() !== 'Only Antigravity') this.setState({ view: 'run', edit: null }); },
+isNeeds: s.view === 'needs', isPreflightStop: this.scenario() === 'Preflight refused', isPhaseStop: this.scenario() === 'Phase refused',
+stopFact: this.scenario() === 'Preflight refused' ? 'Preflight · Stopped at 7:06 AM' : 'Phase 4 · Admin returns queue · Stopped at 10:31 AM',
+stopRunning: this.scenario() === 'Preflight refused' ? '2m' : '3h 23m',
+goRun: () => { if (!['Only Antigravity', 'Preflight refused', 'Phase refused'].includes(this.scenario())) this.setState({ view: 'run', edit: null }); },
 mockTitle: NOTES[this.scenario()][0], mockBody: NOTES[this.scenario()][1],
 goDefaults: () => this.setState({ view: 'defaults', pedit: null, tip: '' }),
 phases: this.phases(r),
