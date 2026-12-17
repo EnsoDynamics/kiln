@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createHarness, landingSession, waitFor, type Harness } from "../test-support/engine-harness.js";
+import { prdDirectoryFiles } from "../test-support/fixture-documents.js";
 import { git } from "../test-support/git-repositories.js";
 import { PR_PHASE_KEY, readPrdRecord, writePrdRecord } from "../state/records.js";
 import { writePendingAuthority } from "./continuation-authority.js";
@@ -50,6 +51,39 @@ describe("the limits Start keeps (AC-SAFE-03)", () => {
     // The only removal is the one stale record (AC-SAFE-04), and neither branch moved.
     expect(made.filter(call => call.startsWith("worktree remove"))).toEqual([`worktree remove ${saved}`]);
     expect(tips()).toEqual(before);
+  });
+
+  it("keeps them while a phase in a worktree of its own turns out finished: its removal, and the fast-forward before it, come after Start (Kiln Parallel Phases)", async () => {
+    const files = { ...prdDirectoryFiles(), "phase-2b-store-credit.md": "# Phase 2b: Store credit\n\n## Acceptance criteria covered\nAC-RET-03\n\n## Phase dependencies\nNone\n" };
+    const land = { bash: "git fetch -q origin; git push -q origin HEAD:feature/customer-returns" };
+    const h = harness = await createHarness({ files, logGit: true, sessions: [
+      { actions: [{ close: true }, { commit: "feat: intake" }, land, { result: "Landed." }, { exit: 0 }] },
+      { actions: [{ close: true }, { commit: "feat: credit" }, { result: "Not landed yet." }, { exit: 0 }] },
+      { actions: [{ result: "Stopping." }, { exit: 0 }] },
+    ] });
+    expect(await h.engine.changeSettings({ phasesRun: { choice: "in_parallel" } })).toMatchObject({ ok: true });
+    await h.engine.start({ refinementConfirmed: true });
+    await h.engine.settled();
+    expect(h.engine.stoppedPhaseKey()).toBe("2b");
+    const own = h.engine.placeOf("2b").prdWorktree;
+    // The phase's work landed by hand, the method's last landing step included.
+    git(h.sandbox, own, "push", "-q", "origin", "HEAD:feature/customer-returns");
+    git(h.sandbox, h.engine.worktreePath, "merge", "-q", "--ff-only", "origin/feature/customer-returns");
+    rmSync(h.engine.worktreePath, { recursive: true, force: true });
+    await h.engine.folderGuard({ gather: true });
+    const calls = h.kilnGitCalls().length;
+    expect(panelOf(h).selected).toBe("branch");
+    expect(await start(h)).toEqual({ ok: true, status: 200 });
+    const made = h.kilnGitCalls().slice(calls);
+    expect(made.some(call => call.startsWith("worktree add"))).toBe(true);
+    expect(made.filter(call => FORBIDDEN_GIT.test(call))).toEqual([]);
+    expect(existsSync(own)).toBe(true);
+    await h.engine.settled();
+    expect(h.engine.record.phases["2b"]!.doneAt).toBeDefined();
+    expect(existsSync(own)).toBe(false);
+    const later = h.kilnGitCalls().slice(calls + made.length);
+    expect(later.filter(call => FORBIDDEN_GIT.test(call)).every(call => /^(merge --ff-only|branch -d) /.test(call))).toBe(true);
+    expect(later).toContain("branch -d wt/customer-returns-phase-2b");
   });
 
   it("gives a base start's new execution its own billing: an earlier approval doesn't carry, and no session launches until it clears", async () => {

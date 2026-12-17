@@ -73,7 +73,7 @@ import { AuditStore } from "../audit/storage.js";
 import { captureSnapshot } from "../audit/snapshots.js";
 import { runTiming } from "../session/timing.js";
 import { auditSessionPrompt, planPushPrompt, preflightSessionPrompt } from "../session/prompts.js";
-import { isPreflightKey, activityKeyKind, isAfterDeliveryKey, isPlanPushKey, MERGE_KEY, planPushKey } from "../state/activity-keys.js";
+import { isPreflightKey, activityKeyKind, isAfterDeliveryKey, isPlanPushKey, MERGE_KEY, planPushKey, RUN_KEY } from "../state/activity-keys.js";
 import { keyOf as preflightKeyOf, latestPreflight, preflightActivity, preflightSettled, readPreflightReport, setPreflightDue, unfinishedPreflight, PREFLIGHT_CHECK, PREFLIGHT_LIVE_REASON, PREFLIGHT_PAUSE_REASON, PREFLIGHT_SKILL, PREFLIGHT_STOP_REASON, PREFLIGHT_TITLE, type PreflightActivity, type PreflightReport, type PreflightTrigger } from "./preflight.js";
 import { isParallelMaximum, phasesRunChangeProblem, phasesRunOf, type PhasesRunChange } from "../state/phases-run.js";
 import { estimateParallelPhases, type ParallelEstimate } from "./parallel-estimate.js";
@@ -90,7 +90,7 @@ import { auditStatus, issueSnapshot, submitAudit, auditCurrentness, oneRowPerChe
 import { AuditRefusal } from "../audit/contracts.js";
 import { normalizeMergeTarget, authorizationTargetKey, type MergeTarget } from "../state/development-delivery.js";
 import { fileURLToPath } from "node:url";
-import { DeliveryRefusal, deliveryEnabled, ledger, validateStartTargets, recordAssessment, prepareOperation, submitEvidence, reconcileDelivery, phaseDeliveryCheck, acceptPhaseDocuments, acceptAuditDocuments, bindAtFinish, owesDevelopmentEvidence, leavesClosedAtRunBase, evaluateRepositories, finishedReviewMerged, type DeliveryContext } from "./development-delivery.js";
+import { DeliveryRefusal, deliveryEnabled, ledger, validateStartTargets, recordAssessment, prepareOperation, submitEvidence, reconcileDelivery, phaseDeliveryCheck, phaseDocumentDigest, acceptPhaseDocuments, acceptAuditDocuments, bindAtFinish, owesDevelopmentEvidence, leavesClosedAtRunBase, evaluateRepositories, finishedReviewMerged, type DeliveryContext } from "./development-delivery.js";
 import { emptyDevelopmentLedger, restrictedAuthorization, developmentDeliverySummary, assertDevelopmentState, type CommandEvidence } from "../state/development-delivery.js";
 import { readTranscript } from "../session/transcripts.js";
 import { readDeliveryHistory } from "./delivery-history.js";
@@ -138,7 +138,7 @@ import { readAccount, type AccountView } from "../account/claude-account.js";
 import type { ClaudeInfoSource } from "../account/claude-info.js";
 import type { ModelEntry } from "../account/model-list.js";
 import { isAncestorOf } from "../plan/phase-ids.js";
-import { leavesOf, namedRepositories, structureOf, type PhasePlan, type PlannedPhase } from "../plan/phase-plan.js";
+import { leavesOf, namedRepositories, structureOf, type PhaseFile, type PhasePlan, type PlannedPhase } from "../plan/phase-plan.js";
 import { endProcessTree } from "../platform/helper-process.js";
 import type { KeepAwakeHolder } from "../platform/keep-awake.js";
 import { isProcessLive, processStartTime } from "../platform/process-start-time.js";
@@ -202,16 +202,18 @@ import { userInfo } from "node:os";
 import { readRepositoryFingerprints } from "./waiver-fingerprints.js";
 import { readPhasePlan } from "../plan/phase-plan.js";
 import { isPhaseFileName } from "../plan/phase-ids.js";
-import { CHECK_NAMES, planCheck, runDoneCheck, runPullRequestChecks, type CheckedRepository, type DoneCheckOutcome } from "./checks.js";
+import { CHECK_NAMES, planCheck, runDoneCheck, runParallelDoneCheck, runPullRequestChecks, workspaceCheck, type CheckedRepository, type DoneCheckOutcome } from "./checks.js";
 import { auditCodexConversation } from "../session/codex-evidence.js";
 import { applyCodexHistoryReadings, liveContractAtLaunch, liveNotice, liveNoticeReason, noticeText, writeNotice } from "./compatibility-notices.js";
 import { compareToMinimum } from "../agents/tooling-minimums.js";
 type CodexHistoryReading = Parameters<typeof applyCodexHistoryReadings>[1][number];
 import { claudeConfigFolder, findTranscripts, claudeHistoryAvailability, readTranscriptRecords } from "../session/transcripts.js";
 import { firstParentCommits, firstParentCount, listWorktrees, localBranchCommit, originBranches, type GitContext } from "./git-reads.js";
-import { observeGitPlan, remoteBase } from "./completed-plan-sources.js";
+import { GitReadError, observeGitPlan, readGitPlan, readPhaseFiles, remoteBase } from "./completed-plan-sources.js";
+import { choosePlanCommit, proveClosedOutside } from "./plan-commit.js";
+import { addToWorkspace, bringCurrent, makeWorkspace, readWorkspaceState, refusalText, removePrepared, removeWorkspace, restoreWorkspace, type OriginTips, type WorkspaceContext } from "./phase-workspace.js";
 import { PLAN_NORMALIZER_VERSION, PlanBaselineWriteFailure, PlanCapacityError, phaseRepositories, scopeKey, completedPhaseScopeUnchanged, comparisonBaseline, BASELINE_LIMIT, addedLeaves, completedLeafProblem, completedScopeProblems, observePlan, observeActivePlan, readBaseline, retainBaseline, type PlanBaseline, type PlanSource, type UnfollowedLink } from "./plan-reconciliation.js";
-import { hasPhaseDocuments, judgedPhase, nextLeaf, readPlanAt, recordedLeaves, recordedPlan, type PlanRead } from "./plan-reading.js";
+import { hasPhaseDocuments, judgedPhase, nextLeaf, phaseFilesIn, planFromFiles, readPlanAt, recordedLeaves, recordedPlan, type PlanRead } from "./plan-reading.js";
 import { repositoriesParent, type FoundRepository } from "./repositories.js";
 import { besideAddressPath, planNames, recordedName, recordLabelSet, resolvePlanRepositories, type NamedRepositoryRow } from "./plan-repositories.js";
 import { checkAnswer, resolveNames, type Question } from "./repository-finding.js";
@@ -295,6 +297,8 @@ export type TerminalEvent =
   | { kind: "merge"; at: Date; event: "started" | "stopped" | "paused" | "interrupted" | "resumed" | "waiting" | "merged"; summary?: string; limit?: { label: string; resetsAt?: string } }
   /** Continue's push of the plan (Kiln After Delivery AC-BACK-05). */
   | { kind: "plan_push"; at: Date; event: "started" | "stopped" | "paused" | "interrupted" | "resumed" | "waiting" | "pushed"; limit?: { label: string; resetsAt?: string } }
+  /** The run's own stop (Kiln Parallel Phases, "What holds the run"). */
+  | { kind: "run"; at: Date; event: "stopped" }
   | { kind: "message"; text: string };
 
 class TakeoverAlreadyComplete extends Error {}
@@ -461,6 +465,20 @@ const LONGEST_TIMER_MS = 2 ** 31 - 1;
 /** The longest note Resume takes (usage-limit recovery technical design, "Prompts"). */
 export const NOTE_LIMIT = 4_000;
 
+/** Where an activity's sessions work (`Engine.placeOf`). */
+export interface ActivityPlace {
+  /** A phase's own workspace, on its own branch, rather than the PRD's. */
+  own: boolean;
+  branch: string;
+  /** Where its sessions start. */
+  folder: string;
+  /** The worktree of the PRD's repository there. */
+  prdWorktree: string;
+  /** Every repository it holds, each with its worktree there, and those its sessions are given. */
+  repositories: RepositoryEntry[];
+  given: RepositoryEntry[];
+}
+
 /**
  * The phase Kiln is working on: between a Done and the next spawn it has no session; while the
  * session runs and while its check runs afterwards, it keeps the session's steps and latest line.
@@ -563,6 +581,8 @@ export class Engine {
   stoppedCommits: { phaseKey: string; commits: RepositoryCommits[] } | undefined;
   /** A stopped or held phase's work, as last read from Git (run restart "Work"). */
   stoppedWork: { phaseKey: string; read: WorkRead } | undefined;
+  /** What is left of a stopped parallel phase's workspace, read with its work (Kiln Parallel Phases AC-MERGE-03). */
+  private stoppedWorkspace: { phaseKey: string; gone: string[]; closedOnOrigin?: boolean | undefined } | undefined;
   /** The start preview for the chosen starting point, recomputed at each of its moments (run restart "The preview"). */
   startPreview: StartPreview | undefined;
   /** The last few previews by id, so a pressed Start finds the one its page showed (run restart "Start", AC-FROM-06). */
@@ -692,6 +712,9 @@ export class Engine {
   private readonly additionsUnderway = new Map<string, Promise<AddRepositoryResult>>();
   /** The repositories the last pull-request check read from Git as getting a pull request. */
   private lastPullRequestRepositories: RepositoryEntry[] | undefined;
+  /** A parallel run's plan reads, one at a time, and the commit and phase documents the last one read. */
+  private planTurn: Promise<unknown> = Promise.resolve();
+  private planCommit: { revision: string; origin?: string; files: PhaseFile[]; documents: Record<string, string> } | undefined;
   /** The latest completion check of each kind, for Mark complete's act after its rerun. */
   private lastDoneCheck: { key: string; outcome: DoneCheckOutcome } | undefined;
   private lastFinalCheck: { pullRequests?: PullRequestFacts[] | undefined; mergedBranches?: MergedBranchFacts[] | undefined } | undefined;
@@ -797,6 +820,8 @@ export class Engine {
       reconcile: receipt => this.reconcileControl(receipt), changed: () => { this.changed(); if (this.controlKickPending && !this.commands.busy) { this.controlKickPending = false; this.kick(); } },
     });
     this.recoverLiveMessages();
+    // A phase decided on before Kiln stopped whose first session never started is decided on afresh (Kiln Parallel Phases, "Places").
+    this.giveBackPlaces();
     this.record.controlEpoch = this.controlEpoch;
     this.save();
     if (this.record.liveControl) this.watchTakeover();
@@ -1761,7 +1786,7 @@ export class Engine {
 
   /** Synchronous final guard: controller actions cannot interleave between this read and effect admission. */
   private takeoverLocalMaterial(key: string): string {
-    const values = this.setUpRepositories.map(entry => [entry.name, ...[["status", "--porcelain=v1", "--untracked-files=all"], ["rev-parse", "HEAD"], ["branch", "--show-current"], ["diff", "HEAD", "--"]].map(args => execFileSync(this.options.tools.git, args, { cwd: expandHome(entry.worktreePath), env: this.options.env, encoding: "utf8", timeout: 5000 }))]);
+    const values = this.placeOf(key).repositories.map(entry => [entry.name, ...[["status", "--porcelain=v1", "--untracked-files=all"], ["rev-parse", "HEAD"], ["branch", "--show-current"], ["diff", "HEAD", "--"]].map(args => execFileSync(this.options.tools.git, args, { cwd: expandHome(entry.worktreePath), env: this.options.env, encoding: "utf8", timeout: 5000 }))]);
     const audit = this.auditActivity(key);
     let report: string | undefined;
     if (audit) { try { report = readFileSync(join(this.worktreePath, audit.reportPath), "utf8"); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; } }
@@ -1784,7 +1809,7 @@ export class Engine {
 
   private async takeoverMaterial(key: string): Promise<string> {
     const repositories = [];
-    for (const entry of this.setUpRepositories) {
+    for (const entry of this.placeOf(key).repositories) {
       const read = await runGit(this.git, expandHome(entry.worktreePath), ["status", "--porcelain=v1", "--untracked-files=all"], 5000);
       const head = await runGit(this.git, expandHome(entry.worktreePath), ["rev-parse", "HEAD"], 5000);
       const branch = await runGit(this.git, expandHome(entry.worktreePath), ["branch", "--show-current"], 5000);
@@ -1870,7 +1895,12 @@ export class Engine {
   installedAgents(): AgentId[] { return AGENT_IDS.filter(id => this.installed(id)); }
   readonly billing: BillingAuthority;
   private billingLaunch: BillingSummary | undefined;
-  get billingCwd(): string { return this.isUnderway ? this.sessionFolder : this.paths.mainCheckoutPath; }
+  /** Where billing is read: where the phase whose launch or stop it concerns works, or the PRD's folder while that isn't there to read in. */
+  get billingCwd(): string {
+    if (!this.isUnderway) return this.paths.mainCheckoutPath;
+    const { own, folder } = this.placeOf(this.current?.phaseKey ?? this.record.billing?.hold?.phaseKey ?? this.stoppedPhaseKey());
+    return own && existsSync(folder) ? folder : this.sessionFolder;
+  }
   private get billingResumesConversation(): boolean {
     const key = this.stoppedPhaseKey();
     return this.record.billing?.hold?.action === "resume" || this.waitingPhaseKey() !== undefined || key !== undefined && this.resumeOffered(key);
@@ -2688,7 +2718,7 @@ export class Engine {
   private async readUsageForLaunch(agentId: AgentId): Promise<AgentAccount | undefined> {
     if (!this.installed(agentId) || agentId === "cursor") return undefined;
     if (agentId === "codex") {
-      const read = await raceTimeout(this.readers.codex.refresh([this.sessionFolder, ...this.sessionRepositories.map((entry) => expandHome(entry.worktreePath))]), RESUME_READING_MS);
+      const read = await raceTimeout(this.readers.codex.refresh(this.agentFolders(this.stoppedPhaseKey())), RESUME_READING_MS);
       return read && !this.readers.codex.state.pending ? this.readers.codex.state.account : undefined;
     }
     const claude = this.claude;
@@ -2725,7 +2755,7 @@ export class Engine {
     if (quick !== undefined) return { problem: quick };
     const choice = toDecisionChoice(fallback);
     let skill: LaunchDecision["skill"];
-    const skillOptions = { agent: fallback.agentId, claude: this.options.tools.claude, ...(this.options.tools.codex ? { codex: this.options.tools.codex } : {}), cwd: this.sessionFolder, env: this.options.env, signal: this.abort.signal };
+    const skillOptions = { agent: fallback.agentId, claude: this.options.tools.claude, ...(this.options.tools.codex ? { codex: this.options.tools.codex } : {}), cwd: this.placeOf(key).folder, env: this.options.env, signal: this.abort.signal };
     const auditKind = kind ?? this.auditActivity(key)?.kind;
     if (auditKind) {
       try { skill = await resolveAuditSkill({ ...skillOptions, kind: auditKind }); }
@@ -2742,7 +2772,7 @@ export class Engine {
     if (fallback.agentId === "codex") {
       // The plan is read before the run's worktree exists and without assigned repositories, so its check runs in the PRD's checkout.
       const main = this.paths.mainCheckoutPath;
-      const options = key === PLAN_READ_KEY ? { ...this.codexLaunchOptions(main), writableRoots: [main], repositories: [], planRead: true as const } : this.codexLaunchOptions(this.sessionFolder);
+      const options = key === PLAN_READ_KEY ? { ...this.codexLaunchOptions(main, undefined), writableRoots: [main], repositories: [], planRead: true as const } : this.codexLaunchOptions(this.placeOf(key).folder, key);
       try { await prepareCodexLaunch({ ...options, choice }); }
       catch (error) { return { problem: (error as Error).message }; }
     }
@@ -3695,6 +3725,133 @@ export class Engine {
     return this.multiRepository ? this.workspaceFolder : this.worktreePath;
   }
 
+  /**
+   * Where an activity's sessions work, and where everything Kiln reads as they see it is read: a
+   * phase's own workspace, on its own branch (Kiln Parallel Phases, "Where its session starts"), or
+   * the PRD's folder and worktrees, on the feature branch, as for every other activity.
+   *
+   *   placeOf("2")  // { own: true, branch: "wt/gift-cards-phase-2", folder: "/work/.worktrees/gift-cards-phase-2/shop", prdWorktree: "/work/.worktrees/gift-cards-phase-2/shop", repositories: [...], given: [...] }
+   */
+  placeOf(key: string | undefined): ActivityPlace {
+    const facts = key === undefined ? undefined : this.record.phases[key];
+    const parallel = facts?.parallel;
+    const repositories = parallel && (parallel.startedAt !== undefined || facts!.worksIn === "own_workspace") ? this.ownRepositories(facts!) : [];
+    const prd = repositories.find(entry => entry.kind === "prd");
+    if (!parallel || !prd) return { own: false, branch: this.record.settings.featureBranch, folder: this.sessionFolder, prdWorktree: this.worktreePath, repositories: this.setUpRepositories, given: this.sessionRepositories };
+    return { own: true, branch: parallel.branch, folder: repositories.length > 1 ? parallel.workspaceFolder : prd.worktreePath, prdWorktree: prd.worktreePath, repositories, given: repositories };
+  }
+
+  /** Whether an unfinished phase working in a workspace of its own builds this leaf: itself, or the part of it a split left it with. */
+  private inOwnWorkspace(leafId: string): boolean {
+    return Object.entries(this.record.phases).some(([key, facts]) => facts.parallel?.startedAt !== undefined && facts.doneAt === undefined && this.judgedId(key) === leafId);
+  }
+
+  /** The PRD's repositories a phase's own workspace holds, each with the phase's worktree of it. */
+  private ownRepositories(facts: PhaseFacts): RepositoryEntry[] {
+    return this.setUpRepositories.flatMap(entry => {
+      const worktreePath = facts.repositories[entry.name]?.worktreePath;
+      return worktreePath === undefined ? [] : [{ ...entry, worktreePath }];
+    });
+  }
+
+  /**
+   * Where the schedule puts a phase it starts (Kiln Parallel Phases, "Where a phase works"), saved
+   * on its facts and kept while it holds its place: in the PRD's worktree when it runs alone, when
+   * One at a time is chosen, or when a session of it already worked there. Undefined in a run that
+   * starts nothing in parallel, which works as it did before.
+   */
+  private decidePlace(phaseId: string): PhaseFacts["worksIn"] {
+    const decided = this.record.phases[phaseId];
+    if (decided?.parallel?.startedAt !== undefined) return "own_workspace";
+    // One already decided on works where it was put, whatever is chosen since.
+    if (decided?.worksIn || !this.inParallel) return decided?.worksIn;
+    const facts = this.phaseFacts(phaseId);
+    const alone = () => this.record.settings.phasesRun === undefined || this.record.preparation?.phaseId === phaseId || (this.record.plan ?? []).find(phase => phase.id === phaseId)?.runsAlone !== undefined || this.activityRan(phaseId);
+    facts.worksIn ??= alone() ? "prd_worktree" : "own_workspace";
+    return facts.worksIn;
+  }
+
+  /**
+   * Makes ready the place a phase's next session works in (Kiln Parallel Phases, "Made by Kiln"):
+   * its own workspace made, brought up to date or restored, or the PRD's worktree brought current.
+   * "run_stopped" once the feature branch can't be brought current, which is the run's stop.
+   */
+  private async setUpPlace(phaseId: string, known: OriginTips = {}): Promise<"ready" | "run_stopped" | { facts: string[] }> {
+    const works = this.decidePlace(phaseId);
+    if (works === undefined && !this.record.phases[phaseId]?.parallel) return "ready";
+    const facts = this.phaseFacts(phaseId);
+    const context = this.workspaceContext();
+    const repositories = this.setUpRepositories;
+    const save = () => this.save();
+    save();
+    if (facts.parallel?.startedAt !== undefined) {
+      const restored = await restoreWorkspace(context, facts, repositories, save);
+      return restored.ok ? "ready" : restored;
+    }
+    // A workspace prepared for a launch that never came goes first; one that can't go is said on the phase's row, and the phase still starts here.
+    if (works !== "own_workspace" && facts.parallel) await removePrepared(context, { facts, repositories, save, now: () => this.now() });
+    if (works !== "own_workspace" && !this.parallelStarted) return "ready";
+    const origins = await this.bringRunCurrent(known);
+    if (!origins) return "run_stopped";
+    if (works !== "own_workspace") return "ready";
+    const made = await makeWorkspace(context, { facts, phaseId, prdFolder: this.prdFolderName, prdWorkspaceFolder: this.workspaceFolder, repositories, origins, save });
+    return made.ok ? "ready" : made;
+  }
+
+  /** {@link setUpPlace} for a launch: false once something stopped it, recorded on the phase or the run. */
+  private async readyPlace(phaseId: string, known?: OriginTips): Promise<boolean> {
+    const ready = await this.setUpPlace(phaseId, known);
+    if (ready === "ready") return !this.stopping;
+    if (ready === "run_stopped" || this.stopping) return false;
+    this.current = undefined;
+    const stop = this.record.phases[phaseId]?.stop;
+    // A stop the phase already holds keeps its own checks beside this one.
+    this.recordStop(phaseId, this.activityRan(phaseId) ? "done_check" : "plan", [workspaceCheck(ready.facts), ...(stop?.checks ?? []).filter(check => check.name !== CHECK_NAMES.workspace)]);
+    return false;
+  }
+
+  /** The PRD's folder name, which each parallel phase's workspace and branch are named from. */
+  private get prdFolderName(): string { return basename(this.paths.prdDirectoryFromRoot); }
+
+  /**
+   * Removes the workspace of each parallel phase whose check passed (Kiln Parallel Phases,
+   * "Removal"), once the PRD's worktree is current. It follows the record, so one a stop of Kiln
+   * cut short is finished by the next pass. False once that fast-forward is the run's stop.
+   */
+  private async removeFinishedWorkspaces(): Promise<boolean> {
+    const due = Object.values(this.record.phases).filter(facts => facts.parallel?.startedAt !== undefined && facts.doneAt !== undefined && facts.parallel.removedAt === undefined && facts.parallel.removalRefused === undefined && Object.values(facts.repositories).some(repository => repository.pushedSha !== undefined));
+    if (!due.length) return true;
+    const origins = await this.bringRunCurrent();
+    if (!origins) return false;
+    for (const facts of due) {
+      if (this.stopping) return false;
+      await removeWorkspace(this.workspaceContext(), { facts, repositories: this.setUpRepositories, origins, save: () => this.save(), now: () => this.now() });
+      this.changed();
+    }
+    return !this.stopping;
+  }
+
+  /** The workspaces made for this execution's phases that are still there, as its record lists them. */
+  private workspacesNotRemoved(): { phaseId: string; folder: string; branch: string }[] {
+    return Object.entries(this.record.phases).flatMap(([key, facts]) => facts.parallel && facts.parallel.removedAt === undefined ? [{ phaseId: this.judgedId(key), folder: facts.parallel.workspaceFolder, branch: facts.parallel.branch }] : []);
+  }
+
+  /** Removes each workspace prepared for a phase that will not start in it: done, skipped, cancelled, or no longer a leaf of the plan. */
+  private async removeUnusedWorkspaces(plan: PhasePlan): Promise<void> {
+    const open = new Set(leavesOf(plan).filter(leaf => !leaf.closed).map(leaf => leaf.id));
+    for (const [key, facts] of Object.entries(this.record.phases)) {
+      if (!facts.parallel || facts.parallel.startedAt !== undefined || facts.parallel.removalRefused || open.has(key) && !facts.doneAt && !facts.skippedByWaiver) continue;
+      await removePrepared(this.workspaceContext(), { facts, repositories: this.setUpRepositories, save: () => this.save(), now: () => this.now() });
+      if (!facts.doneAt) { delete facts.worksIn; this.dropEmptyFacts(key); this.save(); }
+    }
+  }
+
+  /** The folders an agent's readiness is read in for an activity: where its session starts and its worktrees. */
+  private agentFolders(key: string | undefined): string[] {
+    const place = this.placeOf(key);
+    return [place.folder, ...place.given.map(entry => expandHome(entry.worktreePath))];
+  }
+
   /** The folder the PRD's repositories sit in. */
   get parentFolder(): string {
     return repositoriesParent(this.paths.mainCheckoutPath);
@@ -3702,6 +3859,30 @@ export class Engine {
 
   get isUnderway(): boolean {
     return this.record.startedAt !== undefined && this.record.setupCompletedAt !== undefined;
+  }
+
+  /** A parallel phase has started in this execution, which fixes how the rest of the run reads its plan (Kiln Parallel Phases, "The plan"). */
+  get parallelStarted(): boolean {
+    return Object.values(this.record.phases).some(facts => facts.parallel?.startedAt !== undefined && facts.parallel.executionId === this.record.executionId);
+  }
+
+  /** In parallel is chosen, or a parallel phase has started: whole-run stops are the run's own, and the plan is read at a commit. */
+  get inParallel(): boolean {
+    return this.record.settings.phasesRun !== undefined || this.parallelStarted;
+  }
+
+  private get readsPlanAtCommit(): boolean {
+    return this.isUnderway && !this.requirementsOpen && this.record.completedAt === undefined && this.inParallel;
+  }
+
+  /** The PRD's repository, once set up. */
+  private get prdEntry(): RepositoryEntry {
+    return this.setUpRepositories.find(entry => entry.kind === "prd")!;
+  }
+
+  /** What Kiln's own git work for parallel phases runs with. */
+  private workspaceContext(git: GitContext = this.git): WorkspaceContext {
+    return { git, branch: this.record.settings.featureBranch, labelOf: name => this.labelOf(name), lastWakeAt: () => this.lastWakeAt, ...(this.options.originRetryMs === undefined ? {} : { originRetryMs: this.options.originRetryMs }) };
   }
 
   /** Why keep-awake can't work, shown with the setting. */
@@ -4139,7 +4320,7 @@ export class Engine {
       if (outcome.unavailable) throw new CompletionCheckUnavailable(outcome.unavailable);
       if (!outcome.plan.ok && outcome.plan.unavailable) throw new CompletionCheckUnavailable(outcome.plan.problem);
       // A plan that does not read or reconcile is a failing row for Verify and Mark complete, but never lets Resume dispatch.
-      if (!outcome.plan.ok && action !== "verify") throw new ResumeHeld(outcome.plan.problem);
+      if (!outcome.plan.ok && action !== "verify" && !this.placeOf(key).own) throw new ResumeHeld(outcome.plan.problem);
       // A hold may precede a normal stop. Save actual completion evidence separately from billing.
       const facts = this.record.phases[key]!;
       const previousStop = structuredClone(facts.stop);
@@ -4244,6 +4425,7 @@ export class Engine {
     const audit = this.auditActivity(key);
     // A requirements stage is named by its row title (Kiln Requirements Stages AC-MODEL-06).
     if (activityKeyKind(key) === "requirements") return this.titleOf(key);
+    if (key === RUN_KEY) return "The run";
     return key === PR_PHASE_KEY ? "Final delivery" : key === MERGE_KEY ? "The merge session" : isPlanPushKey(key) ? "The push session" : audit ? recordedAuditName(this.record, audit).title : isPreflightKey(key) ? PREFLIGHT_TITLE : `Phase ${this.judgedId(key)}`;
   }
 
@@ -4376,6 +4558,8 @@ export class Engine {
     if (this.preflightStopKey() === key) return this.preflightOffer(key);
     const { run, checks } = this.stopRun(key);
     const failing = checks.filter(check => !check.passed);
+    // Kiln can't vouch for a feature branch it can't bring current, so nothing carries a run past one (Kiln Parallel Phases, "The run's stop").
+    if (key === RUN_KEY && failing.some(check => check.name === CHECK_NAMES.featureBranch)) return { offered: false, reason: FIX_FEATURE_BRANCH };
     const { label, heading, continueInOrder } = this.offerWording(key, failing);
     const hold = failing.some(check => check.name === HOLD_CHECK) ? this.record.phases[key]?.stop?.holdLeadsTo ?? "pull_request_session" : undefined;
     // Where only the description fails, Check again starts the pull request session rather than keeping the stop, so the stop's own run is offered (AC-LEFT-01).
@@ -4525,14 +4709,14 @@ export class Engine {
     const changes = changedItems(request.offered, rerun.checks);
     if (changes.length) return { ok: true, outcome: "check_results_changed", changes };
     // A requirements stage's rows are itemized when it stops; its waiver records what each item was checked against too (AC-WAIVE-08).
-    if (activityKeyKind(key) === "requirements") await this.fillCheckedAgainst(rerun.checks);
+    if (activityKeyKind(key) === "requirements") await this.fillCheckedAgainst(rerun.checks, key);
     const items = unmetItems(rerun.checks);
     const audit = this.auditActivity(key);
     const complete = this.alreadyComplete(key);
     const effect: Waiver["effect"] = request.continueInOrder || complete ? "continued" : "completed";
     const waiver: Waiver = {
       waiverId: randomUUID(), at: this.now().toISOString(), activityKey: key,
-      activityKind: key === PR_PHASE_KEY ? "final_delivery" : audit ? audit.kind : activityKeyKind(key) === "requirements" ? "requirements" : "implementation",
+      activityKind: key === PR_PHASE_KEY ? "final_delivery" : audit ? audit.kind : activityKeyKind(key) === "requirements" ? "requirements" : key === RUN_KEY ? "run" : "implementation",
       effect, source: request.source, operationId: request.operationId, checkRun: request.offeredRun, items, checks: [],
     };
     // The rerun's rows, marked with the waiver they now rest on.
@@ -4548,7 +4732,7 @@ export class Engine {
       if (effect === "continued") {
         (this.record.waivers ??= []).push(waiver);
         const facts = this.record.phases[key];
-        if (facts) { delete facts.stop; if (!facts.sessionIds.length && !facts.doneAt && !audit) delete this.record.phases[key]; }
+        if (facts) { delete facts.stop; if (!audit) this.dropEmptyFacts(key); }
         if (this.record.billing?.hold?.phaseKey === key) delete this.record.billing.hold;
         this.record.controlApplied = { operationId: request.operationId, outcome: "continued" };
         if (this.record.liveControl) { this.resolveMessageHold(); delete this.record.liveControl; }
@@ -5004,7 +5188,8 @@ export class Engine {
       }
       return out;
     }));
-    return { forgets: resetForgets(this.record), stays, ...(closedOnBranch === undefined ? {} : { closedOnBranch }) };
+    const workspaces = [...this.workspacesNotRemoved(), ...(this.record.continuation?.executions ?? []).flatMap(row => row.workspaces ?? []).filter(one => existsSync(one.folder))].map(one => ({ ...one, folder: displayPath(one.folder) }));
+    return { forgets: resetForgets(this.record), stays, ...(workspaces.length ? { workspaces } : {}), ...(closedOnBranch === undefined ? {} : { closedOnBranch }) };
   }
 
   /** Set on an engine a reset built: the latest start-check step (AC-RESET-04). */
@@ -5170,13 +5355,21 @@ export class Engine {
     const fixedBases = [...(change.baseBranch !== undefined ? [this.paths.repositoryName] : []), ...Object.keys(change.bases ?? {})].filter(fixedBase);
     if (fixedBases.length > 0) return refuse(`The base of ${fixedBases.join(" and ")} is fixed: Kiln already made its branch.`);
     const phasesRun = change.phasesRun;
+    let runStopCleared = false;
     if (phasesRun) {
       const problem = phasesRunChangeProblem(phasesRun);
       if (problem) return { ok: false, status: 400, reason: problem };
       const current = this.record.settings.phasesRun;
       if (phasesRun.choice === undefined && !current) return { ok: false, status: 400, reason: "At most, at once applies only to In parallel. Choose In parallel first." };
-      if (phasesRun.choice === "one_at_a_time") delete this.record.settings.phasesRun;
-      else this.record.settings.phasesRun = { max: phasesRun.atMost ?? current?.max ?? 2 };
+      if (phasesRun.choice === "one_at_a_time") {
+        delete this.record.settings.phasesRun;
+        // With no parallel phase the plan is read from the working files again, so a stop from reading it at a commit no longer holds.
+        if (current && !this.parallelStarted && this.record.phases[RUN_KEY]?.stop && !this.checking) { this.clearStop(RUN_KEY); runStopCleared = true; }
+      } else {
+        const parallelBefore = this.inParallel;
+        this.record.settings.phasesRun = { max: phasesRun.atMost ?? current?.max ?? 2 };
+        if (!parallelBefore) this.startRunningInParallel();
+      }
     }
 
     // Paths are stored absolute (technical design, "Paths shown"); a leading ~ is expanded.
@@ -5202,7 +5395,26 @@ export class Engine {
     // Only a base change makes the view say Kiln is checking the base on origin (UI-010 item 4).
     if (fixedFields.length > 0) await this.runFieldChecks(change.baseBranch !== undefined || change.bases !== undefined);
     this.changed();
+    if (runStopCleared) this.kick();
     return { ok: true };
+  }
+
+  /**
+   * In parallel chosen in a run that had no parallel phase (Kiln Parallel Phases, "The run's stop"):
+   * a phase already decided on goes on in the PRD's worktree, and a stop recorded on a phase because
+   * the plan didn't read becomes the run's.
+   */
+  private startRunningInParallel(): void {
+    for (const [key, facts] of Object.entries(this.record.phases)) {
+      if (facts.doneAt || key === RUN_KEY) continue;
+      const stop = facts.stop;
+      // A stop an earlier Kiln saved has no mark: a plan stop that asks about no repository, on a phase no session ran for, is one.
+      if (stop?.kind === "plan" && (stop.planRead || !stop.locate?.length && !facts.sessionIds.length && stop.checks.every(check => check.name === CHECK_NAMES.plan))) {
+        delete facts.stop;
+        this.phaseFacts(RUN_KEY).stop = stop;
+        this.dropEmptyFacts(key);
+      } else if (activityKeyKind(key) === "phase" && (stop || this.current?.phaseKey === key || this.record.billing?.hold?.phaseKey === key)) facts.worksIn ??= "prd_worktree";
+    }
   }
 
   /** A grant is a separate human action, never a settings change or Resume side effect. */
@@ -5268,12 +5480,23 @@ export class Engine {
 
   private deliveryContext(phaseId?: string): DeliveryContext {
     const signal = AbortSignal.any([this.abort.signal, AbortSignal.timeout(120_000)]);
-    return { record: this.record, stateDirectory: this.stateDirectory, prdWorktree: this.worktreePath, prdDirectory: this.paths.prdDirectoryFromRoot, git: { ...this.git, signal }, gh: this.options.tools.gh, env: this.options.env, ...(phaseId ? { ...(this.deliveryOwnerFor(phaseId).kind === "phase" ? { phaseId } : {}), owner: this.deliveryOwnerFor(phaseId) } : {}), signal, now: () => this.now().toISOString(), commands: (id, deadline) => this.deliveryCommands(id, deadline), label: (name) => this.labelOf(name) };
+    const facts = phaseId === undefined ? undefined : this.record.phases[phaseId];
+    const place = this.placeOf(phaseId);
+    // Kiln Parallel Phases, "Development delivery": a parallel phase is judged by its own worktree until it is done; anything no session is working on, by the plan Kiln last recorded.
+    const unfinished = facts !== undefined && facts.doneAt === undefined;
+    const documents = !unfinished && this.readsPlanAtCommit ? this.recordedDocuments() : undefined;
+    return { record: this.record, stateDirectory: this.stateDirectory, prdWorktree: unfinished && place.own ? place.prdWorktree : this.worktreePath, prdDirectory: this.paths.prdDirectoryFromRoot, ...(documents ? { documents } : {}), ...(unfinished && place.own ? { parallelPhase: true as const } : {}), git: { ...this.git, signal }, gh: this.options.tools.gh, env: this.options.env, ...(phaseId ? { ...(this.deliveryOwnerFor(phaseId).kind === "phase" ? { phaseId } : {}), owner: this.deliveryOwnerFor(phaseId) } : {}), signal, now: () => this.now().toISOString(), commands: (id, deadline) => this.deliveryCommands(id, deadline), label: (name) => this.labelOf(name) };
   }
 
-  deliveryStatus() {
+  /** The activity a helper command acts for: the one in progress or stopped, when the command names none or that one (Kiln Parallel Phases, "Helper commands a session runs"). */
+  private activityOfRequest(named: string | undefined): string | undefined {
+    const key = this.current?.phaseKey ?? this.stoppedPhaseKey();
+    return named === undefined || named === key ? key : undefined;
+  }
+
+  deliveryStatus(named?: string) {
     const state = ledger(this.record);
-    const phaseId = this.current?.phaseKey ?? this.stoppedPhaseKey();
+    const phaseId = this.activityOfRequest(named);
     const owner = phaseId ? this.deliveryOwnerFor(phaseId) : undefined;
     let binding: { documentsDigest: string; requirementManifestDigest?: string } | undefined;
     if (owner && !(owner.kind === "phase" && owner.phaseId === PR_PHASE_KEY)) { try { binding = ownerDocuments(this.deliveryContext(phaseId), owner); } catch { /* The corresponding completion check names unreadable documents. */ } }
@@ -5285,8 +5508,8 @@ export class Engine {
     }) } : {}), executionId: this.record.executionId, authorization: this.record.developmentAuthorization ?? restrictedAuthorization(), ...state, repositoryResults: state.repositoryResults.map((result): typeof result & { label?: string } => ({ ...result, label: this.labelOf(result.repository) })), ...(binding ? { documentsDigest: binding.documentsDigest, ...(binding.requirementManifestDigest ? { requirementManifestDigest: binding.requirementManifestDigest } : {}) } : {}), ...(owner ? ownerFields(owner) : {}) };
   }
 
-  async deliveryReadStatus() {
-    const status = this.deliveryStatus();
+  async deliveryReadStatus(named?: string) {
+    const status = this.deliveryStatus(named);
     const ids = [...new Set([...Object.values(this.record.phases).flatMap(one => one.sessionIds), ...(this.record.completionAudits?.activities ?? []).flatMap(one => one.sessionIds)])];
     const availableCommandEvidence: { sessionId: string; id: string; command: string; cwd: string; calledAt: string; resultAt?: string }[] = [];
     const signal = AbortSignal.any([this.abort.signal, AbortSignal.timeout(120_000)]);
@@ -5321,10 +5544,10 @@ export class Engine {
     } finally { this.deliveryBusy = false; release(); this.deliveryPending = undefined; }
   }
 
-  async deliveryCommand(action: "assessment" | "prepare" | "evidence", body: Record<string, unknown>): Promise<CommandResult & { delivery?: unknown }> {
+  async deliveryCommand(action: "assessment" | "prepare" | "evidence", body: Record<string, unknown>, named?: string): Promise<CommandResult & { delivery?: unknown }> {
     if (this.deliveryBusy || this.checking || this.activeCheck || this.stopping || this.settingUp) return refuse("Kiln is checking or changing execution state.");
     if (!this.record.executionId || body.executionId !== this.record.executionId || body.revision !== ledger(this.record).revision) return refuse("Wrong execution or stale delivery revision; read kiln delivery status again.");
-    const phaseId = this.current?.phaseKey ?? this.stoppedPhaseKey();
+    const phaseId = this.activityOfRequest(named);
     if (!phaseId || !deliveryEnabled(this.record)) return refuse("No authorized development-delivery session is active or stopped.");
     const activeOwner = this.deliveryOwnerFor(phaseId);
     if (action !== "assessment") {
@@ -5343,7 +5566,7 @@ export class Engine {
       context.signal?.throwIfAborted();
       ledger(this.record).revision++; ledger(this.record).currentComplete = false;
       assertDevelopmentState(this.record); writePrdRecord(this.stateDirectory, this.record); this.changed(); this.announceDelivery();
-      return { ok: true, delivery: { ...this.deliveryStatus(), ...(result ? { result } : {}) } };
+      return { ok: true, delivery: { ...this.deliveryStatus(named), ...(result ? { result } : {}) } };
     } catch (error) {
       if (before) this.record.developmentDelivery = before; else delete this.record.developmentDelivery;
       return { ok: false, status: error instanceof DeliveryRefusal ? error.status : 409, reason: (error as Error).message };
@@ -5360,7 +5583,7 @@ export class Engine {
     if (session.agentId === "cursor") return session.runs.flatMap(run => run.cursor?.commands ?? []);
     if (session.agentId === "codex") {
       if (!session.conversation?.threadId || !session.conversation.codexHome || !this.options.tools.codex) throw new DeliveryRefusal("Codex command history is unavailable.");
-      const audit = await auditCodexConversation({ threadId: session.conversation.threadId, codexHome: session.conversation.codexHome, worktrees: this.setUpRepositories.map(one => one.worktreePath), cwd: this.workingDirectoryOf(session), executable: this.options.tools.codex, env: this.options.env, signal, commandProjection: true });
+      const audit = await auditCodexConversation({ threadId: session.conversation.threadId, codexHome: session.conversation.codexHome, worktrees: [...new Set([...this.placeOf(phaseKey).repositories, ...this.setUpRepositories].map(one => one.worktreePath))], cwd: this.workingDirectoryOf(session), executable: this.options.tools.codex, env: this.options.env, signal, commandProjection: true });
       if (readings) readings.push({ session, compatibility: audit.compatibility });
       else this.recordCodexHistoryCompatibility([{ session, compatibility: audit.compatibility }]);
       if (audit.coverage !== "complete") throw new DeliveryRefusal(`Codex command evidence is incomplete: ${audit.problems.join(" ")}`);
@@ -5397,9 +5620,10 @@ export class Engine {
     }
   }
 
-  deliveryAuthority(): string | undefined {
+  /** The delivery authority a session's prompt carries, naming the activity it is for as its owner. */
+  deliveryAuthority(key = this.current?.phaseKey ?? this.stoppedPhaseKey()): string | undefined {
     if (!deliveryEnabled(this.record)) return undefined;
-    return JSON.stringify({ cli: { executable: process.execPath, script: fileURLToPath(new URL("../cli.js", import.meta.url)) }, executionId: this.record.executionId, featureBranch: this.record.settings.featureBranch, owner: this.current?.phaseKey || this.stoppedPhaseKey() ? this.deliveryOwnerFor((this.current?.phaseKey ?? this.stoppedPhaseKey())!) : undefined, grants: this.record.developmentAuthorization!.grants.map(one => one.target), ledgerRevision: ledger(this.record).revision, activationRecovery: this.record.developmentAuthorization?.activationRecovery, unresolved: ledger(this.record).checkpoints.filter(one => one.unresolvedReason).map(one => ({ id: one.id, reason: one.unresolvedReason })), confirmedMerges: ledger(this.record).checkpoints.flatMap(one => one.merge ? [{ id: one.id, url: one.merge.url, head: one.merge.sourceHead, result: one.merge.resultSha }] : []) }, null, 2);
+    return JSON.stringify({ cli: { executable: process.execPath, script: fileURLToPath(new URL("../cli.js", import.meta.url)) }, executionId: this.record.executionId, featureBranch: this.record.settings.featureBranch, owner: key ? this.deliveryOwnerFor(key) : undefined, grants: this.record.developmentAuthorization!.grants.map(one => one.target), ledgerRevision: ledger(this.record).revision, activationRecovery: this.record.developmentAuthorization?.activationRecovery, unresolved: ledger(this.record).checkpoints.filter(one => one.unresolvedReason).map(one => ({ id: one.id, reason: one.unresolvedReason })), confirmedMerges: ledger(this.record).checkpoints.flatMap(one => one.merge ? [{ id: one.id, url: one.merge.url, head: one.merge.sourceHead, result: one.merge.resultSha }] : []) }, null, 2);
   }
 
   /**
@@ -5407,7 +5631,7 @@ export class Engine {
    * Order takes instead: the readable phases in plan order, a leaf whose own document does not
    * read skipped under the waiver, with the plan warning for what Kiln reaches (AC-WAIVE-04).
    */
-  private async planOrWaivedOrder(): Promise<{ ok: true; plan: PhasePlan; warning?: { kind: "plan"; waiverId: string } } | { ok: false; problem: string }> {
+  private async planOrWaivedOrder(): Promise<{ ok: true; plan: PhasePlan; warning?: { kind: "plan"; waiverId: string } } | Extract<PlanRead, { ok: false }>> {
     const read = await this.readPlan();
     if (read.ok) return read;
     const waiver = !read.unavailable && knownProblemWaiver(this.record.waivers, read.problem);
@@ -5415,7 +5639,7 @@ export class Engine {
     const phases = this.orderSource();
     for (const leaf of recordedLeaves(this.record.plan ?? [])) {
       // A recorded leaf missing from the readable phases, its document gone or unreadable, cannot start: skipped under the waiver.
-      if (phases.some(phase => phase.id === leaf.id) || leaf.closed || this.record.phases[leaf.id]?.doneAt || this.record.phases[leaf.id]?.skippedByWaiver) continue;
+      if (phases.some(phase => phase.id === leaf.id) || leaf.closed || this.record.phases[leaf.id]?.doneAt || this.record.phases[leaf.id]?.skippedByWaiver || this.record.phases[leaf.id]?.parallel?.startedAt) continue;
       const facts = this.phaseFacts(leaf.id);
       facts.skippedByWaiver = waiver.waiverId; facts.waiverWarning = { kind: "plan", waiverId: waiver.waiverId };
     }
@@ -5451,7 +5675,9 @@ export class Engine {
     }
     const closedAtBase = await leavesClosedAtRunBase(this.deliveryContext());
     for (const leaf of recordedLeaves(this.record.plan ?? [])) {
-      if (!leaf.closed && !this.waiverClosed(leaf.id)) break;
+      // Passed over while a parallel phase that holds a place owns it: its own done check judges it (Kiln Parallel Phases, "Development delivery").
+      if (this.parallelStarted && this.inOwnWorkspace(leaf.id)) continue;
+      if (!leaf.closed && !this.waiverClosed(leaf.id)) { if (this.parallelStarted) continue; break; }
       // A skipped phase was not built; its delivery obligations are not asked for (AC-WAIVE-04).
       if (this.record.phases[leaf.id]?.skippedByWaiver) continue;
       // A phase Closed before this run began that nothing in the run touched owes no development evidence (AC-DEV-03).
@@ -5712,6 +5938,7 @@ export class Engine {
   private emitSessionEvent(phaseKey: string, event: "interrupted" | "resumed" | "stopped" | "paused" | "waiting", limit?: { label: string; resetsAt?: string }): void {
     const extra = limit === undefined ? {} : { limit };
     if (phaseKey === PR_PHASE_KEY) this.emit({ kind: "pull_request", at: this.now(), event, ...extra });
+    else if (phaseKey === RUN_KEY) this.emit({ kind: "run", at: this.now(), event: "stopped" });
     else if (phaseKey === MERGE_KEY) this.emit({ kind: "merge", at: this.now(), event, ...extra });
     else if (isPlanPushKey(phaseKey)) this.emit({ kind: "plan_push", at: this.now(), event, ...extra });
     else if (this.auditActivity(phaseKey)) this.emitAudit(this.auditActivity(phaseKey)!, event, limit);
@@ -6030,6 +6257,8 @@ export class Engine {
   private activateExecution(input: { archiveRow: ExecutionSummary; continuation: ContinuationState; newExecutionId: string; operationId: string; plan: PhasePlan; baselineId: string; at: string; fields: Pick<PrdRecord, "settings" | "repositories" | "pause" | "developmentAuthorization" | "startedAt" | "refinementConfirmedAt" | "setupCompletedAt"> & Partial<Pick<PrdRecord, "pendingContinuationAuthority" | "preparation" | "branchStem" | "folderSetupStart" | "continuationBaselineId" | "startedFrom">>; countedAudits?: CapturedAudit[]; afterSave?: () => void }): void {
     const old = this.record;
     const { continuation, archiveRow } = input;
+    const workspaces = this.workspacesNotRemoved();
+    if (workspaces.length) archiveRow.workspaces = workspaces;
     if (!continuation.executions.some(row => row.executionId === archiveRow.executionId)) continuation.executions.push(archiveRow);
     const active: PrdRecord = { schemaVersion: SCHEMA_VERSION, executionId: input.newExecutionId, token: old.token, repository: old.repository, prdDirectory: writtenDirectory(old), ...(old.origin ? { origin: old.origin } : {}), featureName: old.featureName, continuation, phases: {}, plan: recordedPlan(input.plan), planReadAt: input.at, planReconciliation: { baselineId: input.baselineId }, billing: newBillingState(input.newExecutionId), developmentDelivery: emptyDevelopmentLedger(), completionAudits: { revision: 0, policy: "required" as const, activities: [], evidence: [] }, ...input.fields };
     // Every activation of a fresh execution sets the preflight's mark in its one write (build preflight "When the Preflight Is Due").
@@ -7153,7 +7382,8 @@ export class Engine {
       if (carried) { completions[leaf.id] = { ...carried, scopeRepositories: carried.scopeRepositories ?? scopeRepositories }; continue; }
       const owner = Object.entries(old.phases).find(([key, facts]) => facts.doneAt && activityKeyKind(key) === "phase" && this.judgedId(key) === leaf.id)?.[1];
       if (owner) {
-        const revision = owner.repositories[prd.name]?.pushedSha ?? owner.repositories[prd.name]?.waivedHead;
+        // A parallel phase marked complete proves no work in the feature branch, whatever its own branch holds.
+        const revision = owner.repositories[prd.name]?.pushedSha ?? (owner.parallel?.startedAt === undefined ? owner.repositories[prd.name]?.waivedHead : undefined);
         completions[leaf.id] = { kind: "kiln", scopeRepositories, doneAt: owner.doneAt!, ...(owner.waiverId ? { waiverId: owner.waiverId } : {}), ...(revision ? { revision } : {}), repositories: Object.fromEntries(Object.entries(owner.repositories).flatMap(([name, facts]) => { const identity = old.repositories.find(entry => entry.name === name)?.github ?? ""; return facts.pushedSha ? [[name, { identity, revision: facts.pushedSha }]] : facts.waivedHead ? [[name, { identity, revision: facts.waivedHead, waived: true as const }]] : []; })) };
         continue;
       }
@@ -7469,7 +7699,8 @@ export class Engine {
     if (this.requirementsOpen) return { kind: "start_stage" };
     // What the engine loop does next, in its order.
     const read = await this.planOrWaivedOrder();
-    if (!read.ok) return withDone(this.recordPlanStop(read.problem));
+    if (!read.ok) return withDone(this.recordPlanStop(read));
+    if (this.parallelStarted && !await this.bringRunCurrent(this.planOrigin)) return withDone({ kind: "plan_stop" as const, phaseKey: RUN_KEY });
     const unresolved = await this.unresolvedDeliveryLeaf();
     if (unresolved) return withDone({ kind: "needs_you" as const, phaseKey: unresolved, again: true });
     const next = await this.nextActivity(read.plan);
@@ -7551,6 +7782,7 @@ export class Engine {
         if (!await this.folderGuard({ mayLeave: false })) { this.checking = false; this.changed(); return; }
         if (this.dropCancelled(request.phaseKey)) { this.checking = false; this.changed(); continue; }
         const runCount = this.phaseRunCount(request.phaseKey);
+        if (activityKeyKind(request.phaseKey) === "phase" && !await this.readyPlace(request.phaseKey)) { this.current = undefined; this.checking = false; this.returningTakeover = false; this.changed(); return; }
         // Start again, a carry-on and Check Preflight again on an activity that hasn't started run the
         // launch checks a new session's launch runs, so a choice that can't be used stops it on the
         // `selection` stop, naming the choice (Kiln Phase Model Tiers AC-PICK-06).
@@ -7586,6 +7818,9 @@ export class Engine {
       }
       // Checked after a wait's watch starts, so the watch begins before this loop first waits on Git.
       if (!await this.folderGuard({ mayLeave: false })) return;
+      if (!await this.removeFinishedWorkspaces()) return;
+      // The preflight works in the PRD's worktree, where a parallel phase may have landed since.
+      if (this.parallelStarted && record.preflight?.due && !await this.bringRunCurrent()) return;
       // The preflight comes before anything else the run starts or resumes (AC-PREFLIGHT-01).
       if (!this.requirementsOpen && await this.drivePreflight() !== "go_on") return;
       if (this.stoppedPhaseKey() !== undefined) return;
@@ -7611,15 +7846,21 @@ export class Engine {
       }
       const read = await this.planOrWaivedOrder();
       if (!read.ok) {
-        this.recordPlanStop(read.problem);
+        this.recordPlanStop(read);
         return;
       }
+      // Audits, the pull request session and a phase that runs alone work in the PRD's worktree, where an earlier phase may have landed from beside it.
+      const origins = this.parallelStarted ? await this.bringRunCurrent(this.planOrigin) : this.planOrigin;
+      if (!origins || this.stopping) return;
+      await this.removeUnusedWorkspaces(read.plan);
       if (await this.unresolvedDeliveryLeaf()) return;
       const next = await this.nextActivity(read.plan);
       if (next.kind === "stopped") return;
       const audit = next.kind === "audit" ? next.activity : undefined;
       const leaf = next.kind === "phase" ? next.leaf : undefined;
       const nextKey = audit ? auditKey(audit) : leaf?.id ?? PR_PHASE_KEY;
+      // A phase decided on earlier that the plan no longer starts next is decided on again when it is.
+      this.giveBackPlaces(leaf?.id);
       // An exit hold stops before the next phase, audit or pull request session's launch checks: it adds no repository, announces nothing and records no stop.
       if (this.holdsHere()) { this.current = undefined; this.changed(); return; }
       this.current = { phaseKey: nextKey, commits: [], processRunning: false };
@@ -7661,6 +7902,16 @@ export class Engine {
         this.activatePause();
         return;
       }
+      if (leaf) {
+        if (!await this.readyPlace(leaf.id, origins)) { this.changed(); return; }
+        // A pause or an exit that came while the workspace was made takes the phase's place back: nothing of it has started.
+        if (this.pauseDue || this.holdsHere()) {
+          this.giveBackPlaces();
+          if (this.pauseDue) this.activatePause(); else this.current = undefined;
+          this.changed();
+          return;
+        }
+      }
       if (!await this.launchReadiness(nextKey)) return;
       if (audit) {
         if ((await this.runAuditSession(audit)) !== "done") return;
@@ -7701,7 +7952,7 @@ export class Engine {
     const reader = this.readers[agentId];
     // Just before each phase starts, so the panel shows the account the next session will use (AC-WATCH-09); the decision may already have read it.
     if (!decided?.read) {
-      if (agentId !== "claude_code") await reader.refresh([this.sessionFolder, ...this.sessionRepositories.map((entry) => expandHome(entry.worktreePath))]);
+      if (agentId !== "claude_code") await reader.refresh(this.agentFolders(nextKey));
       else { void this.claude?.refreshAccount(); await reader.refreshClaudeModels(); }
     }
     if (this.stopping) return false;
@@ -7713,7 +7964,7 @@ export class Engine {
     }
     if (agentId === "codex") {
       if (!openPlanPush(this.record)) mkdirSync(this.workspaceFolder, { recursive: true });
-      try { await prepareCodexLaunch({ ...this.codexLaunchOptions(this.sessionFolder), choice: this.launchChoice(nextKey) }); }
+      try { await prepareCodexLaunch({ ...this.codexLaunchOptions(this.placeOf(nextKey).folder, nextKey), choice: this.launchChoice(nextKey) }); }
       catch (error) {
         if (this.stopping) return false;
         this.current = undefined;
@@ -9191,7 +9442,7 @@ export class Engine {
 
   /** While a waived plan problem stops the documents from reading, the phases Normal Order uses, so audits can snapshot the work (AC-WAIVE-04). */
   private waivedOrderPhases(extra?: Waiver): PlannedPhase[] | undefined {
-    const read = readPlanAt(this.worktreePath, this.paths.prdDirectoryFromRoot);
+    const read = this.planAsRead();
     if (read.ok || read.unavailable) return undefined;
     return knownProblemWaiver([...(this.record.waivers ?? []), ...(extra ? [extra] : [])], read.problem) ? this.orderSource() : undefined;
   }
@@ -9509,7 +9760,7 @@ export class Engine {
     await this.recordStartCommits(leafId);
     this.fixSkipRequest(leafId);
     const leaf = this.plan?.phases.find((phase) => phase.id === leafId);
-    const prompt = this.record.preparation?.phaseId === leafId ? this.preparationTask() : phaseSessionPrompt(this.phasePromptValues(leaf?.fileName ?? "", this.sessionFolder, leafId));
+    const prompt = this.record.preparation?.phaseId === leafId ? this.preparationTask() : phaseSessionPrompt(this.phasePromptValues(leaf?.fileName ?? "", this.placeOf(leafId).folder, leafId));
     if (this.stopping) return "stopped";
     this.emit({ kind: "phase", at: this.now(), phaseId: leafId, title: leaf?.title ?? leafId, event: "started" });
     await this.launchSession(leafId, "phase", prompt);
@@ -9540,7 +9791,7 @@ export class Engine {
     this.fixSkipRequest(key);
     const leaf = this.plan?.phases.find(phase => phase.id === key) ?? judgedPhase(this.record.plan ?? [], key);
     const fileName = (leaf && "fileName" in leaf ? leaf.fileName : undefined) ?? this.fileOf(key) ?? "";
-    const values = this.phasePromptValues(fileName, this.sessionFolder, key);
+    const values = this.phasePromptValues(fileName, this.placeOf(key).folder, key);
     // The prerequisite-preparation phase gets its own task on both initial launch and resume.
     const preparing = this.preparingTurn(key);
     if (preparing) await this.restartPreparationTurn();
@@ -9740,7 +9991,7 @@ export class Engine {
       const cwd = this.workingDirectoryOf(session);
       const implementationId = this.judgedId(key);
       const prompt = preparationImplementationPrompt({ phaseId: implementationId, checkpoint: state.verifiedCheckpoint!.id, phasePrompt: phaseSessionPrompt(this.phasePromptValues(this.fileOf(implementationId) ?? "", cwd, implementationId)) });
-      const args = session.agentId === "codex" ? [] : resumeArguments(session.sessionId, session.initModel ?? session.model, session.effort, this.addDirs(cwd));
+      const args = session.agentId === "codex" ? [] : resumeArguments(session.sessionId, session.initModel ?? session.model, session.effort, this.addDirs(cwd, key));
       this.checking = false;
       await this.runProcess(key, session, args, prompt, "resume", cwd, undefined, () => {
         // runProcess's billing/provider read precedes this final dispatch hook.
@@ -9836,6 +10087,12 @@ export class Engine {
       if (choice.agentId !== "cursor") delete session.cursor;
       writeSessionRecord(this.options.stateDirectory, session);
     }
+    const folder = this.placeOf(phaseKey).folder;
+    if (session && session.runs.length === 0 && this.inParallel && session.workingDirectory !== folder) {
+      // Where a phase works can change until its first dispatch, and its unused record goes with it (Kiln Parallel Phases, "Where a phase works").
+      session.workingDirectory = folder;
+      writeSessionRecord(this.options.stateDirectory, session);
+    }
     if (!session || session.runs.length > 0) {
       session = {
         schemaVersion: SCHEMA_VERSION,
@@ -9850,7 +10107,7 @@ export class Engine {
         model,
         modelDisplayName: choice.modelName,
         ...(effort === undefined ? {} : { effort }),
-        workingDirectory: this.sessionFolder,
+        workingDirectory: folder,
         runs: [],
         sleeps: [],
         steps: [],
@@ -9887,7 +10144,7 @@ export class Engine {
     // A pull request session's block is saved before its process starts, as the block it was given (AC-LEFT-01).
     if (options.deliveryBlock !== undefined) { session.deliveryBlock = { block: options.deliveryBlock, run: session.runs.length }; writeSessionRecord(this.options.stateDirectory, session); }
     const cwd = this.workingDirectoryOf(session);
-    await this.runProcess(phaseKey, session, launchArguments(session.sessionId, session.model, session.effort, this.addDirs(cwd)), prompt, "launch", cwd, undefined, options.started);
+    await this.runProcess(phaseKey, session, launchArguments(session.sessionId, session.model, session.effort, this.addDirs(cwd, phaseKey)), prompt, "launch", cwd, undefined, options.started);
   }
 
   /** An activity whose model choice binds when it starts: anything but a merge or a push after delivery. */
@@ -9998,6 +10255,7 @@ export class Engine {
     this.changed();
     // A new session runs the launch checks for the agent its current choice names (AC-AGENTS-04).
     const waiting = facts.wait;
+    if (activityKeyKind(key) === "phase" && !await this.readyPlace(key)) { this.current = undefined; this.checking = false; this.changed(); return; }
     if (!await this.launchReadiness(key, { endsWait: request?.cause === "limit_resume" })) {
       if (waiting && facts.stop) { delete facts.wait; this.unwatchWait(); this.save(); }
       this.checking = false;
@@ -10091,7 +10349,10 @@ export class Engine {
       catch (error) { this.checking = false; this.record.liveControl.takeover.reason = (error as Error).message; this.save(); return; }
     } else await this.stopLiveProcess(session);
     if (this.stopping) return;
-    const reconciled: PlanRead = isAfterDeliveryKey(phaseKey) || activityKeyKind(phaseKey) === "requirements" ? { ok: true } as PlanRead : await this.readPlan();
+    const place = this.placeOf(phaseKey);
+    // A parallel phase resumes on its own workspace and branch, whatever the plan on the feature branch has come to say; one in the PRD's worktree reads its files there.
+    const reconciled: PlanRead = isAfterDeliveryKey(phaseKey) || activityKeyKind(phaseKey) === "requirements" || place.own ? { ok: true } as PlanRead : await this.readPlan({ workingFiles: activityKeyKind(phaseKey) === "phase" });
+    if (place.own && !await this.readyPlace(phaseKey)) { this.checking = false; this.current = undefined; this.changed(); return; }
     if (!reconciled.ok) {
       this.checking = false;
       if (!this.record.phases[phaseKey]?.stop && !this.record.phases[phaseKey]?.wait) this.recordStop(phaseKey, phaseKey === PR_PHASE_KEY ? "pull_request_check" : "done_check", [planCheck(reconciled)]);
@@ -10130,18 +10391,19 @@ export class Engine {
     const recorded = run.interruptedBy !== undefined && run.interruptedAt !== undefined;
     const time = endedOnItsOwn ? (run.endedAt ?? run.startedAt) : recorded ? run.interruptedAt! : (runLastOutputAt(this.options.stateDirectory, session, runIndex) ?? run.startedAt);
     const cwd = this.workingDirectoryOf(session);
-    const multi = cwd !== this.worktreePath;
+    const multi = cwd !== place.prdWorktree;
     const label = facts.stop?.limit?.label ?? refusal?.label;
     const auditTask = this.auditRecoveryTask(phaseKey, cwd);
     // Every resume of a pull request session carries the block Kiln would give now, saved on the session before its process starts (AC-LEFT-01).
     const block = phaseKey === PR_PHASE_KEY ? this.deliveryBlockNow() : undefined;
     const prompt = resumePrompt({
-      deliveryAuthority: this.deliveryAuthority(),
+      deliveryAuthority: this.deliveryAuthority(phaseKey),
+      ...this.parallelResume(phaseKey),
       agentId: session.agentId ?? "claude_code",
       ...(refusal !== undefined && endedOnItsOwn ? { usageLimit: label === UNKNOWN_LIMIT_LABEL || label === undefined ? "" : limitSentence(label) } : {}),
       ...(endedOnItsOwn ? { endedOnItsOwn: true } : recorded ? { cause: run.interruptedBy! } : {}),
       time: time.replace(/\.\d+Z$/, "Z"),
-      ...(activityKeyKind(phaseKey) === "requirements" ? { requirementsStage: true } : phaseKey === MERGE_KEY ? { mergeTask: { pullRequests: this.mergePullRequests(this.record.afterDelivery?.merge?.pullRequests) } } : isPlanPushKey(phaseKey) ? { planPushTask: { checkout: cwd, baseBranch: this.planPushBase } } : auditTask ? { auditTask } : this.preflightActivity(phaseKey) ? { preflightTask: { prdFile: this.pathFrom(cwd, this.prdFile()), skillPath: this.preflightActivity(phaseKey)!.skill?.path ?? PREFLIGHT_SKILL } } : phaseKey === PR_PHASE_KEY ? {} : { phaseDoc: this.pathFrom(cwd, `${this.paths.prdDirectoryFromRoot}/${this.fileOf(phaseKey) ?? ""}`) }),
+      ...(activityKeyKind(phaseKey) === "requirements" ? { requirementsStage: true } : phaseKey === MERGE_KEY ? { mergeTask: { pullRequests: this.mergePullRequests(this.record.afterDelivery?.merge?.pullRequests) } } : isPlanPushKey(phaseKey) ? { planPushTask: { checkout: cwd, baseBranch: this.planPushBase } } : auditTask ? { auditTask } : this.preflightActivity(phaseKey) ? { preflightTask: { prdFile: this.pathFrom(cwd, this.prdFile()), skillPath: this.preflightActivity(phaseKey)!.skill?.path ?? PREFLIGHT_SKILL } } : phaseKey === PR_PHASE_KEY ? {} : { phaseDoc: this.pathFrom(cwd, `${this.paths.prdDirectoryFromRoot}/${this.fileOf(phaseKey) ?? ""}`, place.prdWorktree) }),
       multiRepository: phaseKey === PR_PHASE_KEY ? this.pullRequestRepositories().length > 1 : multi,
       ...(request?.note === undefined ? {} : { note: request.note }),
       ...(block === undefined ? {} : { deliveryBlock: block }),
@@ -10170,7 +10432,7 @@ export class Engine {
         }
       : undefined;
     // A resumed run gets the flags for the workspace as it now stands.
-    const args = session.agentId === "codex" ? [] : resumeArguments(session.sessionId, session.initModel ?? session.model, session.effort, this.addDirs(cwd));
+    const args = session.agentId === "codex" ? [] : resumeArguments(session.sessionId, session.initModel ?? session.model, session.effort, this.addDirs(cwd, phaseKey));
     const preparing = this.preparingTurn(phaseKey);
     if (preparing) await this.restartPreparationTurn();
     const actualPrompt = preparing ? this.preparationTask(request?.note) : prompt;
@@ -10192,6 +10454,15 @@ export class Engine {
     const returned = await raceTimeout(claude.refreshAccount(), RESUME_READING_MS);
     const reading = claude.account;
     return returned && reading !== undefined ? readingAccount(reading) : undefined;
+  }
+
+  /** A phase's first dispatch fixes where it works for the life of the record: from here, in its own workspace, it is a parallel phase (Kiln Parallel Phases, "Where a phase works"). The caller saves. */
+  private markDispatched(phaseKey: string): boolean {
+    const facts = this.record.phases[phaseKey];
+    if (facts?.worksIn !== "own_workspace" || !facts.parallel || facts.parallel.startedAt !== undefined) return false;
+    facts.parallel.startedAt = this.now().toISOString();
+    facts.parallel.executionId = this.record.executionId!;
+    return true;
   }
 
   /** Set while a process run that cleared its phase's stop has not yet returned, so a takeover reconciliation doesn't record the stop again (run restart AC-CARRY-06). */
@@ -10254,7 +10525,7 @@ export class Engine {
     if (this.record.liveControl && this.returningTakeover && await this.takeoverBecameComplete(phaseKey)) return;
     // Both additions go at the end of every launch and resume prompt, after the billing check (run restart "Catching a Branch Up").
     // Awaited only when there is something to add, so an ordinary launch reaches dispatch without yielding.
-    const additions = this.hasPromptAdditions() ? await this.promptAdditions(session.sessionId) : (this.pendingTell = undefined, "");
+    const additions = this.hasPromptAdditions(phaseKey) ? await this.promptAdditions(session.sessionId, phaseKey) : (this.pendingTell = undefined, "");
     if (additions) prompt = `${prompt}\n\n${additions}`;
     if (session.agentId !== "codex" && this.billingLaunch && !this.billing.stillPermitted(this.billingLaunch, this.sessionBillingTarget(session, cause))) {
       this.holdBilling(phaseKey, session, cause, this.billingLaunch, `The billing route changed. ${this.billingRemedy(this.billingLaunch, "before resuming")}`);
@@ -10342,7 +10613,9 @@ export class Engine {
     const current: CurrentPhase = { phaseKey, session, commits: [], processRunning: true };
     this.current = current;
     this.interruptedKey = undefined;
-    if (started && session.agentId !== "codex") this.save();
+    // Codex admits its billing after this point, so its dispatch is marked as its process starts.
+    const placed = session.agentId !== "codex" && this.markDispatched(phaseKey);
+    if (placed || started && session.agentId !== "codex") this.save();
     this.updateKeepAwake();
     this.changed();
     // A missing folder given with --add-dir is silently dropped, so the workspace folder is made first; it is outside every checkout.
@@ -10356,7 +10629,7 @@ export class Engine {
     } else if (session.agentId === "cursor") {
       const billing = this.billingLaunch!;
       const target = this.sessionBillingTarget(session, cause);
-      const paths = cursorSkills([cwd, ...this.sessionRepositories.map(r => expandHome(r.worktreePath))], launchEnv);
+      const paths = cursorSkills([cwd, ...this.placeOf(phaseKey).given.map(r => expandHome(r.worktreePath))], launchEnv);
       session.cursor!.skills = [...paths].flatMap(([name, sources]) => sources.size === 1 ? [{ name, path: [...sources][0]! }] : []);
       prompt = requiredBackgroundWorkPrompt(prompt);
       if (cause === "launch" && ["phase", "delivery_audit", "test_audit"].includes(session.kind)) {
@@ -10383,7 +10656,7 @@ export class Engine {
       if (cursorLive) prompt = cursorLivePrompt(prompt);
       // Cursor saves its prompt with whitespace normalized; Kiln sends that form, so the saved row matches it exactly.
       prompt = cursorPromptText(prompt);
-      await runCursorSession({ executable: this.options.tools.cursor!, cwd, additionalRoots: this.addDirs(cwd), env: launchEnv, prompt, stateDirectory: this.stateDirectory, session, cause, ...(note ? { note } : {}), billing, ...(cursorLive ? { live: cursorLive } : {}),
+      await runCursorSession({ executable: this.options.tools.cursor!, cwd, additionalRoots: this.addDirs(cwd, phaseKey), env: launchEnv, prompt, stateDirectory: this.stateDirectory, session, cause, ...(note ? { note } : {}), billing, ...(cursorLive ? { live: cursorLive } : {}),
         control: { operationId: dispatchedControl!.id, attemptId: dispatchedControl!.attempt_id!, promptDigest: createHash("sha256").update(prompt).digest("hex") },
         checkSpending: () => { if (!this.billing.stillPermitted(billing, target)) throw new Error(`The Cursor billing route changed. ${this.billingRemedy(billing, "before resuming")}`); },
         onSubmitted: () => { this.record.billing!.lastLaunch = { ...this.record.billing!.lastLaunch, cursor: structuredClone(billing) }; this.save(); },
@@ -10463,6 +10736,7 @@ export class Engine {
         for (const listener of this.partialListeners) listener(session.sessionId, partial);
       },
       askedToSkip: this.record.phases[phaseKey]?.steps?.askedToSkip ?? [],
+      mergesBack: this.placeOf(phaseKey).own,
       onRecordChange: () => { this.observeControlDispatch(session); this.markTold(session); this.noteStart(phaseKey, session); this.noteRanAnyway(phaseKey, session); this.changed(); },
     });
     } catch (error) {
@@ -10536,15 +10810,16 @@ export class Engine {
     this.emit({ kind: "message", text: `Billing hold: ${reason} Open Kiln's browser address above to review billing and continue.` });
   }
 
-  private codexLaunchOptions(cwd: string) {
-    const candidates = [cwd, ...this.addDirs(cwd)];
+  private codexLaunchOptions(cwd: string, key: string | undefined) {
+    const place = this.placeOf(key);
+    const candidates = [cwd, ...this.addDirs(cwd, key)];
     // Codex removes nested grants from its effective profile. Request the same minimal
     // roots: the workspace and only assigned worktrees outside it, never their checkouts.
     const writableRoots = candidates.filter((path, index) => !candidates.some((other, otherIndex) => index !== otherIndex && isWithin(comparable(realPathOfNearestAncestor(path)), comparable(realPathOfNearestAncestor(other)))));
     return {
       executable: this.options.tools.codex!, cwd, writableRoots,
       // A push session's one assigned checkout is the main checkout, on the base branch it pushes (Kiln After Delivery, "Gates").
-      repositories: openPlanPush(this.record) ? [{ path: expandHome(this.record.repository.mainCheckoutPath), branch: this.planPushBase }] : this.sessionRepositories.map(entry => ({ path: expandHome(entry.worktreePath), branch: this.record.settings.featureBranch })),
+      repositories: openPlanPush(this.record) ? [{ path: expandHome(this.record.repository.mainCheckoutPath), branch: this.planPushBase }] : place.given.map(entry => ({ path: expandHome(entry.worktreePath), branch: place.branch })),
       env: this.sessionEnv(), signal: this.abort.signal,
     };
   }
@@ -10572,7 +10847,7 @@ export class Engine {
   private async runCodexProcess(current: CurrentPhase, session: SessionRecord, prompt: string, cause: SessionRun["cause"], cwd: string, note?: string, started?: () => boolean): Promise<void> {
     const files = sessionFiles(this.options.stateDirectory, session);
     const previous = readJsonLines<OutputLine>(files.output);
-    const reader = new CodexOutputReader(session, previous.length, previous, this.record.phases[current.phaseKey]?.steps?.askedToSkip ?? []);
+    const reader = new CodexOutputReader(session, previous.length, previous, this.record.phases[current.phaseKey]?.steps?.askedToSkip ?? [], this.placeOf(current.phaseKey).own);
     const save = (lines: OutputLine[]) => {
       if (!lines.length) return;
       for (const line of lines) appendJsonLine(files.output, line);
@@ -10585,12 +10860,13 @@ export class Engine {
     const priorRunCount = session.runs.length;
     try {
       await runCodexSession({
-        ...this.codexLaunchOptions(cwd), ...(this.controlDispatch ? { control: { operationId: this.controlDispatch.id, attemptId: this.controlDispatch.attempt_id!, promptDigest: createHash("sha256").update(prompt).digest("hex") } } : {}), record: session, stateDirectory: this.options.stateDirectory, prompt, cause, ...(note ? { note } : {}),
+        ...this.codexLaunchOptions(cwd, current.phaseKey), ...(this.controlDispatch ? { control: { operationId: this.controlDispatch.id, attemptId: this.controlDispatch.attempt_id!, promptDigest: createHash("sha256").update(prompt).digest("hex") } } : {}), record: session, stateDirectory: this.options.stateDirectory, prompt, cause, ...(note ? { note } : {}),
         ...this.automaticAttempt(current.phaseKey, session, cause),
         beforeStart: async () => {
           await this.recheckPreparationAdmission(current.phaseKey, session);
           if (this.stopping || started?.() === false) throw new CodexLaunchCancelled("Codex launch authorization was withdrawn.");
-          if (started) this.save();
+          const placed = this.markDispatched(current.phaseKey);
+          if (placed || started) this.save();
         },
         admitBilling: (summary, env, accountReadFailed) => {
           const checked = this.billing.admitObserved({ summary, identity: codexCredential(summary, env), launchEnv: env, canContinueSubscription: true, ...(accountReadFailed ? { readinessError: "Could not read Codex account. Check codex login in a terminal." } : {}) }, cwd, cause !== "launch");
@@ -10700,10 +10976,12 @@ export class Engine {
   /** A phase's commits in each set-up repository, from its start commit there, leaving out repositories with none. */
   private async phaseCommits(phaseKey: string): Promise<RepositoryCommits[]> {
     const facts = this.record.phases[phaseKey];
-    const reads = this.setUpRepositories.map(async (entry) => {
+    const place = this.placeOf(phaseKey);
+    const reads = place.repositories.map(async (entry) => {
       const start = facts?.repositories[entry.name]?.startCommit;
       if (start === undefined) return { name: entry.name, commits: [] };
-      const commits = await firstParentCommits(this.git, expandHome(entry.worktreePath), start, `refs/heads/${this.record.settings.featureBranch}`);
+      // The base's commits, which reach a parallel phase's branch as it lands, are no work of its own.
+      const commits = await firstParentCommits(this.git, expandHome(place.own ? entry.mainCheckoutPath : entry.worktreePath), start, `refs/heads/${place.branch}`, place.own ? `refs/remotes/origin/${entry.baseBranch}` : undefined);
       return { name: entry.name, commits };
     });
     return (await Promise.all(reads)).filter((read) => read.commits.length > 0);
@@ -10750,9 +11028,12 @@ export class Engine {
   /** Records each set-up repository's start commit for the phase, once: its feature branch's tip, or its base commit when added during the phase. */
   private async recordStartCommits(phaseKey: string): Promise<void> {
     const facts = this.record.phases[phaseKey]!;
+    // A phase in its own workspace had each recorded as its worktree was made.
+    if (this.placeOf(phaseKey).own) return;
     let changed = false;
     for (const entry of this.setUpRepositories) {
-      if (facts.repositories[entry.name] !== undefined) continue;
+      // One kept from a workspace that couldn't be removed says where that branch started, not this phase.
+      if (facts.repositories[entry.name] !== undefined && facts.repositories[entry.name]!.worktreePath === undefined) continue;
       const tip = await localBranchCommit(this.git, expandHome(entry.worktreePath), this.record.settings.featureBranch);
       if (tip !== undefined) {
         facts.repositories[entry.name] = { startCommit: tip };
@@ -10906,6 +11187,12 @@ export class Engine {
     const requirementsStop = this.record.phases[phaseKey]?.stop?.kind;
     if (activityKeyKind(phaseKey) === "requirements" && !this.record.billing?.hold && (requirementsStop === "done_check" || requirementsStop === "not_resumable")) return (await this.judgeRequirements(phaseKey, true)).kind === "done" ? "done" : "still_stopped";
     if (isPreflightKey(phaseKey)) { const preflight = await this.recheckPreflight(phaseKey); if (preflight) return preflight; }
+    if (phaseKey === RUN_KEY) return this.recheckRunStop();
+    if (await this.leftTheSchedule(phaseKey)) {
+      if (this.record.billing?.hold?.phaseKey === phaseKey) delete this.record.billing.hold;
+      delete this.record.phases[phaseKey]?.worksIn;
+      return this.clearStop(phaseKey);
+    }
     // A phase cancelled since it stopped is out of the plan: its stop clears, the record of its work stays, and the run moves to the next eligible leaf (Kiln Home Next Step AC-READ-01).
     if (activityKeyKind(phaseKey) === "phase" && this.cancelledInPlan(phaseKey)) {
       if (this.record.billing?.hold?.phaseKey === phaseKey) delete this.record.billing.hold;
@@ -10993,7 +11280,7 @@ export class Engine {
       }
       // Check again resolves the stopped activity's choice again (AC-PICK-06), on the agent it now names.
       this.syncNeededAgents();
-      await this.readers[this.agentOf(phaseKey)].refresh([this.sessionFolder, ...this.sessionRepositories.map((entry) => expandHome(entry.worktreePath))]);
+      await this.readers[this.agentOf(phaseKey)].refresh(this.agentFolders(phaseKey));
       if (this.stopping) return "still_stopped";
       const issue = this.selectionIssue(phaseKey);
       const probe = !issue && stop.checks.some(check => check.name === "Codex launch settings") ? await this.probeCodexLaunch(phaseKey) : undefined;
@@ -11031,6 +11318,16 @@ export class Engine {
           const planStop = this.record.phases[phaseKey]!.stop!;
           const asked = [...(planStop.locate ?? []).filter(question => question.phaseFile === undefined), ...added.locate];
           if (asked.length) planStop.locate = asked; else delete planStop.locate;
+          this.updateStop(phaseKey, checks, false);
+          return "still_stopped";
+        }
+        const ready = await this.setUpPlace(phaseKey, this.planOrigin);
+        if (this.stopping) return "still_stopped";
+        // The run's own stop now stands ahead of this one, which nothing has rechecked.
+        if (ready === "run_stopped") { this.unfinishedRecheck(phaseKey); return "still_stopped"; }
+        if (ready !== "ready") {
+          const checks = [workspaceCheck(ready.facts), ...await this.completionRows(phaseKey)];
+          await this.markChecks(phaseKey, checks);
           this.updateStop(phaseKey, checks, false);
           return "still_stopped";
         }
@@ -11104,10 +11401,17 @@ export class Engine {
     return "done";
   }
 
+  /** In a parallel run, a phase stopped before its first session that the plan, read again, no longer has as an open leaf: there is nothing left to start (Kiln Parallel Phases, "Places"). */
+  private async leftTheSchedule(phaseKey: string): Promise<boolean> {
+    if (!this.readsPlanAtCommit || activityKeyKind(phaseKey) !== "phase" || this.activityRan(phaseKey) || this.record.phases[phaseKey]?.doneAt || this.record.phases[phaseKey]?.stop?.kind === "plan") return false;
+    const read = await this.readPlan();
+    return read.ok && !leavesOf(read.plan).some(phase => phase.id === phaseKey && !phase.closed);
+  }
+
   /** A stop whose check now passes: cleared, and a facts entry the stop itself created removed. */
   /** Whether the plan as read now marks the phase cancelled (AC-READ-01); an unreadable plan decides nothing. */
   private cancelledInPlan(phaseId: string): boolean {
-    const read = readPlanAt(this.worktreePath, this.paths.prdDirectoryFromRoot);
+    const read = this.planAsRead();
     return read.ok && structureOf(read.plan).some(phase => phase.id === phaseId && phase.cancelled);
   }
 
@@ -11142,11 +11446,17 @@ export class Engine {
     return true;
   }
 
+  /** Removes facts that hold nothing worth keeping: no session, no completion, and neither a workspace nor where the phase was decided to work. */
+  private dropEmptyFacts(key: string): void {
+    const facts = this.record.phases[key];
+    if (facts && !facts.sessionIds.length && !facts.doneAt && !facts.stop && !facts.parallel && !facts.worksIn) delete this.record.phases[key];
+  }
+
   private clearStop(phaseKey: string): "cleared" {
     const facts = this.record.phases[phaseKey]!;
     delete facts.stop;
     // A requirements stage keeps its facts with its stage record, which the driver relaunches (Kiln Requirements Stages AC-MODEL-06).
-    if (facts.sessionIds.length === 0 && !facts.doneAt && !this.auditActivity(phaseKey) && !isPreflightKey(phaseKey) && activityKeyKind(phaseKey) !== "requirements") delete this.record.phases[phaseKey];
+    if (facts.sessionIds.length === 0 && !facts.doneAt && !this.auditActivity(phaseKey) && !isPreflightKey(phaseKey) && activityKeyKind(phaseKey) !== "requirements") this.dropEmptyFacts(phaseKey);
     this.save();
     return "cleared";
   }
@@ -11190,7 +11500,7 @@ export class Engine {
   private async probeCodexLaunch(key: string): Promise<CheckResult | undefined> {
     if (!openPlanPush(this.record)) mkdirSync(this.workspaceFolder, { recursive: true });
     let prepared: Awaited<ReturnType<typeof prepareCodexLaunch>>;
-    try { prepared = await prepareCodexLaunch({ ...this.codexLaunchOptions(this.sessionFolder), choice: this.launchChoice(key) }); }
+    try { prepared = await prepareCodexLaunch({ ...this.codexLaunchOptions(this.placeOf(key).folder, key), choice: this.launchChoice(key) }); }
     catch (error) { return { name: "Agent selection and readiness", passed: false, facts: [(error as Error).message] }; }
     // A probe that could not finish (Codex did not start, a deadline, an abort) is a check that could not finish.
     try {
@@ -11259,7 +11569,7 @@ export class Engine {
         const files = sessionFiles(this.options.stateDirectory, session);
         try {
           const key = sessionStorageKey(session);
-          await recoverCodexOutput({ rpc, session, path: response.thread.path, previous: readJsonLines<OutputLine>(files.output), signal, askedToSkip: this.record.phases[key]?.steps?.askedToSkip ?? [], save: lines => {
+          await recoverCodexOutput({ rpc, session, path: response.thread.path, previous: readJsonLines<OutputLine>(files.output), signal, askedToSkip: this.record.phases[key]?.steps?.askedToSkip ?? [], mergesBack: this.placeOf(key).own, save: lines => {
             for (const line of lines) appendJsonLine(files.output, line);
             if (lines.length) for (const listener of this.outputListeners) listener(session.sessionId, lines);
           } });
@@ -11293,10 +11603,12 @@ export class Engine {
     // A wake during the check restarts its origin retry, so the sleep watch runs through it.
     this.watchSleep();
     try {
-      const beforePlan = await this.readPlan();
+      const place = this.placeOf(phaseKey);
+      const workingFiles = { workingFiles: !place.own };
+      const beforePlan = await this.readPlan(workingFiles);
       await this.refreshCodexConversations(phaseKey);
       const beforeBaseline = this.record.planReconciliation?.baselineId;
-      const outcome = await runDoneCheck({
+      const outcome = place.own ? await this.parallelDoneCheck(phaseKey, place, beforePlan) : await runDoneCheck({
         git: this.git,
         prdWorktreePath: this.worktreePath,
         repositories: this.setUpRepositories.map((entry) => this.checkedRepository(entry)),
@@ -11313,8 +11625,8 @@ export class Engine {
         const delivery = phaseDeliveryCheck(this.deliveryContext(phaseKey), outcome.judgedLeafId);
         outcome.checks.push(delivery, ...this.activationChecks().filter(check => !check.passed)); outcome.passed = outcome.passed && outcome.checks.every(check => check.passed); this.save(); this.announceDelivery();
       }
-      if (!this.stopping) {
-        const reconciled = await this.readPlan();
+      if (!this.stopping && !place.own) {
+        const reconciled = await this.readPlan(workingFiles);
         if (!reconciled.ok) { outcome.passed = false; outcome.checks.push(planCheck(reconciled)); }
         else if (!beforePlan.ok || beforeBaseline !== this.record.planReconciliation?.baselineId) {
           outcome.passed = false;
@@ -11330,6 +11642,29 @@ export class Engine {
     } finally {
       this.activeCheck = undefined;
     }
+  }
+
+  /**
+   * A parallel phase's done check (Kiln Parallel Phases AC-MERGE-01), on its own worktrees and
+   * branch: the one plan read of its own turn supplies the plan and origin's tip in the PRD's
+   * repository, so another phase landing meanwhile can't make it fail.
+   */
+  private parallelDoneCheck(phaseKey: string, place: ActivityPlace, plan: PlanRead): Promise<DoneCheckOutcome> {
+    const facts = this.record.phases[phaseKey]!;
+    return runParallelDoneCheck({
+      git: this.git, plan, launchedLeafId: phaseKey,
+      orderSource: () => this.orderSource(),
+      closedOnOrigin: async () => {
+        const read = this.planCommit;
+        return read?.origin === read?.revision || await this.closedOnOrigin(phaseKey) === true ? read?.origin : undefined;
+      },
+      repositories: place.repositories.map(entry => ({ ...this.checkedRepository(entry), startCommit: facts.repositories[entry.name]!.startCommit })),
+      notInWorkspace: this.setUpRepositories.filter(entry => !place.repositories.some(one => one.name === entry.name)).map(entry => this.labelOf(entry.name)),
+      phaseBranch: place.branch, featureBranch: this.record.settings.featureBranch,
+      knownOrigins: plan.ok ? this.planOrigin : {},
+      lastWakeAt: () => this.lastWakeAt,
+      ...(this.options.originRetryMs === undefined ? {} : { originRetryMs: this.options.originRetryMs }),
+    });
   }
 
   /**
@@ -11436,24 +11771,29 @@ export class Engine {
     const shas = outcome.pushedShas ?? {};
     const repositories = structuredClone(facts.repositories);
     const pushes: { name: string; sha: string }[] = [];
-    for (const entry of this.setUpRepositories) {
+    const place = this.placeOf(phaseKey);
+    for (const entry of place.repositories) {
       if (waivedWork.has(entry.name)) {
-        const head = await localBranchCommit(this.git, expandHome(entry.worktreePath), this.record.settings.featureBranch);
+        const head = await localBranchCommit(this.git, expandHome(place.own ? entry.mainCheckoutPath : entry.worktreePath), place.branch);
+        // A parallel phase's branch can be gone, which is what its waiver is for (Kiln Parallel Phases AC-MERGE-03).
+        if (!head && place.own) continue;
         if (!head) throw new CompletionCheckUnavailable(`Cannot read ${this.labelOf(entry.name)}'s feature head to record its waived work.`);
         const repository = (repositories[entry.name] ??= { startCommit: head });
         delete repository.pushedSha; repository.waivedHead = head;
         continue;
       }
       const sha = shas[entry.name];
-      if (sha === undefined) continue;
+      // A parallel phase marked complete records no pushed commit, so nothing claims its work is in the feature branch.
+      if (sha === undefined || place.own && waiver) continue;
       const repository = (repositories[entry.name] ??= { startCommit: sha });
       repository.pushedSha = sha;
-      const count = await firstParentCount(this.git, expandHome(entry.worktreePath), repository.startCommit, sha);
+      const count = place.own ? await this.mergedBackCount(phaseKey, entry, repository.startCommit, sha) : await firstParentCount(this.git, expandHome(entry.worktreePath), repository.startCommit, sha);
       if (count !== undefined) repository.commitCount = count;
       if (repository.startCommit !== sha) pushes.push({ name: entry.name, sha });
     }
     if (this.stopping) throw new CompletionCheckUnavailable("Completion acceptance was interrupted.");
     await finalTakeoverCheck();
+    const acceptedDocuments = place.own && waiver ? this.waivedAssessment(phaseKey, outcome) : undefined;
     // A refused or failed save leaves no completion in memory that the saved record lacks.
     const before = structuredClone(this.record);
     facts.repositories = repositories;
@@ -11462,9 +11802,10 @@ export class Engine {
     if (this.commands?.active) facts.completedByOperation = this.commands.active.id;
     clearManualStop();
     waivedFacts();
+    if (acceptedDocuments) { const state = ledger(this.record); state.accepted = [...(state.accepted ?? []).filter(one => one.phaseId !== acceptedDocuments.phaseId), acceptedDocuments]; }
     try { this.save(); } catch (error) { Object.assign(this.record, before); throw error; }
     // Waived work was not pushed, so the done line names no pushed commit for it.
-    const prdSha = waivedWork.has(this.paths.repositoryName) ? undefined : shas[this.paths.repositoryName];
+    const prdSha = waivedWork.has(this.paths.repositoryName) || place.own && waiver ? undefined : shas[this.paths.repositoryName];
     // The done line lists the code repositories in list order, then the PRD's repository.
     const ordered = [...pushes.filter((push) => push.name !== this.paths.repositoryName), ...pushes.filter((push) => push.name === this.paths.repositoryName)];
     this.emit({
@@ -11476,6 +11817,30 @@ export class Engine {
       ...(prdSha ? { pushedSha: prdSha } : {}),
       ...(this.setUpRepositories.length > 1 ? { pushes: ordered } : {}),
     });
+  }
+
+  /** A parallel phase's commits: those its branch tip holds that neither its starting commit nor another phase's recorded tip does. */
+  private async mergedBackCount(phaseKey: string, entry: RepositoryEntry, start: string, tip: string): Promise<number | undefined> {
+    const others = Object.entries(this.record.phases).flatMap(([key, facts]) => key !== phaseKey && facts.repositories[entry.name]?.pushedSha ? [`^${facts.repositories[entry.name]!.pushedSha}`] : []);
+    const result = await runGit(this.git, expandHome(entry.mainCheckoutPath), ["rev-list", "--count", tip, `^${start}`, ...others, "--"]);
+    return result.exitCode === 0 ? Number.parseInt(result.stdout.trim(), 10) : undefined;
+  }
+
+  /**
+   * The documents a parallel phase's waived development assessment was judged by, its own
+   * worktree's, kept as the ones it is bound to once done: later checks read the plan on the
+   * feature branch, where its unmerged documents may never arrive, and must ask for the same
+   * assessment the waiver covers (Kiln Parallel Phases, "Development delivery").
+   */
+  private waivedAssessment(phaseKey: string, outcome: DoneCheckOutcome): { phaseId: string; documentsDigest: string; phaseDocumentDigest: string } | undefined {
+    const phaseId = outcome.judgedLeafId;
+    if (!deliveryEnabled(this.record) || !outcome.checks.some(check => check.name === DELIVERY_CHECK && check.items?.some(item => item.waiver && item.against.startsWith("documents:")))) return undefined;
+    const recorded = this.recordedDocuments();
+    if (!recorded) return undefined;
+    try {
+      const own = ownerDocuments(this.deliveryContext(phaseKey), { kind: "phase", phaseId }).documentsDigest;
+      return { phaseId, documentsDigest: own, phaseDocumentDigest: phaseDocumentDigest({ prdWorktree: this.worktreePath, prdDirectory: this.paths.prdDirectoryFromRoot, documents: recorded }, phaseId) };
+    } catch (error) { if (error instanceof DeliveryRefusal) return undefined; throw error; }
   }
 
   /** Auxiliary evidence never changes completion or launches a session. */
@@ -11670,20 +12035,21 @@ export class Engine {
    */
   private orderSource(): PlannedPhase[] {
     const cancelled = new Set<string>();
+    const directory = join(this.worktreePath, ...this.paths.prdDirectoryFromRoot.split("/"));
+    const atCommit = this.readsPlanAtCommit ? this.phaseFilesAsRead() : undefined;
     try {
-      const directory = join(this.worktreePath, ...this.paths.prdDirectoryFromRoot.split("/"));
-      const files = readdirSync(directory).filter(isPhaseFileName).map(fileName => ({ fileName, markdown: readFileSync(join(directory, fileName), "utf8") }));
+      const files = atCommit ?? readdirSync(directory).filter(isPhaseFileName).map(fileName => ({ fileName, markdown: readFileSync(join(directory, fileName), "utf8") }));
       const read = readPhasePlan(files);
       if (read.phases.length) return read.phases;
       for (const phase of structureOf(read)) if (phase.cancelled) cancelled.add(phase.fileName);
     } catch { /* Unreadable: the recorded plan is the order source. */ }
-    const directory = join(this.worktreePath, ...this.paths.prdDirectoryFromRoot.split("/"));
-    return (this.record.plan ?? []).filter(phase => existsSync(join(directory, phase.file)) && !cancelled.has(phase.file)).map(phase => ({ id: phase.id, fileName: phase.file, title: phase.title, closed: phase.closed, repositories: phase.repositories, ...(phase.attended === undefined ? {} : { attended: phase.attended }), ...(phase.earlyMerge === undefined ? {} : { earlyMerge: phase.earlyMerge }), ...(phase.modelTier === undefined ? {} : { modelTier: phase.modelTier }), splitInto: phase.splitInto, citedCriteria: [], dependenciesText: undefined }));
+    const there = (file: string) => atCommit ? atCommit.some(one => one.fileName === file) : existsSync(join(directory, file));
+    return (this.record.plan ?? []).filter(phase => there(phase.file) && !cancelled.has(phase.file)).map(phase => ({ ...(phase.runsAlone?.reason === "merge_in" ? { mergePrerequisites: phase.runsAlone.phases } : {}), id: phase.id, fileName: phase.file, title: phase.title, closed: phase.closed, repositories: phase.repositories, ...(phase.attended === undefined ? {} : { attended: phase.attended }), ...(phase.earlyMerge === undefined ? {} : { earlyMerge: phase.earlyMerge }), ...(phase.modelTier === undefined ? {} : { modelTier: phase.modelTier }), splitInto: phase.splitInto, citedCriteria: [], dependenciesText: undefined }));
   }
 
   /** The leaves a Closed-line item is judged against: the plan as read, else the order source. */
   private isLeaf(phaseId: string): boolean {
-    const read = readPlanAt(this.worktreePath, this.paths.prdDirectoryFromRoot);
+    const read = this.planAsRead();
     const phases = read.ok ? read.plan.phases : this.orderSource();
     return phases.some(phase => phase.id === phaseId && phase.splitInto === undefined);
   }
@@ -11694,14 +12060,19 @@ export class Engine {
    */
   private async markChecks(activityKey: string, checks: CheckResult[]): Promise<boolean> {
     itemize(checks, activityKey);
-    await this.fillCheckedAgainst(checks);
+    await this.fillCheckedAgainst(checks, activityKey);
     applyWaivers(this.record.waivers ?? [], checks, { isLeaf: id => this.isLeaf(id) });
     return checks.every(check => check.passed);
   }
 
-  /** Fills what each itemized row was checked against: the repositories' feature heads and changes. */
-  private async fillCheckedAgainst(checks: CheckResult[]): Promise<void> {
+  /** Fills what each itemized row was checked against: the repositories' feature heads and changes, or for a parallel phase's own work its branch tips and worktrees. */
+  private async fillCheckedAgainst(checks: CheckResult[], activityKey: string): Promise<void> {
     if (!checks.some(check => check.items?.some(item => !item.against))) return;
+    const place = this.placeOf(activityKey);
+    if (place.own) {
+      const own = await readRepositoryFingerprints(this.git, place.repositories.map(entry => ({ name: entry.name, mainCheckoutPath: entry.mainCheckoutPath, worktreePath: expandHome(entry.worktreePath) })), place.branch);
+      fillAgainst(checks.map(check => ({ ...check, items: (check.items ?? []).filter(item => item.kind === "repository_work") })), own);
+    }
     const fingerprints = await readRepositoryFingerprints(this.git, this.setUpRepositories.map(entry => ({ name: entry.name, mainCheckoutPath: entry.mainCheckoutPath, worktreePath: expandHome(entry.worktreePath) })), this.record.settings.featureBranch);
     fillAgainst(checks, fingerprints);
   }
@@ -11734,21 +12105,61 @@ export class Engine {
   async refreshStoppedWork(phaseKey = this.stoppedPhase() ?? this.heldHistoryKey()): Promise<WorkRead | undefined> {
     if (phaseKey === undefined || activityKeyKind(phaseKey) !== "phase" || this.stopping) return undefined;
     const facts = this.record.phases[phaseKey];
+    const place = this.placeOf(phaseKey);
     let read: WorkRead;
     try {
-      read = await readPhaseWork(this.git, this.setUpRepositories.map(entry => ({ name: entry.name, label: this.labelOf(entry.name), worktreePath: expandHome(entry.worktreePath), baseBranch: entry.baseBranch, startCommit: facts?.repositories[entry.name]?.startCommit })), this.record.settings.featureBranch);
+      read = await readPhaseWork(this.git, place.repositories.map(entry => ({ name: entry.name, label: this.labelOf(entry.name), worktreePath: expandHome(entry.worktreePath), baseBranch: entry.baseBranch, startCommit: facts?.repositories[entry.name]?.startCommit })), place.branch);
     } catch (error) { read = { unknown: `Kiln couldn't read the phase's work: ${(error as Error).message}` }; }
     // The catch-up offer is read with Work, at Work's moments; a read that fails gives no offer and the page names it through Work (AC-CURRENT-01).
     let offer: CatchUpOffer | undefined;
     // Only a stopped phase gets the offer: a held phase, a wait and every other page get none.
     if (!("unknown" in read) && this.stoppedPhase() === phaseKey) {
-      try { offer = await this.readStoppedCatchUp(); }
+      try { offer = await this.readStoppedCatchUp(phaseKey); }
       catch (error) { read = { unknown: (error as Error).message }; }
     }
+    let workspace: typeof this.stoppedWorkspace;
+    if (place.own && facts?.parallel?.startedAt !== undefined) {
+      const gone = (await readWorkspaceState(this.git, facts, place.repositories)).branchGone;
+      workspace = { phaseKey, gone, ...(gone.length ? { closedOnOrigin: await this.closedOnOrigin(phaseKey) } : {}) };
+    }
+    this.stoppedWorkspace = workspace;
     this.stoppedCatchUp = { phaseKey, offer };
     this.stoppedWork = { phaseKey, read };
     this.changed();
     return read;
+  }
+
+  /** Whether the phase's document is closed in origin's feature tip as the last plan read found it; undefined when that can't be read. */
+  private async closedOnOrigin(phaseKey: string): Promise<boolean | undefined> {
+    if (!this.planCommit) return undefined;
+    const origin = this.planCommit.origin;
+    if (origin === undefined) return false;
+    try {
+      const read = planFromFiles(await readPhaseFiles(this.git, expandHome(this.prdEntry.mainCheckoutPath), this.paths.prdDirectoryFromRoot, origin), this.paths.prdDirectoryFromRoot);
+      return read.ok ? judgedPhase(read.plan.phases, phaseKey)?.closed : undefined;
+    } catch { return undefined; }
+  }
+
+  /** The workspace a stopped parallel phase keeps, for its Needs you page, with each repository whose branch of it is gone (Kiln Parallel Phases AC-MERGE-03). */
+  workspaceAtStop(phaseKey: string): { folder: string; branch: string; gone?: string[]; allGone?: true; closedOnOrigin?: boolean } | undefined {
+    const parallel = this.record.phases[phaseKey]?.parallel;
+    if (parallel?.startedAt === undefined || parallel.removedAt !== undefined) return undefined;
+    const read = this.stoppedWorkspace?.phaseKey === phaseKey ? this.stoppedWorkspace : undefined;
+    return { folder: displayPath(parallel.workspaceFolder), branch: parallel.branch,
+      ...(read?.gone.length ? { gone: read.gone.map(name => this.labelOf(name)), ...(read.gone.length === this.placeOf(phaseKey).repositories.length ? { allGone: true as const } : {}) } : {}),
+      ...(read?.closedOnOrigin === undefined ? {} : { closedOnOrigin: read.closedOnOrigin }) };
+  }
+
+  /** Why Kiln couldn't remove a finished phase's own workspace, for its row (Kiln Parallel Phases, "Removal"). */
+  workspaceRefusal(phaseKey: string): { folder: string; branch: string; reason: string } | undefined {
+    const parallel = this.record.phases[phaseKey]?.parallel;
+    return parallel?.removalRefused && { folder: displayPath(parallel.workspaceFolder), branch: parallel.branch, reason: refusalText({ labelOf: name => this.labelOf(name) }, parallel) };
+  }
+
+  /** What a resume prompt says of a phase in its own workspace; empty for every other activity. */
+  parallelResume(phaseKey: string): { parallel?: { branch: string; featureBranch: string } } {
+    const place = this.placeOf(phaseKey);
+    return place.own ? { parallel: { branch: place.branch, featureBranch: this.record.settings.featureBranch } } : {};
   }
 
   /** Init can create a transcript before the model responds. Only the response binds the stage's choice. */
@@ -11766,7 +12177,7 @@ export class Engine {
   /** A stopped phase eligible for restart recovery, or a requirements stage eligible for a retry or carry-on. */
   stoppedPhase(): string | undefined {
     const key = this.stoppedPhaseKey();
-    if (key === undefined || key === PR_PHASE_KEY || this.auditActivity(key) || isPreflightKey(key) || this.record.liveControl) return undefined;
+    if (key === undefined || key === PR_PHASE_KEY || key === RUN_KEY || this.auditActivity(key) || isPreflightKey(key) || this.record.liveControl) return undefined;
     const hold = this.record.billing?.hold?.phaseKey === key ? this.record.billing.hold : undefined;
     if (hold && hold.action !== "resume") return undefined;
     const kind = this.record.phases[key]?.stop?.kind;
@@ -11794,14 +12205,74 @@ export class Engine {
   }
 
   /**
-   * A plan that doesn't read when no session has run since the last read: a `plan` stop on the
-   * first leaf not closed in the recorded plan, or on the pull request when every leaf there is.
+   * A plan that doesn't read when no session has run since the last read: the run's own stop in a
+   * parallel run, else a `plan` stop on the first leaf not closed in the recorded plan, or on the
+   * pull request when every leaf there is.
    */
-  private recordPlanStop(problem: string): { kind: "plan_stop"; phaseKey: string } {
+  private recordPlanStop(read: Extract<PlanRead, { ok: false }>): { kind: "plan_stop"; phaseKey: string } {
+    if (this.inParallel) return this.recordRunStop(planCheck(read));
     const key = this.nextKeyFromRecordedPlan();
     this.current = undefined;
-    this.recordStop(key, "plan", [{ name: CHECK_NAMES.plan, passed: false, facts: [problem] }]);
+    this.recordStop(key, "plan", [planCheck(read)]);
+    this.record.phases[key]!.stop!.planRead = true;
+    this.save();
     return { kind: "plan_stop", phaseKey: key };
+  }
+
+  /**
+   * A stop of the whole run (Kiln Parallel Phases, "The run's stop"): the plan doesn't read, or the
+   * PRD's worktree can't be brought current. A phase decided on but never dispatched gives back its place.
+   */
+  private recordRunStop(check: CheckResult): { kind: "plan_stop"; phaseKey: string } {
+    this.current = undefined;
+    this.giveBackPlaces();
+    this.recordStop(RUN_KEY, "plan", [check]);
+    return { kind: "plan_stop", phaseKey: RUN_KEY };
+  }
+
+  /** Phases the schedule decided on whose first session never started, and which hold no stop of their own, are decided afresh next time. */
+  private giveBackPlaces(except?: string): void {
+    for (const [key, facts] of Object.entries(this.record.phases)) {
+      if (key === except || !facts.worksIn || facts.doneAt || facts.stop || facts.wait || this.record.billing?.hold?.phaseKey === key || this.activityRan(key)) continue;
+      delete facts.worksIn;
+      this.dropEmptyFacts(key);
+    }
+  }
+
+  /** Check again at the run's stop: the plan is read again and the PRD's worktree brought current again. */
+  private async recheckRunStop(): Promise<"cleared" | "still_stopped"> {
+    const unreachable = (problem: string) => { this.unfinishedRecheck(RUN_KEY); throw new CompletionCheckUnavailable(problem); };
+    // A change to One at a time that came during a check left this stop standing: the next pass reads the plan as that choice does, on the phase it would start.
+    if (!this.inParallel) return this.clearStop(RUN_KEY);
+    const read = await this.readPlan();
+    if (this.stopping) return "still_stopped";
+    if (!read.ok && read.unavailable) return unreachable(read.problem);
+    const rows = read.ok ? [] : [planCheck(read)];
+    // Diverged tips fail both reads the same way, so the second adds nothing.
+    if (read.ok || !read.featureBranch) {
+      const current = await bringCurrent(this.workspaceContext(), this.setUpRepositories, this.planOrigin);
+      if (this.stopping) return "still_stopped";
+      if (!current.ok) {
+        if (current.problem.unavailable) return unreachable(current.problem.check.facts.join(" "));
+        rows.push(current.problem.check);
+      }
+    }
+    if (!rows.length || await this.markChecks(RUN_KEY, rows)) return this.clearStop(RUN_KEY);
+    this.updateStop(RUN_KEY, rows, false);
+    return "still_stopped";
+  }
+
+  /** Origin's feature tip in the PRD's repository, as the last plan read found it, so step 1 doesn't read it again. */
+  private get planOrigin(): OriginTips {
+    return this.planCommit ? { [this.paths.repositoryName]: this.planCommit.origin } : {};
+  }
+
+  /** Brings the PRD's worktree current in every repository (Kiln Parallel Phases, "Made by Kiln" step 1); undefined once its failure is the run's stop. */
+  private async bringRunCurrent(known: OriginTips = {}): Promise<OriginTips | undefined> {
+    const current = await bringCurrent(this.workspaceContext(), this.setUpRepositories, known);
+    if (current.ok) return current.origins;
+    if (!this.stopping) this.recordRunStop(current.problem.check);
+    return undefined;
   }
 
 
@@ -12944,8 +13415,9 @@ export class Engine {
   }
 
   /** The stopped phase's catch-up offer, read with its work (run restart "Catching a Branch Up"); a held phase gets none. */
-  private async readStoppedCatchUp(): Promise<CatchUpOffer | undefined> {
-    if (this.record.liveControl) return undefined;
+  private async readStoppedCatchUp(phaseKey: string): Promise<CatchUpOffer | undefined> {
+    // A parallel phase brings no other branch into the PRD's (Kiln Parallel Phases AC-TREE-03).
+    if (this.record.liveControl || this.placeOf(phaseKey).own) return undefined;
     const branch = this.record.settings.featureBranch;
     const readings = await Promise.all(this.setUpRepositories.map(entry => readCatchUp(this.git, { name: entry.name, label: this.labelOf(entry.name), mainCheckoutPath: entry.mainCheckoutPath, worktreePath: entry.worktreePath, baseBranch: entry.baseBranch }, branch)));
     return stoppedCatchUpOffer(readings, branch);
@@ -12959,7 +13431,7 @@ export class Engine {
    */
   private async catchUpAtStop(phaseKey: string): Promise<void> {
     const request = this.catchUpRequest;
-    if (!request || request.mode === "leave" || this.record.liveControl) return;
+    if (!request || request.mode === "leave" || this.record.liveControl || this.placeOf(phaseKey).own) return;
     const branch = this.record.settings.featureBranch;
     let readings;
     try { readings = await Promise.all(this.setUpRepositories.map(async entry => ({ entry, reading: await readCatchUp(this.git, { name: entry.name, label: this.labelOf(entry.name), mainCheckoutPath: entry.mainCheckoutPath, worktreePath: entry.worktreePath, baseBranch: entry.baseBranch }, branch) }))); }
@@ -12979,15 +13451,15 @@ export class Engine {
   /**
    * What every prompt Kiln sends at a launch or resume carries at its end (run restart "Sessions
    * are told" and "Catching a Branch Up"): each catch-up not yet told, one sentence each, and,
-   * while an adopted worktree has uncommitted files and no run has begun a conversation, how many.
+   * while an adopted worktree has uncommitted files and no run working there has begun a conversation, how many.
    */
-  private async promptAdditions(sessionId: string): Promise<string> {
+  private async promptAdditions(sessionId: string, phaseKey: string): Promise<string> {
     const rows = (this.record.branchCatchUps ?? []).map((row, index) => ({ row, index })).filter(({ row }) => row.toldSessionId === undefined);
     const multi = this.setUpRepositories.length > 1;
     const parts = rows.map(({ row }) => catchUpSentence(row, multi));
     let files = false;
     const adopted = this.setUpRepositories.filter(entry => entry.adoptedWorktree);
-    if (adopted.length && !this.anyConversationBegan()) {
+    if (adopted.length && !this.placeOf(phaseKey).own && !this.anyConversationBegan()) {
       const counts = await Promise.all(adopted.map(async entry => ({ entry, files: await uncommittedFiles(this.git, expandHome(entry.worktreePath)) })));
       const lines = counts.filter(one => one.files?.length).map(one => `${displayPath(expandHome(one.entry.worktreePath))} has ${one.files!.length} uncommitted ${one.files!.length === 1 ? "file" : "files"}`);
       if (lines.length) { files = true; parts.push(`This run started in a worktree that already existed, and ${lines.join("; ")}. Look at them before building: they may be work someone began.`); }
@@ -12997,14 +13469,14 @@ export class Engine {
   }
 
   /** Whether a prompt would carry anything: a catch-up not yet told, or an adopted worktree before any conversation began. */
-  private hasPromptAdditions(): boolean {
+  private hasPromptAdditions(phaseKey: string): boolean {
     if ((this.record.branchCatchUps ?? []).some(row => row.toldSessionId === undefined)) return true;
-    return this.setUpRepositories.some(entry => entry.adoptedWorktree) && !this.anyConversationBegan();
+    return this.setUpRepositories.some(entry => entry.adoptedWorktree) && !this.placeOf(phaseKey).own && !this.anyConversationBegan();
   }
 
-  /** Whether any run of the PRD's sessions has reported Claude `init` or a Codex turn. */
+  /** Whether any run of the sessions that work in the PRD's worktrees has reported Claude `init` or a Codex turn. */
   private anyConversationBegan(): boolean {
-    for (const key of Object.keys(this.record.phases)) if (this.conversationBegan(key)) return true;
+    for (const key of Object.keys(this.record.phases)) if (!this.placeOf(key).own && this.conversationBegan(key)) return true;
     return false;
   }
 
@@ -13025,21 +13497,22 @@ export class Engine {
    * `kiln add-repository <name>`: allowed while a phase, not the pull-request session, is in
    * progress or stopped at Needs you. Requests run one at a time; one for a repository already
    * set up answers with its path, and one for a repository being set up waits for that setup.
+   * `named` is the phase whose own workspace the command was run in.
    *
    *   await engine.addRepository("notifications")
    *   // { ok: true, name: "notifications", worktreePath: "/home/a/acme/.worktrees/customer-returns/notifications", … }
    */
-  addRepository(name: string): Promise<AddRepositoryResult> {
+  addRepository(name: string, named?: string): Promise<AddRepositoryResult> {
     if (this.checking) return Promise.resolve({ ok: false, status: 409, reason: "Kiln is checking or resuming. Add the repository after this action settles." });
     const phaseKey = this.current?.session !== undefined ? this.current.phaseKey : this.stoppedPhaseKey();
     const refused = { ok: false as const, status: 409 as const, reason: "Kiln adds a repository only while a phase is running or stopped at Needs you." };
-    if (!this.isUnderway || this.currentlyComplete || phaseKey === undefined || phaseKey === PR_PHASE_KEY || this.stopping) return Promise.resolve(refused);
+    if (!this.isUnderway || this.currentlyComplete || phaseKey === undefined || phaseKey === PR_PHASE_KEY || named !== undefined && named !== phaseKey || this.stopping) return Promise.resolve(refused);
     const underway = this.additionsUnderway.get(name);
     if (underway) return underway;
     const addition = this.additionChain.then(async () => {
       const reached = await this.reachForAddition(name, phaseKey, this.plan?.phases ?? []);
       if ("question" in reached) return this.requestAsks(phaseKey, reached.question);
-      return "result" in reached ? reached.result : this.addOne(reached.name, phaseKey, reached.found);
+      return this.addToPhaseWorkspace(phaseKey, "result" in reached ? reached.result : await this.addOne(reached.name, phaseKey, reached.found));
     });
     this.additionsUnderway.set(name, addition);
     this.additionChain = addition.then(
@@ -13047,6 +13520,22 @@ export class Engine {
       () => this.additionsUnderway.delete(name),
     );
     return addition;
+  }
+
+  /**
+   * A repository a phase in its own workspace asked for, now in the PRD's workspace: the phase gets
+   * its own worktree of it, on its own branch, and is answered with that (Kiln Parallel Phases AC-TREE-04).
+   */
+  private async addToPhaseWorkspace(phaseKey: string, result: AddRepositoryResult): Promise<AddRepositoryResult> {
+    const place = this.placeOf(phaseKey);
+    if (!result.ok || !place.own) return result;
+    const entry = this.setUpRepositories.find(one => one.name === result.name)!;
+    const facts = this.phaseFacts(phaseKey);
+    const added = !place.repositories.some(one => one.name === entry.name);
+    const made = await addToWorkspace(this.workspaceContext(), facts, entry, () => this.save());
+    if (!made.ok) return { ok: false, status: 422, reason: made.facts.join(" ") };
+    this.changed();
+    return { ...result, worktreePath: facts.repositories[entry.name]!.worktreePath!, branch: place.branch, baseBranch: this.record.settings.featureBranch, added: result.added || added };
   }
 
   /** Adds the repositories a phase about to start, or a split record above it, names that the workspace doesn't have (AC-ADD-04). */
@@ -13398,16 +13887,18 @@ export class Engine {
    * `--add-dir` for the workspace folder when the session doesn't start there, so a worktree
    * added mid-phase is writable by mode, and for every worktree of the workspace outside both.
    */
-  private addDirs(cwd: string): string[] {
+  private addDirs(cwd: string, key: string | undefined): string[] {
     // The push session's only folder is the main checkout it starts in (Kiln After Delivery, "Gates").
     if (openPlanPush(this.record)) return [];
+    const place = this.placeOf(key);
+    const same = (a: string, b: string) => comparable(realPathOfNearestAncestor(a)) === comparable(realPathOfNearestAncestor(b));
     const inside = (path: string, folder: string) => isWithin(comparable(realPathOfNearestAncestor(path)), comparable(realPathOfNearestAncestor(folder)));
-    const dirs: string[] = [];
-    const folder = this.workspaceFolder;
-    if (comparable(realPathOfNearestAncestor(cwd)) !== comparable(realPathOfNearestAncestor(folder))) dirs.push(folder);
-    for (const entry of this.sessionRepositories) {
+    // A phase in its own workspace also writes in the PRD's, where the method's last landing step acts (Kiln Parallel Phases, "Where its session starts").
+    const folders = [...(place.own ? [this.record.phases[key!]!.parallel!.workspaceFolder] : []), this.workspaceFolder];
+    const dirs = folders.filter(folder => !same(cwd, folder));
+    for (const entry of [...place.given, ...(place.own ? this.sessionRepositories : [])]) {
       const path = expandHome(entry.worktreePath);
-      if (!inside(path, cwd) && !inside(path, folder)) dirs.push(path);
+      if (!inside(path, cwd) && !folders.some(folder => inside(path, folder))) dirs.push(path);
     }
     return dirs;
   }
@@ -13422,8 +13913,8 @@ export class Engine {
   }
 
   /** A path from the PRD's repository's root, as seen from the folder a session starts in. */
-  pathFrom(folder: string, fromPrdRoot: string): string {
-    const absolute = join(this.worktreePath, ...fromPrdRoot.split("/"));
+  pathFrom(folder: string, fromPrdRoot: string, prdWorktree = this.worktreePath): string {
+    const absolute = join(prdWorktree, ...fromPrdRoot.split("/"));
     const rel = relative(folder, absolute);
     if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) return rel === "" ? "." : absolute;
     return rel.split(sep).join("/");
@@ -13450,18 +13941,22 @@ export class Engine {
    * leaves as the parent's), so its fixed skip request is read (Kiln Optional Implementation Steps AC-PASS-03).
    */
   phasePromptValues(fileName: string, folder: string, key: string): PhasePromptValues {
-    const workspace = this.multiRepository || folder !== this.worktreePath;
+    const place = this.placeOf(key);
+    const parallel = place.own ? this.record.phases[key]!.parallel! : undefined;
+    const workspace = parallel ? comparable(realPathOfNearestAncestor(folder)) !== comparable(realPathOfNearestAncestor(place.prdWorktree)) : this.multiRepository || folder !== this.worktreePath;
     const skipSteps = this.skipStepsOf(key);
+    const repositories = this.promptRepositories(place.repositories).map(entry => parallel ? { ...entry, prdWorktreePath: expandHome(this.setUpRepositories.find(one => one.name === entry.name)!.worktreePath) } : entry);
     return {
       ...(skipSteps.length ? { skipSteps } : {}),
-      phaseDoc: this.pathFrom(folder, `${this.paths.prdDirectoryFromRoot}/${fileName}`),
-      deliveryAuthority: this.deliveryAuthority(),
+      phaseDoc: this.pathFrom(folder, `${this.paths.prdDirectoryFromRoot}/${fileName}`, place.prdWorktree),
+      deliveryAuthority: this.deliveryAuthority(key),
       featureName: this.paths.featureName,
-      prdFile: this.pathFrom(folder, this.prdFile()),
-      worktreePath: this.worktreePath,
-      branch: this.record.settings.featureBranch,
+      prdFile: this.pathFrom(folder, this.prdFile(), place.prdWorktree),
+      worktreePath: place.prdWorktree,
+      branch: place.branch,
       parentFolder: displayPath(this.parentFolder),
-      ...(workspace ? { workspace: { folder: this.workspaceFolder, repositories: this.promptRepositories(this.setUpRepositories) } } : {}),
+      ...(workspace ? { workspace: { folder: parallel?.workspaceFolder ?? this.workspaceFolder, repositories } } : {}),
+      ...(parallel ? { parallel: { featureBranch: this.record.settings.featureBranch, prdWorktreePath: this.worktreePath, workspaceFolder: parallel.workspaceFolder } } : {}),
       unfollowedLinks: this.unfollowedLinks,
     };
   }
@@ -13557,11 +14052,12 @@ export class Engine {
     return !claudeHistoryAvailability(this.options.env, session.sessionId).available;
   }
 
-  /** A Codex conversation resumes only in its recorded folder: one that is neither the session folder nor a set-up worktree, as after a Folder missing recovery moved it, can't be resumed (WTR-004). */
+  /** A Codex conversation resumes only in its recorded folder: one that is neither its phase's folder, the session folder nor a set-up worktree, as after a Folder missing recovery moved it, can't be resumed (WTR-004). */
   private codexFolderMoved(session: SessionRecord): boolean {
     if (session.workingDirectory === undefined || !this.isUnderway || this.record.completedAt) return false;
     const recorded = comparable(realPathOfNearestAncestor(resolve(expandHome(session.workingDirectory))));
-    const current = [this.sessionFolder, ...this.setUpRepositories.map(entry => expandHome(entry.worktreePath))].map(path => comparable(realPathOfNearestAncestor(resolve(path))));
+    const own = Object.entries(this.record.phases).find(([, facts]) => facts.sessionIds.includes(session.sessionId))?.[0];
+    const current = [this.sessionFolder, ...this.setUpRepositories.map(entry => expandHome(entry.worktreePath)), ...this.agentFolders(own)].map(path => comparable(realPathOfNearestAncestor(resolve(path))));
     return !current.includes(recorded);
   }
 
@@ -13703,6 +14199,8 @@ export class Engine {
   /** The phase that holds a Needs you stop, if any. */
   stoppedPhaseKey(): string | undefined {
     if (this.recoveredLive && this.current?.processRunning) return undefined;
+    // The run's own stop comes before any activity's (Kiln Parallel Phases, "The order of stops").
+    if (this.record.phases[RUN_KEY]?.stop) return RUN_KEY;
     // A hold is a stop only while its stop is recorded: a launch from the hold clears the stop before its process runs (run restart AC-CARRY-06).
     const held = this.record.liveControl && !this.current?.processRunning ? this.record.liveControl.takeover.target.activityKey : undefined;
     if (held !== undefined && this.record.phases[held]?.stop !== undefined) return held;
@@ -13734,6 +14232,7 @@ export class Engine {
     const audit = this.auditActivity(phaseId);
     if (isPreflightKey(phaseId)) return PREFLIGHT_TITLE;
     if (isPlanPushKey(phaseId)) return "Push the plan";
+    if (phaseId === RUN_KEY) return "The run";
     return audit ? recordedAuditName(this.record, audit).title : this.record.plan?.find((phase) => phase.id === phaseId)?.title ?? phaseId;
   }
 
@@ -13758,7 +14257,42 @@ export class Engine {
     return `${this.paths.prdDirectoryFromRoot}/${this.paths.folderName}-prd.md`;
   }
 
-  private async readPlan(): Promise<PlanRead> {
+  /**
+   * Reads and reconciles the plan. In a parallel run it is read at a commit of the feature branch,
+   * one read at a time, each starting once the one before has recorded its plan (Kiln Parallel
+   * Phases, "One read at a time"); `workingFiles` reads the PRD's worktree instead, for the done
+   * check of a phase that works there.
+   */
+  private readPlan(options: { workingFiles?: boolean } = {}): Promise<PlanRead> {
+    if (!this.readsPlanAtCommit) return this.readPlanNow();
+    const turn = this.planTurn.then(() => this.readPlanNow(options));
+    this.planTurn = turn.catch(() => {});
+    return turn;
+  }
+
+  /**
+   * The plan's documents as last read, without reading origin again: the PRD's worktree's files, or
+   * in a parallel run the phase documents at the commit of the last read. After a restart, before
+   * the first read, those are the documents of the plan Kiln last accepted.
+   */
+  private planAsRead(): PlanRead {
+    if (!this.readsPlanAtCommit) return readPlanAt(this.worktreePath, this.paths.prdDirectoryFromRoot);
+    return planFromFiles(this.phaseFilesAsRead(), join(this.worktreePath, ...this.paths.prdDirectoryFromRoot.split("/")));
+  }
+
+  private phaseFilesAsRead(): PhaseFile[] {
+    if (this.planCommit) return this.planCommit.files;
+    return phaseFilesIn(this.recordedDocuments() ?? {}, this.paths.prdDirectoryFromRoot);
+  }
+
+  /** The documents of the plan Kiln last recorded: the last commit read, or the saved baseline before this process has read one. */
+  private recordedDocuments(): Record<string, string> | undefined {
+    if (this.planCommit) return this.planCommit.documents;
+    const baselineId = this.record.planReconciliation?.baselineId;
+    return baselineId ? readBaseline(this.stateDirectory, baselineId).active.documents : undefined;
+  }
+
+  private async readPlanNow(options: { workingFiles?: boolean } = {}): Promise<PlanRead> {
     // Completed-run discovery belongs to a separate, explicit observation path.
     if (this.record.completedAt) {
       const read = readPlanAt(this.worktreePath, this.paths.prdDirectoryFromRoot);
@@ -13766,14 +14300,26 @@ export class Engine {
       return read;
     }
     const attemptedAt = this.now().toISOString();
+    let commit: { revision: string; origin?: string } | undefined;
+    if (this.readsPlanAtCommit && !options.workingFiles) {
+      const chosen = await choosePlanCommit(this.workspaceContext(), this.prdEntry);
+      if (!chosen.ok) {
+        const problem = chosen.problem.check.facts.join(" ");
+        this.record.planReconciliation = { ...this.record.planReconciliation, check: { status: "failed", attemptedAt, problem } };
+        this.save();
+        return { ok: false, problem, ...(chosen.problem.unavailable ? { unavailable: true as const } : { featureBranch: true as const }) };
+      }
+      commit = { revision: chosen.revision, ...(chosen.origin === undefined ? {} : { origin: chosen.origin }) };
+    }
     const signal = AbortSignal.any([this.abort.signal, AbortSignal.timeout(120_000)]);
     const git = { ...this.git, signal };
     let baseline: Omit<PlanBaseline, "id">;
     let added: string[];
     try {
       const previous = this.record.planReconciliation?.baselineId ? await comparisonBaseline(this.stateDirectory, this.record.planReconciliation.baselineId, { repositoryName: this.paths.repositoryName, read: revision => observeGitPlan(git, this.worktreePath, this.paths.prdDirectoryFromRoot, revision) }) : undefined;
-      const observed = observeActivePlan(this.worktreePath, this.paths.prdDirectoryFromRoot);
+      const observed = commit ? await readGitPlan(git, expandHome(this.prdEntry.mainCheckoutPath), this.paths.prdDirectoryFromRoot, commit.revision, this.worktreePath) : observeActivePlan(this.worktreePath, this.paths.prdDirectoryFromRoot);
       const active = observed.source;
+      this.planCommit = commit && { ...commit, files: phaseFilesIn(active.documents, this.paths.prdDirectoryFromRoot), documents: active.documents };
       this.unfollowedLinks = observed.unfollowed;
       // Once set up, the assigned worktree owns this execution's documents.
       // Other checkouts are considered only by completed-run discovery.
@@ -13807,10 +14353,13 @@ export class Engine {
         }
         if (owner) {
           if (owner[1].doneAt) {
-            const revision = owner[1].repositories[this.paths.repositoryName]?.pushedSha ?? owner[1].repositories[this.paths.repositoryName]?.waivedHead;
+            // A parallel phase marked complete may never have merged back, so its branch is no revision of the plan and proves no work in the feature branch.
+            const unmerged = waiverId !== undefined && owner[1].parallel?.startedAt !== undefined;
+            const work = owner[1].repositories[this.paths.repositoryName];
+            const revision = unmerged ? undefined : work?.pushedSha ?? work?.waivedHead;
             let scopeRepositories = completions[phase.id]?.scopeRepositories;
             if (!scopeRepositories) {
-              if (!revision && waiverId) scopeRepositories = phaseRepositories(active, phase.id);
+              if (waiverId && !revision) scopeRepositories = phaseRepositories(active, phase.id);
               else {
                 if (!revision) throw new Error(`baseline_unavailable: Phase ${phase.id} has no retained scope or recorded published document revision. Restore that receipt/revision before returning control.`);
                 const original = await observeGitPlan(git, this.worktreePath, this.paths.prdDirectoryFromRoot, revision!);
@@ -13858,19 +14407,27 @@ export class Engine {
             completions[phase.id] = { kind: "external", scopeRepositories: phaseRepositories(active, phase.id), revision: prd!.baseCommit!, repositories: Object.fromEntries(entries.map(entry => [entry.name, { identity: entry.github, revision: entry.baseCommit! }])) }; continue;
           }
         }
-        const outcome = await runDoneCheck({ git, prdWorktreePath: this.worktreePath, prdDirectoryFromRoot: this.paths.prdDirectoryFromRoot,
-          repositories: this.setUpRepositories.map(entry => this.checkedRepository(entry)), branch: this.record.settings.featureBranch, launchedLeafId: phase.id,
-          ...(this.options.originRetryMs === undefined ? {} : { originRetryMs: this.options.originRetryMs }) });
-        if (!outcome.passed) throw new Error(`Externally closed Phase ${phase.id} needs completion evidence: ${outcome.checks.filter(c => !c.passed).flatMap(c => c.facts).join(" ")}`);
+        let shas: Record<string, string>;
+        if (commit) {
+          const proof = await proveClosedOutside(this.workspaceContext(git), { phaseId: phase.id, prd: this.prdEntry, repositories: this.setUpRepositories, directory: this.paths.prdDirectoryFromRoot, commit });
+          if (!proof.ok) throw new Error(`Externally closed Phase ${phase.id} needs completion evidence: ${proof.facts.join(" ")}`);
+          shas = proof.shas;
+        } else {
+          const outcome = await runDoneCheck({ git, prdWorktreePath: this.worktreePath, prdDirectoryFromRoot: this.paths.prdDirectoryFromRoot,
+            repositories: this.setUpRepositories.map(entry => this.checkedRepository(entry)), branch: this.record.settings.featureBranch, launchedLeafId: phase.id,
+            ...(this.options.originRetryMs === undefined ? {} : { originRetryMs: this.options.originRetryMs }) });
+          if (!outcome.passed) throw new Error(`Externally closed Phase ${phase.id} needs completion evidence: ${outcome.checks.filter(c => !c.passed).flatMap(c => c.facts).join(" ")}`);
+          shas = outcome.pushedShas!;
+        }
         if (deliveryEnabled(this.record)) {
           const delivery = phaseDeliveryCheck(this.deliveryContext(phase.id), phase.id);
           if (!delivery.passed) throw new Error(`Externally closed Phase ${phase.id}: ${delivery.facts.join(" ")}`);
         }
-        completions[phase.id] = { kind: "external", scopeRepositories: phaseRepositories(active, phase.id), revision: outcome.pushedShas![this.paths.repositoryName]!, repositories: Object.fromEntries(this.setUpRepositories.map(entry => [entry.name, { identity: entry.github, revision: outcome.pushedShas![entry.name]! }])) };
+        completions[phase.id] = { kind: "external", scopeRepositories: phaseRepositories(active, phase.id), revision: shas[this.paths.repositoryName]!, repositories: Object.fromEntries(this.setUpRepositories.map(entry => [entry.name, { identity: entry.github, revision: shas[entry.name]! }])) };
       }
       signal.throwIfAborted();
       // Remote/provenance checks can take time. Recheck the assigned document set.
-      if (observePlan(active.path, this.paths.prdDirectoryFromRoot).digest !== active.digest) throw new Error(`source_changed: ${active.path} changed during plan reconciliation. Retry the handback.`);
+      if (!commit && observePlan(active.path, this.paths.prdDirectoryFromRoot).digest !== active.digest) throw new Error(`source_changed: ${active.path} changed during plan reconciliation. Retry the handback.`);
       added = addedLeaves(previous ? recordedPlan(previous.active.plan) : this.record.plan, active.plan);
       // Publish sidecar before its record pointer; never roll back an uncertain durable write.
       baseline = { formatVersion: 1, normalizerVersion: PLAN_NORMALIZER_VERSION, prdDirectory: this.paths.prdDirectoryFromRoot, active, sources: [], completions };
@@ -13878,11 +14435,19 @@ export class Engine {
     } catch (error) {
       if (error instanceof PlanBaselineWriteFailure) { this.commands.fault = error.message; throw error; }
       const problem = (error as Error).message;
+      // The documents at the commit a problem was met at are what a waiver of it takes its order from.
+      if (commit) {
+        try {
+          const files = await readPhaseFiles(this.git, expandHome(this.prdEntry.mainCheckoutPath), this.paths.prdDirectoryFromRoot, commit.revision);
+          this.planCommit = { ...commit, files, documents: Object.fromEntries(files.map(file => [`${this.paths.prdDirectoryFromRoot}/${file.fileName}`, file.markdown])) };
+        }
+        catch { this.planCommit = undefined; }
+      }
       this.record.planReconciliation = { ...this.record.planReconciliation, check: { status: "failed", attemptedAt, problem } };
       this.save();
       // Only a read that could not happen is a check that could not finish; a structural or
       // reconciliation problem is a failing Phase plan reads row, which can be waived (waivers "Failing Items").
-      const io = typeof (error as NodeJS.ErrnoException).code === "string" || (error as Error).name === "AbortError" || signal.aborted;
+      const io = typeof (error as NodeJS.ErrnoException).code === "string" || (error as Error).name === "AbortError" || signal.aborted || commit !== undefined && error instanceof GitReadError;
       return { ok: false, problem, ...(io ? { unavailable: true as const } : {}) };
     }
     const retained = this.writeContinuationMetadata(() => retainBaseline(this.stateDirectory, baseline));
@@ -14011,6 +14576,7 @@ class ResumeHeld extends CompletionCheckUnavailable {}
 /** A catch-up before a session at a stop that could not happen; nothing starts (run restart AC-CURRENT-01). */
 class CatchUpFailure extends Error { constructor(readonly code: "branch_changed" | "branch_catch_up_failed", message: string) { super(message); } }
 
+const FIX_FEATURE_BRANCH = "Fix the feature branch named above, then Check again";
 const ACTIVATION_MISSING = "The activation-recovery phase is missing from the current plan.";
 const DELIVERY_CHECK = "Required development delivery verified";
 /** The check a stop names when an activity's start is unknown (Kiln Phase Model Tiers, "When an Activity Starts"). */

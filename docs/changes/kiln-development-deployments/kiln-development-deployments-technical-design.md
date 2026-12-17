@@ -84,6 +84,8 @@ Replaces in part: `docs/prds/kiln-codex-support/kiln-codex-support-technical-des
 
 ## Session Contract and Delivery Interface
 
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Phases in Progress, Helper commands a session runs and §Merging Back and the Done Check, Development delivery (a checkpoint only from a phase in the PRD's worktree; the helper finds its phase from its folder and sends it as `phaseId`; a parallel phase's status, assessment and split validation read its own worktree, and its assessment is recorded after its landing push).
+
 ### One authority statement everywhere
 
 Superseded in part by: `docs/changes/kiln-completion-audits/kiln-completion-audits-technical-design.md`, §Provider Sessions and Development Delivery (audit task identity and owner scope accompany current authority in resumed and manual recovery; note/workspace-repair precedence remains).
@@ -154,6 +156,8 @@ Store candidate references and independently resolved facts separately. Normaliz
 A deployment is historical evidence, not a claim that a shared environment stays unchanged forever. Before unfinished dependent verification, reread the environment's current artifact; if it has changed, obtain evidence for the intended work on that artifact or carry out the documented deployment again under a newly prepared operation. An unknown current artifact cannot satisfy the dependency. Already completed verification retains its original time and artifact.
 
 ### One evaluator at every transition
+
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Merging Back and the Done Check, Development delivery (the delivery check over closed phases passes over a phase holding a place and, while the plan is read at a commit, uses the documents of the plan Kiln last recorded).
 
 Superseded in part by: `docs/changes/kiln-continue-added-phases/kiln-continue-added-phases-technical-design.md`, §Implemented source reconciliation and feedback (Phase 7) (positively absent historical execution artifacts may be skipped for completed-feature discovery when available artifacts are provably unchanged; changed or indeterminate available work retains current recovery/audit checks).
 

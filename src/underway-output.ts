@@ -16,7 +16,7 @@ import { effectiveRecordedClosed } from "./engine/waivers.js";
 import { PR_PHASE_KEY } from "./state/records.js";
 import { resetClock, type TerminalColors } from "./terminal-output.js";
 
-const phaseName = (key: string, engine?: Engine) => (key === PR_PHASE_KEY ? "the pull request" : key === MERGE_KEY ? "the merge session" : activityKeyKind(key) === "plan_push" ? "the push session" : engine?.auditActivity(key) ? engine.titleOf(key).toLowerCase() : activityKeyKind(key) === "preflight" ? "the preflight" : `phase ${key}`);
+const phaseName = (key: string, engine?: Engine) => (key === PR_PHASE_KEY ? "the pull request" : key === MERGE_KEY ? "the merge session" : activityKeyKind(key) === "plan_push" ? "the push session" : engine?.auditActivity(key) ? engine.titleOf(key).toLowerCase() : activityKeyKind(key) === "preflight" ? "the preflight" : activityKeyKind(key) === "run" ? "the run" : `phase ${key}`);
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /**

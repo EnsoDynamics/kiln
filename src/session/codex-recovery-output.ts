@@ -6,7 +6,7 @@ import type { OutputLine } from "./session-output.js";
 import type { SessionRecord } from "../state/records.js";
 import type { OptionalStep } from "../state/optional-steps.js";
 
-export async function recoverCodexOutput(options: { rpc: HistoryRpc; session: SessionRecord; path: string | null | undefined; previous: OutputLine[]; signal: AbortSignal; save(lines: OutputLine[]): void; askedToSkip?: readonly OptionalStep[] }): Promise<void> {
+export async function recoverCodexOutput(options: { rpc: HistoryRpc; session: SessionRecord; path: string | null | undefined; previous: OutputLine[]; signal: AbortSignal; save(lines: OutputLine[]): void; askedToSkip?: readonly OptionalStep[]; mergesBack?: boolean }): Promise<void> {
   const { rpc, session } = options;
   const parent = session.conversation!.threadId!;
   const ids = new Set([parent, ...session.conversation!.knownThreadIds ?? []]);
@@ -23,7 +23,7 @@ export async function recoverCodexOutput(options: { rpc: HistoryRpc; session: Se
       if (ids.size > 4096 || seen.size > 100_000) throw new Error("Recovered child history exceeds its bound.");
     } while (cursor !== null);
   }
-  const reader = new CodexOutputReader(session, options.previous.length, options.previous, options.askedToSkip ?? []);
+  const reader = new CodexOutputReader(session, options.previous.length, options.previous, options.askedToSkip ?? [], options.mergesBack);
   for (const threadId of ids) {
     let cursor: string | null = null;
     const seen = new Set<string>();

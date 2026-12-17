@@ -24,6 +24,8 @@
   const blocked = $derived(view.panel && "blocked" in view.panel ? view.panel.blocked : undefined);
   // Each agent the run can use, as on Documents found (Kiln Phase Model Tiers AC-AGENTS-01 to 03).
   const agents = $derived(neededAgents(snapshot));
+  // With phases in parallel, not every phase works in the PRD's worktree (Kiln Parallel Phases AC-MODE-03).
+  const inParallel = $derived(snapshot.settings.phasesRun?.choice === "in_parallel");
   const fallbackWarning = $derived(snapshot.settings.models.fallback.warning);
   const readiness = $derived(agents.filter((agent) => agent.readinessErrors?.length && agent.agentId !== fallbackWarning?.agentId));
   const agentsHold = $derived(agentsHoldStart(snapshot));
@@ -117,7 +119,7 @@
           <label for="fm-workspace">Workspace folder</label>
           <input id="fm-workspace" type="text" class="mono" value={drafts.workspaceFolder ?? `${panel.fields.workspaceFolder.replace(/\/$/, "")}/`} disabled={!connected || fixed("workspaceFolder")} oninput={(event) => typed("workspaceFolder", event.currentTarget.value)} onblur={() => committed("workspaceFolder")} />
           {#if panel.fieldErrors.workspaceFolder}<span class="message">{panel.fieldErrors.workspaceFolder}</span>{/if}
-          <span class="help">Holds a worktree of each repository below, all on the feature branch. Every phase works here in turn. These are set once, before the first phase; keep-awake can be changed later.</span>
+          <span class="help">Holds a worktree of each repository below, all on the feature branch.{inParallel ? "" : " Every phase works here in turn."} These are set once, before the first phase; keep-awake can be changed later.</span>
           {#if panel.helpLines.folder}<span class="help">{panel.helpLines.folder}</span>{/if}
         </div>
         <div class="field">
@@ -150,7 +152,7 @@
           <label for="fm-worktree">Worktree</label>
           <input id="fm-worktree" type="text" class="mono" value={drafts.worktreePath ?? panel.fields.worktreePath} disabled={!connected || fixed("worktreePath")} oninput={(event) => typed("worktreePath", event.currentTarget.value)} onblur={() => committed("worktreePath")} />
           {#if panel.fieldErrors.worktreePath}<span class="message">{panel.fieldErrors.worktreePath}</span>{/if}
-          <span class="help">One worktree and one branch for the whole PRD. Every phase works here in turn. These three are set once, before the first phase; keep-awake can be changed later.</span>
+          <span class="help">{inParallel ? "The PRD has its own worktree and feature branch." : "One worktree and one branch for the whole PRD. Every phase works here in turn."} These three are set once, before the first phase; keep-awake can be changed later.</span>
           {#if panel.helpLines.folder}<span class="help">{panel.helpLines.folder}</span>{/if}
         </div>
         <div class="pair">

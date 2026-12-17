@@ -114,7 +114,7 @@ export interface CheckResult {
  * The rows that report why an activity stopped rather than what its work satisfies (run restart
  * "Nothing to check yet"): set where each row is made, and by name on a stop saved before schema 21.
  */
-export const REASON_CHECK_NAMES = ["Claude recovery", "Codex recovery", "Recovered conversation", "Codex process cleanup and dispatch", "Billing approval", "Agent selection and readiness", "Codex launch settings", "Preparation permissions", "Completion audit readiness", "Phase plan reads", "Prerequisite preparation", "Preparation recovery", "Prepared checkpoint"];
+export const REASON_CHECK_NAMES = ["Claude recovery", "Codex recovery", "Recovered conversation", "Codex process cleanup and dispatch", "Billing approval", "Agent selection and readiness", "Codex launch settings", "Preparation permissions", "Completion audit readiness", "Phase plan reads", "Feature branch current", "Phase workspace ready", "Prerequisite preparation", "Preparation recovery", "Prepared checkpoint"];
 
 /** Marks each row a stop's reason by its name (run restart AC-CASE-03). */
 export function markReasonRows(checks: CheckResult[]): CheckResult[] {
@@ -163,6 +163,11 @@ export interface PhaseStop {
    * AC-WHY-01, "Why Kiln Stopped"). Absent on every stop written before it, which keeps today's heading.
    */
   ownStep?: OwnStep;
+  /**
+   * A plan stop recorded because the plan didn't read (Kiln Parallel Phases, "Data Models"), so a
+   * change to In parallel can make it the run's stop. Absent on a setup stop and on older records.
+   */
+  planRead?: true;
 }
 
 /** Kiln's own step that stopped a requirements stage. */
@@ -232,6 +237,26 @@ export interface RepositoryPhaseFacts {
   /** The feature head when this repository's uncommitted or unpushed work was waived, in place of `pushedSha` (AC-WAIVE-09). */
   waivedHead?: string;
   commitCount?: number;
+  /** A parallel phase's own worktree of this repository (Kiln Parallel Phases, "Data Models"); absent when it works in the PRD's. */
+  worktreePath?: string;
+}
+
+/**
+ * A workspace Kiln made for one phase (Kiln Parallel Phases, "Data Models"). Without `startedAt` it
+ * is a prepared workspace no session has run in.
+ *
+ *   { workspaceFolder: "/work/.worktrees/gift-cards-phase-2", branch: "wt/gift-cards-phase-2", startedAt: "2026-12-16T14:00:00.000Z", executionId: "…" }
+ */
+export interface ParallelWorkspace {
+  workspaceFolder: string;
+  branch: string;
+  /** Its first dispatch, which makes the phase a parallel phase for the life of the record. */
+  startedAt?: string;
+  /** The execution that dispatched it: only the current execution's phases make the run a parallel one. */
+  executionId?: string;
+  removedAt?: string;
+  /** A removal Git or Kiln refused; `repository` is absent when what was left is the folder. */
+  removalRefused?: { at: string; repository?: string; message: string };
 }
 
 export interface PhaseFacts {
@@ -256,6 +281,10 @@ export interface PhaseFacts {
   wait?: PhaseWait;
   /** By repository name. */
   repositories: Record<string, RepositoryPhaseFacts>;
+  /** The workspace Kiln made for this phase (Kiln Parallel Phases AC-TREE-01). */
+  parallel?: ParallelWorkspace;
+  /** Where the schedule decided this phase works, while it holds its place; absent reads as the PRD's worktree. */
+  worksIn?: "prd_worktree" | "own_workspace";
   /** The waiver this activity was marked complete on (AC-WAIVE-08). */
   waiverId?: string;
   /**
@@ -666,6 +695,9 @@ export const STEP_LABELS: Record<StepName, string> = {
   "Refactor pass": "Refactor pass",
   Push: "Push",
 };
+
+/** The name a step is shown by; the last step of a phase on a branch of its own is its merge back (Kiln Parallel Phases AC-MERGE-01). */
+export const stepLabel = (step: StepName, mergesBack: boolean): string => step === "Push" && mergesBack ? "Merge back" : STEP_LABELS[step];
 
 export interface SessionRecord {
   cursor?: { launchSpec: string; chatId?: string; transcript?: string; skills?: { name: string; path: string }[] };

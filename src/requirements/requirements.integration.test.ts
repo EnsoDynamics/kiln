@@ -43,7 +43,8 @@ it("holds at both reviews and refuses a build without phase documents, including
     { actions: [{ write: { path: initialDir + "/box-totals-stakeholder-review.html", content: "<h1>Count boxes</h1>" } }, { commit: "review" }, report("review", "design", [], initialDir), { exit: 0 }] },
     { actions: [{ waitForFile: dir + "/technical-design.md" }, { write: { path: dir + "/inventory-count-assumptions.md", content: ASSUMPTIONS } }, { write: { path: draft, content: PRD + "\nUpdated after the early review.\n" } }, { commit: "design" }, report("design", "build", ["design_ready"]), { exit: 0 }] },
     { actions: [{ write: { path: review, content: "<h1>Count boxes</h1><p>Revised final review</p>" } }, { commit: "refresh" }, report("review", "build", []), { exit: 0 }] },
-    landingSession(), pullRequestSession(218),
+    // The run is in parallel by now, so the phase lands its own branch in the feature branch.
+    { actions: landingSession().actions.map(action => "push" in action ? { bash: `git fetch -q origin && git rebase -q origin/feature/${folder} && git push -q origin HEAD:feature/${folder}` } : action) }, pullRequestSession(218),
   ] });
   const hosted = createGithubOrigin(h.sandbox, "acme", "acme-shop");
   git(h.sandbox, h.origin, "push", "-q", "--mirror", hosted.bare);
@@ -284,7 +285,9 @@ it("holds at both reviews and refuses a build without phase documents, including
     expect(h.claudeCalls()[4]?.prompt).toContain(phase);
     expect(reopened.record.settings.featureBranch).toBe(featureBranch);
     expect(reopened.worktreePath).toBe(originalWorktree);
-    expect(h.claudeCalls().map(call => call.cwd)).toEqual(Array(6).fill(originalWorktree));
+    // With In parallel chosen here, the phase works in a worktree of its own (Kiln Parallel Phases AC-TREE-01).
+    const phaseWorktree = join(h.sandbox.root, ".worktrees", "inventory-count-phase-1", "acme-shop");
+    expect(h.claudeCalls().map(call => call.cwd)).toEqual([...Array<string>(4).fill(originalWorktree), phaseWorktree, originalWorktree]);
     expect(git(h.sandbox, hosted.bare, "merge-base", featureBranch, localTip).trim()).toBe(localTip);
     expect(reopened.record.pullRequests).toEqual([expect.objectContaining({ number: 218, head: featureBranch, base: "develop" })]);
     const commits = git(h.sandbox, hosted.bare, "log", "--format=%s", requirementsTip + ".." + featureBranch);

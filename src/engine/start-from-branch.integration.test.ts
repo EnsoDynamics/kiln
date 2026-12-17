@@ -237,6 +237,16 @@ describe("which branches can be chosen (AC-FROM-03)", () => {
     git(h.sandbox, h.repository, "branch", "earlier-execution");
     expect(await reasonFor("earlier-execution")).toBe("That branch is the feature branch of Other returns, which Kiln has started. Choose another branch.");
     expect(h.engine.branchChoices!.find(choice => choice.name === "earlier-execution")).toMatchObject({ name: "earlier-execution", available: false });
+    // Another PRD's phase built in a worktree of its own: Kiln's branch until it is removed (Kiln Parallel Phases, "Removal").
+    const phases = { 2: { parallel: { branch: "wt/other-returns-phase-2" } }, 1: { parallel: { branch: "wt/other-returns-phase-1", removedAt: "2026-11-13T00:00:00Z" } } };
+    writeFileSync(join(other, "prd.json"), JSON.stringify({ startedAt: "2026-11-12T00:00:00Z", featureName: "Other returns", settings: { featureBranch: "taken-elsewhere" }, repositories: [{ mainCheckoutPath: h.repository }], phases }));
+    git(h.sandbox, h.repository, "branch", "wt/other-returns-phase-2");
+    expect(await reasonFor("wt/other-returns-phase-2")).toBe("That is Kiln's branch for Phase 2 of Other returns. Choose another branch.");
+    // One an earlier run of it left behind is Kiln's too.
+    writeFileSync(join(other, "prd.json"), JSON.stringify({ startedAt: "2026-11-12T00:00:00Z", featureName: "Other returns", settings: { featureBranch: "taken-elsewhere" }, repositories: [{ mainCheckoutPath: h.repository }], phases: { 1: phases[1] }, continuation: { executions: [{ branch: "taken-elsewhere", workspaces: [{ phaseId: "2", folder: "/gone", branch: "wt/other-returns-phase-2" }] }] } }));
+    expect(await reasonFor("wt/other-returns-phase-2")).toBe("That is Kiln's branch for Phase 2 of Other returns. Choose another branch.");
+    git(h.sandbox, h.repository, "branch", "wt/other-returns-phase-1");
+    expect((await reasonFor("wt/other-returns-phase-1")) ?? "").not.toContain("Kiln's branch");
     // A worktree git left half made.
     const half = join(h.sandbox.root, "half-made");
     git(h.sandbox, h.repository, "worktree", "add", "-q", "-b", "half", half);

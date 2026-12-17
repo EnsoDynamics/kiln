@@ -3,7 +3,7 @@ import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, resolve } from "node:path";
 import { optionalStepOf, type OptionalStep } from "../state/optional-steps.js";
-import { simpleCommands, runsGitCommit, runsGitPush } from "./bash-command.js";
+import { simpleCommands, runsGitCommit, runsGitLanding, runsGitPush } from "./bash-command.js";
 import type { CodexMessage } from "./codex-work-rpc.js";
 import type { OutputLine, OutputSource, PartialText } from "./session-output.js";
 import type { SessionRecord, StepName } from "../state/records.js";
@@ -24,8 +24,9 @@ export class CodexOutputReader {
    * `askedToSkip`: the optional steps the phase was asked to skip. A skipped review starts only when
    * a child thread reads that skill's file, its reviewer; the parent's read starts nothing and is not
    * the last skill seen (Kiln Optional Implementation Steps, "Seeing a Step Run Anyway").
+   * `mergesBack`: the phase's last step is its merge back, as SessionOutputReader has it.
    */
-  constructor(readonly record: SessionRecord, private lineCount: number, previous: OutputLine[] = [], private readonly askedToSkip: readonly OptionalStep[] = []) {
+  constructor(readonly record: SessionRecord, private lineCount: number, previous: OutputLine[] = [], private readonly askedToSkip: readonly OptionalStep[] = [], private readonly mergesBack = false) {
     for (const line of previous) if (line.itemId) this.seen.add(`${line.threadId}:${line.turnId}:${line.itemId}:${line.source}`);
   }
   line(source: OutputSource, text: string, at: string, fields: Partial<OutputLine> = {}): OutputLine {
@@ -96,6 +97,6 @@ export class CodexOutputReader {
     }
     if (child) return;
     if (runsGitCommit(decoded)) this.start("Commit", at);
-    if (runsGitPush(decoded)) this.start("Push", at);
+    if (runsGitPush(decoded) || this.mergesBack && this.record.steps.some(step => step.name === "Commit") && runsGitLanding(decoded)) this.start("Push", at);
   }
 }

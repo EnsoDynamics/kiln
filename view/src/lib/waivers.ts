@@ -53,7 +53,7 @@ export function waiverActivity(snapshot: Snapshot, ref: Pick<WaiverRef, "waiverI
   if (found) return found;
   if (ref.activityKey === "pr") return "Final delivery";
   const kind = activityKeyKind(ref.activityKey);
-  return kind === "audit" ? (snapshot.activities?.find(row => row.id === ref.activityKey)?.title ?? "an audit") : kind === "preflight" ? "the preflight" : `Phase ${ref.activityKey}`;
+  return kind === "audit" ? (snapshot.activities?.find(row => row.id === ref.activityKey)?.title ?? "an audit") : kind === "preflight" ? "the preflight" : kind === "run" ? "the run" : `Phase ${ref.activityKey}`;
 }
 
 /** "waived at Phase 3, 11/1/2026, 7:16 PM · browser · alex". */

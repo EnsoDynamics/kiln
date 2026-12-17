@@ -27,6 +27,7 @@
   import { byHandText } from "../../../src/audit/audit-names.js";
   import { rowSkipsLine } from "../../../src/state/optional-steps.js";
   import { SKIPPED_FOR_PRD } from "../lib/optional-steps.js";
+  import { workspaceKeptLine } from "../lib/workspace.js";
 
   let { snapshot, connected, now }: { snapshot: Snapshot; connected: boolean; now: number } = $props();
   const opened = $derived(openedLabel(snapshot));
@@ -79,6 +80,8 @@
         </div>
         {#if row.preflight?.found}<p class="found"><span class="term">Found</span>{row.preflight.found}</p>{/if}
         {#if row.preflight?.reason}<p class="found"><span class="term">Why</span>{row.preflight.reason}</p>{/if}
+        <!-- A finished phase's own worktree that Kiln couldn't remove (Kiln Parallel Phases AC-TREE-02). -->
+        {#if row.workspaceKept}<p class="found"><span class="term">Kept</span>{workspaceKeptLine(row.workspaceKept)}</p>{/if}
         {#if details.length && state !== "implementing" && state !== "interrupted"}<DetailsList rows={details} indent />{/if}
       </li>
     {/each}

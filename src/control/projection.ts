@@ -21,7 +21,7 @@ import { notStartedChoice } from "../engine/activity-models.js";
 import { modelDefaultsPath, prdSettingsPath, settingsRevision } from "../models/model-defaults.js";
 import type { ActivityChoice, ModelList } from "../models/resolver.js";
 import type { Effort } from "../state/records.js";
-import { activityKeyKind } from "../state/activity-keys.js";
+import { activityKeyKind, RUN_KEY } from "../state/activity-keys.js";
 import { auditSentenceStart, recordedAuditName } from "../audit/audit-names.js";
 import { AuditStore, hashBytes } from "../audit/storage.js";
 import { pausingStatusText } from "../live/pause-now.js";
@@ -81,7 +81,7 @@ function instructionsFor(engine: Engine, selected: Conversation, view: Snapshot)
     : plan ? freshSessionPrompt(engine.phasePromptValues(plan.file, cwd, session.phaseId), true) : null;
   const providerFresh = fresh && session.agentId === "codex" && session.kind === "phase" && session.codex ? codexSessionPrompt(fresh, session.codex.launchIntent.skills) : fresh;
   return {
-    continuation_prompt: resumePrompt({ agentId: session.agentId ?? "claude_code", endedOnItsOwn: !!run?.endedAt, ...(run?.interruptedBy ? { cause: run.interruptedBy } : {}), time: run?.endedAt ?? run?.startedAt ?? session.createdAt, deliveryAuthority: engine.deliveryAuthority(), ...(session.kind === "requirements" ? { requirementsStage: true } : task ? { auditTask: task } : plan ? { phaseDoc: engine.pathFrom(cwd, `${writtenDirectory(engine.record)}/${plan.file}`), skipSteps: engine.skipStepsOf(selected.phase) } : {}) }),
+    continuation_prompt: resumePrompt({ agentId: session.agentId ?? "claude_code", endedOnItsOwn: !!run?.endedAt, ...(run?.interruptedBy ? { cause: run.interruptedBy } : {}), time: run?.endedAt ?? run?.startedAt ?? session.createdAt, deliveryAuthority: engine.deliveryAuthority(selected.phase), ...(session.kind === "requirements" ? { requirementsStage: true } : task ? { auditTask: task } : plan ? { phaseDoc: engine.pathFrom(cwd, `${writtenDirectory(engine.record)}/${plan.file}`, engine.placeOf(selected.phase).prdWorktree), skipSteps: engine.skipStepsOf(selected.phase), ...engine.parallelResume(selected.phase) } : {}) }),
     fresh_session_instructions: providerFresh ? { command: session.cursor ? cursorCommand(cwd, session.cursor.launchSpec) : session.agentId === "codex" ? codexCommand(cwd) : claudeCommand(cwd), prompt: providerFresh } : null,
   };
 }
@@ -365,7 +365,7 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
   const audit = record.completionAudits?.activities.find(a => `audit-${a.activityId}` === phase);
   const preflight = phase !== null && activityKeyKind(phase) === "preflight";
   const stage = record.requirements?.stages.find(s => `req-${s.activityId}` === phase);
-  const savedActivity = { phase_id: audit || preflight ? null : phase, kind: audit?.kind ?? record.activities?.find(a => a.key === phase)?.kind ?? (phase === null ? null : activityKeyKind(phase) === "phase" ? "implementation" : activityKeyKind(phase)), title: stage ? stage.ran[0]?.title ?? stage.expected?.title ?? (stage.task === "review" ? "Stakeholder review" : "Next requirements stage") : audit ? recordedAuditName(record, audit).title : preflight ? "Preflight" : record.plan?.find(p => p.id === phase)?.title ?? (phase === "pr" ? "Final delivery" : null), round: audit?.round ?? null, continuation_index: audit?.continuationIndex ?? null, activity_id: audit?.activityId ?? null };
+  const savedActivity = { phase_id: audit || preflight || phase === RUN_KEY ? null : phase, kind: audit?.kind ?? record.activities?.find(a => a.key === phase)?.kind ?? (phase === null ? null : activityKeyKind(phase) === "phase" ? "implementation" : activityKeyKind(phase)), title: stage ? stage.ran[0]?.title ?? stage.expected?.title ?? (stage.task === "review" ? "Stakeholder review" : "Next requirements stage") : audit ? recordedAuditName(record, audit).title : preflight ? "Preflight" : record.plan?.find(p => p.id === phase)?.title ?? (phase === "pr" ? "Final delivery" : phase === RUN_KEY ? "The run" : null), round: audit?.round ?? null, continuation_index: audit?.continuationIndex ?? null, activity_id: audit?.activityId ?? null };
   const completedKey = record.activities?.findLast(a => record.phases[a.key]?.doneAt)?.key;
   // A pending request carried through a Folder missing base-branch start names its phase (missing worktree recovery, "The Folder Check").
   const pauseKey = record.pause.activeSince ? completedKey : record.pause.requestedFor ?? view?.liveControl?.target.activityKey ?? phase;

@@ -3,14 +3,18 @@
 // after Start"). Only the structural checks apply after Start.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { isAncestorOf, isPhaseFileName } from "../plan/phase-ids.js";
-import { leavesOf, readPhasePlan, type PhasePlan, type PlannedPhase } from "../plan/phase-plan.js";
+import { leavesOf, readPhasePlan, type PhaseFile, type PhasePlan, type PlannedPhase } from "../plan/phase-plan.js";
 import { parallelDependencies } from "../plan/parallel-dependencies.js";
 import { recordedRunsAlone } from "./phase-schedule.js";
 import type { RecordedPlanPhase } from "../state/records.js";
 
-export type PlanRead = { ok: true; plan: PhasePlan } | { ok: false; problem: string; unavailable?: true };
+/**
+ * `featureBranch` marks a plan that couldn't be read because the feature branch and origin's hold
+ * different work, which no waiver passes (Kiln Parallel Phases, "The run's stop").
+ */
+export type PlanRead = { ok: true; plan: PhasePlan } | { ok: false; problem: string; unavailable?: true; featureBranch?: true };
 
 /**
  * Reads the plan in a PRD directory. A missing worktree or directory, no phase documents, an
@@ -23,14 +27,22 @@ export function readPlanAt(worktreePath: string, prdDirectoryFromRoot: string): 
     if (!existsSync(path)) return { ok: false, unavailable: true, problem: `Couldn't read the phase plan: ${path} doesn't exist` };
   }
   try {
-    const fileNames = readdirSync(prdDirectory).filter(isPhaseFileName);
-    if (fileNames.length === 0) return { ok: false, problem: `No phase documents in ${prdDirectory}` };
-    const plan = readPhasePlan(fileNames.map((fileName) => ({ fileName, markdown: readFileSync(join(prdDirectory, fileName), "utf8") })));
-    if (plan.problems.length > 0) return { ok: false, problem: plan.problems.join(" ") };
-    return { ok: true, plan };
+    return planFromFiles(readdirSync(prdDirectory).filter(isPhaseFileName).map((fileName) => ({ fileName, markdown: readFileSync(join(prdDirectory, fileName), "utf8") })), prdDirectory);
   } catch (error) {
     return { ok: false, unavailable: true, problem: (error as Error).message };
   }
+}
+
+/** {@link readPlanAt} over phase documents already read, wherever from; `prdDirectory` is the folder its problem names. */
+export function planFromFiles(files: PhaseFile[], prdDirectory: string): PlanRead {
+  if (files.length === 0) return { ok: false, problem: `No phase documents in ${prdDirectory}` };
+  const plan = readPhasePlan(files);
+  return plan.problems.length > 0 ? { ok: false, problem: plan.problems.join(" ") } : { ok: true, plan };
+}
+
+/** The phase documents of a PRD directory among documents read by their path in the repository. */
+export function phaseFilesIn(documents: Record<string, string>, prdDirectory: string): PhaseFile[] {
+  return Object.entries(documents).filter(([file]) => posix.dirname(file) === prdDirectory && isPhaseFileName(posix.basename(file))).map(([file, markdown]) => ({ fileName: posix.basename(file), markdown }));
 }
 
 /** Whether a PRD directory holds any phase document, whether or not they read as a plan. */

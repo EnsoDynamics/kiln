@@ -61,6 +61,7 @@
   import NothingToCheck from "../components/NothingToCheck.svelte";
   import PreflightStop from "../components/PreflightStop.svelte";
   import AttendedCard from "../components/AttendedCard.svelte";
+  import WorkspaceNote from "../components/WorkspaceNote.svelte";
   import { activityKeyKind } from "../../../src/state/activity-keys.js";
   import { LOOP_STOP_LINE } from "../lib/audit-loops.js";
 
@@ -200,6 +201,7 @@
       <p class="line">{stop.ownStep ? copy.line : restart?.line ?? copy.line}</p>
       {#if stop.choiceSource}<p class="line" data-choice-source>{choiceSourceLine(stop.choiceSource, stop)}</p>{/if}
     </div>
+    <WorkspaceNote {snapshot} />
     {#if stop.launchFailure}<LaunchFound failure={stop.launchFailure} now={nowDate} />{/if}
     {@render requests()}
     {#if stop.catchUp && !snapshot.liveControl && (stop.startAgain || stop.carryOn)}<CatchUpOffer offer={stop.catchUp} where="stop" {activity} bind:ticked={catchUpTicked} disabled={busy || !!restartPending} />{/if}
@@ -308,6 +310,7 @@
         {/if}
       </section>
 
+      <WorkspaceNote {snapshot} />
       <CodexSessionFacts facts={stop} />
       {@render requests()}
       {#if stop.kind === "selection" && !itemCount}

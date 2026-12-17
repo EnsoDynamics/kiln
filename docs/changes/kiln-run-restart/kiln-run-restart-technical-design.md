@@ -85,6 +85,8 @@ Until Start, a record with no `start` gets its choice computed at each preview. 
 
 ### The branch list
 
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §A Parallel Phase's Workspace, Removal (a parallel phase's branch not yet removed is listed as one its run started).
+
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (What `kiln run` accepts: a refinement or feedback round part-way through in any worktree fails the start with its own line in place of the adopted worktree's).
 
 One list for the PRD: every local and origin branch name in each of today's repositories, which are the PRD's repository and the repositories the checkout's plan names, found by the start checks. Each name is classified per repository by the first row of AC-FROM-03's table that fits, and is unavailable for the PRD when any repository makes it so, naming that repository.
@@ -203,6 +205,8 @@ A branch qualifies only with nothing of its own, so nothing unmerged is lost. Mo
 A held phase (§A Stopped Phase's Facts) gets no offer and no catch-up. Verify, Mark complete and a waiting phase's Resume now never catch up.
 
 ## A Stopped Phase's Facts (AC-CASE-01, 03, 04)
+
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §A Parallel Phase's Workspace, Where its session starts (a parallel phase's work is read from its own worktrees and branch).
 
 Superseded in part by: `docs/changes/kiln-find-repositories-anywhere/technical-design.md`, §Screens (a stopped phase's page gains the question about a repository a session asked for, below the card for how its session ended)
 
@@ -365,6 +369,8 @@ Superseded in part by: `docs/changes/kiln-after-delivery/kiln-after-delivery-tec
 While Folder missing is set, reset is the only control left. `kiln status` returns the controller's status token and lists `reset` with its availability, and every other control stays unavailable with Folder missing's reason. `POST /api/reset` joins the routes the folder-missing gate admits, and `applyControl` admits `reset` as it admits `folder-setup-start`. Reset judges nothing and launches nothing, so no folder check runs before it. While Folder missing is set, a session still running makes reset unavailable, with the table's third row as its reason. With no Kiln running, `kiln status` returns no status token and lists `reset` unavailable, like every control.
 
 ### The confirmation
+
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §A Parallel Phase's Workspace, Removal (each parallel phase's workspace not yet removed is named among what stays).
 
 Opening it in the reset footer (§Availability) reads `GET /api/reset/preview`, computed at that moment:
 

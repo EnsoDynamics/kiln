@@ -134,6 +134,7 @@ function rowLabel(record: PrdRecord, key: string, kind: string): { label: string
   // The after-delivery rows read as the screens name them (Kiln After Delivery AC-BOT-02).
   if (activityKeyKind(key) === "merge") return { label: "Merge", title: "" };
   if (activityKeyKind(key) === "plan_push") return { label: "Push the plan", title: "" };
+  if (activityKeyKind(key) === "run") return { label: "The run", title: "" };
   return { label: `Phase ${key}`, title: record.plan?.find(p => p.id === key)?.title ?? "" };
 }
 
@@ -351,7 +352,7 @@ export function previewLines(preview: Record<string, unknown>, checkedAt: string
 }
 
 function activityName(record: PrdRecord | undefined, key: string): string {
-  if (!record) return key === "pr" ? "Final delivery" : activityKeyKind(key) === "audit" ? "The audit" : activityKeyKind(key) === "preflight" ? "Preflight" : `Phase ${key}`;
+  if (!record) return key === "pr" ? "Final delivery" : activityKeyKind(key) === "audit" ? "The audit" : activityKeyKind(key) === "preflight" ? "Preflight" : activityKeyKind(key) === "run" ? "The run" : `Phase ${key}`;
   const { label } = rowLabel(record, key, activityRowKind(key));
   return label;
 }

@@ -72,7 +72,7 @@ import type { HomeView } from "../home/home-link.js";
 import { questionLabel } from "./plan-repositories.js";
 import { noticeLines } from "./compatibility-notices.js";
 import type { CatchUpOffer, StartPreview } from "./start-from.js";
-import { activityKeyKind, isPhaseKey, isPreflightKey } from "../state/activity-keys.js";
+import { activityKeyKind, isPhaseKey, isPreflightKey, RUN_KEY } from "../state/activity-keys.js";
 import { fallbackView, launchDecisionView, ranOnView, PLANNED_AUDITS_KEY, PLANNED_PREFLIGHT_KEY, PLANNED_STAGE_PREFIX, sessionChoice, tierView } from "./activity-models.js";
 import { keyOf as preflightKeyOf, preflightFound, preflightSettled, PREFLIGHT_TITLE, type PreflightOutcome } from "./preflight.js";
 
@@ -252,6 +252,8 @@ export interface PhaseView {
   splitInto?: string[];
   /** The phase document's `**Attended:**` text, closed or not (build preflight AC-ATTEND-01): the Needs you there marker. */
   attended?: string;
+  /** The phase's own workspace, which Kiln couldn't remove once its work had merged back, and why (Kiln Parallel Phases AC-TREE-02). */
+  workspaceKept?: { folder: string; branch: string; reason: string };
   /** A phase with no child phases: its Model tier tag (Kiln Phase Model Tiers AC-TIER-02). */
   tier?: TierView;
   /** What the activity will run on, runs on or ran on (AC-PICK-02); absent on rows that aren't Kiln activities. */
@@ -612,6 +614,9 @@ export interface Snapshot {
     /** The launch decision its session was launched on (AC-FALLBACK-03). */
     fallback?: FallbackView;
     sessionId?: string;
+    /** Where a phase built beside others works and the branch it is on; absent in the PRD's own (Kiln Parallel Phases AC-TREE-01). */
+    worktreePath?: string;
+    branch?: string;
     model: string;
     effort?: Effort;
     startedAt?: string;
@@ -632,6 +637,8 @@ export interface Snapshot {
     ownStep?: OwnStep;
     /** Each question the stop asks about where a repository is (find repositories anywhere AC-ASK-07); the plan stop's carry `phaseFile`. */
     locate?: (QuestionView & { phaseFile?: string })[];
+    /** The workspace a phase built beside others keeps; `gone` names the repositories its branch is gone from (Kiln Parallel Phases AC-MERGE-03). */
+    workspace?: { folder: string; branch: string; gone?: string[]; allGone?: true; closedOnOrigin?: boolean };
     stoppedAt: string;
     /** `stoppedAt` is the interrupted run's last output, since Kiln recorded no interruption time. */
     stoppedAtIsLastOutput?: true;
@@ -1287,7 +1294,8 @@ function currentView(engine: Engine, reads: SnapshotReads): Snapshot["current"] 
   const steps = sessionSteps(engine, current.phaseKey, session).map(step => followUp && step.state === "current" ? { ...step, state: "observed" as const } : step);
   const latestStep = [...session.steps].sort((a, b) => (a.startedAt < b.startedAt ? -1 : 1)).at(-1);
   let seen: { text: string; at: string } | undefined;
-  if (latestStep) seen = { text: stepLine(latestStep.name), at: latestStep.startedAt };
+  const place = engine.placeOf(current.phaseKey);
+  if (latestStep) seen = { text: stepLine(latestStep.name, place.own), at: latestStep.startedAt };
   if (session.lastSkill && (!seen || session.lastSkill.at > seen.at)) seen = { text: `${session.lastSkill.name} skill started`, at: session.lastSkill.at };
   return {
     ...(deliveryEnabled(engine.record) ? { deliveryActivity: observedDeliveryActivity(engine, session, reads.output) } : {}),
@@ -1297,6 +1305,7 @@ function currentView(engine: Engine, reads: SnapshotReads): Snapshot["current"] 
     ...optional("fallback", cardFallback(engine, current.phaseKey, session)),
     ...sessionIdentity(session),
     sessionId: session.sessionId,
+    ...(place.own ? { worktreePath: displayPath(place.prdWorktree), branch: place.branch } : {}),
     model: session.modelDisplayName,
     ...optional("effort", session.effort),
     ...optional("startedAt", session.runs[0]?.startedAt),
@@ -1322,7 +1331,7 @@ function cardFallback(engine: Engine, key: string, session: SessionRecord): Fall
 }
 
 /** A started step's line on Phase detail (UI-010 item 11). */
-function stepLine(name: string): string {
+function stepLine(name: string, mergesBack: boolean): string {
   switch (name) {
     case "Build":
       return "implement-from-requirements skill started";
@@ -1335,7 +1344,7 @@ function stepLine(name: string): string {
     case "Commit":
       return "git commit after test hardening seen";
     default:
-      return "git push seen";
+      return mergesBack ? "merge back started" : "git push seen";
   }
 }
 
@@ -1375,6 +1384,7 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
     // Only a phase carries the line; an audit, preflight or final delivery stop never shows the card.
     ...optional("attended", isPhaseKey(phaseKey) ? plan.find(phase => phase.id === judged)?.attended : undefined),
     ...optional("locate", locateView(engine, retainedStop?.locate ?? hold?.locate)),
+    ...optional("workspace", engine.workspaceAtStop(phaseKey)),
     // At a billing hold the hold's page is shown and its heading governs.
     ...optional("ownStep", hold ? undefined : retainedStop?.ownStep),
   };
@@ -1382,7 +1392,8 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
   // Resume, reply and the terminal command read the latest conversation, or the latest launch when none began (run restart "A session record with no run").
   const recovery = session ? engine.recoverySession(phaseKey) ?? session : undefined;
   // The folder the session started in; with no session, the one the phase's next session would start in (AC-SPACE-04).
-  const folder = session ? engine.workingDirectoryOf(session) : engine.sessionFolder;
+  const place = engine.placeOf(phaseKey);
+  const folder = session ? engine.workingDirectoryOf(session) : place.folder;
   const auditTask = engine.auditRecoveryTask(phaseKey, folder);
   const preflight = engine.preflightActivity(phaseKey);
   // A requirements session's fresh session gets that stage, feedback or review session's own prompt (AC-STAGE-04).
@@ -1496,12 +1507,12 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
     ...(resumable ? {
       resumeCommand: recovery!.cursor ? cursorCommand(resumeFolder, recovery!.cursor.launchSpec, recovery!) : recovery!.agentId === "codex" ? codexResumeCommand(resumeFolder, recovery!) : record.liveControl ? resumeCommand(resumeFolder, recovery!.sessionId, process.platform, true) : resumeCommand(resumeFolder, recovery!.sessionId),
       ...(engine.deliveryAuthority() ? { resumePrompt: resumePrompt({
-        deliveryAuthority: engine.deliveryAuthority(),
+        deliveryAuthority: engine.deliveryAuthority(phaseKey),
         agentId: session.agentId ?? "claude_code",
         endedOnItsOwn: interrupted === undefined,
         time: interrupted?.at ?? endedAt,
-        ...(auditTask ? { auditTask } : isPr ? {} : { phaseDoc: engine.pathFrom(folder, `${engine.paths.prdDirectoryFromRoot}/${engine.fileOf(judged) ?? ""}`), skipSteps: engine.skipStepsOf(phaseKey) }),
-        multiRepository: isPr ? engine.pullRequestRepositories().length > 1 : folder !== engine.worktreePath,
+        ...(auditTask ? { auditTask } : isPr ? {} : { phaseDoc: engine.pathFrom(folder, `${engine.paths.prdDirectoryFromRoot}/${engine.fileOf(judged) ?? ""}`, place.prdWorktree), skipSteps: engine.skipStepsOf(phaseKey), ...engine.parallelResume(phaseKey) }),
+        multiRepository: isPr ? engine.pullRequestRepositories().length > 1 : folder !== place.prdWorktree,
       }) } : {}),
     } : {}),
     ...optional("terminalSpendingReason", terminalSpendingReason),
@@ -1599,7 +1610,7 @@ function restartFacts(engine: Engine, phaseKey: string, checkRun: CheckRun | und
   const began = stoppedCase !== "could_not_start";
   const latest = engine.latestSession(phaseKey);
   const conversation = began ? engine.recoverySession(phaseKey) : undefined;
-  const failure = latest && latest.runs.length ? launchFailure(engine.stateDirectory, latest, engine.workingDirectoryOf(latest), engine.worktreePath, one => engine.outputLines(one)) : undefined;
+  const failure = latest && latest.runs.length ? launchFailure(engine.stateDirectory, latest, engine.workingDirectoryOf(latest), engine.placeOf(phaseKey).prdWorktree, one => engine.outputLines(one)) : undefined;
   const ranMs = conversation?.runs.length ? runTiming(conversation.runs.map((run, index) => ({ startedAt: run.startedAt, ...optional("interruptedAt", run.interruptedAt), endedAt: run.endedAt ?? runLastOutputAt(engine.stateDirectory, conversation, index) ?? run.startedAt })), conversation.runs[0]!.startedAt, conversation.runs.at(-1)!.endedAt ?? engine.clock().toISOString()).runningMs : undefined;
   const known = work && !("unknown" in work) ? work : undefined;
   const earlier = failure && conversation && conversation.sessionId !== latest?.sessionId ? conversation : undefined;
@@ -1848,15 +1859,15 @@ function phaseViews(engine: Engine, state: FeatureState, includeTiming: boolean)
         ...optional("to", facts?.doneAt ?? session.runs.at(-1)?.endedAt),
         model: session.modelDisplayName,
         ...optional("effort", session.effort),
-        worktree: displayPath(engine.worktreePath),
-        branch: record.settings.featureBranch,
+        worktree: displayPath(engine.placeOf(key).prdWorktree),
+        branch: engine.placeOf(key).branch,
         ...optional("commitCount", stopped ? (prdStopped?.length ?? 0) : prdFacts?.commitCount),
         ...optional("latestCommit", stopped ? prdStopped?.[0]?.sha : prdFacts?.pushedSha),
         sessionId: session.sessionId,
-        ...(multi ? { repositories: repositoryDetails(engine, facts!, stopped) } : {}),
+        ...(multi ? { repositories: repositoryDetails(engine, key!, facts!, stopped) } : {}),
       };
     }
-    if (key !== undefined) Object.assign(view, waivedFacts(engine, key, view.state === "done"));
+    if (key !== undefined) Object.assign(view, waivedFacts(engine, key, view.state === "done"), optional("workspaceKept", engine.workspaceRefusal(key)));
     // Every leaf shows its tag and what it will run on, runs on or ran on (Kiln Phase Model Tiers AC-TIER-02, AC-PICK-02).
     view.tier = engine.tierOf(phase.id);
     // A phase finished in an earlier execution has no facts in this one: its row reads the retained executions.
@@ -2166,11 +2177,12 @@ function labelled<T extends { name: string }>(engine: Engine, list: T[]): (T & {
   return list.map((one) => ({ ...one, label: engine.labelOf(one.name) }));
 }
 
-function repositoryDetails(engine: Engine, facts: { repositories: Record<string, { startCommit: string; pushedSha?: string; commitCount?: number }> }, stopped: RepositoryCommits[] | undefined): RepositoryDetails[] {
+function repositoryDetails(engine: Engine, key: string, facts: { repositories: Record<string, { startCommit: string; pushedSha?: string; commitCount?: number }> }, stopped: RepositoryCommits[] | undefined): RepositoryDetails[] {
   const rows: RepositoryDetails[] = [];
-  for (const entry of engine.setUpRepositories) {
+  const place = engine.placeOf(key);
+  for (const entry of place.repositories) {
     const added = entry.kind === "added" && entry.addedInPhase !== undefined ? { addedInPhase: engine.judgedId(entry.addedInPhase) } : {};
-    const base = { name: entry.name, label: engine.labelOf(entry.name), ...added, worktree: displayPath(expandHome(entry.worktreePath)), branch: engine.record.settings.featureBranch };
+    const base = { name: entry.name, label: engine.labelOf(entry.name), ...added, worktree: displayPath(expandHome(entry.worktreePath)), branch: place.branch };
     if (stopped) {
       const commits = stopped.find((repository) => repository.name === entry.name)?.commits ?? [];
       if (commits.length > 0) rows.push({ ...base, commitCount: commits.length, latestCommit: commits[0]!.sha });
@@ -2287,7 +2299,7 @@ function sessionSteps(engine: Engine, key: string, session: SessionRecord): Step
   // A preflight session runs build-preflight alone: it has none of a phase's build steps.
   if (isPreflightKey(key)) return [];
   const audit = engine.auditActivity(key);
-  if (!audit) return withSkippedSteps(engine, key, stepStates(session.steps, session.agentId));
+  if (!audit) return withSkippedSteps(engine, key, stepStates(session.steps, session.agentId, engine.placeOf(key).own));
   return [
     ...(audit.skill && session.lastSkill?.name.endsWith(audit.skill.name) ? [{ name: "Assessment", state: "observed" as const, startedAt: session.lastSkill.at }] : []),
     ...session.steps.filter(s => s.name === "Commit" || s.name === "Push").map(s => ({ ...s, state: "observed" as const })),
@@ -2584,6 +2596,7 @@ function loopFacts(engine: Engine, key: string): Pick<PhaseView, "loops"> {
 /** "Phase 3", "Final delivery" or "Delivery audit": an activity's name in a sentence. */
 function activityName(engine: Engine, key: string): string {
   if (key === PR_PHASE_KEY) return "Final delivery";
+  if (key === RUN_KEY) return engine.titleOf(key);
   if (isPreflightKey(key)) return PREFLIGHT_TITLE;
   // A requirements stage is named by its row title (Kiln Requirements Stages AC-MODEL-06).
   if (activityKeyKind(key) === "requirements") return engine.titleOf(key);

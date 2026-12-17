@@ -19,3 +19,6 @@ The pause controls and what a pause of the run holds (Phase 5). The card for a s
 ## Phase-specific notes
 - AC-AUDIT-01 applies to the preflight that is due after a restart while phases hold places: it runs with nothing beside it (design, "Which phases start", Work that isn't a phase).
 - Settle the design Open Question "A usage refusal with Resume after a usage limit off" here and record the answer in the design.
+
+## Carried forward from Phase 2
+- A start from the Folder missing page on the run's own branch is refused as "behind origin's, so its first push would be rejected" when a parallel phase has landed and the PRD's worktree had not been fast-forwarded before its folder went (`availability` in `src/engine/folder-facts.ts`). A parallel run makes no such push: the first pass after Start fast-forwards the branch (design, "Removal"). So once a parallel phase has started, a branch that is only behind origin's is a usable starting point; a diverged one still isn't.

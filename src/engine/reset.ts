@@ -21,6 +21,8 @@ const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(valu
 export interface ResetPreview {
   forgets: ResetForgets;
   stays: { repository: string; /** What it is shown by (find repositories anywhere AC-FOLDER-02). */ label?: string; branch: string; ownCommits?: number; worktree?: string; uncommittedFiles?: number; pullRequests: { number: number; url: string }[]; unknown: string[] }[];
+  /** Workspaces made for phases built at the same time and not removed since: Kiln stops keeping track of them. */
+  workspaces?: { phaseId: string; folder: string; branch: string }[];
   /** Leaves Closed in the plan on the feature branch, PRD's repository. */
   closedOnBranch?: number;
 }

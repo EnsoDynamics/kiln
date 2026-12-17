@@ -48,8 +48,8 @@
     }
     return [
       model,
-      { term: "Worktree", value: snapshot.settings.worktreePath, mono: true },
-      { term: "Branch", value: snapshot.settings.featureBranch, mono: true },
+      { term: "Worktree", value: current.worktreePath ?? snapshot.settings.worktreePath, mono: true },
+      { term: "Branch", value: current.branch ?? snapshot.settings.featureBranch, mono: true },
       ...(isPr ? [] : [{ term: "Commits", value: commitsLine(commits.length, commits[0]?.sha) }]),
       ...session,
     ];

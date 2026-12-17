@@ -277,10 +277,10 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     try { return c.text(readFileSync(attempt.output, "utf8")); }
     catch { return c.json({ ok: false, reason: "The retained check output is unavailable." }, 503); }
   });
-  app.get("/api/delivery", async c => c.json(await engine.deliveryReadStatus()));
+  app.get("/api/delivery", async c => c.json(await engine.deliveryReadStatus(c.req.query("phaseId"))));
   for (const action of ["assessment", "prepare", "evidence"] as const) app.post(`/api/delivery/${action}`, async c => {
     const body = await jsonBody(c); if (!body) return refuse(c, 400, "The body must be a JSON object.");
-    const result = await engine.deliveryCommand(action, body);
+    const result = await engine.deliveryCommand(action, body, c.req.query("phaseId"));
     return result.ok ? c.json(result.delivery) : commandRefused(c, result);
   });
 
@@ -784,7 +784,8 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     const body = await jsonBody(c);
     const name = body?.name;
     if (typeof name !== "string" || name.trim() === "") return refuse(c, 400, "The body must name a repository: { \"name\": \"<owner>/<repository>\" }.");
-    const result = await engine.addRepository(name.trim());
+    if (body!.phase !== undefined && typeof body!.phase !== "string") return refuse(c, 400, "The phase must be a phase's id.");
+    const result = await engine.addRepository(name.trim(), body!.phase as string | undefined);
     if (!result.ok) return c.json({ ok: false, reason: result.reason, ...(result.asked ? { asked: true } : {}) }, result.status);
     return c.json({ name: result.name, label: engine.labelOf(result.name), worktreePath: result.worktreePath, branch: result.branch, baseBranch: result.baseBranch, added: result.added });
   });

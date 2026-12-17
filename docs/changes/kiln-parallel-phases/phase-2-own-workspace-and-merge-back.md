@@ -1,5 +1,7 @@
 # Phase 2: A phase builds in a workspace of its own and merges back
 
+**Closed:** 2026-12-16
+
 **Parent PRD:** docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md
 **Technical design:** docs/changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md — relevant sections: "Design Decisions", "The Schedule" (Which phases start: Where a phase works; What holds the run: The run's stop; The plan), "Phases in Progress" (Helper commands a session runs), "A Parallel Phase's Workspace", "Merging Back and the Done Check" (The check; A merge back that isn't finished), "Data Models", "Integration Points", "Verification" (Git behavior)
 **Model tier:** demanding — AC-TREE-02 requires a phase's worktree and branch to go only once their work is in the feature branch on origin, through a removal that is interrupted or repeated (repeated work; a wrong removal loses a phase's unmerged work)

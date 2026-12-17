@@ -17,6 +17,15 @@ section to the new version.
 - Merge with the agent finishes sooner, and no longer leaves a passing pull request unmerged
   because its CI took longer than 30 minutes.
 
+### Added
+
+- A PRD's settings have a **Phases run** choice: **One at a time**, as before, or **In parallel**.
+  With **In parallel** chosen, each phase builds in a folder and branch of its own, cut from the
+  PRD's feature branch, with every repository the PRD uses. Its session brings its own work into
+  the feature branch, and the phase's sixth step reads **Merge back**. Kiln counts the phase done
+  once that work is in the feature branch on origin, then removes the folder and branch. One that
+  still holds work is kept, and the plan and Needs you say where it is.
+
 ### Changed
 
 - Merge with Claude Code, Codex or Cursor pushes the base branch merge straight away and runs

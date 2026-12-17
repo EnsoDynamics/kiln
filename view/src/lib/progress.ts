@@ -155,6 +155,8 @@ function headerStateOnly(snapshot: Snapshot, connected: boolean, now: Date): Hea
       // A merge stop names what it was merging (Kiln After Delivery, mockup state 4).
       if (activityKeyKind(stopped.phaseId) === "merge") return { kind: "needs_you", label: "Needs you", facts: [mergingFact(snapshot), stoppedFact] };
       if (activityKeyKind(stopped.phaseId) === "plan_push") return { kind: "needs_you", label: "Needs you", facts: ["Push the plan", stoppedFact] };
+      // The run's own stop belongs to no phase (Kiln Parallel Phases, "The run's stop").
+      if (activityKeyKind(stopped.phaseId) === "run") return { kind: "needs_you", label: "Needs you", facts: ["The run", stoppedFact] };
       // An audit's own stop is named by its loop alone; any other stop keeps its name beside the latest loop.
       if (position) return { kind: "needs_you", label: "Needs you", facts: [...(activityKeyKind(stopped.phaseId) === "audit" ? [] : [`${which} · ${row?.title ?? ""}`]), positionText(position), stoppedFact] };
       return { kind: "needs_you", label: "Needs you", facts: [`${which} · ${row?.title ?? ""}`, stoppedFact] };
@@ -581,6 +583,24 @@ function stopCopy(stop: NeedsYou, settings: Snapshot["settings"], now: Date, mul
       freshLink: false,
       sideHeading: "Agent selection and readiness",
       footnote: "Check again refreshes the selected agent before starting a new session.",
+    };
+  }
+  if (stop.kind === "plan" && activityKeyKind(stop.phaseId) === "run") {
+    const branch = stop.checks.some(check => !check.passed && check.name === "Feature branch current");
+    return {
+      ...copy,
+      headline: branch ? "Kiln can’t bring the feature branch up to date." : "Kiln can’t read the phase plan.",
+      line: "No new phase starts until this is fixed. What Kiln found is under Why Kiln stopped.",
+      showFacts: false,
+      firstStep: "none",
+      freshLink: false,
+      finishTitle: branch ? "Fix the feature branch" : "Fix the phase plan",
+      finishText: branch
+        ? "Fix the feature branch named under Why Kiln stopped, then Check again."
+        : "Kiln reads the plan from the feature branch, so commit the fix there. It checks that every phase file has its own phase number, every `## Split into` row has a file, and every phase file is listed.",
+      sideHeading: "Kiln continues when",
+      footnote: "",
+      checkAgainText: "Kiln brings the feature branch up to date and reads the plan again. If both work, it carries on with the next phase, or pauses first if you pressed Pause.",
     };
   }
   if (stop.kind === "plan") {

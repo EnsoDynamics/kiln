@@ -17,15 +17,16 @@ export const DELIVERY_TITLE = "Finalize delivery";
 export const MERGE_TITLE = "Merge";
 export const PLAN_PUSH_TITLE = "Push the plan";
 
-/** An audit's, the preflight's or the merge's key: a row named by its title, never "phase <id>" (one shared key classifier). */
+/** An audit's, the preflight's, the merge's or the run's key: named by its title, never "phase <id>" (one shared key classifier). */
 export function namedActivity(id: string): boolean {
   const kind = activityKeyKind(id);
-  return kind === "audit" || kind === "preflight" || kind === "merge" || kind === "plan_push";
+  return kind === "audit" || kind === "preflight" || kind === "merge" || kind === "plan_push" || kind === "run";
 }
 
 /** "phase 2b", "the pull request" (AC-PR-05), an audit's title or "preflight". */
 export function phaseName(id: string, snapshot?: Snapshot): string {
   if (activityKeyKind(id) === "requirements") return snapshot?.requirements?.rows.find(row => id === `req-${row.activityId}`)?.title ?? "requirements stage";
+  if (activityKeyKind(id) === "run") return "the run";
   return namedActivity(id) ? ((snapshot?.activities?.find(r => r.id === id)?.title ?? (activityKeyKind(id) === "preflight" ? "Preflight" : "This audit")).toLowerCase()) : id === PR_ID ? "the pull request" : `phase ${id}`;
 }
 

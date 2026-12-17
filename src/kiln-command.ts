@@ -786,6 +786,8 @@ function formatEventLine(event: TerminalEvent, record: PrdRecord, colors: Termin
         columns,
         colors,
       );
+    case "run":
+      return formatPhaseLine(event.at, "R", "The run", { kind: event.event, ...where }, columns, colors);
     case "message":
       return `${colors.amber("✗")} ${event.text}`;
     case "repository_line":

@@ -15,6 +15,7 @@
   import FreshTerminalCard from "../components/FreshTerminalCard.svelte";
   import NothingToCheck from "../components/NothingToCheck.svelte";
   import AttendedCard from "../components/AttendedCard.svelte";
+  import WorkspaceNote from "../components/WorkspaceNote.svelte";
   import type { ItemChange } from "../../../src/engine/waivers.js";
   import { checksWord, countsOf, factLines, passedOf, secondsTime, verdict } from "../lib/waivers.js";
   import CheckFacts from "../components/CheckFacts.svelte";
@@ -173,6 +174,7 @@
   {/if}
   <!-- Where the stopped session's choice came from and where to change it (Kiln Phase Model Tiers AC-PICK-06). -->
   {#if stop.choiceSource}<p data-choice-source>{choiceSourceLine(stop.choiceSource, stop)}</p>{/if}
+  <WorkspaceNote {snapshot} />
   {#if stop.launchFailure}<LaunchFound failure={stop.launchFailure} now={nowDate} />{/if}
   {#if stop.launchFailure && stop.conversationMessage}
     <section class="card message" aria-label="Earlier conversation">

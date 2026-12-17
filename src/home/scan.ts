@@ -248,6 +248,7 @@ function activityName(record: PrdRecord, key: string): string {
   if (kind === "final_delivery") return deliveryEnabled(record) ? DELIVERY_TITLE : PR_TITLE;
   if (kind === "merge") return MERGE_TITLE;
   if (kind === "plan_push") return PLAN_PUSH_TITLE;
+  if (kind === "run") return "The run";
   const named = record.plan?.find(phase => phase.id === key);
   return named ? `Phase ${key}` : phaseName(key).charAt(0).toUpperCase() + phaseName(key).slice(1);
 }
