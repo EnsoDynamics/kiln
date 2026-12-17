@@ -150,27 +150,27 @@ Kiln refuses managed seats on every agent today: Claude Code runs only on person
 
 > Facts the build relies on that research could not reach. Answered by the build team, not business stakeholders; the stakeholder review package leaves this section out.
 
-### ACCT-001. Do accounts other than personal Pro report how they pay the way the design reads them?
+### ACCT-001. Do accounts other than personal Pro and Ultra report how they pay the way the design reads them?
 
 **Assumption**: Yes. A **Google AI plan** reports a tier starting `g1-`, and a free account reports the free tier; both report at least one metered limit. A **Gemini API key** reports itself as the way the account signed in. A **Google Cloud project** reports a Cloud sign-in with a project set and no license tier, which tells it apart from **Gemini Enterprise**. A Google Workspace seat reports no metered limit, and a Workspace account on Google's **starter quota** looks like a free account with another email domain.
 
 An account that matches none of these can't be used, so the risk is a usable account being turned away, not one being charged without asking.
 
-**Evidence**: On a personal Google AI Pro account, version 1.5.32 reported its four metered limits, a consumer sign-in with the email, and the plan's name with the tier `g1-pro-tier`. With a made-up API key, it reported an API-key sign-in, no email and no plan, and refused a usage report. None of this read the sign-in credentials or ran a model.
+**Evidence**: On a personal Google AI Pro account, version 1.5.32 reported its four metered limits, a consumer sign-in with the email, and the plan's name with the tier `g1-pro-tier`. On 2026-12-17, the same account on the **$99.99 Google AI Ultra plan** reported its four metered limits and the name "Google AI Ultra" with the tier **`g1-ultra-lite-tier`**, which the rule covers. With a made-up API key, it reported an API-key sign-in, no email and no plan, and refused a usage report. None of this read the sign-in credentials or ran a model.
 
-The program itself names only two tiers, `g1-pro-tier` and `free-tier`, so the Ultra and Plus names are inferred. Google's changelog and bundled plans guide say a shared-pool Workspace plan's usage summary has only informational groups.
+The program itself names only two tiers, `g1-pro-tier` and `free-tier`, so the names for Plus and the larger Ultra plan are inferred. Google's changelog and bundled plans guide say a shared-pool Workspace plan's usage summary has only informational groups.
 
-**Blocked by**: Only a personal Pro account was available. No Ultra, Plus or free account, Cloud project, Gemini Enterprise license or Google Workspace account was signed in.
+**Blocked by**: Only one personal account was available, on Pro and then Ultra. No Plus or free account, Cloud project, Gemini Enterprise license or Google Workspace account was signed in.
 
-**Would settle it**: Take the design's account reading on each kind of account. The Ultra plan can be read as soon as it is in place, before the build. The others need an account of that kind.
+**Would settle it**: Take the design's account reading on each kind of account. Each needs an account of that kind.
 
-**Researched**: 2026-12-16. Tried: the commands' output, log and session details on Pro and with a made-up API key; names held in the program; Google's changelog and plans guide.
+**Researched**: 2026-12-17. Tried: the commands' output, log and session details on Pro and with a made-up API key; the commands' output and session details on Ultra; names held in the program; Google's changelog and plans guide.
 
 **Confirm or Correct**:
 - [ ] Correct as stated
 - [ ] Wrong — the fact is: _______________
 
-**Confidence**: 75% | **Impact**: 🔴 HIGH
+**Confidence**: 80% | **Impact**: 🔴 HIGH
 
 ---
 

@@ -137,7 +137,7 @@ The first matching row applies.
 | A Google sign-in, at least one metered limit, the free tier, and a `gmail.com` or `googlemail.com` address | Personal, free | Uses it |
 | Anything else, including a Google sign-in whose plan read failed (and the two cases in §How the account pays, "Who pays and which credential") | Not identified | Can't use it |
 
-Google AI plans are sold only to personal accounts, so their tier settles it. A free-tier account with another address could be a Workspace account on its starter quota, so it isn't used (BILL-002). The entry then says Kiln can't tell that this is a personal account, and lists what works. The Pro plan was *measured* on a real account and the API key with a made-up key; the other rows are ACCT-001.
+Google AI plans are sold only to personal accounts, so their tier settles it. A free-tier account with another address could be a Workspace account on its starter quota, so it isn't used (BILL-002). The entry then says Kiln can't tell that this is a personal account, and lists what works. The Pro plan and the $99.99 Ultra plan (tier `g1-ultra-lite-tier`) were *measured* on a real account and the API key with a made-up key; the other rows are ACCT-001.
 
 A failed plan read after an earlier good one for the same email and sign-in method keeps the earlier answer, as a failed reading keeps its last good values today. An account that has never been identified stays unavailable until a Refresh succeeds.
 
@@ -384,7 +384,7 @@ Gate operation:     gains stopped?: true, process?: { pid, startTime }
 
 **Before the build**
 
-- The product owner puts the **Google AI Ultra plan ($99.99 a month)** in place on the personal account the build computer's Antigravity CLI is signed in to, with AI credits off.
+- The product owner puts the **Google AI Ultra plan ($99.99 a month)** in place on the personal account the build computer's Antigravity CLI is signed in to, with AI credits off. Done 2026-12-17: the account reads as Google AI Ultra, with AI credits off.
 - As the build starts, the preflight checks with §One reading's commands that the account reports an Ultra plan and that no more than half of its weekly Gemini limit is used, which leaves room for the proof build and a repeat. If either fails, the preflight lists it for the product owner.
 
 **Hands-on work**
