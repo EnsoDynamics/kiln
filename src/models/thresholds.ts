@@ -50,3 +50,32 @@ export function sharedThreshold(thresholds: Thresholds): number | undefined {
 export function thresholdWithPhases(base: number, phases: number): number {
   return Math.max(1, base - 5 * Math.max(0, phases - 1));
 }
+
+/**
+ * Each agent's figure with the given number of phases on its account, the one being judged
+ * included; an agent with none counted keeps its own (Kiln Parallel Phases AC-THRESH-01).
+ *
+ *   thresholdsWithPhases({ claude_code: 95, codex: 95, cursor: 80 }, { claude_code: 2 })  // { claude_code: 90, codex: 95, cursor: 80 }
+ */
+export function thresholdsWithPhases(own: Thresholds, phases: Partial<Record<AgentId, number>>): Thresholds {
+  return Object.fromEntries(THRESHOLD_AGENTS.map(agentId => [agentId, thresholdWithPhases(own[agentId], phases[agentId] ?? 1)])) as Thresholds;
+}
+
+const COUNT_WORDS = ["", "one", "two", "three", "four", "five", "six"];
+
+/**
+ * The line beneath an account's limits (Kiln Parallel Phases AC-THRESH-02): with In parallel
+ * chosen, the rule at the number chosen, starting from more phases when more are on it than that
+ * number allows (AC-MODE-04); otherwise the one figure.
+ *
+ *   fallsBackWords(95)                       // "Falls back at 95%"
+ *   fallsBackWords(95, { maximum: 2 })       // "Falls back at 90% while two phases are in progress on it · 95% for one"
+ *   fallsBackWords(95, { maximum: 2, phases: 3 })  // "Falls back at 85% while three phases are in progress on it · 90% for two · 95% for one"
+ */
+export function fallsBackWords(own: number, rule?: { maximum: number; phases?: number }): string {
+  if (!rule) return `Falls back at ${own}%`;
+  const top = Math.max(rule.maximum, rule.phases ?? 0);
+  const words = (count: number) => COUNT_WORDS[count] ?? String(count);
+  const rest = Array.from({ length: top - 1 }, (_, index) => `${thresholdWithPhases(own, top - 1 - index)}% for ${words(top - 1 - index)}`);
+  return [`Falls back at ${thresholdWithPhases(own, top)}% while ${words(top)} phases are in progress on it`, ...rest].join(" · ");
+}

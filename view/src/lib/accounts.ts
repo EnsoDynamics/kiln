@@ -10,10 +10,10 @@ import { AGENT_IDS, type AgentId } from "../../../src/state/agent-ids.js";
 import { PR_ID } from "../../../src/engine/run-words.js";
 import { clockTime, resetsIn } from "./time.js";
 
-/** An entry's tag (AC-ACCT-02's table): "In use now", "Fallback 2", "Not used by this run". */
-export function tagText(entry: Pick<AccountEntry, "tag" | "slot">): string {
+/** An entry's tag (AC-ACCT-02's table; Kiln Parallel Phases AC-CARD-01): "In use now", "In use by 2 phases", "Fallback 2", "Not used by this run". */
+export function tagText(entry: Pick<AccountEntry, "tag" | "slot" | "phases">): string {
   switch (entry.tag) {
-    case "in_use": return "In use now";
+    case "in_use": return entry.phases !== undefined && entry.phases > 1 ? `In use by ${entry.phases} phases` : "In use now";
     case "first_choice": return "First choice";
     case "fallback": return `Fallback ${entry.slot ?? 1}`;
     case "used_later": return "Used later";
@@ -77,10 +77,14 @@ const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(
 
 /**
  * The lead entry's line on what happens next (AC-NEXT-02). `close_to_limit`, under Never, Always or
- * one model, says what a close limit's card said before: `closeToLimit`.
+ * one model, says what a close limit's card said before: `closeToLimit`. With In parallel chosen, a
+ * figure the next activity would meet that differs from the one marked is named (Kiln Parallel
+ * Phases AC-THRESH-02).
  *
  *   nextLine(entry, close)  // "Close to its threshold. Past it, the next phase starts on Codex."
  *   nextLine(entry, close)  // "Past its threshold. The next phase starts on Codex."
+ *   nextLine(entry, close)  // "Close to its threshold. The next phase starts on Codex: Weekly is past the 90% it would meet."
+ *   nextLine(entry, close)  // "Close to its threshold. Past 90%, the next phase starts on Codex."
  */
 export function nextLine(entry: Pick<AccountEntry, "agent" | "next">, closeToLimit: string): string | undefined {
   const next = entry.next;
@@ -88,8 +92,14 @@ export function nextLine(entry: Pick<AccountEntry, "agent" | "next">, closeToLim
   if (next.state === "close_to_limit") return closeToLimit;
   const activity = next.activity ?? "the next activity";
   const where = next.to ? `starts on ${next.to.agent}` : next.stays ? `stays on ${entry.agent}` : undefined;
-  if (next.state === "close") return `Close to its threshold.${where ? ` Past it, ${activity} ${where}.` : ""}`;
-  return `Past its threshold.${where ? ` ${capitalized(activity)} ${where}.` : ""}`;
+  const state = next.state === "close" ? "Close to its threshold." : "Past its threshold.";
+  if (where && next.meets !== undefined) {
+    if (next.metPast) return `${state} ${capitalized(activity)} ${where}: ${next.limit} is past the ${next.meets}% it would meet.`;
+    if (next.state === "close") return `${state} Past ${next.meets}%, ${activity} ${where}.`;
+    return `${state} ${capitalized(activity)} still starts on ${entry.agent}: ${next.limit} is below the ${next.meets}% it would meet.`;
+  }
+  if (next.state === "close") return `${state}${where ? ` Past it, ${activity} ${where}.` : ""}`;
+  return `${state}${where ? ` ${capitalized(activity)} ${where}.` : ""}`;
 }
 
 /**
@@ -101,6 +111,8 @@ export function nextLine(entry: Pick<AccountEntry, "agent" | "next">, closeToLim
  *   // "Past its threshold on Weekly. Phase 4 started on Codex."  (no reset known, or it has passed)
  */
 export function handedOverLine(handedOver: NonNullable<AccountEntry["handedOver"]>, now: Date): string {
+  // With In parallel chosen: the figure it met, as in "Phase 4 started on Codex: Weekly was past the 90% it met." (Kiln Parallel Phases AC-THRESH-02).
+  if (handedOver.started && handedOver.met !== undefined && handedOver.limit) return `${capitalized(handedOver.activity)} started on ${handedOver.to.agent}: ${handedOver.limit} was past the ${handedOver.met}% it met.`;
   const reset = resetWords(handedOver, now);
   const past = handedOver.limit ? `Past its threshold ${reset ? `until ${handedOver.limit} ${reset}` : `on ${handedOver.limit}`}. ` : "";
   return `${past}${capitalized(handedOver.activity)} ${handedOver.started ? "started" : "starts"} on ${handedOver.to.agent}.`;

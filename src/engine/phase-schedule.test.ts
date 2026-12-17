@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { schedulePhases } from "./phase-schedule.js";
+import { phasesBesideNext, schedulePhases } from "./phase-schedule.js";
 
 const attended = { reason: "attended" } as const;
 const state = (over: Partial<Parameters<typeof schedulePhases>[1]> = {}) => ({ maximum: 2 as const, done: new Set<string>(), holding: new Set<string>(), ...over });
@@ -68,5 +68,31 @@ describe("the schedule", () => {
     expect(answer(odd, { maximum: 1 })).toEqual({ starts: ["1"], waits: { 2: { reason: "waits_for", phases: ["1"] }, 3: { reason: "waits_for", phases: ["1"] } } });
     expect(answer(odd, { maximum: 1, done: new Set(["1", "2"]) }).starts).toEqual(["3"]);
     expect(answer(odd, { maximum: 1, holding: new Set(["2"]) })).toEqual({ starts: [], waits: { 1: { reason: "no_place" }, 3: { reason: "no_place" } } });
+  });
+});
+
+describe("the forecast and the phases beside the next activity (Kiln Parallel Phases AC-THRESH-01, AC-THRESH-02)", () => {
+  it("asks about each phase it would start beside those the pass has already decided, and says where each was forecast", () => {
+    const asked: string[] = [];
+    const forecast = (id: string, decided: readonly { id: string; agentId: string }[]) => { asked.push(`${id}:${decided.map(one => `${one.id}@${one.agentId}`).join(",")}`); return decided.length ? "codex" as const : "claude_code" as const; };
+    const { starts, agents } = schedulePhases([{ id: "1", waits: [] }, { id: "2", waits: [] }, { id: "3", waits: [] }], state({ forecast }));
+    expect(starts).toEqual(["1", "2"]);
+    expect(asked).toEqual(["1:", "2:1@claude_code"]);
+    expect(Object.fromEntries(agents)).toEqual({ 1: "claude_code", 2: "codex" });
+  });
+
+  it("counts on each agent the phases in progress the next phase needn't wait for, up to one fewer than the maximum", () => {
+    const leaves = [{ id: "1", waits: [] }, { id: "2", waits: [] }, { id: "3", waits: [] }, { id: "4", waits: ["1"] }, { id: "5", waits: "every_earlier" as const }, { id: "6", waits: ["2"] }];
+    const placed = [{ id: "1", agentId: "claude_code" as const }, { id: "2", agentId: "claude_code" as const }, { id: "3", agentId: "codex" as const }];
+    expect(phasesBesideNext(leaves, "6", placed, 3)).toEqual({ claude_code: 2, codex: 2 });
+    expect(phasesBesideNext(leaves, "4", placed, 3)).toEqual({ claude_code: 2, codex: 2 });
+    // No more than the maximum allows beside it.
+    expect(phasesBesideNext([...leaves, { id: "7", waits: [] }], "7", placed, 2)).toEqual({ claude_code: 2, codex: 2 });
+    expect(phasesBesideNext([...leaves, { id: "7", waits: [] }], "7", placed, 3)).toEqual({ claude_code: 3, codex: 2 });
+    // Every earlier phase, and work that waits for every phase in progress, meet each agent's own.
+    expect(phasesBesideNext(leaves, "5", placed, 3)).toEqual({});
+    expect(phasesBesideNext(leaves, undefined, placed, 3)).toEqual({});
+    // A named phase that was split stands for its parts.
+    expect(phasesBesideNext([{ id: "2a", waits: [] }, { id: "2b", waits: [] }, { id: "3", waits: ["2"] }], "3", [{ id: "2a", agentId: "claude_code" }], 2)).toEqual({});
   });
 });

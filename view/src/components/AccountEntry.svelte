@@ -13,6 +13,7 @@
   import { failedLine, handedOverLine, headlineLine, identityLine, nextLine, noAccountLine, resetWords, tagText } from "../lib/accounts.js";
   import { usedByWords } from "../lib/models.js";
   import { clockTime } from "../lib/time.js";
+  import { fallsBackWords } from "../../../src/models/thresholds.js";
   import { viewContext } from "../lib/view-context.js";
   import AlwaysApproveTag from "./AlwaysApproveTag.svelte";
   import CodeText from "./CodeText.svelte";
@@ -33,6 +34,7 @@
     ...(entry.failed ? [failedLine(entry.failed, nowDate)] : []),
     ...(entry.handedOver ? [handedOverLine(entry.handedOver, nowDate)] : []),
     ...(nextLine(entry, closeToLimit) ? [nextLine(entry, closeToLimit)!] : []),
+    ...(entry.phasesHandedOver ?? []).map(one => handedOverLine(one, nowDate)),
   ]);
   const history = $derived(launched ? billing?.lastLaunch : undefined);
   const settingsUrl = $derived(billing?.settingsUrl ?? (entry.agentId === "claude_code" && billing?.reading?.route === "subscription" ? "https://claude.ai/settings/usage" : undefined));
@@ -94,7 +96,7 @@
         <span class="quiet">Usage unknown</span>
       {/if}
       {#if entry.usageProblem}<p class="quiet" data-usage-problem><CodeText text={entry.usageProblem} /></p>{/if}
-      {#if entry.threshold !== undefined}<span class="key"><span class="keytick" aria-hidden="true"></span>Falls back at {entry.threshold}%</span>{/if}
+      {#if entry.threshold !== undefined}<span class="key"><span class="keytick" aria-hidden="true"></span>{entry.rule ? fallsBackWords(entry.rule.own, entry.rule) : fallsBackWords(entry.threshold)}</span>{/if}
       {#each notes as note (note)}<p class="note">{note}</p>{/each}
       {#if entry.switchAccount && !plain}
         <div class="switch">

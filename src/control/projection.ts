@@ -11,7 +11,7 @@ const skipsFacts = (skips: RowSkips | undefined) => skips ? { when: skips.when, 
 /** The current phase's progress steps, as its card shows them (AC-SHOW-01, AC-SHOW-02). */
 const stepFacts = (steps: { name: string; state: string; startedAt?: string; askedToSkip?: true }[] | undefined) => steps?.map(step => ({ name: step.name, state: step.state, started_at: step.startedAt ?? null, asked_to_skip: step.askedToSkip === true }));
 import { startPath, writtenDirectory } from "../requirements/run-path.js";
-import { everyThreshold, sharedThreshold, THRESHOLD_AGENTS, type Thresholds } from "../models/thresholds.js";
+import { everyThreshold, fallsBackWords, sharedThreshold, THRESHOLD_AGENTS, type Thresholds } from "../models/thresholds.js";
 import { runLine } from "./run-line.js";
 import { AGENT_NAMES, type AgentId } from "../state/records.js";
 import { reviewedCodexHome } from "../billing/provider-terms.js";
@@ -248,7 +248,7 @@ export function publicAccountEntry(entry: Snapshot["accounts"]["entries"][number
     agent: entry.agentId, agent_name: entry.agent, tag: entry.tag, slot: entry.slot ?? null,
     identity: entry.identity ?? null, plan: entry.plan ?? null, usage: entry.usage,
     limits: entry.limits.map(limit => ({ label: limit.label, state: limit.state, percent: limit.percent ?? null, resets_at: limit.resetsAt ?? null, resets_on: limit.resetsOn ?? null, near: limit.near, past_threshold: limit.past === true })),
-    threshold: entry.threshold ?? null, billing: entry.billingLine ?? null,
+    threshold: entry.threshold ?? null, ...(entry.rule ? { falls_back: fallsBackWords(entry.rule.own, entry.rule) } : {}), ...(entry.phases !== undefined ? { phases: entry.phases } : {}), billing: entry.billingLine ?? null,
     read_at: entry.readAt ?? null, failed: entry.failed ? { at: entry.failed.at, last_good_at: entry.failed.lastGoodAt ?? null } : null, reading: entry.reading === true,
     problem: entry.problem ?? null, no_account: entry.noAccount ? { reason: entry.noAccount.reason, remedy: entry.noAccount.remedy } : null, usage_problem: entry.usageProblem ?? null,
     separate_charges: separate ? { terms: separate.terms, used_by: separate.usedBy, accepted_at: separate.accepted?.at ?? null } : null,

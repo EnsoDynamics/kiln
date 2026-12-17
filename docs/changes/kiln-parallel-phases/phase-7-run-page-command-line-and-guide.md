@@ -35,3 +35,7 @@ The Accounts card (Phase 6).
 - The run's pause is in the snapshot as `pause.run` (`RunPauseView`: each phase's row, `finishingFirst`, and whether it is still pausing or paused), with `pause.runOffer` for the run's Pause now and `pause.after` for the run's Pause after. The header, the home line and each phase's card still need to show it: "Pausing the run" or "The run is paused" in the header and on home, and a paused phase's card with its Resume.
 - A phase waiting for usage under the run's pause has `resumeHeldBy` set to `"pause"`. Its card says the pause holds it, not the usage limit.
 - The run's pause panel (`view/src/components/RunPausePanel.svelte`) takes the place of the phase's pause panel while the run is pausing or paused. It is a stopgap until the cards exist: move its rows onto the cards or keep it above them.
+
+## Carried forward from Phase 6
+- The Accounts card is complete (AC-THRESH-01, AC-THRESH-02, AC-CARD-01). `kiln status` already prints each account's `falls_back` line and the "in use by N phases" tag from the snapshot's `accounts` entries (`src/control/accounts-text.ts`); the changelog's Changed entry for the threshold describes what shipped there.
+- The heads-up (`Engine.headsUp`) for an activity that holds no place reads the figure it would meet at its launch (`unplacedFigures` in `src/engine/engine.ts`), not the launch figure of a phase already in progress. A row or card that shows a forecast for a phase that hasn't started should take it from there, so it agrees with the Accounts card.

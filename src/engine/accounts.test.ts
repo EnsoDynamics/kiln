@@ -334,3 +334,42 @@ describe("the second route preview's usage", () => {
     expect(adjustedAccount(account, "codex", { agentId: "claude_code", threshold: 95 })).toBe(account);
   });
 });
+
+describe("with phases in parallel (Kiln Parallel Phases AC-THRESH-02, AC-CARD-01)", () => {
+  const RULE = { maximum: 2, own: THRESHOLDS };
+  /** Two phases holding a place: `on` gives each agent's count and its earliest phase's position; phase 6 is the next activity, not in use. */
+  const parallel = (on: AccountsContext["phasesOn"], change: Parameters<typeof context>[0] = {}, subject: Parameters<typeof context>[1] = {}) =>
+    context({ rule: RULE, several: true, phasesOn: on, readings: [reading("claude_code", { limits: claudeLimits(92) }), reading("codex"), reading("cursor")], ...change }, { name: "phase 6", inUse: false, ...subject });
+
+  it("tags every account a phase is on In use, with how many, and leads with the one most phases are on, then the earliest phase's", () => {
+    const both = buildAccounts(parallel({ claude_code: { count: 2, first: 0 } }, { thresholds: { ...THRESHOLDS, claude_code: 90 } }), []);
+    expect(tags(both)).toEqual(["claude_code in_use", "codex fallback 1", "cursor not_used"]);
+    expect(entryOf(both, "claude_code")).toMatchObject({ phases: 2, threshold: 90, rule: { own: 95, maximum: 2, phases: 2 } });
+    // One phase on each: the account the earlier phase is on leads, whichever agent it is.
+    const split = buildAccounts(parallel({ codex: { count: 1, first: 0 }, claude_code: { count: 1, first: 1 } }), []);
+    expect(tags(split)).toEqual(["codex in_use", "claude_code in_use", "cursor not_used"]);
+    // More phases outrank an earlier phase.
+    const three = buildAccounts(parallel({ codex: { count: 1, first: 0 }, claude_code: { count: 2, first: 1 } }, { rule: { maximum: 3, own: THRESHOLDS } }), []);
+    expect(tags(three).slice(0, 2)).toEqual(["claude_code in_use", "codex in_use"]);
+  });
+
+  it("marks the threshold in force and judges where the next activity starts at the figure it would meet", () => {
+    // Weekly at 92%: close to the 95% in force for one phase, past the 90% the next phase would meet beside it.
+    const view = buildAccounts(parallel({ claude_code: { count: 1, first: 0 } }, { nextMeets: { ...THRESHOLDS, claude_code: 90 }, next: { name: "the next phase", preview: preview(CLAUDE, CODEX, 92, 90) } }), []);
+    const lead = entryOf(view, "claude_code");
+    expect(lead.limits.find(limit => limit.label === "Weekly")!.past).toBeUndefined();
+    expect(lead.next).toEqual({ state: "close", limit: "Weekly", activity: "the next phase", to: { agentId: "codex", agent: "Codex" }, meets: 90, metPast: true });
+    // Below the figure it would meet: where it starts once past that figure.
+    const below = buildAccounts(parallel({ claude_code: { count: 2, first: 0 } }, { thresholds: { ...THRESHOLDS, claude_code: 90 }, nextMeets: THRESHOLDS, next: { name: "the next phase", preview: preview(CLAUDE, CODEX, 92) } }), []);
+    expect(entryOf(below, "claude_code").next).toEqual({ state: "past", limit: "Weekly", activity: "the next phase", to: { agentId: "codex", agent: "Codex" }, meets: 95 });
+    expect(entryOf(below, "claude_code").limits.find(limit => limit.label === "Weekly")!.past).toBe(true);
+  });
+
+  it("names each phase that started on a fallback with the figure it met, on the entry of the limit's account", () => {
+    const view = buildAccounts(parallel({ claude_code: { count: 1, first: 0 }, codex: { count: 1, first: 1 } }, { handovers: [{ name: "phase 4", to: "codex", limit: { agentId: "claude_code", label: "Weekly" }, firstModel: "opus", met: 90 }] }), []);
+    expect(entryOf(view, "claude_code").phasesHandedOver).toEqual([{ started: true, activity: "phase 4", to: { agentId: "codex", agent: "Codex" }, limit: "Weekly", met: 90 }]);
+    // With one phase in progress, the subject's own started session carries the figure too.
+    const one = buildAccounts(context({ rule: RULE, phasesOn: { codex: { count: 1, first: 0 } } }, { agentId: "codex", started: { to: "codex", limit: { agentId: "claude_code", label: "Weekly" }, firstModel: "opus", met: 95 } }), []);
+    expect(entryOf(one, "claude_code").handedOver).toEqual({ started: true, activity: "phase 3", to: { agentId: "codex", agent: "Codex" }, limit: "Weekly", met: 95 });
+  });
+});

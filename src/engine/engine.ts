@@ -77,9 +77,9 @@ import { runTiming } from "../session/timing.js";
 import { auditSessionPrompt, planPushPrompt, preflightSessionPrompt } from "../session/prompts.js";
 import { isPreflightKey, activityKeyKind, isAfterDeliveryKey, isPlanPushKey, MERGE_KEY, planPushKey, RUN_KEY } from "../state/activity-keys.js";
 import { keyOf as preflightKeyOf, latestPreflight, preflightActivity, preflightSettled, readPreflightReport, setPreflightDue, unfinishedPreflight, PREFLIGHT_CHECK, PREFLIGHT_FIRST_REASON, PREFLIGHT_LIVE_REASON, PREFLIGHT_PAUSE_REASON, PREFLIGHT_SKILL, PREFLIGHT_STOP_REASON, PREFLIGHT_TITLE, type PreflightActivity, type PreflightReport, type PreflightTrigger } from "./preflight.js";
-import { isParallelMaximum, phasesRunChangeProblem, phasesRunOf, type PhasesRunChange } from "../state/phases-run.js";
+import { isParallelMaximum, phasesRunChangeProblem, phasesRunOf, type ParallelMaximum, type PhasesRunChange } from "../state/phases-run.js";
 import { estimateParallelPhases, type ParallelEstimate } from "./parallel-estimate.js";
-import { parallelHasStarted, schedulePhases, startedLeafIds, type RunHold, type Schedule } from "./phase-schedule.js";
+import { parallelHasStarted, phasesBesideNext, schedulePhases, startedLeafIds, type RunHold, type Schedule } from "./phase-schedule.js";
 import { Lane } from "./lane.js";
 import { changedStepsOff, inStepOrder, OPTIONAL_STEPS, optionalStepOf, phaseSkips, skippedStepsSentence, stepsOffOf, stepsOn, type OptionalStep, type PhaseSteps, type RowSkips } from "../state/optional-steps.js";
 import { appendLoop, closedKinds, closingAudits, limitFloor, limitsInForce, LOOP_STOP_LINE, loopSettings, REMOVED_LOOP_COMMAND, startedLedger, validLimit, type AuditLoopSettings } from "../state/audit-loops.js";
@@ -119,7 +119,7 @@ import { activityFallback, activityGroup, rowOfGroup, choiceOrigin, choiceView, 
 import { codexNotDispatched, firstResponseInSavedEvents, retainsAttempt } from "../models/start-line.js";
 import { configuredFallbacks, type ActivityChoice, type ModelList, type ResolvedChoice } from "../models/resolver.js";
 import { chooseRoute, passedOver, toDecisionChoice, type RouteCandidate } from "../models/ordered-route.js";
-import { everyThreshold, type Thresholds } from "../models/thresholds.js";
+import { everyThreshold, thresholdsWithPhases, type Thresholds } from "../models/thresholds.js";
 import { choiceWords, fallbackReason, limitWords, type DecisionChoice, type LaunchFallback, type UsageSide } from "../models/launch-decision.js";
 import { claudeHistoryStart, codexHistoryStart } from "../models/history-start.js";
 import { executableAvailable } from "../platform/helper-process.js";
@@ -2988,9 +2988,78 @@ export class Engine {
   }
 
   /** The agent of the Audits choice, which the delivery audit and the test audit run on (AC-OTHER-01, AC-ROW-01); their skill is looked up for it. */
-  forecastAgent(key: string): AgentId {
-    return this.startedSessionOf(key)?.agentId ?? this.decisions.get(key)?.choice.agentId ?? this.recoveringAttempt(key)?.agentId ?? this.previewRoute(key).choice.agentId;
+  forecastAgent(key: string, beside?: readonly AgentId[]): AgentId {
+    const known = this.startedSessionOf(key)?.agentId ?? this.decisions.get(key)?.choice.agentId ?? this.recoveringAttempt(key)?.agentId;
+    if (known) return known;
+    // `beside`: phases a schedule pass has already decided to start, each counted on the agent its own forecast named.
+    const own = beside?.length && this.chosenMaximum !== undefined ? this.fallbackThresholds : undefined;
+    const figures = own && this.figuresBeside(own, [...this.phaseAgents().filter(one => one.key !== key).map(one => one.agentId), ...beside!]);
+    return this.previewRoute(key, false, undefined, undefined, undefined, figures).choice.agentId;
   }
+
+  /** The maximum while In parallel is chosen; undefined with One at a time. */
+  get chosenMaximum(): ParallelMaximum | undefined {
+    const choice = phasesRunOf(this.record.settings.phasesRun);
+    return choice.choice === "in_parallel" ? choice.atMost : undefined;
+  }
+
+  /** Each agent's figure beside phases on the given agents, one entry per phase, the activity judged counted on each (Kiln Parallel Phases AC-THRESH-01). */
+  private figuresBeside(own: Thresholds, others: readonly AgentId[]): Thresholds {
+    const phases: Partial<Record<AgentId, number>> = {};
+    for (const agentId of others) phases[agentId] = (phases[agentId] ?? 1) + 1;
+    return thresholdsWithPhases(own, phases);
+  }
+
+  /**
+   * The figure a launch of an activity is measured against on each agent (Kiln Parallel Phases,
+   * "The figure", At a launch): its own threshold less 5 for each other phase holding a place on
+   * that agent. Of phases one pass decided together, a first launch doesn't count those decided
+   * after it.
+   */
+  private launchFigures(key: string, own: Thresholds): Thresholds {
+    // A forecast made while the phases' agents are being worked out reads the figures it was given, never these.
+    if (this.placingAgents) return own;
+    const mine = this.decidedTogether.get(key);
+    const first = mine !== undefined && this.latestSession(key) === undefined;
+    const after = (other: string) => { const theirs = this.decidedTogether.get(other); return first && theirs?.pass === mine.pass && theirs.index > mine.index; };
+    return this.figuresBeside(own, this.phaseAgents().filter(one => one.key !== key && !after(one.key)).map(one => one.agentId));
+  }
+
+  /**
+   * Each phase holding a place, in plan order, with the agent it is on (Kiln Parallel Phases, "The
+   * figure"): its session's, or the one its launch decided, else the agent the schedule's forecast
+   * named when it decided the phase. One with none of those, as after a restart, is forecast again
+   * here, in plan order, beside every phase whose agent is already known and those forecast before it.
+   */
+  phaseAgents(): { key: string; agentId: AgentId }[] {
+    const keys = this.phasesInProgress();
+    for (const map of [this.placeForecasts, this.decidedTogether]) for (const key of [...map.keys()]) if (!keys.includes(key)) map.delete(key);
+    const placed: { key: string; agentId: AgentId }[] = [];
+    const unknown: string[] = [];
+    for (const key of keys) {
+      const session = this.startedSessionOf(key) ?? this.recoveringAttempt(key) ?? this.latestSession(key);
+      const agentId = this.decisions.get(key)?.choice.agentId ?? (session ? session.agentId ?? "claude_code" : this.placeForecasts.get(key));
+      if (agentId) placed.push({ key, agentId }); else unknown.push(key);
+    }
+    const own = this.chosenMaximum !== undefined ? this.fallbackThresholds : undefined;
+    this.placingAgents = true;
+    try {
+      for (const key of unknown) {
+        const figures = own && this.figuresBeside(own, placed.map(one => one.agentId));
+        const agentId = this.previewRoute(key, false, undefined, undefined, undefined, figures).choice.agentId;
+        this.placeForecasts.set(key, agentId);
+        placed.push({ key, agentId });
+      }
+    } finally { this.placingAgents = false; }
+    return keys.map(key => placed.find(one => one.key === key)!);
+  }
+
+  /** The agent the schedule's forecast named for a phase it decided, until the phase's launch chooses a route. In memory only. */
+  private readonly placeForecasts = new Map<string, AgentId>();
+  /** The pass that decided a phase and its place in that pass's order (Kiln Parallel Phases, "The figure", At a launch). */
+  private readonly decidedTogether = new Map<string, { pass: number; index: number }>();
+  private schedulePasses = 0;
+  private placingAgents = false;
 
   get auditsAgent(): AgentId { return this.previewRoute(PLANNED_AUDITS_KEY).choice.agentId; }
 
@@ -3058,12 +3127,14 @@ export class Engine {
   private readonly decisions = new Map<string, LaunchDecision>();
 
   /** Resolve the effective primary and the remaining candidates in their original saved slots. */
-  private routesFor(key: string, context = this.modelContext, settings = settingsNow(context)) {
+  private routesFor(key: string, context = this.modelContext, settings = settingsNow(context), figures?: Thresholds) {
     const resolved = notStartedChoice(context, key, settings);
     const first = resolved.everything?.first ?? resolved;
     const policy = "defaults" in settings ? fallbackInForce(settings.defaults) : "never";
     // The route reads each choice against its own agent's threshold (AC-THRESH-02); only the threshold setting reads them.
-    const thresholds = everyThreshold("defaults" in settings ? settings.defaults.fallback.thresholds : {});
+    const own = everyThreshold("defaults" in settings ? settings.defaults.fallback.thresholds : {});
+    // With In parallel chosen, each agent's figure at a launch counts the phases on its account (Kiln Parallel Phases AC-THRESH-01).
+    const thresholds = figures ?? (policy === "threshold" && this.chosenMaximum !== undefined ? this.launchFigures(key, own) : own);
     const alternatives = policy !== "never" && "defaults" in settings
       ? configuredFallbacks({ defaults: settings.defaults, lists: context.lists, row: rowOfActivity(context.plan, key, context.record, context.stageInfo) }, first) : [];
     return { resolved, policy, thresholds, first: { ...first, slot: resolved.substituteSlot ?? 0 }, alternatives };
@@ -3117,8 +3188,8 @@ export class Engine {
       problem: this.fallbackReadyProblem(key, choice, account, endsWait, kind) };
   }
 
-  private previewRoute(key: string, endsWait = false, kind?: AuditKind, adjust?: UsageAdjust, refused?: ReadonlyMap<number, string>) {
-    const plan = this.routesFor(key);
+  private previewRoute(key: string, endsWait = false, kind?: AuditKind, adjust?: UsageAdjust, refused?: ReadonlyMap<number, string>, figures?: Thresholds) {
+    const plan = this.routesFor(key, undefined, undefined, figures);
     // `adjust`: the Accounts card's second preview, with one agent's usage taken as below, or one limit at, its threshold.
     const candidate = (choice: typeof plan.first) => this.routeCandidate(key, choice, adjustedAccount(this.latestUsage(choice), choice.agentId, adjust), endsWait, kind ?? (key === PLANNED_AUDITS_KEY ? this.expectedAuditKinds()[0] : undefined));
     return chooseRoute(plan.policy, plan.thresholds, candidate(plan.first), plan.alternatives.map(candidate), refused);
@@ -3338,7 +3409,7 @@ export class Engine {
    * launch on, or undefined. Codex launch settings are checked at dispatch.
    */
   private forecastDecision(key: string, endsWait: boolean): { choice: DecisionChoice; fallback: LaunchFallback } | undefined {
-    const result = this.previewRoute(key, endsWait);
+    const result = this.previewRoute(key, endsWait, undefined, undefined, undefined, this.unplacedFigures(key));
     return result.fallback?.used && !result.problem ? { choice: toDecisionChoice(result.choice), fallback: result.fallback } : undefined;
   }
 
@@ -3388,16 +3459,37 @@ export class Engine {
     const problems: Partial<Record<AgentId, string>> = {};
     for (const agentId of needed) { const problem = this.agentProblem(agentId, true); if (problem) problems[agentId] = problem; }
     const read = this.settingsInForce.read;
-    const thresholds = this.fallbackThresholds;
+    const own = this.fallbackThresholds;
+    const maximum = this.chosenMaximum;
+    // The phases holding a place, each on its account (Kiln Parallel Phases AC-THRESH-01, AC-CARD-01).
+    const placed = this.isUnderway ? this.phaseAgents() : [];
+    const phasesOn: NonNullable<AccountsContext["phasesOn"]> = {};
+    placed.forEach(({ agentId }, index) => { const on = phasesOn[agentId] ??= { count: 0, first: index }; on.count++; });
+    const counts = Object.fromEntries(Object.entries(phasesOn).map(([agentId, on]) => [agentId, on!.count]));
+    const rule = own && maximum !== undefined ? { maximum, own } : undefined;
+    const thresholds = rule ? thresholdsWithPhases(own!, counts) : own;
+    const several = placed.length > 1;
     const context: AccountsContext = {
       readings: this.accountReadings(), installed: this.installedAgents(), needed, problems, models: Object.fromEntries(AGENT_IDS.map(id => [id, this.readers[id].state.models])),
       policy: read.ok ? fallbackInForce(read.defaults) : "never", ...(thresholds ? { thresholds } : {}), paused, refreshing: this.refreshReading(),
+      ...(rule ? { rule } : {}), ...(placed.length ? { phasesOn } : {}), ...(several ? { several: true as const } : {}),
     };
     const rows = this.unfinishedActivityKeys();
-    const factsKey = currentKey === undefined ? undefined : this.factsKeyOf(currentKey);
-    const key = factsKey ?? this.current?.phaseKey ?? rows[0]?.key;
+    const placedKeys = new Set(placed.map(one => one.key));
+    const factsKey = several ? undefined : currentKey === undefined ? undefined : this.factsKeyOf(currentKey);
+    // With several phases in progress the subject is the next activity: the one Kiln would start first if a place were free now, else the earliest that hasn't started (AC-CARD-01).
+    const key = several ? this.nextBesidePlaces(rows, placedKeys) : factsKey ?? this.current?.phaseKey ?? rows[0]?.key;
+    if (several) {
+      const handovers = placed.flatMap(({ key: one }) => {
+        const launch = this.startedSessionOf(one)?.launch;
+        const fallback = launch?.fallback;
+        if (!fallback?.used || !fallback.limit) return [];
+        return [{ name: `phase ${this.judgedId(one)}`, to: this.startedSessionOf(one)!.agentId ?? "claude_code" as AgentId, limit: fallback.limit, firstModel: fallback.first?.model ?? "", ...(rule && fallback.threshold !== undefined ? { met: fallback.threshold } : {}) }];
+      });
+      if (handovers.length) context.handovers = handovers;
+    }
     if (key === undefined) return context;
-    const inUse = factsKey !== undefined || this.current?.phaseKey !== undefined;
+    const inUse = !several && (factsKey !== undefined || this.current?.phaseKey !== undefined);
     const rowName = (one: string) => rows.find(row => row.key === one)?.row ?? this.activityName(one);
     const phrase = (one: string) => { const name = rowName(one).replace(/ session$/, ""); return name.charAt(0).toLowerCase() + name.slice(1); };
     const started = this.startedSessionOf(key);
@@ -3407,30 +3499,72 @@ export class Engine {
       : decided ? { agentId: decided.choice.agentId, model: decided.choice.model, launch: decided.launch }
       : recovering ? { agentId: recovering.agentId ?? "claude_code" as AgentId, model: recovering.model, launch: recovering.launch } : undefined;
     const plan = this.routesFor(key);
-    const pick = continuing ?? (inUse ? { agentId: this.notStartedChoice(key).agentId, model: this.notStartedChoice(key).model ?? "" } : this.previewRoute(key).choice);
+    const pick = continuing ?? (inUse ? { agentId: this.notStartedChoice(key).agentId, model: this.notStartedChoice(key).model ?? "" } : this.previewRoute(key, false, undefined, undefined, undefined, this.unplacedFigures(key)).choice);
     const fallback = started?.launch?.fallback;
     const headsUp = !inUse && !started ? this.headsUp() : undefined;
     context.subject = {
       name: phrase(key), inUse, agentId: pick.agentId, model: pick.model,
       positions: [{ agentId: plan.first.agentId, slot: 0 }, ...plan.alternatives.map(choice => ({ agentId: choice.agentId, slot: choice.slot }))],
       ...(continuing ? { continuing: { agentId: continuing.agentId, place: continuing.launch?.fallback?.used ? continuing.launch.fallback.slot ?? 1 : 0 } } : {}),
-      ...(started && fallback?.used && fallback.limit ? { started: { to: started.agentId ?? "claude_code", limit: fallback.limit, firstModel: fallback.first?.model ?? "" } } : {}),
+      ...(started && fallback?.used && fallback.limit ? { started: { to: started.agentId ?? "claude_code", limit: fallback.limit, firstModel: fallback.first?.model ?? "", ...(rule && fallback.threshold !== undefined ? { met: fallback.threshold } : {}) } } : {}),
       ...(headsUp?.key === key ? { headsUp: { to: headsUp.forecast.choice.agentId, limit: { agentId: plan.first.agentId, label: headsUp.forecast.limit.label }, firstModel: plan.first.model ?? "" } } : {}),
     };
     const keys = [...new Set(rows.map(row => row.key))].filter(one => this.choiceActivity(one));
     const from = keys.indexOf(key);
     for (const one of from === -1 ? [] : keys.slice(from)) {
-      const name = /^Phase /.test(rowName(one)) && one !== key ? "the next phase" : phrase(one);
+      if (placedKeys.has(one) && one !== key) continue;
+      const name = /^Phase /.test(rowName(one)) && (one !== key || several) ? "the next phase" : phrase(one);
       if (this.unknownStarts.has(one)) { context.next = { name, unknown: true }; break; }
       if (this.startedSessionOf(one)) continue;
       const held = this.decisions.get(one)?.choice ?? this.recoveringAttempt(one);
       if (held) { context.next = { name, pick: { agentId: held.agentId ?? "claude_code", model: held.model } }; break; }
       if (this.sessionBusy(one)) continue;
       const endsWait = this.record.phases[one]?.wait !== undefined;
-      context.next = { name, preview: adjust => { const choice = this.previewRoute(one, endsWait, undefined, adjust).choice; return { agentId: choice.agentId, model: choice.model }; } };
+      const meets = rule && this.nextFigures(one, placed, rule);
+      if (meets) context.nextMeets = meets;
+      context.next = { name, preview: adjust => { const choice = this.previewRoute(one, endsWait, undefined, adjust, undefined, meets).choice; return { agentId: choice.agentId, model: choice.model }; } };
       break;
     }
     return context;
+  }
+
+  /**
+   * The figures a forecast for an activity holding no place reads while In parallel is chosen and
+   * the threshold setting is in force: the ones it would meet at its launch (Kiln Parallel Phases
+   * AC-THRESH-02), so the heads-up, the card's next line and the run page's forecast agree.
+   * Undefined otherwise, and for a phase holding a place, whose figure is the launch's own.
+   */
+  private unplacedFigures(key: string): Thresholds | undefined {
+    const maximum = this.chosenMaximum;
+    const own = this.fallbackThresholds;
+    if (maximum === undefined || own === undefined || this.placingAgents) return undefined;
+    const placed = this.isUnderway ? this.phaseAgents() : [];
+    return placed.some(one => one.key === key) ? undefined : this.nextFigures(key, placed, { maximum, own });
+  }
+
+  /**
+   * The activity the Accounts card's first line is about while more than one phase holds a place
+   * (Kiln Parallel Phases AC-CARD-01): the phase Kiln would start first if a place were free now,
+   * else the earliest activity in plan order that hasn't started.
+   */
+  private nextBesidePlaces(rows: { key: string }[], placed: ReadonlySet<string>): string | undefined {
+    const schedule = this.scheduleNow(this.scheduledPlan);
+    const free = schedule.starts[0] ?? [...schedule.waits].find(([, wait]) => wait.reason === "no_place")?.[0];
+    return free !== undefined ? this.factsKeyOf(free) : rows.find(row => !placed.has(row.key))?.key;
+  }
+
+  /**
+   * The figure an activity that hasn't started would meet on each agent (Kiln Parallel Phases
+   * AC-THRESH-02, "For the next activity on the card"): beside the phases on that agent it needn't
+   * wait for, at most one fewer than the number chosen, plus itself. Work that isn't a phase, a
+   * phase that runs alone, and anything while a phase that runs alone holds a place wait for every
+   * phase in progress, so they meet each agent's own.
+   */
+  private nextFigures(key: string, placed: readonly { key: string; agentId: AgentId }[], rule: { maximum: ParallelMaximum; own: Thresholds }): Thresholds {
+    const leaves = recordedLeaves(this.scheduledPlan);
+    const leaf = activityKeyKind(key) === "phase" ? leaves.find(one => one.id === this.judgedId(key)) : undefined;
+    const next = leaf && !leaf.runsAlone && this.aloneInProgress() === undefined ? leaf.id : undefined;
+    return thresholdsWithPhases(rule.own, phasesBesideNext(leaves, next, placed.map(one => ({ id: this.judgedId(one.key), agentId: one.agentId })), rule.maximum));
   }
 
   /** The fallback facts an activity's phase detail keeps (AC-FALLBACK-03): the decision of the session that started it, or of the latest session while none has. */
@@ -8647,9 +8781,10 @@ export class Engine {
     for (const [key, facts] of Object.entries(this.record.phases)) if (facts.doneAt) done.add(this.judgedId(key));
     for (const leaf of leaves) if (!holding.has(leaf.id) && leaf.id !== beside && (carried.has(leaf.id) || effectiveRecordedClosed(this.record, leaf))) done.add(leaf.id);
     const choice = phasesRunOf(this.record.settings.phasesRun);
+    const atLimit = new Set(this.usageLimits(beside).map(limit => limit.agentId));
     return schedulePhases(leaves, {
       maximum: choice.choice === "in_parallel" ? choice.atMost : 1, done, holding, alone, held,
-      atLimit: new Set(this.usageLimits(beside).map(limit => limit.agentId)), forecast: id => this.forecastAgent(id),
+      atLimit, ...(atLimit.size || this.chosenMaximum !== undefined && this.fallbackThresholds !== undefined ? { forecast: (id: string, decided: readonly { agentId: AgentId }[]) => this.forecastAgent(id, decided.map(one => one.agentId)) } : {}),
     });
   }
 
@@ -8805,13 +8940,19 @@ export class Engine {
       if (this.holdsHere()) { this.current = undefined; this.changed(); return wait; }
     } else if (this.runHold) return wait;
     const recovery = this.recoveryLeaf(read.plan);
-    const starts = this.scheduleNow(plan).starts.filter(id => !recovery || id === recovery.id);
+    const schedule = this.scheduleNow(plan);
+    const starts = schedule.starts.filter(id => !recovery || id === recovery.id);
     const opened: Lane[] = [];
-    for (const id of starts) {
+    const pass = ++this.schedulePasses;
+    for (const [index, id] of starts.entries()) {
       // Nothing else holds a place: the schedule starts such a phase only then.
       if (this.decidePlace(id) === "prd_worktree") return { kind: "alone", read, origins, next: { kind: "phase", leaf: read.plan.phases.find(phase => phase.id === id)! } };
       if (read.warning) this.phaseFacts(id).waiverWarning = read.warning;
       opened.push(this.openLane(id));
+      // Until its launch chooses a route, it counts on the agent its forecast named (Kiln Parallel Phases, "The figure").
+      const agentId = schedule.agents.get(id);
+      if (agentId) this.placeForecasts.set(id, agentId);
+      this.decidedTogether.set(id, { pass, index });
     }
     if (opened.length) {
       this.record.nextActivityKey = opened[0]!.key!;

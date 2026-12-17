@@ -1,5 +1,7 @@
 # Phase 6: Fall back earlier with several phases on one account
 
+**Closed:** 2026-12-17
+
 **Parent PRD:** docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md
 **Technical design:** docs/changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md — relevant sections: "Design Decisions" (An account, for the threshold), "Thresholds", "The Schedule" (the forecast), "Interfaces" (Snapshot: each `accounts` entry)
 **Model tier:** standard

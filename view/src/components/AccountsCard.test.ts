@@ -528,3 +528,25 @@ describe("Cursor CLI's Always-approve tag (Kiln Cursor CLI and Ordered Fallbacks
     expect(cursor).not.toMatch(/<input|<select|Turn off|Use auto-review/i);
   });
 });
+
+describe("with phases in parallel (Kiln Parallel Phases AC-THRESH-02, AC-CARD-01; mockups 5 and 15)", () => {
+  it("tags an account with how many phases are on it, ticks the threshold in force, and states the rule beneath the limits", () => {
+    const view = accountsSample("near_limit");
+    const claude = view.entries.find(one => one.agentId === "claude_code")!;
+    Object.assign(claude, { phases: 2, threshold: 90, rule: { own: 95, maximum: 2, phases: 2 } });
+    const body = entry(html(view), "Claude Code");
+    expect(words(body)).toContain("Claude Code In use by 2 phases");
+    expect(body).toContain('data-threshold="90"');
+    expect(words(body)).toContain("Falls back at 90% while two phases are in progress on it · 95% for one");
+  });
+
+  it("names the figure the next phase would meet, and the one a phase that started on a fallback met", () => {
+    const lead = { agent: "Claude Code", next: { state: "close" as const, limit: "Weekly", activity: "the next phase", to: { agentId: "codex" as const, agent: "Codex" } } };
+    expect(nextLine({ ...lead, next: { ...lead.next, meets: 90, metPast: true } }, "")).toBe("Close to its threshold. The next phase starts on Codex: Weekly is past the 90% it would meet.");
+    expect(nextLine({ ...lead, next: { ...lead.next, meets: 90 } }, "")).toBe("Close to its threshold. Past 90%, the next phase starts on Codex.");
+    expect(nextLine({ ...lead, next: { ...lead.next, state: "past", meets: 95 } }, "")).toBe("Past its threshold. The next phase still starts on Claude Code: Weekly is below the 95% it would meet.");
+    expect(nextLine({ ...lead, next: { ...lead.next, state: "past", meets: 85, metPast: true } }, "")).toBe("Past its threshold. The next phase starts on Codex: Weekly is past the 85% it would meet.");
+    expect(handedOverLine({ started: true, activity: "phase 4", to: { agentId: "codex", agent: "Codex" }, limit: "Weekly", met: 90 }, new Date(RUNNING_NOW))).toBe("Phase 4 started on Codex: Weekly was past the 90% it met.");
+    expect(tagText({ tag: "in_use", phases: 1 })).toBe("In use now");
+  });
+});

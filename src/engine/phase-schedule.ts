@@ -37,13 +37,19 @@ interface ScheduleState {
   held?: RunHold | undefined;
   /** The accounts at their usage limit, each by its agent: a phase whose launch would land on one isn't started onto it. */
   atLimit?: ReadonlySet<AgentId>;
-  /** The agent a phase's launch would choose now. Asked only about a phase that would otherwise start in its own workspace. */
-  forecast?: (phaseId: string) => AgentId;
+  /**
+   * The agent a phase's launch would choose now, beside the phases that hold a place and `decided`,
+   * those this pass has already decided to start, each on the agent its own forecast named. Asked
+   * only about a phase that would otherwise start in its own workspace.
+   */
+  forecast?: (phaseId: string, decided: readonly { id: string; agentId: AgentId }[]) => AgentId;
 }
 
 export interface Schedule {
   starts: string[];
   waits: Map<string, ScheduleWait>;
+  /** The agent the forecast named for each phase this pass starts, where it was asked. */
+  agents: Map<string, AgentId>;
 }
 
 /**
@@ -58,6 +64,7 @@ export interface Schedule {
 export function schedulePhases(leaves: readonly SchedulePhase[], { maximum, done, holding, alone = new Set(), held, atLimit, forecast }: ScheduleState): Schedule {
   const starts: string[] = [];
   const waits = new Map<string, ScheduleWait>();
+  const agents = new Map<string, AgentId>();
   const ids = new Set(leaves.map(phase => phase.id));
   let barrier = leaves.find(phase => holding.has(phase.id) && alone.has(phase.id))?.id;
   const earlier: string[] = [];
@@ -81,13 +88,39 @@ export function schedulePhases(leaves: readonly SchedulePhase[], { maximum, done
     }
     else if (starts.length + holding.size >= maximum) waits.set(phase.id, { reason: "no_place" });
     else {
-      const agentId = maximum > 1 && atLimit?.size ? forecast?.(phase.id) : undefined;
+      const agentId = maximum > 1 ? forecast?.(phase.id, starts.flatMap(id => agents.has(id) ? [{ id, agentId: agents.get(id)! }] : [])) : undefined;
       // Held back it holds no place, so the next phase that can start takes it (Kiln Parallel Phases, "Held back for an account").
-      if (agentId !== undefined && atLimit!.has(agentId)) waits.set(phase.id, { reason: "account_at_limit", agentId });
-      else starts.push(phase.id);
+      if (agentId !== undefined && atLimit?.has(agentId)) waits.set(phase.id, { reason: "account_at_limit", agentId });
+      else {
+        starts.push(phase.id);
+        if (agentId !== undefined) agents.set(phase.id, agentId);
+      }
     }
   }
-  return { starts, waits };
+  return { starts, waits, agents };
+}
+
+/**
+ * How many phases the next activity would have beside it on each agent, itself included (Kiln
+ * Parallel Phases AC-THRESH-02, "For the next activity on the card"): the phases in progress it
+ * needn't wait for, at most one fewer than the maximum. `next` undefined is work that waits for
+ * every phase in progress: an activity that isn't a phase, a phase that runs alone, or anything
+ * while a phase that runs alone holds a place.
+ *
+ *   phasesBesideNext(leaves, "3", [{ id: "1", agentId: "claude_code" }, { id: "2", agentId: "claude_code" }], 2)
+ *   // { claude_code: 2 } when phase 3 waits for neither; {} when it waits for both
+ */
+export function phasesBesideNext(leaves: readonly SchedulePhase[], next: string | undefined, placed: readonly { id: string; agentId: AgentId }[], maximum: number): Partial<Record<AgentId, number>> {
+  const index = leaves.findIndex(leaf => leaf.id === next);
+  const leaf = leaves[index];
+  const waitsFor = (id: string) => {
+    if (!leaf) return true;
+    if (leaf.waits === undefined || leaf.waits === "every_earlier") return leaves.findIndex(one => one.id === id) < index;
+    return leaf.waits.some(named => named === id || isAncestorOf(named, id));
+  };
+  const phases: Partial<Record<AgentId, number>> = {};
+  for (const one of placed) if (!waitsFor(one.id)) phases[one.agentId] = Math.min((phases[one.agentId] ?? 1) + 1, maximum);
+  return phases;
 }
 
 /** {@link schedulePhases}, for a reader that needs only what starts. */
