@@ -456,6 +456,22 @@ export interface RequirementsView {
   /** `routeHold`: why a build activity has no permitted route, which holds Start the build as it holds Start. */
   build?: { noPhasePlan?: true; checksFailed?: string[]; routeHold?: string; refinementConfirmation: "needed" | "not_needed" };
 }
+export interface PhaseInProgressView {
+  phaseId: string;
+  /** The phase as launched, which an action on it is sent with; a phase its session split goes by its first part's `phaseId`. */
+  key: string;
+  state: "working" | "waiting" | "needs_you";
+  /** The one the snapshot's own `current`, `needsYou`, `waiting` and `liveControl` are about. */
+  shown?: true;
+  current?: Snapshot["current"];
+  needsYou?: Snapshot["needsYou"];
+  waiting?: Snapshot["waiting"];
+  liveControl?: Snapshot["liveControl"];
+  workspace: { folder: string; branch: string };
+  /** Covers this phase's own state: a change in another leaves it current. */
+  controlToken: string;
+  unsentReplies?: { id: string; text: string }[];
+}
 export interface Snapshot {
   /** The home screen this run follows: its address and name, and how many lines it has under Needs you and Working now (Kiln Home Status and Navigation AC-NAV-02, AC-NAV-03). Set by the local server. */
   home?: HomeView;
@@ -485,6 +501,12 @@ export interface Snapshot {
     paused?: import("./start-from.js").StartPause; handback?: import("./plan-reconciliation.js").HandbackNotice; planCheck?: { status: "failed"; attemptedAt: string; problem: string } };
   controlToken?: string;
   unsentReplies?: { id: string; text: string }[];
+  /**
+   * Each phase holding a place, in plan order, while more than one does (Kiln Parallel Phases,
+   * "Snapshot"): the view the fields below give for one phase, each phase's own. Those fields stay
+   * filled, with the phase `shown`.
+   */
+  inProgress?: PhaseInProgressView[];
   /**
    * One entry per installed agent, plus one per needed agent that isn't installed (Kiln Phase Model
    * Tiers, "Snapshot"): models for every installed one; readiness, account and billing for each
@@ -1053,6 +1075,7 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
     ...optional("current", current),
     ...optional("needsYou", needsYou),
     ...optional("waiting", waiting),
+    ...(folderMissing ? {} : optional("inProgress", phasesInProgress(engine, reads, needsYou?.phaseId ?? waiting?.phaseId ?? current?.phaseId))),
     ...(folderMissing ? { folderMissing: folderMissingSnapshot(folderMissing, engine) } : {}),
     // Every screen of a started PRD ends with the reset line (run restart AC-RESET-01).
     ...(record.startedAt !== undefined ? { reset: engine.resetControl() } : {}),
@@ -1113,7 +1136,7 @@ function addFallbackDetails(engine: Engine, snapshot: Snapshot): void {
     // A phase its session split shows its first child with the launched phase's facts.
     const decision = engine.detailsLaunchRoute(engine.factsKeyOf(row.id));
     if (row.details) Object.assign(row.details, decision);
-    else if (decision && engine.current?.phaseKey !== row.id) row.launchDecision = decision;
+    else if (decision && engine.forPhase(row.id, () => engine.current?.phaseKey) !== row.id) row.launchDecision = decision;
   }
 }
 
@@ -1277,6 +1300,38 @@ function sessionFor(engine: Engine, phaseKey: string): SessionRecord | undefined
 function judgedKeyFor(plan: RecordedPlanPhase[], launchedKey: string): string {
   if (launchedKey === PR_PHASE_KEY) return launchedKey;
   return judgedPhase(plan, launchedKey)?.id ?? launchedKey;
+}
+
+/** Each phase in progress as the run's screens show one, read as that phase's own, while there is more than one. */
+function phasesInProgress(engine: Engine, reads: SnapshotReads, shown: string | undefined): PhaseInProgressView[] | undefined {
+  const keys = engine.phasesInProgress();
+  if (keys.length < 2) return undefined;
+  return keys.map(key => engine.forPhase(key, () => {
+    const state = engine.phaseState(key);
+    const phaseId = judgedKeyFor(engine.record.plan ?? [], key);
+    const place = engine.placeOf(key);
+    const stopped = engine.stoppedPhaseKey();
+    const controls = engine.controlView();
+    const unsent = engine.commands.unsent(controls.target).map(receipt => ({ id: receipt.id, text: receipt.reply_text! }));
+    return {
+      phaseId, key, state,
+      ...(phaseId === shown ? { shown: true as const } : {}),
+      ...optional("current", stopped === undefined && state !== "waiting" ? currentView(engine, reads) : undefined),
+      ...optional("needsYou", stopped === undefined ? undefined : needsYouView(engine, stopped)),
+      ...optional("waiting", state === "waiting" ? waitingView(engine, key) : undefined),
+      ...optional("liveControl", engine.liveView()),
+      workspace: { folder: displayPath(place.folder), branch: place.branch },
+      controlToken: controls.token,
+      ...(unsent.length ? { unsentReplies: unsent } : {}),
+    };
+  }));
+}
+
+/** Whether a row's phase has a session under way now, its own when several phases do. */
+function underWay(engine: Engine, state: FeatureState, key: string | undefined, rowId: string): boolean {
+  const beside = engine.phasesInProgress().length > 1;
+  const current = beside && key !== undefined ? engine.forPhase(key, () => engine.current) : engine.current;
+  return current !== undefined && judgedKeyFor(engine.record.plan ?? [], current.phaseKey) === rowId && (state === "implementing" || beside);
 }
 
 function currentView(engine: Engine, reads: SnapshotReads): Snapshot["current"] {
@@ -1822,8 +1877,6 @@ function phaseViews(engine: Engine, state: FeatureState, includeTiming: boolean)
   }
   const nextLeaf = recordedLeaves(plan).find((leaf) => !effectiveRecordedClosed(record, leaf));
   const multi = engine.multiRepository;
-  const currentRow = engine.current ? judgedKeyFor(plan, engine.current.phaseKey) : undefined;
-
   const rows: PhaseView[] = plan.map((phase) => {
     const base = { id: phase.id, title: phase.title, file: phase.file, finishedByPerson: false, ...optional("attended", phase.attended) };
     if (phase.splitInto !== undefined) return { ...base, state: "split" as const, splitInto: phase.splitInto };
@@ -1834,14 +1887,14 @@ function phaseViews(engine: Engine, state: FeatureState, includeTiming: boolean)
     const prdFacts = facts?.repositories[engine.paths.repositoryName];
     if (deliveryEnabled(record) && facts?.stop) view.state = "needs_you";
     else if (deliveryEnabled(record) && facts?.wait) view.state = "waiting";
-    else if (deliveryEnabled(record) && state === "implementing" && currentRow === phase.id) view.state = "implementing";
+    else if (deliveryEnabled(record) && underWay(engine, state, key, phase.id)) view.state = "implementing";
     else if (facts?.doneAt) {
       Object.assign(view, { state: "done", doneAt: facts.doneAt, finishedByPerson: facts.finishedByPerson }, optional("pushedSha", prdFacts?.pushedSha));
       if (multi) view.pushedRepositoryCount = Object.values(facts.repositories).filter((repository) => repository.pushedSha !== undefined && repository.pushedSha !== repository.startCommit).length;
     }
     else if (facts?.stop) view.state = "needs_you";
     else if (facts?.wait) view.state = "waiting";
-    else if (state === "implementing" && currentRow === phase.id) view.state = "implementing";
+    else if (underWay(engine, state, key, phase.id)) view.state = "implementing";
     else if (phase.closed) view.state = "done";
     else if (state === "paused" && nextLeaf?.id === phase.id) view.state = "next";
     const firstSession = key === undefined ? undefined : engine.sessionRecord(key, facts!.sessionIds[0] ?? "");
@@ -1850,7 +1903,7 @@ function phaseViews(engine: Engine, state: FeatureState, includeTiming: boolean)
       view.sessionStartedAt = startedAt;
       if (includeTiming) view.timing = timingFor(engine, [key!], startedAt, facts?.doneAt)!;
       // Done records its count and pushed commit; a stopped row has the commits Kiln read for the stop, newest first.
-      const read = engine.stoppedCommits;
+      const read = engine.forPhase(key, () => engine.stoppedCommits);
       const stopped = (view.state === "needs_you" || view.state === "waiting") && read?.phaseKey === key ? read?.commits : undefined;
       const prdStopped = stopped?.find((repository) => repository.name === engine.paths.repositoryName)?.commits;
       view.details = {
@@ -2474,8 +2527,9 @@ function choiceSource(engine: Engine, key: string, session: SessionRecord): stri
 
 /** A row's model (AC-PICK-02): a launching or running session's recorded choice shows until the activity starts. */
 function rowModel(engine: Engine, key: string, finished: boolean): ModelView {
-  const current = engine.current?.phaseKey === key;
-  const live = current ? engine.current!.session : undefined;
+  const own = engine.forPhase(key, () => engine.current);
+  const current = own?.phaseKey === key;
+  const live = current ? own!.session : undefined;
   return engine.activityModel(key, { finished, liveSession: live, current });
 }
 

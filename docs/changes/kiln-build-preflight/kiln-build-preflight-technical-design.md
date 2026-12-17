@@ -138,6 +138,8 @@ The hand-back page and terminal takeover are not offered at a preflight stop, no
 
 ## Phase Document Lines (AC-ATTEND-01, AC-ATTEND-05)
 
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §The Schedule, Which phases start (with In parallel chosen, an Attended or Early merge line makes its phase run alone; the lines are no longer display only).
+
 The plan reader reads two more lines from a phase document's preamble, the lines before its first `##` heading, where `phase-split` writes them beside **Repositories**:
 
 ```

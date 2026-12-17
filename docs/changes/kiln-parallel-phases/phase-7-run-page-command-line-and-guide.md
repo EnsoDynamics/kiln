@@ -21,3 +21,7 @@ The Accounts card (Phase 6).
 
 ## Phase-specific notes
 - Writes the changelog entries under Unreleased, with the Highlight, as the design's Delivery section lists them.
+
+## Carried forward from Phase 3
+- The page shows one phase while several are in progress: the `inProgress` entry marked `shown`, whose `key` and token `view/src/lib/api.ts` sends on every route that acts on one phase. Each card needs its own entry's `key` and token there instead.
+- `inProgress` doesn't yet carry the phases a phase is bringing in (design, "Bringing in another's work").

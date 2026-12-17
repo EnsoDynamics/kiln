@@ -13,7 +13,7 @@ import { startFromChoice } from "../engine/finished-start-from.js";
 import { readHistory, chooseOutputSession } from "./history.js";
 import { outputPage } from "./logs.js";
 import { ControlFailure, failed, exitFor, result, errorFact, type Result } from "./result.js";
-import { NO_CHECK_RUN } from "./commands.js";
+import { instructionPhase, NO_CHECK_RUN } from "./commands.js";
 import { markCompletePreview } from "./waiver-facts.js";
 import { ResponseSpool } from "./spool.js";
 import { requirementsStatus, progressHeading, progressText, statusLabels, statusPause, type ProgressRow } from "./waiver-facts.js";
@@ -166,7 +166,12 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
           command.inputs = { text: (command.inputs as Record<string, unknown>).text };
         }
         if (command.action === "message-review") throw new ControlFailure("invalid_input", "Use resume, verify-and-advance or carry-on with reviewed receipt IDs.", 2);
-        if (command.action === "waive-and-advance" && waiveAndAdvance(current(), command) === "offer_only") {
+        // A command for one phase is read and admitted as that phase's (Kiln Parallel Phases, "Instructions name their phase").
+        const scope = { inputs: (command.inputs && typeof command.inputs === "object" && !Array.isArray(command.inputs) ? command.inputs : {}) as Record<string, unknown>, ...(typeof command.phase === "string" ? { phase: command.phase } : {}) };
+        const known = current().commands.has(String(command.command_id));
+        const required = known ? undefined : current().phaseRequired({ action: command.action as import("./commands.js").JournalAction, ...scope });
+        if (required && command.action === "waive-and-advance") throw new ControlFailure("phase_required", required, 3);
+        if (command.action === "waive-and-advance" && current().forPhase(instructionPhase(scope), () => waiveAndAdvance(current(), command)) === "offer_only") {
           // At a preflight stop Mark complete is offered at once, so without --confirm it returns the offer and runs nothing (The Preflight Stop).
           const engine = current(); const canonical = resolve(engine.record.repository.mainCheckoutPath, startPath(engine.record));
           return c.json(result({ prd_path: canonical, execution_id: engine.record.executionId!, command_id: command.command_id, mark_complete: markCompletePreview(engine.markCompleteOffer(), canonical, engine.controlView().token), run_state: engine.controlRunState() }), 200);
@@ -222,9 +227,10 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
         // Deduplication precedes current eligibility. Never reconstruct an old target from a successor.
         if (command.inputs && typeof command.inputs === "object" && !Array.isArray(command.inputs)) {
           const inputs = command.inputs as Record<string, unknown>;
-          const target = old ? old.instruction.inputs.target ?? old.instruction.inputs.live_target : current().liveTarget();
+          const target = old ? old.instruction.inputs.target ?? old.instruction.inputs.live_target : required ? undefined : current().forPhase(scope.phase, () => current().liveTarget());
           if (command.action === "message" || command.action === "take-over") {
             if (inputs.target === undefined) inputs.target = target;
+            if (!inputs.target && required) throw new ControlFailure("phase_required", required, 3);
             if (!inputs.target) throw new ControlFailure("control_unavailable", "No active supported Claude or Cursor attempt is available. Refresh status.", 3);
           } else if (["resume", "verify-and-advance", "reply", "waive-and-advance", "carry-on"].includes(String(command.action)) && target) {
             if (inputs.live_target === undefined) inputs.live_target = target;

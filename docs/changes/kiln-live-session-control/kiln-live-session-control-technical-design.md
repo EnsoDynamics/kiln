@@ -180,6 +180,8 @@ Replaces in part: [Needs you handoff design](../kiln-needs-you-handoff/kiln-need
 
 ## Local Interfaces
 
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Interfaces, HTTP (each route that acts on one phase takes the phase).
+
 Superseded in part by: [Kiln Build Preflight technical design](../kiln-build-preflight/kiln-build-preflight-technical-design.md), §The Preflight Stop (a running preflight offers no message, takeover or pause, and `request-pause` is refused with its reason).
 
 Retain loopback binding, Host/Origin/token checks, no CORS and no-store responses. All payloads use strict action-specific validation and a 64 KiB transport cap. Text is data, never HTML or a shell expression. Read deadlines are 5 seconds; mutations return a durable receipt promptly rather than holding HTTP open for a checkpoint. Client timeout after submission queries the same instruction ID, never creates a replacement send.

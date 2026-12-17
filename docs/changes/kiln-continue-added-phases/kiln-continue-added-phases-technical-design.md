@@ -177,6 +177,8 @@ Replaces in part: `docs/changes/kiln-development-deployments/kiln-development-de
 
 ### Preparation execution
 
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §The Schedule, Which phases start (with In parallel chosen, the phase that owns a preparation runs alone, in the PRD's worktree; a later phase whose notes open `First step: merge Phase <id>` runs alone too, with no preparation run by Kiln).
+
 On Continue, start a fresh conversation for the owning phase in a retained `preparation` stage, with a preparation-only task and pinned binding. The turn performs the integration, resolves conflicts within its authority, commits the prepared work, submits source references and returns without beginning dependent implementation. Submission never launches verification or another turn while the provider is running. After the turn settles, require its existing workspace/provenance and tracked-process cleanup checks, then independently verify the bound source's integration into its destination. Never retry an uncertain merge before reconciling Git. Missing source, authority, safe workspace or integration proof holds preparation with the concrete blocker.
 
 ### Verification of the prepared work

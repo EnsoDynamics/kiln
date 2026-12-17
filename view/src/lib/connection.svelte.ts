@@ -36,6 +36,8 @@ export class Connection {
     source.addEventListener("snapshot", (event) => {
       this.snapshot = JSON.parse((event as MessageEvent<string>).data) as Snapshot;
       this.config.controlToken = this.snapshot.controlToken;
+      const shown = this.snapshot.inProgress?.find((phase) => phase.shown);
+      if (shown) this.config.phase = { key: shown.key, token: shown.controlToken }; else delete this.config.phase;
       this.alive();
     });
     source.addEventListener("output", (event) => {

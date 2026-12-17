@@ -1,5 +1,7 @@
 # Phase 3: Several phases in progress at once
 
+**Closed:** 2026-12-17
+
 **Parent PRD:** docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md
 **Technical design:** docs/changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md — relevant sections: "Design Decisions" (Shape of the engine; The command journal; Status tokens), "The Schedule" (Which phases start; The plan: A split by a running phase, After a waived plan problem), "Phases in Progress" (A lane; The scheduler; Saved state; Instructions name their phase; One journal, one instruction at a time), "Interfaces" (HTTP: every route that acts on one phase; Snapshot: `inProgress`), "Delivery" (Expected build spend)
 **Model tier:** demanding — AC-START-01 requires that a phase never starts before the phases it waits for are done, or beyond the maximum, while several phases change the run's one saved record and journal at once (concurrent work; a lost write corrupts the run's record)

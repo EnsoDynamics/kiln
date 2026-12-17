@@ -7,63 +7,20 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createHarness, landingSession, pullRequestSession, waitFor, type Harness, type HarnessOptions, type ScenarioSession } from "../test-support/engine-harness.js";
-import { prdDirectoryFiles, PHASES } from "../test-support/fixture-documents.js";
+import { createHarness, landingSession, pullRequestSession, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { git } from "../test-support/git-repositories.js";
+import { FEATURE, LAND, markComplete, parallelHarness, parallelSession, planOf } from "../test-support/parallel-run.js";
 import { writePrdRecord } from "../state/records.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
-import type { Engine } from "./engine.js";
 import { buildSnapshot } from "./snapshot.js";
 
-const FEATURE = "feature/customer-returns";
 let harness: Harness | undefined;
 afterEach(async () => { await harness?.cleanup(); harness = undefined; });
 
-/** The fixture PRD with these phases, each given as the dependencies its document states. */
-function planOf(dependencies: string[]): Record<string, string> {
-  const files = prdDirectoryFiles();
-  for (const name of Object.keys(PHASES)) delete files[name];
-  dependencies.forEach((text, index) => {
-    files[`phase-${index + 1}-part.md`] = `# Phase ${index + 1}: Part ${index + 1}\n\n## Acceptance criteria covered\nAC-RET-01\n\n## Phase dependencies\n${text}\n`;
-  });
-  return files;
-}
-
-/** The method's landing steps, as a parallel phase's session runs them. */
-const LAND = { bash: `git fetch -q origin; if git rev-parse -q --verify origin/${FEATURE} >/dev/null; then git rebase -q origin/${FEATURE}; else git rebase -q ${FEATURE}; fi && git push -q origin HEAD:${FEATURE}` };
-
-function parallelSession(file: string, options: { land?: boolean; close?: boolean; hold?: string } = {}): ScenarioSession {
-  return { actions: [
-    { skill: "enso-method:implement-from-requirements" },
-    { write: { path: file, content: `${file}\n` } },
-    ...(options.close === false ? [] : [{ close: true }]),
-    { commit: `feat: ${file}` },
-    ...(options.land === false ? [] : [LAND]),
-    ...(options.hold ? [{ touch: `${options.hold}.here` }, { waitForFile: options.hold }] : []),
-    { result: "The phase is finished." },
-    { exit: 0 },
-  ] };
-}
-
-async function parallelRun(dependencies: string[], sessions: ScenarioSession[], options: Partial<HarnessOptions> = {}) {
-  harness = await createHarness({ files: planOf(dependencies), sessions, ...options });
-  const h = harness;
-  expect(await h.engine.changeSettings({ phasesRun: { choice: "in_parallel" } })).toMatchObject({ ok: true });
-  const prd = h.engine.worktreePath;
-  const own = (phase: string) => join(h.sandbox.root, ".worktrees", `customer-returns-phase-${phase}`, "acme-shop");
-  const run = (cwd: string, ...args: string[]) => git(h.sandbox, cwd, ...args).trim();
-  const branches = () => run(h.repository, "branch", "--format=%(refname:short)").split("\n").sort();
-  return { h, prd, own, run, branches };
-}
-
-/** Check again, then Mark complete on the run it left, as a person presses them. */
-async function markComplete(engine: Engine) {
-  expect(await engine.checkAgain(recoveryRequest(engine, "verify"))).toMatchObject({ ok: true });
-  await engine.settled();
-  const offer = engine.markCompleteOffer();
-  if (!offer.offered) throw new Error(`Mark complete not offered: ${offer.reason}`);
-  engine.commands.submit({ command_id: "mark-complete", execution_id: engine.record.executionId, status_token: engine.controlView().token, action: "waive-and-advance", inputs: { check_run_id: offer.checkRunId, via: "browser" } }, "caller", true);
-  await engine.commands.settled();
+async function parallelRun(...args: Parameters<typeof parallelHarness>) {
+  const made = await parallelHarness(...args);
+  harness = made.h;
+  return made;
 }
 
 const failingFacts = (h: Harness) => buildSnapshot(h.engine).needsYou!.checks!.filter(check => !check.passed).flatMap(check => check.facts);
@@ -71,13 +28,15 @@ const branchOf = (phase: string) => `wt/customer-returns-phase-${phase}`;
 
 describe("a run with phases in parallel", () => {
   it("builds each phase in a worktree of its own, lands it, and removes the worktree and branch", async () => {
-    const { h, prd, own, run, branches } = await parallelRun(["None", "None", "1 and 2"], [
-      parallelSession("src/one.txt"), parallelSession("src/two.txt"), parallelSession("src/three.txt"), pullRequestSession(),
-    ], { logGit: true });
+    const { h, prd, own, run, branches } = await parallelRun(["None", "None", "1 and 2"], [pullRequestSession()], { logGit: true, phaseSessions: {
+      1: [parallelSession("src/one.txt")], 2: [parallelSession("src/two.txt")], 3: [parallelSession("src/three.txt")],
+    } });
     await h.engine.start({ refinementConfirmed: true });
     await h.engine.settled();
 
+    // The first two start together, in either order.
     const calls = h.claudeCalls();
+    calls.unshift(...calls.splice(0, 2).sort((a, b) => a.cwd.localeCompare(b.cwd)));
     expect(calls.map(call => call.cwd)).toEqual([own("1"), own("2"), own("3"), prd]);
     expect(calls[0]!.prompt).toContain(`on branch \`${branchOf("1")}\``);
     expect(calls[0]!.prompt).toContain("Other phases of this PRD are being built beside this one");
@@ -193,13 +152,19 @@ describe("a run with phases in parallel", () => {
   });
 
   it("works in the PRD's worktree again after a change to One at a time", async () => {
-    const { h, prd, own } = await parallelRun(["None", "None"], []);
-    const hold = join(h.sandbox.root, "hold");
-    writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [parallelSession("src/one.txt", { hold }), landingSession("src/two.txt"), pullRequestSession()] }));
+    const { h, prd, own } = await parallelRun(["None", "1"], []);
+    const hold = join(h.sandbox.root, "hold"); const second = join(h.sandbox.root, "second");
+    writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [parallelSession("src/one.txt", { hold }), { actions: [{ touch: `${second}.here` }, { waitForFile: second }, ...landingSession("src/two.txt").actions] }, pullRequestSession()] }));
     await h.engine.start({ refinementConfirmed: true });
     await waitFor(() => existsSync(`${hold}.here`));
     expect(await h.engine.changeSettings({ phasesRun: { choice: "one_at_a_time" } })).toMatchObject({ ok: true });
+    // The plan is still read from the feature branch, where a document only in the working files isn't.
+    const stray = join(prd, "docs/prds/customer-returns/phase-3-stray.md");
+    writeFileSync(stray, "# Phase 3: Stray\n\n## Acceptance criteria covered\nAC-RET-01\n\n## Phase dependencies\nNone\n");
     writeFileSync(hold, "");
+    await waitFor(() => existsSync(`${second}.here`));
+    expect(buildSnapshot(h.engine).phases.filter(row => row.file).map(row => row.id)).toEqual(["1", "2"]);
+    rmSync(stray); writeFileSync(second, "");
     await h.engine.settled();
     const calls = h.claudeCalls();
     expect(calls.map(call => call.cwd)).toEqual([own("1"), prd, prd]);
@@ -353,7 +318,7 @@ describe("a run with phases in parallel", () => {
   });
 
   it("counts a phase closed outside the run once its Closed line is on origin, and stops the run while it is only local", async () => {
-    const { h, prd, run } = await parallelRun(["None", "None"], []);
+    const { h, prd, run } = await parallelRun(["None", "1"], []);
     const doc = "docs/prds/customer-returns/phase-2-part.md";
     const outside = { bash: `cd "${prd}" && git merge -q --ff-only origin/${FEATURE} && sed -i.bak '1a\\
 **Closed:** 2026-12-16
@@ -415,7 +380,7 @@ describe("a run with phases in parallel", () => {
   });
 
   it("judges development delivery from the phase's own worktree, counts a waived assessment as accepted, and refuses it a checkpoint", async () => {
-    const { h, own } = await parallelRun(["None", "None"], [parallelSession("src/one.txt"), parallelSession("src/two.txt"), pullRequestSession()]);
+    const { h, own } = await parallelRun(["None", "1"], [parallelSession("src/one.txt"), parallelSession("src/two.txt"), pullRequestSession()]);
     await h.engine.changeSettings({ developmentDeployments: { enabled: true, targets: [{ target: { repository: "github.com/acme/acme-shop", baseBranch: "develop" } }] } });
     await h.engine.start({ refinementConfirmed: true });
     await h.engine.settled();
@@ -426,7 +391,15 @@ describe("a run with phases in parallel", () => {
     const assess = (checkpoints: unknown[]) => h.engine.deliveryCommand("assessment", { executionId: status.executionId, revision: status.revision, phaseId: "1", documentsDigest: status.documentsDigest, required: false, criteria: ["AC-RET-01"], reason: "Nothing here needs development.", checkpoints }, "1");
     expect(await assess([{ id: "early" }])).toMatchObject({ ok: false, reason: expect.stringContaining("works in a workspace of its own") as string });
     expect(await assess([])).toMatchObject({ ok: true });
-    expect(await h.engine.checkAgain(recoveryRequest(h.engine, "advance"))).toMatchObject({ ok: true });
+    // A check already under way waits for another phase's work on the delivery records, which a refusal would put back.
+    const inner = h.engine as unknown as { inDeliveryTurn<T>(work: () => Promise<T>): Promise<T>; activeCheck?: string };
+    const checked = h.engine.checkAgain(recoveryRequest(h.engine, "advance"));
+    await waitFor(() => h.engine.forPhase("1", () => inner.activeCheck) !== undefined);
+    let end!: () => void; const other = inner.inDeliveryTurn(() => new Promise<void>(resolve => { end = resolve; }));
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    expect(h.engine.record.phases["1"]!.doneAt).toBeUndefined();
+    end(); await other;
+    expect(await checked).toMatchObject({ ok: true });
     await h.engine.settled();
     expect(h.engine.record.phases["1"]!.doneAt).toBeDefined();
     expect(existsSync(own("1"))).toBe(false);

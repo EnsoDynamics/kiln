@@ -228,6 +228,8 @@ Superseded in part by: [Kiln Run Restart technical design](../../changes/kiln-ru
 
 ### Status-token semantics
 
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Design Decisions, Status tokens (while more than one phase holds a place, each has a token of its own beside the run's).
+
 Issue an opaque token binding execution, controller epoch and a persisted control revision. The revision changes for a new stop/attempt/activity, pause/setting/confirmation change, dispatch ownership or material eligibility/authority change. It includes the handoff recovery target and outside-evidence fingerprint where applicable. A later question in the same conversation is a new stop. New ordinary output, a clock tick or an identical observational refresh alone does not invalidate it. Restart changes controller epoch, so old unaccepted instructions must refresh.
 
 Under engine serialization: resolve ownership and instruction identity; look up a receipt first; compare canonical inputs; only for a new instruction validate the current token, current evidence/eligibility and actual authority. Store a refused receipt for a well-formed stale/ineligible instruction. Replaying the same instruction returns that receipt; refreshing intent requires a new command ID. Never rebind an accepted command to a later stop.

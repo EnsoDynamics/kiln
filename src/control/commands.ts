@@ -29,7 +29,7 @@ const RETIRED_ACTIONS = ["allow-more-loops", "accept-and-deliver"] as const;
 /** Browser-only instructions: never in `kiln status`'s controls, and refused on the bot route (Cancel pause, Kiln Pause Now "Interfaces"). */
 const INTERNAL_ACTIONS = ["continuation-accept", "continuation-retry", "continuation-grant", "folder-setup-start", "cancel-take-over"] as const;
 export type JournalAction = Action | typeof INTERNAL_ACTIONS[number] | typeof RETIRED_ACTIONS[number];
-export interface Instruction { command_id: string; execution_id: string; status_token: string; action: JournalAction; inputs: Record<string, unknown> }
+export interface Instruction { command_id: string; execution_id: string; status_token: string; action: JournalAction; inputs: Record<string, unknown>; /** The phase it acts on, while more than one is in progress (Kiln Parallel Phases, "Instructions name their phase"). */ phase?: string }
 export interface Effects { message?: "not_sent" | "submitted" | "received" | "unknown"; takeover?: "not_requested" | "requested" | "checkpoint_pending" | "released" | "withdrawn" | "unknown"; reply: "not_applicable" | "not_sent" | "submitted" | "delivered" | "unknown"; session: "not_started" | "starting" | "started" | "resumed" | "unknown"; plan: "not_advanced" | "advanced" | "unknown" }
 export interface Receipt {
   message?: import("../live/target.js").LiveMessage;
@@ -86,7 +86,14 @@ export interface ControlView {
   controls: { name: Action; available: boolean; reason: string | null; modes?: import("../engine/engine.js").ExitMode[] }[];
 }
 export interface ControlHost {
-  execution(): string; view(): ControlView; runState(): string;
+  execution(): string;
+  /** The controls and token of the run, or of one phase while more than one is in progress. */
+  view(phase?: string): ControlView;
+  runState(): string;
+  /** Whether a launch has taken the journal's next turn, before its receipt exists. */
+  reserved?(): boolean;
+  /** Why an instruction that names no phase can't tell which one it is for. */
+  phaseRequired?(instruction: Instruction): string | undefined;
   journalScope?(): { execution: string; commandIds: string[] } | undefined;
   internalControl?(instruction: Instruction): { available: boolean; reason: string | null; alreadyApplied?: boolean };
   staleReason?(instruction: Instruction): string | undefined;
@@ -94,7 +101,7 @@ export interface ControlHost {
   admission?(instruction: Instruction): string | undefined;
   apply(action: JournalAction, inputs: Record<string, unknown>, receipt: Receipt): Promise<{ ok: boolean; outcome?: string; reason?: string; code?: string; waiver_id?: string; changes?: ItemChange[]; located?: import("../engine/engine.js").LocatedFacts }>;
   /** The one Mark complete predicate the snapshot, CLI and server share (AC-WAIVE-02). */
-  markCompleteOffer?(): MarkCompleteOffer;
+  markCompleteOffer?(phase?: string): MarkCompleteOffer;
   reconcile(receipt: Receipt): Receipt | undefined;
   changed(): void;
 }
@@ -117,6 +124,17 @@ function keepUnsentCarryOnReply(r: Receipt): void {
   if (r.instruction.action !== "carry-on" || r.outcome !== "phase_already_complete" || typeof message !== "string" || !message.trim()) return;
   r.reply_text = message; r.effects.reply = "not_sent";
 }
+/** What says which phase an instruction is for. */
+export type InstructionScope = Pick<Instruction, "action" | "inputs"> & { phase?: string };
+/** The actions that act on one phase in progress; the others act on the run. */
+export const ONE_PHASE_ACTIONS: readonly string[] = ["message", "take-over", "reply", "resume", "verify-and-advance", "check-again", "waive-and-advance", "carry-on", "start-again", "locate-repository"];
+/** The phase an instruction names, itself or by its live target. */
+export function instructionPhase(instruction: Pick<Instruction, "phase" | "inputs">): string | undefined {
+  const target = instruction.inputs.live_target ?? instruction.inputs.target;
+  return instruction.phase ?? (validLiveTarget(target) ? target.activityKey : undefined);
+}
+const PHASE_NAME = /^[\w.-]{1,64}$/;
+
 export function validateInstruction(raw: unknown, saved = false): Instruction {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new ControlFailure("invalid_input", "A command object is required.", 2);
   const r = raw as Record<string, unknown>;
@@ -128,7 +146,8 @@ export function validateInstruction(raw: unknown, saved = false): Instruction {
   // The input the Preflight and Pull request choices replaced (Kiln Preflight and Pull Request Models AC-SPLIT-02): refused when given. One a
   // Kiln from before the split recorded still reads, checked as any target is, so its journal stays readable; no instruction is dispatched again.
   if (r.action === "model" && !saved && r.inputs && typeof r.inputs === "object" && "preflight_pr" in r.inputs) throw new ControlFailure("removed_command", REMOVED_PREFLIGHT_PR, 2);
-  if (Object.keys(r).sort().join() !== ["action", "command_id", "execution_id", "inputs", "status_token"].join() || typeof r.command_id !== "string" || !/^[\w.-]{1,128}$/.test(r.command_id) || typeof r.execution_id !== "string" || !r.execution_id || typeof r.status_token !== "string" || !r.status_token || r.status_token.length > 512 || !ACTIONS.includes(r.action as Action) || !r.inputs || typeof r.inputs !== "object" || Array.isArray(r.inputs)) throw new ControlFailure("invalid_input", "Invalid command identity, action or inputs.", 2);
+  if (r.phase !== undefined && (typeof r.phase !== "string" || !PHASE_NAME.test(r.phase))) throw new ControlFailure("invalid_input", "Name a phase by its id.", 2);
+  if (Object.keys(r).filter(key => key !== "phase").sort().join() !== ["action", "command_id", "execution_id", "inputs", "status_token"].join() || typeof r.command_id !== "string" || !/^[\w.-]{1,128}$/.test(r.command_id) || typeof r.execution_id !== "string" || !r.execution_id || typeof r.status_token !== "string" || !r.status_token || r.status_token.length > 512 || !ACTIONS.includes(r.action as Action) || !r.inputs || typeof r.inputs !== "object" || Array.isArray(r.inputs)) throw new ControlFailure("invalid_input", "Invalid command identity, action or inputs.", 2);
   const inputs = r.inputs as Record<string, unknown>; const keys = Object.keys(inputs).sort();
   const allowed: Record<Action, string[]> = { exit: ["via", "mode"], "cancel-exit": [], "waive-and-advance": ["check_run_id", "by", "via", "live_target", "reviewed_receipt_ids", "without_sending_reply"], reply: ["message", "live_target", "reviewed_receipt_ids", "leave_branch", "bring_up_to_date"], resume: ["live_target", "reviewed_receipt_ids", "leave_branch", "bring_up_to_date"], "verify-and-advance": ["without_sending_reply", "live_target", "reviewed_receipt_ids"], "request-pause": [], "cancel-pause": [], continue: [], "start-build": ["refinement_confirmed"], feedback: ["text", "stop_again"], "check-again": [], settings: ["phases_run", "at_most", "keep_awake", "resume_after_usage_limit", "wait_at_early_review", "delivery_audit_loops", "test_audit_loops", "deliverable_review", "test_hardening", "refactor_pass", ...(saved ? ["after_last_test_audit_loop", "via"] : [])], "outside-confirmation": ["confirmed", "accept_uncertainty"], "take-over": ["target"], message: ["target", "text"], "message-review": ["target", "receipt_ids"], "carry-on": ["message", "live_target", "reviewed_receipt_ids", "leave_branch", "bring_up_to_date"], "start-again": ["leave_branch", "bring_up_to_date"], reset: [], "locate-repository": ["repository", "folder"], merge: ["via"], model: ["phase", "stage", "remember", "audits", "preflight", "pull_request", "agent_id", "model", "parameters", "launchSpec", "effort", "use_default", ...(saved ? ["preflight_pr"] : [])] };
   if (keys.some(k => !allowed[r.action as Action].includes(k))) throw new ControlFailure("invalid_input", "Unexpected action input.", 2);
@@ -188,7 +207,7 @@ export function validateInstruction(raw: unknown, saved = false): Instruction {
     if (typeof inputs.message !== "string" || !inputs.message.trim() || inputs.message.includes("\0") || inputs.message.trim().length > 4000) throw new ControlFailure("invalid_input", "A nonempty literal reply of at most 4,000 characters is required.", 2);
     inputs.message = inputs.message.trim();
   } else if (keys.some(k => k !== "live_target" && k !== "reviewed_receipt_ids" && typeof inputs[k] !== "boolean") || r.action === "settings" && !keys.length || r.action === "outside-confirmation" && (typeof inputs.confirmed !== "boolean" || keys.length > 2)) throw new ControlFailure("invalid_input", "Specify boolean control values.", 2);
-  return { command_id: r.command_id, execution_id: r.execution_id, status_token: r.status_token, action: r.action as Action, inputs: Object.fromEntries(keys.map(k => [k, inputs[k]])) };
+  return { command_id: r.command_id, execution_id: r.execution_id, status_token: r.status_token, action: r.action as Action, inputs: Object.fromEntries(keys.map(k => [k, inputs[k]])), ...(r.phase === undefined ? {} : { phase: r.phase as string }) };
 }
 function receiptPath(directory: string, execution: string, id: string): string { return join(directory, "controls", hash(execution), `${hash(id)}.json`); }
 function validReceipt(r: Receipt | undefined): r is Receipt {
@@ -379,9 +398,9 @@ export class CommandJournal {
     this.save(r);
   }
   /** Automatic launches share durable ownership with browser and CLI instructions. */
-  beginAutomatic(eventId: string): Receipt {
+  beginAutomatic(eventId: string, phase?: string): Receipt {
     if (this.busy) throw new ControlFailure("operation_indeterminate", "An unresolved instruction prevents automatic dispatch.");
-    const view = this.host.view(); const at = new Date().toISOString();
+    const view = this.host.view(phase); const at = new Date().toISOString();
     let commandId = `auto-${hash(eventId)}`;
     for (const prior of this.receipts) {
       if (prior.command_id !== commandId) continue;
@@ -389,7 +408,7 @@ export class CommandJournal {
       // A spending check before the provider attempt left the same conversation and run number.
       commandId = `auto-${hash(prior.id)}`;
     }
-    const instruction: Instruction = { command_id: commandId, execution_id: this.host.execution(), status_token: view.token, action: "resume", inputs: {} };
+    const instruction: Instruction = { command_id: commandId, execution_id: this.host.execution(), status_token: view.token, action: "resume", inputs: {}, ...(phase === undefined ? {} : { phase }) };
     const receipt: Receipt = { source: "automatic", version: 1, sequence: this.nextSequence(), id: randomUUID(), command_id: instruction.command_id, execution_id: instruction.execution_id, digest: hash(instruction), instruction, target: view.target, accepted_at: at, updated_at: at, state: "in_progress", stage: "applying", outcome: null, reason: null, effects: { reply: "not_applicable", session: "not_started", plan: "not_advanced" }, reply_text: null, acknowledged_by: null };
     this.save(receipt); this.receipts.push(receipt); this.applying = receipt; this.automaticDispatch = receipt;
     return receipt;
@@ -425,9 +444,10 @@ export class CommandJournal {
   private markCompleteFor(r: Receipt): Record<string, unknown> | undefined {
     if (!RECHECKS.includes(r.instruction.action) || r.state !== "completed" || r.outcome !== "completion_checks_failed" || !this.host.markCompleteOffer) return undefined;
     if (r.execution_id !== this.host.execution()) return { offered: false, reason: "This check belongs to an earlier execution." };
-    const view = this.host.view();
+    const phase = instructionPhase(r.instruction);
+    const view = this.host.view(phase);
     if (!sameActivity(r.target, view.target)) return { offered: false, reason: "The stop this check ran on has changed. Refresh status." };
-    return markCompletePreview(this.host.markCompleteOffer(), this.canonical, view.token, r.instruction.inputs.without_sending_reply === true);
+    return markCompletePreview(this.host.markCompleteOffer(phase), this.canonical, view.token, r.instruction.inputs.without_sending_reply === true);
   }
   submit(raw: unknown, source: Receipt["source"] = "caller", matchStatusToken = false): Result {
     return this.submitValidated(validateInstruction(raw), source, matchStatusToken);
@@ -444,18 +464,20 @@ export class CommandJournal {
     }
     const internal = INTERNAL_ACTIONS.includes(instruction.action as typeof INTERNAL_ACTIONS[number]) ? this.host.internalControl?.(instruction) : undefined;
     if (internal?.alreadyApplied) {
-      const at = new Date().toISOString(); const view = this.host.view();
+      const at = new Date().toISOString(); const view = this.host.view(instructionPhase(instruction));
       const r: Receipt = { source, version: 1, sequence: this.nextSequence(), id: randomUUID(), command_id: instruction.command_id, execution_id: instruction.execution_id, digest, instruction, target: view.target, accepted_at: at, updated_at: at, state: "completed", stage: "settled", outcome: "continuation_replayed", reason: null, effects: { reply: "not_applicable", session: "not_started", plan: "not_advanced" }, reply_text: null, acknowledged_by: null };
       this.save(r); this.receipts.push(r); return receiptResult(this.canonical, r, this.host.runState());
     }
     for (const receipt of this.receipts.filter(r => pending(r) && r !== this.applying && !r.message)) this.reconcileOne(receipt);
-    const view = this.host.view();
+    const phase = instructionPhase(instruction);
+    const view = this.host.view(phase);
     const control = INTERNAL_ACTIONS.includes(instruction.action as typeof INTERNAL_ACTIONS[number]) ? this.host.internalControl?.(instruction) ?? { available: false, reason: "Internal control unavailable." } : view.controls.find(c => c.name === instruction.action)!;
     const exitModes = instruction.action === "exit" && "modes" in control ? control.modes : undefined;
     const unsent = this.unsent(view.target);
     const waive = instruction.action === "waive-and-advance";
-    const offer = waive ? this.host.markCompleteOffer?.() : undefined;
-    const refusal = this.busy ? ["busy", "Another accepted instruction owns control; inspect its receipt."] : instruction.execution_id !== this.host.execution() || (instruction.action === "feedback" ? instruction.status_token.split(":")[0] !== this.host.execution() : matchStatusToken && instruction.status_token !== view.token || (["take-over", "cancel-take-over", "message", "message-review"].includes(instruction.action) || instruction.inputs.live_target ? !sameLiveTarget((instruction.inputs.live_target ?? instruction.inputs.target) as import("../live/target.js").LiveTarget, (JSON.parse(view.target) as { live?: import("../live/target.js").LiveTarget }).live) : instruction.status_token !== view.token)) ? ["stale_status_token", "The observed execution or control state changed. Refresh status."]
+    const offer = waive ? this.host.markCompleteOffer?.(phase) : undefined;
+    const unnamed = this.host.phaseRequired?.(instruction);
+    const refusal = this.busy || this.host.reserved?.() ? ["busy", "Another accepted instruction owns control; inspect its receipt."] : unnamed !== undefined ? ["phase_required", unnamed] : instruction.execution_id !== this.host.execution() || (instruction.action === "feedback" ? instruction.status_token.split(":")[0] !== this.host.execution() : matchStatusToken && instruction.status_token !== view.token || (["take-over", "cancel-take-over", "message", "message-review"].includes(instruction.action) || instruction.inputs.live_target ? !sameLiveTarget((instruction.inputs.live_target ?? instruction.inputs.target) as import("../live/target.js").LiveTarget, (JSON.parse(view.target) as { live?: import("../live/target.js").LiveTarget }).live) : instruction.status_token !== view.token)) ? ["stale_status_token", "The observed execution or control state changed. Refresh status."]
       : waive && offer && !offer.offered ? ["mark_complete_not_offered", offer.reason]
       : waive && offer?.offered && offer.checkRunId !== instruction.inputs.check_run_id ? ["stale_check_run", "Mark complete was offered on an earlier check run. Refresh status."]
       : !control.available ? [waive && !offer ? "mark_complete_not_offered" : "control_unavailable", instruction.action === "locate-repository" ? this.host.admission?.(instruction) ?? control.reason! : control.reason!]

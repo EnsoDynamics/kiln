@@ -72,6 +72,8 @@ export interface HarnessOptions {
   /** Installs a `build-preflight` skill, so every Start runs the build preflight first (build preflight AC-PREFLIGHT-01). */
   preflight?: boolean;
   sessions: ScenarioSession[];
+  /** The scripts of phases that may run at once, by phase id; a phase named here takes none of `sessions`. */
+  phaseSessions?: Record<string, ScenarioSession[]>;
   /** Requirements plan reads, each taking the next; with none, a read returns no plan. */
   planSessions?: ScenarioSession[];
   folder?: string;
@@ -136,7 +138,7 @@ export async function createHarness(options: HarnessOptions): Promise<Harness> {
   const standIns = installStandIns(join(sandbox.root, "bin"));
   const scenarioPath = join(sandbox.root, "scenario.json");
   const ghStatePath = join(sandbox.root, "gh-state.json");
-  writeFileSync(scenarioPath, JSON.stringify({ sessions: options.sessions, ...(options.planSessions ? { planSessions: options.planSessions } : {}) }));
+  writeFileSync(scenarioPath, JSON.stringify({ sessions: options.sessions, ...(options.phaseSessions ? { phaseSessions: options.phaseSessions } : {}), ...(options.planSessions ? { planSessions: options.planSessions } : {}) }));
   writeFileSync(ghStatePath, JSON.stringify({ pulls: [] }));
   const env: NodeJS.ProcessEnv = { ...sandbox.env, KILN_STANDIN_VERSION: "2.1.332", KILN_STANDIN_SCENARIO: scenarioPath, KILN_STANDIN_GH_STATE: ghStatePath };
   const realGit = findExecutable("git", env)!;

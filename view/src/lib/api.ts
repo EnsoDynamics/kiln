@@ -10,6 +10,8 @@ import type { Settings } from "../../../src/state/records.js";
 export interface PageConfig {
   token: string;
   controlToken?: string;
+  /** The phase the page shows and its own token, while more than one is in progress (Kiln Parallel Phases, "HTTP"). */
+  phase?: { key: string; token: string };
   /** The view's path, `/<PRD folder name>`. */
   base: string;
 }
@@ -24,7 +26,9 @@ export type CommandAnswer = { ok: true; [key: string]: unknown } | { ok: false; 
   /** A paused Start: what changed and when it is safe to go on (run restart AC-FROM-06). */ paused?: StartPause;
   /** The request never reached Kiln. */ unreachable?: true };
 
-const pendingInstructions = new WeakMap<PageConfig, Map<string, { id: string; token: string }>>();
+/** The actions on one phase, which name it while more than one is in progress. */
+const ONE_PHASE_PATHS = ["/api/check-again", "/api/resume", "/api/carry-on", "/api/start-again", "/api/reopen-check", "/api/mark-complete", "/api/repository-location"];
+const pendingInstructions = new WeakMap<PageConfig, Map<string, { id: string; token: string; phase?: string }>>();
 const actionQueues = new WeakMap<PageConfig, Promise<void>>();
 export async function send(config: PageConfig, method: "POST" | "DELETE", path: string, body?: unknown): Promise<CommandAnswer> {
   const previous = actionQueues.get(config);
@@ -38,17 +42,21 @@ async function sendInstruction(config: PageConfig, method: "POST" | "DELETE", pa
   const key = JSON.stringify([method, path, body]);
   let instructions = pendingInstructions.get(config);
   if (!instructions) { instructions = new Map(); pendingInstructions.set(config, instructions); }
-  const instruction = instructions.get(key) ?? (config.controlToken ? { id: crypto.randomUUID(), token: config.controlToken } : undefined);
+  const shown = ONE_PHASE_PATHS.includes(path) ? config.phase : undefined;
+  const instruction = instructions.get(key) ?? (shown ? { id: crypto.randomUUID(), token: shown.token, phase: shown.key } : config.controlToken ? { id: crypto.randomUUID(), token: config.controlToken } : undefined);
   if (instruction) instructions.set(key, instruction);
   try {
     const response = await fetch(path, {
       method,
-      headers: { "X-Kiln-Token": config.token, ...(instruction ? { "X-Kiln-Status": instruction.token, "X-Kiln-Command-Id": instruction.id } : {}), ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+      headers: { "X-Kiln-Token": config.token, ...(instruction ? { "X-Kiln-Status": instruction.token, "X-Kiln-Command-Id": instruction.id, ...(instruction.phase === undefined ? {} : { "X-Kiln-Phase": instruction.phase }) } : {}), ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     const answer = (await response.json()) as Record<string, unknown>;
     const uncertain = answer.code === "operation_indeterminate" || (response.status >= 500 && answer.retryWithNewCommand !== true);
-    if ((response.ok || answer.retryWithNewCommand === true) && typeof answer.controlToken === "string") config.controlToken = answer.controlToken;
+    if ((response.ok || answer.retryWithNewCommand === true) && typeof answer.controlToken === "string") {
+      if (instruction?.phase === undefined) config.controlToken = answer.controlToken;
+      else if (config.phase?.key === instruction.phase) config.phase.token = answer.controlToken;
+    }
     if (!uncertain) instructions.delete(key);
     return response.ok ? { ...answer, ok: true } : { ok: false, reason: String(answer.reason ?? response.statusText), ...(uncertain ? { uncertain: true } : {}), ...(answer.fieldErrors ? { fieldErrors: answer.fieldErrors as Record<string, string> } : {}), ...(typeof answer.code === "string" ? { code: answer.code } : {}), ...(answer.paused ? { paused: answer.paused as StartPause } : {}) };
   } catch (error) {

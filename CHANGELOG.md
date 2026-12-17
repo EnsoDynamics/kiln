@@ -25,6 +25,10 @@ section to the new version.
   the feature branch, and the phase's sixth step reads **Merge back**. Kiln counts the phase done
   once that work is in the feature branch on origin, then removes the folder and branch. One that
   still holds work is kept, and the plan and Needs you say where it is.
+- With **In parallel** chosen, Kiln starts each phase as soon as the phases it depends on are done,
+  up to two or three at a time, including phases an audit adds and the parts of a phase that splits
+  itself. A phase that needs you, merges early or first merges in earlier work runs by itself.
+  Changing the choice during a build applies to phases that haven't started.
 
 ### Changed
 

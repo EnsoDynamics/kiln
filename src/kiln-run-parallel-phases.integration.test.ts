@@ -37,7 +37,7 @@ it("gives each phase a workspace of its own, adds a repository to it, lands ever
   const product = createRepository(box, "product", productOrigin.url);
   const files = prdDirectoryFiles();
   for (const name of Object.keys(PHASES)) delete files[name];
-  for (const id of [1, 2]) files[`phase-${id}-part.md`] = `# Phase ${id}: Part ${id}\n\n**Repositories:** returns-api\n\n## Acceptance criteria covered\nAC-RET-01\n\n## Phase dependencies\nNone\n`;
+  for (const id of [1, 2]) files[`phase-${id}-part.md`] = `# Phase ${id}: Part ${id}\n\n**Repositories:** returns-api\n\n## Acceptance criteria covered\nAC-RET-01\n\n## Phase dependencies\n${id === 1 ? "None" : "1"}\n`;
   commitFiles(box, product, `docs/prds/${FOLDER}`, files);
   git(box, product, "push", "-q", "origin", "develop");
   const bare: Record<string, string> = { product: productOrigin.bare };

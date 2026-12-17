@@ -9,7 +9,7 @@ import { readBaseline } from "../engine/plan-reconciliation.js";
 import { judgedPhase } from "../engine/plan-reading.js";
 import { executionDeliveries } from "../engine/continuation-state.js";
 import { randomUUID } from "node:crypto";
-import { type Action, type Receipt } from "../control/commands.js";
+import { instructionPhase, type Action, type JournalAction, type Receipt } from "../control/commands.js";
 import { sameRecoveryTarget, validRecoveryTarget } from "../engine/phase-recovery.js";
 import { ControlFailure, errorFact, exitFor, result as controlResult } from "../control/result.js";
 import { installInspectionRoutes } from "../control/server.js";
@@ -132,7 +132,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     const home = link && link.startedHere && options.homeLink!.exitWaiting ? { ...link, exiting: true as const, ...(engine.heldForExit ? { held: true as const } : {}) } : link;
     // The run's own exit page names what it is doing and since when, as its status `line.doing` gives them (AC-EXIT-08).
     const line = runLine(engine, view);
-    const exit = view.exit ? { ...view.exit, working: line.working, modes: view.exit.available ? engine.exitModes() : [], ...(line.doing ? { doing: line.doing } : {}) } : undefined;
+    const exit = view.exit ? { ...view.exit, working: line.working || engine.phaseWorking, modes: view.exit.available ? engine.exitModes() : [], ...(line.doing ? { doing: line.doing } : {}) } : undefined;
     return { ...view, ...(exit ? { exit } : {}), controlToken: controls.token, unsentReplies: engine.commands.unsent(controls.target).map(r => ({ id: r.id, text: r.reply_text! })), ...(home ? { home } : {}) };
   };
   /** The engine's readings of whether the run is working and what it is doing, from the run's status `line`, so the exit page, its modes and the home agree. */
@@ -211,7 +211,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     followHomeExit();
     const view = engine.readingWork(() => buildSnapshot(engine, documents ?? engine.resetDocuments()), built => runLine(engine, built).working);
     const line = runLine(engine, view);
-    return c.json({ ok: true, accepted, working: line.working, held: line.held });
+    return c.json({ ok: true, accepted, working: line.working || engine.phaseWorking, held: line.held });
   });
   const offHome = options.homeLink?.onChange(() => { followHomeExit(); for (const subscription of subscriptions.values()) subscription.send(); });
   // The home that started this run stops it as Ctrl+C would (technical design, "Stopping a run"): accepted only from that home.
@@ -277,7 +277,10 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     try { return c.text(readFileSync(attempt.output, "utf8")); }
     catch { return c.json({ ok: false, reason: "The retained check output is unavailable." }, 503); }
   });
-  app.get("/api/delivery", async c => c.json(await engine.deliveryReadStatus(c.req.query("phaseId"))));
+  app.get("/api/delivery", async c => {
+    const required = engine.helperPhaseRequired(c.req.query("phaseId"));
+    return required ? c.json({ ok: false, code: "phase_required", reason: required }, 409) : c.json(await engine.deliveryReadStatus(c.req.query("phaseId")));
+  });
   for (const action of ["assessment", "prepare", "evidence"] as const) app.post(`/api/delivery/${action}`, async c => {
     const body = await jsonBody(c); if (!body) return refuse(c, 400, "The body must be a JSON object.");
     const result = await engine.deliveryCommand(action, body, c.req.query("phaseId"));
@@ -474,7 +477,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
       await engine.commands.settled();
       const receipt = engine.commands.lookup(body.instructionId).operation as Receipt;
       if (receipt.state !== "completed") return c.json({ ok: false, code: receipt.outcome ?? "state_unavailable", reason: receipt.reason, receipt }, receipt.state === "failed" ? 409 : 503);
-      return c.json({ ok: true, receipt, takeover: engine.liveView()?.takeover }, 202);
+      return c.json({ ok: true, receipt, takeover: engine.forPhase(body.target.activityKey, () => engine.liveView()?.takeover) }, 202);
     } catch { return c.json({ ok: false, code: "state_unavailable", reason: "Pause now could not be durably established. Inspect this instruction before retrying." }, 503); }
   });
   // Cancel pause and keep going (Kiln Pause Now, "Interfaces"): browser only, admitted on the exact live target.
@@ -499,8 +502,26 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     if (!body || Object.keys(body).sort().join() !== "instructionId,target" || !validLiveTarget(body.target) || typeof body.instructionId !== "string") return c.json({ ok: false, code: "invalid_request", reason: "Supply the held instruction and target." }, 400);
     if (!hold || hold.instructionId !== body.instructionId || !sameLiveTarget(hold.target, body.target)) return c.json({ ok: false, code: "stale_target", reason: "This pause no longer owns the current activity." }, 409);
     await engine.reconcileTakeover();
-    return c.json({ ok: true, takeover: engine.liveView()?.takeover });
+    return c.json({ ok: true, takeover: engine.forPhase(hold.target.activityKey, () => engine.liveView()?.takeover) });
   });
+
+  /**
+   * Runs a one-phase action for the phase its request names in `X-Kiln-Phase`, or by its live target
+   * (Kiln Parallel Phases, "HTTP"). While more than one phase is in progress, one that names none is
+   * answered with the phases the action can act on now, and nothing changes; a retry of an
+   * instruction Kiln already has keeps its first answer.
+   */
+  const onPhase = (c: Context, action: string, work: () => Promise<Response>, live?: unknown): Promise<Response> | Response => {
+    const named = c.req.header("X-Kiln-Phase");
+    if (named !== undefined && !/^[\w.-]{1,64}$/.test(named)) return c.json({ ok: false, code: "invalid_request", reason: "Name a phase by its id." }, 400);
+    const scope = { action: action as JournalAction, inputs: validLiveTarget(live) ? { live_target: live } : {}, ...(named === undefined ? {} : { phase: named }) };
+    const required = engine.commands.has(c.req.header("X-Kiln-Command-Id") ?? "") ? undefined : engine.phaseRequired(scope);
+    if (required) return c.json({ ok: false, code: "phase_required", reason: required, phases: engine.phasesTakingAction(action) }, 409);
+    return engine.forPhase(instructionPhase(scope), work);
+  };
+  /** The phase a request named, for the instruction it becomes. */
+  const namedPhase = (c: Context) => { const phase = c.req.header("X-Kiln-Phase"); return phase === undefined ? {} : { phase }; };
+  const targetIn = (body: Record<string, unknown>) => validLiveTarget(body.target) ? body.target : validRecoveryTarget(body.target) ? body.target.live : undefined;
 
   const legacyControl = async (c: Context, action: Action, inputs: Record<string, unknown> = {}, body?: Record<string, unknown>) => {
     const target = engine.phaseRecoveryTarget();
@@ -522,7 +543,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     }
     try {
       const view = engine.controlView();
-      const answer = engine.commands.submit({ command_id: id, execution_id: liveTarget?.executionId ?? (c.req.header("X-Kiln-Status") ?? view.token).split(":")[0], status_token: liveTarget ? JSON.stringify(canonicalLiveTarget(liveTarget)) : c.req.header("X-Kiln-Status") ?? view.token, action, inputs });
+      const answer = engine.commands.submit({ command_id: id, execution_id: liveTarget?.executionId ?? (c.req.header("X-Kiln-Status") ?? view.token).split(":")[0], status_token: liveTarget ? JSON.stringify(canonicalLiveTarget(liveTarget)) : c.req.header("X-Kiln-Status") ?? view.token, action, inputs, ...namedPhase(c) });
       if (!answer.ok) return c.json({ ok: false, ...(c.req.header("X-Kiln-Command-Id") || answer.errors[0]!.code !== "control_unavailable" ? { code: answer.errors[0]!.code } : {}), reason: answer.errors[0]!.message }, 409);
       await engine.commands.settled();
       const saved = engine.commands.lookup(id); const op = saved.operation as Receipt;
@@ -745,7 +766,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     const body = await jsonBody(c);
     if (typeof body?.repository !== "string" || body.repository.trim() === "" || typeof body.folder !== "string") return refuse(c, 400, "The body must be { \"repository\": \"<address path>\", \"folder\": \"<folder>\" }.");
     // At a stop after Start it is the `locate-repository` action, with the page's status token and command id (AC-ASK-07).
-    if (engine.record.startedAt !== undefined) return locateAtStop(c, body.repository.trim(), body.folder);
+    if (engine.record.startedAt !== undefined) { const { repository, folder } = body as { repository: string; folder: string }; return onPhase(c, "locate-repository", () => locateAtStop(c, repository.trim(), folder)); }
     if (engine.commands.busy) return c.json({ ok: false, code: "busy", reason: "A durable instruction owns control." }, 409);
     const result = await engine.locateRepository(body.repository.trim(), body.folder);
     if (!result.ok) return c.json({ ok: false, reason: result.reason }, result.status);
@@ -756,7 +777,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     const status = c.req.header("X-Kiln-Status") ?? engine.controlView().token;
     const id = c.req.header("X-Kiln-Command-Id") ?? randomUUID();
     try {
-      const answer = engine.commands.submit({ command_id: id, execution_id: status.split(":")[0], status_token: status, action: "locate-repository", inputs: { repository, folder } }, "caller", true);
+      const answer = engine.commands.submit({ command_id: id, execution_id: status.split(":")[0], status_token: status, action: "locate-repository", inputs: { repository, folder }, ...namedPhase(c) }, "caller", true);
       if (!answer.ok) { const refusal = answer.errors[0]!; return c.json({ ok: false, code: refusal.code, reason: refusal.message }, exitFor(answer) === 4 ? 503 : 409); }
       await engine.commands.settled();
       const op = engine.commands.lookup(id).operation as Receipt;
@@ -786,7 +807,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     if (typeof name !== "string" || name.trim() === "") return refuse(c, 400, "The body must name a repository: { \"name\": \"<owner>/<repository>\" }.");
     if (body!.phase !== undefined && typeof body!.phase !== "string") return refuse(c, 400, "The phase must be a phase's id.");
     const result = await engine.addRepository(name.trim(), body!.phase as string | undefined);
-    if (!result.ok) return c.json({ ok: false, reason: result.reason, ...(result.asked ? { asked: true } : {}) }, result.status);
+    if (!result.ok) return c.json({ ok: false, reason: result.reason, ...(result.code ? { code: result.code } : {}), ...(result.asked ? { asked: true } : {}) }, result.status);
     return c.json({ name: result.name, label: engine.labelOf(result.name), worktreePath: result.worktreePath, branch: result.branch, baseBranch: result.baseBranch, added: result.added });
   });
 
@@ -826,7 +847,8 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
   app.post("/api/check-again", async (c) => {
     const body = await recoveryBody(c);
     if (body === undefined) return c.json({ ok: false, code: "invalid_request", reason: "The body must be a JSON object." }, 400);
-    return legacyControl(c, engine.phaseRecoveryTarget() || "target" in body || "intent" in body ? "verify-and-advance" : "check-again", body.withoutSendingReply === true ? { without_sending_reply: true } : {}, body);
+    const named = "target" in body || "intent" in body;
+    return onPhase(c, named ? "verify-and-advance" : "check-again", () => legacyControl(c, engine.phaseRecoveryTarget() || named ? "verify-and-advance" : "check-again", body.withoutSendingReply === true ? { without_sending_reply: true } : {}, body), targetIn(body));
   });
   // Resume at Needs you, with an optional note, or Resume now while waiting, with none (usage-limit
   // recovery AC-RESUME-01 to 03, AC-LIMIT-02); answered once its check has run.
@@ -835,7 +857,8 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     if (body === undefined) return c.json({ ok: false, code: "invalid_request", reason: "The body must be a JSON object." }, 400);
     const { bringUpToDate, ...rest } = body;
     if (bringUpToDate !== undefined && typeof bringUpToDate !== "boolean") return c.json({ ok: false, code: "invalid_request", reason: "bringUpToDate must be true or false." }, 400);
-    return legacyControl(c, typeof rest.note === "string" && rest.note.trim() ? "reply" : "resume", { ...(rest.note ? { message: rest.note } : {}), ...branchInputs(bringUpToDate) }, rest);
+    const action = typeof rest.note === "string" && rest.note.trim() ? "reply" as const : "resume" as const;
+    return onPhase(c, action, () => legacyControl(c, action, { ...(rest.note ? { message: rest.note } : {}), ...branchInputs(bringUpToDate) }, rest), targetIn(rest));
   });
 
   // Send reply & continue and Start Phase N again (run restart "Interfaces"): journal actions admitted
@@ -844,7 +867,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     const status = c.req.header("X-Kiln-Status"); const id = c.req.header("X-Kiln-Command-Id");
     if (!status || !id) return c.json({ ok: false, code: "invalid_request", reason: "This action needs the page's status token and command id." }, 400);
     try {
-      const answer = engine.commands.submit({ command_id: id, execution_id: status.split(":")[0], status_token: status, action, inputs }, "caller", true);
+      const answer = engine.commands.submit({ command_id: id, execution_id: status.split(":")[0], status_token: status, action, inputs, ...namedPhase(c) }, "caller", true);
       if (!answer.ok) { const refusal = answer.errors[0]!; return c.json({ ok: false, code: refusal.code, reason: refusal.message }, exitFor(answer) === 4 ? 503 : 409); }
       await engine.commands.settled();
       const op = engine.commands.lookup(id).operation as Receipt;
@@ -860,6 +883,9 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
   app.post("/api/carry-on", async (c) => {
     const body = await recoveryBody(c);
     if (body === undefined || Object.keys(body).some(k => !["note", "target", "reviewedReceiptIds", "bringUpToDate"].includes(k)) || body.note !== undefined && typeof body.note !== "string" || body.bringUpToDate !== undefined && typeof body.bringUpToDate !== "boolean") return c.json({ ok: false, code: "invalid_request", reason: "Invalid carry-on request." }, 400);
+    return onPhase(c, "carry-on", () => carryOn(c, body), targetIn(body));
+  });
+  const carryOn = async (c: Context, body: Record<string, unknown>) => {
     let live: unknown;
     if (body.target !== undefined) {
       if (validLiveTarget(body.target)) live = body.target;
@@ -870,17 +896,17 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     }
     const note = typeof body.note === "string" ? body.note.trim() : "";
     return startingControl(c, "carry-on", { ...(note ? { message: note } : {}), ...(live ? { live_target: live } : {}), ...(body.reviewedReceiptIds !== undefined ? { reviewed_receipt_ids: body.reviewedReceiptIds } : {}), ...branchInputs(body.bringUpToDate as boolean | undefined) });
-  });
+  };
   app.post("/api/start-again", async (c) => {
     const body = await recoveryBody(c);
     if (body === undefined || Object.keys(body).some(k => k !== "bringUpToDate") || body.bringUpToDate !== undefined && typeof body.bringUpToDate !== "boolean") return c.json({ ok: false, code: "invalid_request", reason: "Start again takes only bringUpToDate." }, 400);
-    return startingControl(c, "start-again", branchInputs(body.bringUpToDate as boolean | undefined));
+    return onPhase(c, "start-again", () => startingControl(c, "start-again", branchInputs(body.bringUpToDate as boolean | undefined)));
   });
   // Check again on the carry-on card: Codex reads the thread once; a held page reruns takeover reconciliation (run restart "Interfaces").
-  app.post("/api/reopen-check", async (c) => {
+  app.post("/api/reopen-check", (c) => onPhase(c, "carry-on", async () => {
     await engine.reopenCheckAgain();
     return c.json({ ok: true });
-  });
+  }));
 
   // Reset Kiln for this PRD (run restart "Interfaces"): the confirmation's facts, read when it opens.
   app.get("/api/reset/preview", async (c) => c.json(await engine.resetPreview()));
@@ -955,6 +981,9 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     const status = c.req.header("X-Kiln-Status"); const id = c.req.header("X-Kiln-Command-Id");
     if (!status || !id) return c.json({ ok: false, code: "invalid_request", reason: "Mark complete needs the page's status token and command id." }, 400);
     if (Object.keys(body).some(k => !["checkRunId", "target", "reviewedReceiptIds", "withoutSendingReply"].includes(k)) || typeof body.checkRunId !== "string" || body.withoutSendingReply !== undefined && typeof body.withoutSendingReply !== "boolean") return c.json({ ok: false, code: "invalid_request", reason: "Invalid Mark complete request." }, 400);
+    return onPhase(c, "waive-and-advance", () => markComplete(c, body, status, id), targetIn(body));
+  });
+  const markComplete = async (c: Context, body: Record<string, unknown>, status: string, id: string) => {
     // A live target, or a hand-back target carrying one, becomes `live_target`; any other hand-back target must be the current one.
     let live: unknown;
     if (body.target !== undefined) {
@@ -966,7 +995,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     }
     const inputs: Record<string, unknown> = { check_run_id: body.checkRunId, via: "browser", ...(live ? { live_target: live } : {}), ...(body.reviewedReceiptIds !== undefined ? { reviewed_receipt_ids: body.reviewedReceiptIds } : {}), ...(body.withoutSendingReply === true ? { without_sending_reply: true } : {}) };
     try {
-      const answer = engine.commands.submit({ command_id: id, execution_id: status.split(":")[0], status_token: status, action: "waive-and-advance", inputs }, "caller", true);
+      const answer = engine.commands.submit({ command_id: id, execution_id: status.split(":")[0], status_token: status, action: "waive-and-advance", inputs, ...namedPhase(c) }, "caller", true);
       // A replay of a rerun that could not finish is that saved receipt: it answers as the first submission did, below.
       if (!answer.ok && answer.errors[0]!.code !== "check_unavailable") {
         const refusal = answer.errors[0]!;
@@ -984,7 +1013,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
       if (error instanceof ControlFailure && ["invalid_input", "command_id_conflict"].includes(error.code)) return c.json({ ok: false, code: error.code, reason: error.message }, 400);
       return c.json({ ok: false, code: "state_write_failed", reason: "Durable control state is unavailable; inspect status before retrying." }, 500);
     }
-  });
+  };
 
   app.all("/api/*", (c) => refuse(c, 404, "No such API."));
 

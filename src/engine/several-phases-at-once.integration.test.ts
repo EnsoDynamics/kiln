@@ -1,0 +1,379 @@
+// Several phases in progress at once, driven through the engine and its routes with scripted
+// sessions over real git (Kiln Parallel Phases AC-MODE-04, AC-START-01, AC-ALONE-01, AC-AUDIT-01,
+// AC-SPLIT-01): when each starts, what one's stop leaves of the others, and what a request must name.
+
+import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { landingSession, pullRequestSession, type Harness, type ScenarioSession, waitFor } from "../test-support/engine-harness.js";
+import { gates, LAND, markComplete, parallelHarness, parallelSession, planOf } from "../test-support/parallel-run.js";
+import { startLocalServer, type LocalServer } from "../server/local-server.js";
+import { startFixtureController } from "../test-support/controller-server.js";
+import { recoveryRequest } from "../test-support/phase-recovery-request.js";
+import { readReceipts } from "../control/commands.js";
+import { readPrdRecord } from "../state/records.js";
+import { auditKey } from "../audit/workflow.js";
+import { buildSnapshot } from "./snapshot.js";
+
+let harness: Harness | undefined; let server: LocalServer | undefined; let release: (() => void) | undefined;
+afterEach(async () => { await server?.close(); server = undefined; release?.(); release = undefined; await harness?.cleanup(); harness = undefined; });
+
+async function parallelRun(dependencies: string[], options: Parameters<typeof parallelHarness>[2] = {}) {
+  const made = await parallelHarness(dependencies, [], options);
+  harness = made.h;
+  const gate = gates(made.h);
+  const script = (phaseSessions: Record<string, ScenarioSession[]>, rest: { sessions?: ScenarioSession[]; auditSessions?: unknown[] } = {}) =>
+    writeFileSync(made.h.scenarioPath, JSON.stringify({ phaseSessions, sessions: rest.sessions ?? [pullRequestSession()], ...(rest.auditSessions ? { auditSessions: rest.auditSessions } : {}) }));
+  const doing = (engine = made.h.engine) => engine.phasesInProgress();
+  const done = (phase: string) => waitFor(() => made.h.engine.record.phases[phase]?.doneAt !== undefined);
+  return { ...made, gate, script, doing, done };
+}
+
+const rowStates = (h: Harness) => Object.fromEntries(buildSnapshot(h.engine).phases.map(row => [row.id, row.state]));
+
+describe("several phases in progress at once", () => {
+  it("starts each phase as soon as what it waits for is done and a place is free, in plan order, and shows each one's own view", async () => {
+    const { h, own, gate, script, doing, done } = await parallelRun(["None", "None", "None", "1"]);
+    script(Object.fromEntries(["1", "2", "3", "4"].map(id => [id, [parallelSession(`src/${id}.txt`, { waits: gate.path(id) })]])));
+    await h.engine.start({ refinementConfirmed: true });
+    await gate.reached("1", "2");
+    // Phase 3 waits for nothing, and Phase 4 for Phase 1: with two places taken, neither starts.
+    expect(doing()).toEqual(["1", "2"]);
+    const snapshot = buildSnapshot(h.engine);
+    expect(snapshot.inProgress).toMatchObject(["1", "2"].map((id, index) => ({ phaseId: id, key: id, state: "working", current: { phaseId: id, branch: `wt/customer-returns-phase-${id}` }, workspace: { branch: `wt/customer-returns-phase-${id}` }, ...(index ? {} : { shown: true }) })));
+    expect(snapshot.inProgress![1]!.shown).toBeUndefined();
+    expect(snapshot.inProgress!.map(one => one.current!.sessionId)).toEqual(["1", "2"].map(id => h.engine.latestSession(id)!.sessionId));
+    expect(snapshot).toMatchObject({ feature: { state: "implementing", currentPhaseId: "1" }, current: { phaseId: "1" } });
+    expect(rowStates(h)).toEqual({ 1: "implementing", 2: "implementing", 3: "planned", 4: "planned" });
+
+    // Phase 2 ends first: its place goes to Phase 3, the earliest that can start, while Phase 1 runs on.
+    gate.open("2"); await done("2"); await gate.reached("3");
+    expect(doing()).toEqual(["1", "3"]);
+    gate.open("1"); await done("1"); await gate.reached("4");
+    expect(doing()).toEqual(["3", "4"]);
+    gate.open("3"); gate.open("4");
+    await h.engine.settled();
+    expect(h.engine.record.completedAt).toBeDefined();
+    expect(buildSnapshot(h.engine).inProgress).toBeUndefined();
+    expect(h.claudeCalls().map(call => call.cwd).slice(0, 4).sort()).toEqual(["1", "2", "3", "4"].map(own));
+    // The record on disk is the one in memory: no phase's write was lost to another's.
+    expect(Object.entries(readPrdRecord(h.stateDirectory)!.phases).filter(([, facts]) => facts.doneAt).map(([key]) => key).sort()).toEqual(["1", "2", "3", "4", "pr"]);
+    for (const id of ["1", "2", "3", "4"]) expect(h.engine.record.phases[id]!.repositories["acme-shop"]!.commitCount).toBe(1);
+    // One launch at a time: each was admitted only once the one before it had started its session.
+    const launches = readReceipts(h.stateDirectory).filter(receipt => receipt.instruction.phase !== undefined).sort((a, b) => a.sequence - b.sequence);
+    const launched = launches.map(receipt => receipt.instruction.phase);
+    // Phases 1 and 2 start in the same pass, and either can be ready to launch first.
+    expect([launched.slice(0, 2).sort(), ...launched.slice(2)]).toEqual([["1", "2"], "3", "4"]);
+    launches.slice(1).forEach((receipt, index) => expect(Date.parse(receipt.accepted_at)).toBeGreaterThanOrEqual(Date.parse(launches[index]!.updated_at)));
+  });
+
+  it("runs a phase that needs a person with nothing beside it, at its stop too", async () => {
+    const { h, prd, gate, script, doing, done } = await parallelRun(["None", "None", "None"], { files: planOf(["None", "None", "None"], { 2: "**Attended:** the person signs in" }) });
+    script({
+      1: [parallelSession("src/1.txt", { waits: gate.path("1") })],
+      2: [{ actions: [{ touch: `${gate.path("2")}.here` }, { waitForFile: gate.path("2") }, { result: "The person has to sign in." }, { exit: 0 }] }, landingSession("src/2.txt")],
+      3: [parallelSession("src/3.txt", { waits: gate.path("3") })],
+    });
+    await h.engine.start({ refinementConfirmed: true });
+    await gate.reached("1");
+    // A place is free and Phase 3 waits for nothing, but Phase 2 comes before it.
+    expect(doing()).toEqual(["1"]);
+    gate.open("1"); await gate.reached("2");
+    expect(doing()).toEqual(["2"]);
+    gate.open("2");
+    await h.engine.settled();
+    expect(h.engine.stoppedPhaseKey()).toBe("2");
+    expect(doing()).toEqual(["2"]);
+    expect(h.claudeCalls()).toHaveLength(2);
+    expect(await h.engine.resume(recoveryRequest(h.engine))).toMatchObject({ ok: true });
+    await done("2"); await gate.reached("3");
+    expect(h.claudeCalls().map(call => call.cwd).slice(1, 3)).toEqual([prd, prd]);
+    expect(h.engine.record.phases["2"]!.worksIn).toBe("prd_worktree");
+    expect(Date.parse(h.engine.latestSession("3")!.runs[0]!.startedAt)).toBeGreaterThanOrEqual(Date.parse(h.engine.record.phases["2"]!.doneAt!));
+    gate.open("3");
+    await h.engine.settled();
+    expect(h.engine.record.completedAt).toBeDefined();
+  });
+
+  it("applies a change of choice to the phases that haven't started, and lets the started ones finish as they were", async () => {
+    const { h, prd, own, gate, script, doing, done } = await parallelRun(["None", "None", "None", "None", "None"], { atMost: 3 });
+    script(Object.fromEntries(["1", "2", "3"].map(id => [id, [parallelSession(`src/${id}.txt`, { waits: gate.path(id) })]]).concat([
+      ["4", [{ actions: [{ touch: `${gate.path("4")}.here` }, { waitForFile: gate.path("4") }, ...landingSession("src/4.txt").actions] }]],
+      ["5", [parallelSession("src/5.txt", { waits: gate.path("5") })]],
+    ])));
+    await h.engine.start({ refinementConfirmed: true });
+    await gate.reached("1", "2", "3");
+    expect(await h.engine.changeSettings({ phasesRun: { choice: "one_at_a_time" } })).toMatchObject({ ok: true });
+    gate.open("1"); await done("1");
+    gate.open("2"); await done("2");
+    await waitFor(() => doing().length === 1);
+    expect(doing()).toEqual(["3"]);
+    gate.open("3"); await gate.reached("4");
+    // One started under One at a time runs alone in the PRD's worktree, whatever is chosen next.
+    expect(await h.engine.changeSettings({ phasesRun: { choice: "in_parallel", atMost: 2 } })).toMatchObject({ ok: true });
+    expect(doing()).toEqual(["4"]);
+    gate.open("4"); await gate.reached("5"); gate.open("5");
+    await h.engine.settled();
+    expect(h.engine.record.completedAt).toBeDefined();
+    const cwd = h.claudeCalls().map(call => call.cwd);
+    expect(cwd.slice(0, 3).sort()).toEqual(["1", "2", "3"].map(own));
+    expect(cwd.slice(3)).toEqual([prd, own("5"), prd]);
+    // Nothing started beside Phase 4 at any time, though a place was free for Phase 5.
+    expect(Date.parse(h.engine.latestSession("5")!.runs[0]!.startedAt)).toBeGreaterThanOrEqual(Date.parse(h.engine.record.phases["4"]!.doneAt!));
+  });
+
+  it("starts the parts a running phase leaves beside the others once the split is in the feature branch", async () => {
+    const { h, own, gate, script, doing, done } = await parallelRun(["None", "None", "1"]);
+    const parts = [{ id: "1a", slug: "first", title: "First", closed: true }, { id: "1b", slug: "second", title: "Second" }];
+    script({
+      1: [parallelSession("src/1a.txt", { waits: gate.path("1"), split: parts, hold: gate.path("landed") })],
+      "1b": [parallelSession("src/1b.txt", { waits: gate.path("1b") })],
+      2: [parallelSession("src/2.txt", { waits: gate.path("2") })],
+      3: [parallelSession("src/3.txt", { waits: gate.path("3") })],
+    });
+    await h.engine.start({ refinementConfirmed: true });
+    await gate.reached("1", "2");
+    gate.open("1"); await gate.reached("landed");
+    expect(doing()).toEqual(["1", "2"]);
+    // Phase 1 goes on as its first part: the second starts beside it, as soon as there is a place.
+    gate.open("2"); await done("2"); await gate.reached("1b");
+    expect(doing()).toEqual(["1", "1b"]);
+    // Phase 3 names Phase 1, which now stands for both its parts.
+    gate.open("landed"); await done("1");
+    expect(rowStates(h)).toMatchObject({ "1a": "done", "1b": "implementing", 2: "done", 3: "planned" });
+    expect(doing()).toEqual(["1b"]);
+    gate.open("1b"); await done("1b"); await gate.reached("3"); gate.open("3");
+    await h.engine.settled();
+    expect(h.engine.record.completedAt).toBeDefined();
+    expect(h.claudeCalls().some(call => call.cwd === own("1b"))).toBe(true);
+  });
+
+  it("counts a phase skipped under a waived plan problem, and a cancelled one, as done, and starts a waiting phase at once when the maximum goes up", async () => {
+    const document = (id: string, waits: string) => `# Phase ${id}: Part ${id}\n\n## Acceptance criteria covered\nAC-RET-01\n\n## Phase dependencies\n${waits}\n`;
+    const files = {
+      ...planOf(["None"]),
+      "phase-2-part.md": "# Phase 2: Part 2 — split into 2a and 2b\n\n## Split into\n\n| Phase | Document | Covers |\n|---|---|---|\n| [2a](phase-2a-part.md) | Part 2a | AC-RET-02 |\n| [2b](phase-2b-part.md) | Part 2b | AC-RET-03 |\n\n## Phase dependencies\n1\n",
+      "phase-2a-part.md": document("2a", "1"), "phase-2b-part.md": document("2b", "1"), "phase-3-part.md": document("3", "1"),
+      "phase-4-part.md": document("4", "2b, 3"), "phase-5-part.md": document("5", "1"),
+    };
+    const { h, gate, script, doing } = await parallelRun([], { files });
+    const { engine } = h;
+    const first = parallelSession("src/1.txt");
+    // Phase 1's work takes Phase 2b's document away and cancels Phase 3.
+    first.actions.splice(1, 0, { bash: "cd docs/prds/customer-returns && rm phase-2b-part.md && printf '%s\\n' '# Phase 3: Part 3' '**Cancelled:** 2026-12-01 — dropped' '' '## Acceptance criteria covered' AC-RET-01 '' '## Phase dependencies' 1 > phase-3-part.md" });
+    script({ 1: [first], ...Object.fromEntries(["2a", "4", "5"].map(id => [id, [parallelSession(`src/${id}.txt`, { waits: gate.path(id) })]])) });
+    await engine.start({ refinementConfirmed: true });
+    await engine.settled();
+    expect(h.claudeCalls()).toHaveLength(1);
+    await markComplete(engine);
+    await gate.reached("2a", "4");
+    // Phase 4 waits for 2b and 3, which will never be built.
+    expect(doing()).toEqual(["2a", "4"]);
+    expect(engine.record.phases["2b"]).toMatchObject({ skippedByWaiver: expect.any(String) as string, sessionIds: [] });
+    engine.commands.submit({ command_id: "three", execution_id: engine.record.executionId!, status_token: engine.controlView().token, action: "settings", inputs: { phases_run: "in_parallel", at_most: 3 } }, "caller");
+    await gate.reached("5");
+    expect(doing()).toEqual(["2a", "4", "5"]);
+    for (const id of ["2a", "4", "5"]) gate.open(id);
+    await engine.settled();
+    expect(engine.record.completedAt).toBeDefined();
+  });
+
+  it("leaves one phase's stop to that phase: the other runs on, keeps its token, and a request must say which it is for", async () => {
+    const { h, gate, script, doing } = await parallelRun(["None", "None"]);
+    script({
+      1: [parallelSession("src/1.txt", { land: false, waits: gate.path("1") }), { actions: [{ touch: `${gate.path("again")}.here` }, { waitForFile: gate.path("again") }, LAND, { result: "Landed." }, { exit: 0 }] }],
+      2: [parallelSession("src/2.txt", { waits: gate.path("2") })],
+    });
+    const { engine } = h;
+    server = await startLocalServer({ engine, port: 0, folderName: "customer-returns", featureName: "Customer returns", token: engine.record.token });
+    const address = server.address;
+    const headers = { "X-Kiln-Token": engine.record.token, "Content-Type": "application/json", Origin: new URL(address).origin };
+    const post = async (path: string, body: unknown, more: Record<string, string> = {}) => {
+      const response = await fetch(new URL(path, address), { method: "POST", headers: { ...headers, ...more }, body: JSON.stringify(body) });
+      return { status: response.status, body: await response.json() as Record<string, unknown> };
+    };
+    await engine.start({ refinementConfirmed: true });
+    await gate.reached("1", "2");
+    const before = engine.controlView("2").token;
+    gate.open("1");
+    await waitFor(() => engine.record.phases["1"]?.stop !== undefined && !engine.forPhase("1", () => engine.checking));
+    await waitFor(() => buildSnapshot(engine).inProgress?.[0]?.state === "needs_you");
+    const snapshot = buildSnapshot(engine);
+    expect(doing()).toEqual(["1", "2"]);
+    expect(snapshot.inProgress).toMatchObject([
+      { key: "1", state: "needs_you", shown: true, needsYou: { phaseId: "1", workspace: { branch: "wt/customer-returns-phase-1" } } },
+      { key: "2", state: "working", current: { phaseId: "2" } },
+    ]);
+    expect(snapshot.inProgress![0]!.current).toBeUndefined();
+    expect(snapshot.inProgress![1]!.needsYou).toBeUndefined();
+    expect(rowStates(h)).toEqual({ 1: "needs_you", 2: "implementing" });
+    // Phase 2's token stands through Phase 1's stop; Phase 1's has moved and is not Phase 2's.
+    expect(engine.controlView("2").token).toBe(before);
+    expect(engine.controlView("1").token).not.toBe(before);
+    // Kiln is still working, so an exit now would interrupt Phase 2 and says so.
+    expect(engine.exitView()).toMatchObject({ working: true, modes: ["after_current_step", "now"] });
+
+    const unnamed = await post("/api/resume", {});
+    expect(unnamed).toMatchObject({ status: 409, body: { code: "phase_required", phases: ["1"] } });
+    expect(unnamed.body.reason).toBe("More than one phase is in progress. Name the phase this is for: 1.");
+    // Phase 2's own token doesn't admit an action on Phase 1.
+    const crossed = await post("/api/check-again", engine.forPhase("1", () => recoveryRequest(engine, "verify")), { "X-Kiln-Phase": "1", "X-Kiln-Status": before, "X-Kiln-Command-Id": "crossed" });
+    expect(crossed).toMatchObject({ status: 409, body: { code: "stale_status_token" } });
+    expect(engine.record.phases["1"]!.sessionIds).toHaveLength(1);
+    // A helper command that names no phase is told each one's folder; one that names another phase's work is refused.
+    const helper = await fetch(new URL("/api/delivery", address), { headers });
+    expect(helper.status).toBe(409);
+    expect(await helper.json()).toMatchObject({ code: "phase_required", reason: expect.stringMatching(/^More than one phase is in progress: Phase 1 in .*customer-returns-phase-1, Phase 2 in .*customer-returns-phase-2\. Run this in the folder of the phase it is for\.$/) as string });
+
+    expect(await post("/api/repositories", { name: "acme/acme-mobile" })).toMatchObject({ status: 409, body: { code: "phase_required" } });
+
+    expect(await post("/api/resume", engine.forPhase("1", () => recoveryRequest(engine)), { "X-Kiln-Phase": "1" })).toMatchObject({ status: 200, body: { ok: true } });
+    await gate.reached("again");
+    expect(engine.record.phases["2"]!.sessionIds).toHaveLength(1);
+    expect(buildSnapshot(engine).inProgress).toMatchObject([{ key: "1", state: "working" }, { key: "2", state: "working" }]);
+    // Phase 2 lands first, and Phase 1's one commit is counted without it.
+    gate.open("2"); await waitFor(() => engine.record.phases["2"]?.doneAt !== undefined);
+    gate.open("again");
+    await engine.settled();
+    expect(engine.record.completedAt).toBeDefined();
+    expect(["1", "2"].map(id => engine.record.phases[id]!.repositories["acme-shop"]!.commitCount)).toEqual([1, 1]);
+  });
+
+  it("keeps one billing hold for the run: a command for another phase is refused with nothing spent, and each phase goes on once billing is settled", async () => {
+    const { h, gate, script, doing } = await parallelRun(["None", "None"]);
+    const { engine } = h;
+    h.env.KILN_STANDIN_API_ORG = "test-api-organization";
+    const again = (id: string) => ({ actions: [LAND, { result: `Phase ${id} landed.` }, { exit: 0 }] });
+    script({ 1: [parallelSession("src/1.txt", { land: false, waits: gate.path("1") }), again("1")], 2: [parallelSession("src/2.txt", { land: false, waits: gate.path("2") }), again("2")] });
+    const hosted = await startFixtureController({ engine, folderName: "customer-returns", featureName: "Customer returns", token: engine.record.token });
+    server = hosted.server; release = hosted.release;
+    const origin = new URL(server.address).origin;
+    /** `kiln resume` as a script sends it, for one phase or for none. */
+    const command = async (id: string, phase?: string) => {
+      const response = await fetch(`${origin}/api/control/v1/commands`, { method: "POST", headers: { "X-Kiln-Token": engine.record.token, "Content-Type": "application/json", Origin: origin },
+        body: JSON.stringify({ command_id: id, execution_id: engine.record.executionId, status_token: engine.controlView(phase).token, action: "resume", inputs: {}, ...(phase ? { phase } : {}) }) });
+      return { status: response.status, body: await response.json() as unknown };
+    };
+    const settledReceipt = (id: string) => readReceipts(h.stateDirectory).some(receipt => receipt.command_id === id && receipt.stage === "settled");
+    await engine.start({ refinementConfirmed: true });
+    await gate.reached("1", "2");
+    gate.open("1"); gate.open("2");
+    await engine.settled();
+    const stops = ["1", "2"].map(id => structuredClone(engine.record.phases[id]!.stop!.checks));
+
+    h.env.ANTHROPIC_AUTH_TOKEN = "changed-credential-canary";
+    const unnamed = await command("unnamed");
+    expect(unnamed.status).toBe(409);
+    expect(JSON.stringify(unnamed.body)).toContain("phase_required");
+    const standing = engine.controlView("2").token;
+    expect(await command("first", "1")).toMatchObject({ status: 202 });
+    // An instruction for Phase 1 under way leaves Phase 2's token standing.
+    expect(settledReceipt("first")).toBe(false);
+    expect(engine.controlView("2").token).toBe(standing);
+    await waitFor(() => settledReceipt("first"));
+    const hold = structuredClone(engine.record.billing!.hold!);
+    expect(hold).toMatchObject({ phaseKey: "1" });
+    expect(await command("second", "2")).toMatchObject({ status: 202 });
+    await waitFor(() => settledReceipt("second"));
+    await engine.settled();
+    expect(engine.record.billing!.hold).toEqual(hold);
+    expect(h.claudeCalls()).toHaveLength(2);
+    expect(doing()).toEqual(["1", "2"]);
+    expect(["1", "2"].map(id => engine.record.phases[id]!.stop!.checks)).toEqual(stops);
+
+    await engine.refreshBilling();
+    await waitFor(() => !engine.readers.claude_code.state.pending);
+    const next = engine.billing.view.next!;
+    await engine.billingCommand("approval", { executionId: engine.record.executionId, readingId: next.readingId, kind: next.spending?.charges[0]?.required ?? "paid", approved: true });
+    expect(h.claudeCalls()).toHaveLength(2);
+    expect(await command("first-again", "1")).toMatchObject({ status: 202 });
+    await waitFor(() => engine.record.phases["1"]!.doneAt !== undefined);
+    expect(engine.record.billing!.hold).toBeUndefined();
+    expect(await command("second-again", "2")).toMatchObject({ status: 202 });
+    await waitFor(() => engine.record.phases["2"]!.doneAt !== undefined);
+    await engine.settled();
+    expect(["1", "2"].map(id => engine.latestSession(id)!.runs.length)).toEqual([2, 2]);
+    expect(engine.record.completedAt).toBeDefined();
+  });
+
+  it("counts each phase's own commits when the phase that landed first is checked last, and removes a worktree a Git lock kept back while the other phase still runs", async () => {
+    const { h, own, gate, script, done } = await parallelRun(["None", "None"], { engineOptions: { lockRetryMs: 250 } });
+    script({
+      1: [parallelSession("src/1.txt", { hold: gate.path("1") })],
+      2: [parallelSession("src/2.txt", { waits: gate.path("2"), hold: gate.path("landed") })],
+    });
+    await h.engine.start({ refinementConfirmed: true });
+    await gate.reached("1", "2");
+    gate.open("2"); await gate.reached("landed");
+    // Another Git process holds phase 2's branch as Kiln comes to remove it.
+    const lock = join(h.repository, ".git/refs/heads/wt/customer-returns-phase-2.lock");
+    writeFileSync(lock, "");
+    const second = () => h.engine.record.phases["2"]!;
+    gate.open("landed"); await done("2");
+    await waitFor(() => !existsSync(own("2")));
+    await new Promise(resolve => setTimeout(resolve, 600));
+    expect(second().parallel).not.toHaveProperty("removedAt");
+    rmSync(lock);
+    // Nothing else happens in the run, and the removal is tried again.
+    await waitFor(() => second().parallel!.removedAt !== undefined);
+    expect(h.engine.record.phases["1"]!.doneAt).toBeUndefined();
+    gate.open("1");
+    await h.engine.settled();
+    expect(["1", "2"].map(id => h.engine.record.phases[id]!.repositories["acme-shop"]!.commitCount)).toEqual([1, 1]);
+  });
+
+  it("takes both phases up again after Kiln stops with two running", async () => {
+    const { h, gate, script, doing } = await parallelRun(["None", "None"]);
+    const again = (id: string) => ({ actions: [{ write: { path: `src/${id}.txt`, content: "work\n" } }, { close: true }, { commit: `feat: ${id}` }, LAND, { result: "Landed." }, { exit: 0 }] });
+    script({ 1: [parallelSession("src/1.txt", { waits: gate.path("1") }), again("1")], 2: [parallelSession("src/2.txt", { waits: gate.path("2") }), again("2")] });
+    await h.engine.start({ refinementConfirmed: true });
+    await gate.reached("1", "2");
+    await h.engine.stop("sigint");
+    const engine = h.reopenFromDisk();
+    await engine.decide({ resume: true });
+    expect(doing(engine)).toEqual(["1", "2"]);
+    await engine.continue();
+    expect(engine.record.completedAt).toBeDefined();
+    // Each phase's own conversation was taken up again, never a second one.
+    expect(["1", "2"].map(id => engine.record.phases[id]!.sessionIds.length)).toEqual([1, 1]);
+  });
+});
+
+describe("phases an audit adds", () => {
+  it("run side by side, and the next audit waits for all of them", async () => {
+    const directory = "docs/prds/customer-returns";
+    const { h, prd, run, gate, script, doing, done } = await parallelRun(["None"], { auditCycles: true, files: { ...planOf(["None"]), "value.test.mjs": "// The fixes' test file.\n" } });
+    h.useGithubOrigin();
+    // The scripted audit's own working files.
+    writeFileSync(join(h.repository, ".gitignore"), ".proof/\n");
+    run(h.repository, "add", "--", ".gitignore"); run(h.repository, "commit", "-q", "-m", "chore: ignore audit requests"); run(h.repository, "push", "-q", "origin", "develop");
+    const audit = (behavior: Record<string, unknown> = {}) => ({ actions: [{ auditReport: behavior }, { result: "Audit ended." }, { exit: 0 }] });
+    const batches = (...criteria: string[]) => criteria.map(one => ({ criteria: [one] }));
+    script({
+      1: [parallelSession(`${directory}/value.mjs`)],
+      2: [parallelSession("src/2.txt", { waits: gate.path("2") })],
+      3: [parallelSession("src/3.txt", { waits: gate.path("3") })],
+    }, { auditSessions: [audit({ gap: true, gapPhases: 2 }), audit(), audit({ continueTest: true, fixBatches: batches("AC-RET-01", "AC-RET-02") }), audit({ continueTest: true, raised: ["AC-RET-01"], fixBatches: batches("AC-RET-02") }), audit()] });
+    const hosted = await startFixtureController({ engine: h.engine, folderName: "customer-returns", featureName: "Customer returns", token: h.engine.record.token });
+    server = hosted.server; release = hosted.release;
+    await h.engine.start({ refinementConfirmed: true });
+    // A phase and a whole audit, with its real command line, come first.
+    await waitFor(() => h.engine.phasesInProgress().length === 2, 60_000);
+    await gate.reached("2", "3");
+    expect(doing()).toEqual(["2", "3"]);
+    const audits = () => h.engine.record.completionAudits!.activities.map(one => one.kind);
+    expect(audits()).toEqual(["delivery_audit"]);
+    gate.open("2"); await done("2");
+    expect(doing()).toEqual(["3"]);
+    expect(audits()).toEqual(["delivery_audit"]);
+    gate.open("3");
+    await h.engine.settled();
+    expect(buildSnapshot(h.engine).needsYou?.checks).toBeUndefined();
+    // The second delivery audit, the test audit, its two batches and the pull request, one after another in the PRD's worktree.
+    expect(audits()).toEqual(["delivery_audit", "delivery_audit", "test_audit", "test_audit", "test_audit"]);
+    expect(h.engine.record.completedAt).toBeDefined();
+    const runs = [...h.engine.record.completionAudits!.activities.map(one => auditKey(one)).slice(1), "pr"].map(key => h.engine.latestSession(key)!.runs[0]!);
+    expect(h.claudeCalls().slice(-runs.length).map(call => call.cwd)).toEqual(runs.map(() => prd));
+    runs.slice(1).forEach((run, index) => expect(Date.parse(run.startedAt)).toBeGreaterThanOrEqual(Date.parse(runs[index]!.endedAt!)));
+  }, 240_000);
+});

@@ -13,36 +13,74 @@ interface SchedulePhase {
   runsAlone?: RunsAlone | undefined;
 }
 
+/** What keeps the whole run from starting a phase (Kiln Parallel Phases, "What holds the run"). */
+export type RunHold = "pause" | "run_stop" | "billing" | "exit" | "restart";
+
+/** Why a phase that hasn't started isn't running, and the phases the reason names. */
+export type ScheduleWait =
+  | { reason: "waits_for"; phases: string[] }
+  | { reason: "run_held"; hold: RunHold }
+  | { reason: "waits_to_run_alone"; phases: string[] }
+  | { reason: "behind_runs_alone"; phase: string }
+  | { reason: "no_place" };
+
 interface ScheduleState {
   maximum: 1 | ParallelMaximum;
   done: ReadonlySet<string>;
+  /** The leaves that hold a place: for a phase that split itself, the part its check judges. */
   holding: ReadonlySet<string>;
+  /** The ones of those that have the run to themselves: they work in the PRD's worktree. */
+  alone?: ReadonlySet<string>;
+  held?: RunHold | undefined;
 }
 
-/** Decide starts in plan order. A ready solo phase is a barrier until it can have the run to itself. */
-export function phasesToStart(leaves: readonly SchedulePhase[], { maximum, done, holding }: ScheduleState): string[] {
-  if (holding.size >= maximum || leaves.some(phase => holding.has(phase.id) && phase.runsAlone)) return [];
-  if (maximum === 1) {
-    const next = leaves.find(phase => !done.has(phase.id));
-    return next ? [next.id] : [];
-  }
+export interface Schedule {
+  starts: string[];
+  waits: Map<string, ScheduleWait>;
+}
 
+/**
+ * The phases to start now, in plan order, and for every other phase that hasn't started the one
+ * reason it isn't running (Kiln Parallel Phases, "The Schedule"). A phase that runs alone is a
+ * barrier once it can start, until it has the run to itself; one already running beside others, as
+ * a split phase's part can be, never becomes one.
+ *
+ *   schedulePhases(leaves, { maximum: 2, done: new Set(["1"]), holding: new Set(["2"]) })
+ *   // { starts: ["3"], waits: Map { "4" => { reason: "waits_for", phases: ["2"] } } }
+ */
+export function schedulePhases(leaves: readonly SchedulePhase[], { maximum, done, holding, alone = new Set(), held }: ScheduleState): Schedule {
   const starts: string[] = [];
+  const waits = new Map<string, ScheduleWait>();
   const ids = new Set(leaves.map(phase => phase.id));
-  let everyEarlierDone = true;
+  let barrier = leaves.find(phase => holding.has(phase.id) && alone.has(phase.id))?.id;
+  const earlier: string[] = [];
   for (const phase of leaves) {
     if (done.has(phase.id)) continue;
-    // A record saved before strict waits were recorded has no dependency evidence yet.
-    const ready = phase.waits === undefined || phase.waits === "every_earlier"
-      ? everyEarlierDone
-      : phase.waits.every(id => done.has(id) || !ids.has(id));
-    everyEarlierDone = false;
-    if (!ready || holding.has(phase.id)) continue;
-    if (phase.runsAlone) return starts.length + holding.size === 0 ? [phase.id] : starts;
-    starts.push(phase.id);
-    if (starts.length + holding.size === maximum) break;
+    const unfinished = maximum === 1 && holding.size === 0
+      // One at a time with nothing in progress goes in plan order, whatever the dependencies say.
+      ? earlier.slice(0, 1)
+      // A record saved before strict waits were recorded has no dependency evidence yet.
+      : phase.waits === undefined || phase.waits === "every_earlier" ? [...earlier] : phase.waits.filter(id => ids.has(id) && !done.has(id));
+    earlier.push(phase.id);
+    if (holding.has(phase.id)) continue;
+    if (unfinished.length) waits.set(phase.id, { reason: "waits_for", phases: unfinished });
+    else if (held) waits.set(phase.id, { reason: "run_held", hold: held });
+    else if (barrier !== undefined) waits.set(phase.id, { reason: "behind_runs_alone", phase: barrier });
+    else if (phase.runsAlone && maximum > 1) {
+      barrier = phase.id;
+      const beside = [...holding, ...starts];
+      if (beside.length) waits.set(phase.id, { reason: "waits_to_run_alone", phases: beside });
+      else starts.push(phase.id);
+    }
+    else if (starts.length + holding.size >= maximum) waits.set(phase.id, { reason: "no_place" });
+    else starts.push(phase.id);
   }
-  return starts;
+  return { starts, waits };
+}
+
+/** {@link schedulePhases}, for a reader that needs only what starts. */
+export function phasesToStart(leaves: readonly SchedulePhase[], state: ScheduleState): string[] {
+  return schedulePhases(leaves, state).starts;
 }
 
 export function recordedRunsAlone(phase: { earlyMerge?: string; attended?: string; mergePrerequisites?: string[] }): RunsAlone | undefined {

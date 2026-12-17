@@ -22,3 +22,8 @@ The pause controls and what a pause of the run holds (Phase 5). The card for a s
 
 ## Carried forward from Phase 2
 - A start from the Folder missing page on the run's own branch is refused as "behind origin's, so its first push would be rejected" when a parallel phase has landed and the PRD's worktree had not been fast-forwarded before its folder went (`availability` in `src/engine/folder-facts.ts`). A parallel run makes no such push: the first pass after Start fast-forwards the branch (design, "Removal"). So once a parallel phase has started, a branch that is only behind origin's is a usable starting point; a diverged one still isn't.
+
+## Carried forward from Phase 3
+- After a restart each phase holding a place is already recovered in a lane of its own, and a second phase's refused launch writes no second billing hold (`recoverLanes` in `src/engine/engine.ts`). What is left is how the holds combine: one Resume Kiln over every listed phase, the preflight that comes first, and the order of the run's stops.
+- A waiting phase's `inProgress` entry doesn't yet say what holds its automatic resume: the billing approval and the restart review are this phase's, the run pause Phase 5's (design, "Interfaces", Snapshot).
+- A usage wait whose reset passes while another phase's instruction is being applied or its launch is starting is taken up by the pass after it settles (`resumeWait` and `takeHeldKicks`). No test drives it yet: it belongs with this phase's usage wait tests, with a Pause after request pending in one case.
