@@ -75,6 +75,29 @@ Other precedents point the other way. A computer with only Codex starts on Codex
 
 ---
 
+## Pausing an Antigravity Session
+
+### CTRL-003. Let Pause now stop what Antigravity left running in the background, rather than add a plugin to the person's setup?
+
+**Assumption**: Yes: Kiln **adds nothing to the person's own Antigravity setup**, and Pause now works with **one difference from Claude Code**. The command the agent is waiting on still finishes. But if the agent has left something **running in the background**, such as a dev server or a test run, and moves on to something else, **Pause now stops the background work too**. The conversation is kept, and when it resumes the agent sees what was cut off and can run it again.
+
+**If they choose otherwise**: Kiln would install a **small plugin in the person's Antigravity setup** that acts only in the sessions Kiln starts, after telling the person what it adds. Background commands could then finish before the pause, as they do for Claude Code.
+
+**Basis**: In live sessions on 1.5.32, the only stop Antigravity offers without a plugin ended every background command, server and subagent at once. Waiting for them instead let the agent start **three or four more commands** after the pause was asked for, and with a server running the pause never came.
+
+Kiln changes no agent's own setup today. The owner, 2026-11-28, on Cursor CLI: support it "in as similar a way as possible to how we already support Claude Code and Codex… it should only differ from there if absolutely necessary because something about the Cursor CLI works differently."
+
+**Researched**: 2026-12-16; still theirs. Tried: live sessions pausing beside a background command, a server and a subagent; changing the session's mode during work, which had no effect; Antigravity's changelog on hooks. Not tried: a plugin's hook.
+
+**Confirm or Correct**:
+- [ ] Correct as stated
+- [ ] Wrong — install a plugin that acts only in Kiln's sessions, telling the person first
+- [ ] Wrong — different approach: _______________
+
+**Confidence**: 80% | **Impact**: 🟡 MEDIUM
+
+---
+
 ## Decided by the Project Team
 
 > Business decisions, not technical ones, that the team made because each follows from what stakeholders have said or from the entries above, or is easy to change later. The stakeholder review shows them in an optional closing section.
@@ -194,8 +217,7 @@ The program itself names only two tiers, `g1-pro-tier` and `free-tier`, so the U
 | ID | Assumption | Validated | Notes |
 |----|------------|-----------|-------|
 | BILL-001 | A Google AI plan and its AI credits are used without asking; Kiln asks first only where it runs on API tokens with no subscription behind them: a Gemini API key or a Google Cloud project | Answered 2026-12-16 | The owner, 2026-11-29: "You're not ever really giving budget approval to begin with. It's just assumed for whatever subscription you're running. The only time that there is any budget approval is if you are not running on a subscription and if it is using API tokens." Validated for every agent as USAGE-001 of Kiln Cursor CLI and Ordered Fallbacks. PRD AC-BILL-01 to AC-BILL-03 |
-| CTRL-001 | Every live control works on Antigravity as on Claude Code | Answered 2026-12-16 | The owner, 2026-11-28, on Cursor CLI: "why wouldn't that be everything? We need the Cursor CLI to support every control that we have within Kiln now, the same as it does for Claude Code and Codex. So it has to have full support of all the existing functionality." And on this work, 2026-12-16: "as similar an experience to Claude Code and Codex support as possible." PRD AC-CTRL-01. Pause now included: Technical Design §Pause now |
-| CTRL-002 | A running Antigravity session takes a message during its work and can be stopped between actions, with nothing added to the person's setup or the repository | Answered 2026-12-16 | Live sessions on 1.5.32: a second prompt reached the agent after the running command finished, and cancelling as an action finished left the three queued ones unrun, in two trials. Technical Design §Send a message, §Pause now |
-| CTRL-003 | Kiln adds nothing to the person's own Antigravity setup | Written up 2026-12-16 | Both answers now build the same thing: Pause now works without a plugin, so nothing has to give way (CTRL-002). PRD AC-RUN-04, AC-CTRL-01; Technical Design §Pause now |
+| CTRL-001 | Every live control works on Antigravity as on Claude Code | Answered 2026-12-16 | The owner, 2026-11-28, on Cursor CLI: "why wouldn't that be everything? We need the Cursor CLI to support every control that we have within Kiln now, the same as it does for Claude Code and Codex. So it has to have full support of all the existing functionality." And on this work, 2026-12-16: "as similar an experience to Claude Code and Codex support as possible." PRD AC-CTRL-01. Pause now included, with one difference: CTRL-003 |
+| CTRL-002 | A running Antigravity session takes a message during its work and can be stopped between actions, with nothing added to the person's setup or the repository | Answered 2026-12-16 | Live sessions on 1.5.32: a second prompt reached the agent after the running command finished, and cancelling as an action finished left the three queued ones unrun, in two trials. Cancelling also ends background work: CTRL-003. Technical Design §Send a message, §Pause now |
 | PERM-001 | Antigravity finishes work unattended without always-approve | Answered 2026-12-16 | Live sessions on 1.5.32 in `auto` mode edited, tested, committed and pushed, in a worktree too, with no approval asked. No whole phase was run; AC-PROOF-01 proves that. Technical Design §Running a Session |
 | RUN-001 | Kiln can tell a refused action from a command that ran and failed | Answered 2026-12-16 | Live sessions on 1.5.32: a failed command finishes with its exit code; a refused one arrives as an approval request naming the action, from a subagent too. Technical Design §Refused Actions |

@@ -119,7 +119,7 @@ A person watching an Antigravity session has every control Kiln offers today, as
   |---|---|
   | Send a message | The running session receives the exact text at its next opportunity |
   | Pause after this phase | The phase finishes, and nothing new starts |
-  | Pause now | The action under way finishes, no other starts, and the conversation is released. It can be cancelled until then (CTRL-003) |
+  | Pause now | The action under way finishes, no other starts, and the conversation is released. A command the agent left running in the background, such as a server, is stopped if the agent moves on to something else first (CTRL-003). It can be cancelled until then |
   | Take over | The paused page gives a command that opens the same conversation, on the same model, in the person's terminal |
   | Hand back | **Resume** continues that conversation, or offers to move on when Kiln's checks find the work already done (AC-PAUSE-06 in Kiln Pause Now). **Check again** moves on only if the work passes them (AC-NEXT-02 in Kiln Completion Waivers) |
 
