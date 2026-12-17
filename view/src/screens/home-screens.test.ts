@@ -303,7 +303,7 @@ it("says what a plan read ran on, what it waits for or why it failed, keeps the 
 it("lists the lines changed most recently under Needs you, each row with its next step, when it changed, its group, its branch and the line's own button (Kiln Home Find Your Work AC-RECENT-01 to 03, AC-READING-04)", () => {
   const hours = (n: number) => new Date(Date.now() - n * 3_600_000).toISOString();
   const shown = list({
-    idle: [item("Store pickup", { button: "open", canSetAside: true, lastChanged: hours(1), branch: { name: "prd/store-pickup", marks: ["not_merged"] }, nextStep: { state: "known", lead: "Next session runs", skill: "autonomous-prd-refinement", title: "Refine the PRD" } })],
+    idle: [item("Store pickup", { button: "open", canSetAside: true, lastChanged: hours(1), why: { because: "Because.", facts: ["A fact."], move: "Kiln shows it elsewhere once it moves.", sharedBranch: "develop" }, branch: { name: "prd/store-pickup", marks: ["not_merged"] }, nextStep: { state: "known", lead: "Next session runs", skill: "autonomous-prd-refinement", title: "Refine the PRD" } })],
     ready: [untracked(item("Backorder emails", { group: "ready", kind: "brief", button: "review_and_start", canSetAside: true, lastChanged: hours(3), branch: { name: "develop", marks: [] }, nextStep: { state: "checking", lead: "Checking next step…", title: "Source material ready" } }))],
     notReady: [untracked(item("Email digest", { group: "notReady", lastChanged: hours(4), branch: { name: "develop", marks: ["not_committed"] }, nextStep: { state: "known", lead: "Next step", title: "Commit it." } })), untracked(item("damaged-goods-photos", { group: "notReady", canSetAside: true, lastChanged: hours(2), branch: { name: "develop", marks: [] }, summary: "In source-material/, 3 files, none named as a brief.",
       unstartable: { brief: "damaged-goods-photos-brief.md", files: ["a.md"], fix: { prompt: "Finish it." } }, nextStep: { state: "known", lead: "Needs you", title: "One file here is probably the brief." } }))],
@@ -324,6 +324,8 @@ it("lists the lines changed most recently under Needs you, each row with its nex
   expect(section).not.toContain("data-why-button");
   expect(section).not.toMatch(/class="more/);
   const own = html.match(/<li class="item[^"]*" data-item="acme-shop:Store pickup"[\s\S]*?<\/li>/)![0];
+  // The line has a reason, as the scan gives it, so its own Why is this here? shows; the row still has none (AC-RECENT-03).
+  expect(own).toContain("data-why-button");
   expect(own.match(/aria-live="polite"/g)).toHaveLength(1);
   // A line being checked shows a moving mark beside Checking next step…, on its row and on the line (AC-READING-04).
   expect(html.match(/data-checking-mark/g)).toHaveLength(2);
@@ -334,6 +336,10 @@ it("lists the lines changed most recently under Needs you, each row with its nex
   const row = lone.match(/<li class="recent-row[\s\S]*?<\/li>/)![0];
   expect(text(row)).toBe("Email digest Next step Commit it. Changed 1h ago Not ready yet Branch develop");
   expect(row).not.toContain("<button");
+  // With nothing under Needs you, Recently changed is the first group, above Working now and every other group (AC-RECENT-01).
+  const first = markup(list({ needsYou: [], counts: { needsYou: 0, working: 1 }, idle: [item("Store pickup", { button: "open", lastChanged: hours(1), nextStep: { state: "known", lead: "Next session runs", title: "Refine the PRD" } })], ready: [], notReady: [] }));
+  const headings = [...first.matchAll(/<h2 class="eyebrow[^"]*">([\s\S]*?)<\/h2>/g)].map(match => text(match[1]!));
+  expect(headings.slice(0, 3)).toEqual(["Recently changed", "Working now 1", "Idle 1"]);
 });
 
 // Catches a Finished line still showing its summary or how it was built, or losing its link (Kiln Home Find Your Work AC-FINISHED-01).

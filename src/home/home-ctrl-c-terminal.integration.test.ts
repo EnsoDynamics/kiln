@@ -340,7 +340,8 @@ while [ ! -f '${release}' ] && [ $n -lt 100 ]; do sleep 0.1; n=$((n+1)); done
   delete env.SSH_TTY;
   const home = await startHome({ cwd, env });
   try {
-    await waitFor(() => existsSync(opening));
+    // The shell creates the file a moment before it writes the pid; an empty read is pid 0, which names this process group.
+    await waitFor(() => existsSync(opening) && Number(readFileSync(opening, "utf8")) > 0);
     const openerPid = Number(readFileSync(opening, "utf8"));
     expect(home.out()).toContain(titleSaveAndSet("Kiln · empty"));
     expect(await home.post("/api/home/exit", { mode: "nothing_working", stops: (await home.list()).exit.token })).toEqual({ status: 200, body: { ok: true, outcome: "exited" } });

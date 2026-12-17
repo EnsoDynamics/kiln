@@ -410,12 +410,19 @@ describe("the guides to finding work and where Kiln is running (Kiln Home Find Y
     expect(flat(unreleased)).toContain("its build or full cancellation landed");
     expect(flat(unreleased)).toContain("reports unreadable replies alongside the other screens");
     expect(flat(unreleased)).toContain("A second within 10 seconds stops them if it would interrupt the same runs");
+    // The facts on each line, More only where the summary is cut, and the header saying where the home runs from.
+    expect(flat(unreleased)).toContain("Every unfinished line on the home screen shows its branch, documents folder and last change without **More**");
+    expect(flat(unreleased)).toContain("**More** shows only where the summary is cut");
+    expect(flat(unreleased)).toContain("its page's header says which folder it runs from and since when");
   });
 
+  // Read in full, in any wording: More followed in the same clause by the branch, folder or last change (the guides' own "without
+  // **More**" puts those before it, and the command-line guide's "(how it was built, which the page no longer shows" says it is gone).
   it("none still says More shows a line's branch, folder and last change, or that a Finished line on the page says how it was built", () => {
-    for (const [name, text] of Object.entries({ readme: readmeText, cli, unreleased: flat(unreleased) })) {
-      expect(text, name).not.toMatch(/\*\*More\*\* shows the rest,? with the line's branch/);
-      expect(text, name).not.toContain("A Finished line instead says how it was built");
+    for (const [name, text] of Object.entries({ readme: flat(readme), cli, unreleased: flat(unreleased) })) {
+      expect(text, name).not.toMatch(/\bMore\b(?:\*\*)?[^.()]*?\b(?:branch|folder|last chang)/);
+      expect(text, name).not.toMatch(/\b(?:says|shows|tells|with) how (?:it|the line|the work) was built/i);
+      expect(text, name).not.toMatch(/\bFinished line[^.]*?\b(?:built in \d|built in phases|built in one|phases built)/i);
     }
   });
 });

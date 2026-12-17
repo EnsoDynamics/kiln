@@ -47,6 +47,8 @@ function bare(one: HomeItem): HomeItem { const copy = withoutTrack(one); delete 
 
 const type = (page: BrowserPage, text: string) => page.evaluate(`(() => { const box = document.querySelector("[data-search]"); box.value = ${JSON.stringify(text)}; box.dispatchEvent(new Event("input", { bubbles: true })); })()`);
 const heads = (page: BrowserPage) => page.evaluate<string[]>(`[...document.querySelectorAll(".found > section")].map(section => (section.querySelector("h2, .fold")?.textContent ?? "").replace(/\\s+/g, " ").trim())`);
+/** Whether the first element matched comes before the second in the page. */
+const before = (page: BrowserPage, first: string, second: string) => page.evaluate<boolean>(`!!(document.querySelector(${JSON.stringify(first)}).compareDocumentPosition(document.querySelector(${JSON.stringify(second)})) & Node.DOCUMENT_POSITION_FOLLOWING)`);
 const titles = (page: BrowserPage) => page.evaluate<string[]>(`[...document.querySelectorAll(".found li[data-item]")].map(li => (li.querySelector("[data-title]") ?? li.querySelector(".title").firstChild).textContent.trim())`);
 
 // Catches a search limited to open groups, folds a search can toggle or leaves changed, or a page that keeps its groups when nothing matches.
@@ -56,12 +58,24 @@ it("narrows every group as the person types, shows Finished and Set aside open u
   try {
     await page.waitFor(`!!document.querySelector("[data-search]")`, 15_000);
     expect(await page.evaluate<string>(`document.querySelector("[data-search]").placeholder`)).toBe("Search by name, repository, branch or folder");
+    // The field sits under the heading, before the repository filters (AC-SEARCH-01).
+    expect(await before(page, "h1", "[data-search]")).toBe(true);
+    expect(await before(page, "[data-search]", 'nav[aria-label="Repositories"]')).toBe(true);
+    // Opened in a folder of repositories, a Finished row names its repository after its title (AC-FINISHED-01); shut again after.
+    await page.evaluate(`[...document.querySelectorAll(".fold")].find(button => button.textContent.includes("Finished")).click()`);
+    await page.waitFor(`!!document.querySelector('li[data-group="finished"]')`);
+    expect(await page.evaluate<string[]>(`(() => { const title = document.querySelector('li[data-group="finished"] .title'); return [title.firstChild.textContent, title.querySelector(".repo")?.textContent]; })()`)).toEqual(["Price Rounding Rules", "pricing-rules"]);
+    await page.evaluate(`[...document.querySelectorAll(".fold")].find(button => button.textContent.includes("Finished")).click()`);
+    await page.waitFor(`!document.querySelector('li[data-group="finished"]')`);
     // The person opens Set aside and leaves Finished shut before searching.
     await page.evaluate(`[...document.querySelectorAll(".fold")].find(button => button.textContent.includes("Set aside")).click()`);
     await type(page, "PRICE");
     await page.waitFor(`!!document.querySelector("[data-matches]")`);
     expect(await page.evaluate<string>(`document.querySelector("[data-matches]").innerText.replace(/\\s+/g, " ").trim()`)).toBe("3 matches for “PRICE” Clear search");
     expect(await heads(page)).toEqual(["Idle 1", "Finished 1", "Set aside 1"]);
+    // The matches line sits under the filters and above the groups (AC-SEARCH-02).
+    expect(await before(page, 'nav[aria-label="Repositories"]', "[data-matches]")).toBe(true);
+    expect(await before(page, "[data-matches]", ".found")).toBe(true);
     expect(await titles(page)).toEqual(["Bulk Price Import", "Price Rounding Rules", "Old Price Idea"]);
     // During a search the folds have no button, and Recently changed is not shown.
     expect(await page.evaluate<number>(`document.querySelectorAll(".fold").length`)).toBe(0);
@@ -74,6 +88,7 @@ it("narrows every group as the person types, shows Finished and Set aside open u
     await page.waitFor(`!!document.querySelector("[data-no-match]")`);
     expect(await page.evaluate<string>(`document.querySelector("[data-no-match]").innerText.replace(/\\s+/g, " ").trim()`)).toBe("Nothing matches “warehouse” Kiln searched the names, branches and folders of everything it found in warehouse-tools, including Finished and Set aside. Clear search");
     expect(await titles(page)).toEqual([]);
+    expect(await page.evaluate<boolean>(`!!document.querySelector("[data-matches]")`)).toBe(false);
     // Clear search gives back each fold as it was left: Set aside open, Finished shut.
     await page.evaluate(`[...document.querySelectorAll(".chip")].find(chip => chip.textContent.startsWith("All repositories")).click()`);
     await page.evaluate(`[...document.querySelectorAll("button")].find(button => button.textContent.trim() === "Clear search").click()`);
@@ -86,6 +101,19 @@ it("narrows every group as the person types, shows Finished and Set aside open u
     server.send("home", home({ ready: [...home().ready, withoutTrack(line("Pickup Lockers", "pricing-rules", { group: "ready", kind: "brief", button: "review_and_start", where: "source-material/pickup-lockers/" })), withoutTrack(line("Gift Wrap", "pricing-rules", { group: "ready", kind: "brief", where: "source-material/gift-wrap/" }))] }));
     await page.waitFor(`document.querySelector("[data-matches]")?.textContent.includes("2 matches")`);
     expect(await titles(page)).toEqual(["Store Pickup Windows", "Pickup Lockers"]);
+    // Set aside left shut opens to show a match, and is shut again once the search is cleared; Finished left open stays open.
+    await type(page, "");
+    await page.evaluate(`[...document.querySelectorAll(".fold")].find(button => button.textContent.includes("Set aside")).click()`);
+    await page.evaluate(`[...document.querySelectorAll(".fold")].find(button => button.textContent.includes("Finished")).click()`);
+    await page.waitFor(`[...document.querySelectorAll(".fold")].map(button => button.getAttribute("aria-expanded")).join() === "true,false"`);
+    await type(page, "old price");
+    await page.waitFor(`document.querySelector("[data-matches]")?.textContent.includes("1 match")`);
+    expect(await heads(page)).toEqual(["Set aside 1"]);
+    expect(await titles(page)).toEqual(["Old Price Idea"]);
+    await page.evaluate(`[...document.querySelectorAll("button")].find(button => button.textContent.trim() === "Clear search").click()`);
+    await page.waitFor(`!document.querySelector("[data-matches]")`);
+    expect(await page.evaluate<string[]>(`[...document.querySelectorAll(".fold")].map(button => button.textContent.replace(/\\s+/g, " ").trim() + " " + button.getAttribute("aria-expanded"))`)).toEqual(["▸Finished 1 true", "▸Set aside 1 false"]);
+    expect(await page.evaluate<number>(`document.querySelectorAll('li[data-group="setAside"]').length`)).toBe(0);
     expect(page.problems).toEqual([]);
   } finally { await page.close(); }
 }, 60_000);
@@ -233,10 +261,17 @@ it("offers More only where a summary is cut, at a narrow and a wide window, and 
       expect(await page.evaluate<string>(`document.querySelector('li[data-item="warehouse-tools:Carrier Rates"] [data-facts]').innerText.replace(/\\s+/g, " ").trim()`)).toMatch(/^Branch prd\/carrier-rates ?Not merged Documents docs\/prds\/carrier-rates\/ Last changed/);
       expect(await more("warehouse-tools:Carrier Rates")).toBe(false);
       // A change in the last day is drawn brighter and bolder than an older one (AC-FACTS-03).
-      const look = (id: string) => page.evaluate<{ weight: number; color: string }>(`(() => { const style = getComputedStyle(document.querySelector('li[data-item="${id}"] [data-fact="last-changed"] .value')); return { weight: Number(style.fontWeight), color: style.color }; })()`);
+      // Brighter is measured as relative luminance (WCAG), from the color drawn on a canvas so any color syntax reads the same.
+      const look = (id: string) => page.evaluate<{ weight: number; luminance: number }>(`(() => {
+        const style = getComputedStyle(document.querySelector('li[data-item="${id}"] [data-fact="last-changed"] .value'));
+        const context = document.createElement("canvas").getContext("2d");
+        context.fillStyle = style.color; context.fillRect(0, 0, 1, 1);
+        const [r, g, b] = [...context.getImageData(0, 0, 1, 1).data].slice(0, 3).map(value => { const c = value / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+        return { weight: Number(style.fontWeight), luminance: 0.2126 * r + 0.7152 * g + 0.0722 * b };
+      })()`);
       const [fresh, old] = await Promise.all([look("storefront:Store Pickup Windows"), look("warehouse-tools:Carrier Rates")]);
       expect(fresh.weight).toBeGreaterThan(old.weight);
-      expect(fresh.color).not.toBe(old.color);
+      expect(fresh.luminance).toBeGreaterThan(old.luminance);
       await page.evaluate(`document.querySelector('li[data-item="storefront:Store Pickup Windows"] [data-summary] .more').click()`);
       await page.waitFor(`document.querySelector('li[data-item="storefront:Store Pickup Windows"] [data-summary] .more').textContent === "Less"`);
       expect(await page.evaluate<string>(`document.querySelector('li[data-item="storefront:Store Pickup Windows"] [data-summary]').textContent`)).toContain("a note on the order desk.");
@@ -280,13 +315,19 @@ it("remeasures an unrecognized folder summary while open and offers More for a o
 // (AC-READING-01, AC-READING-02, AC-READING-04).
 it("keeps the progress line in view while the page scrolls, leaves it once reading ends and shows it again, and moves nothing under reduced motion (AC-READING-01, AC-READING-02, AC-READING-04)", async () => {
   const checking = { state: "checking" as const, lead: "Checking next step…" as const };
-  const reading = home({ scope: { ...home().scope, scanning: ["warehouse-tools", "style-guide"], nothingFound: [] }, idle: [...Array.from({ length: 12 }, (_, at) => line(`Line ${at}`, "storefront", { nextStep: checking })), ...home().idle] });
+  // style-guide is read and empty while warehouse-tools is still being read, so the line naming it waits for the reading (AC-TOP-02).
+  const reading = home({ scope: { ...home().scope, scanning: ["warehouse-tools"], nothingFound: ["style-guide"] }, idle: [...Array.from({ length: 12 }, (_, at) => line(`Line ${at}`, "storefront", { nextStep: checking })), ...home().idle] });
   server = await serveViewFixture({ port: 0, folder: "home", snapshot: runningSnapshot(), home: reading });
   for (const reducedMotion of [false, true]) {
     const page = await chrome.open(`${new URL(server.address).origin}/home`, { width: 1280, height: 700, reducedMotion });
     try {
       await page.waitFor(`!!document.querySelector("[data-reading]")`, 15_000);
-      expect(await page.evaluate<string>(`document.querySelector("[data-reading]").innerText.replace(/\\s+/g, " ").trim()`)).toBe("Reading repositories 2 of 4 now warehouse-tools");
+      expect(await page.evaluate<string>(`document.querySelector("[data-reading]").innerText.replace(/\\s+/g, " ").trim()`)).toBe("Reading repositories 3 of 4 now warehouse-tools");
+      // The line sits at the top of the page, under the header holding Exit Kiln and above the page's heading.
+      const place = await page.evaluate<{ header: number; top: number; bottom: number; heading: number }>(`(() => { const line = document.querySelector("[data-reading]").getBoundingClientRect(); return { header: document.querySelector("header.top").getBoundingClientRect().bottom, top: line.top, bottom: line.bottom, heading: document.querySelector("h1").getBoundingClientRect().top }; })()`);
+      expect(await page.evaluate<boolean>(`!!document.querySelector("header.top [data-exit-kiln]")`)).toBe(true);
+      expect(place.top).toBeGreaterThanOrEqual(place.header);
+      expect(place.bottom).toBeLessThanOrEqual(place.heading);
       // Nothing names the repositories being read apart from the progress line, nor says Nothing in … while reading.
       expect(await page.evaluate<boolean>(`document.body.textContent.includes("Reading warehouse-tools")`)).toBe(false);
       expect(await page.evaluate<boolean>(`!!document.querySelector("[data-nothing-found]")`)).toBe(false);

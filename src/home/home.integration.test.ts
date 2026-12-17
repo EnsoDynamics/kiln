@@ -1568,7 +1568,8 @@ it.runIf(process.platform !== "win32").each([["SIGINT", "saved", 130], ["SIGINT"
       const items = allLines(await running.list());
       const id = (title: string) => items.find(one => one.title === title)!.id;
       pendingOpen = running.post("open", { item: id("existing") });
-      await waitFor(() => existsSync(childPid));
+      // The file exists a moment before the child's pid is written into it; an empty read is pid 0, which names this process group.
+      await waitFor(() => existsSync(childPid) && Number(readFileSync(childPid, "utf8")) > 0);
       const pid = Number(readFileSync(childPid, "utf8"));
       if (record === "saved") {
         await waitFor(async () => (await running.list()).exit.stops.some(run => run.id === id("existing") && run.unreadable));
@@ -1612,7 +1613,8 @@ function standInRuns(root: string) {
     setInterval(() => { if (existsSync(at("release")) || existsSync(at("release-" + process.pid))) process.exit(0); }, 25);
     appendFileSync(at("pids"), process.pid + "\\n");
   `);
-  const pids = () => existsSync(at("pids")) ? readFileSync(at("pids"), "utf8").trim().split("\n").map(Number) : [];
+  // A run's line is read only once written whole: the file can exist, or end mid-line, a moment before its pid is in it.
+  const pids = () => existsSync(at("pids")) ? readFileSync(at("pids"), "utf8").split("\n").slice(0, -1).map(Number) : [];
   return {
     kilnCommand: [process.execPath, script],
     pids,

@@ -109,7 +109,8 @@ it("lists, sets aside, puts back and fetches with no home screen running, and th
   expect(aside.json().data).toMatchObject({ outcome: "set_aside", line: { title: "Saved addresses", path: "docs/changes/saved-addresses" } });
   expect(readSetAside(stateRoot(environment))).toMatchObject({ ok: true, file: { repositories: { [repo]: { "docs/changes/saved-addresses": expect.any(Object) } } } });
   const after = (await kiln(repo, ["home", "list", "--json"], environment)).json();
-  expect(line(after, "Saved addresses")).toMatchObject({ group: "set_aside", controls: [{ name: "set-aside", available: false, reason: "This line is already set aside." }, { name: "put-back", available: true, reason: null }] });
+  // A set-aside PRD keeps its track; only source material has none (Kiln Home Find Your Work AC-TRACK-01).
+  expect(line(after, "Saved addresses")).toMatchObject({ group: "set_aside", track: expect.any(Array), controls: [{ name: "set-aside", available: false, reason: "This line is already set aside." }, { name: "put-back", available: true, reason: null }] });
   // Every home screen on the machine that lists the work agrees: the folder holding the repository, and a linked worktree of it (AC-ASIDE-03).
   const folderHome = (await kiln(sandbox.root, ["home", "list", "--json"], environment)).json();
   expect(folderHome.data).toMatchObject({ scope: { kind: "folder" } });
@@ -183,8 +184,13 @@ it("gives a null track for a brief, an intake record and a planned PRD, set asid
   const answer = (await kiln(repo, ["home", "list", "--json"], environment)).json();
   const source = lines(answer).filter(one => ["Gift wrap", "Returns codes", "Old idea"].includes(one.title) || one.title.endsWith("Saved carts")) as unknown as Record<string, unknown>[];
   expect(source.map(one => `${String(one.title).replace(/^.*Saved carts$/, "Saved carts")} ${String(one.group)} ${String(one.kind)}`).sort()).toEqual(["Gift wrap ready brief", "Old idea set_aside brief", "Returns codes ready intake", "Saved carts ready planned_prd"]);
+  // Each line's documents folder, and its last change as the time of the last commit to that folder, as the page shows them (AC-FACTS-01).
+  const folders: Record<string, string> = { "Gift wrap": "source-material/gift-wrap/", "Returns codes": "source-material/returns-codes/", "Old idea": "source-material/old-idea/", "Saved carts": "docs/initiatives/checkout/" };
   for (const one of source) {
-    expect(one, String(one.title)).toMatchObject({ track: null, branch: { name: "develop", marks: [] }, where: expect.stringMatching(/\/$|\.md$/), last_changed: expect.any(String), next_step: expect.objectContaining({ state: expect.any(String) }) });
+    const where = folders[String(one.title).replace(/^.*Saved carts$/, "Saved carts")]!;
+    const committed = git(sandbox, repo, "log", "-1", "--format=%cI", "--", where).trim();
+    expect(one, String(one.title)).toMatchObject({ track: null, branch: { name: "develop", marks: [] }, where, next_step: expect.objectContaining({ state: expect.any(String) }) });
+    expect(Date.parse(String(one.last_changed)), String(one.title)).toBe(Date.parse(committed));
   }
   // A line with a PRD keeps its track.
   expect(line(answer, "Saved addresses") as unknown as Record<string, unknown>).toMatchObject({ track: expect.any(Array) });

@@ -19,22 +19,24 @@ const ids = (groups: Record<string, HomeItem[]>) => Object.values(groups).flat()
 
 describe("search (AC-SEARCH-01)", () => {
   const list = folder({
+    needsYou: [line("Price Alerts", { group: "needsYou" }), line("Gift Cards", { group: "needsYou" })],
+    workingNow: [line("Sale Prices", { group: "workingNow" }), line("Loyalty Points", { group: "workingNow" })],
     idle: [line("Bulk Price Import", { repository: "pricing-rules", branch: { name: "develop", marks: [] } }), line("Store Pickup", { branch: { name: "prd/store-pickup", marks: [] } })],
     ready: [line("Backorder Emails", { group: "ready", kind: "brief", where: "source-material/backorder-emails/", summary: "price" })],
     finished: [line("Price Rounding", { group: "finished", repository: "pricing-rules", finished: { build: "phased", phases: 2, sharedBranch: "main" } })],
     setAside: [line("Old price idea", { group: "setAside", repository: "warehouse-tools" })],
   });
 
-  // Catches a search limited to the open groups, one that ignores case, or one that matches a line's summary or kind.
+  // Catches a search limited to the open groups or one that skips Needs you or Working now, one that ignores case, or one that matches a line's summary or kind.
   it("matches title, branch and documents folder in every group, Finished and Set aside included, ignoring case and surrounding spaces", () => {
-    expect(ids(shownLines(list, undefined, "  PRICE "))).toEqual(["Bulk Price Import", "Price Rounding", "Old price idea"]);
+    expect(ids(shownLines(list, undefined, "  PRICE "))).toEqual(["Price Alerts", "Sale Prices", "Bulk Price Import", "Price Rounding", "Old price idea"]);
     expect(ids(shownLines(list, undefined, "store-pickup"))).toEqual(["Store Pickup"]);
     expect(ids(shownLines(list, undefined, "backorder-emails"))).toEqual(["Backorder Emails"]);
     // A Finished line's branch is its shared branch, which its landing words show.
     expect(ids(shownLines(list, undefined, "main"))).toEqual(["Price Rounding"]);
     // The kind and summary are not matched; text that is only spaces is no search.
     expect(ids(shownLines(list, undefined, "brief"))).toEqual([]);
-    expect(ids(shownLines(list, undefined, "   "))).toHaveLength(5);
+    expect(ids(shownLines(list, undefined, "   "))).toHaveLength(9);
   });
 
   it("matches Greek sigma at the end of a title and treats punctuation as literal", () => {
