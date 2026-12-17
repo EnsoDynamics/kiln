@@ -524,8 +524,8 @@ code.c{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:13px;
 <div style="display: flex; flex-direction: column; gap: 12px">
 <span class="eyebrow">What Antigravity CLI refused</span>
 <ol class="items">
-<li><span class="mono n">1.</span><span><code class="c">aws sts get-caller-identity --profile acme-dev</code><span class="said">Denied: the command runs outside the sandbox, and no rule allows it.</span></span></li>
-<li><span class="mono n">2.</span><span><code class="c">gh auth status</code><span class="said">Denied: the command needs network access, and no rule allows it.</span></span></li>
+<li><span class="mono n">1.</span><span><code class="c">aws sts get-caller-identity --profile acme-dev</code></span></li>
+<li><span class="mono n">2.</span><span><code class="c">gh auth status</code><span class="said">Network checks run only in CI for this repository.</span></span></li>
 </ol>
 </div>
 <div style="display: flex; flex-direction: column; gap: 10px">
@@ -549,7 +549,7 @@ code.c{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:13px;
 </div>
 <div class="refused">
 <span class="eyebrow" style="color: #e0b45c">Refused by Antigravity CLI in this session</span>
-<span><code class="c">git push origin prd/customer-returns</code><span class="said" style="margin-top: 6px">Denied: pushing reaches the network outside the sandbox, and no rule allows it.</span></span>
+<span><code class="c">git push origin prd/customer-returns</code></span>
 </div>
 <div class="sfacts mono"><span>exit code 0</span><span>10:31 AM</span><span>last skill seen: implement-from-requirements, 2 min earlier</span></div>
 <div style="display: flex; flex-direction: column; gap: 10px"><span class="eyebrow">Last message from Antigravity CLI</span>

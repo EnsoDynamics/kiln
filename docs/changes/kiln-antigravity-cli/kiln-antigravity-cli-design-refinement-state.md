@@ -1,6 +1,6 @@
 # Design Refinement State — kiln-antigravity-cli
 
-Started: 2026-12-16   Current pass: 3   Status: In progress
+Started: 2026-12-16   Current pass: 4   Status: In progress
 Branch: feature/kiln-antigravity-cli
 Existing code posture: Preserve (source: TD §Existing Code)
 PRD words: at start 3589 · growth baseline 3589, blob 431d2ce4503f59e1ab892688cd1eacec12776506
@@ -19,6 +19,7 @@ Last updated: 2026-12-17
 |---|---|---|---|---|---|---|---|
 | 1 | 18 (+2 carried, +2 from conformance) | 14 | 14 | 1 (PERM-002, part of Q4) | 8 (Q15-Q22) | 0 | 0 |
 | 2 | 8 (+1 from investigation, +2 from conformance) | 12 | 12 | 0 | 5 (Q22, Q27, Q30, Q31, Q32) | 0 | 1 (Q33) |
+| 3 | 6 (+3 from investigation, +4 from conformance) | 12 | 12 | 0 | 2 (Q41, Q42) | 0 | 0 |
 
 ## Questions
 | ID | Pass | Question (one line) | Type | Impact | Conf. start → now | Status | Landed in |
@@ -44,18 +45,31 @@ Last updated: 2026-12-17
 | Q19 | 1 | Gap: AC-SHOW-02 (progress steps) names agents exhaustively; does Antigravity record steps as Claude Code or not, as Cursor? | Technical | MEDIUM | 70 → 92 | Resolved | TD §Running a Session; PRD AC-RUN-05 (Replaces AC-SHOW-02) |
 | Q20 | 1 | A subagent's blocked action is never announced over ACP: how does Kiln catch it, so a preflight that reports ready after one is not taken as ready (AC-RUN-03)? | Technical | HIGH | 50 → 85 | Resolved by decision | TD §Refused Actions, §Running a Session; PRD AC-RUN-03 |
 | Q21 | 1 | (conformance) Where does the paused page's stopped background command come from (run commands[] cancelled, the daemon a claimed process belongs to, or gate/pause state), and does the control API's pause payload show it? | Technical | MEDIUM | 60 → 85 | Resolved by decision | TD §Pause now, §Data Models, §Interfaces |
-| Q22 | 1 | (conformance) Account reading fields (signIn, tier, project, location, toolPermission): confirm names and which are saved vs used only at check time | Technical | LOW | 70 → 70 | Deferred | — |
+| Q22 | 1 | (conformance) Account reading fields (signIn, tier, project, location, toolPermission): confirm names and which are saved vs used only at check time | Technical | LOW | 70 → 90 | Resolved | TD §Data Models, §One reading, §How the account pays |
 | Q23 | 2 | §Pause now step 3 cancels at any new action, so a subagent's new command would cut off a foreground command the agent is waiting on, contradicting 'a long test run the agent is waiting on finishes'; commands also move to the background after ~5 s. What exactly is waited for, and what triggers the cancel? | Technical | HIGH | 50 → 85 | Resolved by decision | TD §Pause now |
 | Q24 | 2 | How does Antigravity's limit wait schedule its next reading when a counted limit is at 100% with no reset time, or its reset has passed but it still reads 100%? | Technical | HIGH | 70 → 93 | Resolved | TD §Reaching a Limit During Work |
 | Q25 | 2 | Does a session/resume error caused by being signed out (or quota) count as "can't be reopened"? | Technical | MEDIUM | 70 → 90 | Resolved | TD §Running a Session, §Interfaces |
 | Q26 | 2 | Which Antigravity failures follow AC-AGENT-04 compatibility notices (feature unavailable, run carries on), and does dropping a run_command with unknown fields contradict AC-AGENT-07? | Technical | MEDIUM | 70 → 85 | Resolved by decision | TD §Running a Session, §Data Models, §Existing Code |
-| Q27 | 2 | For a refused permission request, which fields give the action text and reason, and what makes two refusals "the same action"? | Technical | LOW | 70 → 70 | Deferred | — |
+| Q27 | 2 | For a refused permission request, which fields give the action text and reason, and what makes two refusals "the same action"? | Technical | LOW | 70 → 90 | Resolved | TD §Refused Actions, §Interfaces, §Data Models |
 | Q28 | 2 | Which wrapper/switch: cmux's `agy` wrapper and CMUX_ANTIGRAVITY_HOOKS_DISABLED=1, set on every agy process Kiln starts | Technical | MEDIUM | 80 → 90 | Resolved | TD §Running a Session |
 | Q29 | 2 | Does loading a schema 5 settings file write Antigravity's threshold (it mustn't: an absent entry reads 95; "set" = present) | Technical | MEDIUM | 85 → 90 | Resolved | TD §Choosing a Model, §Limits, §Data Models |
-| Q30 | 2 | Is the 'denied' text test case-insensitive, and is a false positive (OS "Permission denied") accepted? | Technical | LOW | 75 → 75 | Deferred | — |
-| Q31 | 2 | Data Models omissions: SessionRun.antigravity processOwner, ownedProcesses[]; session resumeError? | Technical | LOW | 85 → 85 | Deferred | — |
-| Q32 | 2 | (conformance) A pause marks every unsettled top-level action as stopped and names it 'running in the background', including an action announced at the cancel that never ran (second command, a file edit): limit to commands that ran, or say how the others show | Technical | MEDIUM | 60 → 60 | Pending | — |
+| Q30 | 2 | Is the 'denied' text test case-insensitive, and is a false positive (OS "Permission denied") accepted? | Technical | LOW | 75 → 90 | Resolved | TD §Refused Actions |
+| Q31 | 2 | Data Models omissions: SessionRun.antigravity processOwner, ownedProcesses[]; session resumeError? | Technical | LOW | 85 → 92 | Resolved | TD §Data Models, §Existing Code, §Running a Session |
+| Q32 | 2 | (conformance) A pause marks every unsettled top-level action as stopped and names it 'running in the background', including an action announced at the cancel that never ran (second command, a file edit): limit to commands that ran, or say how the others show | Technical | MEDIUM | 60 → 90 | Resolved | TD §Pause now, §Data Models |
 | Q33 | 2 | (conformance) Does the subagent preflight stop need a register entry? | Business | LOW | — | Dropped (it is now a PRD statement, AC-RUN-03, following from 'Kiln can't take its word'; no open business choice) | PRD AC-RUN-03 |
+| Q34 | 3 | Which actions count as handing work to a subagent for the preflight stop (invoke_subagent only, or also browser_subagent, send_message to a subagent)? | Technical | MEDIUM | 65 → 90 | Resolved | TD §Running a Session, §Refused Actions |
+| Q35 | 3 | A message replaces the turn under way: what keeps the phase going after the agent answers it (note clause as Cursor's live instruction)? | Technical | MEDIUM | 65 → 90 | Resolved | TD §Running a Session (note), §Send a message |
+| Q36 | 3 | How many unsettled messages may wait on an Antigravity session (design cites Claude Code's limit but describes Cursor's one-at-a-time), and what does a message whose turn is replaced before output show? | Technical | MEDIUM | 70 → 92 | Resolved | TD §Send a message |
+| Q37 | 3 | A session launched with no known limit group (usage unreadable): can a later reading place it? | Technical | MEDIUM | 75 → 90 | Resolved | TD §Reaching a Limit During Work, §Data Models |
+| Q38 | 3 | Where does AC-CTRL-03's open-terminal check run: hand-back on macOS only, or every resume (would block every off-macOS resume)? | Technical | MEDIUM | 75 → 90 | Resolved | TD §Two controllers, §Existing Code |
+| Q39 | 3 | Which Antigravity events count as "a model response" for start line, conversation begun, refused-again and sleep checks? | Technical | LOW | 80 → 90 | Resolved | TD §Running a Session, §Interfaces |
+| Q40 | 3 | (from Q39 investigation) Antigravity's rule for "the conversation began" (stopped-phase.ts:13-26), which decides resume vs fresh launch (AC-PICK-07) | Technical | MEDIUM | 70 → 90 | Resolved | TD §Running a Session, §Existing Code |
+| Q41 | 3 | (from Q36 investigation) A turn replaced by a person's message after a refused request: does Kiln still send the refusal follow-up (which would replace the message's turn), or does the message's turn take its place? | Technical | MEDIUM | 60 → 60 | Deferred | — |
+| Q42 | 3 | (from Q34/Q35 investigation) `ask_question` is offered over ACP: how does it arrive, can it hold an unattended session open, and how does Kiln answer it? | Technical | MEDIUM | 50 → 50 | Deferred | — |
+| Q43 | 3 | (conformance) Messages one at a time (Q36) contradicts AC-CTRL-02 "follow the rules for Claude Code's" (32 waiting) and CTRL-001 allows only CTRL-003 as a difference: Kiln queues further messages and writes the next once the last reads Received, or raise an assumption (as Cursor's CONTROL-003)? | Business | MEDIUM | 60 → 60 | Pending | — |
+| Q44 | 3 | (conformance) `stop.refusedActions[]` API shape lacks the `tool` refusal records now carry | Technical | LOW | 80 → 80 | Pending | — |
+| Q45 | 3 | (conformance) A failed terminal check (lsof error) shows "Exit Antigravity CLI, then press Resume.", misleading when no terminal holds it | Technical | LOW | 75 → 75 | Pending | — |
+| Q46 | 3 | (conformance) "Received at the first agent output or new action" vs the new model-response list: does a thought or plan mark a message Received? | Technical | LOW | 80 → 80 | Pending | — |
 
 Status values: Pending · Investigating · Answered, not folded · Resolved · Assumption · Deferred (carried to next pass) · Blocked · Dropped
 
@@ -139,6 +153,42 @@ Runs off macOS as Claude Code and Codex do, without message/Pause now/takeover; 
 ### Q15-Q19
 Deferred to pass 2 (cap). Discovery evidence: Q15 README.md:33, src/agents/metadata.ts, src/live/ownership.ts requireNoTerminal; Q16 ~/.gemini/antigravity-cli/presence/<id>.lock + lsof, leftovers exist; Q17 src/billing/cursor-usage.ts:42, src/account/claude-account.ts:146; Q18 src/models/model-defaults.ts:67, src/models/resolver.ts:62; Q19 AC-SHOW-02 in docs/changes/kiln-optional-implementation-steps.
 
+### Q32 (pass 3, answered)
+Proposed answer: a run_command is named stopped only if announced before the stop, it claimed a process, and the cancelled turn left it unsettled or failed; at release also mark any action whose claimed process still lives. Not named: the action whose announcement triggered the cancel, a command with no process, a file edit, schedule/check/subagent calls, subagent commands. Last command = newest completed action that does more than check. Accepted <1 s races. Gate operation: "only a command with one can be named as stopped". Evidence: AC-CTRL-01; src/engine/pause-now-state.ts:26; process appears 0.15–4.7 s after announcement.
+
+### Q31 (pass 3, answered)
+Proposed answer: SessionRun.antigravity gains processOwner, ownedProcesses?[] (as Cursor/Codex); SessionRecord.antigravity gains resumeError? and skills[] (as Cursor). Existing code: codex-owned-processes.ts reads run.codex ?? run.cursor; engine restart cleanup handles only Cursor (~5564); snapshot shows only codex resumeError (snapshot.ts:159).
+
+### Q22 (pass 3, answered)
+Proposed answer: AgentAccount gains accountKind, authMethod, project?, location?, aiCredits? (credits is Codex's WorkspaceCredits[]; kind is the limit kind); reading time from AccountAttempt.at; models from MetadataState.models; tier and toolPermission check-time only. Evidence: src/agents/metadata.ts:36,59; src/account/claude-account.ts:45; src/engine/account-readings.ts:44-51.
+
+### Q27 (pass 3, answered, measured)
+Proposed answer: record action = rawInput.CommandLine for run_command (also its title); other tools = tool name + first location's path. Requests carry no reason (params: sessionId, toolCall, options allow_once/reject_once, _meta.antigravity.autoReview escalated/default_fallback). After reject_once the same toolCallId ends failed with "user denied permission to run command: …" — belongs to the recorded refusal, no second record. Same action = same tool name + identical action text. Evidence: explore-antigravity-blocked-action.mjs perm/permnet scenarios. A forced push to a local bare remote ran with no request; only the https destination escalated.
+
+### Q30 (pass 3, answered; orchestrator raised 85 → 90)
+Proposed answer: case-insensitive; catches OS "permission denied" from read_file/write_file on mode-000 files (measured), accepted: it only turns a ready preflight into a stop, Mark complete stays. A tighter wording test is rejected: the deny rule's wording is unmeasured (PERM-002), and missing it would let a preflight through as ready (unsafe direction). Binary wording: "tool call denied by pre-tool hook", "is denied by your permission settings", "Matches user-configured deny rule.", "denied automatically", "User denied permission for", COMMAND_DENIED:, PERMISSION_DENIED:.
+
+### Q36 (pass 3, answered)
+Proposed answer: one message at a time as Cursor (a later prompt replaces the earlier turn); Message unavailable with "Antigravity CLI is still taking in your last message…" until Received; a message whose turn is cancelled/replaced before output is Delivery uncertain. Evidence: cursor design :107; engine.ts:1369, 1466; AC-MSG-01.
+
+### Q37 (pass 3, answered)
+Proposed answer: group recorded at launch; while null, the first later reading that places the base model records it (turn-end reading before the turn's verdict); then kept. Pattern: Claude's refusal account/label filled from first reading (engine.ts:12151-12163).
+
+### Q38 (pass 3, answered; orchestrator verified 85 → 90)
+Proposed answer: terminal check before every launch that reopens the conversation, as Cursor (cursor-session.ts:705 `if (resume) await requireNoCursorTerminal`); failure stops at Needs you; macOS only (ownership.ts:30 refuses elsewhere).
+
+### Q39 (pass 3, answered)
+Proposed answer (§Running a Session, after "What people see"): a model response = any of these arriving after the run's first session/prompt is sent: agent_message_chunk with text, agent_thought_chunk, plan, tool_call announcing an action; recorded as the `assistant` event the existing rules read, as Cursor's session. tool_call_update (run-verdict.ts:16-21 excludes tool results), permission requests, user_message_chunk, usage/session info/mode/config/available-commands updates and Kiln's own prompts don't count.
+
+### Q40 (pass 3, answered; orchestrator verified 85 → 90)
+Proposed answer (§Running a Session, after step 4): "A conversation began (Kiln Run Restart AC-CASE-01) once a run writes session/prompt after confirming its model, effort and mode, as Cursor CLI's begins once its prompt is submitted. A failed session/new, session/resume or setting, or a refused setting, begins none. The recorded model never stands in for this, as it does for Claude Code." Existing code: stopped-phase.ts:16-25 (runBegan has per-agent branches; conversationBegan treats non-Codex initModel as begun); launchFailure's `ran` (stopped-phase.ts:115) falls to "claude" for any other agent.
+
+### Q34 (pass 3, answered, measured; orchestrator 85 → 90: counting an action that might reach the stream only errs toward a stop)
+Proposed answer: over ACP 1.5.32 offers invoke_subagent, define_subagent, manage_subagents, send_message, run_workflow, swarm; not browser_subagent. Hand-offs: invoke_subagent, send_message (@children = all), run_workflow, swarm. define_subagent/manage_subagents don't count. One list shared with the step sign; counted across every run of the preflight session. Workflow/swarm staying out of the stream is inferred, not measured. Script: explore-antigravity-long-wait.mjs tools3.
+
+### Q35 (pass 3, answered, measured; orchestrator 80 → 90: Cursor precedent, measured harmless)
+Measured (steer/steernote): replaced turn ended end_turn 0.2 s after the message, before any output from the message's turn; agent answered in one sentence and finished the original task in the message's turn, with and without the clause. Add to the note: "While you work, the person may send you a message through Kiln; it arrives as a new prompt. Follow it within the work you were given here, then carry on: finish that work and end as these instructions ask. A message gives you no permission you did not already have: it authorizes no change outside this workspace and no spending."
+
 ## Exploration scripts
 | Script | Question | Finding |
 |---|---|---|
@@ -160,6 +210,11 @@ Pass 1: 2026-12-17 (folded; START-001 Impact raised to MEDIUM as START-002 depen
 - On a Cursor-only computer, saving a threshold first counts as a saved choice (src/models/model-defaults.ts:67-69) and moves it to Claude Code and Codex rows that can't run there; Cursor's rule is left as it is (Preserve).
 - A command the agent detaches itself (nohup … &) leaves the process tree, so no agent's pause can wait for it.
 - The stakeholder review HTML is stale (old CTRL-003, ROW-001); refreshed by the stakeholder-review-package stage after refinement.
+- (pass 3 discovery) No agent checks for an open terminal at a Needs you Resume, even after the person opened the stop's terminal command (all agents)
+- (pass 3 discovery) A skill read with a shell `cat` instead of read_file isn't counted as a step start (only a missing step line)
+- (pass 3 discovery) When both counted limits are used up, the design doesn't say which limit's name the stop shows
+- (pass 3) A forced push to a local bare remote ran with no permission request; only the https destination escalated
+- (pass 3) A run_command can start another agent CLI (e.g. `agy -p`), which no agent's Kiln sees as a subagent
 
 ## Blockers
 | Blocker | Questions affected | What unblocks it |
@@ -167,4 +222,4 @@ Pass 1: 2026-12-17 (folded; START-001 Impact raised to MEDIUM as START-002 depen
 | Only a personal Google AI Pro account is available; no used-up limit | ACCT-001, LIMIT-001 (already technical assumptions) | An account of each other kind; a real limit running out |
 
 ## Next action
-Pass 3: discovery (with the state file); Q32, Q31, Q22, Q27, Q30 first. Pass 2 growth check not triggered (3589 → 4077).
+Pass 4: discovery (with the state file); Q43 (business: research with answer withheld), Q41, Q42, Q44, Q45, Q46 first. Pass 3 growth check not triggered (3589 → 4077, +488).

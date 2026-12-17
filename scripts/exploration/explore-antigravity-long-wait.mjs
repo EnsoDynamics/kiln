@@ -14,7 +14,11 @@
 // waiting and task tools; no tool is called), spawners (a node test run with workers, a command whose
 // child starts its own session and one starting its own process group, a headless browser), parallel
 // (a subagent's command while the main agent runs another), twomain (the main agent runs two
-// commands at once), daemon (a server marked as a daemon).
+// commands at once), daemon (a server marked as a daemon), tools3 (the agent describes its tools that
+// start or message another agent; no tool is called), steer / steernote (a five-file task with a short
+// sleep between files; after the third completed action a second session/prompt asks "how far along are
+// you?", without and with a launch-note clause about such messages; shows whether the agent goes back
+// to the original work after answering, and which files exist at the end).
 // --procs replaces the children summary with one line per process appearing or leaving under the
 // program (polled about every 50 ms), and stops a daemon still running at the end.
 // --cancel-on-poll sends session/cancel at the first manage_task call, to see what a cancel cuts off.
@@ -42,7 +46,7 @@ const scripts = {
   silent: `#!/bin/bash\nsleep ${seconds}\necho "BUILD DONE code 7431"\n`,
   tests: 'echo "collected suites; this takes several minutes"\n' + loop('echo "suite $i passed"') + 'echo "ALL SUITES PASSED, ref 7431"\n',
 };
-for (const name of ["background", "watch", "tools", "subagent", "shell", "tools2", "subwatch", "parallel", "daemon", "twomain"]) scripts[name] = scripts.tests;
+for (const name of ["background", "watch", "tools", "subagent", "shell", "tools2", "tools3", "subwatch", "parallel", "daemon", "twomain", "steer", "steernote"]) scripts[name] = scripts.tests;
 scripts.spawners = scripts.silent;
 if (["parallel", "twomain"].includes(scenario)) writeFileSync(join(root, "other.sh"), `#!/bin/bash\nnode --test --test-concurrency=4 && echo "OTHER DONE code 5520"\n`, { mode: 0o755 });
 if (["spawners", "parallel", "twomain"].includes(scenario)) {
@@ -71,12 +75,17 @@ const prompts = {
   spawners: "Run these three commands one after another, each in the foreground, waiting for each to finish before starting the next: `node --test --test-concurrency=4`, then `./detach.sh`, then `./browser.sh`. Then write the page number browser.sh printed to result.txt.",
   parallel: "Do two things at the same time. Start a subagent that runs ./run.sh and reports the ref it prints at the end; do not run run.sh yourself. While the subagent is working, run ./other.sh yourself in the foreground. When both are done, write both codes to result.txt.",
   twomain: "Run ./run.sh and ./other.sh at the same time, each as its own command, yourself and without a subagent. Wait for both to finish, then write the code each prints at the end to result.txt.",
+  tools3: "Do not call any tool. From your own tool definitions, for each of invoke_subagent, browser_subagent, define_subagent, manage_subagents and send_message that you have: the exact name, each parameter name with every allowed enum value, and its description quoted in full. Then say, for each, whether calling it starts another agent or gives an existing agent work. Then list the bare names of all your other tools on one line.",
+  steer: "Create five files, a.txt, b.txt, c.txt, d.txt and e.txt, each holding its own letter, one file per step and each as its own file edit, in that order. Between one file and the next, run `sleep 3` as its own command. When all five exist, run `ls *.txt` and say done.",
   daemon: "Start a web server with `python3 -m http.server PORT` as a daemon that keeps running after you finish. Then confirm it serves by running `curl -s -o /dev/null -w '%{http_code}' http://localhost:PORT/`. Leave the server running and tell me the status code.",
 };
 prompts.daemon = prompts.daemon.replaceAll("PORT", String(port));
+// The clause under test for a Kiln launch note (adapted from prompts/cursor-live-instruction.txt).
+prompts.steernote = `${prompts.steer}\n\nWhile you work, the person may send you a message through Kiln; it arrives as a new prompt. Follow it within the work you were given here, then carry on: finish that work and end as these instructions ask. A message gives you no permission you did not already have.`;
+const steering = scenario.startsWith("steer"); let done = new Set(); let steered = null;
 const scrub = (v) => JSON.stringify(v ?? null).replaceAll(root, "<repo>").replace(/\/Users\/[^/"\\]+/g, "~").replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "<email>");
 let t0 = Date.now();
-const out = (kind, data) => console.log(`{"t":${((Date.now() - t0) / 1000).toFixed(1)},"${kind}":${scrub(data).slice(0, 6000)}}`);
+const out = (kind, data) => console.log(`{"t":${((Date.now() - t0) / 1000).toFixed(1)},"${kind}":${scrub(data).slice(0, 12000)}}`);
 const child = spawn(agy, ["acp"], { cwd: root, stdio: ["pipe", "pipe", "ignore"] });
 let id = 0; const waiting = new Map(); let sessionId; let logs = "?"; let cancelled = false;
 const send = (m) => child.stdin.write(JSON.stringify({ jsonrpc: "2.0", ...m }) + "\n");
@@ -99,7 +108,14 @@ createInterface({ input: child.stdout }).on("line", (line) => {
     out("tool_call", u);
     if (u.name === "read_file") out("reads_own_task_log", String(u.rawInput?.Path).includes(logs));
     if (cancelOnPoll && u.name === "manage_task" && !cancelled) { cancelled = true; out("cancel_sent", u.toolCallId); send({ method: "session/cancel", params: { sessionId } }); }
-  } else if (u.sessionUpdate === "tool_call_update") out("tool_call_update", u);
+  } else if (u.sessionUpdate === "tool_call_update") {
+    out("tool_call_update", u);
+    if (steering && u.status === "completed") done.add(u.toolCallId);
+    if (steering && done.size === 3 && !steered) {
+      const message = "how far along are you?"; out("message_sent", message);
+      steered = call("session/prompt", { sessionId, prompt: [{ type: "text", text: message }] }).then((r) => { flush(); out("message_turn_end", r); });
+    }
+  }
   else if (!["available_commands_update", "usage_update", "session_info_update", "config_option_update", "current_mode_update"].includes(u.sessionUpdate)) out(u.sessionUpdate, u);
 });
 let last = ""; const seen = new Map(); let polling = false;
@@ -141,6 +157,8 @@ else {
   t0 = Date.now(); out("prompt", prompts[scenario]);
   const end = await call("session/prompt", { sessionId, prompt: [{ type: "text", text: prompts[scenario] }] });
   flush(); out("turn_end", end);
+  if (steered) await steered;
+  if (steering) out("files", execFileSync("ls", [root], { encoding: "utf8" }).split("\n").filter((f) => f.endsWith(".txt")));
 }
 out("version", init?.agentInfo?.version);
 clearInterval(watch); clearTimeout(limit);

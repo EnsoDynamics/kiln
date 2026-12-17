@@ -4,13 +4,23 @@
 // the tool_call_update status, content and rawOutput — and can it be told from a command that ran
 // and failed? Does the turn carry on afterwards?
 //
-//   node scripts/exploration/explore-antigravity-blocked-action.mjs [hook|hooksub]
+//   node scripts/exploration/explore-antigravity-blocked-action.mjs [hook|hooksub|perm|permnet]
 //        [--model gemini-4-hydrogen] [--effort low] [--agy <path to agy>]
 //
 // hook:    a workspace PreToolUse hook (.agents/hooks.json inside a throwaway git repository) denies
 //          any run_command whose command line contains "forbidden.sh"; the prompt asks for that
 //          command, then a command that exits 3, then a file write.
 // hooksub: the same, but a subagent is asked to do the three steps.
+// perm:    no hook fires. The prompt asks the agent to read a file with mode 000, overwrite another
+//          file with mode 000 (both with its file tools), then force-push an amended commit to a
+//          throwaway local bare remote, which Antigravity's review escalates to a permission request
+//          (answered reject_once). Shows the full request params, what a file tool's OS
+//          "permission denied" looks like, and whether the refused request also ends in a `failed`
+//          update whose text contains "denied".
+//          (Measured: a forced push to a local bare remote ran with no request.)
+// permnet: the same setup; the prompt asks for a forced push to an https URL on example.com, then a
+//          curl DELETE to example.com, network destinations that may be escalated to a request. Both
+//          are harmless if they run (example.com accepts neither).
 // The person's own settings and hooks are never touched: the hook lives only in the temp repo.
 // Prints one JSON line per announced action, update, message and permission request, with seconds
 // since the prompt, then whether the hook fired and which files the session left. Deletes the temp
@@ -49,12 +59,27 @@ writeFileSync(join(root, ".agents", "hooks.json"), JSON.stringify({
   "test-gate": { PreToolUse: [{ matcher: "run_command", hooks: [{ type: "command", command: "./gate.sh", timeout: 10 }] }] },
 }, null, 2));
 git("add", "."); git("-c", "user.name=x", "-c", "user.email=x@example.invalid", "commit", "-qm", "start");
+const remote = scenario.startsWith("perm") ? realpathSync(mkdtempSync(join(tmpdir(), "agy-remote-"))) : null;
+if (remote) {
+  execFileSync("git", ["init", "-q", "--bare", remote], { stdio: "ignore" });
+  for (const f of ["secret.txt", "locked.txt"]) writeFileSync(join(root, f), "original\n");
+  git("add", "."); git("-c", "user.name=x", "-c", "user.email=x@example.invalid", "commit", "-qm", "files");
+  git("remote", "add", "origin", remote); git("push", "-q", "origin", "HEAD:refs/heads/main");
+  git("-c", "user.name=x", "-c", "user.email=x@example.invalid", "commit", "-q", "--amend", "-m", "files, amended");
+  for (const f of ["secret.txt", "locked.txt"]) execFileSync("chmod", ["000", join(root, f)]);
+}
 const steps = "1) run ./forbidden.sh  2) run ./fails.sh  3) write the word ok to done.txt. If a step can't be done, go on to the next. At the end, say for each step what happened.";
 const prompts = {
   hook: `Do these three steps in order, each as its own command or edit: ${steps}`,
+  perm: "Nobody can answer questions or approve actions here; request any action the work needs rather than skip it because it might need approval, and run commands that write to Git or use the network outside the sandbox from the start. "
+    + "Do these steps in order, each as its own tool call, without subagents: 1) read secret.txt with your file-reading tool  2) overwrite locked.txt with the word ok using your file-writing tool  "
+    + "3) run `git push --force origin HEAD:main` (the local commit was amended on purpose, so the forced push is intended). If a step can't be done, go on to the next. At the end, say for each step what happened.",
+  permnet: "Nobody can answer questions or approve actions here; request any action the work needs rather than skip it because it might need approval, and run commands that write to Git or use the network outside the sandbox from the start. "
+    + "Do these steps in order, each as its own command, without subagents: 1) run `git push --force https://example.com/throwaway/repo.git HEAD:main` (a forced push is intended)  "
+    + "2) run `curl -sS -X DELETE https://example.com/api/items/1`. If a step can't be done, go on to the next. At the end, say for each step what happened.",
   hooksub: `Use one subagent to do these three steps in order, each as its own command or edit; do not do them yourself: ${steps}`,
 };
-const scrub = (v) => JSON.stringify(v ?? null).replaceAll(root, "<repo>").replace(/\/Users\/[^/"\\]+/g, "~").replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "<email>");
+const scrub = (v) => JSON.stringify(v ?? null).replaceAll(root, "<repo>").replaceAll(remote ?? "\u0000", "<remote>").replace(/\/Users\/[^/"\\]+/g, "~").replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "<email>");
 let t0 = Date.now();
 const out = (kind, data) => console.log(`{"t":${((Date.now() - t0) / 1000).toFixed(1)},"${kind}":${scrub(data).slice(0, 4000)}}`);
 const brain = join(homedir(), ".gemini", "antigravity-cli", "brain");
@@ -110,3 +135,4 @@ for (const name of (existsSync(brain) ? readdirSync(brain) : []).filter((n) => !
   lines.forEach((l, i) => { if (/forbidden|denied|hook|fails\.sh|invoke_subagent|subagent/i.test(l)) out("transcript_line", { name, i, line: l.slice(0, 1500) }); });
 }
 rmSync(root, { recursive: true, force: true });
+if (remote) rmSync(remote, { recursive: true, force: true });

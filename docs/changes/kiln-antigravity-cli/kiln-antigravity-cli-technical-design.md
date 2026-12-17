@@ -10,7 +10,7 @@ Four decisions carry the rest:
 
 - **Sessions run in Antigravity's `auto` mode**, and Kiln refuses whatever that mode asks a person to approve. In live trials this edited, tested, committed and pushed with nobody there, so no Always-approve tag is needed.
 - **Pause now cancels the turn when the action under way finishes, or as the session announces another that does more than check on it.** No hook is needed. Cancelling also ends anything left running in the background (CTRL-003).
-- **Each limit carries the group of models it covers**, and a session records its group at launch, so the rule for which limits count and the wait after a limit keep the two pairs apart.
+- **Each limit carries the group of models it covers**, and a session records its group once a reading places its model, at launch when it can, so the rule for which limits count and the wait after a limit keep the two pairs apart.
 - **The account is read through commands that run no model.** An account Kiln can't identify can't be used.
 
 Statements marked *measured* come from live sessions on `agy` 1.5.32 on macOS, on a personal Google AI Pro plan, on 2026-12-16 and 2026-12-17.
@@ -21,8 +21,15 @@ Statements marked *measured* come from live sessions on `agy` 1.5.32 on macOS, o
 
 - **Reused:** the choice resolver, thresholds and counted limits; account entries and the separate-charges acceptance; the live gate, message journal and receipts, ownership checks and paused page; usage-limit waits; the Git and GitHub checks that decide an activity is done; the packaged proof-run tooling.
 - **Keep:** a run that names Antigravity nowhere never waits on it. Its reads run beside the others, and a failure or timeout shows only in its own entry.
-- **Keep:** live controls work on macOS, and on the activities where Claude Code has them. Antigravity adds no new platform or activity. Off macOS it runs as Claude Code and Codex do: it can be picked and run, without a message, Pause now or takeover, and the reason Kiln gives for not offering those controls names Antigravity CLI too. It runs as one child process with no terminal multiplexer, so it doesn't take Cursor CLI's not-ready route there.
+- **Keep:** live controls work on macOS, and on the activities where Claude Code has them. Antigravity adds no new platform or activity. Off macOS it runs as Claude Code and Codex do: it can be picked and run, without a message, Pause now, takeover or the check for its conversation open in a terminal (§Take over and hand back, "Two controllers"), and the reason Kiln gives for not offering those controls names Antigravity CLI too. It runs as one child process with no terminal multiplexer, so it doesn't take Cursor CLI's not-ready route there.
 - **Change:** code that picks its behavior by agent falls through to Claude Code or Codex for one it doesn't know, launching, billing, the saved-conversation check and the usage-limit wait's reading request, schedule and reading arrival included. Each such place names Antigravity, and an unknown agent becomes an error there; the compatibility notice names and the command contracts' feature list gain Antigravity CLI command evidence.
+- **Change:** places that know only some agents gain Antigravity's:
+  - the owned-process code reads `run.codex ?? run.cursor` (`src/session/codex-owned-processes.ts`); it gains Antigravity's run, and its messages stop naming only Codex
+  - the engine's restart cleanup stops owned processes only for a Cursor CLI run (`src/engine/engine.ts`, about line 5566); it gains Antigravity's
+  - the snapshot shows only `session.codex?.resumeError` (`src/engine/snapshot.ts:159`); it shows Antigravity's too
+  - the account reading view (`AccountReading`, `src/engine/account-readings.ts`) gains `aiCredits` and `accountKind`
+  - `liveAgentName` (`src/live/target.ts:28`) returns "Claude" for every agent but Cursor; it gains Antigravity CLI
+  - `runBegan` and `conversationBegan` (`src/engine/stopped-phase.ts:13-27`) gain Antigravity's rule (§Running a Session, "A conversation began"), and `conversationBegan` stops treating a recorded model as begun for it; `launchFailure`'s `ran` (`stopped-phase.ts:115`) gains an Antigravity value instead of falling to "claude"
 - **Keep:** a conversation belongs to the agent that started it, and a started activity never moves to another agent mid-conversation.
 
 ## Architecture
@@ -95,7 +102,7 @@ A reading runs these steps in order and stops at the first that settles it. None
 
 **A command `agy` doesn't know runs as a prompt** (*measured*), which would use the allowance on every reading and save a conversation. So each `agy -p` command Kiln runs must come back naming that command, with no turns used. If one doesn't, Kiln stops running it until the installed version changes, and what it gives reads as unknown.
 
-The log and the private folder are deleted when the reading ends, and at startup if a crash left them. Kiln keeps the email, sign-in method, plan, kind of account, any Cloud project, limits and credits setting, as it does for other agents. It never opens Antigravity's credential files or its keychain entry: `agy` itself uses them (AC-RUN-04). If the email or sign-in method differs between two readings, the later account replaces the earlier one and nothing is combined; a conversation already under way carries on (§How the account pays).
+The log and the private folder are deleted when the reading ends, and at startup if a crash left them. Kiln keeps the email, sign-in method (`authMethod`), plan, kind of account (`accountKind`), any Cloud project, limits and AI credits setting (`aiCredits`), as it does for other agents. It never opens Antigravity's credential files or its keychain entry: `agy` itself uses them (AC-RUN-04). If the email or sign-in method differs between two readings, the later account replaces the earlier one and nothing is combined; a conversation already under way carries on (§How the account pays).
 
 ### Limits
 
@@ -138,7 +145,7 @@ A failed plan read after an earlier good one for the same email and sign-in meth
 
 Replaces in part: [Cursor CLI and Ordered Fallbacks, §Spending authority](../kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md) (adds Antigravity's accounts and the two it bills separately).
 
-**The billing line** names the plan, or who bills, then AI credits: on or off from `/config`, and unknown when that field is missing. It is left out for a free account and one charged separately, which have no credits. Kiln never changes the setting.
+**The billing line** names the plan, or who bills, then AI credits: on or off from `/config`, and unknown when that field is missing. It is left out for a free account and one charged separately, which have no AI credits. Kiln never changes the setting.
 
 ### Not ready
 
@@ -150,25 +157,31 @@ Kiln checks each required skill against the list `agy -p "/skills" --output-form
 
 ## Running a Session
 
-**AC-RUN-01, AC-RUN-02, AC-RUN-04, AC-RUN-05 · AC-RUN-03 (command evidence)**
+**AC-RUN-01, AC-RUN-02, AC-RUN-04, AC-RUN-05 · AC-RUN-03 (command evidence, handing work to another agent)**
 
 1. Start `agy acp` in the activity's worktree, with the run's other worktrees as additional folders.
 2. Open a new conversation, or resume the saved one by ID. Save the conversation ID and process ID before any prompt.
 3. Set the model, the effort and `auto` mode, and confirm all three; a mode that is refused or reads back as another is handled as a refused model is (§Not ready).
 4. Send the activity's prompt, the one the other agents get, with the note below.
+
+   **A conversation began** ([Kiln Run Restart](../kiln-run-restart/kiln-run-restart-prd.md) AC-CASE-01) once a run writes `session/prompt` after confirming its model, effort and mode, as Cursor CLI's begins once its prompt is submitted. A failed `session/new`, `session/resume` or setting, or a refused setting, begins none. The recorded model never stands in for this, as it does for Claude Code.
 5. Read events until the turn that answers the last accepted prompt ends, then close the program's input. *Measured:* the program exits about a second later, and a turn stays open until its background commands and subagents finish. A server Antigravity marks as a daemon is the exception: the turn ends without it, and it keeps running after the program exits until Kiln stops it (below). The existing instruction to stop servers no longer needed goes to these sessions too.
 
-**What the session leaves running.** As for Cursor CLI and Codex, the program and everything it starts carry Kiln's process-owner mark, and Kiln records each process it sees under the program. When an attempt ends, normally, at a pause or after Kiln restarts, Kiln stops every recorded process still running, so a daemon never outlives its attempt, holds no port for the next activity and never holds up a pause's release (§Pause now, step 4). At a pause, the paused page names each stopped command the stream announced (§Pause now, "What cancelling interrupts").
+**What the session leaves running.** As for Cursor CLI and Codex, the program and everything it starts carry Kiln's process-owner mark, and Kiln records each process it sees under the program. When an attempt ends, normally, at a pause or after Kiln restarts, Kiln stops every recorded process still running, so a daemon never outlives its attempt, holds no port for the next activity and never holds up a pause's release (§Pause now, step 4). At a pause, the paused page names the stopped commands as §Pause now, "What cancelling interrupts", defines them.
 
 **The session's result** is the agent's text in the turn that answers the last accepted prompt, from that turn's last action on. Message pieces are joined in order. Only an action (a tool call, its update or a permission request) starts a new run of text; thoughts and usage or session updates don't. If an action arrives after the text, the last run that has text is the result. *Measured:* one turn sent "Waiting for the subagent…" and later, as a separate message, the closing report. So a preflight is read from its first report heading, as for Cursor CLI, and Kiln's reports and plans are read from their last block, as for every agent.
 
-**The note** tells the session that nobody can answer questions, that it should request an action the work needs rather than skip it because it might need approval, that commands which write to Git or use the network must run outside the sandbox from the start, that it runs its delivery and verification commands itself, not in a subagent, and, in a preflight, that it runs every check itself without subagents. *Measured:* Antigravity's sandbox blocks Git writes and network use; the agent retries outside it and its own review allows that, but one command lost 82 seconds first. Told that nobody can approve actions, a session skipped a forced push without requesting it, so there was no refusal to record; with this wording it requested the push.
+**The note** tells the session that nobody can answer questions, that it should request an action the work needs rather than skip it because it might need approval, that commands which write to Git or use the network must run outside the sandbox from the start, that it runs its delivery and verification commands itself, not in a subagent, and, in a preflight, that it runs every check itself without subagents. It also says that the person may send a message through Kiln, which arrives as a new prompt. The session follows it within the work it was given, then finishes that work and ends as its instructions ask. A message grants no permission the session didn't already have: no change outside the workspace and no spending. That clause is modelled on `prompts/cursor-live-instruction.txt`. *Measured:* Antigravity's sandbox blocks Git writes and network use; the agent retries outside it and its own review allows that, but one command lost 82 seconds first. Told that nobody can approve actions, a session skipped a forced push without requesting it, so there was no refusal to record; with this wording it requested the push.
 
 Any other request the program makes of Kiln is answered as unsupported, so a question never holds a session open.
 
 **What people see.** Messages, actions and their results map to the session events Kiln already shows, so the page, terminal, saved output and control API need only the agent's name. The model shows as its display name with its effort. *Measured:* a subagent's own commands don't appear in the stream, except one that needs approval.
 
-**Progress steps.** Antigravity has no skill tool: a session opens a skill with `read_file` of its `SKILL.md` (*measured*). Kiln records the phase's steps from those reads as for Codex: a read counts when its `Path` has the same real path as the skill's file in the `/skills` list (§Not ready), and the first such read in the main session starts a step. A subagent's reads never reach the stream, but its `invoke_subagent` call carries the full prompt in `rawInput.Prompt` (*measured*), so a reviewer sent to a path ending in `deliverable-review/SKILL.md` or `test-hardening/SKILL.md` is the sign of a step run anyway, as on Claude Code ([Optional Implementation Steps, §Seeing a Step Run Anyway](../kiln-optional-implementation-steps/kiln-optional-implementation-steps-technical-design.md)).
+**Handing work to another agent.** Four actions hand work to an agent whose own actions never reach the stream: `invoke_subagent` starts a subagent; `send_message` gives an existing agent more work (`@children` sends to all of them); `run_workflow` runs a script that starts agents of its own; `swarm` starts several agents, each in its own conversation. All four are offered over ACP in 1.5.32 (*measured*). `define_subagent` only defines a type and `manage_subagents` only lists or kills, so neither counts. The program also contains `browser_subagent`, which it didn't offer over ACP; it is on the list too. Kiln keeps this one list for the preflight stop (§Refused Actions, "Deciding the result") and the step sign ("Progress steps", below). That a workflow's or swarm's agents stay out of the stream is inferred from subagents, which were measured not to appear; counting them can only turn a ready preflight into a stop.
+
+**A model response**, for the start line, the sleep check and the refused-again rules, is any of these arriving after the run's first `session/prompt` is sent: an `agent_message_chunk` with text, an `agent_thought_chunk`, a `plan`, or a `tool_call` announcing an action. Each is recorded as the `assistant` event the existing rules read, as Cursor CLI's session does. A `tool_call_update`, a permission request, `user_message_chunk`, usage, session info, mode, config or available-commands updates, and Kiln's own prompts don't count.
+
+**Progress steps.** Antigravity has no skill tool: a session opens a skill with `read_file` of its `SKILL.md` (*measured*). Kiln records the phase's steps from those reads as for Codex: a read counts when its `Path` has the same real path as the skill's file in the `/skills` list the session saved at launch (§Not ready, §Data Models), and the first such read in the main session starts a step. Another agent's reads never reach the stream, but the action that hands it work ("Handing work to another agent", above) can carry its prompt. The sign reads `invoke_subagent`'s `rawInput.Prompt`, which holds the full prompt (*measured*), and `send_message`'s message text where present. A reviewer sent there to a path ending in `deliverable-review/SKILL.md` or `test-hardening/SKILL.md` is the sign of a step run anyway, as on Claude Code ([Optional Implementation Steps, §Seeing a Step Run Anyway](../kiln-optional-implementation-steps/kiln-optional-implementation-steps-technical-design.md)).
 
 Replaces in part: [Optional Implementation Steps, §Seeing a Step Run Anyway](../kiln-optional-implementation-steps/kiln-optional-implementation-steps-technical-design.md) (Antigravity CLI is a third agent with recorded steps and its own sign).
 
@@ -190,10 +203,16 @@ Replaces in part: [Optional Implementation Steps, §Seeing a Step Run Anyway](..
 |---|---|
 | A `completed` action with a non-zero exit code | A command that ran and failed. Kiln records no refusal |
 | A command the sandbox blocked, then the same command run outside it | Also a failed command: nothing refused it for good |
-| A permission request, marked as escalated by Antigravity's review | A refused action: Kiln answers with the refusal and records it |
+| A permission request, raised for an action Antigravity's review escalates | A refused action: Kiln answers with the refusal and records it |
 | An action blocked by a hook or a deny rule, without asking | A refused action: Kiln records it and sends no follow-up |
 
-The first three were *measured*, including a request raised by a subagent, which arrives in the same session. A command that ran and failed ends with status `completed` and a result holding its output and exit code. A hook's deny was *measured* too, from a hook in the workspace's `.agents/hooks.json`: Antigravity announces the action, then ends it at once with status `failed` and a plain-text result, repeated as its content, "tool call denied by pre-tool hook: <the hook's reason>". The command never ran. Kiln records a refusal for any `failed` action whose text contains "denied", taking the text after "pre-tool hook:" as the reason for a hook's deny, and the whole text otherwise, since a saved rule's target, such as a URL, can contain a colon. A saved deny rule couldn't be tried, because the only place for one is the person's own setup. Antigravity words that block "'<action> <target>' is denied by your permission settings (<rule>)", which the same test catches (PERM-002). A refusal record holds the command or action as Antigravity worded it, the reason Antigravity gave when there is one, and the time.
+The first three were *measured*, including a request raised by a subagent, which arrives in the same session. A command that ran and failed ends with status `completed` and a result holding its output and exit code. Only an action that Antigravity's review escalates asks. *Measured:* a forced push to a local bare remote ran with no request, and the same push to an https remote asked.
+
+**A permission request.** `session/request_permission` carries the whole announced action, a `toolCall` with `toolCallId`, `name`, `rawInput`, `kind` and `title`, and the options `allow_once` and `reject_once`. It carries no reason (*measured*). Kiln selects `reject_once` and records the refusal. Antigravity then ends the same call ID with status `failed` and "user denied permission to run command: …" (*measured*). That update belongs to the refusal already recorded and adds no second one.
+
+**A block without asking.** A hook's deny was *measured*, from a hook in the workspace's `.agents/hooks.json`: Antigravity announces the action, then ends it at once with status `failed` and a plain-text result, repeated as its content, "tool call denied by pre-tool hook: <the hook's reason>". The command never ran. Kiln records a refusal for any `failed` action whose text contains "denied", in any case, unless a refusal is already recorded for its call ID. It takes the text after "pre-tool hook:" as the reason for a hook's deny, and the whole text otherwise, since a saved rule's target, such as a URL, can contain a colon. A saved deny rule couldn't be tried, because the only place for one is the person's own setup. Antigravity words that block "'<action> <target>' is denied by your permission settings (<rule>)", which the same test catches (PERM-002). The test also catches a file tool's operating-system error: *measured*, `read_file` and `write_file` on an unreadable file fail with "permission denied". Kiln records that as a refusal. It can only turn a ready preflight into a stop, where Mark complete stays available. The test doesn't look for exact wording, because the deny rule's wording is unmeasured and a missed one would let a preflight through as ready.
+
+**The refusal record** holds the tool name, the action, the reason when there is one, and the time. The action is `rawInput.CommandLine` for `run_command`, which is also its title. For any other tool it is the tool name and the first location's path, because a file tool's title, such as "File locked.txt", doesn't say whether the file was read or written. A request has no reason, so its record has none. Two refusals are the same action when the tool name and the action are identical.
 
 **Carrying on.** When a turn ends after a refused request, Kiln sends one follow-up in the same conversation: nobody is here to approve actions, don't retry or work around the refused one, carry on with the rest, and say at the end what couldn't be done. It ends with the closing instruction Kiln's other prompts in that conversation use: for a requirements stage, "End with the kiln-report requested in your original instructions."; for a preflight, its report as the final message with the fixed first line first; for a plan reading, the kiln-plan block. Work judged by Git gets no such line. *Measured:* the agent then finished the remaining steps and reported the refused one. A subagent's refused request ends the turn the same way and gets the same follow-up. Kiln stops sending follow-ups after 10 in an attempt, or when the same action is refused twice. The turn's end is then the activity's end. A pending Pause now also prevents one. A block by a hook or a deny rule doesn't end the turn: *measured*, the agent did the remaining steps, ended the turn normally and named the blocked action, so Kiln sends no follow-up for it.
 
@@ -201,7 +220,7 @@ The first three were *measured*, including a request raised by a subagent, which
 
 - **Work that Git or GitHub shows** is judged by the existing checks alone. A refusal doesn't fail it.
 - **A preflight** that reports ready with any refusal recorded in its session becomes a new outcome, `refused_actions`. It stops at the preflight's Needs you page. The headline counts the refused actions and the items name them, in place of the report's own. Check Preflight again and Mark complete are unchanged.
-- **A preflight that used a subagent.** Antigravity never announces an action a subagent tried that a hook or deny rule blocked. *Measured:* the stream showed only the `invoke_subagent` call, whose update ended `completed` with no output as the subagent was created; the subagent's report reached the main agent as a system message, not an event. So the note tells a preflight session to run every check itself, without subagents, and a preflight that reports ready after announcing any `invoke_subagent` isn't taken as ready: it stops with the `refused_actions` outcome, and after any refused actions its items end with "Antigravity CLI ran part of this preflight in a subagent, so Kiln can't tell whether any of its actions were refused." With no refused action recorded, the headline is "Antigravity CLI ran part of this preflight in a subagent." The item is one of the stop's items, not a refusal record. Kiln doesn't read Antigravity's own logs to find out, because their format is internal.
+- **A preflight that used a subagent.** Antigravity never announces an action a subagent tried that a hook or deny rule blocked. *Measured:* the stream showed only the `invoke_subagent` call, whose update ended `completed` with no output as the subagent was created; the subagent's report reached the main agent as a system message, not an event. So the note tells a preflight session to run every check itself, without subagents, and a preflight that reports ready isn't taken as ready when any run of its session announced an action that hands work to another agent (§Running a Session, "Handing work to another agent"): it stops with the `refused_actions` outcome, and after any refused actions its items end with "Antigravity CLI ran part of this preflight in a subagent, so Kiln can't tell whether any of its actions were refused." With no refused action recorded, the headline is "Antigravity CLI ran part of this preflight in a subagent." The item is one of the stop's items, not a refusal record. Kiln doesn't read Antigravity's own logs to find out, because their format is internal.
 - **Any other stop** of an attempt that has refusals shows them in a "Refused by Antigravity CLI in this session" block on the Needs you screen, and in the control API's stop details.
 
 Replaces in part: [Build Preflight, §Reading the Result and §The Preflight Stop](../kiln-build-preflight/kiln-build-preflight-technical-design.md) (a ready report with refused actions, or after a subagent, stops, and what that stop shows).
@@ -210,7 +229,7 @@ Replaces in part: [Build Preflight, §Reading the Result and §The Preflight Sto
 
 **AC-LIMIT-02 (the wait after a limit) · AC-LIMIT-04**
 
-A session records its group at launch. Detecting a limit and the wait that follows both count the two limits of that group, so a resumed conversation keeps its limits even when the report no longer lists its model. A model in no group has no counted limit, so a session on it never makes a limit stop.
+A session records its group at launch. While none is recorded, because usage couldn't be read or the report placed no model, the first later reading that places the session's base model in a group records it, and the reading taken when a turn ends does so before Kiln decides why the turn ended. Once recorded, the group is kept. Detecting a limit and the wait that follows both count the two limits of that group, so a resumed conversation keeps its limits even when the report no longer lists its model. A session with no group recorded has no counted limit, so a model no reading ever places never makes a limit stop.
 
 When a turn ends in an error, or ends normally with the activity not done, Kiln takes a fresh usage reading before deciding why. If one of the session's counted limits is at 100%, the stop is a usage-limit stop: it carries that limit's reset, and the later reset when both are used up, and none when either has no reset time. The stop and the waiting screen name the limit by its card name, and a sentence names it as "the 5-hour Gemini usage limit". From there the existing recovery applies, including the person's settings and resuming the same conversation and model.
 
@@ -226,13 +245,13 @@ Replaces in part: [Usage Limit Recovery, §Recognizing a Usage Limit and §The W
 
 ### Send a message
 
-A message is one more prompt on the running session, sent once through the existing journal, with the text exactly as typed. *Measured:* the turn under way ends at once as replaced, its running action finishes, and the agent then follows the message. So:
+A message is one more prompt on the running session, sent once through the existing journal, with the text exactly as typed. *Measured* (two sessions, with and without the note's clause): the turn under way ended `end_turn` 0.2 s after the message was sent, before any output from the message's turn; the agent answered "how far along are you?" in one sentence and finished the original task in the message's turn. The replaced turn's running action finishes first. So:
 
-- The replaced turn's end is not the activity's end. The activity ends with the turn that answers the last accepted prompt.
+- The replaced turn ends `end_turn`, as a finished turn does. Kiln knows it was replaced because it sent a later prompt, not by its stop reason. Its end is not the activity's end. The activity ends with the turn that answers the last accepted prompt.
 - The receipt reads **Sent** when the write completes and **Received** at the first agent output or new action of the message's own turn.
 - If the session ends between the two, the message is **Delivery uncertain** under the existing rules and is never sent again by Kiln.
 
-Limits on size and on one unsettled message at a time are those for Claude Code.
+Limits on size are those for Claude Code. Messages go one at a time, as for Cursor CLI, because a later message replaces the earlier one's turn and could replace it before it shows: until the last message reads Received, Message is unavailable and says "Antigravity CLI is still taking in your last message. Send the next one once it shows as received.", and nothing is sent. A message whose turn is cancelled or replaced before any output is Delivery uncertain.
 
 ### Pause now
 
@@ -256,9 +275,11 @@ If nothing is under way, the cancel goes at once. A long test run the agent is w
 
 Kiln reads them from the action's `name` and `rawInput`. Its `kind` is `other` for all but the read and its title is only "Run manage_task", so neither tells them apart. Any other action counts, including `manage_task` with `kill` or `send_input`.
 
-**What cancelling interrupts.** *Measured:* it ends everything the session has running, including background commands, daemons and a subagent's work. A shell command cancelled as it was announced never ran, but a file edit was still written. The conversation stays intact, and the resumed session sees what was cut off.
+**What cancelling interrupts.** *Measured:* it ends everything the session has running, including background commands, daemons and a subagent's work. The conversation stays intact.
 
-Stopped commands are kept in the live gate, where each command's label already is. In the step that sees the cancelled turn end, Kiln marks each top-level action still unsettled as stopped. At the release, before stopping what the attempt left running, it also marks any action whose claimed process is still alive: a daemon, or a command left running by a turn that ended by itself. A subagent's commands never reach the stream, so they are stopped but not named. The last command leaves out stopped actions. The paused card reads "Kiln stopped after {last command} finished. It also stopped {a}[ and {b}], which [was/were] running in the background. Nothing is running.", and with no last command it opens "Kiln stopped before Antigravity's next command." The control API gives the stopped commands as `pauseNow.stoppedCommands` (§Commands and control API). (CTRL-003)
+Stopped commands are kept in the live gate, where each command's label already is. A `run_command` counts as stopped only when it was announced before Kiln recorded the stop, it claimed a process, and the cancelled turn ended with it unsettled or ended it `failed`. At the release, before stopping what the attempt left running (§Running a Session, "What the session leaves running"), Kiln also marks any action whose claimed process is still alive: a daemon, or a command left running by a turn that ended by itself. Nothing else is named. The action whose announcement triggered the cancel never started its command (*measured*), and an announced command with no process yet never ran. A file edit announced at the cancel may still have been written (*measured*), but the card doesn't name it: the change is in the worktree, and the resumed session sees what was cut off (AC-CTRL-01). A `schedule` timer, a check or a subagent call the cancel ended isn't a command that ran. A subagent's commands never reach the stream, so they are stopped but not named. The last command is the newest of the actions noted at the hold (step 2) that completed and does more than check ("Actions that only check", above); an action the cancel ended is never the last command. The paused card reads "Kiln stopped after {last command} finished. It also stopped {a}[ and {b}], which [was/were] running in the background. Nothing is running.", and with no last command it opens "Kiln stopped before Antigravity's next command." The control API gives the stopped commands as `pauseNow.stoppedCommands` (§Commands and control API). (CTRL-003)
+
+A backgrounded command whose process exits just before its completed update arrives, or a command that claimed a subagent's process (step 2), can be named wrongly; both windows are under a second and only make the card wrong.
 
 Cancel pause works until step 3, by the same gate lock that decides it for Claude Code. A command that never finishes keeps the pause pending only while the agent waits on it, and shows as what it waits for, as now.
 
@@ -274,7 +295,7 @@ The paused page's command is `cd <worktree> && agy --conversation <id> --model <
 
 Resume, with or without a note, and Check again are the existing paths and checks. Whether the saved conversation can still be reopened is decided as in §Running a Session, "Whether the conversation still exists".
 
-**Two controllers.** Before resuming, Kiln looks for the conversation in a terminal: a process holding the lock Antigravity keeps on an open conversation, or a process of the installed program whose arguments name its ID, by any of `--conversation`, `--resume` or `-r`. The running process isn't always named `agy`: Homebrew's runs as `antigravity`. Either one holds the resume with "Exit Antigravity CLI, then press Resume." Antigravity's lock on an open conversation is `~/.gemini/antigravity-cli/presence/<conversation ID>.lock`. A terminal session creates the file as it opens the conversation, even while a first-run screen shows, keeps it open with an exclusive lock, and leaves the empty file behind when it exits (*measured*). Kiln asks `lsof -t <file>` which processes have it open and never opens, locks or removes the file itself: any process returned holds it, and no process or no file means nobody does. Kiln's own `agy acp` sessions take no lock (*measured*), and Antigravity lets a second program resume an open conversation (*measured*), so this check is the only guard. The check takes about a third of a second. A failed check holds the resume too.
+**Two controllers.** Before reopening the conversation, Kiln looks for it in a terminal: a process holding the lock Antigravity keeps on an open conversation, or a process of the installed program whose arguments name its ID, by any of `--conversation`, `--resume` or `-r`. The running process isn't always named `agy`: Homebrew's runs as `antigravity`. Either one refuses the check with "Exit Antigravity CLI, then press Resume." Antigravity's lock on an open conversation is `~/.gemini/antigravity-cli/presence/<conversation ID>.lock`. A terminal session creates the file as it opens the conversation, even while a first-run screen shows, keeps it open with an exclusive lock, and leaves the empty file behind when it exits (*measured*). Kiln asks `lsof -t <file>` which processes have it open and never opens, locks or removes the file itself: any process returned holds it, and no process or no file means nobody does. Kiln's own `agy acp` sessions take no lock (*measured*), and Antigravity lets a second program resume an open conversation (*measured*), so this check is the only guard. The check takes about a third of a second. It runs before every launch that reopens the conversation, as Cursor CLI's does: Resume and Check again from a hold, a carry-on (checking the held conversation), Resume from Needs you, the resume after a limit wait and restart recovery. A refused or failed check stops the activity at Needs you with that sentence. On macOS only; elsewhere Kiln can't see a terminal and doesn't check.
 
 Replaces in part: [Live Session Control, §Terminal Ownership and Hand-back](../kiln-live-session-control/kiln-live-session-control-technical-design.md) (how Kiln sees an Antigravity conversation open in a terminal).
 
@@ -288,8 +309,8 @@ Replaces in part: [Live Session Control, §Terminal Ownership and Hand-back](../
 | `session/new`, `session/resume` | Start, or continue by conversation ID. Returns models, modes, settings and the plan tier. Error -32000 ("authentication required") from either is the not-signed-in failure; any other error from `session/resume` means the conversation can't be reopened |
 | `session/set_config_option` with `model`, `thought_level`, `mode` | Set the choice; the reply carries the values in force |
 | `session/prompt` | The activity's prompt, a person's message, a reply on resume, or the follow-up after a refusal |
-| `session/update` | Messages, actions and action results. A `failed` action whose text contains "denied" is a refused action |
-| `session/request_permission` | A refused action; Kiln selects the `reject_once` option |
+| `session/update` | Messages, actions and action results. A `failed` action whose text contains "denied", in any case, is a refused action, unless its call ID already has one. A `plan` counts as a model response (§Running a Session) and isn't shown; a `user_message_chunk` is ignored |
+| `session/request_permission` | A refused action, carrying the announced action and no reason; Kiln selects the `reject_once` option |
 | `session/cancel` | Pause now, and Kiln stopping a session |
 
 An unknown event is kept in the raw session log and otherwise ignored. A message that isn't valid JSON-RPC, or an unexpected exit, ends the attempt as a failed session.
@@ -317,24 +338,33 @@ pauseNow.stoppedCommands?[]:         { tool, input? }                   oldest f
 ```
 AgentId:            gains "antigravity"
 Saved choice:       { agentId: "antigravity", family, effort }     in Model defaults and for one activity
-SessionRecord:      gains antigravity: { family, base, group: "gemini" | "claude_gpt" | null, conversationId }
+SessionRecord:      gains antigravity: { family, base, group: "gemini" | "claude_gpt" | null, conversationId,
+                                         resumeError?: string, skills: { name, path }[] }
                     its process ID and start time are the existing fields
+                    group is null until a reading places the base model; set once, then kept
+                    resumeError as session.codex.resumeError
+                    skills is the /skills list saved at launch, as Cursor CLI's session saves its skills
 SessionRun:         gains antigravity: { version, confirmed: { model, effort, mode },
-                                         refusals[]: { action, reason?, at }, followUps: number,
-                                         commands[] }
+                                         refusals[]: { tool, action, reason?, at }, followUps: number,
+                                         commands[], processOwner: string,
+                                         ownedProcesses?: { pid, startTime }[] }
                     commands[] in the existing command-evidence shape, as Cursor CLI's runs have
+                    processOwner and ownedProcesses as Cursor CLI's and Codex's runs
                     version is the agy version initialize reported
+                    refusals[] as §Refused Actions, The refusal record; a refused request has no reason
 CompatibilityFeature: gains "antigravity_commands" (shown as "Antigravity CLI command evidence")
 Limit scope:        gains { by: "group", name: "gemini" | "claude_gpt", models[] }
                     models[] holds the group's base models and their families
 Limit kinds:        gains one for each of the four limits
-Account reading:    { kind: "personal" | "api_key" | "cloud_project" | "unidentified",
-                      signIn, email?, plan?, tier?, project?, location?,
-                      credits?: "on" | "off" | "unknown", toolPermission?, limits[], models[], readAt }
+Account reading:    AgentAccount gains, for Antigravity: accountKind: "personal" | "api_key" | "cloud_project" | "unidentified",
+                    authMethod, project?, location?, aiCredits?: "on" | "off" | "unknown"
+                    email, plan, limits[] and the reading time are the existing fields; models are MetadataState.models
+                    tier and toolPermission are used during the check only; a strict toolPermission
+                    and a missing skill go into the existing readiness blockers
 Billing credential: gains { kind: "api_key" } and { kind: "cloud_project", project, location, email }
 Gate stop.by:       gains "cancel"
 Gate operation:     gains stopped?: true, process?: { pid, startTime }
-                    process is the one its announcement claimed
+                    process is the one its announcement claimed; only a command with one can be named as stopped
 ```
 
 **Settings files** go from schema 5 to 6, because an older Kiln can't read a settings file naming an agent it doesn't know. Reading schema 5 writes nothing (§Limits). **PRD records** take the next schema version, and older records load with no refusals. A conversation belongs to its session and refusals to the run they happened in, so a preflight is judged on the refusals of every run in its session. An older Kiln refuses either newer file with its existing message to update.
@@ -380,7 +410,7 @@ Gate operation:     gains stopped?: true, process?: { pid, startTime }
 | AC-BILL-01 to AC-BILL-03 | §How the account pays |
 | AC-RUN-01, AC-RUN-02, AC-RUN-04 | §Running a Session; §Design Decisions |
 | AC-RUN-05 | §Running a Session, What people see and Progress steps |
-| AC-RUN-03 | §Refused Actions; §Running a Session, Command evidence |
+| AC-RUN-03 | §Refused Actions; §Running a Session, Command evidence and Handing work to another agent |
 | AC-CTRL-01, AC-CTRL-02 | §Send a message; §Pause now; §Take over and hand back; §Running a Session, What the session leaves running |
 | AC-CTRL-03 | §Take over and hand back, Two controllers |
 | AC-PROOF-01 to AC-PROOF-03 | §Delivery, Proof; §Integration Points |
