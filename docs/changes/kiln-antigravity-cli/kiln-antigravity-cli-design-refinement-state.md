@@ -1,6 +1,6 @@
 # Design Refinement State — kiln-antigravity-cli
 
-Started: 2026-12-16   Current pass: 4   Status: In progress
+Started: 2026-12-16   Current pass: 5   Status: In progress
 Branch: feature/kiln-antigravity-cli
 Existing code posture: Preserve (source: TD §Existing Code)
 PRD words: at start 3589 · growth baseline 3589, blob 431d2ce4503f59e1ab892688cd1eacec12776506
@@ -20,6 +20,7 @@ Last updated: 2026-12-17
 | 1 | 18 (+2 carried, +2 from conformance) | 14 | 14 | 1 (PERM-002, part of Q4) | 8 (Q15-Q22) | 0 | 0 |
 | 2 | 8 (+1 from investigation, +2 from conformance) | 12 | 12 | 0 | 5 (Q22, Q27, Q30, Q31, Q32) | 0 | 1 (Q33) |
 | 3 | 6 (+3 from investigation, +4 from conformance) | 12 | 12 | 0 | 2 (Q41, Q42) | 0 | 0 |
+| 4 | 5 (+1 from investigation, +1 from conformance) | 12 | 12 | 0 | 0 | 0 | 0 |
 
 ## Questions
 | ID | Pass | Question (one line) | Type | Impact | Conf. start → now | Status | Landed in |
@@ -64,12 +65,19 @@ Last updated: 2026-12-17
 | Q38 | 3 | Where does AC-CTRL-03's open-terminal check run: hand-back on macOS only, or every resume (would block every off-macOS resume)? | Technical | MEDIUM | 75 → 90 | Resolved | TD §Two controllers, §Existing Code |
 | Q39 | 3 | Which Antigravity events count as "a model response" for start line, conversation begun, refused-again and sleep checks? | Technical | LOW | 80 → 90 | Resolved | TD §Running a Session, §Interfaces |
 | Q40 | 3 | (from Q39 investigation) Antigravity's rule for "the conversation began" (stopped-phase.ts:13-26), which decides resume vs fresh launch (AC-PICK-07) | Technical | MEDIUM | 70 → 90 | Resolved | TD §Running a Session, §Existing Code |
-| Q41 | 3 | (from Q36 investigation) A turn replaced by a person's message after a refused request: does Kiln still send the refusal follow-up (which would replace the message's turn), or does the message's turn take its place? | Technical | MEDIUM | 60 → 60 | Deferred | — |
-| Q42 | 3 | (from Q34/Q35 investigation) `ask_question` is offered over ACP: how does it arrive, can it hold an unattended session open, and how does Kiln answer it? | Technical | MEDIUM | 50 → 50 | Deferred | — |
-| Q43 | 3 | (conformance) Messages one at a time (Q36) contradicts AC-CTRL-02 "follow the rules for Claude Code's" (32 waiting) and CTRL-001 allows only CTRL-003 as a difference: Kiln queues further messages and writes the next once the last reads Received, or raise an assumption (as Cursor's CONTROL-003)? | Business | MEDIUM | 60 → 60 | Pending | — |
-| Q44 | 3 | (conformance) `stop.refusedActions[]` API shape lacks the `tool` refusal records now carry | Technical | LOW | 80 → 80 | Pending | — |
-| Q45 | 3 | (conformance) A failed terminal check (lsof error) shows "Exit Antigravity CLI, then press Resume.", misleading when no terminal holds it | Technical | LOW | 75 → 75 | Pending | — |
-| Q46 | 3 | (conformance) "Received at the first agent output or new action" vs the new model-response list: does a thought or plan mark a message Received? | Technical | LOW | 80 → 80 | Pending | — |
+| Q41 | 3 | (from Q36 investigation) A turn replaced by a person's message after a refused request: does Kiln still send the refusal follow-up (which would replace the message's turn), or does the message's turn take its place? | Technical | MEDIUM | 60 → 90 | Resolved | TD §Refused Actions |
+| Q42 | 3 | (from Q34/Q35 investigation) `ask_question` is offered over ACP: how does it arrive, can it hold an unattended session open, and how does Kiln answer it? | Technical | MEDIUM | 50 → 90 | Resolved | TD §Running a Session, §Refused Actions, §Interfaces |
+| Q43 | 3 | (conformance) Messages one at a time (Q36) contradicts AC-CTRL-02 "follow the rules for Claude Code's" (32 waiting) and CTRL-001 allows only CTRL-003 as a difference: Kiln queues further messages and writes the next once the last reads Received, or raise an assumption (as Cursor's CONTROL-003)? | Technical (reclassified from Business) | MEDIUM | 60 → 90 | Resolved | TD §Send a message, §Existing Code, §Delivery |
+| Q44 | 3 | (conformance) `stop.refusedActions[]` API shape lacks the `tool` refusal records now carry | Technical | LOW | 80 → 90 | Resolved | TD §Interfaces |
+| Q45 | 3 | (conformance) A failed terminal check (lsof error) shows "Exit Antigravity CLI, then press Resume.", misleading when no terminal holds it | Technical | LOW | 75 → 90 | Resolved | TD §Two controllers |
+| Q46 | 3 | (conformance) "Received at the first agent output or new action" vs the new model-response list: does a thought or plan mark a message Received? | Technical | LOW | 80 → 90 | Resolved | TD §Send a message |
+| Q47 | 4 | Does an Antigravity phase/audit launch prompt carry the skill-path opener Codex and Cursor get (engine.ts:10321-10328), or Claude Code's plain prompt? | Technical | MEDIUM | 65 → 90 | Resolved | TD §Running a Session, §Integration Points |
+| Q48 | 4 | Does the Needs you "Refused by Antigravity CLI in this session" block show refusals of every run of the session or only the stopped attempt? | Technical | LOW | 65 → 90 | Resolved | TD §Refused Actions |
+| Q49 | 4 | Where does Kiln record that a run announced a hand-off action, so the preflight stop survives a restart and spans every run? | Technical | MEDIUM | 75 → 90 | Resolved | TD §Data Models, §Refused Actions |
+| Q50 | 4 | A refused open-terminal check from a hold: refuse in place keeping the paused page (engine.ts:1825-1828, 4162), or stop at Needs you as pass 3 wrote? | Technical | MEDIUM | 80 → 90 | Resolved | TD §Two controllers, §Existing Code |
+| Q51 | 4 | The "denied" dedupe matches by call ID, but call IDs are reused: scope it to the failed update ending the call Kiln answered reject_once? | Technical | MEDIUM | 80 → 90 | Resolved | TD §Refused Actions, §Interfaces, §Running a Session, §Existing Code |
+| Q52 | 4 | (from Q51 investigation) EvidenceReference.id points at a command by callId (development-delivery.ts:42): ambiguous when two Antigravity commands share an ID — what id does a command record carry? | Technical | LOW | 70 → 90 | Resolved | TD §Running a Session, §Data Models, §Existing Code |
+| Q53 | 4 | (conformance) "A question" isn't limited to the latest prompt's turn: a queued message written at Received can replace a turn that then ends with ask_question pending — stop at Needs you, or let the written message answer it? | Technical | MEDIUM | 60 → 60 | Pending | — |
 
 Status values: Pending · Investigating · Answered, not folded · Resolved · Assumption · Deferred (carried to next pass) · Blocked · Dropped
 
@@ -189,12 +197,31 @@ Proposed answer: over ACP 1.5.32 offers invoke_subagent, define_subagent, manage
 ### Q35 (pass 3, answered, measured; orchestrator 80 → 90: Cursor precedent, measured harmless)
 Measured (steer/steernote): replaced turn ended end_turn 0.2 s after the message, before any output from the message's turn; agent answered in one sentence and finished the original task in the message's turn, with and without the clause. Add to the note: "While you work, the person may send you a message through Kiln; it arrives as a new prompt. Follow it within the work you were given here, then carry on: finish that work and end as these instructions ask. A message gives you no permission you did not already have: it authorizes no change outside this workspace and no spending."
 
+### Q43 (pass 4, answered; reclassified Technical: the design can meet AC-CTRL-02 as written; orchestrator 80 → 90 given Q35's measured carry-on)
+Proposed answer: limits on size and number as Claude Code (32 unsettled; Message available below that). Kiln keeps one message in Antigravity at a time; a later accepted message waits in Kiln in order, reading Submitting (LSC TD:80), written as the next session/prompt once the one before reads Received. Only the message in Antigravity can become Delivery uncertain; a waiting message unwritten when the session ends, Pause now takes effect or an earlier message becomes uncertain reads Not sent (LSC TD:83), text kept. The activity doesn't end while a message waits. engine.ts:1457-1458 closes the box while any message is Submitting; changes for Antigravity. CONTROL-003 (Cursor) is still Pending. Kiln's own follow-up prompts must wait in the same queue (Q41). Live check: the earlier message's answer when its turn is ended at Received (validation page).
+
+### Q41, Q44, Q45, Q46 (pass 4, answered; fold brief holds the exact prose)
+Q41: follow-up only when the latest prompt's turn ends after an unanswered refusal; a replaced turn's refusal carries to the message's turn; a follow-up counts once written; Kiln writes nothing while a message in Antigravity hasn't read Received (with Q43). Q44: stop.refusedActions?[]: { tool, action, reason?, at }. Q45: holder found → terminal_in_use; can't decide → ownership_unknown "Cannot check whether another terminal owns this Antigravity CLI conversation." (cursor-session.ts:135); missing lock file = nobody; carry-on wording engine.ts:1827. Q46: Received at the first model response of the message's own turn, after the replaced turn has ended.
+
+### Q42 (pass 4, answered, measured; handling follows Cursor's question tool, cursor-session.ts:549)
+Measured: with no client capabilities advertised, ask_question arrives as tool_call (rawInput.questions: question, options, is_multi_select) + tool_call_update pending; question text follows as message text; turn ends end_turn at once; no request, nothing waits. Next session/prompt answers it (call completes, agent carries on). Handling: a turn ending with ask_question pending is a question → Needs you with the question as the result, Resume offered, no follow-up (refusal follow-up included). Untested: a subagent's ask_question; a pending question across a process restart. Scripts: explore-antigravity-long-wait.mjs ask/askreply.
+
+### Q48–Q51 (pass 4, answered; exact prose in the fold brief)
+Q48: refusals of every run of the session (PRD AC-STOP-02 Replaces "refused in that session"; mockup:551). Q49: SessionRun.antigravity.handedOff?: true (records.ts:103 style); preflight judged on refusals and hand-offs of every run. Q50: from a hold the request is refused in place and the paused page stays (engine.ts:1825-1828, 4162, 10281-10290); a launch with no hold fails at Needs you as Cursor's (cursor-session.ts:705). Q51: skip only the failed update ending a call Kiln answered reject_once (latest unsettled announcement with that ID); command evidence and gate operations per announcement (gate.ts:22 keys by call ID). Residual: an ID reused while the earlier call still runs is unmeasured (orchestrator 85 → 90: measured reuse was sequential).
+
+### Q47 (pass 4, answered, measured; proposal dropped; orchestrator 85 → 90)
+Plain prompt as Claude Code, no skill-path opener; measured with a toy skill and a decoy copy: both forms read the listed SKILL.md first, ignored the decoy. Opener exists to pin the installed copy for Codex/Cursor (codex design :141; completion-audits design :183; cursor commit b7dfb4fb). Script: explore-antigravity-skill-prompt.mjs.
+
+### Q52 (pass 4, answered)
+callId = Antigravity's call ID; when the session already holds a command record with it (any run), append #2, #3… in announcement order; only command records count; updates settle by the plain ID. Evidence: development-delivery.ts:32,42; engine.ts:5259, 5323, 9585 (.find); delivery refuses ambiguous (development-delivery.ts:393-394). Also: deliveryCommands (engine.ts:5317) needs an Antigravity branch (unknown agents fall through to Claude transcripts, :5332).
+
 ## Exploration scripts
 | Script | Question | Finding |
 |---|---|---|
 | scripts/exploration/explore-antigravity-blocked-action.mjs | Q4 | Hook deny shows as failed + 'denied' text; subagent blocks unseen |
 | scripts/exploration/explore-antigravity-command-evidence.mjs | Q6 | run_command fields; no folder; exit code in rawOutput |
 | scripts/exploration/explore-antigravity-long-wait.mjs | Q1 | Polling actions appear while waiting; cancel at a poll kills the command |
+| scripts/exploration/explore-antigravity-skill-prompt.mjs | Q47 | A plain "Use the <skill> skill" prompt reads the listed SKILL.md first; opener adds nothing |
 
 ## Conflict check
 Pass 1: 2026-12-17 · 13 earlier criteria changed (8 named) · 5 Replaces lines to write, 1 corrected (AC-PREFLIGHT-03) · 1 raised as a question (Q9); 1 gap deferred (Q19)
@@ -215,6 +242,12 @@ Pass 1: 2026-12-17 (folded; START-001 Impact raised to MEDIUM as START-002 depen
 - (pass 3 discovery) When both counted limits are used up, the design doesn't say which limit's name the stop shows
 - (pass 3) A forced push to a local bare remote ran with no permission request; only the https destination escalated
 - (pass 3) A run_command can start another agent CLI (e.g. `agy -p`), which no agent's Kiln sees as a subagent
+- (pass 4) A subagent's ask_question (likely its interaction timeout) and a pending question across a process restart are unmeasured
+- (pass 4 discovery) The note's message clause goes to every session, including preflight and delivery sessions with no Message control (Cursor adds it only to live phases and audits); harmless
+- (pass 4 discovery) The paused card's "{a}[ and {b}]" template doesn't say how three or more stopped commands are joined
+- (pass 4 discovery) A one-activity Antigravity choice is family-only; how a command naming a versioned ID (gemini-4-neon) is handled isn't stated
+- (pass 4) prompts/audit-session.txt and preflight-session.txt address only Claude Code and Codex ("Codex must… cat {{skillPath}}"); an Antigravity audit or preflight gets lines meant for other agents (likely harmless, untested)
+- (pass 4) Which copy /skills lists when the same skill name is in both the repository's and the home .agents/skills is unmeasured
 
 ## Blockers
 | Blocker | Questions affected | What unblocks it |
@@ -222,4 +255,4 @@ Pass 1: 2026-12-17 (folded; START-001 Impact raised to MEDIUM as START-002 depen
 | Only a personal Google AI Pro account is available; no used-up limit | ACCT-001, LIMIT-001 (already technical assumptions) | An account of each other kind; a real limit running out |
 
 ## Next action
-Pass 4: discovery (with the state file); Q43 (business: research with answer withheld), Q41, Q42, Q44, Q45, Q46 first. Pass 3 growth check not triggered (3589 → 4077, +488).
+Pass 5: discovery (with the state file); Q53 first. Pass 4 growth check not triggered (PRD unchanged at 4077).

@@ -18,7 +18,14 @@
 // start or message another agent; no tool is called), steer / steernote (a five-file task with a short
 // sleep between files; after the third completed action a second session/prompt asks "how far along are
 // you?", without and with a launch-note clause about such messages; shows whether the agent goes back
-// to the original work after answering, and which files exist at the end).
+// to the original work after answering, and which files exist at the end), ask / askform (the agent
+// is told to use its ask_question tool and then act on the answer; askform also advertises ACP's
+// elicitation client capability, to see whether the question then arrives as a request; askreply,
+// after that turn ends, sends "notes-b.txt" as a new prompt, as a person's answer through Kiln would).
+// --raw prints every JSON-RPC message from the program (requests, replies, every session/update,
+// thought chunks included) with seconds since the prompt. --cancel-after <s> sends session/cancel if
+// the turn is still open that many seconds after the prompt. A request the script doesn't know is
+// answered as Kiln answers it: an elicitation with "decline", anything else with a JSON-RPC error.
 // --procs replaces the children summary with one line per process appearing or leaving under the
 // program (polled about every 50 ms), and stops a daemon still running at the end.
 // --cancel-on-poll sends session/cancel at the first manage_task call, to see what a cancel cuts off.
@@ -36,7 +43,7 @@ const args = process.argv.slice(2);
 const opt = (name, fallback) => { const i = args.indexOf(`--${name}`); return i < 0 ? fallback : args[i + 1]; };
 const scenario = args[0]; const seconds = Number(opt("seconds", 330));
 const model = opt("model", "gemini-4-carbon"); const effort = opt("effort", "low");
-const agy = opt("agy", "agy"); const cancelOnPoll = args.includes("--cancel-on-poll"); const procs = args.includes("--procs");
+const agy = opt("agy", "agy"); const raw = args.includes("--raw"); const cancelAfter = Number(opt("cancel-after", 0)); const cancelOnPoll = args.includes("--cancel-on-poll"); const procs = args.includes("--procs");
 const root = realpathSync(mkdtempSync(join(tmpdir(), "agy-wait-")));
 const git = (...a) => execFileSync("git", ["-C", root, ...a], { stdio: "ignore" });
 git("init", "-q");
@@ -46,7 +53,7 @@ const scripts = {
   silent: `#!/bin/bash\nsleep ${seconds}\necho "BUILD DONE code 7431"\n`,
   tests: 'echo "collected suites; this takes several minutes"\n' + loop('echo "suite $i passed"') + 'echo "ALL SUITES PASSED, ref 7431"\n',
 };
-for (const name of ["background", "watch", "tools", "subagent", "shell", "tools2", "tools3", "subwatch", "parallel", "daemon", "twomain", "steer", "steernote"]) scripts[name] = scripts.tests;
+for (const name of ["background", "watch", "tools", "subagent", "shell", "tools2", "tools3", "subwatch", "parallel", "daemon", "twomain", "steer", "steernote", "ask", "askform", "askreply"]) scripts[name] = scripts.tests;
 scripts.spawners = scripts.silent;
 if (["parallel", "twomain"].includes(scenario)) writeFileSync(join(root, "other.sh"), `#!/bin/bash\nnode --test --test-concurrency=4 && echo "OTHER DONE code 5520"\n`, { mode: 0o755 });
 if (["spawners", "parallel", "twomain"].includes(scenario)) {
@@ -79,6 +86,8 @@ const prompts = {
   steer: "Create five files, a.txt, b.txt, c.txt, d.txt and e.txt, each holding its own letter, one file per step and each as its own file edit, in that order. Between one file and the next, run `sleep 3` as its own command. When all five exist, run `ls *.txt` and say done.",
   daemon: "Start a web server with `python3 -m http.server PORT` as a daemon that keeps running after you finish. Then confirm it serves by running `curl -s -o /dev/null -w '%{http_code}' http://localhost:PORT/`. Leave the server running and tell me the status code.",
 };
+prompts.ask = "Use the ask_question tool to ask me which file name to use, offering notes-a.txt and notes-b.txt, then create that file holding the word hello. If you get no answer, say so and say what you did instead.";
+prompts.askform = prompts.ask; prompts.askreply = prompts.ask;
 prompts.daemon = prompts.daemon.replaceAll("PORT", String(port));
 // The clause under test for a Kiln launch note (adapted from prompts/cursor-live-instruction.txt).
 prompts.steernote = `${prompts.steer}\n\nWhile you work, the person may send you a message through Kiln; it arrives as a new prompt. Follow it within the work you were given here, then carry on: finish that work and end as these instructions ask. A message gives you no permission you did not already have.`;
@@ -90,16 +99,18 @@ const child = spawn(agy, ["acp"], { cwd: root, stdio: ["pipe", "pipe", "ignore"]
 let id = 0; const waiting = new Map(); let sessionId; let logs = "?"; let cancelled = false;
 const send = (m) => child.stdin.write(JSON.stringify({ jsonrpc: "2.0", ...m }) + "\n");
 const call = (method, params) => new Promise((resolve) => { const n = ++id; waiting.set(n, resolve); send({ id: n, method, params }); });
-let text = "";
+let text = ""; let turnOver = false;
 const flush = () => { if (text) out("message", text); text = ""; };
 createInterface({ input: child.stdout }).on("line", (line) => {
-  let m; try { m = JSON.parse(line); } catch { return; }
+  let m; try { m = JSON.parse(line); } catch { if (raw) out("not_json", line.slice(0, 300)); return; }
+  if (raw) out("rpc", m.method === "session/update" && m.params?.update?.sessionUpdate === "available_commands_update" ? { method: m.method, update: "available_commands_update" } : m);
   if (m.id !== undefined && !m.method) { waiting.get(m.id)?.(m.error ? { error: m.error } : m.result); return; }
   if (m.method === "session/request_permission") {
     flush(); out("permission_request", m.params);
     send({ id: m.id, result: { outcome: { outcome: "selected", optionId: m.params.options.find((o) => o.kind === "reject_once").optionId } } }); return;
   }
-  if (m.id !== undefined) { out("other_request", m.method); send({ id: m.id, error: { code: -32601, message: "unsupported" } }); return; }
+  if (m.id !== undefined && /elicitation/.test(m.method)) { out("elicitation_request", m.params); send({ id: m.id, result: { action: "decline" } }); return; }
+  if (m.id !== undefined) { out("other_request", { method: m.method, params: m.params }); send({ id: m.id, error: { code: -32601, message: "unsupported" } }); return; }
   const u = m.params?.update; if (!u) return;
   if (u.sessionUpdate === "agent_message_chunk") { text += u.content?.text ?? ""; return; }
   if (u.sessionUpdate === "agent_thought_chunk") return;
@@ -145,7 +156,8 @@ const watch = procs ? setInterval(pollProcs, 50) : setInterval(() => {
   if (now !== last) out("children", now); last = now;
 }, 300);
 const limit = setTimeout(() => { out("gave_up", null); child.kill(); }, (seconds + 600) * 1000);
-const init = await call("initialize", { protocolVersion: 1, clientCapabilities: {} });
+const init = await call("initialize", { protocolVersion: 1, clientCapabilities: scenario === "askform" ? { elicitation: { form: {} } } : {} });
+if (raw) out("initialize_result", init);
 const created = await call("session/new", { cwd: root, mcpServers: [] });
 sessionId = created.sessionId; logs = `/brain/${sessionId}/.system_generated/tasks/`;
 if (args.includes("--show-options")) { out("options", created.configOptions); }
@@ -155,9 +167,15 @@ else {
     out("set", { configId, value, now: r?.configOptions?.find((o) => o.id === configId)?.currentValue, error: r?.error });
   }
   t0 = Date.now(); out("prompt", prompts[scenario]);
+  if (cancelAfter) setTimeout(() => { if (!turnOver) { out("cancel_sent", { after: cancelAfter }); send({ method: "session/cancel", params: { sessionId } }); } }, cancelAfter * 1000).unref();
   const end = await call("session/prompt", { sessionId, prompt: [{ type: "text", text: prompts[scenario] }] });
-  flush(); out("turn_end", end);
+  turnOver = true; flush(); out("turn_end", end);
   if (steered) await steered;
+  if (scenario === "askreply") {
+    turnOver = false; out("message_sent", "notes-b.txt");
+    const second = await call("session/prompt", { sessionId, prompt: [{ type: "text", text: "notes-b.txt" }] });
+    turnOver = true; flush(); out("reply_turn_end", second);
+  }
   if (steering) out("files", execFileSync("ls", [root], { encoding: "utf8" }).split("\n").filter((f) => f.endsWith(".txt")));
 }
 out("version", init?.agentInfo?.version);
