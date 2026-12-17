@@ -39,9 +39,9 @@ section to the new version.
   finished.
 - Kiln no longer freezes for up to five seconds while other Kiln runs read their model settings,
   and uses much less CPU while a live session runs.
-
-### Fixed
-
+- A run stopped only because Kiln couldn't check the Claude Code account now checks again by
+  itself and carries on, instead of waiting for you. The page says so in plain words, with what to
+  try if the check keeps failing.
 - The Accounts card shows usage percentages and workspace credits as whole numbers, not with a
   long run of decimal places.
 

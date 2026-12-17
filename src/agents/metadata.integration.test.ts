@@ -132,6 +132,27 @@ describe("Claude Code enabled-skill readiness", () => {
     }
   });
 
+  // Kiln rechecks a held launch by itself only when a read didn't complete (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-05).
+  it("tells a sign-in or skills read that didn't complete from something the person must fix", async () => {
+    const { env, commandsFile } = setup(pluginSkills);
+    const account = join(sandbox.root, "account.json");
+    const read = () => info!.refreshClaudeForLaunch(sandbox.root, env, AbortSignal.timeout(10000));
+    expect(await read()).not.toHaveProperty("readingFailed");
+    env.KILN_STANDIN_ACCOUNT = account;
+    expect(await read()).toMatchObject({ error: expect.any(String), readingFailed: true });
+    writeFileSync(account, JSON.stringify({ loggedIn: false }));
+    const signedOut = await read();
+    expect(signedOut.error).toBeTruthy(); expect(signedOut).not.toHaveProperty("readingFailed");
+    delete env.KILN_STANDIN_ACCOUNT;
+    writeFileSync(commandsFile, "invalid JSON");
+    expect(await read()).toMatchObject({ error: expect.stringContaining("Could not inspect enabled"), readingFailed: true });
+    env.KILN_STANDIN_VERSION = "2.1.310 (Claude Code)";
+    expect(await read()).not.toHaveProperty("readingFailed");
+    delete env.KILN_STANDIN_VERSION;
+    writeFileSync(commandsFile, JSON.stringify(pluginSkills.slice(1)));
+    expect(await read()).not.toHaveProperty("readingFailed");
+  });
+
   it("does not accept an unrelated plugin's matching skill names", async () => {
     setup(METHOD_SKILLS.map(name => `other-plugin:${name}`));
     await info!.refresh();

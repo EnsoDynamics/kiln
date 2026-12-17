@@ -667,6 +667,8 @@ export interface Snapshot {
     /** `cd <worktree>` then `claude`: how a fresh session starts when there is nothing to resume (UI-007). */
     freshSessionCommand: string;
     terminalSpendingReason?: string;
+    /** A held launch whose Claude Code account Kiln couldn't check (`failed`, rechecked by itself) or couldn't recognize as one it can use (AC-ROUTE-05). */
+    accountCheckFailed?: true;
     outputLineCount?: number;
     sessionEndedAt?: string;
     steps?: StepView[];
@@ -1357,6 +1359,7 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
     ...optional("checkRun", checkRun),
     ...((phaseRecovery ? retainedStop?.rowsAreCompletionChecks : stop.rowsAreCompletionChecks) ? { rowsAreCompletionChecks: true as const } : {}),
     ...(engine.recheckRunsCompletion(phaseKey) ? { recheckRunsAll: true as const } : {}),
+    ...(engine.accountCheckFailed(phaseKey) ? { accountCheckFailed: true as const } : {}),
     markComplete: engine.markCompleteOffer(),
     ...(phaseRecovery ? { phaseRecovery, ...optional("checkedAt", retainedStop?.checkedAt) } : { checkedAt: stop.checkedAt }),
     ...(engine.checking ? { checking: true as const } : {}),

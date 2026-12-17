@@ -4,7 +4,7 @@ import { closeCursorGate, cursorInputEvidence, cursorSettlement, disarmCursorPlu
 import { stopCodexOwnedProcesses } from "../session/codex-owned-processes.js";
 import { codexSessionPrompt, cursorLivePrompt, cursorPromptText, cursorUnattendedPrompt, requiredBackgroundWorkPrompt, requirementsPrompt } from "../session/prompts.js";
 import { ACCOUNT_REFRESH_MS } from "../account/claude-info.js";
-import { CLAUDE_MODEL_KEYS, readingFailed } from "../billing/contract.js";
+import { ACCOUNT_READ_FAILED, CLAUDE_MODEL_KEYS, readingFailed } from "../billing/contract.js";
 import { controlModelChoice, cursorChoice, cursorKey, parseCursorSpec } from "../models/cursor-choice.js";
 import { runStartChecks, startChecksPassed, type StartCheckReport } from "../start-checks.js";
 import { resolvePrdPath } from "../prd-location.js";
@@ -361,6 +361,8 @@ export interface EngineOptions {
   sleepReader?: SleepReader;
   /** How often the suspend record is read while Kiln runs: every 10 seconds. */
   sleepCheckMs?: number;
+  /** The first wait before Kiln rechecks a launch held by a failed account reading; each later one doubles. */
+  heldReadingMs?: number;
   /** Holds the computer awake while a session's process runs and keep-awake is on (AC-KEEP-06). */
   keepAwake?: KeepAwakeHolder;
   /** How long a stop waits for the session to exit after its interrupt: 30 seconds. */
@@ -450,6 +452,11 @@ export const EXIT_HOLD_SELF_REASON = "Kiln is exiting this run after the current
 export const EXIT_STARTED_BY_HOME_REASON = "The home screen started this run. Exit Kiln there: it stops the home screen and every run it started.";
 const KILL_GRACE_MS = 5_000;
 const SLEEP_CHECK_MS = 10_000;
+/** The first and the longest wait between rechecks of a launch held by a failed account reading. */
+const HELD_READING_MS = 60_000;
+const HELD_READING_MAX_MS = 15 * 60_000;
+/** The wait before the next recheck, after `tries` of them: one minute, doubling, 15 minutes at most. */
+export const heldReadingWait = (tries: number, first = HELD_READING_MS): number => Math.min(first * 2 ** tries, HELD_READING_MAX_MS);
 const WINDOWS_EXIT_GRACE_MS = 1_000;
 /** How long a resume waits for its account reading (usage-limit recovery "Resume"). */
 const RESUME_READING_MS = 30_000;
@@ -754,6 +761,7 @@ export class Engine {
         this.abort.signal.throwIfAborted();
         const auth = await this.readers.claude_code.refreshClaudeForLaunch(cwd, read.projected, this.abort.signal, began);
         const result = classify({ cwd, env, read, auth, at: this.now().toISOString() });
+        if (auth.readingFailed && result.summary.route !== "metered" && !readingFailed(result.summary.diagnostics)) result.summary.diagnostics.push(ACCOUNT_READ_FAILED);
         // A settings reading that failed found nothing, so it doesn't stop a saved conversation; detected metered evidence still does (AC-SPEND-04).
         result.canContinueSubscription = (!auth.error || auth.accountReadFailed === true) && (read.inventory.complete || readingFailed(read.inventory.diagnostics))
           && (!auth.authMethod || auth.authMethod === "claude.ai") && result.summary.route !== "metered";
@@ -2111,6 +2119,45 @@ export class Engine {
     await Promise.all([...targets.values()].map(target => this.billing.refresh(this.billingCwd, this.sessionEnv(), [], true, target)));
     const { choice, problem } = this.previewRoute(key);
     return { target: this.billingTarget(choice.agentId, choice.launchSpec ?? choice.model), ...(problem ? { problem } : {}) };
+  }
+  private heldReadingTimer: NodeJS.Timeout | undefined;
+  private heldReadingTries = 0;
+  /**
+   * Whether a launch is held only because a reading of the Claude Code account didn't complete, with
+   * no metered evidence, which Kiln reads again by itself (AC-ROUTE-05).
+   */
+  accountCheckFailed(phaseKey: string): boolean {
+    const hold = this.record.billing?.hold;
+    if (hold?.phaseKey !== phaseKey || hold.action !== "launch" || hold.observed.agentId !== "claude_code" || hold.observed.route === "metered" || hold.observed.spending?.permitted) return false;
+    return readingFailed(hold.observed.diagnostics);
+  }
+  /**
+   * While a launch is held only by a failed account reading, presses Check again by itself, after
+   * one minute and then at doubling waits up to 15 minutes, so a busy machine never leaves a run
+   * stopped until the person returns. A detected metered route is never rechecked this way.
+   */
+  private watchHeldReading(): void {
+    const hold = this.record.billing?.hold;
+    if (!hold || !this.accountCheckFailed(hold.phaseKey)) { clearTimeout(this.heldReadingTimer); this.heldReadingTimer = undefined; this.heldReadingTries = 0; return; }
+    if (this.heldReadingTimer || this.closed || this.stopping) return;
+    this.heldReadingTimer = setTimeout(() => { this.heldReadingTimer = undefined; void this.recheckHeldReading(); }, heldReadingWait(this.heldReadingTries, this.options.heldReadingMs));
+    this.heldReadingTimer.unref();
+  }
+  private async recheckHeldReading(): Promise<void> {
+    if (this.closed || this.stopping) return;
+    // An exit, a session held in the person's terminal or a command in progress comes first; the next recheck follows it.
+    if (!this.exitHold && !this.record.liveControl && !this.commands.busy) {
+      this.heldReadingTries += 1;
+      const before = structuredClone(this.record.billing?.hold);
+      try {
+        await this.checkAgain();
+        // Nothing new was found, so a Mark complete offered on the earlier rows still stands.
+        const after = this.record.billing?.hold;
+        if (before?.run && after?.run && after.phaseKey === before.phaseKey && JSON.stringify(after.checks) === JSON.stringify(before.checks)) { after.run.id = before.run.id; this.save(); this.changed(); }
+      }
+      catch (error) { if (!(error instanceof CompletionCheckUnavailable)) this.emit({ kind: "message", text: `Kiln couldn't check the account again: ${(error as Error).message}` }); }
+    }
+    this.watchHeldReading();
   }
   private async recheckHeldSpending(hold: NonNullable<NonNullable<PrdRecord["billing"]>["hold"]>): Promise<boolean> {
     const session = hold.sessionId ? this.sessionRecord(hold.phaseKey, hold.sessionId) : undefined;
@@ -5623,6 +5670,7 @@ export class Engine {
     if (this.accountSchedule) clearInterval(this.accountSchedule);
     if (this.sleepTimer) clearInterval(this.sleepTimer);
     this.sleepTimer = undefined;
+    clearTimeout(this.heldReadingTimer);
     this.unwatchWait();
     this.updateKeepAwake();
   }
@@ -7477,6 +7525,7 @@ export class Engine {
     // A git or gh call Kiln's stop ended fails the drive it was part of; the stop ignores its result (AC-KEEP-02).
     this.driving = this.drive().catch((error: unknown) => { if (!refusedWhileFrozen(error) && !(this.stopping && this.abort.signal.aborted)) throw error; }).finally(() => {
       this.driving = undefined;
+      this.watchHeldReading();
       this.changed();
     });
   }

@@ -317,7 +317,7 @@ export class AgentInfo {
   }
   /** Required Claude launch readiness uses the inspected auth inputs; optional usage is independent. */
   /** `since`: when the billing reading this sign-in read belongs to began; usage observed after it is as fresh as the reading. */
-  async refreshClaudeForLaunch(cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal, since?: string): Promise<AccountStatus & { delegateModels?: string[]; accountReadFailed?: boolean }> {
+  async refreshClaudeForLaunch(cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal, since?: string): Promise<AccountStatus & { delegateModels?: string[]; accountReadFailed?: boolean; readingFailed?: true }> {
     const state = this.state;
     const startedAt = new Date().toISOString();
     let authObservedAt = startedAt;
@@ -338,6 +338,7 @@ export class AgentInfo {
       else for (const required of METHOD_SKILLS) if (!result.skills.some(name => name === required || name === `enso-method:${required}`)) state.blockers.push(`Enable or install the Enso Method ${required} skill for Claude Code.`);
     }
     const readinessBlocker = state.blockers.join(" ");
+    const blockers = state.blockers.length;
     if (auth.error) state.blockers.push(auth.error);
     const previous = state.account;
     const account: AgentAccount = { ...auth, agentId: "claude_code", startedAt, updatedAt: authObservedAt, limits: [] };
@@ -359,8 +360,12 @@ export class AgentInfo {
     } else state.account = account;
     this.changed();
     const delegateModels = skills.flatMap(({ result }) => result.ok ? result.delegateModels : []);
-    if (readinessBlocker) return { ...auth, error: readinessBlocker };
-    if (auth.error && auth.error !== NOT_SIGNED_IN) return { ...auth, accountReadFailed: true, delegateModels };
+    // Only reads that didn't complete stand in the way: nothing was found for the person to fix.
+    const failedRead = !!auth.error && auth.error !== NOT_SIGNED_IN;
+    const unread = skills.filter(({ result }) => !result.ok).length;
+    const readingFailed = (failedRead || !auth.error && unread > 0) && blockers === unread;
+    if (readinessBlocker) return { ...auth, error: readinessBlocker, ...(readingFailed ? { readingFailed } : {}) };
+    if (failedRead) return { ...auth, accountReadFailed: true, readingFailed: true, delegateModels };
     return { ...auth, delegateModels };
   }
   private claudeChanged(): void {
