@@ -99,8 +99,10 @@ const CHILD_READY_MS = 60_000;
 const HOME_EXIT_DELAY_MS = 250;
 /** The longest a newer `kiln` waits for an older home that agreed to hand over to end (Kiln One Home Screen AC-ONE-06). */
 const HAND_OVER_WAIT_MS = 30_000;
-/** How long a first Ctrl+C waits for the rescan of its runs' repositories before it decides from its own probes (Kiln Home Find Your Work, technical design "Ctrl+C"). */
-export const CTRL_C_READ_MS = 3_000;
+/** How old a run's answer that it isn't working may be when a Ctrl+C acts on it: an older one is asked for again (Kiln Home Find Your Work, technical design "Ctrl+C"). */
+const CTRL_C_ANSWER_MS = 250;
+/** How long a Ctrl+C asks for before a run with no answer that recent counts as one whose state can't be read. */
+const CTRL_C_ASK_MS = 5_000;
 /** How long, from the question being printed, a second Ctrl+C counts (RULE-001, seconds). */
 export const CTRL_C_WINDOW_MS = 10_000;
 
@@ -246,7 +248,7 @@ export async function buildHomeList(scope: HomeScope, env: NodeJS.ProcessEnv, gi
  * `fresh` are the scans just made: only their runs that worked since being set aside leave Set aside, so a line set aside again
  * since an older scan stays set aside.
  */
-export async function composeHomeList(scope: HomeScope, env: NodeJS.ProcessEnv, scanned: (RepositoryScan | undefined)[], plan: HomeList["plan"], extra: { fetch?: FetchState; startedHere?: (line: HomeItem) => boolean; ownedRuns?: () => Map<string, OwnedRun>; exitState?: HomeExit["state"]; fresh?: RepositoryScan[] } = {}): Promise<HomeList> {
+export async function composeHomeList(scope: HomeScope, env: NodeJS.ProcessEnv, scanned: (RepositoryScan | undefined)[], plan: HomeList["plan"], extra: { fetch?: FetchState; startedHere?: (line: HomeItem) => boolean; ownedRuns?: () => Map<string, OwnedRun>; ended?: Pick<ReadonlySet<string>, "has">; exitState?: HomeExit["state"]; fresh?: RepositoryScan[] } = {}): Promise<HomeList> {
   const root = stateRoot(env);
   const aside = readSetAside(root);
   const scans = scanned.filter((one): one is RepositoryScan => !!one);
@@ -261,11 +263,7 @@ export async function composeHomeList(scope: HomeScope, env: NodeJS.ProcessEnv, 
   const exitState = extra.exitState ?? "open";
   // Ownership belongs to this publication. Scans are reused even after a child has ended.
   const owned = extra.ownedRuns?.();
-  const lines = items.map(line => owned?.has(line.id) || extra.startedHere?.(line) ? { ...line, startedHere: true as const } : line);
-  const unreadable = [...(owned?.values() ?? [])].flatMap(run => "unreadable" in run ? [run.unreadable] : []);
-  const exit = homeExit(lines, exitState, unreadable);
-  // Each run the waiting home waits for says on its line that the home screen exits after this (AC-EXIT-05).
-  if (exitState === "waiting") for (const line of lines) if (line.startedHere && exit.stops.some(one => one.id === line.id)) line.waitedFor = true;
+  const { lines, exit } = ownedLines(items, line => !!owned?.has(line.id) || !!extra.startedHere?.(line), exitState, owned, extra.ended);
   const groups = Object.fromEntries(GROUPS.map(group => [group, lines.filter(line => line.group === group).sort(group === "finished" ? newestMerge : newestFirst)])) as Record<Group, HomeItem[]>;
   const only = [...shared][0];
   const command = sessionCommand(scope.path);
@@ -276,26 +274,49 @@ export async function composeHomeList(scope: HomeScope, env: NodeJS.ProcessEnv, 
   };
 }
 
+/** The lines marked with the runs this home started, and with those a waiting home waits for, beside the exit they give. */
+function ownedLines(items: HomeItem[], startedHere: (line: HomeItem) => boolean, exitState: HomeExit["state"], owned?: ReadonlyMap<string, OwnedRun>, ended?: Pick<ReadonlySet<string>, "has">): { lines: HomeItem[]; exit: HomeExit } {
+  const lines = items.map(item => {
+    const line = { ...item };
+    delete line.startedHere;
+    delete line.waitedFor;
+    return startedHere(item) ? { ...line, startedHere: true as const } : line;
+  });
+  const exit = homeExit(lines, exitState, owned, ended);
+  // Each run the waiting home waits for says on its line that the home screen exits after this (AC-EXIT-05).
+  if (exitState === "waiting") for (const line of lines) if (line.startedHere && exit.stops.some(one => one.id === line.id)) line.waitedFor = true;
+  return { lines, exit };
+}
+
 /**
  * What Exit Kiln stops (AC-EXIT-02, AC-EXIT-03; technical design, "The exit page"): the runs this
  * home started that are under Working now, and those it started whose state can't be read, which
  * count as working; the working runs it didn't start keep running. The token is made from exactly
  * the runs it stops, so a press against a list that has changed is refused.
  *
+ * `owned`: this home's live runs. A run's latest answer decides whether it is stopped, over a line that a slow or failed scan
+ * left behind. `ended`: lines of runs this home started that have ended since their repository was last scanned.
+ *
  *   homeExit(lines, "open").stops  // [{ id: "…", title: "Store credit", doing: { text: "Implementing phase 3", since: "…" } }]
  */
-export function homeExit(lines: HomeItem[], state: HomeExit["state"], unreadable: Interrupted[] = []): HomeExit {
+export function homeExit(lines: HomeItem[], state: HomeExit["state"], owned: ReadonlyMap<string, OwnedRun> = new Map(), ended: Pick<ReadonlySet<string>, "has"> = new Set<string>()): HomeExit {
   const doing = (line: HomeItem) => line.state && (line.state.kind === "working" || line.state.kind === "usage_limit") ? { doing: { text: line.state.words, ...(line.state.since ? { since: line.state.since } : {}) } } : {};
   // A run still starting can't answer yet: it counts as a run whose state can't be read.
   const unread = (line: HomeItem) => line.state?.kind === "unreadable" || !!line.starting;
-  const byId = new Map<string, Interrupted>(unreadable.map(run => [run.id, run]));
+  const byId = new Map<string, Interrupted>();
   for (const line of lines) {
-    if (line.startedHere && !byId.has(line.id) && (line.group === "workingNow" || unread(line))) {
-      byId.set(line.id, { id: line.id, title: line.title, ...(unread(line) ? { unreadable: true } : doing(line)) });
-    }
+    const run = owned.get(line.id);
+    const stop = run?.activity ? interruptedRun(run, line.title)
+      : line.startedHere && (line.group === "workingNow" || unread(line)) ? { id: line.id, title: line.title, ...(unread(line) ? { unreadable: true as const } : doing(line)) } : undefined;
+    if (stop) byId.set(line.id, stop);
+  }
+  const listed = new Set(lines.map(line => line.id));
+  for (const run of owned.values()) {
+    const stop = listed.has(run.id) ? undefined : interruptedRun(run);
+    if (stop) byId.set(run.id, stop);
   }
   const stops = [...byId.values()];
-  const keepsRunning = lines.filter(line => !line.startedHere && line.group === "workingNow").map(line => ({ id: line.id, title: line.title, ...doing(line) }));
+  const keepsRunning = lines.filter(line => !line.startedHere && !ended.has(line.id) && line.group === "workingNow").map(line => ({ id: line.id, title: line.title, ...doing(line) }));
   const token = createHash("sha256").update(JSON.stringify(stops.map(one => one.id).sort())).digest("base64url").slice(0, 22);
   return { state, token, stops, keepsRunning };
 }
@@ -426,16 +447,29 @@ export function startingLine(scope: HomeScope, version?: string): string {
   return `Kiln${version ? ` ${version}` : ""} · reading ${what}…`;
 }
 
-/** `readyAt`: when its view answered, as `performance.now()` reads, so its controller is serving (until then the run is starting). */
-interface Child { process: ChildProcess; item: HomeItem; stateDirectory: string; readyAt?: number; lastWork?: SavedWork }
+/**
+ * `readyAt`: when its view answered, as `performance.now()` reads, so its controller is serving (until then the run is starting).
+ * `answer`: the run's answer to the probe that began last.
+ */
+interface Child { process: ChildProcess; item: HomeItem; stateDirectory: string; readyAt?: number; lastWork?: SavedWork; answer?: { began: number; probe: RunProbe } }
 
 const childIsLive = (child: { process: Pick<ChildProcess, "exitCode" | "signalCode"> }): boolean =>
   child.process.exitCode === null && child.process.signalCode === null;
 
-type OwnedRun = { id: string; work: SavedWork } | { id: string; unreadable: Interrupted };
+/** A live run this home started that has a line of its own. `activity` is absent until it has been asked, and `work` when its record can't be read. */
+interface OwnedRun { id: string; title: string; work?: SavedWork; activity?: Pick<ReturnType<typeof runActivity>, "state" | "doing"> }
+
+/** The run as Ctrl+C and Exit Kiln name it, or undefined when neither would interrupt it (AC-STOP-01). */
+function interruptedRun({ id, title: opened, activity }: OwnedRun, title = opened): Interrupted | undefined {
+  if (activity?.state === "unreadable") return { id, title, unreadable: true };
+  if (!activity?.doing) return undefined;
+  const { words, since } = activity.doing;
+  return { id, title, doing: { text: words, ...(since ? { since } : {}) } };
+}
 
 /** A live child's saved line, including an unreadable record for work known to have a line of its own. */
 function readOwnedRun(root: string, child: Child): OwnedRun | undefined {
+  const { title } = child.item;
   let work: SavedWork;
   try { work = readWork(root, child.stateDirectory); }
   catch (error) {
@@ -446,12 +480,12 @@ function readOwnedRun(root: string, child: Child): OwnedRun | undefined {
       try { lstatSync(join(child.stateDirectory, "prd.json")); }
       catch (missing) { if ((missing as NodeJS.ErrnoException).code === "ENOENT") return undefined; }
     }
-    const id = homeLineId(child.item.checkout, linePath(known, known?.prdDirectory ?? child.item.path));
-    return { id, unreadable: { id, title: child.item.title, unreadable: true } };
+    return { id: homeLineId(child.item.checkout, linePath(known, known?.prdDirectory ?? child.item.path)), title, activity: { state: "unreadable" } };
   }
   child.lastWork = work;
   if (!runActivity(work.record, undefined).ownLine) return undefined;
-  return { id: homeLineId(child.item.checkout, linePath(work.record, work.record.prdDirectory ?? child.item.path)), work };
+  return { id: homeLineId(child.item.checkout, linePath(work.record, work.record.prdDirectory ?? child.item.path)), title, work,
+    ...(child.answer ? { activity: runActivity(work.record, child.answer.probe) } : {}) };
 }
 
 /**
@@ -581,11 +615,43 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     return run ? [[run.id, run]] : [];
   }));
   const starting = startingRuns(children);
+  // Lines of runs this home started that ended after their repository was last scanned, by id, with their checkout.
+  const ended = new Map<string, { checkout: string }>();
+  /**
+   * The exit list and the title follow the runs themselves, not only the scans that place their lines: a run that ends, starts
+   * or stops working shows at once, even when its repository's refresh is slow or fails (Kiln Home Find Your Work AC-WHERE-02).
+   * Everything else on the list stays as the last scans gave it.
+   */
+  const refreshExit = () => {
+    if (abort.signal.aborted || exitNotice || handOver) return;
+    const owned = ownedRuns();
+    const { lines, exit } = ownedLines(allLines(list), line => owned.has(line.id), exitState, owned, ended);
+    const groups = Object.fromEntries(GROUPS.map(group => [group, lines.filter(line => line.group === group)])) as Record<Group, HomeItem[]>;
+    list = { ...list, ...groups, exit };
+    publish();
+  };
   const askRun: ProbeRun = work => {
     const { began, result } = timedProbe(work);
-    // The controller lock can be missing while a process we started is still alive.
-    return { began, result: result.then(probe => probe.state === "not_running" &&
-      liveChildren().some(child => child.stateDirectory === work.directory) ? { state: "unreadable" } : probe) };
+    return { began, result: result.then(answered => {
+      const child = liveChildren().find(one => one.stateDirectory === work.directory);
+      if (!child) return answered;
+      // The controller lock can be missing while a process we started is still alive.
+      const probe: RunProbe = answered.state === "not_running" ? { state: "unreadable" } : answered;
+      if (!child.answer || began >= child.answer.began) {
+        const said = (one: RunProbe | undefined) => one && JSON.stringify(runActivity(work.record, one));
+        const changed = said(child.answer?.probe) !== said(probe);
+        child.answer = { began, probe };
+        if (changed) refreshExit();
+      }
+      return probe;
+    }) };
+  };
+  const childEnded = (child: Child) => {
+    children.delete(child);
+    const id = readOwnedRun(root, child)?.id;
+    if (id) ended.set(id, { checkout: child.item.checkout });
+    refreshExit();
+    void rescan().catch(() => undefined);
   };
   // Each repository's installed method plan: being read until the home's own read of it ends (Kiln Home Next Step).
   const methods = new Map<string, MethodForHome>(scope.repositories.map(one => [one.path, { status: "reading" }]));
@@ -630,7 +696,7 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
   const probedBy: Map<string, { work: SavedWork; probe: RunProbe }>[] = scope.repositories.map(() => new Map());
   const probed = () => new Map(probedBy.flatMap(one => [...one]));
   // The fetch state the page was last told, as it is when the list is made: a slow scan must not bring back "fetching".
-  const compose = (fresh: RepositoryScan[] = []) => composeHomeList(scope, context.env, scans, plan, { ownedRuns, exitState, fresh });
+  const compose = (fresh: RepositoryScan[] = []) => composeHomeList(scope, context.env, scans, plan, { ownedRuns, ended, exitState, fresh });
   // A scan can yield while composing. Always install it with the plan and fetch state current at publication.
   const withLiveState = (scanned: HomeList): HomeList => ({ ...scanned, plan, fetch: shownFetch, runsFrom });
   let list: HomeList = withLiveState(await compose());
@@ -646,6 +712,7 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     const repository = scope.repositories[index]!;
     const seen = new Map<string, { work: SavedWork; probe: RunProbe }>();
     let landed = false;
+    const endedBefore = [...ended].filter(([, { checkout }]) => checkout === repository.path);
     await given.part?.catch(() => undefined);
     // A probe that lands after the scan, from a run the scan placed without waiting for it, still tells that run about the home.
     let scanned: RepositoryScan;
@@ -663,12 +730,13 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
         });
         scans[index] = { ...previous, items };
         list = withLiveState(await compose());
-        if (!exitNotice) publish();
       }
+      refreshExit();
       throw error;
     }
     landed = true;
     scans[index] = scanned;
+    for (const [id, mark] of endedBefore) if (ended.get(id) === mark) ended.delete(id);
     probedBy[index] = seen;
     pendingChecks.set(repository.path, [...scanned.checks]);
     queueMicrotask(runChecks);
@@ -684,9 +752,8 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
   const againGiven: Given[] = scope.repositories.map(() => ({}));
   const rescanOne = (index: number, given: Given = {}): Promise<void> => {
     if (!running[index]) return (running[index] = scanOne(index, given).finally(() => { running[index] = undefined; }));
-    // A regular scan keeps its fingerprint and the probes it came from together. Other requests
-    // share it if it is already queued, or supply their own probes when no fingerprint is queued.
-    if (!again[index] || given.part || given.probe && !againGiven[index]?.part) againGiven[index] = given;
+    // A regular scan keeps its fingerprint and the probes it came from together. Other requests share it if it is already queued.
+    if (!again[index] || given.part) againGiven[index] = given;
     return (again[index] ??= running[index]!.catch(() => undefined).then(() => { again[index] = undefined; return rescanOne(index, againGiven[index]); }));
   };
   /** Scans every repository side by side; resolves once each has a scan begun after this call has landed (AC-HOME-09, AC-NEXT-08). */
@@ -732,8 +799,12 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
   const checkFingerprint = async () => {
     if (print === undefined || abort.signal.aborted) return;
     const taken = takeFingerprint();
+    const before = new Set(children);
     const next = await taken.value;
-    if (next !== undefined && next !== print) await rescan(taken);
+    if (next === undefined || next === print) return;
+    refreshExit();
+    // A run that ended since it was asked would be listed as still working: its repository is read afresh.
+    await rescan([...before].every(child => children.has(child)) ? taken : undefined);
   };
 
   // The plan read the home screen starts when it opens, for each repository it lists (AC-PLAN-03).
@@ -1005,9 +1076,9 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     child.stdout!.on("data", (chunk: Buffer) => relay(chunk, context.stdout));
     child.stderr!.on("data", (chunk: Buffer) => relay(chunk, context.stderr));
     let exited: number | null | undefined;
-    child.once("exit", (code) => { exited = code; children.delete(entry); void rescan().catch(() => undefined); });
+    child.once("exit", (code) => { exited = code; childEnded(entry); });
     let spawnError: Error | undefined;
-    child.once("error", (error) => { spawnError = error; children.delete(entry); void rescan().catch(() => undefined); });
+    child.once("error", (error) => { spawnError = error; childEnded(entry); });
     void rescan().catch(() => undefined);
     const deadline = Date.now() + CHILD_READY_MS;
     while (Date.now() < deadline) {
@@ -1086,34 +1157,31 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     setTimeout(() => finishHome(0), HOME_EXIT_DELAY_MS);
   }
 
-  /** A press's answers also refresh the page, but a scan's unrelated or cached answers cannot confirm a stop. */
-  const wouldInterrupt = async (childrenAtPress: Child[], scanDeadline: number): Promise<Interrupted[]> => {
-    const probe = probeOnce(askRun);
-    const answers = childrenAtPress.map(async child => {
-      const run = readOwnedRun(root, child);
-      if (!run) return undefined;
-      if ("unreadable" in run) return run.unreadable;
-      const activity = runActivity(run.work.record, await probe(run.work).result);
-      const title = allLines(list).find(line => line.id === run.id)?.title ?? child.item.title;
-      if (activity.state === "unreadable") return { id: run.id, title, unreadable: true as const };
-      if (activity.doing) {
-        const { words, since } = activity.doing;
-        return { id: run.id, title, doing: { text: words, ...(since ? { since } : {}) } };
+  /**
+   * The runs a press would interrupt, from answers asked for after it: it never waits for a repository's scan, so no run can
+   * start work unseen behind one. One run can take its whole two seconds to answer while another starts work, so a run that said
+   * it wasn't working is asked again until every such answer is recent; a run opened meanwhile is asked too.
+   */
+  const wouldInterrupt = async (): Promise<Interrupted[]> => {
+    const pressed = performance.now();
+    const answers = new Map<Child, { at: number; run?: Interrupted }>();
+    const titled = (run: OwnedRun) => interruptedRun(run, allLines(list).find(line => line.id === run.id)?.title);
+    const ask = async (child: Child, probe: ProbeRun) => {
+      const owned = readOwnedRun(root, child);
+      const run = owned && titled(owned.work ? { ...owned, activity: runActivity(owned.work.record, await probe(owned.work).result) } : owned);
+      answers.set(child, { at: performance.now(), ...(run ? { run } : {}) });
+    };
+    for (;;) {
+      const now = performance.now();
+      const due = liveChildren().filter(child => { const answer = answers.get(child); return !answer || !answer.run && now - answer.at > CTRL_C_ANSWER_MS; });
+      if (due.length && now - pressed <= CTRL_C_ASK_MS) {
+        const probe = probeOnce(askRun);
+        await Promise.all(due.map(child => ask(child, probe)));
+        continue;
       }
-      return undefined;
-    });
-    const check = new Set(childrenAtPress.map(child => child.item.checkout));
-    const rescanned = Promise.all(scope.repositories.flatMap((repository, index) =>
-      check.has(repository.path) ? [rescanOne(index, { probe })] : []));
-    // A late scan still publishes the page and title. A failed scan lets the press use its answers immediately.
-    await new Promise<void>(done => {
-      const late = setTimeout(done, Math.max(0, scanDeadline - performance.now()));
-      const settled = () => { clearTimeout(late); done(); };
-      void rescanned.then(settled, settled);
-    });
-    const named = await Promise.all(answers);
-    return [...new Map(named.flatMap((one, index) =>
-      one && childIsLive(childrenAtPress[index]!) ? [[one.id, one]] : [])).values()];
+      const late = due.flatMap(child => { const owned = readOwnedRun(root, child); return owned ? [titled({ ...owned, activity: { state: "unreadable" } })!] : []; });
+      return [...new Map([...liveChildren().flatMap(child => answers.get(child)?.run ?? []), ...late].map(run => [run.id, run])).values()];
+    }
   };
 
   const stop = (signal: NodeJS.Signals) => {
@@ -1137,14 +1205,11 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     deciding = true;
     const pressed = performance.now();
     void (async () => {
-      let live: Child[];
-      let named: Interrupted[];
-      do {
-        live = liveChildren();
-        named = live.length ? await wouldInterrupt(live, pressed + CTRL_C_READ_MS) : [];
-        if (abort.signal.aborted) return;
-      } while (liveChildren().some(child => !live.includes(child)));
+      const named = await wouldInterrupt();
+      if (abort.signal.aborted) return;
       if (!named.length) { stop("SIGINT"); return; }
+      // A run whose saved record can't be read was never asked, so nothing else has said so yet.
+      refreshExit();
       if (asked && pressed - asked.at <= CTRL_C_WINDOW_MS && asked.ids.size === named.length && named.every(one => asked!.ids.has(one.id))) {
         context.stdout.write(`${interruptingLine(named.map(one => one.title))}\n`);
         stop("SIGINT");
@@ -1152,6 +1217,9 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
       }
       context.stdout.write(`\n${ctrlCQuestion(named, new Date())}`);
       asked = { ids: new Set(named.map(one => one.id)), at: performance.now() };
+      // The lines on the page catch up with what the press found, and nothing waits for them.
+      const checkouts = new Set(liveChildren().map(child => child.item.checkout));
+      scope.repositories.forEach((repository, index) => { if (checkouts.has(repository.path)) void rescanOne(index).catch(() => undefined); });
     })().catch((error: unknown) => {
       asked = undefined;
       context.stderr.write(`kiln: couldn't check which runs Ctrl+C would interrupt: ${error instanceof Error ? error.message : String(error)}\n`);

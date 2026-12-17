@@ -8,7 +8,7 @@ import { createSandbox } from "../test-support/git-repositories.js";
 import type { RunProbe } from "../control/client.js";
 import type { RunLine } from "../control/run-line.js";
 import type { PrdRecord } from "../state/records.js";
-import { composeHomeList, ctrlCQuestion, homeScope, interruptingLine, shownPath, terminalTitle, type HomeScope } from "./home.js";
+import { composeHomeList, ctrlCQuestion, homeExit, homeScope, interruptingLine, shownPath, terminalTitle, type HomeScope } from "./home.js";
 import { homeScreensLead, type HomeScreenRow } from "./home-screens.js";
 import { placeWork, type PlaceFacts } from "./place.js";
 import { linePath, runActivity, type HomeItem, type RepositoryScan } from "./scan.js";
@@ -88,6 +88,22 @@ it("does not retain ownership on a reused scan when a run ends before the next r
     expect(second.workingNow.every(line => !line.waitedFor)).toBe(true);
     expect(first.workingNow.every(line => line.waitedFor)).toBe(true);
   } finally { await sandbox.cleanup(); }
+});
+
+// Catches an exit list read from lines a failed scan left behind, over what the runs themselves last answered.
+it("lists a run by its own latest answer over its line, and leaves out a run that has ended (AC-WHERE-02, AC-WHERE-03, AC-STOP-01)", () => {
+  const line = (id: string, group: HomeItem["group"]): HomeItem => ({ id, title: `The ${id}`, group, repository: "shop", checkout: "/shop", path: id, where: id, alsoChanges: [], canSetAside: false, canPutBack: false, startedHere: true, ...(group === "workingNow" ? { state: { kind: "working", words: "Implementing phase 1" } } : {}) });
+  const lines = [line("started", "idle"), line("stopped", "workingNow"), line("unasked", "workingNow"), line("unreadable", "idle"), { ...line("ended", "workingNow"), startedHere: undefined }, { ...line("elsewhere", "workingNow"), startedHere: undefined }] as HomeItem[];
+  const owned = new Map(([["started", { state: "working", doing: { kind: "working", words: "Implementing phase 2", since: "2026-12-15T14:00:00Z" } }], ["stopped", { state: "neither" }], ["unasked", undefined], ["unreadable", { state: "unreadable" }], ["unlisted", { state: "unreadable" }]] as const)
+    .map(([id, activity]) => [id, { id, title: `Opened ${id}`, ...(activity ? { activity } : {}) }] as const));
+  const exit = homeExit(lines, "open", owned, new Set(["ended"]));
+  expect(exit.stops).toEqual([
+    { id: "started", title: "The started", doing: { text: "Implementing phase 2", since: "2026-12-15T14:00:00Z" } },
+    { id: "unasked", title: "The unasked", doing: { text: "Implementing phase 1" } },
+    { id: "unreadable", title: "The unreadable", unreadable: true },
+    { id: "unlisted", title: "Opened unlisted", unreadable: true },
+  ]);
+  expect(exit.keepsRunning.map(run => run.id)).toEqual(["elsewhere"]);
 });
 
 it("asks with each run by name and what it is in the middle of, or that its state can't be read, says nothing has stopped and gives the seconds (AC-STOP-01)", () => {

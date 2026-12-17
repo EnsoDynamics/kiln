@@ -2,7 +2,7 @@
 // AC-HOME-02 to 05, 12, 13): a real repository, real records, and each run's Kiln as the probe
 // reports it. The live probe uses the same authenticated controller route as `kiln status`.
 
-import { mkdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { readFileSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -409,12 +409,47 @@ it("reads a live controller's state from Home and retains the stopped or unreada
       const wrongToken = work();
       wrongToken.record.token = "wrong-token";
       expect(await probeRun(wrongToken)).toEqual({ state: "unreadable", address });
+      // Its Kiln answers as itself, but can't put its status together: the error it gives has no state to read.
+      const readable = work();
+      const record = join(h.stateDirectory, "prd.json");
+      const saved = readFileSync(record, "utf8");
+      writeFileSync(record, "{");
+      expect(await probeRun(readable)).toEqual({ state: "unreadable", address });
+      writeFileSync(record, saved);
+      expect(await probeRun(readable)).toMatchObject({ state: "waiting_for_you", address, feature: "needs_you" });
     } finally {
       await server.close();
       release();
     }
     expect(await probeRun(work())).toEqual({ state: "not_running" });
   } finally {
+    await h.cleanup();
+  }
+});
+
+// Catches a run taken as waiting for the person because its answer doesn't say what it is doing (Kiln Home Find Your Work AC-STOP-01).
+it("reads a run's state only from an answer that gives it", async () => {
+  const h = await createHarness({ sourceBrief: "# Boxes\n", folder: "boxes", sessions: [] });
+  const work = readWork(stateRoot(h.env), h.stateDirectory);
+  const start = await processStartTime(process.pid);
+  const identity = { schema_version: "1", prd_path: work.canonical, execution_id: work.record.executionId };
+  let status: Record<string, unknown> = {};
+  const standIn = createServer((request, response) => response.end(JSON.stringify({ ...identity, ...(request.url!.endsWith("/capabilities")
+    ? { protocol_major: 1, instance: { pid: process.pid, process_start_time: start }, features: ["home"] } : { errors: [], ...status }) })));
+  try {
+    await new Promise<void>(done => standIn.listen(0, "127.0.0.1", done));
+    writeJsonAtomically(join(h.stateDirectory, "instance.lock"), { pid: process.pid, processStartTime: start, port: (standIn.address() as { port: number }).port });
+    const reads = async (answer: Record<string, unknown>) => { status = answer; return (await probeRun(work)).state; };
+    expect(await reads({ ok: false })).toBe("unreadable");
+    // Its view couldn't be put together: the state is the last one saved, and there is no line.
+    expect(await reads({ ok: false, state: "not_started" })).toBe("unreadable");
+    expect(await reads({ ok: true, state: "needs_you", line: {} })).toBe("unreadable");
+    // An error beside a line, a Kiln from before the line, and a missing folder each still give the state.
+    expect(await reads({ ok: false, state: "implementing", line: { working: true, held: false, paused: false } })).toBe("working");
+    expect(await reads({ ok: true, state: "implementing" })).toBe("working");
+    expect(await reads({ ok: false, state: "folder_missing" })).toBe("waiting_for_you");
+  } finally {
+    await new Promise<void>(resolve => standIn.close(() => resolve()));
     await h.cleanup();
   }
 });

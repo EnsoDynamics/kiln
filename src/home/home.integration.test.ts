@@ -517,7 +517,7 @@ it("starts a planned PRD and its first build phase while its built dependency is
       const current = await run.snapshot();
       if (current.feature.state === "needs_you") throw new Error(JSON.stringify(current.needsYou));
       return current.requirements?.review?.kind === "final";
-    });
+    }, 60_000); // The planning and review sessions run first; on a busy machine they take over 20 seconds.
     await startPage.close();
     await waitFor(async () => (await run.status()).controls.some(control => control.name === "start-build" && control.available));
     const build = await run.startBuild((await run.status()).status_token);

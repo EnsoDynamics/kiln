@@ -359,7 +359,8 @@ export function runStateOf(feature: string): RunState {
 
 /**
  * Probes a saved run's Kiln: not running when no live holder has its lock; otherwise its state
- * from the authenticated status route, or unreadable with its address when it doesn't answer.
+ * from the authenticated status route, or unreadable with its address when it doesn't answer, or
+ * answers without saying what state it is in.
  *
  *   await probeRun(work)  // { state: "waiting_for_you", address: "http://127.0.0.1:4712/return-labels", feature: "early_review" }
  */
@@ -383,8 +384,9 @@ export async function probeRun(work: SavedWork, deadline = Date.now() + 2000): P
   if (owner.state !== "reachable") return { state: "unreadable", address };
   try {
     const answer = await request(work, owner, "status", Math.max(1, deadline - Date.now()));
-    const feature = String(answer.state);
-    const line = (answer as { line?: RunLine }).line;
+    const { state: feature, line } = answer as { state?: unknown; line?: RunLine };
+    // The status route's error answer has no state. One whose view couldn't be put together has no line, and gives the last state saved.
+    if (typeof feature !== "string" || (line ? typeof line.working !== "boolean" : !answer.ok && feature !== "folder_missing")) return { state: "unreadable", address };
     const follows = (answer as { follows_home?: unknown }).follows_home;
     return { state: runStateOf(feature), address, feature, ...(line ? { line } : {}), ...(typeof follows === "boolean" ? { followsHome: follows } : {}), controller: owner.address, takesHome: owner.features?.includes("home") ?? false };
   } catch { return { state: "unreadable", address }; }

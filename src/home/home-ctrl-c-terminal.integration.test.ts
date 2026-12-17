@@ -8,6 +8,7 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
 import { basename, delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, expect, it, onTestFailed } from "vitest";
@@ -17,6 +18,7 @@ import { commitFiles, createGithubOrigin, createRepository, createSandbox, git, 
 import { reservePort } from "../test-support/os-ports.js";
 import { allLines } from "./place.js";
 import { prdStateDirectory, stateRoot, writeJsonAtomically } from "../state/state-files.js";
+import type { HomeScreenRow } from "./home-screens.js";
 import { scanForHome, TITLE_PUT_BACK, titleSaveAndSet, titleSet, type HomeList } from "./home.js";
 
 const CLI = fileURLToPath(new URL("../../dist/cli.js", import.meta.url));
@@ -24,6 +26,7 @@ const REAL_GIT = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
 const unix = process.platform !== "win32";
 
 let sandbox: Sandbox | undefined;
+const relays: Server[] = [];
 const started: ChildProcess[] = [];
 const pids: number[] = [];
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
@@ -37,6 +40,7 @@ afterEach(async () => {
   while (live.some(alive) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 100));
   for (const pid of live) signal(pid, "SIGKILL");
   started.length = 0; pids.length = 0;
+  for (const relay of relays.splice(0)) { relay.closeAllConnections(); relay.close(); }
   await sandbox?.cleanup(); sandbox = undefined;
 });
 
@@ -134,16 +138,17 @@ async function startHome(s: Pick<Awaited<ReturnType<typeof setUp>>, "cwd" | "env
     const runHeaders = { "X-Kiln-Token": runToken, Origin: runOrigin, "Content-Type": "application/json" };
     const runPid = (await (await fetch(`${runOrigin}/api/control/v1/capabilities`, { headers: runHeaders })).json() as { instance: { pid: number } }).instance.pid;
     pids.push(runPid);
+    const status = async () => await (await fetch(`${runOrigin}/api/control/v1/status`, { headers: runHeaders })).text();
     return {
       pid: runPid,
-      working: () => waitFor(async () => {
-        const response = await fetch(`${runOrigin}/api/control/v1/status`, { headers: runHeaders });
-        return !!(await response.json() as { line?: { working: boolean } }).line?.working;
-      }),
+      status,
+      working: () => waitFor(async () => !!(JSON.parse(await status()) as { line?: { working: boolean } }).line?.working),
       start: async () => {
         let answer = "";
         await waitFor(async () => {
-          const response = await fetch(`${runOrigin}/api/start`, { method: "POST", headers: runHeaders, body: JSON.stringify({ refinementConfirmed: true }) });
+          // A connection kept from an earlier request may have been closed by the run meanwhile: ask again on a new one.
+          const response = await fetch(`${runOrigin}/api/start`, { method: "POST", headers: runHeaders, body: JSON.stringify({ refinementConfirmed: true }) }).catch((error: unknown) => error as Error);
+          if (response instanceof Error) { answer = String(response.cause ?? response); return false; }
           answer = await response.text();
           return response.status === 200;
         }, 30_000).catch(error => { throw new Error(answer, { cause: error }); });
@@ -209,22 +214,25 @@ it.runIf(unix)("names its terminal tab, asks before a Ctrl+C interrupts a workin
   await waitFor(() => questions(home.out()) === 2, 15_000);
   expect(alive(returns.pid)).toBe(true);
 
-  // An already-open run starts working while Home's list still names only the first run.
+  // An already-open run starts working while its repository's scan is held, so its line is still under Idle.
   const askedAt = Date.now();
   s.hold(home.pid);
   await exportRun.start();
   await exportRun.working();
-  expect((await home.list()).exit.stops.map(one => one.title)).toEqual(["Customer returns"]);
+  expect((await home.list()).idle.map(one => one.title)).toContain("Order export");
   expect(Date.now() - askedAt).toBeLessThan(10_000);
   home.press();
   await waitFor(() => questions(home.out()) === 3, 15_000);
   expect(after(home.out(), QUESTION)).toMatch(/would interrupt 2 runs[\s\S]*Customer returns[\s\S]*Order export[\s\S]*to stop them and exit\.\r?\nTo let each finish its current step first/);
   try {
-    // A scan of the other repository publishes first, still with stale answers for the runs in acme-shop.
+    // A scan of the other repository publishes first, while acme-shop's lines are still the ones from before.
     const labels = allLines(await home.list()).find(one => one.title === "Labels")!;
     expect(await home.post("/api/home/set-aside", { item: labels.id })).toMatchObject({ status: 200 });
     expect((await home.list()).setAside.map(one => one.title)).toContain("Labels");
-    expect((await home.list()).exit.stops.map(one => one.title)).toEqual(["Customer returns"]);
+    // The exit list and the title follow the runs' own answers, not their lines (AC-WHERE-02).
+    expect((await home.list()).idle.map(one => one.title)).toContain("Order export");
+    expect((await home.list()).exit.stops.map(one => one.title).sort()).toEqual(["Customer returns", "Order export"]);
+    expect(after(home.out(), "\x1b]0;").startsWith(titleSet(`${title} · 2 working`))).toBe(true);
     // The unrelated scan and loss of an idle child both leave the interruption set unchanged.
     process.kill(gift.pid, "SIGTERM");
     await waitFor(() => !alive(gift.pid));
@@ -261,7 +269,7 @@ it.runIf(unix)("names a live run with unreadable saved state in both Exit Kiln a
   } finally { writeFileSync(recordPath, saved); }
 }, 90_000);
 
-it.runIf(unix)("a press with nothing working stops at once, and a press whose rescan is held past three seconds names only the working run, then the late rescan refreshes the title (AC-STOP-01, AC-WHERE-02)", async () => {
+it.runIf(unix)("a press with nothing working stops at once, and a press names only the working run without waiting for a held rescan, then the late rescan refreshes the title (AC-STOP-01, AC-WHERE-02)", async () => {
   const s = await setUp(release => [{ actions: [{ waitForFile: release }, ...landingSession("src/intake.txt").actions] }]);
   const home = await startHome(s);
   await waitFor(() => home.out().includes(titleSaveAndSet("Kiln · acme-shop")), 10_000);
@@ -269,12 +277,12 @@ it.runIf(unix)("a press with nothing working stops at once, and a press whose re
   const gift = await home.open("Gift wrap");
   await returns.start();
   await home.interrupts(["Customer returns"]);
-  // Held past three seconds, the press decides on its own probes: the working run is named, the idle one isn't.
+  // With the repository's scan held, the press decides on the runs' own answers: the working run is named, the idle one isn't.
   s.hold(home.pid);
   const pressed = Date.now();
   home.press();
   await waitFor(() => questions(home.out()) === 1, 15_000);
-  expect(Date.now() - pressed).toBeGreaterThanOrEqual(3_000);
+  expect(Date.now() - pressed).toBeLessThan(2_500);
   expect(after(home.out(), QUESTION)).toMatch(/would interrupt 1 run[\s\S]*Customer returns {3}Implementing phase 1/);
   expect(after(home.out(), QUESTION)).not.toContain("Gift wrap");
   // Released, the late rescan lands; the step then lands too, and nothing is working: the title loses its number.
@@ -382,3 +390,145 @@ it.runIf(unix && process.getuid?.() !== 0)("a press whose rescan fails decides a
     expect(home.out()).toContain("Interrupting Customer returns…");
   } finally { chmodSync(spare, 0o755); }
 }, 180_000);
+
+/**
+ * Puts a relay in a run's lock, between Home and the run's real Kiln. `query` is added to each status request, and `seen` gets
+ * each status answer before Home does, and may give another in its place. A query the status route doesn't know makes it give its own error answer.
+ */
+async function relayStatus(s: Pick<Awaited<ReturnType<typeof setUp>>, "env" | "repo">, folder: string, query: string, seen: (text: string) => string | void | Promise<string | void>) {
+  const lockPath = join(prdStateDirectory(stateRoot(s.env), s.repo, "acme-shop", folder), "instance.lock");
+  const lock = JSON.parse(readFileSync(lockPath, "utf8")) as { port: number };
+  const relay = createServer((request, response) => void (async () => {
+    const status = request.url === "/api/control/v1/status";
+    const answer = await fetch(`http://127.0.0.1:${lock.port}${request.url}${status ? query : ""}`, { headers: { "X-Kiln-Token": String(request.headers["x-kiln-token"]) } });
+    const text = await answer.text();
+    const given = status ? await seen(text) : undefined;
+    response.writeHead(answer.status, { "Content-Type": "application/json" }).end(given ?? text);
+  })().catch(() => response.destroy()));
+  relays.push(relay);
+  await new Promise<void>(done => relay.listen(0, "127.0.0.1", done));
+  writeJsonAtomically(lockPath, { ...lock, port: (relay.address() as { port: number }).port });
+}
+
+/** `kiln status` from the sandbox, in both forms. */
+async function homeStatus(env: NodeJS.ProcessEnv, cwd: string) {
+  const ask = (args: string[]) => new Promise<string>(resolve => {
+    const child = spawn(process.execPath, [CLI, "status", ...args], { cwd, env, stdio: ["ignore", "pipe", "ignore"] });
+    let out = "";
+    child.stdout.setEncoding("utf8").on("data", (text: string) => (out += text));
+    child.once("close", () => resolve(out));
+  });
+  const [text, json] = await Promise.all([ask([]), ask(["--json"])]);
+  return { lead: text.slice(0, text.indexOf("\n\nschema_version")), interrupts: (JSON.parse(json) as { home_screens: HomeScreenRow[] }).home_screens[0]!.interrupts };
+}
+
+// Catches a run left out of the question, the title and `kiln status` because its Kiln answers, but with an error in place of its state.
+it.runIf(unix)("names a run whose Kiln answers its status with an error, in the question, the title and both status formats (AC-STOP-01, AC-WHERE-02, AC-WHERE-03)", async () => {
+  const s = await setUp(() => []);
+  const home = await startHome(s);
+  const gift = await home.open("Gift wrap");
+  await home.interrupts([]);
+  const answers: { ok: boolean; state?: string; execution_id?: string }[] = [];
+  await relayStatus(s, "docs/changes/gift-wrap", "?unknown=1", text => { answers.push(JSON.parse(text) as (typeof answers)[number]); });
+  home.press();
+  await waitFor(() => questions(home.out()) === 1);
+  expect(after(home.out(), QUESTION)).toMatch(/would interrupt 1 run[\s\S]*Gift wrap {3}Kiln can't read its state/);
+  expect(alive(gift.pid)).toBe(true);
+  await waitFor(() => after(home.out(), "\x1b]0;").startsWith(titleSet("Kiln · acme-shop · 1 working")));
+  expect(answers[0]).toMatchObject({ ok: false, execution_id: expect.any(String) as string });
+  expect(answers[0]).not.toHaveProperty("state");
+  const status = await homeStatus(s.env, s.sandbox.root);
+  expect(status.interrupts).toEqual([{ title: "Gift wrap", doing: null, since: null, unreadable: true }]);
+  expect(status.lead).toContain("    unknown   Gift wrap   Kiln can't read its state");
+}, 120_000);
+
+// Catches a press that acts on an answer a run gave before it started work, while another run kept the press waiting (AC-STOP-01).
+it.runIf(unix)("names a run that starts working while a press still waits for another run's slow answer, or for one that never comes (AC-STOP-01)", async () => {
+  const s = await setUp(release => ["src/export.txt", "src/intake.txt"].map(file => ({ actions: [{ waitForFile: release }, ...landingSession(file).actions] })));
+  const home = await startHome(s);
+  const gift = await home.open("Gift wrap");
+  const exportRun = await home.open("Order export");
+  const returns = await home.open("Customer returns");
+  await home.interrupts([]);
+  // Starting a run takes longer than a press waits on a busy machine, so each is started first, and its Kiln goes on giving the
+  // answer it gave before that until the press has had it.
+  const startUnseen = async (run: typeof exportRun, folder: string) => {
+    let before: string | undefined = await run.status();
+    await relayStatus(s, folder, "", () => before);
+    await run.start();
+    await run.working();
+    return () => { before = undefined; };
+  };
+  // Gift wrap's true answer, that it isn't working, is late. The others answer at once, then one of them starts.
+  let held = 1_200;
+  await relayStatus(s, "docs/changes/gift-wrap", "", () => new Promise(resolve => setTimeout(resolve, held)));
+  const showExport = await startUnseen(exportRun, "docs/prds/order-export");
+  home.press();
+  await new Promise(resolve => setTimeout(resolve, 400));
+  expect(questions(home.out())).toBe(0);
+  showExport();
+  await waitFor(() => questions(home.out()) === 1, 15_000);
+  expect(after(home.out(), QUESTION)).toMatch(/would interrupt 1 run[\s\S]*Order export +(Setting up|Implementing)/);
+  // Now it comes after the two seconds a run has to answer in.
+  held = 4_000;
+  const showReturns = await startUnseen(returns, "docs/prds/customer-returns");
+  home.press();
+  await new Promise(resolve => setTimeout(resolve, 500));
+  expect(questions(home.out())).toBe(1);
+  showReturns();
+  await waitFor(() => questions(home.out()) === 2, 15_000);
+  const asked = after(home.out(), QUESTION);
+  expect(asked).toMatch(/would interrupt 3 runs/);
+  expect(asked).toMatch(/Gift wrap +Kiln can't read its state/);
+  expect(asked).toMatch(/Customer returns +(Setting up|Implementing)/);
+  expect([gift.pid, exportRun.pid, returns.pid].map(alive)).toEqual([true, true, true]);
+  // Nothing the sessions wait on is left to hold up the end of the test.
+  s.release();
+}, 180_000);
+
+// Catches a title and a status that keep the count of the last scan that landed (AC-WHERE-02, AC-WHERE-03).
+it.runIf(unix && process.getuid?.() !== 0)("keeps the title and both status formats current as runs start and end while every scan of their repository fails (AC-WHERE-02, AC-WHERE-03)", async () => {
+  const s = await setUp(release => [{ actions: [{ waitForFile: release }, ...landingSession("src/intake.txt").actions] }, { actions: [{ waitForFile: release }, ...landingSession("src/export.txt").actions] }]);
+  const spare = join(s.repo, "source-material", "spare");
+  mkdirSync(spare, { recursive: true });
+  writeFileSync(join(spare, "spare-brief.md"), "# Brief: Spare\n");
+  const home = await startHome(s);
+  const returns = await home.open("Customer returns");
+  const exportRun = await home.open("Order export");
+  await returns.start();
+  await home.interrupts(["Customer returns"]);
+  const title = (suffix: string) => waitFor(() => after(home.out(), "\x1b]0;").startsWith(titleSet(`Kiln · acme-shop${suffix}`)), 20_000);
+  await title(" · 1 working");
+  // The exit list follows the run at once, its line only with the scan.
+  await waitFor(async () => (await home.list()).workingNow.some(one => one.title === "Customer returns"));
+  chmodSync(spare, 0o000);
+  try {
+    await expect(scanForHome({ name: "acme-shop", path: s.repo }, s.env, REAL_GIT)).rejects.toThrow();
+    // One starts.
+    await exportRun.start();
+    await title(" · 2 working");
+    await home.interrupts(["Customer returns", "Order export"]);
+    let status = await homeStatus(s.env, s.sandbox.root);
+    expect(status.interrupts!.map(one => one.title).sort()).toEqual(["Customer returns", "Order export"]);
+    expect(status.lead).toMatch(/working {3}Order export +Implementing phase 1/);
+    // One ends: its line still reads as it last did, but it is neither stopped by an exit nor left running by one.
+    process.kill(returns.pid, "SIGTERM");
+    // A second signal skips the thirty seconds a run gives its scripted session, which doesn't heed the first.
+    await new Promise(resolve => setTimeout(resolve, 500));
+    process.kill(returns.pid, "SIGTERM");
+    await waitFor(() => !alive(returns.pid), 30_000);
+    await title(" · 1 working");
+    expect((await home.list()).workingNow.map(one => one.title)).toContain("Customer returns");
+    expect((await home.list()).exit.keepsRunning).toEqual([]);
+    status = await homeStatus(s.env, s.sandbox.root);
+    expect(status.interrupts).toMatchObject([{ title: "Order export", doing: "Implementing phase 1", unreadable: false }]);
+    expect(status.lead).not.toContain("Customer returns");
+    // The last one stops working.
+    s.release();
+    await title("");
+    status = await homeStatus(s.env, s.sandbox.root);
+    expect(status.interrupts).toEqual([]);
+    expect(status.lead).toContain("nothing it started is working");
+    expect(alive(exportRun.pid)).toBe(true);
+  } finally { chmodSync(spare, 0o755); }
+}, 240_000);

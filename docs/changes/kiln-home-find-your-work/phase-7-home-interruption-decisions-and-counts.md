@@ -1,5 +1,7 @@
 # Phase 7: Keep Home interruption decisions and counts current
 
+**Closed:** 2026-12-16
+
 **Added by delivery audit:** 2026-12-16, after every planned phase closed. It builds what earlier phases left out of the criteria below.
 **Parent PRD:** [Kiln Home Find Your Work](kiln-home-find-your-work-prd.md)
 **Technical design:** [Kiln Home Find Your Work technical design](kiln-home-find-your-work-technical-design.md) — relevant sections "Where Kiln Is Running", "Ctrl+C" and "Interfaces"
