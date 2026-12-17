@@ -12,12 +12,15 @@ section to the new version.
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-17
+
 ### Highlights
 
+- A busy computer no longer makes Kiln refuse a valid Claude subscription. Kiln tries a failed
+  account check again, and a run it stopped carries on by itself once the check passes.
 - Merge with the agent finishes sooner, and no longer leaves a passing pull request unmerged
   because its CI took longer than 30 minutes.
-- Start the build no longer refuses a valid Claude subscription when Kiln couldn't check the
-  account in time, and Kiln no longer freezes for seconds while other Kiln runs are open.
+- Kiln no longer freezes for seconds while other Kiln runs are open.
 
 ### Changed
 
