@@ -1313,7 +1313,7 @@ describe("each choice is measured against its own agent's threshold (Kiln Accoun
     expect(await h.engine.loadCursorChoices([cursor])).toBeUndefined();
     await applyChoices(h.engine);
     await waitFor(() => !h.engine.billing.pending);
-    expect(h.engine.fallbackThresholds).toEqual({ claude_code: 95, codex: 95, cursor: 80 });
+    expect(h.engine.fallbackThresholds).toEqual({ claude_code: 95, codex: 95, cursor: 80, antigravity: 95 });
 
     // Claude Code at 90% keeps the activity: no forecast, the first choice used, and the launch on it with no fallback.
     expect(h.engine.headsUp()).toBeUndefined();

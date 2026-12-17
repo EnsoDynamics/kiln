@@ -5,7 +5,8 @@
 // command never disagree with what Kiln last read.
 import { ACCOUNT_REFRESH_MS } from "../account/claude-info.js";
 import { NOT_REPORTED } from "../account/claude-account.js";
-import type { AccountAttempt, AgentAccount } from "../agents/metadata.js";
+import type { AccountAttempt, AgentAccount, LimitScope } from "../agents/metadata.js";
+import { ANTIGRAVITY_LIMITS } from "../agents/antigravity-models.js";
 import { CURSOR_LIMIT_LABEL, CURSOR_LIMIT_SCOPE } from "../models/counted-limits.js";
 import type { AgentId } from "../state/records.js";
 
@@ -20,7 +21,7 @@ export interface AccountReadingLimit {
   /** A reset day with no time, shown only; no reader gives one now. */
   resetsOn?: string;
   /** The reading's own fields the counted-limits rule reads, copied unchanged. */
-  scope?: { by: "model" | "surface"; name: string };
+  scope?: LimitScope;
   modelSlug?: string;
   limitName?: string;
   durationMinutes?: number;
@@ -45,6 +46,9 @@ export interface AccountReading {
   credits?: AgentAccount["credits"];
   extraUsage?: AgentAccount["extraUsage"];
   onDemand?: AgentAccount["onDemand"];
+  /** Antigravity CLI's kind of account, which decides whether it is charged separately, and its AI credits setting. */
+  accountKind?: AgentAccount["accountKind"];
+  aiCredits?: AgentAccount["aiCredits"];
   /** When the latest attempt finished; absent before the first. */
   readAt?: string;
   /** The latest attempt failed: `at` equals `readAt`; `lastGoodAt` is the last attempt that read. */
@@ -73,11 +77,14 @@ export function accountReadingOf(agentId: AgentId, attempt: AccountAttempt | und
   // A failed attempt keeps the identity, plan and billing facts of the last good reading, never its percentages.
   const facts = failed ? attempt.lastGood?.account ?? attempt.account : attempt.account;
   const reading: AccountReading = { ...base, status: failed ? "failed" : "read", limits: [], readAt: attempt.at, ...identity(facts),
-    ...(facts.credits ? { credits: facts.credits } : {}), ...(facts.extraUsage ? { extraUsage: facts.extraUsage } : {}), ...(facts.onDemand ? { onDemand: facts.onDemand } : {}) };
+    ...(facts.credits ? { credits: facts.credits } : {}), ...(facts.extraUsage ? { extraUsage: facts.extraUsage } : {}), ...(facts.onDemand ? { onDemand: facts.onDemand } : {}),
+    ...(facts.accountKind ? { accountKind: facts.accountKind } : {}), ...(facts.aiCredits ? { aiCredits: facts.aiCredits } : {}) };
+  // An Antigravity account charged separately has no plan limits (AC-LIMIT-01).
+  const separate = facts.accountKind === "api_key" || facts.accountKind === "cloud_project";
   if (failed) {
     reading.failed = { at: attempt.at, ...(attempt.lastGood ? { lastGoodAt: attempt.lastGood.at } : {}) };
     reading.usageProblem = attempt.account.limitsError ?? attempt.account.error ?? "Kiln couldn't read this account's usage.";
-    reading.limits = agentId === "cursor" ? cursorLimits(undefined) : facts.limits.map(limit => ({ ...limitFields(limit), state: "unknown" as const }));
+    reading.limits = agentId === "cursor" ? cursorLimits(undefined) : agentId === "antigravity" ? separate ? [] : antigravityRows(facts.limits, "unknown") : facts.limits.map(limit => ({ ...limitFields(limit), state: "unknown" as const }));
     return reading;
   }
   const account = attempt.account;
@@ -88,6 +95,14 @@ export function accountReadingOf(agentId: AgentId, attempt: AccountAttempt | und
     if (problem) reading.usageProblem = problem;
     return reading;
   }
+  if (agentId === "antigravity") {
+    if (separate) return reading;
+    // A usage report that couldn't be read leaves every limit Unknown; one that left a limit out shows it as Not reported.
+    reading.limits = antigravityRows(account.limits, account.limitsError ? "unknown" : "not_reported");
+    const problem = account.limitsError ?? account.error;
+    if (problem) reading.usageProblem = problem;
+    return reading;
+  }
   if (account.limitsUnavailable !== undefined || account.limitsError === NOT_REPORTED) {
     reading.notReported = account.limitsUnavailable ?? NOT_REPORTED;
     return reading;
@@ -95,6 +110,18 @@ export function accountReadingOf(agentId: AgentId, attempt: AccountAttempt | und
   reading.limits = account.limits.map(limit => limit.percent === undefined ? { ...limitFields(limit), state: "unknown" as const } : { ...limitFields(limit), state: "read" as const, percent: limit.percent });
   if (account.error) reading.usageProblem = account.error;
   return reading;
+}
+
+/**
+ * Antigravity CLI's four limits in the card's order (technical design, "Limits"): each one the
+ * reading lists, read or Unknown, and each one it doesn't as `missing`.
+ */
+function antigravityRows(limits: AgentAccount["limits"], missing: "unknown" | "not_reported"): AccountReadingLimit[] {
+  return ANTIGRAVITY_LIMITS.map(known => {
+    const limit = limits.find(one => one.kind === known.kind);
+    if (!limit) return { label: known.label, kind: known.kind, scope: { by: "group" as const, name: known.group, models: [] }, state: missing };
+    return limit.percent === undefined ? { ...limitFields(limit), state: "unknown" as const } : { ...limitFields(limit), state: "read" as const, percent: limit.percent };
+  });
 }
 
 /** Cursor's limit for its own models, read from the account when it has a figure and Unknown otherwise. */

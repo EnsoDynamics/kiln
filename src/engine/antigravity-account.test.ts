@@ -1,0 +1,100 @@
+// Antigravity CLI's entry on the Accounts card, from its reading to what the card shows (Kiln
+// Antigravity CLI AC-LIMIT-01, AC-BILL-03, AC-READY-01): its four limits, Not reported for one
+// Antigravity leaves out, no limits for an account charged separately, how the account pays, and
+// what to run when it isn't signed in.
+import { describe, expect, it } from "vitest";
+import { antigravityAccountOf, attemptOutcome, type AccountAttempt, type AgentAccount } from "../agents/metadata.js";
+import type { AntigravityReading } from "../agents/antigravity.js";
+import { ANTIGRAVITY_NOT_SIGNED_IN } from "../agents/antigravity-models.js";
+import { accountReadingOf } from "./account-readings.js";
+import { ANTIGRAVITY_SIGN_IN_UNKNOWN, antigravityBillingLine, buildAccounts, type AccountsContext } from "./accounts.js";
+
+const AT = "2026-12-17T16:30:00.000Z";
+const THRESHOLDS = { claude_code: 95, codex: 95, cursor: 95, antigravity: 95 };
+const limit = (id: string, kind: string, label: string, group: "gemini" | "claude_gpt", percent?: number, resetsAt?: string) =>
+  ({ id, kind, label, group, models: group === "gemini" ? ["gemini-neon", "gemini-4-neon"] : ["claude-opus", "claude-opus-5-5"], ...(percent === undefined ? {} : { percent }), ...(resetsAt ? { resetsAt } : {}) });
+const PLAN: AntigravityReading = {
+  at: AT, startedAt: AT, installed: true, version: "1.5.32", email: "sam@example.com", authMethod: "consumer", plan: "Google AI Pro", tier: "g1-pro-tier", accountKind: "personal",
+  config: { aiCredits: "off", toolPermission: "request-review" },
+  // The Claude and GPT 5-hour limit is left out of the report.
+  limits: [limit("gemini-5h", "antigravity_gemini_5h", "5-hour · Gemini", "gemini", 70.6, "2026-12-17T18:00:00Z"), limit("gemini-weekly", "antigravity_gemini_weekly", "Weekly · Gemini", "gemini", 38, "2026-12-21T00:00:00Z"),
+    limit("3p-weekly", "antigravity_claude_gpt_weekly", "Weekly · Claude and GPT", "claude_gpt", 12)],
+};
+/** The reading with some facts changed; one set to undefined is one the reading doesn't have. */
+function plan(change: { [K in keyof AntigravityReading]?: AntigravityReading[K] | undefined }): AntigravityReading {
+  const reading: Record<string, unknown> = { ...PLAN, ...change };
+  for (const key of Object.keys(reading)) if (reading[key] === undefined) delete reading[key];
+  return reading as unknown as AntigravityReading;
+}
+const attempt = (account: AgentAccount): AccountAttempt => {
+  const outcome = attemptOutcome("antigravity", account);
+  return { account, at: AT, outcome, ...(outcome === "read" ? { lastGood: { at: AT, account } } : {}) };
+};
+function entry(reading: AntigravityReading, change: Partial<AccountsContext> = {}) {
+  const shown = accountReadingOf("antigravity", attempt(antigravityAccountOf(reading)), { needed: false, reading: false });
+  const context: AccountsContext = { readings: [shown], installed: ["antigravity"], needed: [], problems: {}, models: {}, policy: "threshold", thresholds: THRESHOLDS, paused: false, refreshing: false, ...change };
+  return buildAccounts(context, []).entries.find(one => one.agentId === "antigravity")!;
+}
+
+describe("Antigravity CLI's entry (AC-LIMIT-01)", () => {
+  it("shows its four limits in order, each read with its whole percent and reset, and Not reported for one Antigravity leaves out", () => {
+    const shown = entry(PLAN);
+    expect(shown).toMatchObject({ agent: "Antigravity CLI", identity: "sam@example.com", plan: "Google AI Pro", usage: "read", threshold: 95 });
+    expect(shown.limits.map(one => [one.label, one.state, one.percent, one.resetsAt])).toEqual([
+      ["5-hour · Gemini", "read", 70, "2026-12-17T18:00:00Z"],
+      ["Weekly · Gemini", "read", 38, "2026-12-21T00:00:00Z"],
+      ["5-hour · Claude and GPT", "not_reported", undefined, undefined],
+      ["Weekly · Claude and GPT", "read", 12, undefined],
+    ]);
+  });
+
+  it("reads every limit Unknown when the usage report can't be read, never guessed", () => {
+    const shown = entry(plan({ limits: undefined, usageProblem: "Kiln couldn't read Antigravity CLI's usage report. Press Refresh in the Accounts card." }));
+    expect(shown.limits.map(one => one.state)).toEqual(["unknown", "unknown", "unknown", "unknown"]);
+    expect(shown.limits.some(one => one.percent !== undefined)).toBe(false);
+  });
+
+  it("shows no limits for an account charged separately, and who bills it", () => {
+    const shown = entry(plan({ accountKind: "api_key", authMethod: "gemini-api-key", email: undefined, plan: undefined, tier: undefined, limits: undefined }));
+    expect(shown).toMatchObject({ usage: "separate", limits: [], identity: "Gemini API key", billingLine: "Gemini API. Billed for each request." });
+  });
+
+  it("shows who is signed in and the plan as unknown when Kiln can't read them, never guessed", () => {
+    const shown = entry(plan({ email: undefined, plan: undefined, tier: undefined, accountKind: "unidentified", config: undefined }));
+    expect(shown.identity).toBe(ANTIGRAVITY_SIGN_IN_UNKNOWN);
+    expect(shown).not.toHaveProperty("plan");
+    expect(shown.billingLine).toBe("Plan unknown. Kiln couldn't read whether AI credits are on.");
+  });
+
+  it("names who bills an account charged separately even when it holds a billing card", () => {
+    const card = { id: "antigravity:", agentId: "antigravity", billed: "separate", identity: "Account identity unavailable", title: "Antigravity CLI account", line: "" } as unknown as Parameters<typeof buildAccounts>[1][number];
+    const reading = accountReadingOf("antigravity", attempt(antigravityAccountOf(plan({ accountKind: "api_key", authMethod: "gemini-api-key", email: undefined, plan: undefined, tier: undefined, limits: undefined }))), { needed: true, reading: false });
+    const shown = buildAccounts({ readings: [reading], installed: ["antigravity"], needed: ["antigravity"], problems: {}, models: {}, policy: "threshold", thresholds: THRESHOLDS, paused: false, refreshing: false }, [card]).entries.find(one => one.agentId === "antigravity")!;
+    expect(shown).toMatchObject({ identity: "Gemini API key", plan: "Gemini API key" });
+  });
+
+  it("says which command to run when it isn't signed in (AC-READY-01)", () => {
+    const signedOut: AntigravityReading = { at: AT, startedAt: AT, installed: true, version: "1.5.32", signedOut: true };
+    expect(entry(signedOut)).toMatchObject({ usage: "none", limits: [], noAccount: { reason: "signed_out", remedy: ANTIGRAVITY_NOT_SIGNED_IN } });
+    expect(entry(signedOut, { needed: ["antigravity"], problems: { antigravity: ANTIGRAVITY_NOT_SIGNED_IN } }).problem).toBe(ANTIGRAVITY_NOT_SIGNED_IN);
+  });
+
+  it("says how to install it when it isn't installed", () => {
+    const shown = buildAccounts({ readings: [], installed: [], needed: [], problems: {}, models: {}, policy: "never", paused: false, refreshing: false }, []).entries.find(one => one.agentId === "antigravity")!;
+    expect(shown.noAccount).toEqual({ reason: "not_installed", remedy: expect.stringContaining("Install Antigravity CLI 1.5.32 or newer, sign in with agy login") });
+  });
+});
+
+describe("how the account pays (AC-BILL-03)", () => {
+  it("names the plan, then whether AI credits are on, off or unknown, never off for a setting Kiln couldn't read", () => {
+    expect(entry(PLAN).billingLine).toBe("Google AI Pro plan. AI credits are off.");
+    expect(entry(plan({ config: { aiCredits: "on" } })).billingLine).toBe("Google AI Pro plan. AI credits are on.");
+    expect(entry(plan({ config: { aiCredits: "unknown" } })).billingLine).toBe("Google AI Pro plan. Kiln couldn't read whether AI credits are on.");
+    expect(entry(plan({ config: undefined })).billingLine).toBe("Google AI Pro plan. Kiln couldn't read whether AI credits are on.");
+  });
+
+  it("leaves AI credits out for a free account and one charged separately, which have none", () => {
+    expect(entry(plan({ plan: "Free", tier: "free-tier", email: "sam@gmail.com" })).billingLine).toBe("Free plan.");
+    expect(antigravityBillingLine({ accountKind: "cloud_project", aiCredits: "on" })).toBe("Google Cloud project. Billed for each request.");
+  });
+});

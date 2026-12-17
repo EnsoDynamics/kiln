@@ -29,7 +29,7 @@ import { DELIVERY_CHECK, deliveryEnabled, finishedBy } from "./development-deliv
 import { sameOwner, type DevelopmentSettings } from "../state/development-delivery.js";
 import { AGENT_IDS, AGENT_NAMES, type AgentId } from "../state/records.js";
 import { everyThreshold, type Thresholds } from "../models/thresholds.js";
-import { modelModeOf, readModelDefaults, oneModelOf, settingsRevision, shippedDefaults, type FallbackUse, type ModelMode } from "../models/model-defaults.js";
+import { modelModeOf, namesAntigravity, readModelDefaults, oneModelOf, settingsRevision, shippedDefaults, type FallbackUse, type ModelMode } from "../models/model-defaults.js";
 import { familyName, resolveFamily } from "../models/resolver.js";
 import type { AgentAccount } from "../agents/metadata.js";
 import { readSessionRecord, STEP_LABELS, type StepName } from "../state/records.js";
@@ -565,7 +565,8 @@ export interface Snapshot {
        * agent's threshold from the settings in force, Kiln's 95 for one they don't set (Kiln
        * Accounts and Usage, "Snapshot").
        */
-      fallback: { use: FallbackUse; thresholds: Thresholds; enabled: boolean; warning?: { agent: string; agentId: AgentId; problem: string; remedy: string } };
+      /** `antigravityInPlay`: the settings in force or this run's choices name Antigravity CLI, so its threshold counts toward the one `threshold` reported. */
+      fallback: { use: FallbackUse; thresholds: Thresholds; enabled: boolean; antigravityInPlay?: true; warning?: { agent: string; agentId: AgentId; problem: string; remedy: string } };
       /** This PRD's Audits choice, which the delivery audit and the test audit run on (AC-OTHER-01, AC-ROW-01). */
       audits: AuditsChoiceView;
       /** Changes whenever the Model defaults file is written, so the Model defaults page reads it again. */
@@ -2659,7 +2660,7 @@ export interface AgentView {
   readinessErrors?: string[];
   neededBy: { activities: string[]; fallbackOnly: boolean };
   /** Each model the agent offers, with the efforts it takes (none for one that takes no effort), for Change's editor. */
-  models?: { model?: string; parameters?: import("../models/cursor-choice.js").CursorParameters; launchSpec?: string; value: string; displayName: string; efforts: string[]; defaultEffort?: string; needsAutoMode?: true }[];
+  models?: { model?: string; parameters?: import("../models/cursor-choice.js").CursorParameters; launchSpec?: string; value: string; displayName: string; efforts: string[]; defaultEffort?: string; needsAutoMode?: true; /** Antigravity CLI: the pair of limits the picker lists it under (AC-CHOOSE-02). */ group?: import("../agents/antigravity-models.js").AntigravityPlace }[];
   modelListError?: string;
   /** Today's account view, the one the current activity runs on marked in use, and each limit at or above its agent's fallback threshold marked. */
   account?: AgentAccount & { inUse?: true; limits: (AgentAccount["limits"][number] & { overThreshold?: true })[] };
@@ -2710,7 +2711,10 @@ function settingsInForceView(engine: Engine): Pick<Snapshot["settings"]["models"
   const oneModel: OneModelView = { ...(one.agentId === "cursor" ? one : {}), agentId: one.agentId, agent: AGENT_NAMES[one.agentId], family: editorKey(one), familyName: familyName(one), ...(resolved.model ? { modelName: resolved.modelName } : {}), ...optional("effort", one.effort), ...optional("problem", resolved.problem) };
   const warning = engine.fallbackWarning();
   const { use, thresholds } = settings.fallback;
-  return { source: inForce.source, mode: modelModeOf(settings, cursorOnly), oneModel, fallback: { use, thresholds: everyThreshold(thresholds), enabled: use !== "never", ...(warning ? { warning } : {}) } };
+  const saved = engine.record.settings.modelChoices;
+  const runNames = [saved.kept, saved.audits, saved.preflight, saved.pullRequest, ...Object.values(saved.phases), ...Object.values(saved.stages ?? {})].some(choice => typeof choice === "object" && choice.agentId === "antigravity");
+  const antigravityInPlay = namesAntigravity(settings) || runNames;
+  return { source: inForce.source, mode: modelModeOf(settings, cursorOnly), oneModel, fallback: { use, thresholds: everyThreshold(thresholds), enabled: use !== "never", ...(antigravityInPlay ? { antigravityInPlay: true as const } : {}), ...(warning ? { warning } : {}) } };
 }
 
 /**
@@ -2735,7 +2739,7 @@ function agentViews(engine: Engine, currentKey: string | undefined): AgentView[]
     const metadata = engine.readers[agentId].state;
     const view: AgentView = { agentId, agent: AGENT_NAMES[agentId], installed, pending: installed && metadata.pending, ...(need && inUse === agentId ? { inUse: true as const } : {}), neededBy: need ?? { activities: [], fallbackOnly: false } };
     if (installed) {
-      if (metadata.models) view.models = metadata.models.map(model => ({ ...(model.cursor ? { model: model.cursor.model, parameters: model.cursor.parameters, launchSpec: model.cursor.launchSpec } : {}), value: model.value, displayName: model.displayName, efforts: model.supportsEffort ? [...model.supportedEffortLevels] : [], ...optional("defaultEffort", model.defaultEffort), ...(agentId !== "claude_code" || model.supportsAutoMode ? {} : { needsAutoMode: true as const }) }));
+      if (metadata.models) view.models = metadata.models.map(model => ({ ...(model.cursor ? { model: model.cursor.model, parameters: model.cursor.parameters, launchSpec: model.cursor.launchSpec } : {}), value: model.value, displayName: model.displayName, efforts: model.supportsEffort ? [...model.supportedEffortLevels] : [], ...optional("defaultEffort", model.defaultEffort), ...(agentId !== "claude_code" || model.supportsAutoMode ? {} : { needsAutoMode: true as const }), ...(model.antigravity ? { group: model.antigravity.group } : {}) }));
       if (metadata.modelListError) view.modelListError = metadata.modelListError;
     }
     if (need) {

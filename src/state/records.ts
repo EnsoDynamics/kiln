@@ -30,10 +30,11 @@ import { assertAuditLoopSettings, assertLedger, defaultLoopSettings, rebuiltLedg
 import type { RequirementsOrigin, RequirementsState } from "../requirements/stages.js";
 
 // Schema 29 had two meanings on two branches, Cursor CLI's agent and Kiln Requirements Stages' records; schema 30 reads both.
-export const SCHEMA_VERSION = 33;
+// Schema 34: a PRD's model choices can name Antigravity CLI, which an older Kiln can't read (Kiln Antigravity CLI, "Data Models").
+export const SCHEMA_VERSION = 34;
 
 export type Effort = string;
-import type { AgentId } from "./agent-ids.js";
+import { AGENT_IDS, type AgentId } from "./agent-ids.js";
 export { AGENT_IDS, AGENT_NAMES, type AgentId } from "./agent-ids.js";
 export interface AgentChoice { model: string; effort?: string }
 export type { ModelChoice } from "../models/model-defaults.js";
@@ -84,7 +85,7 @@ export function agentSettings(settings: Omit<Settings, "modelChoices"> & { model
 }
 
 export function assertAgent(agent: unknown): asserts agent is AgentId {
-  if (agent !== "claude_code" && agent !== "codex" && agent !== "cursor") throw new NewerSchemaError(`Unknown Kiln agent: ${String(agent)}. Update Kiln.`);
+  if (!(AGENT_IDS as readonly unknown[]).includes(agent)) throw new NewerSchemaError(`Unknown Kiln agent: ${String(agent)}. Update Kiln.`);
 }
 
 /** `preflight`: a preflight that reported items stops on its key (build preflight "The Preflight Stop"). */

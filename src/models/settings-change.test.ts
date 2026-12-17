@@ -4,7 +4,9 @@
 import { describe, expect, it } from "vitest";
 import { carried, sameChoice, sameFallbacks, type SettingsChange } from "./settings-change.js";
 
-const every = (percent: number) => ({ claude_code: percent, codex: percent, cursor: percent });
+const every = (percent: number) => ({ claude_code: percent, codex: percent, cursor: percent, antigravity: percent });
+/** Antigravity CLI's threshold isn't in the file, as after an upgrade. */
+const unset = { claude_code: true, codex: true, cursor: true, antigravity: false };
 const opus = (effort: string) => ({ agentId: "claude_code" as const, family: "opus", effort });
 const sol = (effort: string) => ({ agentId: "codex" as const, family: "sol", effort });
 
@@ -18,7 +20,7 @@ describe("a change with what the page shows under it (AC-SAVE-03)", () => {
     expect(carried({ fallback: { use: "threshold", threshold: 50 } }, shown)).toEqual({ fallback: { use: "threshold", threshold: 50 } });
     expect(carried({ fallback: { use: "never" } }, shown)).toEqual({ fallback: { use: "never" } });
     // With agents set apart, the threshold setting goes with each agent's shown (Kiln Accounts and Usage AC-THRESH-01).
-    const apart = { ...shown, fallback: { use: "never" as const, thresholds: { ...every(95), cursor: 80 } } };
+    const apart = { ...shown, fallback: { use: "never" as const, thresholds: { ...every(95), cursor: 80 }, set: unset } };
     expect(carried({ fallback: { use: "threshold" } }, apart)).toEqual({ fallback: { use: "threshold", thresholds: { claude_code: 95, codex: 95, cursor: 80 } } });
   });
 

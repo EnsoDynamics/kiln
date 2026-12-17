@@ -60,7 +60,7 @@ export function controlModelChoice(inputs: Record<string, unknown>): import("./m
     return inputs.launchSpec === undefined ? parseCursorSpec(model) : undefined;
   }
   if (inputs.parameters !== undefined || inputs.launchSpec !== undefined) return;
-  if ((agent_id !== "claude_code" && agent_id !== "codex") || !/^[\w.:-]{1,128}$/.test(model)) return;
+  if ((agent_id !== "claude_code" && agent_id !== "codex" && agent_id !== "antigravity") || !/^[\w.:-]{1,128}$/.test(model)) return;
   if (effort !== undefined && (typeof effort !== "string" || !/^[a-z]{1,32}$/.test(effort))) return;
   return { agentId: agent_id, model, ...(typeof effort === "string" ? { effort } : {}) };
 }

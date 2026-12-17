@@ -13,6 +13,7 @@ import { activityKeyKind, isAfterDeliveryKey, isAuditKey, isPhaseKey, isPrefligh
 import { startingSession } from "../models/start-line.js";
 import { effectiveRecordedClosed } from "./waivers.js";
 import { requirement } from "../agents/tooling-minimums.js";
+import { ANTIGRAVITY_MINIMUM, ANTIGRAVITY_NOT_SIGNED_IN } from "../agents/antigravity-models.js";
 
 /** The key a planned row resolves its choice under: an audit key with no facts, so the Audits choice (AC-OTHER-01). */
 export const PLANNED_AUDITS_KEY = "audit-planned";
@@ -25,11 +26,13 @@ export interface AgentNeed { activities: string[]; fallbackOnly: boolean }
 /** What a person does about an agent that isn't installed: today's Codex message, and Claude Code's. */
 export function installRemedy(agentId: AgentId): string {
   if (agentId === "cursor") return "Install the Cursor CLI on PATH and sign in with agent login, then press Refresh in the Accounts card.";
+  if (agentId === "antigravity") return `Antigravity CLI is not on PATH. Install Antigravity CLI ${ANTIGRAVITY_MINIMUM} or newer, sign in with agy login, then press Refresh in the Accounts card.`;
   return agentId === "codex" ? `Codex is not on PATH. Install ${requirement("codex")} and sign in with codex login.` : `Claude Code is not on PATH. Install ${requirement("claudeCode")} and sign in.`;
 }
 
 /** What a person does about an installed agent that isn't signed in. */
 export function signInRemedy(agentId: AgentId): string {
+  if (agentId === "antigravity") return ANTIGRAVITY_NOT_SIGNED_IN;
   const command = agentId === "cursor" ? "agent login" : agentId === "codex" ? "codex login" : "claude auth login";
   return `Run \`${command}\` in a terminal, then press Refresh in the Accounts card.`;
 }

@@ -203,6 +203,8 @@ import { CHECK_NAMES, planCheck, runDoneCheck, runPullRequestChecks, type Checke
 import { auditCodexConversation } from "../session/codex-evidence.js";
 import { applyCodexHistoryReadings, liveContractAtLaunch, liveNotice, liveNoticeReason, noticeText, writeNotice } from "./compatibility-notices.js";
 import { compareToMinimum } from "../agents/tooling-minimums.js";
+import { ANTIGRAVITY_LAUNCH_UNAVAILABLE } from "../agents/antigravity-models.js";
+import { removeLeftoverReadings } from "../agents/antigravity.js";
 type CodexHistoryReading = Parameters<typeof applyCodexHistoryReadings>[1][number];
 import { claudeConfigFolder, findTranscripts, claudeHistoryAvailability, readTranscriptRecords } from "../session/transcripts.js";
 import { firstParentCommits, firstParentCount, listWorktrees, localBranchCommit, originBranches, type GitContext } from "./git-reads.js";
@@ -251,6 +253,7 @@ export interface EngineTools {
   claude: string;
   codex?: string;
   cursor?: string;
+  antigravity?: string;
 }
 
 /** What the terminal prints while Kiln works (AC-START-09): one line per event. */
@@ -708,6 +711,7 @@ export class Engine {
     this.claudeCodeInstalled = executableAvailable(options.tools.claude, options.env);
     this.codexInstalled = !!options.tools.codex && executableAvailable(options.tools.codex, options.env);
     this.cursorInstalled = !!options.tools.cursor && executableAvailable(options.tools.cursor, options.env);
+    this.antigravityInstalled = !!options.tools.antigravity && executableAvailable(options.tools.antigravity, options.env);
     // One reader per agent (Kiln Phase Model Tiers, "Agents"): each holds its own readiness, model list, account and usage.
     const claudeReader = new AgentInfo({ agentId: "claude_code", ...(options.claude ? { claude: options.claude } : {}), executable: options.tools, cwd: options.paths.mainCheckoutPath, claudeCwd: options.stateDirectory, env: options.env });
     const savedCursorChoices = () => {
@@ -721,8 +725,8 @@ export class Engine {
       const defaults = [...held(inForce.read), ...(inForce.source === "prd" ? held(readModelDefaults(this.defaultsPath)) : [])];
       return [...values, ...defaults].flatMap(value => { const cursor = cursorChoice(value); return cursor ? [cursor] : []; });
     };
-    const siblingReader = (agentId: "codex" | "cursor") => new AgentInfo({ agentId, savedCursorChoices, claude: claudeReader.claude, executable: options.tools, cwd: options.paths.mainCheckoutPath, claudeCwd: options.stateDirectory, env: options.env });
-    this.readers = { claude_code: claudeReader, codex: siblingReader("codex"), cursor: siblingReader("cursor") };
+    const siblingReader = (agentId: "codex" | "cursor" | "antigravity") => new AgentInfo({ agentId, savedCursorChoices, claude: claudeReader.claude, executable: options.tools, cwd: options.paths.mainCheckoutPath, claudeCwd: options.stateDirectory, env: options.env });
+    this.readers = { claude_code: claudeReader, codex: siblingReader("codex"), cursor: siblingReader("cursor"), antigravity: siblingReader("antigravity") };
     this.offClaude = (() => { const offs = AGENT_IDS.map(id => this.readers[id].onChange(() => this.modelsChanged())); return () => offs.forEach(off => off()); })();
     this.record.executionId ??= randomUUID();
     this.record.billing ??= newBillingState(this.record.executionId);
@@ -735,6 +739,12 @@ export class Engine {
       // A billing read in flight holds only while its agent is needed (Kiln Accounts and Usage, "The schedule").
       neededAgents: () => new Set(Object.keys(this.neededBy()) as AgentId[]),
       inspect: async (cwd, env, args, target, fresh) => {
+        // Kiln can't run work on Antigravity CLI yet, so its billing reads as unusable with that reason and never falls through to Claude Code's inspection.
+        if (target.agentId === "antigravity") {
+          const account = this.readers.antigravity.state.account;
+          return { summary: { agentId: "antigravity", route: "subscription", sources: [], ...(account?.email ? { email: account.email } : {}), ...(account?.plan ? { plan: account.plan } : {}), observedAt: this.now().toISOString(), diagnostics: [], approved: false },
+            identity: { agentId: "antigravity" }, launchEnv: env, readinessError: ANTIGRAVITY_LAUNCH_UNAVAILABLE };
+        }
         if (target.agentId === "cursor" && args.includes("--resume")) return inspectCursorContinuation(this.options.tools.cursor ?? "agent", cwd, env, this.abort.signal);
         if (target.agentId === "cursor") {
           // A launch takes its own bracketed usage read, which then replaces the account reading when the
@@ -797,6 +807,7 @@ export class Engine {
     this.record.controlEpoch = this.controlEpoch;
     this.save();
     if (this.record.liveControl) this.watchTakeover();
+    if (this.antigravityInstalled) removeLeftoverReadings();
     this.startReaders();
     this.watchModelDefaults();
     void this.refreshBilling().catch(() => this.changed());
@@ -1860,6 +1871,7 @@ export class Engine {
   /** Whether Codex is installed, read when Kiln starts and at each refresh. */
   codexInstalled: boolean;
   cursorInstalled: boolean;
+  antigravityInstalled: boolean;
   installedAgents(): AgentId[] { return AGENT_IDS.filter(id => this.installed(id)); }
   readonly billing: BillingAuthority;
   private billingLaunch: BillingSummary | undefined;
@@ -2157,7 +2169,7 @@ export class Engine {
     for (const id of AGENT_IDS) {
       const metadata = this.readers?.[id]?.state;
       if (!metadata) continue;
-      lists[id] = !this.installed(id) ? { installed: false, error: id === "cursor" ? installRemedy(id) : `${AGENT_NAMES[id]} isn't installed.` } : { installed: true, models: metadata.models, error: metadata.modelListError, pending: metadata.pending && !metadata.models };
+      lists[id] = !this.installed(id) ? { installed: false, error: id === "cursor" || id === "antigravity" ? installRemedy(id) : `${AGENT_NAMES[id]} isn't installed.` } : { installed: true, models: metadata.models, error: metadata.modelListError, pending: metadata.pending && !metadata.models };
     }
     return {
       record: this.record, plan: this.shownPlan, defaultsPath: this.defaultsPath, settingsPath: this.settingsPath, claudeCodeInstalled: this.claudeCodeInstalled,
@@ -2911,6 +2923,7 @@ export class Engine {
     this.claudeCodeInstalled = executableAvailable(this.options.tools.claude, this.options.env);
     this.codexInstalled = !!this.options.tools.codex && executableAvailable(this.options.tools.codex, this.options.env);
     this.cursorInstalled = !!this.options.tools.cursor && executableAvailable(this.options.tools.cursor, this.options.env);
+    this.antigravityInstalled = !!this.options.tools.antigravity && executableAvailable(this.options.tools.antigravity, this.options.env);
     this.startReaders();
     const agents = this.installedAgents();
     const billing = (target: { agentId: AgentId; model: string }) => this.trackRefresh(target.agentId, this.billing.refresh(this.billingCwd, this.sessionEnv(), [], false, target));
@@ -2927,7 +2940,8 @@ export class Engine {
     const targets = new Map<string, { agentId: AgentId; model: string }>();
     const add = (agentId: AgentId, model: string) => { const target = this.billingTarget(agentId, model); targets.set(JSON.stringify(target), target); };
     for (const route of this.spendingTargets()) if (this.installed(route.agentId)) add(route.agentId, route.model);
-    for (const id of this.installedAgents()) if (!this.isNeeded(id)) add(id, "");
+    // Antigravity CLI's billing is read only for a run that names it, until Kiln can run work on it.
+    for (const id of this.installedAgents()) if (!this.isNeeded(id) && id !== "antigravity") add(id, "");
     return targets;
   }
 
@@ -3005,8 +3019,8 @@ export class Engine {
   private readAccount(agentId: AgentId): Promise<unknown> {
     const held = this.accountReading.get(agentId);
     if (held) return held;
-    const reads: Promise<unknown>[] = [agentId === "cursor" ? this.readers.cursor.readCursorAccount() : agentId === "codex" ? this.readers.codex.refresh() : this.claude?.refreshAccount() ?? Promise.resolve()];
-    if (!this.isNeeded(agentId)) reads.push(this.billing.refresh(this.billingCwd, this.sessionEnv(), [], false, this.billingTarget(agentId, "")));
+    const reads: Promise<unknown>[] = [agentId === "cursor" ? this.readers.cursor.readCursorAccount() : agentId === "codex" || agentId === "antigravity" ? this.readers[agentId].refresh() : this.claude?.refreshAccount() ?? Promise.resolve()];
+    if (!this.isNeeded(agentId) && agentId !== "antigravity") reads.push(this.billing.refresh(this.billingCwd, this.sessionEnv(), [], false, this.billingTarget(agentId, "")));
     const read = Promise.allSettled(reads).finally(() => this.accountReading.delete(agentId));
     this.accountReading.set(agentId, read);
     return read;
@@ -3044,7 +3058,7 @@ export class Engine {
   /** Whether the run needs the agent now: an unfinished activity or, with the threshold setting in force, a fallback names it. */
   isNeeded(agentId: AgentId): boolean { return this.neededBy()[agentId] !== undefined; }
   /** Whether the agent is installed, read when Kiln starts and at each refresh. */
-  installed(agentId: AgentId): boolean { if (agentId === "cursor") return this.cursorInstalled; return agentId === "claude_code" ? this.claudeCodeInstalled : this.codexInstalled; }
+  installed(agentId: AgentId): boolean { if (agentId === "cursor") return this.cursorInstalled; if (agentId === "antigravity") return this.antigravityInstalled; return agentId === "claude_code" ? this.claudeCodeInstalled : this.codexInstalled; }
 
   /**
    * Every activity not yet finished that Kiln will run, with the plan row Start's reason names it
@@ -9791,6 +9805,8 @@ export class Engine {
     let session = this.lastRecord(phaseKey);
     // Each launch runs on its activity's own choice: what it started on, else its current one (Kiln Phase Model Tiers AC-PICK-01, AC-PICK-04).
     const choice = this.launchChoice(phaseKey);
+    // Kiln can't run a session on Antigravity CLI yet: a launch that reaches it stops here and never falls through to another agent's launch.
+    if (choice.agentId === "antigravity") throw new Error(ANTIGRAVITY_LAUNCH_UNAVAILABLE);
     const { model, effort } = choice;
     if (session && session.runs.length === 0 && (session.agentId !== choice.agentId || session.model !== model || session.effort !== effort)) {
       // A record with no run takes the choice of the launch that reuses it.

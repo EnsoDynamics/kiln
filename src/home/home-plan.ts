@@ -18,7 +18,7 @@ import { codexCredential, providerTerms } from "../billing/provider-terms.js";
 import { emptySpending, reviewSpending } from "../billing/spending.js";
 import { installRemedy, launchRecord, planReadRoute, type PlanReadRoute } from "../engine/activity-models.js";
 import { cursorChoice } from "../models/cursor-choice.js";
-import { fallbackInForce, modelDefaultsPath, readModelDefaults, settingsRevision } from "../models/model-defaults.js";
+import { fallbackInForce, modelDefaultsPath, namesAntigravity, readModelDefaults, settingsRevision } from "../models/model-defaults.js";
 import { chooseRoute, passedOver, toDecisionChoice, type RouteCandidate } from "../models/ordered-route.js";
 import { configuredFallbacks, resolveNotStarted, type ModelList, type ResolvedChoice } from "../models/resolver.js";
 import { everyThreshold } from "../models/thresholds.js";
@@ -29,10 +29,11 @@ import { launchArguments } from "../session/claude-session.js";
 import { AGENT_IDS, AGENT_NAMES, type AgentId } from "../state/records.js";
 import { bindingsSettled, findFailure, findPlan, methodOf, planEntry, planRanOn, readPlanFile, takePlanLock, updatePlanFile, type PlanFailure, type PlanFile, type PlanRanOn, type RequirementsPlan } from "../requirements/plan.js";
 import { runPlanRead } from "../requirements/plan-read.js";
+import { ANTIGRAVITY_LAUNCH_UNAVAILABLE } from "../agents/antigravity-models.js";
 
 export interface HomePlanOptions {
   repository: string;
-  tools: { claude: string; codex?: string; cursor?: string };
+  tools: { claude: string; codex?: string; cursor?: string; antigravity?: string };
   env: NodeJS.ProcessEnv;
   /** The home's own state directory, where the agent readers keep what they read. */
   homeState: string;
@@ -93,7 +94,7 @@ async function readPlan(options: HomePlanOptions): Promise<HomePlanOutcome | Hom
   const revision = settingsRevision({ defaultsPath: defaultsFile });
   const defaults = read.defaults;
   const tools = options.tools;
-  const executable: Record<AgentId, string | undefined> = { claude_code: tools.claude, codex: tools.codex, cursor: tools.cursor };
+  const executable: Record<AgentId, string | undefined> = { claude_code: tools.claude, codex: tools.codex, cursor: tools.cursor, antigravity: tools.antigravity };
   const installed = (agentId: AgentId) => !!executable[agentId] && executableAvailable(executable[agentId]!, env);
   const policy = fallbackInForce(defaults);
   // The Requirements stages row's choice as the settings in force give it, one-model mode included (AC-CHOICE-01).
@@ -129,7 +130,9 @@ async function readPlan(options: HomePlanOptions): Promise<HomePlanOutcome | Hom
   const held = (reason: string, refusal?: Refusal): HomePlanResult => beside({ outcome: "failed", failure: reason, held: true, ...(refusal ? { ...homeRoute(refusal.ranOn), refusedOn: refusal.route } : {}) });
   const waits = (refusal?: Refusal): HomePlanResult => beside({ outcome: "metered", waitsForBilling: true, held: true, ...(refusal ? { failure: refusal.reason, ...homeRoute(refusal.ranOn), refusedOn: refusal.route } : {}) });
   const savedCursorChoices = () => [defaults.oneModel, ...Object.values(defaults.rows).flatMap(row => [row.first, ...row.fallbacks])].flatMap(value => { const one = value && cursorChoice(value); return one ? [one] : []; });
-  const infos = new Map(AGENT_IDS.filter(installed).map(agentId => [agentId, new AgentInfo({ agentId, executable: tools, cwd: repository, claudeCwd: options.homeState, env, ...(agentId === "cursor" ? { savedCursorChoices } : {}) })]));
+  // Antigravity CLI is read only when a choice names it, so work that doesn't never waits on it (Kiln Antigravity CLI AC-CHOOSE-07).
+  const readNow = (agentId: AgentId) => installed(agentId) && (agentId !== "antigravity" || namesAntigravity(defaults));
+  const infos = new Map(AGENT_IDS.filter(readNow).map(agentId => [agentId, new AgentInfo({ agentId, executable: tools, cwd: repository, claudeCwd: options.homeState, env, ...(agentId === "cursor" ? { savedCursorChoices } : {}) })]));
   try {
     await Promise.all([...infos.values()].map(info => info.refreshModels()));
     if (signal.aborted) return "unavailable";
@@ -151,6 +154,7 @@ async function readPlan(options: HomePlanOptions): Promise<HomePlanOutcome | Hom
         const state = infos.get(position.agentId)!.state;
         if (position.agentId !== "claude_code" && state.blockers.length) return state.blockers.join(" ");
         if (position.problem) return position.problem;
+        if (position.agentId === "antigravity") return ANTIGRAVITY_LAUNCH_UNAVAILABLE;
         if (position.agentId === "cursor" && !cursorParent(position.launchSpec)) return CURSOR_PARENT_UNQUALIFIED;
         if (!position.model) return `${AGENT_NAMES[position.agentId]}'s model list doesn't offer ${position.modelName}.`;
         // A fallback reads its own copy of the method, so one without it is passed over (AC-ROUTE-05).
@@ -283,6 +287,8 @@ function savedAnswer(file: PlanFile, agentId: AgentId, fingerprint: string): Hom
 
 /** The method as one agent has it installed, and whether its plan is known, failed or being read already. */
 async function lookup(options: HomePlanOptions, root: string, agentId: AgentId): Promise<Lookup> {
+  // Kiln can't read the plan on Antigravity CLI yet; it never falls through to another agent.
+  if (agentId === "antigravity") return { missing: ANTIGRAVITY_LAUNCH_UNAVAILABLE };
   const { tools, env, signal, repository } = options;
   const found = await resolveSkill({ name: METHOD_ENTRY_SKILL, agent: agentId, cwd: repository, claude: tools.claude, ...(tools.codex ? { codex: tools.codex } : {}), env, signal });
   if (found.kind !== "found") return { missing: found.message };

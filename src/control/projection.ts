@@ -10,7 +10,7 @@ const skipsFacts = (skips: RowSkips | undefined) => skips ? { when: skips.when, 
 /** The current phase's progress steps, as its card shows them (AC-SHOW-01, AC-SHOW-02). */
 const stepFacts = (steps: { name: string; state: string; startedAt?: string; askedToSkip?: true }[] | undefined) => steps?.map(step => ({ name: step.name, state: step.state, started_at: step.startedAt ?? null, asked_to_skip: step.askedToSkip === true }));
 import { startPath, writtenDirectory } from "../requirements/run-path.js";
-import { everyThreshold, sharedThreshold, THRESHOLD_AGENTS, type Thresholds } from "../models/thresholds.js";
+import { agentsInPlay, everyThreshold, LEGACY_THRESHOLD_AGENTS, sharedThreshold, type Thresholds } from "../models/thresholds.js";
 import { runLine } from "./run-line.js";
 import { AGENT_NAMES, type AgentId } from "../state/records.js";
 import { reviewedCodexHome } from "../billing/provider-terms.js";
@@ -246,7 +246,7 @@ export function publicAccountEntry(entry: Snapshot["accounts"]["entries"][number
   return {
     agent: entry.agentId, agent_name: entry.agent, tag: entry.tag, slot: entry.slot ?? null,
     identity: entry.identity ?? null, plan: entry.plan ?? null, usage: entry.usage,
-    limits: entry.limits.map(limit => ({ label: limit.label, state: limit.state, percent: limit.percent ?? null, resets_at: limit.resetsAt ?? null, resets_on: limit.resetsOn ?? null, near: limit.near, past_threshold: limit.past === true })),
+    limits: entry.limits.map(limit => ({ label: limit.label, state: limit.state, percent: limit.percent ?? null, resets_at: limit.resetsAt ?? null, resets_on: limit.resetsOn ?? null, near: limit.near, past_threshold: limit.past === true, ...(limit.scope?.by === "group" ? { group: limit.scope.name } : {}) })),
     threshold: entry.threshold ?? null, billing: entry.billingLine ?? null,
     read_at: entry.readAt ?? null, failed: entry.failed ? { at: entry.failed.at, last_good_at: entry.failed.lastGoodAt ?? null } : null, reading: entry.reading === true,
     problem: entry.problem ?? null, no_account: entry.noAccount ? { reason: entry.noAccount.reason, remedy: entry.noAccount.remedy } : null, usage_problem: entry.usageProblem ?? null,
@@ -255,15 +255,16 @@ export function publicAccountEntry(entry: Snapshot["accounts"]["entries"][number
 }
 /**
  * Each agent's threshold as a status reports it, and the one threshold only while every agent's is
- * the same (Kiln Accounts and Usage, "`threshold` in command output"). A snapshot saved before each
- * agent had its own threshold held one, which was every agent's.
+ * the same among the agents in play (Kiln Antigravity CLI technical design, "Limits"). A snapshot
+ * saved before each agent had its own threshold held one, which was the three older agents'.
  *
- *   publicThresholds({ thresholds: { claude_code: 95, codex: 95, cursor: 80 } })  // { thresholds: { claude_code: 95, codex: 95, cursor: 80 } }
- *   publicThresholds({ threshold: 90 })                                          // { thresholds: { claude_code: 90, codex: 90, cursor: 90 }, threshold: 90 }
+ *   publicThresholds({ thresholds: { claude_code: 95, codex: 95, cursor: 80, antigravity: 95 } })  // { thresholds: { …, cursor: 80, … } }
+ *   publicThresholds({ threshold: 90 })   // { thresholds: { claude_code: 90, codex: 90, cursor: 90, antigravity: 95 }, threshold: 90 }
  */
-export function publicThresholds(fallback: { thresholds?: Thresholds; threshold?: number }): { thresholds: Thresholds; threshold?: number } {
-  const thresholds = fallback.thresholds ?? everyThreshold(fallback.threshold === undefined ? {} : Object.fromEntries(THRESHOLD_AGENTS.map(agentId => [agentId, fallback.threshold])));
-  const shared = sharedThreshold(thresholds);
+export function publicThresholds(fallback: { thresholds?: Partial<Thresholds>; threshold?: number; antigravityInPlay?: true }): { thresholds: Thresholds; threshold?: number } {
+  // An old snapshot's single threshold was Claude Code's, Codex's and Cursor CLI's; Antigravity CLI's is its default (AC-CHOOSE-07).
+  const thresholds = everyThreshold(fallback.thresholds ?? (fallback.threshold === undefined ? {} : Object.fromEntries(LEGACY_THRESHOLD_AGENTS.map(agentId => [agentId, fallback.threshold]))));
+  const shared = sharedThreshold(thresholds, agentsInPlay(!!fallback.antigravityInPlay));
   return { thresholds, ...(shared === undefined ? {} : { threshold: shared }) };
 }
 function publicBilling(b: import("../billing/inspection.js").BillingSummary | undefined, stale = false): unknown {

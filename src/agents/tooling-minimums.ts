@@ -12,6 +12,13 @@ export const TOOLING_MINIMUMS = {
   powershell: "7.5.2",
 } as const;
 
+/**
+ * The oldest Antigravity CLI (`agy`) Kiln supports: the version its interfaces were measured on
+ * (Kiln Antigravity CLI technical design, "Existing Code"). Held apart from the README's list
+ * until the guides name Antigravity CLI.
+ */
+export const ANTIGRAVITY_MINIMUM = "1.5.32";
+
 export type Tool = keyof typeof TOOLING_MINIMUMS;
 export type VersionState = "supported" | "below_minimum" | "unrecognised";
 export interface VersionReading { state: VersionState; version?: string }
@@ -37,12 +44,17 @@ const VERSION = /(?<![\d.])(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)
  * comes before its release, so one is supported only above the minimum.
  */
 export function compareToMinimum(tool: Tool, versionOutput: string | undefined): VersionReading {
+  return compareVersionOutput(TOOLING_MINIMUMS[tool], versionOutput);
+}
+
+/** `compareToMinimum` against a minimum given directly, for a tool the README's requirement list doesn't hold yet. */
+export function compareVersionOutput(minimumVersion: string, versionOutput: string | undefined): VersionReading {
   const match = VERSION.exec(versionOutput ?? "");
   if (!match) return { state: "unrecognised" };
   const actual = match.slice(1, 4).map(Number);
   if (!actual.every(Number.isSafeInteger)) return { state: "unrecognised" };
   const version = match[0];
-  const minimum = TOOLING_MINIMUMS[tool].split(".").map(Number);
+  const minimum = minimumVersion.split(".").map(Number);
   for (let i = 0; i < 3; i++) {
     if (actual[i]! > minimum[i]!) return { state: "supported", version };
     if (actual[i]! < minimum[i]!) return { state: "below_minimum", version };

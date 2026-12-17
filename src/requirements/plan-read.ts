@@ -17,6 +17,7 @@ import { cursorPromptText, cursorUnattendedPrompt, planReadPrompt } from "../ses
 import type { BillingSummary } from "../billing/inspection.js";
 import { PLAN_READ_LIMIT_MS, readPlanBlock, type PlanBindings, type PlanStage } from "./plan.js";
 import type { Skill } from "./stages.js";
+import { ANTIGRAVITY_LAUNCH_UNAVAILABLE } from "../agents/antigravity-models.js";
 
 /** The state root's folder that holds every plan-read session; its name is the sessions' storage key. */
 export const PLAN_SESSIONS = "requirements-plan";
@@ -56,6 +57,7 @@ export interface PlanReadFailure {
  */
 export async function runPlanRead(options: PlanReadOptions): Promise<PlanReadResult> {
   // A Cursor read launches only on its saved configuration, with its reviewed billing: never Cursor's default model.
+  if (options.agentId === "antigravity") return { ok: false, reason: ANTIGRAVITY_LAUNCH_UNAVAILABLE };
   if (options.agentId === "cursor" && (!options.choice.launchSpec || !options.billing)) return { ok: false, reason: "The Requirements stages choice on Cursor CLI has no saved configuration and reviewed billing to read the plan on." };
   const sessionId = randomUUID();
   const directory = join(options.root, PLAN_SESSIONS, sessionId, "work");

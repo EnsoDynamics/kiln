@@ -25,13 +25,16 @@ import type { ParsedCommand } from "./help.js";
 import { targetWork, type SavedWork } from "./private-state.js";
 import { ControlFailure, errorFact, result, type Result } from "./result.js";
 
+/** The values `--agent` takes. */
+const AGENT_FLAG_VALUES = "claude_code, codex, cursor or antigravity";
+
 /** Each installed agent's model list and readiness, read now. */
 async function readAgents(env: NodeJS.ProcessEnv, cwd: string, cursorChoices: CursorChoice[]): Promise<{ lists: Partial<Record<AgentId, ModelList>>; agents: { agentId: AgentId; installed: boolean; readinessErrors?: string[] }[] }> {
   const claude = findExecutable("claude", env); const codex = findExecutable("codex", env);
-  const cursor = findExecutable("agent", env);
-  const programs = { claude_code: claude, codex, cursor };
+  const cursor = findExecutable("agent", env); const antigravity = findExecutable("agy", env);
+  const programs: Record<AgentId, string | undefined> = { claude_code: claude, codex, cursor, antigravity };
   const installed = AGENT_IDS.filter(id => programs[id] !== undefined);
-  const executable = { claude: claude ?? "claude", ...(codex ? { codex } : {}), ...(cursor ? { cursor } : {}) };
+  const executable = { claude: claude ?? "claude", ...(codex ? { codex } : {}), ...(cursor ? { cursor } : {}), ...(antigravity ? { antigravity } : {}) };
   const readers = installed.map(agentId => new AgentInfo({ agentId, cursorChoices, executable, cwd, claudeCwd: stateRoot(env), env }));
   try {
     await Promise.all(readers.map(reader => reader.refresh()));
@@ -102,7 +105,7 @@ function sideFlags(flags: ParsedCommand["flags"], side: "first" | "fallback" | "
     if (!choice || effort !== undefined) throw new ControlFailure("invalid_input", "Give a quoted complete Cursor preset, including its parameters.", 2);
     return choice;
   }
-  if (agent !== "claude_code" && agent !== "codex") throw new ControlFailure("invalid_input", `--${name("agent")} takes claude_code, codex or cursor.`, 2);
+  if (agent !== "claude_code" && agent !== "codex" && agent !== "antigravity") throw new ControlFailure("invalid_input", `--${name("agent")} takes ${AGENT_FLAG_VALUES}.`, 2);
   return { agentId: agent, family: model, ...(typeof effort === "string" ? { effort } : {}) };
 }
 
@@ -139,8 +142,9 @@ function changeOf(parsed: ParsedCommand): SettingsChange | SkillChange {
       if (!choice || effort !== undefined) throw new ControlFailure("invalid_input", "Give a quoted complete Cursor preset, including its parameters.", 2);
       return { remember: { skill, choice } };
     }
-    if (agent !== "claude_code" && agent !== "codex") throw new ControlFailure("invalid_input", "--agent takes claude_code, codex or cursor.", 2);
-    const family = /^[a-z]+$/.test(model);
+    if (agent !== "claude_code" && agent !== "codex" && agent !== "antigravity") throw new ControlFailure("invalid_input", `--agent takes ${AGENT_FLAG_VALUES}.`, 2);
+    // An Antigravity model is always named by its family, such as gemini-neon (Kiln Antigravity CLI, "Data Models").
+    const family = agent === "antigravity" || /^[a-z]+$/.test(model);
     const extra = typeof effort === "string" ? { effort } : {};
     return { remember: { skill, choice: family ? { agentId: agent, family: model, ...extra } : rememberedForm({ agentId: agent, model, ...extra }) } };
   }
@@ -160,7 +164,7 @@ function changeOf(parsed: ParsedCommand): SettingsChange | SkillChange {
     if (threshold !== undefined && !/^\d+$/.test(String(threshold))) throw new ControlFailure("invalid_input", "--threshold takes a whole-number percent from 1 to 100.", 2);
     // `--agent` names whose threshold `--threshold` sets, installed or not (Kiln Accounts and Usage, "Command line").
     if (agent !== undefined && threshold === undefined) throw new ControlFailure("invalid_input", "--agent goes with --threshold: give the percent to set for that agent.", 2);
-    if (agent !== undefined && !THRESHOLD_AGENTS.includes(agent as AgentId)) throw new ControlFailure("invalid_input", "--agent takes claude_code, codex or cursor.", 2);
+    if (agent !== undefined && !THRESHOLD_AGENTS.includes(agent as AgentId)) throw new ControlFailure("invalid_input", `--agent takes ${AGENT_FLAG_VALUES}.`, 2);
     if (!given.length && threshold === undefined) throw new ControlFailure("invalid_input", "Give --never, --at-threshold, --for-everything or --threshold.", 2);
     const percent = threshold === undefined ? {} : agent === undefined ? { threshold: Number(threshold) } : { thresholds: { [agent as AgentId]: Number(threshold) } };
     return { fallback: { ...(given.length ? { use: USE_FLAGS[given[0]!] } : {}), ...percent } };

@@ -50,6 +50,7 @@ export function cardReading(next: BillingSummary & { readingId?: string; canAppr
 /** How a billing reading is headed: the account, its plan and how it is billed. */
 export function billingHeading(s: BillingSummary): Pick<BillingCard, "title" | "identity" | "organization" | "plan" | "line" | "settingsUrl"> {
   if (s.agentId === "codex") return { title: "ChatGPT account", identity: s.email ?? "Account identity unavailable", plan: s.plan ?? "Plan unavailable", line: "Billing follows your ChatGPT account settings.", settingsUrl: "https://chatgpt.com/codex/settings/usage" };
+  if (s.agentId === "antigravity") return { title: "Antigravity CLI account", identity: s.email ?? "Account identity unavailable", ...(s.plan ? { plan: s.plan } : {}), line: "Billing follows your Google AI plan settings.", settingsUrl: "https://one.google.com/ai" };
   if (s.agentId === "cursor") return { title: "Cursor account", identity: s.email ?? "Account identity unavailable", ...(s.plan ? { plan: s.plan } : {}), line: "Billing follows your Cursor account settings.", settingsUrl: "https://cursor.com/dashboard?tab=spending" };
   if (s.route === "subscription") return { title: "Claude subscription", identity: s.email ?? "Account identity unavailable", ...(s.orgId ? { organization: s.orgId } : {}), line: "Billing follows your Claude account settings." };
   if (s.route === "settings") return { title: "Claude Code settings", ...(s.email ? { identity: s.email } : {}), ...(s.orgId ? { organization: s.orgId } : {}), line: "Billing follows your Claude Code settings." };

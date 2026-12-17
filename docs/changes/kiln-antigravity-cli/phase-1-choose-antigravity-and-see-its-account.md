@@ -1,5 +1,7 @@
 # Phase 1: Choose Antigravity and see its account
 
+**Closed:** 2026-12-17
+
 **Parent PRD:** docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-prd.md
 **Technical design:** docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-technical-design.md — relevant sections: "Existing Code", "Choosing a Model", "Account, Limits and Billing", "Commands and control API", "Data Models"
 **Attended:** the person at the build computer opens `agy` once in a terminal and finishes its first-run screens, which Phase 3's takeover needs

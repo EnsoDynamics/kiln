@@ -15,3 +15,10 @@ Messages to a running session, Pause now, takeover, hand-back, and the check for
 
 ## Phase dependencies
 1 (the saved choice and where a new one starts; the account reading, with each limit's group of models and how the account pays; the checks before Start)
+
+## Carried forward from Phase 1
+- **The launch stop to replace.** Until this phase, every launch path refuses Antigravity CLI with `ANTIGRAVITY_LAUNCH_UNAVAILABLE` (`src/agents/antigravity-models.ts`): the engine's billing `inspect` returns it as `readinessError` (so Start is refused, pointing at the Antigravity CLI account card), `launchSessionNow` throws it, `home-plan.ts` reports it for a home plan read, and `runPlanRead` refuses with it. `src/engine/antigravity-launch.integration.test.ts` proves the stop; this phase replaces each with the real session and rewrites that test.
+- **Billing is read only for a run that names Antigravity.** `accountBillingTargets` and `readAccount` in `engine.ts` skip Antigravity's billing while no choice needs it; the inspect branch is a placeholder summary (route `subscription`, plan and email from the reading) that AC-BILL-01 and AC-BILL-02 replace.
+- **Limits already carry their group.** Each Antigravity limit is scoped `{ by: "group", name, models }`, and `countedFor` (`src/models/counted-limits.ts`) counts it only for the models in its group, so AC-LIMIT-02's launch decision can use the existing rule.
+- **`kiln model-defaults` still waits on Antigravity's full reading** when `agy` is installed (`readAgents` in `model-defaults-command.ts`); the home plan read skips it unless a choice names it. AC-CHOOSE-07 for this phase's run paths: a run that names Antigravity nowhere must not wait on it.
+

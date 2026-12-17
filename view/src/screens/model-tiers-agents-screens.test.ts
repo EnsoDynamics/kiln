@@ -129,7 +129,7 @@ describe("Documents found with two agents (AC-AGENTS-01, AC-AGENTS-02)", () => {
 
   it("keeps Start available with the fallback's warning when only a fallback's agent isn't ready", () => {
     const snapshot = twoAgents({}, { neededBy: { activities: [], fallbackOnly: true }, readinessErrors: ["Codex isn't signed in."], billing: { ...CODEX_BILLING, canLaunch: false } });
-    snapshot.settings.models.fallback = { use: "threshold", enabled: true, thresholds: { claude_code: 95, codex: 95, cursor: 95 }, warning: { agent: "Codex", agentId: "codex", problem: "Codex isn't signed in.", remedy: "Fix it in a terminal, then press Refresh in the Accounts card." } };
+    snapshot.settings.models.fallback = { use: "threshold", enabled: true, thresholds: { claude_code: 95, codex: 95, cursor: 95, antigravity: 95 }, warning: { agent: "Codex", agentId: "codex", problem: "Codex isn't signed in.", remedy: "Fix it in a terminal, then press Refresh in the Accounts card." } };
     expect(startState(snapshot, true, true)).toEqual({ enabled: true });
     const words = text(documentsFound(snapshot));
     expect(words).toContain("The fallback’s agent, Codex, isn’t ready Codex isn't signed in. Fix it in a terminal, then press Refresh in the Accounts card. Until then, this run waits at a usage limit as if the fallback were off.");

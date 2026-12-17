@@ -191,7 +191,8 @@
   }
 
   // ── Each change, saved as it is made (AC-VIEW-02) ──
-  const shownValues = () => ({ oneModel: choiceOf(view!.oneModel), fallback: { use: view!.fallback.use, thresholds: percents! } });
+  // Which thresholds the file holds, so a change never writes Antigravity CLI's unasked (technical design "Limits").
+  const shownValues = () => ({ oneModel: choiceOf(view!.oneModel), fallback: { use: view!.fallback.use, thresholds: percents!, set: Object.fromEntries(THRESHOLD_AGENTS.map(agentId => [agentId, view!.fallback.thresholds[agentId].set])) } });
   async function setMode(mode: ModelMode) {
     if (!view) return;
     if (mode === "recommended") { held = undefined; if (view.mode === "recommended") return; }
@@ -364,7 +365,8 @@
                   <div class="cell-editor" data-editor={`${one.row}:${cell.side}`}>
                     <ModelEditor agents={familyAgents} agentId={cell.agentId} value={cell.value} effort={cell.effort} label={`${one.name} · ${POSITION[cell.side]}`} title={`${one.name} · ${POSITION[cell.side]}`} usage={usage(marks, takenIn(one.row, cell.side))} disabled={locked} onchange={(choice) => { if (editing) editing = { ...editing, agentId: choice.agentId, value: choice.value, effort: choice.effort, reason: undefined }; }}>
                       {#snippet actions()}
-                        <button type="button" class="button small solid" disabled={locked} onclick={done}>Done</button>
+                        <!-- Antigravity CLI signed out offers no models, so its choice can't be saved (AC-READY-01). -->
+                        <button type="button" class="button small solid" disabled={locked || cell.agentId === "antigravity" && !!familyAgents.find(agent => agent.agentId === "antigravity")?.problem} onclick={done}>Done</button>
                         <button type="button" class="button small" disabled={saving > 0} onclick={() => (editing = undefined)}>Cancel</button>
                         {#if cell.side !== "first" && sideOf(one.row, cell.side)}<button type="button" class="linkbtn push" disabled={locked} onclick={remove}>Remove {POSITION[cell.side]}</button>{/if}
                         {#if cell.reason}<span class="message full" role="alert">{cell.reason}</span>{/if}

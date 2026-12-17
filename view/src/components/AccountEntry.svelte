@@ -35,8 +35,11 @@
     ...(nextLine(entry, closeToLimit) ? [nextLine(entry, closeToLimit)!] : []),
   ]);
   const history = $derived(launched ? billing?.lastLaunch : undefined);
-  const settingsUrl = $derived(billing?.settingsUrl ?? (entry.agentId === "claude_code" && billing?.reading?.route === "subscription" ? "https://claude.ai/settings/usage" : undefined));
-  const settingsName = $derived(entry.agentId === "codex" ? "ChatGPT usage settings" : entry.agentId === "cursor" ? "Cursor usage settings" : billing?.reading?.route === "subscription" ? "Claude usage settings" : `${billing?.title ?? entry.agent} billing settings`);
+  // Antigravity CLI links Google's own page for how the account pays: the plan's, or the Gemini API's for a key.
+  const antigravityApi = $derived(entry.agentId === "antigravity" && entry.identity === "Gemini API key");
+  const settingsUrl = $derived(entry.agentId === "antigravity" ? antigravityApi ? "https://aistudio.google.com/usage" : entry.usage === "separate" ? undefined : "https://one.google.com/ai"
+    : billing?.settingsUrl ?? (entry.agentId === "claude_code" && billing?.reading?.route === "subscription" ? "https://claude.ai/settings/usage" : undefined));
+  const settingsName = $derived(entry.agentId === "antigravity" ? antigravityApi ? "Gemini API billing" : "Google AI plan settings" : entry.agentId === "codex" ? "ChatGPT usage settings" : entry.agentId === "cursor" ? "Cursor usage settings" : billing?.reading?.route === "subscription" ? "Claude usage settings" : `${billing?.title ?? entry.agent} billing settings`);
   const meterLabel = (limit: AccountLimit) => `${limit.label} used${limit.past && entry.threshold !== undefined ? `, past its ${entry.threshold}% threshold` : ""}`;
 
   async function accept() {

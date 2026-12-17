@@ -41,7 +41,7 @@ const ASTRA = choice("Codex", "GPT Astra", "high");
 const FOR_EVERYTHING: FallbackView = { used: true, forEverything: true, first: FABLE, from: "model_defaults" };
 type Models = Snapshot["settings"]["models"];
 const settings = (snapshot: Snapshot, over: Partial<Models>): Snapshot => { snapshot.settings.models = { ...snapshot.settings.models, ...over }; return snapshot; };
-const EVERYTHING: Partial<Models> = { fallback: { use: "everything", thresholds: { claude_code: 95, codex: 95, cursor: 95 }, enabled: true } };
+const EVERYTHING: Partial<Models> = { fallback: { use: "everything", thresholds: { claude_code: 95, codex: 95, cursor: 95, antigravity: 95 }, enabled: true } };
 const ONE_MODEL: Partial<Models> = { mode: "one_model", oneModel: { agentId: "claude_code", agent: "Claude Code", family: "opus", familyName: "Opus", modelName: "Opus 5.5", effort: "high" } };
 /** The audits' planned rows the server puts in `activities` before Start, each on `model` and with no Change (Kiln Accounts and Usage AC-MODELS-03). */
 function withAuditRows(snapshot: Snapshot, model: ModelView): Snapshot {
@@ -146,13 +146,13 @@ describe("the model lines (AC-MODE-02, AC-MODE-03, AC-WHEN-03, AC-ROW-01)", () =
   });
 
   it("say one model has no fallback, whatever the fallback setting says, and mark no limit as above a threshold", () => {
-    expect(thresholdInForce({ mode: "one_model", fallback: { use: "threshold", thresholds: { claude_code: 90, codex: 90, cursor: 90 }, enabled: true } }, "claude_code")).toBeUndefined();
-    expect(thresholdInForce({ mode: "recommended", fallback: { use: "everything", thresholds: { claude_code: 90, codex: 90, cursor: 90 }, enabled: true } }, "claude_code")).toBeUndefined();
-    expect(thresholdInForce({ mode: "recommended", fallback: { use: "never", thresholds: { claude_code: 90, codex: 90, cursor: 90 }, enabled: false } }, "claude_code")).toBeUndefined();
-    expect(thresholdInForce({ mode: "recommended", fallback: { use: "threshold", thresholds: { claude_code: 90, codex: 90, cursor: 90 }, enabled: true } }, "claude_code")).toBe(90);
+    expect(thresholdInForce({ mode: "one_model", fallback: { use: "threshold", thresholds: { claude_code: 90, codex: 90, cursor: 90, antigravity: 90 }, enabled: true } }, "claude_code")).toBeUndefined();
+    expect(thresholdInForce({ mode: "recommended", fallback: { use: "everything", thresholds: { claude_code: 90, codex: 90, cursor: 90, antigravity: 90 }, enabled: true } }, "claude_code")).toBeUndefined();
+    expect(thresholdInForce({ mode: "recommended", fallback: { use: "never", thresholds: { claude_code: 90, codex: 90, cursor: 90, antigravity: 90 }, enabled: false } }, "claude_code")).toBeUndefined();
+    expect(thresholdInForce({ mode: "recommended", fallback: { use: "threshold", thresholds: { claude_code: 90, codex: 90, cursor: 90, antigravity: 90 }, enabled: true } }, "claude_code")).toBe(90);
     // Each agent's own threshold (Kiln Accounts and Usage AC-THRESH-04).
-    expect(thresholdInForce({ mode: "recommended", fallback: { use: "threshold", thresholds: { claude_code: 95, codex: 95, cursor: 80 }, enabled: true } }, "cursor")).toBe(80);
-    const snapshot = settings(documentsFoundSnapshot(), { ...ONE_MODEL, fallback: { use: "threshold", thresholds: { claude_code: 10, codex: 10, cursor: 10 }, enabled: true } });
+    expect(thresholdInForce({ mode: "recommended", fallback: { use: "threshold", thresholds: { claude_code: 95, codex: 95, cursor: 80, antigravity: 95 }, enabled: true } }, "cursor")).toBe(80);
+    const snapshot = settings(documentsFoundSnapshot(), { ...ONE_MODEL, fallback: { use: "threshold", thresholds: { claude_code: 10, codex: 10, cursor: 10, antigravity: 10 }, enabled: true } });
     const account = snapshot.agents[0]!.account!;
     snapshot.agents[0]!.account = { ...account, limits: account.limits.map(limit => ({ ...limit, overThreshold: true as const })) };
     const words = text(documentsFound(snapshot));
@@ -209,8 +209,8 @@ describe("Change on the Preflight and pull request rows (Kiln Preflight and Pull
 });
 
 describe("the Models card (Kiln Accounts and Usage AC-MODELS-01, AC-MODELS-02, AC-NAME-01; mockups 1 and 10 E and F)", () => {
-  const THRESHOLDS = { claude_code: 95, codex: 90, cursor: 80 };
-  const NAMES = { claude_code: "Claude Code", codex: "Codex", cursor: "Cursor CLI" } as const;
+  const THRESHOLDS = { claude_code: 95, codex: 90, cursor: 80, antigravity: 95 };
+  const NAMES = { claude_code: "Claude Code", codex: "Codex", cursor: "Cursor CLI", antigravity: "Antigravity CLI" } as const;
   const entry = (agentId: AccountEntry["agentId"], tag: AccountEntry["tag"], usage: AccountEntry["usage"], over: Partial<AccountEntry> = {}): AccountEntry => ({ id: `${agentId}:you@example.com`, agentId, agent: NAMES[agentId], tag, usage, limits: [], ...over });
   const fallback = (use: Models["fallback"]["use"]): Models["fallback"] => ({ use, thresholds: THRESHOLDS, enabled: use !== "never" });
 

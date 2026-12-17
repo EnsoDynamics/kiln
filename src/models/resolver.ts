@@ -6,6 +6,7 @@
 // of that choice (Kiln Model Modes, "Resolving a Choice").
 
 import { cursorKey, namedCursorModel, type CursorChoice } from "./cursor-choice.js";
+import { antigravityFamilyName, isOrchestrator, ORCHESTRATOR_REFUSED } from "../agents/antigravity-models.js";
 import { autoModeError, type ModelEntry } from "../account/model-list.js";
 import type { Tier } from "../plan/phase-document.js";
 import { AGENT_NAMES, type AgentId } from "../state/records.js";
@@ -66,6 +67,7 @@ export function cursorOnlyInstallation(lists: Partial<Record<AgentId, ModelList>
 /** A family's name as a person reads it: Claude Code's alias capitalised, Codex's after "GPT". */
 export function familyName(choice: FamilyChoice): string {
   if (choice.agentId === "cursor") return choice.model ? cursorKey(choice) : "Choose a named Cursor model";
+  if (choice.agentId === "antigravity") return antigravityFamilyName(choice.family);
   const word = choice.family.charAt(0).toUpperCase() + choice.family.slice(1);
   return choice.agentId === "codex" ? `GPT ${word}` : word;
 }
@@ -103,6 +105,12 @@ export function newestOfFamily(choice: FamilyChoice, models: ModelEntry[]): { en
   if (choice.agentId === "claude_code") {
     const entry = models.find(one => one.value === choice.family);
     return entry ? { entry } : { problem: `Claude Code doesn't offer ${name} on this account.` };
+  }
+  // Antigravity's list already holds each family once, at its newest version (Kiln Antigravity CLI AC-CHOOSE-02).
+  if (choice.agentId === "antigravity") {
+    if (isOrchestrator(choice.family)) return { problem: ORCHESTRATOR_REFUSED };
+    const entry = models.find(one => one.value === choice.family.toLowerCase());
+    return entry ? { entry } : { problem: `Antigravity CLI doesn't offer ${name} on this account.` };
   }
   const family = choice.family.toLowerCase();
   const candidates = models.flatMap(entry => { const parsed = codexFamilyOf(entry.value); return parsed?.family === family ? [{ entry, version: parsed.version }] : []; });

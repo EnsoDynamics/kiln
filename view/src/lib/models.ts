@@ -162,7 +162,8 @@ export function tierExplanation(tier: TierView, models?: Pick<ModelSettings, "mo
 }
 
 /** One choice an editor offers: a model (a row's Change) or a family (Model defaults). */
-export interface EditorOption { value: string; name: string; efforts: string[]; defaultEffort?: string | undefined }
+export interface EditorOption { value: string; name: string; efforts: string[]; defaultEffort?: string | undefined; /** Antigravity CLI: the pair of limits it is listed under; null under no heading (AC-CHOOSE-02). */ group?: AntigravityPlace | undefined }
+type AntigravityPlace = import("../../../src/agents/antigravity-models.js").AntigravityPlace;
 /** An agent's choices in an editor; none while its list can't be read, with the reason. */
 export interface EditorAgent { agentId: AgentId; agent: string; options: EditorOption[]; problem?: string | undefined }
 type AgentId = import("../../../src/state/records.js").AgentId;
@@ -180,7 +181,7 @@ export function effortWord(effort: string): string {
 
 /** The agents a row's Change offers, from the snapshot: each installed agent's models, none for one whose list can't be read. */
 export function rowEditorAgents(agents: Snapshot["agents"]): EditorAgent[] {
-  return agents.filter(agent => agent.installed).map(agent => ({ agentId: agent.agentId, agent: agent.agent, options: (agent.models ?? []).map(model => ({ value: model.value, name: model.displayName, efforts: model.efforts, defaultEffort: model.defaultEffort })), ...(agent.models ? {} : { problem: agent.modelListError ?? `Reading ${agent.agent} models…` }) }));
+  return agents.filter(agent => agent.installed).map(agent => ({ agentId: agent.agentId, agent: agent.agent, options: (agent.models ?? []).map(model => ({ value: model.value, name: model.displayName, efforts: model.efforts, defaultEffort: model.defaultEffort, ...(model.group !== undefined ? { group: model.group } : {}) })), ...(agent.models ? {} : { problem: agent.modelListError ?? `Reading ${agent.agent} models…` }) }));
 }
 
 /**
@@ -190,8 +191,8 @@ export function rowEditorAgents(agents: Snapshot["agents"]): EditorAgent[] {
  *   familyEditorAgents([{ agentId: "claude_code", agent: "Claude Code", families: [{ family: "opus", familyName: "Opus", modelName: "Opus 5.5", efforts: ["high"] }] }])
  *   // [{ agentId: "claude_code", agent: "Claude Code", options: [{ value: "opus", name: "Opus, latest (Opus 5.5)", efforts: ["high"] }] }]
  */
-export function familyEditorAgents(agents: { agentId: AgentId; agent: string; families: { family: string; familyName: string; modelName: string; efforts: string[]; defaultEffort?: string | undefined }[]; modelListError?: string | undefined }[]): EditorAgent[] {
-  return agents.map(agent => ({ agentId: agent.agentId, agent: agent.agent, options: agent.families.map(one => ({ value: one.family, name: agent.agentId === "cursor" ? one.modelName : `${one.familyName}, latest (${one.modelName})`, efforts: one.efforts, defaultEffort: one.defaultEffort })), ...(agent.families.length ? {} : { problem: agent.modelListError ?? `${agent.agent} offers no model families Kiln can read.` }) }));
+export function familyEditorAgents(agents: { agentId: AgentId; agent: string; families: { family: string; familyName: string; modelName: string; efforts: string[]; defaultEffort?: string | undefined; group?: AntigravityPlace | undefined }[]; modelListError?: string | undefined }[]): EditorAgent[] {
+  return agents.map(agent => ({ agentId: agent.agentId, agent: agent.agent, options: agent.families.map(one => ({ value: one.family, name: agent.agentId === "cursor" ? one.modelName : `${one.familyName}, latest (${one.modelName})`, efforts: one.efforts, defaultEffort: one.defaultEffort, ...(one.group !== undefined ? { group: one.group } : {}) })), ...(agent.families.length ? {} : { problem: agent.modelListError ?? `${agent.agent} offers no model families Kiln can read.` }) }));
 }
 
 /**

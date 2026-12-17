@@ -11,7 +11,7 @@ import { API_CARD } from "../test-support/sample-snapshots.js";
 const AT = "2026-12-05T15:00:00.000Z";
 const LATER = "2026-12-05T15:03:00.000Z";
 const IN_3_DAYS = "2026-12-08T15:00:00.000Z";
-const THRESHOLDS = { claude_code: 95, codex: 95, cursor: 80 };
+const THRESHOLDS = { claude_code: 95, codex: 95, cursor: 80, antigravity: 95 };
 
 const claudeLimits = (weekly: number): AccountReadingLimit[] => [
   { label: "5-hour window", kind: "session", state: "read", percent: 20 },
@@ -51,39 +51,39 @@ const CODEX = { agentId: "codex" as const, model: "gpt-6.1-sol" };
 
 describe("tags and order (AC-ACCT-02)", () => {
   it("tags each row of the table and orders by it after the lead entry", () => {
-    expect(tags(buildAccounts(context(), []))).toEqual(["claude_code in_use", "codex fallback 1", "cursor not_used"]);
+    expect(tags(buildAccounts(context(), []))).toEqual(["claude_code in_use", "codex fallback 1", "cursor not_used", "antigravity not_used"]);
     // Not in use: the first choice is First choice and leads.
-    expect(tags(buildAccounts(context({}, { inUse: false }), []))).toEqual(["claude_code first_choice", "codex fallback 1", "cursor not_used"]);
+    expect(tags(buildAccounts(context({}, { inUse: false }), []))).toEqual(["claude_code first_choice", "codex fallback 1", "cursor not_used", "antigravity not_used"]);
     // An agent the run needs that holds no position for the subject is Used later.
-    expect(tags(buildAccounts(context({ needed: ["claude_code", "codex", "cursor"] }), []))).toEqual(["claude_code in_use", "codex fallback 1", "cursor used_later"]);
+    expect(tags(buildAccounts(context({ needed: ["claude_code", "codex", "cursor"] }), []))).toEqual(["claude_code in_use", "codex fallback 1", "cursor used_later", "antigravity not_used"]);
     // Cursor as Fallback 2.
-    expect(tags(buildAccounts(context({ needed: ["claude_code", "codex", "cursor"] }, { positions: [{ agentId: "claude_code", slot: 0 }, { agentId: "codex", slot: 1 }, { agentId: "cursor", slot: 2 }] }), []))).toEqual(["claude_code in_use", "codex fallback 1", "cursor fallback 2"]);
+    expect(tags(buildAccounts(context({ needed: ["claude_code", "codex", "cursor"] }, { positions: [{ agentId: "claude_code", slot: 0 }, { agentId: "codex", slot: 1 }, { agentId: "cursor", slot: 2 }] }), []))).toEqual(["claude_code in_use", "codex fallback 1", "cursor fallback 2", "antigravity not_used"]);
   });
 
   it("lists the entries after the lead in the table's order, Fallback 1 before Fallback 2 and Used later after them, whatever the agents' own order", () => {
     const all = ["claude_code", "codex", "cursor"] as AccountsContext["needed"];
-    expect(tags(buildAccounts(context({ needed: all }, { positions: [{ agentId: "claude_code", slot: 0 }, { agentId: "cursor", slot: 1 }, { agentId: "codex", slot: 2 }] }), []))).toEqual(["claude_code in_use", "cursor fallback 1", "codex fallback 2"]);
-    expect(tags(buildAccounts(context({ needed: all }, { positions: [{ agentId: "claude_code", slot: 0 }, { agentId: "cursor", slot: 1 }] }), []))).toEqual(["claude_code in_use", "cursor fallback 1", "codex used_later"]);
+    expect(tags(buildAccounts(context({ needed: all }, { positions: [{ agentId: "claude_code", slot: 0 }, { agentId: "cursor", slot: 1 }, { agentId: "codex", slot: 2 }] }), []))).toEqual(["claude_code in_use", "cursor fallback 1", "codex fallback 2", "antigravity not_used"]);
+    expect(tags(buildAccounts(context({ needed: all }, { positions: [{ agentId: "claude_code", slot: 0 }, { agentId: "cursor", slot: 1 }] }), []))).toEqual(["claude_code in_use", "cursor fallback 1", "codex used_later", "antigravity not_used"]);
     // Not used by this run comes last: Codex, needed by none, after Cursor CLI, Used later.
-    expect(tags(buildAccounts(context({ needed: ["claude_code", "cursor"] }, { positions: [{ agentId: "claude_code", slot: 0 }] }), []))).toEqual(["claude_code in_use", "cursor used_later", "codex not_used"]);
+    expect(tags(buildAccounts(context({ needed: ["claude_code", "cursor"] }, { positions: [{ agentId: "claude_code", slot: 0 }] }), []))).toEqual(["claude_code in_use", "cursor used_later", "codex not_used", "antigravity not_used"]);
   });
 
   it("leads with the account the subject will run on, keeping its own tag, under Always use configured fallbacks", () => {
     const view = buildAccounts(context({ policy: "everything" }, { inUse: false, agentId: "codex" }), []);
-    expect(tags(view)).toEqual(["codex fallback 1", "claude_code first_choice", "cursor not_used"]);
+    expect(tags(view)).toEqual(["codex fallback 1", "claude_code first_choice", "cursor not_used", "antigravity not_used"]);
     // Fallback 2 when Fallback 1 can't be used.
     const second = buildAccounts(context({ policy: "everything", needed: ["claude_code", "codex", "cursor"] }, { inUse: false, agentId: "cursor", positions: [{ agentId: "claude_code", slot: 0 }, { agentId: "codex", slot: 1 }, { agentId: "cursor", slot: 2 }] }), []);
-    expect(tags(second)).toEqual(["cursor fallback 2", "claude_code first_choice", "codex fallback 1"]);
+    expect(tags(second)).toEqual(["cursor fallback 2", "claude_code first_choice", "codex fallback 1", "antigravity not_used"]);
   });
 
   it("gives a started activity's agent the place it launched from when the settings in force don't list it, demoting whoever holds it", () => {
     const view = buildAccounts(context({}, { inUse: false, agentId: "cursor", continuing: { agentId: "cursor", place: 1 } }), []);
-    expect(tags(view)).toEqual(["cursor fallback 1", "claude_code first_choice", "codex used_later"]);
+    expect(tags(view)).toEqual(["cursor fallback 1", "claude_code first_choice", "codex used_later", "antigravity not_used"]);
   });
 
   it("has no lead with no subject, and keeps every card of an agent together, the account's first", () => {
     const view = buildAccounts(context({ subject: undefined }), []);
-    expect(tags(view)).toEqual(["claude_code used_later", "codex used_later", "cursor not_used"]);
+    expect(tags(view)).toEqual(["claude_code used_later", "codex used_later", "cursor not_used", "antigravity not_used"]);
     const other: BillingCard = { ...API_CARD, id: "claude_code:other@acme.example:subscription", billed: "subscription", reading: { ...API_CARD.reading!, email: "other@acme.example", route: "subscription" } };
     const own: BillingCard = { ...other, id: "claude_code:sam@acme.example:subscription", reading: { ...other.reading!, email: "sam@acme.example" } };
     const cards = buildAccounts(context(), [other, own]).entries.filter(entry => entry.agentId === "claude_code");
@@ -108,7 +108,7 @@ describe("tags and order (AC-ACCT-02)", () => {
 
   it("gives an agent the run needs that can't be used an entry that says why, and one the run doesn't need that is signed out an entry saying how to sign in", () => {
     const view = buildAccounts(context({ readings: [reading("claude_code"), reading("codex", { status: "signed_out", limits: [] }), reading("cursor", { status: "signed_out", limits: [], reading: true })], problems: { codex: "Codex isn't signed in." } }), []);
-    expect(tags(view)).toEqual(["claude_code in_use", "codex fallback 1", "cursor not_used"]);
+    expect(tags(view)).toEqual(["claude_code in_use", "codex fallback 1", "cursor not_used", "antigravity not_used"]);
     expect(entryOf(view, "codex")).toMatchObject({ id: "codex:", usage: "none", limits: [], problem: "Codex isn't signed in." });
     expect(entryOf(view, "codex")).not.toHaveProperty("identity");
     // The needed agent's problem entry is unchanged: it carries no line of its own.
@@ -123,7 +123,7 @@ describe("tags and order (AC-ACCT-02)", () => {
 
   it("gives an agent the run doesn't need that isn't installed an entry saying how to install it", () => {
     const view = buildAccounts(context({ readings: [reading("claude_code"), reading("codex")], installed: ["claude_code", "codex"] }), []);
-    expect(tags(view)).toEqual(["claude_code in_use", "codex fallback 1", "cursor not_used"]);
+    expect(tags(view)).toEqual(["claude_code in_use", "codex fallback 1", "cursor not_used", "antigravity not_used"]);
     expect(entryOf(view, "cursor")).toMatchObject({ id: "cursor:", usage: "none", limits: [], noAccount: { reason: "not_installed", remedy: expect.stringContaining("Install the Cursor CLI") } });
     expect(entryOf(view, "cursor")).not.toHaveProperty("readAt");
   });
@@ -293,7 +293,7 @@ describe("a fallback in use (AC-NEXT-03)", () => {
 
   it("puts the heads-up's future tense on the first choice's entry", () => {
     const view = buildAccounts(context({ readings: [reading("claude_code", { limits: claudeLimits(96) }), reading("codex"), reading("cursor")] }, { inUse: false, agentId: "codex", name: "phase 4", headsUp: { to: "codex", limit: { agentId: "claude_code", label: "Weekly" }, firstModel: "opus" } }), []);
-    expect(tags(view)).toEqual(["codex fallback 1", "claude_code first_choice", "cursor not_used"]);
+    expect(tags(view)).toEqual(["codex fallback 1", "claude_code first_choice", "cursor not_used", "antigravity not_used"]);
     expect(entryOf(view, "claude_code").handedOver).toEqual({ started: false, activity: "phase 4", to: { agentId: "codex", agent: "Codex" }, limit: "Weekly", resetsAt: IN_3_DAYS });
   });
 });
@@ -319,7 +319,7 @@ describe("details and separate charges (AC-ACCT-05, AC-PAY-01)", () => {
 
   it("shows how to switch accounts in the lead entry on the Paused page only", () => {
     const paused = buildAccounts(context({ paused: true }, { inUse: false }), []);
-    expect(paused.entries.map(entry => entry.switchAccount === true)).toEqual([true, false, false]);
+    expect(paused.entries.map(entry => entry.switchAccount === true)).toEqual([true, false, false, false]);
     expect(buildAccounts(context(), []).entries.some(entry => entry.switchAccount)).toBe(false);
   });
 });

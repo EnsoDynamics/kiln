@@ -5,6 +5,7 @@ import { NEAR_LIMIT_PERCENT, NOT_REPORTED, NOT_SIGNED_IN, readAuthStatus, type A
 import { readCursorAccount, type CursorAccountReading } from "../billing/cursor.js";
 import { CURSOR_USAGE_UNREADABLE } from "../billing/cursor-usage.js";
 import { CURSOR_LIMIT_LABEL, CURSOR_LIMIT_SCOPE } from "../models/counted-limits.js";
+import { ANTIGRAVITY_ENV, ANTIGRAVITY_NOT_SIGNED_IN, missingSkillProblem, readAntigravity, readSkills, STRICT_TOOL_PERMISSION, type AntigravityReading } from "./antigravity.js";
 // Selection-scoped metadata. Provider reads never create a conversation or a model turn.
 import type { AccountView } from "../account/claude-account.js";
 import { ClaudeInfo, type ClaudeInfoSource, ACCOUNT_REFRESH_MS } from "../account/claude-info.js";
@@ -25,6 +26,12 @@ async function claudeVersionBlocker(claude: string, cwd: string, env: NodeJS.Pro
   return reading.state === "below_minimum" ? belowMinimumProblem("claudeCode", reading.version!) : undefined;
 }
 
+/**
+ * What a limit counts for: a model named in the ID, a surface, or, for Antigravity CLI, a group of
+ * models with the base models and families it covers (Kiln Antigravity CLI, "Data Models").
+ */
+export type LimitScope = { by: "model" | "surface"; name: string } | { by: "group"; name: import("./antigravity-models.js").AntigravityGroup; models: string[] };
+
 export interface AgentAccount extends Omit<AccountView, "limits"> {
   /** The subscription identity lookup failed without reporting a sign-out or an unsupported sign-in. */
   accountReadFailed?: boolean;
@@ -44,7 +51,13 @@ export interface AgentAccount extends Omit<AccountView, "limits"> {
   lastSuccessfulAt?: string;
   /** Cursor's on-demand setting, from its usage read (the CLI's pay-as-you-go mode). */
   onDemand?: import("../billing/cursor-usage.js").CursorUsage["onDemand"];
-  limits: { /** A reset day with no time, shown only; no reader gives one now that Cursor gives a reset time in `resetsAt`. */ resetsOn?: string; scope?: { by: "model" | "surface"; name: string }; /** A Codex bucket's `normalModelSlug`. */ modelSlug?: string; /** A Codex bucket's `limitName`. */ limitName?: string; id?: string; kind: string; label: string; shortLabel: string; percent?: number; resetsAt?: string; durationMinutes?: number; nearLimit: boolean }[];
+  /** Antigravity CLI: how the account pays, how it signed in, its Cloud project, and whether a plan's AI credits are on (Kiln Antigravity CLI, "Data Models"). */
+  accountKind?: import("./antigravity-models.js").AccountKind;
+  authMethod?: string;
+  project?: string;
+  location?: string;
+  aiCredits?: "on" | "off" | "unknown";
+  limits: { /** A reset day with no time, shown only; no reader gives one now that Cursor gives a reset time in `resetsAt`. */ resetsOn?: string; scope?: LimitScope; /** A Codex bucket's `normalModelSlug`. */ modelSlug?: string; /** A Codex bucket's `limitName`. */ limitName?: string; id?: string; kind: string; label: string; shortLabel: string; percent?: number; resetsAt?: string; durationMinutes?: number; nearLimit: boolean }[];
 }
 /**
  * The latest attempt at an agent's account reading (Kiln Accounts and Usage, "Account Readings"):
@@ -63,9 +76,34 @@ export interface AccountAttempt {
 export function attemptOutcome(agentId: AgentId, account: AgentAccount): AccountAttempt["outcome"] {
   if (agentId === "claude_code" && account.error === NOT_SIGNED_IN) return "signed_out";
   if (agentId === "codex" && account.error?.startsWith("Sign in to Codex")) return "signed_out";
+  if (agentId === "antigravity" && account.error === ANTIGRAVITY_NOT_SIGNED_IN) return "signed_out";
   if (account.error || account.stale || account.limitsStale || account.accountReadFailed) return "failed";
   if (account.limitsError && account.limitsError !== NOT_REPORTED) return "failed";
   return "read";
+}
+
+/**
+ * Antigravity CLI's reading as an account (Kiln Antigravity CLI AC-LIMIT-01, AC-BILL-03): the
+ * limits it reports, each scoped to its group of models; none for an account charged separately.
+ */
+export function antigravityAccountOf(reading: AntigravityReading): AgentAccount {
+  const account: AgentAccount = { agentId: "antigravity", startedAt: reading.startedAt, updatedAt: reading.at, limits: [] };
+  if (reading.email) account.email = reading.email;
+  if (reading.plan) account.plan = reading.plan;
+  if (reading.authMethod) account.authMethod = reading.authMethod;
+  if (reading.accountKind) account.accountKind = reading.accountKind;
+  if (reading.config?.project) account.project = reading.config.project;
+  if (reading.config?.location) account.location = reading.config.location;
+  // Only a Google AI plan has AI credits; a setting Kiln couldn't read is unknown, never off (AC-BILL-03).
+  if ((reading.tier === undefined || reading.tier.startsWith("g1-")) && reading.accountKind !== "api_key" && reading.accountKind !== "cloud_project") account.aiCredits = reading.config?.aiCredits ?? "unknown";
+  if (reading.signedOut) account.error = ANTIGRAVITY_NOT_SIGNED_IN;
+  else if (reading.failed || reading.tooOld) account.error = reading.problem!;
+  if (reading.limits) {
+    account.limits = reading.limits.map(limit => ({ id: limit.id, kind: limit.kind, label: limit.label, shortLabel: limit.label, scope: { by: "group" as const, name: limit.group, models: limit.models },
+      ...(limit.percent === undefined ? {} : { percent: limit.percent }), ...(limit.resetsAt ? { resetsAt: limit.resetsAt } : {}), nearLimit: limit.percent !== undefined && limit.percent >= NEAR_LIMIT_PERCENT }));
+    account.limitsObservedAt = reading.at;
+  } else if (!reading.signedOut && reading.accountKind !== "api_key" && reading.accountKind !== "cloud_project") account.limitsError = reading.usageProblem ?? reading.problem ?? "Kiln couldn't read Antigravity CLI's usage report.";
+  return account;
 }
 
 /** Cursor's account reading as an account with its limit for Cursor's own models, scoped to Composer (`CURSOR_LIMIT_SCOPE`). */
@@ -187,7 +225,7 @@ export class AgentInfo {
   private lastClaudeAccount: AccountView | undefined;
   /** The Claude Code reading last noted as an attempt. */
   private notedClaude: AccountView | undefined;
-  constructor(private options: { agentId: AgentId; cursorChoices?: import("../models/cursor-choice.js").CursorChoice[]; savedCursorChoices?: () => import("../models/cursor-choice.js").CursorChoice[]; generation?: number; claude?: ClaudeInfoSource; executable: { claude: string; codex?: string; cursor?: string }; cwd: string; claudeCwd: string; env: NodeJS.ProcessEnv }) {
+  constructor(private options: { agentId: AgentId; cursorChoices?: import("../models/cursor-choice.js").CursorChoice[]; savedCursorChoices?: () => import("../models/cursor-choice.js").CursorChoice[]; generation?: number; claude?: ClaudeInfoSource; executable: { claude: string; codex?: string; cursor?: string; antigravity?: string }; cwd: string; claudeCwd: string; env: NodeJS.ProcessEnv }) {
     this.contexts = [options.cwd];
     this.state = { agentId: options.agentId, generation: options.generation ?? 0, pending: true, blockers: [] };
     this.ownClaude = !options.claude;
@@ -254,6 +292,8 @@ export class AgentInfo {
           state.modelListError = error instanceof Error ? error.message : "Cursor's model catalog couldn't be read. Press Refresh in the Accounts card.";
           state.blockers = [state.modelListError];
         }
+      } else if (state.agentId === "antigravity") {
+        await this.refreshAntigravity(state, cwds);
       } else if (state.agentId === "codex") {
         const result = await readCodexMetadata({ executable: this.options.executable.codex, cwd: this.options.cwd, cwds, env: this.options.env, signal: this.abort.signal });
         if (this.state !== state || this.abort.signal.aborted) return;
@@ -298,12 +338,39 @@ export class AgentInfo {
       if (this.state === state && !this.abort.signal.aborted) {
         state.pending = false; this.reading = undefined;
         // Codex's one metadata read is its account reading; Claude Code's is noted as its account arrives.
-        if (state.agentId === "codex" && state.account) this.noteAttempt(state.account);
+        if ((state.agentId === "codex" || state.agentId === "antigravity") && state.account) this.noteAttempt(state.account);
         this.changed();
       }
     });
     this.reading = pending;
     return pending;
+  }
+  /**
+   * Antigravity CLI's reading (Kiln Antigravity CLI technical design, "One reading", "Not ready"):
+   * its models, account and limits, then the skills it loads in each folder the run works in. Each
+   * failed check is a readiness blocker saying what is wrong and how to fix it (AC-READY-02).
+   */
+  private async refreshAntigravity(state: MetadataState, cwds: string[]): Promise<void> {
+    const executable = this.options.executable.antigravity ?? "agy";
+    const env = { ...this.options.env, ...ANTIGRAVITY_ENV };
+    const reading = await readAntigravity(executable, this.options.cwd, env, this.abort.signal);
+    if (state !== this.state || this.abort.signal.aborted) return;
+    state.account = reading.installed ? antigravityAccountOf(reading) : undefined;
+    state.models = reading.models;
+    state.modelListError = reading.models ? undefined : reading.signedOut ? ANTIGRAVITY_NOT_SIGNED_IN : reading.problem ?? "Install Antigravity CLI on PATH, sign in with agy login, then press Refresh in the Accounts card.";
+    state.blockers = reading.models ? [] : [state.modelListError!];
+    if (!reading.models) { state.auditSkills = { delivery_audit: false, test_audit: false }; state.optionalSkills = { buildPreflight: false }; state.entrySkill = undefined; return; }
+    if (reading.config?.toolPermission === "strict") state.blockers.push(STRICT_TOOL_PERMISSION);
+    const lists = await Promise.all(cwds.map(async cwd => ({ cwd, skills: await readSkills(executable, reading.version, cwd, env, this.abort.signal) })));
+    if (state !== this.state || this.abort.signal.aborted) return;
+    const names = lists.map(one => one.skills?.map(skill => skill.name));
+    for (const { cwd, skills } of lists) {
+      if (!skills) { state.blockers.push(`Kiln couldn't read the skills Antigravity CLI loads in ${cwd}. Press Refresh in the Accounts card.`); continue; }
+      for (const required of METHOD_SKILLS) if (!listsOneSkill(skills.map(skill => skill.name), required)) state.blockers.push(missingSkillProblem(required, cwd));
+    }
+    state.auditSkills = auditSkills(names.map(list => list ?? []));
+    state.entrySkill = entrySkill(names);
+    state.optionalSkills = { buildPreflight: names.length > 0 && names.every(list => !!list && listsOneSkill(list, "build-preflight")) };
   }
   /** Publish the required catalogue independently of an optional account/usage refresh. */
   async refreshClaudeModels(): Promise<void> {
