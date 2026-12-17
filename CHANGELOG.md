@@ -40,6 +40,11 @@ section to the new version.
 - Kiln no longer freezes for up to five seconds while other Kiln runs read their model settings,
   and uses much less CPU while a live session runs.
 
+### Fixed
+
+- The Accounts card shows usage percentages and workspace credits as whole numbers, not with a
+  long run of decimal places.
+
 ## [1.6.0] - 2026-12-13
 
 ### Highlights

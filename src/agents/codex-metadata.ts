@@ -4,6 +4,7 @@ import type { AgentAccount } from "./metadata.js";
 import { runHelper } from "../platform/helper-process.js";
 import { CodexMetadataRpc } from "./codex-metadata-rpc.js";
 
+import { wholePercent } from "./usage-figures.js";
 import { belowMinimumProblem, compareToMinimum, requirement } from "./tooling-minimums.js";
 export const METHOD_SKILLS = ["implement-from-requirements", "deliverable-review", "test-hardening", "refactor-pass", "implementation-lifecycle", "engineering-principles", "pre-commit-validation", "continuation-prompt"];
 /** The skill every requirements session and plan read starts from; a fallback without it is passed over for that work alone (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-05). */
@@ -60,7 +61,7 @@ export function codexAccount(before: AccountResult, usage: CodexLimits | undefin
     for (const role of ["primary", "secondary"] as const) {
       const window = bucket[role];
       if (!window) continue;
-      const percent = typeof window.usedPercent === "number" && Number.isFinite(window.usedPercent) ? window.usedPercent : undefined;
+      const percent = typeof window.usedPercent === "number" && Number.isFinite(window.usedPercent) ? wholePercent(window.usedPercent) : undefined;
       const name = bucket.limitName ?? bucket.limitId ?? id;
       const label = `${name === id ? id : `${name} [${id}]`} · ${role}`;
       result.limits.push({ id: `${id}:${role}`, kind: `${id}:${role}`, label, shortLabel: label,
