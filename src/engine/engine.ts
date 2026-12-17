@@ -4,7 +4,7 @@ import { closeCursorGate, cursorInputEvidence, cursorSettlement, disarmCursorPlu
 import { stopCodexOwnedProcesses } from "../session/codex-owned-processes.js";
 import { codexSessionPrompt, cursorLivePrompt, cursorPromptText, cursorUnattendedPrompt, requiredBackgroundWorkPrompt, requirementsPrompt } from "../session/prompts.js";
 import { ACCOUNT_REFRESH_MS } from "../account/claude-info.js";
-import { CLAUDE_MODEL_KEYS } from "../billing/contract.js";
+import { CLAUDE_MODEL_KEYS, readingFailed } from "../billing/contract.js";
 import { controlModelChoice, cursorChoice, cursorKey, parseCursorSpec } from "../models/cursor-choice.js";
 import { runStartChecks, startChecksPassed, type StartCheckReport } from "../start-checks.js";
 import { resolvePrdPath } from "../prd-location.js";
@@ -754,7 +754,8 @@ export class Engine {
         this.abort.signal.throwIfAborted();
         const auth = await this.readers.claude_code.refreshClaudeForLaunch(cwd, read.projected, this.abort.signal, began);
         const result = classify({ cwd, env, read, auth, at: this.now().toISOString() });
-        result.canContinueSubscription = (!auth.error || auth.accountReadFailed === true) && read.inventory.complete
+        // A settings reading that failed found nothing, so it doesn't stop a saved conversation; detected metered evidence still does (AC-SPEND-04).
+        result.canContinueSubscription = (!auth.error || auth.accountReadFailed === true) && (read.inventory.complete || readingFailed(read.inventory.diagnostics))
           && (!auth.authMethod || auth.authMethod === "claude.ai") && result.summary.route !== "metered";
         if (result.summary.route === "subscription") {
           const models = this.readers.claude_code.state.models ?? [];
@@ -1948,7 +1949,7 @@ export class Engine {
       if (other) return other;
       const read = billing[i]!;
       if (read.state === "checking") return `${AGENT_NAMES[c.agentId]}'s billing setup hasn't been read yet.`;
-      if (read.state === "unusable") return read.about === "model" ? read.reason : `Kiln can't use this account. ${read.card.charAt(0).toUpperCase()}${read.card.slice(1)} says why.`;
+      if (read.state === "unusable") return read.about === "model" || read.about === "reading" ? read.reason : `Kiln can't use this account. ${read.card.charAt(0).toUpperCase()}${read.card.slice(1)} says why.`;
       return undefined;
     });
     const [first, ...rest] = candidates.map((c, i): RouteCandidate => ({ ...c, problem: blocked[i] }));
@@ -2034,8 +2035,9 @@ export class Engine {
       const remedies = choices.filter(t => !allowed(t)).map(t => {
         const read = this.choiceBilling(t.agentId, t.model);
         if (read.state === "accept") return `Allow separate charges in ${read.card}.`;
+        // A reading that failed says so, never that the account doesn't qualify (AC-ROUTE-05).
         if (read.state === "unusable") return read.about === "model"
-          ? `${t.slot === undefined ? "" : `${slotName(t.slot)} on `}${AGENT_NAMES[t.agentId]}: ${read.reason}` : `Read why Kiln can't use the account in ${read.card}.`;
+          ? `${t.slot === undefined ? "" : `${slotName(t.slot)} on `}${AGENT_NAMES[t.agentId]}: ${read.reason}` : read.about === "reading" ? read.reason : `Read why Kiln can't use the account in ${read.card}.`;
         return `Kiln is still checking how ${AGENT_NAMES[t.agentId]} is billed.`;
       });
       return `Billing holds ${activity}. ${[...new Set(remedies)].join(" ")}`;
@@ -3172,7 +3174,7 @@ export class Engine {
         const view = this.billing.forTarget(this.billingTarget(agentId, route.model));
         if (!view.next || view.canLaunch || view.pending) continue;
         const card = cardName(billingHeading(view.next).title);
-        if (view.next.readinessError) return { agent, agentId, problem: view.next.readinessError, remedy: `Correct the account or route in ${card}, then press Refresh in the Accounts card.` };
+        if (view.next.readinessError) return { agent, agentId, problem: view.next.readinessError, remedy: this.billing.reasonAbout(this.billingTarget(agentId, route.model)) === "reading" ? "Press Refresh in the Accounts card." : `Correct the account or route in ${card}, then press Refresh in the Accounts card.` };
         return { agent, agentId, problem: `${agent}'s billing setup isn't approved.`, remedy: `Allow separate charges in ${card}.` };
       }
     }
@@ -7818,6 +7820,11 @@ export class Engine {
   buildRouteHold(): string | undefined {
     return this.reviewStop === "final" && this.requirementsBuildPlan?.ok ? this.modelsProblem ?? this.spendingHold() : undefined;
   }
+  /** Whether Start the build waits on an account reading that failed, which Check again takes again (AC-ROUTE-05). */
+  buildRouteRecheck(): boolean {
+    if (this.reviewStop !== "final" || !this.requirementsBuildPlan?.ok || this.modelsProblem) return false;
+    return this.spendingTargets().some(t => { const read = this.choiceBilling(t.agentId, t.model); return read.state === "unusable" && read.about === "reading"; });
+  }
 
   async startRequirementsBuild(confirmed: boolean): Promise<CommandResult> {
     if (this.reviewStop !== "final") return refuse("Start the build is available only at the final review.");
@@ -7833,8 +7840,8 @@ export class Engine {
     const routeHold = this.buildRouteHold();
     if (routeHold) { this.changed(); return refuse(routeHold); }
     const pages = await reviewPagesState(this.git, this.worktreePath, dir);
-    if (!pages.review.current) return refuse("The stakeholder review needs refreshing. Press Resume.");
-    if (!pages.current) return refuse("The technical design overview needs refreshing. Press Resume.");
+    if (!pages.review.current) return refuse("The stakeholder review needs refreshing. Press Recheck the documents.");
+    if (!pages.current) return refuse("The technical design overview needs refreshing. Press Recheck the documents.");
     const committed = await this.requirementsCommitted();
     if (!committed.passed) return refuse(committed.facts.join("\n"));
     // The person's own commits at the review go to the feature branch before the build (AC-STAGE-02).
