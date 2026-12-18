@@ -96,7 +96,7 @@ async function setUp(sessions: (release: string) => unknown[], mixed = false) {
   const released = join(sandbox.root, "released");
   writeFileSync(join(bin, "git"), `#!/bin/sh
 if [ "$PWD" = '${repo}' ] && [ -f '${armed}' ] && [ "$PPID" = "$(cat '${armed}')" ]; then
-  case "$*" in *committerdate:unix*) n=0; while [ ! -f '${released}' ] && [ $n -lt 300 ]; do sleep 0.1; n=$((n+1)); done;; esac
+  case "$*" in *committerdate:unix*) n=0; while [ ! -f '${released}' ] && [ $n -lt 600 ]; do sleep 0.1; n=$((n+1)); done;; esac
 fi
 exec '${REAL_GIT}' "$@"
 `);
@@ -208,7 +208,9 @@ it.runIf(unix)("names its terminal tab, asks before a Ctrl+C interrupts a workin
   expect(asked).not.toContain("Gift wrap");
   expect([home.child.exitCode, alive(returns.pid), alive(gift.pid)]).toEqual([null, true, true]);
 
-  // After the window a press is a first press again.
+  // After the window a press is a first press again. The repository's scan is held from here, so a scan already under way
+  // lands during the wait rather than after the export run starts below.
+  s.hold(home.pid);
   await new Promise(resolve => setTimeout(resolve, 10_500));
   home.press();
   await waitFor(() => questions(home.out()) === 2, 15_000);
@@ -216,7 +218,6 @@ it.runIf(unix)("names its terminal tab, asks before a Ctrl+C interrupts a workin
 
   // An already-open run starts working while its repository's scan is held, so its line is still under Idle.
   const askedAt = Date.now();
-  s.hold(home.pid);
   await exportRun.start();
   await exportRun.working();
   expect((await home.list()).idle.map(one => one.title)).toContain("Order export");

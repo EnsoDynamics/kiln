@@ -318,7 +318,8 @@ it("lists each item in one place by file names and Git, keeps the list current, 
       await waitFor(async () => (await files())?.length === 2, 20_000);
       expect(await files()).toEqual(["call.md", "email.md"]);
       // Saving a file that already had changes moves the line's Last changed on the open page (Kiln Home Find Your Work AC-RECENT-01).
-      const saved = new Date(Date.now() + 60_000);
+      // A whole second: Node stores a time with milliseconds a hair early, and it would read back a millisecond short.
+      const saved = new Date(Math.ceil((Date.now() + 60_000) / 1000) * 1000);
       writeFileSync(join(linked, "source-material/supplier-notes/email.md"), "Email, edited\n");
       utimesSync(join(linked, "source-material/supplier-notes/email.md"), saved, saved);
       await waitFor(() => pushed().includes(`"lastChanged":"${saved.toISOString()}"`), 20_000);

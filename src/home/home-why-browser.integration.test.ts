@@ -146,7 +146,8 @@ it("keeps an open panel as the person left it while the list updates, follows th
     await page.waitFor(`document.querySelector('${LINE} [data-paste-where]')`);
     server!.send("home", home(recovery("Its branch changed a minute ago.")));
     await page.waitFor(`${panelText}?.includes("Its branch changed a minute ago.")`);
-    expect(await page.evaluate<string>(`document.querySelector('${LINE} [data-prompt]').innerText`)).toContain("- Its branch changed a minute ago.");
+    // The prompt follows the new facts too, though it may be drawn a moment after the panel.
+    await page.waitFor(`document.querySelector('${LINE} [data-prompt]')?.innerText.includes("- Its branch changed a minute ago.")`);
     expect(await page.evaluate<string[]>(labels)).toEqual(["Copied", "Copied"]);
     expect(await page.evaluate<boolean>(`!!document.querySelector('${LINE} [data-paste-where]')`)).toBe(true);
     // To Working now, which has no button: the panel closes, and comes back closed.
