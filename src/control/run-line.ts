@@ -4,7 +4,7 @@
 // change: no relative times, so the home's fingerprint never rebuilds the list for the clock alone.
 
 import type { Engine } from "../engine/engine.js";
-import { nextWords, runSteps, runWords, wordsAreWorking, type NamedStep } from "../engine/run-words.js";
+import { headerLine, nextWords, runSteps, runWords, wordsAreWorking, type NamedStep } from "../engine/run-words.js";
 import type { Snapshot } from "../engine/snapshot.js";
 
 export interface RunLine {
@@ -19,6 +19,12 @@ export interface RunLine {
   /** The step the run is on, or the one a usage wait interrupted, and the step that follows: skill and words (Kiln Home Next Step AC-NEXT-04). */
   current?: NamedStep;
   following?: NamedStep;
+  /**
+   * While phases run side by side, the header's words (Kiln Parallel Phases AC-PAGE-03): the pill,
+   * what the state row names, when a stop it names was recorded, and the line's additions. The home
+   * line says the same.
+   */
+  header?: { label: string; subject?: string; stopped_at?: string; additions: string[] };
 }
 
 /**
@@ -32,6 +38,8 @@ export function runLine(engine: Engine, view: Snapshot): RunLine {
   // Setting up after Start, and Kiln's own checks between sessions, are working too; a run stopped at an exit hold is not.
   const working = !folderMissing && !engine.heldForExit && (engine.settingUp || wordsAreWorking(words.kind));
   const line: RunLine = { working, held: engine.exitHoldBy !== undefined, paused: words.kind === "paused" };
+  const header = folderMissing ? undefined : headerLine(view);
+  if (header) line.header = { label: header.label, ...(header.subject ? { subject: header.subject } : {}), ...(header.stoppedAt ? { stopped_at: header.stoppedAt } : {}), additions: header.additions };
   // What comes next, working or paused: while paused, the row its Paused page names next (technical design, "What a line says").
   const next = words.kind === "setting_up" || engine.settingUp || folderMissing ? undefined : nextWords(view);
   if (next) line.next = next;
@@ -45,7 +53,7 @@ export function runLine(engine: Engine, view: Snapshot): RunLine {
     : engine.settingUp || words.kind === "setting_up" ? engine.record.startedAt
     // Pausing after the session's process ended: the start of the paused activity's latest session run.
     : engine.current?.session?.runs.at(-1)?.startedAt ?? (words.kind === "pausing" && view.liveControl?.pauseNow ? engine.latestSession(view.liveControl.pauseNow.activityKey)?.runs.at(-1)?.startedAt : undefined));
-  line.doing = { text: engine.settingUp && words.kind !== "setting_up" ? (view.feature.multiRepository ? "Setting up the worktrees…" : "Setting up the worktree…") : words.label, ...(since ? { since } : {}) };
-  if (view.waiting) line.limit = { label: view.waiting.limit.label, ...(view.waiting.limit.resetsAt ? { resets_at: view.waiting.limit.resetsAt } : {}) };
+  line.doing = { text: engine.settingUp && words.kind !== "setting_up" ? (view.feature.multiRepository ? "Setting up the worktrees…" : "Setting up the worktree…") : [words.label, ...header?.additions ?? []].join(" · "), ...(since ? { since } : {}) };
+  if (view.waiting && words.kind === "waiting") line.limit = { label: view.waiting.limit.label, ...(view.waiting.limit.resetsAt ? { resets_at: view.waiting.limit.resetsAt } : {}) };
   return line;
 }

@@ -13,6 +13,9 @@ const stepFacts = (steps: { name: string; state: string; startedAt?: string; ask
 import { startPath, writtenDirectory } from "../requirements/run-path.js";
 import { everyThreshold, fallsBackWords, sharedThreshold, THRESHOLD_AGENTS, type Thresholds } from "../models/thresholds.js";
 import { runLine } from "./run-line.js";
+import { phasesRunOf } from "../state/phases-run.js";
+import { headerLine } from "../engine/run-words.js";
+import { planWaitLine, runsAloneWhy } from "../engine/parallel-view.js";
 import { AGENT_NAMES, type AgentId } from "../state/records.js";
 import { reviewedCodexHome } from "../billing/provider-terms.js";
 import { environmentRoutesClaudeElsewhere } from "../billing/inspection.js";
@@ -450,6 +453,8 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
     // One card for each account the run can be billed on, as the snapshot has them (Kiln Home Status and Navigation, "Billing Cards"); null from a snapshot saved before the cards.
     billing_cards: view?.billingCards ?? null,
     completion: { completed_at: record.completedAt ?? null, pull_requests: record.pullRequests ?? [], merged_branches: record.mergedBranches ?? [] },
+    // Phases side by side (Kiln Parallel Phases AC-CLI-01): the choice, the header's state, each phase in progress with its own controls and token, what each unstarted phase waits for, and the whole run's stops.
+    ...parallelFacts(record, view, engine, work.canonical),
     status_token: control?.token ?? null, controls, unsent_replies: engine && control ? engine.commands.unsent(control.target).map(r => ({ command_id: r.command_id, text: r.reply_text, delivery: r.effects.reply })) : [],
     ...(full ? { plan: record.plan ?? [], activity_history: ((view?.activities ?? record.activities ?? []) as unknown as Record<string, unknown>[]).map(activityFacts), settings: settingsFacts(record), account: accountFacts(work, view, reachable && !!view, history), session_history: { complete: history!.complete, errors: history!.errors, phases: history!.phases } } : {}),
   }, [...statusErrors, ...last.errors]);
@@ -457,6 +462,43 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
   if (full) return ownResult(answer, history.dispose, deadline);
   history.dispose(); return answer;
   } catch (error) { history.dispose(); throw error; }
+}
+/**
+ * What status adds for phases run side by side (Kiln Parallel Phases, "Command line"): always the
+ * choice and its maximum; with a snapshot, the run's state as the page's header gives it, every
+ * phase that holds a place as one phase's report with its own controls and `status_token`, what
+ * each phase that hasn't started waits for, and the whole run's stops.
+ *
+ *   parallelFacts(record, view, engine, path).phases_run  // { choice: "in_parallel", at_most: 2 }
+ */
+export function parallelFacts(record: SavedWork["record"], view: Snapshot | undefined, engine: Engine | undefined, canonical: string): Record<string, unknown> {
+  const choice = phasesRunOf(record.settings.phasesRun);
+  const phases_run = choice.choice === "in_parallel" ? { choice: "in_parallel", at_most: choice.atMost } : { choice: "one_at_a_time", at_most: null };
+  const line = view ? headerLine(view) : undefined;
+  const header = line ? { state: view!.header?.state?.kind ?? null, phases: view!.header?.state?.phases ?? [], label: line.label, subject: line.subject ?? null, stopped_at: line.stoppedAt ?? null, additions: line.additions } : null;
+  const phases_in_progress = (view?.inProgress ?? []).map(entry => {
+    let controls: { name: string; available: boolean; reason: string | null; required_inputs: string[]; invocation: string[] }[] = [];
+    let token = entry.controlToken;
+    if (engine) {
+      const own = engine.controlView(entry.key);
+      token = own.token;
+      controls = own.controls.filter(c => c.name !== "message-review").map(c => ({ ...c, reason: c.reason ?? null, required_inputs: requiredInputs(c.name), invocation: ["kiln", c.name, canonical, "--phase", entry.phaseId] }));
+    }
+    const stop = entry.needsYou;
+    return {
+      phase_id: entry.phaseId, key: entry.key, state: entry.state, header_state: entry.headerState,
+      title: view!.phases.find(row => row.id === entry.phaseId)?.title ?? null,
+      steps: stepFacts(entry.current?.steps ?? stop?.steps ?? entry.waiting?.steps) ?? null,
+      stop: stop ? { reason: stop.kind, stopped_at: stop.stoppedAt, session_id: stop.sessionId ?? null, final_message: stop.finalMessage ?? null, failed_checks: stop.checks.filter(c => !c.passed).map(projectCheck) } : null,
+      usage_wait: entry.waiting ? { since: entry.waiting.since, limit: publicLimit(entry.waiting.limit, !engine), session_id: entry.waiting.sessionId, resume_held_by: entry.resumeHeldBy?.reason ?? null } : null,
+      bringing_in: entry.bringingIn ?? [],
+      workspace: entry.workspace,
+      status_token: token, controls,
+    };
+  });
+  const phases_waiting = (view?.phases ?? []).filter(row => row.waits).map(row => ({ phase_id: row.id, title: row.title, next: row.state === "next", waits: row.waits, line: planWaitLine(row.waits!), runs_alone: row.runsAlone ? runsAloneWhy(row.runsAlone) : null }));
+  const run_stops = (view?.runStops ?? []).map(stop => ({ reason: stop.kind, title: stop.title, stopped_at: stop.stoppedAt, checks: (stop.checks ?? []).map(projectCheck), failed_checks: (stop.checks ?? []).filter(c => !c.passed).map(projectCheck), checked_at: stop.checkedAt ?? null }));
+  return { phases_run, header, phases_in_progress, phases_waiting, run_stops };
 }
 /** The audit loop limits and counts from the saved record, for a run with no saved snapshot; no position without one. */
 function savedAuditLoops(record: SavedWork["record"]): AuditLoopsView {

@@ -8764,6 +8764,32 @@ export class Engine {
   }
 
   /**
+   * The schedule as the run's page, the header and `kiln status` show it (Kiln Parallel Phases
+   * AC-PAGE-03, AC-PAGE-04): why each phase that hasn't started isn't running, what starts next,
+   * and the phase that has the run to itself. Undefined before the build or after it, and while
+   * neither In parallel is chosen nor a parallel phase has started.
+   *
+   *   engine.scheduleView()  // { waits: Map { "5" => { reason: "waits_for", phases: ["3"] } }, starts: [], alone: undefined }
+   */
+  scheduleView(): (Schedule & { alone?: string }) | undefined {
+    if (!this.inParallel || !this.isUnderway || this.requirementsOpen || this.record.completedAt !== undefined) return undefined;
+    const schedule = this.scheduleNow(this.scheduledPlan, undefined, this.runHold);
+    const alone = this.aloneInProgress();
+    return { ...schedule, ...(alone === undefined ? {} : { alone: this.judgedId(alone) }) };
+  }
+
+  /**
+   * A phase in progress as the header ranks it (Kiln Parallel Phases AC-PAGE-03): a Pause now
+   * hold reads pausing until its phase comes to rest, then paused, ahead of what the hold made of it.
+   */
+  headerPhaseState(key: string): "needs_you" | "interrupted" | "running" | "pausing" | "paused" | "waiting" {
+    const hold = pauseHoldOn(this.record, key);
+    if (hold) return this.atRest(key) ? "paused" : "pausing";
+    const state = this.phaseState(key);
+    return state === "working" ? "running" : state;
+  }
+
+  /**
    * The schedule over a plan as it stands now. `beside` leaves one phase's own place out, to ask
    * whether the schedule would still start it.
    */
@@ -15560,7 +15586,8 @@ export class Engine {
       const session = this.sessionRecord(key, id);
       if (!session) return [];
       return session.runs.map((run, index) => {
-        const live = this.current?.session?.sessionId === id && this.current.processRunning && index === session.runs.length - 1 && !run.endedAt && !run.interruptedAt;
+        // Asked of every lane: sessions working at once are each live, and the total counts their time once (Kiln Parallel Phases AC-PAGE-05).
+        const live = this.lanes.some(lane => lane.current?.session?.sessionId === id && lane.current.processRunning) && index === session.runs.length - 1 && !run.endedAt && !run.interruptedAt;
         running ||= live;
         return { ...run, ...(!live && !run.endedAt && !run.interruptedAt ? { endedAt: this.runLastOutputAt(session, index) ?? run.startedAt } : {}) };
       });

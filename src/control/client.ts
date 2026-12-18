@@ -22,7 +22,7 @@ import { accountsText } from "./accounts-text.js";
 import { afterDeliveryText, continuationText, deliveredText } from "./delivered-facts.js";
 import { modelDefaultsCommand } from "./model-defaults-command.js";
 import { REMOVED_PREFLIGHT_PR } from "../models/model-defaults.js";
-import { terminalColors } from "../terminal-output.js";
+import { resetClock, terminalColors } from "../terminal-output.js";
 
 interface Capability { protocol_major: number; execution_id: string; prd_path: string; instance: { pid: number; process_start_time: string | null }; features: string[] }
 type Controller = { features?: string[]; error?: string } & (
@@ -126,7 +126,60 @@ const INCOMPATIBLE_LOOPS = "This controller does not support the new audit loop 
 /** `kiln settings`' line for the two limits; once the pull request session has started, a change applies to a continuation (AC-CHOICE-02). */
 function loopLimitsLead(record: SavedWork["record"]): string {
   const loops = loopSettings(record.settings);
-  return `${stepsSettingLine(stepsOn(record.settings))}\nMax delivery audit loops: ${loops.deliveryLimit} · Max test audit loops: ${loops.testLimit}${record.auditLoops?.atPullRequest ? "\nThe limits are held for the rest of this run: a change to either limit applies to a continuation of it." : ""}`;
+  return `Phases run: ${phasesRunLine(record)}\n${stepsSettingLine(stepsOn(record.settings))}\nMax delivery audit loops: ${loops.deliveryLimit} · Max test audit loops: ${loops.testLimit}${record.auditLoops?.atPullRequest ? "\nThe limits are held for the rest of this run: a change to either limit applies to a continuation of it." : ""}`;
+}
+
+/** The Phases run choice as the page's Settings line says it (Kiln Parallel Phases, "Command line"): "One at a time", "In parallel, up to 2 at once". */
+export function phasesRunLine(record: SavedWork["record"]): string {
+  const max = record.settings.phasesRun?.max;
+  return max === undefined ? "One at a time" : `In parallel, up to ${max} at once`;
+}
+/**
+ * What text-mode `kiln status` says first while phases run side by side (Kiln Parallel Phases
+ * AC-CLI-01): the run's state as the page's header says it, each phase in progress with the
+ * `--phase` that names it, and what each phase that hasn't started waits for.
+ *
+ *   parallelStatusText({ header: { label: "Needs you", subject: "Phases 1 and 2", stopped_at: null, additions: ["up to 2 at once"] },
+ *     phases_in_progress: [{ phase_id: "1", header_state: "needs_you", title: "Part 1" }], phases_waiting: [{ phase_id: "3", line: "After phase 1" }] })
+ *   // "Run: Needs you · Phases 1 and 2 · up to 2 at once\n  Phase 1 · Part 1 · needs you · --phase 1\n  Phase 3 waits: After phase 1"
+ */
+export function parallelStatusText(answer: Record<string, unknown>, now = new Date()): string | undefined {
+  const header = answer.header as { label: string; subject: string | null; stopped_at: string | null; additions: string[] } | null | undefined;
+  if (!header) return undefined;
+  const phases = (answer.phases_in_progress ?? []) as { phase_id: string; header_state: string; title: string | null }[];
+  const waiting = (answer.phases_waiting ?? []) as { phase_id: string; line: string }[];
+  return [
+    `Run: ${[header.label, header.subject, header.stopped_at ? `stopped ${resetClock(new Date(header.stopped_at), now)}` : null, ...header.additions].filter(Boolean).join(" · ")}`,
+    ...phases.map(one => `  Phase ${[one.phase_id, one.title, one.header_state.replace("_", " "), `--phase ${one.phase_id}`].filter(Boolean).join(" · ")}`),
+    ...waiting.map(one => `  Phase ${one.phase_id} waits: ${one.line}`),
+  ].join("\n");
+}
+function phasesRunFacts(record: SavedWork["record"]): { choice: "one_at_a_time" | "in_parallel"; at_most: number | null } {
+  const max = record.settings.phasesRun?.max;
+  return max === undefined ? { choice: "one_at_a_time", at_most: null } : { choice: "in_parallel", at_most: max };
+}
+
+/**
+ * `kiln settings --phases-run one-at-a-time|in-parallel --at-most 2|3` as the settings
+ * instruction's inputs. One at a time with --at-most, and any other value, are refused before
+ * anything is sent.
+ *
+ *   phasesRunSettingInputs({ "phases-run": "in-parallel", "at-most": "3" })  // { phases_run: "in_parallel", at_most: 3 }
+ */
+export function phasesRunSettingInputs(flags: Record<string, string | true | string[]>): { phases_run?: "one_at_a_time" | "in_parallel"; at_most?: 2 | 3 } {
+  const choice = flags["phases-run"]; const most = flags["at-most"];
+  if (choice !== undefined && choice !== "one-at-a-time" && choice !== "in-parallel") throw new ControlFailure("invalid_input", "--phases-run takes one-at-a-time or in-parallel.", 2);
+  if (most !== undefined && most !== "2" && most !== "3") throw new ControlFailure("invalid_input", "--at-most takes 2 or 3.", 2);
+  if (choice === "one-at-a-time" && most !== undefined) throw new ControlFailure("invalid_input", "--at-most applies to In parallel; One at a time takes none.", 2);
+  return { ...(choice !== undefined ? { phases_run: choice === "in-parallel" ? "in_parallel" as const : "one_at_a_time" as const } : {}), ...(most !== undefined ? { at_most: Number(most) as 2 | 3 } : {}) };
+}
+
+/** The latest saved conversation of a phase, for `kiln logs` and `kiln handoff --phase` (Kiln Parallel Phases, "Command line"). */
+function phaseSession(work: SavedWork, phase: string): string {
+  const key = Object.keys(work.record.phases).find(candidate => candidate === phase) ?? work.record.plan?.find(row => row.id === phase)?.id;
+  const id = key === undefined ? undefined : work.record.phases[key]?.sessionIds.at(-1);
+  if (id === undefined) throw new ControlFailure("target_not_found", `Phase ${phase} has no saved conversation.`, 2);
+  return id;
 }
 
 /** Returns undefined only for the existing execution helpers, whose contracts remain unchanged. */
@@ -151,7 +204,7 @@ export async function runInspectionCommand(args: string[], context: CommandConte
     const offer = current ? continuationText(answer.continuation as Parameters<typeof continuationText>[0]) : undefined;
     const merge = current ? afterDeliveryText(answer.after_delivery as Parameters<typeof afterDeliveryText>[0], (answer.repositories as unknown[] | undefined ?? []).length > 1) : undefined;
     const steps = current ? optionalStepsText(answer as Parameters<typeof optionalStepsText>[0]) : undefined;
-    const lead = [requirementsStatus(answer), rows?.length ? progressText(progressHeading(answer), rows, statusPause(answer.live_control), locateText(answer.stop as Record<string, unknown> | null | undefined, terminalColors(context.stdout, context.env)), statusLabels(answer)).trimEnd() : undefined, steps, loops, items, delivered, merge, offer].filter(Boolean).join("\n");
+    const lead = [parallelStatusText(answer), requirementsStatus(answer), rows?.length ? progressText(progressHeading(answer), rows, statusPause(answer.live_control), locateText(answer.stop as Record<string, unknown> | null | undefined, terminalColors(context.stdout, context.env)), statusLabels(answer)).trimEnd() : undefined, steps, loops, items, delivered, merge, offer].filter(Boolean).join("\n");
     return lead ? `${lead}\n` : undefined;
   };
   const receiptLead = (answer: Result, record: SavedWork["record"] | undefined, waive = false) => receiptLines(answer, record, waive)?.join("\n");
@@ -182,6 +235,11 @@ export async function runInspectionCommand(args: string[], context: CommandConte
     }
     if (name === "continue-with-phases" && !flags.proposal && !flags.branch && !flags["new-branch"]) throw new ControlFailure("invalid_input", "Give --proposal with the offer's proposal ID, or name a start with --branch or --new-branch.", 2);
     const loopInputs = name === "settings" ? loopSettingInputs(flags) : {};
+    const phasesRunInputs = name === "settings" ? phasesRunSettingInputs(flags) : {};
+    // The phase a one-phase command is for (Kiln Parallel Phases, "Command line"); `kiln model` keeps its own --phase.
+    const named = name !== "model" && typeof flags.phase === "string" ? flags.phase : undefined;
+    if (named !== undefined && !/^[\w.-]{1,64}$/.test(named)) throw new ControlFailure("invalid_input", "Name a phase by its id, as kiln status lists it.", 2);
+    if (named !== undefined && flags["session-id"] !== undefined) throw new ControlFailure("invalid_input", "Give --phase or --session-id, not both.", 2);
     const stepInputs = name === "settings" ? stepSettingInputs(flags) : {};
     // Model defaults are a setting for this computer, not a run: no PRD path, controller or safety flags (Kiln Phase Model Tiers, "Command line").
     if (name === "model-defaults") { const { answer, lead } = await modelDefaultsCommand(parsed, context.env, context.cwd, saveThroughController); return write(answer, answer.ok ? lead : undefined); }
@@ -197,6 +255,10 @@ export async function runInspectionCommand(args: string[], context: CommandConte
     const max = String(flags["max-lines"] ?? "50");
     if (name === "logs" && !/^(?:[1-9]\d?|1\d\d|200)$/.test(max)) throw new ControlFailure("invalid_input", "--max-lines must be 1–200.", 2);
     const work = await targetWork(parsed.positionals[0]!, context.cwd, context.env);
+    // --at-most alone changes nothing while One at a time is chosen.
+    if (phasesRunInputs.at_most !== undefined && phasesRunInputs.phases_run === undefined && !work.record.settings.phasesRun) throw new ControlFailure("control_unavailable", "--at-most applies to In parallel; add --phases-run in-parallel.", 3);
+    // logs and handoff read the named phase's latest conversation.
+    if (named !== undefined && (name === "logs" || name === "handoff")) flags["session-id"] = phaseSession(work, named);
     // A message to a requirements session is feedback, up to 32 KiB; to a build session, a live message of up to 4,000 characters (AC-TALK-01).
     if (name === "message" && message !== undefined) { const problem = messageInputProblem(message, !!work.record.requirements && work.record.requirements.phase !== "closed"); if (problem) throw new ControlFailure("invalid_input", problem, 2); }
     const owner = await controller(work);
@@ -232,9 +294,11 @@ export async function runInspectionCommand(args: string[], context: CommandConte
       if ((name === "continue-with-phases" || Object.keys(loopInputs).length) && !owner.features?.includes("loop_limits_move_on")) throw new ControlFailure("instance_incompatible", INCOMPATIBLE_LOOPS);
       // A step option or a limit of 0 needs a controller with the optional steps (Kiln Optional Implementation Steps, "Command line").
       if ((Object.keys(stepInputs).length || Object.values(loopInputs).includes(0)) && !owner.features?.includes("optional_steps")) throw new ControlFailure("instance_incompatible", "This controller does not support the optional implementation steps or a loop limit of 0. Restart it with updated Kiln.");
+      // Naming a phase, and the Phases run choice, need a controller that runs phases side by side (Kiln Parallel Phases, "Compatibility").
+      if ((named !== undefined || Object.keys(phasesRunInputs).length) && !owner.features?.includes("parallel_phases")) throw new ControlFailure("instance_incompatible", `This controller does not support ${named !== undefined ? "--phase" : "the Phases run setting"}. Restart it with updated Kiln.`);
       const token = String(flags["only-if-status-matches"]);
-      const instruction = { command_id: String(flags["command-id"]), execution_id: token.split(":")[0], status_token: token, action: name as Action,
-        inputs: name === "merge" ? { via: "command_line" } : name === "exit" ? { via: "command_line", ...(exitMode ? { mode: exitMode } : {}) } : name === "message" ? { text: message } : name === "feedback" ? { text: message, ...(flags["stop-again"] ? { stop_again: true } : {}) } : name === "reply" || name === "carry-on" && message !== undefined ? { message } : name === "start-build" ? (flags["refinement-confirmed"] ? { refinement_confirmed: true } : {}) : name === "settings" ? { ...(flags["keep-awake"] ? { keep_awake: flags["keep-awake"] === "on" } : {}), ...(flags["resume-after-usage-limit"] ? { resume_after_usage_limit: flags["resume-after-usage-limit"] === "on" } : {}), ...(flags["wait-at-early-review"] ? { wait_at_early_review: flags["wait-at-early-review"] === "on" } : {}), ...loopInputs, ...stepInputs } : name === "continue-with-phases" ? { ...(flags.proposal ? { proposal_id: flags.proposal } : {}), ...(flags.branch ? { branch: flags.branch } : {}), ...(flags["new-branch"] ? { new_from_base: true } : {}) } : name === "model" ? modelInputs(flags) : name === "verify-and-advance" && flags["without-sending-reply"] ? { without_sending_reply: true } : name === "locate-repository" ? { repository: parsed.positionals[1], folder: parsed.positionals[2] } : {} };
+      const instruction = { command_id: String(flags["command-id"]), execution_id: token.split(":")[0], status_token: token, action: name as Action, ...(named !== undefined ? { phase: named } : {}),
+        inputs: name === "merge" ? { via: "command_line" } : name === "exit" ? { via: "command_line", ...(exitMode ? { mode: exitMode } : {}) } : name === "message" ? { text: message } : name === "feedback" ? { text: message, ...(flags["stop-again"] ? { stop_again: true } : {}) } : name === "reply" || name === "carry-on" && message !== undefined ? { message } : name === "start-build" ? (flags["refinement-confirmed"] ? { refinement_confirmed: true } : {}) : name === "settings" ? { ...(flags["keep-awake"] ? { keep_awake: flags["keep-awake"] === "on" } : {}), ...(flags["resume-after-usage-limit"] ? { resume_after_usage_limit: flags["resume-after-usage-limit"] === "on" } : {}), ...(flags["wait-at-early-review"] ? { wait_at_early_review: flags["wait-at-early-review"] === "on" } : {}), ...phasesRunInputs, ...loopInputs, ...stepInputs } : name === "continue-with-phases" ? { ...(flags.proposal ? { proposal_id: flags.proposal } : {}), ...(flags.branch ? { branch: flags.branch } : {}), ...(flags["new-branch"] ? { new_from_base: true } : {}) } : name === "model" ? modelInputs(flags) : name === "verify-and-advance" && flags["without-sending-reply"] ? { without_sending_reply: true } : name === "locate-repository" ? { repository: parsed.positionals[1], folder: parsed.positionals[2] } : {} };
       if (flags["message-reviewed"]) Object.assign(instruction.inputs, { reviewed_receipt_ids: flags["message-reviewed"] });
       // Run restart AC-CURRENT-01: the session-starting commands catch an untouched branch up unless told not to.
       if (flags["leave-branch-as-is"]) Object.assign(instruction.inputs, { leave_branch: true });
@@ -248,7 +312,7 @@ export async function runInspectionCommand(args: string[], context: CommandConte
         const answer = await response.json() as Result;
         if (answer.schema_version !== "1" || answer.prd_path !== work.canonical || answer.command_id !== instruction.command_id || !Array.isArray(answer.errors)) throw new Error("Invalid command receipt");
         if (name === "exit") await homeExitNextStep(answer);
-        return write(answer, waive || name === "locate-repository" ? receiptLead(answer, freshRecord(work), true) : (Object.keys(loopInputs).length || Object.keys(stepInputs).length) && answer.ok ? loopLimitsLead(freshRecord(work)) : undefined);
+        return write(answer, waive || name === "locate-repository" ? receiptLead(answer, freshRecord(work), true) : (Object.keys(loopInputs).length || Object.keys(stepInputs).length || Object.keys(phasesRunInputs).length) && answer.ok ? loopLimitsLead(freshRecord(work)) : undefined);
       } catch { return write(result({ prd_path: work.canonical, execution_id: instruction.execution_id, command_id: instruction.command_id }, [errorFact("operation_indeterminate", "The command response was lost. Inspect its receipt before retrying.", ["kiln", "command-status", work.canonical, "--command-id", instruction.command_id, "--json"])])); }
     }
     if (owner.state === "incompatible" || owner.state === "unreachable") {
@@ -279,7 +343,7 @@ export async function runInspectionCommand(args: string[], context: CommandConte
       const history = readHistory(work);
       try { return write(result({ prd_path: work.canonical, execution_id: work.record.executionId!, data: accountFacts(work, undefined, false, history) }, history.errors)); } finally { history.dispose(); }
     }
-    if (name === "settings") { const loops = loopSettings(work.record.settings); return write(result({ prd_path: work.canonical, execution_id: work.record.executionId!, data: { keep_awake: work.record.settings.keepAwake, resume_after_usage_limit: work.record.settings.resumeAfterUsageLimit, delivery_audit_loops: loops.deliveryLimit, test_audit_loops: loops.testLimit, ...stepsOn(work.record.settings), ...(work.record.requirements ? { wait_at_early_review: work.record.settings.waitAtEarlyReview !== false } : {}), observed_at: work.observedAt, state: owner.state === "reachable" ? "current" : "stale" } }), loopLimitsLead(work.record)); }
+    if (name === "settings") { const loops = loopSettings(work.record.settings); return write(result({ prd_path: work.canonical, execution_id: work.record.executionId!, data: { phases_run: phasesRunFacts(work.record), keep_awake: work.record.settings.keepAwake, resume_after_usage_limit: work.record.settings.resumeAfterUsageLimit, delivery_audit_loops: loops.deliveryLimit, test_audit_loops: loops.testLimit, ...stepsOn(work.record.settings), ...(work.record.requirements ? { wait_at_early_review: work.record.settings.waitAtEarlyReview !== false } : {}), observed_at: work.observedAt, state: owner.state === "reachable" ? "current" : "stale" } }), loopLimitsLead(work.record)); }
     if (name === "handoff") return write(await handoffProjection(work, typeof flags["session-id"] === "string" ? flags["session-id"] : undefined, context.env));
     const history = readHistory(work); const selector = typeof flags["session-id"] === "string" ? flags["session-id"] : undefined;
     try {

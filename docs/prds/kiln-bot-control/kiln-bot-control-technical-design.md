@@ -100,6 +100,8 @@ Superseded in part by: `docs/changes/kiln-public-release-readiness/kiln-public-r
 
 ### Command grammar
 
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Interfaces, Command line (`--phase` on every command that acts on one phase, `phase_required` listing the phases with their tokens, and `kiln settings --phases-run` and `--at-most`).
+
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Interfaces, continue at early review and start-build at final review).
 
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Interfaces, Command line: `kiln feedback`, whose status token binds the run only, and `kiln settings --wait-at-early-review`).
@@ -177,6 +179,8 @@ JSON mode writes exactly one UTF-8 JSON object plus newline to stdout; diagnosti
 Errors contain `{ code, message, retryable, next_command, next_argv }`; `next_*` is nullable guidance, never authority. A failed durable admission write returns `state_unavailable` and no acceptance. A network timeout after send reports `operation_indeterminate` with command-status guidance, not a claim that nothing happened. Existing legacy helper exits retain their documented meanings.
 
 ## Status, Conversations and Handoff
+
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Interfaces, Command line (status adds `phases_run`, the header's state, `phases_in_progress[]`, `phases_waiting[]` and `run_stops[]`; `kiln logs` and `kiln handoff` take `--phase`).
 
 Superseded in part by: `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-technical-design.md` (the new status fields).
 

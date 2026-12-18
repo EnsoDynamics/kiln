@@ -120,6 +120,8 @@ The session page takes its pill, back link, phase circle and pause panel from th
 
 ## The Paused Page
 
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §The Run's Page (reached from a card while more than one phase holds a place).
+
 Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Pausing, The run (in a parallel run, Resume on any paused phase ends the run's Pause now; the other paused phases stay paused).
 
 Superseded in part by: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-technical-design.md`, §An activity that hasn't started goes on in a new session and §Snapshot (for an activity that hasn't started, **Resume {activity}** launches a new session on its current choice and gives it any note, instead of calling the takeover resume of the same conversation, and the terminal column's released command reopens the saved conversation only while its current choice is the one that session ran on, otherwise it is the fresh-session command for its current choice's agent).

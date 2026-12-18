@@ -14,7 +14,7 @@ import { loopCountLine, positionText } from "../audit/audit-names.js";
 export type { AuditLoopsView };
 
 /** Every `kiln settings` flag that changes a setting; any one makes the command a changing one. */
-export const SETTING_FLAGS = ["keep-awake", "resume-after-usage-limit", "wait-at-early-review", "delivery-audit-loops", "test-audit-loops", "deliverable-review", "test-hardening", "refactor-pass"];
+export const SETTING_FLAGS = ["phases-run", "at-most", "keep-awake", "resume-after-usage-limit", "wait-at-early-review", "delivery-audit-loops", "test-audit-loops", "deliverable-review", "test-hardening", "refactor-pass"];
 
 /** The optional step flags of `kiln settings`, each on or off (Kiln Optional Implementation Steps AC-BOT-01). */
 export const STEP_FLAGS = { "deliverable-review": "deliverable_review", "test-hardening": "test_hardening", "refactor-pass": "refactor_pass" } as const;

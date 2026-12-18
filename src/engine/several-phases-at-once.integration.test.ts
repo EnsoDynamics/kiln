@@ -14,6 +14,11 @@ import { readReceipts } from "../control/commands.js";
 import { readPrdRecord } from "../state/records.js";
 import { auditKey } from "../audit/workflow.js";
 import { buildSnapshot } from "./snapshot.js";
+import { runLine } from "../control/run-line.js";
+import { whereItStands } from "../underway-output.js";
+import { parallelFacts } from "../control/projection.js";
+import { parallelStatusText } from "../control/client.js";
+import { runKilnCommand } from "../kiln-command.js";
 
 let harness: Harness | undefined; let server: LocalServer | undefined; let release: (() => void) | undefined;
 afterEach(async () => { await server?.close(); server = undefined; release?.(); release = undefined; await harness?.cleanup(); harness = undefined; });
@@ -35,7 +40,26 @@ describe("several phases in progress at once", () => {
     expect(snapshot.inProgress![1]!.shown).toBeUndefined();
     expect(snapshot.inProgress!.map(one => one.current!.sessionId)).toEqual(["1", "2"].map(id => h.engine.latestSession(id)!.sessionId));
     expect(snapshot).toMatchObject({ feature: { state: "implementing", currentPhaseId: "1" }, current: { phaseId: "1" } });
-    expect(rowStates(h)).toEqual({ 1: "implementing", 2: "implementing", 3: "planned", 4: "planned" });
+    expect(rowStates(h)).toEqual({ 1: "implementing", 2: "implementing", 3: "next", 4: "planned" });
+    // The header counts the phases being implemented and says what starts next; the plan says what each waits for (AC-PAGE-03, AC-PAGE-04).
+    expect(snapshot.header).toEqual({ state: { kind: "running", phases: ["1", "2"], inProgress: 2 }, maximum: 2, addition: { kind: "starts_when_one_finishes", phase: "3" } });
+    expect(snapshot.phases.map(row => row.waits)).toEqual([undefined, undefined, { reason: "no_place" }, { reason: "after", phases: ["1"] }]);
+    expect(snapshot.inProgress!.map(one => one.headerState)).toEqual(["running", "running"]);
+    // The home screen's line and the terminal say the same (AC-PAGE-03).
+    expect(runLine(h.engine, snapshot).doing).toMatchObject({ text: "Implementing 2 phases · up to 2 at once · phase 3 starts when one finishes" });
+    expect(whereItStands(h.engine)).toBe("implementing 2 phases · up to 2 at once · phase 3 starts when one finishes");
+    expect(runLine(h.engine, snapshot).current).toMatchObject({ title: "Phases 1 and 2" });
+    // Status reports the header and what each unstarted phase waits for, and text mode leads with them (AC-CLI-01).
+    const facts = parallelFacts(h.engine.record, snapshot, h.engine, "customer-returns");
+    expect(facts).toMatchObject({ phases_run: { choice: "in_parallel", at_most: 2 }, header: { state: "running", label: "Implementing 2 phases", additions: ["up to 2 at once", "phase 3 starts when one finishes"] } });
+    expect(facts.phases_waiting).toEqual([
+      { phase_id: "3", title: snapshot.phases[2]!.title, next: true, waits: { reason: "no_place" }, line: "Starts when a phase in progress finishes", runs_alone: null },
+      { phase_id: "4", title: snapshot.phases[3]!.title, next: false, waits: { reason: "after", phases: ["1"] }, line: "After phase 1", runs_alone: null },
+    ]);
+    expect(parallelStatusText(facts)).toMatch(/^Run: Implementing 2 phases · up to 2 at once · phase 3 starts when one finishes\n {2}Phase 1 · .* · running · --phase 1\n {2}Phase 2 · .* · running · --phase 2\n {2}Phase 3 waits: Starts when a phase in progress finishes\n {2}Phase 4 waits: After phase 1$/);
+    // Each phase's session is live in its own lane, so neither row's time is cut at its last output, and the PRD's total counts the overlap once (AC-PAGE-05).
+    expect(["1", "2"].map(id => h.engine.sessionRuns([id]).running)).toEqual([true, true]);
+    expect(["1", "2"].map(id => snapshot.phases.find(row => row.id === id)!.timing?.advancing)).toEqual(["running", "running"]);
 
     // Phase 2 ends first: its place goes to Phase 3, the earliest that can start, while Phase 1 runs on.
     gate.open("2"); await done("2"); await gate.reached("3");
@@ -256,14 +280,40 @@ describe("several phases in progress at once", () => {
     const unnamed = await command("unnamed");
     expect(unnamed.status).toBe(409);
     expect(JSON.stringify(unnamed.body)).toContain("phase_required");
+    // The refusal lists each phase it can act on now with that phase's own token (Kiln Parallel Phases AC-CLI-01).
+    const refusal = (unnamed.body as { errors: { code: string; phases?: { phase: string; status_token: string }[] }[] }).errors.find(error => error.code === "phase_required")!;
+    expect(refusal.phases!.map(one => one.phase)).toEqual(engine.phasesTakingAction("resume").map(key => engine.judgedId(key)));
+    for (const one of refusal.phases!) expect(one.status_token).toBe(engine.controlView(one.phase).token);
+    // Status reports the choice, the header's state, each phase in progress with its own controls and token, and the whole run's stops.
+    const readStatus = async () => await (await fetch(`${origin}/api/control/v1/status?detail=full&format=json`, { headers: { "X-Kiln-Token": engine.record.token } })).json() as Record<string, unknown> & { phases_in_progress: { phase_id: string; status_token: string; controls: { name: string; invocation: string[] }[] }[] };
+    const status = await readStatus();
+    expect(status).toMatchObject({ phases_run: { choice: "in_parallel", at_most: 2 }, header: { state: "needs_you", phases: ["1", "2"], subject: "Phases 1 and 2" }, run_stops: [] });
+    expect(status.phases_in_progress.map(one => one.phase_id)).toEqual(["1", "2"]);
+    for (const one of status.phases_in_progress) {
+      expect(one.status_token).toBe(engine.controlView(one.phase_id).token);
+      expect(one.controls.find(control => control.name === "resume")!.invocation).toEqual(["kiln", "resume", expect.any(String) as string, "--phase", one.phase_id]);
+    }
     const standing = engine.controlView("2").token;
-    expect(await command("first", "1")).toMatchObject({ status: 202 });
+    // The same through the kiln command: given no phase it changes nothing and lists the phases it can act on; --phase names one (AC-CLI-01).
+    let out = "";
+    const cli = (args: string[]) => { out = ""; return runKilnCommand(args, { cwd: h.repository, env: h.env, stdout: { write: (text: string) => out += text }, stderr: { write: (text: string) => out += text } }); };
+    const prd = engine.record.prdDirectory!;
+    expect(await cli(["resume", prd, "--only-if-status-matches", engine.controlView().token, "--command-id", "cli-unnamed", "--json"])).not.toBe(0);
+    expect(JSON.parse(out).errors.find((error: { code: string }) => error.code === "phase_required").phases.map((one: { phase: string }) => one.phase)).toEqual(["1", "2"]);
+    expect(await cli(["logs", prd, "--phase", "2", "--json"]), out).toBe(0);
+    expect(out).toContain(engine.latestSession("2")!.sessionId);
+    expect(out).not.toContain(engine.latestSession("1")!.sessionId);
+    expect(await cli(["resume", prd, "--phase", "1", "--only-if-status-matches", engine.controlView("1").token, "--command-id", "first", "--json"]), out).toBe(0);
     // An instruction for Phase 1 under way leaves Phase 2's token standing.
     expect(settledReceipt("first")).toBe(false);
     expect(engine.controlView("2").token).toBe(standing);
     await waitFor(() => settledReceipt("first"));
     const hold = structuredClone(engine.record.billing!.hold!);
     expect(hold).toMatchObject({ phaseKey: "1" });
+    // The billing hold is the whole run's stop: status leads with it and lists it under run_stops.
+    const held = await readStatus();
+    expect(held).toMatchObject({ header: { state: "needs_you", subject: "Billing needs a decision" }, run_stops: [{ reason: "billing", title: "Billing needs a decision", stopped_at: expect.any(String) as string }] });
+    expect(held.run_stops).toHaveLength(1);
     expect(await command("second", "2")).toMatchObject({ status: 202 });
     await waitFor(() => settledReceipt("second"));
     await engine.settled();
@@ -308,6 +358,11 @@ describe("several phases in progress at once", () => {
     // Nothing else happens in the run, and the removal is tried again.
     await waitFor(() => second().parallel!.removedAt !== undefined);
     expect(h.engine.record.phases["1"]!.doneAt).toBeUndefined();
+    // Phase 1, still at Merge back, names phase 2's work, merged back while it ran, as work it brings in (AC-PAGE-02).
+    const alone = buildSnapshot(h.engine).current!;
+    expect(alone.phaseId).toBe("1");
+    expect(alone.steps.find(step => step.state === "current")?.name, JSON.stringify(alone.steps)).toBe("Merge back");
+    expect(alone.bringingIn).toEqual(["2"]);
     gate.open("1");
     await h.engine.settled();
     expect(["1", "2"].map(id => h.engine.record.phases[id]!.repositories["acme-shop"]!.commitCount)).toEqual([1, 1]);

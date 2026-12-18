@@ -1,6 +1,9 @@
 import { holdOn } from "../live/holds.js";
 import { phasesRunOf, type PhasesRunView, type ParallelMaximum } from "../state/phases-run.js";
 import type { ParallelEstimate } from "./parallel-estimate.js";
+import { HEADER_ORDER, type HeaderAddition, type HeaderPhaseState, type HeaderView, type PlanWaitView, type RunsAloneView } from "./parallel-view.js";
+import { PLAN_CHECK } from "./waivers.js";
+import type { Schedule, ScheduleWait } from "./phase-schedule.js";
 import { editorKey } from "../models/cursor-choice.js";
 import { cursorModelArguments } from "../session/cursor-admission.js";
 import { expectedStage, nextStageKey, type FeedbackMessage, type RequirementsOrigin } from "../requirements/stages.js";
@@ -253,6 +256,10 @@ export interface PhaseView {
   splitInto?: string[];
   /** The phase document's `**Attended:**` text, closed or not (build preflight AC-ATTEND-01): the Needs you there marker. */
   attended?: string;
+  /** With In parallel chosen, what a phase that hasn't started waits for (Kiln Parallel Phases AC-PAGE-04). */
+  waits?: PlanWaitView;
+  /** With In parallel chosen, why a phase that runs alone does, started or not; absent once done (AC-PAGE-04). */
+  runsAlone?: RunsAloneView;
   /** The phase's own workspace, which Kiln couldn't remove once its work had merged back, and why (Kiln Parallel Phases AC-TREE-02). */
   workspaceKept?: { folder: string; branch: string; reason: string };
   /** A phase with no child phases: its Model tier tag (Kiln Phase Model Tiers AC-TIER-02). */
@@ -463,6 +470,10 @@ export interface PhaseInProgressView {
   key: string;
   /** `interrupted`: a conversation a restart left part-way, not picked up again yet. */
   state: "working" | "waiting" | "needs_you" | "interrupted";
+  /** The state the header ranks it by: a Pause now hold reads pausing, then paused (AC-PAGE-03). */
+  headerState: HeaderPhaseState;
+  /** At Merge back: the other phases done since it started, whose work it brings in (AC-PAGE-02). */
+  bringingIn?: string[];
   /** The one the snapshot's own `current`, `needsYou`, `waiting` and `liveControl` are about. */
   shown?: true;
   current?: Snapshot["current"];
@@ -477,7 +488,10 @@ export interface PhaseInProgressView {
   unsentReplies?: { id: string; text: string }[];
 }
 /** A stop of the whole run while phases hold their places: what Needs you shows of it, less what is one session's. */
-export type RunStopView = Pick<NonNullable<Snapshot["needsYou"]>, typeof RUN_STOP_FIELDS[number]>;
+export type RunStopView = Pick<NonNullable<Snapshot["needsYou"]>, typeof RUN_STOP_FIELDS[number]> & {
+  /** What this stop is, as its card's heading says it: "The phase plan doesn't read", "Billing needs a decision" (AC-PAGE-01). */
+  title: string;
+};
 const RUN_STOP_FIELDS = ["phaseId", "kind", "stoppedAt", "checks", "counts", "checkedAt", "checkRun", "rowsAreCompletionChecks", "recheckRunsAll", "markComplete", "checking"] as const;
 export interface Snapshot {
   /** The home screen this run follows: its address and name, and how many lines it has under Needs you and Working now (Kiln Home Status and Navigation AC-NAV-02, AC-NAV-03). Set by the local server. */
@@ -516,6 +530,8 @@ export interface Snapshot {
   inProgress?: PhaseInProgressView[];
   /** While the whole run is stopped and any phase holds a place: the run's own stop, then the billing hold. The fields below carry the first. */
   runStops?: RunStopView[];
+  /** The header while phases run side by side (Kiln Parallel Phases AC-PAGE-03); absent when it is today's. */
+  header?: HeaderView;
   /**
    * One entry per installed agent, plus one per needed agent that isn't installed (Kiln Phase Model
    * Tiers, "Snapshot"): models for every installed one; readiness, account and billing for each
@@ -638,6 +654,8 @@ export interface Snapshot {
   current?: SessionIdentityView & {
     deliveryActivity?: { label: string; repository?: string; environment?: string };
     phaseId: string;
+    /** At Merge back: the other phases done since it started, whose work it brings in (Kiln Parallel Phases AC-PAGE-02). */
+    bringingIn?: string[];
     /** A phase's tag (AC-PICK-02: the card shows its tier). */
     tier?: TierView;
     /** The choice the activity's row shows (AC-PICK-02). */
@@ -1006,10 +1024,13 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
   // While a folder is missing no phase state is current: earlier results are history only (AC-GONE-02).
   const needsYou = stoppedKey === undefined || folderMissing ? undefined : needsYouView(engine, stoppedKey);
   const waiting = state === "waiting" ? waitingView(engine, waitingKey!) : undefined;
-  const current = state === "implementing" ? currentView(engine, reads) : undefined;
+  const current = state === "implementing" ? withBringingIn(engine, currentView(engine, reads)) : undefined;
   const settings = record.settings;
 
   const views = state === "final_review" && !plan.length ? [] : phaseViews(engine, state, includeTiming);
+  const schedule = folderMissing ? undefined : engine.scheduleView();
+  if (schedule) withScheduleLines(engine, views, schedule);
+  const header = folderMissing || !schedule && !engine.severalInProgress ? undefined : headerView(engine, plan, schedule);
   const cards = billingCards(engine);
   const snapshot: Snapshot = {
     ...(record.continuation || record.completedPlanCheck || record.planReconciliation?.handback || record.planReconciliation?.check?.status === "failed" ? { continuation: {
@@ -1096,6 +1117,7 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
     ...optional("waiting", waiting),
     ...(folderMissing ? {} : optional("inProgress", phasesInProgress(engine, reads, needsYou?.phaseId ?? waiting?.phaseId ?? current?.phaseId))),
     ...(folderMissing ? {} : optional("runStops", runStops(engine))),
+    ...optional("header", header),
     ...(folderMissing ? { folderMissing: folderMissingSnapshot(folderMissing, engine) } : {}),
     // Every screen of a started PRD ends with the reset line (run restart AC-RESET-01).
     ...(record.startedAt !== undefined ? { reset: engine.resetControl() } : {}),
@@ -1333,10 +1355,13 @@ function phasesInProgress(engine: Engine, reads: SnapshotReads, shown: string | 
     const stopped = engine.stoppedPhaseKey();
     const controls = engine.controlView();
     const unsent = engine.commands.unsent(controls.target).map(receipt => ({ id: receipt.id, text: receipt.reply_text! }));
+    const headerState = engine.headerPhaseState(key);
+    const current = stopped === undefined && state === "working" ? withBringingIn(engine, currentView(engine, reads)) : undefined;
     return {
-      phaseId, key, state,
+      phaseId, key, state, headerState,
+      ...optional("bringingIn", current?.bringingIn),
       ...(phaseId === shown ? { shown: true as const } : {}),
-      ...optional("current", stopped === undefined && state === "working" ? currentView(engine, reads) : undefined),
+      ...optional("current", current),
       ...optional("needsYou", stopped === undefined ? undefined : needsYouView(engine, stopped)),
       ...optional("waiting", state === "waiting" ? waitingView(engine, key) : undefined),
       ...optional("resumeHeldBy", engine.automaticResumeHeldBy(key)),
@@ -1353,8 +1378,120 @@ function runStops(engine: Engine): RunStopView[] | undefined {
   if (!keys.length) return undefined;
   return keys.map(key => engine.forPhase(key, () => {
     const stop = needsYouView(engine, key)!;
-    return Object.fromEntries(RUN_STOP_FIELDS.flatMap(name => stop[name] === undefined ? [] : [[name, stop[name]]])) as RunStopView;
+    return { ...Object.fromEntries(RUN_STOP_FIELDS.flatMap(name => stop[name] === undefined ? [] : [[name, stop[name]]])), title: runStopTitle(engine, key, stop.checks) } as RunStopView;
   }));
+}
+
+/**
+ * The other phases a phase at Merge back is bringing in (Kiln Parallel Phases, "Bringing in
+ * another's work"): those with a recorded pushed commit, done after it started. A phase marked
+ * complete has none, so it is never named. No git read is needed.
+ */
+function bringingIn(engine: Engine, key: string): string[] | undefined {
+  const { record } = engine;
+  const since = record.phases[key]?.parallel?.startedAt;
+  if (since === undefined) return undefined;
+  const ids = Object.entries(record.phases).filter(([other, facts]) => other !== key && activityKeyKind(other) === "phase" && facts.doneAt !== undefined && facts.doneAt > since && !facts.finishedByPerson
+    && Object.values(facts.repositories).some(repository => repository.pushedSha !== undefined)).map(([other]) => engine.judgedId(other));
+  const order = recordedLeaves(record.plan ?? []).map(leaf => leaf.id);
+  ids.sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  return ids.length ? ids : undefined;
+}
+
+/** A schedule reason as its plan row says it, with the stopped phase it names and any split part (AC-PAGE-04). */
+function planWait(engine: Engine, plan: RecordedPlanPhase[], wait: ScheduleWait, states: ReadonlyMap<string, HeaderPhaseState>): PlanWaitView {
+  switch (wait.reason) {
+    case "waits_for": {
+      const stopped = wait.phases.find(id => ["needs_you", "paused", "waiting"].includes(states.get(id) ?? ""));
+      const of = wait.phases.map(id => ({ id, of: plan.find(phase => phase.splitInto?.includes(id))?.id })).find(one => one.of !== undefined);
+      return { reason: "after", phases: wait.phases, ...(stopped ? { stopped: { phase: stopped, state: states.get(stopped) as "needs_you" | "paused" | "waiting" } } : {}), ...(of ? { part: { phase: of.id, of: of.of! } } : {}) };
+    }
+    case "run_held": return { reason: "run_held", hold: wait.hold === "pause" && !engine.runPause ? "pause_after" : wait.hold };
+    case "account_at_limit": return { reason: "account_at_limit", agent: AGENT_NAMES[wait.agentId] };
+    default: return wait;
+  }
+}
+
+/**
+ * Each plan row's line and Runs alone tag with In parallel chosen (Kiln Parallel Phases AC-PAGE-04):
+ * the schedule's reason on a phase that hasn't started, and the earliest phase waiting only for a
+ * place marked Next. Every other running phase's row reads as today's.
+ */
+function withScheduleLines(engine: Engine, views: PhaseView[], schedule: Schedule & { alone?: string }): void {
+  if (engine.chosenMaximum === undefined) return;
+  const plan = engine.record.plan ?? [];
+  const leaves = new Map(recordedLeaves(plan).map(leaf => [leaf.id, leaf]));
+  const states = new Map(engine.phasesInProgress().map(key => [engine.judgedId(key), engine.headerPhaseState(key)]));
+  let marked = false;
+  for (const row of views) {
+    const leaf = leaves.get(row.id);
+    if (!leaf || row.state === "done" || row.state === "split") continue;
+    const alone: RunsAloneView | undefined = leaf.runsAlone ?? (schedule.alone === row.id ? { reason: "one_at_a_time" } : undefined);
+    if (alone && (schedule.alone === row.id || !states.has(row.id))) row.runsAlone = alone;
+    const wait = schedule.waits.get(row.id);
+    if (!wait) continue;
+    row.waits = planWait(engine, plan, wait, states);
+    if (wait.reason === "no_place" && !marked) { marked = true; row.state = "next"; }
+  }
+}
+
+/** The title a stop of the whole run is named by in the state row (AC-PAGE-03, mockup 16). */
+function runStopTitle(engine: Engine, key: string, checks: readonly CheckResult[]): string {
+  if (key !== RUN_KEY) return "Billing needs a decision";
+  const failing = checks.filter(check => !check.passed).map(check => check.name);
+  if (failing.includes(PLAN_CHECK)) return "The phase plan doesn't read";
+  if (failing.includes("Feature branch current")) return "The feature branch isn't current";
+  return "The run is stopped";
+}
+
+/**
+ * The header while phases run side by side (Kiln Parallel Phases AC-PAGE-03): the state row while
+ * more than one phase holds a place or the whole run is stopped, and with In parallel chosen the
+ * maximum and the line's addition while any phase holds a place.
+ */
+function headerView(engine: Engine, plan: RecordedPlanPhase[], schedule: (Schedule & { alone?: string }) | undefined): HeaderView | undefined {
+  const keys = engine.phasesInProgress();
+  const maximum = engine.chosenMaximum;
+  const stops = engine.wholeRunStops;
+  if (!keys.length || keys.length < 2 && maximum === undefined && !stops.length) return undefined;
+  const phases = keys.map(key => ({ key, id: engine.judgedId(key), state: engine.headerPhaseState(key) }));
+  let state: HeaderView["state"];
+  if (stops.length) {
+    const first = engine.forPhase(stops[0]!, () => needsYouView(engine, stops[0]!));
+    state = { kind: "needs_you", phases: [], inProgress: keys.length, ...(first ? { runStop: { title: runStopTitle(engine, stops[0]!, first.checks), stoppedAt: first.stoppedAt } } : {}) };
+  } else if (keys.length > 1) {
+    const kind = HEADER_ORDER.find(one => phases.some(phase => phase.state === one))!;
+    const named = phases.filter(phase => phase.state === kind);
+    const stoppedAt = kind === "needs_you" ? engine.forPhase(named[0]!.key, () => needsYouView(engine, named[0]!.key))?.stoppedAt : undefined;
+    const title = named.length === 1 ? plan.find(phase => phase.id === named[0]!.id)?.title : undefined;
+    state = { kind, phases: named.map(phase => phase.id), inProgress: keys.length, ...optional("stoppedAt", stoppedAt), ...optional("title", title) };
+  }
+  return { ...optional("state", state), ...optional("maximum", maximum), ...optional("addition", maximum === undefined ? undefined : headerAddition(engine, phases, schedule, stops.length > 0)) };
+}
+
+/**
+ * The header as the engine stands now, for the terminal's account of where the PRD stands (Kiln
+ * Parallel Phases AC-PAGE-03, Kiln v1 AC-START-09), which says what the page's header says.
+ */
+export function headerOf(engine: Engine): HeaderView | undefined {
+  const schedule = engine.scheduleView();
+  return !schedule && !engine.severalInProgress ? undefined : headerView(engine, engine.record.plan ?? [], schedule);
+}
+
+/** The first row of AC-PAGE-03's table that applies. */
+function headerAddition(engine: Engine, phases: { id: string; state: HeaderPhaseState }[], schedule: (Schedule & { alone?: string }) | undefined, runStopped: boolean): HeaderAddition | undefined {
+  if (runStopped) return { kind: "run_stopped" };
+  if (!schedule) return undefined;
+  const waits = [...schedule.waits];
+  for (const stopped of phases.filter(phase => phase.state === "needs_you")) {
+    const waiting = waits.filter(([, wait]) => wait.reason === "waits_for" && wait.phases.includes(stopped.id)).map(([id]) => id);
+    if (waiting.length) return { kind: "wait_for_stopped", phases: waiting, stopped: stopped.id };
+  }
+  const alone = schedule.alone ?? waits.find(([, wait]) => wait.reason === "waits_to_run_alone")?.[0] ?? schedule.starts.find(id => recordedLeaves(engine.record.plan ?? []).find(leaf => leaf.id === id)?.runsAlone);
+  if (alone !== undefined) return { kind: "runs_alone", phase: alone };
+  const free = waits.find(([, wait]) => wait.reason === "no_place")?.[0];
+  if (free !== undefined) return { kind: "starts_when_one_finishes", phase: free };
+  return waits.length ? { kind: "nothing_else" } : undefined;
 }
 
 /** Whether a row's phase has a session under way now, its own when several phases do. */
@@ -1362,6 +1499,13 @@ function underWay(engine: Engine, state: FeatureState, key: string | undefined, 
   const beside = engine.phasesInProgress().length > 1 || engine.wholeRunStops.length > 0;
   const current = beside && key !== undefined ? engine.forPhase(key, () => engine.current) : engine.current;
   return current !== undefined && judgedKeyFor(engine.record.plan ?? [], current.phaseKey) === rowId && (state === "implementing" || beside);
+}
+
+/** The current activity with the phases it brings in while it is at Merge back (AC-PAGE-02), with one phase in progress or several. */
+function withBringingIn(engine: Engine, current: Snapshot["current"]): Snapshot["current"] {
+  const key = engine.current?.phaseKey;
+  if (!current || key === undefined || !current.steps.some(step => step.name === "Merge back" && step.state === "current")) return current;
+  return { ...current, ...optional("bringingIn", bringingIn(engine, key)) };
 }
 
 function currentView(engine: Engine, reads: SnapshotReads): Snapshot["current"] {

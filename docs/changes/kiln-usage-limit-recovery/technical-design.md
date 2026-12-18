@@ -228,6 +228,8 @@ SessionRecord (schema 3):
 
 ## Screens
 
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §The Run's Page (a waiting phase's card while more than one phase holds a place).
+
 Superseded in part by: `docs/changes/kiln-live-session-control/kiln-live-session-control-technical-design.md`, §Snapshot and browser (disconnected waiting facts are labeled last known; transport loss alone is not interruption evidence).
 
 Superseded in part by: `docs/changes/kiln-needs-you-handoff/kiln-needs-you-handoff-technical-design.md`, §Needs you Layout (implementation-phase Needs you arrangement).

@@ -101,6 +101,46 @@ A step flag or a limit of 0 sent to a Kiln started on an earlier version is refu
 
 A skip request needs the section **Steps the User Can Skip**, added to the Enso Method on 5 December 2026, in the implement skill of each agent's copy of the method. [Update the method](https://github.com/EnsoDynamics/enso-method#get-started) in every agent you use. An older method may run a skipped step anyway, or skip test hardening together with the full test suite run before the commit.
 
+## Phases in parallel
+
+`kiln settings <PRD-path>` shows **Phases run** as the page's Settings line does: "One at a time" or
+"In parallel, up to 2 at once". Two changing flags set it, each with `--command-id` and
+`--only-if-status-matches`:
+
+- `--phases-run in-parallel` chooses In parallel with at most 2, or keeps the number already
+  chosen. `--phases-run one-at-a-time` removes the choice, so a later In parallel starts again at
+  2; it takes no `--at-most`.
+- `--at-most 2|3` sets how many phases run at once. Alone it changes the number while In parallel
+  is chosen; while One at a time is chosen it changes nothing and is refused: add
+  `--phases-run in-parallel`.
+
+The flags work whenever the settings control does, a requirements run's final review included, so
+a build started from a terminal with `kiln start-build` runs as chosen from its first phase. A
+change applies to the phases that haven't started. The README's
+[Phases in parallel](../README.md#phases-in-parallel) says what the estimate shows, that
+parallel uses more tokens, which work runs alone, the worktrees each parallel phase gets and when
+they are removed, how an account's threshold comes down 5 points for each other phase on it, and
+what the other phases do when one stops or is paused. A plan split before the Enso Method's
+dependency rules of 15 December 2026 may leave a dependency unlisted; run the method's phase-split
+to re-check its lists before choosing In parallel.
+
+`kiln status <PRD-path> --json` adds `phases_run` (the choice and `at_most`), `header` (the run's
+state as the page's header gives it, such as "Implementing 2 phases" with "up to 2 at once"),
+`phases_in_progress[]` (each phase holding a place, with its state, steps, stop or usage wait, its
+own `controls` and its own `status_token`), `phases_waiting[]` (each phase that hasn't started and
+what it waits for, as its plan row says) and `run_stops[]` (each stop of the whole run). The
+single-phase fields stay, so a script written for one phase still reads a true report.
+
+**Naming a phase.** `message`, `reply`, `resume`, `carry-on`, `start-again`,
+`verify-and-advance`, `waive-and-advance`, `check-again`, `take-over` and `locate-repository`
+take `--phase <id>`, with that phase's own `status_token` from `phases_in_progress` in
+`--only-if-status-matches`. With one phase in progress it may be left out. With more, a command
+without it changes nothing and fails with `phase_required`, whose error lists each phase it can
+act on now with its status token. While the whole run is stopped, `check-again` and
+`waive-and-advance` without `--phase` act on the run's stops. `kiln logs --phase <id>` and
+`kiln handoff --phase <id>` read that phase's latest conversation. Every other command acts on the
+run. A controller started by an earlier Kiln refuses these options; restart it with updated Kiln.
+
 ## New phases after a run finished
 
 On a finished run, `kiln check-for-new-phases <PRD-path>` checks the plan for phases added after it finished, as **Check for new phases** on the finished page does. It takes no command ID or status token, and its result carries the check and any offer to continue, with the offer's proposal ID. `kiln continue-with-phases <PRD-path> --proposal <ID>`, with the command ID and status-token flags above, continues with the phases offered, as **Continue with N phases** does. An offer that still needs **Authorize early merges** is refused, since that stays in the browser.

@@ -71,6 +71,8 @@ Replaces in part: `docs/prds/kiln-v1/technical-design.md`, §The Plan Reader, an
 
 ## The home list contract
 
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §The Run's Page (while more than one phase holds a place, the current activity names every phase in progress and the following one is the schedule's Next).
+
 The authenticated `GET /api/home/list`, the home event stream and `kiln home list` consume the same placed items. Keep identity, controls, group, summary, dates and branch facts. Replace the old sentence and five-step map with these two item shapes. Times crossing the interface are ISO 8601 instants. The command keeps its snake_case convention. (AC-NEXT-01, AC-CLI-01.)
 
 | Field | Contents |

@@ -13,7 +13,7 @@ import type { PauseNowView } from "../../../src/live/pause-now.js";
 import { stageOfTotal, stagePosition, stageRows, stagesDone } from "./requirements.js";
 
 export { PR_ID, namedActivity, phaseName } from "../../../src/engine/run-words.js";
-import { PR_ID, namedActivity, phaseName, runWords } from "../../../src/engine/run-words.js";
+import { PR_ID, headerLine, namedActivity, phaseName, runWords } from "../../../src/engine/run-words.js";
 
 /** An audit row's name, its title, line and sentence, from the facts the row carries (Kiln After Delivery AC-AUDIT-01). */
 export function rowAuditName(row: Pick<PhaseView, "kind" | "loops" | "fixing">): AuditName {
@@ -113,7 +113,26 @@ export function headerTotals(feature: Snapshot["feature"], now: Date): HeaderTot
   return { running: shortDuration(running), waiting: shortDuration(waiting), since };
 }
 
+const PARALLEL_KINDS = { needs_you: "needs_you", interrupted: "interrupted", running: "implementing", pausing: "pausing", paused: "paused", waiting: "waiting" } as const;
+
+/**
+ * While phases run side by side (Kiln Parallel Phases AC-PAGE-03): the state row the run's
+ * header ranks, with the phases it names, when the first stopped, and the line's additions; with
+ * one phase under In parallel, today's row with the additions after it.
+ */
 function headerStateOnly(snapshot: Snapshot, connected: boolean, now: Date): HeaderState {
+  const state = headerStateToday(snapshot, connected, now);
+  const line = connected && !["complete", "folder_missing"].includes(snapshot.feature.state) && !snapshot.home?.held ? headerLine(snapshot) : undefined;
+  if (!line) return state;
+  const ranked = snapshot.header?.state;
+  if (!ranked) return { ...state, facts: [...state.facts, ...line.additions] };
+  const done = `${snapshot.feature.phasesDone} of ${snapshot.feature.phasesTotal} phases done`;
+  // What the state row names, and when it stopped, stand in place of the count (mockup's header).
+  const named = [...(line.subject ? [line.subject] : []), ...(line.stoppedAt ? [`Stopped ${clockTime(line.stoppedAt, now, { afterWord: true })}`] : [])];
+  return { kind: PARALLEL_KINDS[ranked.kind], label: line.label, facts: [...(named.length ? named : [done]), ...line.additions] };
+}
+
+function headerStateToday(snapshot: Snapshot, connected: boolean, now: Date): HeaderState {
   const { feature } = snapshot;
   // Before the phase plan is written a run counts its requirements stages, not phases (Kiln Requirements Stages AC-STAGE-03).
   const done = snapshot.requirements && feature.phasesTotal === 0 ? stagesDone(snapshot) : `${feature.phasesDone} of ${feature.phasesTotal} phases done`;

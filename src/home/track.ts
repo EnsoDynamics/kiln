@@ -33,7 +33,7 @@ const BOUNDARIES = ["prd_refined", "design_ready", "requirements_finished"] as c
  * Where a highlighted step is: the source mark, a requirements stage by its index in the plan, the build, a phase, an audit, the
  * merge, or `frontier`, the first step neither done nor skipped, for a line whose record says how far it got but names no step.
  */
-export type TrackAt = "source" | { requirement: number } | "build" | { phase: string } | "delivery_audit" | "test_audit" | "merge" | "frontier";
+export type TrackAt = "source" | { requirement: number } | "build" | { phase: string } | { phases: string[] } | "delivery_audit" | "test_audit" | "merge" | "frontier";
 
 export interface TrackInput {
   /** The installed method's plan; without it each requirements bar is one piece. */
@@ -86,9 +86,11 @@ export function buildTrack(input: TrackInput): TrackStage[] {
     if (!first || /^requirement:(prd|design|review_plan)$/.test(first.key) && !!input.stages?.length) return track;
     return buildTrack({ ...input, next: { at: { key: first.key }, status: input.next.status } });
   }
-  const nextKey = input.next ? keyOf(input.next.at, input.stages) : undefined;
+  // Phases in progress side by side are each outlined (Kiln Parallel Phases AC-PAGE-03).
+  const nextKeys = input.next && typeof input.next.at === "object" && "phases" in input.next.at ? input.next.at.phases.map(id => `phase:${id}`) : undefined;
+  const nextKey = nextKeys?.[0] ?? (input.next ? keyOf(input.next.at, input.stages) : undefined);
   const step = (key: string, title: string, done: boolean, extra: { skill?: string | undefined; skipped?: string | undefined } = {}): TrackStep => {
-    const status: TrackStatus = key === nextKey && !extra.skipped ? input.next!.status : extra.skipped ? "skipped" : done ? "done" : "to_come";
+    const status: TrackStatus = (nextKeys ? nextKeys.includes(key) : key === nextKey) && !extra.skipped ? input.next!.status : extra.skipped ? "skipped" : done ? "done" : "to_come";
     return { key, title, ...(extra.skill ? { skill: extra.skill } : {}), status, ...(status === "skipped" && extra.skipped ? { reason: extra.skipped } : {}) };
   };
   const requirements = input.requirements;
@@ -148,6 +150,7 @@ function keyOf(at: TrackAt | { key: string }, stages: TrackInput["stages"]): str
   if (typeof at === "string") return at;
   if ("key" in at) return at.key;
   if ("phase" in at) return `phase:${at.phase}`;
+  if ("phases" in at) return at.phases[0] === undefined ? undefined : `phase:${at.phases[0]}`;
   if (!stages?.length || !stages[at.requirement]) return undefined;
   return "bar" in barsOf(stages)[at.requirement]! ? `requirement:${planKeys([...stages])[at.requirement]}` : undefined;
 }

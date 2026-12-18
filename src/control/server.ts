@@ -49,7 +49,7 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
     app.get(`/api/control/v1/${path}`, async c => { try { query(c, allowed); return send(c, await handler(c)); } catch (e) { return send(c, { ...failed(e), prd_path: resolve(current().record.repository.mainCheckoutPath, startPath(current().record)), execution_id: current().record.executionId! }); } });
   };
   app.get("/api/control/v1/capabilities", c => c.json({ protocol_major: 1, protocol_minor: 3, kiln_version: "1.0.0", execution_id: current().record.executionId,
-    prd_path: resolve(current().record.repository.mainCheckoutPath, startPath(current().record)), instance: { pid: process.pid, process_start_time: processTime ?? null, epoch }, features: ["start-build", "feedback", "status", "logs", "handoff", "account", "account_refresh", "settings", "commands", "command_status", "message", "take_over", "message_review", "waive_and_advance", "carry_on", "start_again", "reset", "loop_limits_move_on", "locate_repository", "after_delivery", "model", "home", "optional_steps", ...(saveModelDefaults ? ["model_defaults"] : [])] }));
+    prd_path: resolve(current().record.repository.mainCheckoutPath, startPath(current().record)), instance: { pid: process.pid, process_start_time: processTime ?? null, epoch }, features: ["start-build", "feedback", "status", "logs", "handoff", "account", "account_refresh", "settings", "commands", "command_status", "message", "take_over", "message_review", "waive_and_advance", "carry_on", "start_again", "reset", "loop_limits_move_on", "locate_repository", "after_delivery", "model", "home", "optional_steps", "parallel_phases", ...(saveModelDefaults ? ["model_defaults"] : [])] }));
   route("status", ["detail", "format"], c => {
     const format = c.req.query("format"); if (format && !["text", "json"].includes(format)) throw new ControlFailure("invalid_input", "Format must be text or json.", 2);
     const detail = c.req.query("detail"); if (detail && detail !== "full") throw new ControlFailure("invalid_input", "Detail must be full.", 2);
@@ -144,8 +144,17 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
       return send(c, result({ ...facts, ...(source === undefined ? {} : { source, path, can_restore: canRestore }) }, [errorFact(error, String(reason ?? "The save was refused."))]));
     } catch (e) { return send(c, { ...failed(e), ...facts }); }
   });
+  /** A `phase_required` refusal lists each phase the action can act on now, with its own status token (Kiln Parallel Phases, "Command line"). */
+  const withPhases = <T extends Result>(answer: T, action: unknown): T => {
+    for (const error of answer.errors) if (error.code === "phase_required" && typeof action === "string") {
+      const engine = current();
+      Object.assign(error, { phases: engine.phasesTakingAction(action).map(key => ({ phase: engine.judgedId(key), status_token: engine.controlView(key).token })) });
+    }
+    return answer;
+  };
   app.post("/api/control/v1/commands", async c => {
     let commandId: string | null = null;
+    let action: unknown;
     try {
       const reader = c.req.raw.body?.getReader(); if (!reader) throw new ControlFailure("invalid_input", "A command body is required.", 2);
       const chunks: Uint8Array[] = []; let size = 0; let expired = false;
@@ -158,6 +167,7 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
       if (body && typeof body === "object" && "command_id" in body && typeof body.command_id === "string") commandId = body.command_id;
       if (body && typeof body === "object" && !Array.isArray(body)) {
         const command = body as Record<string, unknown>;
+        action = command.action === "take_over" ? "take-over" : command.action;
         // Public spelling; the browser and journal retain their existing action identity.
         if (command.action === "take_over") command.action = "take-over";
         // `kiln message` aimed at a requirements session is feedback, tracked in the feedback list (Kiln Requirements Stages, "Feedback").
@@ -239,9 +249,9 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
       }
       // The bot guard runs inside journal admission, after deduplication and
       // before exact-target admission; valid refusals are durable receipts too.
-      const answer = current().commands.submit(body, "caller", true);
+      const answer = withPhases(current().commands.submit(body, "caller", true), action);
       return c.json(answer, answer.ok ? 202 : exitFor(answer) === 4 ? 503 : exitFor(answer) === 3 ? 409 : 400);
-    } catch (error) { return send(c, { ...failed(error), prd_path: resolve(current().record.repository.mainCheckoutPath, startPath(current().record)), execution_id: current().record.executionId!, command_id: commandId }); }
+    } catch (error) { return send(c, withPhases({ ...failed(error), prd_path: resolve(current().record.repository.mainCheckoutPath, startPath(current().record)), execution_id: current().record.executionId!, command_id: commandId }, action)); }
   });
   app.all("/api/control/*", c => send(c, result({}, [{ code: "control_unavailable", message: "Unknown command API route or unsupported protocol.", retryable: false, next_command: null, next_argv: null }])));
 }

@@ -1,5 +1,7 @@
 # Phase 7: See and name every phase in progress, on the page, from a terminal and in the guide
 
+**Closed:** 2026-12-17
+
 **Parent PRD:** docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md
 **Technical design:** docs/changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md — relevant sections: "The Run's Page", "Merging Back and the Done Check" (Bringing in another's work), "Interfaces" (HTTP: `/<PRD folder>/phase/<phaseId>`; Snapshot; Command line), "Criteria Coverage" (AC-GUIDE-01), "Delivery" (Changelog)
 **Model tier:** standard

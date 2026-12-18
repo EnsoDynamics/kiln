@@ -15,7 +15,7 @@ section to the new version.
 ### Highlights
 
 - A PRD can build its phases in parallel, two or three at a time, each in a folder and branch of
-  its own, and **Pause now** on the run's page pauses them all at once.
+  its own, with a card for each on the run's page, and **Pause now** there pauses them all at once.
 - Merge with the agent finishes sooner, and no longer leaves a passing pull request unmerged
   because its CI took longer than 30 minutes.
 
@@ -43,9 +43,24 @@ section to the new version.
   carry on. The After choice reads **Pause after these phases** and pauses once every phase in
   progress is done. Pausing one phase from its own page, or taking it over in a terminal, holds up
   only the phases that depend on it.
+- Choosing **In parallel** shows an estimate for the plan: how many phases can run beside another,
+  how much less time the planned phases take, about how many more tokens the build uses, and which
+  phases run together.
+- While phases run in parallel, the run's page has a card for each phase in progress, side by side,
+  with a card above them for a stop of the whole run or the review after a restart. The header says
+  how many phases are running and what starts next, the plan says what each phase that hasn't
+  started waits for and tags the phases that run alone, and a phase merging back says whose work
+  it is bringing in. The home screen and the terminal say the same.
+- `kiln settings --phases-run in-parallel --at-most 2|3` sets the choice from a terminal, at a
+  requirements run's final review too, before `kiln start-build`. While more than one phase is in
+  progress, `kiln status` lists each with its own controls and status token, and a command that
+  acts on one phase names it with `--phase`. Restart any Kiln still running an earlier version
+  before using these options.
 
 ### Changed
 
+- With **In parallel** chosen and fallbacks used at a threshold, an account's threshold comes down
+  5 points for each other phase of the PRD on it, so phases hand over to the fallback earlier.
 - Merge with Claude Code, Codex or Cursor pushes the base branch merge straight away and runs
   the local tests while the pull request's checks run, instead of one after the other. It waits
   for the required checks for as long as they run, and stops only when one fails, when none has

@@ -33,6 +33,8 @@
   import RunExit from "./screens/RunExit.svelte";
   import ExitWaitingBanner from "./components/ExitWaitingBanner.svelte";
   import { exitedLabel, runExitHref } from "./lib/exit.js";
+  import { focusPhase } from "./lib/api.js";
+  import { phaseInProgress, phaseSnapshot, showsCards } from "./lib/phases-in-progress.js";
 
   let { config }: { config: PageConfig } = $props();
   // The page's config never changes after load.
@@ -49,7 +51,7 @@
   let recoveryPage = $state<PhaseRecoveryPage>({ key: "", draft: "", choice: false, unsent: false });
   const snapshot = $derived(connection.snapshot);
   $effect(() => {
-    const recovery = snapshot?.needsYou?.phaseRecovery;
+    const recovery = (pageSnapshot ?? snapshot)?.needsYou?.phaseRecovery;
     const target = recovery?.target;
     const key = target ? JSON.stringify(target) : undefined;
     const attemptKey = target && recovery?.attemptStartedAt ? JSON.stringify([target.executionId, target.phaseKey, target.sessionId, recovery.attemptStartedAt]) : undefined;
@@ -85,6 +87,8 @@
   const phaseScreen = $derived.by(() => {
     const route = router.route;
     if (route.screen !== "phase" || !snapshot) return undefined;
+    // While phases run side by side, each has a page of its own (Kiln Parallel Phases AC-PAGE-01).
+    if (showsCards(snapshot) && phaseInProgress(snapshot, route.phaseId)) return route.phaseId;
     if (snapshot.activities?.some(row => row.id === route.phaseId && (row.details || row.byHand))) return route.phaseId;
     if (snapshot.current?.phaseId === route.phaseId) return route.phaseId;
     if (snapshot.needsYou?.phaseId === route.phaseId && snapshot.needsYou.sessionId) return route.phaseId;
@@ -95,6 +99,10 @@
   $effect(() => {
     if (router.route.screen === "phase" && snapshot && connected && phaseScreen === undefined) router.replace(config.base);
   });
+  // A phase page acts on its own phase; the progress view on the phase each card names.
+  const pagePhase = $derived(phaseScreen !== undefined && snapshot && showsCards(snapshot) ? phaseInProgress(snapshot, phaseScreen) : undefined);
+  $effect(() => { focusPhase(config, pagePhase?.key); });
+  const pageSnapshot = $derived(pagePhase && snapshot ? phaseSnapshot(snapshot, pagePhase) : undefined);
 
   let latest = $state<string | undefined>();
   onMount(() => {
@@ -147,8 +155,17 @@
     {:else if router.route.screen === "model-defaults"}
       <!-- Model defaults, a page of its own: every PRD's settings or this PRD's, each change saved as it is made, so the browser never asks before the page is left (Kiln Accounts and Usage AC-VIEW-01 to AC-VIEW-08). -->
       <ModelDefaults {snapshot} {connected} {now} />
+    {:else if pagePhase && pageSnapshot && pagePhase.state !== "working"}
+      <!-- One phase's own page while phases run side by side: its stop or its wait, with that phase's actions. -->
+      {#key pagePhase.key}
+        {#if pagePhase.state === "needs_you" && pageSnapshot.needsYou?.phaseRecovery && pageSnapshot.liveControl?.pauseNow && !recoveryPage.choice && !recoveryPage.rechecked}<PausedHold snapshot={pageSnapshot} {now} page={recoveryPage} />
+        {:else if pagePhase.state === "needs_you" && pageSnapshot.needsYou?.phaseRecovery}<PhaseHandoff snapshot={pageSnapshot} {now} page={recoveryPage} />
+        {:else if pagePhase.state === "needs_you"}<NeedsYou snapshot={pageSnapshot} {now} />
+        {:else if pagePhase.state === "waiting"}<Waiting snapshot={pageSnapshot} {now} />
+        {:else}<Running snapshot={pageSnapshot} {connected} {now} {lastSeenAt} />{/if}
+      {/key}
     {:else if phaseScreen !== undefined}
-      {#key phaseScreen}<PhaseDetail {snapshot} phaseId={phaseScreen} {connected} {now} {lastSeenAt} />{/key}
+      {#key phaseScreen}<PhaseDetail snapshot={pageSnapshot ?? snapshot} phaseId={pagePhase?.phaseId ?? phaseScreen} {connected} {now} {lastSeenAt} />{/key}
     {:else if snapshot.feature.state === "folder_missing" && snapshot.folderMissing}
       <FolderMissing {snapshot} {connected} {now} {lastSeenAt} />
     {:else if snapshot.requirements && ["not_started", "early_review", "final_review"].includes(snapshot.feature.state)}
@@ -162,6 +179,8 @@
         <section class="card before-prd"><h2>{snapshot.requirements.beforePrd.title} comes before the PRD.</h2>
           <p>The Enso Method puts <span class="mono">{snapshot.requirements.beforePrd.skill}</span> next for this work, and Kiln starts at the PRD. Run it in a session of your own, commit what it writes, then reset Kiln for this PRD below and start again.</p></section>
       </main>
+    {:else if connected && showsCards(snapshot)}
+      <Running {snapshot} {connected} {now} {lastSeenAt} />
     {:else if snapshot.feature.state === "needs_you" && connected}
       <!-- A held Pause now gets its own screen until Resume finds the work complete, when the recovery page's advance flow takes over (Kiln Pause Now, "The Paused Page"). -->
       {#if snapshot.needsYou?.phaseRecovery && snapshot.liveControl?.pauseNow && !recoveryPage.choice && !recoveryPage.rechecked}<PausedHold {snapshot} {now} page={recoveryPage} />
