@@ -39,8 +39,13 @@
   import SwitchAccountCommand from "../components/SwitchAccountCommand.svelte";
   import { activityAgent, billingHolds, choiceSourceLine } from "../lib/agents.js";
 
-  let { snapshot, now, page }: { snapshot: Snapshot; now: number; page: PhaseRecoveryPage } = $props();
+  // `embedded`: the screen's facts and actions alone, on a phase's card on the run's page while phases run in parallel (Kiln Parallel Phases AC-PAGE-01): no header or page-wide cards.
+  let { snapshot, now, page, embedded = false }: { snapshot: Snapshot; now: number; page: PhaseRecoveryPage; embedded?: boolean } = $props();
   const { config, router, connection } = viewContext();
+  // Ids stay unique with a card for each stopped phase on one page.
+  const uid = $props.id();
+  const replyId = $derived(embedded ? `${uid}-phase-reply` : "phase-reply");
+  const checksId = $derived(embedded ? `${uid}-phase-completion-checks` : "phase-completion-checks");
   const stop = $derived(snapshot.needsYou!);
   const recovery = $derived(stop.phaseRecovery!);
   const activity = $derived(snapshot.liveControl?.label ?? `Phase ${stop.phaseId}`);
@@ -97,7 +102,7 @@
     const answer = action === "carry" ? await carryOn(config, { ...(state.draft.trim() ? { note: state.draft } : {}), target: target.live ?? target, ...(heldCarryOn ? {} : { bringUpToDate }) })
       : action === "start" ? await startAgain(config, bringUpToDate) : await reopenCheckAgain(config);
     state.pending = undefined;
-    if (!sameRecoveryTarget(connection?.snapshot?.needsYou?.phaseRecovery?.target, target)) return;
+    if (!sameRecoveryTarget(snapshot.needsYou?.phaseRecovery?.target, target)) return;
     if (!answer.ok) { state.feedback = answer.reason; state.unsent = !!state.draft; return; }
     if (answer.outcome === "already_complete") { state.choice = true; state.unsent = !!state.draft; await tick(); choiceHeading?.focus(); }
   }
@@ -119,7 +124,7 @@
       return;
     }
     // An old response cannot put a choice or draft onto another stopped session.
-    if (!sameRecoveryTarget(connection?.snapshot?.needsYou?.phaseRecovery?.target, target)) return;
+    if (!sameRecoveryTarget(snapshot.needsYou?.phaseRecovery?.target, target)) return;
     if (!answer.ok) { state.feedback = answer.reason; state.unsent = !!state.draft; return; }
     if (answer.outcome === "already_complete") {
       state.choice = true;
@@ -143,7 +148,7 @@
     state.markChanges = undefined; state.markError = undefined; state.feedback = undefined;
     const answer = await markComplete(config, { checkRunId: current.checkRunId, ...(target.live ? { target: target.live } : {}), ...(savedUnsent.length ? { withoutSendingReply: true as const } : {}) });
     state.pending = undefined; state.markOffer = undefined;
-    if (!sameRecoveryTarget(connection?.snapshot?.needsYou?.phaseRecovery?.target, target)) return;
+    if (!sameRecoveryTarget(snapshot.needsYou?.phaseRecovery?.target, target)) return;
     if (!answer.ok) { state.markError = answer.reason; return; }
     if (answer.outcome === "check_results_changed") state.markChanges = (answer.changes as ItemChange[] | undefined) ?? [];
     else if (answer.outcome === "check_unavailable") state.markError = String(answer.reason ?? "The checks could not finish. Nothing was marked complete.");
@@ -156,8 +161,8 @@
   }
 </script>
 
-<main class="page-main roomy handoff">
-  <StateHeader {snapshot} {connected} {now} />
+<svelte:element this={embedded ? "div" : "main"} class={embedded ? "handoff embedded" : "page-main roomy handoff"}>
+  {#if !embedded}<StateHeader {snapshot} {connected} {now} />{/if}
   {#if stop.attended !== undefined}<AttendedCard text={stop.attended} />{/if}
   <h1>{snapshot.liveControl?.takeover && snapshot.liveControl.takeover.kind !== "delivery_recovery" ? pendingTakeover ? `Pausing ${inSentence}.` : `Paused in ${inSentence}.` : restart?.headline ?? `${activity} needs your input.`}</h1>
   {#if stop.kind === "done_check" && stop.case === "needs_input" && !snapshot.liveControl && !page.choice && reasonRows.length}
@@ -167,7 +172,7 @@
         {@const fact = factLines(check).find(line => !line.item?.waiver)}
         <p>{check.name}{#if fact} · {fact.text}{/if}</p>
       {/each}
-      <a href="#phase-completion-checks">Review completion checks</a>
+      <a href="#{checksId}">Review completion checks</a>
     </div>
   {:else}
     <p>{restart?.line ?? "Answer here, or talk it through in your terminal."}</p>
@@ -230,7 +235,7 @@
     <h2>How would you like to resolve this?</h2>
     <p>Exit {agent} first if it is open on this conversation. While it is, or while work the paused session started is still running, neither choice below is available, and Kiln says why.</p>
     <div class="peer-choices">
-      <CarryOnCard {agent} activity={inSentence} work={stop.work} reopen={stop.reopen} control={stop.carryOn} bind:draft={page.draft} pending={page.pending === "carry"} checking={page.pending === "reopen"} disabled={!connected || !!page.pending} reason={page.feedback} onpress={() => restartAction("carry")} oncheck={() => restartAction("reopen")} />
+      <CarryOnCard unique={embedded} {agent} activity={inSentence} work={stop.work} reopen={stop.reopen} control={stop.carryOn} bind:draft={page.draft} pending={page.pending === "carry"} checking={page.pending === "reopen"} disabled={!connected || !!page.pending} reason={page.feedback} onpress={() => restartAction("carry")} oncheck={() => restartAction("reopen")} />
       {#if stop.terminalSpendingReason}<p>{stop.terminalSpendingReason}</p>{:else}<FreshTerminalCard agent={nextAgent.agent} activity={inSentence} command={stop.freshSessionCommand} prompt={stop.freshSessionPrompt} held blocked={snapshot.liveControl?.takeover?.carryOnObstacle} />{/if}
     </div>
   {:else if pendingTakeover && !page.choice}<section class="card"><h2>Wait before opening {snapshot.liveControl?.agent ?? "Claude"}</h2><p>{snapshot.liveControl?.takeover?.reason}</p><p>Keep viewing the latest output. Kiln will not force the operation to stop.</p>{#if snapshot.liveControl?.takeover?.reason.includes("conversation is missing")}<h3>Saved conversation recovery</h3><p>The original conversation cannot be resumed. After resolving release and ownership checks, use this fresh-session guidance.</p><pre>{stop.freshSessionCommand}</pre><pre class="prompt">{stop.freshSessionPrompt}</pre><CopyButton text={stop.freshSessionPrompt} label="Copy fresh-session prompt" />{/if}</section>
@@ -253,7 +258,7 @@
     <h2>How would you like to resolve this?</h2>
     {@render catchUp()}
     <div class="peer-choices">
-      <CarryOnCard {agent} activity={inSentence} work={stop.work} reopen={stop.reopen} control={stop.carryOn} bind:draft={page.draft} pending={page.pending === "carry"} checking={page.pending === "reopen"} disabled={busy} reason={page.feedback} onpress={() => restartAction("carry")} oncheck={() => restartAction("reopen")} />
+      <CarryOnCard unique={embedded} {agent} activity={inSentence} work={stop.work} reopen={stop.reopen} control={stop.carryOn} bind:draft={page.draft} pending={page.pending === "carry"} checking={page.pending === "reopen"} disabled={busy} reason={page.feedback} onpress={() => restartAction("carry")} oncheck={() => restartAction("reopen")} />
       {#if stop.terminalSpendingReason}<p>{stop.terminalSpendingReason}</p>{:else}<FreshTerminalCard agent={nextAgent.agent} activity={inSentence} command={stop.freshSessionCommand} prompt={stop.freshSessionPrompt} held={false} />{/if}
     </div>
     {@render checkSection()}
@@ -267,8 +272,8 @@
         {#if stop.resumeOffered}
           <h2>Reply here and let Kiln finish</h2>
           <p>For a straightforward answer. {#if stop.newSession}Your reply goes to a new {nextAgent.agent} session, since this phase never got a response, and Kiln resumes {inSentence}.{:else}Your reply goes to the same {agent} conversation, and Kiln resumes {inSentence}.{/if}</p>
-          <label for="phase-reply">Your reply to {agent}</label>
-          <textarea id="phase-reply" bind:this={replyField} bind:value={page.draft} rows="4" maxlength="4000" placeholder="Your answer or instructions for the remaining work"></textarea>
+          <label for={replyId}>Your reply to {agent}</label>
+          <textarea id={replyId} bind:this={replyField} bind:value={page.draft} rows="4" maxlength="4000" placeholder="Your answer or instructions for the remaining work"></textarea>
           {#if page.unsent && page.draft}<p class="warning">Your reply has not been sent.</p>{/if}
           <button class="button solid" class:busy={page.pending === "reply"} aria-busy={page.pending === "reply"} disabled={resumeBlocked || !page.draft.trim()} onclick={() => act("reply")}>Send reply &amp; resume {inSentence}</button>
           {#if page.feedbackControl === "reply"}{@render actionFeedback()}{/if}
@@ -313,7 +318,7 @@
     {#if stop.nothingToCheck}
       <NothingToCheck {snapshot} activity={inSentence} pending={page.pending === "verify"} disabled={busy} warning={recovery.checkError ? `Could not refresh: ${recovery.checkError.reason}` : undefined} onpress={() => act("verify")} />
     {:else}
-    <section id="phase-completion-checks" class="card return" aria-label={`Is ${inSentence} already done?`}>
+    <section id={checksId} class="card return" aria-label={`Is ${inSentence} already done?`}>
       <h2>Is {inSentence} already done?</h2>
       <p>If you finished it yourself, or think Kiln got it wrong, check again. If every check passes, Kiln closes out {inSentence} and moves to the next step. Nothing is committed or pushed for you.</p>
       <div class="between"><span class="eyebrow">{stop.rowsAreCompletionChecks ? "Completion checks" : "Why Kiln stopped"}</span><span class="hint" role="status">{checkedLine}</span></div>
@@ -344,18 +349,21 @@
   {#if !stop.carryOn && !stop.startAgain && (!page.feedbackControl || !stop.resumeOffered || page.choice || pendingTakeover)}
     {@render actionFeedback()}
   {/if}
+  {#if !embedded}
   <ModelChanges {snapshot} phaseId={snapshot.needsYou?.phaseId} {connected} />
   <AccountsCard {snapshot} {connected} {now} />
   <DevelopmentDelivery {snapshot} {config} {connected} />
   <!-- Feedback is taken here too (Kiln Requirements Stages AC-TALK-02). -->
   {#if snapshot.requirements && !snapshot.requirements.beforePrd}<RequirementsFeedback {snapshot} connected={true} />{/if}
-</main>
+  {/if}
+</svelte:element>
 
 {#snippet catchUp()}
   {#if stop.catchUp && !snapshot.liveControl}<CatchUpOffer offer={stop.catchUp} where="stop" activity={inSentence} bind:ticked={catchUpTicked} disabled={busy} />{/if}
 {/snippet}
 
 <style>
+  .handoff.embedded { margin: 0; }
   .handoff { max-width: 1120px; margin: auto; display: flex; flex-direction: column; gap: 20px; }
   h1 { font-family: var(--serif); font-weight: 400; font-size: clamp(30px, 4vw, 40px); margin: 0; }
   h2, h3 { margin: 0; line-height: 1.35; } h2 { font-size: 20px; } h3 { font-size: 16px; }
@@ -383,5 +391,6 @@
   .button { white-space: normal; align-self: flex-start; } .button:disabled { opacity: .45; }
   .lines { display: grid; grid-template-columns: max-content max-content minmax(0, 1fr); gap: 4px 10px; overflow-wrap: anywhere; font-size: 12px; }
   summary { cursor: pointer; } details pre { margin: 12px 0; } details pre, pre.prompt { max-height: 22em; overflow-y: auto; }
+  .embedded .peer-choices { grid-template-columns: 1fr; }
   @media(max-width: 680px) { .peer-choices { grid-template-columns: 1fr; } }
 </style>

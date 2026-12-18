@@ -65,7 +65,8 @@
   import { activityKeyKind } from "../../../src/state/activity-keys.js";
   import { LOOP_STOP_LINE } from "../lib/audit-loops.js";
 
-  let { snapshot, now }: { snapshot: Snapshot; now: number } = $props();
+  // `embedded`: the screen's facts and actions alone, on a phase's card on the run's page while phases run in parallel (Kiln Parallel Phases AC-PAGE-01): no header or page-wide cards.
+  let { snapshot, now, embedded = false }: { snapshot: Snapshot; now: number; embedded?: boolean } = $props();
   // Where a repository is (find repositories anywhere AC-ASK-07, AC-SEE-05; mockup state 8): the plan
   // stop's questions lead its card; a session's requests sit below the card for how the session ended.
   const { config, router, connection } = viewContext();
@@ -181,8 +182,8 @@
   }
 </script>
 
-<main class="page-main roomy">
-  <StateHeader {snapshot} connected {now} />
+<svelte:element this={embedded ? "div" : "main"} class={embedded ? "embedded" : "page-main roomy"}>
+  {#if !embedded}<StateHeader {snapshot} connected {now} />{/if}
   {#if stop.preflight}
   <PreflightStop {snapshot} />
   {:else if stop.kind === "loop_limit"}
@@ -209,7 +210,7 @@
       <StartAgainCard {activity} work={stop.work} control={stop.startAgain} pending={restartPending === "start"} disabled={busy || !!restartPending} reason={restartReason} onpress={() => restartAction("start")} />
     {:else if stop.carryOn && stop.reopen}
       <div class="peer-choices">
-        <CarryOnCard agent={agentName} {activity} work={stop.work} reopen={stop.reopen} control={stop.carryOn} bind:draft={carryDraft} pending={restartPending === "carry"} checking={restartPending === "reopen"} disabled={busy || !!restartPending} reason={restartReason} onpress={() => restartAction("carry")} oncheck={() => restartAction("reopen")} />
+        <CarryOnCard unique={embedded} agent={agentName} {activity} work={stop.work} reopen={stop.reopen} control={stop.carryOn} bind:draft={carryDraft} pending={restartPending === "carry"} checking={restartPending === "reopen"} disabled={busy || !!restartPending} reason={restartReason} onpress={() => restartAction("carry")} oncheck={() => restartAction("reopen")} />
         {#if stop.terminalSpendingReason}<p>{stop.terminalSpendingReason}</p>{:else}<FreshTerminalCard agent={next.agent} {activity} command={stop.freshSessionCommand} prompt={stop.freshSessionPrompt} held={false} />{/if}
       </div>
     {/if}
@@ -459,13 +460,15 @@
     </div>
   </div>
   {/if}
+  {#if !embedded}
   <!-- Feedback is taken here too (Kiln Requirements Stages AC-TALK-02). -->
   {#if snapshot.requirements && !snapshot.requirements.beforePrd}<RequirementsFeedback {snapshot} connected={true} />{/if}
   <!-- Every stop, a preflight stop and one saved by Kiln 1.3.0 included: their own-controls rules cover session controls, and kiln model works there (Kiln Phase Model Tiers AC-PICK-03). -->
   <ModelChanges {snapshot} phaseId={snapshot.needsYou?.phaseId} {connected} />
   <DevelopmentDelivery {snapshot} {config} connected={connection?.connected ?? false} />
   <AccountsCard {snapshot} {connected} {now} />
-</main>
+  {/if}
+</svelte:element>
 
 {#snippet requests()}<RequestQuestions {snapshot} disabled={busy} />{/snippet}
 
@@ -482,10 +485,12 @@
 {/snippet}
 
 <style>
+  .embedded { display: flex; flex-direction: column; gap: 20px; }
   .restart { display: flex; flex-direction: column; gap: 20px; max-width: 1120px; }
   /* Mark complete leads a bookkeeping stop in its own card, so it needs no rule above it. */
   .lead-mark :global(.mark-complete) { border-top: 0; padding-top: 0; }
   .peer-choices { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; }
+  .embedded .peer-choices { grid-template-columns: 1fr; }
   @media(max-width: 680px) { .peer-choices { grid-template-columns: 1fr; } }
   .ended { border-color: rgba(230, 180, 80, 0.5); gap: 18px; }
   .loop-stop { max-width: 720px; }

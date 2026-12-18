@@ -3,7 +3,8 @@
 // the one-line header for the terminal and home screen, and the bringing-in line.
 
 import { describe, expect, it } from "vitest";
-import { bringingInHeading, bringingInLine, headerAdditions, headerLabel, headerSubject, headerText, homeNeedsLine, planWaitLine, runsAloneWhy } from "./parallel-view.js";
+import { stepStates } from "../session/session-output.js";
+import { atMergeBack, bringingInHeading, bringingInLine, headerAdditions, headerLabel, headerSubject, headerText, homeNeedsLine, planWaitLine, runsAloneWhy } from "./parallel-view.js";
 
 describe("the header (AC-PAGE-03)", () => {
   it("counts the phases being implemented and names those pausing or paused", () => {
@@ -58,6 +59,17 @@ describe("the plan's rows (AC-PAGE-04)", () => {
     expect(runsAloneWhy({ reason: "attended" })).toBe("planned as needing you there");
     expect(runsAloneWhy({ reason: "one_at_a_time" })).toBe("started one at a time");
   });
+});
+
+it("a phase is at Merge back when the step is current, or seen where steps are only observed (AC-PAGE-02)", () => {
+  const merging = [{ name: "Build", startedAt: "2026-12-17T10:00:00Z" }, { name: "Push", startedAt: "2026-12-17T10:30:00Z" }] as Parameters<typeof stepStates>[0];
+  expect(atMergeBack(stepStates(merging, "claude_code", true))).toBe(true);
+  // Codex's steps are only observed.
+  expect(atMergeBack(stepStates(merging, "codex", true))).toBe(true);
+  // A session resumed with a note shows its current step as observed.
+  expect(atMergeBack(stepStates(merging, "claude_code", true).map(step => step.state === "current" ? { ...step, state: "observed" } : step))).toBe(true);
+  expect(atMergeBack(stepStates(merging.slice(0, 1), "codex", true))).toBe(false);
+  expect(atMergeBack(stepStates(merging, "claude_code", false))).toBe(false);
 });
 
 it("a phase at Merge back names whose work it brings in, and that it re-runs the tests (AC-PAGE-02)", () => {

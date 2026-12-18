@@ -1,5 +1,6 @@
 # Phase 8: Complete the run page's phase cards, settings line, estimate, Accounts card and plan rows
 
+**Closed:** 2026-12-18
 **Added by delivery audit:** 2026-12-17, after every planned phase closed. It builds what earlier phases left out of the criteria below.
 **Parent PRD:** docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md
 **Technical design:** docs/changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md — relevant sections: "The Run's Page", "Phases in Progress", "Pausing", "Merging Back and the Done Check" (The check; Bringing in another's work), "Thresholds" (The Accounts card), "The Choice and the Estimate", "The Schedule", "Interfaces" (Snapshot)

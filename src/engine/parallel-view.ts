@@ -207,3 +207,13 @@ export const bringingInHeading = (phases: readonly string[]) => `Bringing in ${p
 export function bringingInLine(phases: readonly string[]): string {
   return `${capital(phasesWord(phases))} merged back first. This session is combining ${phases.length === 1 ? "both phases’ work" : "their work with its own"} and re-running the tests before it merges back.`;
 }
+
+/**
+ * Whether a phase is at Merge back (AC-PAGE-02): the step is current, or, where steps are only
+ * observed (Codex, or a session resumed with a note), seen.
+ *
+ *   atMergeBack([{ name: "Merge back", state: "observed" }])  // true
+ */
+export function atMergeBack(steps: readonly { name: string; state: string }[]): boolean {
+  return steps.some(step => step.name === "Merge back" && (step.state === "current" || step.state === "observed"));
+}

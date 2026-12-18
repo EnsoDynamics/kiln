@@ -50,7 +50,10 @@ section to the new version.
   with a card above them for a stop of the whole run or the review after a restart. The header says
   how many phases are running and what starts next, the plan says what each phase that hasn't
   started waits for and tags the phases that run alone, and a phase merging back says whose work
-  it is bringing in. The home screen and the terminal say the same.
+  it is bringing in. Each card holds what the page shows for one phase in that state: a stopped or
+  paused phase's reply, resume and terminal steps, a waiting phase's time bar and **Go sooner**,
+  and a pausing phase's live session with its **Cancel**. A phase waiting under the run's pause
+  offers **Resume now**. The home screen and the terminal say the same.
 - `kiln settings --phases-run in-parallel --at-most 2|3` sets the choice from a terminal, at a
   requirements run's final review too, before `kiln start-build`. While more than one phase is in
   progress, `kiln status` lists each with its own controls and status token, and a command that

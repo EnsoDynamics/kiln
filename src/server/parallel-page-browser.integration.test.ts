@@ -4,9 +4,13 @@
 // plan's lines, and a phase's own page acting on that phase with its own token. The engine side of
 // the snapshot is in src/engine/several-phases-at-once.integration.test.ts.
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { writeFileSync } from "node:fs";
 import type { IncomingHttpHeaders } from "node:http";
+import { join } from "node:path";
 import type { Snapshot } from "../engine/snapshot.js";
-import { needsYouMessageSnapshot, runningSnapshot, waitingSnapshot } from "../test-support/sample-snapshots.js";
+import { needsYouMessageSnapshot, pausedHoldSnapshot, USAGE_LIMIT_NOW, pausingSnapshot, runningSnapshot, waitingSnapshot } from "../test-support/sample-snapshots.js";
+
+const running = runningSnapshot;
 import { serveViewFixture } from "../test-support/view-fixture-server.js";
 import { launchChrome, type HeadlessChrome } from "../test-support/headless-chrome.js";
 
@@ -14,6 +18,9 @@ let chrome: HeadlessChrome;
 beforeAll(async () => { chrome = await launchChrome(); });
 afterAll(async () => { await chrome?.close(); });
 const button = (label: string) => `Array.from(document.querySelectorAll('button')).find(e=>e.textContent.trim()===${JSON.stringify(label)})`;
+/** A button on one phase's card, by its label. */
+const cardButton = (phase: string, label: string) => `Array.from(document.querySelectorAll('[data-phase-card="${phase}"] button')).find(e=>e.textContent.trim()===${JSON.stringify(label)})`;
+const cardText = (phase: string) => `document.querySelector('[data-phase-card="${phase}"]').innerText`;
 
 /** Phase 2b at Merge back bringing in phase 2a's work, phase 3 stopped beside it, phase 4 waiting for a place, and the plan and a billing hold stopping the whole run. */
 function sideBySide(): Snapshot {
@@ -51,10 +58,18 @@ it.each([1200, 390])("shows a card per phase, the run's stop above them, the hea
     expect(await page.evaluate<number>("document.querySelectorAll('[data-run-stop] button').length")).toBe(1);
     expect(await page.evaluate<string[]>("Array.from(document.querySelectorAll('[data-phase-card]')).map(e=>e.dataset.phaseCard)")).toEqual(["2b", "3"]);
     expect(await page.evaluate<boolean>("document.querySelector('[data-run-stop]').compareDocumentPosition(document.querySelector('[data-phase-card]')) & Node.DOCUMENT_POSITION_FOLLOWING")).toBeTruthy();
-    expect(text).toContain("Its work is in ~/devel/acme-shop-kiln/customer-returns-phase-3");
-    // The stopped card holds its steps, the session's last message and its reply and resume.
-    expect(await page.evaluate<boolean>("!!document.querySelector('[data-phase-card=\"3\"] .story') && document.querySelectorAll('[data-phase-card=\"3\"] textarea').length === 1")).toBe(true);
-    expect(await page.evaluate<string>("document.querySelector('[data-phase-card=\"3\"]').innerText")).toContain("Open the conversation in your terminal");
+    // The stopped card holds what today's Needs you page holds for it: its steps, how the session ended, the reply and Resume,
+    // the terminal command and fresh-session prompt, each check row with its facts, and Check again (AC-PAGE-01).
+    const stoppedCard = await page.evaluate<string>(cardText("3"));
+    expect(stoppedCard).toMatch(/Last message from[\s\S]*Critical finding, stopping to surface/i);
+    expect(stoppedCard).toMatch(/exit 0/);
+    expect(stoppedCard).toContain("claude --resume");
+    expect(stoppedCard).toContain("Session can’t be opened? Copy a prompt for a fresh session instead");
+    expect(stoppedCard).toMatch(/Phase doc closed[\s\S]*No Closed line in phase-2b-store-credit\.md/);
+    expect(await page.evaluate<number>("document.querySelectorAll('[data-phase-card=\"3\"] .steps').length")).toBe(1);
+    expect(await page.evaluate<boolean>(`!!${cardButton("3", "Check again")} && !!${cardButton("3", "Resume")} && document.querySelectorAll('[data-phase-card="3"] textarea').length === 1`)).toBe(true);
+    // Not the page around it: no second header or Accounts card inside the card.
+    expect(await page.evaluate<number>("document.querySelectorAll('[data-phase-card] .header, [data-phase-card] main').length")).toBe(0);
     // Side by side where the page is wide, one above another where it isn't.
     const tops = await page.evaluate<number[]>("Array.from(document.querySelectorAll('[data-phase-card]')).map(e=>Math.round(e.getBoundingClientRect().top))");
     if (width >= 1200) expect(tops[0]).toBe(tops[1]); else expect(tops[1]).toBeGreaterThan(tops[0]!);
@@ -80,10 +95,16 @@ it.each([1200, 390])("shows a card per phase, the run's stop above them, the hea
     // The stopped card's reply and resume go to phase 3, with phase 3's token.
     sent.length = 0;
     await page.evaluate(`(() => { const box = document.querySelector('[data-phase-card="3"] textarea'); box.value = "Use the store's default"; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-    await page.waitFor(`!!${button("Send reply & resume Phase 3")}`);
-    await page.evaluate(`${button("Send reply & resume Phase 3")}.click()`);
+    await page.waitFor(`!!${cardButton("3", "Send and resume")}`);
+    await page.evaluate(`${cardButton("3", "Send and resume")}.click()`);
     for (let tries = 0; tries < 100 && !sent.some(one => one.command === "POST /api/resume"); tries++) await new Promise(resolve => setTimeout(resolve, 25));
     expect(sent.find(one => one.command === "POST /api/resume")?.headers).toMatchObject({ "x-kiln-phase": "3", "x-kiln-status": "token-3" });
+    // So does its Check again.
+    sent.length = 0;
+    await page.waitFor(`!${cardButton("3", "Check again")}.disabled`);
+    await page.evaluate(`${cardButton("3", "Check again")}.click()`);
+    for (let tries = 0; tries < 100 && !sent.some(one => one.command === "POST /api/check-again"); tries++) await new Promise(resolve => setTimeout(resolve, 25));
+    expect(sent.find(one => one.command === "POST /api/check-again")?.headers).toMatchObject({ "x-kiln-phase": "3", "x-kiln-status": "token-3" });
 
     // Phase 3's own page acts on phase 3, with phase 3's token.
     await page.evaluate(`Array.from(document.querySelectorAll('a')).find(e=>e.textContent.includes('Open phase 3')).click()`);
@@ -106,7 +127,7 @@ function afterRestart(): Snapshot {
     phases: running.phases.map(row => row.id === "2b" ? { ...row, state: "interrupted" } : row.id === "3" ? { ...row, state: "waiting" } : row),
     current: undefined,
     inProgress: [
-      { phaseId: "2b", key: "2b", state: "interrupted", headerState: "interrupted", workspace: { folder: "~/devel/acme-shop-kiln/customer-returns-phase-2b", branch: "wt/customer-returns-phase-2b" }, controlToken: "token-2b" },
+      { phaseId: "2b", key: "2b", state: "interrupted", headerState: "interrupted", steps: running.current!.steps, workspace: { folder: "~/devel/acme-shop-kiln/customer-returns-phase-2b", branch: "wt/customer-returns-phase-2b" }, controlToken: "token-2b" },
       { phaseId: "3", key: "3", state: "waiting", headerState: "waiting", waiting, resumeHeldBy: { reason: "pause" }, workspace: { folder: "~/devel/acme-shop-kiln/customer-returns-phase-3", branch: "wt/customer-returns-phase-3" }, controlToken: "token-3" },
     ],
     restartReview: { phases: [{ activityKey: "2b", action: "resume" }, { activityKey: "3", action: "wait" }] },
@@ -122,12 +143,88 @@ it("after a restart shows the review above the cards with Resume Kiln, an interr
     await page.waitFor(`document.querySelectorAll('[data-phase-card]').length===2 && !!document.querySelector('[data-restart-review]')`);
     expect(await page.evaluate<string>("document.querySelector('[data-restart-review]').innerText")).toMatch(/Kiln was stopped while 2 phases were in progress[\s\S]*2b[\s\S]*Interrupted\. Resume Kiln carries it on\.[\s\S]*3[\s\S]*Waits for usage again, with a fresh reading\.[\s\S]*Resume Kiln/);
     expect(await page.evaluate<string>("document.querySelector('[data-phase-card=\"2b\"]').innerText")).toMatch(/INTERRUPTED|Interrupted/);
+    // Its steps as they stood (mockup 17).
+    expect(await page.evaluate<number>("document.querySelectorAll('[data-phase-card=\"2b\"] .steps li:not(.rule)').length")).toBe(running().current!.steps.length);
     const waitingCard = await page.evaluate<string>("document.querySelector('[data-phase-card=\"3\"]').innerText");
     expect(waitingCard).toMatch(/Waiting for usage/i);
     expect(waitingCard).toContain("Action required: the run’s pause holds its automatic resume.");
-    expect(await page.evaluate<boolean>(`${button("Resume now")}.disabled`)).toBe(true);
+    // A phase the review lists has no Resume now of its own; Resume Kiln acts on it.
+    expect(await page.evaluate<boolean>(`!${cardButton("3", "Resume now")}`)).toBe(true);
     await page.evaluate(`${button("Resume Kiln")}.click()`);
     for (let tries = 0; tries < 100 && !sent.length; tries++) await new Promise(resolve => setTimeout(resolve, 25));
     expect(sent).toContain("POST /api/start");
+  } finally { await page.close(); await server.close(); }
+});
+
+/**
+ * Phase 2b pausing under a Pause now of its own, phase 3 paused, phase 4 waiting for usage under the
+ * run's pause, phase 5 waiting with nothing holding it.
+ */
+function restingCards(): Snapshot {
+  const base = runningSnapshot();
+  const pausing = pausingSnapshot();
+  const paused = pausedHoldSnapshot();
+  const carry = pausedHoldSnapshot({}, { history: { state: "unavailable", reason: "missing" } });
+  Object.assign(carry.needsYou!, { reopen: { state: "unavailable", reason: "missing" }, carryOn: { available: true, endsHold: "takeover" } });
+  const waiting = waitingSnapshot().waiting!;
+  const place = (id: string) => ({ folder: `~/devel/acme-shop-kiln/customer-returns-phase-${id}`, branch: `wt/customer-returns-phase-${id}` });
+  return {
+    ...base,
+    feature: { ...base.feature, phasesTotal: 6 },
+    phases: base.phases.map(row => row.id === "3" || row.id === "5" ? { ...row, state: "needs_you" } : row),
+    inProgress: [
+      { phaseId: "2b", key: "2b", state: "needs_you", headerState: "pausing", current: base.current, liveControl: pausing.liveControl, workspace: place("2b"), controlToken: "token-2b" },
+      { phaseId: "3", key: "3", state: "needs_you", headerState: "paused", needsYou: { ...paused.needsYou!, phaseId: "3" }, liveControl: { ...paused.liveControl!, label: "Phase 3", pauseNow: { ...paused.liveControl!.pauseNow!, activityKey: "3", label: "phase 3" } }, workspace: place("3"), controlToken: "token-3" },
+      { phaseId: "5", key: "5", state: "needs_you", headerState: "paused", needsYou: { ...carry.needsYou!, phaseId: "5" }, liveControl: { ...carry.liveControl!, label: "Phase 5", pauseNow: { ...carry.liveControl!.pauseNow!, activityKey: "5", label: "phase 5" } }, workspace: place("5"), controlToken: "token-5" },
+      { phaseId: "4", key: "4", state: "waiting", headerState: "waiting", waiting: { ...waiting, phaseId: "4" }, resumeHeldBy: { reason: "pause" }, workspace: place("4"), controlToken: "token-4" },
+      { phaseId: "1", key: "1", state: "waiting", headerState: "waiting", waiting: { ...waiting, phaseId: "1" }, workspace: place("1"), controlToken: "token-1" },
+    ],
+    header: { state: { kind: "pausing", phases: ["2b"], inProgress: 5 }, maximum: 3 },
+  } as unknown as Snapshot;
+}
+
+it("gives a pausing, a paused and a waiting phase the card today's page gives one phase in that state, each acting on its own phase (AC-PAGE-01)", async () => {
+  const sent: { command: string; headers: IncomingHttpHeaders }[] = [];
+  const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: restingCards(), respond: async (command, _body, headers) => { sent.push({ command, headers }); return { status: 200, body: { ok: true } }; } });
+  const page = await chrome.open(server.address, { width: 1200, height: 1400, clock: USAGE_LIMIT_NOW + 10 * 60_000 });
+  try {
+    await page.waitFor(`document.querySelectorAll('[data-phase-card]').length===5`);
+    // Pausing: the running card, its steps and Control live session link, with the pausing panel and its Cancel.
+    const pausingCard = await page.evaluate<string>(cardText("2b"));
+    expect(pausingCard).toMatch(/^Pausing/im);
+    expect(pausingCard).toContain("Control live session");
+    expect(await page.evaluate<string[]>("Array.from(document.querySelectorAll('[data-phase-card=\"2b\"] .steps li:not(.rule)')).map(e=>e.innerText.trim())")).toEqual(runningSnapshot().current!.steps.map(step => expect.stringContaining(step.name)));
+    expect(pausingCard).toContain("npm test -- src/refunds");
+    expect(await page.evaluate<boolean>(`!!Array.from(document.querySelectorAll('[data-phase-card="2b"] button')).find(e=>/^Cancel/.test(e.textContent.trim()))`)).toBe(true);
+    // Paused: Resume with its note, and the conversation's terminal command beside it.
+    const pausedCard = await page.evaluate<string>(cardText("3"));
+    expect(pausedCard).toMatch(/Let Kiln carry on[\s\S]*Or take it over yourself/);
+    expect(pausedCard).toContain("claude --resume");
+    expect(await page.evaluate<boolean>(`!!${cardButton("3", "Resume phase 3")}`)).toBe(true);
+    // Paused where the conversation can't be reopened: the carry-on and fresh-terminal cards, on its own card.
+    const carryCard = await page.evaluate<string>(cardText("5"));
+    expect(carryCard).toMatch(/Reply here and let Kiln carry on[\s\S]*Start a fresh session in your terminal/);
+    expect(carryCard).not.toContain("Or take it over yourself");
+    // Waiting with nothing holding it: when it resumes by itself, with its time bar, how the session ended, and the go-sooner step.
+    const freeCard = await page.evaluate<string>(cardText("1"));
+    expect(await page.evaluate<number>("document.querySelectorAll('[data-phase-card=\"1\"] progress').length")).toBe(1);
+    expect(freeCard).toMatch(/exit 1/);
+    expect(freeCard).toMatch(/Go sooner on another account[\s\S]*claude auth login[\s\S]*--email/i);
+    // Waiting under the run's pause: action is required, and Resume now is offered, the hand-back that ends the run's pause.
+    const heldCard = await page.evaluate<string>(cardText("4"));
+    expect(heldCard).toContain("Action required: the run’s pause holds its automatic resume.");
+    expect(heldCard).not.toContain("Resume the run");
+    expect(heldCard).not.toContain("resumes by itself");
+    expect(freeCard).toContain("resumes by itself");
+    expect(await page.evaluate<boolean>(`${cardButton("4", "Resume now")}.disabled`)).toBe(false);
+    await page.evaluate(`${cardButton("4", "Resume now")}.click()`);
+    for (let tries = 0; tries < 100 && !sent.some(one => one.command === "POST /api/resume"); tries++) await new Promise(resolve => setTimeout(resolve, 25));
+    expect(sent.find(one => one.command === "POST /api/resume")?.headers).toMatchObject({ "x-kiln-phase": "4", "x-kiln-status": "token-4" });
+    expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
+    if (process.env.KILN_SCREENSHOTS) writeFileSync(join(process.env.KILN_SCREENSHOTS, "parallel-resting-cards.png"), await page.screenshot());
+    // The pausing card's Control live session opens its phase's page, which shows it pausing.
+    await page.evaluate(`Array.from(document.querySelectorAll('[data-phase-card="2b"] a')).find(e=>e.textContent.includes('Control live session')).click()`);
+    await page.waitFor(`location.pathname.endsWith('/phase/2b') && !!document.querySelector('a.back') && document.querySelector('a.back').textContent.includes('All phases')`);
+    expect(await page.evaluate<string>("document.body.innerText")).toContain("Pausing");
   } finally { await page.close(); await server.close(); }
 });

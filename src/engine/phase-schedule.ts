@@ -1,7 +1,6 @@
 import { isAncestorOf } from "../plan/phase-ids.js";
 import type { PhaseWaits } from "../plan/parallel-dependencies.js";
 import type { AgentId } from "../state/agent-ids.js";
-import type { ParallelMaximum } from "../state/phases-run.js";
 import type { PrdRecord } from "../state/records.js";
 
 export type RunsAlone =
@@ -28,7 +27,8 @@ export type ScheduleWait =
   | { reason: "account_at_limit"; agentId: AgentId };
 
 interface ScheduleState {
-  maximum: 1 | ParallelMaximum;
+  /** At most this many phases hold a place; 1 is One at a time. */
+  maximum: number;
   done: ReadonlySet<string>;
   /** The leaves that hold a place: for a phase that split itself, the part its check judges. */
   holding: ReadonlySet<string>;

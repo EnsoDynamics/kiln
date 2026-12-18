@@ -1,7 +1,7 @@
 import { holdOn } from "../live/holds.js";
 import { phasesRunOf, type PhasesRunView, type ParallelMaximum } from "../state/phases-run.js";
 import type { ParallelEstimate } from "./parallel-estimate.js";
-import { HEADER_ORDER, type HeaderAddition, type HeaderPhaseState, type HeaderView, type PlanWaitView, type RunsAloneView } from "./parallel-view.js";
+import { atMergeBack, HEADER_ORDER, type HeaderAddition, type HeaderPhaseState, type HeaderView, type PlanWaitView, type RunsAloneView } from "./parallel-view.js";
 import { PLAN_CHECK } from "./waivers.js";
 import type { Schedule, ScheduleWait } from "./phase-schedule.js";
 import { editorKey } from "../models/cursor-choice.js";
@@ -477,6 +477,8 @@ export interface PhaseInProgressView {
   /** The one the snapshot's own `current`, `needsYou`, `waiting` and `liveControl` are about. */
   shown?: true;
   current?: Snapshot["current"];
+  /** An interrupted phase's progress steps as its last session left them. */
+  steps?: StepView[];
   needsYou?: Snapshot["needsYou"];
   waiting?: Snapshot["waiting"];
   /** What keeps a waiting phase from resuming by itself: a billing approval, with the activity it is pending on, or the restart review. */
@@ -1356,12 +1358,16 @@ function phasesInProgress(engine: Engine, reads: SnapshotReads, shown: string | 
     const controls = engine.controlView();
     const unsent = engine.commands.unsent(controls.target).map(receipt => ({ id: receipt.id, text: receipt.reply_text! }));
     const headerState = engine.headerPhaseState(key);
-    const current = stopped === undefined && state === "working" ? withBringingIn(engine, currentView(engine, reads)) : undefined;
+    // A phase a Pause now is still pausing has no stop yet: its card is the running card with the pausing panel.
+    const current = stopped === undefined && (state === "working" || headerState === "pausing") ? withBringingIn(engine, currentView(engine, reads)) : undefined;
+    const latest = state === "interrupted" ? engine.latestSession(key) : undefined;
     return {
       phaseId, key, state, headerState,
       ...optional("bringingIn", current?.bringingIn),
       ...(phaseId === shown ? { shown: true as const } : {}),
       ...optional("current", current),
+      // An interrupted phase shows its steps as they stood (mockup 17).
+      ...optional("steps", latest ? sessionSteps(engine, key, latest) : undefined),
       ...optional("needsYou", stopped === undefined ? undefined : needsYouView(engine, stopped)),
       ...optional("waiting", state === "waiting" ? waitingView(engine, key) : undefined),
       ...optional("resumeHeldBy", engine.automaticResumeHeldBy(key)),
@@ -1406,7 +1412,8 @@ function planWait(engine: Engine, plan: RecordedPlanPhase[], wait: ScheduleWait,
       const of = wait.phases.map(id => ({ id, of: plan.find(phase => phase.splitInto?.includes(id))?.id })).find(one => one.of !== undefined);
       return { reason: "after", phases: wait.phases, ...(stopped ? { stopped: { phase: stopped, state: states.get(stopped) as "needs_you" | "paused" | "waiting" } } : {}), ...(of ? { part: { phase: of.id, of: of.of! } } : {}) };
     }
-    case "run_held": return { reason: "run_held", hold: wait.hold === "pause" && !engine.runPause ? "pause_after" : wait.hold };
+    // A Pause after reads as one until it takes effect; then it is the pause in force.
+    case "run_held": return { reason: "run_held", hold: wait.hold === "pause" && !engine.runPause && engine.record.pause.requestedAt !== undefined && !engine.record.pause.activeSince ? "pause_after" : wait.hold };
     case "account_at_limit": return { reason: "account_at_limit", agent: AGENT_NAMES[wait.agentId] };
     default: return wait;
   }
@@ -1504,7 +1511,7 @@ function underWay(engine: Engine, state: FeatureState, key: string | undefined, 
 /** The current activity with the phases it brings in while it is at Merge back (AC-PAGE-02), with one phase in progress or several. */
 function withBringingIn(engine: Engine, current: Snapshot["current"]): Snapshot["current"] {
   const key = engine.current?.phaseKey;
-  if (!current || key === undefined || !current.steps.some(step => step.name === "Merge back" && step.state === "current")) return current;
+  if (!current || key === undefined || !atMergeBack(current.steps)) return current;
   return { ...current, ...optional("bringingIn", bringingIn(engine, key)) };
 }
 
@@ -1517,7 +1524,7 @@ function currentView(engine: Engine, reads: SnapshotReads): Snapshot["current"] 
   if (!session) {
     // Until its session exists, the card takes the row's choice (Kiln Phase Model Tiers, "Snapshot").
     const choice = engine.activityModel(current.phaseKey, { finished: false }).choice;
-    return { phaseId: current.phaseKey, ...tier, ...optional("choice", choice), model: choice?.modelName ?? "", ...optional("effort", choice?.effort), steps: engine.auditActivity(current.phaseKey) || isPreflightKey(current.phaseKey) ? [] : withSkippedSteps(engine, current.phaseKey, stepStates([], choice?.agentId ?? engine.agentOf(current.phaseKey))), repositories: [] };
+    return { phaseId: current.phaseKey, ...tier, ...optional("choice", choice), model: choice?.modelName ?? "", ...optional("effort", choice?.effort), steps: engine.auditActivity(current.phaseKey) || isPreflightKey(current.phaseKey) ? [] : withSkippedSteps(engine, current.phaseKey, stepStates([], choice?.agentId ?? engine.agentOf(current.phaseKey), engine.mergesBack(current.phaseKey))), repositories: [] };
   }
   const followUp = session.runs.some((run, index) => run.cause === "person_resume" && (run.note !== undefined || session.runs[index - 1]?.limitRefusal === undefined));
   const steps = sessionSteps(engine, current.phaseKey, session).map(step => followUp && step.state === "current" ? { ...step, state: "observed" as const } : step);
@@ -2527,7 +2534,7 @@ function sessionSteps(engine: Engine, key: string, session: SessionRecord): Step
   // A preflight session runs build-preflight alone: it has none of a phase's build steps.
   if (isPreflightKey(key)) return [];
   const audit = engine.auditActivity(key);
-  if (!audit) return withSkippedSteps(engine, key, stepStates(session.steps, session.agentId, engine.placeOf(key).own));
+  if (!audit) return withSkippedSteps(engine, key, stepStates(session.steps, session.agentId, engine.mergesBack(key)));
   return [
     ...(audit.skill && session.lastSkill?.name.endsWith(audit.skill.name) ? [{ name: "Assessment", state: "observed" as const, startedAt: session.lastSkill.at }] : []),
     ...session.steps.filter(s => s.name === "Commit" || s.name === "Push").map(s => ({ ...s, state: "observed" as const })),

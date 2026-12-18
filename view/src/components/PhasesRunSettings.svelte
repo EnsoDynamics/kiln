@@ -72,7 +72,7 @@
 <div class="phases-setting">
   {#if editInline && !editing}
     <div class="choice-row summary">
-      <div class="line-value"><span class="small-label">Phases run</span><span>{shown.choice === "one_at_a_time" ? "One at a time" : `In parallel, up to ${shown.atMost}`}</span></div>
+      <div class="line-value"><span class="small-label">Phases run</span><span>{shown.choice === "one_at_a_time" ? "One at a time" : `In parallel, up to ${shown.atMost} at once`}</span></div>
       <button type="button" class="change" aria-label="Change how phases run" aria-expanded="false" disabled={disabled || saving} onclick={() => { editing = true; }}>Change</button>
     </div>
   {:else}
@@ -132,7 +132,9 @@
 <style>
   .phases-setting { display: grid; gap: 12px; padding-top: 14px; border-top: 1px solid var(--line); min-width: 0; }
   .choice-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
-  .summary { align-items: baseline; gap: 5px; }
+  .summary { flex-wrap: nowrap; align-items: baseline; gap: 5px; }
+  .summary .line-value { min-width: 0; }
+  .summary .change { flex: none; }
   .line-value { display: flex; align-items: baseline; gap: 5px; font-size: 12px; }
   .line-value .small-label { flex: none; }
   .change { padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12px; text-decoration: underline; cursor: pointer; }

@@ -23,7 +23,7 @@
   import FolderMissing from "./screens/FolderMissing.svelte";
   import PhaseHandoff from "./screens/PhaseHandoff.svelte";
   import PausedHold from "./screens/PausedHold.svelte";
-  import type { PhaseRecoveryPage } from "./lib/phase-recovery-page.js";
+  import { recoveryPageFor, type PhaseRecoveryPage } from "./lib/phase-recovery-page.js";
   import NeedsYou from "./screens/NeedsYou.svelte";
   import Paused from "./screens/Paused.svelte";
   import PhaseDetail from "./screens/PhaseDetail.svelte";
@@ -51,16 +51,8 @@
   let recoveryPage = $state<PhaseRecoveryPage>({ key: "", draft: "", choice: false, unsent: false });
   const snapshot = $derived(connection.snapshot);
   $effect(() => {
-    const recovery = (pageSnapshot ?? snapshot)?.needsYou?.phaseRecovery;
-    const target = recovery?.target;
-    const key = target ? JSON.stringify(target) : undefined;
-    const attemptKey = target && recovery?.attemptStartedAt ? JSON.stringify([target.executionId, target.phaseKey, target.sessionId, recovery.attemptStartedAt]) : undefined;
-    if (key && key !== recoveryPage.key) {
-      // A deferred refusal creates a new stop/hold, but did not deliver the reply or start a turn.
-      // Rebind that exact attempt's draft only; another turn/session always starts empty.
-      const draft = attemptKey && attemptKey === recoveryPage.attemptKey ? recoveryPage.draft : "";
-      recoveryPage = { key, attemptKey, draft, choice: false, unsent: !!draft };
-    }
+    const next = recoveryPageFor(recoveryPage, (pageSnapshot ?? snapshot)?.needsYou?.phaseRecovery);
+    if (next !== recoveryPage) recoveryPage = next;
   });
   const connected = $derived(connection.connected);
 
@@ -155,8 +147,8 @@
     {:else if router.route.screen === "model-defaults"}
       <!-- Model defaults, a page of its own: every PRD's settings or this PRD's, each change saved as it is made, so the browser never asks before the page is left (Kiln Accounts and Usage AC-VIEW-01 to AC-VIEW-08). -->
       <ModelDefaults {snapshot} {connected} {now} />
-    {:else if pagePhase && pageSnapshot && pagePhase.state !== "working"}
-      <!-- One phase's own page while phases run side by side: its stop or its wait, with that phase's actions. -->
+    {:else if pagePhase && pageSnapshot && pagePhase.state !== "working" && !(pagePhase.current && pagePhase.headerState === "pausing")}
+      <!-- One phase's own page while phases run side by side: its stop or its wait, with that phase's actions. A phase still pausing has no stop yet: its page is the running phase's, below. -->
       {#key pagePhase.key}
         {#if pagePhase.state === "needs_you" && pageSnapshot.needsYou?.phaseRecovery && pageSnapshot.liveControl?.pauseNow && !recoveryPage.choice && !recoveryPage.rechecked}<PausedHold snapshot={pageSnapshot} {now} page={recoveryPage} />
         {:else if pagePhase.state === "needs_you" && pageSnapshot.needsYou?.phaseRecovery}<PhaseHandoff snapshot={pageSnapshot} {now} page={recoveryPage} />

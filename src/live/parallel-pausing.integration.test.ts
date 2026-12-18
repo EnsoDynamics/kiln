@@ -211,6 +211,10 @@ darwin("a phase paused on its own holds up only the phases that wait for it, say
   expect(await submit(engine, "take-over", "1", { target: own })).toMatchObject({ state: "completed" });
   expect(engine.record.liveControl?.run).toBeUndefined();
   expect(engine.forPhase("1", () => engine.liveView()?.pauseNow)).toMatchObject({ phase: "pausing", othersCarryOn: true });
+  // Still pausing, it has no stop yet: its card is the running card, steps and all, with the pausing panel (AC-PAGE-01).
+  const pausingCard = buildSnapshot(engine).inProgress!.find(one => one.key === "1")!;
+  expect(pausingCard).toMatchObject({ headerState: "pausing", current: { phaseId: "1" }, liveControl: { pauseNow: { phase: "pausing" } } });
+  expect(pausingCard.current!.steps.map(step => step.name).at(-1)).toBe("Merge back");
   expect(OTHERS_CARRY_ON).toBe("The other phases carry on. Only the phases that wait for this one are held.");
   // Another phase's pause doesn't withhold Pause after these phases.
   expect(control(engine, "request-pause")).toMatchObject({ available: true });

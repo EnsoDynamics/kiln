@@ -112,6 +112,24 @@ describe("phases in parallel on one account", () => {
     gate.open("1");
   });
 
+  it("name, on the card's first line, the phase Kiln would start if a place were free, passing over one it would hold back for an account at its limit (AC-CARD-01)", async () => {
+    // Phase 3 waits for phase 1; phase 4 waits for no phase. Weekly at 50% keeps every forecast on Claude Code.
+    const { h, gate, script } = await run(["None", "None", "1", "None"], 50);
+    const { engine } = h;
+    script({ 1: [parallelSession("src/1.txt", { waits: gate.path("1") })], 2: [parallelSession("src/2.txt", { waits: gate.path("2") })] });
+    await engine.start({ refinementConfirmed: true });
+    await gate.reached("1", "2");
+    await waitFor(() => engine.phasesInProgress().length === 2);
+    const subject = () => engine["nextBesidePlaces"](engine["unfinishedActivityKeys"](), new Set(engine.phasesInProgress()));
+    // Every place held: phase 4 is the one Kiln would start if one came free.
+    expect(subject()).toBe("4");
+    // Phase 2 waiting at Claude Code's limit: phase 4 would land there and be held back, so no phase would start, and the line is about the earliest that hasn't started.
+    engine.record.phases["2"]!.wait = { since: new Date().toISOString(), sessionId: engine.latestSession("2")!.sessionId, run: 1, checks: [], checkedAt: new Date().toISOString() };
+    try { expect(subject()).toBe("3"); } finally { delete engine.record.phases["2"]!.wait; }
+    gate.open("1");
+    gate.open("2");
+  });
+
   it("keep a second phase on an account below the figure two phases meet, tag it In use by 2 phases, and cap the next phase at the figure beside one", async () => {
     const { h, gate, script } = await run(["None", "None", "None"], 87);
     const { engine } = h;

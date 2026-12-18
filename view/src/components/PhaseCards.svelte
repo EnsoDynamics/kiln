@@ -6,20 +6,17 @@
   // link opens that phase's own page, where its full stop or live session is.
   import type { PhaseInProgressView, Snapshot } from "../../../src/engine/snapshot.js";
   import type { ItemChange } from "../../../src/engine/waivers.js";
-  import { checkAgainRun, focusPhase, markCompleteRun, resume, resumeNow, resumePhase, start } from "../lib/api.js";
-  import { activityAgent, billingHolds, shortAgentName } from "../lib/agents.js";
-  import { finalMessageHtml } from "../lib/markdown.js";
+  import { checkAgainRun, focusPhase, markCompleteRun, start } from "../lib/api.js";
   import { phaseSnapshot } from "../lib/phases-in-progress.js";
   import { phaseOfTotal } from "../lib/progress.js";
   import { phasePath, routedClick } from "../lib/router.svelte.js";
   import { clockTime } from "../lib/time.js";
-  import { atLimitLine, waitingCopy } from "../lib/usage-limit.js";
   import { viewContext } from "../lib/view-context.js";
-  import CopyButton from "./CopyButton.svelte";
   import CurrentPhase from "./CurrentPhase.svelte";
   import Icon from "./Icon.svelte";
-  import LimitAccount from "./LimitAccount.svelte";
   import MarkComplete from "./MarkComplete.svelte";
+  import PausePanel from "./PausePanel.svelte";
+  import PhaseCardStop from "./PhaseCardStop.svelte";
   import PhaseCircle from "./PhaseCircle.svelte";
   import StepsRow from "./StepsRow.svelte";
 
@@ -41,29 +38,21 @@
 
   const STATE_WORDS = { needs_you: "Needs you", paused: "Paused", interrupted: "Interrupted", waiting: "Waiting for usage" } as const;
   const cardState = (entry: PhaseInProgressView): keyof typeof STATE_WORDS => entry.headerState === "paused" ? "paused" : entry.state === "working" ? "needs_you" : entry.state;
+  /** Running, or pausing with no stop yet: the card is today's running card. */
+  const running = (entry: PhaseInProgressView) => !!entry.current && (entry.state === "working" || entry.headerState === "pausing");
+  /** A Pause now of its own, not the run's, whose Cancel is on its card; the run's pause has its panel above the cards. */
+  const pausingOnItsOwn = (entry: PhaseInProgressView) => !snapshot.pause.run || snapshot.pause.run.rows.some(row => row.activityKey === entry.phaseId && row.kind === "on_its_own");
 
   let pressing = $state(false);
   let reason = $state<string | undefined>();
   let marking = $state(false);
   let markChanges = $state<ItemChange[]>([]);
   let markError = $state<string | undefined>();
-  const drafts = $state<Record<string, string>>({});
-  const reasons = $state<Record<string, string | undefined>>({});
-  const opened = $state<Record<string, boolean>>({});
   async function act(work: () => Promise<{ ok: boolean; reason?: string }>) {
     pressing = true;
     const answer = await work();
     pressing = false;
     reason = answer.ok ? undefined : answer.reason;
-  }
-  /** An action on one card's phase, its refusal shown on that card. */
-  async function actOn(entry: PhaseInProgressView, work: () => Promise<{ ok: boolean; reason?: string }>) {
-    focusPhase(config, entry.key);
-    pressing = true;
-    const answer = await work();
-    pressing = false;
-    reasons[entry.key] = answer.ok ? undefined : answer.reason;
-    if (answer.ok) drafts[entry.key] = "";
   }
   async function pressWaiver() {
     if (!waiverOffer || pressing || marking) return;
@@ -113,60 +102,28 @@
   {#each cards as entry (entry.key)}
     {@const link = phasePath(config.base, entry.phaseId)}
     {@const kind = cardState(entry)}
-    {@const stop = entry.needsYou}
+    {@const one = phaseSnapshot(snapshot, entry)}
     <!-- A press anywhere in a card acts on that card's phase. -->
-    <div class="card-slot" data-phase-card={entry.phaseId} data-card-state={entry.state === "working" && entry.current ? entry.headerState : kind} onclickcapture={() => focusPhase(config, entry.key)} role="presentation">
-      {#if entry.state === "working" && entry.current}
-        <CurrentPhase snapshot={phaseSnapshot(snapshot, entry)} {connected} {now} bringingIn={entry.bringingIn} pausing={entry.headerState === "pausing"} />
+    <div class="card-slot" data-phase-card={entry.phaseId} data-card-state={running(entry) ? entry.headerState : kind} onclickcapture={() => focusPhase(config, entry.key)} role="presentation">
+      {#if running(entry)}
+        <!-- Running, or still pausing: today's running card, with the pausing panel while a Pause now of its own finishes its step. -->
+        <CurrentPhase snapshot={one} {connected} {now} bringingIn={entry.bringingIn} pausing={entry.headerState === "pausing"} />
+        {#if connected && entry.headerState === "pausing" && pausingOnItsOwn(entry)}<PausePanel snapshot={one} {connected} />{/if}
       {:else}
         <section class="card-now" class:stop={kind === "needs_you"} class:rest={kind !== "needs_you"} aria-label="Phase {entry.phaseId}, {STATE_WORDS[kind].toLowerCase()}">
-          <div class="name">
-            <PhaseCircle id={entry.phaseId} tone="amber" />
-            <div class="words"><span class="eyebrow">{STATE_WORDS[kind]} · {phaseOfTotal(snapshot, entry.phaseId)}</span><h2>{title(entry.phaseId)}</h2></div>
+          <div class="top">
+            <div class="name">
+              <PhaseCircle id={entry.phaseId} tone="amber" />
+              <div class="words"><span class="eyebrow">{STATE_WORDS[kind]} · {phaseOfTotal(snapshot, entry.phaseId)}</span><h2>{title(entry.phaseId)}</h2></div>
+            </div>
+            <a class="watch" href={link} onclick={(event) => routedClick(event, router, link)}>Open phase {entry.phaseId}<Icon name="arrow" strokeWidth={1.9} /></a>
           </div>
-          {#if stop?.steps?.length}<StepsRow steps={stop.steps} live={false} />{:else if entry.waiting?.steps?.length}<StepsRow steps={entry.waiting.steps} live={false} />{/if}
-          {#if kind === "needs_you" && stop}
-            {#if stop.finalMessage}<div class="story">{@html finalMessageHtml(stop.finalMessage)}</div>{/if}
-            <p class="line">Stopped {clockTime(stop.stoppedAt, nowDate, { afterWord: true })}. Its work is in <span class="mono fact">{entry.workspace.folder}</span></p>
-            {#if stop.resumeOffered}
-              <label class="note"><span class="dim">Your reply to {shortAgentName(activityAgent(snapshot, entry.key).agent)} <span class="optional">Optional</span></span>
-                <textarea rows="2" maxlength={4000} bind:value={drafts[entry.key]}></textarea></label>
-            {/if}
-            <div class="actions">
-              {#if stop.resumeOffered}<button type="button" class="button solid" disabled={!connected || pressing || !!snapshot.exit?.holds || billingHolds(snapshot, activityAgent(snapshot, entry.key).agentId, entry.key)} onclick={() => actOn(entry, () => resume(config, drafts[entry.key] ?? ""))}><Icon name="play" size={15} />{(drafts[entry.key] ?? "").trim() ? `Send reply & resume Phase ${entry.phaseId}` : `Resume Phase ${entry.phaseId}`}</button>{/if}
-              {#if stop.resumeCommand}<button type="button" class="linkbtn" aria-expanded={!!opened[entry.key]} onclick={() => opened[entry.key] = !opened[entry.key]}>Open the conversation in your terminal</button>{/if}
-              <a class="watch" href={link} onclick={(event) => routedClick(event, router, link)}>Open phase {entry.phaseId}<Icon name="arrow" strokeWidth={1.9} /></a>
-            </div>
-            {#if stop.resumeCommand && opened[entry.key]}<div class="command"><pre class="mono">{stop.resumeCommand}</pre><CopyButton text={stop.resumeCommand} compact /></div>{/if}
-          {:else if kind === "paused"}
-            <p class="line lead">Paused. Its session is closed and its work is kept in <span class="mono fact">{entry.workspace.folder}</span></p>
-            <div class="actions">
-              {#if stop?.phaseRecovery}<button type="button" class="button solid" disabled={!connected || pressing} onclick={() => actOn(entry, () => resumePhase(config, stop.phaseRecovery!.target))}><Icon name="play" size={15} />Resume Phase {entry.phaseId}</button>{/if}
-              <a class="watch" href={link} onclick={(event) => routedClick(event, router, link)}>Open phase {entry.phaseId}<Icon name="arrow" strokeWidth={1.9} /></a>
-            </div>
-          {:else if kind === "interrupted"}
+          {#if entry.needsYou?.steps?.length}<StepsRow steps={entry.needsYou.steps} live={false} />{:else if entry.waiting?.steps?.length}<StepsRow steps={entry.waiting.steps} live={false} />{:else if entry.steps?.length}<StepsRow steps={entry.steps} live={false} />{/if}
+          {#if kind === "interrupted"}
             <p class="line lead">Interrupted. Resume Kiln carries it on.</p>
-          {:else if entry.waiting}
-            {@const wait = entry.waiting}
-            {@const agent = activityAgent(snapshot, entry.key)}
-            {@const copy = waitingCopy(entry.phaseId, wait.limit, nowDate, wait.agent ?? agent.agent)}
-            {@const atLimit = atLimitLine(wait.limit, nowDate)}
-            <p class="line lead">{copy.headline}</p>
-            <p class="line">{copy.reported} {#if copy.reset}<strong>{copy.reset}</strong>{/if}</p>
-            {#if entry.resumeHeldBy?.reason === "restart"}<p class="line act">Action required: the restart review holds its automatic resume. Resume Kiln above starts its wait again with a fresh reading.</p>
-            {:else if entry.resumeHeldBy?.reason === "billing"}<p class="line act">Action required: a billing decision for {entry.resumeHeldBy.activityKey === entry.key ? "this phase" : `phase ${entry.resumeHeldBy.activityKey}`} holds its automatic resume.</p>
-            {:else if entry.resumeHeldBy?.reason === "pause"}<p class="line act">Action required: the run’s pause holds its automatic resume. Resume the run to let it go on.</p>
-            {:else}<p class="line">{copy.resumes}</p>{/if}
-            {#if entry.resumeHeldBy?.reason !== "restart"}
-              <LimitAccount limit={wait.limit} footnote={copy.footnote} />
-              <div class="actions">
-                <button type="button" class="button solid" disabled={!connected || pressing || wait.checking === true || entry.resumeHeldBy?.reason === "pause" || billingHolds(snapshot, agent.agentId, entry.key)} onclick={() => actOn(entry, () => resumeNow(config))}><Icon name="play" size={15} />Resume now</button>
-                {#if atLimit}<span class="dim">{atLimit}</span>{/if}
-                <a class="watch" href={link} onclick={(event) => routedClick(event, router, link)}>See phase {entry.phaseId}<Icon name="arrow" strokeWidth={1.9} /></a>
-              </div>
-            {/if}
+          {:else}
+            <div class="body"><PhaseCardStop snapshot={one} {entry} {now} /></div>
           {/if}
-          {#if reasons[entry.key]}<p class="refusal" role="alert">{reasons[entry.key]}</p>{/if}
         </section>
       {/if}
     </div>
@@ -186,7 +143,6 @@
   .circle.stop { border-color: var(--amber-border); color: var(--amber, var(--text)); }
   .line { margin: 0; font-size: 14px; color: var(--muted); }
   .line.lead { color: var(--text); }
-  .line.act { color: var(--text); font-weight: 500; }
   .fact { font-size: 12.5px; color: var(--text); overflow-wrap: anywhere; }
   .checks { display: flex; flex-direction: column; gap: 6px; }
   .check { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 14px; }
@@ -199,12 +155,9 @@
   .stop-part { display: flex; flex-direction: column; gap: 14px; }
   .stop-part + .stop-part { border-top: 1px solid var(--line); padding-top: 14px; }
   .waiver { border-top: 1px solid var(--line); padding-top: 12px; }
-  .story { font-size: 14px; color: var(--muted); max-height: 9em; overflow: hidden; overflow-wrap: anywhere; }
-  .story :global(p) { margin: 0 0 6px; }
-  .note { display: flex; flex-direction: column; gap: 6px; }
-  .note textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 14px; }
-  .optional { color: var(--dim); }
-  .linkbtn { background: none; border: none; padding: 0; font: inherit; font-size: 14px; color: var(--muted); text-decoration: underline; cursor: pointer; }
-  .command { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  .command pre { margin: 0; font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
+  .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
+  /* The embedded screen sits in the card: its own cards lose their frame and its headings come down to the card's size. */
+  .body :global(.card) { padding: 0; border: 0; background: none; box-shadow: none; }
+  .body :global(h2) { font-size: 19px; }
+  .body :global(h1) { font-size: 22px; }
 </style>

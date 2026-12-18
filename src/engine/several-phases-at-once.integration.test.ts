@@ -193,6 +193,28 @@ describe("several phases in progress at once", () => {
     expect(engine.record.completedAt).toBeDefined();
   });
 
+  it("estimates the phases that haven't started from the plan as Kiln runs it, a phase the waived order adds included (AC-EST-02)", async () => {
+    const document = (id: string, waits: string) => `# Phase ${id}: Part ${id}\n\n## Acceptance criteria covered\nAC-RET-01\n\n## Phase dependencies\n${waits}\n`;
+    const files = {
+      ...planOf(["None"]),
+      "phase-2-part.md": "# Phase 2: Part 2 — split into 2a and 2b\n\n## Split into\n\n| Phase | Document | Covers |\n|---|---|---|\n| [2a](phase-2a-part.md) | Part 2a | AC-RET-02 |\n| [2b](phase-2b-part.md) | Part 2b | AC-RET-03 |\n\n## Phase dependencies\n1\n",
+      "phase-2a-part.md": document("2a", "1"), "phase-2b-part.md": document("2b", "1"), "phase-3-part.md": document("3", "1"),
+    };
+    const { h, gate, script } = await parallelRun([], { files });
+    const { engine } = h;
+    const first = parallelSession("src/1.txt");
+    // Phase 1's work takes Phase 2b's document away, a plan problem Mark complete waives, and adds Phase 4 after Phase 3.
+    first.actions.splice(1, 0, { bash: "cd docs/prds/customer-returns && rm phase-2b-part.md && printf '%s\\n' '# Phase 4: Part 4' '' '## Acceptance criteria covered' AC-RET-01 '' '## Phase dependencies' 3 > phase-4-part.md" });
+    script({ 1: [first], ...Object.fromEntries(["2a", "3"].map(id => [id, [parallelSession(`src/${id}.txt`, { waits: gate.path(id) })]])) });
+    await engine.start({ refinementConfirmed: true });
+    await engine.settled();
+    await markComplete(engine);
+    await gate.reached("2a", "3");
+    // The saved plan has no Phase 4; Kiln, running the waived order, starts it after Phase 3, and the estimate says so.
+    expect(engine.record.plan!.some(phase => phase.id === "4")).toBe(false);
+    expect(buildSnapshot(engine).estimates?.[2].groups).toEqual([["4"]]);
+  });
+
   it("leaves one phase's stop to that phase: the other runs on, keeps its token, and a request must say which it is for", async () => {
     const { h, gate, script, doing } = await parallelRun(["None", "None"]);
     script({
@@ -378,6 +400,14 @@ describe("several phases in progress at once", () => {
     const engine = h.reopenFromDisk();
     await engine.decide({ resume: true });
     expect(doing(engine)).toEqual(["1", "2"]);
+    // Not yet taken up, each card shows its steps as they stood, the last of them Merge back (AC-PAGE-01, AC-MERGE-01).
+    const cards = buildSnapshot(engine).inProgress!;
+    expect(cards.map(one => one.state)).toEqual(["interrupted", "interrupted"]);
+    for (const card of cards) expect(card.steps?.map(step => step.name).at(-1)).toBe("Merge back");
+    // A phase the schedule has put in a workspace of its own reads Merge back before the workspace is made (AC-MERGE-01).
+    engine.record.phases["9"] = { sessionIds: [], repositories: {}, finishedByPerson: false, worksIn: "own_workspace" };
+    expect([engine.placeOf("9").own, engine.mergesBack("9"), engine.mergesBack("8")]).toEqual([false, true, false]);
+    delete engine.record.phases["9"];
     await engine.continue();
     expect(engine.record.completedAt).toBeDefined();
     // Each phase's own conversation was taken up again, never a second one.

@@ -230,6 +230,17 @@ describe("the Accounts card on Model defaults (AC-VIEW-05)", () => {
     expect(codex!.limits.map(limit => limit.past)).toEqual([undefined, true]);
     expect(cursor).not.toHaveProperty("threshold");
   });
+
+  it("leaves out a run's parallel rule and the figures its phases met, so each agent's own threshold stands (Kiln Parallel Phases AC-THRESH-01)", () => {
+    const entries = accountsSample("near_limit").entries.map((one, index) => index === 0 ? { ...one, threshold: 90, rule: { own: 95, maximum: 2 as const, phases: 2 }, phasesHandedOver: [{ started: true, activity: "phase 4", to: { agentId: "codex" as const, agent: "Codex" }, limit: "Weekly", met: 90 }] } : one);
+    const [claude] = defaultsEntries(entries, { claude_code: 95 });
+    expect(claude).not.toHaveProperty("rule");
+    expect(claude).not.toHaveProperty("phasesHandedOver");
+    expect(claude!.threshold).toBe(95);
+    const body = words(render(AccountEntry, { props: { entry: claude!, now: RUNNING_NOW, connected: true, closeToLimit: "", launched: true } }).body);
+    expect(body).toContain("Falls back at 95%");
+    expect(body).not.toMatch(/while two phases|it met/);
+  });
 });
 
 describe("the picker's headline and the threshold line (AC-DEFAULTS-04, AC-THRESH-05)", () => {

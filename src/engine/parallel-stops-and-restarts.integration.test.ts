@@ -83,6 +83,9 @@ describe("a phase waiting for usage", () => {
     expect(engine.record.phases["4"]).toBeUndefined();
 
     expect(await submit(engine, "request-pause")).toMatchObject({ state: "completed" });
+    // Until it takes effect, the phase that can start waits for the pause after the phases in progress (AC-PAGE-04).
+    const row4 = () => buildSnapshot(engine).phases.find(row => row.id === "4")?.waits;
+    expect(row4()).toEqual({ reason: "run_held", hold: "pause_after" });
     // The reset passes while an instruction is being applied: the pass after it settles takes the wait up.
     const applying = submit(engine, "settings", undefined, { keep_awake: false });
     expect(engine.commands.busy).toBe(true);
@@ -95,6 +98,8 @@ describe("a phase waiting for usage", () => {
     await engine.settled();
     expect(engine.record.pause.activeSince).toBeDefined();
     expect(h.claudeCalls()).toHaveLength(5);
+    // Taken effect, it is the pause in force that holds it.
+    expect(row4()).toEqual({ reason: "run_held", hold: "pause" });
     expect(await engine.start()).toMatchObject({ ok: true });
     await gate.reached("4"); gate.open("4");
     await engine.settled();

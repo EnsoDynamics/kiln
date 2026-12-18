@@ -101,7 +101,7 @@ it("saves and redraws the plan estimate before Start and edits the remaining pla
         expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
         await waitFor(() => engine.current?.processRunning === true && harness.claudeCalls().length === 1);
         expect(readPrdRecord(harness.stateDirectory)?.plan?.find(phase => phase.id === "7")?.waits).toEqual(["3", "4"]);
-        await page.waitFor(`document.querySelector('[aria-label="Change how phases run"]') && ${text}.includes("In parallel, up to 3")`);
+        await page.waitFor(`document.querySelector('[aria-label="Change how phases run"]') && ${text}.includes("In parallel, up to 3 at once")`);
         const summaryRows = await page.evaluate<{ text: string; top: number }[]>(`(() => {
           const change = document.querySelector('[aria-label="Change how phases run"]');
           const row = change.closest(".summary");

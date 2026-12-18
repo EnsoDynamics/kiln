@@ -169,9 +169,9 @@ export function identityLine(entry: Pick<AccountEntry, "identity" | "plan">): st
 export function defaultsEntries(entries: readonly AccountEntry[], thresholds: Partial<Record<AgentId, number>> | undefined): AccountEntry[] {
   const order = (entry: AccountEntry) => AGENT_IDS.indexOf(entry.agentId);
   return entries.map((entry, index) => ({ entry, index })).sort((a, b) => order(a.entry) - order(b.entry) || a.index - b.index).map(({ entry }) => {
-    // The run's lines go: what happens next, a handover, switching accounts, and the run's threshold.
+    // The run's lines go: what happens next, a handover, switching accounts, and the run's threshold, its parallel rule among them (Kiln Parallel Phases AC-THRESH-01).
     const rest: AccountEntry = { ...entry };
-    delete rest.next; delete rest.handedOver; delete rest.switchAccount; delete rest.threshold;
+    delete rest.next; delete rest.handedOver; delete rest.switchAccount; delete rest.threshold; delete rest.rule; delete rest.phasesHandedOver;
     const threshold = thresholds?.[entry.agentId];
     const marked = threshold !== undefined && entry.limits.some(limit => limit.state === "read");
     const limits = entry.limits.map(one => {

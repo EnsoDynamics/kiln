@@ -2750,12 +2750,14 @@ export class Engine {
   /** Estimates share the same plan as the page and both maxima are calculated before the choice changes. */
   parallelEstimates(): Record<2 | 3, ParallelEstimate> {
     const context = this.modelContext;
-    const plan = context.plan;
+    // Once Start saved the plan, the plan as the scheduler runs it: a waived problem's order, and the phases carried closed counted done (AC-EST-02).
+    const plan = this.record.plan ? this.scheduledPlan : context.plan;
     const leaves = recordedLeaves(plan);
     const started = Object.keys(this.record.phases).filter(key => this.phaseStarted(key) || this.record.phases[key]?.doneAt);
     if (this.current) started.push(this.current.phaseKey);
     const excluded = startedLeafIds(leaves, started);
     for (const phase of leaves) if (phaseFinished(this.record, phase, phase.id)) excluded.add(phase.id);
+    if (this.record.plan) for (const id of this.carriedClosed()) excluded.add(id);
     const thresholds = this.fallbackThresholds;
     const values = thresholds === undefined ? undefined : new Set<number>();
     if (thresholds && values) {
@@ -3548,7 +3550,8 @@ export class Engine {
    * else the earliest activity in plan order that hasn't started.
    */
   private nextBesidePlaces(rows: { key: string }[], placed: ReadonlySet<string>): string | undefined {
-    const schedule = this.scheduleNow(this.scheduledPlan);
+    // As the schedule would start it, a phase held back for an account at its limit passed over.
+    const schedule = this.scheduleNow(this.scheduledPlan, undefined, undefined, true);
     const free = schedule.starts[0] ?? [...schedule.waits].find(([, wait]) => wait.reason === "no_place")?.[0];
     return free !== undefined ? this.factsKeyOf(free) : rows.find(row => !placed.has(row.key))?.key;
   }
@@ -4407,6 +4410,15 @@ export class Engine {
     const prd = repositories.find(entry => entry.kind === "prd");
     if (!parallel || !prd) return { own: false, branch: this.record.settings.featureBranch, folder: this.sessionFolder, prdWorktree: this.worktreePath, repositories: this.setUpRepositories, given: this.sessionRepositories };
     return { own: true, branch: parallel.branch, folder: repositories.length > 1 ? parallel.workspaceFolder : prd.worktreePath, prdWorktree: prd.worktreePath, repositories, given: repositories };
+  }
+
+  /**
+   * Whether a phase's last step is Merge back (Kiln Parallel Phases AC-MERGE-01): it works in a
+   * workspace of its own, by its facts, so it reads so before the workspace is made too.
+   */
+  mergesBack(key: string): boolean {
+    const facts = this.record.phases[key];
+    return this.placeOf(key).own || facts?.worksIn === "own_workspace" || facts?.parallel?.startedAt !== undefined;
   }
 
   /** Whether an unfinished phase working in a workspace of its own builds this leaf: itself, or the part of it a split left it with. */
@@ -8793,7 +8805,7 @@ export class Engine {
    * The schedule over a plan as it stands now. `beside` leaves one phase's own place out, to ask
    * whether the schedule would still start it.
    */
-  private scheduleNow(plan: RecordedPlanPhase[], beside?: string, held?: RunHold): Schedule {
+  private scheduleNow(plan: RecordedPlanPhase[], beside?: string, held?: RunHold, placeFree = false): Schedule {
     const leaves = recordedLeaves(plan);
     const holding = new Set<string>(); const alone = new Set<string>(); const done = new Set<string>();
     const own = this.aloneInProgress();
@@ -8809,7 +8821,8 @@ export class Engine {
     const choice = phasesRunOf(this.record.settings.phasesRun);
     const atLimit = new Set(this.usageLimits(beside).map(limit => limit.agentId));
     return schedulePhases(leaves, {
-      maximum: choice.choice === "in_parallel" ? choice.atMost : 1, done, holding, alone, held,
+      // `placeFree`: as if a place were free now, beside every phase holding one.
+      maximum: choice.choice !== "in_parallel" ? 1 : placeFree ? Math.max(choice.atMost, holding.size + 1) : choice.atMost, done, holding, alone, held,
       atLimit, ...(atLimit.size || this.chosenMaximum !== undefined && this.fallbackThresholds !== undefined ? { forecast: (id: string, decided: readonly { agentId: AgentId }[]) => this.forecastAgent(id, decided.map(one => one.agentId)) } : {}),
     });
   }

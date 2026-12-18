@@ -29,7 +29,10 @@
   import { viewContext } from "../lib/view-context.js";
   import { activityAgent, billingHolds, shortAgentName } from "../lib/agents.js";
 
-  let { snapshot, now }: { snapshot: Snapshot; now: number } = $props();
+  import type { PhaseInProgressView } from "../../../src/engine/snapshot.js";
+  // `embedded`: the screen's facts and actions alone, on a phase's card on the run's page while phases run in parallel (Kiln Parallel Phases AC-PAGE-01): no header, settings or page-wide cards.
+  // `heldBy`: what holds its automatic resume there, which makes the card say action is required (AC-LIMIT-02); under the restart review it has no Resume now of its own.
+  let { snapshot, now, embedded = false, heldBy }: { snapshot: Snapshot; now: number; embedded?: boolean; heldBy?: PhaseInProgressView["resumeHeldBy"] } = $props();
   const { config, router, connection } = viewContext();
   const waiting = $derived(snapshot.waiting!);
   const settings = $derived(snapshot.settings);
@@ -44,6 +47,8 @@
   const outputLink = $derived(phasePath(config.base, waiting.phaseId));
   // A pull request or merge session's resume reads GitHub first (Kiln After Delivery, "At the stop").
   const reads = $derived(waiting.phaseId === PR_ID || activityKeyKind(waiting.phaseId) === "merge" ? "GitHub" : "Git");
+  // On its card, a phase the restart review lists has no Resume now of its own: Resume Kiln acts on it (Kiln Parallel Phases, "Restart").
+  const inReview = $derived(embedded && !!snapshot.restartReview?.phases?.some(one => one.activityKey === waiting.phaseId));
   let pressing = $state(false);
   let reason = $state<string | undefined>(undefined);
   let settingReason = $state<string | undefined>(undefined);
@@ -55,27 +60,38 @@
     reason = answer.ok ? undefined : answer.reason;
   }
 
+  /** Why its automatic resume is held: action is required (AC-LIMIT-02). Resume now under the run's pause is the hand-back that ends it (STOP-002). */
+  function heldLine(held: NonNullable<PhaseInProgressView["resumeHeldBy"]>): string {
+    if (held.reason === "restart") return "Action required: the restart review holds its automatic resume. Resume Kiln above starts its wait again with a fresh reading.";
+    if (held.reason === "billing") return `Action required: a billing decision for ${held.activityKey === waiting.phaseId ? "this phase" : `phase ${held.activityKey}`} holds its automatic resume.`;
+    return "Action required: the run’s pause holds its automatic resume. Resume now ends the run’s pause and resumes this phase.";
+  }
+
   async function save(change: Partial<Pick<Settings, "keepAwake" | "resumeAfterUsageLimit">>) {
     const answer = await changeSettings(config, change);
     settingReason = answer.ok ? undefined : answer.reason;
   }
 </script>
 
-<main class="page-main roomy">
-  <StateHeader {snapshot} connected {now} />
+<svelte:element this={embedded ? "div" : "main"} class={embedded ? "embedded" : "page-main roomy"}>
+  {#if !embedded}<StateHeader {snapshot} connected {now} />{/if}
   <div class="columns-main">
     <div class="column-wide">
       <section class="card ended">
         <div class="headline">
+          {#if heldBy}
+            <p class="line act" data-resume-held={heldBy.reason}>{heldLine(heldBy)}</p>
+          {:else}
           <h2>{resume.headline}</h2>
           <p class="line">{resume.detail}</p>
           {#if resume.progress !== undefined}
             <progress max="100" value={resume.progress} aria-label="Elapsed wait until automatic usage check">{Math.floor(resume.progress)}%</progress>
           {/if}
+          {/if}
         </div>
         <div class="headline">
           <h3>{copy.headline}</h3>
-          <p class="line">{copy.reported} {#if copy.reset}<strong>{copy.reset}</strong>{/if} {copy.resumes}</p>
+          <p class="line">{copy.reported} {#if copy.reset}<strong>{copy.reset}</strong>{/if} {#if !heldBy}{copy.resumes}{/if}</p>
         </div>
         {#if waiting.cleanupWarning}<p class="line">{waiting.cleanupWarning}</p>{/if}
         {#if ending}
@@ -94,6 +110,7 @@
         {/if}
       </section>
 
+      {#if heldBy?.reason !== "restart" && !inReview}
       <section class="card sooner">
         <span class="eyebrow">Go sooner on another account</span>
         <ol>
@@ -109,7 +126,7 @@
             <span class="number">2</span>
             <div class="step">
               <span class="step-title">Then press Resume now</span>
-              <p>It resumes on whichever account is signed in, without waiting for Kiln’s next reading. Kiln checks {reads} first, then {waiting.newSession ? `starts a new ${next.agent} session, since this activity never got a response` : "picks up the same session"}. If you don’t, Kiln resumes by itself {next.agentId === "codex" ? "when fresh provider permission allows an attempt" : next.agentId === "cursor" && waiting.limit.resetsAt !== undefined ? "when the limit resets" : "at the first reading that shows usage left"}.</p>
+              <p>It resumes on whichever account is signed in, without waiting for Kiln’s next reading. Kiln checks {reads} first, then {waiting.newSession ? `starts a new ${next.agent} session, since this activity never got a response` : "picks up the same session"}. {#if !heldBy}If you don’t, Kiln resumes by itself {next.agentId === "codex" ? "when fresh provider permission allows an attempt" : next.agentId === "cursor" && waiting.limit.resetsAt !== undefined ? "when the limit resets" : "at the first reading that shows usage left"}.{/if}</p>
               <LimitAccount limit={waiting.limit} footnote={copy.footnote} />
               <div class="actions">
                 <!-- The amber line never holds Resume now (AC-LIMIT-03); a resume or check under way does. -->
@@ -122,8 +139,10 @@
           </li>
         </ol>
       </section>
+      {/if}
     </div>
 
+    {#if !embedded}
     <div class="column-side">
       <aside class="card settings">
         <span class="eyebrow">Settings for this PRD</span>
@@ -142,13 +161,16 @@
         {#if settingReason}<span class="reason">{settingReason}</span>{/if}
       </aside>
     </div>
+    {/if}
   </div>
+  {#if !embedded}
   <ModelChanges {snapshot} phaseId={snapshot.waiting?.phaseId} connected={connection?.connected ?? false} />
   <DevelopmentDelivery {snapshot} {config} connected={connection?.connected ?? false} />
   <AccountsCard {snapshot} connected={connection?.connected ?? false} {now} />
   <!-- Feedback is taken here too (Kiln Requirements Stages AC-TALK-02). -->
   {#if snapshot.requirements && !snapshot.requirements.beforePrd}<RequirementsFeedback {snapshot} connected={true} />{/if}
-</main>
+  {/if}
+</svelte:element>
 
 <style>
   .ended { gap: 18px; }
@@ -161,6 +183,8 @@
   progress::-moz-progress-bar { background: var(--text); border-radius: 999px; }
   .line { margin: 0; font-size: 15.5px; color: var(--muted); line-height: 1.6; text-wrap: pretty; }
   .line strong { color: var(--text); font-weight: 600; }
+  .line.act { color: var(--text); font-weight: 500; }
+  .embedded { display: flex; flex-direction: column; gap: 20px; }
   .facts { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12.5px; color: var(--dim); }
   .message-block { display: flex; flex-direction: column; gap: 10px; }
   /* The mockup's 72ch, as Inter's "0" measures it (see NeedsYou's message). */
