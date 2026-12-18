@@ -1246,8 +1246,10 @@ it("resumes a plan-only read after a billing wait and removes progress on succes
       await view.waitFor(`document.querySelector('[data-reading-words]')?.textContent === 'Reading the requirements plan' && !!document.querySelector('[data-indeterminate]')`, 20_000);
       writeFileSync(join(repo.path, "source-material"), "file in place of the source folder\n");
       writeFileSync(release, "");
-      await view.waitFor(`document.querySelector('[data-plan-fallback]')?.textContent.startsWith('Read on') && !document.querySelector('[data-reading]')`);
+      await view.waitFor(`!document.querySelector('[data-plan]') && !document.querySelector('[data-reading]')`);
       expect((await page.list()).plan).toMatchObject({ status: "read", agent: "Claude Code" });
+      // Read on its first choice, the plan has nothing to explain on the home screen.
+      expect(await view.evaluate(`!document.querySelector('[data-plan-fallback]')`)).toBe(true);
     } finally {
       writeFileSync(release, "");
       await view.close();

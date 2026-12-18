@@ -292,6 +292,10 @@ it("says what a plan read ran on, what it waits for or why it failed, keeps the 
   const kept = plan({ status: "failed", kept: true, failure: "Codex refused the request.", ranOn });
   expect(kept).toContain("Kiln has the requirements plan's stages, but couldn't read what shows each one is done: Codex refused the request. Each PRD's stages still run. Read again");
   expect(kept).toContain("The read ran on Codex · GPT-6.1-Sol · high.");
+  // A read on the first choice that didn't fail has nothing to explain, so the home says nothing of it.
+  const plain = markup(list({ plan: { status: "read", agent: "Claude Code", ranOn: { agentId: "claude_code", agent: "Claude Code", model: "fable", modelName: "Fable 5.2", effort: "high" } } as HomeList["plan"] }));
+  expect(plain).not.toContain("data-plan-fallback");
+  expect(text(plain)).not.toContain("Read on");
   const standIn = plan({ status: "read", agent: "Codex", ranOn, claudeCodeMissing: true, substituteSlot: 2, savedPrimary: { agentId: "claude_code", family: "fable", effort: "high" } });
   expect(standIn).toContain("Read on Codex · GPT-6.1-Sol · high.");
   expect(standIn).toContain("Claude Code wasn't installed at launch.");

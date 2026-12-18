@@ -514,6 +514,32 @@ it.runIf(unix)("names a run that starts working while a press still waits for an
   s.release();
 }, 180_000);
 
+it.runIf(unix)("keeps a slow run's line where its last answer placed it, while Ctrl+C and the exit list still count it as unreadable", async () => {
+  const s = await setUp(() => []);
+  const home = await startHome(s);
+  const gift = await home.open("Gift wrap");
+  // The relay stands at one address throughout, as a run's Kiln does: at first it passes each answer straight on.
+  let late = 0;
+  let passedOn = 0;
+  await relayStatus(s, "docs/changes/gift-wrap", "", text => new Promise(resolve => setTimeout(() => { passedOn++; resolve(text); }, late)));
+  const line = async () => allLines(await home.list()).find(one => one.title === "Gift wrap");
+  // Placed by an answer its Kiln gave at the relay's address, not by its record alone.
+  await waitFor(() => passedOn >= 2, 30_000);
+  await waitFor(async () => { const kind = (await line())?.state?.kind; return !!kind && kind !== "unreadable" && kind !== "not_running"; }, 30_000);
+  const placed = (await line())!;
+  // From now on it answers after the two seconds a run has to answer in.
+  late = 4_000;
+  // What Ctrl+C and the exit list go by sees it as unreadable within a few probes...
+  await waitFor(async () => (await home.list()).exit.stops.some(one => one.title === "Gift wrap" && one.unreadable), 20_000);
+  // ...while its line stays where it was, with no "Kiln can't read its state", through the rescans the late answers bring (well
+  // inside the 30 seconds its last answer is kept).
+  for (const until = Date.now() + 15_000; Date.now() < until; await new Promise(resolve => setTimeout(resolve, 500))) {
+    const now = (await line())!;
+    expect([now.group, now.state?.kind]).toEqual([placed.group, placed.state?.kind]);
+  }
+  expect(alive(gift.pid)).toBe(true);
+}, 120_000);
+
 // Catches a title and a status that keep the count of the last scan that landed (AC-WHERE-02, AC-WHERE-03).
 it.runIf(unix && process.getuid?.() !== 0)("keeps the title and both status formats current as runs start and end while every scan of their repository fails (AC-WHERE-02, AC-WHERE-03)", async () => {
   const s = await setUp(release => [{ actions: [{ waitForFile: release }, ...landingSession("src/intake.txt").actions] }, { actions: [{ waitForFile: release }, ...landingSession("src/export.txt").actions] }]);

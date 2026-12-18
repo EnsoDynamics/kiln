@@ -169,7 +169,7 @@
   // Recently changed reads the repository's lines before search, and isn't shown while text is typed (AC-RECENT-01).
   const recent = $derived(list && !searching ? recentlyChanged(list, filter?.checkout) : []);
   const progress = $derived(list ? readingProgress(list, reading) : undefined);
-  const planRoute = $derived(list ? planReadRouteText(list.plan.reading ?? list.plan, planIsReading(list.plan) ? "reading" : list.plan.status) : undefined);
+  const planRoute = $derived(list ? planReadRouteText(list.plan.reading ?? list.plan, planIsReading(list.plan) ? "reading" : list.plan.status, true) : undefined);
   // Nothing found only once every repository has been read: until then the lines already read show, and the progress line says how far the reading has got (AC-NEXT-08, AC-READING-01).
   const empty = $derived(!!list && !allLines(list).length && !progress && !searching);
   const prompt = $derived(list ? bringInPrompt(list) : "");
@@ -433,7 +433,7 @@
     <!-- The requirements plan the home screen reads when it opens (AC-PLAN-03): the progress line says it is being read (Kiln Home Find Your Work AC-READING-03). -->
     {#if list.plan.status === "failed"}<p class="status" data-plan="failed">{#if list.plan.kept}Kiln has the requirements plan's stages, but couldn't read what shows each one is done{:else}Kiln couldn't read the requirements plan{/if}{#if list.plan.failure}: {list.plan.failure.replace(/\.$/, "")}{/if}. Each PRD's stages still run. {@render planAgain()}</p>
     {:else if list.plan.waitsForBilling}<p class="status" data-plan="waits">Kiln reads {list.plan.kept ? "what shows each requirements stage is done" : "the requirements plan"} once billing is approved for a PRD{#if list.plan.failure}: {list.plan.failure.replace(/\.$/, "")}{/if}. {@render planAgain()}</p>{/if}
-    <!-- The choice the read ran on, and why it was that one (AC-MODEL-06, AC-ROUTE-04). -->
+    <!-- The choice the read ran on and why, when it wasn't simply the first choice or the read failed (AC-MODEL-06, AC-ROUTE-04). -->
     {#if planRoute}<p class="status" data-plan-fallback>{planRoute}</p>{/if}
     {#if empty}
       <!-- Each repository is named even when nothing was found in any of them (AC-HOME-09). -->
