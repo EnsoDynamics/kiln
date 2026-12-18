@@ -1441,7 +1441,8 @@ exec "${realGit}" "$@"
   await home(folder, async page => {
     const events = page.events();
     // The page is served, and the fast repository's lines are listed with their controls, while the slow one is still being read.
-    await waitFor(async () => !!line(await page.list(), "Labels"), 20_000);
+    // Labels can be listed a moment before its own next step settles; wait for that, not just for the line.
+    await waitFor(async () => line(await page.list(), "Labels")?.nextStep?.state === "known", 20_000);
     const first = await page.list();
     expect(first.scope.scanning).toEqual(["acme-slow"]);
     expect(first.scope.nothingFound).toEqual([]);

@@ -194,7 +194,11 @@ it("lists a home from before this change with what it can tell, and one that han
   expect(before.json.errors.find(one => one.message.includes(hung.address))!.message).toContain(`(process ${hung.pid})`);
   // The text names each home that didn't answer by its address, process and why.
   expect(before.text).toContain(`  ${hung.address}   process ${hung.pid}   it gave no answer in time.`);
-  expect(before.text).toMatch(/^Home screens: 4\n {2}unknown {3}started .+\n {4}working {3}Price updates {3}Refining the design\n/);
+  // With no path known for any of them, the homes are ordered by address, so the older one's place depends on its port.
+  expect(rows.map(one => one.address)).toEqual(rows.map(one => one.address).sort((a, b) => a.localeCompare(b)));
+  expect(before.text).toMatch(/^Home screens: 4\n/);
+  expect(before.text).toContain(`\n  unknown   started `);
+  expect(before.text).toMatch(new RegExp(` {3}${older.address.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\n {4}working {3}Price updates {3}Refining the design\n`));
   // A home not asked before the inventory's deadline is unprobed, as a run is; the one whose token is gone is never asked.
   const late = await homeScreens(s.env(), Date.now() - 1);
   for (const address of [older.address, hung.address, leaving.address]) expect(late.rows.find(one => one.address === address)).toMatchObject({ name: null, interrupts: null, unknown_reason: "the inventory ran out of time before asking it." });
