@@ -28,18 +28,30 @@
 //   { "openPullRequest": { "number": 7 } }     adds a pull request to the gh stand-in's state
 //   { "subagent": "<prompt>" }                 an invoke_subagent carrying that prompt
 //   { "ask": { "question": "…", "options": ["a", "b"] } }   an ask_question left pending; the turn ends
-//   { "permission": { "name": "run_command", "rawInput": { "CommandLine": "…" }, "locations": [] } }
-//                                              a permission request; refused, the action fails and the turn ends
+//   { "permission": { "name": "run_command", "rawInput": { "CommandLine": "…" }, "locations": [], "waitForFile": "<path>" } }
+//                                              a permission request; refused, the action fails and the turn ends. With
+//                                              "waitForFile", the announced action asks only once that file exists.
 //   { "blocked": { "name": "edit_file", "path": "<path>" } }   an action a hook denied: failed, with no request
 //   { "update": { … } }                        any session/update, as given
 //   { "request": { "method": "…", "params": {} } }   any other request from the program
 //   { "daemon": "<command>" }                  starts a detached process that outlives the turn and the program
+//   { "command": "<command>", "background": true, "asDaemon": true }
+//                                              a run_command run as the program runs one, a direct child that leads its own
+//                                              session on a terminal (macOS, with python3). The turn waits for it, unless
+//                                              "background" (it stays in progress and completes when it exits) or "asDaemon"
+//                                              (announced with IsDaemon, it outlives the turn and the program).
+//   { "subagentCommand": "<command>" }         a command a subagent runs: the same kind of process, never announced
+//   { "action": { "name": "manage_task", "rawInput": { "Action": "status" }, "open": true } }
+//                                              any other action, completed at once unless "open"
 //   { "error": { "code": -32603, "message": "…" } }   the prompt fails with this error
 //   { "raw": "not json" }                      a line on stdout as given
 //   { "stopReason": "max_tokens" }             the turn ends with this reason
 //   { "waitForFile": "<path>" } { "sleepFor": 300 } { "touch": "<path>" } { "stderr": "text" } { "exit": 1 }
 //   { "auditReport": { "gap": true } }         an audit's scripted work and report, as audit-report-fixture.mjs plays it
 //   { "replay": "skill-read.jsonl" }           every message of a recorded turn, from test/fixtures/antigravity-acp/
+//
+// A `session/prompt` that arrives while a turn plays ends that turn `end_turn` once its running command has finished, and the
+// prompt's own turn is the conversation's next. `session/cancel` fails every command still running and ends the turn `cancelled`.
 
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -135,9 +147,36 @@ function runCommand(commandLine, extra = {}) {
   return code;
 }
 
+/** The commands started with `command` or `subagentCommand` and still running. */
+const running = new Set();
+const ptyCommand = fileURLToPath(new URL("./pty-command.py", import.meta.url));
+function startCommand(commandLine, { announce = true, asDaemon: daemon = false } = {}) {
+  const call = announce ? tool("run_command", { CommandLine: commandLine, ...(daemon ? { IsDaemon: true } : {}), WaitMsBeforeAsync: 5000, toolSummary: "Run a command" }, { kind: "execute", title: commandLine }) : undefined;
+  const child = spawn("python3", [ptyCommand, commandLine], { cwd: process.cwd(), env: process.env, stdio: daemon ? "ignore" : ["ignore", "pipe", "pipe"] });
+  const entry = { child, call, cancelled: false };
+  let output = "";
+  for (const stream of [child.stdout, child.stderr]) stream?.setEncoding("utf8").on("data", text => { output += text; });
+  running.add(entry);
+  if (daemon) { appendFileSync(join(folder, "daemons.jsonl"), `${JSON.stringify({ pid: child.pid })}\n`); child.unref(); }
+  entry.ended = new Promise(resolve => child.on("close", code => {
+    running.delete(entry);
+    if (call && entry.cancelled) finish(call, "failed", "the command was cancelled");
+    else if (call) finish(call, "completed", { output: output ? `Command exited with code ${code ?? 1}.\n\nCommand output:\n${output.replace(/\n/g, "\r\n")}` : `Command exited with code ${code ?? 1}.\n\nNo output.`, exit_code: code ?? 1 });
+    resolve();
+  }));
+  return entry;
+}
+/** Cancelling ends everything the session has running: each command fails, and the turn ends `cancelled`. */
+function cancelCommands() {
+  for (const entry of running) { entry.cancelled = true; try { process.kill(-entry.child.pid, "SIGKILL"); } catch { /* It has already exited. */ } }
+}
+
 async function play({ turn: actions, phaseDoc }, prompt) {
   const branch = () => execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: process.cwd(), encoding: "utf8" }).trim();
   for (const action of actions) {
+    if (cancelled) return "cancelled";
+    // A later prompt ends this turn, as a finished turn ends.
+    if (queuedPrompts > 0) return "end_turn";
     if (action.text !== undefined) {
       const messageId = `step-${callCount + 1}-${Math.random().toString(36).slice(2, 6)}`, half = Math.ceil(action.text.length / 2);
       for (const text of [action.text.slice(0, half), action.text.slice(half)]) if (text) update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text }, messageId });
@@ -177,6 +216,8 @@ async function play({ turn: actions, phaseDoc }, prompt) {
       const one = action.permission;
       const call = { toolCallId: callId(), name: one.name, kind: one.name === "run_command" ? "execute" : "edit", title: one.rawInput?.CommandLine ?? `File ${one.locations?.[0]?.path ?? ""}`, ...(one.locations ? { locations: one.locations } : {}), rawInput: one.rawInput ?? {} };
       update({ sessionUpdate: "tool_call", ...call, status: "in_progress" });
+      // The action is under way until the file exists: a later prompt doesn't end the turn before it asks.
+      if (one.waitForFile) while (!existsSync(one.waitForFile)) { if (!existsSync(folder)) process.exit(0); await sleep(25); }
       const reply = await request("session/request_permission", { sessionId: state.sessionId, toolCall: { ...call, status: "pending" }, options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }, { optionId: "deny", name: "Deny", kind: "reject_once" }] });
       appendFileSync(join(folder, "permissions.jsonl"), `${JSON.stringify({ toolCall: call, reply })}\n`);
       if (reply?.result?.outcome?.optionId !== "allow") {
@@ -196,10 +237,17 @@ async function play({ turn: actions, phaseDoc }, prompt) {
       child.unref();
       const call = tool("run_command", { CommandLine: action.daemon, IsDaemon: true, WaitMsBeforeAsync: 500, toolSummary: "Start a server" }, { kind: "execute", title: action.daemon });
       update({ sessionUpdate: "tool_call_update", ...call, status: "in_progress" });
+    } else if (action.command !== undefined) {
+      const entry = startCommand(action.command, action);
+      if (!action.background && !action.asDaemon) await entry.ended;
+    } else if (action.subagentCommand !== undefined) startCommand(action.subagentCommand, { announce: false });
+    else if (action.action) {
+      const call = tool(action.action.name, action.action.rawInput ?? {}, { kind: action.action.kind ?? "other", title: `Run ${action.action.name}` });
+      if (!action.action.open) finish(call, "completed", action.action.output ?? "");
     } else if (action.error) return { error: action.error };
     else if (action.raw !== undefined) say(action.raw);
     else if (action.stopReason) return action.stopReason;
-    else if (action.waitForFile) { while (!existsSync(action.waitForFile)) { if (!existsSync(folder)) process.exit(0); if (cancelled) return "cancelled"; await sleep(25); } }
+    else if (action.waitForFile) { while (!existsSync(action.waitForFile)) { if (!existsSync(folder)) process.exit(0); if (cancelled) return "cancelled"; if (queuedPrompts > 0) return "end_turn"; await sleep(25); } }
     else if (action.sleepFor) await sleep(action.sleepFor);
     else if (action.touch) writeFileSync(action.touch, "");
     else if (action.stderr) process.stderr.write(`${action.stderr}\n`);
@@ -230,15 +278,18 @@ async function play({ turn: actions, phaseDoc }, prompt) {
       }
     }
   }
-  return "end_turn";
+  return cancelled ? "cancelled" : "end_turn";
 }
 
 let work = Promise.resolve();
 let cancelled = false;
+/** Prompts received whose turn hasn't started: one of them ends the turn that is playing. */
+let queuedPrompts = 0;
 createInterface({ input: process.stdin }).on("line", line => {
   const message = JSON.parse(line);
   if (message.method === undefined) { waiting.get(String(message.id))?.(message); waiting.delete(String(message.id)); return; }
-  if (message.method === "session/cancel") { cancelled = true; return; }
+  if (message.method === "session/cancel") { cancelled = true; cancelCommands(); return; }
+  if (message.method === "session/prompt") queuedPrompts++;
   work = work.then(async () => {
     const { id, method, params } = message;
     if (method === "initialize") send({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true, sessionCapabilities: { resume: {}, close: {} } }, agentInfo: { name: "Antigravity ACP Server", version: facts.version ?? "1.5.32" }, authMethods: [] } });
@@ -256,6 +307,7 @@ createInterface({ input: process.stdin }).on("line", line => {
       send({ id, result: { configOptions: configOptions() } });
       if (params.configId === "mode") update({ sessionUpdate: "current_mode_update", currentModeId: state.config.mode });
     } else if (method === "session/prompt") {
+      queuedPrompts--;
       const text = params.prompt.map(part => part.text ?? "").join("");
       // The conversation is saved once it has a prompt.
       mkdirSync(conversations, { recursive: true });

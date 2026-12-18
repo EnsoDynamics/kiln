@@ -256,7 +256,7 @@ A message is one more prompt on the running session, sent once through the exist
 - The receipt reads **Sent** when the write completes and **Received** at the first model response (§Running a Session) of the message's own turn, so a thought or plan counts. The message's turn starts once the turn it replaced has ended; a response from the replaced turn never counts.
 - If the session ends between the two, the message is **Delivery uncertain** under the existing rules and is never sent again by Kiln.
 
-Limits on size and number are those for Claude Code: up to 32 accepted messages not yet settled, and Message stays available below that. Kiln keeps one message in Antigravity at a time, because a later prompt ends the earlier one's turn and could end it before it shows. A message accepted while an earlier one has not read Received waits in Kiln, in the order accepted, reading **Submitting**; Kiln writes it as the next `session/prompt` once the one before reads Received. Kiln writes nothing of its own, a follow-up included, while a message in Antigravity has not read Received. Only the message in Antigravity can become Delivery uncertain: a waiting message still unwritten when the session ends, Pause now takes effect or an earlier message becomes uncertain reads **Not sent**, its text kept to copy. The activity doesn't end while a message waits. A message whose turn is cancelled before any model response is Delivery uncertain. A question holds no waiting message (§Running a Session, "A question").
+Limits on size and number are those for Claude Code: up to 32 accepted messages not yet settled, and Message stays available below that. Kiln keeps one message in Antigravity at a time, because a later prompt ends the earlier one's turn and could end it before it shows. A message accepted while an earlier one has not read Received waits in Kiln, in the order accepted, reading **Submitting**; Kiln writes it as the next `session/prompt` once the one before reads Received. Kiln writes nothing of its own, a follow-up included, while a message in Antigravity has not read Received. Only the message in Antigravity can become Delivery uncertain: a waiting message still unwritten when the session ends, Pause now takes effect or an earlier message becomes uncertain reads **Not sent**, its text kept to copy. The activity doesn't end while a message waits. While a Pause now is pending, a waiting message stays in Kiln: the driver reads the hold from the gate before each write, writes the message if the pause is withdrawn, and marks it Not sent at the stop. A message whose turn is cancelled before any model response is Delivery uncertain. The driver saves when each message was written and received in `run.antigravity.messages`, and a restarted Kiln settles its receipts from there, so a message is never written twice. A question holds no waiting message (§Running a Session, "A question").
 
 In a requirements stage the message is feedback ([Requirements Stages, §Feedback](../../prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md)) and follows these rules. Feedback reads **sent** when written and **read** at the first model response of its own turn. Feedback accepted while earlier feedback is still **sent** stays in Kiln as **waiting**, records the session it waits for, and is written once the one before reads **read**. Feedback still unwritten when the session ends, Pause now takes effect, or the one before becomes uncertain stays **waiting** for a feedback session (AC-TALK-02), never Not sent. Uncertain feedback returns to **waiting** as today. Kiln's own writes wait behind feedback as behind any message.
 
@@ -288,9 +288,11 @@ Stopped commands are kept in the live gate, where each command's label already i
 
 A backgrounded command whose process exits just before its completed update arrives, or a command that claimed a subagent's process (step 2), can be named wrongly; both windows are under a second and only make the card wrong.
 
+The session driver keeps the attempt's gate, as Cursor CLI's terminal adapter keeps its own: it creates the gate as it writes the first prompt, records each announced action as an operation, and seals the gate when the attempt ends. A gate it can't write ends the attempt as a failed session (`failure.kind: "protocol"`), since Kiln could no longer say what a pause stopped. The process scan is the driver's own `ps` reading four times a second for as long as the attempt runs, since an announcement can claim its process at any time; it is separate from the one that records owned processes.
+
 Cancel pause works until step 3, by the same gate lock that decides it for Claude Code. A command that never finishes keeps the pause pending only while the agent waits on it, and shows as what it waits for, as now.
 
-**What the process check misses.** A daemon a subagent started before the hold looks like a command, so it is waited for and keeps the pause waiting until the session's next action that does more than check, a subagent's next command once none of the session's actions is waited for, or the turn's end, and is then stopped with the attempt's other processes. A subagent's command that ends within about 100 ms can fall between two scans and not trigger the cancel, the same gap any check of running processes has for a quick command.
+**What the process check misses.** A daemon a subagent started before the hold looks like a command, so it is waited for and keeps the pause waiting until the session's next action that does more than check, a subagent's next command once none of the session's actions is waited for, or the turn's end, and is then stopped with the attempt's other processes. A subagent's command that ends within about a quarter of a second can fall between two scans and not trigger the cancel, the same gap any check of running processes has for a quick command.
 
 Pause after this phase is the engine's own and doesn't change.
 
@@ -335,6 +337,8 @@ models.antigravity[]:                { family, name, efforts[], group: "gemini" 
 stop.refusedActions?[]:              { tool, action, at }               the page shows the action; never on a preflight's stop
 live view and pause `agent`:         gains "Antigravity"
 pauseNow.stoppedCommands?[]:         { tool, input? }                   oldest first
+liveControl.messages[].waiting?:     true                               accepted, waiting in Kiln behind an earlier message; delivery reads "submitting"
+POST /api/live/message receipt:      message.waiting as above; the command's outcome is "message_waiting" until the message is written or reads Not sent
 ```
 
 `kiln status` still reads "Paused." for a paused Antigravity session.
@@ -355,11 +359,14 @@ SessionRun:         gains antigravity: { version, confirmed: { model, effort, mo
                                          commands[], processOwner: string,
                                          ownedProcesses?: { pid, startTime }[],
                                          promptedAt?, question?: true, limitRead?: true, turnError?: string,
-                                         failure?: { kind: "not_signed_in" | "refused_setting" | "conversation" | "protocol", message } }
+                                         failure?: { kind: "not_signed_in" | "refused_setting" | "conversation" | "terminal" | "protocol", message },
+                                         messages?: { id, writtenAt, receivedAt? }[] }
                     promptedAt is when the run's first session/prompt was written: a conversation began, and a prompt Kiln sent was delivered
                     question marks a turn that ended on a pending question
-                    failure is why a run failed: before any prompt for the first three kinds; "protocol" at any point,
+                    failure is why a run failed: before any prompt for the first four kinds; "protocol" at any point,
                     when the program stops answering as ACP does or a problem found at launch ends the run
+                    "terminal" is a conversation found open in a terminal, or a check for one that couldn't decide, at a launch with no hold (§Live Controls, "Two controllers")
+                    messages[] is each of the person's messages written to the attempt, and when it read Received (§Live Controls, "Send a message")
                     cleanupFailure?: string names a process Kiln couldn't stop when the attempt ended (§Running a Session, "After Kiln restarts")
                     turnError is a turn's error text; limitRead marks that the reading deciding why the turn ended was taken, once for a run
                     commands[] in the existing command-evidence shape, as Cursor CLI's runs have; `callId` unique within the session (§Running a Session, "Command record IDs")
@@ -377,8 +384,13 @@ Account reading:    AgentAccount gains, for Antigravity: accountKind: "personal"
                     and a missing skill go into the existing readiness blockers
 Billing credential: gains { kind: "api_key" } and { kind: "cloud_project", project, location, email }
 Gate stop.by:       gains "cancel"
-Gate operation:     gains stopped?: true, process?: { pid, startTime }
+Gate operation:     gains stopped?: true, process?: { pid, startTime }, unwaited?: true, cut?: true
                     process is the one its announcement claimed; only a command with one can be named as stopped
+                    unwaited marks a daemon, a timer or an action that only checks: never shown as running, never the last command
+                    cut marks an action the stop ended before it finished: never the last command
+Live run facts:     agentId gains "antigravity"; the gate is kept by the session driver
+Live message:       gains waiting?: true, accepted and not yet written behind an earlier message; it reads Submitting
+                    the snapshot's message summary carries the same field
 ```
 
 **Settings files** go from schema 5 to 6, because an older Kiln can't read a settings file naming an agent it doesn't know. Reading schema 5 writes nothing (§Limits). **PRD records** took the next schema version when the agent was added (34). Everything a session and its runs record since is optional and added to that version, and older records load with no refusals. A conversation belongs to its session and refusals to the run they happened in, so a stop shows those of every run in its session. An older Kiln refuses either newer file with its existing message to update.

@@ -34,8 +34,8 @@ import { captureOwnedProcesses } from "../live/owned-processes.js";
 import { execFileSync } from "node:child_process";
 import { createGate, gateDirectory, readGate, withGate, unsettled, observeGate, type GateState } from "../live/gate.js";
 import { ALREADY_PAUSED, type PauseNowView } from "../live/pause-now.js";
-import { aliveTrackedProcesses, backgroundedWork, lastCommandOf, lastSaidOf, runningOperations } from "./pause-now-state.js";
-import { sameLiveTarget, validLiveTarget, consumedUuids, liveAgentName, messageContractProblem, messageProblem, type LiveTarget, type LiveView, type TakeoverHold } from "../live/target.js";
+import { aliveTrackedProcesses, backgroundedWork, lastCommandOf, lastSaidOf, runningOperations, stoppedCommandsOf } from "./pause-now-state.js";
+import { sameLiveTarget, validLiveTarget, consumedUuids, liveAgentName, messageContractProblem, messageProblem, type LiveAgent, type LiveTarget, type LiveView, type TakeoverHold } from "../live/target.js";
 import { OwnershipError, requireExited, requireHistory, requireNoTerminal } from "../live/ownership.js";
 import { writeDurableMetadata } from "../control/durable-file.js";
 import { runHelper } from "../platform/helper-process.js";
@@ -205,8 +205,8 @@ import { auditCodexConversation } from "../session/codex-evidence.js";
 import { applyCodexHistoryReadings, clearNoticeForOtherVersion, liveContractAtLaunch, liveNotice, liveNoticeReason, noticeText, writeNotice } from "./compatibility-notices.js";
 import { compareToMinimum } from "../agents/tooling-minimums.js";
 import { ANTIGRAVITY_ENV, readSkills, removeLeftoverReadings } from "../agents/antigravity.js";
-import { antigravityConversationExists } from "../agents/antigravity-conversation.js";
-import { runAntigravitySession, SAVED_CONVERSATION_UNOPENED } from "../session/antigravity-session.js";
+import { antigravityConversationExists, antigravityFolder, requireNoAntigravityTerminal } from "../agents/antigravity-conversation.js";
+import { antigravityInputEvidence, closeAntigravityGate, runAntigravitySession, SAVED_CONVERSATION_UNOPENED } from "../session/antigravity-session.js";
 import { groupOf, limitRefusalOf, normalEndCanBeLimit, resetReadingAt, RESET_BUFFER_MS, waitVerdict } from "./antigravity-limits.js";
 type CodexHistoryReading = Parameters<typeof applyCodexHistoryReadings>[1][number];
 import { claudeConfigFolder, findTranscripts, claudeHistoryAvailability, readTranscriptRecords } from "../session/transcripts.js";
@@ -1233,7 +1233,17 @@ export class Engine {
     this.save();
   }
 
+  /** A message that waited behind another and was never written: Not sent, its text kept to copy (Kiln Antigravity CLI, "Send a message"). */
+  private unsendWaitingMessage(r: Receipt): void {
+    const m = r.message!;
+    delete m.waiting;
+    m.delivery = "not_sent"; r.effects.message = "not_sent";
+    r.state = "failed"; r.outcome = "input_unavailable"; r.reason = "The session ended, paused or lost an earlier message before this one could be sent. Nothing was sent.";
+  }
+
   private recoverLiveMessages(): void {
+    // A message that was still waiting behind another when Kiln stopped was never written (Kiln Antigravity CLI, "Send a message").
+    for (const r of this.messageReceipts()) if (r.message!.waiting && r.execution_id === this.record.executionId) { this.unsendWaitingMessage(r); this.commands.checkpoint(r); }
     const messages = this.messageReceipts().filter(r => r.live_target && r.execution_id === this.record.executionId && r.message!.writeStartedAt && !r.message!.resolvedBy);
     const targets = new Map(messages.map(r => [JSON.stringify(r.live_target), r.live_target!]));
     // Replay the attempt ledger through the same identity/order validation as live
@@ -1246,7 +1256,8 @@ export class Engine {
       const index = session?.runs.findIndex((run, i) => (run.control?.attemptId ?? this.legacyAttempt(session!, i)) === target.attemptId);
       if (!session || index === undefined || index < 0) continue;
       // A Cursor attempt's receipts are reconciled from its saved conversation, never resent.
-      const evidence = session.runs[index]!.cursor ? cursorInputEvidence(session, session.runs[index]!, cursorHome(this.environment)).map(e => ({ event: e.event, at: e.at })) : eventsOfRun(this.stateDirectory, session, index);
+      // An Antigravity attempt's receipts are read from what its run recorded of each message.
+      const evidence = session.runs[index]!.cursor ? cursorInputEvidence(session, session.runs[index]!, cursorHome(this.environment)).map(e => ({ event: e.event, at: e.at })) : session.runs[index]!.antigravity ? antigravityInputEvidence(session, session.runs[index]!) : eventsOfRun(this.stateDirectory, session, index);
       for (const saved of evidence) this.observeLiveMessage(target, saved.event, saved.at, consumed);
     }
     for (const r of messages) {
@@ -1394,8 +1405,12 @@ export class Engine {
       if (Object.values(inputs).filter(i => !i.terminal).length >= 32) return;
       receipt.live_target = raw;
       if (session.agentId === "cursor") receipt.message!.agent = "Cursor";
-      receipt.message!.writeStartedAt = this.now().toISOString();
-      receipt.effects.message = "unknown";
+      if (session.agentId === "antigravity") receipt.message!.agent = "Antigravity";
+      // An Antigravity message may wait behind an earlier one, so its write is saved as it goes (`beforeAntigravityWrite`).
+      else {
+        receipt.message!.writeStartedAt = this.now().toISOString();
+        receipt.effects.message = "unknown";
+      }
       this.commands.checkpoint(receipt); // fsync before any bytes can be supplied to stdin.
       inputs[receipt.message!.uuid] = { terminal: false };
       delete gate.turnEndedAt; // Newly admitted input starts a turn (Kiln Pause Now, background row).
@@ -1408,6 +1423,21 @@ export class Engine {
       return { ok: true, outcome: "delivery_uncertain" };
     }
     if (!admitted) return fail("busy", "Input admission closed or reached 32 unsettled messages. Nothing was sent.");
+    if (session.agentId === "antigravity" && !receipt.message!.writeStartedAt && receipt.message!.delivery === "submitting") {
+      // An earlier message hasn't read Received: this one waits in Kiln, reading Submitting, and is settled when the session writes it or no longer can.
+      receipt.message!.waiting = true;
+      this.commands.checkpoint(receipt); this.changed();
+      void writing!.then(outcome => {
+        if (!receipt.message!.waiting) return;
+        if (outcome === "written") {
+          delete receipt.message!.waiting;
+          receipt.message!.writeSettledAt = receipt.message!.writeCompletedAt = this.now().toISOString();
+          if (receipt.message!.delivery === "submitting") { receipt.message!.delivery = "submitted"; receipt.effects.message = "submitted"; }
+        } else this.unsendWaitingMessage(receipt);
+        this.commands.checkpoint(receipt); this.changed();
+      });
+      return { ok: true, outcome: "message_waiting" };
+    }
     const outcome = await writing!;
     receipt.message!.writeSettledAt = this.now().toISOString();
     if (outcome === "not_sent") {
@@ -1415,7 +1445,7 @@ export class Engine {
       delete receipt.message!.writeStartedAt;
       await withGate(run.live.gateDirectory, gate => { const input = gate.inputs?.[receipt.message!.uuid]; if (input) input.terminal = true; });
       this.commands.checkpoint(receipt); this.changed();
-      return fail("input_unavailable", `${this.liveAgent(raw)}’s prompt was not ready for a message. Nothing was sent.`);
+      return fail("input_unavailable", session.agentId === "antigravity" ? "This attempt no longer accepts live input. Your text was not sent." : `${this.liveAgent(raw)}’s prompt was not ready for a message. Nothing was sent.`);
     }
     if (outcome === "uncertain") { this.holdMessage(receipt); this.watchTakeover(); }
     else {
@@ -1442,13 +1472,14 @@ export class Engine {
     const current = this.current;
     const session = current?.session;
     // Final delivery and the preflight have no live controls (build preflight "The Preflight Stop").
-    if (!current?.processRunning || !session || session.agentId !== "claude_code" && session.agentId !== "cursor" || session.kind === "pull_request" || session.kind === "preflight" || session.kind === "merge" || session.kind === "plan_push") return undefined;
+    if (!current?.processRunning || !session || session.agentId !== "claude_code" && session.agentId !== "cursor" && session.agentId !== "antigravity" || session.kind === "pull_request" || session.kind === "preflight" || session.kind === "merge" || session.kind === "plan_push") return undefined;
     const run = session.runs.at(-1); if (!run || run.endedAt) return undefined;
-    // A Cursor attempt is a live target once its gate exists, which names the provider conversation.
-    if (session.agentId === "cursor") return run.live ? readGate(run.live.gateDirectory).target : undefined;
+    // A Cursor or Antigravity attempt is a live target once its gate exists, which names the provider conversation.
+    // Off macOS an Antigravity attempt never has one, and is a target as Claude Code's is, so the reasons for its missing controls show.
+    if (session.agentId === "cursor" || session.agentId === "antigravity" && process.platform === "darwin") return run.live ? readGate(run.live.gateDirectory).target : undefined;
     const activity = activityHistory(this.record, this.stateDirectory).findLast(a => a.key === current.phaseKey);
     if (!activity || session.executionId !== this.record.executionId) return undefined;
-    return { executionId: this.record.executionId!, activityId: activity.activityId, activityKey: current.phaseKey, sessionId: session.sessionId, providerSessionId: session.sessionId, attemptId: run.control?.attemptId ?? this.legacyAttempt(session, session.runs.length - 1) };
+    return { executionId: this.record.executionId!, activityId: activity.activityId, activityKey: current.phaseKey, sessionId: session.sessionId, providerSessionId: session.antigravity?.conversationId ?? session.sessionId, attemptId: run.control?.attemptId ?? this.legacyAttempt(session, session.runs.length - 1) };
   }
 
   liveView(): LiveView | undefined {
@@ -1467,9 +1498,10 @@ export class Engine {
     // Each contract Kiln stops recognising turns its feature off for the attempt (AC-AGENT-04).
     const messageOff = run?.live?.messageContract === "unrecognised";
     const hookOff = !!run?.live && (run.live.hookContract === "unrecognised" || !!gate?.contract);
-    const pending = messages.filter(r => r.message?.writeStartedAt && !r.message.resultAt).length;
+    // A message waiting in Kiln behind an earlier one is accepted and not settled; nothing is being written, so the box and Pause now stay open.
+    const pending = messages.filter(r => r.message?.waiting || r.message?.writeStartedAt && !r.message.resultAt).length;
     const uncertain = messages.some(r => r.message?.delivery === "uncertain");
-    const submitting = messages.some(r => r.message?.delivery === "submitting");
+    const submitting = messages.some(r => r.message?.delivery === "submitting" && !r.message.waiting);
     const inputAvailable = !submitting && !!run?.live?.literalInput && !messageOff && !!this.control?.inputOpen?.() && !hold && !sealed && pending < 32;
     // Until a carry-on's run ends the hold, the hold is the live target and the new attempt is starting (AC-CARRY-06).
     const starting = !!hold && this.returningTakeover && !!this.current?.processRunning;
@@ -1478,8 +1510,8 @@ export class Engine {
     // During the requirements a message is feedback: POST /api/live/message adds it to the feedback list, which delivers it to this
     // session when it can and otherwise has a fresh session apply it, so the composer takes it whenever no Pause now hold stands (AC-STAGE-04).
     const requirementsInput = { available: !hold && !starting, reason: hold ? "Pause now is pausing or has paused this activity." : starting ? "The new session is starting." : this.feedbackGoesLive() ? "Kiln sends this as feedback: this stage's session reads it at its next opportunity." : "Kiln sends this as feedback: a fresh session applies it before the next stage.", pending, feedback: true as const };
-    const inputReason = starting ? "The new session is starting." : this.recoveredLive ? "Input connection lost. Your unsent draft is retained; use Pause now to recover." : hold ? uncertain || hold.kind === "delivery_recovery" ? "Delivery uncertain. Review the message in the conversation before handing back." : "Pause now is pausing or has paused this activity." : pending >= 32 ? `Busy: ${pending} accepted messages await terminal results (limit 32).` : messageOff ? liveNoticeReason(this.record, "live_messages") ?? "Message Claude is unavailable for this attempt." : !run?.live?.literalInput ? unreadVersion("live_messages") ?? "Live messages need a supported Claude Code on macOS." : !inputAvailable ? agent === "Cursor" && pending ? "Cursor is still taking in your last message. Send the next one once it shows as received." : "This attempt is starting, submitting, or no longer accepting input." : `${agent} reads this at its next opportunity. The current tool may finish first.`;
-    return { target, agent, label, observedAt: this.now().toISOString(), input: this.requirementsOpen ? requirementsInput : { available: inputAvailable, reason: inputReason, pending }, messages: messages.slice(-50).map(r => ({ id: r.id, instructionId: r.command_id, acceptedAt: r.accepted_at, delivery: r.message!.delivery, ...(r.message!.reviewedAt ? { reviewedAt: r.message!.reviewedAt } : {}) })), reviewRequired: messages.filter(r => r.message?.delivery === "uncertain" && !r.message.reviewedAt).map(r => r.id), available: !starting && !submitting && capable && !hookOff && (!hold || hold.kind === "delivery_recovery") && !!this.current?.processRunning, reason: (starting ? "The new session is starting." : undefined) ?? (hold && this.checkpointUnavailable(hold)) ?? hold?.reason ?? (!capable ? unreadVersion("takeover") ?? (agent === "Cursor" ? "Pause now becomes available once Cursor has opened this conversation on macOS. Pause after the current activity remains available." : "Pause now needs a supported Claude Code on macOS. Pause after the current activity remains available.") : hookOff ? this.takeoverNotice(run!.live!, gate?.contract?.detail) : this.recoveredLive ? GATELESS_PAUSE_REASON : "Finish the current operation, then stop before starting more work."), ...(hold ? { takeover: hold } : {}), ...(pauseNow ? { pauseNow } : {}) };
+    const inputReason = starting ? "The new session is starting." : this.recoveredLive ? "Input connection lost. Your unsent draft is retained; use Pause now to recover." : hold ? uncertain || hold.kind === "delivery_recovery" ? "Delivery uncertain. Review the message in the conversation before handing back." : "Pause now is pausing or has paused this activity." : pending >= 32 ? `Busy: ${pending} accepted messages await terminal results (limit 32).` : messageOff ? liveNoticeReason(this.record, "live_messages") ?? "Message Claude is unavailable for this attempt." : !run?.live?.literalInput ? unreadVersion("live_messages") ?? (agent === "Antigravity" ? "Live messages to Antigravity CLI need macOS." : "Live messages need a supported Claude Code on macOS.") : !inputAvailable ? agent === "Cursor" && pending ? "Cursor is still taking in your last message. Send the next one once it shows as received." : "This attempt is starting, submitting, or no longer accepting input." : `${agent} reads this at its next opportunity. The current tool may finish first.`;
+    return { target, agent, label, observedAt: this.now().toISOString(), input: this.requirementsOpen ? requirementsInput : { available: inputAvailable, reason: inputReason, pending }, messages: messages.slice(-50).map(r => ({ id: r.id, instructionId: r.command_id, acceptedAt: r.accepted_at, delivery: r.message!.delivery, ...(r.message!.reviewedAt ? { reviewedAt: r.message!.reviewedAt } : {}), ...(r.message!.waiting ? { waiting: true as const } : {}) })), reviewRequired: messages.filter(r => r.message?.delivery === "uncertain" && !r.message.reviewedAt).map(r => r.id), available: !starting && !submitting && capable && !hookOff && (!hold || hold.kind === "delivery_recovery") && !!this.current?.processRunning, reason: (starting ? "The new session is starting." : undefined) ?? (hold && this.checkpointUnavailable(hold)) ?? hold?.reason ?? (!capable ? unreadVersion("takeover") ?? (agent === "Cursor" ? "Pause now becomes available once Cursor has opened this conversation on macOS. Pause after the current activity remains available." : agent === "Antigravity" ? "Pause now for Antigravity CLI needs macOS. Pause after the current activity remains available." : "Pause now needs a supported Claude Code on macOS. Pause after the current activity remains available.") : hookOff ? this.takeoverNotice(run!.live!, gate?.contract?.detail) : this.recoveredLive ? GATELESS_PAUSE_REASON : "Finish the current operation, then stop before starting more work."), ...(hold ? { takeover: hold } : {}), ...(pauseNow ? { pauseNow } : {}) };
   }
 
   /** The Pause now state (Kiln Pause Now technical design, "The Pause Now State"): one projection every surface reads. */
@@ -1498,8 +1530,10 @@ export class Engine {
     const running = gate ? runningOperations(gate) : [];
     const processes = this.pauseNowProcesses?.operationId === hold.operationId ? this.pauseNowProcesses.entries : [];
     // Kind 1 while Claude runs; once its process has exited and Kiln's last observation finished, kind 2 (processes still alive).
-    const background = !gate ? [] : processRunning ? backgroundedWork(gate, stopped) : processes;
+    // An Antigravity release never waits on a process: what the attempt left running is stopped, and named (Kiln Antigravity CLI, "Pause now", step 4).
+    const background = !gate || run?.antigravity ? [] : processRunning ? backgroundedWork(gate, stopped) : processes;
     const lastCommand = gate ? lastCommandOf(gate) : undefined;
+    const stoppedCommands = gate && run?.antigravity && phase === "paused" ? stoppedCommandsOf(gate) : [];
     if (phase === "paused" && this.pauseNowSaid?.operationId !== hold.operationId && session && runIndex >= 0) {
       let text: string | undefined;
       try { text = run?.cursor ? this.cursorLastSaid(session, run) : lastSaidOf(eventsOfRun(this.stateDirectory, session, runIndex), gateStop); } catch { text = undefined; }
@@ -1515,14 +1549,14 @@ export class Engine {
     const activityKey = audit ? hold.target.activityKey : this.judgedId(hold.target.activityKey);
     return {
       phase, agent, activityKey, label: audit ? label.toLowerCase() : `phase ${activityKey}`, requestedAt: hold.requestedAt, ...(hold.releasedAt !== undefined ? { releasedAt: hold.releasedAt } : {}),
-      stopped, running: processRunning ? running : [], ...(background.length ? { background } : {}), ...(lastCommand ? { lastCommand } : {}), ...(lastSaid ? { lastSaid } : {}),
+      stopped, running: processRunning ? running : [], ...(background.length ? { background } : {}), ...(lastCommand ? { lastCommand } : {}), ...(stoppedCommands.length ? { stoppedCommands } : {}), ...(lastSaid ? { lastSaid } : {}),
       ...(phase === "pausing" && waited !== undefined && waited >= 30 ? { waitingSeconds: waited } : {}), ...(hold.obstacle ? { obstacle: hold.obstacle } : {}),
       cancel: cancelAvailable ? { available: true } : { available: false, reason: cancelReason }, ...(run && !run.live ? { gateless: true } : {}),
     };
   }
 
   /** The agent a live target's conversation belongs to, as the live controls name it. */
-  private liveAgent(target: LiveTarget): "Claude" | "Cursor" {
+  private liveAgent(target: LiveTarget): LiveAgent {
     return liveAgentName(this.sessionRecord(target.activityKey, target.sessionId)?.agentId);
   }
 
@@ -1537,6 +1571,23 @@ export class Engine {
     if (run?.cursor && !run.cursor.settled) throw new OwnershipError("takeover_pending", run.cursor.failure ?? "Waiting for Cursor's tools and delegates to settle.");
     if (this.transcriptMissing(session)) throw new OwnershipError("history_unavailable", "The saved Cursor conversation is missing or unreadable. Restore its history and retry release checks. Use the existing fresh-session recovery guidance if it cannot be restored.");
     await requireNoCursorTerminal(session.cursor!.chatId!, cwd);
+  }
+
+  /**
+   * An Antigravity hold's release (Kiln Antigravity CLI, "Take over and hand back"): everything the
+   * attempt started has stopped, its gate is closed, the saved conversation is still there, and no
+   * terminal has it open.
+   */
+  private async requireAntigravityReturn(session: SessionRecord, run: SessionRun | undefined, hold: TakeoverHold): Promise<void> {
+    if (run?.antigravity?.cleanupFailure) throw new OwnershipError("takeover_pending", run.antigravity.cleanupFailure);
+    if (run?.live) {
+      const gate = readGate(run.live.gateDirectory);
+      hold.latestActivityAt = gate.observedAt;
+      if (!sameLiveTarget(gate.target, hold.target) || hold.kind !== "delivery_recovery" && gate.held?.operationId !== hold.operationId) throw new Error("Durable checkpoint hold cannot be established.");
+      if (unsettled(gate).length || !gate.sealed) throw new OwnershipError("takeover_pending", "Waiting for Antigravity CLI's session to close.");
+    }
+    if (this.transcriptMissing(session)) throw new OwnershipError("history_unavailable", session.antigravity?.resumeError ? SAVED_CONVERSATION_UNOPENED : "The saved Antigravity CLI conversation is missing. Restore it and check again, or start a fresh session.");
+    await requireNoAntigravityTerminal(this.sessionEnv(), session.antigravity!.conversationId!);
   }
 
   private async acceptTakeover(raw: unknown, receipt: Receipt) {
@@ -1664,7 +1715,7 @@ export class Engine {
       // A pending hold whose saved conversation can't be reopened ends by a carry-on (run restart AC-CARRY-06):
       // release stops here, and the carry-on ownership check runs in its place.
       if (!this.returningTakeover) {
-        const check: ReopenCheck = session.agentId === "cursor" ? this.cursorReopenCheck(session) : claudeReopenCheck(this.environment, this.stateDirectory, session, true);
+        const check: ReopenCheck = session.agentId === "cursor" ? this.cursorReopenCheck(session) : session.agentId === "antigravity" ? this.antigravityReopenCheck(session) : claudeReopenCheck(this.environment, this.stateDirectory, session, true);
         if (check.state === "unavailable") {
           const first = !hold.history;
           hold.history = check;
@@ -1689,6 +1740,14 @@ export class Engine {
           if (pending.length || !gate.sealed) throw new OwnershipError("takeover_pending", pending.length ? `Waiting for completed-operation evidence: ${pending.join(", ")}.` : "Waiting for Cursor's input to close.");
         }
         await this.requireCursorReturn(session, run, this.workingDirectoryOf(session));
+        hold.state = "released"; hold.reason = hold.kind === "delivery_recovery" ? "Conversation released. Review uncertain messages before explicit Resume or Verify." : "Paused.";
+        if (pauseNow && sameHold()) { hold.releasedAt ??= this.now().toISOString(); delete hold.obstacle; }
+        return;
+      }
+      if (session.agentId === "antigravity") {
+        // The session driver kept this attempt's gate, and stopped what the attempt left running as it ended (Kiln Antigravity CLI, "Pause now", step 4).
+        if (run.antigravity?.cleanupFailure) await this.stopLeftOverProcess(session);
+        await this.requireAntigravityReturn(session, run, hold);
         hold.state = "released"; hold.reason = hold.kind === "delivery_recovery" ? "Conversation released. Review uncertain messages before explicit Resume or Verify." : "Paused.";
         if (pauseNow && sameHold()) { hold.releasedAt ??= this.now().toISOString(); delete hold.obstacle; }
         return;
@@ -1826,7 +1885,8 @@ export class Engine {
     const running = this.current?.session; const attempt = running?.runs.at(-1);
     if (this.current?.processRunning && running?.sessionId === hold.target.sessionId && attempt && (attempt.control?.attemptId ?? this.legacyAttempt(running, running.runs.length - 1)) === hold.target.attemptId) throw new OwnershipError("ownership_unknown", "Waiting for the paused session's final observations to be saved.");
     if (run.cursor && !run.cursor.settled) throw new OwnershipError("ownership_unknown", "Work the paused session started may still be running. Kiln can't confirm it has ended.");
-    if (run.live && !run.cursor) {
+    if (run.antigravity?.cleanupFailure) throw new OwnershipError("ownership_unknown", "Work the paused session started is still running.");
+    if (run.live && !run.cursor && !run.antigravity) {
       try { await captureOwnedProcesses(run.live.gateDirectory, run.pid!, run.processStartTime!); }
       catch (error) { throw new OwnershipError("ownership_unknown", `Kiln couldn't read the paused session's processes: ${(error as Error).message}`); }
       const gate = readGate(run.live.gateDirectory);
@@ -1837,9 +1897,9 @@ export class Engine {
       }
     }
     const held = this.sessionRecord(hold.target.activityKey, hold.target.sessionId);
-    try { await (held?.agentId === "cursor" ? requireNoCursorTerminal(hold.target.providerSessionId, this.workingDirectoryOf(held)) : requireNoTerminal(this.environment, hold.target.providerSessionId)); }
+    try { await (held?.agentId === "cursor" ? requireNoCursorTerminal(hold.target.providerSessionId, this.workingDirectoryOf(held)) : held?.agentId === "antigravity" ? requireNoAntigravityTerminal(this.sessionEnv(), hold.target.providerSessionId) : requireNoTerminal(this.environment, hold.target.providerSessionId)); }
     catch (error) {
-      if (error instanceof OwnershipError && error.code === "terminal_in_use") throw new OwnershipError("terminal_in_use", `${this.liveAgent(hold.target)} is open on this conversation in a terminal. Exit it first.`);
+      if (error instanceof OwnershipError && error.code === "terminal_in_use") throw new OwnershipError("terminal_in_use", `${held?.agentId === "antigravity" ? "Antigravity CLI" : this.liveAgent(hold.target)} is open on this conversation in a terminal. Exit it first.`);
       throw error instanceof OwnershipError ? new OwnershipError("ownership_unknown", error.message) : new OwnershipError("ownership_unknown", (error as Error).message);
     }
   }
@@ -1865,6 +1925,7 @@ export class Engine {
     if (hold.state !== "released") throw new OwnershipError("takeover_pending", hold.reason);
     const session = this.sessionRecord(hold.target.activityKey, hold.target.sessionId);
     if (session?.agentId === "cursor") { await this.requireCursorReturn(session, session.runs.find(r => r.cursor?.attemptId === hold.target.attemptId), this.workingDirectoryOf(session)); return; }
+    if (session?.agentId === "antigravity") { await this.requireAntigravityReturn(session, session.runs.find(r => r.live?.attemptId === hold.target.attemptId), hold); return; }
     await requireNoTerminal(this.environment, hold.target.providerSessionId);
     requireHistory(this.environment, hold.target.providerSessionId);
   }
@@ -5616,7 +5677,11 @@ export class Engine {
       // The program ends when Kiln's end of its input closes; one still running, and everything it recorded starting, is stopped ("After Kiln restarts").
       if (run.endedAt && !run.antigravity.cleanupFailure) return;
       // A process Kiln couldn't stop is recorded, and holds the resume until a later try stops it: never two programs on one conversation.
-      try { await stopCodexOwnedProcesses(run); delete run.antigravity.cleanupFailure; run.endedAt ??= this.now().toISOString(); }
+      try {
+        await stopCodexOwnedProcesses(run); delete run.antigravity.cleanupFailure; run.endedAt ??= this.now().toISOString();
+        // Its driver died before closing the attempt's gate, which a hold's release reads.
+        await closeAntigravityGate(run);
+      }
       catch (error) { run.antigravity.cleanupFailure = (error as Error).message; }
       writeSessionRecord(this.stateDirectory, session);
       return;
@@ -8641,7 +8706,9 @@ export class Engine {
         if (!billing.stillPermitted() || gate.sealed || gate.held || gate.messageContract || this.record.liveControl || !control.inputOpen?.()) return;
         const inputs = gate.inputs ??= {};
         if (Object.values(inputs).filter(input => !input.terminal).length >= 32) return;
-        Object.assign(message, { state: "sent", sessionId: session.sessionId, uuid, sentAt: this.now().toISOString() });
+        // Feedback to an Antigravity session stays waiting, with the session it waits for, until that session writes it (`beforeAntigravityWrite`).
+        if (session.agentId === "antigravity") Object.assign(message, { sessionId: session.sessionId, uuid });
+        else Object.assign(message, { state: "sent", sessionId: session.sessionId, uuid, sentAt: this.now().toISOString() });
         delete message.readAt;
         this.save();
         inputs[uuid] = { terminal: false };
@@ -8650,10 +8717,45 @@ export class Engine {
         writing = control.sendMessage!(`Kiln feedback ${message.id}:\n${message.text}`, uuid);
       });
     } catch { /* Delivery could not begin, or its outcome is unknown: the message waits for a feedback session. */ }
+    if (writing && session.agentId === "antigravity" && message.state === "waiting" && message.uuid === uuid) {
+      // Earlier feedback is still sent and not read: this one waits in Kiln, and the session writes it once that one reads read.
+      void writing.then(outcome => {
+        if (outcome === "written" || message.uuid !== uuid || message.state === "applied") return;
+        // Still unwritten when the session ended, paused or lost the one before: it waits for a feedback session, never Not sent.
+        this.unsendFeedback(message);
+        this.save(); this.changed();
+      });
+      return;
+    }
     const outcome = writing ? await writing.catch(() => "uncertain" as const) : undefined;
     if (outcome === "written" || message.state !== "sent") return;
     this.unsendFeedback(message);
     this.save();
+  }
+
+  /**
+   * An Antigravity session is about to write a person's message or feedback as its next prompt
+   * (Kiln Antigravity CLI, "Send a message"): the write is saved, synced, before any of it reaches
+   * the program, so a message is never written twice. Returns false, writing nothing, when spending
+   * is no longer permitted or the message is no longer waiting to go.
+   */
+  private beforeAntigravityWrite(session: SessionRecord, billing: BillingSummary, target: ReturnType<Engine["resumeBillingTarget"]>, uuid: string): boolean {
+    if (!this.billing.stillPermitted(billing, target)) return false;
+    const at = this.now().toISOString();
+    const receipt = this.messageReceipts().find(r => r.message!.uuid === uuid);
+    if (receipt) {
+      if (receipt.message!.writeStartedAt || receipt.message!.delivery !== "submitting") return false;
+      receipt.message!.writeStartedAt = at;
+      receipt.effects.message = "unknown";
+      this.commands.checkpoint(receipt);
+      return true;
+    }
+    const feedback = this.record.requirements?.feedback.find(message => message.uuid === uuid && message.sessionId === session.sessionId);
+    if (!feedback || feedback.state !== "waiting") return false;
+    Object.assign(feedback, { state: "sent", sentAt: at });
+    delete feedback.readAt;
+    this.save();
+    return true;
   }
 
   /** Whether a message sent now would be delivered to the running session (technical design, "Feedback"). */
@@ -8661,7 +8763,7 @@ export class Engine {
     const key = this.current?.phaseKey;
     const stage = key && this.record.requirements?.stages.find(one => `req-${one.activityId}` === key);
     const run = this.current?.session?.runs.at(-1);
-    return !!stage && stage.task !== "review" && this.current?.session?.agentId === "claude_code" && !!run && !run.endedAt && !!run.live?.literalInput
+    return !!stage && stage.task !== "review" && (this.current?.session?.agentId === "claude_code" || this.current?.session?.agentId === "antigravity") && !!run && !run.endedAt && !!run.live?.literalInput
       && run.live.messageContract !== "unrecognised" && !!this.control?.sendMessage && !!this.control.inputOpen?.() && !this.record.liveControl && !!this.current?.processRunning;
   }
 
@@ -10440,9 +10542,24 @@ export class Engine {
         writeSessionRecord(this.stateDirectory, session);
       }
       const closing = antigravityClosing(session.kind);
+      // Live control eligibility: on macOS, wherever Claude Code has it. The gate names the provider conversation.
+      const liveActivity = !["pull_request", "preflight", "merge", "plan_push"].includes(session.kind) && process.platform === "darwin" && session.executionId === this.record.executionId ? activityHistory(this.record, this.stateDirectory).findLast(a => a.key === phaseKey) : undefined;
+      let liveTarget: LiveTarget | undefined;
+      const antigravityLive = liveActivity ? {
+        create: (conversationId: string) => {
+          const attemptId = dispatchedControl!.attempt_id!;
+          liveTarget = { executionId: this.record.executionId!, activityId: liveActivity.activityId, activityKey: phaseKey, sessionId: session.sessionId, providerSessionId: conversationId, attemptId };
+          const directory = gateDirectory(this.stateDirectory, attemptId);
+          createGate(directory, liveTarget);
+          return { attemptId, agentId: "antigravity" as const, gateDirectory: directory, configRoot: antigravityFolder(env), profile: "antigravity/darwin", literalInput: true };
+        },
+        beforeMessageWrite: (uuid: string) => this.beforeAntigravityWrite(session, billing, target, uuid),
+        onEvent: (event: Record<string, unknown>, at: string) => { if (liveTarget) { this.observeLiveMessage(liveTarget, event, at); this.observeFeedbackReceipt(session.sessionId, event, at); } },
+        onExit: () => { if (liveTarget) this.endLiveMessages(liveTarget); },
+      } : undefined;
       await runAntigravitySession({ executable, stateDirectory: this.stateDirectory, cwd, additionalRoots: this.addDirs(cwd), env, session, cause, prompt,
         model: session.antigravity!.base, ...(session.effort ? { effort: session.effort } : {}), ...(closing ? { followUpClosing: closing } : {}), ...(note === undefined ? {} : { note }), ...(skillsUnread ? { launchProblem: "Kiln couldn't read Antigravity CLI's skills list." } : {}),
-        askedToSkip: this.record.phases[phaseKey]?.steps?.askedToSkip ?? [], billing,
+        askedToSkip: this.record.phases[phaseKey]?.steps?.askedToSkip ?? [], billing, ...(antigravityLive ? { live: antigravityLive } : {}),
         control: { operationId: dispatchedControl!.id, attemptId: dispatchedControl!.attempt_id!, promptDigest: createHash("sha256").update(prompt).digest("hex") },
         // Spending is checked before every prompt, a follow-up's included: a Gemini API key or Cloud project asks first (AC-BILL-01).
         checkSpending: () => {
@@ -13814,6 +13931,11 @@ export class Engine {
     return (this.record.phases[phaseKey]?.sessionIds ?? []).reduce((sum, id) => sum + (this.sessionSummary(phaseKey, id)?.runs ?? 0), 0);
   }
 
+  private antigravityReopenCheck(session: SessionRecord): ReopenCheck {
+    if (!this.transcriptMissing(session)) return { state: "available" };
+    return { state: "unavailable", reason: "antigravity", detail: this.conversationGone(session).facts[0]! };
+  }
+
   private cursorReopenCheck(session: SessionRecord): ReopenCheck {
     if (!this.transcriptMissing(session)) return { state: "available" };
     return { state: "unavailable", reason: "cursor", detail: this.codexFolderMoved(session) ? `Cursor reopens this conversation only in ${session.workingDirectory}, which is no longer this run's folder.` : reopenSentence({ state: "unavailable", reason: "cursor" }) };
@@ -13842,8 +13964,7 @@ export class Engine {
     if (session.agentId === "antigravity") {
       const problems = this.codexSafetyProblems(phaseKey, false);
       if (problems.length) return { state: "safety", problems };
-      if (!this.transcriptMissing(session)) return { state: "available" };
-      return { state: "unavailable", reason: "antigravity", detail: this.conversationGone(session).facts[0]! };
+      return this.antigravityReopenCheck(session);
     }
     // A held phase's check reads the saved file alone, as release does (run restart "Whether the conversation can be reopened", row 6).
     return claudeReopenCheck(this.options.env, this.stateDirectory, session, this.record.liveControl?.takeover.target.activityKey === phaseKey);

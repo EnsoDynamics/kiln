@@ -2,13 +2,13 @@
 // pausing row's precedence, the paused sentence, the gate-derived lists, the last thing the agent
 // said, the display label, and the terminal and status wording built on them.
 import { describe, expect, it } from "vitest";
-import { backgroundedWork, lastCommandOf, lastSaidOf, runningOperations } from "../engine/pause-now-state.js";
+import { backgroundedWork, lastCommandOf, lastSaidOf, runningOperations, stoppedCommandsOf } from "../engine/pause-now-state.js";
 import type { SavedEvent } from "../session/run-verdict.js";
 import { progressText, statusPause, type ProgressRow } from "../control/waiver-facts.js";
 import { formatPhaseLine, terminalColors } from "../terminal-output.js";
 import type { GateState } from "./gate.js";
 import { capLabel, operationLabel } from "./operation-label.js";
-import { backgroundText, LID_SENTENCE, pausedSentence, pausingRow, pausingStatusText, type PauseNowView } from "./pause-now.js";
+import { backgroundText, LID_SENTENCE, pausedSentence, pausingRow, pausingStatusText, stoppedSentence, type PauseNowView } from "./pause-now.js";
 
 const plain = terminalColors({ isTTY: false }, {});
 const view = (change: Partial<PauseNowView>): PauseNowView => ({ phase: "pausing", activityKey: "2b", label: "phase 2b", requestedAt: "2026-11-20T15:00:00.000Z", stopped: false, running: [], cancel: { available: true }, ...change });
@@ -50,6 +50,31 @@ describe("the paused card's sentence (AC-PAUSE-05)", () => {
     expect(pausedSentence({ lastCommand: { tool: "Read", input: "src/a.ts" } })).toBe("Kiln stopped after Read(src/a.ts) finished. Nothing is running.");
     expect(pausedSentence({})).toBe("Kiln stopped before Claude's next command. Nothing is running.");
     expect(pausedSentence({ gateless: true, lastCommand: { tool: "Bash", input: "x" } })).toBe("The session ended on its own. Nothing is running.");
+  });
+  it("names the background commands an Antigravity pause stopped, before saying nothing is running (Kiln Antigravity CLI AC-CTRL-01)", () => {
+    const dev = { tool: "Bash", input: "npm run dev" }, watch = { tool: "Bash", input: "npm run watch" }, logs = { tool: "Bash", input: "tail -f app.log" };
+    expect(pausedSentence({ agent: "Antigravity", lastCommand: { tool: "Bash", input: "npm test" }, stoppedCommands: [dev] })).toBe("Kiln stopped after npm test finished. It also stopped npm run dev, which was running in the background. Nothing is running.");
+    expect(pausedSentence({ agent: "Antigravity", stoppedCommands: [dev, watch] })).toBe("Kiln stopped before Antigravity's next command. It also stopped npm run dev and npm run watch, which were running in the background. Nothing is running.");
+    expect(stoppedSentence([dev, watch, logs])).toBe(" It also stopped npm run dev, npm run watch and tail -f app.log, which were running in the background.");
+    expect(pausedSentence({ agent: "Antigravity", stoppedCommands: [] })).toBe("Kiln stopped before Antigravity's next command. Nothing is running.");
+    expect(stoppedSentence(undefined)).toBe("");
+  });
+  it("reads an Antigravity gate: checks, timers and daemons aren't shown as running, an action the stop cut off is never the last command, and stopped commands are listed oldest first", () => {
+    const state = gate({
+      held: { operationId: "o", instructionId: "i", requestedAt: "2026-11-20T15:00:05.000Z", inFlight: ["test", "status", "dev", "build"] },
+      stop: { at: "2026-11-20T15:00:20.000Z", by: "cancel", operationId: "o" },
+      operations: {
+        test: op("Bash", "2026-11-20T15:00:01.000Z", { settled: true }),
+        status: op("manage_task", "2026-11-20T15:00:04.000Z", { unwaited: true, settled: true }),
+        dev: op("Bash", "2026-11-20T15:00:02.000Z", { unwaited: true, stopped: true, settled: true, cut: true, label: { tool: "Bash", input: "npm run dev" } }),
+        build: op("Bash", "2026-11-20T15:00:03.000Z", { settled: true, cut: true, stopped: true, label: { tool: "Bash", input: "npm run build" } }),
+      },
+    });
+    expect(lastCommandOf(state)).toEqual({ tool: "Bash", input: "bash input" });
+    expect(stoppedCommandsOf(state)).toEqual([{ tool: "Bash", input: "npm run dev" }, { tool: "Bash", input: "npm run build" }]);
+    const pending = gate({ operations: { test: op("Bash", "2026-11-20T15:00:01.000Z"), timer: op("schedule", "2026-11-20T15:00:02.000Z", { unwaited: true }) } });
+    expect(runningOperations(pending)).toEqual([{ tool: "Bash", input: "bash input" }]);
+    expect(stoppedCommandsOf(pending)).toEqual([]);
   });
 });
 

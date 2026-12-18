@@ -24,7 +24,7 @@
   const name = $derived(audit && snapshot.liveControl?.label ? snapshot.liveControl.label.toLowerCase() : auditRow && (auditRow.kind === "delivery_audit" || auditRow.kind === "test_audit") ? rowAuditName(auditRow).sentence : phaseName(id, snapshot));
   // The pending end-of-activity pause's sentence keeps its existing words ("Will pause after Phase 2b finishes.").
   const activity = $derived(audit && snapshot.liveControl?.label ? snapshot.liveControl.label : capitalized(name));
-  const submitting = $derived(snapshot.liveControl && (liveDraft(snapshot.liveControl.target).submitting || !!liveDraft(snapshot.liveControl.target).instructionId || snapshot.liveControl.messages?.some(m => m.delivery === "submitting")));
+  const submitting = $derived(snapshot.liveControl && (liveDraft(snapshot.liveControl.target).submitting || !!liveDraft(snapshot.liveControl.target).instructionId || snapshot.liveControl.messages?.some(m => m.delivery === "submitting" && !m.waiting)));
   const held = $derived(snapshot.liveControl?.takeover);
   const row = $derived(pauseNow?.phase === "pausing" ? pausingRow(pauseNow) : undefined);
   const cancelLabel = $derived(stage ? "Cancel end-of-stage pause" : audit ? "Cancel end-of-audit pause" : "Cancel end-of-phase pause");

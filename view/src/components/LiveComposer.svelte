@@ -13,7 +13,8 @@
   const messageProblem = (text: string) => messageInputProblem(text, feedback);
   $effect(() => {
     const receipt = view.messages?.find(m => m.instructionId === draft.instructionId);
-    if (receipt && receipt.delivery !== "submitting") { draft.instructionId = undefined; draft.submittedText = undefined; }
+    // A message waiting in Kiln behind an earlier one is accepted: the box opens for the next (Kiln Antigravity CLI, "Send a message").
+    if (receipt && (receipt.delivery !== "submitting" || receipt.waiting)) { draft.instructionId = undefined; draft.submittedText = undefined; }
   });
   async function submit(check = false) {
     const state = draft; const target = view.target;
@@ -33,8 +34,8 @@
         state.feedback = answer.outcome === "feedback_delivered" ? "Sent as feedback to this stage's session. The feedback list shows when it reads it." : "Sent as feedback. A fresh session applies it before the next stage.";
         state.text = ""; state.instructionId = undefined; state.submittedText = undefined;
       } else if (answer.receipt?.message) {
-        state.feedback = answer.receipt.message.delivery === "submitting" ? "Submitting — delivery is still pending." : answer.receipt.message.delivery === "not_sent" ? "Not sent. Your exact text is retained." : answer.receipt.message.delivery === "uncertain" ? "Delivery uncertain. Review this message in the conversation before explicit hand-back." : "Submission recorded. Inspect the receipt below; this does not confirm the requested action happened.";
-        if (answer.receipt.message.delivery !== "submitting") { state.instructionId = undefined; state.submittedText = undefined; }
+        state.feedback = answer.receipt.message.waiting ? `Accepted. Kiln sends it once ${agent} has received your earlier message.` : answer.receipt.message.delivery === "submitting" ? "Submitting — delivery is still pending." : answer.receipt.message.delivery === "not_sent" ? "Not sent. Your exact text is retained." : answer.receipt.message.delivery === "uncertain" ? "Delivery uncertain. Review this message in the conversation before explicit hand-back." : "Submission recorded. Inspect the receipt below; this does not confirm the requested action happened.";
+        if (answer.receipt.message.delivery !== "submitting" || answer.receipt.message.waiting) { state.instructionId = undefined; state.submittedText = undefined; }
       } else if (!check && response.status < 500) {
         state.feedback = `Not sent: ${answer.reason ?? "This instruction was refused."} Your text is retained.`;
         state.instructionId = undefined; state.submittedText = undefined;

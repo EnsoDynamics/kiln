@@ -12,7 +12,7 @@ export interface OperationLabel { tool: string; input?: string }
 export interface PauseNowView {
   phase: "pausing" | "paused";
   /** Whose conversation is pausing. Absent from a state saved by an earlier Kiln, which reads as Claude. */
-  agent?: "Claude" | "Cursor";
+  agent?: "Claude" | "Cursor" | "Antigravity";
   /** The running header's key for the activity: the leaf a split phase is working on ("2b" for launched "2"), or the audit's key. */
   activityKey: string;
   /** The running header's name for the activity at that time: "phase 2b", "delivery audit loop 2". */
@@ -28,6 +28,12 @@ export interface PauseNowView {
   background?: { pid?: number; command?: string }[];
   /** The newest-admitted top-level operation in flight at the press and not backgrounded. */
   lastCommand?: OperationLabel;
+  /**
+   * An Antigravity session's commands the pause stopped, oldest first: ones the cancelled turn left
+   * running in the background, and ones still running when the conversation was released (Kiln
+   * Antigravity CLI, "What cancelling interrupts").
+   */
+  stoppedCommands?: OperationLabel[];
   /** The last thing the agent said before the stop. */
   lastSaid?: string;
   /** Seconds since the last observed activity, from 30 on (AC-TAKE-05). */
@@ -85,7 +91,21 @@ export function pausingStatusText(view: PauseNowView): string {
 }
 
 /** The paused card's sentence (AC-PAUSE-05). */
-export function pausedSentence(view: Pick<PauseNowView, "lastCommand" | "gateless" | "agent">): string {
+export function pausedSentence(view: Pick<PauseNowView, "lastCommand" | "gateless" | "agent" | "stoppedCommands">): string {
   if (view.gateless) return "The session ended on its own. Nothing is running.";
-  return view.lastCommand ? `Kiln stopped after ${commandText(view.lastCommand)} finished. Nothing is running.` : `Kiln stopped before ${view.agent ?? "Claude"}'s next command. Nothing is running.`;
+  const opening = view.lastCommand ? `Kiln stopped after ${commandText(view.lastCommand)} finished.` : `Kiln stopped before ${view.agent ?? "Claude"}'s next command.`;
+  return `${opening}${stoppedSentence(view.stoppedCommands)} Nothing is running.`;
+}
+
+/**
+ * The paused card's sentence for the background commands an Antigravity pause stopped (Kiln
+ * Antigravity CLI AC-CTRL-01), with its leading space, or nothing when none was stopped.
+ *
+ *   stoppedSentence([{ tool: "Bash", input: "npm run dev" }])  // " It also stopped npm run dev, which was running in the background."
+ */
+export function stoppedSentence(stopped: OperationLabel[] | undefined): string {
+  if (!stopped?.length) return "";
+  const names = stopped.map(commandText);
+  const list = names.length === 1 ? names[0]! : `${names.slice(0, -1).join(", ")} and ${names.at(-1)!}`;
+  return ` It also stopped ${list}, which ${names.length === 1 ? "was" : "were"} running in the background.`;
 }

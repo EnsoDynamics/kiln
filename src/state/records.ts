@@ -493,8 +493,8 @@ export type InterruptCause = "sigint" | "sighup" | "sigterm" | "sleep";
  */
 export interface LiveRunFacts {
   attemptId: string; gateDirectory: string; configRoot: string; profile: string;
-  /** Absent on a Claude Code attempt. A Cursor attempt's gate is kept by its terminal adapter. */
-  agentId?: "cursor";
+  /** Absent on a Claude Code attempt. A Cursor attempt's gate is kept by its terminal adapter, and an Antigravity attempt's by its session driver. */
+  agentId?: "cursor" | "antigravity";
   /** The message contract was offered at launch (`--replay-user-messages`). */
   literalInput?: boolean;
   /** Claude Code's `--version` as reported, or `unrecognised`; notices name it. */
@@ -571,8 +571,18 @@ export interface AntigravityRunFacts {
   limitRead?: true;
   /** A turn ended in an error, or normally: what the fresh usage reading decides a limit stop from ("Reaching a Limit During Work"). */
   turnError?: string;
-  /** Why the run failed: before any prompt, not signed in, a refused model, effort or mode, or a conversation that couldn't be opened; at any point, a program that stopped answering as ACP does. */
-  failure?: { kind: "not_signed_in" | "refused_setting" | "conversation" | "protocol"; message: string };
+  /**
+   * Why the run failed: before any prompt, not signed in, a refused model, effort or mode, a
+   * conversation that couldn't be opened, or one open in a terminal ("Two controllers"); at any
+   * point, a program that stopped answering as ACP does.
+   */
+  failure?: { kind: "not_signed_in" | "refused_setting" | "conversation" | "terminal" | "protocol"; message: string };
+  /**
+   * The person's messages written to this attempt, oldest first ("Send a message"): when each
+   * prompt was written, and when the first model response of its own turn arrived. A restarted
+   * Kiln reads its receipts from here; a message is never written twice.
+   */
+  messages?: { id: string; writtenAt: string; receivedAt?: string }[];
 }
 
 export interface SessionRun {

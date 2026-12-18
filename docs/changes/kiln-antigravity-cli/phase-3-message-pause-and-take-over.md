@@ -1,5 +1,7 @@
 # Phase 3: Message, pause and take over
 
+**Closed:** 2026-12-18
+
 **Parent PRD:** docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-prd.md
 **Technical design:** docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-technical-design.md — relevant sections: "Live Controls", "Existing Code", "Running a Session" (What the session leaves running; A question; Whether the conversation still exists), "Refused Actions" (Carrying on), "Commands and control API", "Data Models"
 **Model tier:** demanding — AC-CTRL-03 requires that Kiln and a person's terminal never drive one conversation at once (concurrent work; lost or corrupted records)

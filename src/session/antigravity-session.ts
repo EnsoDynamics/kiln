@@ -5,18 +5,27 @@
 // program's input once the turn that answers the last prompt has ended. What the session sends is
 // saved as the events Kiln already reads for Claude Code, so the page, the terminal, the saved
 // output and the progress steps need only the agent's name.
+//
+// On macOS the attempt also keeps a live gate ("Live Controls"): a person's message is one more
+// prompt, written one at a time; Pause now waits for what the session has under way and then
+// cancels the turn; and a conversation open in a terminal is never resumed.
 
 import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, mkdirSync, realpathSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
+import { requireNoAntigravityTerminal } from "../agents/antigravity-conversation.js";
 import { ANTIGRAVITY_ENV, ANTIGRAVITY_NOT_SIGNED_IN } from "../agents/antigravity-models.js";
 import type { BillingSummary } from "../billing/inspection.js";
-import { endProcessTree, spawnDetached } from "../platform/helper-process.js";
-import { processStartTime } from "../platform/process-start-time.js";
+import { readGate, recordStop, withGate, type GateState } from "../live/gate.js";
+import { operationLabel } from "../live/operation-label.js";
+import { OwnershipError } from "../live/ownership.js";
+import { endProcessTree, runHelper, spawnDetached } from "../platform/helper-process.js";
+import { isProcessLive, processStartTime } from "../platform/process-start-time.js";
 import type { OptionalStep } from "../state/optional-steps.js";
-import { writeSessionRecord, type AccountIdentity, type AntigravityRunFacts, type RefusedAction, type SessionRecord, type SessionRun } from "../state/records.js";
+import { writeSessionRecord, type AccountIdentity, type AntigravityRunFacts, type LiveRunFacts, type RefusedAction, type SessionRecord, type SessionRun } from "../state/records.js";
 import type { CommandEvidence } from "../state/development-delivery.js";
 import { appendJsonLine, readJsonLines } from "../state/state-files.js";
+import { parseChildren, PauseLedger, type ChildProcess } from "./antigravity-pause.js";
 import { sessionFiles, type SessionControl } from "./claude-session.js";
 import { CodexOwnedProcesses, stopCodexOwnedProcesses } from "./codex-owned-processes.js";
 import { antigravityPrompt, antigravityRefusedPrompt } from "./prompts.js";
@@ -34,6 +43,8 @@ export const FOLLOW_UP_LIMIT = 10;
 /** A `run_command` call's input fields Kiln knows ("Command evidence"). */
 const COMMAND_FIELDS = new Set(["CommandLine", "WaitMsBeforeAsync", "toolSummary", "BypassSandbox", "IsDaemon", "NotificationTimeoutSeconds"]);
 export const SAVED_CONVERSATION_UNOPENED = "Kiln couldn't open the saved Antigravity CLI conversation.";
+/** How often the program's direct children are read, and a pending Pause now is judged ("Pause now", step 2). */
+const PAUSE_WATCH_MS = 250;
 
 export interface AntigravitySessionOptions {
   executable: string;
@@ -58,8 +69,16 @@ export interface AntigravitySessionOptions {
   account?: AccountIdentity;
   control?: NonNullable<SessionRun["control"]>;
   billing?: BillingSummary;
-  /** Throws when spending isn't permitted any more; called just before a prompt is written. */
+  /** Throws when spending isn't permitted any more; called just before a prompt of Kiln's own is written. */
   checkSpending?(): void;
+  /**
+   * Live control ("Live Controls"), on macOS. `create` makes the attempt's gate as its first
+   * prompt goes; `beforeMessageWrite` saves a message's write, synced, before its prompt is
+   * written, and returns false when it may no longer be written; `onEvent` receives a message's
+   * receipt evidence at the first model response of its own turn; `onExit` runs once the attempt
+   * has ended and its gate is closed.
+   */
+  live?: { create(conversationId: string): LiveRunFacts; beforeMessageWrite(uuid: string): boolean; onEvent(event: Record<string, unknown>, at: string): void; onExit(): void };
   onSubmitted?(): void;
   onSpawned?(control: SessionControl): void;
   onOutput?(lines: OutputLine[]): void;
@@ -147,6 +166,58 @@ function questionText(input: unknown): string {
   return questions.map((one: { question?: unknown; options?: unknown }) => [String(one.question ?? ""), ...(Array.isArray(one.options) ? one.options.map((option, i) => `${i + 1}. ${typeof option === "string" ? option : String((option as { label?: unknown; text?: unknown })?.label ?? (option as { text?: unknown })?.text ?? "")}`) : [])].join("\n")).join("\n\n");
 }
 
+/** A message's receipt, in the form the engine reads for every agent: it is settled at Received ("Send a message"). */
+const receiptEvents = (conversationId: string, uuid: string): Record<string, unknown>[] => [
+  { type: "assistant", session_id: conversationId, user_message_uuid: uuid },
+  { type: "result", session_id: conversationId, user_message_uuids: [uuid] },
+];
+
+/**
+ * The receipt evidence an ended attempt recorded for the person's messages, as the events a
+ * running attempt gives the engine: a restarted Kiln reconciles its receipts from this and never
+ * writes a message again.
+ */
+export function antigravityInputEvidence(session: SessionRecord, run: SessionRun): { event: Record<string, unknown>; at: string }[] {
+  const conversationId = session.antigravity?.conversationId;
+  if (!conversationId) return [];
+  return (run.antigravity?.messages ?? []).flatMap(message => message.receivedAt ? receiptEvents(conversationId, message.id).map(event => ({ event, at: message.receivedAt! })) : []);
+}
+
+/**
+ * Closes an ended attempt's gate: input is sealed, which is the stop of a Pause now no cancel
+ * acted on, and nothing is left open. Under a pause, an action the stop ended before it finished
+ * is marked `cut`; a command the cancelled turn left unfinished, and one in `alive` (still
+ * running as the conversation is released), is marked `stopped` ("What cancelling interrupts").
+ * The driver does this as it ends; a later Kiln does it for an attempt whose controller died.
+ */
+export async function closeAntigravityGate(run: SessionRun, alive: ReadonlySet<string> = new Set()): Promise<void> {
+  if (!run.live) return;
+  await withGate(run.live.gateDirectory, state => {
+    state.sealed = true;
+    for (const input of Object.values(state.inputs ?? {})) input.terminal = true;
+    recordStop(state, "seal", new Date().toISOString());
+    for (const [key, operation] of Object.entries(state.operations)) {
+      if (!operation.settled) {
+        operation.settled = true;
+        if (state.stop) { operation.cut = true; if (stoppedByCancel(state, operation)) operation.stopped = true; }
+      }
+      if (state.held && alive.has(key)) operation.stopped = true;
+    }
+  });
+}
+
+/** A command announced before the cancel that had started its process: the cancel stopped it. */
+function stoppedByCancel(state: GateState, operation: GateState["operations"][string]): boolean {
+  return state.stop?.by === "cancel" && operation.name === "Bash" && !!operation.process && operation.admittedAt < state.stop.at;
+}
+
+/** The program's direct children, or nothing when `ps` couldn't be read; the next scan tries again. */
+async function directChildren(parent: number): Promise<ChildProcess[] | undefined> {
+  // The start time is read as `processStartTime` reads it, so a claimed process keeps one identity.
+  const result = await runHelper("/bin/ps", ["-axo", "pid=,ppid=,stat=,lstart="], { cwd: process.cwd(), env: { ...process.env, TZ: "UTC", LC_ALL: "C" }, timeoutMs: 5000 });
+  return result.exitCode === 0 && !result.failure ? parseChildren(result.stdout, parent) : undefined;
+}
+
 /**
  * Runs the attempt and resolves with its run once the program has exited, everything it started
  * has been stopped and the end is recorded. The session's record must already be written and hold
@@ -182,6 +253,20 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
   // The attempt is on record before the program starts or anything is written to it.
   session.runs.push(run); save();
 
+  // Two controllers never drive one conversation: a conversation open in a terminal isn't reopened ("Two controllers").
+  if (resume && saved.conversationId) {
+    try { await requireNoAntigravityTerminal(o.env, saved.conversationId); }
+    catch (error) {
+      if (!(error instanceof OwnershipError)) throw error;
+      facts.failure = { kind: "terminal", message: error.message };
+      run.result = { subtype: "antigravity_stop", isError: true, text: error.message };
+      run.endedAt = now(); run.exitCode = 1; save();
+      appendJsonLine(files.events, { at: run.endedAt, event: { type: "result", subtype: run.result.subtype, is_error: true, session_id: session.sessionId, result: error.message } });
+      saveLines([reader.kilnLine("stderr", error.message, run.endedAt)]);
+      return run;
+    }
+  }
+
   const child = spawnDetached(o.executable, ["acp", ...o.additionalRoots.flatMap(root => ["--add-dir", root])], { cwd: o.cwd, env: { ...o.env, ...ANTIGRAVITY_ENV, KILN_CODEX_PROCESS_OWNER: facts.processOwner }, stdin: "pipe" });
   if (child.pid === undefined) {
     const error = await new Promise<NodeJS.ErrnoException>(done => child.once("error", done));
@@ -212,12 +297,95 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
   const modelResponses: string[] = [];
   let conversationId = resume ? saved.conversationId : undefined;
   let prompted = false;
+  /** The text of the turn whose events are arriving: the oldest prompt still unanswered. */
   let turn = new TurnText();
   /** The agent's text since the last line was saved, with the message it belongs to. */
   let unsaved: { messageId?: string; text: string } | undefined;
   let thoughtMessage: string | undefined;
-  let unansweredRefusal: boolean;
+  /** A refused request no follow-up has answered yet; it carries over a turn a message replaced ("Carrying on"). */
+  let unansweredRefusal = false;
   let repeatedRefusal = false;
+  let stopRequested = false;
+  const stopped = () => stopRequested || !!o.stopping?.();
+  /**
+   * The prompts written and not yet answered, oldest first. A later prompt ends the turn under way
+   * ("Send a message"), so the first is the turn whose events arrive, and only the last one's end
+   * is the activity's end.
+   */
+  interface Prompt { kind: "launch" | "follow_up" | "message"; uuid?: string; turn: TurnText; received?: true }
+  const inFlight: Prompt[] = [];
+  /** The person's messages accepted and not yet written: one is in Antigravity at a time. */
+  const waitingMessages: { text: string; uuid: string; settle(outcome: "written" | "not_sent"): void }[] = [];
+  /** Set in the same step that decides the attempt's end, so a message is either written before it or refused. */
+  let inputClosed = false;
+  let turnsOver!: () => void;
+  const turnsEnded = new Promise<void>(done => { turnsOver = done; });
+  const closeInput = () => {
+    if (inputClosed) return;
+    inputClosed = true;
+    // A message still waiting was never written: Not sent, its text kept.
+    for (const message of waitingMessages.splice(0)) message.settle("not_sent");
+    turnsOver();
+  };
+  let turnResult: { text?: string; isError: boolean; subtype: string } | undefined;
+  const fail = (kind: NonNullable<AntigravityRunFacts["failure"]>["kind"], message: string) => { facts.failure ??= { kind, message }; };
+
+  // The live gate ("Pause now"): each announced action is an operation, and the gate's lock
+  // decides between a cancelled turn and Cancel pause.
+  const ledger = new PauseLedger();
+  let gateWork: Promise<unknown> = Promise.resolve();
+  let gateFailure: Error | undefined;
+  let lastEventAt = startedAt;
+  /** When this attempt recorded the gate's stop and cancelled the turn. */
+  let cancelledAt: string | undefined;
+  let cancelling = false;
+  let cancelGrace: NodeJS.Timeout | undefined;
+  /** One write at a time, in the order the session's events arrived. */
+  const gateWrite = <T>(update: (state: GateState) => T): Promise<T | undefined> => {
+    const directory = run.live!.gateDirectory;
+    const work = gateWork.then(() => withGate(directory, state => {
+      if (Date.parse(lastEventAt) > Date.parse(state.observedAt)) state.observedAt = lastEventAt;
+      return update(state);
+    })).catch(error => {
+      // A gate that can't be written can't coordinate a pause: the attempt ends as a failed session.
+      gateFailure ??= error as Error;
+      if (!inputClosed) { write({ method: "session/cancel", params: { sessionId: conversationId } }); closeInput(); }
+      return undefined;
+    });
+    gateWork = work;
+    return work;
+  };
+  /** Reads the hold as the gate has it now: one recorded since the last look notes what the pause waits for. */
+  const held = (): boolean => {
+    if (!run.live) return false;
+    const pending = !!readGate(run.live.gateDirectory).held;
+    if (pending && !ledger.held) ledger.hold();
+    // Cancel pause withdrew the hold: the session carries on, and a waiting message can go.
+    else if (!pending && ledger.held && cancelledAt === undefined) { ledger.release(); writeNextMessage(); }
+    return pending;
+  };
+  /** Cancels the turn once a pending Pause now waits for nothing more ("Pause now", step 3), recording the stop in the same step. */
+  const judgePause = (at: string) => {
+    if (!run.live || cancelling || cancelledAt !== undefined || inputClosed || !prompted) return;
+    if (!held() || ledger.verdict() !== "cancel") return;
+    cancelling = true;
+    void gateWrite(state => {
+      // Cancel pause is decided by this same lock: a hold it withdrew first is never acted on.
+      if (!state.held || state.stop) return false;
+      recordStop(state, "cancel", at);
+      return true;
+    }).then(recorded => {
+      cancelling = false;
+      if (!recorded) return;
+      cancelledAt = at;
+      ledger.stop();
+      for (const message of waitingMessages.splice(0)) message.settle("not_sent");
+      write({ method: "session/cancel", params: { sessionId: conversationId } });
+      // A program that doesn't end its turn is ended as any other that stops answering.
+      cancelGrace = setTimeout(closeInput, EXIT_GRACE_MS);
+      cancelGrace.unref();
+    });
+  };
   const openQuestions = new Map<string, unknown>();
   const skillByPath = new Map(saved.skills.map(skill => [realPath(skill.path), skill.name]));
   /** Command announcements still waiting for their result, by Antigravity's call ID, oldest first. */
@@ -247,6 +415,92 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
     if (!prompted) return;
     modelResponses.push(at);
     if (session.firstResponseAt === undefined) { session.firstResponseAt = at; save(); }
+    // The first model response of a message's own turn is its Received ("Send a message").
+    const answering = inFlight[0];
+    if (answering?.kind !== "message" || answering.received) return;
+    answering.received = true;
+    const uuid = answering.uuid!;
+    const written = facts.messages?.find(message => message.id === uuid);
+    if (written) { written.receivedAt = at; save(); }
+    for (const event of receiptEvents(conversationId!, uuid)) o.live?.onEvent(event, at);
+    void gateWrite(state => { const input = state.inputs?.[uuid]; if (input) input.terminal = true; });
+    writeNextMessage();
+  };
+
+  /** Writes one prompt. Its answer is read as it arrives, in order with the session's events. */
+  const writePrompt = (kind: Prompt["kind"], text: string, uuid?: string) => {
+    const entry: Prompt = { kind, turn: new TurnText(), ...(uuid ? { uuid } : {}) };
+    inFlight.push(entry);
+    if (inFlight.length === 1) { turn = entry.turn; unsaved = undefined; }
+    const id = ++nextId;
+    pending.set(id, { resolve: result => turnEnded(entry, result as { stopReason?: unknown } | undefined), reject: error => turnEnded(entry, undefined, error) });
+    write({ id, method: "session/prompt", params: { sessionId: conversationId, prompt: [{ type: "text", text }] } });
+    // A follow-up counts once it is written, even if a message then replaces its turn.
+    if (kind === "follow_up") { facts.followUps++; unansweredRefusal = false; save(); }
+  };
+  /** A prompt's turn ended. Only the end of the turn that answers the last prompt written is the activity's end. */
+  const turnEnded = (entry: Prompt, reply: { stopReason?: unknown } | undefined, error?: Error) => {
+    const at = now();
+    flushText(at);
+    const index = inFlight.indexOf(entry);
+    if (index !== -1) inFlight.splice(index, 1);
+    const reason = error ? undefined : typeof reply?.stopReason === "string" ? reply.stopReason : "end_turn";
+    const result = entry.turn.result;
+    const ended = () => emit({ type: "result", subtype: "success", is_error: false, session_id: session.sessionId, stop_reason: reason, ...(result === undefined ? {} : { result }) }, at);
+    // The hold is read before the end is judged: a Cancel pause not yet seen frees a waiting message, which then replaces this turn.
+    const pausePending = !error && reason === "end_turn" && !stopped() && cancelledAt === undefined && held();
+    if (inFlight.length > 0) {
+      // A later prompt replaced this turn: it answers a question the turn left, and a refusal carries over to it.
+      openQuestions.clear();
+      if (reason === "end_turn") ended();
+      turn = inFlight[0]!.turn; unsaved = undefined;
+      return;
+    }
+    const end = (outcome?: typeof turnResult) => { if (outcome) turnResult = outcome; closeInput(); };
+    if (error) {
+      if (stopped() || cancelledAt !== undefined) { end(); return; }
+      facts.turnError = error.message;
+      end({ subtype: "error_during_execution", isError: true, text: error.message });
+    } else if (reason === "cancelled" || stopped() || cancelledAt !== undefined) end();
+    else if (reason !== "end_turn") { facts.turnError = `Antigravity CLI ended the turn: ${reason}.`; end({ subtype: "error_during_execution", isError: true, text: result ?? facts.turnError }); }
+    else if (openQuestions.size > 0) {
+      // The turn ended on a question nobody is here to answer: it is the session's result, and no follow-up is sent.
+      facts.question = true;
+      end({ subtype: "success", isError: false, text: result ?? questionText([...openQuestions.values()].at(-1)) });
+    } else if (unansweredRefusal && !repeatedRefusal && facts.followUps < FOLLOW_UP_LIMIT && !(entry.kind === "message" && !entry.received) && !pausePending) {
+      // Nothing of Kiln's own is written behind a message that never read Received, or under a pending Pause now.
+      try { o.checkSpending?.(); } catch (problem) { fail("protocol", (problem as Error).message); end(); return; }
+      ended();
+      writePrompt("follow_up", antigravityRefusedPrompt(o.followUpClosing));
+    } else end({ subtype: "success", isError: false, ...(result === undefined ? {} : { text: result }) });
+  };
+
+  /** A message in Antigravity that hasn't read Received: nothing else is written behind it. */
+  const messageUnreceived = () => inFlight.some(entry => entry.kind === "message" && !entry.received);
+  const writeMessage = (text: string, uuid: string): "written" | "not_sent" => {
+    // The engine saves the write, synced, before any of it reaches the program, and refuses one spending no longer permits.
+    if (!o.live!.beforeMessageWrite(uuid)) return "not_sent";
+    (facts.messages ??= []).push({ id: uuid, writtenAt: now() }); save();
+    writePrompt("message", text, uuid);
+    return "written";
+  };
+  /** Writes the waiting messages a message's Received, or a withdrawn hold, has freed: one in Antigravity at a time, none under a pending Pause now. */
+  function writeNextMessage(): void {
+    // The hold is read from the gate here, so one recorded just before a message's Received keeps the next in Kiln.
+    while (!inputClosed && waitingMessages.length > 0 && !messageUnreceived() && !held()) {
+      const next = waitingMessages.shift()!;
+      next.settle(writeMessage(next.text, next.uuid));
+    }
+  }
+  /**
+   * One more prompt on the running session, with the text exactly as typed. The engine calls this
+   * inside the gate's lock. A message accepted while an earlier one hasn't read Received waits
+   * here, and the promise settles once it is written or can no longer be.
+   */
+  const sendMessage = (text: string, uuid: string): Promise<"written" | "uncertain" | "not_sent"> => {
+    if (inputClosed || exited || !prompted || !run.live) return Promise.resolve("not_sent");
+    if (!messageUnreceived() && waitingMessages.length === 0) return Promise.resolve(writeMessage(text, uuid));
+    return new Promise(settle => { waitingMessages.push({ text, uuid, settle }); });
   };
 
   /** The Claude Code tool call Kiln's readers know, for an Antigravity action. */
@@ -293,6 +547,7 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
   const update = (params: { update?: Record<string, unknown> }, at: string) => {
     const one = params.update;
     if (!one) return;
+    lastEventAt = at;
     const kind = one.sessionUpdate;
     if (kind === "agent_message_chunk") {
       const text = textOf(one.content);
@@ -315,6 +570,14 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
       if (toolCall.name === "run_command") announceCommand(toolCall, at);
       if (toolCall.name === "ask_question") openQuestions.set(String(toolCall.toolCallId ?? ""), toolCall.rawInput);
       const use = toolUse(toolCall);
+      if (run.live) {
+        // A hold recorded just before this announcement is noted first, so the action is never among those it waits for.
+        held();
+        const action = ledger.announce(use.id, String(toolCall.name ?? "tool"), toolCall.rawInput, at);
+        const unwaited = action.kind === "daemon" || action.kind === "timer" || action.kind === "check";
+        void gateWrite(state => { state.operations[action.key] = { name: use.name, admittedAt: at, label: operationLabel(use.name, use.input), ...(unwaited ? { unwaited: true as const } : {}), ...(action.afterStop ? { settled: true, cut: true as const } : {}) }; });
+        judgePause(at);
+      }
       assistant([{ type: "tool_use", id: use.id, name: use.name, input: use.input }], at);
     } else if (kind === "tool_call_update") {
       flushText(at); turn.action();
@@ -329,6 +592,17 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
         const result = commandResult(toolCall.rawOutput);
         if (result.exitCode !== undefined) { text = result.output ?? ""; isError = result.exitCode !== 0; }
         settleCommand(toolCall, at);
+      }
+      const action = run.live ? ledger.settle(id) : undefined;
+      if (action) {
+        void gateWrite(state => {
+          const operation = state.operations[action.key];
+          if (!operation || operation.settled) return;
+          operation.settled = true;
+          // An action that fails once the turn is cancelled is one the cancel ended ("What cancelling interrupts").
+          if (failed && state.stop?.by === "cancel" && operation.admittedAt < state.stop.at) { operation.cut = true; if (stoppedByCancel(state, operation)) operation.stopped = true; }
+        });
+        judgePause(at);
       }
       emit({ type: "user", session_id: session.sessionId, message: { content: [{ type: "tool_result", tool_use_id: id, content: text, is_error: isError }] } }, at);
     }
@@ -361,7 +635,7 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
       // A message that isn't valid JSON-RPC fails the session: the whole agent can't run.
       appendJsonLine(files.events, { at, event: { unparsed: line } });
       protocolFailure ??= "Antigravity CLI wrote a message Kiln can't read.";
-      child.stdin!.end();
+      closeInput(); child.stdin!.end();
       return;
     }
     if (message.method === undefined) {
@@ -384,34 +658,54 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
     let newline;
     while ((newline = stdout.indexOf("\n")) !== -1) {
       const line = stdout.slice(0, newline); stdout = stdout.slice(newline + 1);
-      observations = observations.then(() => readLine(line)).catch(error => { readFailure ??= error; child.stdin!.end(); });
+      observations = observations.then(() => readLine(line)).catch(error => { readFailure ??= error; closeInput(); child.stdin!.end(); });
     }
   });
   child.stderr!.on("data", (text: string) => { appendFileSync(files.stderr, text, { mode: 0o600 }); });
-  void closed.then(async () => {
+  /** The program has exited and everything it wrote is read: a call or prompt still unanswered never will be. */
+  const drained = closed.then(async () => {
     await observations;
     exited = true;
     for (const [id, waiting] of pending) { pending.delete(id); waiting.reject(new Error("Antigravity CLI exited before answering.")); }
+    closeInput();
   });
 
-  let stopRequested = false;
   o.onSpawned?.({
     pid,
+    ...(o.live ? { sendMessage, inputOpen: () => prompted && !!run.live && !inputClosed && !exited } : {}),
     interrupt: () => {
       stopRequested = true;
+      closeInput();
       if (conversationId) write({ method: "session/cancel", params: { sessionId: conversationId } });
       child.stdin!.end();
     },
-    endTree: signal => { stopRequested = true; void endProcessTree(pid, signal); },
+    endTree: signal => { stopRequested = true; closeInput(); void endProcessTree(pid, signal); },
     closed: closed.then(() => undefined),
   });
+
+  /** The program's direct children: a command a subagent runs never reaches the stream ("Pause now", step 2). */
+  let watching: Promise<void> = Promise.resolve();
+  let watchBusy = false;
+  let watch: NodeJS.Timeout | undefined;
+  const watchPause = () => {
+    watch = setInterval(() => {
+      if (watchBusy || inputClosed) return;
+      watchBusy = true;
+      watching = directChildren(pid).then(children => {
+        for (const action of children ? ledger.processes(children) : []) {
+          const claimed = action.process!;
+          void gateWrite(state => { const operation = state.operations[action.key]; if (operation) operation.process = claimed; });
+        }
+        judgePause(now());
+      }).catch(error => { gateFailure ??= error as Error; closeInput(); }).finally(() => { watchBusy = false; });
+    }, PAUSE_WATCH_MS);
+    watch.unref();
+  };
 
   const startTime = await processStartTime(pid, { timeoutMs: 5000 }).catch(() => undefined);
   if (startTime !== undefined) { run.processStartTime = startTime; save(); }
   let trackerFailure: Error | undefined;
   const tracker = new CodexOwnedProcesses(run, save, error => { trackerFailure ??= error; });
-  const fail = (kind: NonNullable<AntigravityRunFacts["failure"]>["kind"], message: string) => { facts.failure ??= { kind, message }; };
-  let turnResult: { text?: string; isError: boolean; subtype: string } | undefined;
   try {
     if (o.launchProblem) throw new Error(o.launchProblem);
     if (startTime !== undefined) await tracker.start();
@@ -457,77 +751,48 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
         session.permissionMode = facts.confirmed.mode;
         save();
         emit({ type: "system", subtype: "init", session_id: session.sessionId, model: facts.confirmed.model, permissionMode: facts.confirmed.mode, ...(facts.version ? { agy_version: facts.version } : {}) }, now());
-        let text = prompt;
-        let followUp = false;
-        for (;;) {
-          o.checkSpending?.();
-          turn = new TurnText(); unsaved = undefined; unansweredRefusal = false;
-          const answer = call("session/prompt", { sessionId: conversationId, prompt: [{ type: "text", text }] });
-          // A follow-up counts once it is written.
-          if (followUp) { facts.followUps++; save(); }
-          if (!prompted) {
-            // A conversation began: the prompt is written, after its model, effort and mode were confirmed.
-            prompted = true;
-            facts.promptedAt = now();
-            if (o.billing) run.billing = structuredClone(o.billing);
-            if (run.control) run.control.submitted = true;
-            save();
-            o.onSubmitted?.();
-          }
-          let reply: { stopReason?: unknown } | undefined;
-          try { reply = await answer as { stopReason?: unknown } | undefined; }
-          catch (error) {
-            await observations;
-            const at = now();
-            flushText(at);
-            if (stopRequested || o.stopping?.()) break;
-            facts.turnError = (error as Error).message;
-            turnResult = { subtype: "error_during_execution", isError: true, text: (error as Error).message };
-            break;
-          }
-          await observations;
-          const at = now();
-          flushText(at);
-          const reason = typeof reply?.stopReason === "string" ? reply.stopReason : "end_turn";
-          if (reason === "cancelled" || stopRequested || o.stopping?.()) break;
-          const result = turn.result;
-          if (reason !== "end_turn") { facts.turnError = `Antigravity CLI ended the turn: ${reason}.`; turnResult = { subtype: "error_during_execution", isError: true, text: result ?? facts.turnError }; break; }
-          if (openQuestions.size > 0) {
-            // The turn ended on a question nobody is here to answer: it is the session's result, and no follow-up is sent.
-            facts.question = true;
-            turnResult = { subtype: "success", isError: false, text: result ?? questionText([...openQuestions.values()].at(-1)) };
-            break;
-          }
-          if (unansweredRefusal && !repeatedRefusal && facts.followUps < FOLLOW_UP_LIMIT) {
-            emit({ type: "result", subtype: "success", is_error: false, session_id: session.sessionId, stop_reason: reason, ...(result === undefined ? {} : { result }) }, at);
-            followUp = true;
-            text = antigravityRefusedPrompt(o.followUpClosing);
-            continue;
-          }
-          turnResult = { subtype: "success", isError: false, ...(result === undefined ? {} : { text: result }) };
-          break;
-        }
+        o.checkSpending?.();
+        // The gate is made as the first prompt goes, so no hold comes before the session has work to stop.
+        if (o.live) { run.live = o.live.create(conversationId!); save(); watchPause(); }
+        writePrompt("launch", prompt);
+        // A conversation began: the prompt is written, after its model, effort and mode were confirmed.
+        prompted = true;
+        facts.promptedAt = now();
+        if (o.billing) run.billing = structuredClone(o.billing);
+        if (run.control) run.control.submitted = true;
+        save();
+        o.onSubmitted?.();
+        await turnsEnded;
       }
     }
   } catch (error) {
     await observations.catch(() => undefined);
-    if (!(stopRequested || o.stopping?.())) fail("protocol", protocolFailure ?? (error as Error).message);
+    if (!stopped()) fail("protocol", protocolFailure ?? (error as Error).message);
   }
-  if (protocolFailure && !(stopRequested || o.stopping?.())) { turnResult = undefined; fail("protocol", protocolFailure); }
 
   // The turn that answers the last prompt has ended: closing the program's input ends it.
+  closeInput();
   child.stdin!.end();
   let kill: NodeJS.Timeout | undefined;
   const grace = setTimeout(() => { void endProcessTree(pid, "SIGTERM"); kill = setTimeout(() => { void endProcessTree(pid, "SIGKILL"); }, 5000); }, EXIT_GRACE_MS);
   const [code, signal] = await closed;
-  clearTimeout(grace); clearTimeout(kill);
-  await observations.catch(() => undefined);
+  clearTimeout(grace); clearTimeout(kill); clearTimeout(cancelGrace); clearInterval(watch);
   if (stdout.trim()) readLine(stdout);
+  await drained;
+  await watching;
   await tracker.close();
+  // A command still running as a pause releases the conversation is named before it is stopped ("What cancelling interrupts").
+  const alive = new Set<string>();
+  if (run.live) for (const action of ledger.actions) if (action.process && await isProcessLive(action.process.pid, action.process.startTime)) alive.add(action.key);
   // Everything the program started is stopped when the attempt ends, so a daemon never outlives it ("What the session leaves running").
   let cleanupFailure: string | undefined;
   try { await stopCodexOwnedProcesses(run); } catch (error) { cleanupFailure = facts.cleanupFailure = (error as Error).message; }
-  if (readFailure && !facts.failure && !(stopRequested || o.stopping?.())) { turnResult = undefined; fail("protocol", (readFailure as Error).message); }
+  if (run.live) {
+    await gateWork;
+    try { await closeAntigravityGate(run, alive); } catch (error) { gateFailure ??= error as Error; }
+  }
+  const broken = protocolFailure ?? (readFailure as Error | undefined)?.message ?? gateFailure?.message;
+  if (broken !== undefined && !stopped()) { turnResult = undefined; fail("protocol", broken); }
 
   await o.beforeEnd?.();
   const endedAt = now();
@@ -548,6 +813,7 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
   if (signal !== null) run.signal = signal;
   save();
   saveLines([...extra, reader.exitLine(code, signal, endedAt)]);
+  o.live?.onExit();
   return run;
 }
 

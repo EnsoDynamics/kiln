@@ -15,7 +15,7 @@ section to the new version.
 ### Highlights
 
 - Kiln can run a build on Antigravity CLI, Google's coding agent, beside Claude Code, Codex and
-  Cursor CLI.
+  Cursor CLI, and on macOS you can message, pause and take over its sessions.
 - Merge with the agent finishes sooner, and no longer leaves a passing pull request unmerged
   because its CI took longer than 30 minutes.
 
@@ -36,6 +36,12 @@ section to the new version.
 - Nobody is there to approve an action in an unattended session, so Kiln refuses a request for
   approval and tells the agent to carry on with the rest. Needs you lists what was refused in
   a stopped session.
+- On macOS you can message a running Antigravity session, pause it now, open the same
+  conversation in your own terminal and hand it back, as with Claude Code. A second message
+  waits in Kiln until Antigravity has received the first. Pause now lets the command the agent
+  is waiting on finish, stops one it left running in the background, and the paused page names
+  what it stopped. Kiln won't resume a conversation that is still open in a terminal: exit
+  Antigravity CLI, then press Resume.
 
 ### Changed
 
