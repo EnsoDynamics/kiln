@@ -158,7 +158,11 @@ it("aligns every line's track and keeps the bars' proportions at a wide and a na
       // the Needs you panel, inset by its padding, keeps the same proportions.
       const [panel, returns, invoices, notes, refunds] = bars as [typeof bars[0], typeof bars[0], typeof bars[0], typeof bars[0], typeof bars[0]];
       expect(await page.evaluate<string[]>(`[...document.querySelectorAll('li[data-item="acme-shop:Notes"] .name.now, li[data-item="acme-shop:Refunds"] .name.now')].map(name => name.textContent.trim())`)).toEqual(["Source material", "Merge"]);
-      for (const other of [invoices, notes, refunds]) for (const [stage, box] of Object.entries(returns)) expect([box.left, Math.round(box.width)], `${width}px ${stage}`).toEqual([other[stage]!.left, Math.round(other[stage]!.width)]);
+      // Within a pixel: a stage placed at 665.5 on one line and 665.49 on another rounds to different whole pixels.
+      for (const other of [invoices, notes, refunds]) for (const [stage, box] of Object.entries(returns)) {
+        expect(Math.abs(box.left - other[stage]!.left), `${width}px ${stage} left`).toBeLessThanOrEqual(1);
+        expect(Math.abs(box.width - other[stage]!.width), `${width}px ${stage} width`).toBeLessThanOrEqual(1);
+      }
       for (const [stage, box] of Object.entries(panel)) expect(box.width / panel.prd!.width, `${width}px panel ${stage}`).toBeCloseTo(returns[stage]!.width / returns.prd!.width, 2);
       const prd = bars[0]!.prd!.width;
       const shares = { prd: 4, design: 5, review_plan: 2.4, build: 8, audits: 3 };
