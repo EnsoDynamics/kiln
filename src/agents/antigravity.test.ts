@@ -33,6 +33,8 @@ interface StandIn {
   version?: string; models?: string; signedOut?: boolean; config?: string; usage?: string; skills?: string;
   /** The `/config` log's sign-in line, or none. */
   signIn?: { email: string; authMethod: string };
+  /** A plan read keeps writing into its --gemini-dir from its start until 400 ms after it is told to stop, as agy 1.5.32 was seen to do. */
+  writesWhileClosing?: boolean;
   /** The plan `session/new` gives; without one, `acp` exits at once. */
   tier?: { name: string; id: string } | undefined;
 }
@@ -62,6 +64,13 @@ else if (args[0] === "-p" && args[1] === "/config") {
 else if (args[0] === "-p" && args[1] === "/skills") say(facts.skills);
 else if (args[0] === "acp") {
   if (!facts.tier) process.exit(3);
+  if (facts.writesWhileClosing) {
+    const dir = args[args.indexOf("--gemini-dir") + 1];
+    let n = 0;
+    setInterval(() => { for (let i = 0; i < 50; i++) { try { fs.mkdirSync(path.join(dir, "cache", String(n % 20)), { recursive: true }); fs.writeFileSync(path.join(dir, "cache", String(n % 20), "f-" + n++), "x"); } catch {} } }, 1);
+    const closing = () => setTimeout(() => process.exit(0), 400);
+    process.stdin.on("end", closing); process.on("SIGTERM", closing);
+  }
   require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
     const message = JSON.parse(line);
     const result = message.method === "session/new" ? { sessionId: "s1", _meta: { antigravity: { tier: facts.tier } } } : {};
@@ -178,6 +187,14 @@ it("keeps an identified account's plan when a later plan read fails, for the sam
   await info.refresh();
   expect(info.state.account).toMatchObject({ accountKind: "unidentified", email: "alex@gmail.com" });
   expect(info.state.account?.plan).toBeUndefined();
+});
+
+it("reads the plan, and leaves no folder behind, when `agy acp` writes into its folder while it shuts down (AC-LIMIT-01, AC-BILL-01)", async () => {
+  const agy = standIn({ writesWhileClosing: true, signIn: { email: "sam@example.com", authMethod: "consumer" }, tier: { name: "Google AI Ultra", id: "g1-ultra-lite-tier" } });
+  const before = leftovers();
+  const reading = await readAntigravity(agy.executable, tmpdir(), process.env, signal());
+  expect(reading).toMatchObject({ plan: "Google AI Ultra", accountKind: "personal" });
+  expect([...leftovers()].filter(name => !before.has(name))).toEqual([]);
 });
 
 it("reads no plan, and doesn't fail, when `agy acp` exits before it is asked anything", async () => {

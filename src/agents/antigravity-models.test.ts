@@ -56,6 +56,15 @@ describe("the picker's models (AC-CHOOSE-02, AC-CHOOSE-03)", () => {
     expect(models).toMatchObject([{ value: "gemini-neon", resolvedModel: "gemini-5-neon", supportedEffortLevels: ["low", "medium"], antigravity: { group: "unknown" } }]);
   });
 
+  it("places a model whose listed name leaves out the version the usage report gives it, as agy 1.5.32 has reported", () => {
+    const listed = parseModelList(MODELS.replace(/Gemini 4 /g, "Gemini "));
+    expect(antigravityModels(listed, parseUsage(usage())).map(model => [model.value, model.antigravity?.group])).toEqual([
+      ["gemini-neon", "gemini"], ["gemini-carbon", "gemini"], ["gemini-hydrogen", "gemini"], ["claude-opus", "claude_gpt"], ["claude-sonnet", "claude_gpt"],
+    ]);
+    // The scope of each limit follows the same placing, so the Gemini limits count for Gemini Neon (AC-LIMIT-02).
+    expect(antigravityLimits(parseUsage(usage())!, antigravityModels(listed, parseUsage(usage()))).find(limit => limit.id === "gemini-weekly")?.models).toContain("gemini-neon");
+  });
+
   it("lists a model no group names last, under Limits unknown, and an account charged separately with no headings", () => {
     const listed = parseModelList(`${MODELS}gpt-7-astra-high\tGPT 7 Astra (High)\n`);
     const placed = antigravityModels(listed, parseUsage(usage()));

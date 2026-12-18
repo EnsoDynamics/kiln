@@ -158,9 +158,16 @@ export async function readPlan(executable: string, cwd: string, env: NodeJS.Proc
   } finally {
     lines.close();
     stop();
-    rmSync(folder, { recursive: true, force: true });
+    // The program writes into its folder while it shuts down (seen on agy 1.5.32), so the folder is
+    // removed once it has exited. A folder that still can't be removed is left for the startup sweep
+    // below: the reading has its answer, and a leftover folder must never fail it.
+    await Promise.race([exited, new Promise(resolve => setTimeout(resolve, PLAN_EXIT_WAIT_MS).unref())]);
+    try { rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch { /* removed at the next startup */ }
   }
 }
+
+/** How long a plan read waits for `agy acp` to exit before removing its folder. */
+const PLAN_EXIT_WAIT_MS = 5000;
 
 /**
  * Kiln's own leftovers from a reading a crash cut short, removed at startup (technical design,

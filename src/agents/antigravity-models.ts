@@ -126,7 +126,12 @@ export function antigravityModels(models: AgyModel[], groups: UsageGroup[] | und
   }
   const placeOf = (baseName: string): AntigravityPlace => {
     if (groups === null) return null;
-    const found = groups?.find(group => group.group && group.models.some(name => name.toLowerCase() === baseName.toLowerCase()));
+    // `agy models` and `agy usage` don't always give a model the same name: on agy 1.5.32 the list has
+    // read "Gemini Neon" while the usage report read "Gemini 4 Neon". When no name matches exactly, a
+    // name with no version matches one that has a version; two different versions never match.
+    const known = groups?.filter(group => group.group) ?? [];
+    const found = known.find(group => group.models.some(name => name.toLowerCase() === baseName.toLowerCase()))
+      ?? known.find(group => group.models.some(name => sameUnversioned(name, baseName)));
     return found?.group ?? "unknown";
   };
   const entries = [...families].sort((a, b) => a[1].order - b[1].order).map(([family, one]): ModelEntry => {
@@ -139,6 +144,18 @@ export function antigravityModels(models: AgyModel[], groups: UsageGroup[] | und
   });
   const order: AntigravityPlace[] = ["gemini", "claude_gpt", null, "unknown"];
   return entries.sort((a, b) => order.indexOf(a.antigravity!.group) - order.indexOf(b.antigravity!.group));
+}
+
+/**
+ * Whether two model names are the same model when one of them leaves its version out:
+ * "Gemini Neon" and "Gemini 4 Neon" are; "Gemini 5 Neon" and "Gemini 4 Neon" aren't.
+ */
+function sameUnversioned(a: string, b: string): boolean {
+  const words = (name: string) => name.toLowerCase().split(/\s+/).filter(Boolean);
+  const isVersion = (word: string) => /^\d+(?:\.\d+)*$/.test(word);
+  const [x, y] = [words(a), words(b)];
+  if (x.some(isVersion) && y.some(isVersion)) return false;
+  return x.filter(word => !isVersion(word)).join(" ") === y.filter(word => !isVersion(word)).join(" ");
 }
 
 const rank = (effort: string) => { const at = EFFORT_ORDER.indexOf(effort); return at < 0 ? EFFORT_ORDER.length : at; };
