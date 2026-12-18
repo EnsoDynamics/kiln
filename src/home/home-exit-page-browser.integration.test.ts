@@ -1,8 +1,8 @@
 // The home screen's exit page with a long list of runs it stops (Kiln Home Status and Navigation
 // AC-EXIT-02): in headless Chrome at a laptop-sized window, which fifteen rows would overrun, the list scrolls by itself and the choices under
 // it stay in view; a working line's moving mark, still for a person who asked for reduced motion
-// (AC-GROUP-03); and a line's Summary cut to one line with More, which opens its facts, and Less
-// (Kiln Home Next Step AC-LINE-01, AC-LINE-02).
+// (AC-GROUP-03); a line's Summary cut to one line with More where it is cut, and Less, with its facts always shown
+// (Kiln Home Find Your Work AC-FACTS-01, AC-FACTS-02; Kiln Home Next Step AC-LINE-01, AC-LINE-02); and a Finished line as one row.
 // The built view, served as the home process serves it, with a fixture home list.
 
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
@@ -70,9 +70,10 @@ it("moves the working line's mark, and nothing for a person who asked for reduce
   }
 }, 60_000);
 
-// Catches a Summary shown whole or not at all, a More missing where the summary fits, and a More that doesn't open the
-// line's facts or a Less that doesn't cut it back (Kiln Home Next Step AC-LINE-01, AC-LINE-02).
-it("cuts a line's Summary to one line with More even when it fits, opens it whole with its branch, documents and last change until Less; draws a Finished line as a record with its landing (AC-LINE-01, AC-LINE-02, AC-FIN-01, AC-FIN-02)", async () => {
+// Catches a Summary shown whole or not at all, a More shown where the summary fits, a More that doesn't open the summary or a Less
+// that doesn't cut it back, and facts hidden until More (Kiln Home Find Your Work AC-FACTS-01, AC-FACTS-02; Kiln Home Next Step
+// AC-LINE-01, AC-LINE-02, superseded in part), and a Finished line that is more than one row (Kiln Home Find Your Work AC-FINISHED-01).
+it("cuts a line's Summary to one line with More only where it is cut, opens it whole until Less, shows the line's facts throughout; draws a Finished line as one row with its landing (Kiln Home Find Your Work AC-FACTS-01, AC-FACTS-02, AC-FINISHED-01; AC-FIN-01, AC-FIN-02)", async () => {
   const list = longList();
   const long = "Customers start a return from their order history, choose a reason for each item and get a prepaid label by email. ".repeat(4).trim();
   const base: HomeItem = { ...list.workingNow[0]! };
@@ -98,58 +99,51 @@ it("cuts a line's Summary to one line with More even when it fits, opens it whol
     return { lines: Math.round(text.getBoundingClientRect().height / parseFloat(getComputedStyle(text).lineHeight)), cut: words.scrollWidth > words.clientWidth + 1, button: button && button.innerText, expanded: button && button.getAttribute("aria-expanded"),
       facts: [...row.querySelectorAll("[data-fact]")].map(fact => fact.innerText.replace(/\\s+/g, " ").trim()) };
   })()`);
+  const facts = ["Branch feature/run-1Not merged", "Documents docs/prds/Run 1/", "Last changed 42 min ago"];
   try {
     await page.waitFor(`!!document.querySelector('li[data-item="acme-shop:Long"] button.more')`, 15_000);
-    expect(await state("Long")).toEqual({ lines: 1, cut: true, button: "More", expanded: "false", facts: [] });
-    // More is there even when the summary fits, since it also opens the line's facts.
-    expect(await state("Short")).toEqual({ lines: 1, cut: false, button: "More", expanded: "false", facts: [] });
+    expect(await state("Long")).toEqual({ lines: 1, cut: true, button: "More", expanded: "false", facts });
+    // A summary that fits has no More; its facts are shown all the same.
+    expect(await state("Short")).toEqual({ lines: 1, cut: false, button: null, expanded: null, facts });
     // More follows the cut, on the summary's one line: inside it, after its words, at the same height.
-    for (const title of ["Long", "Short"]) expect(await page.evaluate<{ inside: boolean; after: boolean; level: boolean }>(`(() => {
-      const text = document.querySelector('li[data-item="acme-shop:${title}"] [data-summary]'); const words = text.querySelector(".text").getBoundingClientRect(); const more = document.querySelector('li[data-item="acme-shop:${title}"] button.more');
+    expect(await page.evaluate<{ inside: boolean; after: boolean; level: boolean }>(`(() => {
+      const text = document.querySelector('li[data-item="acme-shop:Long"] [data-summary]'); const words = text.querySelector(".text").getBoundingClientRect(); const more = document.querySelector('li[data-item="acme-shop:Long"] button.more');
       const button = more.getBoundingClientRect(); const line = text.getBoundingClientRect();
-      return { inside: text.contains(more), after: button.left >= words.left + Math.min(words.width, text.querySelector(".text").scrollWidth) - 1, level: button.top + button.height / 2 >= line.top && button.top + button.height / 2 <= line.bottom }; })()`), title).toEqual({ inside: true, after: true, level: true });
+      return { inside: text.contains(more), after: button.left >= words.left + Math.min(words.width, text.querySelector(".text").scrollWidth) - 1, level: button.top + button.height / 2 >= line.top && button.top + button.height / 2 <= line.bottom }; })()`)).toEqual({ inside: true, after: true, level: true });
     await page.click('li[data-item="acme-shop:Long"] button.more');
     await page.waitFor(`document.querySelector('li[data-item="acme-shop:Long"] button.more').innerText === "Less"`);
     const opened = await state("Long");
-    expect(opened).toMatchObject({ button: "Less", expanded: "true", facts: ["Branch feature/run-1Not merged", "Documents docs/prds/Run 1/", "Last changed 42 min ago"] });
+    expect(opened).toMatchObject({ button: "Less", expanded: "true", facts });
     expect(await page.evaluate<string[]>(`[...document.querySelectorAll('li[data-item="acme-shop:Long"] [data-mark]')].map(mark => mark.dataset.mark)`)).toEqual(["not_merged"]);
     expect(opened.lines).toBeGreaterThan(1);
     expect(await page.evaluate<string>(`document.querySelector('li[data-item="acme-shop:Long"] [data-summary]').innerText`)).toContain(long);
     await page.click('li[data-item="acme-shop:Long"] button.more');
     await page.waitFor(`document.querySelector('li[data-item="acme-shop:Long"] button.more').innerText === "More"`);
-    expect(await state("Long")).toEqual({ lines: 1, cut: true, button: "More", expanded: "false", facts: [] });
-    // A Finished line says how it was built, where its build reached develop and when, and links the merge that brought it
-    // there; its summary is cut at the end of its first line with More, and it has no track (AC-FIN-01, AC-FIN-02).
+    expect(await state("Long")).toEqual({ lines: 1, cut: true, button: "More", expanded: "false", facts });
+    // A Finished line is one row: its title, where its build reached develop and when, and a link to the merge that brought it
+    // there; no summary, no count of phases, no track and no button (AC-FINISHED-01, AC-FIN-01, AC-FIN-02).
     await page.click('section[data-group="finished"] button.fold');
-    await page.waitFor(`!!document.querySelector('li[data-item="acme-shop:Whole"] button.more')`);
+    await page.waitFor(`!!document.querySelector('li[data-item="acme-shop:Whole"]')`);
     const whole = (selector: string) => page.evaluate<string>(`document.querySelector('li[data-item="acme-shop:Whole"] ${selector}').innerText.replace(/\\s+/g, " ").trim()`);
-    expect(await whole(".built")).toBe("Built whole, not split into phases");
     expect(await whole("[data-landed]")).toBe("Merged into develop Nov 2, 2026");
     expect(await whole("a")).toBe("No pull request · merge 361d5412");
     expect(await page.evaluate<string | null>(`document.querySelector('li[data-item="acme-shop:Whole"] a').getAttribute("href")`)).toBe(`https://github.com/acme/shop/commit/${merge}`);
-    expect(await page.evaluate<number>(`document.querySelectorAll('section[data-group="finished"] [data-step], section[data-group="finished"] .track').length`)).toBe(0);
-    const summary = () => page.evaluate<{ lines: number; button: string }>(`(() => { const text = document.querySelector('li[data-item="acme-shop:Whole"] [data-summary]');
-      return { lines: Math.round(text.getBoundingClientRect().height / parseFloat(getComputedStyle(text).lineHeight)), button: text.querySelector("button").innerText }; })()`);
-    expect(await summary()).toEqual({ lines: 1, button: "More" });
-    // A Finished line's only buttons are its summary's More and Less.
-    expect(await page.evaluate<string[]>(`[...document.querySelectorAll('li[data-item="acme-shop:Whole"] button')].map(button => button.innerText)`)).toEqual(["More"]);
-    await page.click('li[data-item="acme-shop:Whole"] button.more');
-    await page.waitFor(`document.querySelector('li[data-item="acme-shop:Whole"] button.more').innerText === "Less"`);
-    expect((await summary()).lines).toBeGreaterThan(1);
+    expect(await page.evaluate<number>(`document.querySelectorAll('section[data-group="finished"] li :is([data-step], .track, [data-summary], button)').length`)).toBe(0);
+    expect(await page.evaluate<boolean>(`/phase|Built whole/.test(document.querySelector('section[data-group="finished"]').innerText)`)).toBe(false);
+    // One row: the title and the landing share a line at this width.
+    expect(await page.evaluate<boolean>(`(() => { const row = document.querySelector('li[data-item="acme-shop:Whole"]'); const title = row.querySelector(".title").getBoundingClientRect(); const when = row.querySelector("[data-landed]").getBoundingClientRect();
+      return when.top < title.bottom && when.bottom > title.top; })()`)).toBe(true);
     // A cancellation with no address for its origin: its reference is text, not a link (PHASE-002, AC-FIN-02).
     const dropped = (selector: string) => page.evaluate<string>(`document.querySelector('li[data-item="acme-shop:Dropped"] ${selector}').innerText.replace(/\\s+/g, " ").trim()`);
-    expect(await dropped(".built")).toBe("0 phases built, 2 cancelled");
     expect(await dropped("[data-landed]")).toBe("Cancellation on develop Nov 12, 2026");
     expect(await dropped(".ref")).toBe("No pull request recorded · commit 4a72b930");
     expect(await page.evaluate<number>(`document.querySelectorAll('li[data-item="acme-shop:Dropped"] a').length`)).toBe(0);
-    // A short summary that fits shows no More.
-    expect(await page.evaluate<number>(`document.querySelectorAll('li[data-item="acme-shop:Dropped"] button').length`)).toBe(0);
   } finally { await page.close(); }
 }, 60_000);
 
-// Catches a branch mark left out of More, a mark shown on the line with More closed, and the reason a line didn't open hidden behind
-// More rather than in view under the line.
-it("shows every branch mark under More only, and the reason a line didn't open in view with More closed (AC-LINE-02)", async () => {
+// Catches a branch mark left out of the facts, and the reason a line didn't open hidden rather than in view under the line
+// (Kiln Home Find Your Work AC-FACTS-01; Kiln Home Next Step AC-LINE-02, superseded in part).
+it("shows every branch mark among the line's facts without More, and the reason a line didn't open in view (Kiln Home Find Your Work AC-FACTS-01; AC-LINE-02)", async () => {
   const list = longList();
   const marked: HomeItem = { ...list.workingNow[0]!, id: "acme-shop:Marked", title: "Marked", group: "idle", state: { kind: "not_running", words: "Not running" }, summary: "Customers choose which notifications they get.",
     branch: { name: "feature/marked", marks: ["not_merged", "origin_only", "not_committed"] } };
@@ -161,20 +155,19 @@ it("shows every branch mark under More only, and the reason a line didn't open i
   server = await serveViewFixture({ port: 0, folder: "home", snapshot: runningSnapshot(), home: list, refuse: { "POST /api/home/open": refusal } });
   const page = await chrome.open(`${new URL(server.address).origin}/home`, { width: 1280, height: 900 });
   const row = `li[data-item="acme-shop:Marked"]`;
-  const shown = () => page.evaluate<{ expanded: string | null; marks: string[]; facts: string[]; alert: string | null; alertVisible: boolean }>(`(() => {
+  const shown = () => page.evaluate<{ more: boolean; marks: string[]; facts: string[]; alert: string | null; alertVisible: boolean }>(`(() => {
     const row = document.querySelector('${row}'); const alert = row.querySelector('[role="alert"]');
-    return { expanded: row.querySelector("button.more").getAttribute("aria-expanded"), marks: [...row.querySelectorAll("[data-mark]")].filter(mark => mark.offsetParent).map(mark => mark.innerText),
+    return { more: !!row.querySelector("button.more"), marks: [...row.querySelectorAll("[data-mark]")].filter(mark => mark.offsetParent).map(mark => mark.innerText),
       facts: [...row.querySelectorAll("[data-fact]")].map(fact => fact.innerText.replace(/\\s+/g, " ").trim()), alert: alert && alert.innerText, alertVisible: !!alert && !!alert.offsetParent };
   })()`);
+  const facts = ["Branch feature/markedNot mergedOn origin onlyNot committed", "Documents docs/prds/Run 1/", "Last changed 42 min ago"];
+  const marks = ["Not merged", "On origin only", "Not committed"];
   try {
     await page.waitFor(`!!document.querySelector('${row} button[data-open]')`, 15_000);
-    expect(await shown()).toEqual({ expanded: "false", marks: [], facts: [], alert: null, alertVisible: false });
+    expect(await shown()).toEqual({ more: false, marks, facts, alert: null, alertVisible: false });
     await page.click(`${row} button[data-open]`);
     await page.waitFor(`!!document.querySelector('${row} [role="alert"]')`);
-    expect(await shown()).toEqual({ expanded: "false", marks: [], facts: [], alert: refusal, alertVisible: true });
-    await page.click(`${row} button.more`);
-    await page.waitFor(`document.querySelector('${row} button.more').innerText === "Less"`);
-    expect(await shown()).toMatchObject({ expanded: "true", marks: ["Not merged", "On origin only", "Not committed"], facts: ["Branch feature/markedNot mergedOn origin onlyNot committed", "Documents docs/prds/Run 1/", "Last changed 42 min ago"] });
+    expect(await shown()).toEqual({ more: false, marks, facts, alert: refusal, alertVisible: true });
   } finally {
     await page.close();
   }

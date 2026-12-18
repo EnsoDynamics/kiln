@@ -291,20 +291,19 @@ describe("the guides to the home line as built (Kiln Home Next Step AC-GUIDE-01)
   };
   const STAGES = ["Source material", "PRD", "Technical design", "Review & plan", "Build", "Audits", "Merge"];
 
-  it("the README leads each line with its next step, names the seven stages in order, says what More opens and links the pull request on a Finished line", () => {
+  // What More opens and the Finished line's words were replaced in part by Kiln Home Find Your Work AC-GUIDE-01, checked below.
+  it("the README leads each line with its next step, names the seven stages in order and links the pull request on a Finished line", () => {
     const text = guides.readme;
     expect(text).toContain("Each unfinished line leads with its next step: the skill the next session runs and the step in plain words");
     expect(text).toContain("a track runs from **Source material** to **Merge**, with **PRD**, **Technical design**, **Review & plan**, **Build** and **Audits** between");
-    expect(text).toContain("**More** shows the rest, with the line's branch, the folder its documents are in, and when it last changed");
-    expect(text).toContain("A Finished line instead says how it was built and links the pull request");
+    expect(text).toContain("When a link is available, it points to the pull request, merge or commit that brought it there");
   });
 
-  it("the command-line guide gives each line's next_step, its track by the seven stages in order, what More shows, and a Finished line's pull request with its url", () => {
+  it("the command-line guide gives each line's next_step, its track by the seven stages in order, and a Finished line's pull request with its url", () => {
     const text = guides.cli;
     expect(text).toContain("`next_step` (its lead, the skill where it has one, the step in plain words");
     expect(text).toContain(`\`track\` (the seven stages in order: ${STAGES.slice(0, -1).join(", ")} and Merge`);
-    expect(text).toContain("**More** shows the rest with the line's branch, its documents folder and when it last changed");
-    expect(text).toContain("`finished` on a Finished line (how it was built and its `landing`: the pull request, merge or commit that brought it to the shared branch, with its `url`");
+    expect(text).toContain("and its `landing`: the pull request, merge or commit that brought it to the shared branch, with its `url`");
   });
 
   it("the changelog's 1.6.0 entry gives the next step, the seven stages in order, what More opens and the Finished line's pull request link", () => {
@@ -361,6 +360,70 @@ describe("the guides to Why is this here? (Kiln Home Why Is This Here AC-GUIDE-0
       expect(text, name).toMatch(/the documents, the git history and every branch/);
       expect(text, name).toMatch(/where the work really stands/);
       expect(text, name).toMatch(/changing nothing until you agree/);
+    }
+  });
+});
+
+describe("the guides to finding work and where Kiln is running (Kiln Home Find Your Work AC-GUIDE-01)", () => {
+  const flat = (text: string) => text.replace(/\s+/g, " ");
+  const readmeText = flat(section("Quick start"));
+  const cli = flat(readFileSync(new URL("../docs/kiln-command-line-and-bot-control.md", import.meta.url), "utf8"));
+  const changelog = readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8");
+  const unreleased = changelog.slice(changelog.indexOf("\n## [Unreleased]"), changelog.indexOf("\n## [", changelog.indexOf("\n## [Unreleased]") + 1));
+
+  it("the README describes search, Recently changed, the facts on each line, More for a long summary only, the one-row Finished line, the progress line, the tab's title, the Ctrl+C question and where the page says it runs from", () => {
+    for (const words of ["A search field under the heading narrows the whole list as you type, Finished and Set aside included",
+      "**Recently changed**, directly under Needs you", "every line outside Finished shows its **Branch**, the folder its **Documents** are in, and when it **Last changed**",
+      "**More** shows only where it is cut", "Finished is one row a line", "one progress line at the top of the page says how far it has got",
+      "names the tab of the terminal it runs in, as in `Kiln · acme · 2 working`", "**Ctrl+C in the home screen's terminal** asks first",
+      "Pressing Ctrl+C again within 10 seconds stops the home screen", "if it would interrupt the same runs",
+      "its page's header says which folder it runs from and when it started"]) expect(readmeText).toContain(words);
+    expect(readmeText).toContain("includes its main button when the line offers one");
+    expect(readmeText).toContain("With a repository chosen, search covers only that repository's lines");
+    expect(readmeText).toMatch(/\*\*Finished\*\* \| .*a plan cancelled in full before any phase was built/);
+    expect(readmeText).toContain("the shared branch where the build or full cancellation landed, with the date when Kiln can find it");
+    expect(readmeText).toContain("includes runs that are working or whose state Kiln can't read");
+    const update = flat(section("Update"));
+    expect(update).toContain("if any run it started is working or has a state Kiln can't read");
+    expect(update).toContain("Press Ctrl+C again within 10 seconds while it would interrupt the same runs");
+  });
+
+  it("the command-line guide describes the home screens kiln status lists and the null track", () => {
+    expect(cli).toContain("`kiln status` with no PRD named, from any folder, also lists every home screen you have running, under `home_screens`");
+    expect(cli).toContain("`interrupts`, each run a Ctrl+C in its terminal would interrupt");
+    expect(cli).toContain("`interrupts: []` when none of the runs it started is working or has an unreadable state");
+    expect(cli).toContain("and its interrupt list if that version provides one");
+    expect(cli).toContain("gives an unreadable reply");
+    expect(cli).toContain("`pid` and `since` are in the full answer printed after the lead and in `--json`");
+    expect(cli).toContain("A home screen is asked even where Kiln can't check whether its process is running");
+    expect(cli).toContain("`null` for source material under `ready` or `not_ready`");
+  });
+
+  it("the changelog's Unreleased section has entries for these, with a highlight", () => {
+    const highlights = unreleased.slice(unreleased.indexOf("### Highlights"), unreleased.indexOf("\n### ", unreleased.indexOf("### Highlights") + 1));
+    expect(highlights).toContain("type to search the whole list");
+    expect(flat(highlights)).toContain("with their next step and the line's main button");
+    expect(flat(highlights)).toContain("Ctrl+C in the home screen's terminal on macOS and Linux asks before interrupting work or a run whose state Kiln can't read.");
+    expect(flat(highlights)).toContain("A second press within 10 seconds confirms the same set of runs");
+    for (const words of ["A search field on the home screen", "**Recently changed**", "One progress line", "names its terminal tab", "`kiln status` with no PRD named lists every home screen", "asks first", "A Finished line is one row", "`track` as `null`"]) expect(unreleased).toContain(words);
+    expect(flat(unreleased)).toContain("matches repository names in a folder of repositories when none is selected");
+    expect(flat(unreleased)).toContain("its main button when the line offers one");
+    expect(flat(unreleased)).toContain("its build or full cancellation landed");
+    expect(flat(unreleased)).toContain("reports unreadable replies alongside the other screens");
+    expect(flat(unreleased)).toContain("A second within 10 seconds stops them if it would interrupt the same runs");
+    // The facts on each line, More only where the summary is cut, and the header saying where the home runs from.
+    expect(flat(unreleased)).toContain("Every unfinished line on the home screen shows its branch, documents folder and last change without **More**");
+    expect(flat(unreleased)).toContain("**More** shows only where the summary is cut");
+    expect(flat(unreleased)).toContain("its page's header says which folder it runs from and since when");
+  });
+
+  // Read in full, in any wording: More followed in the same clause by the branch, folder or last change (the guides' own "without
+  // **More**" puts those before it, and the command-line guide's "(how it was built, which the page no longer shows" says it is gone).
+  it("none still says More shows a line's branch, folder and last change, or that a Finished line on the page says how it was built", () => {
+    for (const [name, text] of Object.entries({ readme: flat(readme), cli, unreleased: flat(unreleased) })) {
+      expect(text, name).not.toMatch(/\bMore\b(?:\*\*)?[^.()]*?\b(?:branch|folder|last chang)/);
+      expect(text, name).not.toMatch(/\b(?:says|shows|tells|with) how (?:it|the line|the work) was built/i);
+      expect(text, name).not.toMatch(/\bFinished line[^.]*?\b(?:built in \d|built in phases|built in one|phases built)/i);
     }
   });
 });

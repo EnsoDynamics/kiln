@@ -137,6 +137,11 @@ export async function liveInstance(prdStateDirectory: string): Promise<InstanceL
   return holder && (await isProcessLive(holder.pid, holder.processStartTime)) ? holder : undefined;
 }
 
+/** The lock as saved, whether or not its process still runs: for a caller that checks the process itself. */
+export function readInstanceLock(prdStateDirectory: string): InstanceLockContent | undefined {
+  return readLock(join(prdStateDirectory, "instance.lock"));
+}
+
 function readLock(path: string): InstanceLockContent | undefined {
   try {
     const content = JSON.parse(readFileSync(path, "utf8")) as Partial<InstanceLockContent>;

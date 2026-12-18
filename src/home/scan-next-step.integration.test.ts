@@ -159,6 +159,31 @@ it("credits a stage commit on a branch whose tree is the shared branch's, and re
   expect(line.branch).toMatchObject({ name: "prd/reviewed", marks: ["not_merged"] });
 });
 
+// Catches a line naming the branch its next step comes from with another branch's date, or with no On origin only when a stale local
+// branch has the same name.
+it("dates and marks a line by the copy its next step comes from, origin's further copy of a local branch included (Kiln Home Find Your Work AC-FACTS-01, AC-RECENT-02)", async () => {
+  sandbox = createSandbox();
+  const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
+  const on = (day: string, write: () => void) => { sandbox!.env.GIT_COMMITTER_DATE = `2026-10-${day}T12:00:00Z`; write(); delete sandbox!.env.GIT_COMMITTER_DATE; };
+  on("01", () => drafted(repo, "returns"));
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  // The newest branch holds an edit to the PRD; an older one holds the stage commits that are further on.
+  git(sandbox, repo, "switch", "-qc", "prd/returns");
+  on("03", () => commit(repo, "docs/changes/returns", { "notes.md": "Notes\n" }, "docs(returns): PRD refinement complete"));
+  on("04", () => commit(repo, "docs/changes/returns", { "returns-technical-design.md": "# Design\n" }, "docs(returns): write the technical design"));
+  git(sandbox, repo, "push", "-q", "origin", "prd/returns");
+  git(sandbox, repo, "reset", "-q", "--hard", "HEAD~1");
+  git(sandbox, repo, "switch", "-qc", "edits", "develop");
+  on("08", () => commit(repo, "docs/changes/returns", { "returns-prd.md": `${prd("returns")}Edited.\n` }, "docs: edit the PRD"));
+  git(sandbox, repo, "switch", "-q", "develop");
+
+  const line = lineIn((await scanOf(repo, { status: "read", plan: methodPlan() })).items, "returns");
+  expect(line.nextStep).toMatchObject({ skill: "review-technical-design" });
+  expect(line.branch).toEqual({ name: "prd/returns", marks: ["not_merged", "origin_only"] });
+  expect(line.lastChanged).toBe("2026-10-04T12:00:00Z");
+  expect(line.why).toMatchObject({ changed: line.lastChanged });
+});
+
 // Catches a guessed skill while the plan is read or unreadable, and a slow history read holding the whole list up.
 it("says Checking while the plan or history is read and settles it after, and Unknown when the plan can't be read (AC-NEXT-07, AC-NEXT-08)", async () => {
   sandbox = createSandbox();
@@ -252,10 +277,9 @@ it("names the step left on source material, the intake session or the person's o
   const scan = await scanOf(repo, { status: "read", plan: methodPlan() });
   expect(lineIn(scan.items, "source-material/raw").nextStep).toMatchObject({ state: "known", lead: "Next session runs", skill: "requirements-intake", title: "Write the intake record" });
   expect(lineIn(scan.items, "source-material/draft").nextStep).toEqual({ state: "known", lead: "Next step", title: "A brief not yet committed on develop. Commit it there and it moves up." });
-  // Source material not ready: its mark not done but next, the intake session's or the person's step (Kiln Home Next Step AC-PATH-03).
-  expect(statuses(lineIn(scan.items, "source-material/raw"))).toMatchObject({ source: "next", "requirement:prd-writing-standards#1": "to_come" });
-  expect(lineIn(scan.items, "source-material/raw").track![0]!.steps[0]).toMatchObject({ skill: "requirements-intake" });
-  expect(statuses(lineIn(scan.items, "source-material/draft"))).toMatchObject({ source: "next", "requirement:prd-writing-standards#1": "to_come" });
+  // Source material not ready carries no track: its next step says it all (Kiln Home Find Your Work AC-TRACK-01).
+  expect(lineIn(scan.items, "source-material/raw")).not.toHaveProperty("track");
+  expect(lineIn(scan.items, "source-material/draft")).not.toHaveProperty("track");
 });
 
 function record(repo: string, path: string, change: (one: ReturnType<typeof newPrdRecord>) => void): SavedWork {
@@ -446,9 +470,8 @@ it("marks the step a usage wait interrupted, a person's own step with no skill, 
 
   const scan = await scanOf(repo, { status: "read", plan: methodPlan() }, { works: [limited], probe });
   expect(statuses(lineIn(scan.items, "limited"))).toMatchObject({ "phase:2": "done", "phase:3": "waiting_for_usage", "phase:4": "to_come" });
-  const draft = lineIn(scan.items, "source-material/draft").track![0]!.steps[0]!;
-  expect(draft).toMatchObject({ key: "source", status: "next" });
-  expect(draft).not.toHaveProperty("skill");
+  // Source material carries no track, so a person's own step on it has no mark to name (Kiln Home Find Your Work AC-TRACK-01).
+  expect(lineIn(scan.items, "source-material/draft")).not.toHaveProperty("track");
   const onshared = lineIn(scan.items, "onshared");
   // A PRD with no intake record: its Source mark is done, named, and runs no skill.
   expect(onshared.track![0]!.steps).toEqual([{ key: "source", title: "Bring in the source material", status: "done" }]);
@@ -802,5 +825,7 @@ it("draws each track step by its own evidence (Phase 12 of Kiln Home Next Step, 
   expect(passed).toMatchObject({ "requirement:autonomous-design-refinement#1": "done", "requirement:stakeholder-review-package#1": "skipped", "requirement:phase-split#1": "done" });
   expect(lineIn(scan.items, "passing").track!.flatMap(stage => stage.steps).find(step => step.key === "requirement:stakeholder-review-package#1")).toMatchObject({ reason: "The method doesn't run it for this PRD." });
   expect(statuses(lineIn(scan.items, "madereview"))).toMatchObject({ "requirement:stakeholder-review-package#1": "done" });
-  for (const name of ["source-material/both", "source-material/begun", "madereview"]) expect(lineIn(scan.items, name).track![0]!.steps[0], name).toMatchObject({ status: "done", skill: "requirements-intake" });
+  // Source material ready to start carries no track (Kiln Home Find Your Work AC-TRACK-01); a run started from it keeps its mark.
+  expect(lineIn(scan.items, "source-material/both")).not.toHaveProperty("track");
+  for (const name of ["source-material/begun", "madereview"]) expect(lineIn(scan.items, name).track![0]!.steps[0], name).toMatchObject({ status: "done", skill: "requirements-intake" });
 });

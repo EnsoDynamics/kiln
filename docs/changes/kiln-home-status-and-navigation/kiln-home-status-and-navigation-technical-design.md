@@ -17,6 +17,8 @@ No new service, repository, database or dependency. Nothing here writes into a r
 
 ## Existing Code
 
+Superseded in part by: `docs/changes/kiln-home-find-your-work/kiln-home-find-your-work-technical-design.md`, §Ctrl+C (Ctrl+C in the home's terminal asks first while it would interrupt a run).
+
 **Posture: Preserve.** Kiln is released. A run opened with `kiln run` behaves as today apart from what the PRD's Out of Scope allows on its pages.
 
 - **Reused:** the home process, its port, lock, token and event stream; the per-repository scan and its Git reads cached by commit; the fingerprint that triggers a rescan; `POST /api/home/open` and the child `kiln run` it starts; the authenticated probe of each run's status; the instance lock's process-liveness check; the run's control state (`controlRunState()`), the early-review rule (`reviewDue`) and the folder check `kiln status` runs (`checkFoldersSync`); the run's ordinary stop path; the Pause now hold saved in the record and the run header's reading of it (`headerState`); the stop record and its check rows; the billing readings, the acceptance of a separately billed route and `POST /api/billing/approval`; the command contracts file that drives parsing and help; the state root's owner-only atomic writes.
@@ -400,6 +402,8 @@ The exit notice, on the `exited` event of both servers:
 An `interrupted` entry marked `unreadable` is a run whose state Kiln couldn't read when it stopped it, and the page after the exit says Kiln couldn't read what it was doing. The exact words of that entry, and of its row on the exit page, are the build's choice.
 
 ### The home list
+
+Superseded in part by: `docs/changes/kiln-home-find-your-work/kiln-home-find-your-work-technical-design.md`, §Interfaces (the list carries `runsFrom`).
 
 ```
 scope:    { kind, name, sharedBranch?, sessionCommand?, repositories[], nothingFound[] }

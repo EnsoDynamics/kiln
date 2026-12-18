@@ -2,6 +2,10 @@
 // A time that isn't today carries its day (assumptions UI-010 item 8): "Yesterday 11:52 PM",
 // "Mon 9:17 AM" within the last week, "Oct 12, 9:17 AM" before that.
 
+// Shared with the home's terminal, which says the same of a run Ctrl+C would stop (Kiln Home Find Your Work AC-STOP-01).
+import { elapsed, shortDuration } from "../../../src/home/stop-line.js";
+export { elapsed, shortDuration };
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 function startOfDay(date: Date): number {
@@ -74,15 +78,6 @@ export function stepTime(iso: string, now: Date): string {
   return `${dayPrefix(time, now, false)}${clock}`;
 }
 
-/** A span in a phase row: "52m", "5h 38m". */
-export function shortDuration(ms: number): string {
-  const minutes = Math.max(0, Math.round(ms / 60_000));
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  return rest === 0 ? `${hours}h` : `${hours}h ${rest}m`;
-}
-
 /** Running is recorded session execution; waiting includes stops and gaps between runs. */
 export function timingText(timing: import("../../../src/session/timing.js").Timing, now: number): string {
   const { running, waiting } = timingAt(timing, now);
@@ -96,12 +91,6 @@ export function timingAt(timing: import("../../../src/session/timing.js").Timing
     running: timing.runningMs + (timing.advancing === "running" ? delta : 0),
     waiting: timing.waitingMs + (timing.advancing === "waiting" ? delta : 0),
   };
-}
-
-/** An elapsed time beside "Started": "49 min", "1h 12m". */
-export function elapsed(ms: number): string {
-  const minutes = Math.max(0, Math.floor(ms / 60_000));
-  return minutes < 60 ? `${minutes} min` : shortDuration(minutes * 60_000);
 }
 
 /** "2 min ago", "just now", "1h 5m ago". */

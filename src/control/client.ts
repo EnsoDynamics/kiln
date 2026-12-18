@@ -81,6 +81,9 @@ async function inventory(env: NodeJS.ProcessEnv): Promise<Result> {
   const started = new Date().toISOString(); const deadline = Date.now() + 15000;
   const saved = enumerateWork(env, Math.min(deadline, Date.now() + 5000)); const runs: Result[] = []; const errors = [...saved.errors]; let index = 0;
   const counts = { live_controllers: 0, working: 0, waiting: 0, needs_you: 0, paused: 0, stopped_unfinished: 0, unknown: saved.errors.length };
+  // The running home screens are asked alongside the runs, within the same deadline (Kiln Home Find Your Work AC-WHERE-03).
+  const { homeScreens } = await import("../home/home-screens.js");
+  const homes = homeScreens(env, deadline);
   await Promise.all(Array.from({ length: Math.min(4, saved.work.length) }, async () => {
     while (index < saved.work.length) {
       const work = saved.work[index++]!;
@@ -118,8 +121,11 @@ async function inventory(env: NodeJS.ProcessEnv): Promise<Result> {
       }
     }
   }));
+  // A home screen that doesn't answer, or whose token can't be read, makes the inventory incomplete as a run that doesn't answer does; `counts` counts saved runs only.
+  const { rows, errors: homeErrors } = await homes;
+  errors.push(...homeErrors);
   if (errors.length) errors.unshift(errorFact("inventory_incomplete", "Some saved work or controller facts are unavailable; counts are incomplete."));
-  return result({ collection_started_at: started, inventory_complete: !errors.length, counts, runs: runs.sort((a, b) => a.prd_path!.localeCompare(b.prd_path!)) }, errors);
+  return result({ collection_started_at: started, inventory_complete: !errors.length, counts, runs: runs.sort((a, b) => a.prd_path!.localeCompare(b.prd_path!)), home_screens: rows }, errors);
 }
 const INCOMPATIBLE_LOOPS = "This controller does not support the new audit loop limits. Restart it with updated Kiln.";
 
@@ -191,7 +197,10 @@ export async function runInspectionCommand(args: string[], context: CommandConte
 
     if (name === "status" && !parsed.positionals.length) {
       if (flags.detail) throw new ControlFailure("invalid_input", "--detail full requires a PRD path.", 2);
-      return write(await inventory(context.env));
+      const answer = await inventory(context.env);
+      // Text mode leads with the home screens, as the targeted status leads with its own lines (AC-WHERE-03).
+      const { homeScreensLead } = await import("../home/home-screens.js");
+      return write(answer, homeScreensLead(answer.home_screens as Parameters<typeof homeScreensLead>[0], new Date()));
     }
     if (flags.detail && flags.detail !== "full") throw new ControlFailure("invalid_input", "--detail accepts full only.", 2);
     const max = String(flags["max-lines"] ?? "50");
@@ -350,7 +359,8 @@ export function runStateOf(feature: string): RunState {
 
 /**
  * Probes a saved run's Kiln: not running when no live holder has its lock; otherwise its state
- * from the authenticated status route, or unreadable with its address when it doesn't answer.
+ * from the authenticated status route, or unreadable with its address when it doesn't answer, or
+ * answers without saying what state it is in.
  *
  *   await probeRun(work)  // { state: "waiting_for_you", address: "http://127.0.0.1:4712/return-labels", feature: "early_review" }
  */
@@ -374,8 +384,9 @@ export async function probeRun(work: SavedWork, deadline = Date.now() + 2000): P
   if (owner.state !== "reachable") return { state: "unreadable", address };
   try {
     const answer = await request(work, owner, "status", Math.max(1, deadline - Date.now()));
-    const feature = String(answer.state);
-    const line = (answer as { line?: RunLine }).line;
+    const { state: feature, line } = answer as { state?: unknown; line?: RunLine };
+    // The status route's error answer has no state. One whose view couldn't be put together has no line, and gives the last state saved.
+    if (typeof feature !== "string" || (line ? typeof line.working !== "boolean" : !answer.ok && feature !== "folder_missing")) return { state: "unreadable", address };
     const follows = (answer as { follows_home?: unknown }).follows_home;
     return { state: runStateOf(feature), address, feature, ...(line ? { line } : {}), ...(typeof follows === "boolean" ? { followsHome: follows } : {}), controller: owner.address, takesHome: owner.features?.includes("home") ?? false };
   } catch { return { state: "unreadable", address }; }

@@ -7,6 +7,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { listWorktrees, runGit, type GitContext } from "../engine/git-reads.js";
 import { isPhaseFileName } from "../plan/phase-ids.js";
+import { cached } from "./commit-reads.js";
 
 /** One branch that holds a PRD directory: its name, the ref read and that ref's tip. */
 export interface HoldingBranch { name: string; ref: string; tip: string; date: number }
@@ -28,6 +29,9 @@ export async function readBranchRefs(git: GitContext, cwd: string): Promise<{ lo
   return { local, remote };
 }
 
+/** Whether a branch may hold a directory by its name: a `prd/` branch holds only the PRD it is named for. */
+const namedFor = (branch: string, directory: string) => !branch.startsWith("prd/") || branch.slice(4) === posix.basename(directory);
+
 async function treeOf(git: GitContext, cwd: string, commit: string, directory: string): Promise<string | undefined> {
   const result = await runGit(git, cwd, ["rev-parse", "--verify", "--quiet", `${commit}:${directory}`]);
   return result.exitCode === 0 ? result.stdout.trim() : undefined;
@@ -40,19 +44,19 @@ async function treeOf(git: GitContext, cwd: string, commit: string, directory: s
  * it. Newest tip first. `exclude` names the branches another Kiln run started. `only` limits the
  * branches read. `delivered` are the heads a confirmed merge brought in, whose commits count as the
  * shared branch's: a squash merge leaves them out of its history (Kiln Pick Up Work Built by Hand).
+ * A `prd/` branch holds only the PRD it is named for, except `own`, the branch of this directory's own run.
  *
  *   await branchesHolding(git, repo, "docs/changes/return-labels", "develop", new Set())
  *   // [{ name: "prd/return-labels", ref: "refs/heads/prd/return-labels", tip: "b83d…", date: 1795… }]
  */
-export async function branchesHolding(git: GitContext, cwd: string, directory: string, shared: string, exclude: ReadonlySet<string> = new Set(), refs?: Awaited<ReturnType<typeof readBranchRefs>>, options: { only?: ReadonlySet<string>; delivered?: readonly string[] } = {}): Promise<HoldingBranch[]> {
+export async function branchesHolding(git: GitContext, cwd: string, directory: string, shared: string, exclude: ReadonlySet<string> = new Set(), refs?: Awaited<ReturnType<typeof readBranchRefs>>, options: { only?: ReadonlySet<string>; delivered?: readonly string[]; own?: string } = {}): Promise<HoldingBranch[]> {
   const { local, remote } = refs ?? await readBranchRefs(git, cwd);
   const sharedTips = [local.get(shared)?.tip, remote.get(shared)?.tip].filter((tip): tip is string => !!tip);
   const sharedTrees = await Promise.all(sharedTips.map(tip => treeOf(git, cwd, tip, directory)));
-  const own = posix.basename(directory);
   const held: HoldingBranch[] = [];
   for (const name of new Set([...local.keys(), ...remote.keys()])) {
     if (name === shared || exclude.has(name) || options.only && !options.only.has(name)) continue;
-    if (name.startsWith("prd/") && name.slice(4) !== own) continue;
+    if (name !== options.own && !namedFor(name, directory)) continue;
     const copies = [local.get(name), remote.get(name)].filter((copy): copy is Ref => !!copy);
     // The copy read is the one that holds it: the local one when it does, otherwise origin's.
     let read: Ref | undefined;
@@ -143,17 +147,32 @@ export async function filesAt(git: GitContext, cwd: string, commit: string, dire
 }
 
 /**
+ * The PRD directories a branch's own commits changed, whose content differs from every copy of the shared branch. Kept by the
+ * commits it read, so an unchanged branch costs nothing on the next scan.
+ */
+export function changedDirectories(git: GitContext, cwd: string, tip: string, sharedTips: readonly string[]): Promise<string[]> {
+  return cached(`changed-directories\0${cwd}\0${tip}\0${sharedTips.join(",")}`, async () => {
+    const log = await runGit(git, cwd, ["log", "--format=", "--name-only", "--no-renames", tip, ...sharedTips.map(one => `^${one}`), "--", "docs/prds", "docs/changes"]);
+    const candidates = new Set(log.exitCode === 0 ? log.stdout.split(/\r?\n/).map(file => /^(docs\/(?:prds|changes)\/[^/]+)\//.exec(file)?.[1]).filter((one): one is string => !!one) : []);
+    const found: string[] = [];
+    for (const directory of candidates) {
+      const shared = await Promise.all(sharedTips.map(one => cached(`tree\0${cwd}\0${one}\0${directory}`, () => treeOf(git, cwd, one, directory))));
+      const tree = await treeOf(git, cwd, tip, directory);
+      if (tree && !shared.includes(tree)) found.push(directory);
+    }
+    return found;
+  });
+}
+
+/**
  * Every PRD directory each branch holds, in one Git log per branch (the home screen's read of
  * "A branch holds a PRD directory"): the directories its commits change that neither copy of
  * the shared branch has, kept when their content differs from both copies. Newest tip first per
  * directory.
  */
-const heldCache = new Map<string, string[]>();
-
 export async function holdingByDirectory(git: GitContext, cwd: string, shared: string, exclude: ReadonlySet<string>, refs: Awaited<ReturnType<typeof readBranchRefs>>): Promise<Map<string, HoldingBranch[]>> {
   const { local, remote } = refs;
   const sharedTips = [local.get(shared)?.tip, remote.get(shared)?.tip].filter((tip): tip is string => !!tip);
-  const sharedTree = new Map<string, (string | undefined)[]>();
   const held = new Map<string, HoldingBranch[]>();
   for (const name of new Set([...local.keys(), ...remote.keys()])) {
     if (name === shared || exclude.has(name)) continue;
@@ -161,22 +180,7 @@ export async function holdingByDirectory(git: GitContext, cwd: string, shared: s
     // Each directory with the copy that holds it: the local one when it does, otherwise origin's.
     const directories = new Map<string, Ref>();
     for (const copy of copies) {
-      // Cached by the tip and both shared tips, so an unchanged branch costs nothing on the next scan.
-      const key = `${cwd}\0${copy.tip}\0${sharedTips.join(",")}`;
-      let found = heldCache.get(key);
-      if (!found) {
-        found = [];
-        const log = await runGit(git, cwd, ["log", "--format=", "--name-only", "--no-renames", copy.tip, ...sharedTips.map(tip => `^${tip}`), "--", "docs/prds", "docs/changes"]);
-        const candidates = new Set(log.exitCode === 0 ? log.stdout.split(/\r?\n/).map(file => /^(docs\/(?:prds|changes)\/[^/]+)\//.exec(file)?.[1]).filter((one): one is string => !!one) : []);
-        for (const directory of candidates) {
-          if (!sharedTree.has(directory)) sharedTree.set(directory, await Promise.all(sharedTips.map(tip => treeOf(git, cwd, tip, directory))));
-          const tree = await treeOf(git, cwd, copy.tip, directory);
-          if (tree && !sharedTree.get(directory)!.some(one => one === tree)) found.push(directory);
-        }
-        if (heldCache.size > 2000) heldCache.clear();
-        heldCache.set(key, found);
-      }
-      for (const directory of found) if ((!name.startsWith("prd/") || name.slice(4) === posix.basename(directory)) && !directories.has(directory)) directories.set(directory, copy);
+      for (const directory of await changedDirectories(git, cwd, copy.tip, sharedTips)) if (namedFor(name, directory) && !directories.has(directory)) directories.set(directory, copy);
     }
     for (const [directory, read] of directories) {
       const list = held.get(directory) ?? [];
