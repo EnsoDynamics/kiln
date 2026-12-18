@@ -197,6 +197,19 @@ it("withholds the review's terminal resume for a separate API route or a sign-ou
   expect(view().review!.resumeCommand).toContain(`claude --resume ${session.sessionId}`);
   // A fresh session is a new launch, which that account reading still refuses, as on a stopped phase's page.
   expect(view().review).toMatchObject({ freshSessionCommand: "", terminalSpendingReason: expect.any(String) });
+  // Nor does a settings reading that failed, even when taken again: it found no separate route. A fresh session
+  // waits for a reading, and the reason says Kiln couldn't check the account, not that the plan doesn't qualify.
+  delete h.env.KILN_STANDIN_ACCOUNT;
+  h.env.KILN_STANDIN_VERSION_FAILS = "1";
+  await engine.refreshBilling(true);
+  expect(view().review!.resumeCommand).toContain(`claude --resume ${session.sessionId}`);
+  expect(view().review).toMatchObject({ freshSessionCommand: "", terminalSpendingReason: "Kiln couldn't check the Claude Code account: reading its settings failed." });
+  // Detected metered evidence on a failed reading still withholds it.
+  h.env.ANTHROPIC_API_KEY = "review-api-route-canary";
+  await engine.refreshBilling(true);
+  expect(view().review!.resumeCommand).toBeUndefined();
+  delete h.env.ANTHROPIC_API_KEY;
+  delete h.env.KILN_STANDIN_VERSION_FAILS;
 });
 
 // The Codex variant: the review's command resumes the Codex thread in its saved home, a failed account reading keeps it, a sign-out withholds it (AC-SPEND-04).

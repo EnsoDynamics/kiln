@@ -24,7 +24,7 @@
   import StateHeader from "../components/StateHeader.svelte";
   import TierTag from "../components/TierTag.svelte";
   import { inUseAgent } from "../lib/agents.js";
-  import { changeSettings, continueReview, resumeNow, start, startBuild, type CommandAnswer, type PageConfig } from "../lib/api.js";
+  import { changeSettings, continueReview, refreshMetadata, resumeNow, start, startBuild, type CommandAnswer, type PageConfig } from "../lib/api.js";
   import { shownLoopSettings } from "../lib/audit-loops.js";
   import { agentsHoldStart, plural } from "../lib/documents-found.js";
   import { auditsCanRun } from "../lib/optional-steps.js";
@@ -83,6 +83,16 @@
     return first && last ? shortDuration(Date.parse(last) - Date.parse(first)) : undefined;
   });
 
+  // Check again beside Start the build, when the hold waits on an account reading that failed: every account is read again, as the Accounts card's Refresh does (AC-ROUTE-05).
+  let checking = $state(false);
+  let recheckFailed = $state("");
+  async function checkAgain() {
+    if (checking) return;
+    checking = true;
+    try { const answer = await refreshMetadata(config); recheckFailed = answer.ok ? "" : answer.reason; }
+    finally { checking = false; }
+  }
+
   async function act(action: () => Promise<CommandAnswer>, press?: "start" | "build") {
     if (busy) return;
     busy = true;
@@ -99,7 +109,7 @@
     <span class="what">{text}</span>
     <!-- With no command its billing allows, the page says why instead of offering one (AC-SPEND-04). -->
     {#if !review!.resumeCommand && review!.terminalSpendingReason}<p class="what" data-terminal-reason>{review!.terminalSpendingReason}</p>{/if}
-    <div class="command">{#if review!.resumeCommand || review!.freshSessionCommand}<span class="mono">{review!.resumeCommand ?? review!.freshSessionCommand}</span><CopyButton text={review!.resumeCommand ?? review!.freshSessionCommand} label="Copy" compact />{/if}<button type="button" class="button small" data-resume disabled={!connected || busy || review!.resumeAvailable === false} onclick={() => act(() => resumeNow(config))}>Resume</button></div>
+    <div class="command">{#if review!.resumeCommand || review!.freshSessionCommand}<span class="mono">{review!.resumeCommand ?? review!.freshSessionCommand}</span><CopyButton text={review!.resumeCommand ?? review!.freshSessionCommand} label="Copy" compact />{/if}<button type="button" class="button small" data-resume disabled={!connected || busy || review!.resumeAvailable === false} onclick={() => act(() => resumeNow(config))}>Recheck the documents</button></div>
   </div>
 {/snippet}
 
@@ -153,13 +163,13 @@
         {#if !final}
           <div class="lead"><h3>Nothing to change</h3><span class="what">Or no time to read it now. Kiln carries on, and the review comes back at the end as the final review, showing only what is still open.</span></div>
           <button type="button" class="button start-left" data-action="continue" disabled={!connected || busy} onclick={() => act(() => continueReview(config))}>Continue to the technical design</button>
-          {@render ownSession("Open a session of your own on these documents. When you're done, commit your changes, exit it and press Resume. If your session changed the requirements, Kiln refreshes the review, then carries on to the technical design.")}
+          {@render ownSession("Open a session of your own on these documents. When you're done, commit your changes, exit it and press Recheck the documents. If your session changed the requirements, Kiln refreshes the review, then carries on to the technical design.")}
         {:else if noPhasePlan}
-          {@render ownSession("The requirements finished without a phase plan, and Kiln builds only from phase documents. Open a session of your own on these documents and write the phase plan there. One phase document is enough for work that fits one session. When you're done, commit the phase plan, exit the session and press Resume. Kiln then shows this screen again with the phase plan, ready to start the build.")}
+          {@render ownSession("The requirements finished without a phase plan, and Kiln builds only from phase documents. Open a session of your own on these documents and write the phase plan there. One phase document is enough for work that fits one session. When you're done, commit the phase plan, exit the session and press Recheck the documents. Kiln then shows this screen again with the phase plan, ready to start the build.")}
         {:else}
           <div class="lead"><h3>Nothing to change</h3><span class="what">Check the phase plan and its models below, then start the build.{assumptions ? ` It goes ahead on the ${plural(assumptions, "open assumption", "open assumptions")} unless you answer ${assumptions === 1 ? "it" : "them"}.` : ""}</span></div>
           <a class="button start-left" href="#found-h">Go to the phase plan</a>
-          {@render ownSession(`Open a session of your own on these documents. When you're done, commit your changes, exit it and press Resume. If your session changed the requirements, Kiln brings ${overview ? "both pages" : "the review"} up to date, then shows this screen again.`)}
+          {@render ownSession(`Open a session of your own on these documents. When you're done, commit your changes, exit it and press Recheck the documents. If your session changed the requirements, Kiln brings ${overview ? "both pages" : "the review"} up to date, then shows this screen again.`)}
         {/if}
       </div>
     </div>
@@ -188,7 +198,7 @@
           </ul>
           <div class="plan-head"><span class="found-name">Phase plan <span class="mono file count">{noPhasePlan ? "no phase documents" : plural(phaseRows.filter(row => row.kind !== "preflight").length, "phase doc", "phase docs")}</span></span><span class="quiet">{noPhasePlan ? "Kiln builds only from phase documents" : "Each phase runs on the model shown"}</span></div>
           {#if noPhasePlan}
-            <p class="empty">No phase plan yet. Write it in a session of your own, commit it and press Resume in the review above. Its phases then show here, each with its model.</p>
+            <p class="empty">No phase plan yet. Write it in a session of your own, commit it and press Recheck the documents in the review above. Its phases then show here, each with its model.</p>
           {:else}
             <ol class="phases">{#each phaseRows as phase (phase.id)}
               <li data-phase={phase.id}>
@@ -223,6 +233,7 @@
             {#if pressing === "build"}<BusyStatus text={`Starting the build and launching ${inUseAgent(snapshot)?.agent ?? "Claude Code"}.`} />{/if}
             {#if reason && lastPress === "build"}<div class="cant-start" role="alert"><strong>Kiln didn't start the build</strong><span>{reason}</span></div>{/if}
             {#if buildHold && connected && (noPhasePlan || requirements.build?.checksFailed?.length)}<div class="cant-start" role="status"><strong>Can't start the build</strong>{#if noPhasePlan}<span>{buildHold}</span>{:else}{#each requirements.build?.checksFailed ?? [] as failure}<span>{failure}</span>{/each}{/if}</div>
+            {:else if buildHold && requirements.build?.routeRecheck}<span class="caption recheck" data-build-recheck>{buildHold}<button type="button" class="linkbtn" data-action="check-account-again" disabled={!connected || busy || checking} onclick={checkAgain}>{checking ? "Checking…" : "Check again"}</button>{#if recheckFailed}<span role="alert">{recheckFailed}</span>{/if}</span>
             {:else if buildHold}<span class="caption">{buildHold}</span>
             {:else}<span class="caption">Starting the build is how you say the review is done. From here on, Kiln comes back to you only if a phase needs you.</span>{/if}
           </div>
@@ -315,6 +326,10 @@
 </main>
 
 <style>
+  .recheck { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 10px; }
+  .linkbtn { display: inline-flex; align-items: center; min-height: 36px; padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 13px; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+  .linkbtn:hover { color: var(--text); }
+  .linkbtn:disabled { opacity: 0.4; cursor: not-allowed; }
   main { max-width: 1160px; margin: 0 auto; padding: 48px clamp(16px, 4vw, 32px) 96px; box-sizing: border-box; display: flex; flex-direction: column; gap: 32px; }
   .pill { display: inline-flex; align-items: center; gap: 7px; padding: 6px 14px; border-radius: 999px; font-size: 13.5px; font-weight: 600; border: 1px solid var(--line-stronger); color: var(--text); }
   .lead-line { font-size: 14px; color: var(--muted); }

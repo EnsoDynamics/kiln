@@ -7,7 +7,7 @@
 // (AC-DEFAULT-01, AC-ROW-01). Every resolution reads the files as they are.
 
 import { readFileSync, statSync } from "node:fs";
-import { SettingsRecoveryPending, withSettingsLock } from "./settings-transaction.js";
+import { SettingsRecoveryPending, withSettingsRead } from "./settings-transaction.js";
 import { join } from "node:path";
 import { cursorChoice, type CursorChoice } from "./cursor-choice.js";
 import { stateRoot } from "../state/state-files.js";
@@ -171,7 +171,7 @@ function readSettingsFile(path: string, kind: FileKind): ModelDefaultsRead | "mi
  */
 export function readModelDefaults(path: string): ModelDefaultsRead {
   try {
-    const read = withSettingsLock(path, () => readSettingsFile(path, "defaults"));
+    const read = withSettingsRead(path, [path], () => readSettingsFile(path, "defaults"));
     return read === "missing" ? { ok: true, defaults: shippedDefaults() } : read;
   } catch (error) { return { ok: false, path, canRestore: false, reason: (error as Error).message }; }
 }
@@ -190,7 +190,7 @@ export interface SettingsInForce { source: "defaults" | "prd"; path: string; rea
  *   settingsInForce({ defaultsPath, settingsPath })  // { source: "prd", path: "…/model-settings.json", read: { ok: true, defaults: { mode: "one_model", … } } }
  */
 export function settingsInForce(paths: SettingsPaths): SettingsInForce {
-  try { return withSettingsLock(paths.defaultsPath, () => readInForce(paths)); }
+  try { return withSettingsRead(paths.defaultsPath, [paths.defaultsPath, paths.settingsPath], () => readInForce(paths)); }
   catch (error) {
     return { source: "defaults", path: paths.defaultsPath, read: { ok: false, path: paths.defaultsPath, canRestore: false, reason: (error as Error).message } };
   }
@@ -212,7 +212,7 @@ function readInForce(paths: SettingsPaths): SettingsInForce {
  */
 export function settingsRevision(paths: SettingsPaths): string {
   const one = (path: string | undefined) => { if (path === undefined) return "missing"; try { return statKey(path); } catch { return "missing"; } };
-  try { return withSettingsLock(paths.defaultsPath, () => `${one(paths.defaultsPath)}|${one(paths.settingsPath)}`); }
+  try { return withSettingsRead(paths.defaultsPath, [paths.defaultsPath, paths.settingsPath], () => `${one(paths.defaultsPath)}|${one(paths.settingsPath)}`); }
   catch (error) { return error instanceof SettingsRecoveryPending ? `pending:${error.transactionId}` : `unreadable:${(error as Error).message}`; }
 }
 

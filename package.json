@@ -1,6 +1,6 @@
 {
   "name": "@ensodynamics/kiln",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Runs an Enso Method phase plan with Claude Code or Codex, Git completion checks and a local browser view.",
   "keywords": [
     "claude-code",
@@ -72,7 +72,7 @@
     "svelte-check": "^4.7.7",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.72.0",
-    "vite": "^8.3.5",
+    "vite": "^8.3.8",
     "vitest": "^5",
     "yaml": "^2.9.1"
   },

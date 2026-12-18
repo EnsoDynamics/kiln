@@ -224,7 +224,8 @@ darwin("holds Start when a failed version check prevents spending qualification 
   writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [landing("src/one.txt", paused("one"))] }));
   h.env.KILN_STANDIN_VERSION_FAILS = "1";
   expect((await h.engine.start({ refinementConfirmed: true })).ok).toBe(false);
-  expect(h!.engine.billing.view.next?.diagnostics).toContain("inventory_claude_version_unrecognised");
+  // A version read that failed, even taken again, is a failed reading, not an unrecognised version (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-05).
+  expect(h!.engine.billing.view.next?.diagnostics).toEqual(["inspection_read_failed"]);
   expect(h!.claudeCalls()).toHaveLength(0);
   delete h.env.KILN_STANDIN_VERSION_FAILS;
   h.env.KILN_STANDIN_VERSION = "2.1.320";

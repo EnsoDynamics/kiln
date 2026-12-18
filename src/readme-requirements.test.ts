@@ -210,7 +210,8 @@ describe("the guide to model tiers, Model defaults and the usage fallback", () =
       expect(text).not.toMatch(/recommended model for each phase/i);
       expect(text).not.toMatch(/press \*\*Save\*\*|\*\*Discard\*\*|Models block|One model for this PRD|Audits line/);
       // The reread controls the pages no longer have: the Accounts card's Refresh replaces them (AC-ACCT-06).
-      expect(text).not.toMatch(/recheck|refresh (codex|cursor|agent) information/i);
+      // The review's Recheck the documents (Kiln Requirements Stages AC-EARLY-03) is not one of them.
+      expect(text).not.toMatch(/recheck(?! the documents)|refresh (codex|cursor|agent) information/i);
     }
     expect(readme).toContain("then press Refresh in the Accounts card |");
     expect(guide).not.toContain("goes into both");

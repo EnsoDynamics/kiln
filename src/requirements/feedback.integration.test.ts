@@ -292,7 +292,7 @@ it("applies feedback across every document at any moment without stopping the ru
     git(h.sandbox, h.engine.worktreePath, "commit", "-qm", message);
   };
   handEdit({ [design]: DESIGN + "\nStaff lookup uses the same page.\nCounts print nightly.\n", [review]: "<h1>Final review with nightly print</h1>" }, "design by hand");
-  expect(await h.engine.startRequirementsBuild(true)).toMatchObject({ ok: false, reason: "The technical design overview needs refreshing. Press Resume." });
+  expect(await h.engine.startRequirementsBuild(true)).toMatchObject({ ok: false, reason: "The technical design overview needs refreshing. Press Recheck the documents." });
   const byHand = git(h.sandbox, h.engine.worktreePath, "rev-parse", "HEAD").trim();
   // Resume has the overview refreshed; a review session that leaves it stale stops at Needs you, naming it.
   expect(await h.engine.resume()).toMatchObject({ ok: true });

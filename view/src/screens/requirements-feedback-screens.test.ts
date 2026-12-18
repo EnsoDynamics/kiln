@@ -64,10 +64,17 @@ it("shows the draft's key statements as waiting for nothing, and each message as
   expect(feedbackBox(withRequirements(requirements()))).not.toContain("From the PRD draft");
 });
 
-it.each([false, true])("uses the controller's Resume availability at the final review (%s)", resumeAvailable => {
+it.each([false, true])("uses the controller's Resume availability for Recheck the documents at the final review (%s)", resumeAvailable => {
   const snapshot = withRequirements(requirements({ review: { ...review("final"), resumeAvailable } }));
   const markup = render(Requirements, { props: { snapshot, config: { token: "t", base: "/count-boxes" }, connected: true } }).body;
-  expect(markup).toMatch(resumeAvailable ? /<button(?![^>]*disabled)[^>]*>Resume<\/button>/ : /<button[^>]*disabled[^>]*>Resume<\/button>/);
+  expect(markup).toMatch(resumeAvailable ? /<button(?![^>]*disabled)[^>]*>Recheck the documents<\/button>/ : /<button[^>]*disabled[^>]*>Recheck the documents<\/button>/);
+});
+
+it.each(["early", "final"] as const)("names the %s review's button for what it does, not for reopening the conversation (AC-EARLY-03)", kind => {
+  const snapshot = withRequirements(requirements({ review: review(kind) }));
+  const markup = render(Requirements, { props: { snapshot, config: { token: "t", base: "/count-boxes" }, connected: true } }).body;
+  expect(markup).toContain("exit it and press Recheck the documents.");
+  expect(markup).not.toMatch(/>Resume<\/button>|press Resume/);
 });
 
 it("offers Stop here again at the early review only, with what the feedback changed", () => {

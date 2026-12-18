@@ -570,6 +570,16 @@ function stopCopy(stop: NeedsYou, settings: Snapshot["settings"], now: Date, mul
     const builder = stop.bookkeeping.finishedBy === stop.phaseId ? "Its own session" : `${capitalized(phaseName(stop.bookkeeping.finishedBy))}’s session`;
     return { ...copy, headline: `${name} is done. Only Kiln’s record of it is out of date.`, line: `${builder} built and closed it, and Kiln accepted it then. The documents its delivery assessment was made against have changed since, and no session is left to assess it again. Kiln found nothing else missing: mark it complete to carry on.`, showFacts: false, firstStep: "none", freshLink: false };
   }
+  // Nothing to approve: the account couldn't be checked (AC-ROUTE-05).
+  if (stop.accountCheckFailed) {
+    return {
+      ...copy,
+      headline: "Kiln couldn’t check your Claude Code account.",
+      line: "This usually means the computer was busy, not that anything is wrong with your subscription. Your work is saved. Kiln keeps checking and carries on by itself once it gets an answer.",
+      showFacts: false, firstStep: "none", freshLink: false, sideHeading: "Why Kiln stopped",
+      footnote: "When the check passes, Kiln carries on with the run.",
+    };
+  }
   if (stop.kind === "billing") return { ...copy, headline: "The next AI launch is held for review.", line: "Your recorded session and completed work are saved. Review billing below, then explicitly continue.", showFacts: true, firstStep: "none", freshLink: false, finishTitle: "Review billing above", finishText: "Approve the detected billing route, or change its source and recheck. Use Resume for a saved conversation; use Check again if no AI run has started.", sideHeading: "Billing and continuation", checkAgainText: "Local completion checks remain available. Any AI work still requires current billing eligibility.", footnote: "Approval and rechecking do not resume AI work." };
   if (stop.kind === "selection") {
     return {

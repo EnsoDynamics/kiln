@@ -19,8 +19,6 @@ section to the new version.
 - Ctrl+C in the home screen's terminal on macOS and Linux asks before interrupting work or a
   run whose state Kiln can't read. A second press within 10 seconds confirms the same set of
   runs. The terminal tab and `kiln status` say where each home screen runs.
-- Merge with the agent finishes sooner, and no longer leaves a passing pull request unmerged
-  because its CI took longer than 30 minutes.
 
 ### Added
 
@@ -53,10 +51,6 @@ section to the new version.
   has no track and `kiln home list` gives its `track` as `null`.
 - The paragraph under the home screen's heading is gone, and repositories with nothing in them
   are counted in one line, with **Show** to name them.
-- Merge with Claude Code, Codex or Cursor pushes the base branch merge straight away and runs
-  the local tests while the pull request's checks run, instead of one after the other. It waits
-  for the required checks for as long as they run, and stops only when one fails, when none has
-  started 15 minutes after its push, or after 3 hours. It used to stop after 30 minutes.
 
 ### Fixed
 
@@ -67,6 +61,42 @@ section to the new version.
 - A line's branch, **On origin only**, **Not committed** and **Not merged** marks and last change
   now describe the copy of the documents Home read. Source material's last change updates each time
   you save a file you haven't committed.
+
+## [1.6.1] - 2026-12-17
+
+### Highlights
+
+- A busy computer no longer makes Kiln refuse a valid Claude subscription. Kiln tries a failed
+  account check again, and a run it stopped carries on by itself once the check passes.
+- Merge with the agent finishes sooner, and no longer leaves a passing pull request unmerged
+  because its CI took longer than 30 minutes.
+- Kiln no longer freezes for seconds while other Kiln runs are open.
+
+### Changed
+
+- Merge with Claude Code, Codex or Cursor pushes the base branch merge straight away and runs
+  the local tests while the pull request's checks run, instead of one after the other. It waits
+  for the required checks for as long as they run, and stops only when one fails, when none has
+  started 15 minutes after its push, or after 3 hours. It used to stop after 30 minutes.
+- The requirements reviews' **Resume** button is now **Recheck the documents**, which is what it
+  does after your own session; the command beside it is what reopens the conversation.
+
+### Fixed
+
+- When Kiln can't check a Claude Code account, it now says so, with **Check again** beside
+  **Start the build**, instead of saying it couldn't establish a personal Claude subscription.
+  It also tries the check once more first.
+- A failed account check no longer hides the command that resumes a conversation in your own
+  terminal. A separately billed API or cloud route still does, until you accept it.
+- The Claude Code account check no longer times out when Kiln was briefly busy as the check
+  finished.
+- Kiln no longer freezes for up to five seconds while other Kiln runs read their model settings,
+  and uses much less CPU while a live session runs.
+- A run stopped only because Kiln couldn't check the Claude Code account now checks again by
+  itself and carries on, instead of waiting for you. The page says so in plain words, with what to
+  try if the check keeps failing.
+- The Accounts card shows usage percentages and workspace credits as whole numbers, not with a
+  long run of decimal places.
 
 ## [1.6.0] - 2026-12-13
 
