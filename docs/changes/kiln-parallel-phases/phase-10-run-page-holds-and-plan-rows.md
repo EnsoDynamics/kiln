@@ -1,5 +1,6 @@
 # Phase 10: Show held, pausing and billing-held phases as they stand, and fix the plan rows, the estimate and the Accounts card's next line
 
+**Closed:** 2026-12-18
 **Added by delivery audit:** 2026-12-18, after every planned phase closed. It builds what earlier phases left out of the criteria below.
 **Parent PRD:** docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md
 **Technical design:** docs/changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md — relevant sections: "The Schedule" (What holds the run, A pending billing approval; Held back for an account), "Phases in Progress", "Pausing", "The Choice and the Estimate", "Thresholds" (The Accounts card), "The Run's Page", "Interfaces" (Snapshot; HTTP)

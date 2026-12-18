@@ -45,6 +45,7 @@ describe("the plan's rows (AC-PAGE-04)", () => {
   it("says what each phase that hasn't started waits for", () => {
     expect(planWaitLine({ reason: "after", phases: ["3"], stopped: { phase: "3", state: "needs_you" } })).toBe("After phase 3, which needs you");
     expect(planWaitLine({ reason: "after", phases: ["3", "4"], stopped: { phase: "4", state: "paused" } })).toBe("After phases 3 and 4; phase 4 is paused");
+    expect(planWaitLine({ reason: "after", phases: ["3b"], part: { phase: "3b", of: "3" }, stopped: { phase: "3b", state: "interrupted" } })).toBe("After phase 3b, part of phase 3, which is interrupted");
     expect(planWaitLine({ reason: "after", phases: ["3b"], part: { phase: "3b", of: "3" } })).toBe("After phase 3b, part of phase 3");
     expect(planWaitLine({ reason: "no_place" })).toBe("Starts when a phase in progress finishes");
     expect(planWaitLine({ reason: "account_at_limit", agent: "Codex" })).toBe("Waits for Codex usage");

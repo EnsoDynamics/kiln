@@ -1041,9 +1041,10 @@ export class Engine {
    * one phase, or a launch holding the journal, leaves the others' tokens standing.
    */
   private controlViewFor(scope: "single" | "run" | "phase"): ControlView {
-    const shown = this.controlsNow(!!this.commands?.busy, !!this.deliveryBusy);
+    const checkWholeRun = scope !== "phase" && this.wholeRunStops.length > 0;
+    const shown = this.controlsNow(!!this.commands?.busy, !!this.deliveryBusy, checkWholeRun);
     const { target, key, live } = shown;
-    const controls = scope === "single" ? shown.controls : this.controlsNow(false, false).controls;
+    const controls = scope === "single" ? shown.controls : this.controlsNow(false, false, checkWholeRun).controls;
     // A Pause now's per-reading reasons (the hold's reason, its rows) stay out of the token, so a pause still pausing doesn't change it every second (Kiln Pause Now, "Interfaces").
     const pauseHeld = !!this.heldHere && this.heldHere.takeover.kind !== "delivery_recovery";
     const settled = pauseHeld ? controls.map(c => ["take-over", "message", "verify-and-advance", "waive-and-advance", "resume", "reply"].includes(c.name) ? { name: c.name, available: c.available } : c) : controls;
@@ -1057,9 +1058,18 @@ export class Engine {
   /** What a phase in progress is at, in one word; `interrupted` has a conversation still to be picked up after a restart. */
   phaseState(key: string): "working" | "waiting" | "needs_you" | "interrupted" {
     const facts = this.record.phases[key];
+    if (facts?.stop || holdOn(this.record, key)) return "needs_you";
+    if (facts?.wait) return "waiting";
     const lane = this.phaseLanes.get(key);
+    if (this.launchHeldByBilling(key) || lane?.launchHeldByBilling) return "working";
     const pickedUp = lane?.pendingResume === undefined || lane.current?.processRunning === true;
-    return facts?.stop || this.record.billing?.hold?.phaseKey === key || holdOn(this.record, key) ? "needs_you" : facts?.wait ? "waiting" : pickedUp && !this.leftUnfinished(key) ? "working" : "interrupted";
+    return pickedUp && !this.leftUnfinished(key) ? "working" : "interrupted";
+  }
+
+  /** The run's billing approval is shown on its own card. A held phase shows what that approval is holding back. */
+  launchHeldByBilling(key: string): boolean {
+    const hold = this.record.billing?.hold;
+    return hold !== undefined && (hold.phaseKey === key || this.phaseLanes.get(key)?.launchHeldByBilling === true);
   }
 
   /**
@@ -1090,7 +1100,7 @@ export class Engine {
     return this.inLane(this.laneOf(key), () => this.inReview) ? { reason: "restart" } : undefined;
   }
 
-  private controlsNow(journalBusy: boolean, deliveryBusy: boolean) {
+  private controlsNow(journalBusy: boolean, deliveryBusy: boolean, checkWholeRun: boolean) {
     const key = this.stoppedPhaseKey(); const wait = this.waitingPhaseKey();
     const target = JSON.stringify(this.phaseRecoveryTarget() ?? { review: this.reviewStop && this.record.requirements?.review, live: this.liveTarget(), execution: this.record.executionId, key: key ?? wait ?? this.current?.phaseKey ?? this.record.nextActivityKey, stop: key ? this.record.phases[key]?.stop?.at : wait ? this.record.phases[wait]?.wait : null });
     // Once Exit Kiln is accepted nothing else starts (Kiln After Delivery AC-EXIT-02).
@@ -1112,7 +1122,7 @@ export class Engine {
       "start-build": this.reviewStop === "final" && !!this.requirementsBuildPlan?.ok && !this.finalStartProblems.length && !this.buildRouteHold() && !this.billing.busy && !busy,
       // Feedback is taken whenever the requirements side is open, during any activity; it never waits on one (AC-TALK-03).
       feedback: this.requirementsOpen && this.record.startedAt !== undefined && !this.folderMissing && !journalBusy,
-      "check-again": !!key && !this.phaseRecoveryTarget() && !busy,
+      "check-again": (checkWholeRun || !!key && !this.phaseRecoveryTarget()) && !busy,
       "waive-and-advance": this.markCompleteOffer().offered && !busy && !releasePending,
       settings: !this.settingUp && !this.completedPlanReading && !journalBusy && !this.billing.busy && !(this.checking && this.phaseRecoveryTarget()),
       "outside-confirmation": false,
@@ -2074,10 +2084,12 @@ export class Engine {
     }
     const first = run.finishing.find(one => !this.atRest(one.phase));
     const stopped = this.runPauseStopped;
+    // The gate can rule out Cancel before Kiln has recorded each phase's pause.
+    const paused = stopped && run.held.every(key => this.headerPhaseState(key) !== "pausing");
     return {
-      instructionId: run.instructionId, requestedAt: run.requestedAt, phase: stopped ? "paused" : "pausing", rows,
+      instructionId: run.instructionId, requestedAt: run.requestedAt, phase: paused ? "paused" : "pausing", rows,
       ...(first ? { finishingFirst: `${name(first.phase)} finishes first: ${first.reason}` } : {}),
-      cancel: stopped ? { available: false, reason: "Kiln has paused the run. Press Resume on a paused phase to carry on." } : this.commands?.busy ? { available: false, reason: "Kiln is checking, dispatching or reconciling an instruction." } : { available: true },
+      cancel: stopped ? { available: false, reason: paused ? "Kiln has paused the run. Press Resume on a paused phase to carry on." : "The phases have stopped. Press Resume once Kiln finishes pausing them." } : this.commands?.busy ? { available: false, reason: "Kiln is checking, dispatching or reconciling an instruction." } : { available: true },
       targets,
     };
   }
@@ -2779,6 +2791,7 @@ export class Engine {
     const plan = this.record.plan ? this.scheduledPlan : context.plan;
     const leaves = recordedLeaves(plan);
     const started = Object.keys(this.record.phases).filter(key => this.phaseStarted(key) || this.record.phases[key]?.doneAt);
+    started.push(...this.phasesInProgress().map(key => this.judgedId(key)));
     if (this.current) started.push(this.current.phaseKey);
     const excluded = startedLeafIds(leaves, started);
     for (const phase of leaves) if (phaseFinished(this.record, phase, phase.id)) excluded.add(phase.id);
@@ -3575,10 +3588,13 @@ export class Engine {
    * else the earliest activity in plan order that hasn't started.
    */
   private nextBesidePlaces(rows: { key: string }[], placed: ReadonlySet<string>): string | undefined {
+    const firstUnstarted = rows.find(row => !placed.has(row.key))?.key;
+    // Once the existing places empty, One at a time starts in plan order regardless of dependencies.
+    if (this.chosenMaximum === undefined) return firstUnstarted;
     // As the schedule would start it, a phase held back for an account at its limit passed over.
     const schedule = this.scheduleNow(this.scheduledPlan, undefined, undefined, true);
     const free = schedule.starts[0] ?? [...schedule.waits].find(([, wait]) => wait.reason === "no_place")?.[0];
-    return free !== undefined ? this.factsKeyOf(free) : rows.find(row => !placed.has(row.key))?.key;
+    return free !== undefined ? this.factsKeyOf(free) : firstUnstarted;
   }
 
   /**
@@ -5136,9 +5152,10 @@ export class Engine {
    * order: the run's own stop, then the billing hold's (Kiln Parallel Phases, "The order of stops").
    */
   private async checkRunAgain(): Promise<CommandResult> {
-    const hold = this.record.phases[RUN_KEY]?.stop && this.record.billing?.hold;
-    if (!hold) return this.checkAgain();
+    const hold = this.record.billing?.hold;
+    if (!hold || !this.wholeRunStops.includes(hold.phaseKey)) return this.checkAgain();
     const lane = this.laneOf(hold.phaseKey);
+    if (!this.record.phases[RUN_KEY]?.stop) return this.inLane(lane, () => this.checkAgain({}, hold.phaseKey));
     // The held phase waits for this instruction too, so the first recheck sets nothing off in it.
     this.applyingIn = lane;
     const answer = await this.checkAgain();
@@ -8821,7 +8838,8 @@ export class Engine {
    */
   headerPhaseState(key: string): "needs_you" | "interrupted" | "running" | "pausing" | "paused" | "waiting" {
     const hold = pauseHoldOn(this.record, key);
-    if (hold) return this.atRest(key) ? "paused" : "pausing";
+    // Reaching the gate ends the agent's work. The phase is still pausing while Kiln records the stop.
+    if (hold) return this.record.phases[key]?.stop ? "paused" : "pausing";
     const state = this.phaseState(key);
     // A phase the run's Pause now lets finish first, as one on Codex, is one the pause waits for.
     if (state === "working" && this.runPause?.finishing.some(one => one.phase === key) && !this.atRest(key)) return "pausing";
@@ -11915,6 +11933,7 @@ export class Engine {
       return;
     }
     if (this.commands.blocked || this.stopping || session.agentId !== "codex" && started?.() === false) return;
+    this.lane.launchHeldByBilling = false;
     if (started && session.agentId !== "codex") this.launchClearedStop = phaseKey;
     if (!this.controlDispatch) this.controlDispatch = this.commands.beginAutomatic(`${this.record.executionId}:${phaseKey}:${session.sessionId}:${session.runs.length}`, this.lane.key);
     this.endLaunchTurn();
@@ -12185,6 +12204,7 @@ export class Engine {
       // The run has one billing hold: this launch waits for that one's decision, its phase as it was (Kiln Parallel Phases, "A pending billing approval").
       this.checking = false; this.current = undefined;
       if (this.controlDispatch?.source === "caller") { this.controlDispatch.outcome = "billing_hold"; this.controlDispatch.reason = `${reason} Billing needs a decision first.`; }
+      else if (this.lane.key !== undefined && this.dispatched(phaseKey)) this.lane.launchHeldByBilling = true;
       this.changed();
       return;
     }
@@ -12337,15 +12357,18 @@ export class Engine {
   private async settleSession(phaseKey: string): Promise<Verdict> {
     for (;;) {
       if (this.liveControlHere) {
-        this.current = undefined;
-        await this.reconcileTakeover(); this.watchTakeover(); this.changed();
+        // The pausing screen keeps the session while its process exit is being reconciled.
+        if (!pauseHoldOn(this.record, phaseKey)) this.current = undefined;
+        try { await this.reconcileTakeover(); }
+        finally { this.current = undefined; }
+        this.watchTakeover(); this.changed();
         return { kind: "stopped" };
       }
       if (this.commands.blocked) return { kind: "stopped" };
       if (this.stopping) return { kind: "stopping" };
       // A session whose folder went missing while it worked is judged only after recovery.
       if (!await this.folderGuard({ mayLeave: false })) { this.current = undefined; this.changed(); return { kind: "stopped" }; }
-      if (this.record.billing?.hold?.phaseKey === phaseKey) return { kind: "stopped" };
+      if (this.record.billing?.hold?.phaseKey === phaseKey || this.lane.launchHeldByBilling) return { kind: "stopped" };
       const run = this.latestSession(phaseKey)?.runs.at(-1);
       if (run?.interruptedBy !== "sleep") return this.judgeEndedSession(phaseKey, false);
       if (this.dropCancelled(phaseKey)) { this.current = undefined; this.changed(); return { kind: "done", judgedId: phaseKey }; }
@@ -12359,6 +12382,10 @@ export class Engine {
         return verdict;
       }
       await this.resumeSession(phaseKey);
+      if (this.lane.launchHeldByBilling) {
+        this.pendingResume = phaseKey;
+        return { kind: "stopped" };
+      }
     }
   }
 
@@ -12613,8 +12640,7 @@ export class Engine {
           throw new CompletionCheckUnavailable(unreadable);
         }
         if (outcome !== "stopping" && outcome.passed) {
-          delete this.record.billing!.hold;
-          if (phaseKey === PR_PHASE_KEY) { const final = outcome as Awaited<ReturnType<Engine["pullRequestCheck"]>>; this.complete(final.pullRequests ?? [], true, final.mergedBranches, final.checks); return "complete"; }
+          if (phaseKey === PR_PHASE_KEY) { delete this.record.billing!.hold; const final = outcome as Awaited<ReturnType<Engine["pullRequestCheck"]>>; this.complete(final.pullRequests ?? [], true, final.mergedBranches, final.checks); return "complete"; }
           await this.recordDone(phaseKey, outcome as DoneCheckOutcome, true); return "done";
         }
         if (outcome !== "stopping" && routeAudits && !options.resuming && await this.heldResumeGoesOn(phaseKey)) return "cleared";
@@ -13126,10 +13152,12 @@ export class Engine {
       await (this.heldHere.takeover.history ? this.requireCarryOnOwnership() : this.requireTakeoverReturn());
       if (local !== this.takeoverLocalMaterial(phaseKey)) throw new CompletionCheckUnavailable("Local completion evidence changed during final ownership admission. Retry Verify.");
     };
-    const clearManualStop = () => {
-      if (!acceptManual) return;
-      delete facts.stop;
-      delete facts.wait;
+    const clearCompletionHolds = () => {
+      if (acceptManual) {
+        delete facts.stop;
+        delete facts.wait;
+      }
+      // Clear a billing hold on completed work in the same write as that completion.
       if (this.record.billing?.hold?.phaseKey === phaseKey) delete this.record.billing.hold;
     };
     const waivedFacts = () => {
@@ -13138,14 +13166,24 @@ export class Engine {
       else if (outcome.checks.some(check => check.waived)) facts.completionChecks = structuredClone(outcome.checks);
     };
     // Backfilling development assessments does not rewrite historical completion/push facts.
-    if (facts.doneAt && this.record.developmentAuthorization?.activationRecovery && !this.auditActivity(phaseKey)) { clearManualStop(); this.save(); return; }
+    if (facts.doneAt && this.record.developmentAuthorization?.activationRecovery && !this.auditActivity(phaseKey)) {
+      const before = structuredClone(this.record);
+      clearCompletionHolds();
+      try { this.save(); } catch (error) { this.restoreActivity(phaseKey, before); throw error; }
+      return;
+    }
     const audit = this.auditActivity(phaseKey);
     // A repository whose uncommitted or unpushed work was waived records its head as waived, never as pushed (AC-WAIVE-09).
     const waivedWork = new Set(outcome.checks.flatMap(check => (check.items ?? []).filter(item => item.kind === "repository_work" && item.waiver).map(item => item.subject)));
     if (audit) {
-      if (facts.doneAt) { const stop = facts.stop; delete facts.stop; try { this.save(); } catch (error) { if (stop) facts.stop = stop; throw error; } return; }
       const before = structuredClone(this.record);
       try {
+        if (facts.doneAt) {
+          delete facts.stop;
+          clearCompletionHolds();
+          this.save();
+          return;
+        }
         const accepted = effectiveAudit(this.stateDirectory, audit)!;
         if (outcome.plan.ok) { this.record.plan = recordedPlan(outcome.plan.plan); this.record.planReadAt = this.now().toISOString(); this.syncNeededAgents(); }
         for (const phaseId of accepted.completionPhases()) assignAuditObligations(this.deliveryContext(phaseKey), audit.activityId, { kind: "phase", phaseId });
@@ -13161,7 +13199,7 @@ export class Engine {
         facts.doneAt ??= this.now().toISOString(); facts.finishedByPerson = byPerson; delete facts.stop; waivedFacts();
         // Its delivery check just passed against these documents; the completion phases it added will edit them.
         if (deliveryEnabled(this.record)) acceptAuditDocuments(this.deliveryContext(phaseKey), audit.activityId);
-        if (acceptManual && this.record.billing?.hold?.phaseKey === phaseKey) delete this.record.billing.hold;
+        clearCompletionHolds();
         if (this.commands?.active) facts.completedByOperation = this.commands.active.id;
         this.save();
       } catch (error) { Object.assign(this.record, before); throw error; }
@@ -13203,7 +13241,7 @@ export class Engine {
     facts.doneAt ??= this.now().toISOString();
     facts.finishedByPerson = byPerson;
     if (this.activeHere) facts.completedByOperation = this.activeHere.id;
-    clearManualStop();
+    clearCompletionHolds();
     waivedFacts();
     if (acceptedDocuments) { const state = ledger(this.record); state.accepted = [...(state.accepted ?? []).filter(one => one.phaseId !== acceptedDocuments.phaseId), acceptedDocuments]; }
     try { this.save(); } catch (error) { if (this.phaseLanes.size) this.restoreActivity(phaseKey, before); else Object.assign(this.record, before); throw error; }

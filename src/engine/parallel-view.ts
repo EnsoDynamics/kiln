@@ -21,9 +21,18 @@ export type RunsAloneView =
 /** What keeps the whole run from starting a phase, as a row and the status name it. */
 export type RunHoldView = "pause" | "pause_after" | "run_stop" | "billing" | "exit" | "restart";
 
+type StoppedDependencyState = "needs_you" | "paused" | "waiting" | "interrupted";
+const STOPPED_DEPENDENCY_WORDS: Record<StoppedDependencyState, string> = {
+  needs_you: "needs you", paused: "is paused", waiting: "is waiting for usage", interrupted: "is interrupted",
+};
+
+export function isStoppedDependency(state: HeaderPhaseState | undefined): state is StoppedDependencyState {
+  return state !== undefined && Object.hasOwn(STOPPED_DEPENDENCY_WORDS, state);
+}
+
 /** What a phase that hasn't started waits for, the schedule's one reason (AC-PAGE-04). */
 export type PlanWaitView =
-  | { reason: "after"; phases: string[]; /** A named phase that is stopped, and how. */ stopped?: { phase: string; state: "needs_you" | "paused" | "waiting" }; /** A part of a split phase it waits for, and the phase it is part of. */ part?: { phase: string; of: string } }
+  | { reason: "after"; phases: string[]; /** A named phase that is stopped, and how. */ stopped?: { phase: string; state: StoppedDependencyState }; /** A part of a split phase it waits for, and the phase it is part of. */ part?: { phase: string; of: string } }
   | { reason: "run_held"; hold: RunHoldView }
   | { reason: "account_at_limit"; agent: string }
   | { reason: "waits_to_run_alone"; phases: string[] }
@@ -139,7 +148,7 @@ const HOLD_WORDS: Record<RunHoldView, string> = {
 export function planWaitLine(wait: PlanWaitView): string {
   switch (wait.reason) {
     case "after": {
-      const state = wait.stopped?.state === "needs_you" ? "needs you" : wait.stopped?.state === "paused" ? "is paused" : "is waiting for usage";
+      const state = wait.stopped && STOPPED_DEPENDENCY_WORDS[wait.stopped.state];
       const why = !wait.stopped ? "" : wait.phases.length > 1 ? `; phase ${wait.stopped.phase} ${state}` : `, which ${state}`;
       const part = wait.part ? `, part of phase ${wait.part.of}` : "";
       return `After ${phasesWord(wait.phases)}${part}${why}`;

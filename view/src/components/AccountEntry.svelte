@@ -9,24 +9,19 @@
   // Cursor CLI's entry carries its Always-approve tag in both forms (Kiln Cursor CLI and Ordered Fallbacks AC-RUN-08).
   import type { AccountEntry, AccountLimit } from "../../../src/engine/accounts-view.js";
   import { billingHeading } from "../../../src/billing/cards.js";
-  import { billingApproval } from "../lib/api.js";
   import { failedLine, handedOverLine, headlineLine, identityLine, nextLine, noAccountLine, resetWords, tagText } from "../lib/accounts.js";
-  import { usedByWords } from "../lib/models.js";
   import { clockTime } from "../lib/time.js";
   import { fallsBackWords } from "../../../src/models/thresholds.js";
-  import { viewContext } from "../lib/view-context.js";
   import AlwaysApproveTag from "./AlwaysApproveTag.svelte";
   import CodeText from "./CodeText.svelte";
+  import SeparateCharges from "./SeparateCharges.svelte";
   import SwitchAccountCommand from "./SwitchAccountCommand.svelte";
 
   // `opened` is Show usage's state and `details` Details': the page's own, closed to begin with (AC-ACCT-04, AC-ACCT-05).
-  let { entry, now, connected, closeToLimit, launched, plain = false, opened = $bindable(false), details = $bindable(false) }: { entry: AccountEntry; now: number; connected: boolean; closeToLimit: string; launched: boolean; plain?: boolean; opened?: boolean; details?: boolean } = $props();
-  const { config } = viewContext();
+  let { entry, now, connected, closeToLimit, launched, plain = false, approvalOnRunCard = false, opened = $bindable(false), details = $bindable(false) }: { entry: AccountEntry; now: number; connected: boolean; closeToLimit: string; launched: boolean; plain?: boolean; approvalOnRunCard?: boolean; opened?: boolean; details?: boolean } = $props();
   const nowDate = $derived(new Date(now));
   const billing = $derived(entry.billing);
   const separate = $derived(plain ? undefined : billing?.separate);
-  let pressing = $state(false);
-  let reason = $state<string | undefined>();
   const oneLine = $derived(!plain && entry.tag === "not_used" && !separate && !opened);
   const openedFromLine = $derived(!plain && entry.tag === "not_used" && !separate && opened);
   const who = $derived(identityLine(entry));
@@ -40,15 +35,6 @@
   const settingsUrl = $derived(billing?.settingsUrl ?? (entry.agentId === "claude_code" && billing?.reading?.route === "subscription" ? "https://claude.ai/settings/usage" : undefined));
   const settingsName = $derived(entry.agentId === "codex" ? "ChatGPT usage settings" : entry.agentId === "cursor" ? "Cursor usage settings" : billing?.reading?.route === "subscription" ? "Claude usage settings" : `${billing?.title ?? entry.agent} billing settings`);
   const meterLabel = (limit: AccountLimit) => `${limit.label} used${limit.past && entry.threshold !== undefined ? `, past its ${entry.threshold}% threshold` : ""}`;
-
-  async function accept() {
-    if (!separate || !connected || pressing || entry.reading) return;
-    pressing = true;
-    try {
-      const answer = await billingApproval(config, "approval", { executionId: separate.executionId, readingId: separate.readingId, kind: "paid", approved: true });
-      reason = answer.ok ? undefined : answer.reason;
-    } finally { pressing = false; }
-  }
 </script>
 
 <div class="acct" class:plain data-account={entry.id} data-tag={plain ? undefined : entry.tag}>
@@ -66,19 +52,7 @@
       {#if entry.problem}<p class="note problem" data-problem><CodeText text={entry.problem} /></p>{/if}
       {#if !plain && billing?.unusable}<p class="note" data-unusable><CodeText text={billing.unusable.reason} /></p>{/if}
       {#if !plain && (billing?.checking || billing?.pending)}<p class="quiet" role="status">Checking how {entry.agent} is billed…</p>{/if}
-      {#if separate}
-        <div class="warn" data-separate-charges>
-          <span class="w">Charged separately from a subscription</span>
-          <p>{separate.terms}</p>
-          {#if separate.usedBy.length}<p>Used by: {usedByWords(separate.usedBy)}. They wait for this choice.</p>{/if}
-          <p>{separate.instructions}{#if billing?.settingsUrl}{" "}<a href={billing.settingsUrl} target="_blank" rel="noreferrer">Open {billing.title} billing settings ↗</a>{/if}</p>
-          <label><input type="checkbox" checked={!!separate.accepted} disabled={!!separate.accepted || !connected || pressing || !!entry.reading || !separate.canAccept}
-            onclick={(event) => { event.preventDefault(); void accept(); }} />
-            <span class:accepted={!!separate.accepted}>{separate.accepted ? "Accepted for this run." : "Allow separate charges for this run"}</span>
-          </label>
-          {#if reason}<p role="status" class="error">{reason}</p>{/if}
-        </div>
-      {/if}
+      {#if separate && !approvalOnRunCard}<SeparateCharges {billing} {connected} reading={!!entry.reading} />{/if}
       {#if entry.usage === "separate"}{#if plain}<p class="note" data-no-limits>Charged separately from a subscription, so there is no usage limit to read.</p>{:else}<span class="quiet" data-no-limits>No usage limits: charged separately from a subscription.</span>{/if}{/if}
       {#if entry.limits.length}
         <div class="limits">
@@ -169,14 +143,6 @@
   .fact { display: flex; flex-direction: column; gap: 1px; font-size: 12px; color: var(--dim); overflow-wrap: anywhere; }
   .fact .v { font-size: 12.5px; color: var(--muted); }
   .facts a { font-size: 12.5px; color: var(--muted); text-underline-offset: 3px; }
-  .warn { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--amber-border); }
-  .warn .w { color: var(--amber); font-weight: 600; font-size: 13.5px; }
-  .warn p { margin: 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
-  .warn a { color: inherit; text-underline-offset: 3px; }
-  .warn label { display: flex; align-items: center; gap: 9px; min-height: 36px; font-size: 13.5px; color: var(--text); cursor: pointer; }
-  .warn input { width: 18px; height: 18px; margin: 0; accent-color: var(--red); flex: 0 0 auto; }
-  .accepted { color: var(--green); font-weight: 600; }
-  .error { color: var(--amber); }
   .switch { display: flex; flex-direction: column; gap: 8px; }
   .switch p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.55; }
 </style>

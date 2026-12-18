@@ -40,7 +40,8 @@ interface ScheduleState {
   /**
    * The agent a phase's launch would choose now, beside the phases that hold a place and `decided`,
    * those this pass has already decided to start, each on the agent its own forecast named. Asked
-   * only about a phase that would otherwise start in its own workspace.
+   * about phases eligible for their own workspace. When every place is held, a known account
+   * limit still takes precedence over waiting for a place.
    */
   forecast?: (phaseId: string, decided: readonly { id: string; agentId: AgentId }[]) => AgentId;
 }
@@ -86,11 +87,12 @@ export function schedulePhases(leaves: readonly SchedulePhase[], { maximum, done
       if (beside.length) waits.set(phase.id, { reason: "waits_to_run_alone", phases: beside });
       else starts.push(phase.id);
     }
-    else if (starts.length + holding.size >= maximum) waits.set(phase.id, { reason: "no_place" });
     else {
-      const agentId = maximum > 1 ? forecast?.(phase.id, starts.flatMap(id => agents.has(id) ? [{ id, agentId: agents.get(id)! }] : [])) : undefined;
+      const full = starts.length + holding.size >= maximum;
+      const agentId = maximum > 1 && (!full || atLimit?.size) ? forecast?.(phase.id, starts.flatMap(id => agents.has(id) ? [{ id, agentId: agents.get(id)! }] : [])) : undefined;
       // Held back it holds no place, so the next phase that can start takes it (Kiln Parallel Phases, "Held back for an account").
       if (agentId !== undefined && atLimit?.has(agentId)) waits.set(phase.id, { reason: "account_at_limit", agentId });
+      else if (full) waits.set(phase.id, { reason: "no_place" });
       else {
         starts.push(phase.id);
         if (agentId !== undefined) agents.set(phase.id, agentId);

@@ -12,12 +12,14 @@
   import { phasePath, routedClick } from "../lib/router.svelte.js";
   import { clockTime } from "../lib/time.js";
   import { viewContext } from "../lib/view-context.js";
+  import CheckRows from "./CheckRows.svelte";
   import CurrentPhase from "./CurrentPhase.svelte";
   import Icon from "./Icon.svelte";
   import MarkComplete from "./MarkComplete.svelte";
   import PausePanel from "./PausePanel.svelte";
   import PhaseCardStop from "./PhaseCardStop.svelte";
   import PhaseCircle from "./PhaseCircle.svelte";
+  import SeparateCharges from "./SeparateCharges.svelte";
   import StepsRow from "./StepsRow.svelte";
 
   let { snapshot, connected, now }: { snapshot: Snapshot; connected: boolean; now: number } = $props();
@@ -32,12 +34,17 @@
   const cards = $derived([...(snapshot.inProgress ?? [])].sort((a, b) => place(a) - place(b)));
   // The run's stops: the waiver today's Needs you page offers, once a recheck still fails (AC-PAGE-01).
   const stops = $derived(snapshot.runStops ?? []);
-  const waiver = $derived(stops.find(stop => stop.markComplete)?.markComplete);
+  const waiverStop = $derived(stops.find(stop => stop.markComplete));
+  const waiver = $derived(waiverStop?.markComplete);
   const waiverOffer = $derived(waiver?.offered ? waiver : undefined);
   const waiverWaiting = $derived(waiver && !waiver.offered ? waiver.awaitingRecheck : undefined);
 
-  const STATE_WORDS = { needs_you: "Needs you", paused: "Paused", interrupted: "Interrupted", waiting: "Waiting for usage" } as const;
-  const cardState = (entry: PhaseInProgressView): keyof typeof STATE_WORDS => entry.headerState === "paused" ? "paused" : entry.state === "working" ? "needs_you" : entry.state;
+  const STATE_WORDS = { needs_you: "Needs you", paused: "Paused", interrupted: "Interrupted", waiting: "Waiting for usage", starting: "Starting", billing_held: "Waiting to launch" } as const;
+  const cardState = (entry: PhaseInProgressView): keyof typeof STATE_WORDS => {
+    if (entry.headerState === "paused") return "paused";
+    if (entry.state === "working") return entry.launchHeldByBilling ? "billing_held" : "starting";
+    return entry.state;
+  };
   /** Running, or pausing with no stop yet: the card is today's running card. */
   const running = (entry: PhaseInProgressView) => !!entry.current && (entry.state === "working" || entry.headerState === "pausing");
   /** A Pause now of its own, not the run's, whose Cancel is on its card; the run's pause has its panel above the cards. */
@@ -48,6 +55,7 @@
   let marking = $state(false);
   let markChanges = $state<ItemChange[]>([]);
   let markError = $state<string | undefined>();
+  let markedStop = $state<string | undefined>();
   async function act(work: () => Promise<{ ok: boolean; reason?: string }>) {
     pressing = true;
     const answer = await work();
@@ -55,8 +63,8 @@
     reason = answer.ok ? undefined : answer.reason;
   }
   async function pressWaiver() {
-    if (!waiverOffer || pressing || marking) return;
-    marking = true; markChanges = []; markError = undefined;
+    if (!waiverOffer || !waiverStop || pressing || marking) return;
+    marking = true; markedStop = waiverStop.phaseId; markChanges = []; markError = undefined;
     const answer = await markCompleteRun(config, waiverOffer.checkRunId);
     marking = false;
     if (!answer.ok) { markError = answer.reason; return; }
@@ -68,18 +76,26 @@
 {#if stops.length}
   <section class="card-now stop" aria-label="The whole run, needs you" data-run-stop>
     {#each stops as stop (stop.phaseId)}
+      {@const paying = snapshot.accounts.entries.find(entry => entry.agentId === stop.billingAgentId && entry.billing?.separate)}
       <div class="stop-part" data-run-stop-part={stop.phaseId}>
         <div class="name"><span class="circle stop mono">!</span><div class="words"><span class="eyebrow">Needs you · the whole run</span><h2>{stop.title}</h2></div></div>
         <p class="line">Stopped {clockTime(stop.stoppedAt, nowDate, { afterWord: true })}. The phases in progress carry on; nothing new starts until it is resolved.</p>
         {#if stop.checks?.length}
           <div class="checks"><span class="eyebrow">Kiln continues when</span>
-            {#each stop.checks as check (check.name)}<div class="check" class:passed={check.passed}><strong>{check.name}</strong>{#each check.facts as fact (fact)}<span class="mono fact">{fact}</span>{/each}</div>{/each}
+            <CheckRows {snapshot} checks={stop.checks} changes={markedStop === stop.phaseId ? markChanges : []} />
           </div>
+        {/if}
+        {#if paying}
+          <SeparateCharges billing={paying.billing} {connected} reading={!!paying.reading} />
+          <p class="line">After resolving billing, press Check again to carry on.</p>
+        {/if}
+        {#if stop.kind === "plan" && stop.markComplete && !stop.markComplete.offered && !stop.markComplete.awaitingRecheck}
+          <p class="line">{stop.markComplete.reason}</p>
         {/if}
       </div>
     {/each}
     <div class="actions">
-      <button type="button" class="button solid" disabled={!connected || pressing || marking} onclick={() => act(() => checkAgainRun(config))}><Icon name="check-again" size={15} />Check again</button>
+      <button type="button" class="button solid" disabled={!connected || pressing || marking} onclick={() => { markChanges = []; markError = undefined; void act(() => checkAgainRun(config)); }}><Icon name="check-again" size={15} />Check again</button>
       {#each stops.filter(stop => stop.checkedAt) as stop (stop.phaseId)}<span class="dim">Checked {clockTime(stop.checkedAt!, nowDate, { afterWord: true })}</span>{/each}
     </div>
     {#if waiverOffer}<div class="waiver"><MarkComplete offer={waiverOffer} pending={marking} disabled={!connected || pressing} changes={markChanges} error={markError} onmark={pressWaiver} /></div>
@@ -143,10 +159,7 @@
   .circle.stop { border-color: var(--amber-border); color: var(--amber, var(--text)); }
   .line { margin: 0; font-size: 14px; color: var(--muted); }
   .line.lead { color: var(--text); }
-  .fact { font-size: 12.5px; color: var(--text); overflow-wrap: anywhere; }
   .checks { display: flex; flex-direction: column; gap: 6px; }
-  .check { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 14px; }
-  .check.passed { color: var(--dim); }
   .review-row { display: flex; align-items: center; gap: 12px; padding: 6px 0; font-size: 14px; color: var(--muted); }
   .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; border-top: 1px solid var(--line); padding-top: 12px; }
   .dim { font-size: 13px; color: var(--dim); }

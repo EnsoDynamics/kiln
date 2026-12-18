@@ -34,7 +34,7 @@
   import ExitWaitingBanner from "./components/ExitWaitingBanner.svelte";
   import { exitedLabel, runExitHref } from "./lib/exit.js";
   import { focusPhase } from "./lib/api.js";
-  import { phaseInProgress, phaseSnapshot, showsCards } from "./lib/phases-in-progress.js";
+  import { BILLING_LAUNCH_HOLD, phaseInProgress, phaseSnapshot, showsCards } from "./lib/phases-in-progress.js";
 
   let { config }: { config: PageConfig } = $props();
   // The page's config never changes after load.
@@ -95,6 +95,7 @@
   const pagePhase = $derived(phaseScreen !== undefined && snapshot && showsCards(snapshot) ? phaseInProgress(snapshot, phaseScreen) : undefined);
   $effect(() => { focusPhase(config, pagePhase?.key); });
   const pageSnapshot = $derived(pagePhase && snapshot ? phaseSnapshot(snapshot, pagePhase) : undefined);
+  const billingLaunchNotice = $derived(pagePhase?.launchHeldByBilling && pagePhase.resumeHeldBy?.reason !== "billing");
 
   let latest = $state<string | undefined>();
   onMount(() => {
@@ -118,12 +119,13 @@
     <!-- After an exit (Kiln Home Status and Navigation AC-EXIT-07): the exited state replaces every screen, All work above stays as it was, and the page stops updating. -->
     <Exited exit={connection.exited} runName={snapshot?.feature.name} {now} />
   {:else}
-  {#if connection.notice || snapshot?.compatibility?.length || preparation || snapshot?.continuation?.planCheck || handback || exitWaiting}
+  {#if connection.notice || snapshot?.compatibility?.length || preparation || snapshot?.continuation?.planCheck || handback || exitWaiting || billingLaunchNotice}
     <!-- Notices sit in the page's column, one line each where they can be: a dismiss only on what merely happened. -->
     <div class="notices">
       <!-- While an exit waits for the current step, every page of the run says so (Kiln Home Status and Navigation AC-EXIT-05, AC-EXIT-08). -->
       {#if exitWaiting && snapshot}<ExitWaitingBanner {snapshot} {config} {connected} />{/if}
       {#if connection.notice}<PageNotice tone="info" onDismiss={() => { connection.notice = undefined; }}>{connection.notice}</PageNotice>{/if}
+      {#if billingLaunchNotice}<PageNotice tone="info">{BILLING_LAUNCH_HOLD}</PageNotice>{/if}
       {#if snapshot?.compatibility?.length}
         <PageNotice tone="limited" title="Agent compatibility" label="Agent compatibility" stacked>{#each snapshot.compatibility as line}<p>{line}</p>{/each}</PageNotice>
       {/if}
@@ -147,17 +149,16 @@
     {:else if router.route.screen === "model-defaults"}
       <!-- Model defaults, a page of its own: every PRD's settings or this PRD's, each change saved as it is made, so the browser never asks before the page is left (Kiln Accounts and Usage AC-VIEW-01 to AC-VIEW-08). -->
       <ModelDefaults {snapshot} {connected} {now} />
-    {:else if pagePhase && pageSnapshot && pagePhase.state !== "working" && !(pagePhase.current && pagePhase.headerState === "pausing")}
-      <!-- One phase's own page while phases run side by side: its stop or its wait, with that phase's actions. A phase still pausing has no stop yet: its page is the running phase's, below. -->
+    {:else if pagePhase && pageSnapshot && (pageSnapshot.needsYou || pageSnapshot.waiting) && pagePhase.headerState !== "pausing"}
+      <!-- One phase's own stop or wait. While it is still pausing, the phase detail keeps showing its live session. -->
       {#key pagePhase.key}
-        {#if pagePhase.state === "needs_you" && pageSnapshot.needsYou?.phaseRecovery && pageSnapshot.liveControl?.pauseNow && !recoveryPage.choice && !recoveryPage.rechecked}<PausedHold snapshot={pageSnapshot} {now} page={recoveryPage} />
-        {:else if pagePhase.state === "needs_you" && pageSnapshot.needsYou?.phaseRecovery}<PhaseHandoff snapshot={pageSnapshot} {now} page={recoveryPage} />
-        {:else if pagePhase.state === "needs_you"}<NeedsYou snapshot={pageSnapshot} {now} />
-        {:else if pagePhase.state === "waiting"}<Waiting snapshot={pageSnapshot} {now} />
-        {:else}<Running snapshot={pageSnapshot} {connected} {now} {lastSeenAt} />{/if}
+        {#if pageSnapshot.needsYou?.phaseRecovery && pageSnapshot.liveControl?.pauseNow && !recoveryPage.choice && !recoveryPage.rechecked}<PausedHold snapshot={pageSnapshot} {now} page={recoveryPage} />
+        {:else if pageSnapshot.needsYou?.phaseRecovery}<PhaseHandoff snapshot={pageSnapshot} {now} page={recoveryPage} />
+        {:else if pageSnapshot.needsYou}<NeedsYou snapshot={pageSnapshot} {now} />
+        {:else}<Waiting snapshot={pageSnapshot} {now} heldBy={pagePhase.resumeHeldBy} />{/if}
       {/key}
     {:else if phaseScreen !== undefined}
-      {#key phaseScreen}<PhaseDetail snapshot={pageSnapshot ?? snapshot} phaseId={pagePhase?.phaseId ?? phaseScreen} {connected} {now} {lastSeenAt} />{/key}
+      {#key phaseScreen}<PhaseDetail snapshot={pageSnapshot ?? snapshot} phaseId={pagePhase?.phaseId ?? phaseScreen} progress={pagePhase} {connected} {now} {lastSeenAt} />{/key}
     {:else if snapshot.feature.state === "folder_missing" && snapshot.folderMissing}
       <FolderMissing {snapshot} {connected} {now} {lastSeenAt} />
     {:else if snapshot.requirements && ["not_started", "early_review", "final_review"].includes(snapshot.feature.state)}

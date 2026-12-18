@@ -26,6 +26,7 @@
   const entries = $derived(defaults ? defaultsEntries(accounts.entries, defaults.thresholds) : accounts.entries);
   const closeToLimit = $derived(closeToLimitLine(snapshot));
   const launched = $derived(snapshot.feature.state !== "not_started");
+  const billingStopAgent = $derived(snapshot.runStops?.find(stop => stop.kind === "billing")?.billingAgentId);
   let pressing = $state(false);
   let reason = $state<string | undefined>();
 
@@ -56,7 +57,7 @@
     </div>
   {:else}
     {#each entries as entry (entry.id)}
-      <AccountEntry {entry} {now} {connected} {closeToLimit} {launched} />
+      <AccountEntry {entry} {now} {connected} {closeToLimit} {launched} approvalOnRunCard={connected && entry.agentId === billingStopAgent} />
     {/each}
   {/if}
 </section>

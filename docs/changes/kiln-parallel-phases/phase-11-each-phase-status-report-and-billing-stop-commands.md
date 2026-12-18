@@ -25,3 +25,7 @@ AC-CLI-01 (completes it; owned by phase 7)
 
 ## Phase dependencies
 10 (the state of a phase held back by another's billing approval, and of the phase the approval is pending on, which each phase's report reads)
+
+## Carried forward from Phase 10
+
+The run card's **Check again** uses the unscoped `check-again` instruction when billing is the only stop of the whole run. Phase 10 verifies it through HTTP with two phases holding places. Verify the terminal entry point here, along with the remaining status and waiver work. The snapshot's `inProgress` entries carry the phase's own stop or wait and `launchHeldByBilling` when its launch waits for approval. The approval itself is in `runStops`.

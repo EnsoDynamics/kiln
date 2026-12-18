@@ -103,29 +103,42 @@ describe("phases in parallel on one account", () => {
     expect(claudeEntry!.phasesHandedOver!.map(one => handedOverLine(one, new Date()))).toEqual(["Phase 2 started on Codex: Weekly was past the 90% it met."]);
 
     // Chosen One at a time while both still run, each account's own threshold stands and the tags stay (AC-THRESH-01, AC-CARD-01).
+    expect(await engine.changeModel({ phase: "3" }, { agentId: "codex", model: "gpt-6.1-sol", effort: "low" })).toMatchObject({ ok: true });
     expect(await engine.changeSettings({ phasesRun: { choice: "one_at_a_time" } })).toMatchObject({ ok: true });
     const [claudeAfter, codexAfter] = buildSnapshot(engine).accounts.entries;
     expect(claudeAfter).toMatchObject({ agentId: "claude_code", threshold: 95 });
     expect(claudeAfter!.rule).toBeUndefined();
     expect([tagText(claudeAfter!), tagText(codexAfter!)]).toEqual(["In use now", "In use now"]);
+    expect(engine.accountsContext(undefined, false).subject?.name).toBe("phase 3");
+    // Phase 3 starts on Codex by choice, so the Claude line names no fallback for it.
+    expect(nextLine(claudeAfter!, "")).toBe("Close to its threshold.");
     expect(engine.forecastAgent("4")).toBe("claude_code");
     gate.open("1");
   });
 
   it("name, on the card's first line, the phase Kiln would start if a place were free, passing over one it would hold back for an account at its limit (AC-CARD-01)", async () => {
-    // Phase 3 waits for phase 1; phase 4 waits for no phase. Weekly at 50% keeps every forecast on Claude Code.
-    const { h, gate, script } = await run(["None", "None", "1", "None"], 50);
+    // Phase 3 waits for phase 1. Phases 4 and 5 are independent, with a different account for 5.
+    const { h, gate, script } = await run(["None", "None", "1", "None", "None"], 50);
     const { engine } = h;
     script({ 1: [parallelSession("src/1.txt", { waits: gate.path("1") })], 2: [parallelSession("src/2.txt", { waits: gate.path("2") })] });
     await engine.start({ refinementConfirmed: true });
     await gate.reached("1", "2");
     await waitFor(() => engine.phasesInProgress().length === 2);
+    expect(await engine.changeModel({ phase: "5" }, { agentId: "codex", model: "gpt-6.1-sol", effort: "low" })).toMatchObject({ ok: true });
     const subject = () => engine["nextBesidePlaces"](engine["unfinishedActivityKeys"](), new Set(engine.phasesInProgress()));
     // Every place held: phase 4 is the one Kiln would start if one came free.
     expect(subject()).toBe("4");
-    // Phase 2 waiting at Claude Code's limit: phase 4 would land there and be held back, so no phase would start, and the line is about the earliest that hasn't started.
+    expect(buildSnapshot(engine).phases.find(row => row.id === "4")).toMatchObject({ state: "next", waits: { reason: "no_place" } });
+    // Phase 2 waiting at Claude Code's limit: phase 4 waits for usage, so Next goes to phase 5 on Codex.
     engine.record.phases["2"]!.wait = { since: new Date().toISOString(), sessionId: engine.latestSession("2")!.sessionId, run: 1, checks: [], checkedAt: new Date().toISOString() };
-    try { expect(subject()).toBe("3"); } finally { delete engine.record.phases["2"]!.wait; }
+    try {
+      expect(subject()).toBe("5");
+      const snapshot = buildSnapshot(engine);
+      expect(snapshot.phases.find(row => row.id === "4")).toMatchObject({
+        state: "planned", waits: { reason: "account_at_limit", agent: "Claude Code" },
+      });
+      expect(snapshot.phases.find(row => row.id === "5")).toMatchObject({ state: "next", waits: { reason: "no_place" } });
+    } finally { delete engine.record.phases["2"]!.wait; }
     gate.open("1");
     gate.open("2");
   });

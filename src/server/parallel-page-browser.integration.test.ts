@@ -8,7 +8,7 @@ import { writeFileSync } from "node:fs";
 import type { IncomingHttpHeaders } from "node:http";
 import { join } from "node:path";
 import type { Snapshot } from "../engine/snapshot.js";
-import { needsYouMessageSnapshot, pausedHoldSnapshot, USAGE_LIMIT_NOW, pausingSnapshot, runningSnapshot, waitingSnapshot } from "../test-support/sample-snapshots.js";
+import { accountsSample, needsYouMessageSnapshot, pausedHoldSnapshot, USAGE_LIMIT_NOW, pausingSnapshot, runningSnapshot, waitingSnapshot } from "../test-support/sample-snapshots.js";
 
 const running = runningSnapshot;
 import { serveViewFixture } from "../test-support/view-fixture-server.js";
@@ -21,6 +21,78 @@ const button = (label: string) => `Array.from(document.querySelectorAll('button'
 /** A button on one phase's card, by its label. */
 const cardButton = (phase: string, label: string) => `Array.from(document.querySelectorAll('[data-phase-card="${phase}"] button')).find(e=>e.textContent.trim()===${JSON.stringify(label)})`;
 const cardText = (phase: string) => `document.querySelector('[data-phase-card="${phase}"]').innerText`;
+
+it("keeps billing on the run's card, with the check verdicts and changed items there (AC-PAGE-01, AC-STOP-01)", async () => {
+  const snapshot = sideBySide();
+  const first = snapshot.inProgress![0]!;
+  const second = snapshot.inProgress![1]!;
+  const [plan, billing] = snapshot.runStops!;
+  const item = { kind: "known_problem" as const, subject: "new-dependency", text: "Phase 4 names an unknown dependency", against: "feature-tip" };
+  const other = { ...item, subject: "changed-dependency", text: "Phase 5 has a different unknown dependency" };
+  plan!.checks = [
+    { name: "Feature branch current", passed: true, waived: true, facts: ["Earlier check"], items: [{ ...item, text: "Earlier check", waiver: { waiverId: "waiver", activityKey: "run", via: "browser", account: "tester", at: plan!.stoppedAt } }] },
+    { name: "Phase plan reads", passed: false, facts: [item.text, other.text], items: [item, other] },
+  ];
+  plan!.markComplete = { offered: true, label: "Continue in normal order", heading: "Continue anyway?", checkRunId: "check-2", continueInOrder: true, items: [], failingChecks: 1, nextActivity: null, resultingLabel: "", sentence: [], noReport: false };
+  snapshot.accounts = accountsSample("separate_charges");
+  billing!.phaseId = first.phaseId;
+  billing!.kind = "billing";
+  billing!.billingAgentId = "claude_code";
+  billing!.checks = [{ name: "Billing approval", passed: false, facts: ["Review metered use before continuing"] }];
+  const ownCheck = "The phase did not close its own document";
+  first.needsYou = { ...second.needsYou!, phaseId: first.phaseId, kind: "done_check", checks: [{ name: "Phase doc closed", passed: false, facts: [ownCheck] }] };
+  snapshot.needsYou = { ...first.needsYou, kind: "billing", checks: billing!.checks };
+  snapshot.phases = snapshot.phases.map(row => row.id === first.phaseId ? { ...row, state: "needs_you" } : row.id === second.phaseId ? { ...row, state: "planned" } : row);
+  for (const phase of [first, second]) {
+    phase.launchHeldByBilling = true;
+    phase.steps = snapshot.current!.steps;
+    delete phase.current;
+  }
+  first.state = "needs_you"; first.headerState = "needs_you";
+  second.state = "working"; second.headerState = "running"; delete second.needsYou;
+  const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot, respond: async command => command === "POST /api/mark-complete"
+    ? { status: 200, body: { ok: true, outcome: "check_results_changed", changes: [
+        { check: "Phase plan reads", subject: item.subject, change: "newly_failing" },
+        { check: "Phase plan reads", subject: other.subject, change: "text_changed" },
+      ] } }
+    : { status: 200, body: { ok: true } } });
+  const page = await chrome.open(server.address, { width: 1200, height: 1100 });
+  try {
+    await page.waitFor(`document.querySelectorAll('[data-card-state="billing_held"]').length === 1`);
+    for (const phase of [first, second]) {
+      const card = await page.evaluate<string>(cardText(phase.phaseId));
+      expect(card).toContain("This phase’s launch waits for the run’s billing approval.");
+      expect(card).not.toMatch(/Interrupted|Review metered use/);
+    }
+    expect(await page.evaluate<string>(cardText(first.phaseId))).toContain(ownCheck);
+    expect(await page.evaluate<string>(cardText(second.phaseId))).not.toMatch(/Needs you/i);
+    const checks = await page.evaluate<string>("document.querySelector('[data-run-stop]').innerText");
+    expect(checks).toMatch(/Feature branch current\s+Waived\s+Waived/);
+    expect(checks).toMatch(/Billing approval\s+Not yet\s+Review metered use/);
+    await page.evaluate(`${button("Continue in normal order")}.click()`);
+    await page.waitFor(`document.querySelector('[data-run-stop] [role="status"]')?.innerText.includes('marked Changed')`);
+    const changed = await page.evaluate<string>("document.querySelector('[data-run-stop] .checks').innerText");
+    expect(changed).toContain(`New ${item.text}`);
+    expect(changed).toContain(`Changed ${other.text}`);
+    const approval = '[data-run-stop] [data-separate-charges] input';
+    expect(await page.evaluate<number>("document.querySelectorAll('[data-separate-charges]').length")).toBe(1);
+    await page.evaluate(`document.querySelector(${JSON.stringify(approval)}).click()`);
+    await page.waitFor(`!document.querySelector(${JSON.stringify(approval)}).disabled`);
+    const billingCommand = server.commands.find(command => command.startsWith("POST /api/billing/approval "));
+    expect(billingCommand).toContain('"readingId":"reading-1"');
+    if (process.env.KILN_SCREENSHOTS) writeFileSync(join(process.env.KILN_SCREENSHOTS, "parallel-billing-hold.png"), await page.screenshot());
+
+    await page.evaluate(`document.querySelector('[data-phase-card="${first.phaseId}"] a').click()`);
+    await page.waitFor(`location.pathname.endsWith('/phase/${first.phaseId}') && document.body.innerText.includes(${JSON.stringify(ownCheck)})`);
+    expect(await page.evaluate<string>("document.body.innerText")).not.toMatch(/Billing needs a decision|Review metered use/);
+    await page.navigate(`location.href = ${JSON.stringify(`${server.address}/phase/${second.phaseId}`)}`);
+    await page.waitFor(`location.pathname.endsWith('/phase/${second.phaseId}') && document.querySelector('.detail-page')`);
+    const detail = await page.evaluate<string>("document.body.innerText");
+    expect(detail).toContain("This phase’s launch waits for the run’s billing approval.");
+    expect(detail).toMatch(/Waiting to launch/i);
+    expect(detail).not.toMatch(/Billing needs a decision|Review metered use|Interrupted/);
+  } finally { await page.close(); await server.close(); }
+});
 
 /** Phase 2b at Merge back bringing in phase 2a's work, phase 3 stopped beside it, phase 4 waiting for a place, and the plan and a billing hold stopping the whole run. */
 function sideBySide(): Snapshot {
@@ -222,9 +294,16 @@ it("gives a pausing, a paused and a waiting phase the card today's page gives on
     expect(sent.find(one => one.command === "POST /api/resume")?.headers).toMatchObject({ "x-kiln-phase": "4", "x-kiln-status": "token-4" });
     expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
     if (process.env.KILN_SCREENSHOTS) writeFileSync(join(process.env.KILN_SCREENSHOTS, "parallel-resting-cards.png"), await page.screenshot());
-    // The pausing card's Control live session opens its phase's page, which shows it pausing.
+    const atGate = restingCards();
+    atGate.inProgress![0]!.liveControl!.pauseNow!.stopped = true;
+    atGate.inProgress![0]!.liveControl!.pauseNow!.running = [];
+    atGate.inProgress![0]!.liveControl!.pauseNow!.cancel = { available: false, reason: "Claude has stopped." };
+    server.send("snapshot", atGate);
+    await page.waitFor(`${cardText("2b")}.includes('checking nothing is still running')`);
+    expect(await page.evaluate<string>(cardText("2b"))).toMatch(/Build[\s\S]*Control live session/);
+    // The pausing card's Control live session still opens the phase page with its panel.
     await page.evaluate(`Array.from(document.querySelectorAll('[data-phase-card="2b"] a')).find(e=>e.textContent.includes('Control live session')).click()`);
     await page.waitFor(`location.pathname.endsWith('/phase/2b') && !!document.querySelector('a.back') && document.querySelector('a.back').textContent.includes('All phases')`);
-    expect(await page.evaluate<string>("document.body.innerText")).toContain("Pausing");
+    await page.waitFor(`document.querySelector('.detail-page [role="status"]')?.innerText.includes('checking nothing is still running')`);
   } finally { await page.close(); await server.close(); }
 });

@@ -15,6 +15,7 @@ import { drivenRun, LAND } from "../test-support/parallel-run.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
 import type { Receipt } from "../control/commands.js";
 import { holdOn } from "./holds.js";
+import { recordStop, withGate } from "./gate.js";
 import { OTHERS_CARRY_ON } from "./pause-now.js";
 import { lines, panelOf } from "../test-support/folder-setup-fixture.js";
 
@@ -103,6 +104,15 @@ darwin("the run's Pause now pauses both running phases, refuses Start and contin
   expect(control(engine, "request-pause")).toMatchObject({ available: false, reason: "The run is pausing or paused." });
   expect(control(engine, "continue")).toMatchObject({ available: false, reason: "The run is paused. Resume a paused phase or Cancel the pause to carry on." });
   expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: false, reason: "The run is paused. Resume a paused phase or Cancel the pause to carry on." });
+
+  // Both agents have stopped at their gates, but neither process has exited.
+  for (const key of ["1", "2"]) {
+    const directory = engine.latestSession(key)!.runs.at(-1)!.live!.gateDirectory;
+    await withGate(directory, state => recordStop(state, "yield", new Date().toISOString()));
+  }
+  const atGate = buildSnapshot(engine);
+  expect(atGate.header?.state).toMatchObject({ kind: "pausing", phases: ["1", "2"] });
+  expect(atGate.pause.run).toMatchObject({ phase: "pausing", cancel: { available: false } });
 
   // Each command ends; each phase stops at its gate, and the run is paused.
   gate.open("1"); gate.open("2");
@@ -222,6 +232,13 @@ darwin("a phase paused on its own holds up only the phases that wait for it, say
   expect(OTHERS_CARRY_ON).toBe("The other phases carry on. Only the phases that wait for this one are held.");
   // Another phase's pause doesn't withhold Pause after these phases.
   expect(control(engine, "request-pause")).toMatchObject({ available: true });
+  // Hold the stand-in process at its command after the gate records the agent's stop.
+  const directory = engine.latestSession("1")!.runs.at(-1)!.live!.gateDirectory;
+  await withGate(directory, state => recordStop(state, "yield", new Date().toISOString()));
+  const stoppedAtGate = buildSnapshot(engine).inProgress!.find(one => one.key === "1")!;
+  expect(engine.record.phases["1"]!.stop).toBeUndefined();
+  expect(stoppedAtGate).toMatchObject({ headerState: "pausing", current: { phaseId: "1" }, liveControl: { pauseNow: { phase: "pausing", stopped: true } } });
+  expect(stoppedAtGate.current!.steps).toEqual(pausingCard.current!.steps);
   gate.open("1");
   await waitFor(async () => { await settle(engine); return holdOn(engine.record, "1")?.releasedAt !== undefined; });
   // Phase 2 carries on and lands. Phase 4, which doesn't wait for phase 1, takes the place it frees; phase 3, which does, waits.

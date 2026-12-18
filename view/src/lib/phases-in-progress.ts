@@ -4,6 +4,8 @@
 
 import type { PhaseInProgressView, Snapshot } from "../../../src/engine/snapshot.js";
 
+export const BILLING_LAUNCH_HOLD = "This phase’s launch waits for the run’s billing approval.";
+
 /** Whether the run's page shows a card per phase: more than one phase holds a place, or one does while the whole run is stopped. */
 export function showsCards(snapshot: Snapshot): boolean {
   const count = snapshot.inProgress?.length ?? 0;
@@ -21,8 +23,7 @@ export const phaseInProgress = (snapshot: Snapshot, id: string): PhaseInProgress
  *   phaseSnapshot(snapshot, entry).needsYou?.phaseId  // entry.phaseId when it needs you
  */
 export function phaseSnapshot(snapshot: Snapshot, entry: PhaseInProgressView): Snapshot {
-  if (entry.shown) return snapshot;
-  const state = entry.state === "needs_you" ? "needs_you" : entry.state === "waiting" ? "waiting" : "implementing";
+  const state = entry.needsYou ? "needs_you" : entry.waiting ? "waiting" : "implementing";
   const { current: _current, needsYou: _needsYou, waiting: _waiting, liveControl: _live, ...rest } = snapshot;
   void _current; void _needsYou; void _waiting; void _live;
   return {

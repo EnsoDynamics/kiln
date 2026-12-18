@@ -42,6 +42,9 @@ describe("the schedule", () => {
     // Its turn comes back when the wait ends, or when the forecast moves off that account.
     expect(answer(plan, { maximum: 3, holding: new Set(["1"]), atLimit: new Set(), forecast }).starts).toEqual(["3", "5"]);
     expect(answer(plan, { maximum: 3, holding: new Set(["1"]), atLimit, forecast: () => "codex" }).starts).toEqual(["3", "5"]);
+    expect(answer(plan, { holding: new Set(["1", "2"]), atLimit, forecast })).toEqual({ starts: [], waits: {
+      3: { reason: "account_at_limit", agentId: "claude_code" }, 4: { reason: "waits_for", phases: ["1", "2", "3"] }, 5: { reason: "no_place" },
+    } });
     // A phase that runs alone, and one under One at a time, launch as they do today.
     expect(answer([{ id: "1", waits: [], runsAlone: attended }], { atLimit, forecast }).starts).toEqual(["1"]);
     expect(answer(plan, { maximum: 1, atLimit, forecast }).starts).toEqual(["1"]);

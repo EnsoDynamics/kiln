@@ -42,7 +42,7 @@
   import RequestQuestions from "../components/RequestQuestions.svelte";
   import type { ItemChange, MarkCompleteOffer } from "../../../src/engine/waivers.js";
   import { verdict } from "../lib/waivers.js";
-  import CheckFacts from "../components/CheckFacts.svelte";
+  import CheckRows from "../components/CheckRows.svelte";
   import MarkComplete from "../components/MarkComplete.svelte";
   import { finalMessageHtml } from "../lib/markdown.js";
   import { activityInSentence, endingFact, needsYouCopy, phaseName, PR_ID } from "../lib/progress.js";
@@ -123,7 +123,6 @@
   // From a press of Resume, Check again or Mark complete until the session runs again or the
   // result is shown, none can be pressed (AC-RESUME-02, AC-WAIVE-06); a disconnected page submits nothing.
   const busy = $derived(pressing || resuming || marking || !!restartPending || stop.checking === true || !connected);
-  const VERDICT = { passed: "Yes", waived: "Waived", failed: "Not yet" } as const;
   // Until a check of the completion checks has run, the failing rows saved at the stop read Why Kiln stopped and any passing ones sit beneath (AC-STOPCHECK-01 to 03).
   const reasonRows = $derived(stop.rowsAreCompletionChecks ? stop.checks : stop.checks.filter(check => verdict(check) === "failed"));
   const alsoRows = $derived(stop.rowsAreCompletionChecks ? [] : stop.checks.filter(check => verdict(check) !== "failed"));
@@ -219,8 +218,8 @@
     {:else}
       <aside class="card side">
         <span class="eyebrow">{copy.sideHeading}</span>
-        {@render checkRows(reasonRows)}
-        {#if alsoRows.length}<span class="eyebrow">Also checked when Kiln stopped</span>{@render checkRows(alsoRows)}{/if}
+        <CheckRows {snapshot} checks={reasonRows} changes={markChanges} />
+        {#if alsoRows.length}<span class="eyebrow">Also checked when Kiln stopped</span><CheckRows {snapshot} checks={alsoRows} changes={markChanges} />{/if}
         <div class="again">
           <button type="button" class="button solid wide" class:busy={checkPressed} aria-busy={checkPressed} disabled={busy} onclick={pressCheckAgain}><Icon name="check-again" size={15} />Check {activity} again</button>
           <span class="checked">{checkedText}</span>
@@ -258,7 +257,7 @@
     <div class="column-side">
       <aside class="card side">
         <span class="eyebrow">{copy.sideHeading}</span>
-        {@render checkRows(reasonRows)}
+        <CheckRows {snapshot} checks={reasonRows} changes={markChanges} />
         <div class="again">
           <button type="button" class="button solid wide" class:busy={checkPressed} aria-busy={checkPressed} disabled={busy} onclick={pressCheckAgain}><Icon name="check-again" size={15} />Check again</button>
           <span class="checked">{stop.checking ? "Checking…" : `Searches again. Checked ${stop.checkedAt ? clockTime(stop.checkedAt, nowDate) : clockTime(stop.stoppedAt, nowDate)}.`}</span>
@@ -289,7 +288,7 @@
           <!-- Where the stopped session's choice came from and where to change it (Kiln Phase Model Tiers AC-PICK-06). -->
           {#if stop.choiceSource}<p class="line" data-choice-source>{choiceSourceLine(stop.choiceSource, stop)}</p>{/if}
         </div>
-        {#if reasonsFirst}<div class="why" data-why-stopped><span class="eyebrow">{copy.sideHeading}</span>{@render checkRows(reasonRows)}</div>{/if}
+        {#if reasonsFirst}<div class="why" data-why-stopped><span class="eyebrow">{copy.sideHeading}</span><CheckRows {snapshot} checks={reasonRows} changes={markChanges} /></div>{/if}
         <PersonItems {snapshot} />
         {#if failure}<p class="failure">{failure}</p>{/if}
         {#if copy.showFacts && ending}
@@ -446,8 +445,8 @@
 
     <div class="column-side">
       <aside class="card side">
-        {#if !reasonsFirst}<span class="eyebrow">{copy.sideHeading}</span>{@render checkRows(reasonRows)}{/if}
-        {#if alsoRows.length}<span class="eyebrow">Also checked when Kiln stopped</span>{@render checkRows(alsoRows)}{/if}
+        {#if !reasonsFirst}<span class="eyebrow">{copy.sideHeading}</span><CheckRows {snapshot} checks={reasonRows} changes={markChanges} />{/if}
+        {#if alsoRows.length}<span class="eyebrow">Also checked when Kiln stopped</span><CheckRows {snapshot} checks={alsoRows} changes={markChanges} />{/if}
         <div class="again">
           <button type="button" class="button solid wide" class:busy={checkPressed} aria-busy={checkPressed} disabled={busy} onclick={pressCheckAgain}><Icon name="check-again" size={15} />Check again</button>
           <span class="checked">{checkedText}</span>
@@ -471,18 +470,6 @@
 </svelte:element>
 
 {#snippet requests()}<RequestQuestions {snapshot} disabled={busy} />{/snippet}
-
-{#snippet checkRows(list: typeof stop.checks)}
-  <ul class="checks">
-    {#each list as check, index (index)}
-      {@const state = verdict(check)}
-      <li>
-        <span class="mark" class:passed={state === "passed"} class:waived={state === "waived"}>{#if state === "passed"}<Icon name="check" size={11} strokeWidth={2.4} />{/if}</span>
-        <span class="check"><span class="check-head">{check.name}<span class="verdict" class:passed={state === "passed"} class:waived={state === "waived"}>{VERDICT[state]}</span></span><CheckFacts {snapshot} {check} changes={markChanges} /></span>
-      </li>
-    {/each}
-  </ul>
-{/snippet}
 
 <style>
   .embedded { display: flex; flex-direction: column; gap: 20px; }
@@ -541,16 +528,6 @@
   .fresh-link span { color: var(--red); font-weight: 600; }
   .side { gap: 18px; }
   .why { display: flex; flex-direction: column; gap: 10px; }
-  .checks { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
-  .checks li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 0 12px; padding: 14px 0; border-bottom: 1px solid var(--line); }
-  .mark { width: 20px; height: 20px; border-radius: 999px; border: 1px dashed rgba(230, 180, 80, 0.5); box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; }
-  .mark.passed { background: rgba(156, 196, 154, 0.09); border: 1px solid rgba(156, 196, 154, 0.45); color: var(--green); }
-  .check { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-  .check-head { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; color: var(--text); }
-  .verdict { font-size: 12px; color: var(--amber); }
-  .verdict.passed { color: var(--green); }
-  .verdict.waived { font-weight: 600; }
-  .mark.waived { border: 1px solid var(--amber-border); }
   .again { display: flex; flex-direction: column; gap: 10px; }
   .checked { font-size: 12.5px; color: var(--dim); }
   .reason { font-size: 12.5px; color: var(--amber); }

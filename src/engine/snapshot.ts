@@ -1,7 +1,7 @@
 import { holdOn } from "../live/holds.js";
 import { phasesRunOf, type PhasesRunView, type ParallelMaximum } from "../state/phases-run.js";
 import type { ParallelEstimate } from "./parallel-estimate.js";
-import { atMergeBack, HEADER_ORDER, type HeaderAddition, type HeaderPhaseState, type HeaderView, type PlanWaitView, type RunsAloneView } from "./parallel-view.js";
+import { atMergeBack, HEADER_ORDER, isStoppedDependency, type HeaderAddition, type HeaderPhaseState, type HeaderView, type PlanWaitView, type RunsAloneView } from "./parallel-view.js";
 import { PLAN_CHECK } from "./waivers.js";
 import type { Schedule, ScheduleWait } from "./phase-schedule.js";
 import { editorKey } from "../models/cursor-choice.js";
@@ -477,8 +477,10 @@ export interface PhaseInProgressView {
   /** The one the snapshot's own `current`, `needsYou`, `waiting` and `liveControl` are about. */
   shown?: true;
   current?: Snapshot["current"];
-  /** An interrupted phase's progress steps as its last session left them. */
+  /** The last session's progress while the phase is interrupted or its launch is held. */
   steps?: StepView[];
+  /** This phase's launch is waiting on the billing approval shown on the run's card. */
+  launchHeldByBilling?: true;
   needsYou?: Snapshot["needsYou"];
   waiting?: Snapshot["waiting"];
   /** What keeps a waiting phase from resuming by itself: a billing approval, with the activity it is pending on, or the restart review. */
@@ -493,6 +495,7 @@ export interface PhaseInProgressView {
 export type RunStopView = Pick<NonNullable<Snapshot["needsYou"]>, typeof RUN_STOP_FIELDS[number]> & {
   /** What this stop is, as its card's heading says it: "The phase plan doesn't read", "Billing needs a decision" (AC-PAGE-01). */
   title: string;
+  billingAgentId?: AgentId;
 };
 const RUN_STOP_FIELDS = ["phaseId", "kind", "stoppedAt", "checks", "counts", "checkedAt", "checkRun", "rowsAreCompletionChecks", "recheckRunsAll", "markComplete", "checking"] as const;
 export interface Snapshot {
@@ -1354,21 +1357,22 @@ function phasesInProgress(engine: Engine, reads: SnapshotReads, shown: string | 
     const state = engine.phaseState(key);
     const phaseId = judgedKeyFor(engine.record.plan ?? [], key);
     const place = engine.placeOf(key);
-    const stopped = engine.stoppedPhaseKey();
+    const stopped = engine.stoppedPhaseKey() === key && engine.record.phases[key]?.stop !== undefined;
     const controls = engine.controlView();
     const unsent = engine.commands.unsent(controls.target).map(receipt => ({ id: receipt.id, text: receipt.reply_text! }));
     const headerState = engine.headerPhaseState(key);
     // A phase a Pause now is still pausing has no stop yet: its card is the running card with the pausing panel.
-    const current = stopped === undefined && (state === "working" || headerState === "pausing") ? withBringingIn(engine, currentView(engine, reads)) : undefined;
-    const latest = state === "interrupted" ? engine.latestSession(key) : undefined;
+    const current = !stopped && (state === "working" || headerState === "pausing") ? withBringingIn(engine, currentView(engine, reads)) : undefined;
+    const launchHeldByBilling = engine.launchHeldByBilling(key);
+    const latest = state === "interrupted" || launchHeldByBilling ? engine.latestSession(key) : undefined;
     return {
       phaseId, key, state, headerState,
       ...optional("bringingIn", current?.bringingIn),
       ...(phaseId === shown ? { shown: true as const } : {}),
       ...optional("current", current),
-      // An interrupted phase shows its steps as they stood (mockup 17).
-      ...optional("steps", latest ? sessionSteps(engine, key, latest) : undefined),
-      ...optional("needsYou", stopped === undefined ? undefined : needsYouView(engine, stopped)),
+      ...optional("steps", latest?.runs.length ? sessionSteps(engine, key, latest) : undefined),
+      ...(launchHeldByBilling ? { launchHeldByBilling: true as const } : {}),
+      ...optional("needsYou", stopped ? needsYouView(engine, key, "phase") : undefined),
       ...optional("waiting", state === "waiting" ? waitingView(engine, key) : undefined),
       ...optional("resumeHeldBy", engine.automaticResumeHeldBy(key)),
       ...optional("liveControl", engine.liveView()),
@@ -1382,9 +1386,10 @@ function phasesInProgress(engine: Engine, reads: SnapshotReads, shown: string | 
 function runStops(engine: Engine): RunStopView[] | undefined {
   const keys = engine.wholeRunStops;
   if (!keys.length) return undefined;
+  const billing = engine.record.billing?.hold;
   return keys.map(key => engine.forPhase(key, () => {
-    const stop = needsYouView(engine, key)!;
-    return { ...Object.fromEntries(RUN_STOP_FIELDS.flatMap(name => stop[name] === undefined ? [] : [[name, stop[name]]])), title: runStopTitle(engine, key, stop.checks) } as RunStopView;
+    const stop = needsYouView(engine, key, "run")!;
+    return { ...Object.fromEntries(RUN_STOP_FIELDS.flatMap(name => stop[name] === undefined ? [] : [[name, stop[name]]])), title: runStopTitle(engine, key, stop.checks), ...optional("billingAgentId", billing?.phaseKey === key ? billing.observed.agentId : undefined) } as RunStopView;
   }));
 }
 
@@ -1408,9 +1413,12 @@ function bringingIn(engine: Engine, key: string): string[] | undefined {
 function planWait(engine: Engine, plan: RecordedPlanPhase[], wait: ScheduleWait, states: ReadonlyMap<string, HeaderPhaseState>): PlanWaitView {
   switch (wait.reason) {
     case "waits_for": {
-      const stopped = wait.phases.find(id => ["needs_you", "paused", "waiting"].includes(states.get(id) ?? ""));
+      const stopped = wait.phases.flatMap(phase => {
+        const state = states.get(phase);
+        return isStoppedDependency(state) ? [{ phase, state }] : [];
+      })[0];
       const of = wait.phases.map(id => ({ id, of: plan.find(phase => phase.splitInto?.includes(id))?.id })).find(one => one.of !== undefined);
-      return { reason: "after", phases: wait.phases, ...(stopped ? { stopped: { phase: stopped, state: states.get(stopped) as "needs_you" | "paused" | "waiting" } } : {}), ...(of ? { part: { phase: of.id, of: of.of! } } : {}) };
+      return { reason: "after", phases: wait.phases, ...optional("stopped", stopped), ...(of ? { part: { phase: of.id, of: of.of! } } : {}) };
     }
     // A Pause after reads as one until it takes effect; then it is the pause in force.
     case "run_held": return { reason: "run_held", hold: wait.hold === "pause" && !engine.runPause && engine.record.pause.requestedAt !== undefined && !engine.record.pause.activeSince ? "pause_after" : wait.hold };
@@ -1439,6 +1447,7 @@ function withScheduleLines(engine: Engine, views: PhaseView[], schedule: Schedul
     if (!wait) continue;
     row.waits = planWait(engine, plan, wait, states);
     if (wait.reason === "no_place" && !marked) { marked = true; row.state = "next"; }
+    else if (row.state === "next") row.state = "planned";
   }
 }
 
@@ -1464,7 +1473,7 @@ function headerView(engine: Engine, plan: RecordedPlanPhase[], schedule: (Schedu
   const phases = keys.map(key => ({ key, id: engine.judgedId(key), state: engine.headerPhaseState(key) }));
   let state: HeaderView["state"];
   if (stops.length) {
-    const first = engine.forPhase(stops[0]!, () => needsYouView(engine, stops[0]!));
+    const first = engine.forPhase(stops[0]!, () => needsYouView(engine, stops[0]!, "run"));
     state = { kind: "needs_you", phases: [], inProgress: keys.length, ...(first ? { runStop: { title: runStopTitle(engine, stops[0]!, first.checks), stoppedAt: first.stoppedAt } } : {}) };
   } else if (keys.length > 1) {
     const kind = HEADER_ORDER.find(one => phases.some(phase => phase.state === one))!;
@@ -1584,14 +1593,16 @@ function stepLine(name: string, mergesBack: boolean): string {
   }
 }
 
-function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
+function needsYouView(engine: Engine, phaseKey: string, scope: "activity" | "phase" | "run" = "activity"): Snapshot["needsYou"] {
   const { record } = engine;
-  const hold = record.billing?.hold?.phaseKey === phaseKey ? record.billing.hold : undefined;
+  const billing = record.billing?.hold?.phaseKey === phaseKey ? record.billing.hold : undefined;
+  const hold = scope === "phase" ? undefined : billing;
   const retainedStop = record.phases[phaseKey]?.stop;
   // A hold's own run and rows govern (waivers "Check Runs"); where the activity has run, the Billing approval row is shown beside them, outside the run.
   const holdRows = hold ? hold.checks ?? retainedStop?.checks ?? record.phases[phaseKey]?.wait?.checks ?? [] : [];
   const stop = hold ? { kind: "billing" as const, at: hold.at, checkedAt: hold.run?.at ?? hold.at, ...optional("run", hold.run), ...optional("rowsAreCompletionChecks", hold.rowsAreCompletionChecks), checks: holdRows.some(check => check.name === "Billing approval") ? holdRows : [...holdRows, { name: "Billing approval", passed: false, facts: [hold.reason, ...hold.observed.sources] }], ...(retainedStop?.limit ? { limit: retainedStop.limit } : {}) } : retainedStop!;
-  const phaseRecovery = engine.phaseRecoveryView();
+  // The run card shows the hold's own checks and time, including the approval it asks for.
+  const phaseRecovery = scope === "run" ? undefined : engine.phaseRecoveryView();
   const plan = record.plan ?? [];
   const isPr = phaseKey === PR_PHASE_KEY;
   const judged = judgedKeyFor(plan, phaseKey);
@@ -1608,7 +1619,7 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
     ...optional("checkRun", checkRun),
     ...((phaseRecovery ? retainedStop?.rowsAreCompletionChecks : stop.rowsAreCompletionChecks) ? { rowsAreCompletionChecks: true as const } : {}),
     ...(engine.recheckRunsCompletion(phaseKey) ? { recheckRunsAll: true as const } : {}),
-    markComplete: engine.markCompleteOffer(),
+    ...(scope === "phase" && billing ? {} : { markComplete: engine.markCompleteOffer() }),
     ...(phaseRecovery ? { phaseRecovery, ...optional("checkedAt", retainedStop?.checkedAt) } : { checkedAt: stop.checkedAt }),
     ...(engine.checking ? { checking: true as const } : {}),
     resumeOffered: engine.resumeOffered(phaseKey),

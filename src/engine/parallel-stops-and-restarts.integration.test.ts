@@ -10,6 +10,7 @@ import { drivenRun, homeItem, LAND, parallelSession } from "../test-support/para
 import { parallelFacts } from "../control/projection.js";
 import { whereItStands } from "../underway-output.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
+import { startLocalServer } from "../server/local-server.js";
 import type { Receipt } from "../control/commands.js";
 import type { Engine } from "./engine.js";
 import { buildSnapshot } from "./snapshot.js";
@@ -233,7 +234,92 @@ describe("a stop of the whole run", () => {
   });
 });
 
-describe("after a restart", () => {
+describe("after an interruption", () => {
+  it.each(["restart", "sleep"] as const)("keeps a %s resume pending when another phase's billing approval blocks it (AC-PAGE-01, AC-STOP-01)", async mode => {
+    let wake: (() => void) | undefined;
+    const { h, gate, script } = await parallelRun(["None", "None", "1"], {
+      engineOptions: mode === "restart" ? STOPPED_AT_A_GATE : {
+        ...STOPPED_AT_A_GATE, sleepCheckMs: 20, sleepReader: { next: async () => {
+          if (!wake) return [];
+          wake();
+          wake = undefined;
+          return [{ at: new Date(Date.now() - 600_000).toISOString(), seconds: 600 }];
+        } },
+      },
+    });
+    script({
+      1: [{ actions: [
+        { text: "Keeping the original conversation." }, { touch: `${gate.path("1")}.here` }, { waitForFile: gate.path("1") },
+        { stderr: "API Error: Connection error." }, { exit: 1 },
+      ] }, wholePhase("1")],
+      2: [parallelSession("src/2.txt", { land: false }), landed],
+      3: [wholePhase("3")],
+    });
+    await h.engine.start({ refinementConfirmed: true });
+    await gate.reached("1");
+    await waitFor(() => h.engine.record.phases["2"]?.stop !== undefined);
+    h.env.KILN_STANDIN_API_ORG = "test-api-organization";
+    h.env.ANTHROPIC_AUTH_TOKEN = "changed-credential-canary";
+    await submit(h.engine, "resume", "2");
+    await waitFor(() => h.engine.record.billing?.hold?.phaseKey === "2");
+    if (mode === "restart") {
+      await h.engine.stop("sigint");
+      h.reopenFromDisk();
+      await h.engine.decide({ review: true });
+    }
+    const { engine } = h;
+
+    await engine.refreshBilling();
+    const held = buildSnapshot(engine);
+    expect(held.inProgress?.find(phase => phase.key === "2")).toMatchObject({ launchHeldByBilling: true, needsYou: { kind: "done_check" } });
+    expect(held.runStops).toMatchObject([{ phaseId: "2", kind: "billing", billingAgentId: "claude_code" }]);
+    expect(held.runStops?.[0]?.checks?.map(check => check.name)).toContain("Billing approval");
+    expect(held.accounts.entries.find(entry => entry.agentId === "claude_code" && entry.billing?.separate)?.billing?.separate).toMatchObject({ canAccept: true });
+
+    if (mode === "restart") {
+      expect(held.phases.find(row => row.id === "3")?.waits).toEqual({
+        reason: "after", phases: ["1"], stopped: { phase: "1", state: "interrupted" },
+      });
+      expect(await engine.start()).toMatchObject({ ok: true });
+    } else {
+      const first = engine.latestSession("1")!;
+      await waitFor(() => engine.outputLines(first).some(line => line.text === "Keeping the original conversation."));
+      wake = () => gate.open("1");
+    }
+    const first = () => buildSnapshot(engine).inProgress?.find(phase => phase.key === "1");
+    await waitFor(() => first()?.launchHeldByBilling === true);
+    expect(engine.restartReview).toBeUndefined();
+    expect(first()).toMatchObject({ state: "working", steps: expect.any(Array) });
+    expect(first()?.needsYou).toBeUndefined();
+    expect(h.claudeCalls()).toHaveLength(2);
+    expect(engine.record.phases["3"]).toBeUndefined();
+
+    await approveBilling(engine);
+    const server = await startLocalServer({ engine, folderName: "customer-returns", featureName: "Returns", token: engine.record.token, port: 0 });
+    try {
+      const origin = new URL(server.address).origin;
+      const headers = {
+        Origin: origin, "X-Kiln-Token": engine.record.token, "X-Kiln-Status": engine.controlView().token,
+        "X-Kiln-Command-Id": "check-the-run-billing-stop",
+      };
+      const recheck = () => fetch(`${origin}/api/check-again`, {
+        method: "POST",
+        headers,
+      });
+      const response = await recheck();
+      const body = await response.json() as { ok?: boolean; operation?: Pick<Receipt, "id"> };
+      expect(response.status, JSON.stringify(body)).toBe(200);
+      expect(body).toMatchObject({ ok: true, operation: { id: expect.any(String) } });
+      await waitFor(() => engine.record.billing?.hold === undefined);
+      const replay = await recheck();
+      expect(replay.status).toBe(200);
+      expect(await replay.json()).toMatchObject({ ok: true, operation: { id: body.operation!.id } });
+    } finally { await server.close(); }
+    await waitFor(() => ["1", "2", "3"].every(key => engine.record.phases[key]?.doneAt !== undefined));
+    expect(engine.record.billing?.hold).toBeUndefined();
+    expect(engine.latestSession("1")?.runs.map(run => run.cause)).toEqual(["launch", "resume"]);
+  });
+
   it("one Resume Kiln carries on every phase it lists, leaves the stopped one to its own controls, and starts nothing new until each is under way", async () => {
     const account = usage();
     const { h, gate, script } = await parallelRun(["None", "None", "None", "None"], { atMost: 3, engineOptions: { ...STOPPED_AT_A_GATE, ...account.options } });

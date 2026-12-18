@@ -210,16 +210,29 @@ describe("a run with phases in parallel", () => {
   });
 
   it("makes a phase ready where it was first put, whatever is chosen when its stop is checked again", async () => {
-    const { h, own, branches } = await parallelRun(["None"], [parallelSession("src/one.txt"), pullRequestSession()]);
+    const { h, own, branches } = await parallelRun(["None", "1"], [parallelSession("src/one.txt"), landingSession("src/two.txt"), pullRequestSession()]);
     // Something of this name that Kiln didn't make, holding a file.
     const leftover = join(own("1"), "..");
     mkdirSync(leftover, { recursive: true });
     writeFileSync(join(leftover, "notes.txt"), "mine\n");
-    await h.engine.start({ refinementConfirmed: true });
-    await h.engine.settled();
+    let whileSettingUp: ReturnType<typeof h.engine.parallelEstimates> | undefined;
+    const stopWatching = h.engine.onChange(() => {
+      if (!whileSettingUp && h.engine.phasesInProgress().includes("1") && !h.engine.latestSession("1") && !h.engine.record.phases["1"]?.stop) {
+        whileSettingUp = h.engine.parallelEstimates();
+      }
+    });
+    try {
+      await h.engine.start({ refinementConfirmed: true });
+      await waitFor(() => h.engine.stoppedPhaseKey() === "1");
+    } finally { stopWatching(); }
     expect(h.engine.stoppedPhaseKey()).toBe("1");
     expect(failingFacts(h).join(" ")).toContain("customer-returns-phase-1");
     expect(h.claudeCalls()).toEqual([]);
+    const estimates = buildSnapshot(h.engine).estimates!;
+    for (const maximum of [2, 3] as const) {
+      expect(whileSettingUp?.[maximum].groups).toEqual([["2"]]);
+      expect(estimates[maximum].groups).toEqual([["2"]]);
+    }
     expect(await h.engine.changeSettings({ phasesRun: { choice: "one_at_a_time" } })).toMatchObject({ ok: true });
     expect(await h.engine.checkAgain(recoveryRequest(h.engine, "verify"))).toMatchObject({ ok: true });
     await h.engine.settled();

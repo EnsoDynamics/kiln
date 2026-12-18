@@ -866,6 +866,11 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
   app.post("/api/check-again", async (c) => {
     const body = await recoveryBody(c);
     if (body === undefined) return c.json({ ok: false, code: "invalid_request", reason: "The body must be a JSON object." }, 400);
+    if (c.req.header("X-Kiln-Phase") === undefined && !Object.keys(body).length) {
+      const id = c.req.header("X-Kiln-Command-Id");
+      const prior = id === undefined ? undefined : engine.commands.all().find(receipt => receipt.command_id === id);
+      if (prior ? prior.instruction.action === "check-again" : engine.wholeRunStops.length) return legacyControl(c, "check-again");
+    }
     const named = "target" in body || "intent" in body;
     return onPhase(c, named ? "verify-and-advance" : "check-again", () => legacyControl(c, engine.phaseRecoveryTarget() || named ? "verify-and-advance" : "check-again", body.withoutSendingReply === true ? { without_sending_reply: true } : {}, body), targetIn(body));
   });
