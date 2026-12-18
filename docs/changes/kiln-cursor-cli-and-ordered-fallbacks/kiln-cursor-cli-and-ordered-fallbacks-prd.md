@@ -22,6 +22,7 @@ Cursor is the agent that runs the work. A Claude model selected in Cursor record
 - [ ] **AC-MODEL-06 — A launch refusal or a fallback is explained.** Kiln explains any launch refusal or selection of a configured fallback.
 - [ ] **AC-MODEL-07 — First use requires a named choice during setup.** A Cursor-only installation can complete setup without Claude Code or Codex. As on a mixed installation, Kiln waits for the user to select a named Cursor model before Cursor can run. It reuses that saved choice on later launches.
   - Replaces in part: AC-MODE-02 in `docs/changes/kiln-model-modes/kiln-model-modes-prd.md` (first use of Cursor requires choosing a named model).
+  - Superseded in part by: AC-CHOOSE-06 in `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-prd.md` (a computer with Cursor CLI and Antigravity CLI but neither Claude Code nor Codex starts on Antigravity CLI instead of waiting for a pick; Cursor CLI still runs only on a named model the person picked; the rest remains).
 - [ ] **AC-MODEL-08 — A Cursor-only installation can run the build.** A Cursor-only installation can run the build without Claude Code or Codex.
 
 ### Save one model or edit a tier’s fallbacks

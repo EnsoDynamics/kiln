@@ -80,7 +80,7 @@ async function run(form) {
   t0 = Date.now(); out("prompt", prompts[form]);
   const end = await call("session/prompt", { sessionId, prompt: [{ type: "text", text: prompts[form] }] });
   flush(); out("turn_end", end);
-  let greeting = null; try { greeting = execFileSync("cat", [join(root, "greeting.txt")], { encoding: "utf8" }).trim(); } catch {}
+  let greeting = null; try { greeting = execFileSync("cat", [join(root, "greeting.txt")], { encoding: "utf8" }).trim(); } catch { /* no version to record */ }
   out("greeting_file", greeting);
   clearTimeout(limit); child.stdin.end();
   await new Promise((resolve) => { if (child.exitCode !== null) resolve(); child.on("exit", resolve); setTimeout(() => { child.kill(); resolve(); }, 15000).unref(); });

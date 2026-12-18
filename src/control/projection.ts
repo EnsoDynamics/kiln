@@ -36,9 +36,10 @@ import { readWork, retainedAliases } from "./private-state.js";
 import { writeDurableMetadata } from "./durable-file.js";
 import { sessionStorageKey } from "../state/records.js";
 import type { SessionRecord } from "../state/records.js";
+import { antigravityConversationExists } from "../agents/antigravity-conversation.js";
 import type { OutputLine } from "../session/session-output.js";
 import type { Engine } from "../engine/engine.js";
-import { buildSnapshot, cursorCommand, codexResumeCommand, resumeCommand, codexCommand, claudeCommand, type AgentView, type PhaseView, type Snapshot, type LimitView } from "../engine/snapshot.js";
+import { buildSnapshot, cursorCommand, codexResumeCommand, resumeCommand, codexCommand, claudeCommand, antigravityCommand, antigravityResumeArguments, antigravityResumeCommand, refusedActionsOf, type AgentView, type PhaseView, type Snapshot, type LimitView } from "../engine/snapshot.js";
 import { freshSessionPrompt, resumePrompt, auditRecoveryPrompt, pullRequestSessionPrompt, codexSessionPrompt } from "../session/prompts.js";
 import { claudeHistoryAvailability } from "../session/transcripts.js";
 import { CodexHistoryRpc } from "../session/codex-history-rpc.js";
@@ -82,7 +83,7 @@ function instructionsFor(engine: Engine, selected: Conversation, view: Snapshot)
   const providerFresh = fresh && session.agentId === "codex" && session.kind === "phase" && session.codex ? codexSessionPrompt(fresh, session.codex.launchIntent.skills) : fresh;
   return {
     continuation_prompt: resumePrompt({ agentId: session.agentId ?? "claude_code", endedOnItsOwn: !!run?.endedAt, ...(run?.interruptedBy ? { cause: run.interruptedBy } : {}), time: run?.endedAt ?? run?.startedAt ?? session.createdAt, deliveryAuthority: engine.deliveryAuthority(), ...(session.kind === "requirements" ? { requirementsStage: true } : task ? { auditTask: task } : plan ? { phaseDoc: engine.pathFrom(cwd, `${writtenDirectory(engine.record)}/${plan.file}`), skipSteps: engine.skipStepsOf(selected.phase) } : {}) }),
-    fresh_session_instructions: providerFresh ? { command: session.cursor ? cursorCommand(cwd, session.cursor.launchSpec) : session.agentId === "codex" ? codexCommand(cwd) : claudeCommand(cwd), prompt: providerFresh } : null,
+    fresh_session_instructions: providerFresh ? { command: session.cursor ? cursorCommand(cwd, session.cursor.launchSpec) : session.agentId === "codex" ? codexCommand(cwd) : session.agentId === "antigravity" ? antigravityCommand(cwd) : claudeCommand(cwd), prompt: providerFresh } : null,
   };
 }
 /** Reuse the browser's presentation/eligibility without loading whole transcripts for status. */
@@ -106,7 +107,7 @@ function inspectionReader(engine: Engine, deadline: number): Engine {
   const bounded = new Proxy(engine, { get(target, name, receiver) {
     deadlineCheck(deadline);
     if (name === "sessionRecord") return sessionRecord;
-    if (name === "transcriptMissing") return (session: SessionRecord) => (session.agentId === "codex" || session.agentId === "cursor") ? target.transcriptMissing(session) : !claudeHistoryAvailability(target.environment, session.sessionId, deadline).available;
+    if (name === "transcriptMissing") return (session: SessionRecord) => (session.agentId === "codex" || session.agentId === "cursor" || session.agentId === "antigravity") ? target.transcriptMissing(session) : !claudeHistoryAvailability(target.environment, session.sessionId, deadline).available;
     if (name === "current" && target.current?.session) {
       const current = target.current; const saved = sessionRecord(current.phaseKey, current.session!.sessionId);
       if (!saved) throw new ControlFailure("state_unavailable", "The active inspection session is unavailable.");
@@ -380,8 +381,10 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
   const retainedInstructions = sessionId ? cache?.handoffs?.[sessionId] : undefined;
   if (savedStop && !stop && !retainedInstructions) statusErrors.push(errorFact("state_unavailable", "Saved inspection stop details are unavailable; readable stop facts are retained, but no matching recovery instructions were saved."));
   const savedHumanRequests = modelSession?.agentId === "codex" ? modelSession.runs.at(-1)?.codex?.humanRequests ?? null : modelSession ? [] : null;
+  // With the controller stopped, the saved session's refusals; never a preflight's (Kiln Antigravity CLI AC-RUN-03).
+  const savedRefusedActions = modelSession && modelSession.kind !== "preflight" ? refusedActionsOf(modelSession) : undefined;
   const stopDetail = stop ? { ...stop, ...publicIdentity(stop), ...(stop.limit ? { limit: publicLimit(stop.limit, !reachable) } : {}), reason: stop.kind, final_message: stop.finalMessage ?? null, message_complete: true, failed_checks: stop.checks.filter(c => !c.passed), session_id: stop.sessionId ?? null, human_requests: stop.humanRequests ?? [], checked_at: stop.checkedAt ?? null, ...(stop.ownStep ? { own_step: stop.ownStep } : {}) }
-    : savedStop ? { reason: savedStop[1].stop!.kind, final_message: savedMessage?.trim() ? savedMessage : null, message_complete: !!modelSession, message_reason: !modelSession ? "Saved session is unavailable; its final message cannot be established." : savedMessage?.trim() ? null : "No final message was saved for this stop.", failed_checks: savedStop[1].stop!.checks.filter(c => !c.passed), checked_at: savedStop[1].stop!.checkedAt, human_requests: savedHumanRequests, ...(savedStop[1].stop!.ownStep && !record.billing?.hold ? { own_step: savedStop[1].stop!.ownStep } : {}),
+    : savedStop ? { reason: savedStop[1].stop!.kind, final_message: savedMessage?.trim() ? savedMessage : null, message_complete: !!modelSession, message_reason: !modelSession ? "Saved session is unavailable; its final message cannot be established." : savedMessage?.trim() ? null : "No final message was saved for this stop.", failed_checks: savedStop[1].stop!.checks.filter(c => !c.passed), checked_at: savedStop[1].stop!.checkedAt, human_requests: savedHumanRequests, ...(savedRefusedActions ? { refusedActions: savedRefusedActions } : {}), ...(savedStop[1].stop!.ownStep && !record.billing?.hold ? { own_step: savedStop[1].stop!.ownStep } : {}),
       session_id: sessionId ?? null, sessionId: sessionId ?? null, activity: savedActivity, agent: modelSession ? modelSession.agentId ?? "claude_code" : null,
       recovery: retainedInstructions ? { state: "stale", observed_at: cache!.observed_at, reason: "Controller disconnected; last-known recovery instructions.", ...retainedInstructions } : { state: "unavailable", observed_at: null, reason: "Saved recovery instructions are unavailable without a matching inspection sidecar.", resume_command: null, continuation_prompt: null, fresh_session_instructions: null } } : null;
   let progress: ProgressRow[] = [];
@@ -518,7 +521,7 @@ function handoffControl(work: SavedWork, history: History, engine: Engine | unde
   if (!selected) return control(false, "No saved session.");
   if (activeId === selected.id || engine?.ownsInspectionSession(selected.id)) return control(false, "This conversation is currently running under Kiln; a concurrent manual resume is unavailable.");
   if (!workingDirectoryAvailable(selected.record.workingDirectory ?? work.record.settings.worktreePath)) return control(false, "The recorded working directory is unavailable.");
-  const provider = selected.record.agentId === "cursor" ? selected.record.cursor?.chatId : selected.record.agentId === "codex" ? selected.record.conversation?.threadId : selected.record.sessionId;
+  const provider = providerConversationId(selected.record);
   if (typeof provider !== "string" || !safeSelector(provider)) return control(false, "Provider conversation identity is unknown.");
   const hold = engine?.record.liveControl?.takeover ?? work.record.liveControl?.takeover;
   const liveRun = selected.record.runs.at(-1);
@@ -561,6 +564,10 @@ function judged(work: SavedWork, view: Snapshot | undefined, agent: AgentId, mod
       d.id === (c.required === "paid" ? c.paidId : c.warningId) && d.termsId === c.termsId && !d.withdrawnAt);
   });
 }
+/** The agent's own ID for a session's conversation: Cursor CLI's chat, Codex's thread, Antigravity CLI's conversation, else Claude Code's session ID. */
+export function providerConversationId(session: SessionRecord): string | undefined {
+  return session.agentId === "cursor" ? session.cursor?.chatId : session.agentId === "codex" ? session.conversation?.threadId : session.agentId === "antigravity" ? session.antigravity?.conversationId : session.sessionId;
+}
 /** A separately billed credential in the terminal's environment that would take the subscription's place. */
 function overridden(agent: AgentId, env: NodeJS.ProcessEnv): boolean {
   if (agent === "cursor") return cursorApiConnection(env);
@@ -598,11 +605,11 @@ export async function handoffProjection(work: SavedWork, selector: string | unde
       phase_key: stop?.phaseId ?? null, working_directory: cwd, resumable: false, reason: stop && !mayOpen ? "No saved session. Open Kiln and check the account's billing card before starting a terminal session." : "No saved session.", active_under_kiln: false,
       provider_history: { state: "unavailable", observed_at: null, reason: "No saved session." },
       resume_command: null, resume_argv: null, environment: {}, continuation_prompt: null,
-      fresh_session_instructions: mayOpen && stop?.freshSessionCommand ? { command: offline && cwd ? (offline === "cursor" ? cursorCommand(cwd, choice?.launchSpec ?? "") : offline === "codex" ? codexCommand(cwd) : claudeCommand(cwd)) : stop.freshSessionCommand, prompt: stop.freshSessionPrompt } : null,
+      fresh_session_instructions: mayOpen && stop?.freshSessionCommand ? { command: offline && cwd ? (offline === "cursor" ? cursorCommand(cwd, choice?.launchSpec ?? "") : offline === "codex" ? codexCommand(cwd) : offline === "antigravity" ? antigravityCommand(cwd) : claudeCommand(cwd)) : stop.freshSessionCommand, prompt: stop.freshSessionPrompt } : null,
     } }, history.errors);
   }
   const session = selected.record; const cwd = session.workingDirectory ?? work.record.settings.worktreePath;
-  const rawProvider = session.agentId === "cursor" ? session.cursor?.chatId : session.agentId === "codex" ? session.conversation?.threadId : session.sessionId;
+  const rawProvider = providerConversationId(session);
   const provider = typeof rawProvider === "string" && safeSelector(rawProvider) ? rawProvider : null;
   let available = false; let reason = "Provider conversation identity is unknown.";
   if (activeId === selected.id || engine?.ownsInspectionSession(selected.id)) reason = "This conversation is currently running under Kiln; a concurrent manual resume is unavailable.";
@@ -611,6 +618,9 @@ export async function handoffProjection(work: SavedWork, selector: string | unde
     try {
       if (session.agentId === "cursor") {
         available = !!session.cursor?.transcript && existsSync(session.cursor.transcript) && session.runs.at(-1)?.cursor?.settled === true;
+      } else if (session.agentId === "antigravity") {
+        // The conversation's file is only checked for, never opened ("Whether the conversation still exists").
+        available = antigravityConversationExists(env, provider);
       } else if (session.agentId === "codex") {
         const rpc = new CodexHistoryRpc("codex", cwd, { ...env, ...(session.conversation?.codexHome ? { CODEX_HOME: session.conversation.codexHome } : {}) }, AbortSignal.timeout(30000));
         try { await rpc.initialize(); const response = await rpc.call<{ thread: { id: string } }>("thread/read", { threadId: provider, includeTurns: false }); available = response.thread.id === provider; } finally { await rpc.close(); }
@@ -646,7 +656,7 @@ export async function handoffProjection(work: SavedWork, selector: string | unde
   const freshChoice = choiceMoved ? engine?.standingChoice(selected.phase) ?? (view && offlineChoice(work, view, selected.phase, env, session)) : undefined;
   if (movedTo && instructions.fresh_session_instructions) {
     // The fresh session runs on the activity's current choice, so its command names that agent.
-    instructions.fresh_session_instructions = { ...instructions.fresh_session_instructions, command: movedTo === "cursor" ? cursorCommand(cwd, freshChoice?.launchSpec ?? "") : movedTo === "codex" ? codexCommand(cwd) : claudeCommand(cwd) };
+    instructions.fresh_session_instructions = { ...instructions.fresh_session_instructions, command: movedTo === "cursor" ? cursorCommand(cwd, freshChoice?.launchSpec ?? "") : movedTo === "codex" ? codexCommand(cwd) : movedTo === "antigravity" ? antigravityCommand(cwd) : claudeCommand(cwd) };
   }
   if (available && movedTo) {
     available = false;
@@ -661,12 +671,12 @@ export async function handoffProjection(work: SavedWork, selector: string | unde
     available = false;
     reason = "Open Kiln and check the billing card of this conversation's account before resuming in a terminal.";
   }
-  const argv = session.cursor ? ["agent", ...cursorModelArguments(session.cursor.launchSpec), "--resume", provider!] : session.agentId === "codex" ? ["codex", "resume", provider!, "--model", session.model, ...(session.effort ? ["-c", `model_reasoning_effort=${JSON.stringify(session.effort)}`] : [])] : ["claude", "--resume", provider!];
+  const argv = session.cursor ? ["agent", ...cursorModelArguments(session.cursor.launchSpec), "--resume", provider!] : session.agentId === "codex" ? ["codex", "resume", provider!, "--model", session.model, ...(session.effort ? ["-c", `model_reasoning_effort=${JSON.stringify(session.effort)}`] : [])] : session.agentId === "antigravity" ? ["agy", ...(provider ? antigravityResumeArguments(session) : [])] : ["claude", "--resume", provider!];
   return result({ prd_path: work.canonical, execution_id: work.record.executionId!, data: { session_id: session.sessionId, provider_session_id: provider ?? null, agent: session.agentId ?? "claude_code", phase_key: selected.phase,
     takeover: heldSession ? hold : null, terminal_readiness: requiresRelease ? { ready: available, observed_at: heldSession ? hold.observedAt : view?.liveControl?.observedAt ?? null, reason } : null,
     working_directory: cwd, resumable: available, reason, active_under_kiln: owned,
     provider_history: { state: historyAvailable ? "available" : owned ? "unknown" : "unavailable", observed_at: new Date().toISOString(), reason },
-    resume_command: available ? currentStop?.resumeCommand ?? (session.cursor ? cursorCommand(cwd, session.cursor.launchSpec, session) : session.agentId === "codex" ? codexResumeCommand(cwd, session) : resumeCommand(cwd, session.sessionId)) : null,
+    resume_command: available ? currentStop?.resumeCommand ?? (session.cursor ? cursorCommand(cwd, session.cursor.launchSpec, session) : session.agentId === "codex" ? codexResumeCommand(cwd, session) : session.agentId === "antigravity" ? antigravityResumeCommand(cwd, session) : resumeCommand(cwd, session.sessionId)) : null,
     resume_argv: available ? argv : null, environment: session.conversation?.codexHome ? { CODEX_HOME: session.conversation.codexHome } : {}, instructions_availability: { state: instructionReason ? "unavailable" : "available", reason: instructionReason, continuation: instructions.continuation_prompt ? "available" : instructionsRecorded ? "not_required" : "unavailable" }, continuation_prompt: instructions.continuation_prompt, fresh_session_instructions: !freshPermitted || requiresRelease && !available && !heldFresh && !choiceMoved ? null : instructions.fresh_session_instructions } }, [...history.errors, ...(instructionReason ? [errorFact("state_unavailable", instructionReason)] : []), ...(!available ? [errorFact("provider_unavailable", reason)] : [])]);
   } finally { history.dispose(); }
 }

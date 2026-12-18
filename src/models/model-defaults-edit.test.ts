@@ -610,4 +610,33 @@ describe("Antigravity CLI choices (Kiln Antigravity CLI AC-CHOOSE-01, AC-CHOOSE-
   it("refuses a family the account doesn't offer", () => {
     expect(forEveryPrd({ rows: { standard: { first: { agentId: "antigravity", family: "gemini-carbon", effort: "high" } } } }, withAntigravity)).toEqual({ ok: false, status: 422, reason: "Antigravity CLI doesn't offer Gemini Carbon on this account." });
   });
+
+  it("shows a computer with neither Claude Code nor Codex starting on One model for everything with Antigravity CLI, and writes nothing until the person saves (AC-CHOOSE-06)", () => {
+    const paths = { defaultsPath: path };
+    const only = { antigravity: { installed: true, models: antigravity } };
+    const start = { agentId: "antigravity", agent: "Antigravity CLI", family: "gemini-neon", familyName: "Gemini Neon", effort: "high", modelName: "Gemini 4 Neon", set: false };
+    for (const agents of [[{ agentId: "antigravity" as const, installed: true }], [{ agentId: "antigravity" as const, installed: true }, { agentId: "cursor" as const, installed: true }, { agentId: "claude_code" as const, installed: false }]]) {
+      const view = settingsView(paths, { lists: { ...only, ...(agents.length > 1 ? { cursor: { models: [] } } : {}) }, agents });
+      expect(view).toMatchObject({ ok: true, view: { source: "defaults", mode: "one_model", oneModel: start, holdsSettings: false } });
+    }
+    expect(existsSync(path)).toBe(false);
+    // Antigravity CLI's threshold saved on its own keeps the computer on Antigravity: it waits for Model for each kind of work.
+    expect(forEveryPrd({ fallback: { thresholds: { antigravity: 80 } } }, only)).toEqual({ ok: true });
+    expect(file()).toEqual({ schemaVersion: 6, fallback: { thresholds: { antigravity: 80 } } });
+    expect(settingsView(paths, { lists: only, agents: [{ agentId: "antigravity", installed: true }] })).toMatchObject({ view: { mode: "one_model", oneModel: start } });
+    // Saving the mode the page shows writes the one model it shows with it, as a command's save does.
+    expect(saveSettings(paths, "every_prd", { mode: "one_model" }, only, undefined, true)).toEqual({ ok: true });
+    expect(file()).toMatchObject({ mode: "one_model", oneModel: { agentId: "antigravity", family: "gemini-neon", effort: "high" } });
+    // Once a mode is saved the start no longer decides: Model for each kind of work shows its rows.
+    expect(forEveryPrd({ mode: "recommended" }, only)).toEqual({ ok: true });
+    expect(settingsView(paths, { lists: only, agents: [{ agentId: "antigravity", installed: true }] })).toMatchObject({ view: { mode: "recommended" } });
+  });
+
+  it("shows that start without a model while Antigravity CLI can't list models, with the failed check's instruction (AC-CHOOSE-06)", () => {
+    const view = settingsView({ defaultsPath: path }, { lists: { antigravity: { installed: true, error: ANTIGRAVITY_NOT_SIGNED_IN } }, agents: [{ agentId: "antigravity", installed: true }] });
+    expect(view).toMatchObject({ ok: true, view: { mode: "one_model", oneModel: { agentId: "antigravity", family: "", problem: ANTIGRAVITY_NOT_SIGNED_IN, set: false } } });
+    expect((view as { view: { oneModel: object } }).view.oneModel).not.toHaveProperty("modelName");
+    // With Claude Code installed nothing changes: Kiln's choices keep naming Claude Code and Codex (AC-CHOOSE-07).
+    expect(settingsView({ defaultsPath: path }, { lists: withAntigravity, agents: [{ agentId: "claude_code", installed: true }, { agentId: "codex", installed: true }, { agentId: "antigravity", installed: true }] })).toMatchObject({ view: { mode: "recommended", oneModel: { agentId: "claude_code", family: "opus" } } });
+  });
 });

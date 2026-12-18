@@ -64,10 +64,26 @@ export function shippedOneModel(claudeCodeInstalled: boolean): FamilyChoice {
   return claudeCodeInstalled ? { agentId: "claude_code", family: "opus", effort: "high" } : { agentId: "codex", family: "sol", effort: "high" };
 }
 
-/** Only a fresh installation with no saved model settings starts in the empty Cursor picker. */
-export function modelModeOf(settings: ModelDefaults, cursorOnly: boolean): ModelMode {
-  if (!cursorOnly || settings.modeSet || settings.oneModel || settings.fallback.useSet || Object.keys(settings.fallback.thresholds).length > 0) return settings.mode;
-  return DEFAULTS_ROWS.some(row => settings.rows[row].firstSet || settings.rows[row].fallbackSet) ? settings.mode : "one_model";
+/**
+ * The way of picking models in force on this computer. `start` is the one model a computer with
+ * neither Claude Code nor Codex starts with (`startChoice`), none on any other computer. While it
+ * has one and no model choice is saved, One model for everything is in force, and nothing is
+ * written until the person saves.
+ *
+ * A model choice is saved once the file holds a mode, a one model, or a first choice or fallback
+ * in any row. On a computer with only Cursor CLI a saved fallback setting or threshold counts too.
+ * On one that starts on Antigravity CLI neither does: they aren't in force under One model for
+ * everything, so saving one keeps the computer on Antigravity (Kiln Antigravity CLI AC-CHOOSE-06).
+ *
+ *   modelModeOf(shippedDefaults(), { agentId: "antigravity", family: "gemini-neon", effort: "high" })  // "one_model"
+ *   modelModeOf(shippedDefaults(), undefined)                                                         // "recommended"
+ */
+export function modelModeOf(settings: ModelDefaults, start: FamilyChoice | undefined): ModelMode {
+  if (!start) return settings.mode;
+  const choiceSaved = settings.modeSet || settings.oneModel !== undefined || DEFAULTS_ROWS.some(row => settings.rows[row].firstSet || settings.rows[row].fallbackSet);
+  if (choiceSaved) return settings.mode;
+  if (start.agentId === "cursor" && (settings.fallback.useSet || Object.keys(settings.fallback.thresholds).length > 0)) return settings.mode;
+  return "one_model";
 }
 
 export interface DefaultsRowView { first: FamilyChoice; fallbacks: FamilyChoice[]; firstSet: boolean; fallbackSet: boolean }
@@ -99,9 +115,28 @@ export function shippedDefaults(): ModelDefaults {
   return { skills: Object.create(null), mode: "recommended", modeSet: false, rows, fallback: { ...SHIPPED_FALLBACK, useSet: false, thresholds: {} } };
 }
 
-/** The one model in force: the one the file holds, else Kiln's for this computer. */
-export function oneModelOf(settings: Pick<ModelDefaults, "oneModel">, claudeCodeInstalled: boolean, cursorOnly = false): FamilyChoice {
-  return settings.oneModel ?? (cursorOnly ? { agentId: "cursor", model: "", parameters: {} } : shippedOneModel(claudeCodeInstalled));
+/**
+ * The one model in force: the one the file holds, else Kiln's for this computer, which is `start`
+ * (`startChoice`) on a computer with neither Claude Code nor Codex.
+ *
+ *   oneModelOf(shippedDefaults(), false, { agentId: "antigravity", family: "gemini-neon", effort: "high" })  // that Antigravity choice
+ *   oneModelOf(shippedDefaults(), true)                                                                     // { agentId: "claude_code", family: "opus", effort: "high" }
+ */
+export function oneModelOf(settings: Pick<ModelDefaults, "oneModel">, claudeCodeInstalled: boolean, start?: FamilyChoice): FamilyChoice {
+  return settings.oneModel ?? start ?? shippedOneModel(claudeCodeInstalled);
+}
+
+/**
+ * The settings in force with the way of picking models this computer is on (`modelModeOf`), so
+ * every reader of the mode, the fallback setting and the thresholds in force sees One model for
+ * everything while the computer's start applies. A file that can't be read is returned as it is.
+ *
+ *   onThisComputer(settingsInForce(paths), startChoice(lists)).read  // { ok: true, defaults: { mode: "one_model", modeSet: false, … } }
+ */
+export function onThisComputer(inForce: SettingsInForce, start: FamilyChoice | undefined): SettingsInForce {
+  if (!inForce.read.ok) return inForce;
+  const mode = modelModeOf(inForce.read.defaults, start);
+  return mode === inForce.read.defaults.mode ? inForce : { ...inForce, read: { ok: true, defaults: { ...inForce.read.defaults, mode } } };
 }
 
 /**

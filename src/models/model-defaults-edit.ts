@@ -13,7 +13,7 @@ import { autoModeError, type ModelEntry } from "../account/model-list.js";
 import { AGENT_NAMES, type AgentId } from "../state/records.js";
 import { writeJsonAtomically } from "../state/state-files.js";
 import { agentThreshold, namesAntigravity, DEFAULTS_ROWS, MODEL_DEFAULTS_SCHEMA, readModelDefaults, modelModeOf, oneModelOf, ROW_NAMES, settingsRevision, settingsInForce, shippedDefaults, type DefaultsRow, type FallbackUse, type FamilyChoice, type ModelChoice, type ModelDefaults, type ModelDefaultsRead, type ModelMode, type SettingsPaths } from "./model-defaults.js";
-import { cursorOnlyInstallation, codexFamilyOf, familyName, installedIn, newestOfFamily, type ModelList } from "./resolver.js";
+import { cursorOnlyInstallation, codexFamilyOf, familyName, installedIn, newestOfFamily, startChoice, type ModelList } from "./resolver.js";
 import { carried, sameChoice, sameFallbacks, type SaveTarget, type SettingsChange } from "./settings-change.js";
 import { isOrchestrator, ORCHESTRATOR_REFUSED } from "../agents/antigravity-models.js";
 import { agentsInPlay, everyThreshold, sharedThreshold, THRESHOLD_AGENTS, validThreshold, type HeldThresholds, type Thresholds } from "./thresholds.js";
@@ -275,7 +275,7 @@ export function saveSettings(paths: SettingsPaths, target: SaveTarget, change: S
 /** What the page shows under a choice a change makes, for a command's save (`carried`). */
 function shownUnder(settings: ModelDefaults, lists: Lists): Parameters<typeof carried>[1] {
   const set = Object.fromEntries(THRESHOLD_AGENTS.map(agentId => [agentId, settings.fallback.thresholds[agentId] !== undefined]));
-  return { oneModel: oneModelOf(settings, installedIn(lists, "claude_code"), cursorOnlyInstallation(lists)), fallback: { use: settings.fallback.use, thresholds: everyThreshold(settings.fallback.thresholds), set } };
+  return { oneModel: oneModelOf(settings, installedIn(lists, "claude_code"), startChoice(lists)), fallback: { use: settings.fallback.use, thresholds: everyThreshold(settings.fallback.thresholds), set } };
 }
 
 function saveDefaultsLocked(defaultsPath: string, change: SettingsChange, lists: Lists, includeShown: boolean): { ok: true; notice?: string } | Refusal {
@@ -344,10 +344,10 @@ function useDefaultsLocked(paths: SettingsPaths): { ok: true; follows?: Followed
  *   sameShown(own, defaults, lists)  // true when own differs from the defaults only in a threshold under Never
  */
 export function sameShown(one: ModelDefaults, other: ModelDefaults, lists: Lists): boolean {
-  const cursorOnly = cursorOnlyInstallation(lists);
-  const mode = modelModeOf(one, cursorOnly);
-  if (mode !== modelModeOf(other, cursorOnly)) return false;
-  if (mode === "one_model") { const claude = installedIn(lists, "claude_code"); return sameChoice(oneModelOf(one, claude, cursorOnly), oneModelOf(other, claude, cursorOnly)); }
+  const start = startChoice(lists);
+  const mode = modelModeOf(one, start);
+  if (mode !== modelModeOf(other, start)) return false;
+  if (mode === "one_model") { const claude = installedIn(lists, "claude_code"); return sameChoice(oneModelOf(one, claude, start), oneModelOf(other, claude, start)); }
   if (DEFAULTS_ROWS.some(row => !sameChoice(one.rows[row].first, other.rows[row].first) || !sameFallbacks(one.rows[row].fallbacks, other.rows[row].fallbacks))) return false;
   if (one.fallback.use !== other.fallback.use) return false;
   return one.fallback.use !== "threshold" || THRESHOLD_AGENTS.every(agentId => !installedIn(lists, agentId) || agentThreshold(one.fallback, agentId) === agentThreshold(other.fallback, agentId));
@@ -494,7 +494,8 @@ function settingsViewLocked(paths: SettingsPaths, context: SettingsViewContext):
   if (!inForce.read.ok) return unreadable(inForce.source, inForce.read);
   const { lists, agents } = context;
   const claudeCodeInstalled = context.claudeCodeInstalled ?? agents.some(agent => agent.agentId === "claude_code" && agent.installed);
-  const cursorOnly = agents.some(agent => agent.agentId === "cursor" && agent.installed) && !agents.some(agent => agent.agentId !== "cursor" && agent.installed);
+  // What this computer starts with while no model choice is saved, by the agents the caller found installed (Kiln Antigravity CLI AC-CHOOSE-06).
+  const start = startChoice(Object.fromEntries(agents.map(agent => [agent.agentId, agent.installed ? lists[agent.agentId] ?? {} : { installed: false }])));
   const side = (choice: FamilyChoice, set: boolean): DefaultsSideView => {
     const list = lists[choice.agentId];
     const found = list?.models ? newestOfFamily(choice, list.models) : undefined;
@@ -502,7 +503,7 @@ function settingsViewLocked(paths: SettingsPaths, context: SettingsViewContext):
   };
   const values = (settings: ModelDefaults): SettingsValuesView => {
     const rows = Object.fromEntries(DEFAULTS_ROWS.map(row => { const one = settings.rows[row]; const fallbacks = one.fallbacks.map(item => side(item, one.fallbackSet)); return [row, { first: side(one.first, one.firstSet), fallback: fallbacks[0], fallbacks }]; })) as SettingsValuesView["rows"];
-    return { mode: modelModeOf(settings, cursorOnly), oneModel: side(oneModelOf(settings, claudeCodeInstalled, cursorOnly), settings.oneModel !== undefined), rows, fallback: fallbackView(settings.fallback, namesAntigravity(settings)) };
+    return { mode: modelModeOf(settings, start), oneModel: side(oneModelOf(settings, claudeCodeInstalled, start), settings.oneModel !== undefined), rows, fallback: fallbackView(settings.fallback, namesAntigravity(settings)) };
   };
   const defaults = inForce.source === "prd" ? readModelDefaults(paths.defaultsPath) : inForce.read;
   // A remembered Cursor choice is returned whole and named by its configuration, so two configurations of one model read apart (AC-MODEL-01, AC-CHOICE-03).

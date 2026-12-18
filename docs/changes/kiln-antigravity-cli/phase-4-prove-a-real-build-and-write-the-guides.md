@@ -15,3 +15,10 @@ Publishing a Kiln release. Runs on accounts, platforms or used-up limits that th
 
 ## Phase dependencies
 1 (the account entry, thresholds and failed checks the page and guides describe); 2 (work running on Antigravity, and fallbacks to and from it); 3 (the live controls)
+
+## Carried forward from Phase 2
+
+For the validation page's observed, simulated and not tested lists (AC-PROOF-03). Verified 2026-12-17.
+
+- **Run on the stand-in only, never against the real program:** every Phase 2 engine test (`src/engine/antigravity-*.integration.test.ts`, `src/session/antigravity-session.integration.test.ts`). The stand-in's shapes come from recordings of agy 1.5.32 on a Google AI Pro account (`test/fixtures/antigravity-acp/`).
+- **Not measured, and built on the design's rule alone:** what `session/new` answers when `agy` isn't signed in (measured for `session/resume` only: error -32000); the wording of a refused model, effort or mode, which Kiln shows as the program gives it; and a permission request for an action other than `run_command`.

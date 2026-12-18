@@ -6,8 +6,8 @@ import { toDecisionChoice } from "../models/ordered-route.js";
 import type { PlanRanOn } from "../requirements/plan.js";
 import type { CursorParameters } from "../models/cursor-choice.js";
 import type { Tier } from "../plan/phase-document.js";
-import { defaultsRowFor, resolveModel, resolveNotStarted, fallbackFor, configuredFallbacks, type ActivityChoice, type ChoiceSource, type ModelList, type ResolvedChoice } from "../models/resolver.js";
-import { ROW_NAMES, readModelDefaults, settingsInForce, type DefaultsRow, type ModelDefaults, type SettingsInForce } from "../models/model-defaults.js";
+import { defaultsRowFor, resolveModel, resolveNotStarted, fallbackFor, configuredFallbacks, startChoice, type ActivityChoice, type ChoiceSource, type ModelList, type ResolvedChoice } from "../models/resolver.js";
+import { ROW_NAMES, onThisComputer, readModelDefaults, settingsInForce, type DefaultsRow, type ModelDefaults, type SettingsInForce } from "../models/model-defaults.js";
 import { AGENT_NAMES, PR_PHASE_KEY, type AgentId, type PrdRecord, type RecordedPlanPhase, type SessionRecord } from "../state/records.js";
 import { activityKeyKind, isAfterDeliveryKey, isAuditKey, isPhaseKey, isPreflightKey } from "../state/activity-keys.js";
 import { startingSession } from "../models/start-line.js";
@@ -359,9 +359,14 @@ export function startedSession(context: Pick<ModelContext, "record" | "session" 
   return startingSession(facts, id => context.session(key, id));
 }
 
-/** The settings in force as the files say now, with their source; a file that can't be read gives its reason in place of a choice. */
-export function settingsNow(context: Pick<ModelContext, "defaultsPath" | "settingsPath" | "snapshotSettings">): { defaults: ModelDefaults; source: "defaults" | "prd" } | { problem: string; source: "defaults" | "prd" } {
-  const inForce = context.snapshotSettings ?? settingsInForce(context);
+/**
+ * The settings in force as the files say now, with their source; a file that can't be read gives
+ * its reason in place of a choice. With the model lists, the mode is the one this computer is on:
+ * One model for everything while its start applies (Kiln Antigravity CLI AC-CHOOSE-06).
+ */
+export function settingsNow(context: Pick<ModelContext, "defaultsPath" | "settingsPath" | "snapshotSettings"> & Partial<Pick<ModelContext, "lists">>): { defaults: ModelDefaults; source: "defaults" | "prd" } | { problem: string; source: "defaults" | "prd" } {
+  const read = context.snapshotSettings ?? settingsInForce(context);
+  const inForce = context.lists ? onThisComputer(read, startChoice(context.lists)) : read;
   return inForce.read.ok ? { defaults: inForce.read.defaults, source: inForce.source } : { problem: inForce.read.reason, source: inForce.source };
 }
 

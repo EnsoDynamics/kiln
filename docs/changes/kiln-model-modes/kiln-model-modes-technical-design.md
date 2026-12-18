@@ -63,6 +63,8 @@ Superseded in part by: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-u
 
 Superseded in part by: [Choosing and saving a model](../kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md#choosing-and-saving-a-model) for ordered fallbacks, exact Cursor presets and atomic scope changes.
 
+Superseded in part by: `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-technical-design.md`, §Choosing a Model (the one model a computer starts with when only Antigravity CLI, or only it and Cursor CLI, is installed).
+
 ```
 ModelSettings:
   mode:      "recommended" | "one_model"
@@ -82,6 +84,8 @@ A PRD with its own settings needs nothing from Model defaults: its choices, fall
 ## Resolving a Choice (AC-MODE-02, AC-MODE-03, AC-WHEN-02, AC-ROW-01, AC-SAVE-04)
 
 Superseded in part by: [Choosing and saving a model](../kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md#choosing-and-saving-a-model) for ordered fallbacks, exact Cursor presets and atomic scope changes.
+
+Superseded in part by: `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-technical-design.md`, §Choosing a Model (the one model a computer starts with when only Antigravity CLI, or only it and Cursor CLI, is installed).
 
 Steps 1 and 3 are unchanged. Step 2 reads the entry of the activity's kind: an audit's is the Audits entry; every other activity that isn't a phase, the preflight, the pull request session, the merge and the plan push, reads the PRD's new Preflight and pull request entry.
 

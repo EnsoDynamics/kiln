@@ -1,5 +1,7 @@
 # Phase 2: Run work on Antigravity
 
+**Closed:** 2026-12-17
+
 **Parent PRD:** docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-prd.md
 **Technical design:** docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-technical-design.md — relevant sections: "Existing Code", "Choosing a Model" (A computer without Claude Code or Codex; Running the pick), "Limits", "How the account pays", "Running a Session", "Refused Actions", "Reaching a Limit During Work", "Antigravity over ACP", "Data Models"
 **Model tier:** demanding — AC-BILL-01 requires a started conversation to carry on through a failed reading or a switched account, yet stop before any request a Gemini API key or Cloud project would pay for (rules that interact; money)

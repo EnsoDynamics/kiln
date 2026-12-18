@@ -339,7 +339,7 @@ export function detailRows(details: NonNullable<PhaseView["details"]>, now: Date
   const rows: DetailRow[] = [];
   if (details.to !== undefined) rows.push({ term: "Ran", value: timeSpan(details.from, details.to, now) });
   if (details.agent) rows.push({ term: "Agent", value: details.agent });
-  if (details.providerSessionId) rows.push({ term: `${details.agentId === "cursor" ? "Cursor" : "Codex"} conversation`, value: details.providerSessionId, mono: true });
+  if (details.providerSessionId) rows.push({ term: `${details.agentId === "cursor" ? "Cursor" : details.agentId === "antigravity" ? "Antigravity CLI" : "Codex"} conversation`, value: details.providerSessionId, mono: true });
   rows.push({ term: "Model", value: modelAndEffort(details.model, details.effort) });
   if (details.repositories !== undefined) {
     const total = details.repositories.reduce((sum, repository) => sum + repository.commitCount, 0);

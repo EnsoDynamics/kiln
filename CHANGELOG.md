@@ -14,8 +14,28 @@ section to the new version.
 
 ### Highlights
 
+- Kiln can run a build on Antigravity CLI, Google's coding agent, beside Claude Code, Codex and
+  Cursor CLI.
 - Merge with the agent finishes sooner, and no longer leaves a passing pull request unmerged
   because its CI took longer than 30 minutes.
+
+### Added
+
+- Antigravity CLI is a fourth agent. Pick one of its models, with an effort, for any kind of
+  work in Model defaults or for one activity, and Kiln runs that work on it unattended: the
+  requirements stages, the preflight, phases, both audits and their fixes, the pull request,
+  the merge and the plan's push. The Accounts card shows its account and its four usage
+  limits, named for their window and the models they cover.
+- Kiln never switches an Antigravity session to another model. If Antigravity refuses the
+  model or effort you picked, the work stops and says so, or moves to your next fallback.
+- When an Antigravity session uses up a limit, Kiln waits and resumes the same conversation,
+  naming the limit as the Accounts card does, such as Weekly · Gemini. A limit on the Claude
+  and GPT models never holds up work on a Gemini model, and the other way round.
+- Kiln asks before work that Antigravity would bill separately, through an API key or a Google
+  Cloud project, and never uses such an account as a fallback you haven't allowed.
+- Nobody is there to approve an action in an unattended session, so Kiln refuses a request for
+  approval and tells the agent to carry on with the rest. Needs you lists what was refused in
+  a stopped session.
 
 ### Changed
 

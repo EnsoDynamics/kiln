@@ -7,8 +7,6 @@ import type { ModelEntry } from "../account/model-list.js";
 
 import { ANTIGRAVITY_MINIMUM } from "./tooling-minimums.js";
 export { ANTIGRAVITY_MINIMUM };
-/** Until Kiln can run sessions on Antigravity CLI, a launch that reaches it stops with this. */
-export const ANTIGRAVITY_LAUNCH_UNAVAILABLE = "Kiln can't run work on Antigravity CLI yet. Choose another agent for this activity in Model defaults.";
 /** AC-READY-01's sentence, in the entry, the picker and a refused command. */
 export const ANTIGRAVITY_NOT_SIGNED_IN = "Not signed in. Run agy login in a terminal, then press Refresh in the Accounts card.";
 /** Every `agy` Kiln starts carries this, so cmux's wrapper installs nothing in the person's Antigravity setup (AC-RUN-04). */

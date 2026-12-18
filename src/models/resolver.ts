@@ -6,7 +6,7 @@
 // of that choice (Kiln Model Modes, "Resolving a Choice").
 
 import { cursorKey, namedCursorModel, type CursorChoice } from "./cursor-choice.js";
-import { antigravityFamilyName, isOrchestrator, ORCHESTRATOR_REFUSED } from "../agents/antigravity-models.js";
+import { antigravityFamilyName, antigravityStart, isOrchestrator, ORCHESTRATOR_REFUSED } from "../agents/antigravity-models.js";
 import { autoModeError, type ModelEntry } from "../account/model-list.js";
 import type { Tier } from "../plan/phase-document.js";
 import { AGENT_NAMES, type AgentId } from "../state/records.js";
@@ -60,8 +60,29 @@ export function installedIn(lists: Partial<Record<AgentId, ModelList>>, agentId:
   return lists[agentId] !== undefined && lists[agentId]!.installed !== false;
 }
 
+/**
+ * The one model a computer with neither Claude Code nor Codex starts with, while no model choice
+ * is saved (`modelModeOf`); none on any other computer. With Antigravity CLI installed, whether or
+ * not Cursor CLI is, it is Antigravity's start choice (Kiln Antigravity CLI AC-CHOOSE-06), with no
+ * model while its list can't be read. With only Cursor CLI it is the empty Cursor picker, which
+ * waits for a named model.
+ *
+ *   startChoice({ antigravity: { models }, cursor: { models: [] } })  // { agentId: "antigravity", family: "gemini-neon", effort: "high" }
+ *   startChoice({ cursor: { models: [] } })                           // { agentId: "cursor", model: "", parameters: {} }
+ *   startChoice({ codex: { models: [] }, antigravity: { models } })   // undefined
+ */
+export function startChoice(lists: Partial<Record<AgentId, ModelList>>): FamilyChoice | undefined {
+  if (installedIn(lists, "claude_code") || installedIn(lists, "codex")) return undefined;
+  if (installedIn(lists, "antigravity")) {
+    const start = antigravityStart(lists.antigravity!.models ?? []);
+    return { agentId: "antigravity", family: start?.family ?? "", ...(start?.effort ? { effort: start.effort } : {}) };
+  }
+  return installedIn(lists, "cursor") ? { agentId: "cursor", model: "", parameters: {} } : undefined;
+}
+
+/** A computer whose start is the empty Cursor picker: Cursor CLI installed, and none of the other three agents. */
 export function cursorOnlyInstallation(lists: Partial<Record<AgentId, ModelList>>): boolean {
-  return installedIn(lists, "cursor") && !installedIn(lists, "claude_code") && !installedIn(lists, "codex");
+  return startChoice(lists)?.agentId === "cursor";
 }
 
 /** A family's name as a person reads it: Claude Code's alias capitalised, Codex's after "GPT". */
@@ -109,6 +130,8 @@ export function newestOfFamily(choice: FamilyChoice, models: ModelEntry[]): { en
   // Antigravity's list already holds each family once, at its newest version (Kiln Antigravity CLI AC-CHOOSE-02).
   if (choice.agentId === "antigravity") {
     if (isOrchestrator(choice.family)) return { problem: ORCHESTRATOR_REFUSED };
+    // The start choice of a computer with only Antigravity CLI names no model while the account lists none (AC-CHOOSE-06).
+    if (!choice.family) return { problem: "Antigravity CLI lists no models on this account. Press Refresh in the Accounts card." };
     const entry = models.find(one => one.value === choice.family.toLowerCase());
     return entry ? { entry } : { problem: `Antigravity CLI doesn't offer ${name} on this account.` };
   }
@@ -190,7 +213,7 @@ export interface ResolveInputs {
  *   // { agentId: "codex", modelName: "GPT-6.2-Astra", from: "model_defaults", row: "demanding", everything: { first: { agentId: "claude_code", modelName: "Fable 5.2", … } } }
  */
 export function resolveNotStarted(inputs: ResolveInputs): ActivityChoice {
-  if (inputs.defaults.mode !== modelModeOf(inputs.defaults, cursorOnlyInstallation(inputs.lists))) inputs = { ...inputs, defaults: { ...inputs.defaults, mode: "one_model" } };
+  if (inputs.defaults.mode !== modelModeOf(inputs.defaults, startChoice(inputs.lists))) inputs = { ...inputs, defaults: { ...inputs.defaults, mode: "one_model" } };
   const own = inputs.source === "prd" ? { ownSettings: true as const } : {};
   const choice: ActivityChoice = { ...ownChoice(inputs), ...own };
   if (fallbackInForce(inputs.defaults) !== "everything") return choice;
@@ -210,7 +233,7 @@ function ownChoice(inputs: ResolveInputs): ActivityChoice {
   if (inputs.entry && inputs.entry !== "default") return { ...resolveModel(inputs.entry, list(inputs.entry.agentId)), from: "changed" };
   if (inputs.entry === undefined && inputs.kept) return { ...resolveModel(inputs.kept, list(inputs.kept.agentId)), from: "changed" };
   if (inputs.defaults.mode === "one_model") {
-    const one = oneModelOf(inputs.defaults, inputs.claudeCodeInstalled, cursorOnlyInstallation(inputs.lists));
+    const one = oneModelOf(inputs.defaults, inputs.claudeCodeInstalled, startChoice(inputs.lists));
     return { ...resolveFamily(one, list(one.agentId)), from: "one_model" };
   }
   if (inputs.entry === undefined && inputs.saved) {
@@ -239,7 +262,7 @@ export function fallbackFor(inputs: Pick<ResolveInputs, "defaults" | "row" | "li
 
 /** Original configured positions stay attached when an upcoming activity changes its first CLI. */
 export function configuredFallbacks(inputs: Pick<ResolveInputs, "defaults" | "row" | "lists">, choice: Pick<ActivityChoice, "agentId">): (ResolvedChoice & { slot: number })[] {
-  if (modelModeOf(inputs.defaults, cursorOnlyInstallation(inputs.lists)) === "one_model") return [];
+  if (modelModeOf(inputs.defaults, startChoice(inputs.lists)) === "one_model") return [];
   return inputs.defaults.rows[inputs.row].fallbacks.flatMap((item, index) => item.agentId === choice.agentId ? [] : [{
     ...resolveFamily(item, inputs.lists[item.agentId] ?? { pending: true }), slot: index + 1,
   }]);

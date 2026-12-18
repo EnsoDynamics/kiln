@@ -5,6 +5,11 @@ import { endProcessTree, HELPER_TIMEOUT_MS, type HelperResult } from "../platfor
 import { isProcessLive, processStartTime } from "../platform/process-start-time.js";
 import type { SessionRun } from "../state/records.js";
 
+/** The run's owner mark and recorded processes: Codex's, Cursor CLI's or Antigravity CLI's. */
+const ownerFacts = (run: SessionRun) => run.codex ?? run.cursor ?? run.antigravity;
+/** The agent a message names. */
+const agentOf = (run: SessionRun) => run.antigravity ? "Antigravity CLI" : run.cursor ? "Cursor CLI" : "Codex";
+
 export class CodexOwnedProcesses {
   private timer: NodeJS.Timeout | undefined;
   private scan: Promise<void> = Promise.resolve();
@@ -21,7 +26,7 @@ export class CodexOwnedProcesses {
     this.timer.unref();
   }
   private async capture(): Promise<void> {
-    const facts = this.run.codex ?? this.run.cursor;
+    const facts = ownerFacts(this.run);
     if (!this.run.pid || !facts) return;
     // Windows kernel Job Object membership survives reparenting; repeated CIM processes
     // would add no ownership and can otherwise outlive the interruption grace.
@@ -42,7 +47,7 @@ export class CodexOwnedProcesses {
         if (!startTime) continue;
         parents.add(pid!); changed = true;
         if (!owned.some(process => process.pid === pid && process.startTime === startTime)) { owned.push({ pid: pid!, startTime }); this.save(); }
-        if (owned.length > 4096) throw new Error("Codex process tree exceeds the supported bound.");
+        if (owned.length > 4096) throw new Error(`${agentOf(this.run)} process tree exceeds the supported bound.`);
       }
     }
   }
@@ -51,14 +56,14 @@ export class CodexOwnedProcesses {
 
 /** PID reuse never authorizes termination. Missing ownership is an actionable failure. */
 export async function stopCodexOwnedProcesses(run: SessionRun, graceMs = 5000): Promise<void> {
-  const owned = [...((run.codex ?? run.cursor)?.ownedProcesses ?? [])];
+  const owned = [...(ownerFacts(run)?.ownedProcesses ?? [])];
   let ownershipError: unknown;
   try { for (const entry of await markedProcesses(run)) if (!owned.some(process => process.pid === entry.pid && process.startTime === entry.startTime)) owned.push(entry); } catch (error) { ownershipError = error; }
   if (run.pid !== undefined) {
     if (!run.processStartTime) {
       let gone = false;
       try { process.kill(run.pid, 0); } catch (error) { if ((error as NodeJS.ErrnoException).code === "ESRCH") gone = true; else throw error; }
-      if (!gone) throw new Error("Codex process ownership was not persisted. Stop that process in a terminal before resuming.");
+      if (!gone) throw new Error(`${agentOf(run)} process ownership was not persisted. Stop that process in a terminal before resuming.`);
     }
     else owned.unshift({ pid: run.pid, startTime: run.processStartTime });
   }
@@ -78,32 +83,32 @@ export async function stopCodexOwnedProcesses(run: SessionRun, graceMs = 5000): 
   }
   const finalDeadline = Date.now() + 1000;
   while ((await live()).length && Date.now() < finalDeadline) await new Promise(resolve => setTimeout(resolve, 50));
-  if ((await live()).length) throw new Error("Codex tool processes remain alive; close them before resuming.");
+  if ((await live()).length) throw new Error(`${agentOf(run)} tool processes remain alive; close them before resuming.`);
   if (ownershipError) throw ownershipError;
 }
 
 interface ProcessInventory { processes: [number, number][]; owned: number[] }
 async function processInventory(run: SessionRun): Promise<ProcessInventory> {
-  if (!(run.codex ?? run.cursor)?.processOwner) throw new Error("Codex process owner is missing.");
+  if (!ownerFacts(run)?.processOwner) throw new Error(`${agentOf(run)} process owner is missing.`);
   const child = spawnDetached(process.execPath, [fileURLToPath(new URL("../../prompts/codex-process-owners.mjs", import.meta.url))], { cwd: process.cwd(), env: process.env, stdin: "pipe" });
   return new Promise<ProcessInventory>((resolve, reject) => {
     let stdout = "", stderr = "";
-    const timer = setTimeout(() => { void endProcessTree(child.pid, "SIGKILL"); reject(processCheckFailure("Codex ownership helper did not respond within its startup/transport deadline.", "Ownership helper", { exitCode: null, failure: "timeout", stderr })); }, HELPER_TIMEOUT_MS);
+    const timer = setTimeout(() => { void endProcessTree(child.pid, "SIGKILL"); reject(processCheckFailure(`${agentOf(run)} ownership helper did not respond within its startup/transport deadline.`, "Ownership helper", { exitCode: null, failure: "timeout", stderr })); }, HELPER_TIMEOUT_MS);
     child.stdout!.setEncoding("utf8"); child.stderr!.setEncoding("utf8");
     child.stderr!.on("data", (text: string) => { stderr = (stderr + text).slice(0, 2048); });
-    child.stdout!.on("data", (text: string) => { stdout += text; if (stdout.length > 2 * 1024 * 1024) { void endProcessTree(child.pid, "SIGKILL"); reject(new Error("Codex ownership query exceeds its bound.")); } });
+    child.stdout!.on("data", (text: string) => { stdout += text; if (stdout.length > 2 * 1024 * 1024) { void endProcessTree(child.pid, "SIGKILL"); reject(new Error(`${agentOf(run)} ownership query exceeds its bound.`)); } });
     child.on("error", reject); child.stdin!.on("error", reject);
-    child.on("close", (code, signal) => { clearTimeout(timer); if (code !== 0) reject(processCheckFailure("Could not establish Codex process ownership.", "Ownership helper", { exitCode: code, stderr, ...(signal ? { failure: `ended by ${signal}` } : {}) })); else { try {
+    child.on("close", (code, signal) => { clearTimeout(timer); if (code !== 0) reject(processCheckFailure(`Could not establish ${agentOf(run)} process ownership.`, "Ownership helper", { exitCode: code, stderr, ...(signal ? { failure: `ended by ${signal}` } : {}) })); else { try {
       const value = JSON.parse(stdout) as ProcessInventory;
       if (!value || Object.keys(value).length !== 2 || !Array.isArray(value.processes) || !value.processes.length || value.processes.length > 65536 || !value.processes.every(row => Array.isArray(row) && row.length === 2 && Number.isInteger(row[0]) && row[0] > 0 && Number.isInteger(row[1]) && row[1] >= 0) || new Set(value.processes.map(row => row[0])).size !== value.processes.length || !Array.isArray(value.owned) || value.owned.length > 4096 || new Set(value.owned).size !== value.owned.length || !value.owned.every(id => Number.isInteger(id) && id > 0 && value.processes.some(row => row[0] === id))) throw new Error("Invalid process ownership result.");
       resolve(value);
     } catch (error) { reject(error); } } });
-    child.stdin!.end(JSON.stringify({ owner: (run.codex ?? run.cursor)!.processOwner }));
+    child.stdin!.end(JSON.stringify({ owner: ownerFacts(run)!.processOwner }));
   });
 }
 
 async function markedProcesses(run: SessionRun, observed?: number[]): Promise<{ pid: number; startTime: string }[]> {
-  if (!(run.codex ?? run.cursor)?.processOwner || process.platform === "win32") return [];
+  if (!ownerFacts(run)?.processOwner || process.platform === "win32") return [];
   const pids = observed ?? (await processInventory(run)).owned;
   const result: { pid: number; startTime: string }[] = [];
   for (const pid of pids) { const startTime = await processStartTime(pid); if (startTime) result.push({ pid, startTime }); }

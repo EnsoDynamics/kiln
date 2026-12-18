@@ -6,6 +6,7 @@ import { readCursorAccount, type CursorAccountReading } from "../billing/cursor.
 import { CURSOR_USAGE_UNREADABLE } from "../billing/cursor-usage.js";
 import { CURSOR_LIMIT_LABEL, CURSOR_LIMIT_SCOPE } from "../models/counted-limits.js";
 import { ANTIGRAVITY_ENV, ANTIGRAVITY_NOT_SIGNED_IN, missingSkillProblem, readAntigravity, readSkills, STRICT_TOOL_PERMISSION, type AntigravityReading } from "./antigravity.js";
+import { withEarlierPlan } from "../billing/antigravity.js";
 // Selection-scoped metadata. Provider reads never create a conversation or a model turn.
 import type { AccountView } from "../account/claude-account.js";
 import { ClaudeInfo, type ClaudeInfoSource, ACCOUNT_REFRESH_MS } from "../account/claude-info.js";
@@ -345,6 +346,20 @@ export class AgentInfo {
     this.reading = pending;
     return pending;
   }
+  /** Antigravity CLI's latest reading as read, for the billing check, which needs facts the account doesn't keep (its tier). */
+  private antigravityReading: AntigravityReading | undefined;
+  /**
+   * Antigravity CLI's account reading for a billing check that isn't a launch's: it joins a read in
+   * flight, as a Refresh starts, and takes one only when none has been taken, so every billing
+   * target reads the one reading the Accounts card shows.
+   */
+  async readAntigravityAccount(): Promise<AntigravityReading | undefined> {
+    if (this.state.agentId !== "antigravity") throw new Error("Only Antigravity CLI's reader takes an Antigravity account reading.");
+    // A read tells its listeners it is pending before it can be joined: a billing check one of them starts lets it get under way first, never starting a second.
+    if (this.state.pending && !this.reading) await Promise.resolve();
+    if (this.reading || !this.antigravityReading) await this.refresh();
+    return this.antigravityReading;
+  }
   /**
    * Antigravity CLI's reading (Kiln Antigravity CLI technical design, "One reading", "Not ready"):
    * its models, account and limits, then the skills it loads in each folder the run works in. Each
@@ -353,8 +368,10 @@ export class AgentInfo {
   private async refreshAntigravity(state: MetadataState, cwds: string[]): Promise<void> {
     const executable = this.options.executable.antigravity ?? "agy";
     const env = { ...this.options.env, ...ANTIGRAVITY_ENV };
-    const reading = await readAntigravity(executable, this.options.cwd, env, this.abort.signal);
+    // A plan read that fails keeps an earlier good answer for the same email and sign-in method ("How the account pays").
+    const reading = withEarlierPlan(await readAntigravity(executable, this.options.cwd, env, this.abort.signal), state.account, this.accountAttempt?.lastGood?.account);
     if (state !== this.state || this.abort.signal.aborted) return;
+    this.antigravityReading = reading;
     state.account = reading.installed ? antigravityAccountOf(reading) : undefined;
     state.models = reading.models;
     state.modelListError = reading.models ? undefined : reading.signedOut ? ANTIGRAVITY_NOT_SIGNED_IN : reading.problem ?? "Install Antigravity CLI on PATH, sign in with agy login, then press Refresh in the Accounts card.";

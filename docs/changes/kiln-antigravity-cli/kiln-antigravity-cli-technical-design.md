@@ -86,6 +86,8 @@ Replaces in part: [Model Modes, §Settings in Force and §Resolving a Choice](..
 
 **Running the pick.** At launch Kiln resolves the family to the base model the account offers now, such as `gemini-4-neon`, and records both. It sets the model and effort, then compares the session's reported values with what it asked for. A refusal or a difference ends the session before any prompt and is handled as a refused model is for the other agents. A conversation resumes on the recorded base model, even when the family has a newer version.
 
+**A plan reading** on Antigravity CLI sets the base model the account offers for the saved family at that moment, read from the model list Kiln already holds, or read first when none is held yet. A family the list no longer offers refuses the reading with "Antigravity CLI's model list doesn't offer <model>.", as a launch is refused (§Not ready).
+
 **Upgrades.** Shipped choices don't change, and loading older settings writes nothing, Antigravity CLI's threshold included (§Limits).
 
 ## Account, Limits and Billing
@@ -195,7 +197,7 @@ Command evidence and gate operations follow the same rule as Pause now (step 2):
 
 **Commands Kiln doesn't recognise.** A `run_command` with an input field beyond the six, or a completed one without a numeric `exit_code`, writes an **Antigravity CLI command evidence** notice under the existing compatibility notice rules (AC-AGENT-04 in [Kiln Public Release Readiness](../kiln-public-release-readiness/kiln-public-release-readiness-prd.md)). The notice gives the `agy` version `initialize` reported for that run, and its detail names the field and says that command has no record. Evidence stays on for every other command. A later evidence read of a session whose latest run records another version removes the notice unless that read writes its own, as for Codex's command evidence. An unknown event or an extra field anywhere else is ignored (AC-AGENT-07). A missing ACP capability, an unreadable `/skills` list or a message that isn't valid JSON-RPC stays a failed check or a failed session, as the whole agent can't run.
 
-**After Kiln restarts.** The program ends when Kiln's end of its input closes. If the saved process is still running, with the same process ID and start time, Kiln stops it and every recorded process still running, then resumes the conversation by the existing recovery rules.
+**After Kiln restarts.** The program ends when Kiln's end of its input closes. If the saved process is still running, with the same process ID and start time, Kiln stops it and every recorded process still running, then resumes the conversation by the existing recovery rules. A process Kiln can't stop is recorded on the run, and the conversation isn't resumed while it is: the stop's checks name the process problem, as they do for Cursor CLI's unsettled work, Resume isn't offered meanwhile, and Check again tries the stop again. The same holds for a process still running when an attempt ends normally.
 
 **Whether the conversation still exists.** Kiln checks that `~/.gemini/antigravity-cli/conversations/<conversation ID>.db` exists. It never opens or reads the file, as for Cursor CLI's saved conversation. If the file is missing, the conversation can't be reopened: the stopped page says "Antigravity CLI has no saved conversation for this session." and pause release says "The saved Antigravity CLI conversation is missing. Restore it and check again, or start a fresh session." If `session/resume` fails with error code -32000, ACP's "authentication required", `agy` isn't signed in and the conversation is still reopenable: *measured*, this error comes before `agy` reads the conversation. The stop is the not-signed-in failure with AC-READY-01's sentence (§Not ready), the conversation is kept, and Check again or Resume opens it once the person has signed in. The same code from `session/new` at launch is the same failure. Any other error means the conversation can't be reopened. Its message is recorded in the session details, and the stopped page says "Kiln couldn't open the saved Antigravity CLI conversation." without `agy`'s own wording, which tells the reader to use `session/load`. Kiln matches only -32000: *measured*, a resume of an unknown ID returns JSON-RPC's generic internal error, which isn't matched. Kiln doesn't use `session/list` either: *measured*, it left out conversations that still resumed. `agy conversations clean` deletes these files (*measured*).
 
@@ -351,7 +353,15 @@ SessionRecord:      gains antigravity: { family, base, group: "gemini" | "claude
 SessionRun:         gains antigravity: { version, confirmed: { model, effort, mode },
                                          refusals[]: { tool, action, at }, followUps: number,
                                          commands[], processOwner: string,
-                                         ownedProcesses?: { pid, startTime }[] }
+                                         ownedProcesses?: { pid, startTime }[],
+                                         promptedAt?, question?: true, limitRead?: true, turnError?: string,
+                                         failure?: { kind: "not_signed_in" | "refused_setting" | "conversation" | "protocol", message } }
+                    promptedAt is when the run's first session/prompt was written: a conversation began, and a prompt Kiln sent was delivered
+                    question marks a turn that ended on a pending question
+                    failure is why a run failed: before any prompt for the first three kinds; "protocol" at any point,
+                    when the program stops answering as ACP does or a problem found at launch ends the run
+                    cleanupFailure?: string names a process Kiln couldn't stop when the attempt ended (§Running a Session, "After Kiln restarts")
+                    turnError is a turn's error text; limitRead marks that the reading deciding why the turn ended was taken, once for a run
                     commands[] in the existing command-evidence shape, as Cursor CLI's runs have; `callId` unique within the session (§Running a Session, "Command record IDs")
                     processOwner and ownedProcesses as Cursor CLI's and Codex's runs
                     version is the agy version initialize reported
@@ -371,7 +381,7 @@ Gate operation:     gains stopped?: true, process?: { pid, startTime }
                     process is the one its announcement claimed; only a command with one can be named as stopped
 ```
 
-**Settings files** go from schema 5 to 6, because an older Kiln can't read a settings file naming an agent it doesn't know. Reading schema 5 writes nothing (§Limits). **PRD records** take the next schema version, and older records load with no refusals. A conversation belongs to its session and refusals to the run they happened in, so a stop shows those of every run in its session. An older Kiln refuses either newer file with its existing message to update.
+**Settings files** go from schema 5 to 6, because an older Kiln can't read a settings file naming an agent it doesn't know. Reading schema 5 writes nothing (§Limits). **PRD records** took the next schema version when the agent was added (34). Everything a session and its runs record since is optional and added to that version, and older records load with no refusals. A conversation belongs to its session and refusals to the run they happened in, so a stop shows those of every run in its session. An older Kiln refuses either newer file with its existing message to update.
 
 ## Integration Points
 

@@ -148,7 +148,7 @@
           {#if stopped && "choiceSource" in stopped && stopped.choiceSource}<div><dt>Chosen from</dt><dd data-choice-source>{stopped.choiceSource}</dd></div>{/if}
           {#if session.startedAt}<div><dt>Started</dt><dd>{started(false)}</dd></div>{/if}
         </dl>
-        {#if identity}<CodexSessionFacts facts={identity} />{/if}
+        {#if identity}<CodexSessionFacts facts={identity} details />{/if}
         {#if !stopped}<p class="note">If the phase stops before it’s done, Kiln hands you the command that opens this exact session.</p>{/if}
       </aside>
       {#if !isPr}

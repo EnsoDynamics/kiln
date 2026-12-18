@@ -126,6 +126,16 @@ describe("the commands that start a stopped phase's session (run restart AC-CARR
   });
 });
 
+describe("what status says of an Antigravity CLI session (Kiln Antigravity CLI AC-RUN-03, AC-RUN-05)", () => {
+  const status = commandContracts.find(c => c.path.join(" ") === "status")!;
+
+  it("documents the refused actions on a stop and Antigravity CLI's notice name", () => {
+    expect(status.result_fields.stop).toContain("refusedActions: [{tool, action, at}]");
+    expect(status.result_fields.stop).toContain("never on a preflight's stop");
+    expect(status.result_fields.compatibility).toContain("antigravity_commands");
+  });
+});
+
 describe("the Model defaults commands (Kiln Model Modes AC-CLI-01)", () => {
   const contract = (name: string) => commandContracts.find(c => c.path.join(" ") === name)!;
   const saving = ["model-defaults set", "model-defaults mode", "model-defaults one-model", "model-defaults fallback", "model-defaults restore"];

@@ -30,7 +30,7 @@ import { sameOwner, type DevelopmentSettings } from "../state/development-delive
 import { AGENT_IDS, AGENT_NAMES, type AgentId } from "../state/records.js";
 import { everyThreshold, type Thresholds } from "../models/thresholds.js";
 import { modelModeOf, namesAntigravity, readModelDefaults, oneModelOf, settingsRevision, shippedDefaults, type FallbackUse, type ModelMode } from "../models/model-defaults.js";
-import { familyName, resolveFamily } from "../models/resolver.js";
+import { familyName, resolveFamily, startChoice } from "../models/resolver.js";
 import type { AgentAccount } from "../agents/metadata.js";
 import { readSessionRecord, STEP_LABELS, type StepName } from "../state/records.js";
 import { optionalStepOf, stepsOffOf, stepsOn, type OptionalStep, type RowSkips } from "../state/optional-steps.js";
@@ -65,7 +65,7 @@ import { judgedPhase, recordedLeaves } from "./plan-reading.js";
 import { baseFor, displayPath, expandHome, type FieldErrors } from "./worktree-setup.js";
 import { labelAmong } from "./repository-labels.js";
 import type { Question } from "./repository-finding.js";
-import type { OwnStep, SavedQuestion } from "../state/records.js";
+import type { OwnStep, RefusedAction, SavedQuestion } from "../state/records.js";
 import type { HomeView } from "../home/home-link.js";
 import { questionLabel } from "./plan-repositories.js";
 import { noticeLines } from "./compatibility-notices.js";
@@ -147,6 +147,17 @@ export function sessionIdentity(session: SessionRecord): SessionIdentityView {
     ...(attempt?.cursor?.confirmedModel ? { effective: { model: attempt.cursor.confirmedModel } } : {}),
     ...optional("failure", attempt?.cursor?.failure),
   };
+  if (session.agentId === "antigravity") {
+    const confirmed = attempt?.antigravity?.confirmed;
+    return {
+      agentId: "antigravity", agent: AGENT_NAMES.antigravity,
+      ...optional("providerSessionId", session.antigravity?.conversationId),
+      requested: { model: session.model, ...optional("effort", session.effort) },
+      ...(confirmed ? { effective: { model: confirmed.model, ...optional("effort", confirmed.effort) } } : {}),
+      // Why the saved conversation couldn't be opened, in `agy`'s own words (Kiln Antigravity CLI, "Whether the conversation still exists").
+      ...optional("resumeError", session.antigravity?.resumeError),
+    };
+  }
   const run = attempt?.codex;
   return {
     agentId: session.agentId ?? "claude_code", agent: AGENT_NAMES[session.agentId ?? "claude_code"],
@@ -158,6 +169,18 @@ export function sessionIdentity(session: SessionRecord): SessionIdentityView {
     ...optional("cleanupWarning", run?.cleanupWarning), ...optional("cleanupFailure", run?.cleanupFailure),
     ...optional("failure", run?.failure), ...optional("humanRequests", run?.humanRequests), ...optional("resumeError", session.codex?.resumeError),
   };
+}
+
+/**
+ * The actions Antigravity CLI asked permission for in any run of a session, which Kiln refused
+ * (Kiln Antigravity CLI AC-RUN-03): a conversation belongs to its session, so a stop shows those
+ * of every run. Undefined when there are none.
+ *
+ *   refusedActionsOf(session)  // [{ tool: "run_command", action: "git push --force origin main", at: "2026-12-17T15:31:02Z" }]
+ */
+export function refusedActionsOf(session: Pick<SessionRecord, "runs">): RefusedAction[] | undefined {
+  const refused = session.runs.flatMap(run => run.antigravity?.refusals ?? []).map(({ tool, action, at }) => ({ tool, action, at }));
+  return refused.length ? refused : undefined;
 }
 
 export interface DocumentsFound {
@@ -635,6 +658,8 @@ export interface Snapshot {
     /** A `not_resumable` stop left by the person's Resume, not by Kiln resuming an interruption (usage-limit recovery AC-RESUME-04). */
     pressedResume?: true;
     finalMessage?: string;
+    /** The actions Antigravity CLI asked permission for in this stop's session, which Kiln refused; never on a preflight's stop (Kiln Antigravity CLI AC-RUN-03). */
+    refusedActions?: RefusedAction[];
     exitCode?: number;
     signal?: string;
     spawnError?: { code: string; message: string };
@@ -901,7 +926,7 @@ export function requirementsView(engine: Engine): RequirementsView {
     const freshPermitted = freshBilling.canLaunch && (agent !== "codex" || reviewedCodexHome(engine.record.billing, freshBilling.next, engine.environment));
     const terminalSpendingReason = freshPermitted ? undefined : freshBilling.next?.readinessError ?? engine.billingRemedy(freshBilling.next, "before opening a terminal session");
     view.review = { kind: review.kind, file: review.file, ...(overview && existsSync(join(engine.worktreePath, overview)) ? { overviewFile: overview } : {}), readySince: review.readySince, ...(review.refreshedAt ? { refreshedAt: review.refreshedAt } : {}), ...(review.whatChanged ? { whatChanged: review.whatChanged } : {}), openAssumptions: file ? countAssumptions(readFileSync(file, "utf8")).notYetConfirmed : 0,
-      freshSessionCommand: terminalSpendingReason ? "" : agent === "cursor" ? cursorCommand(cwd, model) : agent === "codex" ? codexCommand(cwd) : claudeCommand(cwd),
+      freshSessionCommand: terminalSpendingReason ? "" : agent === "cursor" ? cursorCommand(cwd, model) : agent === "codex" ? codexCommand(cwd) : agent === "antigravity" ? antigravityCommand(cwd) : claudeCommand(cwd),
       ...optional("terminalSpendingReason", terminalSpendingReason),
       // The terminal hand-back is judged as a stopped phase's is: a separate API route now in effect or a sign-out withholds it, a failed optional account reading doesn't (AC-SPEND-04).
       ...(latest && session && engine.reopenCheck(latest).state === "available" && resumeBillingPermits(engine, session) ? { resumeCommand: session.cursor ? cursorCommand(cwd, session.cursor.launchSpec, session) : agent === "codex" ? codexResumeCommand(cwd, session) : resumeCommand(cwd, session.sessionId), resumeSessionId: session.sessionId } : {}) };
@@ -1415,7 +1440,7 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
   const freshPermitted = freshBilling.canLaunch && (nextAgent !== "codex" || reviewedCodexHome(record.billing, freshBilling.next, engine.environment));
   const terminalSpendingReason = freshPermitted ? undefined : freshBilling.next?.readinessError ?? engine.billingRemedy(freshBilling.next, "before opening a terminal session");
   const prompts = (ran: boolean) => terminalSpendingReason ? "" : nextAgent === "codex" && session?.agentId === "codex" && session.kind === "phase" && session.codex ? codexSessionPrompt(originalPrompts(ran), session.codex.launchIntent.skills) : originalPrompts(ran);
-  const freshSessionCommand = terminalSpendingReason ? "" : nextAgent === "cursor" ? cursorCommand(folder, nextModel) : nextAgent === "codex" ? codexCommand(folder) : claudeCommand(folder);
+  const freshSessionCommand = terminalSpendingReason ? "" : nextAgent === "cursor" ? cursorCommand(folder, nextModel) : nextAgent === "codex" ? codexCommand(folder) : nextAgent === "antigravity" ? antigravityCommand(folder) : claudeCommand(folder);
   if (!session) return { ...base, ...optional("terminalSpendingReason", terminalSpendingReason), stoppedAt: stop.at, freshSessionPrompt: prompts(false), freshSessionCommand };
 
   const run = session.runs.at(-1);
@@ -1426,6 +1451,8 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
     ...optional("effort", session.effort),
     ...optional("choiceSource", choiceSource(engine, phaseKey, session)),
     ...optional("sessionStartedAt", session.runs[0]?.startedAt),
+    // A preflight is read from its report alone, so its stop never lists them ("Deciding the result").
+    ...optional("refusedActions", preflight ? undefined : refusedActionsOf(session)),
     repositories: labelled(engine, engine.stoppedCommits?.phaseKey === phaseKey ? engine.stoppedCommits.commits : []),
   };
   const everStarted = session.runs.some((candidate) => candidate.pid !== undefined);
@@ -1489,7 +1516,7 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
     ...(finalMessage === undefined ? { lastLines: stopExcerpt(lines) } : {}),
     ...(finalMessage === undefined && interrupted === undefined && run?.hookStop ? { stoppedByHook: true as const } : {}),
     ...(resumable ? {
-      resumeCommand: recovery!.cursor ? cursorCommand(resumeFolder, recovery!.cursor.launchSpec, recovery!) : recovery!.agentId === "codex" ? codexResumeCommand(resumeFolder, recovery!) : record.liveControl ? resumeCommand(resumeFolder, recovery!.sessionId, process.platform, true) : resumeCommand(resumeFolder, recovery!.sessionId),
+      resumeCommand: recovery!.cursor ? cursorCommand(resumeFolder, recovery!.cursor.launchSpec, recovery!) : recovery!.agentId === "codex" ? codexResumeCommand(resumeFolder, recovery!) : recovery!.agentId === "antigravity" ? antigravityResumeCommand(resumeFolder, recovery!) : record.liveControl ? resumeCommand(resumeFolder, recovery!.sessionId, process.platform, true) : resumeCommand(resumeFolder, recovery!.sessionId),
       ...(engine.deliveryAuthority() ? { resumePrompt: resumePrompt({
         deliveryAuthority: engine.deliveryAuthority(),
         agentId: session.agentId ?? "claude_code",
@@ -1679,6 +1706,13 @@ function limitView(engine: Engine, phaseKey: string, stop: StopLimit | undefined
     readingOf("Cursor", engine.readers.cursor.state.account);
     return view;
   }
+  if (found && watched === "antigravity") {
+    view.agentId = "antigravity";
+    // Kiln reads once more a minute after the reset the stop carries; a limit with no reset time is waited out on the 5-minute readings alone.
+    if (waitingScreen && found.session.agentId === "antigravity") view.automaticResume = { label, ...optional("at", resetsAt === undefined ? undefined : new Date(Date.parse(resetsAt) + 60_000).toISOString()) };
+    readingOf("Antigravity CLI", engine.readers.antigravity.state.account);
+    return view;
+  }
   if (found && watched === "codex") {
     view.agentId = "codex";
     const release = (found.session.agentId === "codex" && engine.startedSessionOf(phaseKey) ? found.session.codex?.usageRecovery : engine.record.phases[phaseKey]?.codexUsageRecovery ?? found.session.codex?.usageRecovery)?.release;
@@ -1751,6 +1785,27 @@ export function codexCommand(folder: string, args: string[] = [], platform: Node
 export function codexResumeCommand(folder: string, session: SessionRecord, platform: NodeJS.Platform = process.platform): string {
   if (!session.conversation?.threadId) throw new Error("Codex conversation identity is missing.");
   return codexCommand(folder, ["resume", session.conversation.threadId, "--model", session.model, ...(session.effort ? ["-c", `model_reasoning_effort=${JSON.stringify(session.effort)}`] : [])], platform, session.conversation.codexHome);
+}
+
+/** `cd <worktree>` then `agy`, with any arguments: a fresh Antigravity CLI session in a terminal. */
+export function antigravityCommand(folder: string, args: string[] = [], platform: NodeJS.Platform = process.platform): string {
+  const prefix = claudeCommand(folder, undefined, platform).replace(/claude$/, "");
+  return `${prefix}agy${args.length ? ` ${args.map(arg => shellArgument(arg, platform)).join(" ")}` : ""}`;
+}
+
+/** The arguments that reopen a session's Antigravity CLI conversation on its model: the base model with its effort, as `agy models` lists it. */
+export function antigravityResumeArguments(session: SessionRecord): string[] {
+  if (!session.antigravity?.conversationId) throw new Error("Antigravity CLI conversation identity is missing.");
+  return ["--conversation", session.antigravity.conversationId, "--model", session.effort ? `${session.antigravity.base}-${session.effort}` : session.antigravity.base];
+}
+
+/**
+ * `cd <worktree> && agy --conversation <id> --model <model with effort>` (Kiln Antigravity CLI, "Take over and hand back").
+ *
+ *   antigravityResumeCommand("/work/acme-shop", session)  // "cd /work/acme-shop\nagy --conversation 5f0c… --model gemini-4-neon-high"
+ */
+export function antigravityResumeCommand(folder: string, session: SessionRecord, platform: NodeJS.Platform = process.platform): string {
+  return antigravityCommand(folder, antigravityResumeArguments(session), platform);
 }
 
 /** Timing is derived from saved runs; historical open runs stop at their last evidence. */
@@ -2705,8 +2760,8 @@ function auditsChoice(engine: Engine): AuditsChoiceView {
 function settingsInForceView(engine: Engine): Pick<Snapshot["settings"]["models"], "source" | "mode" | "oneModel" | "fallback"> {
   const inForce = engine.settingsInForce;
   const settings = inForce.read.ok ? inForce.read.defaults : shippedDefaults();
-  const cursorOnly = engine.cursorInstalled && !engine.codexInstalled && !engine.claudeCodeInstalled;
-  const one = oneModelOf(settings, engine.claudeCodeInstalled, cursorOnly);
+  const start = startChoice(engine.modelContext.lists);
+  const one = oneModelOf(settings, engine.claudeCodeInstalled, start);
   const resolved = resolveFamily(one, engine.modelContext.lists[one.agentId] ?? { pending: true });
   const oneModel: OneModelView = { ...(one.agentId === "cursor" ? one : {}), agentId: one.agentId, agent: AGENT_NAMES[one.agentId], family: editorKey(one), familyName: familyName(one), ...(resolved.model ? { modelName: resolved.modelName } : {}), ...optional("effort", one.effort), ...optional("problem", resolved.problem) };
   const warning = engine.fallbackWarning();
@@ -2714,7 +2769,7 @@ function settingsInForceView(engine: Engine): Pick<Snapshot["settings"]["models"
   const saved = engine.record.settings.modelChoices;
   const runNames = [saved.kept, saved.audits, saved.preflight, saved.pullRequest, ...Object.values(saved.phases), ...Object.values(saved.stages ?? {})].some(choice => typeof choice === "object" && choice.agentId === "antigravity");
   const antigravityInPlay = namesAntigravity(settings) || runNames;
-  return { source: inForce.source, mode: modelModeOf(settings, cursorOnly), oneModel, fallback: { use, thresholds: everyThreshold(thresholds), enabled: use !== "never", ...(antigravityInPlay ? { antigravityInPlay: true as const } : {}), ...(warning ? { warning } : {}) } };
+  return { source: inForce.source, mode: modelModeOf(settings, start), oneModel, fallback: { use, thresholds: everyThreshold(thresholds), enabled: use !== "never", ...(antigravityInPlay ? { antigravityInPlay: true as const } : {}), ...(warning ? { warning } : {}) } };
 }
 
 /**

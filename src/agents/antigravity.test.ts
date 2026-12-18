@@ -34,7 +34,7 @@ interface StandIn {
   /** The `/config` log's sign-in line, or none. */
   signIn?: { email: string; authMethod: string };
   /** The plan `session/new` gives; without one, `acp` exits at once. */
-  tier?: { name: string; id: string };
+  tier?: { name: string; id: string } | undefined;
 }
 
 /** A stand-in `agy` that answers as `facts` say and logs each run's arguments and hooks setting. */
@@ -160,6 +160,24 @@ describe("Antigravity CLI's readiness (AC-READY-02, AC-RUN-04)", () => {
     expect((await blockers({ version: "1.4.0" })).blockers).toEqual([tooOldProblem("1.4.0")]);
     expect((await blockers({ signedOut: true })).blockers).toEqual([ANTIGRAVITY_NOT_SIGNED_IN]);
   });
+});
+
+it("keeps an identified account's plan when a later plan read fails, for the same email and sign-in method only (technical design, \"How the account pays\")", async () => {
+  const sam = { email: "sam@gmail.com", authMethod: "consumer" };
+  const agy = standIn({ signIn: sam, tier: { name: "Google AI Pro", id: "g1-pro-tier" } });
+  const info = new AgentInfo({ agentId: "antigravity", executable: { claude: "claude", antigravity: agy.executable }, cwd: tmpdir(), claudeCwd: tmpdir(), env: process.env });
+  infos.push(info);
+  await info.refresh();
+  expect(info.state.account).toMatchObject({ accountKind: "personal", plan: "Google AI Pro", email: "sam@gmail.com" });
+  // The billing check shares this reading, with the tier the account doesn't keep.
+  expect(await info.readAntigravityAccount()).toMatchObject({ tier: "g1-pro-tier", accountKind: "personal" });
+  agy.set({ tier: undefined });
+  await info.refresh();
+  expect(info.state.account).toMatchObject({ accountKind: "personal", plan: "Google AI Pro", email: "sam@gmail.com" });
+  agy.set({ tier: undefined, signIn: { ...sam, email: "alex@gmail.com" } });
+  await info.refresh();
+  expect(info.state.account).toMatchObject({ accountKind: "unidentified", email: "alex@gmail.com" });
+  expect(info.state.account?.plan).toBeUndefined();
 });
 
 it("reads no plan, and doesn't fail, when `agy acp` exits before it is asked anything", async () => {

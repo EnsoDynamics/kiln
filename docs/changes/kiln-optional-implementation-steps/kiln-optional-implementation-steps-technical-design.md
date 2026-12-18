@@ -116,6 +116,8 @@ The second number is the phases the pull request counts (Design Decisions, "Whic
 
 ## Seeing a Step Run Anyway (AC-SHOW-02, AC-SHOW-05, STEPS-004)
 
+Superseded in part by: `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-technical-design.md`, §Running a Session, Progress steps (Antigravity CLI is a third agent with recorded steps and its own sign).
+
 A full deliverable review and a full test hardening each launch one reviewer subagent and tell it to read that skill's own file and follow its checklist (the skills' sub-agent steps). Opening either skill for other work launches no such reviewer, apart from the one case under "The sign over-reports" below. So the sign is the reviewer being sent to the skill's file:
 
 | Step | Claude Code | Codex |
