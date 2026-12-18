@@ -1,5 +1,7 @@
 # Phase 4: Prove a real build and write the guides
 
+**Closed:** 2026-12-18
+
 **Parent PRD:** docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-prd.md
 **Technical design:** docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-technical-design.md — relevant sections: "Delivery" (Proof; Expected build spend), "Integration Points"
 **Model tier:** standard

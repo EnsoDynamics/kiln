@@ -2,6 +2,7 @@
 // complete reference for bots (AC-HELP-02).
 
 import { describe, expect, it } from "vitest";
+import { AGENT_IDS } from "../state/agent-ids.js";
 import { commandContracts, commandHelp, parseCommand, wrapNames } from "./help.js";
 
 const GROUPS = ["start", "home", "answer", "live", "models", "inspect", "reset", "kiln-sessions"];
@@ -16,8 +17,9 @@ describe("top-level text help", () => {
 
   it("opens with how to start and how to see what's running", () => {
     // The home screen joins how to start (Kiln Requirements Stages AC-HOME-01).
-    expect(lines.slice(0, 6)).toEqual([
-      "Kiln runs an Enso Method phase plan with Claude Code, Codex or Cursor CLI.",
+    expect(lines.slice(0, 7)).toEqual([
+      "Kiln runs an Enso Method phase plan with Claude Code, Codex, Cursor CLI or",
+      "Antigravity CLI.",
       "",
       "Start:        kiln run <PRD-path>",
       "Home screen:  kiln new, or kiln alone",
@@ -218,5 +220,20 @@ describe("the home screen's commands and a run's exit choices (Kiln Home Status 
     expect(contract("cancel-exit")).toMatchObject({ group: "answer", side_effect: "change", usage: "kiln cancel-exit <PRD-path> [options]" });
     expect(commandHelp(["cancel-exit"], false)).toContain("Keep Kiln open");
     expect(() => parseCommand(["cancel-exit", "prd"])).toThrow(/command-id/);
+  });
+});
+
+describe("agent lists in command help", () => {
+  // Every list of the agents in command help names every agent Kiln runs (Kiln Antigravity CLI AC-GUIDE-01).
+  it("give every agent flag and usage the whole agent list, and name Antigravity CLI wherever Claude Code and Cursor are named together", () => {
+    const all = AGENT_IDS.join("|");
+    const agentFlags = commandContracts.flatMap(c => Object.entries(c.flags ?? {}).filter(([name]) => /(^|-)agent$/.test(name)).map(([name, flag]) => [`${c.path.join(" ")} --${name}`, flag.value] as const));
+    expect(agentFlags.length).toBeGreaterThan(4);
+    for (const [where, value] of agentFlags) expect(value, where).toBe(all);
+    for (const c of commandContracts) for (const usage of c.usage.match(/--[\w-]*agent <[^>]*\|[^>]*>/g) ?? []) expect(usage, c.path.join(" ")).toContain(`<${all}>`);
+    const strings = (value: unknown): string[] => typeof value === "string" ? [value] : Array.isArray(value) ? value.flatMap(strings) : value && typeof value === "object" ? Object.values(value).flatMap(strings) : [];
+    const lists = strings(commandContracts).filter(text => text.includes("Claude") && text.includes("Cursor"));
+    expect(lists.length).toBeGreaterThan(0);
+    for (const text of lists) expect(text).toContain("Antigravity");
   });
 });

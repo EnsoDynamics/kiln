@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { landingSession, waitFor, type Harness, type HarnessOptions } from "../test-support/engine-harness.js";
 import { usageWith, type AgyFacts, type AgySession, type AgyStandIn } from "../test-support/agy-stand-in.js";
 import { antigravityHarness, type AntigravityHarness } from "../test-support/antigravity-engine.js";
+import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
 import { writeSettings } from "../test-support/model-choices.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import { modelDefaultsPath, type FamilyChoice } from "../models/model-defaults.js";
@@ -24,7 +25,7 @@ const landing: AgySession = { turns: [[{ skill: "implement-from-requirements" },
 
 let facts: AntigravityHarness["facts"];
 /** The harness's engine with the stand-in `agy` signed in; every activity on Gemini Neon at high unless `choose` is false. */
-async function onAntigravity(sessions: AgySession[], change: AgyFacts = {}, options: Partial<HarnessOptions> = {}, choose = true): Promise<Engine> {
+async function onAntigravity(sessions: AgySession[], change: AgyFacts = {}, options: Partial<HarnessOptions> & Pick<NonNullable<Parameters<typeof antigravityHarness>[2]>, "engine"> = {}, choose = true): Promise<Engine> {
   const made = await antigravityHarness(sessions, change, { ...options, choose });
   ({ h, agy, facts } = made);
   return made.engine;
@@ -81,6 +82,19 @@ describe("a phase on Antigravity CLI", () => {
     await waitFor(() => engine.record.phases["1"]?.doneAt !== undefined, 60_000);
     expect(session(engine)).toMatchObject({ agentId: "claude_code", launch: { fallback: { used: true, slot: 1, limit: { agentId: "antigravity", label: "Weekly · Gemini", percent: 97 }, threshold: 95 } } });
     expect(agy.prompts()).toEqual([]);
+  }, 120_000);
+
+  it("starts on Antigravity CLI, Fallback 1, when the Claude Code first choice reads at its threshold, reading Antigravity's own usage (AC-LIMIT-02, AC-PROOF-02)", async () => {
+    // Claude Code's weekly limit reads 97% at every reading; Antigravity's limits read as the stand-in reports them, well below.
+    const claude = new ScriptedClaude(() => new Date());
+    claude.queue(...Array.from({ length: 200 }, () => signedIn([usageRow("session", 20), usageRow("weekly_all", 97)])));
+    const engine = await onAntigravity([landing, landing], {}, { sessions: [], engine: { claude } }, false);
+    await rowsOn(engine, OPUS, [GEMINI_NEON], "threshold");
+    expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+    await waitFor(() => engine.record.phases["1"]?.doneAt !== undefined, 60_000);
+    expect(session(engine)).toMatchObject({ agentId: "antigravity", model: "gemini-neon", launch: { attemptedSlots: [1], fallback: { used: true, slot: 1, limit: { agentId: "claude_code", percent: 97 }, threshold: 95 } } });
+    expect(agy.prompts().length).toBeGreaterThan(0);
+    expect(h!.claudeCalls()).toEqual([]);
   }, 120_000);
 
   it("moves to the next fallback when Antigravity CLI, running as one, refuses the model, and sends it no prompt (AC-CHOOSE-05)", async () => {

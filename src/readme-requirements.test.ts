@@ -186,7 +186,7 @@ describe("the guide to model tiers, Model defaults and the usage fallback", () =
   it("describe the Accounts card, each agent's threshold and where settings are changed, under the name Model for each kind of work", () => {
     const accounts = subsection("The Accounts card");
     // The card, and what an account the run doesn't use shows.
-    expect(accounts).toContain("Every page of a run has one **Accounts** card, which lists each signed-in agent account, Cursor CLI's included with its two usage pools.");
+    expect(accounts).toContain("Every page of a run has one **Accounts** card, which lists each signed-in agent account, Cursor CLI's included with its two usage pools and Antigravity CLI's with its four limits.");
     for (const tag of ["**In use now**", "**First choice**", "**Fallback 1** or **Fallback 2**", "**Used later**", "**Not used by this run**"]) expect(accounts, tag).toContain(tag);
     expect(accounts).toContain("An account the run doesn't use is one line: its highest reading and when that limit resets, that its usage is unknown, or that it is charged separately from a subscription. **Show usage** opens it in full.");
     expect(accounts).toContain("A limit Kiln couldn't read says **Unknown**, never 0%.");
@@ -198,7 +198,7 @@ describe("the guide to model tiers, Model defaults and the usage fallback", () =
     expect(fallback).toContain("The option lists one field for each installed agent, beside what its account reads now; a percentage is saved when you leave its field or press Enter.");
     expect(fallback).toContain("measures each choice against its own agent's threshold");
     expect(guideModels).toContain("kiln model-defaults fallback --threshold 80 --agent cursor");
-    expect(guideModels).toContain("`--threshold <1..100>` sets every agent's, and with `--agent <claude_code|codex|cursor>` only that agent's");
+    expect(guideModels).toContain("`--threshold <1..100>` sets every agent's, and with `--agent <claude_code|codex|cursor|antigravity>` only that agent's");
     // How models are picked is changed on Model defaults, whose switch chooses the settings, and a change is saved as it is made.
     expect(choosing).toContain("The switch at the top, **Show and save settings for**, chooses between **Every PRD on this computer** and **This PRD only**");
     expect(choosing).toContain("Each change is saved as you make it, to the settings in view, and the panel says where it was saved.");

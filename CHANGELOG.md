@@ -25,7 +25,8 @@ section to the new version.
   work in Model defaults or for one activity, and Kiln runs that work on it unattended: the
   requirements stages, the preflight, phases, both audits and their fixes, the pull request,
   the merge and the plan's push. The Accounts card shows its account and its four usage
-  limits, named for their window and the models they cover.
+  limits, named for their window and the models they cover. It needs Antigravity CLI 1.5.32 or
+  later, signed in; the README covers the setup.
 - Kiln never switches an Antigravity session to another model. If Antigravity refuses the
   model or effort you picked, the work stops and says so, or moves to your next fallback.
 - When an Antigravity session uses up a limit, Kiln waits and resumes the same conversation,

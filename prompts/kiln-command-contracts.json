@@ -608,7 +608,7 @@
         "message"
       ],
       "group": "live",
-      "purpose": "Send exact plain text to the active Claude Code or Cursor phase or audit. The agent reads this at its next opportunity. The current tool may finish first.",
+      "purpose": "Send exact plain text to the active Claude Code, Cursor CLI or Antigravity CLI phase or audit. The agent reads this at its next opportunity. The current tool may finish first.",
       "side_effect": "change",
       "implemented": true,
       "availability": "Available on a compatible live controller; status reports current eligibility.",
@@ -665,7 +665,7 @@
         "Command IDs: 1–128 ASCII characters [A-Za-z0-9_.-], preferably UUIDs. Retained for the saved execution history lifetime; receipts remain readable after completion/controller closure.",
         "HTTP body 64 KiB; response wait 5 seconds. Lost response is operation_indeterminate; inspect command-status before retrying.",
         "Exactly one UTF-8 file/stdin source, at most 32 KiB within 5 seconds. Nonempty plain text, at most 4,000 UTF-16 code units BEFORE normalization; outer whitespace is preserved. Reject malformed UTF-8, Unicode, NUL and oversize input; never truncate. No restart, new conversation, tool interruption or shell interpretation.",
-        "message sends to a running Claude Code or Cursor attempt. reply resumes a stopped conversation. take-over waits for a safe stopping point; request-pause waits for the whole phase/audit and its completion checks. On macOS, live messages and take-over support Claude Code and Cursor CLI. Cursor requires tmux on PATH and accepts one pending message at a time. Kiln can't guarantee how every Claude version handles a message. A feature whose agent information Kiln stops recognising turns off with a compatibility notice.",
+        "message sends to a running Claude Code, Cursor CLI or Antigravity CLI attempt. reply resumes a stopped conversation. take-over waits for a safe stopping point; request-pause waits for the whole phase/audit and its completion checks. On macOS, live messages and take-over support Claude Code, Cursor CLI and Antigravity CLI. Cursor requires tmux on PATH and accepts one pending message at a time; Antigravity holds a later message in Kiln, Submitting, until the one before reads Received. Kiln can't guarantee how every Claude version handles a message. A feature whose agent information Kiln stops recognising turns off with a compatibility notice.",
         "Delivery uncertain holds progression. Inspect command-status and session output; never automatically resend or interpret receipt acceptance as compliance."
       ],
       "result_fields": {
@@ -690,10 +690,10 @@
         "operation.settings": "Resulting keep_awake and resume_after_usage_limit booleans for settings operations; optional on other receipts.",
         "run_state": "Current run state when live; last_known for a closed-controller receipt read. The operation retains its original execution_id across execution replacement.",
         "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID.",
-        "operation.message": "Exact text and provider UUID; delivery is submitting | submitted | received | not_sent | uncertain. submitted: Sent to session — not confirmed read. received: correlated provider evidence identifies the message as received by Claude or Cursor. uncertain: Delivery uncertain. reviewedAt acknowledges human review; resolvedBy records successful explicit hand-back.",
+        "operation.message": "Exact text and provider UUID; delivery is submitting | submitted | received | not_sent | uncertain. submitted: Sent to session — not confirmed read. received: correlated provider evidence identifies the message as received by Claude, Cursor or Antigravity. uncertain: Delivery uncertain. reviewedAt acknowledges human review; resolvedBy records successful explicit hand-back.",
         "operation.effects.message": "not_sent | submitted | received | unknown. A live message keeps session not_started and plan not_advanced.",
         "operation.live_target": "Exact execution/activity/conversation/attempt; the controller resolves it from guarded status, or the retained original receipt on retry.",
-        "message_receipt": "User-facing receipt: Submitting | Sent to session — not confirmed read | Received by Claude | Received by Cursor | Not sent | Delivery uncertain. Derived from saved message evidence, never from operation acceptance."
+        "message_receipt": "User-facing receipt: Submitting | Sent to session — not confirmed read | Received by Claude | Received by Cursor | Received by Antigravity | Not sent | Delivery uncertain. Derived from saved message evidence, never from operation acceptance."
       },
       "errors": [
         "invalid_input",
@@ -1657,7 +1657,7 @@
         "Changing work requires a matching compatible live controller, an available status control, --only-if-status-matches and --command-id. Existing authentication, billing, workspace and delivery checks remain.",
         "Command IDs: 1–128 ASCII characters [A-Za-z0-9_.-], preferably UUIDs. Retained for the saved execution history lifetime; receipts remain readable after completion/controller closure.",
         "HTTP body 64 KiB; response wait 5 seconds. Lost response is operation_indeterminate; inspect command-status before retrying.",
-        "Acceptance immediately holds progression but is not terminal readiness. On macOS, open the Claude Code or Cursor conversation using the command from kiln handoff after it reports safe release and readable history. Cursor requires tmux on PATH. No interrupt or automatic terminal launch. Cancelling a pending Pause now is a browser control only; from the command line, let the pause complete, then resume.",
+        "Acceptance immediately holds progression but is not terminal readiness. On macOS, open the Claude Code, Cursor CLI or Antigravity CLI conversation using the command from kiln handoff after it reports safe release and readable history. Cursor requires tmux on PATH. No interrupt or automatic terminal launch. Cancelling a pending Pause now is a browser control only; from the command line, let the pause complete, then resume.",
         "request-pause lets the whole phase/audit, commits, pushes and required checks finish. cancel-pause only cancels that independent end-of-activity pause. reply resumes stopped work; message sends to a running attempt."
       ],
       "result_fields": {
@@ -2681,7 +2681,7 @@
         },
         "first-model": {
           "value": "family",
-          "source": "The first choice's model family: Claude Code's alias (fable, opus, sonnet, haiku) or Codex's family (sol, astra). Kiln uses the newest version of the family each time it launches an activity. For Cursor, give the quoted complete named preset with its parameters."
+          "source": "The first choice's model family: Claude Code's alias (fable, opus, sonnet, haiku), Codex's family (sol, astra) or Antigravity CLI's family (such as gemini-neon or claude-opus). Kiln uses the newest version of the family each time it launches an activity. For Cursor, give the quoted complete named preset with its parameters."
         },
         "first-effort": {
           "value": "value",
@@ -2693,7 +2693,7 @@
         },
         "fallback-model": {
           "value": "family",
-          "source": "The fallback's model family: Claude Code's alias (fable, opus, sonnet, haiku) or Codex's family (sol, astra). Kiln uses the newest version of the family each time it launches an activity. For Cursor, give the quoted complete named preset with its parameters."
+          "source": "The fallback's model family: Claude Code's alias (fable, opus, sonnet, haiku), Codex's family (sol, astra) or Antigravity CLI's family (such as gemini-neon or claude-opus). Kiln uses the newest version of the family each time it launches an activity. For Cursor, give the quoted complete named preset with its parameters."
         },
         "fallback-effort": {
           "value": "value",
@@ -2717,7 +2717,7 @@
         },
         "fallback-2-effort": {
           "value": "value",
-          "source": "The effort in Fallback 2 for Claude Code or Codex."
+          "source": "The effort in Fallback 2 for Claude Code, Codex or Antigravity CLI."
         },
         "remove-fallback": {
           "value": "1|2|all",
@@ -2802,7 +2802,7 @@
       "side_effect": "computer_setting",
       "implemented": true,
       "availability": "Executable on this computer; needs no PRD path and no running Kiln.",
-      "usage": "kiln model-defaults remember --skill <name> --agent <claude_code|codex> --model <family or model> [--effort <value>] [--json]",
+      "usage": "kiln model-defaults remember --skill <name> --agent <claude_code|codex|cursor|antigravity> --model <family or model> [--effort <value>] [--json]",
       "arguments": [],
       "flags": {
         "json": {
@@ -2818,12 +2818,12 @@
           "source": "The skill the method names for the stage, as kiln status gives it on a requirements row's skill."
         },
         "agent": {
-          "value": "claude_code|codex",
+          "value": "claude_code|codex|cursor|antigravity",
           "source": "The agent to run on."
         },
         "model": {
           "value": "family or model",
-          "source": "A model family (fable, opus, sonnet, haiku, sol, astra), kept as the newest version each time a stage launches, or an exact model value from the agent's list."
+          "source": "A model family (fable, opus, sonnet, haiku, sol, astra, or an Antigravity CLI family such as gemini-neon), kept as the newest version each time a stage launches, or an exact model value from the agent's list. For Cursor CLI, the quoted complete preset, with no --effort."
         },
         "effort": {
           "value": "value",
@@ -3225,7 +3225,7 @@
         },
         "model": {
           "value": "family",
-          "source": "The one model's family: Claude Code's alias (fable, opus, sonnet, haiku) or Codex's family (sol, astra). Kiln uses the newest version of the family each time it launches an activity. For Cursor, give the quoted complete named preset with its parameters."
+          "source": "The one model's family: Claude Code's alias (fable, opus, sonnet, haiku), Codex's family (sol, astra) or Antigravity CLI's family (such as gemini-neon or claude-opus). Kiln uses the newest version of the family each time it launches an activity. For Cursor, give the quoted complete named preset with its parameters."
         },
         "effort": {
           "value": "value",
@@ -3249,7 +3249,7 @@
         "Without --prd, changes a setting for every PRD in every repository on this computer that follows Model defaults, including runs underway: each activity that hasn't started takes it at its next resolution. It never changes an activity that has started, a phase changed for one PRD, or a PRD that has its own settings.",
         "With --prd, saves for that PRD only, as This PRD only does on the Model defaults page: the PRD gets settings of its own when it has none, starting from what Model defaults holds. When the save leaves its settings showing the same on the page as Model defaults, they are removed and the PRD follows the defaults again: the result then reads source: defaults, and the text says it follows the defaults again, or still does. A save without --prd changes Model defaults and never a PRD's own settings.",
         "Takes neither --command-id nor --only-if-status-matches.",
-        "--one-model without --agent and --model saves the one model the command would print: the one already picked, else Claude Code · Opus · high, or Codex · GPT Sol · high where Claude Code isn't installed.",
+        "--one-model without --agent and --model saves the one model the command would print: the one already picked, else Claude Code · Opus · high, or Codex · GPT Sol · high where Claude Code isn't installed, or Antigravity CLI · Gemini Neon · high where neither is (Gemini Hydrogen · high on an account without Gemini Neon).",
         "Each way of picking models keeps its settings while the other is selected."
       ],
       "result_fields": {
@@ -3335,7 +3335,7 @@
         },
         "model": {
           "value": "family",
-          "source": "The one model's family: Claude Code's alias (fable, opus, sonnet, haiku) or Codex's family (sol, astra). Kiln uses the newest version of the family each time it launches an activity. For Cursor, give the quoted complete named preset with its parameters."
+          "source": "The one model's family: Claude Code's alias (fable, opus, sonnet, haiku), Codex's family (sol, astra) or Antigravity CLI's family (such as gemini-neon or claude-opus). Kiln uses the newest version of the family each time it launches an activity. For Cursor, give the quoted complete named preset with its parameters."
         },
         "effort": {
           "value": "value",
