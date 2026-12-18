@@ -2591,6 +2591,8 @@ export class Engine {
     if (!this.installed(choice.agentId)) return;
     const payer = this.billing?.routeView(this.billingTarget(choice.agentId, choice.launchSpec ?? choice.model ?? "")).next;
     if (choice.agentId === "cursor") return this.usageForPayer(this.currentCursorAccount(), payer);
+    if (choice.agentId === "antigravity") return this.usageForPayer(this.readers.antigravity.state.account, payer);
+    if (choice.agentId !== "codex" && choice.agentId !== "claude_code") throw new Error(`No usage reading for agent ${String(choice.agentId)}.`);
     const account = choice.agentId === "codex" ? this.readers.codex.state.account
       : this.claude?.account && { ...this.claude.account, agentId: "claude_code" as const };
     return this.usageForPayer(account, payer);
@@ -2746,6 +2748,11 @@ export class Engine {
       const read = await raceTimeout(this.readers.codex.refresh([this.sessionFolder, ...this.sessionRepositories.map((entry) => expandHome(entry.worktreePath))]), RESUME_READING_MS);
       return read && !this.readers.codex.state.pending ? this.readers.codex.state.account : undefined;
     }
+    if (agentId === "antigravity") {
+      const read = await raceTimeout(this.readers.antigravity.refresh([this.sessionFolder, ...this.sessionRepositories.map((entry) => expandHome(entry.worktreePath))]), RESUME_READING_MS);
+      return read && !this.readers.antigravity.state.pending ? this.readers.antigravity.state.account : undefined;
+    }
+    if (agentId !== "claude_code") throw new Error(`No usage reading for agent ${String(agentId)}.`);
     const claude = this.claude;
     if (!claude) return undefined;
     // The model list is read again too, as every launch's checks read it (AC-WATCH-09).

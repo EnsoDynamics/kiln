@@ -74,6 +74,15 @@ describe("a phase on Antigravity CLI", () => {
     expect(h!.claudeCalls()).toEqual([]);
   }, 120_000);
 
+  it("starts on another agent when a Gemini limit reads at Antigravity CLI's threshold, and sends Antigravity no prompt (AC-LIMIT-02, AC-PROOF-02)", async () => {
+    const engine = await onAntigravity([], { usage: usageWith({ "gemini-weekly": 0.03 }) }, { sessions: [landingSession()] }, false);
+    await rowsOn(engine, GEMINI_NEON, [OPUS], "threshold");
+    expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+    await waitFor(() => engine.record.phases["1"]?.doneAt !== undefined, 60_000);
+    expect(session(engine)).toMatchObject({ agentId: "claude_code", launch: { fallback: { used: true, slot: 1, limit: { agentId: "antigravity", label: "Weekly · Gemini", percent: 97 }, threshold: 95 } } });
+    expect(agy.prompts()).toEqual([]);
+  }, 120_000);
+
   it("moves to the next fallback when Antigravity CLI, running as one, refuses the model, and sends it no prompt (AC-CHOOSE-05)", async () => {
     const engine = await onAntigravity([], { refuseConfig: "model" }, { sessions: [landingSession()] }, false);
     // Everything runs on the fallbacks; the first choice is a Cursor CLI this computer doesn't have.
