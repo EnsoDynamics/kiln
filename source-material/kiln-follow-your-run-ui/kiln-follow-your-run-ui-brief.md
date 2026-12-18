@@ -1,9 +1,9 @@
-# Brief: Kiln run page and live session
+# Brief: Kiln follow your run (UI)
 
 Source material for a PRD. Nothing here is a requirement until the PRD states it.
 
 **Owner:** Kiln's product owner · **Started:** 2026-12-15 · **Status:** On hold until Kiln Parallel Phases lands. The owner approved the mockups on 2026-12-16: "Okay, looks good to me." The merge stage was added on 2026-12-17 (The merge stage, below).
-**Prototype:** [kiln-run-page-and-live-session-prototype.html](kiln-run-page-and-live-session-prototype.html) (mock data only), exported from `design-canvas-sources/`. It opens on two phases at once; Placeholders in the Prototype lists the addresses of its other states. It shows what to build; its data and wording are placeholders. The merge stage is drawn in its own file, [kiln-run-page-merge-stage-prototype.html](kiln-run-page-merge-stage-prototype.html), exported from `design-canvas-sources/merge-stage/`.
+**Prototype:** [kiln-follow-your-run-ui-prototype.html](kiln-follow-your-run-ui-prototype.html) (mock data only), exported from `design-canvas-sources/`. It opens on two phases at once; Placeholders in the Prototype lists the addresses of its other states. It shows what to build; its data and wording are placeholders. The merge stage is drawn in its own file, [kiln-follow-your-run-ui-merge-stage-prototype.html](kiln-follow-your-run-ui-merge-stage-prototype.html), exported from `design-canvas-sources/merge-stage/`.
 **Build after:** Kiln Parallel Phases, `docs/changes/kiln-parallel-phases/`, on `feature/kiln-parallel-phases` until it lands. See Order of Work.
 
 ## Why This, Why Now (required)
