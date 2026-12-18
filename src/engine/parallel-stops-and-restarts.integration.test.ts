@@ -7,7 +7,11 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { waitFor as poll, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
 import { drivenRun, homeItem, LAND, parallelSession } from "../test-support/parallel-run.js";
-import { parallelFacts } from "../control/projection.js";
+import { cacheSnapshot, parallelFacts, PLANNED_CONTROLS, statusProjection } from "../control/projection.js";
+import { readWork } from "../control/private-state.js";
+import { stateRoot } from "../state/state-files.js";
+import { startFixtureController } from "../test-support/controller-server.js";
+import { runKilnCommand } from "../kiln-command.js";
 import { whereItStands } from "../underway-output.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
 import { startLocalServer } from "../server/local-server.js";
@@ -91,6 +95,11 @@ describe("a phase waiting for usage", () => {
     // Status reports each waiting phase as today's report for one waiting phase (AC-CLI-01).
     const waitingReport = parallelFacts(engine.record, buildSnapshot(engine), engine, "customer-returns").phases_in_progress as { phase_id: string; usage_wait: { since: string; session_id: string; resume_held_by: string | null } | null; activity: { session_id: string } }[];
     expect(waitingReport.map(one => [one.phase_id, one.usage_wait?.since, one.usage_wait?.session_id, one.activity.session_id, one.usage_wait?.resume_held_by])).toEqual(["1", "3"].map(id => [id, engine.record.phases[id]!.wait!.since, engine.latestSession(id)!.sessionId, engine.latestSession(id)!.sessionId, null]));
+    // With the controller disconnected, each waiting phase's limit is the cached one, marked so, as today's report marks it.
+    cacheSnapshot(engine, buildSnapshot(engine));
+    const cachedReport = statusProjection(readWork(stateRoot(h.env), h.stateDirectory), undefined).phases_in_progress as { usage_wait: { limit: { allowancesObservation?: { state: string } } } | null }[];
+    expect(cachedReport.filter(entry => entry.usage_wait)).toHaveLength(2);
+    for (const one of cachedReport.filter(entry => entry.usage_wait)) expect(one.usage_wait!.limit.allowancesObservation?.state).not.toBe("current");
 
     expect(await submit(engine, "request-pause")).toMatchObject({ state: "completed" });
     // Until it takes effect, the phase that can start waits for the pause after the phases in progress (AC-PAGE-04).
@@ -280,6 +289,13 @@ describe("after an interruption", () => {
       expect(held.phases.find(row => row.id === "3")?.waits).toEqual({
         reason: "after", phases: ["1"], stopped: { phase: "1", state: "interrupted" },
       });
+      // The interrupted phase is reported as today's report reports one: its row's choice and its latest session (AC-CLI-01).
+      const interrupted = (statusProjection(readWork(stateRoot(h.env), h.stateDirectory), engine).phases_in_progress as Record<string, unknown>[]).find(one => one.phase_id === "1")!;
+      const latest = engine.latestSession("1")!;
+      const choice = held.activities!.find(row => row.id === "1")!.model!.choice!;
+      expect(interrupted).toMatchObject({ state: "interrupted",
+        activity: { agent: "claude_code", model: choice.model, effort: choice.effort ?? null, session_id: latest.sessionId, started_at: latest.runs[0]!.startedAt, last_activity: { state: "current" } },
+        requested_model: { model: latest.model, effort: latest.effort ?? null } });
       expect(await engine.start()).toMatchObject({ ok: true });
     } else {
       const first = engine.latestSession("1")!;
@@ -318,6 +334,61 @@ describe("after an interruption", () => {
     await waitFor(() => ["1", "2", "3"].every(key => engine.record.phases[key]?.doneAt !== undefined));
     expect(engine.record.billing?.hold).toBeUndefined();
     expect(engine.latestSession("1")?.runs.map(run => run.cause)).toEqual(["launch", "resume"]);
+  });
+
+  it("resolves a pending billing approval, the run's only stop, from the terminal with no phase named, and reports each phase in progress as today's report for one, connected or not (AC-CLI-01)", async () => {
+    const { h, gate, script } = await parallelRun(["None", "None", "None"], { engineOptions: STOPPED_AT_A_GATE });
+    script({ 1: [parallelSession("src/1.txt", { waits: gate.path("1") })], 2: [parallelSession("src/2.txt", { land: false }), landed], 3: [wholePhase("3")] });
+    const { engine } = h;
+    await engine.start({ refinementConfirmed: true });
+    await gate.reached("1");
+    await waitFor(() => engine.record.phases["2"]?.stop !== undefined);
+    h.env.KILN_STANDIN_API_ORG = "test-api-organization";
+    h.env.ANTHROPIC_AUTH_TOKEN = "changed-credential-canary";
+    await submit(engine, "resume", "2");
+    await waitFor(() => engine.record.billing?.hold?.phaseKey === "2");
+    await engine.refreshBilling();
+    expect(buildSnapshot(engine).runStops!.map(stop => stop.kind)).toEqual(["billing"]);
+
+    // Each phase's report, as `kiln status` gives it, carries the models its own session asked for and runs, its latest activity's state and its own handoff.
+    const work = () => readWork(stateRoot(h.env), h.stateDirectory);
+    const connected = statusProjection(work(), engine).phases_in_progress as Record<string, unknown>[];
+    for (const id of ["1", "2"]) {
+      const latest = engine.latestSession(id)!;
+      expect(latest.initModel).toEqual(expect.any(String));
+      expect(connected.find(one => one.phase_id === id)).toMatchObject({ requested_model: { model: latest.model, effort: latest.effort ?? null }, effective_model: { model: latest.initModel }, activity: { session_id: latest.sessionId, last_activity: { state: "current" }, waived_checks: 0, waivers: [] } });
+      expect((connected.find(one => one.phase_id === id)!.controls as { name: string; invocation: string[] }[]).find(control => control.name === "handoff")!.invocation).toEqual(["kiln", "handoff", expect.any(String), "--phase", id]);
+    }
+    // With the controller disconnected, every control is listed unavailable with why, and the running phase's live control and its input are unavailable.
+    cacheSnapshot(engine, buildSnapshot(engine));
+    const disconnected = statusProjection(work(), undefined).phases_in_progress as { phase_id: string; controls: { name: string; available: boolean; reason: string; invocation: string[] | null }[]; live_control: Record<string, unknown> | null; activity: { last_activity: { state: string } } }[];
+    expect(disconnected.map(one => one.phase_id)).toEqual(["1", "2"]);
+    for (const one of disconnected) {
+      const listed = one.controls.filter(control => control.name !== "handoff");
+      expect(listed.map(control => control.name)).toEqual(PLANNED_CONTROLS.filter(name => name !== "handoff"));
+      expect(listed.every(control => !control.available && control.reason === "Controller is disconnected; no executable controls." && control.invocation === null)).toBe(true);
+      expect(one.activity.last_activity.state).toBe("stale");
+    }
+    expect(disconnected.find(one => one.phase_id === "1")!.live_control).toMatchObject({ state: "stale", available: false, reason: "Controller disconnected; reconnect before acting.", input: { available: false, reason: "Controller disconnected; reconnect before sending." } });
+
+    const hosted = await startFixtureController({ engine, folderName: "customer-returns", featureName: "Customer returns", token: engine.record.token });
+    release = hosted.release;
+    try {
+      let out = "";
+      const kiln = (...argv: string[]) => { out = ""; return runKilnCommand([...argv, "--json"], { cwd: h.repository, env: h.env, stdout: { write: (text: string) => out += text }, stderr: { write: (text: string) => out += text } }); };
+      const settled = (id: string) => waitFor(() => engine.commands.all().some(one => one.command_id === id && !["accepted", "in_progress"].includes(one.state)));
+      // Before the approval, `kiln waive-and-advance` without --confirm rechecks the approval, which still holds.
+      expect(await kiln("waive-and-advance", engine.record.prdDirectory!, "--only-if-status-matches", engine.controlView().token, "--command-id", "terminal-recheck"), out).toBe(0);
+      await settled("terminal-recheck");
+      expect(engine.commands.all().find(one => one.command_id === "terminal-recheck")!.instruction.action).toBe("check-again");
+      expect(engine.record.billing?.hold?.phaseKey).toBe("2");
+      // Approved, `kiln check-again` given no phase resolves it, and the phases go on.
+      await approveBilling(engine);
+      expect(await kiln("check-again", engine.record.prdDirectory!, "--only-if-status-matches", engine.controlView().token, "--command-id", "terminal-check-again"), out).toBe(0);
+      await waitFor(() => engine.record.billing?.hold === undefined);
+      gate.open("1");
+      await waitFor(() => ["1", "2", "3"].every(key => engine.record.phases[key]?.doneAt !== undefined));
+    } finally { await hosted.server.close(); }
   });
 
   it("one Resume Kiln carries on every phase it lists, leaves the stopped one to its own controls, and starts nothing new until each is under way", async () => {

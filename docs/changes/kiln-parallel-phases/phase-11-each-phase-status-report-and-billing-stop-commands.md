@@ -1,5 +1,7 @@
 # Phase 11: Report each phase in kiln status as today's report for one phase, and let a command resolve a pending billing approval without naming a phase
 
+**Closed:** 2026-12-18
+
 **Added by delivery audit:** 2026-12-18, after every planned phase closed. It builds what earlier phases left out of the criteria below.
 **Parent PRD:** docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md
 **Technical design:** docs/changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md — relevant sections: "Interfaces" (Command line; Snapshot), "The Schedule" (What holds the run, A pending billing approval; The order of stops), "Phases in Progress"

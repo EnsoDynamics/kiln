@@ -54,7 +54,7 @@ import { ownResult } from "./spool.js";
 import type { AgentAccount } from "../agents/metadata.js";
 import { privateJson, privateBytes, deadlineCheck, safeSelector, type SavedWork } from "./private-state.js";
 import { chooseSession, readHistory, readInspectionSession, newestSession, workingDirectoryAvailable, type Conversation, type History } from "./history.js";
-import { commandText, ControlFailure, errorFact, result, type Result } from "./result.js";
+import { commandText, ControlFailure, errorFact, result, type ControlError, type Result } from "./result.js";
 import { latestActivity, type ActivityObservation } from "./activity.js";
 import { markCompletePreview, NEW_COMMAND_ID, progressRows, projectCheck, projectPersonItem, type AuditWaiverReader, type ProgressRow } from "./waiver-facts.js";
 import { checkCounts, effectiveRecordedClosed, type AuditWaiverResult } from "../engine/waivers.js";
@@ -358,7 +358,7 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
   let control: ReturnType<Engine["controlView"]> | undefined;
   try { control = engine ? inspectionReader(engine, deadline).controlView() : undefined; }
   catch { statusErrors.push(errorFact("state_unavailable", "Current controls could not be read; no executable controls are returned.")); }
-  const controls: { name: string; available: boolean; reason: string | null; required_inputs: string[]; invocation: string[] | null }[] = control && engine ? [...control.controls.filter(c => c.name !== "message-review"), ...engine.newPhaseControls()].map(c => ({ ...c, required_inputs: requiredInputs(c.name), invocation: ["kiln", c.name, work.canonical] })) : PLANNED_CONTROLS.filter(name => name !== "handoff").map(name => ({ name, available: false, reason: reachable ? "Current controls could not be read." : "Controller is disconnected; no executable controls.", required_inputs: requiredInputs(name), invocation: null }));
+  const controls: { name: string; available: boolean; reason: string | null; required_inputs: string[]; invocation: string[] | null }[] = control && engine ? [...control.controls.filter(c => c.name !== "message-review"), ...engine.newPhaseControls()].map(c => ({ ...c, required_inputs: requiredInputs(c.name), invocation: ["kiln", c.name, work.canonical] })) : unavailableControls(reachable);
   const active = engine?.current?.processRunning ? engine.current.session?.sessionId : undefined;
   const history = readHistory(work, active, deadline);
   try {
@@ -431,9 +431,9 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
     optional_steps: Object.fromEntries(Object.entries(stepsOn(record.settings)).map(([step, on]) => [step, on ? "on" : "off"])),
     // The reported activity's agent and model: its session's recorded choice, else its row's choice (Kiln Phase Model Tiers, "Command line").
     agent: view?.current?.agentId ?? stop?.agentId ?? modelSession?.agentId ?? reportedChoice?.agentId ?? null, model: view?.current?.requested ?? view?.current?.model ?? stop?.requested ?? (reportedChoice ? { model: reportedChoice.model, ...(reportedChoice.effort ? { effort: reportedChoice.effort } : {}) } : null),
-    requested_model: modelSession ? { model: modelSession.cursor?.launchSpec ?? modelSession.model, effort: modelSession.effort ?? null } : reportedChoice ? { model: reportedChoice.model, effort: reportedChoice.effort ?? null } : null, effective_model: modelSession?.runs.at(-1)?.cursor?.confirmedModel ? { model: modelSession.runs.at(-1)!.cursor!.confirmedModel } : modelSession?.runs.at(-1)?.codex?.effective ?? (modelSession?.initModel ? { model: modelSession.initModel } : null),
-    started_at: record.startedAt ?? null, last_activity: { ...last.activity, state: last.errors.length ? "unavailable" : reachable ? "current" : "stale", ...(last.errors.length ? { reason: "Latest activity could not be read completely; dated known facts are retained." } : {}) },
-    live_control: view?.liveControl ? { ...view.liveControl, messages: view.liveControl.messages?.map(m => ({ ...m, receipt: messageReceiptLabel(m.delivery, view.liveControl!.agent) })), state: reachable ? "current" : "stale", ...(reachable ? {} : { available: false, reason: "Controller disconnected; reconnect before acting.", input: { ...view.liveControl.input, available: false, reason: "Controller disconnected; reconnect before sending." } }) } : null,
+    ...sessionModels(modelSession, reportedChoice),
+    started_at: record.startedAt ?? null, last_activity: lastActivityFacts(last, reachable),
+    live_control: liveControlFacts(view?.liveControl, reachable),
     compatibility: statusCompatibility(record),
     pause_status: pauseStatus,
     // The snapshot's loop limits, counts and position (AC-STOP-05); read from the record when no snapshot was saved.
@@ -454,7 +454,7 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
     billing_cards: view?.billingCards ?? null,
     completion: { completed_at: record.completedAt ?? null, pull_requests: record.pullRequests ?? [], merged_branches: record.mergedBranches ?? [] },
     // Phases side by side (Kiln Parallel Phases AC-CLI-01): the choice, the header's state, each phase in progress with its own controls and token, what each unstarted phase waits for, and the whole run's stops.
-    ...parallelFacts(record, view, engine, work.canonical, { work: { ...work, record }, history, deadline }),
+    ...parallelFacts(record, view, engine, work.canonical, { work: { ...work, record }, history, deadline, errors: statusErrors, waived, active }),
     status_token: control?.token ?? null, controls, unsent_replies: engine && control ? engine.commands.unsent(control.target).map(r => ({ command_id: r.command_id, text: r.reply_text, delivery: r.effects.reply })) : [],
     ...(full ? { plan: record.plan ?? [], activity_history: ((view?.activities ?? record.activities ?? []) as unknown as Record<string, unknown>[]).map(activityFacts), settings: settingsFacts(record), account: accountFacts(work, view, reachable && !!view, history), session_history: { complete: history!.complete, errors: history!.errors, phases: history!.phases } } : {}),
   }, [...statusErrors, ...last.errors]);
@@ -471,13 +471,13 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
  *
  *   parallelFacts(record, view, engine, path).phases_run  // { choice: "in_parallel", at_most: 2 }
  */
-export function parallelFacts(record: SavedWork["record"], view: Snapshot | undefined, engine: Engine | undefined, canonical: string, saved?: { work: SavedWork; history: History; deadline: number }): Record<string, unknown> {
+export function parallelFacts(record: SavedWork["record"], view: Snapshot | undefined, engine: Engine | undefined, canonical: string, saved?: { work: SavedWork; history: History; deadline: number; errors: ControlError[]; waived: (key: string) => Record<string, unknown>; active: string | undefined }): Record<string, unknown> {
   const choice = phasesRunOf(record.settings.phasesRun);
   const phases_run = choice.choice === "in_parallel" ? { choice: "in_parallel", at_most: choice.atMost } : { choice: "one_at_a_time", at_most: null };
   const line = view ? headerLine(view) : undefined;
   const header = line ? { state: view!.header?.state?.kind ?? null, phases: view!.header?.state?.phases ?? [], label: line.label, subject: line.subject ?? null, stopped_at: line.stoppedAt ?? null, additions: line.additions } : null;
   const phases_in_progress = (view?.inProgress ?? []).map(entry => {
-    let controls: { name: string; available: boolean; reason: string | null; required_inputs: string[]; invocation: string[] }[] = [];
+    let controls: { name: string; available: boolean; reason: string | null; required_inputs: string[]; invocation: string[] | null }[] = unavailableControls(false);
     let token = entry.controlToken;
     let own: ReturnType<Engine["controlView"]> | undefined;
     if (engine) {
@@ -487,19 +487,33 @@ export function parallelFacts(record: SavedWork["record"], view: Snapshot | unde
     }
     const stop = entry.needsYou;
     const session = entry.current ?? stop ?? entry.waiting;
+    // Its latest session, read as today's report reads the one phase's: an interrupted phase has no live session in its view, so its facts come from here and its row's choice (AC-CLI-01).
+    const sessionId = session?.sessionId ?? record.phases[entry.key]?.sessionIds.at(-1);
+    let latest: SessionRecord | undefined;
+    if (sessionId) {
+      try { latest = saved ? readInspectionSession(saved.work, entry.key, sessionId, saved.deadline) : engine?.latestSession(entry.key); }
+      catch { saved?.errors.push(errorFact("state_unavailable", `Phase ${entry.phaseId}'s session model observation is unavailable.`)); }
+    }
+    const row = view!.activities?.find(one => one.id === entry.phaseId);
+    const choice = row?.model?.choice;
     const requested = entry.current?.requested ?? stop?.requested ?? entry.waiting?.requested;
-    const model = requested?.model ?? entry.current?.model ?? stop?.model ?? entry.waiting?.model ?? null;
-    const effort = requested?.effort ?? entry.current?.effort ?? stop?.effort ?? entry.waiting?.effort ?? null;
+    const model = requested?.model ?? entry.current?.model ?? stop?.model ?? entry.waiting?.model ?? choice?.model ?? null;
+    const effort = requested?.effort ?? entry.current?.effort ?? stop?.effort ?? entry.waiting?.effort ?? choice?.effort ?? null;
     const title = view!.phases.find(row => row.id === entry.phaseId)?.title ?? null;
     // Each phase's report is today's for one phase (AC-CLI-01): its activity, live control, pause status, unsent replies, stop with its checks, recovery, Mark complete and locate facts.
-    const last = saved ? latestActivity(saved.work, saved.history, { current: entry.current } as Snapshot, undefined, saved.deadline, entry.key).activity : lastSeen(entry);
+    const last = saved ? latestActivity(saved.work, saved.history, { current: entry.current } as Snapshot, undefined, saved.deadline, entry.key) : { activity: lastSeen(entry), errors: [] };
+    saved?.errors.push(...last.errors.filter(error => !saved.errors.some(known => known.message === error.message)));
+    if (saved) controls = [...controls, handoffControl(saved.work, saved.history, engine, saved.active, { id: entry.phaseId, sessionId })];
+    // A disconnected report's limits are the cached ones, marked as such, as today's are.
+    const waiting = entry.waiting && !engine ? { ...entry.waiting, limit: retainedLimit(entry.waiting.limit) } : entry.waiting;
+    const stopLimit = stop?.limit && !engine ? retainedLimit(stop.limit) : stop?.limit;
     const pauseNow = entry.liveControl?.pauseNow;
     const takeover = entry.liveControl?.takeover;
     const pause_status = takeover ? takeover.kind === "delivery_recovery" ? "Delivery uncertain. Review the conversation before explicit hand-back." : pauseNow ? pauseNow.phase === "paused" ? "Paused." : pausingStatusText(pauseNow) : "The new session is starting." : null;
     const unsent_replies = engine && own ? engine.commands.unsent(own.target).map(r => ({ command_id: r.command_id, text: r.reply_text, delivery: r.effects.reply })) : (entry.unsentReplies ?? []).map(r => ({ command_id: null, text: r.text, delivery: null }));
     const markComplete = engine && own ? engine.forPhase(entry.key, () => markCompletePreview(engine.markCompleteOffer(), canonical, own.token, engine.commands.unsent(own.target).length > 0, entry.phaseId)) : { offered: false, reason: "Controller is disconnected; no executable controls." };
     const run = stop?.checkRun;
-    const stopFacts = stop ? { ...stop, ...publicIdentity(stop), ...(stop.limit ? { limit: publicLimit(stop.limit, !engine) } : {}), reason: stop.kind, stopped_at: stop.stoppedAt, final_message: stop.finalMessage ?? null, message_complete: true,
+    const stopFacts = stop ? { ...stop, ...publicIdentity(stop), ...(stopLimit ? { limit: publicLimit(stopLimit, !engine) } : {}), reason: stop.kind, stopped_at: stop.stoppedAt, final_message: stop.finalMessage ?? null, message_complete: true,
       session_id: stop.sessionId ?? null, human_requests: stop.humanRequests ?? [], checked_at: stop.checkedAt ?? null, ...(stop.ownStep ? { own_step: stop.ownStep } : {}),
       resume_command: stop.resumeCommand ?? null, fresh_session_instructions: stop.freshSessionPrompt, fresh_session_command: stop.freshSessionCommand, recovery: stop.phaseRecovery ?? null,
       checks: stop.checks.map(projectCheck), failed_checks: stop.checks.filter(c => !c.passed).map(projectCheck),
@@ -507,13 +521,15 @@ export function parallelFacts(record: SavedWork["record"], view: Snapshot | unde
       mark_complete: markComplete, locate: locateFacts(record, canonical, own, { key: entry.key, id: entry.phaseId }) } : null;
     return {
       phase_id: entry.phaseId, key: entry.key, state: entry.state, header_state: entry.headerState, title,
-      activity: { phase_id: entry.phaseId, kind: "implementation", title, agent: session?.agentId ?? null, model, effort, session_id: session?.sessionId ?? null,
-        started_at: entry.current?.startedAt ?? stop?.sessionStartedAt ?? entry.waiting?.sessionStartedAt ?? null, last_activity: last },
+      activity: { phase_id: entry.phaseId, kind: "implementation", title, agent: session?.agentId ?? latest?.agentId ?? choice?.agentId ?? null, model, effort, session_id: sessionId ?? null,
+        started_at: entry.current?.startedAt ?? stop?.sessionStartedAt ?? entry.waiting?.sessionStartedAt ?? latest?.runs[0]?.startedAt ?? null, last_activity: lastActivityFacts(last, !!engine),
+        tier: row?.tier ?? null, ...(saved?.waived(entry.key) ?? {}) },
+      ...sessionModels(latest, choice),
       steps: stepFacts(entry.current?.steps ?? stop?.steps ?? entry.waiting?.steps ?? entry.steps) ?? null,
-      live_control: entry.liveControl ? { ...entry.liveControl, messages: entry.liveControl.messages?.map(m => ({ ...m, receipt: messageReceiptLabel(m.delivery, entry.liveControl!.agent) })), state: engine ? "current" : "stale" } : null,
+      live_control: liveControlFacts(entry.liveControl, !!engine),
       pause_status, unsent_replies,
       stop: stopFacts,
-      usage_wait: entry.waiting ? { ...entry.waiting, ...publicIdentity(entry.waiting), limit: publicLimit(entry.waiting.limit, !engine), session_id: entry.waiting.sessionId, resume_held_by: entry.resumeHeldBy?.reason ?? null } : null,
+      usage_wait: waiting ? { ...waiting, ...publicIdentity(waiting), limit: publicLimit(waiting.limit, !engine), session_id: waiting.sessionId, resume_held_by: entry.resumeHeldBy?.reason ?? null } : null,
       bringing_in: entry.bringingIn ?? [],
       workspace: entry.workspace,
       status_token: token, controls,
@@ -522,6 +538,26 @@ export function parallelFacts(record: SavedWork["record"], view: Snapshot | unde
   const phases_waiting = (view?.phases ?? []).filter(row => row.waits).map(row => ({ phase_id: row.id, title: row.title, next: row.state === "next", waits: row.waits, line: planWaitLine(row.waits!), runs_alone: row.runsAlone ? runsAloneWhy(row.runsAlone) : null }));
   const run_stops = (view?.runStops ?? []).map(stop => ({ reason: stop.kind, title: stop.title, stopped_at: stop.stoppedAt, checks: (stop.checks ?? []).map(projectCheck), failed_checks: (stop.checks ?? []).filter(c => !c.passed).map(projectCheck), checked_at: stop.checkedAt ?? null }));
   return { phases_run, header, phases_in_progress, phases_waiting, run_stops };
+}
+/** The controls a report lists when none can be read: each planned one, unavailable, with why. */
+function unavailableControls(reachable: boolean): { name: string; available: boolean; reason: string | null; required_inputs: string[]; invocation: string[] | null }[] {
+  return PLANNED_CONTROLS.filter(name => name !== "handoff").map(name => ({ name, available: false, reason: reachable ? "Current controls could not be read." : "Controller is disconnected; no executable controls.", required_inputs: requiredInputs(name), invocation: null }));
+}
+/** The model a session asked for and the one it reported running, else what its row's choice asks for (Kiln Phase Model Tiers, "Command line"). */
+function sessionModels(session: SessionRecord | undefined, choice: { model: string; effort?: Effort | null } | undefined): { requested_model: unknown; effective_model: unknown } {
+  const run = session?.runs.at(-1);
+  return {
+    requested_model: session ? { model: session.cursor?.launchSpec ?? session.model, effort: session.effort ?? null } : choice ? { model: choice.model, effort: choice.effort ?? null } : null,
+    effective_model: run?.cursor?.confirmedModel ? { model: run.cursor.confirmedModel } : run?.codex?.effective ?? (session?.initModel ? { model: session.initModel } : null),
+  };
+}
+/** The latest activity with whether it is current, stale (controller disconnected) or unavailable (not read completely). */
+function lastActivityFacts(last: { activity: ActivityObservation; errors: unknown[] }, reachable: boolean): Record<string, unknown> {
+  return { ...last.activity, state: last.errors.length ? "unavailable" : reachable ? "current" : "stale", ...(last.errors.length ? { reason: "Latest activity could not be read completely; dated known facts are retained." } : {}) };
+}
+/** Live control with its receipts; with the controller disconnected, it and its input are unavailable, saying why. */
+function liveControlFacts(live: Snapshot["liveControl"], reachable: boolean): Record<string, unknown> | null {
+  return live ? { ...live, messages: live.messages?.map(m => ({ ...m, receipt: messageReceiptLabel(m.delivery, live.agent) })), state: reachable ? "current" : "stale", ...(reachable ? {} : { available: false, reason: "Controller disconnected; reconnect before acting.", input: { ...live.input, available: false, reason: "Controller disconnected; reconnect before sending." } }) } : null;
 }
 /** A phase in progress's latest observed activity from its view alone, when no saved history is read: what its session last showed, or when it stopped or began to wait. */
 function lastSeen(entry: NonNullable<Snapshot["inProgress"]>[number]): ActivityObservation {
@@ -583,10 +619,12 @@ function auditWaiverReader(root: string, stateDirectory: string, deadline: numbe
  * isn't running under Kiln or held by a takeover and its working directory is there. The provider
  * history read stays with `kiln handoff`, which reports it when it runs.
  */
-function handoffControl(work: SavedWork, history: History, engine: Engine | undefined, activeId: string | undefined) {
-  const control = (available: boolean, reason: string | null) => ({ name: "handoff", available, reason, required_inputs: requiredInputs("handoff"), invocation: ["kiln", "handoff", work.canonical] });
+function handoffControl(work: SavedWork, history: History, engine: Engine | undefined, activeId: string | undefined, phase?: { id: string; sessionId: string | undefined }) {
+  // `phase`: one of several phases in progress, its own latest conversation, which `kiln handoff --phase` names (Kiln Parallel Phases AC-CLI-01).
+  const control = (available: boolean, reason: string | null) => ({ name: "handoff", available, reason, required_inputs: requiredInputs("handoff"), invocation: ["kiln", "handoff", work.canonical, ...(phase ? ["--phase", phase.id] : [])] });
+  if (phase && !phase.sessionId) return control(false, "No saved session.");
   let selected: Conversation | null;
-  try { selected = chooseSession(work, history, undefined, activeId); } catch { return control(false, "Saved sessions could not be read."); }
+  try { selected = chooseSession(work, history, phase?.sessionId, activeId); } catch { return control(false, "Saved sessions could not be read."); }
   if (!selected) return control(false, "No saved session.");
   if (activeId === selected.id || engine?.ownsInspectionSession(selected.id)) return control(false, "This conversation is currently running under Kiln; a concurrent manual resume is unavailable.");
   if (!workingDirectoryAvailable(selected.record.workingDirectory ?? work.record.settings.worktreePath)) return control(false, "The recorded working directory is unavailable.");

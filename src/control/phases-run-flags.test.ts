@@ -3,7 +3,8 @@
 // their refusals before anything is sent, and the settings line.
 
 import { describe, expect, it } from "vitest";
-import { parallelStatusText, phasesRunLine, phasesRunSettingInputs } from "./client.js";
+import { parallelStatusText, phasesRunLine, phasesRunSettingInputs, statusStopLines } from "./client.js";
+import { progressText, type ProgressRow } from "./waiver-facts.js";
 import { parseCommand } from "./help.js";
 import type { SavedWork } from "./private-state.js";
 
@@ -63,5 +64,19 @@ describe("text-mode kiln status while phases run side by side (AC-CLI-01)", () =
       "  Phase 3 waits: After phase 1, which needs you",
     ].join("\n"));
     expect(parallelStatusText({ header: null })).toBeUndefined();
+  });
+
+  it("prints each stopped phase's own repository question under its own row", () => {
+    const question = (repository: string) => ({ kind: "where", address_path: repository, label: repository, phase_file: null, searched_from: "/work", searched_to: null, checkouts: [], available: true, reason: null });
+    const row = (key: string): ProgressRow => ({ key, kind: "implementation", label: `Phase ${key}`, title: `Part ${key}`, state: "needs_you", status_label: null, waived_checks: 0, waiver_id: null, counts: null, checks: null, waivers: [], warnings: [] }) as unknown as ProgressRow;
+    const text = progressText("Returns", [row("1"), row("2")], undefined, statusStopLines({
+      stop: { locate: [question("acme/one")] },
+      phases_in_progress: [{ key: "1", stop: { locate: [question("acme/one")] } }, { key: "2", stop: { locate: [question("acme/two")] } }],
+    }));
+    const [, one, two] = text.split(/^Phase \d.*$/m);
+    expect(one).toContain("acme/one");
+    expect(one).not.toContain("acme/two");
+    expect(two).toContain("acme/two");
+    expect(two).not.toContain("acme/one");
   });
 });

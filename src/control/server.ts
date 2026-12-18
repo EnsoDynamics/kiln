@@ -181,7 +181,7 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
         const known = current().commands.has(String(command.command_id));
         const required = known ? undefined : current().phaseRequired({ action: command.action as import("./commands.js").JournalAction, ...scope });
         if (required && command.action === "waive-and-advance") throw new ControlFailure("phase_required", required, 3);
-        if (command.action === "waive-and-advance" && current().forPhase(instructionPhase(scope), () => waiveAndAdvance(current(), command)) === "offer_only") {
+        if (command.action === "waive-and-advance" && current().forPhase(instructionPhase(scope), () => waiveAndAdvance(current(), command, instructionPhase(scope))) === "offer_only") {
           // At a preflight stop Mark complete is offered at once, so without --confirm it returns the offer and runs nothing (The Preflight Stop).
           const engine = current(); const canonical = resolve(engine.record.repository.mainCheckoutPath, startPath(engine.record));
           // A named phase's offer, with its own token and the phase the repeated command names (Kiln Parallel Phases AC-CLI-01).
@@ -278,7 +278,7 @@ async function continueWithPhases(engine: Engine, command: Record<string, unknow
  * the offered check run filled in from the guarded status (or the original receipt, so an identical
  * retry replays it) and `via: command_line`; the caller never supplies either.
  */
-function waiveAndAdvance(engine: Engine, command: Record<string, unknown>): "offer_only" | undefined {
+function waiveAndAdvance(engine: Engine, command: Record<string, unknown>, phase: string | undefined): "offer_only" | undefined {
   const inputs = command.inputs;
   if (!inputs || typeof inputs !== "object" || Array.isArray(inputs)) throw new ControlFailure("invalid_input", "Invalid command identity, action or inputs.", 2);
   const fields = inputs as Record<string, unknown>;
@@ -290,7 +290,9 @@ function waiveAndAdvance(engine: Engine, command: Record<string, unknown>): "off
     if (fields.by !== undefined) throw new ControlFailure("invalid_input", "--by records who marked an activity complete; it needs --confirm.", 2);
     if (old && old.instruction.action !== "check-again" && old.instruction.action !== "verify-and-advance") throw new ControlFailure("command_id_conflict", "Command ID already belongs to a different action. Use a new ID for a new instruction.", 2);
     if (!old && engine.preflightStopKey() !== undefined) return "offer_only";
-    command.action = old?.instruction.action ?? (engine.phaseRecoveryTarget() ? "verify-and-advance" : "check-again");
+    // Given no phase while phases hold places, the recheck is of the whole run's stops, a pending billing approval included, as Check again on the run card is (Kiln Parallel Phases AC-CLI-01).
+    const wholeRun = phase === undefined && engine.wholeRunStops.length > 0 && engine.phaseRequired({ action: "verify-and-advance", inputs: {} }) !== undefined;
+    command.action = old?.instruction.action ?? (!wholeRun && engine.phaseRecoveryTarget() ? "verify-and-advance" : "check-again");
     if (command.action === "check-again" && Object.keys(fields).length) throw new ControlFailure("invalid_input", "This stop's recheck is check-again, which takes no --without-sending-reply or --message-reviewed; those apply at a hand-back stop.", 2);
     return undefined;
   }

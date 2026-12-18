@@ -136,6 +136,17 @@ export function phasesRunLine(record: SavedWork["record"]): string {
   return max === undefined ? "One at a time" : `In parallel, up to ${max} at once`;
 }
 /**
+ * The repository questions text-mode `kiln status` prints under a stopped row: the stop's, or, with
+ * phases side by side, each stopped phase's own under its own row (Kiln Parallel Phases AC-CLI-01).
+ *
+ *   progressText(heading, rows, undefined, statusStopLines(answer))
+ */
+export function statusStopLines(answer: Record<string, unknown>, colors?: Parameters<typeof locateText>[1]): readonly string[] | ((row: ProgressRow) => readonly string[]) {
+  const inProgress = (answer.phases_in_progress ?? []) as { key: string; stop: Record<string, unknown> | null }[];
+  if (!inProgress.length) return locateText(answer.stop as Record<string, unknown> | null | undefined, colors);
+  return (row: ProgressRow) => locateText(inProgress.find(one => one.key === row.key)?.stop, colors);
+}
+/**
  * What text-mode `kiln status` says first while phases run side by side (Kiln Parallel Phases
  * AC-CLI-01): the run's state as the page's header says it, each phase in progress with the
  * `--phase` that names it, and what each phase that hasn't started waits for.
@@ -207,7 +218,7 @@ export async function runInspectionCommand(args: string[], context: CommandConte
     const offer = current ? continuationText(answer.continuation as Parameters<typeof continuationText>[0]) : undefined;
     const merge = current ? afterDeliveryText(answer.after_delivery as Parameters<typeof afterDeliveryText>[0], (answer.repositories as unknown[] | undefined ?? []).length > 1) : undefined;
     const steps = current ? optionalStepsText(answer as Parameters<typeof optionalStepsText>[0]) : undefined;
-    const lead = [parallelStatusText(answer), requirementsStatus(answer), rows?.length ? progressText(progressHeading(answer), rows, statusPause(answer.live_control), locateText(answer.stop as Record<string, unknown> | null | undefined, terminalColors(context.stdout, context.env)), statusLabels(answer)).trimEnd() : undefined, steps, loops, items, delivered, merge, offer].filter(Boolean).join("\n");
+    const lead = [parallelStatusText(answer), requirementsStatus(answer), rows?.length ? progressText(progressHeading(answer), rows, statusPause(answer.live_control), statusStopLines(answer, terminalColors(context.stdout, context.env)), statusLabels(answer)).trimEnd() : undefined, steps, loops, items, delivered, merge, offer].filter(Boolean).join("\n");
     return lead ? `${lead}\n` : undefined;
   };
   const receiptLead = (answer: Result, record: SavedWork["record"] | undefined, waive = false) => receiptLines(answer, record, waive)?.join("\n");
