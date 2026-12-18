@@ -61,6 +61,14 @@ section to the new version.
 - A line's branch, **On origin only**, **Not committed** and **Not merged** marks and last change
   now describe the copy of the documents Home read. Source material's last change updates each time
   you save a file you haven't committed.
+- In a folder of many repositories, the home screen's page appears as soon as Kiln prints its
+  address, instead of staying blank while Kiln starts reading every repository.
+- A line whose run is busy no longer flips between its state and "Kiln can't read its state" each
+  time that run is slow to answer. Home keeps showing the run's last answer, and shows "Kiln can't
+  read its state" once it has had no readable answer from that run for 30 seconds.
+- Home no longer shows a line such as "Read on Claude Code · Fable 5.2 · high." under the search
+  field. It names what read the requirements plan only when that read used a fallback or a stand-in,
+  or failed.
 
 ## [1.6.1] - 2026-12-17
 

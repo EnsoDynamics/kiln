@@ -8,7 +8,7 @@ import { createSandbox } from "../test-support/git-repositories.js";
 import type { RunProbe } from "../control/client.js";
 import type { RunLine } from "../control/run-line.js";
 import type { PrdRecord } from "../state/records.js";
-import { composeHomeList, ctrlCQuestion, homeExit, homeScope, interruptingLine, shownPath, terminalTitle, type HomeScope } from "./home.js";
+import { composeHomeList, ctrlCQuestion, homeExit, homeScope, interruptingLine, shownPath, SLOW_RUN_HOLD_MS, steadyProbe, terminalTitle, type HomeScope } from "./home.js";
 import { homeScreensLead, type HomeScreenRow } from "./home-screens.js";
 import { placeWork, type PlaceFacts } from "./place.js";
 import { linePath, runActivity, type HomeItem, type RepositoryScan } from "./scan.js";
@@ -151,4 +151,22 @@ it("gives a line the path a started run began from, else the folder it reads, fo
   expect(linePath(prd, "docs/prds/store-credit")).toBe("docs/prds/store-credit");
   expect(linePath(notStarted, "docs/prds/returns")).toBe("docs/prds/returns");
   expect(linePath(undefined, "source-material/spare")).toBe("source-material/spare");
+});
+
+it("keeps a live run's last answer while its Kiln is briefly too slow to answer, then says it can't read it", () => {
+  const address = "http://127.0.0.1:4740/gift-wrap";
+  const waiting: RunProbe = { state: "waiting_for_you", address, feature: "final_review" };
+  const slow: RunProbe = { state: "unreadable", address };
+  const last = { at: 1_000, probe: waiting };
+  // One missed deadline doesn't move the line out of Needs you and back again.
+  expect(steadyProbe(last, slow, 1_000 + 5_000)).toBe(waiting);
+  // Silent for longer, it is unreadable.
+  expect(steadyProbe(last, slow, 1_000 + SLOW_RUN_HOLD_MS)).toBe(slow);
+  // A Kiln at another address, one whose lock can't be read, and one that stopped are taken as they answer.
+  const elsewhere: RunProbe = { state: "unreadable", address: "http://127.0.0.1:4741/gift-wrap" };
+  expect(steadyProbe(last, elsewhere, 2_000)).toBe(elsewhere);
+  expect(steadyProbe(last, { state: "unreadable" }, 2_000)).toEqual({ state: "unreadable" });
+  expect(steadyProbe(last, { state: "not_running" }, 2_000)).toEqual({ state: "not_running" });
+  // With no earlier answer there is nothing to keep.
+  expect(steadyProbe(undefined, slow, 2_000)).toBe(slow);
 });

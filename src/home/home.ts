@@ -447,6 +447,24 @@ function timedProbe(work: SavedWork): TimedProbe {
   return { began: performance.now(), result: probeRun(work) };
 }
 
+/** How long a live run's last answer stands while its Kiln is too slow to answer again. */
+export const SLOW_RUN_HOLD_MS = 30_000;
+
+/**
+ * A run's answer as its line is placed. A Kiln at the same address that gives no readable answer
+ * this time, usually one too busy to answer within the probe's deadline, is slow, not unreadable:
+ * its last readable answer stands for `SLOW_RUN_HOLD_MS`, so a busy run's line doesn't flip between
+ * its state and "Kiln can't read its state" on every probe. Past that, or from a Kiln at another
+ * address, the answer is taken as it is. Only lines are placed this way: Ctrl+C and the exit list go by each answer.
+ *
+ *   steadyProbe({ at: 0, probe: { state: "waiting_for_you", address: a } }, { state: "unreadable", address: a }, 5_000)
+ *   // { state: "waiting_for_you", address: a }
+ */
+export function steadyProbe(last: { at: number; probe: RunProbe } | undefined, answered: RunProbe, now: number): RunProbe {
+  const slow = answered.state === "unreadable" && !!answered.address && last?.probe.address === answered.address && now - last.at < SLOW_RUN_HOLD_MS;
+  return slow ? last!.probe : answered;
+}
+
 /** Each run's scan and fingerprint share both the answer and the time the probe began. */
 function probeOnce(ask: ProbeRun = timedProbe): ProbeRun {
   const asked = new Map<string, TimedProbe>();
@@ -648,9 +666,15 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     list = { ...list, ...groups, exit };
     publish();
   };
+  // Each run's last readable answer, by its state directory, for the probes it is too slow to answer (steadyProbe).
+  const readable = new Map<string, { began: number; at: number; probe: RunProbe }>();
+  /** A run's answer as it is: what Ctrl+C, the exit list and the title go by, where a run that may be working must never pass as quiet. */
   const askRun: ProbeRun = work => {
     const { began, result } = timedProbe(work);
     return { began, result: result.then(answered => {
+      const kept = readable.get(work.directory);
+      if (answered.state === "not_running") readable.delete(work.directory);
+      else if (answered.state !== "unreadable" && (!kept || began >= kept.began)) readable.set(work.directory, { began, at: performance.now(), probe: answered });
       const child = liveChildren().find(one => one.stateDirectory === work.directory);
       if (!child) return answered;
       // The controller lock can be missing while a process we started is still alive.
@@ -663,6 +687,11 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
       }
       return probe;
     }) };
+  };
+  /** A run's answer as its line is placed: a briefly slow run keeps its last answer, so its line doesn't flicker (steadyProbe). */
+  const placeRun: ProbeRun = work => {
+    const { began, result } = askRun(work);
+    return { began, result: result.then(answered => steadyProbe(readable.get(work.directory), answered, performance.now())) };
   };
   const childEnded = (child: Child) => {
     children.delete(child);
@@ -735,7 +764,7 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     // A probe that lands after the scan, from a run the scan placed without waiting for it, still tells that run about the home.
     let scanned: RepositoryScan;
     try {
-      scanned = await scanForHome(repository, context.env, git, { onProbe: (work, probe) => { seen.set(work.directory, { work, probe }); if (landed) tellRunsSoon(); }, starting, methods, evidence: "defer", probe: given.probe ?? askRun });
+      scanned = await scanForHome(repository, context.env, git, { onProbe: (work, probe) => { seen.set(work.directory, { work, probe }); if (landed) tellRunsSoon(); }, starting, methods, evidence: "defer", probe: given.probe ?? placeRun });
     } catch (error) {
       const previous = scans[index];
       if (previous?.items.some(one => one.nextStep?.state === "checking") && methods.get(repository.path)?.status !== "reading") {
@@ -799,7 +828,7 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
   // differs from it, and the list is read again. No scan waits for the whole fingerprint (AC-NEXT-08): each repository's scan waits
   // only for its own part, read just before it, and the scans and the fingerprint read each run's state from the same probe.
   const takeFingerprint = () => {
-    const probe = probeOnce(askRun);
+    const probe = probeOnce(placeRun);
     const parts = scope.repositories.map(one => repositoryPrint(one, context.env, git));
     const value = fingerprint(scope, context.env, git, { parts, probe }).catch(() => undefined);
     return { probe, parts, value };
