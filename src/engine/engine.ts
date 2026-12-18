@@ -676,7 +676,19 @@ export class Engine {
   private get billingHoldHere() { const hold = this.record.billing?.hold; return hold && this.laneHas(hold.phaseKey) ? hold : undefined; }
 
   /** The lane an activity's work runs in. */
-  private laneOf(key: string | undefined): Lane { return (key === undefined ? undefined : this.phaseLanes.get(key)) ?? this.runLane; }
+  private laneOf(key: string | undefined): Lane { return (key === undefined ? undefined : this.phaseLanes.get(this.launchedKey(key))) ?? this.runLane; }
+
+  /**
+   * The phase in its own workspace a name means: its launched key, or the part a phase that split
+   * itself is shown and named as (Kiln Parallel Phases AC-CLI-01), so `--phase 3a` acts on phase 3.
+   *
+   *   engine.launchedKey("3a")  // "3", while phase 3 holds a place and its session split it into 3a and 3b
+   */
+  launchedKey(phase: string): string {
+    if (this.phaseLanes.has(phase)) return phase;
+    for (const key of this.phaseLanes.keys()) if (this.judgedId(key) === phase) return key;
+    return phase;
+  }
 
   get current() { return this.lane.current; } set current(value: Lane["current"]) { this.lane.current = value; }
   private get control() { return this.lane.control; } private set control(value: Lane["control"]) { this.lane.control = value; }
@@ -1018,6 +1030,7 @@ export class Engine {
 
   /** The controls and token of one phase, or of the run. With at most one phase in progress there is one of each, for whatever is in progress. */
   controlView(phase = this.laneContext.getStore()?.key): ControlView {
+    if (phase !== undefined) phase = this.launchedKey(phase);
     if (phase !== undefined && !this.phaseLanes.has(phase)) phase = undefined;
     if (this.phaseLanes.size < 2) return this.inLane(phase === undefined ? this.primaryLane() : this.laneOf(phase), () => this.controlViewFor("single"));
     return phase === undefined ? this.inLane(this.runLane, () => this.controlViewFor("run")) : this.inLane(this.laneOf(phase), () => this.controlViewFor("phase"));
@@ -1046,7 +1059,19 @@ export class Engine {
     const facts = this.record.phases[key];
     const lane = this.phaseLanes.get(key);
     const pickedUp = lane?.pendingResume === undefined || lane.current?.processRunning === true;
-    return facts?.stop || this.record.billing?.hold?.phaseKey === key || holdOn(this.record, key) ? "needs_you" : facts?.wait ? "waiting" : pickedUp ? "working" : "interrupted";
+    return facts?.stop || this.record.billing?.hold?.phaseKey === key || holdOn(this.record, key) ? "needs_you" : facts?.wait ? "waiting" : pickedUp && !this.leftUnfinished(key) ? "working" : "interrupted";
+  }
+
+  /**
+   * A phase whose last session Kiln left part-way when it stopped, not yet taken up in this run of
+   * Kiln: what the restart's judgement will find, read before it runs, so the terminal's first line
+   * says Interrupted as the header will (Kiln Parallel Phases AC-PAGE-03).
+   */
+  private leftUnfinished(key: string): boolean {
+    const lane = this.phaseLanes.get(key);
+    if (!lane || lane.current || lane.driving || lane.activeCheck !== undefined || lane.requestedResume || lane.requestedLaunch) return false;
+    const run = this.latestSession(key)?.runs.at(-1);
+    return !!run && (run.endedAt === undefined || run.interruptedBy !== undefined);
   }
 
   /** The stops of the whole run that stand while any phase holds a place, in the order they are settled: the run's own, then the billing hold's activity. */
@@ -8798,6 +8823,8 @@ export class Engine {
     const hold = pauseHoldOn(this.record, key);
     if (hold) return this.atRest(key) ? "paused" : "pausing";
     const state = this.phaseState(key);
+    // A phase the run's Pause now lets finish first, as one on Codex, is one the pause waits for.
+    if (state === "working" && this.runPause?.finishing.some(one => one.phase === key) && !this.atRest(key)) return "pausing";
     return state === "working" ? "running" : state;
   }
 

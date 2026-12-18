@@ -56,8 +56,9 @@ section to the new version.
   offers **Resume now**. The home screen and the terminal say the same.
 - `kiln settings --phases-run in-parallel --at-most 2|3` sets the choice from a terminal, at a
   requirements run's final review too, before `kiln start-build`. While more than one phase is in
-  progress, `kiln status` lists each with its own controls and status token, and a command that
-  acts on one phase names it with `--phase`. Restart any Kiln still running an earlier version
+  progress, `kiln status` reports each as it reports one phase, with its own controls and status
+  token, and a command that acts on one phase names it with `--phase`, by the part it is on when
+  the phase split itself. Restart any Kiln still running an earlier version
   before using these options.
 
 ### Changed

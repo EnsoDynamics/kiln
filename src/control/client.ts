@@ -1,3 +1,4 @@
+import { judgedPhase } from "../engine/plan-reading.js";
 import { ResponseSpool, spoolResult, releaseResult } from "./spool.js";
 import type { RunLine } from "./run-line.js";
 import { readMessage } from "./input.js";
@@ -176,7 +177,9 @@ export function phasesRunSettingInputs(flags: Record<string, string | true | str
 
 /** The latest saved conversation of a phase, for `kiln logs` and `kiln handoff --phase` (Kiln Parallel Phases, "Command line"). */
 function phaseSession(work: SavedWork, phase: string): string {
-  const key = Object.keys(work.record.phases).find(candidate => candidate === phase) ?? work.record.plan?.find(row => row.id === phase)?.id;
+  // A phase that split itself is named by the part it is on, as `kiln status` lists it; its conversation is the launched phase's.
+  const keys = Object.keys(work.record.phases);
+  const key = keys.find(candidate => candidate === phase) ?? keys.find(candidate => judgedPhase(work.record.plan ?? [], candidate)?.id === phase);
   const id = key === undefined ? undefined : work.record.phases[key]?.sessionIds.at(-1);
   if (id === undefined) throw new ControlFailure("target_not_found", `Phase ${phase} has no saved conversation.`, 2);
   return id;

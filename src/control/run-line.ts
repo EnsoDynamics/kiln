@@ -37,8 +37,9 @@ export function runLine(engine: Engine, view: Snapshot): RunLine {
   const folderMissing = view.feature.state === "folder_missing";
   // Setting up after Start, and Kiln's own checks between sessions, are working too; a run stopped at an exit hold is not.
   const working = !folderMissing && !engine.heldForExit && (engine.settingUp || wordsAreWorking(words.kind));
-  const line: RunLine = { working, held: engine.exitHoldBy !== undefined, paused: words.kind === "paused" };
   const header = folderMissing ? undefined : headerLine(view);
+  // Phases interrupted by a restart wait for the one Resume Kiln, as the run's restart review is saved: paused (AC-PAGE-03).
+  const line: RunLine = { working, held: engine.exitHoldBy !== undefined, paused: words.kind === "paused" || words.kind === "interrupted" && !!view.header?.state };
   if (header) line.header = { label: header.label, ...(header.subject ? { subject: header.subject } : {}), ...(header.stoppedAt ? { stopped_at: header.stoppedAt } : {}), additions: header.additions };
   // What comes next, working or paused: while paused, the row its Paused page names next (technical design, "What a line says").
   const next = words.kind === "setting_up" || engine.settingUp || folderMissing ? undefined : nextWords(view);
@@ -53,7 +54,7 @@ export function runLine(engine: Engine, view: Snapshot): RunLine {
     : engine.settingUp || words.kind === "setting_up" ? engine.record.startedAt
     // Pausing after the session's process ended: the start of the paused activity's latest session run.
     : engine.current?.session?.runs.at(-1)?.startedAt ?? (words.kind === "pausing" && view.liveControl?.pauseNow ? engine.latestSession(view.liveControl.pauseNow.activityKey)?.runs.at(-1)?.startedAt : undefined));
-  line.doing = { text: engine.settingUp && words.kind !== "setting_up" ? (view.feature.multiRepository ? "Setting up the worktrees…" : "Setting up the worktree…") : [words.label, ...header?.additions ?? []].join(" · "), ...(since ? { since } : {}) };
+  line.doing = { text: engine.settingUp && words.kind !== "setting_up" ? (view.feature.multiRepository ? "Setting up the worktrees…" : "Setting up the worktree…") : [words.label, ...header?.subject ? [header.subject] : [], ...header?.additions ?? []].join(" · "), ...(since ? { since } : {}) };
   if (view.waiting && words.kind === "waiting") line.limit = { label: view.waiting.limit.label, ...(view.waiting.limit.resetsAt ? { resets_at: view.waiting.limit.resetsAt } : {}) };
   return line;
 }

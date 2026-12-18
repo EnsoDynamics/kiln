@@ -184,7 +184,10 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
         if (command.action === "waive-and-advance" && current().forPhase(instructionPhase(scope), () => waiveAndAdvance(current(), command)) === "offer_only") {
           // At a preflight stop Mark complete is offered at once, so without --confirm it returns the offer and runs nothing (The Preflight Stop).
           const engine = current(); const canonical = resolve(engine.record.repository.mainCheckoutPath, startPath(engine.record));
-          return c.json(result({ prd_path: canonical, execution_id: engine.record.executionId!, command_id: command.command_id, mark_complete: markCompletePreview(engine.markCompleteOffer(), canonical, engine.controlView().token), run_state: engine.controlRunState() }), 200);
+          // A named phase's offer, with its own token and the phase the repeated command names (Kiln Parallel Phases AC-CLI-01).
+          const phase = instructionPhase(scope);
+          const preview = engine.forPhase(phase, () => markCompletePreview(engine.markCompleteOffer(), canonical, engine.controlView(phase).token, false, phase));
+          return c.json(result({ prd_path: canonical, execution_id: engine.record.executionId!, command_id: command.command_id, mark_complete: preview, run_state: engine.controlRunState() }), 200);
         }
         // The removed loop stop controls and third loop setting, from an older script (AC-STOP-04).
         if (command.action === "allow-more-loops" || command.action === "accept-and-deliver") throw new ControlFailure("removed_command", REMOVED_LOOP_COMMAND, 2);

@@ -1,5 +1,6 @@
 # Phase 9: Have the home screen, the terminal and kiln status say what the run's header says
 
+**Closed:** 2026-12-18
 **Added by delivery audit:** 2026-12-17, after every planned phase closed. It builds what earlier phases left out of the criteria below.
 **Parent PRD:** docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md
 **Technical design:** docs/changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md — relevant sections: "The Run's Page", "Phases in Progress", "Pausing" (The run), "Interfaces" (Snapshot; Command line)

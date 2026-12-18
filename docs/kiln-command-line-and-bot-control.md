@@ -126,8 +126,11 @@ to re-check its lists before choosing In parallel.
 
 `kiln status <PRD-path> --json` adds `phases_run` (the choice and `at_most`), `header` (the run's
 state as the page's header gives it, such as "Implementing 2 phases" with "up to 2 at once"),
-`phases_in_progress[]` (each phase holding a place, with its state, steps, stop or usage wait, its
-own `controls` and its own `status_token`), `phases_waiting[]` (each phase that hasn't started and
+`phases_in_progress[]` (each phase holding a place, reported as one phase is: its state, `activity`
+with agent, model and latest activity, steps, `live_control`, `pause_status`, `unsent_replies`, its
+stop with each check, the resume command, fresh-session instructions, recovery, Mark complete and
+locate facts, or its usage wait, its own `controls` and its own `status_token`; a phase that split
+itself is named by the part it is on, as `--phase` takes it), `phases_waiting[]` (each phase that hasn't started and
 what it waits for, as its plan row says) and `run_stops[]` (each stop of the whole run). The
 single-phase fields stay, so a script written for one phase still reads a true report.
 

@@ -6,7 +6,9 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { waitFor as poll, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
-import { drivenRun, LAND, parallelSession } from "../test-support/parallel-run.js";
+import { drivenRun, homeItem, LAND, parallelSession } from "../test-support/parallel-run.js";
+import { parallelFacts } from "../control/projection.js";
+import { whereItStands } from "../underway-output.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
 import type { Receipt } from "../control/commands.js";
 import type { Engine } from "./engine.js";
@@ -81,6 +83,13 @@ describe("a phase waiting for usage", () => {
     expect(doing()).toEqual(["1", "3"]);
     expect(h.claudeCalls()).toHaveLength(3);
     expect(engine.record.phases["4"]).toBeUndefined();
+    // The home screen's line and the terminal say what the header says: the phases waiting, and In parallel's additions (AC-PAGE-03).
+    const words = "Waiting for usage · Phases 1 and 3 · up to 3 at once · nothing else can start yet";
+    expect(await homeItem(h)).toMatchObject({ state: { kind: "usage_limit", words, resetsAt: new Date(account.reset * 1000).toISOString() } });
+    expect(whereItStands(engine)).toBe(words.charAt(0).toLowerCase() + words.slice(1));
+    // Status reports each waiting phase as today's report for one waiting phase (AC-CLI-01).
+    const waitingReport = parallelFacts(engine.record, buildSnapshot(engine), engine, "customer-returns").phases_in_progress as { phase_id: string; usage_wait: { since: string; session_id: string; resume_held_by: string | null } | null; activity: { session_id: string } }[];
+    expect(waitingReport.map(one => [one.phase_id, one.usage_wait?.since, one.usage_wait?.session_id, one.activity.session_id, one.usage_wait?.resume_held_by])).toEqual(["1", "3"].map(id => [id, engine.record.phases[id]!.wait!.since, engine.latestSession(id)!.sessionId, engine.latestSession(id)!.sessionId, null]));
 
     expect(await submit(engine, "request-pause")).toMatchObject({ state: "completed" });
     // Until it takes effect, the phase that can start waits for the pause after the phases in progress (AC-PAGE-04).

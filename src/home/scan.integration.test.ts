@@ -526,7 +526,7 @@ it("places live runs by their status line, a usage-limit wait and Pause now unde
   const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
   git(sandbox, repo, "push", "-qu", "origin", "develop");
   const phases = { "phase-1-one.md": "# Phase 1: One\n\n**Closed:** 2026-11-01\n", "phase-2-two.md": "# Phase 2: Two\n", "phase-3-three.md": "# Phase 3: Three\n" };
-  for (const folder of ["live", "limit", "pausing", "paused", "released", "gone"]) commitFiles(sandbox, repo, `docs/prds/${folder}`, { [`${folder}-prd.md`]: `# PRD: ${folder}\n`, ...phases });
+  for (const folder of ["live", "limit", "alongside", "pausing", "paused", "released", "gone"]) commitFiles(sandbox, repo, `docs/prds/${folder}`, { [`${folder}-prd.md`]: `# PRD: ${folder}\n`, ...phases });
   // A run working on a feature branch that holds its PRD and hasn't merged (AC-BRANCH-02).
   git(sandbox, repo, "switch", "-q", "-c", "feature/x");
   commitFiles(sandbox, repo, "docs/prds/branched", { "branched-prd.md": "# PRD: branched\n", ...phases });
@@ -535,6 +535,7 @@ it("places live runs by their status line, a usage-limit wait and Pause now unde
   const since = "2026-12-03T14:00:00Z";
   const live = started("live");
   const limit = started("limit");
+  const alongside = started("alongside");
   const pausing = started("pausing");
   const paused = started("paused");
   const branched = started("branched", one => { one.settings.featureBranch = "feature/x"; });
@@ -549,20 +550,22 @@ it("places live runs by their status line, a usage-limit wait and Pause now unde
   const probes = new Map<SavedWork, Awaited<ReturnType<typeof probeRun>>>([
     [live, { state: "working", feature: "implementing", line: { working: true, held: false, paused: false, doing: { text: "Implementing phase 2", since }, next: "phase 3" } }],
     [limit, { state: "working", feature: "waiting", line: { working: true, held: false, paused: false, doing: { text: "Waiting for usage", since }, next: "phase 3", limit: { label: "5-hour window", resets_at: "2026-12-03T17:00:00Z" } } }],
+    // With In parallel chosen and one phase in progress, the wait keeps its limit and adds the header's additions (Kiln Parallel Phases AC-PAGE-03).
+    [alongside, { state: "working", feature: "waiting", line: { working: true, held: false, paused: false, doing: { text: "Waiting for usage · up to 2 at once · nothing else can start yet", since }, limit: { label: "5-hour window", resets_at: "2026-12-03T17:00:00Z" }, header: { label: "Waiting for usage", additions: ["up to 2 at once", "nothing else can start yet"] } } }],
     // Pause now reads Pausing and is working, even with the feature state underneath at needs_you.
     [pausing, { state: "waiting_for_you", feature: "needs_you", line: { working: true, held: false, paused: false, doing: { text: "Pausing phase 2", since }, next: "phase 3" } }],
     [paused, { state: "paused", feature: "paused", line: { working: false, held: false, paused: true, next: "phase 2" } }],
     [branched, { state: "working", feature: "implementing", line: { working: true, held: false, paused: false, doing: { text: "Implementing phase 2", since }, next: "phase 3" } }],
   ]);
-  const scan = await scanRepository({ git: { git: "git", env: sandbox.env }, repository: { name: "shop", path: repo }, works: [live, limit, pausing, paused, released, gone, branched], probe: async work => probes.get(work) ?? { state: "not_running" }, setAside: { schemaVersion: 1, repositories: {} } });
+  const scan = await scanRepository({ git: { git: "git", env: sandbox.env }, repository: { name: "shop", path: repo }, works: [live, limit, alongside, pausing, paused, released, gone, branched], probe: async work => probes.get(work) ?? { state: "not_running" }, setAside: { schemaVersion: 1, repositories: {} } });
   const line = (title: string) => scan.items.find(item => item.title === title);
 
-  expect(of(scan, "workingNow").map(item => item.title).sort()).toEqual(["branched", "limit", "live", "pausing"]);
+  expect(of(scan, "workingNow").map(item => item.title).sort()).toEqual(["alongside", "branched", "limit", "live", "pausing"]);
   // A working line names its branch: the shared branch unmarked, or a branch that hasn't merged, marked (AC-BRANCH-02).
   expect(line("live")!.branch).toEqual({ name: "develop", marks: [] });
   expect(line("branched")!.branch).toEqual({ name: "feature/x", marks: ["not_merged"] });
   // Set aside is offered on Idle lines and lines that need the person, never on a working line (AC-ASIDE-01).
-  expect(of(scan, "workingNow").map(item => item.canSetAside)).toEqual([false, false, false, false]);
+  expect(of(scan, "workingNow").map(item => item.canSetAside)).toEqual([false, false, false, false, false]);
   expect(of(scan, "needsYou").map(item => item.canSetAside)).toEqual([true]);
   expect(of(scan, "idle").map(item => item.canSetAside)).toEqual([true, true]);
   expect(line("live")).toMatchObject({ state: { kind: "working", words: "Implementing phase 2", since }, moving: true });
@@ -570,6 +573,7 @@ it("places live runs by their status line, a usage-limit wait and Pause now unde
   expect(Object.values(statuses(line("live")!)).filter(status => status !== "done" && status !== "to_come" && status !== "skipped")).toHaveLength(1);
   expect(line("limit")).toMatchObject({ state: { kind: "usage_limit", words: "Waiting for the 5-hour usage limit", since, resetsAt: "2026-12-03T17:00:00Z" } });
   expect(line("limit")).not.toHaveProperty("moving");
+  expect(line("alongside")).toMatchObject({ state: { kind: "usage_limit", words: "Waiting for the 5-hour usage limit · up to 2 at once · nothing else can start yet", resetsAt: "2026-12-03T17:00:00Z" } });
   expect(line("pausing")).toMatchObject({ state: { kind: "working", words: "Pausing phase 2" } });
   // Paused runs are Idle, and a paused live run still says what comes next.
   expect(of(scan, "idle").map(item => item.title).sort()).toEqual(["paused", "released"]);

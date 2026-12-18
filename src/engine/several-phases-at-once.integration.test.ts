@@ -6,8 +6,8 @@ import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { landingSession, type Harness, waitFor } from "../test-support/engine-harness.js";
-import { drivenRun, LAND, markComplete, parallelSession, planOf } from "../test-support/parallel-run.js";
-import { startLocalServer, type LocalServer } from "../server/local-server.js";
+import { drivenRun, homeItem, LAND, markComplete, parallelSession, planOf } from "../test-support/parallel-run.js";
+import type { LocalServer } from "../server/local-server.js";
 import { startFixtureController } from "../test-support/controller-server.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import { readReceipts } from "../control/commands.js";
@@ -16,7 +16,9 @@ import { auditKey } from "../audit/workflow.js";
 import { buildSnapshot } from "./snapshot.js";
 import { runLine } from "../control/run-line.js";
 import { whereItStands } from "../underway-output.js";
-import { parallelFacts } from "../control/projection.js";
+import { parallelFacts, statusProjection } from "../control/projection.js";
+import { readWork } from "../control/private-state.js";
+import { stateRoot } from "../state/state-files.js";
 import { parallelStatusText } from "../control/client.js";
 import { runKilnCommand } from "../kiln-command.js";
 
@@ -153,6 +155,14 @@ describe("several phases in progress at once", () => {
     // Phase 1 goes on as its first part: the second starts beside it, as soon as there is a place.
     gate.open("2"); await done("2"); await gate.reached("1b");
     expect(doing()).toEqual(["1", "1b"]);
+    // Status names phase 1 by the part it is on, and a command naming that part acts on phase 1, never on the run (AC-CLI-01).
+    expect(buildSnapshot(h.engine).inProgress!.map(one => [one.key, one.phaseId])).toEqual([["1", "1a"], ["1b", "1b"]]);
+    expect(h.engine.controlView("1a").token).toBe(h.engine.controlView("1").token);
+    expect(h.engine.controlView("1a").token).not.toBe(h.engine.controlView().token);
+    expect(h.engine.forPhase("1a", () => h.engine.current?.phaseKey)).toBe("1");
+    let out = "";
+    expect(await runKilnCommand(["logs", h.engine.record.prdDirectory!, "--phase", "1a", "--json"], { cwd: h.repository, env: h.env, stdout: { write: (text: string) => out += text }, stderr: { write: (text: string) => out += text } }), out).toBe(0);
+    expect(out).toContain(h.engine.latestSession("1")!.sessionId);
     // Phase 3 names Phase 1, which now stands for both its parts.
     gate.open("landed"); await done("1");
     expect(rowStates(h)).toMatchObject({ "1a": "done", "1b": "implementing", 2: "done", 3: "planned" });
@@ -222,7 +232,8 @@ describe("several phases in progress at once", () => {
       2: [parallelSession("src/2.txt", { waits: gate.path("2") })],
     });
     const { engine } = h;
-    server = await startLocalServer({ engine, port: 0, folderName: "customer-returns", featureName: "Customer returns", token: engine.record.token });
+    const hosted = await startFixtureController({ engine, folderName: "customer-returns", featureName: "Customer returns", token: engine.record.token });
+    server = hosted.server; release = hosted.release;
     const address = server.address;
     const headers = { "X-Kiln-Token": engine.record.token, "Content-Type": "application/json", Origin: new URL(address).origin };
     const post = async (path: string, body: unknown, more: Record<string, string> = {}) => {
@@ -244,6 +255,37 @@ describe("several phases in progress at once", () => {
     expect(snapshot.inProgress![0]!.current).toBeUndefined();
     expect(snapshot.inProgress![1]!.needsYou).toBeUndefined();
     expect(rowStates(h)).toEqual({ 1: "needs_you", 2: "implementing" });
+    const report = statusProjection(readWork(stateRoot(h.env), h.stateDirectory), engine).phases_in_progress as Record<string, unknown>[];
+    // Status reports each phase in progress as today's report for one phase (AC-CLI-01): the stopped one with its activity, checks, recovery and offers; the running one with its activity and live control.
+    const sessionOf = (id: string) => engine.latestSession(id)!;
+    expect(report[0]).toMatchObject({
+      phase_id: "1", activity: { agent: "claude_code", model: snapshot.inProgress![0]!.needsYou!.model, effort: snapshot.inProgress![0]!.needsYou!.effort, session_id: sessionOf("1").sessionId, started_at: sessionOf("1").runs[0]!.startedAt, last_activity: { observed_at: engine.record.phases["1"]!.stop!.at, description: "Activity needs you." } },
+      pause_status: null, unsent_replies: [], live_control: null,
+      stop: { reason: "done_check", checked_at: expect.any(String) as string, check_run: { origin: "stop", finished: true }, human_requests: [], locate: [],
+        resume_command: expect.stringContaining(`--resume ${sessionOf("1").sessionId}`) as string, fresh_session_instructions: expect.stringContaining("phase-1-part.md") as string, recovery: { completion: expect.any(String) as string },
+        mark_complete: { offered: false, reason: expect.any(String) as string } },
+    });
+    expect((report[0]!.stop as { checks: { name: string; passed: boolean }[] }).checks.map(check => [check.name, check.passed])).toEqual(engine.record.phases["1"]!.stop!.checks.map(check => [check.name, check.passed]));
+    expect((report[0]!.stop as { checked_at: string }).checked_at).toBe(engine.record.phases["1"]!.stop!.checkedAt);
+    // Phase 2's latest activity is its own, never phase 1's stop.
+    expect((report[1]!.activity as { last_activity: { observed_at: string } }).last_activity.observed_at).not.toBe(engine.record.phases["1"]!.stop!.at);
+    // Checked again, phase 1's Mark complete is offered: the report and `kiln waive-and-advance --phase 1` each name the phase and carry its own token (AC-CLI-01).
+    const checked = await engine.forPhase("1", () => engine.checkAgain(recoveryRequest(engine, "verify")));
+    expect(checked.ok).toBe(true);
+    await waitFor(() => !engine.forPhase("1", () => engine.checking) && engine.record.phases["1"]!.stop!.run?.origin !== "stop");
+    const named = (argv: string[]) => argv.slice(argv.indexOf("--phase"), argv.indexOf("--phase") + 4);
+    const reported = (statusProjection(readWork(stateRoot(h.env), h.stateDirectory), engine).phases_in_progress as { stop: { mark_complete: { offered: boolean; next_argv: string[] } } }[])[0]!.stop.mark_complete;
+    expect(reported.offered).toBe(true);
+    expect(named(reported.next_argv)).toEqual(["--phase", "1", "--only-if-status-matches", engine.controlView("1").token]);
+    // `kiln waive-and-advance --phase 1` without --confirm checks again; repeated, its receipt carries the offer, naming the phase.
+    let out = "";
+    const seen = engine.controlView("1").token;
+    const preview = () => { out = ""; return runKilnCommand(["waive-and-advance", engine.record.prdDirectory!, "--phase", "1", "--only-if-status-matches", seen, "--command-id", "preview-1", "--json"], { cwd: h.repository, env: h.env, stdout: { write: (text: string) => out += text }, stderr: { write: (text: string) => out += text } }); };
+    expect(await preview(), out).toBe(0);
+    await waitFor(() => engine.commands.all().some(one => one.command_id === "preview-1" && one.state === "completed"));
+    await preview();
+    expect(named((JSON.parse(out) as { mark_complete: { next_argv: string[] } }).mark_complete.next_argv)).toEqual(["--phase", "1", "--only-if-status-matches", engine.controlView("1").token]);
+    expect(report[1]).toMatchObject({ phase_id: "2", stop: null, activity: { agent: "claude_code", session_id: sessionOf("2").sessionId, started_at: sessionOf("2").runs[0]!.startedAt, last_activity: { observed_at: expect.any(String) as string } }, live_control: { state: "current" } });
     // Phase 2's token stands through Phase 1's stop; Phase 1's has moved and is not Phase 2's.
     expect(engine.controlView("2").token).toBe(before);
     expect(engine.controlView("1").token).not.toBe(before);
@@ -398,8 +440,14 @@ describe("several phases in progress at once", () => {
     await gate.reached("1", "2");
     await h.engine.stop("sigint");
     const engine = h.reopenFromDisk();
+    expect(await engine.prepare()).toEqual({ ok: true });
+    // Before the restart's judgement, the terminal's first line already says what the header will: both phases interrupted (AC-PAGE-03).
+    expect(whereItStands(engine)).toBe("interrupted · Phases 1 and 2 · up to 2 at once");
     await engine.decide({ resume: true });
     expect(doing(engine)).toEqual(["1", "2"]);
+    // The home screen's line says the same, among the paused lines, as the restart review is saved (AC-PAGE-03).
+    expect(runLine(engine, buildSnapshot(engine))).toMatchObject({ working: false, paused: true, header: { label: "Interrupted", subject: "Phases 1 and 2" } });
+    expect(await homeItem(h, engine)).toMatchObject({ state: { kind: "paused", words: "Interrupted · Phases 1 and 2 · up to 2 at once" } });
     // Not yet taken up, each card shows its steps as they stood, the last of them Merge back (AC-PAGE-01, AC-MERGE-01).
     const cards = buildSnapshot(engine).inProgress!;
     expect(cards.map(one => one.state)).toEqual(["interrupted", "interrupted"]);

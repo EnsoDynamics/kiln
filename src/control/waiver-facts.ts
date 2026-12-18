@@ -288,9 +288,10 @@ export function progressText(heading: string, rows: readonly ProgressRow[], paus
  * `next_argv` that repeats the command with `--confirm`, the new status token and a placeholder for
  * a new command id (AC-WAIVE-05).
  */
-export function markCompletePreview(offer: MarkCompleteOffer, canonical: string, token: string | null, withoutSendingReply = false): Record<string, unknown> {
+export function markCompletePreview(offer: MarkCompleteOffer, canonical: string, token: string | null, withoutSendingReply = false, phase?: string): Record<string, unknown> {
   if (!offer.offered) return { offered: false, reason: offer.reason };
-  const argv = token ? ["kiln", "waive-and-advance", canonical, "--confirm", ...(withoutSendingReply ? ["--without-sending-reply"] : []), "--only-if-status-matches", token, "--command-id", NEW_COMMAND_ID] : null;
+  // `phase`: one of several phases in progress, which the command names (Kiln Parallel Phases AC-CLI-01).
+  const argv = token ? ["kiln", "waive-and-advance", canonical, "--confirm", ...(withoutSendingReply ? ["--without-sending-reply"] : []), ...(phase === undefined ? [] : ["--phase", phase]), "--only-if-status-matches", token, "--command-id", NEW_COMMAND_ID] : null;
   return {
     offered: true, label: offer.label, heading: offer.heading, continue_in_order: offer.continueInOrder, ...(offer.hold ? { hold: offer.hold } : {}), check_run_id: offer.checkRunId,
     failing_checks: offer.failingChecks, items: offer.items.map(item => ({ check: item.check, kind: item.kind, subject: item.subject, text: item.text })),

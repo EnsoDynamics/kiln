@@ -183,11 +183,15 @@ darwin("a phase with no live control finishes its phase and merges back first, a
   const pausing = buildSnapshot(engine).pause.run!;
   expect(pausing.finishingFirst).toBe("Phase 2 finishes first: Codex can't be paused part way, so it finishes its phase and merges back first.");
   expect(rowsOf(engine)).toEqual([["1", "pausing"], ["2", "finishing"]]);
+  // The phase the pause waits for reads Pausing in the header, as the one it holds does (AC-PAGE-03).
+  expect(buildSnapshot(engine).inProgress!.find(one => one.key === "2")!.headerState).toBe("pausing");
+  expect(buildSnapshot(engine).header?.state).toMatchObject({ kind: "pausing", phases: expect.arrayContaining(["2"]) as string[] });
 
   gate.open("1");
   await waitFor(async () => { await settle(engine); return holdOn(engine.record, "1")?.releasedAt !== undefined; });
   // Phase 1 is paused, the run still pausing until phase 2 lands.
   expect(buildSnapshot(engine).pause.run!.phase).toBe("pausing");
+  expect(buildSnapshot(engine).header?.state).toMatchObject({ kind: "pausing", phases: ["2"] });
   gate.open("2");
   await done("2");
   await waitFor(async () => { await settle(engine); return buildSnapshot(engine).pause.run?.phase === "paused"; });

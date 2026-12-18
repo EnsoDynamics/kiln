@@ -456,7 +456,7 @@ export class CommandJournal {
     const phase = instructionPhase(r.instruction);
     const view = this.host.view(phase);
     if (!sameActivity(r.target, view.target)) return { offered: false, reason: "The stop this check ran on has changed. Refresh status." };
-    return markCompletePreview(this.host.markCompleteOffer(phase), this.canonical, view.token, r.instruction.inputs.without_sending_reply === true);
+    return markCompletePreview(this.host.markCompleteOffer(phase), this.canonical, view.token, r.instruction.inputs.without_sending_reply === true, phase);
   }
   submit(raw: unknown, source: Receipt["source"] = "caller", matchStatusToken = false): Result {
     return this.submitValidated(validateInstruction(raw), source, matchStatusToken);

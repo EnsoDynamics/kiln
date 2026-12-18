@@ -9,6 +9,11 @@ import { PHASES, prdDirectoryFiles } from "./fixture-documents.js";
 import { git } from "./git-repositories.js";
 import { recoveryRequest } from "./phase-recovery-request.js";
 import type { Engine } from "../engine/engine.js";
+import { startFixtureController } from "./controller-server.js";
+import { readWork } from "../control/private-state.js";
+import { stateRoot } from "../state/state-files.js";
+import { scanRepository } from "../home/scan.js";
+import { probeRun } from "../control/client.js";
 
 export const FEATURE = "feature/customer-returns";
 
@@ -87,4 +92,18 @@ export async function markComplete(engine: Engine) {
   if (!offer.offered) throw new Error(`Mark complete not offered: ${offer.reason}`);
   engine.commands.submit({ command_id: "mark-complete", execution_id: engine.record.executionId, status_token: engine.controlView().token, action: "waive-and-advance", inputs: { check_run_id: offer.checkRunId, via: "browser" } }, "caller", true);
   await engine.commands.settled();
+}
+
+/**
+ * The home screen's line for a parallel run, as a home that finds it running reads it: the run
+ * answers through a controller of its own, the home probes it and places the line.
+ *
+ *   const line = await homeItem(h, engine);  // { group: "workingNow", state: { kind: "usage_limit", words: "Waiting for usage · Phases 1 and 3 · …" } }
+ */
+export async function homeItem(h: Harness, engine: Engine = h.engine) {
+  const hosted = await startFixtureController({ engine, folderName: "customer-returns", featureName: "Customer returns", token: engine.record.token });
+  try {
+    const work = readWork(stateRoot(h.env), h.stateDirectory);
+    return (await scanRepository({ git: { git: "git", env: h.env }, repository: { name: "acme-shop", path: h.repository }, works: [work], probe: probeRun, setAside: { schemaVersion: 1, repositories: {} } })).items[0]!;
+  } finally { hosted.release(); await hosted.server.close(); }
 }

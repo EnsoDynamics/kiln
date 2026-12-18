@@ -454,7 +454,7 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
     billing_cards: view?.billingCards ?? null,
     completion: { completed_at: record.completedAt ?? null, pull_requests: record.pullRequests ?? [], merged_branches: record.mergedBranches ?? [] },
     // Phases side by side (Kiln Parallel Phases AC-CLI-01): the choice, the header's state, each phase in progress with its own controls and token, what each unstarted phase waits for, and the whole run's stops.
-    ...parallelFacts(record, view, engine, work.canonical),
+    ...parallelFacts(record, view, engine, work.canonical, { work: { ...work, record }, history, deadline }),
     status_token: control?.token ?? null, controls, unsent_replies: engine && control ? engine.commands.unsent(control.target).map(r => ({ command_id: r.command_id, text: r.reply_text, delivery: r.effects.reply })) : [],
     ...(full ? { plan: record.plan ?? [], activity_history: ((view?.activities ?? record.activities ?? []) as unknown as Record<string, unknown>[]).map(activityFacts), settings: settingsFacts(record), account: accountFacts(work, view, reachable && !!view, history), session_history: { complete: history!.complete, errors: history!.errors, phases: history!.phases } } : {}),
   }, [...statusErrors, ...last.errors]);
@@ -471,7 +471,7 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
  *
  *   parallelFacts(record, view, engine, path).phases_run  // { choice: "in_parallel", at_most: 2 }
  */
-export function parallelFacts(record: SavedWork["record"], view: Snapshot | undefined, engine: Engine | undefined, canonical: string): Record<string, unknown> {
+export function parallelFacts(record: SavedWork["record"], view: Snapshot | undefined, engine: Engine | undefined, canonical: string, saved?: { work: SavedWork; history: History; deadline: number }): Record<string, unknown> {
   const choice = phasesRunOf(record.settings.phasesRun);
   const phases_run = choice.choice === "in_parallel" ? { choice: "in_parallel", at_most: choice.atMost } : { choice: "one_at_a_time", at_most: null };
   const line = view ? headerLine(view) : undefined;
@@ -479,18 +479,41 @@ export function parallelFacts(record: SavedWork["record"], view: Snapshot | unde
   const phases_in_progress = (view?.inProgress ?? []).map(entry => {
     let controls: { name: string; available: boolean; reason: string | null; required_inputs: string[]; invocation: string[] }[] = [];
     let token = entry.controlToken;
+    let own: ReturnType<Engine["controlView"]> | undefined;
     if (engine) {
-      const own = engine.controlView(entry.key);
+      own = engine.controlView(entry.key);
       token = own.token;
       controls = own.controls.filter(c => c.name !== "message-review").map(c => ({ ...c, reason: c.reason ?? null, required_inputs: requiredInputs(c.name), invocation: ["kiln", c.name, canonical, "--phase", entry.phaseId] }));
     }
     const stop = entry.needsYou;
+    const session = entry.current ?? stop ?? entry.waiting;
+    const requested = entry.current?.requested ?? stop?.requested ?? entry.waiting?.requested;
+    const model = requested?.model ?? entry.current?.model ?? stop?.model ?? entry.waiting?.model ?? null;
+    const effort = requested?.effort ?? entry.current?.effort ?? stop?.effort ?? entry.waiting?.effort ?? null;
+    const title = view!.phases.find(row => row.id === entry.phaseId)?.title ?? null;
+    // Each phase's report is today's for one phase (AC-CLI-01): its activity, live control, pause status, unsent replies, stop with its checks, recovery, Mark complete and locate facts.
+    const last = saved ? latestActivity(saved.work, saved.history, { current: entry.current } as Snapshot, undefined, saved.deadline, entry.key).activity : lastSeen(entry);
+    const pauseNow = entry.liveControl?.pauseNow;
+    const takeover = entry.liveControl?.takeover;
+    const pause_status = takeover ? takeover.kind === "delivery_recovery" ? "Delivery uncertain. Review the conversation before explicit hand-back." : pauseNow ? pauseNow.phase === "paused" ? "Paused." : pausingStatusText(pauseNow) : "The new session is starting." : null;
+    const unsent_replies = engine && own ? engine.commands.unsent(own.target).map(r => ({ command_id: r.command_id, text: r.reply_text, delivery: r.effects.reply })) : (entry.unsentReplies ?? []).map(r => ({ command_id: null, text: r.text, delivery: null }));
+    const markComplete = engine && own ? engine.forPhase(entry.key, () => markCompletePreview(engine.markCompleteOffer(), canonical, own.token, engine.commands.unsent(own.target).length > 0, entry.phaseId)) : { offered: false, reason: "Controller is disconnected; no executable controls." };
+    const run = stop?.checkRun;
+    const stopFacts = stop ? { ...stop, ...publicIdentity(stop), ...(stop.limit ? { limit: publicLimit(stop.limit, !engine) } : {}), reason: stop.kind, stopped_at: stop.stoppedAt, final_message: stop.finalMessage ?? null, message_complete: true,
+      session_id: stop.sessionId ?? null, human_requests: stop.humanRequests ?? [], checked_at: stop.checkedAt ?? null, ...(stop.ownStep ? { own_step: stop.ownStep } : {}),
+      resume_command: stop.resumeCommand ?? null, fresh_session_instructions: stop.freshSessionPrompt, fresh_session_command: stop.freshSessionCommand, recovery: stop.phaseRecovery ?? null,
+      checks: stop.checks.map(projectCheck), failed_checks: stop.checks.filter(c => !c.passed).map(projectCheck),
+      check_run: run ? { id: run.id, at: run.at, origin: run.origin, finished: run.finished, counts: checkCounts(stop.checks) } : null,
+      mark_complete: markComplete, locate: locateFacts(record, canonical, own, { key: entry.key, id: entry.phaseId }) } : null;
     return {
-      phase_id: entry.phaseId, key: entry.key, state: entry.state, header_state: entry.headerState,
-      title: view!.phases.find(row => row.id === entry.phaseId)?.title ?? null,
-      steps: stepFacts(entry.current?.steps ?? stop?.steps ?? entry.waiting?.steps) ?? null,
-      stop: stop ? { reason: stop.kind, stopped_at: stop.stoppedAt, session_id: stop.sessionId ?? null, final_message: stop.finalMessage ?? null, failed_checks: stop.checks.filter(c => !c.passed).map(projectCheck) } : null,
-      usage_wait: entry.waiting ? { since: entry.waiting.since, limit: publicLimit(entry.waiting.limit, !engine), session_id: entry.waiting.sessionId, resume_held_by: entry.resumeHeldBy?.reason ?? null } : null,
+      phase_id: entry.phaseId, key: entry.key, state: entry.state, header_state: entry.headerState, title,
+      activity: { phase_id: entry.phaseId, kind: "implementation", title, agent: session?.agentId ?? null, model, effort, session_id: session?.sessionId ?? null,
+        started_at: entry.current?.startedAt ?? stop?.sessionStartedAt ?? entry.waiting?.sessionStartedAt ?? null, last_activity: last },
+      steps: stepFacts(entry.current?.steps ?? stop?.steps ?? entry.waiting?.steps ?? entry.steps) ?? null,
+      live_control: entry.liveControl ? { ...entry.liveControl, messages: entry.liveControl.messages?.map(m => ({ ...m, receipt: messageReceiptLabel(m.delivery, entry.liveControl!.agent) })), state: engine ? "current" : "stale" } : null,
+      pause_status, unsent_replies,
+      stop: stopFacts,
+      usage_wait: entry.waiting ? { ...entry.waiting, ...publicIdentity(entry.waiting), limit: publicLimit(entry.waiting.limit, !engine), session_id: entry.waiting.sessionId, resume_held_by: entry.resumeHeldBy?.reason ?? null } : null,
       bringing_in: entry.bringingIn ?? [],
       workspace: entry.workspace,
       status_token: token, controls,
@@ -499,6 +522,13 @@ export function parallelFacts(record: SavedWork["record"], view: Snapshot | unde
   const phases_waiting = (view?.phases ?? []).filter(row => row.waits).map(row => ({ phase_id: row.id, title: row.title, next: row.state === "next", waits: row.waits, line: planWaitLine(row.waits!), runs_alone: row.runsAlone ? runsAloneWhy(row.runsAlone) : null }));
   const run_stops = (view?.runStops ?? []).map(stop => ({ reason: stop.kind, title: stop.title, stopped_at: stop.stoppedAt, checks: (stop.checks ?? []).map(projectCheck), failed_checks: (stop.checks ?? []).filter(c => !c.passed).map(projectCheck), checked_at: stop.checkedAt ?? null }));
   return { phases_run, header, phases_in_progress, phases_waiting, run_stops };
+}
+/** A phase in progress's latest observed activity from its view alone, when no saved history is read: what its session last showed, or when it stopped or began to wait. */
+function lastSeen(entry: NonNullable<Snapshot["inProgress"]>[number]): ActivityObservation {
+  const seen = [entry.current?.seenInSession && { observed_at: entry.current.seenInSession.at, description: entry.current.seenInSession.text }, entry.current?.latestLine && { observed_at: entry.current.latestLine.at, description: entry.current.latestLine.text },
+    entry.needsYou && { observed_at: entry.needsYou.stoppedAt, description: "Activity needs you." }, entry.waiting && { observed_at: entry.waiting.since, description: "Waiting for usage." }]
+    .filter((one): one is { observed_at: string; description: string } => !!one && Number.isFinite(Date.parse(one.observed_at)));
+  return seen.sort((a, b) => Date.parse(b.observed_at) - Date.parse(a.observed_at))[0] ?? { observed_at: null, description: null };
 }
 /** The audit loop limits and counts from the saved record, for a run with no saved snapshot; no position without one. */
 function savedAuditLoops(record: SavedWork["record"]): AuditLoopsView {
@@ -786,13 +816,14 @@ export const recordRevision = (record: SavedWork["record"]) => createHash("sha25
  * A stop's questions about where a repository is, projected for `kiln status --json` from the
  * saved record (find repositories anywhere, "`kiln status --json`"), never the snapshot's field.
  */
-export function locateFacts(record: import("../state/records.js").PrdRecord, canonical: string, control: { token: string; controls: { name: string; available: boolean; reason: string | null }[] } | undefined): Record<string, unknown>[] {
-  const stopped = Object.entries(record.phases).find(([, facts]) => facts.stop)?.[0] ?? record.billing?.hold?.phaseKey;
+export function locateFacts(record: import("../state/records.js").PrdRecord, canonical: string, control: { token: string; controls: { name: string; available: boolean; reason: string | null }[] } | undefined, phase?: { key: string; id: string }): Record<string, unknown>[] {
+  // `phase`: one of several phases in progress, whose own questions these are and which the command names (Kiln Parallel Phases AC-CLI-01).
+  const stopped = phase ? record.phases[phase.key]?.stop || record.billing?.hold?.phaseKey === phase.key ? phase.key : undefined : Object.entries(record.phases).find(([, facts]) => facts.stop)?.[0] ?? record.billing?.hold?.phaseKey;
   if (stopped === undefined) return [];
   const questions = record.phases[stopped]?.stop?.locate ?? (record.billing?.hold?.phaseKey === stopped ? record.billing.hold.locate : undefined) ?? [];
   const set = recordLabelSet(record, record.plan ?? []);
   const command = control?.controls.find(one => one.name === "locate-repository");
-  const argv = (addressPath: string, folder: string) => control ? ["kiln", "locate-repository", canonical, addressPath, folder, "--only-if-status-matches", control.token, "--command-id", NEW_COMMAND_ID] : null;
+  const argv = (addressPath: string, folder: string) => control ? ["kiln", "locate-repository", canonical, addressPath, folder, ...(phase ? ["--phase", phase.id] : []), "--only-if-status-matches", control.token, "--command-id", NEW_COMMAND_ID] : null;
   return questions.map(question => {
     const available = !!command?.available;
     const next = available ? argv(question.repository, "<folder>") : null;
