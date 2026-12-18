@@ -2719,7 +2719,7 @@ export class Engine {
     if (quick !== undefined) return { problem: quick };
     const choice = toDecisionChoice(fallback);
     let skill: LaunchDecision["skill"];
-    const skillOptions = { agent: fallback.agentId, claude: this.options.tools.claude, ...(this.options.tools.codex ? { codex: this.options.tools.codex } : {}), ...(this.options.tools.antigravity ? { antigravity: this.options.tools.antigravity } : {}), cwd: this.sessionFolder, env: this.options.env, signal: this.abort.signal };
+    const skillOptions = { agent: fallback.agentId, ...this.skillTools, cwd: this.sessionFolder, env: this.options.env, signal: this.abort.signal };
     const auditKind = kind ?? this.auditActivity(key)?.kind;
     if (auditKind) {
       try { skill = await resolveAuditSkill({ ...skillOptions, kind: auditKind }); }
@@ -7773,7 +7773,7 @@ export class Engine {
     const sessions = (this.record.phases[key]?.sessionIds ?? []).map(id => this.sessionRecord(key, id));
     if (!activity.skill || !sessions.some(session => session && (session.agentId ?? "claude_code") !== decided.choice.agentId)) return true;
     if (preflight) { delete preflight.skill; this.save(); return true; }
-    try { audit!.skill = await resolveAuditSkill({ kind: audit!.kind, agent: decided.choice.agentId, claude: this.options.tools.claude, ...(this.options.tools.codex ? { codex: this.options.tools.codex } : {}), ...(this.options.tools.antigravity ? { antigravity: this.options.tools.antigravity } : {}), cwd: this.sessionFolder, env: this.options.env, signal: this.abort.signal }); this.save(); return true; }
+    try { audit!.skill = await resolveAuditSkill({ kind: audit!.kind, agent: decided.choice.agentId, ...this.skillTools, cwd: this.sessionFolder, env: this.options.env, signal: this.abort.signal }); this.save(); return true; }
     catch (error) {
       if (this.stopping) return false;
       this.current = undefined;
@@ -8121,7 +8121,7 @@ export class Engine {
 
   /** One agent's installed copy of the method, or why it can't be read. */
   private async installedMethod(agentId: AgentId): Promise<{ method: NonNullable<Engine["planMethod"]> } | { problem: string }> {
-    const found = await resolveSkill({ name: METHOD_ENTRY_SKILL, agent: agentId, cwd: this.paths.mainCheckoutPath, claude: this.options.tools.claude, ...(this.options.tools.codex ? { codex: this.options.tools.codex } : {}), ...(this.options.tools.antigravity ? { antigravity: this.options.tools.antigravity } : {}), env: this.options.env, signal: this.abort.signal });
+    const found = await resolveSkill({ name: METHOD_ENTRY_SKILL, agent: agentId, cwd: this.paths.mainCheckoutPath, ...this.skillTools, env: this.options.env, signal: this.abort.signal });
     if (found.kind !== "found") return { problem: found.message };
     try { return { method: { agentId, ...methodOf(found.skill.path, this.options.env), skillPath: found.skill.path } }; }
     catch (error) { return { problem: `Kiln can't read the installed method: ${(error as Error).message}` }; }
@@ -8370,7 +8370,7 @@ export class Engine {
         if (!this.readers.antigravity.state.models) await this.readers.antigravity.refresh();
         base = this.readers.antigravity.state.models?.find(entry => entry.value === choice.model)?.resolvedModel;
       }
-      const result = await runPlanRead({ agentId, choice: base ? { ...choice, base } : choice, claude: this.options.tools.claude, ...(this.options.tools.codex ? { codex: this.options.tools.codex } : {}), ...(this.options.tools.antigravity ? { antigravity: this.options.tools.antigravity } : {}), ...(this.options.tools.cursor ? { cursor: this.options.tools.cursor } : {}), env: billing.env, root: this.planRoot, skillPath: method.skillPath, methodFolder: method.folder, signal: this.abort.signal,
+      const result = await runPlanRead({ agentId, choice: base ? { ...choice, base } : choice, ...this.skillTools, ...(this.options.tools.cursor ? { cursor: this.options.tools.cursor } : {}), env: billing.env, root: this.planRoot, skillPath: method.skillPath, methodFolder: method.folder, signal: this.abort.signal,
         launch: decided.launch, billing: billing.summary, checkSpending: () => { if (!this.billing.stillPermitted(billing.summary, billing.target)) throw new Error(`The billing route changed. ${this.billingRemedy(billing.summary, "before Kiln reads the plan")}`); } });
       if (!result.ok && result.refused) return result.refused;
       this.planForced = false;
@@ -8741,7 +8741,7 @@ export class Engine {
 
   private async launchRequirementStage(stage: RequirementsStage, options: Pick<SessionLaunchOptions, "started" | "relaunchOf" | "beforeFirstResponse"> & { carryOn?: { note?: string } } = {}): Promise<void> {
     const key = `req-${stage.activityId}`;
-    const found = await resolveSkill({ name: "using-the-enso-method", agent: this.agentOf(key), cwd: this.sessionFolder, claude: this.options.tools.claude, ...(this.options.tools.codex ? { codex: this.options.tools.codex } : {}), ...(this.options.tools.antigravity ? { antigravity: this.options.tools.antigravity } : {}), env: this.options.env, signal: this.abort.signal });
+    const found = await resolveSkill({ name: "using-the-enso-method", agent: this.agentOf(key), cwd: this.sessionFolder, ...this.skillTools, env: this.options.env, signal: this.abort.signal });
     if (found.kind !== "found") {
       this.current = undefined;
       this.recordStop(key, "selection", [{ name: "Installed Enso Method", passed: false, facts: [found.message] }]);
@@ -8933,7 +8933,7 @@ export class Engine {
       }
       agent = forecast.choice.agentId;
     }
-    return resolveSkill({ name: PREFLIGHT_SKILL, agent, claude: this.options.tools.claude, ...(this.options.tools.codex ? { codex: this.options.tools.codex } : {}), ...(this.options.tools.antigravity ? { antigravity: this.options.tools.antigravity } : {}), cwd: this.sessionFolder, env: this.options.env, signal: this.abort.signal });
+    return resolveSkill({ name: PREFLIGHT_SKILL, agent, ...this.skillTools, cwd: this.sessionFolder, env: this.options.env, signal: this.abort.signal });
   }
 
   /**
@@ -9346,7 +9346,7 @@ export class Engine {
       const choice = await this.decideLaunch(PLANNED_AUDITS_KEY, false, undefined, kind);
       if (choice.problem) throw new Error(choice.problem);
       if (choice.skill) return choice.skill;
-      return await resolveAuditSkill({ kind, agent: choice.choice.agentId, claude: this.options.tools.claude, ...(this.options.tools.codex ? { codex: this.options.tools.codex } : {}), ...(this.options.tools.antigravity ? { antigravity: this.options.tools.antigravity } : {}), cwd: this.sessionFolder, env: this.options.env, signal: this.abort.signal }); }
+      return await resolveAuditSkill({ kind, agent: choice.choice.agentId, ...this.skillTools, cwd: this.sessionFolder, env: this.options.env, signal: this.abort.signal }); }
     catch (error) { throw new AuditSkillUnresolved((error as Error).message); }
   }
 
@@ -13720,6 +13720,12 @@ export class Engine {
       return session.codex?.conversationUnavailable === true;
     }
     return !claudeHistoryAvailability(this.options.env, session.sessionId).available;
+  }
+
+  /** The programs a skill lookup may run: Claude Code's, and Codex's and Antigravity CLI's where this run was given one. */
+  private get skillTools() {
+    const tools = this.options.tools;
+    return { claude: tools.claude, ...(tools.codex ? { codex: tools.codex } : {}), ...(tools.antigravity ? { antigravity: tools.antigravity } : {}) };
   }
 
   /** The failed check of a stop whose saved conversation can't be reopened. */
