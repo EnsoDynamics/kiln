@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 2,
+  "executionId": "132ce727-48ad-4f84-b7b7-206b70b42aa7",
+  "activityId": "89453dd4-70cd-41d2-89b3-6b0f1bf611ef",
+  "kind": "delivery_audit",
+  "outcome": "completion_phases",
+  "summary": "Repair delivery audit of Kiln Parallel Phases (whole PRD) after completion phases 8 and 9, code at f22406b5. Every item phases 8 and 9 named is built; re-reading the 21 criteria those phases list or whose code they changed found 7 still not fully built. AC-PAGE-01 (cards for a phase held back by another's billing approval, a phase still pausing after its agent stopped, and the whole-run stop card's check rows), AC-PAGE-03 (that pausing phase ranked Paused), AC-PAGE-04 (no reason when the awaited phase was interrupted; account-at-limit row lost while every place is held), AC-STOP-01 (the billing-held phase shows the billing Needs you page instead of its own state), AC-EST-02 (a phase holding a place before its first session is laid out as unstarted), AC-CARD-01 (next line under One at a time) and AC-CLI-01 (each phase's status entry missing facts today's report has, text-mode repository questions, and a no-phase check-again under a billing-only stop). Four rounds ran (new missing parts confirmed: 5, 3, 2, 3), so new gaps were still turning up at the fourth. Completion phases 10 (run page) and 11 (kiln status) were added.",
+  "completionPhases": ["10", "11"],
+  "needsYou": [],
+  "settled": []
+}
