@@ -190,7 +190,9 @@ function accountEntry(context: AccountsContext, agentId: AgentId, reading: Accou
   // Who is signed in to Antigravity reads as unknown when its log doesn't say, never guessed (AC-LIMIT-01); the billing line says when the plan is unknown.
   const unreadSignIn = agentId === "antigravity" && signedIn && !!reading && !reading.email ? ANTIGRAVITY_SIGN_IN_UNKNOWN : undefined;
   const identity = separatePayer ?? (payer ? card?.reading?.route === "metered" && card.reading.orgId ? `Organization ${card.reading.orgId}` : card?.identity : signedIn ? reading?.email ?? unreadSignIn : undefined);
-  const plan = separatePayer ?? (payer ? card?.plan : signedIn ? reading?.plan : undefined);
+  // Its plan reads as unknown too when the plan read gave none: Model defaults' entry has no billing line to say so.
+  const unreadPlan = agentId === "antigravity" && !!reading && reading.status !== "unread" ? ANTIGRAVITY_PLAN_UNKNOWN : undefined;
+  const plan = separatePayer ?? (payer ? card?.plan : signedIn ? reading?.plan ?? unreadPlan : undefined);
   const billingLine = billingLineOf(agentId, signedIn ? reading : undefined, card);
   // A failed attempt has its own line; any other reason the limits read Unknown is told here.
   const usageProblem = reading && !reading.failed && limits.some(limit => limit.shown.state === "unknown") ? reading.usageProblem : undefined;
@@ -303,6 +305,8 @@ export function billingLineOf(agentId: AgentId, reading: AccountReading | undefi
 
 /** Who is signed in to Antigravity CLI, when its log doesn't say (AC-LIMIT-01). */
 export const ANTIGRAVITY_SIGN_IN_UNKNOWN = "Signed-in account unknown";
+/** Antigravity CLI's plan, when Kiln couldn't read one (AC-LIMIT-01). */
+export const ANTIGRAVITY_PLAN_UNKNOWN = "Plan unknown";
 
 /**
  * Antigravity CLI's billing line (AC-BILL-03): the plan, or who bills, then AI credits where the
@@ -314,7 +318,7 @@ export const ANTIGRAVITY_SIGN_IN_UNKNOWN = "Signed-in account unknown";
 export function antigravityBillingLine(reading: Pick<AccountReading, "plan" | "accountKind" | "aiCredits">): string {
   if (reading.accountKind === "api_key") return "Gemini API. Billed for each request.";
   if (reading.accountKind === "cloud_project") return "Google Cloud project. Billed for each request.";
-  const plan = reading.plan ? `${reading.plan} plan.` : "Plan unknown.";
+  const plan = reading.plan ? `${reading.plan} plan.` : `${ANTIGRAVITY_PLAN_UNKNOWN}.`;
   if (!reading.aiCredits) return plan;
   const credits = reading.aiCredits === "on" ? "AI credits are on." : reading.aiCredits === "off" ? "AI credits are off." : "Kiln couldn't read whether AI credits are on.";
   return `${plan} ${credits}`;

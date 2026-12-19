@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { endProcessTree, runHelper, spawnDetached } from "../platform/helper-process.js";
 import { compareVersionOutput } from "./tooling-minimums.js";
-import { accountKindOf, ANTIGRAVITY_MINIMUM, commandReply, ANTIGRAVITY_NOT_SIGNED_IN, antigravityLimits, antigravityModels, parseConfig, parseModelList, parseSignIn, parseSkills, parseUsage, tooOldProblem, type AccountKind, type AgyConfig, type AntigravityLimit } from "./antigravity-models.js";
+import { accountKindOf, ANTIGRAVITY_MINIMUM, commandReply, ANTIGRAVITY_NOT_SIGNED_IN, antigravityLimits, antigravityModels, parseConfig, parseModelList, parseSignIn, parseSkills, parseUsage, signInOf, tooOldProblem, type AccountKind, type AgyConfig, type AntigravityLimit } from "./antigravity-models.js";
 import type { ModelEntry } from "../account/model-list.js";
 
 export * from "./antigravity-models.js";
@@ -38,6 +38,8 @@ export interface AntigravityReading {
   authMethod?: string;
   plan?: string;
   tier?: string;
+  /** The plan read answered: with no `tier`, the account has none. Absent when the read wasn't taken or failed. */
+  tierRead?: true;
   accountKind?: AccountKind;
   config?: AgyConfig;
   limits?: AntigravityLimit[];
@@ -96,15 +98,17 @@ export async function readAntigravity(executable: string, cwd: string, env: Node
     const usageRun = await run(["usage", "--json"]);
     const groups = usageRun.exitCode === 0 ? parseUsage(usageRun.stdout) : undefined;
     const metered = !!groups?.some(group => group.group && group.buckets.length > 0);
-    const google = /^(consumer|oauth-personal|google)$/i.test(signIn.authMethod ?? "");
-    const plan = google ? await readPlan(executable, cwd, env, signal) : undefined;
-    const kind = accountKindOf({ authMethod: signIn.authMethod, email: signIn.email, tier: plan?.tier, metered, config, env });
+    // A Google sign-in's plan tier says whether it is personal. A Cloud sign-in with a project is read too:
+    // a license tier there is Gemini Enterprise, which Kiln doesn't use, and none is a Cloud project (AC-BILL-01).
+    const signedIn = signInOf(signIn.authMethod, config);
+    const plan = signedIn === "google" || signedIn === "cloud" && config?.project ? await readPlan(executable, cwd, env, signal) : undefined;
+    const kind = accountKindOf({ authMethod: signIn.authMethod, email: signIn.email, tier: plan?.tier, tierRead: plan !== undefined, metered, config, env });
     const separate = kind === "api_key" || kind === "cloud_project";
     const entries = antigravityModels(models, separate ? null : groups);
     return done({
       installed: true, ...(read.version ? { version: read.version } : {}), models: entries,
       ...(signIn.email ? { email: signIn.email } : {}), ...(signIn.authMethod ? { authMethod: signIn.authMethod } : {}),
-      ...(plan?.name ? { plan: plan.name } : {}), ...(plan?.tier ? { tier: plan.tier } : {}),
+      ...(plan?.name ? { plan: plan.name } : {}), ...(plan?.tier ? { tier: plan.tier } : {}), ...(plan ? { tierRead: true as const } : {}),
       accountKind: kind, ...(config ? { config } : {}),
       ...(separate ? {} : groups ? { limits: antigravityLimits(groups, entries) } : { usageProblem: stepFailed("usage report") }),
       ...(config ? {} : { problem: stepFailed("settings") }),
@@ -119,7 +123,8 @@ const compareToMinimumVersion = (output: string | undefined) => compareVersionOu
 /**
  * Step 5: the plan's name and tier from `session/new`'s `_meta.antigravity.tier`, in an ACP session
  * opened in a private folder and closed with no prompt sent, so nothing is written to the person's
- * own Antigravity folder. Undefined when it can't be read.
+ * own Antigravity folder. Undefined when it can't be read, a refused `session/new` included: only a
+ * session that opened says the account has no tier.
  */
 export async function readPlan(executable: string, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<PlanRead | undefined> {
   if (signal.aborted) return undefined;
@@ -149,7 +154,10 @@ export async function readPlan(executable: string, cwd: string, env: NodeJS.Proc
       await call("initialize", { protocolVersion: 1, clientCapabilities: {} });
       const opened = await call("session/new", { cwd, mcpServers: [] });
       const result = opened.result as { sessionId?: string; _meta?: { antigravity?: { tier?: { name?: unknown; id?: unknown } } } } | undefined;
-      const tier = result?._meta?.antigravity?.tier;
+      if (!result || typeof result !== "object") return undefined;
+      const tier = result._meta?.antigravity?.tier;
+      // A tier Kiln can't read the id of is no answer: the account has a tier, and which one is unknown.
+      if (tier && typeof tier.id !== "string") return undefined;
       return { ...(typeof tier?.name === "string" ? { name: tier.name } : {}), ...(typeof tier?.id === "string" ? { tier: tier.id } : {}) } as PlanRead;
     })();
     return await Promise.race([work, timeout, exited]);

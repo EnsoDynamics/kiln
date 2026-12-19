@@ -40,7 +40,10 @@
   }
   const agent = $derived(agents.find(one => one.agentId === agentId) ?? (agentId === "cursor" ? { agentId: "cursor", agent: "Cursor", options: [], problem: "Install Cursor CLI, then press Refresh in the Accounts card." } : agents[0]));
   const options = $derived(agent?.agentId === "cursor" ? [...new Map([...(agent.options ?? []), ...more].map(item => [item.value, item])).values()] : agent?.options ?? []);
-  const option = $derived(options.find(one => one.value === value) ?? (agent?.agentId === "cursor" ? undefined : agent?.options[0]));
+  // Antigravity CLI shown without a pick of its own (an empty cell, or the editor landing on it because the
+  // agent asked for isn't offered) starts where a new Antigravity choice does, whatever effort came with it (AC-CHOOSE-04).
+  const start = $derived(agent?.agentId === "antigravity" && !options.some(one => one.value === value) ? antigravityStart(options.map(one => ({ value: one.value, supportedEffortLevels: one.efforts }))) : undefined);
+  const option = $derived(options.find(one => one.value === (start?.family ?? value)) ?? (agent?.agentId === "cursor" ? undefined : agent?.options[0]));
   const filtered = $derived(options.filter(item => !search || matches(item, normalized(search))));
   const groups = $derived.by(() => {
     const query = normalized(search);
@@ -72,7 +75,7 @@
     }, 400);
     return () => { clearTimeout(timer); abort.abort(); };
   });
-  const shownEffort = $derived(startingEffort(option, effort));
+  const shownEffort = $derived(start ? start.effort : startingEffort(option, effort));
   // Antigravity CLI's models under the pair of limits each draws on, in the list's order; an account charged separately has no headings (AC-CHOOSE-02).
   const headed = $derived.by(() => {
     if (agent?.agentId !== "antigravity" || !agent.options.some(one => one.group)) return undefined;

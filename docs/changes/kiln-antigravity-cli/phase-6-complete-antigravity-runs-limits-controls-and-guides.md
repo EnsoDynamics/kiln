@@ -21,5 +21,8 @@ AC-LIMIT-04 (completes it; owned by phase 2), AC-RUN-01 (completes it; owned by 
 - **AC-PROOF-03:** `docs/release/kiln-antigravity-macos-validation.md` labels only "Pause after the activity, cancelled" for Antigravity CLI; whether Pause after this phase taking effect was observed live, simulated or not tested is not stated.
 - **AC-GUIDE-01:** `docs/kiln-command-line-and-bot-control.md` does not give Antigravity CLI's required version (1.5.32 or later), the skill folders it reads (`.agents/skills`, `~/.agents/skills`, `~/.gemini/config/skills`), or when Google charges outside the plan.
 
+## Carried from Phase 5
+- **AC-PROOF-03:** Since Phase 5 a Google Cloud sign-in with a project is a Cloud project only when its plan read answers with no license tier (technical design, "How the account pays"). That read on a Cloud sign-in is simulated, never observed live (ACCT-001), so the validation page's Google Cloud project row must say so.
+
 ## Phase dependencies
 2 (sessions, preparation, limit recovery and refused actions); 3 (live controls); 4 (the validation page and the guides)

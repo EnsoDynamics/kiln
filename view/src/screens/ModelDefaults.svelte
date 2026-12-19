@@ -68,7 +68,7 @@
   let editing = $state<{ row: DefaultsRow; side: Side; agentId: string; value: string; effort?: string | undefined; reason?: string | undefined } | undefined>(undefined);
   /** A row's reason shown outside any editor, as when no other agent can be added. */
   let rowReason = $state<{ row: DefaultsRow; text: string } | undefined>(undefined);
-  /** Cursor picked as the one model with no named model: held on the page, saving nothing, until one is named. */
+  /** Cursor picked as the one model with no named model, or Antigravity CLI while it offers none (not signed in): held on the page, saving nothing, until one is named. */
   let held = $state<Picked | undefined>(undefined);
   let confirming = $state(false);
   // A threshold typed since it was last saved: kept through every redraw until it is saved or dropped.
@@ -207,7 +207,8 @@
   }
   async function pickOne(choice: Picked) {
     if (!view) return;
-    if (choice.agentId === "cursor" && !choice.value) { held = choice; return; }
+    // Antigravity CLI with no models to offer is held too: its editor says how to sign in, and nothing is saved (Kiln Antigravity CLI AC-READY-01).
+    if ((choice.agentId === "cursor" || choice.agentId === "antigravity") && !choice.value) { held = choice; return; }
     // Naming a model after a held Cursor pick, or over a Cursor one model with none named (a Cursor-only install), saves the mode and the one model together.
     const first = !!held || view.mode !== "one_model" || !editorKey(choiceOf(view.oneModel));
     held = undefined;
@@ -215,6 +216,10 @@
     pending = { oneModel: choice, ...(first ? { mode: "one_model" as const } : {}) };
     await save(first ? { mode: "one_model", oneModel } : { oneModel });
     pending = {};
+  }
+  /** A held Antigravity pick is saved once its editor can hold a model: the person has signed in and pressed Refresh (AC-READY-01, AC-CHOOSE-04). */
+  function completeHeld(choice: Picked) {
+    if (held?.agentId === "antigravity" && choice.agentId === "antigravity" && choice.value) void pickOne(choice);
   }
   async function setUse(use: FallbackUse) {
     if (!view || use === view.fallback.use) return;
@@ -401,7 +406,7 @@
         </div>
       {:else if shownOne}
         <div class="one-model" data-one-model>
-          <ModelEditor agents={familyAgents} agentId={shownOne.agentId} value={shownOne.value} effort={shownOne.effort} label="One model for everything" framed={false} usage={usage(undefined)} disabled={locked} onchange={() => {}} onpick={pickOne} />
+          <ModelEditor agents={familyAgents} agentId={shownOne.agentId} value={shownOne.value} effort={shownOne.effort} label="One model for everything" framed={false} usage={usage(undefined)} disabled={locked} onchange={completeHeld} onpick={pickOne} />
           {#if shownOne.agentId === "cursor" && !shownOne.value}<p class="message" data-cursor-hold>Choose a named Cursor model to finish setup.</p>
           {:else if !held && !pending.oneModel && view.oneModel.problem}<p class="message">{view.oneModel.problem}</p>{/if}
           <p class="help">At a usage limit a run waits and picks up again.</p>

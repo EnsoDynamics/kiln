@@ -1,5 +1,7 @@
 # Phase 5: Complete Antigravity CLI choices, account entries and billing
 
+**Closed:** 2026-12-18
+
 **Added by delivery audit:** 2026-12-18, after every planned phase closed. It builds what earlier phases left out of the criteria below.
 **Parent PRD:** docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-prd.md
 **Technical design:** docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-technical-design.md — relevant sections: "Choosing a Model", "Account, Limits and Billing" (One reading; Limits; How the account pays; Not ready), "Commands and control API"

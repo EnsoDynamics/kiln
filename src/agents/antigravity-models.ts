@@ -7,8 +7,10 @@ import type { ModelEntry } from "../account/model-list.js";
 
 import { ANTIGRAVITY_MINIMUM } from "./tooling-minimums.js";
 export { ANTIGRAVITY_MINIMUM };
+/** What a person does about an Antigravity CLI that isn't signed in: the Accounts entry's one line puts "Not signed in." before it, as it does for every agent. */
+export const ANTIGRAVITY_SIGN_IN_REMEDY = "Run agy login in a terminal, then press Refresh in the Accounts card.";
 /** AC-READY-01's sentence, in the entry, the picker and a refused command. */
-export const ANTIGRAVITY_NOT_SIGNED_IN = "Not signed in. Run agy login in a terminal, then press Refresh in the Accounts card.";
+export const ANTIGRAVITY_NOT_SIGNED_IN = `Not signed in. ${ANTIGRAVITY_SIGN_IN_REMEDY}`;
 /** Every `agy` Kiln starts carries this, so cmux's wrapper installs nothing in the person's Antigravity setup (AC-RUN-04). */
 export const ANTIGRAVITY_ENV = { CMUX_ANTIGRAVITY_HOOKS_DISABLED: "1" } as const;
 /** AC-CHOOSE-03's reason. */
@@ -266,19 +268,38 @@ export function parseSignIn(log: string): { email?: string; authMethod?: string 
 }
 
 /**
- * How the account pays (technical design, "How the account pays"); the first matching row applies.
+ * How the account signed in, as far as the rules for how it pays tell sign-ins apart: with a Gemini
+ * API key, through Google Cloud, or with a Google account.
  *
- *   accountKindOf({ authMethod: "consumer", email: "a@gmail.com", tier: "g1-pro-tier", metered: true, config })  // "personal"
- *   accountKindOf({ authMethod: "api-key", metered: false, config })                                            // "api_key"
+ *   signInOf("consumer", config)        // "google"
+ *   signInOf("agent-platform", config)  // "cloud"
  */
-export function accountKindOf(facts: { authMethod?: string | undefined; email?: string | undefined; tier?: string | undefined; metered: boolean; config?: AgyConfig | undefined; env?: NodeJS.ProcessEnv }): AccountKind {
+export function signInOf(authMethod: string | undefined, config: AgyConfig | undefined): "api_key" | "cloud" | "google" | "other" {
+  const method = (authMethod ?? "").toLowerCase();
+  if (/api[-_]?key/.test(method) || config?.modelProvider === "gemini-api-key") return "api_key";
+  if (/cloud|vertex|gcp|agent-platform|adc/.test(method)) return "cloud";
+  return method === "consumer" || method === "oauth-personal" || method === "google" ? "google" : "other";
+}
+
+/**
+ * How the account pays (technical design, "How the account pays"); the first matching row applies.
+ * `tierRead` says the plan read answered, so a missing `tier` means the account has none. A Cloud
+ * sign-in is a Cloud project only then: one with a license tier is Gemini Enterprise, and one whose
+ * read failed could be, so neither is used (AC-BILL-01).
+ *
+ *   accountKindOf({ authMethod: "consumer", email: "a@gmail.com", tier: "g1-pro-tier", tierRead: true, metered: true, config })  // "personal"
+ *   accountKindOf({ authMethod: "api-key", metered: false, config })                                                            // "api_key"
+ *   accountKindOf({ authMethod: "agent-platform", tierRead: true, metered: false, config: { project: "acme-builds", … } })       // "cloud_project"
+ *   accountKindOf({ authMethod: "agent-platform", tier: "standard-tier", tierRead: true, metered: false, config: { project: "acme-builds", … } })  // "unidentified"
+ */
+export function accountKindOf(facts: { authMethod?: string | undefined; email?: string | undefined; tier?: string | undefined; tierRead?: boolean | undefined; metered: boolean; config?: AgyConfig | undefined; env?: NodeJS.ProcessEnv }): AccountKind {
   const env = facts.env ?? {};
   if (env.GOOGLE_GEMINI_BASE_URL) return "unidentified";
-  const method = (facts.authMethod ?? "").toLowerCase();
-  if (/api[-_]?key/.test(method) || facts.config?.modelProvider === "gemini-api-key") return "api_key";
+  const signIn = signInOf(facts.authMethod, facts.config);
+  if (signIn === "api_key") return "api_key";
   if (env.AGY_ADC_AUTH && !facts.config?.project) return "unidentified";
-  if (/cloud|vertex|gcp|agent-platform|adc/.test(method) && facts.config?.project && !facts.tier) return "cloud_project";
-  const google = method === "consumer" || method === "oauth-personal" || method === "google";
+  if (signIn === "cloud" && facts.config?.project && facts.tierRead && !facts.tier) return "cloud_project";
+  const google = signIn === "google";
   if (google && facts.metered && facts.tier?.startsWith("g1-")) return "personal";
   if (google && facts.metered && facts.tier === "free-tier" && /@(gmail|googlemail)\.com$/i.test(facts.email ?? "")) return "personal";
   return "unidentified";
@@ -295,6 +316,9 @@ export function parseSkills(stdout: string): { name: string; path: string }[] | 
   if (!Array.isArray(skills)) return undefined;
   return skills.flatMap(one => one && typeof one.name === "string" && typeof one.path === "string" ? [{ name: one.name as string, path: one.path as string }] : []);
 }
+
+/** The check that fails while `/config` can't be read: Kiln hasn't seen the Tool Permission setting, so it can't say a session would work with nobody there (AC-READY-02). */
+export const SETTINGS_UNREAD = "Kiln couldn't read Antigravity CLI's settings, so it can't check that its Tool Permission lets a session work with nobody there. Press Refresh in the Accounts card.";
 
 /** The check that strict Tool Permission fails (technical design, "Not ready"). */
 export const STRICT_TOOL_PERMISSION = "Antigravity CLI's Tool Permission is strict, so it would ask before every action with nobody there to answer. Choose another Tool Permission in Antigravity's /config, then press Refresh in the Accounts card.";

@@ -84,7 +84,7 @@ export function accountReadingOf(agentId: AgentId, attempt: AccountAttempt | und
   if (failed) {
     reading.failed = { at: attempt.at, ...(attempt.lastGood ? { lastGoodAt: attempt.lastGood.at } : {}) };
     reading.usageProblem = attempt.account.limitsError ?? attempt.account.error ?? "Kiln couldn't read this account's usage.";
-    reading.limits = agentId === "cursor" ? cursorLimits(undefined) : agentId === "antigravity" ? separate ? [] : antigravityRows(facts.limits, "unknown") : facts.limits.map(limit => ({ ...limitFields(limit), state: "unknown" as const }));
+    reading.limits = agentId === "cursor" ? cursorLimits(undefined) : agentId === "antigravity" ? separate ? [] : antigravityRows(facts.limits, "unknown", true) : facts.limits.map(limit => ({ ...limitFields(limit), state: "unknown" as const }));
     return reading;
   }
   const account = attempt.account;
@@ -114,13 +114,15 @@ export function accountReadingOf(agentId: AgentId, attempt: AccountAttempt | und
 
 /**
  * Antigravity CLI's four limits in the card's order (technical design, "Limits"): each one the
- * reading lists, read or Unknown, and each one it doesn't as `missing`.
+ * reading lists, read or Unknown, and each one it doesn't as `missing`. After a failed attempt
+ * (`failed`) the limits are the last good reading's and every one reads Unknown, with no percent
+ * (Accounts and Usage AC-READ-02).
  */
-function antigravityRows(limits: AgentAccount["limits"], missing: "unknown" | "not_reported"): AccountReadingLimit[] {
+function antigravityRows(limits: AgentAccount["limits"], missing: "unknown" | "not_reported", failed = false): AccountReadingLimit[] {
   return ANTIGRAVITY_LIMITS.map(known => {
     const limit = limits.find(one => one.kind === known.kind);
     if (!limit) return { label: known.label, kind: known.kind, scope: { by: "group" as const, name: known.group, models: [] }, state: missing };
-    return limit.percent === undefined ? { ...limitFields(limit), state: "unknown" as const } : { ...limitFields(limit), state: "read" as const, percent: limit.percent };
+    return failed || limit.percent === undefined ? { ...limitFields(limit), state: "unknown" as const } : { ...limitFields(limit), state: "read" as const, percent: limit.percent };
   });
 }
 

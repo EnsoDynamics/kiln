@@ -2,14 +2,14 @@
 // "How the account pays"; AC-BILL-01, AC-BILL-02). The first matching row applies:
 //
 //   Signed in with a Gemini API key                         Asks first
-//   Google Cloud sign-in with a Cloud project               Asks first
+//   Google Cloud sign-in with a Cloud project, no license   Asks first
 //   A personal Google account, free or on a Google AI plan  Uses it
 //   Anything else                                           Can't use it, and says why and what works
 //
 // It decides from one account reading (`readAntigravity`), which runs no model. Kiln never reads,
 // digests or saves a key (AC-RUN-04): an API key's credential is its kind alone.
 
-import { ANTIGRAVITY_ENV, ANTIGRAVITY_NOT_SIGNED_IN, readAntigravity, type AntigravityReading } from "../agents/antigravity.js";
+import { ANTIGRAVITY_ENV, ANTIGRAVITY_NOT_SIGNED_IN, readAntigravity, signInOf, type AntigravityReading } from "../agents/antigravity.js";
 import type { BillingSummary, Inspection } from "./inspection.js";
 import type { ChargeObservation, SpendingEvidence } from "./spending.js";
 
@@ -25,28 +25,38 @@ export const ANTIGRAVITY_WHAT_WORKS = "Kiln can use Antigravity CLI signed in to
 /** A free-tier account whose address isn't a personal one could be a Workspace account on its starter quota (BILL-002). */
 export const ANTIGRAVITY_NOT_PERSONAL = `Kiln can't tell that this Google account is a personal one, so it doesn't use it. ${ANTIGRAVITY_WHAT_WORKS}`;
 export const ANTIGRAVITY_UNIDENTIFIED = `Kiln can't identify how this Antigravity CLI account pays, so it doesn't use it. ${ANTIGRAVITY_WHAT_WORKS}`;
+/** A Cloud sign-in that carries a license tier is Gemini Enterprise, not a Cloud project billed for each request (BILL-002, ACCT-001). */
+export const ANTIGRAVITY_LICENSED_CLOUD = `This Google Cloud sign-in has a Gemini license, as Gemini Enterprise does, so Kiln doesn't use it. ${ANTIGRAVITY_WHAT_WORKS}`;
+export const ANTIGRAVITY_LICENSE_UNREAD = "Kiln couldn't read whether this Google Cloud sign-in has a Gemini license, so it can't tell how the account pays. Press Refresh in the Accounts card.";
 export const ANTIGRAVITY_PLAN_UNREAD = "Kiln couldn't read this Google account's plan, so it can't tell how the account pays. Press Refresh in the Accounts card.";
 export const ANTIGRAVITY_BASE_URL_SET = "GOOGLE_GEMINI_BASE_URL sends Antigravity CLI's requests to another address, so Kiln can't tell who pays for them. Unset it, then press Refresh in the Accounts card.";
 export const ANTIGRAVITY_ADC_NO_PROJECT = "Antigravity CLI is signed in with Application Default Credentials and its settings name no Cloud project, so Kiln can't tell who pays. Set the project in Antigravity's /config, or sign in with agy login, then press Refresh in the Accounts card.";
 export const ANTIGRAVITY_UNREAD = "Kiln couldn't read Antigravity CLI's account. Press Refresh in the Accounts card.";
 
-const googleSignIn = (authMethod: string | undefined) => /^(consumer|oauth-personal|google)$/i.test(authMethod ?? "");
+const signIn = (reading: Pick<AntigravityReading, "authMethod" | "config">) => signInOf(reading.authMethod, reading.config);
+/** A Cloud sign-in with a Cloud project set: a Cloud project, unless it carries a license tier. */
+const cloudProject = (reading: Pick<AntigravityReading, "authMethod" | "config">) => signIn(reading) === "cloud" && !!reading.config?.project;
 
 /** The identity an earlier reading held, as much of an account as this module needs. */
-export interface EarlierAccount { email?: string; authMethod?: string; accountKind?: string; plan?: string }
+export interface EarlierAccount { email?: string; authMethod?: string; accountKind?: string; plan?: string; project?: string }
 
 /**
  * A reading whose plan read failed keeps the answer of an earlier good one for the same email and
- * sign-in method (technical design, "How the account pays"). An account never identified stays as read.
+ * sign-in method (technical design, "How the account pays"): a personal account with its plan, or
+ * a Cloud project, for the same project. An account never identified stays as read.
  *
  *   withEarlierPlan({ …, authMethod: "consumer", email: "a@gmail.com", accountKind: "unidentified" }, { email: "a@gmail.com", authMethod: "consumer", accountKind: "personal", plan: "Google AI Pro" })
  *   // { …, accountKind: "personal", plan: "Google AI Pro" }
  */
 export function withEarlierPlan(reading: AntigravityReading, ...earlier: (EarlierAccount | undefined)[]): AntigravityReading {
-  if (reading.accountKind !== "unidentified" || reading.tier !== undefined || !googleSignIn(reading.authMethod) || !reading.email) return reading;
-  const held = earlier.find(one => one?.accountKind === "personal" && one.email === reading.email && one.authMethod === reading.authMethod);
-  if (!held) return reading;
-  return { ...reading, accountKind: "personal", ...(held.plan ? { plan: held.plan } : {}) };
+  if (reading.accountKind !== "unidentified" || reading.tierRead || reading.tier !== undefined || !reading.email) return reading;
+  const same = (one: EarlierAccount | undefined) => one?.email === reading.email && one?.authMethod === reading.authMethod;
+  if (signIn(reading) === "google") {
+    const held = earlier.find(one => one?.accountKind === "personal" && same(one));
+    return held ? { ...reading, accountKind: "personal", ...(held.plan ? { plan: held.plan } : {}) } : reading;
+  }
+  if (cloudProject(reading) && earlier.some(one => one?.accountKind === "cloud_project" && same(one) && one.project === reading.config!.project)) return { ...reading, accountKind: "cloud_project" };
+  return reading;
 }
 
 /** Why Kiln can't use the account a reading shows; undefined for one it uses or asks about first. */
@@ -58,8 +68,9 @@ export function antigravityAccountProblem(reading: AntigravityReading, env: Node
   if (env.AGY_ADC_AUTH && !reading.config?.project) return ANTIGRAVITY_ADC_NO_PROJECT;
   // With no settings read, how the account signed in and which provider it uses are unknown: the failed step says what to do.
   if (!reading.config && reading.problem) return reading.problem;
-  if (googleSignIn(reading.authMethod) && reading.tier === undefined) return ANTIGRAVITY_PLAN_UNREAD;
-  if (googleSignIn(reading.authMethod) && reading.tier === "free-tier") return ANTIGRAVITY_NOT_PERSONAL;
+  if (signIn(reading) === "google" && reading.tier === undefined && !reading.tierRead) return ANTIGRAVITY_PLAN_UNREAD;
+  if (signIn(reading) === "google" && reading.tier === "free-tier") return ANTIGRAVITY_NOT_PERSONAL;
+  if (cloudProject(reading) && reading.tier !== "free-tier") return reading.tier === undefined ? ANTIGRAVITY_LICENSE_UNREAD : ANTIGRAVITY_LICENSED_CLOUD;
   return ANTIGRAVITY_UNIDENTIFIED;
 }
 
@@ -95,12 +106,13 @@ function continuationTerms(reading: AntigravityReading | undefined): SpendingEvi
 export function inspectAntigravityReading(reading: AntigravityReading | undefined, env: NodeJS.ProcessEnv, now = new Date()): Inspection {
   const summary: BillingSummary = { agentId: "antigravity", route: "settings", approved: false, observedAt: reading?.at ?? now.toISOString(), sources: [], diagnostics: [],
     ...(reading?.email ? { email: reading.email } : {}), ...(reading?.plan ? { plan: reading.plan } : {}) };
-  // A reading that fails or can't identify the account never stops a conversation under way; only no one signed in, or no usable `agy`, does.
+  // A reading that fails or can't identify the account never stops a conversation under way. No one signed in, or no usable `agy`,
+  // does, and so does a Cloud sign-in whose license Kiln couldn't read: it may be a Cloud project, billed for each request (AC-BILL-02).
   const unavailable = (reason: string, continues: boolean): Inspection => ({ summary, identity: null, launchEnv: env, readinessError: reason,
     ...(continues ? { canContinueSubscription: true, continuation: continuationTerms(reading) } : {}) });
   if (!reading) return unavailable(ANTIGRAVITY_UNREAD, true);
   const problem = antigravityAccountProblem(reading, env);
-  if (problem) return unavailable(problem, reading.installed && !reading.tooOld && !reading.signedOut);
+  if (problem) return unavailable(problem, reading.installed && !reading.tooOld && !reading.signedOut && problem !== ANTIGRAVITY_LICENSE_UNREAD);
   if (reading.accountKind === "api_key") {
     const credential = { kind: "api_key" as const };
     delete summary.plan;

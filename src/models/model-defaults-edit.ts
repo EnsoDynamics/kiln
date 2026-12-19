@@ -60,15 +60,16 @@ function listRefusal(agentId: AgentId, list: ModelList | undefined): string | un
  *   checkModelChoice({ agentId: "claude_code", model: "sonnet", effort: "low" }, lists)  // { ok: true, choice: { agentId: "claude_code", model: "sonnet", effort: "low" } }
  */
 export function checkModelChoice(choice: ModelChoice, lists: Partial<Record<AgentId, ModelList>>): { ok: true; choice: ModelChoice } | Refusal {
-  const list = lists[choice.agentId];
-  const unreadable = listRefusal(choice.agentId, list);
-  if (unreadable) return { ok: false, status: 422, reason: unreadable };
-  if (choice.agentId === "cursor") return checkedCursor(choice, list!.models!);
   // A choice for one activity names an Antigravity family too: the base model is resolved at launch (Kiln Antigravity CLI, "Running the pick").
+  // It is checked as a family before its list is, so Gemini Pro Orchestrator gets its own reason while the list can't be read (AC-CHOOSE-03).
   if (choice.agentId === "antigravity") {
     const checked = checkFamilyChoice({ agentId: "antigravity", family: choice.model, ...(choice.effort ? { effort: choice.effort } : {}) }, lists);
     return checked.ok ? { ok: true, choice: { agentId: "antigravity", model: (checked.choice as { family: string }).family, ...(checked.choice.effort ? { effort: checked.choice.effort } : {}) } } : checked;
   }
+  const list = lists[choice.agentId];
+  const unreadable = listRefusal(choice.agentId, list);
+  if (unreadable) return { ok: false, status: 422, reason: unreadable };
+  if (choice.agentId === "cursor") return checkedCursor(choice, list!.models!);
   const entry = list!.models!.find(one => one.value === choice.model);
   if (!entry) return { ok: false, status: 422, reason: `${AGENT_NAMES[choice.agentId]} doesn't offer ${choice.model} on this account.` };
   const effort = effortToSave(entry, choice.effort);

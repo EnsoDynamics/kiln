@@ -5,9 +5,10 @@
 import { describe, expect, it } from "vitest";
 import { antigravityAccountOf, attemptOutcome, type AccountAttempt, type AgentAccount } from "../agents/metadata.js";
 import type { AntigravityReading } from "../agents/antigravity.js";
-import { ANTIGRAVITY_NOT_SIGNED_IN } from "../agents/antigravity-models.js";
+import { ANTIGRAVITY_NOT_SIGNED_IN, ANTIGRAVITY_SIGN_IN_REMEDY } from "../agents/antigravity-models.js";
+import { accountsText } from "../control/accounts-text.js";
 import { accountReadingOf } from "./account-readings.js";
-import { ANTIGRAVITY_SIGN_IN_UNKNOWN, antigravityBillingLine, buildAccounts, type AccountsContext } from "./accounts.js";
+import { ANTIGRAVITY_PLAN_UNKNOWN, ANTIGRAVITY_SIGN_IN_UNKNOWN, antigravityBillingLine, buildAccounts, type AccountsContext } from "./accounts.js";
 
 const AT = "2026-12-17T16:30:00.000Z";
 const THRESHOLDS = { claude_code: 95, codex: 95, cursor: 95, antigravity: 95 };
@@ -62,8 +63,29 @@ describe("Antigravity CLI's entry (AC-LIMIT-01)", () => {
   it("shows who is signed in and the plan as unknown when Kiln can't read them, never guessed", () => {
     const shown = entry(plan({ email: undefined, plan: undefined, tier: undefined, accountKind: "unidentified", config: undefined }));
     expect(shown.identity).toBe(ANTIGRAVITY_SIGN_IN_UNKNOWN);
-    expect(shown).not.toHaveProperty("plan");
+    // The entry itself says the plan is unknown: Model defaults' form has no billing line to say it.
+    expect(shown.plan).toBe(ANTIGRAVITY_PLAN_UNKNOWN);
     expect(shown.billingLine).toBe("Plan unknown. Kiln couldn't read whether AI credits are on.");
+    // A plan Kiln did read is shown as read, and an account with no attempt yet claims nothing.
+    expect(entry(plan({ email: undefined })).plan).toBe("Google AI Pro");
+    const unread = accountReadingOf("antigravity", undefined, { needed: false, reading: false });
+    expect(buildAccounts({ readings: [unread], installed: ["antigravity"], needed: [], problems: {}, models: {}, policy: "threshold", thresholds: THRESHOLDS, paused: false, refreshing: false }, []).entries.find(one => one.agentId === "antigravity")).not.toHaveProperty("plan");
+  });
+
+  it("reads every limit Unknown, with no percent, after a failed reading, and keeps who is signed in and the plan (Accounts and Usage AC-READ-02)", () => {
+    const good = antigravityAccountOf(PLAN);
+    const failed = antigravityAccountOf({ at: "2026-12-17T16:35:00.000Z", startedAt: AT, installed: true, version: "1.5.32", failed: true, problem: "Kiln couldn't read Antigravity CLI's model list. Press Refresh in the Accounts card." });
+    const reading = accountReadingOf("antigravity", { account: failed, at: "2026-12-17T16:35:00.000Z", outcome: attemptOutcome("antigravity", failed), lastGood: { at: AT, account: good } }, { needed: false, reading: false });
+    expect(reading).toMatchObject({ status: "failed", email: "sam@example.com", plan: "Google AI Pro", failed: { at: "2026-12-17T16:35:00.000Z", lastGoodAt: AT } });
+    // The last good reading's limits name the rows, never their percentages: the reported 5-hour Gemini limit was at 70.6%.
+    expect(reading.limits.map(one => [one.label, one.state, one.percent])).toEqual([
+      ["5-hour · Gemini", "unknown", undefined], ["Weekly · Gemini", "unknown", undefined], ["5-hour · Claude and GPT", "unknown", undefined], ["Weekly · Claude and GPT", "unknown", undefined],
+    ]);
+    const shown = buildAccounts({ readings: [reading], installed: ["antigravity"], needed: [], problems: {}, models: {}, policy: "threshold", thresholds: THRESHOLDS, paused: false, refreshing: false }, []).entries.find(one => one.agentId === "antigravity")!;
+    expect(shown.limits.map(one => [one.state, one.percent])).toEqual([["unknown", undefined], ["unknown", undefined], ["unknown", undefined], ["unknown", undefined]]);
+    expect(shown).toMatchObject({ usage: "unknown", identity: "sam@example.com", plan: "Google AI Pro" });
+    expect(shown).not.toHaveProperty("headline");
+    expect(shown).not.toHaveProperty("threshold");
   });
 
   it("names who bills an account charged separately even when it holds a billing card", () => {
@@ -75,7 +97,12 @@ describe("Antigravity CLI's entry (AC-LIMIT-01)", () => {
 
   it("says which command to run when it isn't signed in (AC-READY-01)", () => {
     const signedOut: AntigravityReading = { at: AT, startedAt: AT, installed: true, version: "1.5.32", signedOut: true };
-    expect(entry(signedOut)).toMatchObject({ usage: "none", limits: [], noAccount: { reason: "signed_out", remedy: ANTIGRAVITY_NOT_SIGNED_IN } });
+    const shown = entry(signedOut);
+    expect(shown).toMatchObject({ usage: "none", limits: [], noAccount: { reason: "signed_out", remedy: ANTIGRAVITY_SIGN_IN_REMEDY } });
+    // The entry's one line puts "Not signed in." before the remedy, as for every agent, so it reads as AC-READY-01's sentence, once.
+    expect(`Not signed in. ${shown.noAccount!.remedy}`).toBe(ANTIGRAVITY_NOT_SIGNED_IN);
+    // `kiln account` prints the same line.
+    expect(accountsText([{ agent_name: "Antigravity CLI", tag: "not_used", slot: null, no_account: shown.noAccount, limits: [], usage: "none" }])).toBe(`Accounts\nAntigravity CLI · Not used by this run\n  ${ANTIGRAVITY_NOT_SIGNED_IN}`);
     expect(entry(signedOut, { needed: ["antigravity"], problems: { antigravity: ANTIGRAVITY_NOT_SIGNED_IN } }).problem).toBe(ANTIGRAVITY_NOT_SIGNED_IN);
   });
 
@@ -96,5 +123,7 @@ describe("how the account pays (AC-BILL-03)", () => {
   it("leaves AI credits out for a free account and one charged separately, which have none", () => {
     expect(entry(plan({ plan: "Free", tier: "free-tier", email: "sam@gmail.com" })).billingLine).toBe("Free plan.");
     expect(antigravityBillingLine({ accountKind: "cloud_project", aiCredits: "on" })).toBe("Google Cloud project. Billed for each request.");
+    // A Cloud sign-in whose license Kiln couldn't read is no Google AI plan either.
+    expect(entry(plan({ plan: undefined, tier: undefined, authMethod: "agent-platform", accountKind: "unidentified", config: { aiCredits: "unknown", project: "acme-shop-ai" } })).billingLine).toBe("Plan unknown.");
   });
 });

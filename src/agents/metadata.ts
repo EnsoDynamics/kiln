@@ -5,7 +5,7 @@ import { NEAR_LIMIT_PERCENT, NOT_REPORTED, NOT_SIGNED_IN, readAuthStatus, type A
 import { readCursorAccount, type CursorAccountReading } from "../billing/cursor.js";
 import { CURSOR_USAGE_UNREADABLE } from "../billing/cursor-usage.js";
 import { CURSOR_LIMIT_LABEL, CURSOR_LIMIT_SCOPE } from "../models/counted-limits.js";
-import { ANTIGRAVITY_ENV, ANTIGRAVITY_NOT_SIGNED_IN, missingSkillProblem, readAntigravity, readSkills, STRICT_TOOL_PERMISSION, type AntigravityReading } from "./antigravity.js";
+import { ANTIGRAVITY_ENV, ANTIGRAVITY_NOT_SIGNED_IN, missingSkillProblem, readAntigravity, readSkills, SETTINGS_UNREAD, signInOf, STRICT_TOOL_PERMISSION, type AntigravityReading } from "./antigravity.js";
 import { withEarlierPlan } from "../billing/antigravity.js";
 // Selection-scoped metadata. Provider reads never create a conversation or a model turn.
 import type { AccountView } from "../account/claude-account.js";
@@ -95,8 +95,8 @@ export function antigravityAccountOf(reading: AntigravityReading): AgentAccount 
   if (reading.accountKind) account.accountKind = reading.accountKind;
   if (reading.config?.project) account.project = reading.config.project;
   if (reading.config?.location) account.location = reading.config.location;
-  // Only a Google AI plan has AI credits; a setting Kiln couldn't read is unknown, never off (AC-BILL-03).
-  if ((reading.tier === undefined || reading.tier.startsWith("g1-")) && reading.accountKind !== "api_key" && reading.accountKind !== "cloud_project") account.aiCredits = reading.config?.aiCredits ?? "unknown";
+  // Only a Google AI plan has AI credits, so no Cloud sign-in does; a setting Kiln couldn't read is unknown, never off (AC-BILL-03).
+  if ((reading.tier === undefined || reading.tier.startsWith("g1-")) && reading.accountKind !== "api_key" && signInOf(reading.authMethod, reading.config) !== "cloud") account.aiCredits = reading.config?.aiCredits ?? "unknown";
   if (reading.signedOut) account.error = ANTIGRAVITY_NOT_SIGNED_IN;
   else if (reading.failed || reading.tooOld) account.error = reading.problem!;
   if (reading.limits) {
@@ -377,7 +377,9 @@ export class AgentInfo {
     state.modelListError = reading.models ? undefined : reading.signedOut ? ANTIGRAVITY_NOT_SIGNED_IN : reading.problem ?? "Install Antigravity CLI on PATH, sign in with agy login, then press Refresh in the Accounts card.";
     state.blockers = reading.models ? [] : [state.modelListError!];
     if (!reading.models) { state.auditSkills = { delivery_audit: false, test_audit: false }; state.optionalSkills = { buildPreflight: false }; state.entrySkill = undefined; return; }
-    if (reading.config?.toolPermission === "strict") state.blockers.push(STRICT_TOOL_PERMISSION);
+    // Settings Kiln couldn't read are a failed check too: an account that still reads as personal would otherwise start with Tool Permission unchecked.
+    if (!reading.config) state.blockers.push(SETTINGS_UNREAD);
+    else if (reading.config.toolPermission === "strict") state.blockers.push(STRICT_TOOL_PERMISSION);
     const lists = await Promise.all(cwds.map(async cwd => ({ cwd, skills: await readSkills(executable, reading.version, cwd, env, this.abort.signal) })));
     if (state !== this.state || this.abort.signal.aborted) return;
     const names = lists.map(one => one.skills?.map(skill => skill.name));

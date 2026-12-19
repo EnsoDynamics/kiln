@@ -71,6 +71,6 @@ export function editorKey(choice: import("./model-defaults.js").FamilyChoice): s
 
 export function editorFamily(agent: string, value: string, effort?: string): import("./model-defaults.js").FamilyChoice {
   if (agent === "cursor") return parseCursorSpec(value) ?? { agentId: "cursor", model: "", parameters: {} };
-  if (agent !== "codex" && agent !== "claude_code") throw new Error("Choose an installed agent.");
+  if (agent !== "codex" && agent !== "claude_code" && agent !== "antigravity") throw new Error("Choose an installed agent.");
   return { agentId: agent, family: value, ...(effort ? { effort } : {}) };
 }

@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ANTIGRAVITY_NOT_SIGNED_IN, type AntigravityReading } from "../agents/antigravity.js";
-import { ANTIGRAVITY_ADC_NO_PROJECT, ANTIGRAVITY_BASE_URL_SET, ANTIGRAVITY_NOT_PERSONAL, ANTIGRAVITY_PLAN_ROUTE, ANTIGRAVITY_PLAN_UNREAD, ANTIGRAVITY_UNIDENTIFIED, ANTIGRAVITY_UNREAD, ANTIGRAVITY_WHAT_WORKS, inspectAntigravity, inspectAntigravityReading, withEarlierPlan } from "./antigravity.js";
+import { ANTIGRAVITY_ADC_NO_PROJECT, ANTIGRAVITY_BASE_URL_SET, ANTIGRAVITY_LICENSE_UNREAD, ANTIGRAVITY_LICENSED_CLOUD, ANTIGRAVITY_NOT_PERSONAL, ANTIGRAVITY_PLAN_ROUTE, ANTIGRAVITY_PLAN_UNREAD, ANTIGRAVITY_UNIDENTIFIED, ANTIGRAVITY_UNREAD, ANTIGRAVITY_WHAT_WORKS, inspectAntigravity, inspectAntigravityReading, withEarlierPlan } from "./antigravity.js";
 import { BillingAuthority, newBillingState } from "./authority.js";
 import { billingHeading, chargeTerms } from "./cards.js";
 import type { Inspection } from "./inspection.js";
@@ -18,7 +18,11 @@ const reading = (facts: Partial<AntigravityReading>): AntigravityReading => ({ a
 const PRO = reading({ email: "sam@gmail.com", authMethod: "consumer", plan: "Google AI Pro", tier: "g1-pro-tier", accountKind: "personal" });
 const FREE = reading({ email: "sam@gmail.com", authMethod: "consumer", plan: "Free", tier: "free-tier", accountKind: "personal" });
 const API_KEY = reading({ authMethod: "api-key", accountKind: "api_key", config: { aiCredits: "unknown", modelProvider: "gemini-api-key" } });
-const project = (name: string) => reading({ email: "sam@acme-shop.dev", authMethod: "agent-platform", accountKind: "cloud_project", config: { aiCredits: "unknown", project: name, location: "us-central1" } });
+const cloud = (name: string) => ({ email: "sam@acme-shop.dev", authMethod: "agent-platform", config: { aiCredits: "unknown" as const, project: name, location: "us-central1" } });
+const project = (name: string) => reading({ ...cloud(name), accountKind: "cloud_project", tierRead: true });
+// A Cloud sign-in that carries a license tier, as Gemini Enterprise does, and one whose plan read failed.
+const ENTERPRISE = reading({ ...cloud("acme-shop-ai"), accountKind: "unidentified", tierRead: true, tier: "standard-tier", plan: "Gemini Enterprise" });
+const LICENSE_UNREAD = reading({ ...cloud("acme-shop-ai"), accountKind: "unidentified" });
 const WORKSPACE_FREE = reading({ email: "sam@acme-shop.dev", authMethod: "consumer", plan: "Free", tier: "free-tier", accountKind: "unidentified" });
 const PLAN_UNREAD = reading({ email: "sam@gmail.com", authMethod: "consumer", accountKind: "unidentified" });
 const FAILED = reading({ failed: true, problem: "Kiln couldn't read Antigravity CLI's model list. Press Refresh in the Accounts card." });
@@ -91,9 +95,13 @@ describe("what pays decides whether Kiln uses the account, asks first or can't u
   it.each([
     ["a free-tier account whose address isn't a personal one", WORKSPACE_FREE, {}, ANTIGRAVITY_NOT_PERSONAL],
     ["a Google sign-in whose plan read failed", PLAN_UNREAD, {}, ANTIGRAVITY_PLAN_UNREAD],
+    ["Gemini Enterprise signed in through Google Cloud with a project set", ENTERPRISE, {}, ANTIGRAVITY_LICENSED_CLOUD],
+    ["a Google Cloud sign-in whose license read failed", LICENSE_UNREAD, {}, ANTIGRAVITY_LICENSE_UNREAD],
+    ["a Google Cloud sign-in on the free tier", { ...ENTERPRISE, tier: "free-tier", plan: "Free" }, {}, ANTIGRAVITY_UNIDENTIFIED],
     ["requests sent to another address", PRO, { GOOGLE_GEMINI_BASE_URL: "https://proxy.example.test" }, ANTIGRAVITY_BASE_URL_SET],
     ["Application Default Credentials with no project named", reading({ authMethod: "adc", accountKind: "unidentified" }), { AGY_ADC_AUTH: "1" }, ANTIGRAVITY_ADC_NO_PROJECT],
     ["a sign-in Kiln doesn't recognise", reading({ email: "sam@acme-shop.dev", authMethod: "enterprise", accountKind: "unidentified" }), {}, ANTIGRAVITY_UNIDENTIFIED],
+    ["a Google account whose plan read answered with no plan", { ...PLAN_UNREAD, tierRead: true }, {}, ANTIGRAVITY_UNIDENTIFIED],
     ["a reading that failed", FAILED, {}, FAILED.problem!],
     ["nobody signed in", SIGNED_OUT, {}, ANTIGRAVITY_NOT_SIGNED_IN],
     ["no reading at all", undefined, {}, ANTIGRAVITY_UNREAD],
@@ -109,7 +117,7 @@ describe("what pays decides whether Kiln uses the account, asks first or can't u
   });
 
   it("says what does work wherever it can't tell that the account is one it uses", () => {
-    for (const sentence of [ANTIGRAVITY_NOT_PERSONAL, ANTIGRAVITY_UNIDENTIFIED]) expect(sentence).toContain(ANTIGRAVITY_WHAT_WORKS);
+    for (const sentence of [ANTIGRAVITY_NOT_PERSONAL, ANTIGRAVITY_UNIDENTIFIED, ANTIGRAVITY_LICENSED_CLOUD]) expect(sentence).toContain(ANTIGRAVITY_WHAT_WORKS);
     expect(ANTIGRAVITY_NOT_PERSONAL).toMatch(/^Kiln can't tell that this Google account is a personal one/);
   });
 });
@@ -126,6 +134,14 @@ describe("a failed plan read after an earlier good one", () => {
     expect(withEarlierPlan(PLAN_UNREAD, { ...earlier, accountKind: "unidentified" }).accountKind).toBe("unidentified");
     expect(withEarlierPlan(PLAN_UNREAD).accountKind).toBe("unidentified");
   });
+  it("keeps an earlier Cloud project answer for the same email, sign-in method and project only", () => {
+    const held = { email: "sam@acme-shop.dev", authMethod: "agent-platform", accountKind: "cloud_project", project: "acme-shop-ai" };
+    expect(withEarlierPlan(LICENSE_UNREAD, held).accountKind).toBe("cloud_project");
+    expect(withEarlierPlan(LICENSE_UNREAD, { ...held, project: "acme-shop-sandbox" }).accountKind).toBe("unidentified");
+    expect(withEarlierPlan(LICENSE_UNREAD, { ...held, email: "alex@acme-shop.dev" }).accountKind).toBe("unidentified");
+    // A read that answered with a license tier is never overridden by an earlier answer.
+    expect(withEarlierPlan(ENTERPRISE, held)).toBe(ENTERPRISE);
+  });
   it("leaves a reading that did read its plan as it is", () => {
     expect(withEarlierPlan(WORKSPACE_FREE, { email: "sam@acme-shop.dev", authMethod: "consumer", accountKind: "personal", plan: "Google AI Pro" })).toBe(WORKSPACE_FREE);
     expect(withEarlierPlan(API_KEY, earlier)).toBe(API_KEY);
@@ -136,6 +152,7 @@ describe("a conversation under way (AC-BILL-01)", () => {
   it.each([
     ["a reading that fails", FAILED], ["a plan read that fails", PLAN_UNREAD], ["no reading at all", undefined],
     ["an account Kiln can't tell is personal", WORKSPACE_FREE], ["another personal account", { ...PRO, email: "alex@gmail.com" }],
+    ["a Google Cloud sign-in that carries a license", ENTERPRISE],
   ] as [string, AntigravityReading | undefined][])("carries on after %s", async (_name, later) => {
     const h = authority();
     const started = await h.read(PRO);
@@ -162,6 +179,15 @@ describe("a conversation under way (AC-BILL-01)", () => {
     const h = authority();
     await h.read(PRO);
     expect(await h.read(SIGNED_OUT, resume)).toMatchObject({ readinessError: ANTIGRAVITY_NOT_SIGNED_IN, summary: { spending: { permitted: false } } });
+  });
+
+  it("doesn't carry on with a Google Cloud sign-in whose license it couldn't read, which may be billed for each request (AC-BILL-02)", async () => {
+    const h = authority();
+    const started = await h.read(PRO);
+    expect(await h.read(LICENSE_UNREAD, resume)).toMatchObject({ readinessError: ANTIGRAVITY_LICENSE_UNREAD, summary: { spending: { permitted: false } } });
+    expect(h.billing.stillPermitted(started.summary, resume)).toBe(false);
+    // Once a Refresh reads no license, it is a Cloud project: the card comes before the next request.
+    expect((await h.read(project("acme-shop-ai"), resume)).summary.spending).toMatchObject({ permitted: false, charges: [{ payer: "acme-shop-ai", required: "paid" }] });
   });
 });
 

@@ -151,7 +151,12 @@ describe("how the account pays (AC-BILL-03)", () => {
     // A free tier on another address could be a Workspace account's starter quota.
     expect(accountKindOf({ authMethod: "consumer", email: "sam@acme.example", tier: "free-tier", metered: true, config: off })).toBe("unidentified");
     expect(accountKindOf({ authMethod: "gemini-api-key", metered: false, config: off })).toBe("api_key");
-    expect(accountKindOf({ authMethod: "agent-platform", metered: false, config: { ...off, project: "acme-builds" } })).toBe("cloud_project");
+    // A Cloud sign-in with a project is a Cloud project only once the plan read answered with no license tier (AC-BILL-01).
+    const cloud = { authMethod: "agent-platform", metered: false, config: { ...off, project: "acme-builds" } };
+    expect(accountKindOf({ ...cloud, tierRead: true })).toBe("cloud_project");
+    // A license tier there is Gemini Enterprise, and a read that failed could be: neither is used as a Cloud project.
+    expect(accountKindOf({ ...cloud, tierRead: true, tier: "standard-tier" })).toBe("unidentified");
+    expect(accountKindOf(cloud)).toBe("unidentified");
     // A plan read that failed leaves a Google sign-in not identified.
     expect(accountKindOf({ authMethod: "consumer", email: "sam@example.com", metered: true, config: off })).toBe("unidentified");
     expect(accountKindOf({ authMethod: "consumer", email: "sam@example.com", tier: "g1-pro-tier", metered: true, config: off, env: { GOOGLE_GEMINI_BASE_URL: "https://proxy.example" } })).toBe("unidentified");

@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { ANTIGRAVITY_NOT_SIGNED_IN, missingSkillProblem, readAntigravity, readPlan, readSkills, STRICT_TOOL_PERMISSION, tooOldProblem } from "./antigravity.js";
+import { ANTIGRAVITY_NOT_SIGNED_IN, missingSkillProblem, readAntigravity, readPlan, readSkills, SETTINGS_UNREAD, STRICT_TOOL_PERMISSION, tooOldProblem } from "./antigravity.js";
 import { METHOD_SKILLS } from "./codex-metadata.js";
 import { AgentInfo } from "./metadata.js";
 
@@ -35,8 +35,10 @@ interface StandIn {
   signIn?: { email: string; authMethod: string };
   /** A plan read keeps writing into its --gemini-dir from its start until 400 ms after it is told to stop, as agy 1.5.32 was seen to do. */
   writesWhileClosing?: boolean;
-  /** The plan `session/new` gives; without one, `acp` exits at once. */
-  tier?: { name: string; id: string } | undefined;
+  /** The plan `session/new` gives; `null` opens the session with no tier; without either, `acp` exits at once. */
+  tier?: { name: string; id?: string } | null | undefined;
+  /** `session/new` is refused with this error code. */
+  refusesSession?: number;
 }
 
 /** A stand-in `agy` that answers as `facts` say and logs each run's arguments and hooks setting. */
@@ -63,7 +65,7 @@ else if (args[0] === "-p" && args[1] === "/config") {
 }
 else if (args[0] === "-p" && args[1] === "/skills") say(facts.skills);
 else if (args[0] === "acp") {
-  if (!facts.tier) process.exit(3);
+  if (facts.tier === undefined && !facts.refusesSession) process.exit(3);
   if (facts.writesWhileClosing) {
     const dir = args[args.indexOf("--gemini-dir") + 1];
     let n = 0;
@@ -73,7 +75,8 @@ else if (args[0] === "acp") {
   }
   require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
     const message = JSON.parse(line);
-    const result = message.method === "session/new" ? { sessionId: "s1", _meta: { antigravity: { tier: facts.tier } } } : {};
+    if (message.method === "session/new" && facts.refusesSession) { say(JSON.stringify({ jsonrpc: "2.0", id: message.id, error: { code: facts.refusesSession, message: "refused" } })); return; }
+    const result = message.method === "session/new" ? { sessionId: "s1", ...(facts.tier ? { _meta: { antigravity: { tier: facts.tier } } } : {}) } : {};
     say(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }));
   });
 }
@@ -109,6 +112,32 @@ describe("one reading", () => {
     const agy = standIn({ signedOut: true });
     expect(await readAntigravity(agy.executable, tmpdir(), process.env, signal())).toMatchObject({ installed: true, signedOut: true, problem: ANTIGRAVITY_NOT_SIGNED_IN });
     expect(agy.runs().map(run => run.args[0])).toEqual(["--version", "models"]);
+  });
+
+  describe("a Google Cloud sign-in with a Cloud project set (AC-BILL-01)", () => {
+    const cloud = { signIn: { email: "sam@acme-shop.dev", authMethod: "agent-platform" }, config: command("config", { config: { gcp: { project: "acme-shop-ai", location: "us-central1" }, toolPermission: "request-review" } }) };
+    const read = async (facts: StandIn) => { const agy = standIn({ ...cloud, ...facts }); return { reading: await readAntigravity(agy.executable, tmpdir(), process.env, signal()), agy }; };
+
+    it("is a Cloud project once its plan read answers with no license tier, and lists its models with no limits", async () => {
+      const { reading, agy } = await read({ tier: null });
+      expect(reading).toMatchObject({ accountKind: "cloud_project", tierRead: true, config: { project: "acme-shop-ai", location: "us-central1" } });
+      expect(reading.tier).toBeUndefined();
+      expect(reading.limits).toBeUndefined();
+      expect(reading.models?.every(model => model.antigravity?.group === null)).toBe(true);
+      // The license tier comes from the same private ACP session a Google sign-in's plan does.
+      expect(agy.runs().filter(run => run.args[0] === "acp").map(run => run.args[1])).toEqual(["--gemini-dir"]);
+    });
+
+    it("isn't one when the read gives a license tier, as Gemini Enterprise has: the account is not identified", async () => {
+      const { reading } = await read({ tier: { name: "Gemini Enterprise", id: "standard-tier" } });
+      expect(reading).toMatchObject({ accountKind: "unidentified", tier: "standard-tier", plan: "Gemini Enterprise", tierRead: true });
+    });
+
+    it.each([["exits before answering", {}], ["refuses the session", { refusesSession: -32603 }], ["names a tier with no id", { tier: { name: "Gemini Enterprise" } }]] as [string, StandIn][])("isn't one when the plan read %s, since Kiln can't tell it has no license", async (_name, facts) => {
+      const { reading } = await read(facts);
+      expect(reading.accountKind).toBe("unidentified");
+      expect(reading.tierRead).toBeUndefined();
+    });
   });
 
   it("is too old below Antigravity CLI 1.5.32, and runs nothing after the version (AC-READY-02)", async () => {
@@ -168,6 +197,17 @@ describe("Antigravity CLI's readiness (AC-READY-02, AC-RUN-04)", () => {
     expect((await blockers({ skills: "{}" })).blockers).toEqual([expect.stringMatching(/^Kiln couldn't read the skills Antigravity CLI loads in .*Press Refresh in the Accounts card\.$/)]);
     expect((await blockers({ version: "1.4.0" })).blockers).toEqual([tooOldProblem("1.4.0")]);
     expect((await blockers({ signedOut: true })).blockers).toEqual([ANTIGRAVITY_NOT_SIGNED_IN]);
+  });
+
+  it("isn't ready while `/config` can't be read, even on an account that still reads as personal: Tool Permission is unchecked", async () => {
+    const personal = { signIn: { email: "sam@gmail.com", authMethod: "consumer" }, tier: { name: "Google AI Pro", id: "g1-pro-tier" } };
+    const agy = standIn({ ...personal, config: "not the command's reply" });
+    const info = new AgentInfo({ agentId: "antigravity", executable: { claude: "claude", antigravity: agy.executable }, cwd: tmpdir(), claudeCwd: tmpdir(), env: process.env });
+    infos.push(info);
+    await info.refresh();
+    expect(info.state.account).toMatchObject({ accountKind: "personal", plan: "Google AI Pro" });
+    expect(info.state.blockers).toEqual([SETTINGS_UNREAD]);
+    expect(SETTINGS_UNREAD).toMatch(/Press Refresh in the Accounts card\.$/);
   });
 });
 

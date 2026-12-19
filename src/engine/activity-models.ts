@@ -13,7 +13,7 @@ import { activityKeyKind, isAfterDeliveryKey, isAuditKey, isPhaseKey, isPrefligh
 import { startingSession } from "../models/start-line.js";
 import { effectiveRecordedClosed } from "./waivers.js";
 import { requirement } from "../agents/tooling-minimums.js";
-import { ANTIGRAVITY_MINIMUM, ANTIGRAVITY_NOT_SIGNED_IN } from "../agents/antigravity-models.js";
+import { ANTIGRAVITY_MINIMUM, ANTIGRAVITY_SIGN_IN_REMEDY } from "../agents/antigravity-models.js";
 
 /** The key a planned row resolves its choice under: an audit key with no facts, so the Audits choice (AC-OTHER-01). */
 export const PLANNED_AUDITS_KEY = "audit-planned";
@@ -32,7 +32,7 @@ export function installRemedy(agentId: AgentId): string {
 
 /** What a person does about an installed agent that isn't signed in. */
 export function signInRemedy(agentId: AgentId): string {
-  if (agentId === "antigravity") return ANTIGRAVITY_NOT_SIGNED_IN;
+  if (agentId === "antigravity") return ANTIGRAVITY_SIGN_IN_REMEDY;
   const command = agentId === "cursor" ? "agent login" : agentId === "codex" ? "codex login" : "claude auth login";
   return `Run \`${command}\` in a terminal, then press Refresh in the Accounts card.`;
 }
