@@ -63,6 +63,12 @@ export interface RequirementsState {
   phase: "stages" | "early_review" | "final_review" | "closed";
   earlyReviewHeld: boolean;
   stopAgain?: true;
+  /** What Kiln does once feedback sent at the final review is worked in (AC-FINAL-03). */
+  afterFinalFeedback?: "review" | "build";
+  /** Whether refinement was confirmed when choosing Start the build after final-review feedback. */
+  afterFinalFeedbackConfirmed?: true;
+  /** Why an automatic Start the build after final-review feedback could not start (AC-FINAL-03). */
+  finalBuildRefusal?: string;
   refreshAsked?: true;
   standing?: { milestones: Milestone[]; next: NextStage; at: string } | { unknown: true; at: string };
   designSpan: boolean;

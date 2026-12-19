@@ -182,9 +182,10 @@
       <label class="check"><input type="checkbox" checked={panel.fields.resumeAfterUsageLimit} disabled={!connected} onchange={(event) => change(panel.selected, { resumeAfterUsageLimit: event.currentTarget.checked })} /> <span>Resume after a usage limit<span class="help block">Switch off to finish the phase yourself; Needs you then shows how.</span></span></label>
       <dl class="fixed">
         <dt>Pushes</dt><dd>After every phase</dd>
-        <dt>Ends at</dt><dd>{snapshot.settings.developmentDeployments?.enabled ? "Confirmed development deliveries and any remaining review PRs" : panel.multi ? "One PR in each repository that changed, ready for review. Kiln won’t merge." : "One PR, ready for review. Kiln won’t merge."}</dd>
+        <dt>Ends at</dt><dd>{(snapshot.settings.earlyMerges?.on ?? snapshot.settings.developmentDeployments?.enabled) ? "Confirmed development deliveries and any remaining review PRs" : panel.multi ? "One PR in each repository that changed, ready for review. Kiln won’t merge." : "One PR, ready for review. Kiln won’t merge."}</dd>
       </dl>
-      {#if snapshot.settings.developmentDeployments?.enabled}<DevelopmentDelivery {snapshot} {config} {connected} />{/if}
+      <!-- After Start, Allow early merges may have been switched in the settings (Kiln Development Deployments AC-PERMIT-04). -->
+      {#if snapshot.settings.earlyMerges ? snapshot.developmentDelivery?.authorization.enabled : snapshot.settings.developmentDeployments?.enabled}<DevelopmentDelivery {snapshot} {config} {connected} />{/if}
       <AccountsCard {snapshot} {connected} {now} />
     </div>
 

@@ -24,6 +24,16 @@ export interface Inventory {
   helpers: Record<string, { value: string; source: string }>;
   diagnostics: string[];
 }
+/** The sign-in or skills read beside the settings read didn't complete, where the settings read did. */
+export const ACCOUNT_READ_FAILED = "account_read_failed";
+/**
+ * Diagnostics of a Claude Code reading that didn't complete: it timed out, couldn't start, exited with an
+ * error or was cancelled, even when taken again. Nothing was learned about the account or its settings, so
+ * the plan and seat are not in question (AC-SPEND-04). A read that completed with output Kiln can't use
+ * (an unrecognised version, a malformed or oversized inventory) found something, and isn't one of these.
+ */
+export const FAILED_READINGS = ["inspection_timeout", "inspection_read_failed", "inspection_spawn_failed", "inspection_cancelled", ACCOUNT_READ_FAILED];
+export const readingFailed = (diagnostics: string[]): boolean => diagnostics.some(code => FAILED_READINGS.includes(code));
 export const emptyInventory = (code: string): Inventory => ({ complete: false, env: {}, sources: {}, helpers: {}, diagnostics: [code] });
 const sources: Source[] = ["user", "project", "local", "flag", "managed"];
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);

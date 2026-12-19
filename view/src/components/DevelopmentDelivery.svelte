@@ -101,8 +101,9 @@
     {/if}
     {#if error}<p role="alert">{error}</p>{/if}
   {:else if delivery?.authorization.enabled}
-    <h3>Early merges allowed</h3>
-    <p>Required checks and reviews still apply; the repository’s existing CI/CD may run before the PRD finishes.</p>
+    <!-- Switched off in the settings, the delivery record stays and no branch is approved (AC-PERMIT-04). -->
+    <h3>{delivery.authorization.grants.length ? "Early merges allowed" : "Early merges off"}</h3>
+    {#if delivery.authorization.grants.length}<p>Required checks and reviews still apply; the repository’s existing CI/CD may run before the PRD finishes.</p>{/if}
     <ul>{#each delivery.authorization.grants as grant}<li>{grant.target.repository} · {grant.target.baseBranch}{#if grant.target.environment}{" · "}Existing scope: {grant.target.environment}{/if}</li>{/each}</ul>
     {#each mergeSummaries as row (row.key)}
       <p class="merge-summary"><strong>{row.key}</strong>{": "}{[row.merged ? `${row.merged} merged` : "", row.problems.length ? `${row.problems.length} ${row.problems.length === 1 ? "needs" : "need"} attention` : "", row.waiting ? `${row.waiting} waiting to merge` : "", row.waived ? `${row.waived} waived` : ""].filter(Boolean).join(" · ") || "nothing merged yet"}{#if row.latest}{" · latest "}<a href={row.latest.url} target="_blank" rel="noreferrer">#{row.latest.number}</a>{/if}</p>

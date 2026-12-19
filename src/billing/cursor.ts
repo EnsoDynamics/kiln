@@ -124,7 +124,7 @@ async function routeStillQualified(final: CursorLogin, executable: string, cwd: 
  * signed-out user, a check that fails or a report with no percent is a reading.
  *
  *   await readCursorAccount("agent", cwd, env, signal)
- *   // { at, account: { id: "42", email: "sam@acme-shop.dev", plan: "Pro" }, usage: { limit: { percent: 7.5, resetsAt }, onDemand: { state: "off" }, observedAt } }
+ *   // { at, account: { id: "42", email: "sam@acme-shop.dev", plan: "Pro" }, usage: { limit: { percent: 7, resetsAt }, onDemand: { state: "off" }, observedAt } }
  */
 export interface CursorAccountReading {
   startedAt: string;

@@ -23,11 +23,11 @@ import { chooseRoute, passedOver, toDecisionChoice, type RouteCandidate } from "
 import { configuredFallbacks, resolveNotStarted, type ModelList, type ResolvedChoice } from "../models/resolver.js";
 import { everyThreshold } from "../models/thresholds.js";
 import { executableAvailable } from "../platform/helper-process.js";
-import { isProcessLive, processStartTime } from "../platform/process-start-time.js";
+import { processStartTime } from "../platform/process-start-time.js";
 import { cursorParent, CURSOR_PARENT_UNQUALIFIED } from "../session/cursor-admission.js";
 import { launchArguments } from "../session/claude-session.js";
 import { AGENT_IDS, AGENT_NAMES, type AgentId } from "../state/records.js";
-import { bindingsSettled, findFailure, findPlan, methodOf, planEntry, planRanOn, readPlanFile, takePlanLock, updatePlanFile, type PlanFailure, type PlanFile, type PlanRanOn, type RequirementsPlan } from "../requirements/plan.js";
+import { activePlanRead, bindingsSettled, findFailure, findPlan, methodOf, planEntry, planRanOn, readPlanFile, takePlanLock, updatePlanFile, type PlanFailure, type PlanFile, type PlanRanOn, type RequirementsPlan } from "../requirements/plan.js";
 import { runPlanRead } from "../requirements/plan-read.js";
 
 export interface HomePlanOptions {
@@ -40,6 +40,8 @@ export interface HomePlanOptions {
   knownOnly?: boolean;
   /** With `knownOnly`, also the plan an earlier read made on a fallback, when the first choice's agent has none, or one whose display bindings are still to be read: `kiln home list` reads no usage to pick the route with. */
   fallbackPlans?: boolean;
+  /** Home can observe the cache and its live read while it waits to exit. Rechecked before launching a session. */
+  canStart?: () => boolean;
   /** The route an earlier read was refused on (`refusedOn`): while it resolves the same, the provider isn't asked again. */
   refused?: HomePlanResult;
   /** Called as a read starts, with what it runs on. */
@@ -107,16 +109,24 @@ async function readPlan(options: HomePlanOptions): Promise<HomePlanOutcome | Hom
   // The plan already known for the agent the row names needs no route and no model list. An agent that can't be used there is left to the route.
   const named = choices(Object.fromEntries(AGENT_IDS.map(agentId => [agentId, installed(agentId) ? { installed: true, pending: true } : missing(agentId)])));
   const tentative: Lookup = installed(named.resolved.agentId) ? await lookup(options, root, named.resolved.agentId) : {};
-  if (options.knownOnly) {
-    const own: HomePlanResult = tentative.outcome ?? (tentative.missing ? { outcome: "failed", failure: tentative.missing, held: true } : { outcome: "unavailable" });
-    if (!options.fallbackPlans || own.plan && bindingsSettled(own.plan)) return own;
+  const launchHeld = () => options.canStart?.() === false;
+  if (options.knownOnly || launchHeld()) {
+    const own: HomePlanResult = tentative.outcome ?? (tentative.known ? knownResult(tentative.known.plan) : tentative.missing ? { outcome: "failed", failure: tentative.missing, held: true } : { outcome: "unavailable" });
+    if (own.outcome === "busy" || options.knownOnly && !options.fallbackPlans || own.plan && bindingsSettled(own.plan)) return own;
+    if (!options.knownOnly) {
+      // An observed read may be on a fallback even when the first choice couldn't be looked up.
+      const holder = await activePlanRead(root);
+      if (holder) return busyResult(holder.ranOn, own.plan);
+    }
     let failure: HomePlanResult | undefined = own.failure ? own : undefined;
     for (const { agentId } of named.alternatives) {
-      const other = installed(agentId) ? (await lookup(options, root, agentId)).outcome : undefined;
+      const other = installed(agentId) ? (await lookup({ ...options, knownOnly: true }, root, agentId)).outcome : undefined;
       if (other?.fallback?.used && other.plan && (!own.plan || bindingsSettled(other.plan))) return other;
       if (other?.fallback?.used && other.outcome === "failed") failure ??= other;
     }
-    return own.plan ? own : failure ?? own;
+    const answer = own.plan ? own : failure ?? own;
+    if (!options.knownOnly && (answer.outcome === "unavailable" || answer.plan && !bindingsSettled(answer.plan))) return { ...answer, held: true };
+    return answer;
   }
   if (tentative.outcome) return tentative.outcome;
 
@@ -124,7 +134,8 @@ async function readPlan(options: HomePlanOptions): Promise<HomePlanOutcome | Hom
   // and a failure is saved on the plan, so each scan doesn't read again (Kiln Home Next Step).
   let kept: KnownPlan | undefined = tentative.known;
   // What came of that read is said beside those rows (AC-MODEL-06).
-  const beside = (result: HomePlanResult): HomePlanResult => kept && !result.plan ? { ...result, outcome: "known", plan: kept.plan } : result;
+  const beside = (result: HomePlanResult): HomePlanResult => kept && !result.plan
+    ? { ...result, outcome: result.outcome === "busy" ? "busy" : "known", plan: kept.plan } : result;
   // A read that couldn't launch, or that its provider refused, is reported and never saved: nothing about the method was learned, so it is tried again (AC-PLAN-05).
   const held = (reason: string, refusal?: Refusal): HomePlanResult => beside({ outcome: "failed", failure: reason, held: true, ...(refusal ? { ...homeRoute(refusal.ranOn), refusedOn: refusal.route } : {}) });
   const waits = (refusal?: Refusal): HomePlanResult => beside({ outcome: "metered", waitsForBilling: true, held: true, ...(refusal ? { failure: refusal.reason, ...homeRoute(refusal.ranOn), refusedOn: refusal.route } : {}) });
@@ -181,6 +192,8 @@ async function readPlan(options: HomePlanOptions): Promise<HomePlanOutcome | Hom
     const attempted: number[] = [];
     // Each pass is one attempt; only a definitive pre-work refusal moves to the next permitted position, as a launch's does (AC-ROUTE-03).
     for (let refusal: Refusal | undefined; ;) {
+      if (signal.aborted) return "unavailable";
+      if (launchHeld()) return beside({ outcome: "unavailable", held: true });
       const picked = route.choice;
       // A blocked first choice keeps its wait or stop: a billing approval it needs waits for a PRD's (AC-PLAN-03).
       const problem = route.problem ?? (route.fallback?.used ? undefined : picked.problem);
@@ -202,7 +215,7 @@ async function readPlan(options: HomePlanOptions): Promise<HomePlanOutcome | Hom
       const ranOn = planRanOn(choice, launch);
       const startedAt = new Date().toISOString();
       const release = await takePlanLock(root, { agentId: picked.agentId, fingerprint, startedAt, pid: process.pid, processStartTime: await processStartTime(process.pid) ?? "", ranOn });
-      if (!release) return beside({ outcome: "busy", held: true });
+      if (!release) return beside(busyResult(readPlanFile(root).reading?.ranOn));
       try {
         // Another Kiln may have read it while this one chose its route and waited for the lock: what it saved stands (AC-ROUTE-03).
         const now = readPlanFile(root);
@@ -210,6 +223,8 @@ async function readPlan(options: HomePlanOptions): Promise<HomePlanOutcome | Hom
         if (landed) return beside(landed);
         const plan = findPlan(now, picked.agentId, fingerprint);
         kept = plan ? { agentId: picked.agentId, fingerprint, plan } : kept;
+        if (signal.aborted) return "unavailable";
+        if (launchHeld()) return beside({ outcome: "unavailable", held: true });
         options.reading?.(homeRoute(ranOn));
         const result = await runPlanRead({ agentId: picked.agentId, choice, claude: tools.claude, ...(tools.codex ? { codex: tools.codex } : {}), ...(tools.cursor ? { cursor: tools.cursor } : {}), env: inspection.launchEnv, root, skillPath: found.skillPath!, methodFolder: method.folder, signal, launch, billing: summary });
         const at = new Date().toISOString();
@@ -261,7 +276,8 @@ interface Refusal { reason: string; ranOn: PlanRanOn; route: string }
 /** `outcome` when the plan file already answers; `missing` when the agent has no copy of the method Kiln can read; otherwise the method to read, and the plan saved for it whose display bindings are still to be read. */
 interface Lookup { outcome?: HomePlanResult; missing?: string; method?: ReturnType<typeof methodOf>; skillPath?: string; known?: KnownPlan }
 
-const homeRoute = (ranOn: PlanRanOn | undefined): HomePlanRoute => {
+/** What a plan read runs on, as the home list names it. */
+export const homeRoute = (ranOn: PlanRanOn | undefined): HomePlanRoute => {
   const { ranOnAgent, ...route } = planReadRoute(ranOn);
   return { ...(ranOnAgent ? { agent: ranOnAgent } : {}), ...route };
 };
@@ -272,6 +288,8 @@ const planResult = (outcome: "read" | "known", plan: RequirementsPlan): HomePlan
   return { outcome, plan, ...(missing ? { failure: missing.reason } : {}), ...homeRoute(missing?.ranOn ?? plan.ranOn) };
 };
 const knownResult = (plan: RequirementsPlan): HomePlanResult => planResult("known", plan);
+const busyResult = (ranOn: PlanRanOn | undefined, plan?: RequirementsPlan): HomePlanResult =>
+  ({ outcome: "busy", held: true, ...homeRoute(ranOn), ...(plan ? { plan } : {}) });
 
 /** What the plan file already answers for one agent's copy of the method: a plan with nothing left to read, or a read that failed. */
 function savedAnswer(file: PlanFile, agentId: AgentId, fingerprint: string): HomePlanResult | undefined {
@@ -293,7 +311,8 @@ async function lookup(options: HomePlanOptions, root: string, agentId: AgentId):
   if (saved) return { outcome: saved };
   const plan = findPlan(file, agentId, method.fingerprint);
   if (options.knownOnly) return { outcome: plan ? knownResult(plan) : { outcome: "unavailable" } };
-  if (file.reading && await isProcessLive(file.reading.pid, file.reading.processStartTime)) return { outcome: plan ? { ...knownResult(plan), held: true } : { outcome: "busy", held: true } };
+  const holder = await activePlanRead(root);
+  if (holder) return { outcome: busyResult(holder.ranOn, plan) };
   return { method, skillPath: found.skill.path, ...(plan ? { known: { agentId, fingerprint: method.fingerprint, plan } } : {}) };
 }
 

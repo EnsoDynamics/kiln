@@ -63,8 +63,8 @@ it("changes a phase on Documents found, then Model defaults on its own page", as
   }
   expect(await page.evaluate<string>(`document.body.innerText`)).not.toContain("Not a tier: they check the whole PRD.");
 
-  // The card's Change in Model defaults link opens the page of its own.
-  await page.evaluate(`([...document.querySelectorAll("[data-models-card] a")].find(a => a.textContent.trim() === "Change in Model defaults")).click()`);
+  // The card's Change models link opens the page of its own.
+  await page.evaluate(`([...document.querySelectorAll("[data-models-card] a")].find(a => a.textContent.trim() === "Change models")).click()`);
   await page.waitFor(`document.querySelector("h1")?.textContent === "Model defaults" && document.querySelector('[data-row="standard"]')`);
   expect(await page.evaluate<string>("location.pathname")).toBe("/customer-returns/model-defaults");
   // The eight rows, each with its first choice and fallback as AC-DEFAULT-01's table and Kiln Preflight and Pull Request Models AC-SPLIT-01's give them (AC-DEFAULT-02).

@@ -17,7 +17,8 @@
   // `exited`: what exited, in the header's words ("Home screen exited", or the run by its name, "Customer returns exited"), once the page's Kiln was exited from the page or the command line, so the page no longer updates; the header then shows no counts and no Exit Kiln (Kiln Home Status and Navigation AC-EXIT-07).
   // `exitHref`: where Exit Kiln leads, the exit page for what exiting from this page stops; every page's header carries it and no page has another (AC-EXIT-01). A path beneath the page's own base is routed by `router`.
   // `counts`: how many lines the home screen has under Needs you and Working now, shown on the home screen and on a run's pages while a home screen lists it, leading to `countsHref` (Kiln Home Status and Navigation AC-NAV-03).
-  let { connected, lastEventAt, now, home, router, latest, open = false, build = embedded, exited, counts, countsHref, exitHref }: { connected: boolean; lastEventAt: number | undefined; now: number; home?: string; router?: Router; latest?: string; open?: boolean; build?: BuildInfo | undefined; exited?: string | undefined; counts?: { needsYou: number; working: number } | undefined; countsHref?: string | undefined; exitHref?: string | undefined } = $props();
+  // `runsFrom`: where the home screen runs from and when it started, beside Exit Kiln on the home screen's own pages only (Kiln Home Find Your Work AC-WHERE-01).
+  let { connected, lastEventAt, now, home, router, latest, open = false, build = embedded, exited, counts, countsHref, exitHref, runsFrom }: { connected: boolean; lastEventAt: number | undefined; now: number; home?: string; router?: Router; latest?: string; open?: boolean; build?: BuildInfo | undefined; exited?: string | undefined; counts?: { needsYou: number; working: number } | undefined; countsHref?: string | undefined; exitHref?: string | undefined; runsFrom?: { shown: string; startedAt: string } | undefined } = $props();
   // A development build says which commit and when, in the browser's time zone (AC-LOOK-05, AC-HELP-03).
   const details = $derived(buildDetails(build, new Date(now)));
   const ago = $derived(lastEventAt === undefined ? undefined : Math.max(0, Math.round((now - lastEventAt) / 1000)));
@@ -60,6 +61,7 @@
       <span class="divider" aria-hidden="true"></span>
     {/if}
     <a class="enso" href="https://ensomethod.org"><img src={ensoMark} alt="" width="22" height="22" />The Enso Method</a>
+    {#if runsFrom && !exited}<span class="runs-from" data-runs-from>Running from <code>{runsFrom.shown}</code> · started {clockTime(runsFrom.startedAt, new Date(now))}</span>{/if}
     {#if exitHref && !exited}<a class="button exit" href={exitHref} data-exit-kiln onclick={(event) => exitHref.startsWith("/") && routedClick(event, router, exitHref)}>Exit Kiln</a>{/if}
   </div>
 </header>
@@ -100,4 +102,6 @@
   .enso { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); text-decoration: none; font-size: 13px; }
   .enso img { display: block; }
   .exit { min-height: 36px; padding: 0 14px; font-size: 13px; }
+  .runs-from { font-size: 13px; color: var(--dim); overflow-wrap: anywhere; }
+  .runs-from code { font: 12.5px/1.3 var(--mono); color: var(--muted); }
 </style>

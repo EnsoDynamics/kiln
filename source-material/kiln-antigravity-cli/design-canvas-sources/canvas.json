@@ -1,0 +1,48 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-16T20:30:00Z"
+ },
+ "title": "Kiln Antigravity CLI",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 2405,
+   "title": "Choosing Antigravity in Model defaults",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FallbackInUse.dc.html": {
+   "x": 1360,
+   "y": 0,
+   "w": 1280,
+   "h": 2382,
+   "title": "A phase running on Antigravity",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "NotSignedIn.dc.html": {
+   "x": 2720,
+   "y": 0,
+   "w": 1280,
+   "h": 2255,
+   "title": "Antigravity not signed in",
+   "expand": "fill",
+   "is_interactive": true
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "FallbackInUse.dc.html",
+  "NotSignedIn.dc.html"
+ ],
+ "notes": {},
+ "designSystems": []
+}

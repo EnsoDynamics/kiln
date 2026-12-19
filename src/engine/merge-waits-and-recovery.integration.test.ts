@@ -38,10 +38,10 @@ const refused = (): ScenarioSession => ({ actions: [{ text: "Bringing develop in
 const hanging = (): ScenarioSession => ({ actions: [{ touch: "merge-started" }, { work: "npm test" }] });
 
 /** A finished run: three phases and pull request #218 opened, GitHub showing it open at the feature head. */
-async function finished(after: ScenarioSession[]): Promise<Harness> {
+async function finished(after: ScenarioSession[], heldReadingMs?: number): Promise<Harness> {
   claude = new ScriptedClaude(() => new Date());
   claude.queue(...Array.from({ length: 40 }, () => signedIn([usageRow("session", 40)])));
-  h = await createHarness({ sessions: [landingSession("src/intake.txt"), landingSession("src/credit.txt"), landingSession("src/dashboard.txt"), pullRequestSession(218), ...after], engineOptions: { claude } });
+  h = await createHarness({ sessions: [landingSession("src/intake.txt"), landingSession("src/credit.txt"), landingSession("src/dashboard.txt"), pullRequestSession(218), ...after], engineOptions: { claude, ...(heldReadingMs === undefined ? {} : { heldReadingMs }) } });
   h.useGithubOrigin();
   expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
   await h.engine.settled();
@@ -290,6 +290,64 @@ describe("waits and holds (AC-MERGE-05)", () => {
     expect(mergeCalls()).toHaveLength(1);
     expect(h!.engine.latestSession(MERGE_KEY)!.runs[0]!.billing).toMatchObject({ route: "metered", approved: true });
     expect(h!.engine.record.afterDelivery!.merge!.summary).toBe(SUMMARY);
+  });
+
+  it("rechecks by itself a merge held only because the account couldn't be read, then merges once it can (AC-ROUTE-05)", async () => {
+    await finished([merging()], 100);
+    h!.env.KILN_STANDIN_VERSION_FAILS = "1";
+    await control("merge");
+    expect(h!.engine.record.billing?.hold).toMatchObject({ phaseKey: MERGE_KEY, action: "launch", reason: expect.stringContaining("couldn't check the Claude Code account") });
+    expect(buildSnapshot(h!.engine).needsYou!.accountCheckFailed).toBe(true);
+    // A recheck that fails too keeps the hold and starts nothing. Once its rows are the same, so is the check run a Mark complete names.
+    let last = { id: "", at: "" };
+    await waitFor(() => {
+      const { id, at, origin } = h!.engine.record.billing!.hold!.run!;
+      const repeated = origin === "recheck" && id === last.id && at !== last.at;
+      last = { id, at };
+      return repeated;
+    });
+    expect(h!.engine.stoppedPhaseKey()).toBe(MERGE_KEY);
+    expect(mergeCalls()).toEqual([]);
+    // Nothing is rechecked while an exit waits, though the account can be read again by now.
+    h!.engine.holdForHomeExit();
+    delete h!.env.KILN_STANDIN_VERSION_FAILS;
+    const waiting = structuredClone(h!.engine.record.billing!.hold);
+    await new Promise(resolve => setTimeout(resolve, 2500));
+    expect(h!.engine.record.billing!.hold).toEqual(waiting);
+    h!.engine.liftExitHold("home");
+    await waitFor(() => !!h!.engine.record.afterDelivery!.merge!.closedAt);
+    expect(h!.engine.record.billing?.hold).toBeUndefined();
+    expect(mergeCalls()).toHaveLength(1);
+  });
+
+  it("goes on rechecking after Kiln restarts, here when the sign-in couldn't be read", async () => {
+    await finished([merging()], 100);
+    h!.env.KILN_STANDIN_ACCOUNT = join(h!.sandbox.root, "no-such-account.json");
+    await control("merge");
+    expect(h!.engine.accountCheckFailed(MERGE_KEY)).toBe(true);
+    await kilnRun();
+    await h!.engine.settled();
+    expect(h!.engine.record.billing?.hold).toMatchObject({ phaseKey: MERGE_KEY });
+    expect(mergeCalls()).toEqual([]);
+    delete h!.env.KILN_STANDIN_ACCOUNT;
+    await waitFor(() => !!h!.engine.record.afterDelivery!.merge!.closedAt);
+    expect(mergeCalls()).toHaveLength(1);
+  });
+
+  it("never rechecks by itself a hold on separate API billing, even once its account can't be read", async () => {
+    await finished([merging()], 20);
+    h!.env.KILN_STANDIN_API_ORG = "fixture-api-org"; h!.env.ANTHROPIC_API_KEY = "merge-billing-canary";
+    await h!.engine.refreshBilling();
+    await control("merge");
+    expect(h!.engine.accountCheckFailed(MERGE_KEY)).toBe(false);
+    h!.env.KILN_STANDIN_VERSION_FAILS = "1"; delete h!.env.ANTHROPIC_API_KEY;
+    await control("check-again");
+    expect(h!.engine.record.billing!.hold!.observed.route).toBe("metered");
+    const run = structuredClone(h!.engine.record.billing!.hold!.run!);
+    delete h!.env.KILN_STANDIN_VERSION_FAILS;
+    await new Promise(resolve => setTimeout(resolve, 400));
+    expect(h!.engine.record.billing!.hold!.run!).toEqual(run);
+    expect(mergeCalls()).toEqual([]);
   });
 
   it("shows Needs you at a billing hold, and Check again reads GitHub: a hand merge closes the activity", async () => {

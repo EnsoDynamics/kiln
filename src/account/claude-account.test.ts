@@ -54,10 +54,10 @@ describe("the usage limits (headless /usage)", () => {
       ]),
       true,
     );
-    expect(reading.limits.map((limit) => [limit.label, limit.shortLabel, limit.nearLimit])).toEqual([
-      ["Weekly", "weekly", true],
-      ["Weekly · Claude Code", "Claude Code", false],
-      ["5-hour window", "5-hour", false],
+    expect(reading.limits.map((limit) => [limit.label, limit.shortLabel, limit.percent, limit.nearLimit])).toEqual([
+      ["Weekly", "weekly", 80, true],
+      ["Weekly · Claude Code", "Claude Code", 10, false],
+      ["5-hour window", "5-hour", 79, false],
     ]);
   });
 

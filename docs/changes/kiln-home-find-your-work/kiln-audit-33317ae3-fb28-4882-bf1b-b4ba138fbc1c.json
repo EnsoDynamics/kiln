@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 2,
+  "executionId": "281c31fe-0183-4169-bdec-7a1d41d5049e",
+  "activityId": "33317ae3-fb28-4882-bf1b-b4ba138fbc1c",
+  "kind": "delivery_audit",
+  "outcome": "completion_phases",
+  "summary": "The whole-PRD audit traced all 24 criteria at fc78c79c and found 12 with behavior still missing. Phase 8 covers the branch marks, kinds and dates on Home lines, accented search text, and what Finished rows settle on. Phase 9 covers plan reads another Kiln starts, repeated stop signals, the terminal title's count, the home screens kiln status lists, and two guide sentences. The fourth round still found missing cases.",
+  "completionPhases": ["8", "9"],
+  "needsYou": [
+    {
+      "id": "item-1",
+      "problem": "For some source material outside the shared branch, Home and Recently changed show the shared destination in Branch. The earlier owner-approved Home requirements say to show the branch that holds the documents.",
+      "action": "Decide whether the shared-destination convention should replace the current requirement and record the decision for Home lines and their Recently changed rows."
+    }
+  ],
+  "afterDeliveryActions": [
+    "Once the pull request has merged, release Kiln as a minor version, as the technical design's Delivery section specifies."
+  ]
+}

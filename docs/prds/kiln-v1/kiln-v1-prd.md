@@ -401,8 +401,10 @@ Working through a PRD can take many hours, but each phase is its own session, so
   - Superseded in part by: AC-HOME-05 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (a PRD opened from the home screen needs no terminal of its own: its Kiln prints in the terminal the home screen runs in, so `kiln run` is no longer the only way to start).
   - Superseded in part by: AC-EXIT-04 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md` (Kiln also ends, with the runs the home screen started, when the person exits from the home screen's Exit Kiln; the rest remains).
   - Superseded in part by: AC-EXIT-08 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md` (a run started with `kiln run` also ends when the person exits it from its header's Exit Kiln, whether or not it is finished; the rest remains).
+  - Superseded in part by: AC-STOP-01 in `docs/changes/kiln-home-find-your-work/kiln-home-find-your-work-prd.md` (in a home screen's terminal, a first Ctrl+C that would interrupt a run stops nothing and asks; a second within the time stops as before; the rest remains).
 - [ ] **AC-KEEP-02 — Ctrl+C is a controlled interruption.** On Ctrl+C, Kiln ends the current session's turn so the session stays resumable, records which phase and session were interrupted, and exits leaving no Claude Code process behind.
   - Superseded in part by: AC-RECOVER-01 in `docs/prds/kiln-codex-support/kiln-codex-support-prd.md` (Codex interruption stops tracked processes and discloses detached-process limits).
+  - Superseded in part by: AC-STOP-01 in `docs/changes/kiln-home-find-your-work/kiln-home-find-your-work-prd.md` (in a home screen's terminal, a first Ctrl+C that would interrupt a run stops nothing and asks; a second within the time stops as before; the rest remains).
 - [ ] **AC-KEEP-03 — Interrupted work is never thrown away.** Changed and new files, partly written tests and uncommitted work in an interrupted phase stay exactly as they were. Kiln never starts a fresh session on top of them on its own.
 - [ ] **AC-KEEP-04 — An interrupted session is resumed.** When the phase in progress was interrupted, Kiln first runs the done check: at the next `kiln run`, or on waking when Kiln itself kept running through a sleep. If it passes, the phase is Done. If not, Kiln resumes that same session after the restart confirmation in AC-CLI-01 (or immediately when waking within the same running controller), with its full history, and tells it the session was interrupted and to carry on with the phase. Kiln never resumes a session that ended on its own.
   - Superseded in part by: AC-MSG-03/05 in `docs/changes/kiln-live-session-control/kiln-live-session-control-prd.md` (unresolved live-message delivery holds automatic recovery and advancement until review and explicit hand-back).
@@ -469,6 +471,7 @@ The v1 mockups are the design of record.
   - Superseded in part by: AC-NEWER-03 in `docs/changes/kiln-newer-version-notice/kiln-newer-version-notice-prd.md` (the top bar also carries the newer version pill).
   - Superseded in part by: AC-BEGIN-07 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (a run names its source until its PRD folder exists).
   - Superseded in part by: AC-HOME-01 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (the home screen names the repository or the folder of repositories in place of a PRD folder).
+  - Superseded in part by: AC-WHERE-01 in `docs/changes/kiln-home-find-your-work/kiln-home-find-your-work-prd.md` (the home screen's header also shows where it runs from and when it started).
 
 ### Proven on a Real Feature
 

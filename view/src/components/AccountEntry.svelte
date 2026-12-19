@@ -8,6 +8,7 @@
   // run tag, billing line, Details or billing warning, and the marks the page worked out itself.
   // Cursor CLI's entry carries its Always-approve tag in both forms (Kiln Cursor CLI and Ordered Fallbacks AC-RUN-08).
   import type { AccountEntry, AccountLimit } from "../../../src/engine/accounts-view.js";
+  import { creditWords } from "../../../src/agents/usage-figures.js";
   import { billingHeading } from "../../../src/billing/cards.js";
   import { billingApproval } from "../lib/api.js";
   import { failedLine, handedOverLine, headlineLine, identityLine, nextLine, noAccountLine, resetWords, tagText } from "../lib/accounts.js";
@@ -109,7 +110,7 @@
           {#if billing?.reading?.accountId}<span class="fact"><span>Account ID</span><span class="v">{billing.reading.accountId}</span></span>{/if}
           {#if billing?.reading?.email && billing.reading.email !== entry.identity}<span class="fact"><span>Billing account</span><span class="v">{billing.reading.email}</span></span>{/if}
           {#each billing?.reading?.credits ?? [] as credit (credit.bucketId)}
-            <span class="fact"><span>{connected ? "Workspace credits" : "Last known workspace credits"} [{credit.bucketId}]</span><span class="v">{credit.balance ?? (credit.hasCredits ? "Available" : "None reported")} · workspace account {credit.accountId} · read {clockTime(credit.observedAt, nowDate)}</span></span>
+            <span class="fact"><span>{connected ? "Workspace credits" : "Last known workspace credits"} [{credit.bucketId}]</span><span class="v">{credit.balance !== undefined ? creditWords(credit.balance) : (credit.hasCredits ? "Available" : "None reported")} · workspace account {credit.accountId} · read {clockTime(credit.observedAt, nowDate)}</span></span>
           {/each}
           {#if entry.agentId === "claude_code" && billing?.reading?.overflow}<span class="fact"><span>Usage credits</span><span class="v">{billing.reading.overflow.enabled ? `On.${billing.reading.overflow.limit ? ` Monthly limit ${billing.reading.overflow.limit}.` : " Your account's spending limits apply."}` : "Off."}</span></span>{/if}
           {#if billing?.reading?.sources.length}<span class="fact"><span>Source</span><span class="v">{billing.reading.sources.join("; ")}</span></span>{/if}
@@ -119,7 +120,7 @@
             {@const heading = billingHeading(history)}
             <span class="fact" data-last-launch><span>{connected ? "Billing at the last launch" : "Last known billing at the last launch"}</span><span class="v">{[heading.title, history.plan, history.email, history.orgId ? `organization ${history.orgId}` : undefined, history.accountId ? `account ${history.accountId}` : undefined].filter(Boolean).join(", ")}, read {clockTime(history.observedAt, nowDate, { afterWord: true })}. Settings are checked before the next launch.</span></span>
             {#each history.credits ?? [] as credit (credit.bucketId)}
-              <span class="fact"><span>{connected ? "Workspace credits at the last launch" : "Last known workspace credits at the last launch"} [{credit.bucketId}]</span><span class="v">{credit.balance ?? (credit.hasCredits ? "Available" : "None reported")} · workspace account {credit.accountId}</span></span>
+              <span class="fact"><span>{connected ? "Workspace credits at the last launch" : "Last known workspace credits at the last launch"} [{credit.bucketId}]</span><span class="v">{credit.balance !== undefined ? creditWords(credit.balance) : (credit.hasCredits ? "Available" : "None reported")} · workspace account {credit.accountId}</span></span>
             {/each}
           {:else if launched}
             <span class="fact"><span>Billing at the last launch</span><span class="v">{connected ? "Billing for the previous run is unavailable." : "Last known billing · previous run unavailable."}</span></span>

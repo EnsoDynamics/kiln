@@ -3,16 +3,19 @@
   // AC-DONE-01, AC-BRANCH-02, AC-ASIDE-01 to 04; the prototype; Kiln Requirements Stages AC-HOME-01
   // to 13): what Kiln found where `kiln` was run, from one repository or every repository directly
   // inside a folder, grouped by what the person does next. Each line shows its title and buttons, its
-  // summary with More for its branch, documents and last change (LineDetails), its next step
-  // (NextStepLine) and its track (HomeTrack) (Kiln Home Next Step AC-NEXT-01, AC-PATH-01, AC-LINE-01 to 04). Finished and Set aside
-  // fold shut at the end. Each line opens in a Kiln of its own, shown in this tab (AC-NAV-01). The
+  // summary with More where it is cut and its branch, documents and last change (LineDetails), its next step
+  // (NextStepLine) and its track (HomeTrack) where it has one (Kiln Home Next Step AC-NEXT-01, AC-PATH-01, AC-LINE-01 to 04;
+  // Kiln Home Find Your Work AC-FACTS-01, AC-TRACK-01). Finished and Set aside fold shut at the end.
+  // Finding work (Kiln Home Find Your Work AC-READING-01 to 04, AC-SEARCH-01 to 03, AC-RECENT-01 to 03, AC-TOP-01, AC-TOP-02):
+  // one progress line stays at the top until Kiln has finished reading, a search field narrows every group as the person types,
+  // and the lines changed most recently are listed again under Needs you, each row with the line's own button. Each line opens in a Kiln of its own, shown in this tab (AC-NAV-01). The
   // list keeps itself current, and each origin is fetched whenever the page is shown (AC-FETCH-01).
   // Exit Kiln in the header opens the exit page at /home/exit (AC-EXIT-02 to 06); while the home waits
   // to exit the list says so (AC-EXIT-05), and once it has exited the page says what exited (AC-EXIT-07).
   // A Finished line is a record with no track or button (Kiln Home Next Step AC-FIN-01): FinishedLine.
   // Lines under Idle, Ready to start and Not ready yet carry Why is this here?, first among their buttons, which opens
-  // WhyPanel under the line's track (Kiln Home Why Is This Here AC-WHY-01 to 03).
-  import { onDestroy, onMount, tick } from "svelte";
+  // WhyPanel under the line's track, or under its next step where it has none (Kiln Home Why Is This Here AC-WHY-01 to 03).
+  import { onDestroy, onMount, tick, untrack } from "svelte";
   import type { ExitMode, ExitNotice } from "../../../src/engine/engine.js";
   import ExitPage from "../components/ExitPage.svelte";
   import { exitedLabel, exitHome, HOME_EXIT_PATH, homeWaitingText, keepHomeOpen, keepsRunningText, stopLine } from "../lib/exit.js";
@@ -33,7 +36,8 @@
   import type { PageConfig } from "../lib/api.js";
   import { planReadRouteText } from "../lib/models.js";
   import { allLines, type Group } from "../../../src/home/place.js";
-  import { atItFor, bringInPrompt, doingWords, fetchWords, GROUP_HEADINGS, KIND_WORDS, OPEN_GROUPS, repositoryFilters, unreachableWords } from "../lib/home.js";
+  import { atItFor, bringInPrompt, doingWords, fetchWords, GROUP_HEADINGS, lastChangedWords, OPEN_GROUPS, repositoryFilters, repositoryLabel, unreachableWords } from "../lib/home.js";
+  import { matchWords, nextReadingRecord, noMatchWords, planIsReading, readingProgress, recentlyChanged, searchHint, searchText, shownLines } from "../lib/home-find.js";
 
   // `initial`: a list to show before the event stream's first, as the screen tests render it; `path`
   // the address to render at before the router reads the browser's, and `exited` a notice already heard.
@@ -53,7 +57,16 @@
   let list = $state<HomeList | undefined>(initial);
   // svelte-ignore state_referenced_locally
   let connected = $state(!!initial);
-  let filter = $state<string | undefined>();
+  let selectedCheckout = $state<string>();
+  // The search text (AC-SEARCH-01), page state gone when the page is left; the names of the repositories nothing was found in, shown on request (AC-TOP-02).
+  let query = $state("");
+  let othersShown = $state(false);
+  // The ids of the lines that have said Checking next step… since the progress line showed, cleared when it leaves (AC-READING-01).
+  let reading = $state<string[]>([]);
+  $effect(() => {
+    const shown = router.route.screen !== "exit" && !exited && !movingTo ? list : undefined;
+    reading = shown ? untrack(() => nextReadingRecord(shown, reading)) : [];
+  });
   let reason = $state("");
   let opening = $state<string | undefined>();
   // Why the last line pressed didn't open, shown under that line rather than in `reason` at the top
@@ -144,9 +157,21 @@
   onDestroy(() => { source?.close(); stopRouting?.(); clearInterval(ticker); clearInterval(moving); if (typeof document !== "undefined") { document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("pageshow", onPageShow); } });
 
   const folder = $derived(list?.scope.kind === "folder");
-  const shown = (items: HomeItem[]) => filter ? items.filter(item => item.repository === filter) : items;
-  // Nothing found only once every repository has been read: until then the lines already read show, and the rest are named as being read (AC-NEXT-08).
-  const empty = $derived(!!list && !allLines(list).length && !list.scope.scanning?.length);
+  const filters = $derived(folder && list ? repositoryFilters(list) : []);
+  const filter = $derived(filters.find(one => one.checkout === selectedCheckout));
+  // A live update can remove the last line in the selected repository and with it the filter.
+  $effect(() => { if (!filter) selectedCheckout = undefined; });
+  const labelFor = (item: HomeItem) => repositoryLabel(list?.scope.repositories ?? [], item.repository, item.checkout);
+  // The lines the page shows: narrowed by the chosen repository, then by the search text; every group reads them (AC-SEARCH-01, AC-SEARCH-02).
+  const shown = $derived(list ? shownLines(list, filter?.checkout, query) : undefined);
+  const searching = $derived(!!searchText(query));
+  const matches = $derived(shown ? allLines(shown).length : 0);
+  // Recently changed reads the repository's lines before search, and isn't shown while text is typed (AC-RECENT-01).
+  const recent = $derived(list && !searching ? recentlyChanged(list, filter?.checkout) : []);
+  const progress = $derived(list ? readingProgress(list, reading) : undefined);
+  const planRoute = $derived(list ? planReadRouteText(list.plan.reading ?? list.plan, planIsReading(list.plan) ? "reading" : list.plan.status, true) : undefined);
+  // Nothing found only once every repository has been read: until then the lines already read show, and the progress line says how far the reading has got (AC-NEXT-08, AC-READING-01).
+  const empty = $derived(!!list && !allLines(list).length && !progress && !searching);
   const prompt = $derived(list ? bringInPrompt(list) : "");
   // The command that starts the person's agent in the repository, when the home process could build one (AC-HOME-06).
   const command = $derived(list?.scope.sessionCommand);
@@ -211,6 +236,14 @@
   }
 </script>
 
+<!-- A line's main buttons, shared by the line and its Recently changed row: one handler and one state, keyed by the line's id (AC-RECENT-03). -->
+{#snippet fixButton(id: string, shownNow: boolean, panel: string)}
+  <button type="button" class="button" class:amber={!shownNow} class:quiet={shownNow} data-fix aria-expanded={shownNow} aria-controls={shownNow ? panel : undefined} onclick={() => toggleFix(id)}>{shownNow ? "Close" : "See what to fix"}</button>
+{/snippet}
+{#snippet openButton(item: HomeItem, needs: boolean)}
+  <button type="button" data-open class="button" class:solid={item.button === "review_and_start" || needs} disabled={!connected || opening === item.id} onclick={() => open(item)}>{opening === item.id ? "Opening…" : item.button === "review_and_start" ? "Review and start" : "Open"}</button>
+{/snippet}
+
 {#snippet line(item: HomeItem, group: Group)}
   {@const atIt = atItFor(item, new Date(now))}
   {@const needs = group === "needsYou"}
@@ -224,7 +257,7 @@
   <li class="item" class:needs-panel={needs} data-item={item.id} data-group={group}>
     <div class="top">
       <div class="head">
-        <h3 class="title"><span data-title>{item.title}</span>{#if folder}<span class="repo mono">{item.repository}</span>{/if}</h3>
+        <h3 class="title"><span data-title>{item.title}</span>{#if folder}<span class="repo mono">{labelFor(item)}</span>{/if}</h3>
         <div class="actions">
           {#if working && item.state}
             <span class="doing" data-state={item.state.kind}><span class="act">{#if item.moving}<span class="spin" aria-hidden="true"></span>{/if}{doingWords(item, new Date(now))}</span>{#if item.waitedFor}<span class="since" data-waited-for>Home screen exits after this</span>{:else if atIt}<span class="since">{atIt}</span>{/if}</span>
@@ -233,11 +266,11 @@
           {#if why}<button type="button" id={`why-button-${item.id}`} class="button why-button" class:pressed={!!whyPanel} aria-expanded={!!whyPanel} aria-controls={whyPanel ? `why-${item.id}` : undefined} data-why-button onclick={() => toggleWhy(item.id)}><Icon name="question" size={16} />Why is this here?</button>{/if}
           {#if item.canSetAside}<button type="button" class="button quiet" disabled={!connected || busy === item.id} onclick={() => setAside(item, "set-aside")}>Set aside</button>{/if}
           {#if item.canPutBack}<button type="button" class="button" disabled={!connected || busy === item.id} onclick={() => setAside(item, "put-back")}>Put back</button>{/if}
-          {#if fix}<button type="button" class="button" class:amber={!fixShown} class:quiet={fixShown} data-fix aria-expanded={fixShown} aria-controls={fixShown ? `fix-${item.id}` : undefined} onclick={() => toggleFix(item.id)}>{fixShown ? "Close" : "See what to fix"}</button>{/if}
-          {#if item.button}<button type="button" data-open class="button" class:solid={item.button === "review_and_start" || needs} disabled={!connected || opening === item.id} onclick={() => open(item)}>{opening === item.id ? "Opening…" : item.button === "review_and_start" ? "Review and start" : "Open"}</button>{/if}
+          {#if fix}{@render fixButton(item.id, fixShown, `fix-${item.id}`)}{/if}
+          {#if item.button}{@render openButton(item, needs)}{/if}
         </div>
       </div>
-      <LineDetails {item} text={item.summary ?? (item.kind ? KIND_WORDS[item.kind] : "")} now={new Date(now)} />
+      <LineDetails {item} now={new Date(now)} />
       {#if item.buildWaitsFor?.length}<span class="detail" data-build-waits>Its build waits for {item.buildWaitsFor.join(", ")}.</span>{/if}
       {#if item.waitedFor && !working}<span class="detail" data-waited-for>Home screen exits after this</span>{/if}
       {#if item.state?.kind === "unreadable" && item.state.address}<span class="detail">Its Kiln is at {item.state.address}.</span>{/if}
@@ -249,7 +282,7 @@
       {#if item.nextStep}<NextStepLine step={item.nextStep} amber={!!item.unstartable?.fix} code={item.unstartable?.brief} />{/if}
       {#if item.track}<HomeTrack track={item.track} {working} lead={item.nextStep?.lead} />{/if}
     </div>
-    {#if fixShown && fix && item.unstartable}{@render fixPanel(item.id, item.unstartable.brief, item.unstartable.files, fix)}{/if}
+    {#if fixShown && fix && item.unstartable}{@render fixPanel(`fix-${item.id}`, item.unstartable.brief, item.unstartable.files, fix)}{/if}
     {#if why && whyPanel}<WhyPanel {item} {why} group={GROUP_HEADINGS[group]} now={new Date(now)} panel={whyPanel} onClose={() => closeWhy(item.id)} />{/if}
   </li>
 {/snippet}
@@ -257,7 +290,7 @@
 <!-- What See what to fix opens under its line: why Kiln won't start from the folder, its files, and three steps that hand the
      fix to the person's own agent session (Kiln Home Unrecognized Source Folders AC-FIX-01 to 05). -->
 {#snippet fixPanel(id: string, brief: string, files: string[], fix: { command?: string; prompt: string })}
-  <section class="fix-panel" id={`fix-${id}`} aria-label="What to fix" data-fix-panel>
+  <section class="fix-panel" {id} aria-label="What to fix" data-fix-panel>
     <div class="intro">
       <p class="eyebrow">Why it isn't ready</p>
       <p class="help">Kiln starts a folder from a brief named <code>{brief}</code>, or from an intake record. None of the files in this folder has either name, so Kiln can't tell which one says what to build. Nothing new needs bringing in; the folder just needs finishing.</p>
@@ -287,10 +320,31 @@
   </section>
 {/snippet}
 
+<!-- A Recently changed row (AC-RECENT-02, AC-RECENT-03): the line's title, its repository in a folder, its next step in the same
+     words outside any live region, when it changed, its group and its branch, and the line's own main button. Pressing the row
+     moves nothing; what See what to fix opens shows under the row as well as under the line. -->
+{#snippet recentRow(item: HomeItem)}
+  {@const fix = item.group === "notReady" ? item.unstartable?.fix : undefined}
+  {@const fixShown = !!fix && !!fixOpen[item.id]}
+  <li class="recent-row" data-recent-row={item.id}>
+    <div class="recent-what">
+      <h3 class="recent-title"><span data-title>{item.title}</span>{#if folder}<span class="repo mono">{labelFor(item)}</span>{/if}</h3>
+      {#if item.nextStep}<NextStepLine step={item.nextStep} amber={!!item.unstartable?.fix} code={item.unstartable?.brief} live={false} />{/if}
+      <p class="recent-facts">{#if item.lastChanged}<span class="changed" data-changed>Changed {lastChangedWords(item.lastChanged, new Date(now))}</span>{/if}<span data-recent-group>{GROUP_HEADINGS[item.group]}</span>{#if item.branch}<span>Branch <span class="value mono">{item.branch.name}</span></span>{/if}</p>
+      {#if failed?.id === item.id}<p class="problem">{failed.reason}</p>{/if}
+    </div>
+    {#if fix || item.button}<div class="actions">{#if fix}{@render fixButton(item.id, fixShown, `fix-row-${item.id}`)}{/if}{#if item.button}{@render openButton(item, false)}{/if}</div>{/if}
+    {#if fixShown && fix && item.unstartable}<div class="recent-panel">{@render fixPanel(`fix-row-${item.id}`, item.unstartable.brief, item.unstartable.files, fix)}</div>{/if}
+  </li>
+{/snippet}
+
+<!-- Finished and Set aside fold shut at the end; while text is typed each shows its matches open, under a plain heading with no
+     button, so nothing pressed during a search changes how the person left it (AC-SEARCH-02; technical design, Design Decisions). -->
 {#snippet folded(key: "finished" | "setAside", items: HomeItem[], open: boolean, toggle: () => void)}
-  <section class="group folded" data-group={key}>
-    <button type="button" class="fold" aria-expanded={open} onclick={toggle}><span class="turn" class:open aria-hidden="true">▸</span>{GROUP_HEADINGS[key]} <span class="count">{items.length}</span></button>
-    {#if open}<ul class="items">{#each items as item (item.id)}{#if item.finished}<FinishedLine item={{ ...item, finished: item.finished }} {folder} />{:else}{@render line(item, key)}{/if}{/each}</ul>{/if}
+  <section class="group folded" aria-label={searching ? GROUP_HEADINGS[key] : undefined} data-group={key}>
+    {#if searching}<div class="group-head"><h2 class="eyebrow">{GROUP_HEADINGS[key]} <span class="count">{items.length}</span></h2></div>
+    {:else}<button type="button" class="fold" aria-expanded={open} onclick={toggle}><span class="turn" class:open aria-hidden="true">▸</span>{GROUP_HEADINGS[key]} <span class="count">{items.length}</span></button>{/if}
+    {#if open || searching}<ul class="items">{#each items as item (item.id)}{#if item.finished}<FinishedLine item={{ ...item, finished: item.finished }} repository={folder ? labelFor(item) : undefined} />{:else}{@render line(item, key)}{/if}{/each}</ul>{/if}
   </section>
 {/snippet}
 
@@ -336,7 +390,7 @@
   </section>
 {/snippet}
 
-<TopBar {connected} {lastEventAt} {now} home="/home" {router} counts={list?.counts} countsHref="/home" exitHref={HOME_EXIT_PATH} exited={exited ? exitedLabel(exited) : undefined} />
+<TopBar {connected} {lastEventAt} {now} home="/home" {router} counts={list?.counts} countsHref="/home" exitHref={HOME_EXIT_PATH} exited={exited ? exitedLabel(exited) : undefined} runsFrom={movingTo ? undefined : list?.runsFrom} />
 {#if exited}
   <Exited exit={exited} {now} />
 {:else if movingTo}
@@ -348,6 +402,19 @@
 {:else if router.route.screen === "exit" && list}
   <ExitPage stops={list.exit.stops.map(stop => ({ key: stop.id, title: stop.title, line: stopLine(stop, new Date(now)), ...(stop.unreadable ? { unreadable: true as const } : {}) }))} noneText="Nothing it started is working, so nothing is interrupted." keepsText={keepsRunningText(list.exit.keepsRunning)} waitingText={list.exit.state === "waiting" ? homeWaitingText(list.exit) : undefined} {connected} {pressing} problem={exitProblem} onChoose={chooseExit} onKeepOpen={keepOpen} />
 {:else}
+{#if progress}
+  <!-- One progress line under the header while Kiln reads, kept in view as the page scrolls (AC-READING-01, AC-READING-02); its
+       words are announced politely, not each count. -->
+  <div class="reading" data-reading>
+    <div class="reading-row">
+      <span class="spin" aria-hidden="true" data-reading-mark></span>
+      <span class="reading-words" role="status" data-reading-words>{progress.words}</span>
+      {#if progress.count}<span class="reading-count mono" data-reading-count>{progress.count}</span>{/if}
+      {#if progress.note}<span class="reading-note" data-reading-note>{progress.note}</span>{/if}
+    </div>
+    <div class="reading-track" data-reading-bar>{#if progress.fill !== undefined}<div class="reading-fill" data-reading-fill style:width={`${Math.round(progress.fill * 100)}%`}></div>{:else}<div class="reading-indeterminate" data-indeterminate></div>{/if}</div>
+  </div>
+{/if}
 <main class="page-main home" class:narrow={empty}>
   {#if !connected}<p class="status" role="status">{list ? "Kiln's home screen isn't answering. Is its terminal still open?" : "Connecting to Kiln…"}</p>{/if}
   {#if list}
@@ -355,20 +422,19 @@
       <!-- What Kiln read, and when origin was last fetched (AC-BRANCH-01, AC-FETCH-02, AC-FETCH-04). -->
       <p class="scope" data-top-line>{#if folder}<span>Folder <span class="mono">{list.scope.name}/</span></span><span>{plural(list.scope.repositories.length, "repository", "repositories")} directly inside it</span>{:else}<span>Repository <span class="mono">{list.scope.name}</span></span>{#if list.scope.sharedBranch}<span>Shared branch <span class="mono">{list.scope.sharedBranch}</span></span>{/if}{/if}<span>Every branch, on this machine and on origin</span>{#if fetchWords(list.fetch, new Date(now))}<span class="fetch" data-fetch={list.fetch.state} role={list.fetch.state === "fetching" ? "status" : undefined}>{#if list.fetch.state === "fetching"}<span class="spin small" aria-hidden="true"></span>{/if}{fetchWords(list.fetch, new Date(now))}{#if list.fetch.state === "idle"}<button type="button" class="link" disabled={!connected} onclick={fetchOrigin}>Fetch</button>{/if}</span>{:else}<button type="button" class="link" disabled={!connected} onclick={fetchOrigin}>Fetch</button>{/if}{#if unreachableWords(list.fetch)}<span class="unreachable" data-unreachable>{unreachableWords(list.fetch)}</span>{/if}</p>
       <div class="heading-row"><h1>What are we building?</h1>{#if !empty}<button type="button" class="button" aria-expanded={bringOpen} onclick={() => (bringOpen = !bringOpen)}>Bring in something new</button>{/if}</div>
-      <p class="lead-in">{#if empty}Kiln found no source material and no PRDs in this {folder ? "folder's repositories" : "repository"} yet. It starts from source material, so that comes first.{:else if folder}This folder is not a repository, so Kiln looked in each repository inside it. Everything is in one list, and each line says which repository holds its documents.{:else}Everything Kiln found in this repository, wherever in it you ran <code>kiln</code>, from source material waiting for a PRD to builds in progress. Pick one to see what Kiln will do before anything runs.{/if}</p>
+      <!-- Only the page that found nothing keeps a sentence under the heading (AC-TOP-01); every other page has the search field there (AC-SEARCH-01). -->
+      {#if empty}<p class="lead-in">Kiln found no source material and no PRDs in this {folder ? "folder's repositories" : "repository"} yet. It starts from source material, so that comes first.</p>
+      {:else}<label class="search"><span class="search-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="8" cy="8" r="5.5"></circle><path d="M12.2 12.2L16 16"></path></svg></span><input type="search" aria-label="Search everything Kiln found" placeholder={searchHint(list, filter?.checkout)} bind:value={query} data-search /></label>{/if}
     </header>
     <!-- While the home screen waits to exit it says so, and Keep Kiln open cancels the exit (AC-EXIT-05). -->
     {#if list.exit?.state === "waiting"}<div class="exiting" role="status" data-home-exiting><span>{homeWaitingText(list.exit)}</span><button type="button" class="button" disabled={!connected || pressing !== undefined} onclick={keepOpen} data-keep-open>{pressing === "keep_open" ? "Keeping Kiln open…" : "Keep Kiln open"}</button>{#if exitProblem}<p class="problem" role="alert">{exitProblem}</p>{/if}</div>{/if}
     {#if reason}<p class="problem" role="alert">{reason}</p>{/if}
-    <!-- Each repository whose scan hasn't landed yet, while the lines of those that have show (Kiln Home Next Step AC-NEXT-08). -->
-    {#if list.scope.scanning?.length}<p class="status" role="status" data-scanning><span class="spin small" aria-hidden="true"></span>Reading {list.scope.scanning.join(", ")}…</p>{/if}
-    {#snippet planAgain()}<button type="button" class="button small" disabled={!connected} onclick={readAgain}>Read again</button>{/snippet}
-    <!-- The requirements plan the home screen reads when it opens (AC-PLAN-03). -->
-    {#if list.plan.status === "reading"}<p class="status" role="status">Reading the requirements plan from the Enso Method installed here.</p>
-    {:else if list.plan.status === "failed"}<p class="status" data-plan="failed">{#if list.plan.kept}Kiln has the requirements plan's stages, but couldn't read what shows each one is done{:else}Kiln couldn't read the requirements plan{/if}{#if list.plan.failure}: {list.plan.failure.replace(/\.$/, "")}{/if}. Each PRD's stages still run. {@render planAgain()}</p>
+    {#snippet planAgain()}<button type="button" class="button small" disabled={!connected || !!list && planIsReading(list.plan)} onclick={readAgain}>Read again</button>{/snippet}
+    <!-- The requirements plan the home screen reads when it opens (AC-PLAN-03): the progress line says it is being read (Kiln Home Find Your Work AC-READING-03). -->
+    {#if list.plan.status === "failed"}<p class="status" data-plan="failed">{#if list.plan.kept}Kiln has the requirements plan's stages, but couldn't read what shows each one is done{:else}Kiln couldn't read the requirements plan{/if}{#if list.plan.failure}: {list.plan.failure.replace(/\.$/, "")}{/if}. Each PRD's stages still run. {@render planAgain()}</p>
     {:else if list.plan.waitsForBilling}<p class="status" data-plan="waits">Kiln reads {list.plan.kept ? "what shows each requirements stage is done" : "the requirements plan"} once billing is approved for a PRD{#if list.plan.failure}: {list.plan.failure.replace(/\.$/, "")}{/if}. {@render planAgain()}</p>{/if}
-    <!-- The choice the read ran on, and why it was that one (AC-MODEL-06, AC-ROUTE-04). -->
-    {#if planReadRouteText(list.plan, list.plan.status)}<p class="status" data-plan-fallback>{planReadRouteText(list.plan, list.plan.status)}</p>{/if}
+    <!-- The choice the read ran on and why, when it wasn't simply the first choice or the read failed (AC-MODEL-06, AC-ROUTE-04). -->
+    {#if planRoute}<p class="status" data-plan-fallback>{planRoute}</p>{/if}
     {#if empty}
       <!-- Each repository is named even when nothing was found in any of them (AC-HOME-09). -->
       {#if folder && list.scope.nothingFound.length}<p class="status">Nothing found in {list.scope.nothingFound.join(" or ")}</p>{/if}
@@ -376,18 +442,29 @@
     {:else}
       {#if folder}
         <nav class="filters" aria-label="Repositories">
-          <button type="button" class="chip" aria-pressed={!filter} onclick={() => (filter = undefined)}>All repositories <span class="n">{allLines(list).length}</span></button>
-          {#each repositoryFilters(list) as one}<button type="button" class="chip" aria-pressed={filter === one.name} onclick={() => (filter = one.name)}>{one.name} <span class="n">{one.count}</span></button>{/each}
-          {#if list.scope.nothingFound.length}<span class="note">Nothing found in {list.scope.nothingFound.join(" or ")}</span>{/if}
+          <button type="button" class="chip" aria-pressed={!filter} onclick={() => (selectedCheckout = undefined)}>All repositories <span class="n">{allLines(list).length}</span></button>
+          {#each filters as one (one.checkout)}<button type="button" class="chip" aria-pressed={filter?.checkout === one.checkout} onclick={() => (selectedCheckout = one.checkout)}><span class="chip-label">{one.label}</span> <span class="n">{one.count}</span></button>{/each}
+          <!-- Once every repository is read, the repositories with nothing in them are one short line, named on request (AC-TOP-02). -->
+          {#if !list.scope.scanning?.length && list.scope.nothingFound.length}<button type="button" class="others" aria-expanded={othersShown} onclick={() => (othersShown = !othersShown)} data-nothing-found>Nothing in {plural(list.scope.nothingFound.length, "other", "others")} <span class="others-toggle">{othersShown ? "Hide" : "Show"}</span></button>{/if}
         </nav>
+        {#if othersShown && !list.scope.scanning?.length && list.scope.nothingFound.length}<p class="others-names mono" data-nothing-found-names>{list.scope.nothingFound.join(" · ")}</p>{/if}
       {/if}
+      {#if searching && matches}<p class="matches" data-matches><span>{matchWords(matches, query, filter?.label)}</span><button type="button" class="link" onclick={() => (query = "")}>Clear search</button></p>{/if}
       {#if bringOpen}{@render bringIn(false)}{/if}
       <div class="columns">
         <div class="found">
           {#if list.setAsideProblem}<p class="problem" role="status">{list.setAsideProblem}</p>{/if}
-          {#each OPEN_GROUPS as key (key)}{#if shown(list[key]).length}{@render group(key, shown(list[key]))}{/if}{/each}
-          {#if shown(list.finished).length}{@render folded("finished", shown(list.finished), finishedOpen, () => (finishedOpen = !finishedOpen))}{/if}
-          {#if shown(list.setAside).length}{@render folded("setAside", shown(list.setAside), asideOpen, () => (asideOpen = !asideOpen))}{/if}
+          {#if shown}
+            {#each OPEN_GROUPS as key (key)}
+              {#if shown[key].length}{@render group(key, shown[key])}{/if}
+              <!-- Recently changed sits directly under Needs you, or first when nothing needs the person (AC-RECENT-01). -->
+              {#if key === "needsYou" && recent.length}<section class="group recent" aria-label="Recently changed" data-group="recent"><div class="group-head"><h2 class="eyebrow recent-heading">Recently changed</h2></div><ul class="items">{#each recent as item (item.id)}{@render recentRow(item)}{/each}</ul></section>{/if}
+            {/each}
+            {#if shown.finished.length}{@render folded("finished", shown.finished, finishedOpen, () => (finishedOpen = !finishedOpen))}{/if}
+            {#if shown.setAside.length}{@render folded("setAside", shown.setAside, asideOpen, () => (asideOpen = !asideOpen))}{/if}
+            <!-- A search nothing matches says so in place of the list, what was searched, and offers Clear search (AC-SEARCH-03). -->
+            {#if searching && !matches}<section class="no-match" data-no-match><h2>Nothing matches “{query.trim()}”</h2><p class="help">{noMatchWords(list, filter?.label)}</p><button type="button" class="button" onclick={() => (query = "")}>Clear search</button></section>{/if}
+          {/if}
         </div>
       </div>
     {/if}
@@ -400,6 +477,36 @@
 
 <style>
   .home.narrow { max-width: 860px; }
+  .reading { position: sticky; top: 0; z-index: 5; background: var(--panel); border-bottom: 1px solid var(--line-strong); }
+  .reading-row { max-width: 1120px; margin: 0 auto; padding: 12px clamp(16px, 4vw, 32px); box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 14.5px; }
+  .reading-words { font-weight: 600; color: var(--text); }
+  .reading-count { font-size: 13px; color: var(--muted); }
+  .reading-note { color: var(--dim); }
+  .reading-track { position: relative; height: 3px; overflow: hidden; background: var(--line); }
+  .reading-fill { height: 3px; background: var(--red); transition: width 0.3s; }
+  .reading-indeterminate { position: absolute; top: 0; left: 0; width: 30%; height: 3px; background: var(--red); animation: indeterminate 1.4s ease-in-out infinite; }
+  @keyframes indeterminate { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+  @media (prefers-reduced-motion: reduce) { .reading-fill { transition: none; } .reading-indeterminate { animation: none; visibility: hidden; } }
+  .search { position: relative; display: flex; min-width: 0; }
+  .search-icon { position: absolute; left: 20px; top: 0; bottom: 0; display: flex; align-items: center; color: var(--dim); pointer-events: none; }
+  .search input { width: 100%; box-sizing: border-box; min-height: 52px; padding: 0 20px 0 50px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line-strong); color: var(--text); font: inherit; font-size: 15.5px; }
+  .search input::placeholder { color: var(--dim); }
+  .search input:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+  .others { min-height: 36px; padding: 0 6px; border: 0; background: none; color: var(--dim); font: inherit; font-size: 13px; cursor: pointer; }
+  .others-toggle { margin-left: 4px; color: var(--red); }
+  .others-names { margin: -8px 0 0; font-size: 12.5px; color: var(--dim); overflow-wrap: anywhere; }
+  .matches { margin: -6px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: 14px; color: var(--muted); }
+  .matches .link { font-size: 14px; }
+  .no-match { padding: 40px 0; border-top: 1px solid var(--line); display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+  .no-match h2 { margin: 0; font-size: 19px; font-weight: 600; color: var(--text); }
+  .recent-heading { color: var(--text); }
+  .recent-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+  .recent-what { flex: 999 1 380px; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+  .recent-title { margin: 0; font-size: 16.5px; font-weight: 600; line-height: 1.35; color: var(--text); overflow-wrap: anywhere; }
+  .recent-facts { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 18px; font-size: 13px; color: var(--dim); }
+  .recent-facts .changed { color: var(--muted); }
+  .recent-facts .value { margin-left: 6px; font-size: 12.5px; color: var(--muted); }
+  .recent-panel { flex: 1 1 100%; min-width: 0; }
   header { display: flex; flex-direction: column; gap: 14px; }
   .scope { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 13px; color: var(--dim); }
   .scope .mono { color: var(--text); }
@@ -418,6 +525,7 @@
   .problem { margin: 0; font-size: 13.5px; color: var(--amber); overflow-wrap: anywhere; }
   .note { margin: 0; font-size: 13px; color: var(--dim); }
   .filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .chip-label { overflow-wrap: anywhere; }
   .chip { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line-strong); background: transparent; color: var(--muted); font: inherit; font-size: 13.5px; cursor: pointer; }
   .chip[aria-pressed="true"] { border-color: var(--text); color: var(--text); }
   .chip:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
@@ -432,7 +540,7 @@
   .top { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
   .head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; }
   .title { flex: 999 1 360px; min-width: 0; margin: 0; font-size: 19px; font-weight: 600; line-height: 1.3; color: var(--text); overflow-wrap: anywhere; }
-  .repo { margin-left: 12px; font-size: 13px; font-weight: 400; color: var(--dim); }
+  .repo { margin-left: 12px; font-size: 13px; font-weight: 400; color: var(--dim); overflow-wrap: anywhere; }
   .mono { font-family: var(--mono); }
   .where-next { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
   .detail { font-size: 13.5px; color: var(--muted); overflow-wrap: anywhere; }

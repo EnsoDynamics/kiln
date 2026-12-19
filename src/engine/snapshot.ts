@@ -26,7 +26,7 @@ import { personItems, settledLines } from "../audit/person-items.js";
 import type { WorkSnapshot } from "../audit/contracts.js";
 import { simpleCommands } from "../session/bash-command.js";
 import { DELIVERY_CHECK, deliveryEnabled, finishedBy } from "./development-delivery.js";
-import { sameOwner, type DevelopmentSettings } from "../state/development-delivery.js";
+import { sameOwner, type DevelopmentSettings, type MergeTarget } from "../state/development-delivery.js";
 import { AGENT_IDS, AGENT_NAMES, type AgentId } from "../state/records.js";
 import { everyThreshold, type Thresholds } from "../models/thresholds.js";
 import { modelModeOf, readModelDefaults, oneModelOf, settingsRevision, shippedDefaults, type FallbackUse, type ModelMode } from "../models/model-defaults.js";
@@ -448,9 +448,15 @@ export interface RequirementsView {
   feedbackTo?: "running_session" | "next_session";
   /** What feedback sent at a review changed, once Kiln carried on from it without stopping again (AC-EARLY-04). */
   whatChanged?: { kind: "early" | "final"; items: string[]; commit: string };
+  /** While working in feedback sent at the final review: what Kiln will do once it's in (AC-FINAL-03). */
+  afterFinalFeedback?: "review" | "build";
+  /** Whether a technical design overview exists while working in final-review feedback. */
+  afterFinalFeedbackHasOverview?: true;
+  /** Whether starting the build after final-review feedback still needs refinement confirmation. */
+  afterFinalFeedbackNeedsConfirmation?: true;
   review?: { kind: "early" | "final"; file: string; overviewFile?: string; readySince: string; resumeAvailable?: boolean; refreshedAt?: string; whatChanged?: { items: string[]; commit: string }; openAssumptions: number; resumeCommand?: string; /** The conversation `resumeCommand` reopens, so an offline `kiln handoff` can stand by the judgment it was offered under (AC-SPEND-04). */ resumeSessionId?: string; freshSessionCommand: string; terminalSpendingReason?: string };
   /** `routeHold`: why a build activity has no permitted route, which holds Start the build as it holds Start. */
-  build?: { noPhasePlan?: true; checksFailed?: string[]; routeHold?: string; refinementConfirmation: "needed" | "not_needed" };
+  build?: { noPhasePlan?: true; checksFailed?: string[]; routeHold?: string; /** The hold waits on an account reading that failed: Check again beside Start takes it again (AC-ROUTE-05). */ routeRecheck?: true; /** Why Start the build after final-review feedback was refused (AC-FINAL-03). */ startRefusal?: string; refinementConfirmation: "needed" | "not_needed" };
 }
 export interface Snapshot {
   /** The home screen this run follows: its address and name, and how many lines it has under Needs you and Working now (Kiln Home Status and Navigation AC-NAV-02, AC-NAV-03). Set by the local server. */
@@ -542,6 +548,8 @@ export interface Snapshot {
   reset?: { available: boolean; reason?: string };
   settings: {
     developmentDeployments?: DevelopmentSettings;
+    /** After Start: the settings' Allow early merges (Kiln Development Deployments AC-PERMIT-04). */
+    earlyMerges?: EarlyMergesView;
     /** The reason under Start while a repository row asks (find repositories anywhere "Asking Before Start"). */
     startBlockedBy?: string;
     /** After Start: the commit Kiln started from and what changed since Documents found was drawn (run restart AC-FROM-06). */
@@ -667,6 +675,8 @@ export interface Snapshot {
     /** `cd <worktree>` then `claude`: how a fresh session starts when there is nothing to resume (UI-007). */
     freshSessionCommand: string;
     terminalSpendingReason?: string;
+    /** A held launch whose Claude Code account Kiln couldn't check (`failed`, rechecked by itself) or couldn't recognize as one it can use (AC-ROUTE-05). */
+    accountCheckFailed?: true;
     outputLineCount?: number;
     sessionEndedAt?: string;
     steps?: StepView[];
@@ -873,7 +883,8 @@ export function requirementsView(engine: Engine): RequirementsView {
     ...(state.draftNote && !state.review ? { draftNote: state.draftNote } : {}),
     ...(state.standsAt ? { standsAt: state.standsAt } : {}),
     ...(willBeUnknown && engine.startPreview ? { start: requirementsStart(engine, engine.startPreview) } : {}),
-    ...(engine.record.startedAt !== undefined && state.phase === "stages" ? { feedbackTo: engine.feedbackGoesLive() ? "running_session" as const : "next_session" as const } : {}) };
+    ...(engine.record.startedAt !== undefined && state.phase === "stages" ? { feedbackTo: engine.feedbackGoesLive() ? "running_session" as const : "next_session" as const } : {}),
+    ...(state.phase === "stages" && state.afterFinalFeedback ? { afterFinalFeedback: state.afterFinalFeedback, ...(engine.record.prdDirectory && existsSync(join(engine.worktreePath, overviewFile(engine.record.prdDirectory))) ? { afterFinalFeedbackHasOverview: true as const } : {}), ...(engine.needsRefinementConfirmation && !state.afterFinalFeedbackConfirmed ? { afterFinalFeedbackNeedsConfirmation: true as const } : {}) } : {}) };
   const last = state.stages.at(-1);
   if (last?.report?.next?.kind === "before_prd" && engine.record.phases[`req-${last.activityId}`]?.stop) view.beforePrd = last.report.next;
   const review = state.review;
@@ -909,7 +920,7 @@ export function requirementsView(engine: Engine): RequirementsView {
       const failures = [...new Set([...(plan && !plan.ok ? [plan.problem] : []), ...engine.finalStartProblems])];
       // The build's activities need a permitted route before Start the build, as at Start (AC-ROUTE-05, AC-SPEND-02).
       const routeHold = engine.buildRouteHold();
-      view.build = { ...(failures.length ? { checksFailed: failures } : {}), ...optional("routeHold", routeHold), refinementConfirmation: engine.needsRefinementConfirmation ? "needed" : "not_needed", ...(plan && !plan.ok ? { ...(plan.problem.startsWith("No phase documents") ? { noPhasePlan: true } : {}) } : {}) };
+      view.build = { ...(failures.length ? { checksFailed: failures } : {}), ...optional("routeHold", routeHold), ...(routeHold && engine.buildRouteRecheck() ? { routeRecheck: true as const } : {}), ...optional("startRefusal", state.finalBuildRefusal), refinementConfirmation: engine.needsRefinementConfirmation ? "needed" : "not_needed", ...(plan && !plan.ok ? { ...(plan.problem.startsWith("No phase documents") ? { noPhasePlan: true } : {}) } : {}) };
     }
   }
   return view;
@@ -1002,6 +1013,7 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
     ...(stoppedKey !== undefined || deliveryEnabled(record) ? { developmentDelivery: engine.deliveryStatus() } : {}),
     settings: {
       ...optional("developmentDeployments", settings.developmentDeployments),
+      ...optional("earlyMerges", earlyMergesView(engine)),
       ...(state === "not_started" ? optional("startBlockedBy", engine.startBlockedBy) : {}),
       ...(record.startedAt !== undefined ? optional("startedFrom", record.startedFrom) : {}),
       models: { tiers: tierCounts(engine), ...(state === "not_started" ? optional("problem", engine.modelsProblem) : {}), ...(state === "not_started" || state === "folder_missing" ? optional("spendingHold", engine.spendingHold()) : {}), ...settingsInForceView(engine), audits: auditsChoice(engine), revision: settingsRevision(engine.settingsPaths) },
@@ -1357,6 +1369,7 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
     ...optional("checkRun", checkRun),
     ...((phaseRecovery ? retainedStop?.rowsAreCompletionChecks : stop.rowsAreCompletionChecks) ? { rowsAreCompletionChecks: true as const } : {}),
     ...(engine.recheckRunsCompletion(phaseKey) ? { recheckRunsAll: true as const } : {}),
+    ...(engine.accountCheckFailed(phaseKey) ? { accountCheckFailed: true as const } : {}),
     markComplete: engine.markCompleteOffer(),
     ...(phaseRecovery ? { phaseRecovery, ...optional("checkedAt", retainedStop?.checkedAt) } : { checkedAt: stop.checkedAt }),
     ...(engine.checking ? { checking: true as const } : {}),
@@ -2783,4 +2796,33 @@ function locationLabel(record: Engine["record"]): Snapshot["feature"]["location"
   if (!origin || record.prdDirectory || origin.kind === "prd") return undefined;
   if (origin.kind === "planned_prd" && origin.initiative) return { kind: "planned_prd", initiative: `${origin.initiative.path}/`, prd: origin.path.slice(origin.path.lastIndexOf("/") + 1) };
   return { kind: "source_material", folder: `${origin.path}/` };
+}
+
+/** A repository branch Allow early merges names: the repository's label, its GitHub identity and its base. */
+export interface EarlyMergeBranch { label: string; repository: string; baseBranch: string }
+/**
+ * The settings' Allow early merges after Start (Kiln Development Deployments AC-PERMIT-04). `on` is the switch: a
+ * change waiting for the next session when there is one, else whether a grant is in force. `pending` says a change
+ * waits. `targets` are what switching it on now would cover, as its confirmation names them, and `covered` the
+ * repository branches in force.
+ */
+export interface EarlyMergesView { on: boolean; pending: boolean; targets: EarlyMergeBranch[]; covered: EarlyMergeBranch[] }
+
+function earlyMergesView(engine: Engine): EarlyMergesView | undefined {
+  const { record } = engine;
+  const authority = record.developmentAuthorization;
+  if (record.startedAt === undefined || !authority) return undefined;
+  const branch = (target: MergeTarget): EarlyMergeBranch => {
+    const repo = record.repositories.find(one => `github.com/${one.github}`.toLowerCase() === target.repository && one.baseBranch === target.baseBranch);
+    return { label: repo ? engine.labelOf(repo.name) : target.repository.replace(/^github\.com\//, ""), repository: target.repository, baseBranch: target.baseBranch };
+  };
+  const inForce = authority.grants.length > 0;
+  const requested = authority.requested;
+  // The engine keeps a request only while it would change something, so a request is a change still waiting.
+  return {
+    on: requested ? requested.enabled : inForce,
+    pending: requested !== undefined,
+    targets: engine.earlyMergeTargets().map(branch),
+    covered: authority.grants.map(grant => branch(grant.target)),
+  };
 }

@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 2,
+  "executionId": "281c31fe-0183-4169-bdec-7a1d41d5049e",
+  "activityId": "f8625316-ea15-4298-b6c2-fe299802d5c9",
+  "kind": "test_audit",
+  "outcome": "continue_test",
+  "summary": "The first session of test fixes finished Batch 1. AC-STOP-01, AC-STOP-02, AC-WHERE-01, AC-WHERE-02, AC-WHERE-03 and AC-READING-03 went from Weak to Adequate. Each new test was seen to fail with the behavior it proves broken, and fresh reviewers re-graded all six. Both high-risk Ctrl+C and stopping rows are now Adequate. runHome gained a test-only platform option so the Windows Ctrl+C rule can be tested on macOS and Linux. The full suite finished: five unrelated tests failed under load from another suite on the machine and passed when run alone. Batch 2's 11 Weak rows remain for the next session.",
+  "completionPhases": [],
+  "needsYou": [
+    {
+      "id": "item-1",
+      "problem": "For some source material outside the shared branch, Home and Recently changed show the shared destination in Branch. The earlier owner-approved Home requirements say to show the branch that holds the documents.",
+      "action": "Decide whether the shared-destination convention should replace the current requirement and record the decision for Home lines and their Recently changed rows."
+    }
+  ],
+  "settled": [
+    { "id": "item-2", "how": "AC-STOP-01 is Adequate (13 of 13 stated parts). New tests cover a press after the named runs shrank, a press nine seconds into the window, and an idle run ending on a confirmed press. Each was seen red and re-graded by a fresh reviewer." },
+    { "id": "item-3", "how": "AC-STOP-02 is Adequate (10 of 10 stated parts). New tests cover Ctrl+C on Windows (Kiln's decision, through an injected platform), every further stop passed on to the runs after a confirmed Ctrl+C, an interrupt with no terminal, SIGHUP and SIGTERM, and a real terminal close. Each was seen red and re-graded by a fresh reviewer." }
+  ],
+  "changedImplementation": true,
+  "raised": ["AC-STOP-01", "AC-STOP-02", "AC-WHERE-01", "AC-WHERE-02", "AC-WHERE-03", "AC-READING-03"],
+  "fixBatches": [
+    { "criteria": ["AC-GUIDE-01", "AC-SEARCH-01", "AC-SEARCH-02", "AC-READING-01", "AC-RECENT-01", "AC-RECENT-03", "AC-FACTS-03", "AC-TOP-02", "AC-FINISHED-01", "AC-TRACK-01", "AC-CLI-01"] }
+  ],
+  "afterDeliveryActions": [
+    "Once the pull request has merged, release Kiln as a minor version, as the technical design's Delivery section specifies."
+  ]
+}

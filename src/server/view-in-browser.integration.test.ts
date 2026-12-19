@@ -414,8 +414,11 @@ const withModelTiers = `(() => {
   }
   for (const node of document.querySelectorAll('span')) {
     if (node.childElementCount === 0 && node.textContent.includes('; model, effort and keep-awake can be changed later.')) node.textContent = node.textContent.replace('; model, effort and keep-awake can be changed later.', '; keep-awake can be changed later.');
-    if (node.childElementCount === 0 && node.textContent.startsWith('Model and effort changes apply')) node.textContent = 'A phase that has started keeps the model it started with.';
+    // The Kiln Run Settings and Early Merges brief moves this line into the Models card, emptied below.
+    if (node.childElementCount === 0 && node.textContent.startsWith('Model and effort changes apply')) node.remove();
   }
+  // That brief also replaces The same for every phase with the groups RUN_SETTINGS_APART sets aside.
+  [...document.querySelectorAll('dt')].find(dt => dt.textContent === 'The same for every phase')?.parentElement.remove();
   const term = [...document.querySelectorAll('dt')].find(dt => dt.textContent === 'Model and effort');
   if (term) {
     const setting = term.parentElement.parentElement;
@@ -431,6 +434,18 @@ const withModelTiers = `(() => {
  * The card is drawn from that change's mockups and proved in view/src/components/AccountsCard.test.ts
  * and view/src/screens/accounts-card-screens.test.ts; its words on these screens are in SCREENS' copy.
  */
+/**
+ * The run's settings below the switches, as the Kiln Run Settings and Early Merges brief redrew them:
+ * Allow early merges with its collapsed list, and Where Kiln works, Fixed for this PRD. That change's
+ * prototype draws them, proved in early-merges-browser.integration.test.ts and the view's
+ * EarlyMergesSetting and progress-screens tests; withModelTiers takes the old block out of the mockups.
+ */
+const RUN_SETTINGS_APART = `(() => {
+  document.querySelectorAll('[data-early-merges]').forEach((element) => (element.closest('.group') ?? element).remove());
+  document.querySelectorAll('.group.fixed').forEach((element) => element.remove());
+  return true;
+})()`;
+
 const ACCOUNTS_CARD_APART = `(() => {
   document.querySelector('section[aria-labelledby="acct-h"]')?.remove();
   document.querySelectorAll('[data-accounts]').forEach((element) => element.remove());
@@ -617,7 +632,7 @@ const SCREENS: {
       "Repository acme-shop PRD folder docs/prds/customer-returns/ Customer returns Not started Review what Kiln found and how it will deliver, then start.",
       "PRD customer-returns-prd.md 14 acceptance criteria, AC-RET-01 to AC-RET-14 Technical design technical-design.md Cites all 14 criteria",
       "Every phase cites its criteria Dependencies point backward This PRD’s documents are committed",
-      `${SESSIONS_ADD} Models Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change in Model defaults`,
+      `${SESSIONS_ADD} Models Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change models`,
       // The Accounts card in place of the account lines (Kiln Accounts and Usage AC-ACCT-01).
       "Accounts Read 2h 32m ago Refresh Claude Code First choice alex@acme-shop.dev · Max plan 5-hour 13% Weekly 22% Weekly · Fable 0% Claude subscription. Details",
       "Keep this computer awake while a session works or Kiln waits Stops idle sleep only.",
@@ -639,7 +654,7 @@ const SCREENS: {
       "Every phase cites its criteria Dependencies point backward Repositories found on this computer This PRD’s documents are committed",
       "Holds a worktree of each repository below, all on the feature branch. Every phase works here in turn.",
       "Used in every repository. Repositories Branch from, and PR into product PRD’s repository",
-      `${SESSIONS_ADD} Sessions follow each repository’s CLAUDE.md, but not its .claude/settings.json or hooks. Models Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change in Model defaults`,
+      `${SESSIONS_ADD} Sessions follow each repository’s CLAUDE.md, but not its .claude/settings.json or hooks. Models Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change models`,
       "Pushes After every phase Ends at One PR in each repository that changed, ready for review. Kiln won’t merge.",
       // The Accounts card in place of the account lines (Kiln Accounts and Usage AC-ACCT-01).
       "Accounts Read 2h 32m ago Refresh Claude Code First choice alex@acme-shop.dev · Max plan 5-hour 13% Weekly 22% Weekly · Fable 0% Claude subscription. Details",
@@ -662,7 +677,9 @@ const SCREENS: {
       "Phase plan 2 of 5 done 1 Return intake phase-1-return-intake.md 52m · pushed a1c4e09 Done Details 2 Refund routing phase-2-refund-routing.md Split into 2a, 2b 2a Card refunds phase-2a-card-refunds.md 48m · pushed 5d81b37 Done Details 2b Store credit phase-2b-store-credit.md 49m Implementing 3 Returns dashboard phase-3-returns-dashboard.md Planned 4 Restock check-in phase-4-restock-check-in.md Planned",
       // The Accounts card in place of the Claude account panel (Kiln Accounts and Usage AC-ACCT-01).
       "Accounts Read 2 min ago Refresh Claude Code In use now alex@acme-shop.dev · Max plan 5-hour resets in 1h 12m 82% Weekly resets in 4d 41% Weekly · Fable resets in 4d 6% Close to the limit. Pause after this phase to switch accounts. Claude subscription. Details",
-      "Settings for this PRD A phase that has started keeps the model it started with. Models Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change in Model defaults Keep awake While a session works or Kiln waits Closing the lid can still put the computer to sleep. On Resume after a usage limit Switch off to finish the phase yourself; Needs you then shows how. On The same for every phase Worktree, feature branch, and one PR into develop, set before the first phase. Each phase builds on the one before, so they can’t change.",
+      // The run's settings as the Kiln Run Settings and Early Merges brief redrew them.
+      "Settings for this PRD Models Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change models A phase that has started keeps the model it started with. Keep awake While a session works or Kiln waits Closing the lid can still put the computer to sleep. On Resume after a usage limit Switch off to finish the phase yourself; Needs you then shows how. On",
+      "Allow early merges Kiln keeps all work on the feature branch for review. Off What Kiln does in this repository Where Kiln works Fixed for this PRD Worktree",
       "Pause Now Stops after the command it is running, usually within seconds. Phase 2b stays open. Then either press Resume when you’re ready, or take the conversation over in your terminal. The paused page gives you the command. Pause now",
       "After phase 2b Lets the phase finish. Kiln commits, pushes and runs the completion checks, then waits before starting phase 3. Pause after phase 2b",
       "Kiln Connected Kiln is running in your terminal. Keep it open: Ctrl+C there interrupts the current phase, and kiln run picks up where it left off.",
@@ -682,7 +699,8 @@ const SCREENS: {
       // The Accounts card in place of the Claude account panel (Kiln Accounts and Usage AC-ACCT-01).
       "Accounts Read 2 min ago Refresh Claude Code First choice alex@acme-shop.dev · Max plan 5-hour resets in 1h 12m 82% Weekly resets in 4d 41% Weekly · Fable resets in 4d 6% Close to the limit. Switch accounts before you start the next phase.",
       "To switch accounts, run this in another terminal, then press Start. The next phase uses whichever account is signed in. claude auth login Copy command",
-      "Settings for this PRD A phase that has started keeps the model it started with.",
+      "Settings for this PRD Models",
+      "Change models A phase that has started keeps the model it started with.",
       "Kiln Connected Kiln is waiting in your terminal. Keep it open; Ctrl+C there closes Kiln, and kiln run picks up where it left off.",
     ],
   },
@@ -890,6 +908,7 @@ describe("each screen in a real browser, from its mockup's sample data", () => {
         await page.evaluate("document.querySelectorAll('fieldset.loops, fieldset.steps-settings, .effort-default').forEach(element => element.remove())");
         await page.evaluate("document.querySelectorAll('[data-models-card]').forEach(element => element.replaceChildren())");
         await page.evaluate(ACCOUNTS_CARD_APART);
+        await page.evaluate(RUN_SETTINGS_APART);
         const decided = mockup.map((box) => ({ ...box, text: screen.decided?.[box.text] ?? box.text }));
         expect(layoutDifferences(decided, await page.evaluate<TextBox[]>(TEXT_LAYOUT))).toEqual([]);
       } finally {
@@ -919,6 +938,7 @@ describe("each screen in a real browser, from its mockup's sample data", () => {
       // The Accounts card stays while disconnected, its Refresh disabled (Kiln Accounts and Usage
       // technical design, Refresh); the mockup drew no account panel. Its region is set aside as drawn.
       await page.evaluate(ACCOUNTS_CARD_APART);
+      await page.evaluate(RUN_SETTINGS_APART);
       expect(layoutDifferences(mockup, await page.evaluate<TextBox[]>(TEXT_LAYOUT))).toEqual([]);
     } finally {
       await page.close();
@@ -1637,7 +1657,7 @@ describe("the controls, in a real browser", () => {
     const { server, page } = await openScreen(runningSnapshot());
     try {
       await page.waitFor(`document.body.innerText.includes("Model for each kind of work")`);
-      expect(await words(page)).toContain(flat("Models Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change in Model defaults"));
+      expect(await words(page)).toContain(flat("Models Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change models"));
       expect(await page.evaluate(`[...document.querySelectorAll("button")].filter(button => button.textContent.trim() === "Change").length`)).toBe(0);
       await page.evaluate(`document.querySelector('input[type="checkbox"]').click()`);
       await waitUntil(() => server.commands.length === 1);

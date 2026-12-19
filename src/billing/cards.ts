@@ -8,8 +8,8 @@ import type { ReviewedCharge } from "./spending.js";
 /** Anthropic's usage and billing settings for an Anthropic API credential (AC-ACCT-05). */
 export const ANTHROPIC_API_SETTINGS_URL = "https://platform.claude.com/settings/limits";
 
-/** Whether a reading's reason is about the selected model or about the account (BILL-002). Held in memory only. */
-export type ReasonAbout = "model" | "account";
+/** Whether a reading's reason is about the selected model, the account, or a reading of the account that failed (BILL-002, AC-ROUTE-05). Held in memory only. */
+export type ReasonAbout = "model" | "account" | "reading";
 
 export interface BillingCard {
   /** The agent and the account its base charge names; the same for every model on that account. */

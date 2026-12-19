@@ -6,7 +6,8 @@ import type { ExitMode, ExitNotice } from "../../../src/engine/engine.js";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
 import type { HomeExit, HomeList } from "../../../src/home/home.js";
 import { send, type PageConfig } from "./api.js";
-import { elapsed } from "./time.js";
+// A run's line on an exit page (AC-EXIT-02), the same words the home's terminal gives for Ctrl+C (Kiln Home Find Your Work AC-STOP-01).
+export { stopLine } from "../../../src/home/stop-line.js";
 
 /**
  * Where a run page's Exit Kiln leads (AC-EXIT-01): the exit page of the home that started the run,
@@ -21,18 +22,6 @@ export function runExitHref(snapshot: Pick<Snapshot, "home">, base: string): str
 
 /** The home screen's own exit page. */
 export const HOME_EXIT_PATH = "/home/exit";
-
-/**
- * A run's line on an exit page (AC-EXIT-02): what it is in the middle of and for how long, or that Kiln
- * can't read its state.
- *
- *   stopLine({ doing: { text: "Implementing phase 3", since } }, now)  // "Implementing phase 3 · 42 min on this step"
- */
-export function stopLine(stop: { doing?: { text: string; since?: string }; unreadable?: true }, now: Date): string {
-  if (stop.unreadable) return "Kiln can't read its state";
-  if (!stop.doing) return "Working";
-  return stop.doing.since ? `${stop.doing.text} · ${elapsed(now.getTime() - Date.parse(stop.doing.since))} on this step` : stop.doing.text;
-}
 
 /** The exit page's heading: how many runs stop (AC-EXIT-02). */
 export function exitHeading(stops: number): string {

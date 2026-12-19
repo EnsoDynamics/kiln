@@ -7,13 +7,29 @@ import { runGit, type GitContext } from "../engine/git-reads.js";
 import { isPhaseFileName } from "../plan/phase-ids.js";
 import { cancelledLeavesOf, leavesOf, readPhasePlan, type PlannedPhase } from "../plan/phase-plan.js";
 
-const cache = new Map<string, unknown>();
+/** How long an answer nothing asks for is kept once the cache is swept. */
+export const KEPT_UNUSED_MS = 60 * 60_000;
+/** The cache isn't swept until it holds this many answers. */
+export const SWEEP_FROM = 5000;
 
+const cache = new Map<string, { value: unknown; used: number }>();
+let sweepAt = SWEEP_FROM;
+
+/**
+ * The answer kept for `key`, read the first time. Only answers unused for an hour are dropped, however many are in use: a scan of
+ * a large folder asks for more than any fixed number, and dropping what it just read would leave its lines checking forever
+ * (Kiln Home Find Your Work AC-FINISHED-01, AC-READING-02). Sweeping again only at twice what was kept keeps a read cheap.
+ */
 export async function cached<T>(key: string, read: () => Promise<T>): Promise<T> {
-  if (cache.has(key)) return cache.get(key) as T;
+  const kept = cache.get(key);
+  if (kept) { kept.used = Date.now(); return kept.value as T; }
   const value = await read();
-  if (cache.size > 5000) cache.clear();
-  cache.set(key, value);
+  if (cache.size >= sweepAt) {
+    const oldest = Date.now() - KEPT_UNUSED_MS;
+    for (const [one, { used }] of cache) if (used < oldest) cache.delete(one);
+    sweepAt = Math.max(SWEEP_FROM, cache.size * 2);
+  }
+  cache.set(key, { value, used: Date.now() });
   return value;
 }
 export const isCached = (key: string): boolean => cache.has(key);

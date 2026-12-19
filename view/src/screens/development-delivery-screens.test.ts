@@ -89,6 +89,8 @@ function enabled(snapshot: Snapshot): Snapshot {
     authorization: { revision: 1, enabled: true, grants: [{ target, confirmedAt: observedAt, source: "start" }] },
     assessments: [], checkpoints: [checkpoint], splits: [], repositoryResults: [], checkedAt: observedAt,
   };
+  const shown = snapshot.settings.earlyMerges!;
+  snapshot.settings.earlyMerges = { ...shown, on: true, covered: [...shown.targets, { label: "returns-api", repository: target.repository, baseBranch: target.baseBranch }] };
   return snapshot;
 }
 const runningPage = (snapshot: Snapshot) => render(Running, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: undefined } }).body;
@@ -101,12 +103,23 @@ it.each([false, true])("shows exact saved authority in ongoing settings for mult
   expect(html).toContain("github.com/acme/returns-api · develop · Existing scope: returns-api-dev");
   expect(html).toContain("Required checks and reviews still apply; the repository’s existing CI/CD may run before the PRD finishes");
   expect(html).not.toContain("never deploys or touches other branches");
-  expect(html).toContain(multi ? "Required early merges may reach approved repository branches" : "approved early merges and any remaining review PRs target");
+  // The settings' switch is on, and its collapsed list says what Kiln does (Kiln Development Deployments AC-PERMIT-04).
+  expect(html).toContain("Allow early merges Kiln may merge into each base branch when a phase needs a deployment to check its work. On");
+  expect(html).toContain(`Merges into the base branch early when a phase needs a deployment; required checks and reviews still apply Opens one pull request for whatever is left once every phase closes${multi ? ", added repositories included" : ""}`);
   // With early merges on, the merge and the plan push are still stated (Kiln After Delivery AC-MERGE-08).
-  if (multi) expect(html).toContain("Remaining work stays open for review, and Kiln merges the delivery’s pull requests only when you press Merge with Claude Code on the finished page. In the PRD’s repository, it pushes this PRD’s documents to its base only when you press Continue there.");
+  expect(html).toContain(multi
+    ? "Merges those pull requests only when you press Merge with Claude Code on the finished page In the PRD’s repository, pushes this PRD’s documents to its base only when you press Continue there Never touches other branches or does anything destructive"
+    : "Merges that pull request only when you press Merge with Claude Code on the finished page Pushes this PRD’s documents to its base only when you press Continue there Never touches other branches or does anything destructive");
+  // Switched off once something is recorded, the delivery record stays, with no branch approved (AC-PERMIT-04).
+  const off = enabled(multi ? runningRepositoriesSnapshot() : runningSnapshot());
+  off.developmentDelivery!.authorization.grants = [];
+  const offWords = words(runningPage(off));
+  expect(offWords).toContain("Early merges off");
+  expect(offWords).not.toContain("Early merges allowed");
+  expect(offWords).not.toContain("the repository’s existing CI/CD may run before the PRD finishes");
   const restricted = words(runningPage(multi ? runningRepositoriesSnapshot() : runningSnapshot()));
   expect(restricted).not.toContain("Early merges allowed");
-  expect(restricted).toContain(multi ? "never deploys or touches other branches" : "one PR into");
+  expect(restricted).toContain("Never deploys or touches other branches");
 });
 
 it.each(["Merging", "Deploying", "Verifying", "Implementing"])("renders observed %s activity independently of historical Push and Follow-up", label => {

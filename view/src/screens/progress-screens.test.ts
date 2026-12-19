@@ -373,15 +373,17 @@ describe("the progress screens across repositories (multi-repo AC-PRS-03, AC-PRS
     const page = running(runningRepositoriesSnapshot());
     const words = text(page);
     expect(words).toContain(
-      "Workspace folder ~/devel/acme/.worktrees/ customer-returns/ 4 repositories, one added in phase 2b Feature branch feature/customer-returns Repositories Branch from, and PR into product PRD’s repository acme/product · ~/devel/acme/product main returns-api acme/returns-api · ~/devel/acme/returns-api develop storefront acme/storefront · ~/devel/acme/storefront develop notifications added in phase 2b acme/notifications · ~/devel/acme/notifications main The same for every phase Workspace folder, feature branch, and one PR in each repository into its base, set before the first phase.",
+      "Where Kiln works Fixed for this PRD Workspace folder ~/devel/acme/.worktrees/ customer-returns/ 4 repositories, one added in phase 2b Feature branch feature/customer-returns Repositories Branch from, and PR into product PRD’s repository acme/product · ~/devel/acme/product main returns-api acme/returns-api · ~/devel/acme/returns-api develop storefront acme/storefront · ~/devel/acme/storefront develop notifications added in phase 2b acme/notifications · ~/devel/acme/notifications main",
     );
+    // The brief removes The same for every phase; Where Kiln works says it once, tagged.
+    expect(words).not.toContain("The same for every");
     // What Kiln may do in each repository, those added later included (multi-repo AC-PRS-04).
     expect(words).toContain(
-      "In each repository Kiln commits and pushes to the feature branch, and opens one pull request into that repository’s base once every phase closes, added repositories included. It merges the delivery’s pull requests only when you press Merge with Claude Code on the finished page, in the PRD’s repository pushes this PRD’s documents to its base only when you press Continue there, and never deploys or touches other branches.",
+      "What Kiln does in each repository Commits and pushes to the feature branch after every phase Opens one pull request into the base branch once every phase closes, added repositories included Merges those pull requests only when you press Merge with Claude Code on the finished page In the PRD’s repository, pushes this PRD’s documents to its base only when you press Continue there Never deploys or touches other branches",
     );
     // The line names the agent the merge session will run on, which the snapshot gives (Kiln Model Modes AC-ROW-01).
     const onCodex = text(running({ ...runningRepositoriesSnapshot(), mergeAgent: "Codex" }));
-    expect(onCodex).toContain("It merges the delivery’s pull requests only when you press Merge with Codex on the finished page");
+    expect(onCodex).toContain("Merges those pull requests only when you press Merge with Codex on the finished page");
     expect(onCodex).not.toContain("Merge with Claude Code");
     const now = text(/<section class="now[\s\S]*?<\/section>/.exec(page)![0]);
     expect(now).toContain("Model Opus 5.5 · high effort Commits 3 in 2 repositories returns-api 7f3d9a0 feat(credit): store credit ledger (phase 2b) 4c1a8e5 test(credit): ledger balances notifications added in phase 2b 2b6f1d3 feat(emails): store credit issued email (phase 2b) Session");

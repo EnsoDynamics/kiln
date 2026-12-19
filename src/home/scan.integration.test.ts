@@ -2,7 +2,7 @@
 // AC-HOME-02 to 05, 12, 13): a real repository, real records, and each run's Kiln as the probe
 // reports it. The live probe uses the same authenticated controller route as `kiln status`.
 
-import { mkdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { readFileSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -87,10 +87,9 @@ it("places recorded runs, material Kiln or a PRD was started from, origin-only m
   expect(of(scan, "ready").map(item => item.title)).toEqual(["Loyalty: Redeem"]);
   // Its dependency is marked in production, so its build waits for nothing (AC-HOME-02).
   expect(of(scan, "ready")[0]!.buildWaitsFor).toBeUndefined();
-  // Ready material has its Source material mark done; material not ready yet has it next (AC-PATH-03). Each names the shared branch it was read from (AC-BRANCH-02).
+  // Ready material and material not ready yet carry no track (Kiln Home Find Your Work AC-TRACK-01). Each names the shared branch it was read from (AC-BRANCH-02).
   expect(of(scan, "ready")[0]).toMatchObject({ branch: { name: "develop", marks: [] }, button: "review_and_start" });
-  expect(statuses(of(scan, "ready")[0]!)).toMatchObject({ source: "done", "requirement:prd": "to_come", build: "to_come", merge: "to_come" });
-  expect(statuses(of(scan, "notReady")[0]!)).toMatchObject({ source: "next", "requirement:prd": "to_come" });
+  for (const source of [of(scan, "ready")[0]!, of(scan, "notReady")[0]!]) expect(source).not.toHaveProperty("track");
   // Lines under Ready to start and Not ready yet can be set aside (AC-ASIDE-01).
   expect([...of(scan, "ready"), ...of(scan, "notReady")].map(item => item.canSetAside)).toEqual([true, true]);
   expect(of(scan, "notReady").map(item => [item.title, item.nextStep?.title])).toEqual([["Origin only", "Committed on origin's develop only. Bring your local develop up to date and it moves up."]]);
@@ -183,7 +182,9 @@ it("places what only origin or another branch holds, uncommitted material, rows 
     ["Visits", "Write the intake record"],
   ]);
   // Writing the intake record is the session its line leads with; what is missing stays beside it (AC-NEXT-06).
-  expect(of(scan, "notReady").find(one => one.title === "Visits")?.nextStep).toMatchObject({ skill: "requirements-intake", detail: "Material brought in under received/, only on intake-work, and its intake record isn't written yet. When it is, this moves up." });
+  const visits = of(scan, "notReady").find(one => one.title === "Visits")!;
+  expect(visits.kind).toBe("unfinished_intake");
+  expect(visits.nextStep).toMatchObject({ skill: "requirements-intake", detail: "Material brought in under received/, only on intake-work, and its intake record isn't written yet. When it is, this moves up." });
   // Each line's branch marks (AC-BRANCH-02).
   expect(of(scan, "notReady").find(item => item.title === "Dirty")).toMatchObject({ branch: { name: "develop", marks: ["not_committed"] } });
   expect(of(scan, "notReady").find(item => item.title === "Rewards: Tiers")).toMatchObject({ branch: { name: "develop", marks: ["origin_only"] } });
@@ -346,10 +347,10 @@ it("places origin-only PRDs, uncommitted initiative lists, written PRD-list rows
   expect(redeem).not.toHaveProperty("buildWaitsFor");
   // A dependency whose row links its PRD but isn't in production still holds the build back.
   expect(of(scan, "ready").find(one => one.title === "Loyalty: Bonus")).toMatchObject({ buildWaitsFor: ["Tiers"] });
-  expect(of(scan, "notReady").find(one => one.path === "source-material/mixed")?.nextStep).toMatchObject({ title: "Write the intake record", detail: expect.stringContaining("intake record isn't written yet") });
+  expect(of(scan, "notReady").find(one => one.path === "source-material/mixed")).toMatchObject({ kind: "brief", nextStep: { title: "Write the intake record", detail: expect.stringContaining("intake record isn't written yet") } });
   expect(of(scan, "notReady").find(one => one.title === "Rota: Swaps")?.nextStep?.title).toBe("Its initiative's PRD list isn't committed on develop, only on plan/rota. Commit docs/initiatives/rota/rota-initiative-prds.md there and it moves up.");
   // Its contracts file isn't committed either, so the list is one line.
-  expect(of(scan, "notReady").find(one => one.path === "docs/initiatives/draft")?.nextStep?.title).toBe("Its initiative's PRD list isn't committed on develop. Commit docs/initiatives/draft/draft-initiative-prds.md there and it moves up.");
+  expect(of(scan, "notReady").find(one => one.path === "docs/initiatives/draft")).toMatchObject({ kind: "planned_prd", nextStep: { title: "Its initiative's PRD list isn't committed on develop. Commit docs/initiatives/draft/draft-initiative-prds.md there and it moves up." } });
   const merged = of(scan, "idle").find(one => one.path === "docs/prds/merged");
   // Only origin's copy holds it: the step kiln run needs, in place of what comes next (technical design, "What a line says").
   expect(merged).toMatchObject({ nextStep: { title: "Bring your local develop up to date to open it." }, branch: { name: "develop", marks: ["origin_only"] } });
@@ -408,12 +409,47 @@ it("reads a live controller's state from Home and retains the stopped or unreada
       const wrongToken = work();
       wrongToken.record.token = "wrong-token";
       expect(await probeRun(wrongToken)).toEqual({ state: "unreadable", address });
+      // Its Kiln answers as itself, but can't put its status together: the error it gives has no state to read.
+      const readable = work();
+      const record = join(h.stateDirectory, "prd.json");
+      const saved = readFileSync(record, "utf8");
+      writeFileSync(record, "{");
+      expect(await probeRun(readable)).toEqual({ state: "unreadable", address });
+      writeFileSync(record, saved);
+      expect(await probeRun(readable)).toMatchObject({ state: "waiting_for_you", address, feature: "needs_you" });
     } finally {
       await server.close();
       release();
     }
     expect(await probeRun(work())).toEqual({ state: "not_running" });
   } finally {
+    await h.cleanup();
+  }
+});
+
+// Catches a run taken as waiting for the person because its answer doesn't say what it is doing (Kiln Home Find Your Work AC-STOP-01).
+it("reads a run's state only from an answer that gives it", async () => {
+  const h = await createHarness({ sourceBrief: "# Boxes\n", folder: "boxes", sessions: [] });
+  const work = readWork(stateRoot(h.env), h.stateDirectory);
+  const start = await processStartTime(process.pid);
+  const identity = { schema_version: "1", prd_path: work.canonical, execution_id: work.record.executionId };
+  let status: Record<string, unknown> = {};
+  const standIn = createServer((request, response) => response.end(JSON.stringify({ ...identity, ...(request.url!.endsWith("/capabilities")
+    ? { protocol_major: 1, instance: { pid: process.pid, process_start_time: start }, features: ["home"] } : { errors: [], ...status }) })));
+  try {
+    await new Promise<void>(done => standIn.listen(0, "127.0.0.1", done));
+    writeJsonAtomically(join(h.stateDirectory, "instance.lock"), { pid: process.pid, processStartTime: start, port: (standIn.address() as { port: number }).port });
+    const reads = async (answer: Record<string, unknown>) => { status = answer; return (await probeRun(work)).state; };
+    expect(await reads({ ok: false })).toBe("unreadable");
+    // Its view couldn't be put together: the state is the last one saved, and there is no line.
+    expect(await reads({ ok: false, state: "not_started" })).toBe("unreadable");
+    expect(await reads({ ok: true, state: "needs_you", line: {} })).toBe("unreadable");
+    // An error beside a line, a Kiln from before the line, and a missing folder each still give the state.
+    expect(await reads({ ok: false, state: "implementing", line: { working: true, held: false, paused: false } })).toBe("working");
+    expect(await reads({ ok: true, state: "implementing" })).toBe("working");
+    expect(await reads({ ok: false, state: "folder_missing" })).toBe("waiting_for_you");
+  } finally {
+    await new Promise<void>(resolve => standIn.close(() => resolve()));
     await h.cleanup();
   }
 });
@@ -703,6 +739,75 @@ it("gives each source-material line its folder and when it last changed (Kiln Ho
   expect(line("docs/initiatives/rewards/tiers")).toMatchObject({ group: "ready", where: "docs/initiatives/rewards/", lastChanged: "2026-10-05T12:00:00.000Z" });
   expect(line("source-material/crates")).toMatchObject({ group: "notReady", where: "source-material/crates/" });
   expect(Date.now() - Date.parse(line("source-material/crates").lastChanged!)).toBeLessThan(60_000);
+
+  const startPath = "docs/initiatives/rewards/tiers";
+  const started = record(repo, startPath, one => {
+    delete one.prdDirectory;
+    one.startedAt = "2026-10-06T12:00:00Z";
+    one.origin = { kind: "planned_prd", path: startPath, title: "Rewards: Tiers", initiative: { path: "docs/initiatives/rewards", row: "Tiers" }, files: ["docs/initiatives/rewards/rewards-initiative-prds.md"], commit: git(sandbox!, repo, "rev-parse", "HEAD").trim(), committedAt: "2026-10-05T12:00:00Z" };
+  });
+  const withRun = await scanRepository({ git: { git: "git", env: sandbox.env }, repository: { name: "shop", path: repo }, works: [started], probe: async () => ({ state: "not_running" }) });
+  expect(withRun.items.filter(item => item.path === startPath)).toMatchObject([
+    { id: line(startPath).id, group: "idle", where: "docs/initiatives/rewards/", lastChanged: "2026-10-05T12:00:00Z" },
+  ]);
+});
+
+it("dates source material from the origin topic and linked worktree that hold it, and labels unfinished intake when set aside (AC-FACTS-01, AC-RECENT-01)", async () => {
+  sandbox = createSandbox();
+  const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  git(sandbox, repo, "branch", "topic");
+  git(sandbox, repo, "switch", "-qc", "author");
+  sandbox.env.GIT_COMMITTER_DATE = "2026-10-12T12:00:00Z";
+  commitFiles(sandbox, repo, "source-material/pickup", { "pickup-brief.md": "# Brief: Pickup\n" });
+  git(sandbox, repo, "push", "-q", "origin", "HEAD:refs/heads/topic");
+  git(sandbox, repo, "switch", "-q", "develop");
+  git(sandbox, repo, "branch", "-qD", "author");
+  const staleTopic = join(sandbox.root, "stale-topic");
+  git(sandbox, repo, "worktree", "add", "-q", staleTopic, "topic");
+  sandbox.env.GIT_COMMITTER_DATE = "2026-10-15T12:00:00Z";
+  commitFiles(sandbox, staleTopic, "source-material/pickup", { "notes.md": "Topic not yet updated with the brief.\n" });
+  // An earlier branch supplies the folder first, while a named worktree holds the latest commit.
+  git(sandbox, repo, "switch", "-qc", "a-earlier");
+  sandbox.env.GIT_COMMITTER_DATE = "2026-10-11T12:00:00Z";
+  commitFiles(sandbox, repo, "source-material/crates", { "crates-brief.md": "# Brief: Crates\n" });
+  git(sandbox, repo, "switch", "-q", "develop");
+  const worktree = join(sandbox.root, "side");
+  git(sandbox, repo, "worktree", "add", "-q", "-b", "z-linked", worktree);
+  sandbox.env.GIT_COMMITTER_DATE = "2026-10-13T12:00:00Z";
+  commitFiles(sandbox, worktree, "source-material/crates", { "crates-brief.md": "# Brief: Crates\n\nLatest requirements.\n" });
+  sandbox.env.GIT_COMMITTER_DATE = "2026-10-10T12:00:00Z";
+  commitFiles(sandbox, repo, "source-material/returns/received", { "notes.md": "Original notes.\n" });
+  // An older branch inherits received/ but the intake record itself exists on a later origin-only branch.
+  git(sandbox, repo, "switch", "-qc", "a-inherited");
+  commitFiles(sandbox, repo, "src", { "unrelated.ts": "export {};\n" });
+  git(sandbox, repo, "switch", "-qc", "intake-author", "develop");
+  sandbox.env.GIT_COMMITTER_DATE = "2026-10-14T12:00:00Z";
+  commitFiles(sandbox, repo, "source-material/returns", { "returns-requirements-intake.md": "# Requirements intake: Returns\n" });
+  git(sandbox, repo, "push", "-q", "origin", "HEAD:refs/heads/z-intake");
+  git(sandbox, repo, "switch", "-q", "develop");
+  git(sandbox, repo, "branch", "-qD", "intake-author");
+  sandbox.env.GIT_COMMITTER_DATE = "2026-10-10T12:00:00Z";
+  commitFiles(sandbox, repo, "source-material/labels/received", { "notes.md": "Original notes.\n" });
+  const setAside = { schemaVersion: 1, repositories: { [repo]: { "source-material/labels": { at: "2026-10-14T12:00:00Z" } } } };
+  const scan = () => scanRepository({ git: { git: "git", env: sandbox!.env }, repository: { name: "shop", path: repo }, works: [], probe: async () => ({ state: "not_running" }), setAside });
+  const withShared = await scan();
+  expect(of(withShared, "notReady").map(({ path, lastChanged }) => ({ path, lastChanged }))).toEqual([
+    { path: "source-material/returns", lastChanged: "2026-10-14T12:00:00.000Z" },
+    { path: "source-material/crates", lastChanged: "2026-10-13T12:00:00.000Z" },
+    { path: "source-material/pickup", lastChanged: "2026-10-12T12:00:00.000Z" },
+  ]);
+  const intake = { kind: "unfinished_intake", where: "source-material/labels/", branch: { name: "develop" }, lastChanged: "2026-10-10T12:00:00.000Z" };
+  expect(of(withShared, "setAside")).toMatchObject([intake]);
+  git(sandbox, repo, "remote", "set-head", "origin", "-d");
+  git(sandbox, repo, "branch", "-m", "develop", "trunk");
+  git(sandbox, repo, "update-ref", "-d", "refs/remotes/origin/develop");
+  const withoutShared = await scan();
+  expect(withoutShared.sharedBranch).toBeUndefined();
+  expect(of(withoutShared, "setAside")).toMatchObject([{ ...intake, branch: { name: "trunk" } }]);
+  expect(of(withoutShared, "notReady").find(item => item.path === "source-material/pickup")).toMatchObject({
+    kind: "brief", branch: { name: "topic", marks: ["origin_only"] }, lastChanged: "2026-10-12T12:00:00.000Z",
+  });
 });
 
 // Catches runs probed one after another, so one slow run's Kiln holds up every line after it (Kiln Home Next Step AC-NEXT-08).

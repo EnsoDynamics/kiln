@@ -28,7 +28,7 @@ async function opened(preflight = false) {
   await page.waitFor(`document.querySelectorAll("li.phase").length > 0`);
   return { h, page };
 }
-const openModelDefaults = `([...document.querySelectorAll("a")].find(a => a.textContent.trim() === "Change in Model defaults")).click()`;
+const openModelDefaults = `([...document.querySelectorAll("a")].find(a => a.textContent.trim() === "Change models")).click()`;
 const modelsCard = `document.querySelector("[data-models-card]").innerText.replace(/\\s+/g, " ")`;
 const headers = `[...document.querySelectorAll('.head [role="columnheader"]')].map(header => header.innerText.replace(/\\s+/g, " ").trim())`;
 

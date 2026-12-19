@@ -12,8 +12,32 @@ export const pushAllowedLine = (base: string): string => `Push this PRD’s docu
 /** The forbidding line with early merges off: merging is no longer forbidden outright. */
 export const NEVER_LINE = "Never deploy or touch other branches";
 
-/** The settings' "In each repository" sentence, shown only for a run in several repositories. */
-export function repositoriesStatement(agent: string, early: boolean): string {
-  if (early) return `Required early merges may reach approved repository branches. Remaining work stays open for review, and Kiln merges the delivery’s pull requests only when you press Merge with ${agent} on the finished page. In the PRD’s repository, it pushes this PRD’s documents to its base only when you press Continue there.`;
-  return `Kiln commits and pushes to the feature branch, and opens one pull request into that repository’s base once every phase closes, added repositories included. It merges the delivery’s pull requests only when you press Merge with ${agent} on the finished page, in the PRD’s repository pushes this PRD’s documents to its base only when you press Continue there, and never deploys or touches other branches.`;
+/** One line of the settings' collapsed "What Kiln does in each repository" list: ticked when allowed, crossed when not. */
+export interface RepositoryLine { allowed: boolean; text: string }
+
+/**
+ * The settings' collapsed "What Kiln does in each repository" list (Kiln After Delivery AC-MERGE-08, multi-repo
+ * AC-PRS-04), with early merges allowed or not (Kiln Development Deployments AC-PERMIT-04). With one
+ * repository (`several` false) it names no PRD's repository and no added repositories.
+ *
+ *   repositoryLines("Claude Code", false)[1]  // { allowed: true, text: "Opens one pull request into the base branch once every phase closes, added repositories included" }
+ */
+export function repositoryLines(agent: string, early: boolean, several = true): RepositoryLine[] {
+  const merge = { allowed: true, text: `Merges ${several ? "those pull requests" : "that pull request"} only when you press Merge with ${agent} on the finished page` };
+  const push = { allowed: true, text: `${several ? "In the PRD’s repository, p" : "P"}ushes this PRD’s documents to its base only when you press Continue there` };
+  const added = several ? ", added repositories included" : "";
+  const commit = { allowed: true, text: "Commits and pushes to the feature branch after every phase" };
+  if (early) return [
+    commit,
+    { allowed: true, text: "Merges into the base branch early when a phase needs a deployment; required checks and reviews still apply" },
+    { allowed: true, text: `Opens one pull request for whatever is left once every phase closes${added}` },
+    merge, push,
+    { allowed: false, text: "Never touches other branches or does anything destructive" },
+  ];
+  return [
+    commit,
+    { allowed: true, text: `Opens one pull request into the base branch once every phase closes${added}` },
+    merge, push,
+    { allowed: false, text: "Never deploys or touches other branches" },
+  ];
 }

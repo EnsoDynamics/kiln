@@ -116,7 +116,7 @@ export function holderLine(holder: InstanceLockContent, place: ProcessPlace, now
 }
 
 /** "Dec 10, 8:41 AM EST", with the year when it isn't this year's, as the build time reads. */
-function moment(date: Date, now: Date, format: { locale?: string; timeZone?: string }): string {
+export function moment(date: Date, now: Date, format: { locale?: string; timeZone?: string } = {}): string {
   const year = (one: Date) => new Intl.DateTimeFormat(format.locale, { year: "numeric", timeZone: format.timeZone }).format(one);
   return new Intl.DateTimeFormat(format.locale, { month: "short", day: "numeric", ...(year(date) === year(now) ? {} : { year: "numeric" }), hour: "numeric", minute: "2-digit", timeZoneName: "short", timeZone: format.timeZone })
     .format(date).replace(/[\u202f\u00a0]/g, " ");
