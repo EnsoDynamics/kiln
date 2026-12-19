@@ -145,16 +145,18 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
     } catch (e) { return send(c, { ...failed(e), ...facts }); }
   });
   /** A `phase_required` refusal lists each phase the action can act on now, with its own status token (Kiln Parallel Phases, "Command line"). */
-  const withPhases = <T extends Result>(answer: T, action: unknown): T => {
+  const withPhases = <T extends Result>(answer: T, action: unknown, inputs?: Record<string, unknown>): T => {
     for (const error of answer.errors) if (error.code === "phase_required" && typeof action === "string") {
       const engine = current();
-      Object.assign(error, { phases: engine.phasesTakingAction(action).map(key => ({ phase: engine.judgedId(key), status_token: engine.controlView(key).token })) });
+      Object.assign(error, { phases: engine.phasesTakingAction(action, inputs).map(key => ({ phase: engine.judgedId(key), status_token: engine.controlView(key).token })) });
     }
     return answer;
   };
   app.post("/api/control/v1/commands", async c => {
     let commandId: string | null = null;
     let action: unknown;
+    // The inputs as given, before waive-and-advance becomes its recheck, so a refusal lists the phases the command as given acts on.
+    let given: Record<string, unknown> | undefined;
     try {
       const reader = c.req.raw.body?.getReader(); if (!reader) throw new ControlFailure("invalid_input", "A command body is required.", 2);
       const chunks: Uint8Array[] = []; let size = 0; let expired = false;
@@ -168,6 +170,7 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
       if (body && typeof body === "object" && !Array.isArray(body)) {
         const command = body as Record<string, unknown>;
         action = command.action === "take_over" ? "take-over" : command.action;
+        if (command.inputs && typeof command.inputs === "object" && !Array.isArray(command.inputs)) given = { ...command.inputs as Record<string, unknown> };
         // Public spelling; the browser and journal retain their existing action identity.
         if (command.action === "take_over") command.action = "take-over";
         // `kiln message` aimed at a requirements session is feedback, tracked in the feedback list (Kiln Requirements Stages, "Feedback").
@@ -252,9 +255,9 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
       }
       // The bot guard runs inside journal admission, after deduplication and
       // before exact-target admission; valid refusals are durable receipts too.
-      const answer = withPhases(current().commands.submit(body, "caller", true), action);
+      const answer = withPhases(current().commands.submit(body, "caller", true), action, given);
       return c.json(answer, answer.ok ? 202 : exitFor(answer) === 4 ? 503 : exitFor(answer) === 3 ? 409 : 400);
-    } catch (error) { return send(c, withPhases({ ...failed(error), prd_path: resolve(current().record.repository.mainCheckoutPath, startPath(current().record)), execution_id: current().record.executionId!, command_id: commandId }, action)); }
+    } catch (error) { return send(c, withPhases({ ...failed(error), prd_path: resolve(current().record.repository.mainCheckoutPath, startPath(current().record)), execution_id: current().record.executionId!, command_id: commandId }, action, given)); }
   });
   app.all("/api/control/*", c => send(c, result({}, [{ code: "control_unavailable", message: "Unknown command API route or unsupported protocol.", retryable: false, next_command: null, next_argv: null }])));
 }

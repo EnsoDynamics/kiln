@@ -1,5 +1,7 @@
 # Phase 13: Report a billing-held phase in kiln status, and give each phase only commands it takes
 
+**Closed:** 2026-12-19
+
 **Added by delivery audit:** 2026-12-19, after every planned phase closed. It builds what earlier phases left out of the criteria below.
 **Parent PRD:** docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md
 **Technical design:** docs/changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md — relevant sections: "Interfaces" (Command line; Snapshot), "The Schedule" (What holds the run, A pending billing approval)

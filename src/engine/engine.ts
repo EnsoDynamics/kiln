@@ -1388,13 +1388,20 @@ export class Engine {
   phaseRequired(instruction: InstructionScope): string | undefined {
     if (!ONE_PHASE_ACTIONS.includes(instruction.action) || instructionPhase(instruction) !== undefined || this.phaseLanes.size < 2) return undefined;
     if (["check-again", "waive-and-advance"].includes(instruction.action) && (this.record.phases[RUN_KEY]?.stop || this.record.billing?.hold)) return undefined;
-    const phases = this.phasesTakingAction(instruction.action);
+    const phases = this.phasesTakingAction(instruction.action, instruction.inputs);
     return `More than one phase is in progress. Name the phase this is for${phases.length ? `: ${phases.map(key => this.judgedId(key)).join(", ")}` : ""}.`;
   }
 
-  /** The phases in progress an action can act on now. */
-  phasesTakingAction(action: string): string[] {
-    return this.phasesInProgress().filter(key => this.controlView(key).controls.some(control => control.name === action && control.available));
+  /**
+   * The phases in progress an action can act on now. `waive-and-advance` with `confirm: false` is
+   * its stop's recheck (Kiln Parallel Phases AC-CLI-01), so it can act wherever Check again or the
+   * hand-back's recheck is available, not only where Mark complete is already offered.
+   *
+   *   engine.phasesTakingAction("waive-and-advance", { confirm: false })  // ["2", "3"]: both just stopped
+   */
+  phasesTakingAction(action: string, inputs?: Record<string, unknown>): string[] {
+    const actions = action === "waive-and-advance" && inputs?.confirm === false ? ["check-again", "verify-and-advance"] : [action];
+    return this.phasesInProgress().filter(key => this.controlView(key).controls.some(control => actions.includes(control.name) && control.available));
   }
 
   /** Runs a request's work as one phase's, so everything it reads and answers is that phase's. With none named it is about the run. */

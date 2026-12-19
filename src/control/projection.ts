@@ -62,6 +62,7 @@ import type { CheckResult } from "../state/records.js";
 import { statusCompatibility } from "../engine/compatibility-notices.js";
 import { checkFoldersSync, type FolderCheck } from "../engine/folder-check.js";
 import { findExecutable } from "../platform/helper-process.js";
+import { commandContracts } from "./help.js";
 import { displayPath } from "../engine/worktree-setup.js";
 import { kindClosed, limitFloor, limitOf, limitsInForce, loopSettings, loopsUsed, ranByHand } from "../state/audit-loops.js";
 import type { AuditLoopsView } from "../engine/loop-view.js";
@@ -476,6 +477,7 @@ export function parallelFacts(record: SavedWork["record"], view: Snapshot | unde
   const phases_run = choice.choice === "in_parallel" ? { choice: "in_parallel", at_most: choice.atMost } : { choice: "one_at_a_time", at_most: null };
   const line = view ? headerLine(view) : undefined;
   const header = line ? { state: view!.header?.state?.kind ?? null, phases: view!.header?.state?.phases ?? [], label: line.label, subject: line.subject ?? null, stopped_at: line.stoppedAt ?? null, additions: line.additions } : null;
+  const billingStop = view?.runStops?.find(stop => stop.kind === "billing");
   const phases_in_progress = (view?.inProgress ?? []).map(entry => {
     let controls: { name: string; available: boolean; reason: string | null; required_inputs: string[]; invocation: string[] | null }[] = unavailableControls(false);
     let token = entry.controlToken;
@@ -483,7 +485,8 @@ export function parallelFacts(record: SavedWork["record"], view: Snapshot | unde
     if (engine) {
       own = engine.controlView(entry.key);
       token = own.token;
-      controls = own.controls.filter(c => c.name !== "message-review").map(c => ({ ...c, reason: c.reason ?? null, required_inputs: requiredInputs(c.name), invocation: ["kiln", c.name, canonical, "--phase", entry.phaseId] }));
+      // Only a command whose contract takes --phase is given one; a run-level control's invocation is today's (AC-CLI-01).
+      controls = own.controls.filter(c => c.name !== "message-review").map(c => ({ ...c, reason: c.reason ?? null, required_inputs: requiredInputs(c.name), invocation: ["kiln", c.name, canonical, ...(takesPhase(c.name) ? ["--phase", entry.phaseId] : [])] }));
     }
     const stop = entry.needsYou;
     const session = entry.current ?? stop ?? entry.waiting;
@@ -530,14 +533,21 @@ export function parallelFacts(record: SavedWork["record"], view: Snapshot | unde
       pause_status, unsent_replies,
       stop: stopFacts,
       usage_wait: waiting ? { ...waiting, ...publicIdentity(waiting), limit: publicLimit(waiting.limit, !engine), session_id: waiting.sessionId, resume_held_by: entry.resumeHeldBy?.reason ?? null } : null,
+      // Its launch waits on the run's billing approval, and the phase that approval is pending on, as its card says (AC-CLI-01, AC-STOP-01).
+      // A waiting phase whose resume the approval holds says so in its usage wait instead, as its card does.
+      launch_held_by: entry.launchHeldByBilling && entry.resumeHeldBy?.reason !== "billing" ? { reason: "billing", pending_on: billingStop?.phaseId ?? null } : null,
       bringing_in: entry.bringingIn ?? [],
       workspace: entry.workspace,
       status_token: token, controls,
     };
   });
   const phases_waiting = (view?.phases ?? []).filter(row => row.waits).map(row => ({ phase_id: row.id, title: row.title, next: row.state === "next", waits: row.waits, line: planWaitLine(row.waits!), runs_alone: row.runsAlone ? runsAloneWhy(row.runsAlone) : null }));
-  const run_stops = (view?.runStops ?? []).map(stop => ({ reason: stop.kind, title: stop.title, stopped_at: stop.stoppedAt, checks: (stop.checks ?? []).map(projectCheck), failed_checks: (stop.checks ?? []).filter(c => !c.passed).map(projectCheck), checked_at: stop.checkedAt ?? null }));
+  const run_stops = (view?.runStops ?? []).map(stop => ({ reason: stop.kind, title: stop.title, phase_id: stop.phaseId ?? null, agent: stop.billingAgentId ?? null, stopped_at: stop.stoppedAt, checks: (stop.checks ?? []).map(projectCheck), failed_checks: (stop.checks ?? []).filter(c => !c.passed).map(projectCheck), checked_at: stop.checkedAt ?? null }));
   return { phases_run, header, phases_in_progress, phases_waiting, run_stops };
+}
+/** Whether a command's contract takes --phase, so a phase's control names it only where it is accepted. */
+function takesPhase(name: string): boolean {
+  return commandContracts.some(contract => contract.path.length === 1 && contract.path[0] === name && contract.flags.phase !== undefined);
 }
 /** The controls a report lists when none can be read: each planned one, unavailable, with why. */
 function unavailableControls(reachable: boolean): { name: string; available: boolean; reason: string | null; required_inputs: string[]; invocation: string[] | null }[] {

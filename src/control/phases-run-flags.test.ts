@@ -66,6 +66,22 @@ describe("text-mode kiln status while phases run side by side (AC-CLI-01)", () =
     expect(parallelStatusText({ header: null })).toBeUndefined();
   });
 
+  it("says a phase's launch waits on the run's billing approval, naming the phase it is pending on, in place of running", () => {
+    const header = { label: "Needs you", subject: "Billing needs a decision", stopped_at: null, additions: [] };
+    const held = (pending_on: string | null) => ({ reason: "billing", pending_on });
+    expect(parallelStatusText({ header, phases_in_progress: [
+      { phase_id: "1", header_state: "running", title: "Part 1", launch_held_by: held("2") },
+      { phase_id: "2", header_state: "needs_you", title: "Part 2", launch_held_by: held("2") },
+      { phase_id: "3", header_state: "running", title: "Part 3", launch_held_by: held(null) },
+      { phase_id: "4", header_state: "running", title: "Part 4", launch_held_by: null },
+    ] })!.split("\n").slice(1)).toEqual([
+      "  Phase 1 · Part 1 · launch waits for the billing approval pending on phase 2 · --phase 1",
+      "  Phase 2 · Part 2 · needs you · launch waits for the billing approval on this phase · --phase 2",
+      "  Phase 3 · Part 3 · launch waits for the billing approval · --phase 3",
+      "  Phase 4 · Part 4 · running · --phase 4",
+    ]);
+  });
+
   it("prints each stopped phase's own repository question under its own row", () => {
     const question = (repository: string) => ({ kind: "where", address_path: repository, label: repository, phase_file: null, searched_from: "/work", searched_to: null, checkouts: [], available: true, reason: null });
     const row = (key: string): ProgressRow => ({ key, kind: "implementation", label: `Phase ${key}`, title: `Part ${key}`, state: "needs_you", status_label: null, waived_checks: 0, waiver_id: null, counts: null, checks: null, waivers: [], warnings: [] }) as unknown as ProgressRow;

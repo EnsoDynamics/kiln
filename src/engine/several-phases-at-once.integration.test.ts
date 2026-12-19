@@ -21,6 +21,7 @@ import { readWork } from "../control/private-state.js";
 import { stateRoot } from "../state/state-files.js";
 import { parallelStatusText } from "../control/client.js";
 import { runKilnCommand } from "../kiln-command.js";
+import { commandContracts, parseCommand } from "../control/help.js";
 
 let harness: Harness | undefined; let server: LocalServer | undefined; let release: (() => void) | undefined;
 afterEach(async () => { await server?.close(); server = undefined; release?.(); release = undefined; await harness?.cleanup(); harness = undefined; });
@@ -356,6 +357,14 @@ describe("several phases in progress at once", () => {
     for (const one of status.phases_in_progress) {
       expect(one.status_token).toBe(engine.controlView(one.phase_id).token);
       expect(one.controls.find(control => control.name === "resume")!.invocation).toEqual(["kiln", "resume", expect.any(String) as string, "--phase", one.phase_id]);
+      expect(one.controls.find(control => control.name === "request-pause")!.invocation).toEqual(["kiln", "request-pause", expect.any(String) as string]);
+      // Every control's invocation, with its token and command ID, is one the command line accepts: --phase only where the command takes it.
+      for (const control of one.controls.filter(control => control.invocation)) {
+        const args = [...control.invocation.slice(1), ...(commandContracts.find(contract => contract.path.join(" ") === control.name)!.side_effect === "change" ? ["--only-if-status-matches", "token", "--command-id", "id"] : [])];
+        let refused = "";
+        try { parseCommand(args); } catch (error) { refused = (error as Error).message; }
+        expect(refused, control.name).not.toMatch(/Unknown or duplicate flag/);
+      }
     }
     const standing = engine.controlView("2").token;
     // The same through the kiln command: given no phase it changes nothing and lists the phases it can act on; --phase names one (AC-CLI-01).
@@ -364,6 +373,12 @@ describe("several phases in progress at once", () => {
     const prd = engine.record.prdDirectory!;
     expect(await cli(["resume", prd, "--only-if-status-matches", engine.controlView().token, "--command-id", "cli-unnamed", "--json"])).not.toBe(0);
     expect(JSON.parse(out).errors.find((error: { code: string }) => error.code === "phase_required").phases.map((one: { phase: string }) => one.phase)).toEqual(["1", "2"]);
+    // Given no phase and no --confirm, waive-and-advance lists the phases its recheck can act on, though Mark complete isn't offered yet on either (AC-CLI-01).
+    expect(engine.phasesTakingAction("waive-and-advance")).toEqual([]);
+    expect(await cli(["waive-and-advance", prd, "--only-if-status-matches", engine.controlView().token, "--command-id", "cli-unnamed-waive", "--json"])).not.toBe(0);
+    const waive = JSON.parse(out).errors.find((error: { code: string }) => error.code === "phase_required");
+    expect(waive.phases.map((one: { phase: string }) => one.phase)).toEqual(["1", "2"]);
+    expect(waive.message).toMatch(/: 1, 2\.$/);
     expect(await cli(["logs", prd, "--phase", "2", "--json"]), out).toBe(0);
     expect(out).toContain(engine.latestSession("2")!.sessionId);
     expect(out).not.toContain(engine.latestSession("1")!.sessionId);

@@ -129,9 +129,12 @@ state as the page's header gives it, such as "Implementing 2 phases" with "up to
 `phases_in_progress[]` (each phase holding a place, reported as one phase is: its state, `activity`
 with agent, model and latest activity, steps, `live_control`, `pause_status`, `unsent_replies`, its
 stop with each check, the resume command, fresh-session instructions, recovery, Mark complete and
-locate facts, or its usage wait, its own `controls` and its own `status_token`; a phase that split
+locate facts, or its usage wait, `launch_held_by` while its launch waits on the run's billing
+approval, with the phase that approval is pending on, its own `controls`, each with an
+`invocation` that names the phase only where the command takes `--phase`, and its own
+`status_token`; a phase that split
 itself is named by the part it is on, as `--phase` takes it), `phases_waiting[]` (each phase that hasn't started and
-what it waits for, as its plan row says) and `run_stops[]` (each stop of the whole run). The
+what it waits for, as its plan row says) and `run_stops[]` (each stop of the whole run; a billing approval names the phase it is pending on in `phase_id` and its agent in `agent`). The
 single-phase fields stay, so a script written for one phase still reads a true report.
 
 **Naming a phase.** `message`, `reply`, `resume`, `carry-on`, `start-again`,
@@ -139,7 +142,8 @@ single-phase fields stay, so a script written for one phase still reads a true r
 take `--phase <id>`, with that phase's own `status_token` from `phases_in_progress` in
 `--only-if-status-matches`. With one phase in progress it may be left out. With more, a command
 without it changes nothing and fails with `phase_required`, whose error lists each phase it can
-act on now with its status token. While the whole run is stopped, `check-again` and
+act on now with its status token; for `waive-and-advance` without `--confirm`, those whose stop
+it can check again. While the whole run is stopped, `check-again` and
 `waive-and-advance` without `--phase` act on the run's stops. `kiln logs --phase <id>` and
 `kiln handoff --phase <id>` read that phase's latest conversation. Every other command acts on the
 run. A controller started by an earlier Kiln refuses these options; restart it with updated Kiln.

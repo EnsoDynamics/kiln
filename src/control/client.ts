@@ -158,11 +158,19 @@ export function statusStopLines(answer: Record<string, unknown>, colors?: Parame
 export function parallelStatusText(answer: Record<string, unknown>, now = new Date()): string | undefined {
   const header = answer.header as { label: string; subject: string | null; stopped_at: string | null; additions: string[] } | null | undefined;
   if (!header) return undefined;
-  const phases = (answer.phases_in_progress ?? []) as { phase_id: string; header_state: string; title: string | null }[];
+  const phases = (answer.phases_in_progress ?? []) as { phase_id: string; header_state: string; title: string | null; launch_held_by?: { reason: "billing"; pending_on: string | null } | null }[];
   const waiting = (answer.phases_waiting ?? []) as { phase_id: string; line: string }[];
+  // A phase whose launch waits on the run's billing approval isn't running: it says so, and which phase the approval is pending on, as its card does.
+  const state = (one: typeof phases[number]) => {
+    const held = one.launch_held_by;
+    if (!held) return one.header_state.replace("_", " ");
+    const on = held.pending_on === one.phase_id ? " on this phase" : held.pending_on ? ` pending on phase ${held.pending_on}` : "";
+    const wait = `launch waits for the billing approval${on}`;
+    return one.header_state === "running" ? wait : `${one.header_state.replace("_", " ")} · ${wait}`;
+  };
   return [
     `Run: ${[header.label, header.subject, header.stopped_at ? `stopped ${resetClock(new Date(header.stopped_at), now)}` : null, ...header.additions].filter(Boolean).join(" · ")}`,
-    ...phases.map(one => `  Phase ${[one.phase_id, one.title, one.header_state.replace("_", " "), `--phase ${one.phase_id}`].filter(Boolean).join(" · ")}`),
+    ...phases.map(one => `  Phase ${[one.phase_id, one.title, state(one), `--phase ${one.phase_id}`].filter(Boolean).join(" · ")}`),
     ...waiting.map(one => `  Phase ${one.phase_id} waits: ${one.line}`),
   ].join("\n");
 }

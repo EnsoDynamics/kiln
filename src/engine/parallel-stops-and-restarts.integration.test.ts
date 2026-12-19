@@ -18,6 +18,7 @@ import { startLocalServer } from "../server/local-server.js";
 import type { Receipt } from "../control/commands.js";
 import type { Engine } from "./engine.js";
 import { buildSnapshot } from "./snapshot.js";
+import { parallelStatusText } from "../control/client.js";
 
 let harness: Harness | undefined; let release: (() => void) | undefined;
 afterEach(async () => { release?.(); release = undefined; await harness?.cleanup(); harness = undefined; });
@@ -304,6 +305,16 @@ describe("after an interruption", () => {
     }
     const first = () => buildSnapshot(engine).inProgress?.find(phase => phase.key === "1");
     await waitFor(() => first()?.launchHeldByBilling === true);
+    // Status says each held phase's launch waits on the billing approval and which phase it is pending on, as the cards do (AC-CLI-01).
+    const report = parallelFacts(engine.record, buildSnapshot(engine), engine, "customer-returns");
+    expect((report.phases_in_progress as { phase_id: string; launch_held_by: unknown }[]).map(one => [one.phase_id, one.launch_held_by])).toEqual([
+      ["1", { reason: "billing", pending_on: "2" }], ["2", { reason: "billing", pending_on: "2" }],
+    ]);
+    expect(report.run_stops).toMatchObject([{ reason: "billing", phase_id: "2", agent: "claude_code" }]);
+    const text = parallelStatusText(report)!;
+    expect(text).toMatch(/\n {2}Phase 1 · [^\n]* · launch waits for the billing approval pending on phase 2 · --phase 1\n/);
+    expect(text).toMatch(/\n {2}Phase 2 · [^\n]* · needs you · launch waits for the billing approval on this phase · --phase 2/);
+    expect(text).not.toMatch(/running/);
     expect(engine.restartReview).toBeUndefined();
     expect(first()).toMatchObject({ state: "working", steps: expect.any(Array) });
     expect(first()?.needsYou).toBeUndefined();
