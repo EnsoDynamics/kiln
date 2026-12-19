@@ -255,6 +255,9 @@ describe("the local server", () => {
     expect(await post("/api/settings", { effort: "extreme" })).toMatchObject({ status: 400, body: { reason: "effort is no longer a setting: Kiln chooses each phase's model from its tier and Model defaults." } });
     expect(await post("/api/settings", { colour: "red" })).toMatchObject({ status: 400, body: { reason: "Unknown setting: colour." } });
     expect(await post("/api/settings", { keepAwake: "yes" })).toMatchObject({ status: 400 });
+    // Allow early merges reaches the engine through this route, which refuses it before Start (Kiln Development Deployments AC-PERMIT-01, AC-PERMIT-04).
+    expect(await post("/api/settings", { earlyMerges: "yes" })).toMatchObject({ status: 400, body: { reason: "earlyMerges must be true or false." } });
+    expect(await post("/api/settings", { earlyMerges: true })).toMatchObject({ status: 409, body: { reason: "Before Start, choose Allow early merges on Documents found." } });
     // Resume after a usage limit is accepted at any time and applied at once (usage-limit recovery AC-AUTO-04).
     expect(await post("/api/settings", { resumeAfterUsageLimit: "no" })).toMatchObject({ status: 400, body: { reason: "resumeAfterUsageLimit must be true or false." } });
     expect(await post("/api/settings", { resumeAfterUsageLimit: false })).toMatchObject({ status: 200, body: { settings: { resumeAfterUsageLimit: false } } });

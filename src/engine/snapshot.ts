@@ -26,7 +26,7 @@ import { personItems, settledLines } from "../audit/person-items.js";
 import type { WorkSnapshot } from "../audit/contracts.js";
 import { simpleCommands } from "../session/bash-command.js";
 import { DELIVERY_CHECK, deliveryEnabled, finishedBy } from "./development-delivery.js";
-import { sameOwner, type DevelopmentSettings } from "../state/development-delivery.js";
+import { sameOwner, type DevelopmentSettings, type MergeTarget } from "../state/development-delivery.js";
 import { AGENT_IDS, AGENT_NAMES, type AgentId } from "../state/records.js";
 import { everyThreshold, type Thresholds } from "../models/thresholds.js";
 import { modelModeOf, readModelDefaults, oneModelOf, settingsRevision, shippedDefaults, type FallbackUse, type ModelMode } from "../models/model-defaults.js";
@@ -542,6 +542,8 @@ export interface Snapshot {
   reset?: { available: boolean; reason?: string };
   settings: {
     developmentDeployments?: DevelopmentSettings;
+    /** After Start: the settings' Allow early merges (Kiln Development Deployments AC-PERMIT-04). */
+    earlyMerges?: EarlyMergesView;
     /** The reason under Start while a repository row asks (find repositories anywhere "Asking Before Start"). */
     startBlockedBy?: string;
     /** After Start: the commit Kiln started from and what changed since Documents found was drawn (run restart AC-FROM-06). */
@@ -1004,6 +1006,7 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
     ...(stoppedKey !== undefined || deliveryEnabled(record) ? { developmentDelivery: engine.deliveryStatus() } : {}),
     settings: {
       ...optional("developmentDeployments", settings.developmentDeployments),
+      ...optional("earlyMerges", earlyMergesView(engine)),
       ...(state === "not_started" ? optional("startBlockedBy", engine.startBlockedBy) : {}),
       ...(record.startedAt !== undefined ? optional("startedFrom", record.startedFrom) : {}),
       models: { tiers: tierCounts(engine), ...(state === "not_started" ? optional("problem", engine.modelsProblem) : {}), ...(state === "not_started" || state === "folder_missing" ? optional("spendingHold", engine.spendingHold()) : {}), ...settingsInForceView(engine), audits: auditsChoice(engine), revision: settingsRevision(engine.settingsPaths) },
@@ -2786,4 +2789,33 @@ function locationLabel(record: Engine["record"]): Snapshot["feature"]["location"
   if (!origin || record.prdDirectory || origin.kind === "prd") return undefined;
   if (origin.kind === "planned_prd" && origin.initiative) return { kind: "planned_prd", initiative: `${origin.initiative.path}/`, prd: origin.path.slice(origin.path.lastIndexOf("/") + 1) };
   return { kind: "source_material", folder: `${origin.path}/` };
+}
+
+/** A repository branch Allow early merges names: the repository's label, its GitHub identity and its base. */
+export interface EarlyMergeBranch { label: string; repository: string; baseBranch: string }
+/**
+ * The settings' Allow early merges after Start (Kiln Development Deployments AC-PERMIT-04). `on` is the switch: a
+ * change waiting for the next session when there is one, else whether a grant is in force. `pending` says a change
+ * waits. `targets` are what switching it on now would cover, as its confirmation names them, and `covered` the
+ * repository branches in force.
+ */
+export interface EarlyMergesView { on: boolean; pending: boolean; targets: EarlyMergeBranch[]; covered: EarlyMergeBranch[] }
+
+function earlyMergesView(engine: Engine): EarlyMergesView | undefined {
+  const { record } = engine;
+  const authority = record.developmentAuthorization;
+  if (record.startedAt === undefined || !authority) return undefined;
+  const branch = (target: MergeTarget): EarlyMergeBranch => {
+    const repo = record.repositories.find(one => `github.com/${one.github}`.toLowerCase() === target.repository && one.baseBranch === target.baseBranch);
+    return { label: repo ? engine.labelOf(repo.name) : target.repository.replace(/^github\.com\//, ""), repository: target.repository, baseBranch: target.baseBranch };
+  };
+  const inForce = authority.grants.length > 0;
+  const requested = authority.requested;
+  // The engine keeps a request only while it would change something, so a request is a change still waiting.
+  return {
+    on: requested ? requested.enabled : inForce,
+    pending: requested !== undefined,
+    targets: engine.earlyMergeTargets().map(branch),
+    covered: authority.grants.map(grant => branch(grant.target)),
+  };
 }

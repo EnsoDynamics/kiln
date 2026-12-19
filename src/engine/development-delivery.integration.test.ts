@@ -108,6 +108,22 @@ describe("retained-state and operation evidence contracts", () => {
       expect(() => assertDevelopmentState(corrupt)).toThrow("Invalid schema-5");
     }
     const corruptGrant = structuredClone(h.engine.record); corruptGrant.developmentAuthorization!.grants[0]!.confirmedAt = "yesterday"; expect(() => assertDevelopmentState(corruptGrant)).toThrow("target grant");
+    // The settings' switch after Start (Kiln Development Deployments AC-PERMIT-04): its grants and an enabled authority with none
+    // read back; a damaged waiting request or exemption list does not.
+    const switched = structuredClone(h.engine.record); const authority = switched.developmentAuthorization!;
+    authority.grants = [{ ...authority.grants[0]!, source: "settings" }]; expect(() => assertDevelopmentState(switched)).not.toThrow();
+    authority.grants = []; authority.finishedWhileOff = ["phase:1"]; expect(() => assertDevelopmentState(switched)).not.toThrow();
+    const branch = { repository: "github.com/acme/acme-shop", baseBranch: "develop" };
+    for (const damage of [
+      { requested: { enabled: true, targets: [], at: new Date().toISOString() } },
+      { requested: { enabled: true, targets: [branch], at: "yesterday" } },
+      { requested: { enabled: "yes", targets: [], at: new Date().toISOString() } },
+      { finishedWhileOff: [1] },
+    ]) {
+      const corrupt = structuredClone(switched); Object.assign(corrupt.developmentAuthorization!, damage);
+      expect(() => assertDevelopmentState(corrupt), JSON.stringify(damage)).toThrow();
+    }
+    const anonymous = structuredClone(switched); delete anonymous.executionId; expect(() => assertDevelopmentState(anonymous)).toThrow("enabled execution identity");
   });
   it("rejects print/extraction wrappers and heredoc claims before they can become checkpoint evidence", async () => {
     const h = await setup(); await h.engine.start({ refinementConfirmed: true }); await h.engine.settled(); const c = context(h);

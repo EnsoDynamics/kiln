@@ -47,7 +47,8 @@ it("names the running stage, not a phase, in the terminal note and the settings 
   expect(shown).toContain("Ctrl+C there interrupts the current stage");
   expect(shown).toContain("Now · requirements stage 2 of 3");
   expect(shown).toContain("A stage that has started keeps the model it started with.");
-  expect(shown).toContain("The same for every stage and phase");
+  expect(shown).toContain("Where Kiln works Fixed for this PRD Worktree");
+  expect(shown).not.toContain("The same for every");
   expect(shown).not.toMatch(AS_A_PHASE);
   // With the connection lost, the header still names the stage by its title.
   expect(headerState(snapshot, false, new Date(RUNNING_NOW))).toMatchObject({ kind: "interrupted", label: "Last known: Refine the PRD", facts: ["1 of 3 requirements stages done"] });

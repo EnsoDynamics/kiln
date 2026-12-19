@@ -121,7 +121,7 @@ Charges outside a subscription are the one case where Kiln asks before spending.
 
 A run's pages say how models are picked in two labelled settings. The choice itself is made on Model defaults and nowhere else, so a person never has to work out which of two switches to use.
 
-- [ ] **AC-MODELS-01 — A run's pages show how models are picked as two labelled settings.** Every page of a run that shows the Models block or card today (Documents found, the requirements stages' pages, the run's settings while Kiln works or is paused, Needs you, a wait, a phase handed back, and the setup panel for a missing folder) shows the Models card. It has two labelled settings as the table says, a line saying the PRD has its own settings when it has, and one link, **Change in Model defaults**. It has no other control: no Audits line and no Use my defaults here.
+- [ ] **AC-MODELS-01 — A run's pages show how models are picked as two labelled settings.** Every page of a run that shows the Models block or card today (Documents found, the requirements stages' pages, the run's settings while Kiln works or is paused, Needs you, a wait, a phase handed back, and the setup panel for a missing folder) shows the Models card. It has two labelled settings as the table says, a line saying the PRD has its own settings when it has, and one button, **Change models**, beneath them, which opens Model defaults for this PRD. It has no other control: no Audits line and no Use my defaults here. In the run’s settings, the line saying a phase that has started keeps the model it started with sits in the card, under the button.
 
   | Setting | Shows |
   |---|---|

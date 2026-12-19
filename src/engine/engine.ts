@@ -87,7 +87,7 @@ import { auditStatus, issueSnapshot, submitAudit, auditCurrentness, oneRowPerChe
 import { AuditRefusal } from "../audit/contracts.js";
 import { normalizeMergeTarget, authorizationTargetKey, type MergeTarget } from "../state/development-delivery.js";
 import { fileURLToPath } from "node:url";
-import { DeliveryRefusal, deliveryEnabled, ledger, validateStartTargets, recordAssessment, prepareOperation, submitEvidence, reconcileDelivery, phaseDeliveryCheck, acceptPhaseDocuments, acceptAuditDocuments, bindAtFinish, owesDevelopmentEvidence, leavesClosedAtRunBase, evaluateRepositories, finishedReviewMerged, type DeliveryContext } from "./development-delivery.js";
+import { DeliveryRefusal, deliveryEnabled, finishedWhileOff, finishedBy, ledger, validateStartTargets, recordAssessment, prepareOperation, submitEvidence, reconcileDelivery, phaseDeliveryCheck, acceptPhaseDocuments, acceptAuditDocuments, bindAtFinish, owesDevelopmentEvidence, leavesClosedAtRunBase, evaluateRepositories, finishedReviewMerged, type DeliveryContext } from "./development-delivery.js";
 import { emptyDevelopmentLedger, restrictedAuthorization, developmentDeliverySummary, assertDevelopmentState, type CommandEvidence } from "../state/development-delivery.js";
 import { readTranscript } from "../session/transcripts.js";
 import { readDeliveryHistory } from "./delivery-history.js";
@@ -299,7 +299,8 @@ class TakeoverAlreadyComplete extends Error {}
 const GATELESS_PAUSE_REASON = "Input connection lost. Pause now waits for this session to end on its own; no forced interruption.";
 
 /** A settings change: the record's settings, and the optional steps that change, each true for on (Kiln Optional Implementation Steps, "Interfaces"). */
-export type SettingsChange = Partial<Settings> & { steps?: Partial<Record<OptionalStep, boolean>> };
+/** `earlyMerges`: the settings' Allow early merges after Start (Kiln Development Deployments AC-PERMIT-04). */
+export type SettingsChange = Partial<Settings> & { steps?: Partial<Record<OptionalStep, boolean>>; earlyMerges?: boolean };
 
 export type FeedbackAnswer = { ok: true; outcome: "feedback_sent" | "feedback_delivered" } | { ok: false; status: 400 | 409 | 413; code: string; reason: string };
 export type CommandResult =
@@ -5138,6 +5139,12 @@ export class Engine {
   async changeSettings(change: SettingsChange, loops?: Partial<AuditLoopSettings>, steps?: Partial<Record<OptionalStep, boolean>>): Promise<CommandResult> {
     let pendingLoops: AuditLoopSettings | undefined;
     if (this.settingUp) return refuse("Kiln is preparing the accepted workspace. Wait before changing settings.");
+    if (change.earlyMerges !== undefined) {
+      // Allow early merges saves by itself, as the optional steps do, and holds from the next session (AC-PERMIT-04).
+      const early = this.requestEarlyMerges(change.earlyMerges);
+      change = { ...change }; delete change.earlyMerges;
+      if (!early.ok || !Object.keys(change).length && !loops && !steps) return early;
+    }
     if (change.steps !== undefined) { steps = change.steps; change = { ...change }; delete change.steps; }
     if (steps) {
       // The optional steps (Kiln Optional Implementation Steps AC-STEPS-05, AC-BOT-01): each saves by itself, refused only when a
@@ -5215,6 +5222,83 @@ export class Engine {
     if (fixedFields.length > 0) await this.runFieldChecks(change.baseBranch !== undefined || change.bases !== undefined);
     this.changed();
     return { ok: true };
+  }
+
+  /**
+   * Saves the settings' Allow early merges after Start (Kiln Development Deployments AC-PERMIT-04). On, it covers
+   * the run's set-up repositories at their bases, the ones the confirmation names; off, it withdraws every grant.
+   * Applied at once when no session is working, otherwise before the next session's prompt is built.
+   */
+  private requestEarlyMerges(enabled: boolean): CommandResult {
+    const authority = this.record.developmentAuthorization;
+    if (!this.record.startedAt || !authority) return { ok: false, status: 409, reason: "Before Start, choose Allow early merges on Documents found." };
+    if (this.record.completedAt) return refuse("Every phase is done, so early merges no longer apply to this run.");
+    const targets = enabled ? this.earlyMergeTargets() : [];
+    if (enabled && !targets.length) return refuse("No repository is set up yet.");
+    // A request that matches what is in force changes nothing, so a concurrent Needs you grant's revision stays current;
+    // it only withdraws a different request still waiting.
+    const inForce = enabled ? authority.enabled && targets.every(target => authority.grants.some(grant => authorizationTargetKey(grant.target) === authorizationTargetKey(target))) : !authority.grants.length;
+    if (inForce) {
+      if (authority.requested) { delete authority.requested; this.save(); this.changed(); }
+      return { ok: true };
+    }
+    authority.requested = { enabled, targets, at: this.now().toISOString() };
+    assertDevelopmentState(this.record);
+    this.save();
+    if (!this.applyRequestedEarlyMerges()) this.changed();
+    return { ok: true };
+  }
+
+  /** The repository branches Allow early merges covers when switched on now: each set-up repository at its base. */
+  earlyMergeTargets(): MergeTarget[] {
+    return this.setUpRepositories.map(repo => normalizeMergeTarget({ repository: `github.com/${repo.github}`, baseBranch: repo.baseBranch }));
+  }
+
+  /**
+   * Applies a requested Allow early merges once no session is working (AC-PERMIT-04); true when it was applied.
+   * On grants each requested target and, from a restricted authority, notes the phases and audits already finished,
+   * which ran without early merges and owe no development evidence for them. Off removes every grant; with nothing
+   * recorded under the authority it returns to restricted, otherwise its accounting stays on with no target to merge into.
+   */
+  private applyRequestedEarlyMerges(atLoopTop = false): boolean {
+    const authority = this.record.developmentAuthorization;
+    const requested = authority?.requested;
+    // A session a person has taken over is still working: it carries on as it started (AC-PERMIT-04).
+    if (!authority || !requested || this.launching.size || this.deliveryBusy || this.settingUp || this.record.liveControl) return false;
+    // Outside the loop's top, the drive or a check may be part-way through reading the authority.
+    if (!atLoopTop && (this.current || this.driving || this.checking)) return false;
+    const at = this.now().toISOString();
+    if (requested.enabled) {
+      if (!authority.enabled) {
+        const leaves = recordedLeaves(this.record.plan ?? []).filter(leaf => leaf.closed || this.record.phases[leaf.id]?.doneAt || finishedBy(this.record, leaf.id));
+        const audits = (this.record.completionAudits?.activities ?? []).filter(activity => this.record.phases[auditKey(activity)]?.doneAt);
+        const finished = [...leaves.map(leaf => ownerKey({ kind: "phase", phaseId: leaf.id })), ...audits.map(activity => ownerKey({ kind: "audit", activityId: activity.activityId }))];
+        authority.finishedWhileOff = [...new Set([...(authority.finishedWhileOff ?? []), ...finished])];
+        authority.enabled = true;
+      }
+      for (const target of requested.targets) {
+        if (!authority.grants.some(grant => authorizationTargetKey(grant.target) === authorizationTargetKey(target))) authority.grants.push({ target, confirmedAt: at, source: "settings" });
+      }
+    } else if (authority.enabled) {
+      authority.grants = [];
+      // Earlier owners a first grant's recovery still had to assess can no longer be assessed once it goes:
+      // they ran without early merges, like those finished while it was off. The stopped owner carries on and
+      // records its own assessment.
+      const recovery = authority.activationRecovery;
+      if (recovery) {
+        const stopped = ownerKey(recovery.stoppedOwner ?? deliveryOwner({ phaseId: recovery.stoppedPhaseId }));
+        const earlier = recoveryOwners(recovery).map(ownerKey).filter(key => key !== stopped);
+        authority.finishedWhileOff = [...new Set([...(authority.finishedWhileOff ?? []), ...earlier])];
+      }
+      delete authority.activationRecovery;
+      const state = ledger(this.record);
+      if (!state.assessments.length && !state.checkpoints.length) { authority.enabled = false; delete authority.finishedWhileOff; }
+    }
+    delete authority.requested;
+    authority.revision++;
+    if (authority.enabled) ledger(this.record).currentComplete = false;
+    assertDevelopmentState(this.record); this.save(); this.changed();
+    return true;
   }
 
   /** A grant is a separate human action, never a settings change or Resume side effect. */
@@ -7526,6 +7610,8 @@ export class Engine {
     this.driving = this.drive().catch((error: unknown) => { if (!refusedWhileFrozen(error) && !(this.stopping && this.abort.signal.aborted)) throw error; }).finally(() => {
       this.driving = undefined;
       this.watchHeldReading();
+      // A run that stopped or waits applies a changed Allow early merges now, so the page shows it in force.
+      this.applyRequestedEarlyMerges();
       this.changed();
     });
   }
@@ -7539,6 +7625,8 @@ export class Engine {
       if (continuation && !this.commands.blocked && !this.stopping) { await this.prepareContinuation(continuation); if (this.record.executionId === continuation.completedExecutionId) return; }
       if (this.reviewingRestart || this.recoveredLive || this.record.liveControl && !this.requestedResume && !this.requestedLaunch) return;
       if (this.commands.blocked || this.stopping || this.exiting || !this.isUnderway || this.currentlyComplete || this.record.billing?.hold && !this.requestedResume && !this.requestedLaunch) return;
+      // A changed Allow early merges holds from here: no session is working, and the next one's prompt is not built yet (AC-PERMIT-04).
+      this.applyRequestedEarlyMerges(true);
       if (this.folderMissing) return;
       // A wait ended by the person's Resume now reaches the preflight only under an exit hold: there it holds as Kiln's own resume does.
       if (!this.requirementsOpen && this.requestedResume !== undefined && (this.requestedResume.cause === "limit_resume" || this.exitHold || this.requestedResume.atPreflight) && this.record.preflight?.due) {
@@ -9228,6 +9316,8 @@ export class Engine {
       if (deliveryEnabled(this.record)) for (const activity of this.record.completionAudits?.activities ?? []) {
         // An audit counted from work done by hand owes no development evidence, like a phase closed before the run (AC-DEV-03).
         if (activity.countedResult) continue;
+        // An audit finished before the settings turned early merges on ran without them (AC-PERMIT-04).
+        if (finishedWhileOff(this.record, { kind: "audit", activityId: activity.activityId })) continue;
         const check = ownerDeliveryCheck(this.deliveryContext(auditKey(activity)), { kind: "audit", activityId: activity.activityId });
         if (!await this.markChecks(auditKey(activity), [check])) { this.recordStop(auditKey(activity), "done_check", [check]); return { kind: "stopped", key: auditKey(activity) }; }
         // Bound when it finished; this covers an audit finished by an earlier Kiln and later marked complete.
@@ -11073,7 +11163,7 @@ export class Engine {
       await reconcileDelivery(this.deliveryContext(phaseKey));
       if (ledger(this.record).sourceUnavailable) { this.unfinishedRecheck(phaseKey); throw new CompletionCheckUnavailable("Required development-delivery evidence is unavailable. Retry when the source can be read."); }
       const audit = this.auditActivity(phaseKey);
-      if (audit?.countedResult) return this.clearStop(phaseKey);
+      if (audit?.countedResult || audit && finishedWhileOff(this.record, { kind: "audit", activityId: audit.activityId })) return this.clearStop(phaseKey);
       // A stop saved on a phase Closed before this run began, which owes no development evidence (AC-DEV-03), clears.
       if (!audit && !owesDevelopmentEvidence(this.record, phaseKey, (await leavesClosedAtRunBase(this.deliveryContext(phaseKey))).has(phaseKey))) return this.clearStop(phaseKey);
       const checks = [audit ? ownerDeliveryCheck(this.deliveryContext(phaseKey), { kind: "audit", activityId: audit.activityId }) : phaseDeliveryCheck(this.deliveryContext(phaseKey), phaseKey)];

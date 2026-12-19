@@ -125,7 +125,7 @@ describe("the guide to model tiers, Model defaults and the usage fallback", () =
   });
 
   it("say how to change Model defaults in the browser and from a terminal", () => {
-    expect(choosing).toContain("It has one link, **Change in Model defaults**, and no controls of its own.");
+    expect(choosing).toContain("It has one button, **Change models**, and no controls of its own.");
     expect(choosing).toContain("the **Model defaults** page, with both ways to pick models, each row's first choice and fallbacks, the fallback setting with each agent's threshold");
     expect(choosing).toContain("**Restore Kiln's defaults**");
     expect(terminal).toContain("`kiln model-defaults` prints and saves everything the Model defaults page does, for every PRD or, with `--prd`, for one");

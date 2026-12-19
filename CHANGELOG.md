@@ -19,9 +19,16 @@ section to the new version.
 - Ctrl+C in the home screen's terminal on macOS and Linux asks before interrupting work or a
   run whose state Kiln can't read. A second press within 10 seconds confirms the same set of
   runs. The terminal tab and `kiln status` say where each home screen runs.
+- Allow early merges can be switched on or off in a run's settings at any point, and the
+  requirements' Start the build offers it beside the button.
 
 ### Added
 
+- **Allow early merges** in a run's settings can be switched at any point in the run. Switching
+  it on first names each repository's base branch it covers and that their CI/CD may deploy as
+  soon as a merge lands; switching it off asks nothing. Either change holds from the next
+  session, and merges already made stay merged. The requirements' final review offers the same
+  choice beside Start the build, as Documents found does.
 - A search field on the home screen narrows the whole list as you type, Finished and Set aside
   included, by title, branch or documents folder. It also matches repository names in a folder
   of repositories when none is selected. Selecting a repository searches only its lines.
@@ -39,6 +46,10 @@ section to the new version.
 
 ### Changed
 
+- The Models card's link is now a **Change models** button, and in a run's settings the line
+  that a started phase keeps its model sits under it.
+- A run's settings say less: where Kiln works is one group tagged Fixed for this PRD, and what
+  Kiln does in each repository is a collapsed list of what it does and never does.
 - Ctrl+C in the home screen's terminal on macOS and Linux asks first when a run it started is
   working or its state can't be read. The first press lists those runs and stops nothing. A
   second within 10 seconds stops them if it would interrupt the same runs. Ctrl+C stops at once
