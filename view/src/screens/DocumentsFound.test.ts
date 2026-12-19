@@ -69,6 +69,15 @@ describe("Documents found", () => {
     );
   });
 
+  it("offers Auto merge when done as a checkbox, and with it on says Kiln merges the pull request (Kiln After Delivery AC-MERGE-08, AC-MERGE-10)", () => {
+    expect(text(html(documentsFoundSnapshot({ settings: { autoMerge: { on: false, canChange: true } } })))).toContain("Auto merge when done Kiln stops at PR ready for your review. Off");
+    const words = text(html(documentsFoundSnapshot({ settings: { autoMerge: { on: true, canChange: true } } })));
+    expect(words).toContain("Auto merge when done Kiln merges the pull request into develop once every phase is done. On");
+    expect(words).toContain("Ends at One PR into develop, merged by Kiln once every phase is done");
+    expect(words).toContain("Merge the delivery’s pull requests as soon as they open, with the merge model; a critical finding holds them");
+    expect(words).not.toContain("only when you press Merge with");
+  });
+
   it("names the agent the merge session will run on in what Kiln may do, not the phases' agent (Kiln Model Modes AC-ROW-01)", () => {
     const words = text(html(documentsFoundSnapshot({ mergeAgent: "Codex" })));
     expect(words).toContain("Merge the delivery’s pull requests only when you press Merge with Codex on the finished page");

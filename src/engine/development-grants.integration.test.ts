@@ -258,8 +258,12 @@ describe("Allow early merges in the run's settings (Kiln Development Deployments
     h = await createHarness({ sessions: [{ actions: [] }] });
     expect(await h.engine.changeSettings({ earlyMerges: true })).toMatchObject({ ok: false, status: 409, reason: expect.stringContaining("Documents found") });
     await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
+    // Auto merge when done changes after Start until the pull request opens (Kiln After Delivery AC-MERGE-10, MERGE-004).
+    expect(await h.engine.changeSettings({ autoMerge: true })).toEqual({ ok: true });
     h.engine.record.completedAt = new Date().toISOString();
     expect(await h.engine.changeSettings({ earlyMerges: true })).toMatchObject({ ok: false, status: 409, reason: expect.stringContaining("Every phase is done") });
+    expect(await h.engine.changeSettings({ autoMerge: false })).toMatchObject({ ok: false, reason: expect.stringContaining("The pull request is open, so Auto merge when done is fixed.") });
+    expect(h.engine.record.settings.autoMerge).toBe(true);
   });
   it("applies at once when no session works, covers every repository at its base, and switches back to restricted while nothing is recorded", async () => {
     const h = await stopped(); const revision = h.engine.record.developmentAuthorization!.revision;

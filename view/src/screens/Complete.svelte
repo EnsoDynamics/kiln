@@ -29,6 +29,7 @@
   import { addedLabel, folderShown, repositoriesLine, repositoryLabel } from "../lib/progress.js";
   import RowModel from "../components/RowModel.svelte";
   import { agentsThatRan, mergeAgent as mergeAgentOf } from "../lib/agents.js";
+  import { choiceLine } from "../lib/models.js";
 
   let { snapshot, connected, now, lastSeenAt, config }: { snapshot: Snapshot; connected: boolean; now: number; lastSeenAt: number | undefined; config?: import("../lib/api.js").PageConfig } = $props();
   const multi = $derived(snapshot.feature.multiRepository);
@@ -78,6 +79,10 @@
   const mergeRow = $derived((snapshot.activities ?? snapshot.phases).find(row => row.kind === "merge"));
   // The merge session's own agent (Kiln Phase Model Tiers AC-AGENTS-04).
   const mergeAgent = $derived(mergeAgentOf(snapshot));
+  // Auto merge when done (Kiln After Delivery AC-MERGE-11): Kiln's own start, its hold for a critical finding, or why it couldn't start.
+  const auto = $derived(after?.autoMerge);
+  const autoStarted = $derived(mergeActivity?.via === "auto");
+  const autoModel = $derived(mergeRow?.model?.choice ? choiceLine(mergeRow.model.choice) : undefined);
   // Continue's push of the plan (Kiln After Delivery AC-BACK-05, mockup state 5): its session runs on the finished page.
   const planPush = $derived(after?.planPush && after.planPush.state !== "done" ? after.planPush : undefined);
   const pushRow = $derived(planPush ? (snapshot.activities ?? snapshot.phases).find(row => row.id === planPush.key) : undefined);
@@ -119,6 +124,7 @@
 
 {#snippet mergePart(url?: string)}
   {#if mergeOpen && mergeActivity}
+    {#if autoStarted && auto?.at}<p class="auto-line" data-auto-merge-line>Auto merge when done is on, so Kiln started the merge session at {clockTime(auto.at, new Date(now))}.</p>{/if}
     <div class="merge-session">
       <p class="merge-line"><span class="eyebrow">Merge session</span> {mergeAgent}{mergeRow?.details?.model ? ` · ${mergeRow.details.model}` : ""}</p>
       {#if mergeRow?.model}<RowModel model={mergeRow.model} underway={true} unnamed={true} decision={mergeRow.launchDecision ?? mergeRow.details} {connected} label="Merge model" />{/if}
@@ -133,6 +139,7 @@
       <p class="note">{MERGE_LIVE_REASON} It waits for the required checks before each merge. If it stops before merging, Kiln shows Needs you with its last message. Kiln shows Merged once GitHub shows {pullRequests.length > 1 ? "every pull request" : `#${pullRequests[0]?.number}`} merged.</p>
     </div>
   {:else if allMerged}
+    {#if autoStarted && mergeActivity?.state === "done"}<p class="auto-line" data-auto-merge-line>Kiln merged {pullRequests.length > 1 ? "them" : "it"} when the build finished, because Auto merge when done was on.{autoModel ? ` It ran on ${autoModel}.` : ""}</p>{/if}
     {#each after?.baseBranches ?? [] as said (said.repository)}
       <p class="note base-branch">{said.line}{#if said.command}{" "}To bring it up to date: <code class="mono">{said.command}</code>{/if}</p>
     {/each}
@@ -143,8 +150,14 @@
     <p class="note done-line" data-nothing-left>Nothing is left for Kiln to do on this PRD. Exit Kiln at the top of the page stops it; the {pullRequests.length > 1 ? "worktrees stay" : "worktree stays"} until you remove {pullRequests.length > 1 ? "them" : "it"}.</p>
     {#if url}<div class="open"><a class="button" href={url} target="_blank" rel="noopener noreferrer"><Icon name="external" size={15} />Open on GitHub</a></div>{/if}
     {#if panelShown && !planPush && phasesFound}<p class="note">{offerHeading(found!)}. Continue is at the top of this page.</p>{/if}
-    {#if panelShown && !planPush && checkInCard}<CompletedPlanCheck inCard {now} holds={snapshot.exit?.holds} loading={checking} acceptance={snapshot.continuation?.acceptance} paused={snapshot.continuation?.paused} mergeAgent={mergeAgent} pushModel={after?.planPushModel} labels={labelOf} {check} {config} {connected} prdDirectory={snapshot.feature.prdFolder.replace(/\/$/, "")} />{/if}
+    {#if panelShown && !planPush && checkInCard}<CompletedPlanCheck inCard {now} holds={snapshot.exit?.holds} loading={checking} acceptance={snapshot.continuation?.acceptance} paused={snapshot.continuation?.paused} mergeAgent={mergeAgent} autoMerge={snapshot.settings.autoMerge?.on === true} pushModel={after?.planPushModel} labels={labelOf} {check} {config} {connected} prdDirectory={snapshot.feature.prdFolder.replace(/\/$/, "")} />{/if}
   {:else if after?.offer.note}
+    {#if auto?.outcome === "held" || auto?.outcome === "refused"}
+      <div class="held" data-auto-merge-held>
+        <span class="held-icon"><Icon name="pause" size={18} /></span>
+        <p>{#if auto.outcome === "held"}Not merged automatically. Auto merge when done is on, but Kiln holds the merge when the final audits report a critical finding. Read it in <a href="#for-you">For you</a>; merge when you’re satisfied.{:else}Not merged automatically. Kiln couldn’t start the merge session: {auto.reason}{/if}</p>
+      </div>
+    {/if}
     <div class="open">
       <button class="button solid" type="button" disabled={!connected || !config || merging || !after.offer.available} title={after.offer.available ? undefined : after.offer.reason} onclick={pressMergeButton}>{merging ? "Starting…" : `Merge with ${mergeAgent}`}</button>
       {#if url}<a class="button" href={url} target="_blank" rel="noopener noreferrer"><Icon name="external" size={15} />Open on GitHub</a>{/if}
@@ -197,7 +210,7 @@
       {/if}
     </section>
   {/if}
-  {#if panelShown && !planPush && !checkInCard}<CompletedPlanCheck holds={snapshot.exit?.holds} loading={checking} acceptance={snapshot.continuation?.acceptance} paused={snapshot.continuation?.paused} mergeAgent={mergeAgent} pushModel={after?.planPushModel} labels={labelOf} {check} {config} {connected} prdDirectory={snapshot.feature.prdFolder.replace(/\/$/, "")} />{/if}
+  {#if panelShown && !planPush && !checkInCard}<CompletedPlanCheck holds={snapshot.exit?.holds} loading={checking} acceptance={snapshot.continuation?.acceptance} paused={snapshot.continuation?.paused} mergeAgent={mergeAgent} autoMerge={snapshot.settings.autoMerge?.on === true} pushModel={after?.planPushModel} labels={labelOf} {check} {config} {connected} prdDirectory={snapshot.feature.prdFolder.replace(/\/$/, "")} />{/if}
   <DevelopmentDelivery {snapshot} {connected} {config} />
   {#if !connected && lastSeenAt !== undefined}<DisconnectedBanner {lastSeenAt} {now} />{/if}
   {#if multi && pullRequests.length > 0}
@@ -318,6 +331,11 @@
   .warn { color: var(--amber); }
   .merge-session, .merge-summary { display: flex; flex-direction: column; gap: 8px; }
   .merge-line { margin: 0; font-size: 14px; color: var(--muted); }
+  .auto-line { margin: 0; font-size: 15px; color: var(--text); }
+  .held { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--amber-border); background: rgba(224, 180, 92, 0.06); }
+  .held p { margin: 0; font-size: 15px; line-height: 1.55; color: var(--text); }
+  .held a { color: var(--text); }
+  .held-icon { flex: 0 0 auto; margin-top: 3px; color: var(--amber); display: inline-flex; }
   .summary-text { margin: 0; font-size: 14.5px; color: var(--text); white-space: pre-wrap; }
   h3.eyebrow { margin: 0; }
   .link { background: none; border: 0; padding: 0; font: inherit; color: var(--green); text-decoration: underline; cursor: pointer; }

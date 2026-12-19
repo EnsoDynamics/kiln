@@ -25,6 +25,7 @@
   // skipped for this PRD in place of its choices (Kiln Optional Implementation Steps AC-SHOW-03,
   // AC-ZERO-03, mockup 3).
   import DevelopmentDelivery from "../components/DevelopmentDelivery.svelte";
+  import AutoMergeSetting from "../components/AutoMergeSetting.svelte";
   import NeedsYouThere from "../components/NeedsYouThere.svelte";
   import CatchUpOffer from "../components/CatchUpOffer.svelte";
   import type { PhaseView, RepositoryRow, Snapshot } from "../../../src/engine/snapshot.js";
@@ -424,9 +425,11 @@
 
       <dl class="fixed">
         <dt>Pushes</dt><dd>After every phase</dd>
-        <dt>Ends at</dt><dd>{settings.developmentDeployments?.enabled ? "Confirmed development deliveries and any remaining review PRs" : multi ? "One PR in each repository that changed, ready for review. Kiln won’t merge." : "One PR, ready for review. Kiln won’t merge."}</dd>
+        <dt>Ends at</dt><dd>{settings.developmentDeployments?.enabled ? (settings.autoMerge?.on ? "Confirmed development deliveries and any remaining PRs, merged by Kiln once every phase is done" : "Confirmed development deliveries and any remaining review PRs") : settings.autoMerge?.on ? multi ? "One PR in each repository that changed, merged by Kiln once every phase is done" : `One PR into ${settings.baseBranch}, merged by Kiln once every phase is done` : multi ? "One PR in each repository that changed, ready for review. Kiln won’t merge." : "One PR, ready for review. Kiln won’t merge."}</dd>
       </dl>
       <DevelopmentDelivery {snapshot} {config} {connected} editable />
+      <!-- Auto merge when done, the same plain checkbox Start the build shows (Kiln After Delivery AC-MERGE-10). -->
+      <AutoMergeSetting {snapshot} {connected} choice />
       <AccountsCard {snapshot} {connected} {now} />
     </section>
   </div>
@@ -457,7 +460,7 @@
           <li>{@render check(14, true)}<span>{#if settings.developmentDeployments?.enabled}Early merges may happen on approved repository branches; remaining work stays open for review{:else if pullRequest && "number" in pullRequest}Use its open pull request into <span class="mono code">{settings.baseBranch}</span>, <a href={pullRequest.url}>#{pullRequest.number}</a>, once every phase closes{:else if pullRequest}Use its open pull request into <span class="mono code">{settings.baseBranch}</span>, or open one, once every phase closes. {pullRequest.unknown}{:else}Open one pull request into <span class="mono code">{settings.baseBranch}</span> once every phase closes{/if}</span></li>
         {/if}
         <!-- After delivery: the merge and, in the PRD's repository, the plan push (Kiln After Delivery AC-MERGE-08). -->
-        <li>{@render check(14, true)}<span>{mergeAllowedLine(mergeAgent(snapshot))}</span></li>
+        <li>{@render check(14, true)}<span>{mergeAllowedLine(mergeAgent(snapshot), settings.autoMerge?.on === true)}</span></li>
         <li>{@render check(14, true)}<span>{multi ? `In the PRD’s repository, p${pushAllowedLine(settings.baseBranch).slice(1)}` : pushAllowedLine(settings.baseBranch)}</span></li>
         <li><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#8c8577" stroke-width="2" stroke-linecap="round" aria-hidden="true" class="mark"><path d="M4 4l8 8M12 4l-8 8"></path></svg><span>{settings.developmentDeployments?.enabled ? "Early merges only into approved repository branches; no unrelated or destructive actions" : NEVER_LINE}</span></li>
       </ul>

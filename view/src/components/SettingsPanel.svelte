@@ -16,7 +16,8 @@
   // Laid out as the Kiln Run Settings and Early Merges prototype draws it: the Models block with its
   // Change models button and, beneath, the line that a started phase keeps its model; the switches;
   // Allow early merges with its collapsed list of what Kiln does in each repository (Kiln Development
-  // Deployments AC-PERMIT-04); then Where Kiln works, tagged Fixed for this PRD.
+  // Deployments AC-PERMIT-04), with Auto merge when done between the switch and the list (Kiln After Delivery
+  // AC-MERGE-10); then Where Kiln works, tagged Fixed for this PRD.
   import DevelopmentDelivery from "./DevelopmentDelivery.svelte";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import type { Settings } from "../../../src/state/records.js";
@@ -29,6 +30,7 @@
   import { auditsCanRun } from "../lib/optional-steps.js";
   import ModelsCard from "./ModelsCard.svelte";
   import EarlyMergesSetting from "./EarlyMergesSetting.svelte";
+  import AutoMergeSetting from "./AutoMergeSetting.svelte";
   import Icon from "./Icon.svelte";
   import { shownLoopSettings } from "../lib/audit-loops.js";
 
@@ -72,7 +74,8 @@
       </div>
     {/if}
     {#if reason}<span class="message">{reason}</span>{/if}
-    {#if settings.earlyMerges}<div class="group"><EarlyMergesSetting {snapshot} {connected} working={snapshot.feature.state === "implementing"} /></div>{/if}
+    {#if settings.earlyMerges}<div class="group"><EarlyMergesSetting {snapshot} {connected} working={snapshot.feature.state === "implementing"}><AutoMergeSetting {snapshot} {connected} /></EarlyMergesSetting></div>
+    {:else if settings.autoMerge}<div class="group"><AutoMergeSetting {snapshot} {connected} /></div>{/if}
     <div class="group fixed" role="group" aria-labelledby="where-h">
       <div class="where-head"><span id="where-h" class="lab">Where Kiln works</span><span class="fixed-tag"><Icon name="lock" size={11} />Fixed for this PRD</span></div>
       {#if snapshot.feature.multiRepository}
