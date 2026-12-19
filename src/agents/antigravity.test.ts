@@ -218,6 +218,8 @@ describe("Antigravity CLI's readiness (AC-READY-02, AC-RUN-04)", () => {
     expect((await blockers({ skills: "{}" })).blockers).toEqual([expect.stringMatching(/^Kiln couldn't read the skills Antigravity CLI loads in .*Press Refresh in the Accounts card\.$/)]);
     expect((await blockers({ version: "1.4.0" })).blockers).toEqual([tooOldProblem("1.4.0")]);
     expect((await blockers({ signedOut: true })).blockers).toEqual([ANTIGRAVITY_NOT_SIGNED_IN]);
+    // The sentence the requirements give (AC-READY-01, AC-READY-02), not only the code's own constant.
+    expect(ANTIGRAVITY_NOT_SIGNED_IN).toBe("Not signed in. Run agy login in a terminal, then press Refresh in the Accounts card.");
   });
 
   it("isn't ready while `/config` can't be read, even on an account that still reads as personal: Tool Permission is unchecked", async () => {

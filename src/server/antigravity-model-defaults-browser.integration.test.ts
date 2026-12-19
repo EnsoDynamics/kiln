@@ -62,6 +62,17 @@ it("saves Antigravity CLI from the browser as a fallback, a traded first choice 
   expect(defaults()?.rows?.standard?.fallbacks?.[1]).toEqual(NEON);
   expect((await sides(page, "standard"))[2]).toBe("Antigravity CLI · Gemini Neon · high");
 
+  // Fallback 1: changing a row's Codex fallback to Antigravity CLI.
+  await click(page, cell("Demanding", "Fallback 1"));
+  await page.waitFor(`document.querySelector('[data-editor="demanding:fallback"]') !== null`);
+  await click(page, `document.querySelector('[data-editor] .opt[data-agent="antigravity"]')`);
+  await page.waitFor(`document.querySelector('[data-editor] .opt[data-agent="antigravity"]').getAttribute("aria-pressed") === "true"`);
+  await click(page, button("[data-editor]", "Done"));
+  await page.waitFor(`document.querySelector("[data-editor]") === null`);
+  await settled(page, "Saved for every PRD on this computer");
+  expect(defaults()?.rows?.demanding?.fallbacks).toEqual([NEON]);
+  expect((await sides(page, "demanding"))[1]).toBe("Antigravity CLI · Gemini Neon · high");
+
   // Picking it for First choice, while it is Fallback 2, trades the two places in one save.
   await click(page, cell("Standard", "First choice"));
   await page.waitFor(`document.querySelector('[data-editor="standard:first"]') !== null`);

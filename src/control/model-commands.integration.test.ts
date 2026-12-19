@@ -380,6 +380,17 @@ it("prints and changes Model defaults with no PRD path and no running Kiln, refu
   const rememberedAntigravity = await cli(["model-defaults", "remember", "--skill", "prd-writing-standards", "--agent", "antigravity", "--model", "gemini-neon", "--effort", "high", "--json"]);
   expect(rememberedAntigravity.code, rememberedAntigravity.stdout).toBe(0);
   expect(saved()).toMatchObject({ rows: { mechanical: { first: { agentId: "antigravity", family: "gemini-neon", effort: "high" } } }, skills: { "prd-writing-standards": { agentId: "antigravity", family: "gemini-neon", effort: "high" } } });
+  // Either fallback, and the one model for everything.
+  const neon = { agentId: "antigravity", family: "gemini-neon", effort: "high" };
+  const asFallback = await cli(["model-defaults", "set", "--row", "standard", "--fallback-agent", "antigravity", "--fallback-model", "gemini-neon", "--fallback-effort", "high", "--json"]);
+  expect(asFallback.code, asFallback.stdout).toBe(0);
+  expect(saved()).toMatchObject({ rows: { standard: { first: { agentId: "codex", family: "sol" }, fallbacks: [neon] } } });
+  const asFallback2 = await cli(["model-defaults", "set", "--row", "audits", "--first-agent", "claude_code", "--first-model", "opus", "--first-effort", "high", "--fallback-agent", "codex", "--fallback-model", "sol", "--fallback-effort", "high", "--fallback-2-agent", "antigravity", "--fallback-2-model", "gemini-neon", "--fallback-2-effort", "high", "--json"]);
+  expect(asFallback2.code, asFallback2.stdout).toBe(0);
+  expect(saved()).toMatchObject({ rows: { audits: { first: { agentId: "claude_code", family: "opus" }, fallbacks: [{ agentId: "codex", family: "sol" }, neon] } } });
+  const oneAntigravity = await cli(["model-defaults", "one-model", "--agent", "antigravity", "--model", "gemini-neon", "--effort", "high", "--json"]);
+  expect(oneAntigravity.code, oneAntigravity.stdout).toBe(0);
+  expect(saved()).toMatchObject({ oneModel: neon });
   const help = await cli(["--help"]);
   expect(help.stdout).toMatch(/Message, pause or take over\n(?: {2}.*\n)+Choose models\n {2}model, model-defaults, model-defaults set, model-defaults remember,\n {2}model-defaults forget, model-defaults restore, model-defaults fallback,\n {2}model-defaults mode, model-defaults one-model, model-defaults use-defaults\nLook closer/);
   expect((await cli(["model-defaults", "--help"])).stdout).toContain("Subcommand: kiln model-defaults set --help");
@@ -443,6 +454,12 @@ it("reads and saves one PRD's own settings with --prd on the same commands, and 
   // Phase 3 keeps its Standard row's choice from the PRD's own copy, Kiln's Opus at medium, not the one model.
   expect(h.engine.notStartedChoice("3")).toMatchObject({ ownSettings: true, model: "opus", effort: "medium" });
   expect(h.engine.notStartedChoice("3").from).not.toBe("one_model");
+  // An Antigravity CLI choice for this PRD alone (Kiln Antigravity CLI AC-CHOOSE-01).
+  h.env.PATH = `${standInAgy(join(h.sandbox.root, "agy-bin"))}${delimiter}${h.env.PATH}`;
+  const ownAntigravity = await cli(["model-defaults", "set", "--row", "mechanical", "--first-agent", "antigravity", "--first-model", "gemini-neon", "--first-effort", "high", "--prd", target(), "--json"]);
+  expect(ownAntigravity.code, ownAntigravity.stdout).toBe(0);
+  expect(json(own)).toEqual({ schemaVersion: 6, oneModel: sonnet, rows: { mechanical: { first: { agentId: "antigravity", family: "gemini-neon", effort: "high" } } } });
+  expect(json(defaults)).toEqual({ schemaVersion: 6, rows: { standard: { first: sonnet } }, fallback: { use: "threshold", thresholds: { claude_code: 95, codex: 95, cursor: 95 } } });
 
   // Own settings that can't be read fail every --prd command but use-defaults, which the error names as the next step.
   writeFileSync(own, "{ broken");

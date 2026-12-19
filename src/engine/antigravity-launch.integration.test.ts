@@ -14,6 +14,9 @@ import { runPrdOn, writeSettings } from "../test-support/model-choices.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import { modelDefaultsPath, type FamilyChoice } from "../models/model-defaults.js";
 import { buildSnapshot } from "./snapshot.js";
+import { statusProjection } from "../control/projection.js";
+import { readWork } from "../control/private-state.js";
+import { stateRoot } from "../state/state-files.js";
 import type { Engine } from "./engine.js";
 
 let h: Harness | undefined;
@@ -417,5 +420,34 @@ describe("a phase on Antigravity CLI", () => {
     const details = buildSnapshot(engine).phases.find(one => one.id === "1")!.details;
     expect(details).toMatchObject({ agent: "Antigravity CLI", model: "Gemini 4 Neon", effort: "high", fallback: { used: true, slot: 1, forEverything: true, first: { agent: "Cursor CLI" } } });
     expect(h!.claudeCalls()).toEqual([]);
+  }, 120_000);
+
+  it("shows the running session on Antigravity CLI as it happens: the current card, the plan and the control API (AC-RUN-05)", async () => {
+    const engine = await onAntigravity([]);
+    const flag = join(h!.sandbox.root, "turn-ends");
+    agy.setSessions([{ turns: [[{ skill: "implement-from-requirements" }, { text: "Half way through the intake form." }, { write: { path: "src/intake.txt", content: "half\n" } }, { waitForFile: flag }, ...finishing]] }]);
+    expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+    // While the turn is still under way, its message is the card's latest line.
+    await waitFor(() => engine.latestSession("1") !== undefined && engine.outputLines(session(engine)).some(line => line.source === "tool"), 60_000);
+    // While the turn is still under way, its message and its action are the session's lines, in order.
+    expect(engine.outputLines(session(engine)).filter(line => line.text).map(line => [line.source, line.text.replace(/ \S*\/src\//, " <worktree>/src/")])).toEqual([
+      ["skill", "Skill implement-from-requirements"], ["antigravity", "Half way through the intake form."], ["tool", "edit_file <worktree>/src/intake.txt"]]);
+    // The current phase's card names Antigravity CLI with the model and effort, and its progress step.
+    const page = buildSnapshot(engine);
+    expect(page.current).toMatchObject({ phaseId: "1", agentId: "antigravity", agent: "Antigravity CLI", model: "Gemini 4 Neon", effort: "high", requested: { model: "gemini-neon", effort: "high" }, effective: { model: "gemini-4-neon", effort: "high" } });
+    expect(page.current!.steps[0]).toMatchObject({ name: "Build", state: "current" });
+    // The plan's rows: the phase running on it, and a later one that will.
+    const on = { agentId: "antigravity", agent: "Antigravity CLI", model: "gemini-neon", modelName: "Gemini 4 Neon", effort: "high" };
+    expect(page.activities!.find(one => one.id === "1")!.model).toMatchObject({ state: "running_on", choice: on });
+    expect(page.activities!.find(one => one.id === "3")!.model).toMatchObject({ state: "will_run_on", choice: on });
+    expect(page.mergeAgent).toBe("Antigravity CLI");
+    // The control API (`kiln status`) says the same.
+    const status = statusProjection(readWork(stateRoot(h!.env), h!.stateDirectory), engine) as unknown as { agent: string; model: unknown; plan_models: { id: string; model: unknown }[]; progress: { key: string; model: unknown }[] };
+    expect(status).toMatchObject({ agent: "antigravity", model: { model: "gemini-neon", effort: "high" } });
+    expect(status.plan_models.find(one => one.id === "1")!.model).toMatchObject({ state: "running_on", choice: on });
+    expect(status.plan_models.find(one => one.id === "3")!.model).toMatchObject({ state: "will_run_on", choice: on });
+    expect(status.progress.find(one => one.key === "1")!.model).toMatchObject({ state: "running_on", choice: on });
+    writeFileSync(flag, "");
+    await waitFor(() => engine.record.phases["1"]?.doneAt !== undefined, 60_000);
   }, 120_000);
 });

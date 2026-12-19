@@ -225,14 +225,14 @@ describe("the home screen's commands and a run's exit choices (Kiln Home Status 
 
 describe("agent lists in command help", () => {
   // Every list of the agents in command help names every agent Kiln runs (Kiln Antigravity CLI AC-GUIDE-01).
-  it("give every agent flag and usage the whole agent list, and name Antigravity CLI wherever Claude Code and Cursor are named together", () => {
+  it("give every agent flag and usage the whole agent list, and name Antigravity CLI wherever Claude is named with Cursor, or Claude Code with Codex", () => {
     const all = AGENT_IDS.join("|");
     const agentFlags = commandContracts.flatMap(c => Object.entries(c.flags ?? {}).filter(([name]) => /(^|-)agent$/.test(name)).map(([name, flag]) => [`${c.path.join(" ")} --${name}`, flag.value] as const));
     expect(agentFlags.length).toBeGreaterThan(4);
     for (const [where, value] of agentFlags) expect(value, where).toBe(all);
     for (const c of commandContracts) for (const usage of c.usage.match(/--[\w-]*agent <[^>]*\|[^>]*>/g) ?? []) expect(usage, c.path.join(" ")).toContain(`<${all}>`);
     const strings = (value: unknown): string[] => typeof value === "string" ? [value] : Array.isArray(value) ? value.flatMap(strings) : value && typeof value === "object" ? Object.values(value).flatMap(strings) : [];
-    const lists = strings(commandContracts).filter(text => text.includes("Claude") && text.includes("Cursor"));
+    const lists = strings(commandContracts).filter(text => text.includes("Claude") && text.includes("Cursor") || text.includes("Claude Code") && text.includes("Codex"));
     expect(lists.length).toBeGreaterThan(0);
     for (const text of lists) expect(text).toContain("Antigravity");
   });
