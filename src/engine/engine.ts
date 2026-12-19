@@ -616,6 +616,12 @@ export class Engine {
 
   /** The lane the running code works for; code no lane started, such as a page's request, has none. */
   private readonly laneContext = new AsyncLocalStorage<Lane>();
+  /**
+   * The phase in the PRD's worktree a request or instruction names. It shares the run's lane with
+   * the run's own stop, so naming it reads its own stop, not the run's (Kiln Parallel Phases, "The
+   * order of stops": given that phase, an action acts on it).
+   */
+  private readonly namedContext = new AsyncLocalStorage<string>();
   /** Everything that works in the PRD's worktree, one activity at a time. */
   private readonly runLane = new Lane();
   /** One for each phase in a workspace of its own that holds a place, in the order they opened. */
@@ -687,7 +693,10 @@ export class Engine {
   launchedKey(phase: string): string {
     if (this.phaseLanes.has(phase)) return phase;
     for (const key of this.phaseLanes.keys()) if (this.judgedId(key) === phase) return key;
-    return phase;
+    // The phase in the PRD's worktree, named as `kiln status` names it: a split part's id, never a recorded key.
+    if (this.record.phases[phase] !== undefined) return phase;
+    const alone = this.aloneInProgress();
+    return alone !== undefined && alone !== phase && this.judgedId(alone) === phase ? alone : phase;
   }
 
   get current() { return this.lane.current; } set current(value: Lane["current"]) { this.lane.current = value; }
@@ -905,7 +914,7 @@ export class Engine {
       },
       admission: instruction => instruction.action === "locate-repository" ? this.inLane(this.laneForInstruction(instruction), () => this.locateAdmission(String(instruction.inputs.repository))) : undefined,
       apply: (action, inputs, receipt) => this.applyInLane(action, inputs, receipt),
-      markCompleteOffer: phase => this.inLane(phase === undefined ? this.lane : this.laneOf(phase), () => this.markCompleteOffer()),
+      markCompleteOffer: phase => phase === undefined ? this.markCompleteOffer() : this.inNamed(phase, () => this.markCompleteOffer()),
       reconcile: receipt => this.reconcileControl(receipt), changed: () => { this.changed(); if (this.commands) this.takeHeldKicks(); },
     });
     this.recoverLiveMessages();
@@ -1029,8 +1038,10 @@ export class Engine {
   }
 
   /** The controls and token of one phase, or of the run. With at most one phase in progress there is one of each, for whatever is in progress. */
-  controlView(phase = this.laneContext.getStore()?.key): ControlView {
+  controlView(phase = this.laneContext.getStore()?.key ?? this.namedContext.getStore()): ControlView {
     if (phase !== undefined) phase = this.launchedKey(phase);
+    // The phase in the PRD's worktree has the run's lane, and its own controls while its own stop stands.
+    if (phase !== undefined && !this.phaseLanes.has(phase) && phase === this.aloneInProgress()) return this.inNamed(phase, () => this.controlViewFor(this.phaseLanes.size < 2 ? "single" : "run"));
     if (phase !== undefined && !this.phaseLanes.has(phase)) phase = undefined;
     if (this.phaseLanes.size < 2) return this.inLane(phase === undefined ? this.primaryLane() : this.laneOf(phase), () => this.controlViewFor("single"));
     return phase === undefined ? this.inLane(this.runLane, () => this.controlViewFor("run")) : this.inLane(this.laneOf(phase), () => this.controlViewFor("phase"));
@@ -1060,10 +1071,17 @@ export class Engine {
     const facts = this.record.phases[key];
     if (facts?.stop || holdOn(this.record, key)) return "needs_you";
     if (facts?.wait) return "waiting";
-    const lane = this.phaseLanes.get(key);
+    const lane = this.laneHolding(key);
     if (this.launchHeldByBilling(key) || lane?.launchHeldByBilling) return "working";
-    const pickedUp = lane?.pendingResume === undefined || lane.current?.processRunning === true;
+    // The run's lane keeps a resume pending for whichever activity it works on; only its own counts.
+    const pending = lane === this.runLane ? lane.pendingResume === key : lane?.pendingResume !== undefined;
+    const pickedUp = !pending || lane!.current?.processRunning === true;
     return pickedUp && !this.leftUnfinished(key) ? "working" : "interrupted";
+  }
+
+  /** The lane a phase in progress holds: its own, or the run's for the phase in the PRD's worktree. */
+  private laneHolding(key: string): Lane | undefined {
+    return this.phaseLanes.get(key) ?? (key === this.aloneInProgress() ? this.runLane : undefined);
   }
 
   /** The run's billing approval is shown on its own card. A held phase shows what that approval is holding back. */
@@ -1078,7 +1096,7 @@ export class Engine {
    * says Interrupted as the header will (Kiln Parallel Phases AC-PAGE-03).
    */
   private leftUnfinished(key: string): boolean {
-    const lane = this.phaseLanes.get(key);
+    const lane = this.laneHolding(key);
     if (!lane || lane.current || lane.driving || lane.activeCheck !== undefined || lane.requestedResume || lane.requestedLaunch) return false;
     const run = this.latestSession(key)?.runs.at(-1);
     return !!run && (run.endedAt === undefined || run.interruptedBy !== undefined);
@@ -1381,7 +1399,20 @@ export class Engine {
 
   /** Runs a request's work as one phase's, so everything it reads and answers is that phase's. With none named it is about the run. */
   forPhase<T>(phase: string | undefined, work: () => T): T {
-    return phase === undefined ? work() : this.inLane(this.laneOf(phase), work);
+    return phase === undefined ? work() : this.inNamed(phase, work);
+  }
+
+  /** Runs work in a phase's lane; for a phase in the run's lane, as that phase's own. */
+  private inNamed<T>(phase: string, work: () => T): T {
+    phase = this.launchedKey(phase);
+    const lane = this.laneOf(phase);
+    return this.inLane(lane, () => lane === this.runLane && phase !== RUN_KEY && activityKeyKind(phase) === "phase" ? this.namedContext.run(phase, work) : this.namedContext.exit(work));
+  }
+
+  /** The phase in the run's lane that the work running was named for, while its own stop stands. */
+  private get namedHere(): string | undefined {
+    const named = this.namedContext.getStore();
+    return named !== undefined && this.lane === this.runLane && this.record.phases[named]?.stop !== undefined && this.laneHas(named) ? named : undefined;
   }
 
   /** The lane a helper command acts in: the phase it was run for, or the only one in progress. */
@@ -1403,7 +1434,8 @@ export class Engine {
     // Another phase's delivery request or check may be under way; an instruction to this phase takes its turn after it.
     while (this.phaseLanes.size && this.deliveryPending) await this.deliveryPending;
     try {
-      const answer = await this.inLane(lane, () => this.applyControl(action, inputs, receipt));
+      const named = instructionPhase(receipt.instruction);
+      const answer = await (named === undefined ? this.inLane(lane, () => this.applyControl(action, inputs, receipt)) : this.inNamed(named, () => this.applyControl(action, inputs, receipt)));
       // A person's hand-back or resume of any phase ends the run's Pause now (STOP-002).
       if (HANDS_BACK.has(action) && receipt.source !== "automatic" && answer.ok && (answer as { outcome?: string }).outcome !== "completion_checks_failed") this.endRunPauseAtHandBack();
       return answer;
@@ -4746,7 +4778,7 @@ export class Engine {
     // The probe builds a snapshot, which asks this again: inside it, the engine's own reading answers.
     if (this.workingProbe && !this.probingWork) {
       this.probingWork = true;
-      try { return this.workingCache = this.laneContext.exit(() => this.workingProbe!()); } finally { this.probingWork = false; }
+      try { return this.workingCache = this.laneContext.exit(() => this.namedContext.exit(() => this.workingProbe!())); } finally { this.probingWork = false; }
     }
     const state = this.controlRunState();
     return !this.folderMissing && (this.settingUp || state === "implementing" || state === "waiting");
@@ -8827,7 +8859,8 @@ export class Engine {
    */
   scheduleView(): (Schedule & { alone?: string }) | undefined {
     if (!this.inParallel || !this.isUnderway || this.requirementsOpen || this.record.completedAt !== undefined) return undefined;
-    const schedule = this.scheduleNow(this.scheduledPlan, undefined, this.runHold);
+    // After Resume Kiln nothing starts until each recovered phase is running, waiting, stopped or done (§What holds the run).
+    const schedule = this.scheduleNow(this.scheduledPlan, undefined, this.runHold ?? (this.recovering ? "recovery" : undefined));
     const alone = this.aloneInProgress();
     return { ...schedule, ...(alone === undefined ? {} : { alone: this.judgedId(alone) }) };
   }
@@ -8838,8 +8871,8 @@ export class Engine {
    */
   headerPhaseState(key: string): "needs_you" | "interrupted" | "running" | "pausing" | "paused" | "waiting" {
     const hold = pauseHoldOn(this.record, key);
-    // Reaching the gate ends the agent's work. The phase is still pausing while Kiln records the stop.
-    if (hold) return this.record.phases[key]?.stop ? "paused" : "pausing";
+    // Reaching the gate ends the agent's work. The phase is still pausing until the pause is released, as today's header reads (Kiln Pause Now).
+    if (hold) return hold.releasedAt !== undefined ? "paused" : "pausing";
     const state = this.phaseState(key);
     // A phase the run's Pause now lets finish first, as one on Codex, is one the pause waits for.
     if (state === "working" && this.runPause?.finishing.some(one => one.phase === key) && !this.atRest(key)) return "pausing";
@@ -15687,6 +15720,9 @@ export class Engine {
   /** The phase that holds a Needs you stop, if any. */
   stoppedPhaseKey(): string | undefined {
     if (this.recoveredLive && this.current?.processRunning) return undefined;
+    // Given that phase, its own stop (Kiln Parallel Phases, "The order of stops").
+    const named = this.namedHere;
+    if (named !== undefined) return named;
     // The run's own stop comes before any activity's (Kiln Parallel Phases, "The order of stops").
     if (this.record.phases[RUN_KEY]?.stop && this.laneHas(RUN_KEY)) return RUN_KEY;
     // A hold is a stop only while its stop is recorded: a launch from the hold clears the stop before its process runs (run restart AC-CARRY-06).
@@ -16008,7 +16044,8 @@ export class Engine {
   private changed(): void {
     this.workingCache = undefined;
     // A listener reads the whole run, whichever lane's work changed it.
-    this.laneContext.exit(() => { for (const listener of this.listeners) listener(); });
+    // Listeners read the run as a whole: neither the lane nor the phase this change was made for carries into them.
+    this.laneContext.exit(() => this.namedContext.exit(() => { for (const listener of this.listeners) listener(); }));
   }
 
   private emit(event: TerminalEvent): void {

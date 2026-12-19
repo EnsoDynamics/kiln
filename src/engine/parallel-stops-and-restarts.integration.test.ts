@@ -438,8 +438,11 @@ describe("after an interruption", () => {
     inside.resumeSession = async (key, request) => { if (key === "1") await held; return resumeSession(key, request); };
     expect(await engine.start()).toMatchObject({ ok: true });
     await waitFor(() => engine.record.phases["3"]!.doneAt !== undefined);
-    // Two places are free and Phase 4 waits for no phase, yet it isn't decided on.
+    // Two places are free and Phase 4 waits for no phase, yet it isn't decided on: its row says the recovery holds it, and it isn't Next (AC-PAGE-04).
     expect(engine.record.phases["4"]).toBeUndefined();
+    const recovering = buildSnapshot(engine).phases.find(row => row.id === "4")!;
+    expect(recovering.waits).toEqual({ reason: "run_held", hold: "recovery" });
+    expect(recovering.state).not.toBe("next");
     launch();
     await gate.reached("again");
     expect(engine.restartReview).toBeUndefined();

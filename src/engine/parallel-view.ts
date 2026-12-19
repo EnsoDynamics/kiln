@@ -19,7 +19,7 @@ export type RunsAloneView =
   | { reason: "one_at_a_time" };
 
 /** What keeps the whole run from starting a phase, as a row and the status name it. */
-export type RunHoldView = "pause" | "pause_after" | "run_stop" | "billing" | "exit" | "restart";
+export type RunHoldView = "pause" | "pause_after" | "run_stop" | "billing" | "exit" | "restart" | "recovery";
 
 type StoppedDependencyState = "needs_you" | "paused" | "waiting" | "interrupted";
 const STOPPED_DEPENDENCY_WORDS: Record<StoppedDependencyState, string> = {
@@ -137,6 +137,7 @@ const HOLD_WORDS: Record<RunHoldView, string> = {
   billing: "Waits for the billing decision",
   exit: "Waits: Kiln is exiting after the current step",
   restart: "Waits for Resume Kiln",
+  recovery: "Waits until Kiln has picked up the phases in progress",
 };
 
 /**

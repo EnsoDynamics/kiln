@@ -95,3 +95,16 @@ it("never names an audit turned off, or an uncertain build after a working stage
   // With the plan shown and the working stage its last, the build does follow.
   expect(runSteps(withPlan([write, buildRow], "2026-12-01T00:00:00Z")).following).toEqual({ title: "Build", skill: build });
 });
+
+// Catches Running now naming, and the track outlining, a phase that is stopped, paused, pausing or waiting beside the running ones (Kiln Parallel Phases AC-PAGE-03).
+it("names only the phases being implemented as Running now while several hold a place", () => {
+  const running = runningSnapshot();
+  const build = "implement-from-requirements";
+  const card = (phaseId: string, headerState: string) => ({ phaseId, key: phaseId, headerState });
+  const beside = (...cards: ReturnType<typeof card>[]) => ({ ...running, inProgress: cards } as unknown as Snapshot);
+  expect(runSteps(beside(card("2b", "running"), card("3", "running")))).toEqual({ current: { title: "Phases 2b and 3", skill: build }, following: { title: "Phase 4", skill: build } });
+  expect(runSteps(beside(card("2b", "running"), card("3", "needs_you"), card("4", "waiting")))).toEqual({ current: { title: "Phase 2b", skill: build } });
+  // A phase whose launch waits on a billing approval isn't being implemented yet.
+  expect(runSteps(beside(card("2b", "running"), { ...card("3", "running"), launchHeldByBilling: true } as ReturnType<typeof card>)).current).toEqual({ title: "Phase 2b", skill: build });
+  for (const state of ["needs_you", "pausing", "paused", "waiting", "interrupted"]) expect(runSteps(beside(card("2b", state), card("3", state))).current).toBeUndefined();
+});

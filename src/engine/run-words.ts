@@ -206,7 +206,7 @@ export function runSteps(snapshot: Snapshot): { current?: NamedStep; following?:
 
 /**
  * While more than one phase holds a place (Kiln Parallel Phases AC-PAGE-03, PAGE-001): the step is
- * every phase in progress, as "Phases 3 and 4", and what follows is the schedule's Next, the row the
+ * every phase being implemented, as "Phases 3 and 4", and what follows is the schedule's Next, the row the
  * phase plan marks, else the earliest phase that hasn't started, else the delivery audit.
  *
  *   severalSteps(snapshot, rows)  // { current: { title: "Phases 3 and 4", skill: "implement-from-requirements" }, following: { title: "Phase 6", skill: "implement-from-requirements" } }
@@ -215,9 +215,11 @@ function severalSteps(snapshot: Snapshot, rows: readonly PhaseView[]): { current
   const inProgress = snapshot.inProgress;
   if (!inProgress || inProgress.length < 2) return undefined;
   const ids = inProgress.map(phase => phase.phaseId);
+  // Running now names only the phases being implemented, not one at Needs you, paused, pausing or waiting.
+  const running = inProgress.filter(phase => phase.headerState === "running" && !phase.launchHeldByBilling).map(phase => phase.phaseId);
   const phase = (row: PhaseView | undefined) => row && (row.kind ?? "implementation") === "implementation" && !row.plannedActivity && !ids.includes(row.id) && row.state !== "done" && row.state !== "split";
   const next = rows.find(row => phase(row) && row.state === "next" && row.waits?.reason === "no_place") ?? rows.find(phase);
   const audit = next ? undefined : rows.find(row => row.kind === "delivery_audit" && row.state !== "done" && !row.skippedByLimit);
   const following = next ? { title: capital(phaseName(next.id, snapshot)), skill: BUILD_SKILL } : audit ? { title: audit.title, skill: DELIVERY_AUDIT.skill } : undefined;
-  return { current: { title: capital(phasesWord(ids)), skill: BUILD_SKILL }, ...(following ? { following } : {}) };
+  return { ...(running.length ? { current: { title: capital(phasesWord(running)), skill: BUILD_SKILL } } : {}), ...(following ? { following } : {}) };
 }

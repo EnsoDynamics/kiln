@@ -55,6 +55,13 @@ describe("the schedule", () => {
     expect(answer(solo, { maximum: 3 })).toEqual({ starts: ["1"], waits: { 2: { reason: "waits_to_run_alone", phases: ["1"] }, 3: { reason: "behind_runs_alone", phase: "2" } } });
     expect(answer(solo, { maximum: 3, done: new Set(["1"]) })).toEqual({ starts: ["2"], waits: { 3: { reason: "behind_runs_alone", phase: "2" } } });
     expect(answer(solo, { maximum: 3, done: new Set(["1"]), holding: new Set(["2"]), alone: new Set(["2"]) }).waits).toEqual({ 3: { reason: "behind_runs_alone", phase: "2" } });
+    // One that would start in its own workspace behind it names the account at its limit first; one that runs alone launches as today (AC-PAGE-04).
+    const atLimit = new Set(["claude_code"] as const);
+    const forecast = (id: string) => id === "4" ? "codex" as const : "claude_code" as const;
+    const behind = [...solo, { id: "4", waits: [] }, { id: "5", waits: [], runsAlone: attended }];
+    expect(answer(behind, { maximum: 3, done: new Set(["1"]), holding: new Set(["2"]), alone: new Set(["2"]), atLimit, forecast }).waits).toEqual({
+      3: { reason: "account_at_limit", agentId: "claude_code" }, 4: { reason: "behind_runs_alone", phase: "2" }, 5: { reason: "behind_runs_alone", phase: "2" },
+    });
     // One that can't start yet is no barrier.
     expect(answer([{ id: "1", waits: [] }, { id: "2", waits: ["1"], runsAlone: attended }, { id: "3", waits: [] }]).starts).toEqual(["1", "3"]);
   });

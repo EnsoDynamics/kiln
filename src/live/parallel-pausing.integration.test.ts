@@ -11,7 +11,8 @@ import { whereItStands } from "../underway-output.js";
 import type { Engine } from "../engine/engine.js";
 import { startFixtureController } from "../test-support/controller-server.js";
 import { waitFor as poll, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
-import { drivenRun, LAND } from "../test-support/parallel-run.js";
+import { drivenRun, LAND, planOf } from "../test-support/parallel-run.js";
+import type { CheckResult } from "../state/records.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
 import type { Receipt } from "../control/commands.js";
 import { holdOn } from "./holds.js";
@@ -34,8 +35,8 @@ const finishing = (id: string): ScenarioSession => ({ actions: [{ write: { path:
  * A parallel run whose phases run `npm test` until their gates open, with live control on every
  * phase.
  */
-async function pausable(dependencies: string[], options: { atMost?: 2 | 3; stopWaitMs?: number; engineOptions?: Record<string, unknown> } = {}) {
-  const made = await drivenRun(dependencies, { ...(options.atMost ? { atMost: options.atMost } : {}), engineOptions: { ...(options.stopWaitMs ? { stopWaitMs: options.stopWaitMs } : {}), ...options.engineOptions } });
+async function pausable(dependencies: string[], options: { atMost?: 2 | 3; stopWaitMs?: number; engineOptions?: Record<string, unknown>; files?: Record<string, string> } = {}) {
+  const made = await drivenRun(dependencies, { ...(options.atMost ? { atMost: options.atMost } : {}), ...(options.files ? { files: options.files } : {}), engineOptions: { ...(options.stopWaitMs ? { stopWaitMs: options.stopWaitMs } : {}), ...options.engineOptions } });
   h = made.h;
   h.env.KILN_STANDIN_VERSION = "2.1.311";
   mkdirSync(join(h.env.CLAUDE_CONFIG_DIR!, "sessions"), { recursive: true });
@@ -206,6 +207,15 @@ darwin("a phase with no live control finishes its phase and merges back first, a
   await done("2");
   await waitFor(async () => { await settle(engine); return buildSnapshot(engine).pause.run?.phase === "paused"; });
   expect(rowsOf(engine)).toEqual([["1", "paused"], ["2", "finished"]]);
+  // Its stop recorded but its pause not yet released, phase 1 is still pausing, and so is the run (AC-STOP-02).
+  const hold = holdOn(engine.record, "1")!;
+  const releasedAt = hold.releasedAt;
+  delete hold.releasedAt;
+  try {
+    expect(engine.record.phases["1"]!.stop).toBeDefined();
+    expect(buildSnapshot(engine).pause.run).toMatchObject({ phase: "pausing", rows: [{ activityKey: "1", kind: "paused" }, { activityKey: "2", kind: "finished" }] });
+    expect(engine.headerPhaseState("1")).toBe("pausing");
+  } finally { hold.releasedAt = releasedAt!; }
   expect(buildSnapshot(engine).pause.run!.finishingFirst).toBeUndefined();
   // Phase 2's place is free, but the run pause holds the run: phase 3 doesn't start.
   await engine.settled();
@@ -241,6 +251,17 @@ darwin("a phase paused on its own holds up only the phases that wait for it, say
   expect(stoppedAtGate.current!.steps).toEqual(pausingCard.current!.steps);
   gate.open("1");
   await waitFor(async () => { await settle(engine); return holdOn(engine.record, "1")?.releasedAt !== undefined; });
+  // Kiln records the stop once the agent's process ends, which can be before the release checks pass. In that
+  // window the phase still reads Pausing, as today's header does, and its card is a Pausing card holding today's pausing screen (AC-PAGE-01, AC-PAGE-03).
+  const hold = holdOn(engine.record, "1")!;
+  const releasedAt = hold.releasedAt;
+  delete hold.releasedAt;
+  try {
+    expect(engine.record.phases["1"]!.stop).toBeDefined();
+    const unreleased = buildSnapshot(engine).inProgress!.find(one => one.key === "1")!;
+    expect(unreleased).toMatchObject({ headerState: "pausing", needsYou: { phaseId: "1", phaseRecovery: expect.any(Object) }, liveControl: { pauseNow: { phase: "pausing" } } });
+  } finally { hold.releasedAt = releasedAt!; }
+  expect(buildSnapshot(engine).inProgress!.find(one => one.key === "1")).toMatchObject({ headerState: "paused", needsYou: { phaseId: "1" } });
   // Phase 2 carries on and lands. Phase 4, which doesn't wait for phase 1, takes the place it frees; phase 3, which does, waits.
   gate.open("2");
   await done("2");
@@ -343,4 +364,22 @@ darwin("the run pause holds a phase's resume at its usage reset, naming the paus
   await done("1");
   expect(engine.latestSession("1")!.runs).toHaveLength(2);
   expect(engine.record.phases["2"]!.doneAt).toBeUndefined();
+}, 240_000);
+
+darwin("the phase in the PRD's worktree, paused by its own Pause now, shows its own Paused view while the run's stop stands (AC-PAGE-01)", async () => {
+  const { h, gate, script } = await pausable(["None", "1"], { files: planOf(["None", "1"], { 1: "**Attended:** the person signs in" }) });
+  const { engine } = h;
+  script({ 1: [working(gate.path("1"), "1"), finishing("1")], 2: [finishing("2")] });
+  await engine.start({ refinementConfirmed: true });
+  await waitFor(() => running(engine, "1"));
+  expect(engine.record.phases["1"]?.worksIn).toBe("prd_worktree");
+  const own = engine.forPhase("1", () => engine.liveTarget())!;
+  expect(await submit(engine, "take-over", "1", { target: own })).toMatchObject({ state: "completed" });
+  gate.open("1");
+  await waitFor(async () => { await settle(engine); return holdOn(engine.record, "1")?.releasedAt !== undefined; });
+  // The run's stop beside it, recorded as a pass records one when the plan doesn't read at the commit it chose.
+  (engine as unknown as { recordRunStop(check: CheckResult): unknown }).recordRunStop({ name: "Phase plan reads", passed: false, facts: ["phase-2-part.md depends on phase 9, which has no phase document."] });
+  const snapshot = buildSnapshot(engine);
+  expect(snapshot.runStops).toMatchObject([{ phaseId: "run" }]);
+  expect(snapshot.inProgress!.find(one => one.key === "1")).toMatchObject({ headerState: "paused", needsYou: { phaseId: "1", phaseRecovery: expect.any(Object) }, liveControl: { pauseNow: { phase: "paused", activityKey: "1" } } });
 }, 240_000);

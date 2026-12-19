@@ -44,6 +44,8 @@ describe("the header (AC-PAGE-03)", () => {
 describe("the plan's rows (AC-PAGE-04)", () => {
   it("says what each phase that hasn't started waits for", () => {
     expect(planWaitLine({ reason: "after", phases: ["3"], stopped: { phase: "3", state: "needs_you" } })).toBe("After phase 3, which needs you");
+    // After Resume Kiln, until each phase it picks up is running, waiting, stopped or done (AC-PAGE-04).
+    expect(planWaitLine({ reason: "run_held", hold: "recovery" })).toBe("Waits until Kiln has picked up the phases in progress");
     expect(planWaitLine({ reason: "after", phases: ["3", "4"], stopped: { phase: "4", state: "paused" } })).toBe("After phases 3 and 4; phase 4 is paused");
     expect(planWaitLine({ reason: "after", phases: ["3b"], part: { phase: "3b", of: "3" }, stopped: { phase: "3b", state: "interrupted" } })).toBe("After phase 3b, part of phase 3, which is interrupted");
     expect(planWaitLine({ reason: "after", phases: ["3b"], part: { phase: "3b", of: "3" } })).toBe("After phase 3b, part of phase 3");

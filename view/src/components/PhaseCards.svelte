@@ -39,9 +39,10 @@
   const waiverOffer = $derived(waiver?.offered ? waiver : undefined);
   const waiverWaiting = $derived(waiver && !waiver.offered ? waiver.awaitingRecheck : undefined);
 
-  const STATE_WORDS = { needs_you: "Needs you", paused: "Paused", interrupted: "Interrupted", waiting: "Waiting for usage", starting: "Starting", billing_held: "Waiting to launch" } as const;
+  const STATE_WORDS = { needs_you: "Needs you", pausing: "Pausing", paused: "Paused", interrupted: "Interrupted", waiting: "Waiting for usage", starting: "Starting", billing_held: "Waiting to launch" } as const;
   const cardState = (entry: PhaseInProgressView): keyof typeof STATE_WORDS => {
-    if (entry.headerState === "paused") return "paused";
+    // Paused once its pause is released; until then a pausing card, whatever the stop Kiln has recorded (Kiln Pause Now).
+    if (entry.headerState === "paused" || entry.headerState === "pausing") return entry.headerState;
     if (entry.state === "working") return entry.launchHeldByBilling ? "billing_held" : "starting";
     return entry.state;
   };

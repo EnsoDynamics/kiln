@@ -15,7 +15,7 @@ interface SchedulePhase {
 }
 
 /** What keeps the whole run from starting a phase (Kiln Parallel Phases, "What holds the run"). */
-export type RunHold = "pause" | "run_stop" | "billing" | "exit" | "restart";
+export type RunHold = "pause" | "run_stop" | "billing" | "exit" | "restart" | "recovery";
 
 /** Why a phase that hasn't started isn't running, and the phases the reason names. */
 export type ScheduleWait =
@@ -69,6 +69,7 @@ export function schedulePhases(leaves: readonly SchedulePhase[], { maximum, done
   const ids = new Set(leaves.map(phase => phase.id));
   let barrier = leaves.find(phase => holding.has(phase.id) && alone.has(phase.id))?.id;
   const earlier: string[] = [];
+  const decided = () => starts.flatMap(id => agents.has(id) ? [{ id, agentId: agents.get(id)! }] : []);
   for (const phase of leaves) {
     if (done.has(phase.id)) continue;
     const unfinished = maximum === 1 && holding.size === 0
@@ -80,7 +81,11 @@ export function schedulePhases(leaves: readonly SchedulePhase[], { maximum, done
     if (holding.has(phase.id)) continue;
     if (unfinished.length) waits.set(phase.id, { reason: "waits_for", phases: unfinished });
     else if (held) waits.set(phase.id, { reason: "run_held", hold: held });
-    else if (barrier !== undefined) waits.set(phase.id, { reason: "behind_runs_alone", phase: barrier });
+    else if (barrier !== undefined) {
+      // One that would start in its own workspace says first that its account is at its limit (AC-PAGE-04, row 2 ahead of row 4).
+      const agentId = !phase.runsAlone && maximum > 1 && atLimit?.size ? forecast?.(phase.id, decided()) : undefined;
+      waits.set(phase.id, agentId !== undefined && atLimit!.has(agentId) ? { reason: "account_at_limit", agentId } : { reason: "behind_runs_alone", phase: barrier });
+    }
     else if (phase.runsAlone && maximum > 1) {
       barrier = phase.id;
       const beside = [...holding, ...starts];
@@ -89,7 +94,7 @@ export function schedulePhases(leaves: readonly SchedulePhase[], { maximum, done
     }
     else {
       const full = starts.length + holding.size >= maximum;
-      const agentId = maximum > 1 && (!full || atLimit?.size) ? forecast?.(phase.id, starts.flatMap(id => agents.has(id) ? [{ id, agentId: agents.get(id)! }] : [])) : undefined;
+      const agentId = maximum > 1 && (!full || atLimit?.size) ? forecast?.(phase.id, decided()) : undefined;
       // Held back it holds no place, so the next phase that can start takes it (Kiln Parallel Phases, "Held back for an account").
       if (agentId !== undefined && atLimit?.has(agentId)) waits.set(phase.id, { reason: "account_at_limit", agentId });
       else if (full) waits.set(phase.id, { reason: "no_place" });

@@ -149,8 +149,8 @@
     {:else if router.route.screen === "model-defaults"}
       <!-- Model defaults, a page of its own: every PRD's settings or this PRD's, each change saved as it is made, so the browser never asks before the page is left (Kiln Accounts and Usage AC-VIEW-01 to AC-VIEW-08). -->
       <ModelDefaults {snapshot} {connected} {now} />
-    {:else if pagePhase && pageSnapshot && (pageSnapshot.needsYou || pageSnapshot.waiting) && pagePhase.headerState !== "pausing"}
-      <!-- One phase's own stop or wait. While it is still pausing, the phase detail keeps showing its live session. -->
+    {:else if pagePhase && pageSnapshot && (pageSnapshot.needsYou || pageSnapshot.waiting) && !(pagePhase.headerState === "pausing" && pagePhase.current)}
+      <!-- One phase's own stop or wait. While it is still pausing with its session, the phase detail keeps showing it. -->
       {#key pagePhase.key}
         {#if pageSnapshot.needsYou?.phaseRecovery && pageSnapshot.liveControl?.pauseNow && !recoveryPage.choice && !recoveryPage.rechecked}<PausedHold snapshot={pageSnapshot} {now} page={recoveryPage} />
         {:else if pageSnapshot.needsYou?.phaseRecovery}<PhaseHandoff snapshot={pageSnapshot} {now} page={recoveryPage} />

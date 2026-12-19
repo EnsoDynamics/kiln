@@ -1357,12 +1357,14 @@ function phasesInProgress(engine: Engine, reads: SnapshotReads, shown: string | 
     const state = engine.phaseState(key);
     const phaseId = judgedKeyFor(engine.record.plan ?? [], key);
     const place = engine.placeOf(key);
+    const headerState = engine.headerPhaseState(key);
+    // Read in the phase's own scope, so the phase in the PRD's worktree has its own stop beside the run's.
     const stopped = engine.stoppedPhaseKey() === key && engine.record.phases[key]?.stop !== undefined;
     const controls = engine.controlView();
     const unsent = engine.commands.unsent(controls.target).map(receipt => ({ id: receipt.id, text: receipt.reply_text! }));
-    const headerState = engine.headerPhaseState(key);
     // A phase a Pause now is still pausing has no stop yet: its card is the running card with the pausing panel.
-    const current = !stopped && (state === "working" || headerState === "pausing") ? withBringingIn(engine, currentView(engine, reads)) : undefined;
+    // Until the pause is released its session stays on the running card while Kiln still has it; after that, today's pausing screen on its stop.
+    const current = headerState === "pausing" || !stopped && state === "working" ? withBringingIn(engine, currentView(engine, reads)) : undefined;
     const launchHeldByBilling = engine.launchHeldByBilling(key);
     const latest = state === "interrupted" || launchHeldByBilling ? engine.latestSession(key) : undefined;
     return {

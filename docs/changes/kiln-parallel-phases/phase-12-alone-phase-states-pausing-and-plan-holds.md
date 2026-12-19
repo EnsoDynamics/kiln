@@ -1,5 +1,7 @@
 # Phase 12: Show the phase in the PRD's worktree as it stands, read Pausing until a pause is released, and finish the plan rows' holds and Running now
 
+**Closed:** 2026-12-19
+
 **Added by delivery audit:** 2026-12-19, after every planned phase closed. It builds what earlier phases left out of the criteria below.
 **Parent PRD:** docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md
 **Technical design:** docs/changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md — relevant sections: "The Schedule" (What holds the run; Held back for an account), "Phases in Progress", "Pausing", "The Run's Page", "Interfaces" (Snapshot)
