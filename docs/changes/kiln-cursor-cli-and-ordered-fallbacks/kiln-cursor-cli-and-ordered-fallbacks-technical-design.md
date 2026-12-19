@@ -14,6 +14,8 @@ Superseded in part by: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-u
 
 Superseded in part by: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Model Defaults, Saving (single-model mode no longer retains a PRD's rows and fallback setting once the PRD returns to the defaults; no page draft or Discard; "Atomic scope changes": no save writes two settings files).
 
+Superseded in part by: `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-technical-design.md`, §Choosing a Model (a computer with Cursor CLI and Antigravity CLI but neither Claude Code nor Codex no longer waits for a pick).
+
 **AC-MODEL-01, AC-MODEL-02, AC-MODEL-05, AC-MODEL-07 · AC-CHOICE-01 to AC-CHOICE-04.** The provider ID identifies the agent that works and owns the conversation. A Claude model run by Cursor has provider ID `cursor`. Billing attribution is a separate contract.
 
 | Setting | Stored meaning |
@@ -72,6 +74,8 @@ Replaces in part: [Model Modes, § Launching](../kiln-model-modes/kiln-model-mod
 ## Spending authority
 
 Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Billing Cards (where the warning, the choices and the acceptance are shown: the account's card and the activity's row; what they require is unchanged).
+
+Superseded in part by: `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-technical-design.md`, §Account, Limits and Billing, How the account pays (adds Antigravity's accounts and the two it bills separately).
 
 **AC-SPEND-01 to AC-SPEND-04 · AC-ROUTE-05.** Classify the effective connection for each reachable activity, fallback and helper. For a supported CLI signed in with a subscription, proceed under provider account settings. Personal or managed overages, first-use subscription credits, prepaid balances and top-ups are informational. Account inspection for usage routing is independent. An unavailable meter yields unknown under the existing routing policy.
 

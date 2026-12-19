@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 2,
+  "executionId": "bc24b8cb-afd7-47f1-bd88-5922ef00b09b",
+  "activityId": "6bfb3164-9b00-4194-9741-abb65b5d0e4e",
+  "kind": "test_audit",
+  "outcome": "passed",
+  "summary": "Test fixes, batch 3 of 3 of the Kiln Antigravity CLI test audit (whole PRD). Its six rows now grade Adequate on a fresh re-grade, each new test seen to fail with its behavior broken: AC-CTRL-01 (every control from the kiln commands, and Cancel pause refused once the stop has taken effect), AC-CHOOSE-02 (the picker's Gemini limits, Claude and GPT limits and Limits unknown groups in Chrome, with Usage is unknown), AC-READY-01 and AC-CHOOSE-03 (commands refused with the requirement's sentences), AC-LIMIT-03 (Antigravity CLI's own threshold on Model defaults) and AC-RUN-01 (a fresh feedback session on Antigravity CLI). Every criterion is now Adequate or better except AC-PROOF-01 and AC-PROOF-02, still blocked on a signed-in real agy. Only tests changed. Full suite: lint and typecheck clean; unit 2316 passed; integration finished in 1:25:24 with 3112 passed, 2 skipped and 3 failed. The two src/kiln-run-exit.integration.test.ts tests fail only because this session runs under a Kiln home screen whose KILN_HOME_PID reaches their kiln run, and pass with it unset. src/home/home.integration.test.ts missed an item between two reads under load and passed alone three times. Batch 2's one-line change to the macOS validation page (4a85fbd3) postdates the last whole-PRD delivery audit (at 57503b4f).",
+  "completionPhases": [],
+  "needsYou": [
+    {
+      "id": "item-1",
+      "problem": "A real build on Gemini is proved only by the recorded live run of 2026-12-18; the proof script needs the real agy signed in to a Google account, so no test command runs it and the row stays Weak, blocked.",
+      "action": "Provide a machine with a signed-in agy and a test command that runs scripts/proof-run/antigravity-packaged-workflow-proof.mjs, or accept the row as blocked with the recorded run."
+    },
+    {
+      "id": "item-2",
+      "problem": "Fallbacks and controls on the real Antigravity CLI are proved only by the recorded live run of 2026-12-18; every test in the normal run uses the stand-in agy, so the row stays Weak, blocked.",
+      "action": "Provide a machine with a signed-in agy and a test command that runs the live proof, or accept the row as blocked with the recorded run."
+    }
+  ],
+  "settled": [],
+  "changedImplementation": false
+}

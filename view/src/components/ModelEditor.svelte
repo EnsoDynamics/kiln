@@ -17,6 +17,7 @@
   import { parseCursorSpec } from "../../../src/models/cursor-choice.js";
   import { pickerHeadline, type PickerUsage } from "../lib/accounts.js";
   import { effortWord, startingEffort, type EditorAgent, type EditorOption } from "../lib/models.js";
+  import { antigravityStart, GROUP_HEADINGS } from "../../../src/agents/antigravity-models.js";
 
   type Choice = { agentId: string; value: string; effort?: string };
   // `title` heads the editor and `actions` (Done, Cancel, Remove) close it, inside its frame; the one model's editor has none (`framed` false).
@@ -39,7 +40,10 @@
   }
   const agent = $derived(agents.find(one => one.agentId === agentId) ?? (agentId === "cursor" ? { agentId: "cursor", agent: "Cursor", options: [], problem: "Install Cursor CLI, then press Refresh in the Accounts card." } : agents[0]));
   const options = $derived(agent?.agentId === "cursor" ? [...new Map([...(agent.options ?? []), ...more].map(item => [item.value, item])).values()] : agent?.options ?? []);
-  const option = $derived(options.find(one => one.value === value) ?? (agent?.agentId === "cursor" ? undefined : agent?.options[0]));
+  // Antigravity CLI shown without a pick of its own (an empty cell, or the editor landing on it because the
+  // agent asked for isn't offered) starts where a new Antigravity choice does, whatever effort came with it (AC-CHOOSE-04).
+  const start = $derived(agent?.agentId === "antigravity" && !options.some(one => one.value === value) ? antigravityStart(options.map(one => ({ value: one.value, supportedEffortLevels: one.efforts }))) : undefined);
+  const option = $derived(options.find(one => one.value === (start?.family ?? value)) ?? (agent?.agentId === "cursor" ? undefined : agent?.options[0]));
   const filtered = $derived(options.filter(item => !search || matches(item, normalized(search))));
   const groups = $derived.by(() => {
     const query = normalized(search);
@@ -71,7 +75,18 @@
     }, 400);
     return () => { clearTimeout(timer); abort.abort(); };
   });
-  const shownEffort = $derived(startingEffort(option, effort));
+  const shownEffort = $derived(start ? start.effort : startingEffort(option, effort));
+  // Antigravity CLI's models under the pair of limits each draws on, in the list's order; an account charged separately has no headings (AC-CHOOSE-02).
+  const headed = $derived.by(() => {
+    if (agent?.agentId !== "antigravity" || !agent.options.some(one => one.group)) return undefined;
+    const sections: { heading: string; options: EditorOption[] }[] = [];
+    for (const one of agent.options) {
+      const heading = one.group ? GROUP_HEADINGS[one.group] : "";
+      const last = sections.at(-1);
+      if (last?.heading === heading) last.options.push(one); else sections.push({ heading, options: [one] });
+    }
+    return sections;
+  });
   /** An option's headline: for the chosen agent, the highest of the limits its chosen model draws on (AC-DEFAULTS-04). */
   function headline(id: string) {
     const entry = usage?.entries.find(one => one.agentId === id);
@@ -91,6 +106,12 @@
   function pickAgent(id: string) {
     const next = agents.find(one => one.agentId === id);
     search = "";
+    if (id === "antigravity") {
+      // A new Antigravity choice starts on Gemini Neon at high effort, else Gemini Hydrogen, else the first listed (AC-CHOOSE-04).
+      const start = antigravityStart((next?.options ?? []).map(one => ({ value: one.value, supportedEffortLevels: one.efforts })));
+      picked({ agentId: id, value: start?.family ?? "", ...(start?.effort ? { effort: start.effort } : {}) });
+      return;
+    }
     const first = id === "cursor" ? undefined : next?.options[0];
     picked({ agentId: id, value: first?.value ?? "", ...(first && startingEffort(first, effort) ? { effort: startingEffort(first, effort)! } : {}) });
   }
@@ -125,7 +146,14 @@
     <label class="line"><span class="name">Model</span>
       <select value={option?.value ?? ""} {disabled} onchange={(event) => { const next = options.find(one => one.value === event.currentTarget.value); picked({ agentId: agent.agentId, value: event.currentTarget.value, ...(startingEffort(next, effort) ? { effort: startingEffort(next, effort)! } : {}) }); }}>
         {#if agent.agentId === "cursor"}<option value="" disabled>{value && !option ? value : "Choose a named Cursor model"}</option>{/if}
-        {#each (agent.agentId === "cursor" ? filtered : agent.options) as one (one.value)}<option value={one.value}>{one.name}</option>{/each}
+        {#if headed}
+          {#each headed as section (section.heading)}
+            {#if section.heading}<optgroup label={section.heading}>{#each section.options as one (one.value)}<option value={one.value}>{one.name}</option>{/each}</optgroup>
+            {:else}{#each section.options as one (one.value)}<option value={one.value}>{one.name}</option>{/each}{/if}
+          {/each}
+        {:else}
+          {#each (agent.agentId === "cursor" ? filtered : agent.options) as one (one.value)}<option value={one.value}>{one.name}</option>{/each}
+        {/if}
       </select>
     </label>
     {#if agent.agentId === "cursor" && reading}<span role="status">Reading named presets…</span>{/if}

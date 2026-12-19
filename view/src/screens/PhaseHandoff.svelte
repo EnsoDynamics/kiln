@@ -29,6 +29,7 @@
   import PausePanel from "../components/PausePanel.svelte";
   import AccountsCard from "../components/AccountsCard.svelte";
   import CodexSessionFacts from "../components/CodexSessionFacts.svelte";
+  import RefusedActions from "../components/RefusedActions.svelte";
   import RequestQuestions from "../components/RequestQuestions.svelte";
   import CopyButton from "../components/CopyButton.svelte";
   import DevelopmentDelivery from "../components/DevelopmentDelivery.svelte";
@@ -201,6 +202,7 @@
   </section>
   {/if}
   <CodexSessionFacts facts={stop} />
+  <RefusedActions actions={stop.refusedActions} />
   <RequestQuestions {snapshot} disabled={busy} />
   {#if stop.limit && limit}
     <section class="card">

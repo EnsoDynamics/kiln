@@ -220,7 +220,8 @@ it("keeps Claude launch and resume account/plan/time after a later changed-accou
   expect(facts.accounts).toEqual([expect.objectContaining({ agent: "claude_code", agent_name: "Claude Code", identity: "next@example.invalid", plan: expect.any(String), read_at: expect.any(String), failed: null,
     limits: expect.arrayContaining([expect.objectContaining({ label: "5-hour", state: "read", percent: 5 }), expect.objectContaining({ label: "Weekly · Fable", state: "read", percent: 0 })]) }),
     // Codex and Cursor CLI aren't installed here (AC-ACCT-01).
-    expect.objectContaining({ agent: "codex", no_account: { reason: "not_installed", remedy: expect.stringContaining("codex login") } }), expect.objectContaining({ agent: "cursor", no_account: { reason: "not_installed", remedy: expect.stringContaining("Install the Cursor CLI") } })]);
+    expect.objectContaining({ agent: "codex", no_account: { reason: "not_installed", remedy: expect.stringContaining("codex login") } }), expect.objectContaining({ agent: "cursor", no_account: { reason: "not_installed", remedy: expect.stringContaining("Install the Cursor CLI") } }),
+    expect.objectContaining({ agent: "antigravity", no_account: { reason: "not_installed", remedy: expect.stringContaining("Install Antigravity CLI") } })]);
   const text = (await cli(["account", target()])).stdout;
   expect(text).toContain("resumed@example.invalid");
   expect(text).toMatch(/^Accounts\nClaude Code · \w[^\n]* · next@example\.invalid/m);

@@ -236,7 +236,7 @@ export async function runKilnCommand(args: string[], context: CommandContext): P
   }
   if ("problem" in resolution) return usageError(context, `kiln: ${resolution.problem}`);
   const { location } = resolution;
-  const tools = { git, gh: findExecutable("gh", context.env), claude: findExecutable("claude", context.env), codex: findExecutable("codex", context.env), cursor: findExecutable("agent", context.env) };
+  const tools = { git, gh: findExecutable("gh", context.env), claude: findExecutable("claude", context.env), codex: findExecutable("codex", context.env), cursor: findExecutable("agent", context.env), antigravity: findExecutable("agy", context.env) };
 
   // The first step after resolving the PRD: its instance lock, which settles its port (AC-MULTI-04).
   const root = stateRoot(context.env);
@@ -311,7 +311,7 @@ async function followWrittenPrd(location: PrdLocation, saved: PrdRecord, cwd: st
 interface KilnRun {
   resumeImmediately: boolean;
   location: PrdLocation;
-  tools: { git: string; gh: string | undefined; claude: string | undefined; codex: string | undefined; cursor: string | undefined };
+  tools: { git: string; gh: string | undefined; claude: string | undefined; codex: string | undefined; cursor: string | undefined; antigravity: string | undefined };
   context: CommandContext;
   stop: StopControl;
   stateDirectory: string;
@@ -399,7 +399,7 @@ function makeEngine(
       featureName: location.featureName,
     },
     // A missing gh or claude fails its call, and so the check or session that needed it, as git's errors do.
-    tools: { git: tools.git, gh: tools.gh ?? "gh", claude: tools.claude ?? "claude", ...(tools.codex ? { codex: tools.codex } : {}), cursor: tools.cursor ?? "agent" },
+    tools: { git: tools.git, gh: tools.gh ?? "gh", claude: tools.claude ?? "claude", ...(tools.codex ? { codex: tools.codex } : {}), cursor: tools.cursor ?? "agent", ...(tools.antigravity ? { antigravity: tools.antigravity } : {}) },
     env: context.env,
     stateDirectory: run.stateDirectory,
     record,

@@ -14,6 +14,8 @@ section to the new version.
 
 ### Highlights
 
+- Kiln can run a build on Antigravity CLI, Google's coding agent, beside Claude Code, Codex and
+  Cursor CLI, and on macOS you can message, pause and take over its sessions.
 - At the final review, choose when sending feedback whether Kiln shows the review again or starts
   the build once it is worked in, and change your mind while the feedback session runs.
 - On Home, type to search the whole list. The lines you changed
@@ -52,6 +54,28 @@ section to the new version.
 - `kiln status` with no PRD named lists every home screen you have running, with the runs a
   Ctrl+C there would interrupt, under `home_screens` in `--json`. It lists the facts older home
   screens can provide and reports unreadable replies alongside the other screens.
+- Antigravity CLI is a fourth agent. Pick one of its models, with an effort, for any kind of
+  work in Model defaults or for one activity, and Kiln runs that work on it unattended: the
+  requirements stages, the preflight, phases, both audits and their fixes, the pull request,
+  the merge and the plan's push. The Accounts card shows its account and its four usage
+  limits, named for their window and the models they cover. It needs Antigravity CLI 1.5.32 or
+  later, signed in; the README covers the setup.
+- Kiln never switches an Antigravity session to another model. If Antigravity refuses the
+  model or effort you picked, the work stops and says so, or moves to your next fallback.
+- When an Antigravity session uses up a limit, Kiln waits and resumes the same conversation,
+  naming the limit as the Accounts card does, such as Weekly · Gemini. A limit on the Claude
+  and GPT models never holds up work on a Gemini model, and the other way round.
+- Kiln asks before work that Antigravity would bill separately, through an API key or a Google
+  Cloud project, and never uses such an account as a fallback you haven't allowed.
+- Nobody is there to approve an action in an unattended session, so Kiln refuses a request for
+  approval and tells the agent to carry on with the rest. Needs you lists what was refused in
+  a stopped session.
+- On macOS you can message a running Antigravity session, pause it now, open the same
+  conversation in your own terminal and hand it back, as with Claude Code. A second message
+  waits in Kiln until Antigravity has received the first. Pause now lets the command the agent
+  is waiting on finish, stops one it left running in the background, and the paused page names
+  what it stopped. Kiln won't resume a conversation that is still open in a terminal: exit
+  Antigravity CLI, then press Resume.
 
 ### Changed
 
@@ -76,6 +100,8 @@ section to the new version.
 
 ### Fixed
 
+- `kiln model-defaults` on a computer where Kiln had saved nothing yet lists Claude Code's models
+  again, instead of saying it couldn't read the Claude Code account.
 - In a folder whose repositories hold well over a thousand branches, Finished lines no longer stay
   on "Checking where it reached…" while Home rereads the repositories without end.
 - A Finished line keeps the date and link of the merge that delivered or cancelled the work when its

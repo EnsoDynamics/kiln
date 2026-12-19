@@ -1,7 +1,8 @@
 import { createHmac, randomBytes } from "node:crypto";
-import type { AgentId } from "../state/records.js";
+import { AGENT_IDS, type AgentId } from "../state/agent-ids.js";
 import { emptySpending, grantSpending, reviewSpending, type SpendingDecision, type SpendingLedger } from "./spending.js";
 import { providerTerms } from "./provider-terms.js";
+import { ANTIGRAVITY_PLAN_ROUTE } from "./antigravity.js";
 import type { BillingSummary, Inspection } from "./inspection.js";
 import type { ReasonAbout } from "./cards.js";
 export interface BillingHold { phaseKey: string; action: "launch" | "resume"; sessionId?: string; reason: string; observed: BillingSummary; at: string;
@@ -42,16 +43,16 @@ export function newBillingState(executionId: string): BillingState { return { ve
 export function assertBillingState(value: BillingState | undefined, executionId: string | undefined): void {
   if (!value) return;
   if (value.version !== 1 || !executionId || value.executionId !== executionId || !/^[0-9a-f]{64}$/.test(value.key) || !Number.isSafeInteger(value.revision) || value.revision < 0) throw new Error("Invalid billing authorization state.");
-  const summary = (s: BillingSummary) => s && ["subscription", "metered", "settings"].includes(s.route) && ["claude_code", "codex", "cursor"].includes(s.agentId) && Array.isArray(s.sources) && s.sources.every(one => typeof one === "string") && typeof s.observedAt === "string" && typeof s.approved === "boolean" && Array.isArray(s.diagnostics);
+  const summary = (s: BillingSummary) => s && ["subscription", "metered", "settings"].includes(s.route) && (AGENT_IDS as readonly string[]).includes(s.agentId) && Array.isArray(s.sources) && s.sources.every(one => typeof one === "string") && typeof s.observedAt === "string" && typeof s.approved === "boolean" && Array.isArray(s.diagnostics);
   if (value.spending) {
     const { decisions, paidRoutes } = value.spending;
     const digest = (s: unknown) => typeof s === "string" && /^[0-9a-f]{64}$/.test(s);
-    if (!Array.isArray(paidRoutes) || !paidRoutes.every(digest) || !Array.isArray(decisions) || !decisions.every(d => d && typeof d.id === "string" && digest(d.termsId) && ["warning", "paid"].includes(d.kind) && ["claude_code", "codex", "cursor"].includes(d.agentId) && typeof d.acceptedAt === "string" && (d.withdrawnAt === undefined || typeof d.withdrawnAt === "string") && d.terms && ["payer", "plan", "route", "trigger", "exposure", "instructions", "settingsUrl"].every(k => typeof d.terms[k as keyof typeof d.terms] === "string")) || new Set(decisions.map(d => d.id)).size !== decisions.length) throw new Error("Invalid execution spending decisions.");
+    if (!Array.isArray(paidRoutes) || !paidRoutes.every(digest) || !Array.isArray(decisions) || !decisions.every(d => d && typeof d.id === "string" && digest(d.termsId) && ["warning", "paid"].includes(d.kind) && (AGENT_IDS as readonly string[]).includes(d.agentId) && typeof d.acceptedAt === "string" && (d.withdrawnAt === undefined || typeof d.withdrawnAt === "string") && d.terms && ["payer", "plan", "route", "trigger", "exposure", "instructions", "settingsUrl"].every(k => typeof d.terms[k as keyof typeof d.terms] === "string")) || new Set(decisions.map(d => d.id)).size !== decisions.length) throw new Error("Invalid execution spending decisions.");
   }
   if (value.current && (!/^[0-9a-f]{64}$/.test(value.current.fingerprint) || !summary(value.current.summary))) throw new Error("Invalid current billing context.");
   if (value.approval && (value.approval.executionId !== executionId || !/^[0-9a-f]{64}$/.test(value.approval.contextFingerprint) || typeof value.approval.approvedAt !== "string" || typeof value.approval.contractVersion !== "string")) throw new Error("Invalid billing approval.");
   if (value.hold && (!value.hold.phaseKey || !["launch", "resume"].includes(value.hold.action) || !summary(value.hold.observed))) throw new Error("Invalid billing hold.");
-  if (value.lastLaunch && (typeof value.lastLaunch !== "object" || !Object.entries(value.lastLaunch).every(([agent, one]) => ["claude_code", "codex", "cursor"].includes(agent) && summary(one!) && one!.agentId === agent))) throw new Error("Invalid launch billing snapshot.");
+  if (value.lastLaunch && (typeof value.lastLaunch !== "object" || !Object.entries(value.lastLaunch).every(([agent, one]) => (AGENT_IDS as readonly string[]).includes(agent) && summary(one!) && one!.agentId === agent))) throw new Error("Invalid launch billing snapshot.");
 }
 type Target = { agentId: AgentId; model: string; subscriptionContinuation?: boolean };
 interface Reading { cwd: string; generation: number; executionId: string; args: string[]; target: Target; inspection: Inspection }
@@ -111,7 +112,7 @@ export class BillingAuthority {
     const scoped = inspection && this.forDispatch(inspection, target);
     const summary = scoped?.summary;
     const review = summary?.spending;
-    const active = state.spending?.decisions.filter(d => d.agentId === target.agentId && d.kind === "paid" && !d.withdrawnAt && !["Claude subscription", "Claude model usage credits", "ChatGPT personal credits", "Cursor personal included pools"].includes(d.terms.route)) ?? [];
+    const active = state.spending?.decisions.filter(d => d.agentId === target.agentId && d.kind === "paid" && !d.withdrawnAt && !["Claude subscription", "Claude model usage credits", "ChatGPT personal credits", "Cursor personal included pools", ANTIGRAVITY_PLAN_ROUTE].includes(d.terms.route)) ?? [];
     const charge = review?.charges[0];
     const reason = scoped?.readinessError ?? review?.unavailable;
     const next = summary && { ...summary, readingId: charge?.readingId ?? "", canClear: false, ...(reason ? { readinessError: reason } : {}) };

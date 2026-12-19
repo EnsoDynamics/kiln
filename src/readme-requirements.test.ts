@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { displayMinimum, TOOLING_MINIMUMS, toolName, type Tool } from "./agents/tooling-minimums.js";
 import { GROUPS } from "./home/place.js";
+import { ANTIGRAVITY_LIMITS, ANTIGRAVITY_MINIMUM } from "./agents/antigravity-models.js";
 import { GROUP_HEADINGS } from "../view/src/lib/home.js";
 
 const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
@@ -186,7 +187,7 @@ describe("the guide to model tiers, Model defaults and the usage fallback", () =
   it("describe the Accounts card, each agent's threshold and where settings are changed, under the name Model for each kind of work", () => {
     const accounts = subsection("The Accounts card");
     // The card, and what an account the run doesn't use shows.
-    expect(accounts).toContain("Every page of a run has one **Accounts** card, which lists each signed-in agent account, Cursor CLI's included with its two usage pools.");
+    expect(accounts).toContain("Every page of a run has one **Accounts** card, which lists each signed-in agent account, Cursor CLI's included with its two usage pools and Antigravity CLI's with its four limits.");
     for (const tag of ["**In use now**", "**First choice**", "**Fallback 1** or **Fallback 2**", "**Used later**", "**Not used by this run**"]) expect(accounts, tag).toContain(tag);
     expect(accounts).toContain("An account the run doesn't use is one line: its highest reading and when that limit resets, that its usage is unknown, or that it is charged separately from a subscription. **Show usage** opens it in full.");
     expect(accounts).toContain("A limit Kiln couldn't read says **Unknown**, never 0%.");
@@ -198,7 +199,16 @@ describe("the guide to model tiers, Model defaults and the usage fallback", () =
     expect(fallback).toContain("The option lists one field for each installed agent, beside what its account reads now; a percentage is saved when you leave its field or press Enter.");
     expect(fallback).toContain("measures each choice against its own agent's threshold");
     expect(guideModels).toContain("kiln model-defaults fallback --threshold 80 --agent cursor");
-    expect(guideModels).toContain("`--threshold <1..100>` sets every agent's, and with `--agent <claude_code|codex|cursor>` only that agent's");
+    expect(guideModels).toContain("`--threshold <1..100>` sets every agent's, and with `--agent <claude_code|codex|cursor|antigravity>` only that agent's");
+    // The command line guide says what Antigravity CLI needs, where it reads skills from and when Google charges outside the plan (Kiln Antigravity CLI AC-GUIDE-01).
+    expect(guideModels).toContain(`Antigravity CLI needs \`agy\` ${ANTIGRAVITY_MINIMUM} or later on the PATH, signed in with \`agy login\``);
+    expect(guideModels).toContain("It reads the method's skills from `.agents/skills` in the repository, `~/.agents/skills` and `~/.gemini/config/skills`");
+    expect(guideModels).toContain("A Gemini API key or a Google Cloud project is billed by Google for every request");
+    expect(guideModels).toContain("A personal Google account, free or on a Google AI plan, runs within the plan's limits and isn't charged outside the plan; with AI credits on");
+    // The validation page says what was seen and what was simulated (Kiln Antigravity CLI AC-PROOF-03).
+    const validation = readFileSync(new URL("../docs/release/kiln-antigravity-macos-validation.md", import.meta.url), "utf8");
+    expect(validation).toContain("- **Pause after the activity, taking effect.** **Not observed live**");
+    expect(validation).toMatch(/\| Google Cloud project \| \*\*Simulated\*\*.*The plan read on a Cloud sign-in is simulated and was never observed live \(ACCT-001\)/);
     // How models are picked is changed on Model defaults, whose switch chooses the settings, and a change is saved as it is made.
     expect(choosing).toContain("The switch at the top, **Show and save settings for**, chooses between **Every PRD on this computer** and **This PRD only**");
     expect(choosing).toContain("Each change is saved as you make it, to the settings in view, and the panel says where it was saved.");
@@ -360,6 +370,52 @@ describe("the guides to Why is this here? (Kiln Home Why Is This Here AC-GUIDE-0
       expect(text, name).toMatch(/the documents, the git history and every branch/);
       expect(text, name).toMatch(/where the work really stands/);
       expect(text, name).toMatch(/changing nothing until you agree/);
+    }
+  });
+});
+
+describe("the guides to Antigravity CLI (Kiln Antigravity CLI AC-GUIDE-01)", () => {
+  const guide = readFileSync(new URL("../docs/kiln-command-line-and-bot-control.md", import.meta.url), "utf8");
+  const FOLDERS = "`.agents/skills` in the repository, `~/.agents/skills` and `~/.gemini/config/skills`";
+
+  it("say in the README which version it needs, how to sign in and which folders it reads skills from", () => {
+    const requirements = section("Requirements");
+    expect(requirements).toContain(`Antigravity CLI ${ANTIGRAVITY_MINIMUM} or later, signed in (\`agy login\`)`);
+    expect(readme).toContain(`Antigravity CLI reads skills from ${FOLDERS}.`);
+    expect(readme).toContain("Kiln checks Antigravity's own `/skills` list before Start");
+    expect(readme).toContain("| Claude, Codex, Cursor or Antigravity sign-in fails | `claude auth login`, `codex login`, `agent login` or `agy login`, then press Refresh in the Accounts card |");
+  });
+
+  it("say in both guides which controls it supports", () => {
+    expect(readme).toContain("**Message Antigravity** with Antigravity CLI");
+    expect(readme).toContain("Antigravity takes one at a time, holding the next until the one before reads Received.");
+    expect(readme).toContain("On Antigravity CLI, a command the agent left running in the background is stopped at the release, and the paused page names it. You can cancel before release. Once paused, press **Resume** or open the same conversation in your terminal.");
+    expect(guide).toContain("For a running Claude Code, Cursor CLI or Antigravity CLI phase or audit, `kiln message <PRD-path>` sends exact text");
+    expect(guide).toContain("Its paused page gives two lines, `cd <worktree>` and `agy --conversation <id> --model <model with effort>`");
+    expect(guide).toContain("Kiln won't resume the conversation while it sees it open in a terminal");
+  });
+
+  it("say in both guides how its two pairs of limits work", () => {
+    const [gemini5h, geminiWeekly, other5h, otherWeekly] = ANTIGRAVITY_LIMITS.map(limit => limit.label);
+    expect(readme).toContain(`Antigravity CLI has two pairs of limits. Its Gemini models share **${gemini5h}** and **${geminiWeekly}**; its Claude and GPT models share **${other5h}** and **${otherWeekly}**.`);
+    expect(readme).toContain("Using up one pair leaves the other untouched, and only the pair of the model an activity runs on decides whether it starts on its fallback or waits");
+    expect(guide).toContain(`Antigravity CLI's four are named for their window and the models they cover: \`${gemini5h}\`, \`${geminiWeekly}\`, \`${other5h}\` and \`${otherWeekly}\`, and only the pair of the chosen model counts`);
+    expect(guide).toContain("with `group` naming the pair of limits it draws on (`gemini`, or `claude_gpt` for Claude and GPT models)");
+  });
+
+  it("say in the README when Google charges outside the plan", () => {
+    expect(readme).toContain("A personal Google account, free or on a Google AI plan, is used without asking: its limits come with the plan.");
+    expect(readme).toContain("With AI credits on, which is your own setting in Antigravity, a session that uses up a limit goes on spending the plan's prepaid credits");
+    expect(readme).toContain("A Gemini API key or a Google Cloud project has no plan behind it, and Google bills every request. Kiln shows the warning and asks");
+  });
+
+  it("name Antigravity CLI in every list of the agents Kiln supports, in both guides", () => {
+    // A sentence or table row that names Claude Code beside Cursor, or the agent IDs, is a list of Kiln's agents.
+    for (const [name, text] of [["README", readme], ["command line guide", guide]] as const) {
+      const sentences = text.split(/(?<=[.!?])\s+(?=[A-Z`*(|])|\n/);
+      const lists = sentences.filter(one => /Claude Code/.test(one) && /Cursor/.test(one) || /claude_code\|codex\|cursor/.test(one));
+      expect(lists.length, name).toBeGreaterThan(1);
+      for (const one of lists) expect(one, `${name}: ${one.slice(0, 120)}`).toMatch(/Antigravity|antigravity/);
     }
   });
 });

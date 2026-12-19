@@ -217,3 +217,9 @@ describe("pending counts only the agents the run needs", () => {
     expect(h.fresh).toEqual([false, true]);
   });
 });
+
+it("reads back a state holding Antigravity CLI's account (Kiln Antigravity CLI AC-BILL-03)", () => {
+  const summary = { agentId: "antigravity" as const, route: "subscription" as const, plan: "Google AI Ultra", email: "sam@example.test", sources: [], observedAt: at, diagnostics: [], approved: false };
+  const state = { ...newBillingState("execution-one"), current: { fingerprint: "a".repeat(64), summary }, lastLaunch: { antigravity: summary } };
+  expect(() => assertBillingState(state, "execution-one")).not.toThrow();
+});

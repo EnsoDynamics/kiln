@@ -73,6 +73,12 @@ describe("Model defaults", () => {
     expect(!read.ok && read.reason).toContain("same agent");
   });
 
+  it("refuses a row whose first choice and fallback are both on Antigravity CLI (Kiln Antigravity CLI AC-CHOOSE-01)", () => {
+    write({ schemaVersion: 6, rows: { standard: { first: { agentId: "antigravity", family: "gemini-neon", effort: "high" }, fallbacks: [{ agentId: "antigravity", family: "claude-opus", effort: "high" }] } } });
+    const read = readModelDefaults(path);
+    expect(!read.ok && read.reason).toContain("same agent");
+  });
+
   it("reads named skill choices by family or exact model and refuses malformed entries", () => {
     const skills = { refine: { agentId: "claude_code", family: "opus", effort: "high" }, draft: { agentId: "codex", model: "specialized-model" } };
     write({ schemaVersion: 2, skills });
@@ -82,7 +88,7 @@ describe("Model defaults", () => {
   });
 
   it("says a file a newer Kiln wrote needs a newer Kiln, and can't be restored over", () => {
-    write({ schemaVersion: 6, rows: {} });
+    write({ schemaVersion: 7, rows: {} });
     expect(readModelDefaults(path)).toEqual({ ok: false, reason: `Model defaults at ${path} was written by a newer Kiln; update Kiln.`, path, canRestore: false });
   });
 
@@ -173,7 +179,7 @@ describe("a threshold for each agent (Kiln Accounts and Usage AC-THRESH-01, AC-T
 
   it("are looked up in one place, only while the threshold setting is in force", () => {
     const held = { use: "threshold" as const, useSet: true, thresholds: { cursor: 80 } };
-    expect(thresholdsInForce({ mode: "recommended", fallback: held })).toEqual({ claude_code: 95, codex: 95, cursor: 80 });
+    expect(thresholdsInForce({ mode: "recommended", fallback: held })).toEqual({ claude_code: 95, codex: 95, cursor: 80, antigravity: 95 });
     expect(thresholdsInForce({ mode: "one_model", fallback: held })).toBeUndefined();
     for (const use of ["never", "everything"] as const) expect(thresholdsInForce({ mode: "recommended", fallback: { ...held, use } }), use).toBeUndefined();
   });
@@ -257,7 +263,7 @@ describe("the settings in force (Kiln Model Modes, \"Settings in Force\")", () =
     expect(inForce.source).toBe("prd");
     expect(inForce.read).toMatchObject({ ok: false, path: file, reason: expect.stringContaining(file) });
     expect(!inForce.read.ok && inForce.read.reason).toContain("This PRD's own settings");
-    own({ schemaVersion: 6 });
+    own({ schemaVersion: 7 });
     expect(settingsInForce(paths()).read).toMatchObject({ ok: false, canRestore: false, reason: expect.stringContaining("newer Kiln") });
   });
 
@@ -273,5 +279,28 @@ describe("the settings in force (Kiln Model Modes, \"Settings in Force\")", () =
     expect(both).not.toBe(defaultsOnly);
     unlinkSync(file);
     expect(settingsRevision(paths())).toBe(defaultsOnly);
+  });
+});
+
+describe("Antigravity CLI after an upgrade (Kiln Antigravity CLI AC-CHOOSE-07, AC-LIMIT-03)", () => {
+  it("adds it to no shipped choice and sets no threshold of its own from an older file's one threshold", () => {
+    const shipped = shippedDefaults();
+    expect(JSON.stringify([shipped.oneModel, shipped.rows, shipped.skills, SHIPPED_DEFAULTS])).not.toContain("antigravity");
+    write({ schemaVersion: 4, fallback: { use: "threshold", threshold: 80 } });
+    const read = readModelDefaults(path);
+    expect(read.ok && read.defaults.fallback.thresholds).toEqual({ claude_code: 80, codex: 80, cursor: 80 });
+    expect(read.ok && agentThreshold(read.defaults.fallback, "antigravity")).toBe(95);
+    expect(read.ok && thresholdsInForce(read.defaults)).toEqual({ claude_code: 80, codex: 80, cursor: 80, antigravity: 95 });
+  });
+
+  it("reads its threshold and choices from a schema 6 file, and refuses them in an older one", () => {
+    const choice = { agentId: "antigravity", family: "gemini-neon", effort: "high" };
+    write({ schemaVersion: 6, rows: { standard: { first: choice } }, fallback: { use: "threshold", thresholds: { antigravity: 70 } } });
+    const read = readModelDefaults(path);
+    expect(read.ok && [read.defaults.rows.standard.first, read.defaults.fallback.thresholds]).toEqual([choice, { antigravity: 70 }]);
+    write({ schemaVersion: 5, fallback: { use: "threshold", thresholds: { antigravity: 70 } } });
+    expect(readModelDefaults(path)).toMatchObject({ ok: false });
+    write({ schemaVersion: 6, rows: { standard: { first: { ...choice, family: "gemini-pro-orchestrator" } } } });
+    expect(readModelDefaults(path)).toMatchObject({ ok: false });
   });
 });

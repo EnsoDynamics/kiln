@@ -5,7 +5,10 @@ import { describe, expect, it } from "vitest";
 import type { ModelEntry } from "../account/model-list.js";
 import { codexModels } from "../agents/codex-metadata.js";
 import { shippedDefaults, type ModelDefaults } from "./model-defaults.js";
-import { configuredFallbacks, defaultsRowFor, familyName, fallbackFor, newestOfFamily, resolveFamily, resolveModel, resolveNotStarted } from "./resolver.js";
+import { configuredFallbacks, cursorOnlyInstallation, defaultsRowFor, familyName, fallbackFor, newestOfFamily, resolveFamily, resolveModel, resolveNotStarted, startChoice, type ModelList } from "./resolver.js";
+import { ANTIGRAVITY_NOT_SIGNED_IN, antigravityModels, parseModelList } from "../agents/antigravity-models.js";
+import { DEFAULTS_ROWS, modelModeOf, oneModelOf, onThisComputer, fallbackInForce, thresholdsInForce } from "./model-defaults.js";
+import type { AgentId } from "../state/records.js";
 
 const claude = (value: string, resolved: string, displayName: string, levels = ["low", "medium", "high", "xhigh", "max"], autoMode = true): ModelEntry => ({ value, resolvedModel: resolved, displayName, description: "", supportsEffort: levels.length > 0, supportedEffortLevels: levels, supportsAutoMode: autoMode });
 const CLAUDE = [claude("opus", "claude-opus-5-5", "Opus 5.5"), claude("fable", "claude-fable-5-2", "Fable 5.2"), claude("sonnet", "claude-sonnet-5-5", "Sonnet 5.5"), claude("haiku", "claude-haiku-5-5", "Haiku 5.5", [])];
@@ -222,5 +225,82 @@ describe("an inherited Claude Code choice with Claude Code absent, under ordered
     const choice = resolveNotStarted({ defaults: settings("everything"), row: "standard", claudeCodeInstalled: false, lists });
     expect(choice).toMatchObject({ agentId: "cursor", slot: 1, everything: { first: { agentId: "claude_code" } } });
     expect(choice.claudeCodeMissing).toBeUndefined();
+  });
+});
+
+describe("a computer with neither Claude Code nor Codex (Kiln Antigravity CLI AC-CHOOSE-06)", () => {
+  const ANTIGRAVITY = antigravityModels(parseModelList("gemini-4-hydrogen-high\tGemini 4 Hydrogen (High)\ngemini-4-neon-low\tGemini 4 Neon (Low)\ngemini-4-neon-high\tGemini 4 Neon (High)\nclaude-opus-5-5-high\tClaude Opus 5.5 (High)\n"), undefined);
+  const missing = { installed: false } as const;
+  type Lists = Partial<Record<AgentId, ModelList>>;
+  const onlyAntigravity: Lists = { claude_code: missing, codex: missing, cursor: missing, antigravity: { installed: true, models: ANTIGRAVITY } };
+  const withCursor: Lists = { ...onlyAntigravity, cursor: { installed: true, models: [] } };
+  const onlyCursor: Lists = { claude_code: missing, codex: missing, cursor: { installed: true, models: [] }, antigravity: missing };
+  const neon = { agentId: "antigravity", family: "gemini-neon", effort: "high" } as const;
+  const resolve = (defaults: ModelDefaults, on: Lists, row: (typeof DEFAULTS_ROWS)[number] = "demanding") => resolveNotStarted({ defaults, row, claudeCodeInstalled: false, lists: on });
+  const saved = (change: (settings: ModelDefaults) => void) => { const settings = shippedDefaults(); change(settings); return settings; };
+
+  it("starts on One model for everything with Antigravity CLI's start choice while no model choice is saved, with Cursor CLI installed or not", () => {
+    for (const on of [onlyAntigravity, withCursor]) {
+      expect(startChoice(on)).toEqual(neon);
+      expect(cursorOnlyInstallation(on)).toBe(false);
+      expect(modelModeOf(shippedDefaults(), startChoice(on))).toBe("one_model");
+      expect(oneModelOf(shippedDefaults(), false, startChoice(on))).toEqual(neon);
+      // Every row runs on it, and one model has no fallback.
+      for (const row of DEFAULTS_ROWS) {
+        const choice = resolve(shippedDefaults(), on, row);
+        expect(choice).toEqual({ agentId: "antigravity", model: "gemini-neon", modelName: "Gemini 4 Neon", effort: "high", from: "one_model" });
+        expect(configuredFallbacks({ defaults: shippedDefaults(), row, lists: on }, choice)).toEqual([]);
+      }
+    }
+  });
+
+  it("keeps the computer on Antigravity CLI when only a threshold or the fallback setting is saved, neither being in force under one model", () => {
+    const thresholdOnly = saved(settings => { settings.fallback.thresholds = { antigravity: 80 }; });
+    const everything = saved(settings => { settings.fallback = { use: "everything", useSet: true, thresholds: {} }; });
+    const atThreshold = saved(settings => { settings.fallback = { use: "threshold", useSet: true, thresholds: { claude_code: 90 } }; });
+    for (const settings of [thresholdOnly, everything, atThreshold]) {
+      expect(modelModeOf(settings, startChoice(onlyAntigravity))).toBe("one_model");
+      expect(resolve(settings, onlyAntigravity)).toMatchObject({ agentId: "antigravity", model: "gemini-neon", effort: "high", from: "one_model" });
+      const inForce = onThisComputer({ source: "defaults", path: "", read: { ok: true, defaults: settings } }, startChoice(onlyAntigravity));
+      expect(inForce.read).toMatchObject({ ok: true, defaults: { mode: "one_model", modeSet: false } });
+      if (inForce.read.ok) { expect(fallbackInForce(inForce.read.defaults)).toBe("never"); expect(thresholdsInForce(inForce.read.defaults)).toBeUndefined(); }
+    }
+    // The start for a computer with only Cursor CLI keeps its own rule: a saved threshold or fallback setting ends it.
+    expect(modelModeOf(thresholdOnly, startChoice(onlyCursor))).toBe("recommended");
+    expect(modelModeOf(everything, startChoice(onlyCursor))).toBe("recommended");
+  });
+
+  it("gives way to a saved model choice: a mode, a one model, or a first choice or fallback in any row", () => {
+    const start = startChoice(onlyAntigravity);
+    const modeSaved = saved(settings => { settings.modeSet = true; });
+    expect(modelModeOf(modeSaved, start)).toBe("recommended");
+    expect(resolve(modeSaved, onlyAntigravity)).toMatchObject({ from: "model_defaults", row: "demanding" });
+    const oneSaved = saved(settings => { settings.mode = "one_model"; settings.modeSet = true; settings.oneModel = { agentId: "antigravity", family: "claude-opus", effort: "high" }; });
+    expect(resolve(oneSaved, onlyAntigravity)).toMatchObject({ agentId: "antigravity", model: "claude-opus", modelName: "Claude Opus 5.5", from: "one_model" });
+    // A one model saved while the mode stayed Model for each kind of work is a saved choice too.
+    expect(modelModeOf(saved(settings => { settings.oneModel = neon; }), start)).toBe("recommended");
+    expect(modelModeOf(saved(settings => { settings.rows.audits.firstSet = true; }), start)).toBe("recommended");
+    expect(modelModeOf(saved(settings => { settings.rows.mechanical.fallbackSet = true; }), start)).toBe("recommended");
+    // A saved One model for everything with no one model still starts on Antigravity's.
+    expect(resolve(saved(settings => { settings.mode = "one_model"; settings.modeSet = true; }), onlyAntigravity)).toMatchObject({ agentId: "antigravity", model: "gemini-neon", from: "one_model" });
+  });
+
+  it("applies nowhere Claude Code or Codex is installed, and leaves a computer with only Cursor CLI on its empty picker", () => {
+    expect(startChoice({ ...onlyAntigravity, claude_code: { installed: true, models: CLAUDE } })).toBeUndefined();
+    expect(startChoice({ ...onlyAntigravity, codex: { installed: true, models: CODEX } })).toBeUndefined();
+    expect(resolveNotStarted({ defaults: shippedDefaults(), row: "demanding", claudeCodeInstalled: true, lists: { ...lists, antigravity: { installed: true, models: ANTIGRAVITY } } })).toMatchObject({ agentId: "claude_code", model: "fable", from: "model_defaults" });
+    expect(resolveNotStarted({ defaults: shippedDefaults(), row: "demanding", claudeCodeInstalled: false, lists: { codex: { models: CODEX }, antigravity: { installed: true, models: ANTIGRAVITY } } })).toMatchObject({ agentId: "codex", claudeCodeMissing: true });
+    expect(startChoice(onlyCursor)).toEqual({ agentId: "cursor", model: "", parameters: {} });
+    expect(cursorOnlyInstallation(onlyCursor)).toBe(true);
+    expect(resolve(shippedDefaults(), onlyCursor)).toMatchObject({ agentId: "cursor", from: "one_model", problem: "Choose a named Cursor model to finish setup." });
+    expect(startChoice({ claude_code: missing, codex: missing, cursor: missing, antigravity: missing })).toBeUndefined();
+  });
+
+  it("shows the choice without a model while the account can't list models, with the failed check's instruction as its problem", () => {
+    const signedOut: Lists = { ...onlyAntigravity, antigravity: { installed: true, error: ANTIGRAVITY_NOT_SIGNED_IN } };
+    expect(startChoice(signedOut)).toEqual({ agentId: "antigravity", family: "" });
+    expect(resolve(shippedDefaults(), signedOut)).toEqual({ agentId: "antigravity", modelName: "", from: "one_model", problem: ANTIGRAVITY_NOT_SIGNED_IN });
+    expect(resolve(shippedDefaults(), { ...onlyAntigravity, antigravity: { installed: true, pending: true } })).toMatchObject({ agentId: "antigravity", problem: "Reading Antigravity CLI models…" });
+    expect(resolve(shippedDefaults(), { ...onlyAntigravity, antigravity: { installed: true, models: [] } })).toMatchObject({ agentId: "antigravity", problem: "Antigravity CLI lists no models on this account. Press Refresh in the Accounts card." });
   });
 });

@@ -57,6 +57,8 @@ Add action-specific journal effects: `message: not_sent | submitted | received |
 
 ## Message Delivery and Attempt Settlement
 
+Superseded in part by: `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-technical-design.md`, §Live Controls, "Send a message" and "Pause now" (Antigravity's receipts and checkpoint, and a release that stops the attempt's processes still running instead of waiting for them).
+
 ### Literal input and admission
 
 Superseded in part by: `docs/changes/kiln-public-release-readiness/kiln-public-release-readiness-technical-design.md`, §Design Decisions, Live control eligibility (live input is offered on every Claude Code at or above the minimum on macOS, not only on an explicitly validated profile).
@@ -98,6 +100,8 @@ Show each exact uncertain message, its receipt, output link and observation time
 `I reviewed this message in the conversation` records a human acknowledgement for that receipt, not a provider confirmation. It never resends, changes `Delivery uncertain` into `Received`, clears the execution hold, or starts work. All uncertain receipts for this target must be acknowledged before direct reply/resume/verify/advance; a later uncertain receipt requires its own acknowledgement. Explicit successful hand-back clears the resolution hold as well as the takeover hold, if present. A failed check or failed launch leaves both holds. A missing transcript retains copyable messages and existing fresh-session guidance, without promising same-conversation recovery.
 
 ## Safe Checkpoint and Release
+
+Superseded in part by: `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-technical-design.md`, §Live Controls, "Send a message" and "Pause now" (Antigravity's receipts and checkpoint, and a release that stops the attempt's processes still running instead of waiting for them).
 
 Superseded in part by: `docs/changes/kiln-pause-now/kiln-pause-now-technical-design.md`, §The Stop and Cancel (a pending takeover hold can be withdrawn before its stop).
 
@@ -142,6 +146,8 @@ A restart loads the holds before completion, delivery reconciliation that could 
 Replaces in part: [Kiln v1 design](../../prds/kiln-v1/technical-design.md), §Sessions, §Output and progress, §Stopping a session: Ctrl+C, a closed terminal and signals, and §Interruptions, sleep and resume (live-controlled attempt input settlement and deliberate safe takeover/restart only). Ordinary application shutdown policy is not changed into a promise of safe takeover.
 
 ## Terminal Ownership and Hand-back
+
+Superseded in part by: `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-technical-design.md`, §Live Controls, "Take over and hand back" (how Kiln sees an Antigravity conversation open in a terminal).
 
 Superseded in part by: `docs/changes/kiln-completion-waivers/kiln-completion-waivers-technical-design.md`, §Display Contract (the hand-back pair becomes Have Kiln resume and Check again).
 

@@ -101,6 +101,10 @@ describe("the pause panel offers Now and After (AC-PAUSE-01)", () => {
     const submitting = running(idle(snapshot => { snapshot.liveControl!.messages = [{ delivery: "submitting" } as NonNullable<NonNullable<Snapshot["liveControl"]>["messages"]>[number]]; }));
     expect(button(submitting, "Pause now")).toMatch(/disabled/);
     expect(text(submitting)).toContain("Wait for this message submission’s outcome before pausing.");
+    // A message waiting in Kiln behind an earlier one isn't being written: Pause now stays open (Kiln Antigravity CLI AC-CTRL-02).
+    const waiting = running(idle(snapshot => { snapshot.liveControl!.messages = [{ delivery: "submitting", waiting: true } as NonNullable<NonNullable<Snapshot["liveControl"]>["messages"]>[number]]; }));
+    expect(button(waiting, "Pause now")).not.toMatch(/disabled/);
+    expect(text(waiting)).not.toContain("Wait for this message submission’s outcome before pausing.");
   });
 });
 
@@ -308,6 +312,20 @@ describe("the paused page (AC-PAUSE-05, AC-PAUSE-06)", () => {
     expect(other).toMatch(/<p class="warning[^"]*" role="status">Kiln couldn't read the session's state\.<\/p>/);
     expect(text(other)).toContain("Paused in phase 2b");
     expect(text(other)).toContain("Resume phase 2b");
+  });
+
+  it("names what an Antigravity pause stopped and says how to hand its terminal back (Kiln Antigravity CLI AC-CTRL-01, AC-CTRL-03)", () => {
+    const stopped = { agent: "Antigravity" as const, lastCommand: undefined, stoppedCommands: [{ tool: "Bash", input: "npm run dev" }] };
+    const words = text(held(pausedHoldSnapshot(stopped)));
+    order(words,
+      "Kiln stopped before Antigravity's next command. It also stopped npm run dev, which was running in the background. Nothing is running. Last thing Antigravity said: “Running the refund tests",
+      "Or take it over yourself",
+      "When you’re done: Exit Antigravity CLI, then press Resume. If you finished phase 2b there, Kiln sees that and offers to move on instead.",
+      "Changed the plan? Ask Antigravity to record those decisions in the requirements before you exit.");
+    expect(words).not.toMatch(/exit Claude|Exit Cursor/);
+    const inUse = held(pausedHoldSnapshot({ ...stopped, obstacle: { code: "terminal_in_use", reason: "Exit Antigravity CLI, then press Resume." } }));
+    order(text(inUse), "Or take it over yourself", "Antigravity CLI is open on this conversation.", "When you’re done: Exit Antigravity CLI, then press Resume.");
+    expect(inUse).not.toMatch(/class="warning[^"]*"[^>]*>Exit Antigravity CLI/);
   });
 
   it("shows Resume's refusal beside the button and keeps an unsent note", () => {

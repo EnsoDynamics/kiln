@@ -19,15 +19,20 @@ const byAdmission = (a: [string, Operation], b: [string, Operation]) => Date.par
 
 /** Top-level operations unsettled and not backgrounded, oldest first. An Agent or Task stands for its subagent's work. */
 export function runningOperations(gate: GateState): OperationLabel[] {
-  return Object.entries(gate.operations).filter(([, o]) => topLevel(o) && !o.settled && !o.backgrounded).sort(byAdmission).map(([, o]) => labelOf(o));
+  return Object.entries(gate.operations).filter(([, o]) => topLevel(o) && !o.settled && !o.backgrounded && !o.unwaited).sort(byAdmission).map(([, o]) => labelOf(o));
 }
 
 /** The newest-admitted top-level operation in the hold's in-flight list, leaving out any since backgrounded. */
 export function lastCommandOf(gate: GateState): OperationLabel | undefined {
   const inFlight = gate.held?.inFlight ?? [];
-  const candidates = inFlight.map(id => [id, gate.operations[id]] as [string, Operation | undefined]).filter((entry): entry is [string, Operation] => !!entry[1] && topLevel(entry[1]) && !entry[1].backgrounded).sort(byAdmission);
+  const candidates = inFlight.map(id => [id, gate.operations[id]] as [string, Operation | undefined]).filter((entry): entry is [string, Operation] => !!entry[1] && topLevel(entry[1]) && !entry[1].backgrounded && !entry[1].unwaited && !entry[1].cut).sort(byAdmission);
   const last = candidates.at(-1);
   return last ? labelOf(last[1]) : undefined;
+}
+
+/** The commands an Antigravity pause stopped, oldest first (Kiln Antigravity CLI, "What cancelling interrupts"). */
+export function stoppedCommandsOf(gate: GateState): OperationLabel[] {
+  return Object.entries(gate.operations).filter(([, o]) => o.stopped).sort(byAdmission).map(([, o]) => labelOf(o));
 }
 
 /**
@@ -73,7 +78,8 @@ function refusedByHook(event: StreamEvent): boolean {
  * The newest top-level Claude output line before the stop: at or before `stop.at` for a deny or
  * yield; for a seal (which can come mid-turn), before the first tool call the hook refused after
  * it, or the newest in the run when there is none; the newest in the run when the attempt ended
- * without a gate stop. Never the run's result text; shortened by the view.
+ * without a gate stop, or by a cancelled Antigravity turn, whose unfinished text is saved as the
+ * turn ends. Never the run's result text; shortened by the view.
  */
 export function lastSaidOf(events: SavedEvent[], stop: GateState["stop"]): string | undefined {
   let cut: string | undefined;

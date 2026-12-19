@@ -14,6 +14,8 @@ export function runBegan(stateDirectory: string, session: SessionRecord, runInde
   const run = session.runs[runIndex];
   if (!run) return false;
   if (session.agentId === "cursor") return !!run.control?.submitted;
+  // Antigravity CLI: its first prompt was written, after its model, effort and mode were confirmed.
+  if (session.agentId === "antigravity") return !!run.antigravity?.promptedAt;
   if (session.agentId === "codex") return !!run.codex?.turnId || run.codex?.reconciliation === "ambiguous";
   return runReportedInit(stateDirectory, session, runIndex);
 }
@@ -22,7 +24,7 @@ export function runBegan(stateDirectory: string, session: SessionRecord, runInde
 export function conversationBegan(stateDirectory: string, session: SessionRecord): boolean {
   // Claude's init sets the session's concrete model, so a session that has one began without reading its events.
   if (session.runs.length === 0) return false;
-  if (session.agentId !== "codex" && session.initModel !== undefined) return true;
+  if (session.agentId !== "codex" && session.agentId !== "antigravity" && session.initModel !== undefined) return true;
   return session.runs.some((_, index) => runBegan(stateDirectory, session, index));
 }
 
@@ -99,7 +101,7 @@ export function workSummary(work: PhaseWork): string {
   return `${commits === 0 ? "No commits" : `${commits} ${commits === 1 ? "commit" : "commits"}`} · ${files === 0 ? "no uncommitted changes" : `${files} uncommitted ${files === 1 ? "file" : "files"}`}`;
 }
 
-export interface LaunchFailure { ran: "claude" | "codex" | "agent"; folder: string; sentence: string; error: string; at: string }
+export interface LaunchFailure { ran: "claude" | "codex" | "agent" | "agy"; folder: string; sentence: string; error: string; at: string }
 
 const CAUSE_WORDS = { sigint: "Ctrl+C", sighup: "the terminal closed", sigterm: "Kiln was stopped", sleep: "the computer slept" } as const;
 
@@ -112,7 +114,7 @@ export function launchFailure(stateDirectory: string, session: SessionRecord, fo
   const runIndex = session.runs.length - 1;
   const run = session.runs[runIndex];
   if (!run || conversationBegan(stateDirectory, session)) return undefined;
-  const ran = session.agentId === "cursor" ? "agent" : session.agentId === "codex" ? "codex" : "claude";
+  const ran = session.agentId === "cursor" ? "agent" : session.agentId === "codex" ? "codex" : session.agentId === "antigravity" ? "agy" : "claude";
   const where = folder === worktreePath ? "the worktree" : folder;
   const lastLines = () => {
     const lines = outputLines(session).slice(-10).map(line => line.text);
@@ -124,6 +126,7 @@ export function launchFailure(stateDirectory: string, session: SessionRecord, fo
   else if (run.pid === undefined) { sentence = `Kiln ran \`${ran}\` in ${where}, and the computer couldn't start it.`; error = ran === "codex" ? codexFailure(run) ?? run.spawnError?.message ?? lastLines() : lastLines(); }
   else if (run.interruptedBy) { sentence = `Kiln ran \`${ran}\` in ${where}, and it was interrupted (${CAUSE_WORDS[run.interruptedBy]}) before beginning a conversation.`; error = ran === "codex" ? codexFailure(run) ?? lastLines() : lastLines(); }
   else if (ran === "claude" && (run.exitCode !== undefined || run.signal !== undefined)) { sentence = `Kiln ran \`claude\` in ${where}, and it ${run.signal !== undefined ? `was ended by ${run.signal}` : `exited with code ${run.exitCode}`} before beginning a conversation.`; error = lastLines(); }
+  else if (run.antigravity?.failure) { sentence = `Kiln ran \`agy\` in ${where}, and it stopped before beginning a conversation.`; error = run.antigravity.failure.message; }
   else if (ran === "codex" && codexFailure(run)) { sentence = `Kiln ran \`codex\` in ${where}, and it stopped before beginning a conversation.`; error = codexFailure(run)!; }
   else { sentence = `Kiln ran \`${ran}\` in ${where}, and it stopped before beginning a conversation.`; error = lastLines(); }
   return { ran, folder, sentence, error, at: run.startedAt };

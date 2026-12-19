@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 2,
+  "executionId": "bc24b8cb-afd7-47f1-bd88-5922ef00b09b",
+  "activityId": "1e5573c0-60a8-44a8-a635-0934705d8bc0",
+  "kind": "test_audit",
+  "outcome": "continue_test",
+  "summary": "Test fixes, batch 1 of 3 of the Kiln Antigravity CLI test audit (whole PRD). Six of its seven high-risk rows now grade Adequate on a fresh re-grade, each new or strengthened test seen to fail with its behavior broken: AC-CHOOSE-05, AC-LIMIT-02, AC-BILL-01, AC-BILL-03, AC-RUN-02 and AC-RUN-03. The stand-in agy now opens every conversation on a model no test picks, so every model and effort assertion proves Kiln set it. AC-BILL-03's new test found a Google AI Plus account shown with an AI credits state, which the PRD gives only to Pro and Ultra plans; the entry now leaves it out (a small code fix, reviewed, with the technical design's sentence updated), so Kiln should run a fresh delivery audit. AC-RUN-04 stays Weak with one part left (a run's own lookup of agy on PATH) and moves into batch 2. AC-PROOF-01 and AC-PROOF-02 remain blocked on a signed-in real agy. Full suite: unit 2306 passed; integration 3100 passed, with the two tests of src/kiln-run-exit.integration.test.ts (Exit Kiln) failing, the same on the unchanged commit before this session, outside this PRD's criteria.",
+  "completionPhases": [],
+  "needsYou": [
+    {
+      "id": "item-1",
+      "problem": "A real build on Gemini is proved only by the recorded live run of 2026-12-18; the proof script needs the real agy signed in to a Google account, so no test command runs it and the row stays Weak, blocked.",
+      "action": "Provide a machine with a signed-in agy and a test command that runs scripts/proof-run/antigravity-packaged-workflow-proof.mjs, or accept the row as blocked with the recorded run."
+    },
+    {
+      "id": "item-2",
+      "problem": "Fallbacks and controls on the real Antigravity CLI are proved only by the recorded live run of 2026-12-18; every test in the normal run uses the stand-in agy, so the row stays Weak, blocked.",
+      "action": "Provide a machine with a signed-in agy and a test command that runs the live proof, or accept the row as blocked with the recorded run."
+    }
+  ],
+  "settled": [],
+  "changedImplementation": true,
+  "raised": [
+    "AC-CHOOSE-05",
+    "AC-LIMIT-02",
+    "AC-BILL-01",
+    "AC-BILL-03",
+    "AC-RUN-02",
+    "AC-RUN-03"
+  ],
+  "fixBatches": [
+    {
+      "criteria": [
+        "AC-RUN-04",
+        "AC-PROOF-03",
+        "AC-GUIDE-01",
+        "AC-RUN-05",
+        "AC-CHOOSE-01",
+        "AC-READY-02"
+      ]
+    },
+    {
+      "criteria": [
+        "AC-CTRL-01",
+        "AC-CHOOSE-02",
+        "AC-READY-01",
+        "AC-CHOOSE-03",
+        "AC-LIMIT-03",
+        "AC-RUN-01"
+      ]
+    }
+  ]
+}

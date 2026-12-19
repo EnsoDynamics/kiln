@@ -145,7 +145,7 @@ it("restores Kiln's defaults for every PRD once confirmed, from a PRD with its o
   await page.waitFor(`document.querySelector("[data-restore-confirm]") !== null`);
   await page.evaluate(`[...document.querySelectorAll("[data-restore-confirm] button")].find(b => b.textContent.trim() === "Restore Kiln's defaults").click()`);
   await page.waitFor(`document.querySelector("[data-status]").textContent.includes("Saved for every PRD on this computer") && document.querySelectorAll("[data-row]").length === 8`);
-  expect(JSON.parse(readFileSync(defaults, "utf8"))).toEqual({ schemaVersion: 5 });
+  expect(JSON.parse(readFileSync(defaults, "utf8"))).toEqual({ schemaVersion: 6 });
   expect(JSON.parse(readFileSync(own, "utf8"))).toMatchObject({ fallback: { use: "everything" } });
   expect(h.engine.notStartedChoice("3")).toMatchObject({ ownSettings: true });
   expect(page.problems).toEqual([]);

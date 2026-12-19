@@ -25,7 +25,7 @@ export function posixShellPath(path: string): string {
 /** A test CLI sees its fixture agents without discovering the developer's signed-in providers. */
 export function fixtureAgentPath(env: NodeJS.ProcessEnv, ...fixtureBins: string[]): string {
   const directories = (env.PATH ?? env.Path ?? "").split(delimiter);
-  const system = directories.filter(path => !["claude", "codex", "agent"].some(name => findExecutable(name, { ...env, PATH: path })));
+  const system = directories.filter(path => !["claude", "codex", "agent", "agy"].some(name => findExecutable(name, { ...env, PATH: path })));
   return [...fixtureBins, ...system].join(delimiter);
 }
 
