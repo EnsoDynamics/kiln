@@ -140,7 +140,6 @@ function permissionRefused(output: string): boolean {
 export class KilnUpdate {
   private latest: string | undefined;
   private highlights: ReleaseHighlights[] | "unreadable" | undefined;
-  private noticed = new Set<string>();
   private canUpdate = false;
   /** npm's global Kiln package, once `npm root -g` has answered. */
   private globalPackage: string | undefined;
@@ -304,10 +303,9 @@ export class KilnUpdate {
     this.options.write?.(`       Run it yourself:  ${INSTALL_COMMAND}${permission ? `  (${this.platform === "win32" ? "from a terminal run as administrator" : "with sudo in front if it asks for permission again"})` : ""}`);
   }
 
-  /** The terminal notice, once per version (AC-UPD-01, AC-UPD-02). */
+  /** The terminal notice, once per version, since a check only gets here for a version newer than any before (AC-UPD-01, AC-UPD-02). */
   private notice(latest: string): void {
-    if (!this.options.write || this.noticed.has(latest)) return;
-    this.noticed.add(latest);
+    if (!this.options.write) return;
     const amber = this.options.amber ?? ((text: string) => text);
     const press = this.canUpdate ? `Or press Update Kiln ${this.options.where === "home" ? "on the home screen" : "on the run's page"}. ` : "";
     this.options.write(`${amber(`▲ Kiln ${latest} is out. You're on ${this.options.version}.`)}\n  To update, run:  ${INSTALL_COMMAND}\n  ${press}What's new: ${RELEASE_NOTES}`);

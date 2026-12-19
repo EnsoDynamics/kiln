@@ -188,6 +188,12 @@ describe("KilnUpdate", () => {
     const update = kilnUpdate({ packageRoot: copy });
     await update.check();
     expect(update.view().canUpdate).toBe(true);
+    // The launcher's copy of another install, such as a project's own node_modules, is not npm's global Kiln.
+    const other = join(folder, "state", "kiln-installs", "1.6.1-0badc0de");
+    mkdirSync(other, { recursive: true });
+    const elsewhere = kilnUpdate({ packageRoot: other });
+    await elsewhere.check();
+    expect(elsewhere.view().canUpdate).toBe(false);
   });
 
   it("shows nothing for a development build, or when npm has nothing newer (AC-UPD-12)", async () => {

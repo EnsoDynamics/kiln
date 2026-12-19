@@ -193,9 +193,13 @@ it("installs the newer Kiln from the home screen's page and starts the home scre
     expect(page.problems.filter(problem => !/(ERR_CONNECTION_REFUSED|status of 503).*\/api\//.test(problem))).toEqual([]);
 
     // Ctrl+C reaches the newer home from the terminal; the older process, holding the terminal, ignores it (AC-UPD-08).
+    // A press stops this test's home outright, its output being no terminal, so nothing may pass it on.
+    const beforeInterrupt = terminal().length;
     home.kill("SIGINT");
-    await new Promise(resolve => setTimeout(resolve, 1000));
+    await new Promise(resolve => setTimeout(resolve, 4000));
+    expect(terminal().slice(beforeInterrupt)).toBe("");
     expect(home.exitCode).toBeNull();
+    expect(alive(runPid)).toBe(true);
     expect((await fetch(`${new URL(address).origin}/api/home/list`, { headers: { "X-Kiln-Token": /name="kiln-token" content="([^"]+)"/.exec(await (await fetch(address)).text())![1]! } })).status).toBe(200);
     // A stop aimed at the older process reaches the newer home screen, and both end; the run keeps working.
     home.kill("SIGTERM");
@@ -205,6 +209,30 @@ it("installs the newer Kiln from the home screen's page and starts the home scre
     expect(terminal().split("Kiln's home screen stopped.")).toHaveLength(2);
     expect(alive(runPid)).toBe(true);
   } finally { await chrome.close(); }
+}, 240_000);
+
+it("installs from a run's page and the home screen starts again on the new version, listing the build that finishes on the old one (AC-UPD-09)", async () => {
+  const { home, terminal, address, runOrigin, runHeaders, runPid, calls } = await olderHomeWithRun();
+  const pressed = await fetch(`${runOrigin}/api/kiln-update`, { method: "POST", headers: { ...runHeaders, Origin: runOrigin, "Content-Type": "application/json" }, body: JSON.stringify({ action: "update" }) });
+  expect(pressed.status).toBe(202);
+  // The run's page says the build finishes where it is, and nothing about the home staying.
+  await waitFor(async () => ((await (await fetch(`${runOrigin}/api/kiln-update`, { headers: runHeaders })).json()) as { stage: string }).stage === "installed", 60_000);
+  const run = await (await fetch(`${runOrigin}/api/kiln-update`, { headers: runHeaders })).json() as { target: string; homeStays?: unknown };
+  expect(run.target).toBe(NEWER);
+  expect(run.homeStays).toBeUndefined();
+  // The home screen starts again on the new version at the same address, as after its own install, and says which build stays behind.
+  const homeState = async () => {
+    const token = /name="kiln-token" content="([^"]+)"/.exec(await (await fetch(address)).text())?.[1];
+    return token ? await (await fetch(`${new URL(address).origin}/api/kiln-update`, { headers: { "X-Kiln-Token": token } })).json() as { stage: string; running: string; from?: string; finishing?: string[] } : undefined;
+  };
+  await waitFor(async () => (await homeState().catch(() => undefined))?.stage === "updated", 60_000).catch(error => { throw new Error(terminal().slice(-3000), { cause: error }); });
+  expect(await homeState()).toMatchObject({ stage: "updated", running: NEWER, from: "0.0.1", finishing: ["Customer returns"] });
+  expect(terminal()).toMatch(new RegExp(`\\d\\d:\\d\\d  ✓ Kiln ${NEWER.replaceAll(".", "\\.")} installed from a run's page\\. Starting the home screen again on ${NEWER.replaceAll(".", "\\.")}\\.\\n`));
+  expect(terminal()).toContain(`Taking over acme-shop's home screen from Kiln 0.0.1…\n`);
+  // Nothing was stopped: the older process holds the terminal, and the run works on.
+  expect(home.exitCode).toBeNull();
+  expect(alive(runPid)).toBe(true);
+  expect(calls()).toBe(1);
 }, 240_000);
 
 it("installs from a run's page while the home screen waits to exit: the build finishes on its version, and the home stays and says why (AC-UPD-09, AC-UPD-10)", async () => {
