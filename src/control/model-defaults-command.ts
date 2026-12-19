@@ -19,7 +19,7 @@ import { type SettingsChange } from "../models/settings-change.js";
 import { findExecutable } from "../platform/helper-process.js";
 import { featureNameFor } from "../prd-location.js";
 import { AGENT_IDS, AGENT_NAMES, type AgentId } from "../state/records.js";
-import { stateRoot } from "../state/state-files.js";
+import { ensurePrivateDirectory, stateRoot } from "../state/state-files.js";
 import { THRESHOLD_AGENTS } from "../models/thresholds.js";
 import type { ParsedCommand } from "./help.js";
 import { targetWork, type SavedWork } from "./private-state.js";
@@ -44,7 +44,10 @@ async function readAgents(env: NodeJS.ProcessEnv, cwd: string, cursorChoices: Cu
   const programs: Record<AgentId, string | undefined> = { claude_code: claude, codex, cursor, antigravity };
   const installed = AGENT_IDS.filter(id => programs[id] !== undefined);
   const executable = { claude: claude ?? "claude", ...(codex ? { codex } : {}), ...(cursor ? { cursor } : {}), ...(antigravity ? { antigravity } : {}) };
-  const readers = installed.map(agentId => new AgentInfo({ agentId, cursorChoices, executable, cwd, claudeCwd: stateRoot(env), env }));
+  // Claude Code's helpers run in Kiln's state folder, which a read of the settings no longer creates.
+  const claudeCwd = stateRoot(env);
+  if (claude) ensurePrivateDirectory(claudeCwd);
+  const readers = installed.map(agentId => new AgentInfo({ agentId, cursorChoices, executable, cwd, claudeCwd, env }));
   const waitedFor = (agentId: AgentId) => agentId !== "antigravity" || antigravityNamed || (!claude && !codex);
   try {
     const reads = readers.map(reader => ({ reader, read: reader.refresh() }));
