@@ -1,4 +1,5 @@
 <script lang="ts">
+  import RefusedActions from "../components/RefusedActions.svelte";
   import RequirementsFeedback from "../components/RequirementsFeedback.svelte";
   import { stagePosition } from "../lib/requirements.js";
   import ModelChanges from "../components/ModelChanges.svelte";
@@ -201,7 +202,7 @@
       {#if stop.choiceSource}<p class="line" data-choice-source>{choiceSourceLine(stop.choiceSource, stop)}</p>{/if}
     </div>
     {#if stop.launchFailure}<LaunchFound failure={stop.launchFailure} now={nowDate} />{/if}
-    {@render refusedActions()}
+    <RefusedActions actions={stop.refusedActions} />
     {@render requests()}
     {#if stop.catchUp && !snapshot.liveControl && (stop.startAgain || stop.carryOn)}<CatchUpOffer offer={stop.catchUp} where="stop" {activity} bind:ticked={catchUpTicked} disabled={busy || !!restartPending} />{/if}
     {#if stop.startAgain}
@@ -290,7 +291,7 @@
         {#if reasonsFirst}<div class="why" data-why-stopped><span class="eyebrow">{copy.sideHeading}</span>{@render checkRows(reasonRows)}</div>{/if}
         <PersonItems {snapshot} />
         {#if failure}<p class="failure">{failure}</p>{/if}
-        {@render refusedActions()}
+        <RefusedActions actions={stop.refusedActions} />
         {#if copy.showFacts && ending}
           <div class="facts mono"><span>{ending}</span><span>{clockTime(stop.stoppedAt, nowDate)}</span>{#if stop.lastSkill}<span>last skill seen: {stop.lastSkill.name}, {earlier(stop.lastSkill.at, stop.stoppedAt)}</span>{/if}</div>
         {/if}
@@ -468,16 +469,6 @@
 
 {#snippet requests()}<RequestQuestions {snapshot} disabled={busy} />{/snippet}
 
-<!-- The actions Antigravity CLI asked permission for in this stop's session, which Kiln refused (Kiln Antigravity CLI AC-RUN-03). -->
-{#snippet refusedActions()}
-  {#if stop.refusedActions?.length}
-    <div class="refused" data-refused-actions>
-      <span class="eyebrow">Refused by Antigravity CLI in this session</span>
-      {#each stop.refusedActions as refused, index (index)}<span><code>{refused.action}</code></span>{/each}
-    </div>
-  {/if}
-{/snippet}
-
 {#snippet checkRows(list: typeof stop.checks)}
   <ul class="checks">
     {#each list as check, index (index)}
@@ -505,9 +496,6 @@
   h2 { margin: 0; font-family: var(--serif); font-weight: 400; font-size: clamp(30px, 3.6vw, 40px); line-height: 1.1; color: var(--text); }
   .line { margin: 0; font-size: 15.5px; color: var(--muted); line-height: 1.6; text-wrap: pretty; }
   .line strong { color: var(--text); font-weight: 600; }
-  .refused { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border-radius: 12px; border: 1px solid rgba(230, 180, 80, 0.5); }
-  .refused .eyebrow { color: var(--amber); }
-  .refused code { font-family: var(--mono); font-size: 13px; color: var(--text); background: var(--deep); border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; overflow-wrap: anywhere; }
   .failure { margin: 0; color: var(--amber); font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
   .excerpt-note { margin: 0; color: var(--dim); font-size: 12.5px; }
   .facts { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12.5px; color: var(--dim); }

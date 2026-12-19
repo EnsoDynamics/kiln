@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import type { AgentAccount } from "../agents/metadata.js";
 import { limitSentence } from "../session/usage-limit.js";
-import { groupOf, limitRefusalOf, normalEndCanBeLimit, resetReadingAt, waitVerdict } from "./antigravity-limits.js";
+import { antigravityWaitSchedule, groupOf, limitRefusalOf, normalEndCanBeLimit, stoppingAndBlocking, waitVerdict } from "./antigravity-limits.js";
 
 type Limit = AgentAccount["limits"][number];
 const GEMINI = ["gemini-4-neon", "gemini-4-hydrogen"]; const OTHER = ["claude-opus-5-5"];
@@ -67,10 +67,24 @@ describe("a reading during the wait (AC-LIMIT-02)", () => {
   it("can't decide when the reading failed", () => {
     expect(waitVerdict(reading([0, 0, 0, 0], undefined, { error: "Not signed in." }), "gemini")).toBe("undecided");
   });
+  const after = (r: ReturnType<typeof reading>, startedAt = "2026-12-17T15:05:00Z") => ({ ...r, startedAt });
+  const stop = limitRefusalOf(reading([100, 40, 0, 0]), "gemini", AT)!;
   it("is taken again a minute after the latest reset of the used-up limits, and not at all while one has no reset time", () => {
-    expect(resetReadingAt(reading([100, 40, 0, 0]), "gemini")).toBe("2026-12-17T18:01:00.000Z");
-    expect(resetReadingAt(reading([100, 100, 0, 0]), "gemini")).toBe("2026-12-21T00:01:00.000Z");
-    expect(resetReadingAt(reading([100, 100, 0, 0], [undefined, "2026-12-21T00:00:00Z"]), "gemini")).toBeUndefined();
-    expect(resetReadingAt(reading([40, 40, 100, 100]), "gemini")).toBeUndefined();
+    expect(antigravityWaitSchedule(stop, after(reading([100, 40, 0, 0])), "gemini")).toEqual({ label: "5-hour · Gemini", at: "2026-12-17T18:01:00.000Z" });
+    expect(antigravityWaitSchedule(stop, after(reading([100, 100, 0, 0])), "gemini")).toEqual({ label: "Weekly · Gemini", at: "2026-12-21T00:01:00.000Z" });
+    expect(antigravityWaitSchedule(stop, after(reading([100, 100, 0, 0], [undefined, "2026-12-21T00:00:00Z"])), "gemini")).toEqual({ label: "5-hour · Gemini" });
+    expect(antigravityWaitSchedule(stop, after(reading([40, 40, 100, 100])), "gemini")).toEqual({ label: "5-hour · Gemini" });
+  });
+  it("follows a reset that moved during the wait, and keeps the stop's own reset until a readable reading after the stop", () => {
+    expect(antigravityWaitSchedule(stop, after(reading([100, 40, 0, 0], ["2026-12-17T19:30:00Z", "2026-12-21T00:00:00Z"])), "gemini").at).toBe("2026-12-17T19:31:00.000Z");
+    expect(antigravityWaitSchedule(stop, undefined, "gemini")).toEqual({ label: "5-hour · Gemini", at: "2026-12-17T18:01:00.000Z" });
+    expect(antigravityWaitSchedule(stop, after(reading([100, 100, 0, 0]), "2026-12-17T14:00:00Z"), "gemini").at).toBe("2026-12-17T18:01:00.000Z");
+    expect(antigravityWaitSchedule(stop, after(reading([0, 0, 0, 0], undefined, { limitsError: "Usage couldn't be read." })), "gemini").at).toBe("2026-12-17T18:01:00.000Z");
+  });
+  it("finds the stopping limit's row and the other counted limit still at 100%, never the other pair's", () => {
+    const both = stoppingAndBlocking(reading([100, 100, 100, 100]), stop, "gemini");
+    expect(both.row).toMatchObject({ label: "5-hour · Gemini", percent: 100 });
+    expect(both.blocking).toMatchObject({ label: "Weekly · Gemini", resetsAt: "2026-12-21T00:00:00Z" });
+    expect(stoppingAndBlocking(reading([30, 40, 100, 100]), stop, "gemini")).toEqual({ row: expect.objectContaining({ percent: 30 }) });
   });
 });

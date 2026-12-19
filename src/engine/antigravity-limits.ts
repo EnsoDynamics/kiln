@@ -70,17 +70,31 @@ export function waitVerdict(reading: Reading, group: Group | null | undefined): 
 }
 
 /**
- * When the wait takes its one reading at a reset: the latest reset among the counted limits at
- * 100%, plus the buffer. None while a used-up limit has no reset time, or nothing is used up.
+ * What the wait waits for, as the engine schedules it and the waiting screen shows it: the latest
+ * reading taken after the stop decides when it is readable, else the stop's own limit and reset.
+ * `at` is the reset reading's time, absent while a used-up limit has no reset time.
  *
- *   resetReadingAt(reading, "gemini")  // "2026-12-17T18:01:00.000Z"
+ *   antigravityWaitSchedule(refusal, reading, "gemini")  // { label: "Weekly · Gemini", at: "2026-12-21T00:01:00.000Z" }
  */
-export function resetReadingAt(reading: Reading, group: Group | null | undefined): string | undefined {
-  if (unreadable(reading)) return undefined;
+export function antigravityWaitSchedule(refusal: LimitRefusal, reading: (Reading & { startedAt: string }) | undefined, group: Group | null | undefined): { label: string; at?: string } {
+  const after = (reset: string | undefined) => (reset === undefined ? {} : { at: new Date(Date.parse(reset) + RESET_BUFFER_MS).toISOString() });
+  if (!reading || Date.parse(reading.startedAt) < Date.parse(refusal.at) || unreadable(reading)) return { label: refusal.label, ...after(refusal.resetsAt) };
   const full = countedLimits(reading, group).filter(usedUp);
-  if (!full.length) return undefined;
-  const { resetsAt } = latestReset(full);
-  return resetsAt === undefined ? undefined : new Date(Date.parse(resetsAt) + RESET_BUFFER_MS).toISOString();
+  if (!full.length) return { label: refusal.label };
+  const { limit, resetsAt } = latestReset(full);
+  return { label: limit.label, ...after(resetsAt) };
+}
+
+/**
+ * The stopping limit's row in a reading, and another counted limit at 100% that keeps the session
+ * waiting once the stopping one has reset (the later reset, or one with none).
+ */
+export function stoppingAndBlocking(reading: Reading, refusal: LimitRefusal, group: Group | null | undefined): { row?: Limit; blocking?: Limit } {
+  if (unreadable(reading)) return {};
+  const counted = countedLimits(reading, group);
+  const row = counted.find(limit => limit.kind === refusal.rateLimitType);
+  const others = counted.filter(limit => limit !== row && usedUp(limit));
+  return { ...(row ? { row } : {}), ...(others.length ? { blocking: latestReset(others).limit } : {}) };
 }
 
 /**

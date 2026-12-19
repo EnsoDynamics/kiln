@@ -199,6 +199,15 @@ describe("the guide to model tiers, Model defaults and the usage fallback", () =
     expect(fallback).toContain("measures each choice against its own agent's threshold");
     expect(guideModels).toContain("kiln model-defaults fallback --threshold 80 --agent cursor");
     expect(guideModels).toContain("`--threshold <1..100>` sets every agent's, and with `--agent <claude_code|codex|cursor|antigravity>` only that agent's");
+    // The command line guide says what Antigravity CLI needs, where it reads skills from and when Google charges outside the plan (Kiln Antigravity CLI AC-GUIDE-01).
+    expect(guideModels).toContain("Antigravity CLI needs `agy` 1.5.32 or later on the PATH, signed in with `agy login`");
+    expect(guideModels).toContain("It reads the method's skills from `.agents/skills` in the repository, `~/.agents/skills` and `~/.gemini/config/skills`");
+    expect(guideModels).toContain("A Gemini API key or a Google Cloud project is billed by Google for every request");
+    expect(guideModels).toContain("A personal Google account, free or on a Google AI plan, runs within the plan's limits and isn't charged outside the plan; with AI credits on");
+    // The validation page says what was seen and what was simulated (Kiln Antigravity CLI AC-PROOF-03).
+    const validation = readFileSync(new URL("../docs/release/kiln-antigravity-macos-validation.md", import.meta.url), "utf8");
+    expect(validation).toContain("- **Pause after the activity, taking effect.** **Not observed live**");
+    expect(validation).toMatch(/\| Google Cloud project \| \*\*Simulated\*\*.*The plan read on a Cloud sign-in is simulated and was never observed live \(ACCT-001\)/);
     // How models are picked is changed on Model defaults, whose switch chooses the settings, and a change is saved as it is made.
     expect(choosing).toContain("The switch at the top, **Show and save settings for**, chooses between **Every PRD on this computer** and **This PRD only**");
     expect(choosing).toContain("Each change is saved as you make it, to the settings in view, and the panel says where it was saved.");

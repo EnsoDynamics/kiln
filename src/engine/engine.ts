@@ -207,7 +207,7 @@ import { compareToMinimum } from "../agents/tooling-minimums.js";
 import { ANTIGRAVITY_ENV, readSkills, removeLeftoverReadings } from "../agents/antigravity.js";
 import { antigravityConversationExists, antigravityFolder, requireNoAntigravityTerminal } from "../agents/antigravity-conversation.js";
 import { antigravityInputEvidence, closeAntigravityGate, runAntigravitySession, SAVED_CONVERSATION_UNOPENED } from "../session/antigravity-session.js";
-import { groupOf, limitRefusalOf, normalEndCanBeLimit, resetReadingAt, RESET_BUFFER_MS, waitVerdict } from "./antigravity-limits.js";
+import { antigravityWaitSchedule, groupOf, limitRefusalOf, normalEndCanBeLimit, RESET_BUFFER_MS, waitVerdict } from "./antigravity-limits.js";
 type CodexHistoryReading = Parameters<typeof applyCodexHistoryReadings>[1][number];
 import { claudeConfigFolder, findTranscripts, claudeHistoryAvailability, readTranscriptRecords } from "../session/transcripts.js";
 import { firstParentCommits, firstParentCount, listWorktrees, localBranchCommit, originBranches, type GitContext } from "./git-reads.js";
@@ -916,8 +916,8 @@ export class Engine {
       // With no phase documents the reason is the plan read's own fact, as the screen shows it (AC-FINAL-06).
       "start-build": this.reviewStop === "final" ? (() => { const plan = this.requirementsBuildPlan; return plan && !plan.ok ? plan.problem : this.finalStartProblems[0] ?? this.buildRouteHold() ?? (this.billing.busy ? "Kiln is saving a billing approval." : "The phase plan must pass the start checks."); })() : "Start the build is available only at the final review.",
       feedback: !this.record.requirements ? "This run has no requirements stages." : this.record.startedAt === undefined ? "Feedback is taken once Start is pressed." : !this.requirementsOpen ? "The build has started. Feedback goes to the requirements before the build." : this.folderMissing ? FOLDER_MISSING_REASON : "Another instruction owns control; send the feedback again in a moment.",
-      "take-over": this.liveView()?.reason ?? (preflightRunning ? PREFLIGHT_LIVE_REASON : "Pause now needs an active supported Claude or Cursor phase or audit."),
-      message: this.liveView()?.input?.reason ?? (preflightRunning ? PREFLIGHT_LIVE_REASON : "No active supported Claude or Cursor input is available."),
+      "take-over": this.liveView()?.reason ?? (preflightRunning ? PREFLIGHT_LIVE_REASON : "Pause now needs an active supported Claude, Cursor or Antigravity CLI phase or audit."),
+      message: this.liveView()?.input?.reason ?? (preflightRunning ? PREFLIGHT_LIVE_REASON : "No active supported Claude, Cursor or Antigravity CLI input is available."),
       "request-pause": !this.isUnderway || this.currentlyComplete ? "Nothing is running to pause after." : !this.record.pause.requestedAt && this.record.liveControl && this.record.liveControl.takeover.kind !== "delivery_recovery" && key ? `${this.auditActivity(key) ? auditSentenceStart(this.auditName(key)!) : `Phase ${this.judgedId(key)}`} is pausing or paused, which offers no pause after.` : "A pause is already requested or this activity cannot pause.",
       "cancel-pause": "No pause is requested.",
       // A paused Pause now whose later reading found an obstacle (Claude open on the conversation) says so (AC-PAUSE-06).
@@ -9768,7 +9768,8 @@ export class Engine {
 
   /** Adapter shutdown has drained the scanner; every retained owner must also exit. */
   private async requirePreparationRelease(key: string, session: SessionRecord): Promise<void> {
-    if (session.agentId === "codex" || session.agentId === "cursor") {
+    // Codex, Cursor CLI and Antigravity CLI stop what an attempt leaves running when it ends, so their release is that cleanup; only Claude Code's live gate and profile are checked below.
+    if (session.agentId === "codex" || session.agentId === "cursor" || session.agentId === "antigravity") {
       const problems = this.codexSafetyProblems(key);
       if (problems.length) throw new Error(problems.join(" "));
       return;
@@ -12080,7 +12081,7 @@ export class Engine {
     const previous = session.runs[runIndex - 1]?.limitRefusal;
     if (previous === undefined || run.limitRefusal === undefined) return false;
     if (eventsOfRun(this.options.stateDirectory, session, runIndex).some((saved) => isModelResponse(saved.event))) return false;
-    return sameAccount(run.account, previous.account) && run.limitRefusal.rateLimitType === previous.rateLimitType;
+    return sameAccount(refusedAccount(run), previous.account) && run.limitRefusal.rateLimitType === previous.rateLimitType;
   }
 
   /**
@@ -12098,7 +12099,7 @@ export class Engine {
       if (link.reason !== "next_slot") waited = true;
       const earlier = this.sessionRecord(key, link.sessionId);
       const previous = earlier?.runs[link.run]?.limitRefusal;
-      if (waited && previous && previous.agentId !== "codex" && sameAccount(run.account, previous.account) && run.limitRefusal.rateLimitType === previous.rateLimitType) return true;
+      if (waited && previous && previous.agentId !== "codex" && sameAccount(refusedAccount(run), previous.account) && run.limitRefusal.rateLimitType === previous.rateLimitType) return true;
       link = earlier?.relaunchOf;
     }
     return false;
@@ -12276,9 +12277,7 @@ export class Engine {
     if (!found || found.session.agentId === "codex") return;
     if (found.session.agentId === "antigravity") {
       // One reading at the latest reset among the counted limits at 100%, plus a minute, while that is ahead; a reset that has passed isn't read again ("The wait").
-      const reading = this.readers.antigravity.accountAttempt?.account;
-      const at = reading && Date.parse(reading.startedAt) >= Date.parse(found.refusal.at) ? resetReadingAt(reading, found.session.antigravity?.group)
-        : found.refusal.resetsAt ? new Date(Date.parse(found.refusal.resetsAt) + RESET_BUFFER_MS).toISOString() : undefined;
+      const at = antigravityWaitSchedule(found.refusal, this.readers.antigravity.accountAttempt?.account, found.session.antigravity?.group).at;
       const due = at === undefined ? 0 : Date.parse(at) - this.now().getTime();
       if (due <= 0) return;
       const delay = Math.min(due, LONGEST_TIMER_MS);
@@ -14305,6 +14304,15 @@ export type ModelTarget = { phase: string } | "audits" | "preflight" | "pull_req
 
 function codexSessionNotDispatched(session: SessionRecord | undefined): boolean {
   return session?.agentId === "codex" && session.runs.length > 0 && session.runs.every(codexNotDispatched);
+}
+
+/**
+ * The account a run's limit refusal was on, for the refused-again rules (AC-AUTO-05): the reading
+ * taken just before a Claude Code resume, or the one Antigravity CLI's limit stop was read from,
+ * which is the only account an Antigravity run records.
+ */
+function refusedAccount(run: SessionRun): AccountIdentity | undefined {
+  return run.account ?? (run.antigravity ? run.limitRefusal?.account : undefined);
 }
 
 /** A refusal's facts as a stop carries them. */

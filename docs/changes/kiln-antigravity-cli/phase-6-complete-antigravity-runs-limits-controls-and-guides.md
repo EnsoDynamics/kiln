@@ -1,5 +1,7 @@
 # Phase 6: Complete Antigravity CLI runs, limit recovery, live controls and guides
 
+**Closed:** 2026-12-19
+
 **Added by delivery audit:** 2026-12-18, after every planned phase closed. It builds what earlier phases left out of the criteria below.
 **Parent PRD:** docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-prd.md
 **Technical design:** docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-technical-design.md — relevant sections: "Running a Session", "Refused Actions", "Reaching a Limit During Work", "Live Controls", "Integration Points", "Delivery"

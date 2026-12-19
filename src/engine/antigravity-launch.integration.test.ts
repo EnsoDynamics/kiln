@@ -123,6 +123,23 @@ describe("a phase on Antigravity CLI", () => {
     expect(agy.prompts()).toEqual([]);
   }, 120_000);
 
+  it("pauses after the phase on Antigravity CLI: the phase finishes on its own conversation and the next doesn't start (AC-CTRL-01, AC-PROOF-03)", async () => {
+    const engine = await onAntigravity([]);
+    const flag = join(h!.sandbox.root, "turn-ends");
+    agy.setSessions([{ turns: [[{ skill: "implement-from-requirements" }, { waitForFile: flag }, ...finishing]] }, landing]);
+    expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+    await waitFor(() => agy.prompts().length === 1, 60_000);
+    expect(engine.pause()).toEqual({ ok: true });
+    writeFileSync(flag, "");
+    await engine.settled();
+    expect(engine.record.phases["1"]?.doneAt).toBeDefined();
+    expect(engine.record.pause.activeSince).toBeDefined();
+    expect(engine.controlRunState()).toBe("paused");
+    // The next phase never started: Antigravity CLI got the one prompt.
+    expect(agy.prompts()).toHaveLength(1);
+    expect(engine.record.phases["2"]?.sessionIds ?? []).toEqual([]);
+  }, 120_000);
+
   it("waits when a limit of the model's pair is used up, names it as the Accounts card does, and resumes the same conversation on the same model once neither Gemini limit is at 100% (AC-LIMIT-02, AC-LIMIT-04)", async () => {
     const engine = await onAntigravity([]);
     const flag = join(h!.sandbox.root, "turn-ends");
@@ -136,10 +153,15 @@ describe("a phase on Antigravity CLI", () => {
     const first = session(engine);
     expect(first.runs[0]!.limitRefusal).toMatchObject({ agentId: "antigravity", rateLimitType: "antigravity_gemini_5h", label: "5-hour · Gemini", resetsAt: expect.stringContaining("2099-01-01T05:00:00"), account: { email: "sam@example.com" } });
     expect(buildSnapshot(engine).waiting).toMatchObject({ phaseId: "1", limit: { agentId: "antigravity", label: "5-hour · Gemini", resetsAt: expect.stringContaining("2099-01-01T05:00:00") } });
-    // A reading with the Gemini limit still at 100% keeps waiting.
+    // A reading with the Gemini limit still at 100% keeps waiting, and shows the limit at 100% until its reset beside Resume now, with the countdown to a minute after it.
     await engine.readers.antigravity.refresh();
     expect(engine.waitingPhaseKey()).toBe("1");
     expect(agy.prompts()).toHaveLength(1);
+    expect(buildSnapshot(engine).waiting!.limit).toMatchObject({ account: { percent: 100, atLimitUntil: expect.stringContaining("2099-01-01T05:00:00") }, automaticResume: { label: "5-hour · Gemini", at: "2099-01-01T05:01:00.000Z" } });
+    // The weekly Gemini limit fills during the wait: the countdown moves to its later reset, as the engine schedules it.
+    agy.setFacts(facts({ usage: usageWith({ "gemini-5h": 0, "gemini-weekly": 0 }) }));
+    await engine.readers.antigravity.refresh();
+    expect(buildSnapshot(engine).waiting!.limit.automaticResume).toEqual({ label: "Weekly · Gemini", at: "2099-01-07T00:01:00.000Z" });
     // The Claude and GPT pair at 100% says nothing about a Gemini session: with neither Gemini limit at 100% the wait ends.
     // By then the family has a newer model and the report no longer lists this session's: it keeps its limits and its model.
     agy.setFacts(facts({ usage: usageWith({ "3p-weekly": 0, "3p-5h": 0 }, { gemini: "Gemini 5 Neon, Gemini 4 Hydrogen", other: "Claude Opus 5.5" }),
@@ -153,6 +175,62 @@ describe("a phase on Antigravity CLI", () => {
     expect(second).toMatchObject({ conversation: first.antigravity!.conversationId, resumed: true, model: "gemini-4-neon", thought_level: "high", mode: "auto" });
     expect(second!.text).toContain("the 5-hour Gemini usage limit");
     expect(h!.claudeCalls()).toEqual([]);
+  }, 180_000);
+
+  it("names the other Gemini limit still at 100% on the waiting screen once the stopping limit's reset has passed (AC-LIMIT-04)", async () => {
+    // The 5-hour limit's reset time has already passed while it still reads 100%, as a reading late after a reset can.
+    const passed = (remaining: Parameters<typeof usageWith>[0]) => {
+      const usage = usageWith(remaining) as { groups: { buckets: { id: string; reset_time?: string }[] }[] };
+      usage.groups[0]!.buckets.find(bucket => bucket.id === "gemini-5h")!.reset_time = "2026-01-01T05:00:00Z";
+      return usage;
+    };
+    const engine = await onAntigravity([]);
+    const flag = join(h!.sandbox.root, "turn-ends");
+    agy.setSessions([{ turns: [unfinishedUntil(flag), finishing] }]);
+    expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+    await waitFor(() => agy.prompts().length === 1, 60_000);
+    agy.setFacts(facts({ usage: passed({ "gemini-5h": 0 }) }));
+    writeFileSync(flag, "");
+    await waitFor(() => engine.waitingPhaseKey() === "1", 60_000);
+    expect(buildSnapshot(engine).waiting!.limit).toMatchObject({ label: "5-hour · Gemini", resetPassed: true });
+    expect(buildSnapshot(engine).waiting!.limit.blockingLimit).toBeUndefined();
+    // The weekly Gemini limit fills during the wait: it keeps the session waiting, and the screen names it with its reset.
+    agy.setFacts(facts({ usage: passed({ "gemini-5h": 0, "gemini-weekly": 0 }) }));
+    await engine.readers.antigravity.refresh();
+    expect(engine.waitingPhaseKey()).toBe("1");
+    expect(buildSnapshot(engine).waiting!.limit).toMatchObject({ blockingLimit: { label: "Weekly · Gemini", resetsAt: expect.stringContaining("2099-01-07T00:00:00") }, automaticResume: { label: "Weekly · Gemini", at: "2099-01-07T00:01:00.000Z" } });
+    expect(agy.prompts()).toHaveLength(1);
+  }, 120_000);
+
+  it("waits again when Kiln's own resume is refused on a newly signed-in account, and stops at Needs you when the same account refuses it again (AC-LIMIT-04)", async () => {
+    const engine = await onAntigravity([]);
+    const [flag, second, third] = ["turn-ends", "second-ends", "third-ends"].map(name => join(h!.sandbox.root, name));
+    const refused = (until: string) => [{ waitForFile: until }, { error: { code: -32603, message: "RESOURCE_EXHAUSTED: quota" } }];
+    agy.setSessions([{ turns: [unfinishedUntil(flag!), refused(second!), refused(third!)] }]);
+    expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+    await waitFor(() => agy.prompts().length === 1, 60_000);
+    agy.setFacts(facts({ usage: usageWith({ "gemini-5h": 0 }) }));
+    writeFileSync(flag!, "");
+    await waitFor(() => engine.waitingPhaseKey() === "1", 60_000);
+    // Another account, with usage left, signs in: Kiln resumes by itself, and that account's limit is used up before any response.
+    const robin = { email: "robin@example.com", authMethod: "consumer" };
+    agy.setFacts(facts({ signIn: robin }));
+    await engine.readers.antigravity.refresh();
+    await waitFor(() => agy.prompts().length === 2, 60_000);
+    agy.setFacts(facts({ signIn: robin, usage: usageWith({ "gemini-5h": 0 }) }));
+    writeFileSync(second!, "");
+    await waitFor(() => session(engine).runs[1]?.limitRefusal !== undefined && engine.waitingPhaseKey() === "1", 60_000);
+    expect(session(engine).runs[1]!.limitRefusal).toMatchObject({ account: { email: "robin@example.com" } });
+    expect(engine.record.phases["1"]!.stop).toBeUndefined();
+    // The same account refuses the next resume in turn: that is refused again, and the activity stops at Needs you.
+    agy.setFacts(facts({ signIn: robin }));
+    await engine.readers.antigravity.refresh();
+    await waitFor(() => agy.prompts().length === 3, 60_000);
+    agy.setFacts(facts({ signIn: robin, usage: usageWith({ "gemini-5h": 0 }) }));
+    writeFileSync(third!, "");
+    await waitFor(() => engine.record.phases["1"]?.stop !== undefined, 60_000);
+    expect(engine.waitingPhaseKey()).toBeUndefined();
+    expect(engine.record.phases["1"]!.stop!.limit).toMatchObject({ label: "5-hour · Gemini", refusedAgainAt: session(engine).runs[2]!.startedAt });
   }, 180_000);
 
   it("stops at Needs you, naming the limit, when a turn ends in an error with the limit used up and resuming by itself is off, AI credits or not (AC-LIMIT-04)", async () => {
@@ -173,6 +251,8 @@ describe("a phase on Antigravity CLI", () => {
     expect(engine.waitingPhaseKey()).toBeUndefined();
     expect(engine.record.phases["1"]!.stop).toBeDefined();
     expect(JSON.stringify(buildSnapshot(engine).needsYou)).toContain("5-hour · Gemini");
+    // Beside Resume, the amber line: the limit at 100% until its reset.
+    expect(buildSnapshot(engine).needsYou!.limit).toMatchObject({ agentId: "antigravity", account: { percent: 100, atLimitUntil: expect.stringContaining("2099-01-01T05:00:00") } });
     expect(agy.prompts()).toHaveLength(1);
   }, 120_000);
 

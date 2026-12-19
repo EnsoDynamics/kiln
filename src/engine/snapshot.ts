@@ -49,6 +49,7 @@ import { readOutputLines } from "../session/claude-session.js";
 import { runTiming, type Timing } from "../session/timing.js";
 import { stepStates, stopExcerpt, type OutputLine } from "../session/session-output.js";
 import { automaticResumeSchedule, blockingRow, limitRow, UNKNOWN_LIMIT_LABEL } from "../session/usage-limit.js";
+import { antigravityWaitSchedule, stoppingAndBlocking } from "./antigravity-limits.js";
 import type { StartCheckReport } from "../start-checks.js";
 import { deliveryWaiting, latestPlanPush, mergeOffer, openAfterDeliveryKey, type MergeOffer, type PlanPushActivity } from "./delivery-reading.js";
 import { closedOfferLine, mergeNote, unreadableLine } from "./merge-wording.js";
@@ -1708,9 +1709,20 @@ function limitView(engine: Engine, phaseKey: string, stop: StopLimit | undefined
   }
   if (found && watched === "antigravity") {
     view.agentId = "antigravity";
-    // Kiln reads once more a minute after the reset the stop carries; a limit with no reset time is waited out on the 5-minute readings alone.
-    if (waitingScreen && found.session.agentId === "antigravity") view.automaticResume = { label, ...optional("at", resetsAt === undefined ? undefined : new Date(Date.parse(resetsAt) + 60_000).toISOString()) };
     readingOf("Antigravity CLI", engine.readers.antigravity.state.account);
+    if (found.session.agentId !== "antigravity" || !refusal) return view;
+    // The engine's own schedule: the latest reading after the stop, else the stop's reset; a limit with no reset time is waited out on the 5-minute readings alone.
+    const group = found.session.antigravity?.group;
+    const latest = engine.readers.antigravity.accountAttempt?.account;
+    const reading = latest && Date.parse(latest.startedAt) >= Date.parse(refusal.at) ? latest : undefined;
+    if (waitingScreen) view.automaticResume = antigravityWaitSchedule(refusal, reading, group);
+    if (!reading || !view.account) return view;
+    const { row, blocking } = stoppingAndBlocking(reading, refusal, group);
+    if (row?.percent !== undefined) {
+      view.account.percent = row.percent;
+      if (row.percent >= 100 && row.resetsAt !== undefined && Date.parse(row.resetsAt) > now) view.account.atLimitUntil = row.resetsAt;
+    }
+    if (waitingScreen && view.resetPassed && blocking) view.blockingLimit = { label: blocking.label, ...optional("resetsAt", blocking.resetsAt) };
     return view;
   }
   if (found && watched === "codex") {

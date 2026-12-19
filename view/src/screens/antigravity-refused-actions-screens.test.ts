@@ -6,13 +6,14 @@ process.env.TZ = "America/New_York";
 import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
-import { needsYouCrashedSnapshot, needsYouMessageSnapshot, RUNNING_NOW } from "../../../src/test-support/sample-snapshots.js";
+import { handBackSnapshot, needsYouCrashedSnapshot, needsYouMessageSnapshot, RUNNING_NOW } from "../../../src/test-support/sample-snapshots.js";
 import CodexSessionFacts from "../components/CodexSessionFacts.svelte";
 import OutputRow from "../components/OutputRow.svelte";
 import TerminalOutputRow from "../components/TerminalOutputRow.svelte";
 import { detailRows } from "../lib/progress.js";
 import { outputTail } from "../lib/session-view.js";
 import NeedsYou from "./NeedsYou.svelte";
+import PhaseHandoff from "./PhaseHandoff.svelte";
 
 const strip = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
 const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
@@ -48,6 +49,16 @@ describe("the refused actions on a stop (AC-RUN-03, mockup state #phase-refused)
     expect(text(needsYou(refused(needsYouMessageSnapshot())))).toContain(`${HEADING} git push origin prd/customer-returns`);
     const restart = refused(needsYouMessageSnapshot(), { case: "could_not_start", startAgain: { available: true }, resumeOffered: false });
     expect(text(needsYou(restart))).toContain(`${HEADING} git push origin prd/customer-returns`);
+  });
+
+  it("shows them on a phase's hand-back page, where a phase's done-check, not-resumable and billing stops go", () => {
+    const handBack = (snapshot: Snapshot) => strip(render(PhaseHandoff, { props: { snapshot, now: RUNNING_NOW, page: { key: "2b", draft: "", choice: false, unsent: false } } }).body);
+    const page = handBack(refused(handBackSnapshot()));
+    expect(page).toMatch(/<div class="refused[^"]*" data-refused-actions/);
+    const words = text(page);
+    expect(words).toContain(`${HEADING} git push origin prd/customer-returns gh pr create --fill`);
+    expect(words.indexOf("Last message from")).toBeLessThan(words.indexOf(HEADING));
+    expect(handBack(handBackSnapshot())).not.toContain("Refused by");
   });
 
   it("shows no block when nothing was refused", () => {
