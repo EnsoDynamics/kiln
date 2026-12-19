@@ -692,7 +692,8 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
   // Feedback (Kiln Requirements Stages, "Feedback"): the feedback box, Send feedback at either review, and Message Claude to a requirements session.
   const feedbackControl = async (c: Context, id: string, inputs: Record<string, unknown>) => {
     try {
-      const answer = engine.commands.submit({ command_id: id, execution_id: engine.record.executionId ?? "", status_token: engine.controlView().token, action: "feedback", inputs });
+      const statusToken = inputs.start_build === true ? (c.req.header("X-Kiln-Status") ?? engine.controlView().token) : engine.controlView().token;
+      const answer = engine.commands.submit({ command_id: id, execution_id: engine.record.executionId ?? "", status_token: statusToken, action: "feedback", inputs });
       if (!answer.ok) return c.json({ ok: false, code: answer.errors[0]!.code, reason: answer.errors[0]!.message }, answer.errors[0]!.code === "invalid_input" ? 400 : 409);
       await engine.commands.settled();
       const op = engine.commands.lookup(id).operation as Receipt;
@@ -705,14 +706,32 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
   };
   app.post("/api/feedback", async c => {
     const body = await jsonBody(c);
-    if (!body || Object.keys(body).some(key => !["text", "stopAgain"].includes(key)) || body.stopAgain !== undefined && typeof body.stopAgain !== "boolean") return refuse(c, 400, "Send { text, stopAgain? }.");
+    if (!body || Object.keys(body).some(key => !["text", "stopAgain", "startBuild", "refinementConfirmed"].includes(key))
+      || body.stopAgain !== undefined && typeof body.stopAgain !== "boolean"
+      || body.startBuild !== undefined && typeof body.startBuild !== "boolean"
+      || body.refinementConfirmed !== undefined && typeof body.refinementConfirmed !== "boolean") return refuse(c, 400, "Send { text, stopAgain?, startBuild?, refinementConfirmed? }.");
+    if (body.stopAgain === true && body.startBuild === true) return refuse(c, 400, "Choose either stopAgain or startBuild, not both.");
+    if (body.refinementConfirmed === true && body.startBuild !== true) return refuse(c, 400, "refinementConfirmed goes with startBuild.");
     if (typeof body.text === "string" && Buffer.byteLength(body.text, "utf8") > FEEDBACK_LIMIT_BYTES) return refuse(c, 413, feedbackProblem(body.text)!);
     const problem = feedbackProblem(body.text);
     if (problem) return refuse(c, 400, problem);
-    if (!engine.record.requirements || engine.record.startedAt === undefined) return refuse(c, 409, "Feedback is taken once Start is pressed.");
-    if (!engine.requirementsOpen) return refuse(c, 409, "The build has started. Feedback goes to the requirements before the build.");
-    if (body.stopAgain === true && engine.reviewStop !== "early") return refuse(c, 409, "Stop here again is offered only at the early review.");
-    return feedbackControl(c, c.req.header("X-Kiln-Command-Id") ?? randomUUID(), { text: body.text, ...(body.stopAgain === true ? { stop_again: true } : {}) });
+    const id = c.req.header("X-Kiln-Command-Id") ?? randomUUID();
+    if (!engine.commands.has(id)) {
+      if (!engine.record.requirements || engine.record.startedAt === undefined) return refuse(c, 409, "Feedback is taken once Start is pressed.");
+      if (!engine.requirementsOpen) return refuse(c, 409, "The build has started. Feedback goes to the requirements before the build.");
+      if (body.stopAgain === true && engine.reviewStop !== "early") return refuse(c, 409, "Stop here again is offered only at the early review.");
+      if (body.startBuild === true && engine.reviewStop !== "final") return refuse(c, 409, "Start the build after feedback is offered only at the final review.");
+    }
+    return feedbackControl(c, id, { text: body.text, ...(body.stopAgain === true ? { stop_again: true } : {}), ...(body.startBuild === true ? { start_build: true } : {}), ...(body.refinementConfirmed === true ? { refinement_confirmed: true } : {}) });
+  });
+  app.post("/api/feedback/after", async c => {
+    const body = await jsonBody(c);
+    if (!body || Object.keys(body).some(key => !["after", "refinementConfirmed"].includes(key))
+      || body.after !== "review" && body.after !== "build"
+      || body.refinementConfirmed !== undefined && typeof body.refinementConfirmed !== "boolean") return refuse(c, 400, "Send { after: \"review\" | \"build\", refinementConfirmed? }.");
+    if (body.refinementConfirmed === true && body.after !== "build") return refuse(c, 400, "refinementConfirmed goes with after: \"build\".");
+    const result = engine.setAfterFinalFeedback(body.after, body.refinementConfirmed === true);
+    return result.ok ? c.json({ ok: true, after: body.after }) : commandRefused(c, result);
   });
   app.post("/api/review/continue", c => engine.reviewStop === "early" ? legacyControl(c, "continue") : refuse(c, 409, "Continue is available only at the early review."));
   app.post("/api/build/start", async c => {

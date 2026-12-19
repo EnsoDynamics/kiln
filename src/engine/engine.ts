@@ -798,7 +798,9 @@ export class Engine {
         if (activity && session?.executionId === target.executionId && session.sessionId === target.providerSessionId && session.runs.some((r, i) => (r.control?.attemptId ?? this.legacyAttempt(session, i)) === target.attemptId)) return "The targeted activity finished before Pause now was accepted. Its successor was not paused.";
         return undefined;
       },
-      admission: instruction => instruction.action === "locate-repository" ? this.locateAdmission(String(instruction.inputs.repository)) : undefined,
+      admission: instruction => instruction.action === "locate-repository" ? this.locateAdmission(String(instruction.inputs.repository))
+        : instruction.action === "feedback" && instruction.inputs.start_build === true && this.reviewStop !== "final" ? "Start the build after feedback is offered only at the final review."
+        : undefined,
       apply: (action, inputs, receipt) => this.applyControl(action, inputs, receipt),
       markCompleteOffer: () => this.markCompleteOffer(),
       reconcile: receipt => this.reconcileControl(receipt), changed: () => { this.changed(); if (this.controlKickPending && !this.commands.busy) { this.controlKickPending = false; this.kick(); } },
@@ -1123,7 +1125,7 @@ export class Engine {
       case "outside-confirmation": answer = refuse("Workspace confirmations have been retired; recheck the remaining completion requirements."); break;
       case "start-build": answer = await this.startRequirementsBuild(inputs.refinement_confirmed === true); break;
       case "feedback": {
-        const sent = await this.addFeedback(inputs.text, inputs.stop_again === true, receipt.id);
+        const sent = await this.addFeedback(inputs.text, { stopAgain: inputs.stop_again === true, startBuild: inputs.start_build === true, refinementConfirmed: inputs.refinement_confirmed === true }, receipt.id);
         if (!sent.ok) return sent;
         this.record.controlApplied = { operationId: receipt.id, outcome: sent.outcome }; this.save();
         return sent;
@@ -7965,6 +7967,7 @@ export class Engine {
 
   async startRequirementsBuild(confirmed: boolean): Promise<CommandResult> {
     if (this.reviewStop !== "final") return refuse("Start the build is available only at the final review.");
+    delete this.record.requirements?.finalBuildRefusal;
     const dir = this.record.prdDirectory;
     const plan = this.requirementsBuildPlan;
     if (!dir || !plan?.ok) return refuse(plan && !plan.ok ? plan.problem : "No phase documents. Kiln builds from phase documents.");
@@ -7991,6 +7994,7 @@ export class Engine {
     this.record.refinementConfirmedAt = at;
     setPreflightDue(this.record, "start", at);
     this.save();
+    this.changed();
     this.kick();
     return { ok: true };
   }
@@ -7999,6 +8003,7 @@ export class Engine {
     const kind = this.reviewStop;
     if (!kind || !resume && kind !== "early") return refuse("Continue is available at the early review.");
     const state = this.record.requirements!;
+    delete state.finalBuildRefusal;
     if (resume) {
       const committed = await this.requirementsCommitted();
       if (!committed.passed) return refuse(committed.facts.join("\n"));
@@ -8617,10 +8622,35 @@ export class Engine {
         // With the wait off, or after a refresh asked at Resume, the early review is made and Kiln carries on (AC-EARLY-05).
         if (due === "early" && (state.refreshAsked || this.record.settings.waitAtEarlyReview === false) && !stopAgain) {
           delete state.refreshAsked;
+          delete state.afterFinalFeedback;
+          delete state.afterFinalFeedbackConfirmed;
           this.save();
+        } else if (due === "final" && state.afterFinalFeedback === "build") {
+          // Pause after still holds before launching the build (AC-STAGE-04).
+          if (this.pauseDue) { this.activatePause(); return false; }
+          if (this.stopping || this.closed) return false;
+          const confirmed = !!state.afterFinalFeedbackConfirmed;
+          delete state.refreshAsked;
+          delete state.stopAgain;
+          delete state.afterFinalFeedback;
+          delete state.afterFinalFeedbackConfirmed;
+          delete state.finalBuildRefusal;
+          state.phase = "final_review";
+          const started = await this.startRequirementsBuild(confirmed);
+          if (started.ok) return true;
+          // If the build can't start (a start check fails), Kiln stops at the final review and says why (AC-FINAL-03).
+          state.finalBuildRefusal = started.reason;
+          this.record.pause = {};
+          await this.readFinalStartChecks();
+          this.save();
+          this.changed();
+          await this.options.openStakeholderReview?.();
+          return false;
         } else {
           delete state.refreshAsked;
           delete state.stopAgain;
+          delete state.afterFinalFeedback;
+          delete state.afterFinalFeedbackConfirmed;
           state.phase = due === "final" ? "final_review" : "early_review";
           this.record.pause = {};
           if (due === "final") await this.readFinalStartChecks();
@@ -8632,6 +8662,11 @@ export class Engine {
       }
     }
     if (this.pauseDue) { this.activatePause(); return false; }
+    // Feedback sent at the final review that moved the run back to earlier stages (or unknown standing) no longer carries a final-review after-feedback choice (AC-STAGE-06).
+    if (!pending && task === "stage" && state.afterFinalFeedback) {
+      delete state.afterFinalFeedback;
+      delete state.afterFinalFeedbackConfirmed;
+    }
     // The expected stage is the plan's entry at the cursor; without a plan, the standing's next (technical design, "What a session is told").
     const plan = this.requirementsPlan;
     const planned = task === "stage" ? plannedNext(plan, state) : undefined;
@@ -8681,18 +8716,22 @@ export class Engine {
    * Feedback (AC-TALK-01 to 04), from the feedback box, `kiln feedback`, Message Claude to a
    * requirements session and a reply at Resume that finds the work committed. It never pauses,
    * holds or stops anything. At a review it is the stop's Send feedback: the stop ends and a
-   * feedback session applies it, then Kiln stops there again only when asked to, or always at the
-   * final review (technical design, "The Two Reviews").
+   * feedback session applies it, then Kiln stops there again or, at the final review when chosen,
+   * starts the build (AC-FINAL-03; technical design, "The Two Reviews").
    *
    *   await engine.addFeedback("Store staff need to look up a balance too.")   // { ok: true, outcome: "feedback_sent" }
    */
-  async addFeedback(text: unknown, stopAgain = false, operationId?: string): Promise<FeedbackAnswer> {
+  async addFeedback(text: unknown, options: boolean | { stopAgain?: boolean; startBuild?: boolean; refinementConfirmed?: boolean } = false, operationId?: string): Promise<FeedbackAnswer> {
+    const { stopAgain = false, startBuild = false, refinementConfirmed = false } = typeof options === "boolean" ? { stopAgain: options } : options;
+    if (stopAgain && startBuild) return { ok: false, status: 400, code: "invalid_input", reason: "Choose either stopAgain or startBuild, not both." };
+    if (refinementConfirmed && !startBuild) return { ok: false, status: 400, code: "invalid_input", reason: "refinementConfirmed goes with startBuild." };
     const problem = feedbackProblem(text);
     if (problem) return { ok: false, status: typeof text === "string" && Buffer.byteLength(text, "utf8") > FEEDBACK_LIMIT_BYTES ? 413 : 400, code: "invalid_input", reason: problem };
     const unavailable = (reason: string): FeedbackAnswer => ({ ok: false, status: 409, code: "feedback_unavailable", reason });
     if (!this.record.requirements || this.record.startedAt === undefined) return unavailable("Feedback is taken once Start is pressed.");
     if (!this.requirementsOpen) return unavailable("The build has started. Feedback goes to the requirements before the build.");
     if (stopAgain && this.reviewStop !== "early") return unavailable("Stop here again is offered only at the early review.");
+    if (startBuild && this.reviewStop !== "final") return unavailable("Start the build after feedback is offered only at the final review.");
     const state = this.record.requirements;
     const at = this.now().toISOString();
     const message: FeedbackMessage = { id: `m-${state.feedback.length + 1}`, text: text as string, at, state: "waiting", ...(operationId ? { operationId } : {}) };
@@ -8700,6 +8739,12 @@ export class Engine {
     if (this.reviewStop) {
       if (state.review) state.review.feedbackSentAt = at;
       if (stopAgain) state.stopAgain = true;
+      if (this.reviewStop === "final") {
+        state.afterFinalFeedback = startBuild ? "build" : "review";
+        if (startBuild && refinementConfirmed) state.afterFinalFeedbackConfirmed = true;
+        else delete state.afterFinalFeedbackConfirmed;
+        delete state.finalBuildRefusal;
+      }
       state.phase = "stages";
       this.save();
       this.changed();
@@ -8711,6 +8756,23 @@ export class Engine {
     this.changed();
     this.kick();
     return { ok: true, outcome: message.state === "waiting" ? "feedback_sent" : "feedback_delivered" };
+  }
+
+  /**
+   * Switches what Kiln does once feedback sent at the final review is worked in: stop at the final
+   * review again or start the build (AC-FINAL-03). Offered only while that feedback is being worked in.
+   */
+  setAfterFinalFeedback(after: "review" | "build", refinementConfirmed = false): CommandResult {
+    const state = this.record.requirements;
+    if (!state || !this.requirementsOpen) return refuse("The build has already started.");
+    if (this.reviewStop === "final") return refuse("Kiln has already stopped at the final review.");
+    if (state.afterFinalFeedback === undefined) return refuse("Changing what happens after feedback is offered only while feedback from the final review is being worked in.");
+    state.afterFinalFeedback = after;
+    if (after === "build" && refinementConfirmed) state.afterFinalFeedbackConfirmed = true;
+    else if (after === "review") delete state.afterFinalFeedbackConfirmed;
+    this.save();
+    this.changed();
+    return { ok: true };
   }
 
   /**

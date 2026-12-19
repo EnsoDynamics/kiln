@@ -137,7 +137,8 @@ function headerStateOnly(snapshot: Snapshot, connected: boolean, now: Date): Hea
     const counted = stagesDone(snapshot);
     // A review is a planned stop, not a problem: the accent, with what the wait means (mockups 8, 9, 12 and 14).
     if (feature.state === "early_review") return { kind: "review", label: words, facts: [requirements.review?.refreshedAt ? "Your feedback is worked in. No design work has started, and nothing is spent while Kiln waits." : "The PRD is written and refined, and no design work has started. Nothing is spent while Kiln waits."] };
-    if (feature.state === "final_review") return { kind: "review", label: words, facts: [requirements.build?.noPhasePlan ? "The requirements are done, but there is no phase plan. Kiln builds from phase documents, so the build can't start yet." : "The requirements are done and the phase plan is written. This is the last stop before the build."] };
+    if (feature.state === "final_review") return { kind: "review", label: words, facts: [requirements.build?.noPhasePlan ? "The requirements are done, but there is no phase plan. Kiln builds from phase documents, so the build can't start yet." : requirements.build?.startRefusal ? "Your feedback is worked in, but Kiln couldn't start the build." : "The requirements are done and the phase plan is written. This is the last stop before the build."] };
+    if (requirements.afterFinalFeedback) return { kind: "implementing", label: words, facts: [requirements.afterFinalFeedback === "build" ? "Then Kiln starts the build. You can leave this." : "Then Kiln shows you the final review again."] };
     const waits = snapshot.settings.waitAtEarlyReview?.value !== false;
     const stop = stages.find(row => row.state !== "done" && row.stop && (row.stop === "final" || waits))?.stop;
     return { kind: "implementing", label: words, facts: [counted, ...(stop ? [`Kiln stops next at the ${stop} review`] : [])] };
@@ -445,6 +446,9 @@ export function pausedStages(snapshot: Snapshot): { after?: { title: string; don
   const rows = stageRows(snapshot);
   const after = rows.filter(row => row.state === "done").at(-1);
   const next = rows.find(row => row.state !== "done");
+  if (!next && snapshot.requirements.afterFinalFeedback === "build") {
+    return { ...(after ? { after: { title: after.title, ...(after.finishedAt ? { doneAt: after.finishedAt } : {}) } } : {}), next: { title: "the build", key: "build" } };
+  }
   return { ...(after ? { after: { title: after.title, ...(after.finishedAt ? { doneAt: after.finishedAt } : {}) } } : {}), ...(next ? { next: { title: next.title, key: next.key } } : {}) };
 }
 

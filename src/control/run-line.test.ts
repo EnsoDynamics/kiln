@@ -47,3 +47,30 @@ it("counts a run setting up after Start as working, saying so since Start", () =
   const view = { feature: { state: "not_started" }, phases: [{ id: "1", state: "planned" }] } as unknown as Snapshot;
   expect(runLine(settingUp, view)).toEqual({ working: true, held: false, paused: false, doing: { text: "Setting up the worktree…", since: "2026-11-20T09:00:00Z" } });
 });
+
+// Catches status runLine missing the "Working in your feedback" copy or the build/review next step (AC-FINAL-03, AC-STAGE-05).
+it("names Working in your feedback and the chosen next step while final-review feedback runs", () => {
+  const snap = (afterFinalFeedback: "review" | "build") => ({
+    feature: { state: "implementing", currentPhaseId: "req-fb-1" },
+    phases: [],
+    settings: {},
+    requirements: {
+      rows: [{ key: "kiln:feedback#1", activityId: "fb-1", title: "Applying your feedback", state: "running" }],
+      afterFinalFeedback,
+    },
+  }) as unknown as Snapshot;
+  expect(runLine(engine(undefined), snap("build"))).toMatchObject({
+    working: true,
+    doing: { text: "Working in your feedback" },
+    next: "build",
+    current: { title: "Working in your feedback" },
+    following: { title: "Build", skill: "implement-from-requirements" },
+  });
+  expect(runLine(engine(undefined), snap("review"))).toMatchObject({
+    working: true,
+    doing: { text: "Working in your feedback" },
+    next: "final stakeholder review",
+    current: { title: "Working in your feedback" },
+    following: { title: "Final stakeholder review" },
+  });
+});

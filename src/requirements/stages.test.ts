@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { validateInstruction } from "../control/commands.js";
 import { dropUnmetFinish, FEEDBACK_LIMIT_BYTES, feedbackProblem, newRequirements, prdDirectoryOf, readStageReport, reviewDue } from "./stages.js";
 
 const block = (data: unknown) => "```kiln-report\n" + JSON.stringify(data) + "\n```";
@@ -75,4 +76,14 @@ it("takes requirements_finished out of a report only when no phase plan is writt
   expect(build.milestones).toContainEqual({ name: "requirements_finished", by: "this_session" });
   // A review session's report carries no milestones.
   expect(dropUnmetFinish(readStageReport(block(report), "review")!, false)).toBe(false);
+});
+
+it("validates feedback command inputs for start_build and refinement_confirmed (AC-FINAL-03, AC-STAGE-06)", () => {
+  const feedback = (inputs: Record<string, unknown>) => validateInstruction({ command_id: "c1", execution_id: "e1", status_token: "e1:s1", action: "feedback", inputs });
+  expect(feedback({ text: "Ship it.", start_build: true }).inputs).toEqual({ start_build: true, text: "Ship it." });
+  expect(feedback({ text: "Ship it.", start_build: true, refinement_confirmed: true }).inputs).toEqual({ refinement_confirmed: true, start_build: true, text: "Ship it." });
+  expect(() => feedback({ text: "x", stop_again: true, start_build: true })).toThrow(/cannot be used together/);
+  expect(() => feedback({ text: "x", refinement_confirmed: true })).toThrow(/goes with --start-build/);
+  expect(() => feedback({ text: "x", start_build: false })).toThrow(/takes no value/);
+  expect(() => feedback({ text: "x", start_build: true, refinement_confirmed: false })).toThrow(/takes no value/);
 });

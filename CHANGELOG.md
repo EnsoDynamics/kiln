@@ -14,6 +14,8 @@ section to the new version.
 
 ### Highlights
 
+- At the final review, choose when sending feedback whether Kiln shows the review again or starts
+  the build once it is worked in, and change your mind while the feedback session runs.
 - On Home, type to search the whole list. The lines you changed
   most recently sit near the top with their next step and the line's main button.
 - Ctrl+C in the home screen's terminal on macOS and Linux asks before interrupting work or a
@@ -24,6 +26,13 @@ section to the new version.
 
 ### Added
 
+- At the final review, sending feedback offers a **Once it's worked in** choice: **Show me this
+  review again** (default) or **Start the build**, with the Send button naming the choice
+  (**Send feedback** or **Send feedback and start the build**). While the feedback session runs,
+  its card says what comes next and offers one button to switch (**Stop at the final review
+  instead** or **Start the build instead**) before it finishes. If the build cannot start, Kiln
+  stops at the final review and says why. `kiln feedback` accepts `--start-build` (and
+  `--refinement-confirmed`) at the final review.
 - **Allow early merges** in a run's settings can be switched at any point in the run. Switching
   it on first names each repository's base branch it covers and that their CI/CD may deploy as
   soon as a merge lands; switching it off asks nothing. Either change holds from the next
@@ -46,6 +55,8 @@ section to the new version.
 
 ### Changed
 
+- At the final review, **Nothing to change**'s button now reads **Check the plan and start the
+  build** and takes you to the phase plan and **Start the build**.
 - The Models card's link is now a **Change models** button, and in a run's settings the line
   that a started phase keeps its model sits under it.
 - A run's settings say less: where Kiln works is one group tagged Fixed for this PRD, and what

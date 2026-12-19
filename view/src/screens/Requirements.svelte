@@ -159,7 +159,7 @@
       </div>
     {/if}
     <div class="choices">
-      <RequirementsFeedback {snapshot} {connected} />
+      <RequirementsFeedback {snapshot} {connected} refinementConfirmed={confirmed} />
       <div class="choice">
         {#if !final}
           <div class="lead"><h3>Nothing to change</h3><span class="what">Or no time to read it now. Kiln carries on, and the review comes back at the end as the final review, showing only what is still open.</span></div>
@@ -168,8 +168,8 @@
         {:else if noPhasePlan}
           {@render ownSession("The requirements finished without a phase plan, and Kiln builds only from phase documents. Open a session of your own on these documents and write the phase plan there. One phase document is enough for work that fits one session. When you're done, commit the phase plan, exit the session and press Recheck the documents. Kiln then shows this screen again with the phase plan, ready to start the build.")}
         {:else}
-          <div class="lead"><h3>Nothing to change</h3><span class="what">Check the phase plan and its models below, then start the build.{assumptions ? ` It goes ahead on the ${plural(assumptions, "open assumption", "open assumptions")} unless you answer ${assumptions === 1 ? "it" : "them"}.` : ""}</span></div>
-          <a class="button start-left" href="#found-h">Go to the phase plan</a>
+          <div class="lead"><h3>Nothing to change</h3><span class="what">The build runs the phase plan below, each phase on the model shown.{assumptions ? ` It goes ahead on the ${plural(assumptions, "open assumption", "open assumptions")} unless you answer ${assumptions === 1 ? "it" : "them"}.` : ""}</span></div>
+          <a class="button start-left" href="#found-h">Check the plan and start the build</a>
           {@render ownSession(`Open a session of your own on these documents. When you're done, commit your changes, exit it and press Recheck the documents. If your session changed the requirements, Kiln brings ${overview ? "both pages" : "the review"} up to date, then shows this screen again.`)}
         {/if}
       </div>
@@ -234,7 +234,7 @@
           <div class="go">
             <button type="button" class="start" class:ready={!buildHold} class:busy={pressing === "build"} aria-busy={pressing === "build"} data-action="start-build" disabled={!!buildHold || busy} onclick={() => act(() => startBuild(config, confirmed), "build")}>Start the build</button>
             {#if pressing === "build"}<BusyStatus text={`Starting the build and launching ${inUseAgent(snapshot)?.agent ?? "Claude Code"}.`} />{/if}
-            {#if reason && lastPress === "build"}<div class="cant-start" role="alert"><strong>Kiln didn't start the build</strong><span>{reason}</span></div>{/if}
+            {#if (reason && lastPress === "build") || requirements.build?.startRefusal}<div class="cant-start" role="alert" data-build-refusal><strong>Kiln didn't start the build</strong><span>{reason && lastPress === "build" ? reason : requirements.build!.startRefusal}</span></div>{/if}
             {#if buildHold && connected && (noPhasePlan || requirements.build?.checksFailed?.length)}<div class="cant-start" role="status"><strong>Can't start the build</strong>{#if noPhasePlan}<span>{buildHold}</span>{:else}{#each requirements.build?.checksFailed ?? [] as failure}<span>{failure}</span>{/each}{/if}</div>
             {:else if buildHold && requirements.build?.routeRecheck}<span class="caption recheck" data-build-recheck>{buildHold}<button type="button" class="linkbtn" data-action="check-account-again" disabled={!connected || busy || checking} onclick={checkAgain}>{checking ? "Checking…" : "Check again"}</button>{#if recheckFailed}<span role="alert">{recheckFailed}</span>{/if}</span>
             {:else if buildHold}<span class="caption">{buildHold}</span>

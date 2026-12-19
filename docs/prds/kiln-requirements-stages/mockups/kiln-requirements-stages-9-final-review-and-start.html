@@ -30,6 +30,9 @@ a{color:#e2694f}a:hover{color:#f0866e}
 .set{display:flex;flex-direction:column;gap:3px;padding-top:16px;border-top:1px solid rgba(237,232,221,.12)}
 .small{font-size:12.5px;color:#8c8577;line-height:1.5}
 .area{width:100%;min-height:132px;padding:12px 14px;border-radius:12px;border:1px solid rgba(237,232,221,.24);background:#12110e;color:#ede8dd;font:inherit;font-size:14.5px;line-height:1.5;box-sizing:border-box;resize:vertical}
+.opt{display:grid;grid-template-columns:18px minmax(0,1fr);gap:2px 12px;padding:12px 14px;border-radius:12px;border:1px solid rgba(237,232,221,.12);cursor:pointer}
+.opt.on{border-color:rgba(237,232,221,.5);background:rgba(237,232,221,.04)}
+.opt input{width:18px;height:18px;margin:2px 0 0;accent-color:#e2694f}
 .choice{flex:1 1 300px;min-width:0;display:flex;flex-direction:column;gap:14px;padding:24px;border-radius:14px;border:1px solid rgba(237,232,221,.12);background:#1b1a16;box-sizing:border-box}
 .fact{display:flex;flex-direction:column;gap:2px;min-width:120px}
 .fact b{font-family:"Instrument Serif",Georgia,serif;font-weight:400;font-size:30px;line-height:1.1}
@@ -85,15 +88,20 @@ a{color:#e2694f}a:hover{color:#f0866e}
 <div style="display: flex; flex-direction: column; gap: 4px"><span style="font-size: 17px; font-weight: 600">Something to change</span><span class="what">About either page. Paste the reply the stakeholder review gives you with <span style="color: #ede8dd">Copy reply to clipboard</span>, or write it in your own words.</span></div>
 <label for="fb" class="lab" style="margin-bottom: -8px">Your feedback</label>
 <textarea id="fb" class="area"></textarea>
+<fieldset style="margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 8px">
+<legend style="padding: 0 0 8px; font-size: 14px; font-weight: 600; color: #ede8dd">Once it's worked in</legend>
+<label class="opt on"><input type="radio" name="after" value="review" checked><span style="font-size: 14.5px; font-weight: 600">Show me this review again</span><span></span><span style="font-size: 13px; color: #bdb6a8">Both pages refreshed, with the phase plan as it then stands. Nothing builds until you press Start the build.</span></label>
+<label class="opt"><input type="radio" name="after" value="build"><span style="font-size: 14.5px; font-weight: 600">Start the build</span><span></span><span style="font-size: 13px; color: #bdb6a8">Builds the phase plan as your feedback leaves it, on the models and settings below. If the build can't start, Kiln stops here and says why.</span></label>
+</fieldset>
 <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px">
-<span class="small" style="flex: 1 1 220px">A fresh session works it into the PRD, the technical design and the phase plan, refreshes both pages, and brings you back here.</span>
+<span class="small" style="flex: 1 1 220px">A fresh session works it into the PRD, the technical design and the phase plan.</span>
 <button type="button" class="btn primary">Send feedback</button>
 </div>
 </div>
 
 <div class="choice">
-<div style="display: flex; flex-direction: column; gap: 4px"><span style="font-size: 17px; font-weight: 600">Nothing to change</span><span class="what">Check the phase plan and its models below, then start the build. It goes ahead on the 2 open assumptions unless you answer them.</span></div>
-<a href="#how-h" class="btn" style="align-self: flex-start">Go to the phase plan</a>
+<div style="display: flex; flex-direction: column; gap: 4px"><span style="font-size: 17px; font-weight: 600">Nothing to change</span><span class="what">The build runs the phase plan below, each phase on the model shown. It goes ahead on the 2 open assumptions unless you answer them.</span></div>
+<a href="#how-h" class="btn" style="align-self: flex-start">Check the plan and start the build</a>
 <div style="display: flex; flex-direction: column; gap: 8px; margin-top: auto; padding-top: 14px; border-top: 1px solid rgba(237,232,221,.12)">
 <span style="font-size: 14.5px; font-weight: 500">Rather talk it through?</span>
 <span class="what">Open a session of your own on these documents. When you're done, commit your changes, exit it and press Recheck the documents. If your session changed the requirements, Kiln brings both pages up to date, then shows this screen again.</span>

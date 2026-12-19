@@ -13,6 +13,7 @@ import RequirementsFeedback from "../components/RequirementsFeedback.svelte";
 import PhasePlan from "../components/PhasePlan.svelte";
 import SettingsPanel from "../components/SettingsPanel.svelte";
 import Requirements from "./Requirements.svelte";
+import Running from "./Running.svelte";
 import LiveComposer from "../components/LiveComposer.svelte";
 
 const text = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;|&apos;/g, "'").replace(/\s+/g, " ").replace(/ ([.,])/g, "$1").trim();
@@ -83,9 +84,14 @@ it("offers Stop here again at the early review only, with what the feedback chan
   expect(early).toContain("What changed · as the feedback session reported it · pushed 5c7d2e0");
   expect(early).toContain("Counts are whole boxes.");
   expect(early).toContain("Send feedback");
+  expect(early).not.toContain("Once it's worked in");
   const final = feedbackBox(withRequirements(requirements({ review: review("final") })));
   expect(final).toContain("Send feedback");
-  expect(final).toContain("the design and the phase plan");
+  expect(final).toContain("Once it's worked in");
+  expect(final).toContain("Show me this review again");
+  expect(final).toContain("The review refreshed, with the phase plan as it then stands.");
+  expect(final).toContain("Start the build");
+  expect(final).toContain("the technical design and the phase plan");
   expect(final).not.toContain("Stop here again");
 });
 
@@ -156,7 +162,8 @@ it("links the technical design overview beside the stakeholder review at the fin
   expect(text(withOverview)).toContain("Open the technical design overview count-boxes-technical-design-overview.html");
   expect(text(withOverview)).toContain("Technical design overview count-boxes-technical-design-overview.html The technical design on one page");
   expect(text(withOverview)).toContain("About either page. Paste the reply the stakeholder review gives you");
-  expect(text(withOverview)).toContain("refreshes both pages, and brings you back here");
+  expect(text(withOverview)).toContain("Both pages refreshed, with the phase plan as it then stands.");
+  expect(text(withOverview)).toContain("Check the plan and start the build");
   expect(text(withOverview)).toContain("Kiln brings both pages up to date, then shows this screen again");
 
   // With no overview, as a PRD with no design or an older copy of the method leaves it, the review stands alone.
@@ -172,4 +179,59 @@ it("links the technical design overview beside the stakeholder review at the fin
   expect(text(early)).toContain("The early stakeholder review is ready");
   expect(text(early)).toContain("Open the stakeholder review");
   expect(early).not.toContain("technical-design-overview");
+});
+
+it("shows the final-review Once it's worked in choice with Show me this review again selected by default, and renders a start refusal (AC-FINAL-03)", () => {
+  const snapshot = withRequirements(requirements({
+    review: review("final"),
+    build: { refinementConfirmation: "not_needed", startRefusal: "Confirm the documents have been through requirements refinement first." },
+  }));
+  snapshot.feature.state = "final_review";
+  const markup = render(Requirements, { props: { snapshot, config: { token: "t", base: "/count-boxes" }, connected: true } }).body;
+  // Show me this review again is checked by default; Start the build is unchecked.
+  expect(markup).toMatch(/<input[^>]*type="radio"[^>]*value="review"[^>]*checked[^>]*>/);
+  expect(markup).not.toMatch(/<input[^>]*type="radio"[^>]*value="build"[^>]*checked[^>]*>/);
+  expect(markup).toContain('href="#found-h">Check the plan and start the build</a>');
+  const words = text(markup);
+  expect(words).toContain("Your feedback is worked in, but Kiln couldn't start the build.");
+  expect(words).toContain("Kiln didn't start the build Confirm the documents have been through requirements refinement first.");
+});
+
+it("shows the working card with When it's in and the switch button while final-review feedback runs (AC-FINAL-03)", () => {
+  const base = runningSnapshot();
+  const feedbackRow = { key: "kiln:feedback#1", activityId: "fb-1", title: "Applying your feedback", state: "running" as const, startedAt: "2026-11-27T15:10:00Z" };
+  const makeSnapshot = (afterFinalFeedback: "review" | "build", hasOverview = false, withCurrent = true, needsConfirmation = false): Snapshot => ({
+    ...base,
+    feature: { ...base.feature, state: "implementing", currentPhaseId: withCurrent ? "req-fb-1" : undefined },
+    current: withCurrent ? { ...base.current!, phaseId: "req-fb-1" } : undefined,
+    requirements: requirements({
+      rows: [feedbackRow, { key: "build", title: "Build", state: "planned" }],
+      afterFinalFeedback,
+      ...(hasOverview ? { afterFinalFeedbackHasOverview: true } : {}),
+      ...(needsConfirmation ? { afterFinalFeedbackNeedsConfirmation: true } : {}),
+    }),
+  });
+
+  const showingAgain = text(render(Running, { props: { snapshot: makeSnapshot("review", true), connected: true, now: Date.parse("2026-11-27T15:13:00Z"), lastSeenAt: undefined } }).body);
+  expect(showingAgain).toContain("Working in your feedback");
+  expect(showingAgain).toContain("Then Kiln shows you the final review again.");
+  expect(showingAgain).toContain("Feedback from the final review");
+  expect(showingAgain).toContain("A fresh session is working in your feedback");
+  expect(showingAgain).toContain("When it's in Kiln shows you the final review again With both pages refreshed and the phase plan as it then stands. Start the build instead");
+
+  const startingBuild = text(render(Running, { props: { snapshot: makeSnapshot("build", false), connected: true, now: Date.parse("2026-11-27T15:13:00Z"), lastSeenAt: undefined } }).body);
+  expect(startingBuild).toContain("Then Kiln starts the build. You can leave this.");
+  expect(startingBuild).toContain("When it's in Kiln starts the build On the phase plan as your feedback leaves it. If the build can’t start, Kiln stops at the final review and says why. Stop at the final review instead");
+
+  // Even between sessions (when snapshot.current is absent), the switch card remains available.
+  const between = text(render(Running, { props: { snapshot: makeSnapshot("review", false, false), connected: true, now: Date.parse("2026-11-27T15:13:00Z"), lastSeenAt: undefined } }).body);
+  expect(between).toContain("When it's in Kiln shows you the final review again With the review refreshed and the phase plan as it then stands. Start the build instead");
+
+  // When refinement confirmation is needed, switching to Start the build requires ticking confirmation first,
+  // and if already targeting build without confirmation, the card warns it will stop at the final review.
+  const reviewNeedsConfirm = render(Running, { props: { snapshot: makeSnapshot("review", false, true, true), connected: true, now: Date.parse("2026-11-27T15:13:00Z"), lastSeenAt: undefined } }).body;
+  expect(text(reviewNeedsConfirm)).toContain("I confirm the documents have been through requirements refinement.");
+  expect(reviewNeedsConfirm).toMatch(/<button[^>]*data-action="switch-after-feedback"[^>]*disabled[^>]*>/);
+  const buildNeedsConfirm = text(render(Running, { props: { snapshot: makeSnapshot("build", false, true, true), connected: true, now: Date.parse("2026-11-27T15:13:00Z"), lastSeenAt: undefined } }).body);
+  expect(buildNeedsConfirm).toContain("Refinement confirmation has not been ticked, so Kiln will stop at the final review to ask for it unless confirmed.");
 });

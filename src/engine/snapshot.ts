@@ -448,9 +448,15 @@ export interface RequirementsView {
   feedbackTo?: "running_session" | "next_session";
   /** What feedback sent at a review changed, once Kiln carried on from it without stopping again (AC-EARLY-04). */
   whatChanged?: { kind: "early" | "final"; items: string[]; commit: string };
+  /** While working in feedback sent at the final review: what Kiln will do once it's in (AC-FINAL-03). */
+  afterFinalFeedback?: "review" | "build";
+  /** Whether a technical design overview exists while working in final-review feedback. */
+  afterFinalFeedbackHasOverview?: true;
+  /** Whether starting the build after final-review feedback still needs refinement confirmation. */
+  afterFinalFeedbackNeedsConfirmation?: true;
   review?: { kind: "early" | "final"; file: string; overviewFile?: string; readySince: string; resumeAvailable?: boolean; refreshedAt?: string; whatChanged?: { items: string[]; commit: string }; openAssumptions: number; resumeCommand?: string; /** The conversation `resumeCommand` reopens, so an offline `kiln handoff` can stand by the judgment it was offered under (AC-SPEND-04). */ resumeSessionId?: string; freshSessionCommand: string; terminalSpendingReason?: string };
   /** `routeHold`: why a build activity has no permitted route, which holds Start the build as it holds Start. */
-  build?: { noPhasePlan?: true; checksFailed?: string[]; routeHold?: string; /** The hold waits on an account reading that failed: Check again beside Start takes it again (AC-ROUTE-05). */ routeRecheck?: true; refinementConfirmation: "needed" | "not_needed" };
+  build?: { noPhasePlan?: true; checksFailed?: string[]; routeHold?: string; /** The hold waits on an account reading that failed: Check again beside Start takes it again (AC-ROUTE-05). */ routeRecheck?: true; /** Why Start the build after final-review feedback was refused (AC-FINAL-03). */ startRefusal?: string; refinementConfirmation: "needed" | "not_needed" };
 }
 export interface Snapshot {
   /** The home screen this run follows: its address and name, and how many lines it has under Needs you and Working now (Kiln Home Status and Navigation AC-NAV-02, AC-NAV-03). Set by the local server. */
@@ -877,7 +883,8 @@ export function requirementsView(engine: Engine): RequirementsView {
     ...(state.draftNote && !state.review ? { draftNote: state.draftNote } : {}),
     ...(state.standsAt ? { standsAt: state.standsAt } : {}),
     ...(willBeUnknown && engine.startPreview ? { start: requirementsStart(engine, engine.startPreview) } : {}),
-    ...(engine.record.startedAt !== undefined && state.phase === "stages" ? { feedbackTo: engine.feedbackGoesLive() ? "running_session" as const : "next_session" as const } : {}) };
+    ...(engine.record.startedAt !== undefined && state.phase === "stages" ? { feedbackTo: engine.feedbackGoesLive() ? "running_session" as const : "next_session" as const } : {}),
+    ...(state.phase === "stages" && state.afterFinalFeedback ? { afterFinalFeedback: state.afterFinalFeedback, ...(engine.record.prdDirectory && existsSync(join(engine.worktreePath, overviewFile(engine.record.prdDirectory))) ? { afterFinalFeedbackHasOverview: true as const } : {}), ...(engine.needsRefinementConfirmation && !state.afterFinalFeedbackConfirmed ? { afterFinalFeedbackNeedsConfirmation: true as const } : {}) } : {}) };
   const last = state.stages.at(-1);
   if (last?.report?.next?.kind === "before_prd" && engine.record.phases[`req-${last.activityId}`]?.stop) view.beforePrd = last.report.next;
   const review = state.review;
@@ -913,7 +920,7 @@ export function requirementsView(engine: Engine): RequirementsView {
       const failures = [...new Set([...(plan && !plan.ok ? [plan.problem] : []), ...engine.finalStartProblems])];
       // The build's activities need a permitted route before Start the build, as at Start (AC-ROUTE-05, AC-SPEND-02).
       const routeHold = engine.buildRouteHold();
-      view.build = { ...(failures.length ? { checksFailed: failures } : {}), ...optional("routeHold", routeHold), ...(routeHold && engine.buildRouteRecheck() ? { routeRecheck: true as const } : {}), refinementConfirmation: engine.needsRefinementConfirmation ? "needed" : "not_needed", ...(plan && !plan.ok ? { ...(plan.problem.startsWith("No phase documents") ? { noPhasePlan: true } : {}) } : {}) };
+      view.build = { ...(failures.length ? { checksFailed: failures } : {}), ...optional("routeHold", routeHold), ...(routeHold && engine.buildRouteRecheck() ? { routeRecheck: true as const } : {}), ...optional("startRefusal", state.finalBuildRefusal), refinementConfirmation: engine.needsRefinementConfirmation ? "needed" : "not_needed", ...(plan && !plan.ok ? { ...(plan.problem.startsWith("No phase documents") ? { noPhasePlan: true } : {}) } : {}) };
     }
   }
   return view;
