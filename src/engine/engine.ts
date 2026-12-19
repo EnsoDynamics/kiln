@@ -16,7 +16,7 @@ import { claudeReopenCheck, conversationBegan as sessionBegan, lastRecordedRun, 
 import { reopenSentence, type ReopenCheck } from "./reopen-check.js";
 import { markReasonRows, sessionStorageKey } from "../state/records.js";
 import { itemEffect, itemLine, itemWaiver, keptFields, kindWords, outstandingLines, personItems } from "../audit/person-items.js";
-import { deliveryBlock, forYou, waivedTagText, type ForYou } from "../audit/for-you.js";
+import { deliveryBlock, forYou, isCritical, waivedTagText, type ForYou } from "../audit/for-you.js";
 import { descriptionRow } from "./description-check.js";
 import { readContinuationProposal, type ContinuationProposal } from "./continuation-readiness.js";
 import { preparationPrompt, preparationImplementationPrompt, carryOnPrompt, freshSessionPrompt } from "../session/prompts.js";
@@ -27,7 +27,7 @@ import { newAcceptance, prepareWorkspaces, validatePreparedWorkspace } from "./c
 import { authorityForApproval, changesContinuationScope, readPendingAuthority, writePendingAuthority, pendingForProposal, reserveAuthority, type ContinuationInputObservation } from "./continuation-authority.js";
 import { acceptanceSummary, executionDeliveries, readAcceptance, writeAcceptance, readExecution, retainExecution, sourceBranch, type ContinuationAcceptance, type ContinuationState, type ExecutionSummary } from "./continuation-state.js";
 import { DiscoveryWriteFailure, discoverCompletedPlan, type CompletedPlanCheck, type DeliveryDecision } from "./completed-plan-discovery.js";
-import { deliveryWaiting, findMainCheckout, latestPlanPush, mergeOffer, openAfterDeliveryKey, openMerge, openPlanPush, orderedForMerge, prdPullRequest, readDelivery, type PlanPushActivity } from "./delivery-reading.js";
+import { deliveryWaiting, findMainCheckout, latestPlanPush, mergeOffer, openAfterDeliveryKey, openMerge, openPlanPush, orderedForMerge, prdPullRequest, readDelivery, type AutoMergeDecision, type MergeActivity, type PlanPushActivity } from "./delivery-reading.js";
 import { syncBaseBranch, type BaseBranchEntry } from "./base-branch-sync.js";
 import { closedAtStopLine, closedOfferLine, MERGE_LIVE_REASON, PLAN_PUSH_LIVE_REASON, unreadableLine } from "./merge-wording.js";
 import { captureOwnedProcesses } from "../live/owned-processes.js";
@@ -546,6 +546,8 @@ export class Engine {
   /** True while Check again's check runs. */
   checking = false;
   private completedPlanReading: Promise<CompletedPlanCheck> | undefined;
+  /** Kiln's own start of the merge while it is being decided (Kiln After Delivery AC-MERGE-11). */
+  private autoMerging: Promise<void> | undefined;
   /** Whether the check in flight was a person's press (Kiln After Delivery AC-WAIT-01). */
   private completedPlanPress = false;
   private phaseCheckError: { target: PhaseRecoveryTarget; reason: string; attemptedAt: string } | undefined;
@@ -803,7 +805,7 @@ export class Engine {
         : undefined,
       apply: (action, inputs, receipt) => this.applyControl(action, inputs, receipt),
       markCompleteOffer: () => this.markCompleteOffer(),
-      reconcile: receipt => this.reconcileControl(receipt), changed: () => { this.changed(); if (this.controlKickPending && !this.commands.busy) { this.controlKickPending = false; this.kick(); } },
+      reconcile: receipt => this.reconcileControl(receipt), changed: () => { this.changed(); if (this.controlKickPending && !this.commands.busy) { this.controlKickPending = false; this.kick(); } else if (!this.commands.busy) this.autoMergeWhenDone(); },
     });
     this.recoverLiveMessages();
     this.record.controlEpoch = this.controlEpoch;
@@ -5147,6 +5149,8 @@ export class Engine {
       change = { ...change }; delete change.earlyMerges;
       if (!early.ok || !Object.keys(change).length && !loops && !steps) return early;
     }
+    // Auto merge when done can change until the pull request opens; then the finished page's button merges (AC-MERGE-10, MERGE-004).
+    if (change.autoMerge !== undefined && this.record.completedAt !== undefined) return refuse(`The pull request is open, so Auto merge when done is fixed. Merge with ${AGENT_NAMES[this.forecastAgent(MERGE_KEY)]} on the finished page merges it.`);
     if (change.steps !== undefined) { steps = change.steps; change = { ...change }; delete change.steps; }
     if (steps) {
       // The optional steps (Kiln Optional Implementation Steps AC-STEPS-05, AC-BOT-01): each saves by itself, refused only when a
@@ -6327,11 +6331,21 @@ export class Engine {
    * worktree still to merge is checked and the merge activity opens. The accepted receipt for this
    * execution is the whole permission (AC-MERGE-02): nothing is written to settings or a grant.
    */
-  private async applyMerge(inputs: Record<string, unknown>, receipt: Receipt): Promise<{ ok: boolean; outcome?: string; reason?: string; code?: string; status?: number }> {
+  private applyMerge(inputs: Record<string, unknown>, receipt: Receipt): Promise<{ ok: boolean; outcome?: string; reason?: string; code?: string; status?: number }> {
+    return this.openMergeActivity(inputs.via === "command_line" ? "command_line" : "browser", receipt.id);
+  }
+
+  /**
+   * The press's path, shared by Auto merge when done (§Auto Merge When Done): `via` "auto" is Kiln's
+   * own start, which no command asked for, so it records no applied control and waits for a command
+   * under way rather than being part of one.
+   */
+  private async openMergeActivity(via: MergeActivity["via"], operationId: string): Promise<{ ok: boolean; outcome?: string; reason?: string; code?: string; status?: number }> {
+    const pressed = via !== "auto";
     // The press decides on a fresh reading, so a saved closed, unknown or merged state refuses only after it.
     const control = this.mergeControl();
     if (!this.finished || this.record.afterDelivery?.merge || mergeOffer(this.record).kind === "nothing") return { ok: false, code: "merge_unavailable", reason: control.reason!, status: 409 };
-    if (this.mergeBusy(true)) return { ok: false, code: "busy", reason: MERGE_BUSY, status: 409 };
+    if (this.mergeBusy(pressed)) return { ok: false, code: "busy", reason: MERGE_BUSY, status: 409 };
     this.checking = true;
     this.changed();
     try {
@@ -6339,7 +6353,7 @@ export class Engine {
       if (this.stopping) return { ok: false, code: "merge_unavailable", reason: "Kiln is stopping.", status: 409 };
       const offer = mergeOffer(this.record);
       if (offer.kind === "all_merged") {
-        this.record.controlApplied = { operationId: receipt.id, outcome: "already_merged" };
+        if (pressed) this.record.controlApplied = { operationId, outcome: "already_merged" };
         this.save();
         this.confirmedMerge();
         return { ok: true, outcome: "already_merged" };
@@ -6354,8 +6368,8 @@ export class Engine {
         pressHeads.push({ repository: row.repository, sha: ready.head });
       }
       const at = this.now().toISOString();
-      this.record.afterDelivery!.merge = { operationId: receipt.id, requestedAt: at, via: inputs.via === "command_line" ? "command_line" : "browser", pullRequests: offer.toMerge.map(row => ({ repository: row.repository, number: row.number })), pressHeads };
-      this.record.controlApplied = { operationId: receipt.id, outcome: "merge_started" };
+      this.record.afterDelivery!.merge = { operationId, requestedAt: at, via, pullRequests: offer.toMerge.map(row => ({ repository: row.repository, number: row.number })), pressHeads };
+      if (pressed) this.record.controlApplied = { operationId, outcome: "merge_started" };
       this.save();
     } finally {
       this.checking = false;
@@ -6364,6 +6378,31 @@ export class Engine {
     // Every path that did not open the activity returned above.
     this.kick();
     return { ok: true, outcome: "merge_started" };
+  }
+
+  /**
+   * Auto merge when done (Kiln After Delivery AC-MERGE-11, "Auto Merge When Done"): once a build
+   * finishes with the setting on, Kiln decides once whether to start the merge itself. A critical
+   * finding under For you holds it; otherwise the press's own path runs, and a refusal is kept with
+   * its reason for the card. Busy decides nothing: the next drive end or check tries again.
+   */
+  private autoMergeWhenDone(): void {
+    const record = this.record;
+    if (!record.settings.autoMerge || this.autoMerging || this.stopping || this.closed || this.exiting || !this.currentlyComplete) return;
+    if (record.afterDelivery?.merge || record.afterDelivery?.autoMerge || ["nothing", "all_merged"].includes(mergeOffer(record).kind)) return;
+    const decide = (outcome: AutoMergeDecision["outcome"], reason?: string) => {
+      (record.afterDelivery ??= { pullRequests: [] }).autoMerge = { at: this.now().toISOString(), outcome, ...(reason ? { reason } : {}) };
+      this.save();
+      this.changed();
+    };
+    this.autoMerging = (async () => {
+      if (this.deliveredForYou()?.items.some(isCritical)) { decide("held"); return; }
+      const answer = await this.openMergeActivity("auto", `auto-merge:${record.executionId}`);
+      // Busy records nothing and is tried again; a stop leaves the decision to the next `kiln run`.
+      if (answer.code === "busy" || this.record !== record || this.stopping || this.closed) return;
+      if (record.afterDelivery?.merge) decide("started");
+      else if (!answer.ok) decide("refused", answer.reason);
+    })().catch((error: unknown) => { if (!this.closed && !this.stopping) decide("refused", (error as Error).message); }).finally(() => { this.autoMerging = undefined; });
   }
 
   /**
@@ -6842,6 +6881,8 @@ export class Engine {
       this.checking = false; this.completedPlanReading = undefined;
       if (!this.stopping && !this.closed) this.emit({ kind: "completed_plan_checked", check: this.record.completedPlanCheck! });
       this.changed();
+      // A decision a page's check made Kiln too busy for is taken now (Kiln After Delivery, "Auto Merge When Done").
+      this.autoMergeWhenDone();
     });
     this.completedPlanReading = reading;
     return reading;
@@ -7615,6 +7656,8 @@ export class Engine {
       // A run that stopped or waits applies a changed Allow early merges now, so the page shows it in force.
       this.applyRequestedEarlyMerges();
       this.changed();
+      // A finished build with Auto merge when done on merges without a press (Kiln After Delivery AC-MERGE-11).
+      this.autoMergeWhenDone();
     });
   }
 

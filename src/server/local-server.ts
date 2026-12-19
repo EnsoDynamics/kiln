@@ -1180,8 +1180,8 @@ function settingsChange(body: Record<string, unknown>): RunSettingsChange | stri
     if (Object.values(steps).some(value => typeof value !== "boolean")) return "Each step is true or false.";
     change.steps = Object.fromEntries(Object.entries(steps).map(([key, value]) => [names[key as keyof typeof names], value]));
   }
-  // Allow early merges after Start, on or off (Kiln Development Deployments AC-PERMIT-04).
-  for (const field of ["keepAwake", "resumeAfterUsageLimit", "waitAtEarlyReview", "earlyMerges"] as const) {
+  // Allow early merges after Start, on or off (Kiln Development Deployments AC-PERMIT-04), and Auto merge when done (Kiln After Delivery AC-MERGE-10).
+  for (const field of ["keepAwake", "resumeAfterUsageLimit", "waitAtEarlyReview", "earlyMerges", "autoMerge"] as const) {
     const value = body[field];
     if (value === undefined) continue;
     if (typeof value !== "boolean") return `${field} must be true or false.`;
@@ -1198,7 +1198,7 @@ function settingsChange(body: Record<string, unknown>): RunSettingsChange | stri
   // The agent, model and effort for the whole PRD are gone: each activity has its own choice (Kiln Phase Model Tiers AC-KEEP-01).
   const retired = Object.keys(body).filter((key) => ["agentId", "selectionGeneration", "model", "effort"].includes(key));
   if (retired.length > 0) return `${retired.join(", ")} ${retired.length === 1 ? "is" : "are"} no longer a setting: Kiln chooses each phase's model from its tier and Model defaults.`;
-  const unknown = Object.keys(body).filter((key) => !["developmentDeployments", "earlyMerges", "keepAwake", "resumeAfterUsageLimit", "waitAtEarlyReview", "auditLoops", "steps", "workspaceFolder", "worktreePath", "featureBranch", "baseBranch", "bases"].includes(key));
+  const unknown = Object.keys(body).filter((key) => !["developmentDeployments", "earlyMerges", "autoMerge", "keepAwake", "resumeAfterUsageLimit", "waitAtEarlyReview", "auditLoops", "steps", "workspaceFolder", "worktreePath", "featureBranch", "baseBranch", "bases"].includes(key));
   if (unknown.length > 0) return `Unknown setting: ${unknown.join(", ")}.`;
   return change;
 }

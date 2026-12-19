@@ -16,6 +16,8 @@ section to the new version.
 
 - When a newer Kiln is out, every screen says so under its top bar with what's new, and
   **Update Kiln** installs it and starts the home screen again on it, without stopping a run.
+- **Auto merge when done** has Kiln merge the pull request itself once every phase is done,
+  unless the final audits report a critical finding.
 - At the final review, choose when sending feedback whether Kiln shows the review again or starts
   the build once it is worked in, and change your mind while the feedback session runs.
 - On Home, type to search the whole list. The lines you changed
@@ -33,7 +35,12 @@ section to the new version.
   it in the same terminal, while every build already going finishes on the version it started
   with. A Kiln that can't start the home screen again yet says why and what to do; a failed
   install shows npm's own error and the command to run by hand.
-
+- **Auto merge when done**, off by default, beside Start the build, on Documents found and in a
+  run's settings: with it on, Kiln starts the merge session itself when the build finishes, on
+  the merge model, instead of waiting for you to press **Merge with Claude Code** (or Codex).
+  Switching it on in the settings first names the base branch and that its CI/CD may deploy once
+  the merge lands. A critical finding in For you holds the merge, and the finished page says why
+  it didn't merge. It can be changed until the pull request opens.
 - At the final review, sending feedback offers a **Once it's worked in** choice: **Show me this
   review again** (default) or **Start the build**, with the Send button naming the choice
   (**Send feedback** or **Send feedback and start the build**). While the feedback session runs,

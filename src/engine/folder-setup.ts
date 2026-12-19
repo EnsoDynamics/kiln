@@ -202,7 +202,7 @@ export async function buildPanel(context: PanelContext, draft: PanelDraft): Prom
   if (pauseFor) lets.push({ allowed: true, parts: [{ text: `Kiln will pause after Phase ${pauseFor} is Done` }] });
   for (const path of chosen.clearRecords) lets.push({ allowed: true, parts: [{ text: "Clear git’s record of the missing folder " }, { text: displayPath(path), tone: "code" }] });
   // After delivery, the merge and, in the PRD's repository, the plan push (Kiln After Delivery AC-MERGE-08).
-  lets.push({ allowed: true, parts: [{ text: mergeAllowedLine(context.mergeAgent ?? AGENT_NAMES.claude_code) }] });
+  lets.push({ allowed: true, parts: [{ text: mergeAllowedLine(context.mergeAgent ?? AGENT_NAMES.claude_code, record.settings.autoMerge === true) }] });
   const prdBase = chosen.repositories.find(repository => repository.kind === "prd")?.baseBranch ?? chosen.fields.baseBranch;
   lets.push({ allowed: true, parts: [{ text: `${multi ? "In the PRD’s repository, p" : "P"}${pushAllowedLine(prdBase).slice(1)}` }] });
   lets.push({ allowed: false, parts: [{ text: early ? "Early merges only into approved repository branches; no unrelated or destructive actions" : NEVER_LINE }] });
