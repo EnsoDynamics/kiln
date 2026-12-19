@@ -6,7 +6,7 @@
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { delimiter, join } from "node:path";
@@ -61,7 +61,9 @@ function kilnPackage(at: string, version: string, release: boolean): string {
   const manifest = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as Record<string, unknown>;
   writeFileSync(join(at, "package.json"), JSON.stringify({ ...manifest, version }));
   if (release) writeFileSync(join(at, "dist", "build-info.json"), JSON.stringify({ kind: "release" }));
-  symlinkSync(join(ROOT, "node_modules"), join(at, "node_modules"));
+  // Its packages, as an npm install has them, without the development folder's own caches.
+  mkdirSync(join(at, "node_modules"));
+  for (const name of readdirSync(join(ROOT, "node_modules")).filter(name => !name.startsWith("."))) symlinkSync(join(ROOT, "node_modules", name), join(at, "node_modules", name));
   return at;
 }
 
@@ -88,15 +90,15 @@ async function olderHomeWithRun() {
   const bin = join(sandbox.root, "bin");
   installStandIns(bin);
 
-  // npm's global folder holds Kiln 0.0.1, a release; installing points it at this build instead.
-  const older = kilnPackage(join(sandbox.root, "older-kiln"), "0.0.1", true);
-  const newer = kilnPackage(join(sandbox.root, "newer-kiln"), NEWER, false);
-  const globalRoot = join(sandbox.root, "global");
+  // npm's global folder holds Kiln 0.0.1, a release, so Kiln runs from its own copy of it, as an installed Kiln does.
+  const globalRoot = join(sandbox.root, "global", "lib", "node_modules");
   mkdirSync(join(globalRoot, "@ensodynamics"), { recursive: true });
-  const globalPackage = join(globalRoot, "@ensodynamics", "kiln");
-  symlinkSync(older, globalPackage);
+  const globalPackage = kilnPackage(join(globalRoot, "@ensodynamics", "kiln"), "0.0.1", true);
+  const newer = kilnPackage(join(sandbox.root, "newer-kiln"), NEWER, false);
+  // Installing replaces the package as npm does: the old one moved aside, the new one put in its place, the old one deleted.
   const npmLog = join(sandbox.root, "npm.log");
-  writeFileSync(join(bin, "npm"), `#!/bin/sh\necho "$@" >> "${npmLog}"\nif [ "$1" = "root" ]; then echo "${globalRoot}"; exit 0; fi\nif [ "$1" = "install" ]; then ln -sfn "${newer}" "${globalPackage}"; exit 0; fi\nexit 1\n`);
+  const aside = join(globalRoot, "@ensodynamics", ".kiln-Xq3vT9aB");
+  writeFileSync(join(bin, "npm"), `#!/bin/sh\necho "$@" >> "${npmLog}"\nif [ "$1" = "root" ]; then echo "${globalRoot}"; exit 0; fi\nif [ "$1" = "install" ]; then mv "${globalPackage}" "${aside}" && cp -RP "${newer}" "${globalPackage}" && rm -rf "${aside}"; exit $?; fi\nexit 1\n`);
   chmodSync(join(bin, "npm"), 0o755);
   registry = createServer((request, response) => {
     if (request.url === "/changelog") return void response.writeHead(200, { "Content-Type": "text/plain" }).end(`## [${NEWER}] - 2026-12-19\n\n### Highlights\n\n- Kiln can update itself.\n`);
@@ -119,7 +121,7 @@ async function olderHomeWithRun() {
   home.stderr!.setEncoding("utf8").on("data", (text: string) => (terminal += text));
   const exited = new Promise<number | null>(resolve => home.once("exit", code => resolve(code)));
   processes.push({ child: home, exited });
-  await waitFor(() => /is at (http:\S+\/home)/.test(terminal), 30_000);
+  await waitFor(() => /is at (http:\S+\/home)/.test(terminal), 30_000).catch(error => { throw new Error(terminal, { cause: error }); });
   const address = /is at (http:\S+\/home)/.exec(terminal)![1]!;
   const homeOrigin = new URL(address).origin;
   const token = /name="kiln-token" content="([^"]+)"/.exec(await (await fetch(address)).text())![1]!;
@@ -142,11 +144,17 @@ async function olderHomeWithRun() {
   await waitFor(() => terminal.includes("is out."), 20_000);
   expect(terminal).toContain(`▲ Kiln ${NEWER} is out. You're on 0.0.1.\n  To update, run:  npm install -g @ensodynamics/kiln\n  Or press Update Kiln on the home screen. What's new: https://ensomethod.org/kiln/release-notes/\n`);
 
-  return { env, repo, home, exited, terminal: () => terminal, address, homeOrigin, headers, list, runOrigin, runHeaders, runPid, opened, calls, npmLog };
+  // The home and its run each run from Kiln's copy of 0.0.1, not from npm's folder, and the run's agent session gets that copy's kiln.
+  const copies = join(sandbox.root, "state", "kiln-installs");
+  const olderCopy = readdirSync(copies).find(name => name.startsWith("0.0.1-"));
+  expect(olderCopy).toBeDefined();
+  const sessionPaths = () => readJsonLines<{ path: string }>(`${scenario}.calls.jsonl`).map(call => call.path);
+  expect(sessionPaths()[0]!.split(delimiter)).toContain(join(realpathSync(copies), ".bin", olderCopy!));
+  return { env, repo, home, exited, terminal: () => terminal, address, homeOrigin, headers, list, runOrigin, runHeaders, runPid, opened, calls, npmLog, release, copies, olderCopy: olderCopy!, sessionPaths, globalPackage };
 }
 
 it("installs the newer Kiln from the home screen's page and starts the home screen again on it in the same terminal, its run working on untouched (AC-UPD-03, AC-UPD-04, AC-UPD-07, AC-UPD-08)", async () => {
-  const { env, repo, home, exited, terminal, address, runPid, calls, npmLog } = await olderHomeWithRun();
+  const { env, repo, home, exited, terminal, address, runOrigin, runHeaders, runPid, calls, npmLog, release, copies, olderCopy, sessionPaths, globalPackage } = await olderHomeWithRun();
   const chrome = await launchChrome();
   try {
     const page = await chrome.open(address, { width: 1280, height: 900 });
@@ -201,6 +209,19 @@ it("installs the newer Kiln from the home screen's page and starts the home scre
     expect(home.exitCode).toBeNull();
     expect(alive(runPid)).toBe(true);
     expect((await fetch(`${new URL(address).origin}/api/home/list`, { headers: { "X-Kiln-Token": /name="kiln-token" content="([^"]+)"/.exec(await (await fetch(address)).text())![1]! } })).status).toBe(200);
+    // npm deleted every file of 0.0.1 from its folder; Kiln's copy that the run works from is still there.
+    expect((JSON.parse(readFileSync(join(globalPackage, "package.json"), "utf8")) as { version: string }).version).toBe(NEWER);
+    expect(readdirSync(join(globalPackage, "..")).filter(name => name.startsWith("."))).toEqual([]);
+    expect(existsSync(join(copies, olderCopy, "dist", "cli.js"))).toBe(true);
+    // The build works on after the update: its agent session finishes the step, and the run starts the next session,
+    // still on 0.0.1, its kiln still the run's own copy.
+    writeFileSync(release, "");
+    await waitFor(() => calls() === 2, 90_000).catch(error => { throw new Error(terminal().slice(-3000), { cause: error }); });
+    expect(sessionPaths()[1]!.split(delimiter)).toContain(join(realpathSync(copies), ".bin", olderCopy));
+    expect(git(sandbox!, repo, "log", "--all", "--format=%s")).toContain("feat: the phase");
+    expect(alive(runPid)).toBe(true);
+    expect(((await (await fetch(`${runOrigin}/api/kiln-update`, { headers: runHeaders })).json()) as { running: string }).running).toBe("0.0.1");
+
     // A stop aimed at the older process reaches the newer home screen, and both end; the run keeps working.
     home.kill("SIGTERM");
     // The newer home's own code for a stop by SIGTERM, passed on by the older process.
