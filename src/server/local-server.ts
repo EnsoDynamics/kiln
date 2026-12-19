@@ -12,6 +12,8 @@ import { type Action, type Receipt } from "../control/commands.js";
 import { sameRecoveryTarget, validRecoveryTarget } from "../engine/phase-recovery.js";
 import { ControlFailure, errorFact, exitFor, result as controlResult } from "../control/result.js";
 import { installInspectionRoutes } from "../control/server.js";
+import type { KilnUpdate } from "../kiln-update.js";
+import { installKilnUpdateRoutes } from "./kiln-update-routes.js";
 import { bindLegacySessions, cacheSnapshot, inspectionSnapshot } from "../control/projection.js";
 import { BillingError } from "../billing/authority.js";
 import { normalizeMergeTarget, type DevelopmentSettings } from "../state/development-delivery.js";
@@ -62,8 +64,8 @@ export interface LocalServerOptions {
   viewDirectory?: string;
   /** How often the event stream sends a heartbeat: every 5 seconds. */
   heartbeatMs?: number;
-  /** npm's newer Kiln, when there is one, asked once as this `kiln` started (newer version notice, AC-NEWER-01). */
-  newerVersion?: Promise<string | undefined>;
+  /** This Kiln's update state: the newer release, What's new, Later and Update Kiln (Kiln Update Notice). */
+  kilnUpdate?: KilnUpdate;
   /** The home screen this run follows, whose message `POST /api/control/v1/home` takes and whose address and counts the snapshot carries (Kiln Home Status and Navigation, "One Tab"). */
   homeLink?: HomeLink;
 }
@@ -326,8 +328,8 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
   });
 
   app.get("/api/snapshot", (c) => c.json(snapshot()));
-  // Settles within the check's own timeout, so a view that loads first gets the answer when it arrives.
-  app.get("/api/newer-version", async c => c.json({ latest: (await options.newerVersion) ?? null }));
+  // The update strip's state and its buttons (Kiln Update Notice, "Routes").
+  installKilnUpdateRoutes(app, options.kilnUpdate);
 
   // Check again on the Folder missing page: the folder check, the facts and, once every folder passes, leaving the mode (AC-SETUP-06).
   app.post("/api/folder-setup/check", async (c) => {

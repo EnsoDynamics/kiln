@@ -31,6 +31,9 @@
   import NextStepLine from "../components/NextStepLine.svelte";
   import Pill, { type PillTone } from "../components/Pill.svelte";
   import TopBar from "../components/TopBar.svelte";
+  import KilnUpdateStrip from "../components/KilnUpdateStrip.svelte";
+  import { KilnUpdateState, pillVersion, type KilnUpdateView } from "../lib/kiln-update.svelte.js";
+  import { keepsBuildingText } from "../../../src/kiln-update-text.js";
   import WhyPanel, { type WhyPanelState } from "../components/WhyPanel.svelte";
   import { hasWhy } from "../../../src/home/why.js";
   import type { PageConfig } from "../lib/api.js";
@@ -51,6 +54,11 @@
   let exitProblem = $state<string>();
   // The newer Kiln this home screen is handing over to (Kiln One Home Screen AC-ONE-02): the page moves to it once it answers.
   let movingTo = $state<string | undefined>();
+  // Kiln's own updates: the strip under the top bar and, after Later, the pill (Kiln Update Notice).
+  const update = untrack(() => new KilnUpdateState(config));
+  // Update Kiln is starting this home screen again: the list stays, under the strip's "Starting Kiln…", until the page
+  // reloads onto the new one (AC-UPD-08).
+  let movingByUpdate = $state(false);
   let movingLost = $state(false);
   let moving: ReturnType<typeof setInterval> | undefined;
   // svelte-ignore state_referenced_locally
@@ -64,7 +72,7 @@
   // The ids of the lines that have said Checking next step… since the progress line showed, cleared when it leaves (AC-READING-01).
   let reading = $state<string[]>([]);
   $effect(() => {
-    const shown = router.route.screen !== "exit" && !exited && !movingTo ? list : undefined;
+    const shown = router.route.screen !== "exit" && !exited && (!movingTo || movingByUpdate) ? list : undefined;
     reading = shown ? untrack(() => nextReadingRecord(shown, reading)) : [];
   });
   let reason = $state("");
@@ -138,7 +146,10 @@
     // A newer Kiln is taking this home screen's place at the same address: the old server answers 503 until it closes, so the
     // first list that answers is the new home's, and the page reloads into the new build's view.
     source.addEventListener("replaced", (event) => {
-      movingTo = (JSON.parse((event as MessageEvent<string>).data) as { by: string }).by;
+      const replaced = JSON.parse((event as MessageEvent<string>).data) as { by: string; update?: KilnUpdateView };
+      movingTo = replaced.by;
+      // Update Kiln's own restart: the strip says it, from the state the home sent as it handed over (AC-UPD-08).
+      if (replaced.update) { update.view = replaced.update; movingByUpdate = true; }
       source?.close();
       // A newer home that never comes up, as when its kiln was stopped, leaves the page saying so after a minute.
       const until = Date.now() + 60_000;
@@ -147,6 +158,7 @@
         void fetch("/api/home/list", { headers: { "X-Kiln-Token": config.token } }).then(response => { if (response.ok) { clearInterval(moving); window.location.reload(); } }, () => undefined);
       }, 1000);
     });
+    update.start();
     stopRouting = router.start(window.location);
     ticker = setInterval(() => (now = Date.now()), 1000);
     fetchOrigin();
@@ -154,8 +166,10 @@
     // Back from a run restores this page from the browser's cache with its stream closed and the line still "Opening…": load it afresh (AC-NAV-01).
     window.addEventListener("pageshow", onPageShow);
   });
-  onDestroy(() => { source?.close(); stopRouting?.(); clearInterval(ticker); clearInterval(moving); if (typeof document !== "undefined") { document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("pageshow", onPageShow); } });
+  onDestroy(() => { source?.close(); update.stop(); stopRouting?.(); clearInterval(ticker); clearInterval(moving); if (typeof document !== "undefined") { document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("pageshow", onPageShow); } });
 
+  // Updating stops nothing (AC-UPD-04): the runs working now, on this Kiln's version when this home started every one.
+  const keeps = $derived(list && update.view ? keepsBuildingText([...list.exit.stops.map(stop => stop.title), ...list.exit.keepsRunning.map(run => run.title)], list.exit.keepsRunning.length ? undefined : update.view.running) : undefined);
   const folder = $derived(list?.scope.kind === "folder");
   const filters = $derived(folder && list ? repositoryFilters(list) : []);
   const filter = $derived(filters.find(one => one.checkout === selectedCheckout));
@@ -390,10 +404,11 @@
   </section>
 {/snippet}
 
-<TopBar {connected} {lastEventAt} {now} home="/home" {router} counts={list?.counts} countsHref="/home" exitHref={HOME_EXIT_PATH} exited={exited ? exitedLabel(exited) : undefined} runsFrom={movingTo ? undefined : list?.runsFrom} />
+<TopBar {connected} {lastEventAt} {now} home="/home" {router} counts={list?.counts} countsHref="/home" exitHref={HOME_EXIT_PATH} exited={exited ? exitedLabel(exited) : undefined} runsFrom={movingTo ? undefined : list?.runsFrom} latest={exited ? undefined : pillVersion(update.view)} onShowUpdate={() => void update.act("show")} />
+{#if !exited}<KilnUpdateStrip {update} where="home" {keeps} />{/if}
 {#if exited}
   <Exited exit={exited} {now} />
-{:else if movingTo}
+{:else if movingTo && (!movingByUpdate || movingLost)}
   <!-- Handing over to a newer Kiln (Kiln One Home Screen AC-ONE-02), on the list and the exit page alike. -->
   <main class="page-main home narrow">
     {#if movingLost}<p class="status" role="status" data-moving>The newer Kiln's home screen didn't open here. Run <code>kiln</code> in its folder to open it.</p>

@@ -4,7 +4,7 @@
   // from the snapshot the event stream carries (technical design, "Snapshot"), at the route the
   // address names ("HTTP API", the phase route). Once the view loses Kiln, every screen keeps
   // the last snapshot and says so ("Connection").
-  import { onDestroy, onMount } from "svelte";
+  import { onDestroy, onMount, untrack } from "svelte";
   import ExecutionHistory from "./components/ExecutionHistory.svelte";
   import FeatureHeader from "./components/FeatureHeader.svelte";
   import Pill from "./components/Pill.svelte";
@@ -13,7 +13,9 @@
   import TopBar from "./components/TopBar.svelte";
   import { dismissNotice, isDismissed } from "./lib/dismissed-notices.svelte.js";
   import { clockTime } from "./lib/time.js";
-  import { newerVersion, type PageConfig } from "./lib/api.js";
+  import type { PageConfig } from "./lib/api.js";
+  import KilnUpdateStrip from "./components/KilnUpdateStrip.svelte";
+  import { KilnUpdateState, pillVersion } from "./lib/kiln-update.svelte.js";
   import { Connection } from "./lib/connection.svelte.js";
   import { Router } from "./lib/router.svelte.js";
   import { setViewContext } from "./lib/view-context.js";
@@ -96,22 +98,25 @@
     if (router.route.screen === "phase" && snapshot && connected && phaseScreen === undefined) router.replace(config.base);
   });
 
-  let latest = $state<string | undefined>();
+  // Kiln's own updates: the strip under the top bar and, after Later, the pill (Kiln Update Notice).
+  const update = untrack(() => new KilnUpdateState(config));
   onMount(() => {
     connection.open();
-    void newerVersion(config).then(answer => (latest = answer));
+    update.start();
     stopRouting = router.start(window.location);
     ticker = setInterval(() => (now = Date.now()), 1000);
   });
   onDestroy(() => {
     connection.close();
+    update.stop();
     stopRouting?.();
     clearInterval(ticker);
   });
 </script>
 
 <div class="page">
-  <TopBar {connected} lastEventAt={lastSeenAt} {now} home={config.base} {router} {latest} exited={connection.exited ? exitedLabel(connection.exited, snapshot?.feature.name) : undefined} counts={snapshot?.home ? { needsYou: snapshot.home.needsYou, working: snapshot.home.working } : undefined} countsHref={snapshot?.home?.address} exitHref={snapshot ? runExitHref(snapshot, config.base) : undefined} />
+  <TopBar {connected} lastEventAt={lastSeenAt} {now} home={config.base} {router} latest={pillVersion(update.view)} onShowUpdate={() => void update.act("show")} exited={connection.exited ? exitedLabel(connection.exited, snapshot?.feature.name) : undefined} counts={snapshot?.home ? { needsYou: snapshot.home.needsYou, working: snapshot.home.working } : undefined} countsHref={snapshot?.home?.address} exitHref={snapshot ? runExitHref(snapshot, config.base) : undefined} />
+  <KilnUpdateStrip {update} where="run" keeps={update.view && (snapshot?.feature.state === "implementing" || snapshot?.feature.state === "waiting") ? `Updating stops nothing. This build keeps going on ${update.view.running} until it finishes.` : undefined} />
   <!-- While a home screen lists this run, every page leads back to it, in whichever tab the page is (Kiln Home Status and Navigation AC-NAV-02). -->
   {#if snapshot?.home}<nav class="all-work-row" aria-label="All work"><a class="all-work" href={snapshot.home.address} data-all-work><svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 2.5L4 7l4.5 4.5"></path></svg>All work</a></nav>{/if}
   {#if connection.exited}

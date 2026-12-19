@@ -1,8 +1,8 @@
 # Changelog
 
 What changed in each Kiln release, newest first. Each release's GitHub Release shows its
-section, and the newer version notice in Kiln's top bar links here. Each section opens with its
-highlights, which [ensomethod.org/kiln/release-notes](https://ensomethod.org/kiln/release-notes/)
+section. Each section opens with its highlights, which Kiln's update notice shows under What's
+new and [ensomethod.org/kiln/release-notes](https://ensomethod.org/kiln/release-notes/)
 shows.
 
 Work merged since the last release goes under Unreleased. Preparing a release renames that
@@ -16,6 +16,8 @@ section to the new version.
 
 - Kiln can run a build on Antigravity CLI, Google's coding agent, beside Claude Code, Codex and
   Cursor CLI, and on macOS you can message, pause and take over its sessions.
+- When a newer Kiln is out, every screen says so under its top bar with what's new, and
+  **Update Kiln** installs it and starts the home screen again on it, without stopping a run.
 - **Auto merge when done** has Kiln merge the pull request itself once every phase is done,
   unless the final audits report a critical finding.
 - At the final review, choose when sending feedback whether Kiln shows the review again or starts
@@ -30,6 +32,11 @@ section to the new version.
 
 ### Added
 
+- **Update Kiln**, on the home screen and on a run's page, when Kiln was installed with
+  `npm install -g`: it installs the newer release with npm and the home screen starts again on
+  it in the same terminal, while every build already going finishes on the version it started
+  with. A Kiln that can't start the home screen again yet says why and what to do; a failed
+  install shows npm's own error and the command to run by hand.
 - **Auto merge when done**, off by default, beside Start the build, on Documents found and in a
   run's settings: with it on, Kiln starts the merge session itself when the build finishes, on
   the merge model, instead of waiting for you to press **Merge with Claude Code** (or Codex).
@@ -86,6 +93,11 @@ section to the new version.
   Antigravity CLI, then press Resume.
 
 ### Changed
+
+- A newer Kiln is now announced in a strip under the top bar of every screen, with each
+  release's highlights under **What's new**, in place of the small `available` pill, which now
+  appears only after **Later**. `kiln` and `kiln run` print the newer version and the npm command
+  in the terminal when they start, and Kiln checks again every six hours while it stays open.
 
 - At the final review, **Nothing to change**'s button now reads **Check the plan and start the
   build** and takes you to the phase plan and **Start the build**.
