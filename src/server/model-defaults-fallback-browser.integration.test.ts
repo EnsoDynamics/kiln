@@ -42,7 +42,7 @@ async function open(harness: Harness) {
   server = await startLocalServer({ engine: harness.engine, documents: documentsFoundSnapshot().documents!, port: 0, folderName: "customer-returns", featureName: "Customer returns", token: harness.engine.record.token });
   chrome = await launchChrome();
   const page = await chrome.open(server.address, { width: 1200 });
-  const link = `[...document.querySelectorAll("a")].find(a => a.textContent.trim() === "Change in Model defaults")`;
+  const link = `[...document.querySelectorAll("a")].find(a => a.textContent.trim() === "Change models")`;
   await page.waitFor(`${link} !== undefined`);
   await page.evaluate(`${link}.click()`);
   await page.waitFor(`document.querySelector('input[name="fallback"]') !== null`);

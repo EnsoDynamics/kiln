@@ -38,7 +38,7 @@ async function opened(before: (h: Harness) => void = () => {}) {
   server = await startLocalServer({ engine: h.engine, documents: documentsFoundSnapshot().documents!, port: 0, folderName: "customer-returns", featureName: "Customer returns", token: h.engine.record.token });
   chrome = await launchChrome();
   const page = await chrome.open(server.address, { width: 1200 });
-  const link = `[...document.querySelectorAll("a")].find(a => a.textContent.trim() === "Change in Model defaults")`;
+  const link = `[...document.querySelectorAll("a")].find(a => a.textContent.trim() === "Change models")`;
   await page.waitFor(`${link} !== undefined`);
   await page.evaluate(`${link}.click()`);
   await page.waitFor(`document.querySelector('input[name="mode"]') !== null || document.querySelector("[data-unreadable]") !== null`);
@@ -241,7 +241,7 @@ it("settles the page when it is left: the Kiln mark and the buttons back wait fo
   expect(threshold()).toBe(85);
 
   // A threshold that fails the page's check is dropped, and the button back goes at once.
-  await page.evaluate(`([...document.querySelectorAll("a")].find(a => a.textContent.trim() === "Change in Model defaults")).click()`);
+  await page.evaluate(`([...document.querySelectorAll("a")].find(a => a.textContent.trim() === "Change models")).click()`);
   await page.waitFor(`document.querySelector('[data-threshold-agent="claude_code"] input')?.value === "85"`);
   await typeThreshold(page, "claude_code", "0");
   await page.evaluate(`document.querySelector("main a.back").click()`);
@@ -249,7 +249,7 @@ it("settles the page when it is left: the Kiln mark and the buttons back wait fo
   expect(threshold()).toBe(85);
 
   // The button at the foot is named for the PRD and goes back to it.
-  await page.evaluate(`([...document.querySelectorAll("a")].find(a => a.textContent.trim() === "Change in Model defaults")).click()`);
+  await page.evaluate(`([...document.querySelectorAll("a")].find(a => a.textContent.trim() === "Change models")).click()`);
   await page.waitFor(`${button("Back to Customer returns")} !== undefined`);
   await press(page, "Back to Customer returns");
   await page.waitFor(`location.pathname === "/customer-returns"`);
@@ -314,7 +314,7 @@ it("keeps no threshold typed and never left through a reload, saves one being ty
   expect(threshold()).toBe(75);
 
   // A cell's editor left open with a changed pick is dropped by the switch, as Cancel does: no row is saved.
-  const link = `[...document.querySelectorAll("a")].find(a => a.textContent.trim() === "Change in Model defaults")`;
+  const link = `[...document.querySelectorAll("a")].find(a => a.textContent.trim() === "Change models")`;
   await page.evaluate(`${link}.click()`);
   await page.waitFor(`${cell("Standard", "First choice")}?.disabled === false`);
   await page.evaluate(GATE);

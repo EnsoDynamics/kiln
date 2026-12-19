@@ -1,7 +1,7 @@
 // The Git calls the engine makes. Every one is a read, apart from setup's `git worktree add`
 // (Worktree and Branch Setup), and each runs as a detached helper with a timeout.
 
-import { runHelper, type HelperResult } from "../platform/helper-process.js";
+import { runHelper, STOPPING_FAILURE, type HelperResult } from "../platform/helper-process.js";
 
 export interface GitContext {
   git: string;
@@ -10,8 +10,35 @@ export interface GitContext {
   signal?: AbortSignal;
 }
 
-export function runGit(context: GitContext, cwd: string, args: string[], timeoutMs?: number): Promise<HelperResult> {
-  return runHelper(context.git, args, { cwd, env: context.env, ...(timeoutMs === undefined ? {} : { timeoutMs }), ...(context.signal ? { signal: context.signal } : {}) });
+/**
+ * The most git processes one Kiln runs at once. Spawning a process blocks Node's event loop, and a
+ * home screen reading forty repositories otherwise starts a hundred at once, so its page can't
+ * answer until they have all been spawned. The rest wait their turn, and a call's timeout counts from
+ * when its turn comes, not from the call: a call can take longer than its timeout when many are queued.
+ * Network calls share the same turns, so a hanging origin can hold slots until its calls time out.
+ */
+export const GIT_AT_ONCE = 16;
+let running = 0;
+const waiting: (() => void)[] = [];
+
+export async function runGit(context: GitContext, cwd: string, args: string[], timeoutMs?: number): Promise<HelperResult> {
+  if (context.signal?.aborted) return { exitCode: null, stdout: "", stderr: "", failure: STOPPING_FAILURE };
+  if (running >= GIT_AT_ONCE) {
+    const turn = await new Promise<boolean>(resolve => {
+      const onAbort = () => { waiting.splice(waiting.indexOf(go), 1); resolve(false); };
+      const go = () => { context.signal?.removeEventListener("abort", onAbort); resolve(true); };
+      waiting.push(go);
+      context.signal?.addEventListener("abort", onAbort, { once: true });
+    });
+    if (!turn) return { exitCode: null, stdout: "", stderr: "", failure: STOPPING_FAILURE };
+  } else running++;
+  try {
+    return await runHelper(context.git, args, { cwd, env: context.env, ...(timeoutMs === undefined ? {} : { timeoutMs }), ...(context.signal ? { signal: context.signal } : {}) });
+  } finally {
+    // The slot passes straight to the next call waiting, or is given back.
+    const next = waiting.shift();
+    if (next) next(); else running--;
+  }
 }
 
 /** The command's own error, for a fact shown in place of its result. */

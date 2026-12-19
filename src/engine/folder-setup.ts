@@ -187,7 +187,8 @@ export async function buildPanel(context: PanelContext, draft: PanelDraft): Prom
   const multi = chosen.repositories.length > 1;
   const lets: SetupPanel["preview"]["lets"] = [];
   const branch = chosen.fields.featureBranch;
-  const early = record.settings.developmentDeployments?.enabled === true;
+  // After Start, the settings may have switched Allow early merges since (Kiln Development Deployments AC-PERMIT-04).
+  const early = record.startedAt && record.developmentAuthorization ? record.developmentAuthorization.grants.length > 0 : record.settings.developmentDeployments?.enabled === true;
   if (multi) {
     lets.push({ allowed: true, parts: [{ text: "In each repository, commit and push to " }, { text: branch, tone: "code" }] });
     lets.push({ allowed: true, parts: [{ text: early ? "Early merges may happen on approved repository branches; remaining work stays open for review" : "In each repository, open one pull request into its base branch once every phase closes" }] });

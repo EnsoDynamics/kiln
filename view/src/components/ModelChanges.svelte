@@ -2,7 +2,7 @@
   // Changing models on a page that shows no phase plan: Needs you, the stopped-phase page and the
   // waiting page (Kiln Phase Model Tiers AC-PICK-03, AC-OTHER-01, AC-FALLBACK-01; mockup 5, state
   // E). Every row that hasn't started offers its Change here, the stopped or waiting activity's
-  // first, then the Models card's two settings and its Change in Model defaults link, with no
+  // first, then the Models card's two settings and its Change models button, with no
   // control of its own (Kiln Accounts and Usage AC-MODELS-01, AC-MODELS-02). The planned
   // Preflight row and the planned or allocated pull request row are listed like phases, and their
   // Change sets this PRD's Preflight choice and its Pull request choice (Kiln Preflight and Pull

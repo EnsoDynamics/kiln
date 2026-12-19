@@ -367,15 +367,18 @@ export type PlanReadFacts = Pick<ModelView, "fallback" | "claudeCodeMissing" | "
  * What the requirements plan was read on, and why when that wasn't simply its first choice: a fallback,
  * a limit that opened the list, or Codex standing in because Claude Code isn't installed (Kiln Cursor
  * CLI and Ordered Fallbacks AC-MODEL-06, AC-ROUTE-04): the run's plan and the home screen's plan line both say it.
+ * `explainedOnly`: nothing for a read that ran on its first choice and didn't fail, as the home screen
+ * shows it, where a bare "Read on …" says nothing a person needs.
  *
  *   planReadRouteText({ agent: "Codex", ranOn, fallback: { used: true, slot: 1, forEverything: true, first } }, "read")
  *   // "Read on Codex · GPT Sol 6.2 · high. This plan read started on the fallback (Fallback 1). The fallback is set to be used for everything, so the plan read began on it without reading usage. The first choice was Claude Code · Fable 5.2 · high. The plan read finishes on Codex."
  */
-export function planReadRouteText(facts: PlanReadFacts, status: "reading" | "read" | "failed" | "none"): string | undefined {
+export function planReadRouteText(facts: PlanReadFacts, status: "reading" | "read" | "failed" | "none", explainedOnly = false): string | undefined {
   const verb = { reading: "Reading on", read: "Read on", failed: "The read ran on", none: "The read ran on" }[status];
   const story = fallbackStory(facts.fallback, "plan read", facts.agent);
-  const why = story ? `${story.heading}. ${story.body}` : fallbackNotUsedNote(facts.fallback);
-  return [facts.ranOn ? `${verb} ${choiceLine(facts.ranOn)}.` : undefined, codexStandInNote(facts, true), why].filter(Boolean).join(" ") || undefined;
+  const why = [codexStandInNote(facts, true), story ? `${story.heading}. ${story.body}` : fallbackNotUsedNote(facts.fallback)].filter(Boolean);
+  if (explainedOnly && !why.length && status !== "failed") return undefined;
+  return [facts.ranOn ? `${verb} ${choiceLine(facts.ranOn)}.` : undefined, ...why].join(" ") || undefined;
 }
 
 /** Settings families are read separately from the live snapshot. Refresh when its native catalog changes. */

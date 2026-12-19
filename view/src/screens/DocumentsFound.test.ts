@@ -50,7 +50,7 @@ describe("Documents found", () => {
     expect(page).not.toMatch(/id="agent"|id="model"|aria-pressed=/);
     const words = text(page);
     // The delivery panel's Models card: its two labelled settings and its one link, with no Audits line (Kiln Accounts and Usage AC-MODELS-01; mockup 10, state E).
-    expect(words).toContain("Models Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change in Model defaults Listed models do not guarantee account access.");
+    expect(words).toContain("Models Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change models Listed models do not guarantee account access.");
     // The account is the Accounts card's entry, not a line under the models (Kiln Accounts and Usage AC-ACCT-01).
     expect(words).toMatch(/Accounts Read [^]*? Refresh Claude Code First choice alex@acme-shop\.dev · Max plan 5-hour 13% Weekly 22% Weekly · Fable 0% Claude subscription\. Details/);
     expect(words).not.toMatch(/Used: 5-hour|Refresh agent information/);

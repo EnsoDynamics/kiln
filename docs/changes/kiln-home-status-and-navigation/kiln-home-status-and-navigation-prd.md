@@ -66,12 +66,15 @@ Every line shows the same five steps, so a person sees how far the work has got 
   - Replaces in part: AC-HOME-05 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (the button names).
 - [ ] **AC-TRACK-05 — A line with a PRD says what the work is.** Under its title, the line shows the first paragraph of the PRD's Summary as plain text, cut to two lines. **More** shows the whole paragraph and **Less** cuts it back to two lines. A paragraph that fits in two lines has neither. A PRD without a Summary shows nothing there, and source material keeps the line it has.
   - Superseded in part by: AC-LINE-01 in `docs/changes/kiln-home-next-step/kiln-home-next-step-prd.md` (one line in place of two throughout, with More at the cut, and outside Finished More shows even when the summary fits; the rest remains).
+  - Superseded in part by: AC-FINISHED-01 in `docs/changes/kiln-home-find-your-work/kiln-home-find-your-work-prd.md` (a Finished line shows no summary; the rest remains).
 
 ### Group the list by what the person does next
 
 The list is ordered by who has to act. Work waiting for the person comes first, because it is stalled until they act; work that is running comes second, and idle work third.
 
 - [ ] **AC-GROUP-01 — Each piece of work is in one group.** Kiln places each by the first row that fits. Groups appear in the order Needs you, Working now, Idle, Ready to start, Not ready yet, then the two folded groups, Finished and Set aside. Each heading shows how many lines it holds, and a group with none is not shown.
+  - Superseded in part by: AC-SEARCH-02 in `docs/changes/kiln-home-find-your-work/kiln-home-find-your-work-prd.md` (while text is typed and something matches, each group's heading counts only its matches, a group with no match is not shown, and Finished and Set aside open to show their matches; the rest remains).
+  - Superseded in part by: AC-RECENT-01 in `docs/changes/kiln-home-find-your-work/kiln-home-find-your-work-prd.md` (the lines changed most recently are also listed under Recently changed, and each stays in its own group; the rest remains).
 
   | What is true of the work | Group |
   |---|---|
@@ -114,6 +117,8 @@ Work that is built and merged needs nothing, so it is out of the way without any
 
 - [ ] **AC-DONE-01 — Built and merged work is under Finished.** The group is folded shut at the end of the page. Opened, it lists the newest merge first, each line with its title, its repository, how many phases it had or that it wasn't split into phases, the branch it merged into and the date. These lines have every step filled and no buttons, apart from More and Less on a long summary (AC-TRACK-05).
   - Superseded in part by: AC-FIN-01 and AC-FIN-02 in `docs/changes/kiln-home-next-step/kiln-home-next-step-prd.md` (a Finished line has no steps, names its repository only in a folder of repositories, and links the pull request or commit that brought its build to the shared branch; work committed straight to the shared branch is on it, with the date it reached it; the rest remains).
+  - Superseded in part by: AC-SEARCH-02 in `docs/changes/kiln-home-find-your-work/kiln-home-find-your-work-prd.md` (while text is typed and something matches, each group's heading counts only its matches, a group with no match is not shown, and Finished and Set aside open to show their matches; the rest remains).
+  - Superseded in part by: AC-FINISHED-01 in `docs/changes/kiln-home-find-your-work/kiln-home-find-your-work-prd.md` (no count of phases, More or Less; the rest remains).
 - [ ] **AC-DONE-02 — Built work is placed by its phase documents and Git.** Whether every phase is built, and whether the work is merged, is read from the phase documents and Git, whatever Kiln's own record of the run says and whether or not the folder Kiln set it up in still exists. A PRD with no phase document counts as built when the PRD itself carries a `**Closed:**` line before its first section, the line the Enso Method writes when it builds a whole PRD in one session; once the PRD has a phase document, its phase documents decide.
   - Replaces in part: AC-HOME-13 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (a PRD with every phase built is listed, under Finished once merged and as Ready to merge before that, instead of not listed).
   - Superseded in part by: AC-READ-01 in `docs/changes/kiln-home-next-step/kiln-home-next-step-prd.md` (a cancelled phase counts as neither built nor open).
@@ -148,6 +153,7 @@ The list is current without the person thinking about it, and Kiln never changes
 Kiln can't know that unfinished work was abandoned. The person can move it out of the way, and get it back.
 
 - [ ] **AC-ASIDE-01 — A line known not to be working can be set aside.** Each line under Needs you, Idle, Ready to start and Not ready yet has **Set aside**, so work the person has already dealt with outside Kiln can leave Needs you. Pressed, the line moves to a Set aside group, folded shut at the end of the page. Lines under Working now, Finished lines, and a line whose run's state can't be read have none.
+  - Superseded in part by: AC-SEARCH-02 in `docs/changes/kiln-home-find-your-work/kiln-home-find-your-work-prd.md` (while text is typed and something matches, each group's heading counts only its matches, a group with no match is not shown, and Finished and Set aside open to show their matches; the rest remains).
 - [ ] **AC-ASIDE-02 — Setting aside can be undone at once, and later.** Right after a line is set aside the page offers **Undo**. Each line in the Set aside group has only **Put back**. Either returns the line to its group.
   - Superseded in part by: AC-LINE-01 in `docs/changes/kiln-home-next-step/kiln-home-next-step-prd.md` (a Set aside line also has More and Less to read its details).
 - [ ] **AC-ASIDE-03 — Set aside is remembered on this machine only.** It holds after Kiln restarts, on every home screen on the machine that lists the work. Kiln writes nothing into a repository for it and changes no run.

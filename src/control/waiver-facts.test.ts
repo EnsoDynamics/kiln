@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PrdRecord, CheckResult } from "../state/records.js";
 import type { MarkCompleteOffer, Waiver, AuditWaiverResult } from "../engine/waivers.js";
-import { activityWaivers, locateText, markCompletePreview, previewLines, progressRows, progressText, projectCheck, receiptLines, terminalWaivers } from "./waiver-facts.js";
+import { activityWaivers, locateText, markCompletePreview, previewLines, progressRows, progressText, projectCheck, receiptLines, requirementsStatus, terminalWaivers } from "./waiver-facts.js";
 import { formatTerminalEvent } from "../kiln-command.js";
 import { terminalColors } from "../terminal-output.js";
 
@@ -262,5 +262,20 @@ describe("kiln status names each closing audit for what it does (Kiln After Deli
     const text = progressText("Example feature", rows);
     expect(text).toContain("Fixing tests");
     expect(text).not.toMatch(/Round|Continuation/);
+  });
+
+  it("prints When feedback is in and Start the build refused lines in kiln status (AC-STAGE-05, AC-FINAL-03)", () => {
+    const base = { rows: [{ title: "Write the PRD", state: "done" }], feedback: [] };
+    expect(requirementsStatus({ requirements: { ...base, afterFinalFeedback: "build" } }))
+      .toContain("When feedback is in: Kiln starts the build.");
+    expect(requirementsStatus({ requirements: { ...base, afterFinalFeedback: "review" } }))
+      .toContain("When feedback is in: Kiln shows the final review again.");
+    expect(requirementsStatus({
+      requirements: {
+        ...base,
+        review: { kind: "final" },
+        build: { refinementConfirmation: "not_needed", startRefusal: "No phase documents." },
+      },
+    })).toContain("Start the build refused: No phase documents.");
   });
 });

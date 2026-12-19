@@ -104,14 +104,15 @@ describe("the running plan (AC-TIER-02, AC-PICK-02)", () => {
 
   it("says in the run's settings which commit Kiln started from, once it has (run restart AC-FROM-06)", () => {
     const started = tiered();
-    expect(text(running(started))).not.toContain("Starting point");
+    expect(text(running(started))).not.toContain("Started from Started");
     started.settings.startedFrom = "Started from develop at e65272a. develop got 1 commit after the page loaded (chore: release notes). It doesn’t touch this PRD’s documents.";
-    expect(text(running(started))).toContain("Starting point Started from develop at e65272a. develop got 1 commit after the page loaded (chore: release notes). It doesn’t touch this PRD’s documents.");
+    expect(text(running(started))).toContain("Started from Started from develop at e65272a. develop got 1 commit after the page loaded (chore: release notes). It doesn’t touch this PRD’s documents.");
   });
 
   it("drops the run's settings' Model and effort for one line saying models are chosen for each phase (AC-KEEP-01)", () => {
     const words = text(running(tiered()));
-    expect(words).toContain("Settings for this PRD A phase that has started keeps the model it started with. Models Using Model for each kind of work");
+    expect(words).toContain("Settings for this PRD Models Using Model for each kind of work");
+    expect(words).toContain("Change models A phase that has started keeps the model it started with.");
     expect(words).not.toMatch(/Agent fixed for this PRD|Model and effort Opus/);
   });
 });

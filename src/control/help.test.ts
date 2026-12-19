@@ -221,6 +221,16 @@ describe("the home screen's commands and a run's exit choices (Kiln Home Status 
     expect(commandHelp(["cancel-exit"], false)).toContain("Keep Kiln open");
     expect(() => parseCommand(["cancel-exit", "prd"])).toThrow(/command-id/);
   });
+
+  it("documents and parses kiln feedback --start-build and --refinement-confirmed, mutually exclusive with --stop-again (AC-FINAL-03, AC-STAGE-05)", () => {
+    const fb = contract("feedback");
+    expect(Object.keys(fb.flags)).toEqual(expect.arrayContaining(["start-build", "refinement-confirmed"]));
+    expect(fb.required_exclusive_groups).toContainEqual({ at_most_one: ["stop-again", "start-build"] });
+    const parsed = parseCommand(["feedback", "prd", "--text", "hi", "--start-build", "--refinement-confirmed", "--only-if-status-matches", "s", "--command-id", "c"]);
+    expect(parsed.flags["start-build"]).toBe(true);
+    expect(parsed.flags["refinement-confirmed"]).toBe(true);
+    expect(() => parseCommand(["feedback", "prd", "--text", "hi", "--stop-again", "--start-build", "--only-if-status-matches", "s", "--command-id", "c"])).toThrow(/At most one of --stop-again, --start-build/);
+  });
 });
 
 describe("agent lists in command help", () => {

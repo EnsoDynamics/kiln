@@ -176,12 +176,14 @@ function stillHeld(lock: string, holder: Holder, taken: string): boolean {
  * which only one contender can win, and a taker killed before it frees the lock is then the
  * holder. A helper killed at any point leaves either no lock or one whose holder is recorded.
  */
+let ownStartTime: string | undefined;
 export async function withGate<T>(directory: string, update: (state: GateState) => T): Promise<T> {
   // The claim's record is not named owner.json, so an earlier Kiln's lock path can never reach it
   // through this release's symlink: an earlier Kiln reads such a lock as unknown and waits.
   const lock = join(directory, "admission.lock"); const ownerFile = join(lock, "holder.json");
   const deadline = Date.now() + 5000; const generation = randomUUID();
-  const start = await processStartTime(process.pid, { timeoutMs: 5000 });
+  // Kiln's own start time never changes, so it is read once, not by a `ps` on every update.
+  const start = ownStartTime ??= await processStartTime(process.pid, { timeoutMs: 5000 });
   if (!start) throw new Error("Cannot establish admission owner identity.");
   const claimName = `admission.owner.${generation}`; const claim = join(directory, claimName);
   mkdirSync(claim, { mode: 0o700 });

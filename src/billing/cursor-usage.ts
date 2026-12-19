@@ -2,6 +2,7 @@
 // and changes no setting, so it runs in the person's own profile.
 import { takeCursorCliLock } from "./cursor-cli-lock.js";
 import { runHelper } from "../platform/helper-process.js";
+import { wholePercent } from "../agents/usage-figures.js";
 
 /**
  * Cursor's account usage, read whole from one `agent usage --json` (Kiln Accounts and Usage,
@@ -30,7 +31,7 @@ export type CursorUsageRead = { usage: CursorUsage } | { problem: string; failed
  * has no limit.
  *
  *   parseCursorUsage('{"status":"ok","plan":"Pro","period":"monthly","usedPercent":7.5,"resetsAt":"2026-12-24T16:44:36Z","payAsYouGo":{"mode":"disabled"},"partialFailure":null}', at)
- *   // { limit: { percent: 7.5, resetsAt: "2026-12-24T16:44:36.000Z" }, onDemand: { state: "off" }, observedAt: at }
+ *   // { limit: { percent: 7, resetsAt: "2026-12-24T16:44:36.000Z" }, onDemand: { state: "off" }, observedAt: at }
  */
 export function parseCursorUsage(stdout: string, observedAt: string): CursorUsage | undefined {
   let report: unknown;
@@ -39,7 +40,7 @@ export function parseCursorUsage(stdout: string, observedAt: string): CursorUsag
   const { status, period, usedPercent, resetsAt, partialFailure, payAsYouGo } = report as Record<string, unknown>;
   if (status !== "ok" || (partialFailure !== null && partialFailure !== undefined)) return undefined;
   const usage: CursorUsage = { onDemand: onDemandOf(payAsYouGo), observedAt };
-  const percent = typeof usedPercent === "number" && Number.isFinite(usedPercent) && usedPercent >= 0 && usedPercent <= 100 ? usedPercent : undefined;
+  const percent = typeof usedPercent === "number" && Number.isFinite(usedPercent) && usedPercent >= 0 && usedPercent <= 100 ? wholePercent(usedPercent) : undefined;
   if (period === "monthly" && percent !== undefined) {
     const reset = typeof resetsAt === "string" && Number.isFinite(Date.parse(resetsAt)) ? new Date(resetsAt).toISOString() : undefined;
     usage.limit = { percent, ...(reset ? { resetsAt: reset } : {}) };

@@ -3,6 +3,7 @@
 // entries are built from (`Engine.accountsContext`); `buildAccounts` turns it into entries with no
 // file access, so every rule here is tested on its own as well as through the engine.
 import type { AgentAccount } from "../agents/metadata.js";
+import { creditWords } from "../agents/usage-figures.js";
 import type { ModelEntry } from "../account/model-list.js";
 import type { BillingCard } from "../billing/cards.js";
 import { CURSOR_OTHER_LABEL, countedFor, recordedLimit } from "../models/counted-limits.js";
@@ -296,7 +297,7 @@ export function billingLineOf(agentId: AgentId, reading: AccountReading | undefi
   if (agentId === "codex") {
     // Never "unlimited": Kiln doesn't claim credits are unlimited, whatever the reading reports (billing safeguards).
     const credit = reading.credits?.find(one => one.balance !== undefined || one.hasCredits !== undefined);
-    const words = !credit ? "" : credit.balance !== undefined ? ` ${credit.balance} workspace credits available.` : credit.hasCredits ? " Workspace credits available." : " No workspace credits.";
+    const words = !credit ? "" : credit.balance !== undefined ? ` ${creditWords(credit.balance)} workspace credits available.` : credit.hasCredits ? " Workspace credits available." : " No workspace credits.";
     return `ChatGPT plan.${words}`;
   }
   if (agentId === "antigravity") return antigravityBillingLine(reading);

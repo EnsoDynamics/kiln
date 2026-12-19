@@ -1,9 +1,9 @@
-# Brief: Kiln run page and live session
+# Brief: Kiln follow your run (UI)
 
 Source material for a PRD. Nothing here is a requirement until the PRD states it.
 
-**Owner:** Kiln's product owner · **Started:** 2026-12-15 · **Status:** On hold until Kiln Parallel Phases lands. The owner approved the mockups on 2026-12-16: "Okay, looks good to me."
-**Prototype:** [kiln-run-page-and-live-session-prototype.html](kiln-run-page-and-live-session-prototype.html) (mock data only), exported from `design-canvas-sources/`. It opens on two phases at once; Placeholders in the Prototype lists the addresses of its other states. It shows what to build; its data and wording are placeholders.
+**Owner:** Kiln's product owner · **Started:** 2026-12-15 · **Status:** On hold until Kiln Parallel Phases lands. The owner approved the mockups on 2026-12-16: "Okay, looks good to me." The merge stage was added on 2026-12-17 (The merge stage, below).
+**Prototype:** [kiln-follow-your-run-ui-prototype.html](kiln-follow-your-run-ui-prototype.html) (mock data only), exported from `design-canvas-sources/`. It opens on two phases at once; Placeholders in the Prototype lists the addresses of its other states. It shows what to build; its data and wording are placeholders. The merge stage is drawn in its own file, [kiln-follow-your-run-ui-merge-stage-prototype.html](kiln-follow-your-run-ui-merge-stage-prototype.html), exported from `design-canvas-sources/merge-stage/`.
 **Build after:** Kiln Parallel Phases, `docs/changes/kiln-parallel-phases/`, on `feature/kiln-parallel-phases` until it lands. See Order of Work.
 
 ## Why This, Why Now (required)
@@ -15,6 +15,7 @@ Three things are wrong with it today, in the owner's words:
 - No view of the whole journey. Requirements and implementation are "all part of a journey, and there's a halfway point". Sometimes a run starts from source material, "other times you start with all the phases already cut". In either case: "shouldn't there be something at the top that just sort of gives you this kind of overall progress bar of where you're at, so you can see in an eye shot of where you're at in the whole process?"
 - The current-activity card shows little. "It's kind of the output. It's not really all that great. You only see the top line or so of what it's doing." "You don't really get to see much of what Claude is actually doing, or whatever agent is actually doing in there."
 - The link to the session is misnamed. "'Control Live Session' ... is weird because you're not actually controlling it. It's really just another screen where you're seeing it in more detail." That screen needs work too: "You don't really get that good of a view there, and I'd like it to show whatever model it's using a little bit better."
+- The merge shows nothing happening. Watching a merge session on 2026-12-17, the owner asked: "Can you tell if this is actually merging or if it is just spinning here?" They had missed Watch the session: "Somehow, that wasn't super evident. On all the other pages, you get to see something happening while it's doing."
 
 ## How We Got Here
 
@@ -57,6 +58,12 @@ The way back to the run page is easy to see, and the browser's own back button r
 **Accounts.** Usage for the accounts in use stays glanceable from the run page. The owner: "if my Claude subscription is getting too close and I don't want it to fall back to Codex, then I might need to log into a new subscription. That is something I glance at."
 
 **The plan.** The full plan stays on the page, lower down, as four sections: Requirements, Phases, Audits and Merge. The owner on round 1: "I like how we have requirements, phases, audits, and merge as separate sections." Every section is open by default, except one that is 100% complete, which starts collapsed: "I hope by the time it gets to each section, they're all expanded by default, unless you think ... if it's 100% complete, gets collapsed by default." On why it sits lower: "I do think that that's an important part, but it's obviously not going to be above the fold because there's way too much going on there."
+
+**The merge stage.** Added on 2026-12-17, drawn in its own file. While Kiln's merge session runs, the run page shows the same card as any other stage or phase: the agent's last message, the command it is running now and for how long, its last actions, the agent and model, and Watch the session as the card's main button. Beside the activity, under "Before #118 merges", three facts Kiln reads from GitHub itself, never from what the agent says: whether the pull request is up to date with its base branch (or conflicts with it), the checks GitHub runs on it (passed, failed and running, each listed on request), and whether it is merged. The time of that reading is shown; when GitHub can't be read, the reading says so and keeps the last one. Today's paragraph explaining the merge session goes: what it said is now shown by the card itself.
+
+The owner questioned the first draft's checklist: "Does that apply to everything? What is this 'required checks' part?" Which checks a pull request requires depends on each repository's branch protection, and some repositories have none, so the row is "Checks on GitHub", and a repository without checks shows no row. The draft also placed the agent's words about GitHub's API limit under that row: "that doesn't sound like we should always just jam it under required checks." The agent's words stay in its last message; the checklist holds only what Kiln reads.
+
+The merge file draws the overall progress bar more simply than the main prototype. The owner: "don't change the progress bar on the rest of them." Build the bar as the main prototype draws it, with the merge stage as its last quarter.
 
 **Settings.** Everything changeable during a run stays reachable: "these are all things that you can change along the way, like the max delivery loops, whether you want to turn off things like test hardening or refactor pass for future phases". "It all needs to be on here somewhere."
 
@@ -101,23 +108,30 @@ The owner on round 1: "it looks good". Confirmed by the owner: the plan as four 
 - With phases in parallel: everything under Phases in parallel above. Three points go beyond or differ from the Parallel Phases PRD, and the owner approved with these named: one Resume them all after the whole run is paused (there, resuming any one phase starts the run again); the line about the most at once and what is next sits over the cards, not beside the status pill, which the owner found crowded; and Phases run is changed in place on the Settings tab, not behind a Change link.
 - The session page keeps the journey, repeats the agent and model strip with the start time, and shows the session as what the agent said and did, with command output a click away or all shown. The message field sits under it. Beside it: the phase's steps or the stage's facts, Pause, commits, and the command that takes the session over in a terminal.
 
-Drawn only roughly: the Kiln header bar, the All work link.
+The merge stage (2026-12-17), proposed by Claude. The owner on its first draft: "the mockup looks pretty good"; after the changes above they asked for it to be combined with this design. The activity card, the three GitHub facts with the time of their reading, and the quieter pull request card below it, without today's paragraph.
+
+Drawn only roughly: the Kiln header bar, the All work link. In the merge file, also the overall progress bar (build the main prototype's) and the Plan and Settings tabs.
 
 ## Placeholders in the Prototype
 
 The prototype's states, each opened by adding its address to the file's: `#writing-the-requirements`, `#building-one-phase-at-a-time`, `#started-from-a-finished-phase-plan`, `#two-phases-at-once`, `#three-phases-at-once`, `#one-phase-on-codex`, `#a-phase-merging-back`, `#one-phase-needs-you`, `#a-phase-that-runs-alone`, `#the-whole-run-is-stopped`, `#reopened-after-a-restart`, `#phases-an-audit-added`. Adding `+close` to one shows Claude Code close to its fallback.
+
+The merge file's states, opened the same way: `#waiting-on-github-s-limit` (the default), `#bringing-in-develop`, `#waiting-for-checks`, `#merged`.
 
 Invented for the prototype:
 
 - The project (`acme-shop`, Customer returns), its phases, times, commits, usage figures and the agent's sentences.
 - Everything about the phases in parallel: which phases run together, the estimate's figures, the thresholds, the worktree path and the plan problem.
 - Nine requirements stages and their names. Kiln reads the real list from the installed method.
+- In the merge file: pull request #118, its checks and their names, every time and count, and the agent's sentences.
 - `claude /login` as the command for another Claude account, and the `claude --resume` session id.
 - The 34-second spacing of the activity lines, and "12s" on the running command.
 
 ## What It Touches
 
 The same pages as Kiln Parallel Phases, above all its Phase 7 (the run's page), Phase 6 (the Accounts card) and Phase 5 (pausing). The run page and the session page of Kiln's view, and the snapshot they read. Claude's read, not confirmed: it changes screens people already run on, but only how they are laid out; what Kiln records and does is unchanged, apart from the activity card needing the agent's last message and recent tool calls, which the session output already carries.
+
+The merge stage needs two things Kiln doesn't do today. Kiln reads the pull requests from GitHub only when Merge is pressed and when the merge session ends, so the page today shows the conflict state from the press for as long as the session runs; the checklist needs a fresh reading every few minutes while it runs, and Kiln doesn't read checks at all yet. And the activity card's facts (last message, running command, recent actions), which Kiln already shows for a phase, need carrying for the merge session too. Claude's read, not confirmed: the readings use GitHub's GraphQL allowance, a few calls an hour per pull request.
 
 ## People
 

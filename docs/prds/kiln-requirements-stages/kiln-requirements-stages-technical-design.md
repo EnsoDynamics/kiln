@@ -57,7 +57,7 @@ Claude Code and Codex through their existing adapters, Git, and the installed En
 | A method update at a stage boundary | Kiln reads the plan again and waits for it, up to the read's time limit, before launching the next stage | The stage's model comes from what the plan expects next (AC-MODEL-02), and the report in hand came from a session on the old copy. A minute's wait before a stage that runs for hours costs nothing. At Start nothing waits (AC-PLAN-05) |
 | How the home screen opens a PRD (HOME-002) | It starts `kiln run` for that PRD as a child process of its own terminal, and the page opens the PRD's address in a new tab. Ctrl+C in that terminal stops the home screen and every Kiln it started, each as its own Ctrl+C would | Kiln has no background service. A Kiln with no terminal has nothing that ends it, and a build nobody can find is worse than a terminal that must stay open, which the README already asks for |
 | Keeping the home list current (HOME-002) | The home process reads a cheap fingerprint every 5 seconds (each repository's refs and the status of the folders it lists, the state root's records, each running Kiln's status) and scans again only when it changes | Nothing in Kiln watches files today, and Git's refs are the one place a commit on any branch shows. A scan on every tick would spend Git calls on an idle page |
-| A PRD whose requirements finish with no phase documents (SCOPE-001) | Not built. The final review shows today's "No phase documents" start check as its own message, with Start the build unavailable, and the way forward is the final review's own: a session of the person's own, then Resume. Kiln's prompts never ask a session for a phase document | One way of building: every screen, stop, model rule, audit route and done check that reads phases stays the only one. A second way, a phase run with no document behind it, would need a prompt, a done check and audit routing of its own, kept working as the method changes, for a case the method change the PRD's Out of Scope names leaves only to older copies of the method and work finished by hand. What phase planning writes is the method's to decide, so Kiln asks for nothing the skills don't write |
+| A PRD whose requirements finish with no phase documents (SCOPE-001) | Not built. The final review shows today's "No phase documents" start check as its own message, with Start the build unavailable, and the way forward is the final review's own: a session of the person's own, then Recheck the documents. Kiln's prompts never ask a session for a phase document | One way of building: every screen, stop, model rule, audit route and done check that reads phases stays the only one. A second way, a phase run with no document behind it, would need a prompt, a done check and audit routing of its own, kept working as the method changes, for a case the method change the PRD's Out of Scope names leaves only to older copies of the method and work finished by hand. What phase planning writes is the method's to decide, so Kiln asks for nothing the skills don't write |
 | Form of a remembered stage choice | The model's family when it has one, as a Model defaults row stores it, otherwise the exact model | A choice kept for every PRD must not pin last year's version (AC-MODEL-03) |
 
 Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Design Decisions (the home screen fetches each repository's origin; a line opens in the home screen's own tab, not a new one).
@@ -181,11 +181,12 @@ each pass, after the stop, hold, pause and wait checks every activity gets:
     feedback is waiting → run a feedback session; next pass
     standing has requirements_finished:
         the review is missing or stale, or the overview is stale → run a review session; next pass
-        stop at the final review                                   (never passed without the person)
+        afterFinalFeedback is "build" → try §Starting the Build; on refusal, record finalBuildRefusal and stop at the final review
+        stop at the final review                                   (never passed without the person's final-review choice)
     standing has prd_refined, the PRD directory holds no technical design, and the early review
-            is not yet held, the person asked to stop here again, or a refresh was asked at Resume:
+            is not yet held, the person asked to stop here again, or a refresh was asked at Recheck the documents:
         the review is missing or stale, or the overview is stale → run a review session; next pass
-        a refresh was asked at Resume → clear it; record the review as ready; run a stage session
+        a refresh was asked at Recheck the documents → clear it; record the review as ready; run a stage session
         mark the early review held; record the review as ready
         the wait is on, or the person asked to stop here again → clear that ask; stop at the early review
     run a stage session
@@ -199,7 +200,7 @@ An unfinished requirements activity always comes first. A stage held by Pause no
 
 A review that a stage session made is judged like any other, by staleness: while it is current, no review session runs.
 
-Nothing in the loop, no setting and no command moves past the final review. Only §Starting the Build does (AC-STAGE-06).
+Nothing in the loop, no setting and no command given before the final review moves past the final review. Only §Starting the Build does — either directly at the final review, or once final-review feedback finishes when the person chose **Start the build** at the final review or while that feedback was being worked in (AC-STAGE-06, AC-FINAL-03). If feedback sends the run back to an earlier stage or the early review, `afterFinalFeedback` is cleared so a later arrival at the final review stops as usual.
 
 ### What a session is told
 
@@ -275,11 +276,11 @@ A feedback session is an activity like a stage: it can stop at Needs you, wait a
 
 | Answer | Early review | Final review |
 |---|---|---|
-| Send feedback | A feedback session, then on to the next stage, unless **Stop here again** was ticked, which holds the early review again with what changed | A feedback session, then this stop again, with the phase plan as it now stands |
+| Send feedback | A feedback session, then on to the next stage, unless **Stop here again** was ticked, which holds the early review again with what changed | A feedback session, then either this stop again (default, **Show me this review again**) or §Starting the Build when the person chose **Start the build**; while the feedback session runs, its card shows what comes next and offers one button to switch (**Stop at the final review instead** / **Start the build instead**). If the build cannot start, Kiln stops at the final review and says why |
 | Continue | Pushes the feature branch, staying at the review naming Git's rejection when the push fails, then marks the early review held and goes on | Not offered: **Start the build** is the only way forward |
-| A session of their own, then Resume | Kiln runs Everything committed, naming what to commit when it fails. When it passes, Kiln pushes the feature branch, and stays at the review naming Git's rejection when the push fails (AC-STAGE-02). When the review is now stale, a review session runs: at the early review Resume records a one-time refresh ask (`refreshAsked`) that the driver's early branch answers without stopping again. Then as after feedback | The same, through the final branch's own staleness check |
+| A session of their own, then Recheck the documents | Kiln runs Everything committed, naming what to commit when it fails. When it passes, Kiln pushes the feature branch, and stays at the review naming Git's rejection when the push fails (AC-STAGE-02). When the review is now stale, a review session runs: at the early review Recheck the documents records a one-time refresh ask (`refreshAsked`) that the driver's early branch answers without stopping again. Then as after feedback | The same, through the final branch's own staleness check |
 
-**The command shown** for a session of their own reopens the conversation of the PRD's latest requirements activity that ran a session: the review session, a feedback session after it, or, when the review needed no refresh, the last stage's session. It is built as Needs you builds its terminal command for that session's agent, with its `cd` into that session's directory, and offered only when the reopen check finds the conversation available; otherwise it is today's fresh-session command in the worktree, for the agent that activity ran on. A plan read is never that session. Resume at the stop reopens nothing: Kiln runs Everything committed and the staleness check only.
+**The command shown** for a session of their own reopens the conversation of the PRD's latest requirements activity that ran a session: the review session, a feedback session after it, or, when the review needed no refresh, the last stage's session. It is built as Needs you builds its terminal command for that session's agent, with its `cd` into that session's directory, and offered only when the reopen check finds the conversation available; otherwise it is today's fresh-session command in the worktree, for the agent that activity ran on. A plan read is never that session. Recheck the documents (the control API's `resume` action at a review) reopens nothing: Kiln runs Everything committed and the staleness check only.
 
 **What changed** is the feedback session's `changes`, shown with its commit on the stop it returns to.
 
@@ -287,17 +288,17 @@ A feedback session is an activity like a stage: it can stop at Needs you, wait a
 
 ## Starting the Build (AC-FINAL-04 to 06)
 
-**Start the build** is offered only at the final review. It is one instruction that:
+**Start the build** is offered only at the final review, and also runs automatically once final-review feedback (and any review refresh it needed) finishes when the person chose **Start the build** at the final review or while that feedback was being worked in (AC-FINAL-03). When triggered after feedback, a refusal leaves the run stopped at the final review with the refusal recorded in `finalBuildRefusal` (shown beside **Start the build**, as a refused direct press is) and opens the stakeholder review. It is one instruction that:
 
 1. Runs today's start checks against the worktree, with its phase documents. A failure is listed on the screen, and the button is unavailable until a reload finds them passing, as after a reset.
-2. Refuses while the stakeholder review or the technical design overview is stale (§Design Decisions), naming which and saying to press Resume, which has it refreshed.
+2. Refuses while the stakeholder review or the technical design overview is stale (§Design Decisions), naming which and saying to press Recheck the documents, which has it refreshed.
 3. Asks today's refinement confirmation only when the PRD has reached `prd_refined` or `design_ready` and that milestone is not in `reachedByKiln`: a refinement the method called for ran outside Kiln (AC-FINAL-05).
 4. Pushes the feature branch once Everything committed passes, refusing with Git's rejection when the push fails, so the person's own commits at the review are on it (AC-STAGE-02).
 5. Closes the requirements side and hands the execution to today's loop, with the preflight due as at Start. The plan is read, and its baseline recorded, here for the first time, so feedback that changed the phase plan before this point is never a plan change.
 
 The screen's count of unconfirmed assumptions is today's count (AC-FINAL-04), which includes every entry not yet marked validated, whatever its section, so the screen says "assumptions", not "business assumptions".
 
-**A PRD with no phase plan** (AC-FINAL-06, SCOPE-001). When the worktree's PRD directory holds no phase documents at the final review, read as §Snapshot fills `phases[]`, the snapshot sets `build.noPhasePlan` and Start the build is unavailable, with today's "No phase documents" fact as its reason; `POST /api/build/start` and `kiln start-build` refuse with 409 and that fact. The screen says the requirements finished without a phase plan and that Kiln builds from phase documents, and the final review's three answers stand unchanged (§The Two Reviews). The way forward it names is the third: in a session of their own, from the command shown, the person writes the phase plan, commits it and presses Resume. Resume runs Everything committed and the staleness check as at any final review. Phase documents only add files, so the review stays current and no session runs (§Design Decisions, when a stakeholder review is stale), and Kiln shows the final review again with the phase plan read from the worktree. Kiln launches no session to write the phase plan, and the run waits at the final review, listed Under way as waiting for the person, until Start the build, or until the person resets Kiln for this PRD, as for any run finished outside Kiln.
+**A PRD with no phase plan** (AC-FINAL-06, SCOPE-001). When the worktree's PRD directory holds no phase documents at the final review, read as §Snapshot fills `phases[]`, the snapshot sets `build.noPhasePlan` and Start the build is unavailable, with today's "No phase documents" fact as its reason; `POST /api/build/start` and `kiln start-build` refuse with 409 and that fact. The screen says the requirements finished without a phase plan and that Kiln builds from phase documents, and the final review's three answers stand unchanged (§The Two Reviews). The way forward it names is the third: in a session of their own, from the command shown, the person writes the phase plan, commits it and presses Recheck the documents, which runs Everything committed and the staleness check as at any final review. Phase documents only add files, so the review stays current and no session runs (§Design Decisions, when a stakeholder review is stale), and Kiln shows the final review again with the phase plan read from the worktree. Kiln launches no session to write the phase plan, and the run waits at the final review, listed Under way as waiting for the person, until Start the build, or until the person resets Kiln for this PRD, as for any run finished outside Kiln.
 
 ## Models (AC-MODEL-01 to 06)
 
@@ -361,6 +362,8 @@ The panel's prompt and its copy (AC-HOME-06, AC-HOME-11) are view text, with the
 
 Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Fetching Origin (the home also fetches each repository's origin when the page is shown, and rebuilds the list when the fetch brings something new).
 
+Superseded in part by: `docs/changes/kiln-home-find-your-work/kiln-home-find-your-work-technical-design.md`, §The List Page (no paragraph under the heading, one progress line in place of the reading lines, and the repositories with nothing found counted and named on request).
+
 ## Interfaces
 
 ### The report
@@ -400,7 +403,8 @@ A plan block that doesn't parse, has another `kilnPlan`, has no stages, names an
 
 | Route | Contract |
 |---|---|
-| `POST /api/feedback` | `{ text, stopAgain? }`: nonempty text, at most 32 KiB of UTF-8, no NUL or malformed Unicode; 413 over the limit, naming it and that the reply's first part alone carries every answer. Journaled. 409 once the build has started or before Start. `stopAgain` is accepted only at the early review |
+| `POST /api/feedback` | `{ text, stopAgain?, startBuild?, refinementConfirmed? }`: nonempty text, at most 32 KiB of UTF-8, no NUL or malformed Unicode; 413 over the limit, naming it and that the reply's first part alone carries every answer. Journaled. 409 once the build has started or before Start. `stopAgain` is accepted only at the early review; `startBuild` (and optional `refinementConfirmed`, valid only with `startBuild`) is accepted only at the final review; `stopAgain` and `startBuild` cannot both be true |
+| `POST /api/feedback/after` | `{ after: "review" | "build", refinementConfirmed? }`: switches what Kiln does once feedback sent at the final review is worked in. 409 unless final-review feedback is currently being worked in |
 | `POST /api/review/continue` | Journaled. 409 unless the run is at the early review |
 | `POST /api/build/start` | `{ refinementConfirmed? }`. Journaled. 409 unless the run is at the final review; 409 with the failures when the start checks fail; 400 when the confirmation is needed and absent |
 | `POST /api/requirements-plan/read` | Starts a plan read. 409 while one runs, or while billing approval is needed and not given |
@@ -441,7 +445,10 @@ requirements?:    present while the record has a requirements side
                     openAssumptions, resumeCommand?, freshSessionCommand }     the view shows resumeCommand when present
                                                                                 (§The Two Reviews, the command shown)
   feedback[]:     { id, text, at, state, readAt?, appliedCommit? }
-  build?:         { refinementConfirmation: "needed" | "not_needed", checksFailed?: string[], noPhasePlan?: true }
+  afterFinalFeedback?: "review" | "build"                                       while working in feedback sent at the final review (AC-FINAL-03)
+  afterFinalFeedbackHasOverview?: boolean                                       whether a technical design overview exists for the working copy's "When it's in" text
+  afterFinalFeedbackNeedsConfirmation?: boolean                                 whether switching to "Start the build" mid-run needs the refinement confirmation
+  build?:         { refinementConfirmation: "needed" | "not_needed", checksFailed?: string[], noPhasePlan?: true, startRefusal?: string }
 settings          gains waitAtEarlyReview: { value, canChange }
 ```
 
@@ -458,7 +465,7 @@ The home list: `{ scope: { kind, name, sharedBranch?, repositories[] }, plan, un
 ```
 kiln                                        the home screen for the current scope
 kiln new                                    the same
-kiln feedback <path> (--text <text> | --file <file>) [--stop-again]   --file up to 32 KiB, read as kiln reply reads one
+kiln feedback <path> (--text <text> | --file <file>) [--stop-again | --start-build [--refinement-confirmed]]   --file up to 32 KiB, read as kiln reply reads one
 kiln continue <path>                        today's command, which also continues from the early review to the next stage
 kiln start-build <path> [--refinement-confirmed]
 kiln settings <path> --wait-at-early-review <on|off>
@@ -468,7 +475,7 @@ kiln model-defaults remember --skill <name> --agent <id> --model <family or mode
 kiln model-defaults forget --skill <name>
 ```
 
-`<path>` is a PRD directory or file, a source material folder, or a planned PRD's start path; `--prd` is `kiln run`'s alone. `feedback`, `start-build` and `--stage` are changing commands: they take the command ID and status token, need a live Kiln, are announced in `features`, and are refused with the route's reason. For `feedback` the status token binds the run only, not the moment it was read, so feedback sent while the run moves on is never refused as stale (AC-TALK-03); `--stop-again` is checked when the instruction is applied, at the early review only. Because `start-build` is refused anywhere but the final review, and a status token from before the stop doesn't match, no command given earlier can start the build (AC-STAGE-06). `remember` and `forget` are `computer_setting` commands like the rest of `kiln model-defaults`.
+`<path>` is a PRD directory or file, a source material folder, or a planned PRD's start path; `--prd` is `kiln run`'s alone. `feedback`, `start-build` and `--stage` are changing commands: they take the command ID and status token, need a live Kiln, are announced in `features`, and are refused with the route's reason. For ordinary `feedback` the status token binds the run only, not the moment it was read, so feedback sent while the run moves on is never refused as stale (AC-TALK-03); `--stop-again` is checked when the instruction is applied, at the early review only. With `--start-build`, `feedback` binds the final review's exact status token, just as `start-build` does, and is refused anywhere but the final review, so no command given before the final review can start the build (AC-STAGE-06). `remember` and `forget` are `computer_setting` commands like the rest of `kiln model-defaults`.
 
 `kiln status <path>` gains `requirements`: the rows with their models, the review the run waits at and since when, the feedback list and the build's confirmation need. `state` takes `early_review` and `final_review`, and the inventory counts them with the work waiting for the person. Every new command has an entry in `prompts/kiln-command-contracts.json`: `new` under the start group, the rest under the groups their neighbours are in.
 
@@ -483,7 +490,7 @@ origin?:        { kind: "brief" | "intake" | "planned_prd" | "prd", path, initia
                   commit?, title }
 requirements?:
   phase:        "stages" | "early_review" | "final_review" | "closed"
-  earlyReviewHeld: boolean,  stopAgain?: true,  refreshAsked?: true
+  earlyReviewHeld: boolean,  stopAgain?: true,  afterFinalFeedback?: "review" | "build",  afterFinalFeedbackConfirmed?: true,  finalBuildRefusal?: string,  refreshAsked?: true
   standing?:    { milestones: [ { name, by } ], next?, at } | { unknown: true, at }
                                                                      absent when §The driver gives none
   designSpan:   boolean

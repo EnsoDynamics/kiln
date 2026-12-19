@@ -227,8 +227,15 @@ function accountEntry(tag: AccountEntry["tag"]): AccountEntry {
 }
 
 function underway(rest: Partial<Snapshot> & Pick<Snapshot, "feature" | "phases">): Snapshot {
-  return { mergeAgent: "Claude Code", settings: underwaySettings(), repositories: UNDERWAY_REPOSITORIES, pause: { pending: false, active: false }, agents: [claudeAgent(ACCOUNT)], billingCards: [],
-    accounts: { readAt: "2026-10-17T15:45:00Z", reading: false, entries: [accountEntry("in_use")] }, ...rest };
+  const repositories = rest.repositories ?? UNDERWAY_REPOSITORIES;
+  return { mergeAgent: "Claude Code", repositories, pause: { pending: false, active: false }, agents: [claudeAgent(ACCOUNT)], billingCards: [],
+    accounts: { readAt: "2026-10-17T15:45:00Z", reading: false, entries: [accountEntry("in_use")] }, ...rest,
+    settings: { earlyMerges: earlyMergesOff(repositories), ...(rest.settings ?? underwaySettings()) } };
+}
+
+/** A started run's Allow early merges, off: switching it on would cover each repository at its base (Kiln Development Deployments AC-PERMIT-04). */
+export function earlyMergesOff(repositories: RepositoryRow[]): NonNullable<Snapshot["settings"]["earlyMerges"]> {
+  return { on: false, pending: false, covered: [], targets: repositories.map(row => ({ label: row.label, repository: `github.com/${row.addressPath}`, baseBranch: row.baseBranch })) };
 }
 
 const FEATURE = { name: "Customer returns", repositoryName: "acme-shop", repositoryLabel: "acme-shop", multiRepository: false, prdFolder: "docs/prds/customer-returns/", phasesTotal: 5, startedAt: "2026-10-17T13:17:00Z" };
@@ -1125,7 +1132,7 @@ const CLAUDE_READING = { agentId: "claude_code" as const, route: "subscription" 
 const CLAUDE_CARD: BillingCard = { id: "claude_code:sam@acme.example:subscription", agentId: "claude_code", agent: "Claude Code", ...billingHeading(CLAUDE_READING), billed: "subscription", reading: CLAUDE_READING, pending: false,
   lastLaunch: { ...CLAUDE_READING, observedAt: "2026-10-17T11:04:00Z" } };
 const CODEX_READING = { agentId: "codex" as const, route: "subscription" as const, approved: false, observedAt: ACCOUNTS_READ_AT, sources: [], diagnostics: [], email: "sam@acme.example", plan: "Pro plan",
-  credits: [{ bucketId: "workspace", accountId: "ws-acme", observedAt: ACCOUNTS_READ_AT, scope: "workspace" as const, balance: "58,906" }] };
+  credits: [{ bucketId: "workspace", accountId: "ws-acme", observedAt: ACCOUNTS_READ_AT, scope: "workspace" as const, balance: "58906" }] };
 const CODEX_CARD: BillingCard = { id: "codex:sam@acme.example:subscription", agentId: "codex", agent: "Codex", ...billingHeading(CODEX_READING), billed: "subscription", reading: CODEX_READING, pending: false };
 const CURSOR_READING = { agentId: "cursor" as const, route: "subscription" as const, approved: false, observedAt: ACCOUNTS_READ_AT, sources: [], diagnostics: [], email: "sam@acme.example", plan: "Pro plan" };
 const CURSOR_CARD: BillingCard = { id: "cursor:sam@acme.example:subscription", agentId: "cursor", agent: "Cursor CLI", ...billingHeading(CURSOR_READING), billed: "subscription", reading: CURSOR_READING, pending: false };

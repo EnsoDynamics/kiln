@@ -100,7 +100,7 @@ describe("the waiting page's Models card (AC-PICK-03, AC-OTHER-01)", () => {
 });
 
 describe("the run's settings and an audit's row (Kiln Accounts and Usage AC-MODELS-01, AC-MODELS-03; mockup 1)", () => {
-  it("carry the Models card with its Change in Model defaults link and no Audits line; a changed audits choice shows on the audit's row, with Use the default and Change", () => {
+  it("carry the Models card with its Change models link and no Audits line; a changed audits choice shows on the audit's row, with Use the default and Change", () => {
     const snapshot = withModels({}, { audits: { choice: choice("Sonnet 5.5", "low"), changedByYou: true, change: { available: true }, useDefault: true }, fallback: { use: "threshold", enabled: true, thresholds: { claude_code: 90, codex: 90, cursor: 90, antigravity: 90 } } });
     snapshot.phases.push(auditRow({ state: "will_run_on", choice: choice("Sonnet 5.5", "low"), from: "changed", change: { available: true }, useDefault: true }));
     const page = running(snapshot);
@@ -109,7 +109,7 @@ describe("the run's settings and an audit's row (Kiln Accounts and Usage AC-MODE
     expect(page).not.toMatch(/name="prd-mode"/);
     expect(words).not.toMatch(NO_AUDITS_LINE);
     expect(rowText(page, "planned-delivery-audit")).toContain("Delivery audit Will run on Claude Code · Sonnet 5.5 · low Changed by you · Use the default Change");
-    expect(page).toMatch(/<a [^>]*href="[^"]*\/model-defaults"[^>]*>Change in Model defaults<\/a>/);
+    expect(page).toMatch(/<a [^>]*href="[^"]*\/model-defaults"[^>]*>Change models<svg[^>]*>.*?<\/svg><\/a>/s);
     // The table itself appears only on its own page.
     expect(text(page.replace(/data-phase="planned-delivery-audit"[\s\S]*?<\/li>/, ""))).not.toContain("First choice");
   });

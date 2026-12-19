@@ -307,7 +307,7 @@ describe("details and separate charges (AC-ACCT-05, AC-PAY-01)", () => {
 
   it("writes the billing line from the account reading: the plan with its credits or on-demand setting", () => {
     expect(billingLineOf("claude_code", reading("claude_code", { extraUsage: { enabled: true, observedAt: AT } }), undefined)).toBe("Claude subscription. Usage credits apply past the plan allowance.");
-    expect(billingLineOf("codex", reading("codex", { credits: [{ bucketId: "workspace", accountId: "ws", observedAt: AT, scope: "workspace", balance: "58,906" }] }), undefined)).toBe("ChatGPT plan. 58,906 workspace credits available.");
+    expect(billingLineOf("codex", reading("codex", { credits: [{ bucketId: "workspace", accountId: "ws", observedAt: AT, scope: "workspace", balance: "58905.6489265000" }] }), undefined)).toBe("ChatGPT plan. 58,906 workspace credits available.");
     // A pool the reading marks unlimited is never called unlimited (billing safeguards).
     expect(billingLineOf("codex", reading("codex", { credits: [{ bucketId: "a", accountId: "ws", observedAt: AT, scope: "workspace", hasCredits: true, unlimited: true }] }), undefined)).toBe("ChatGPT plan. Workspace credits available.");
     expect(billingLineOf("cursor", reading("cursor", { onDemand: { state: "off" } }), undefined)).toBe("Cursor plan. On-demand spending is off.");

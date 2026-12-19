@@ -209,11 +209,12 @@ function withoutWhy(one: HomeItem): Omit<HomeItem, "why"> {
  */
 export function projectList(list: HomeList, home: { running: boolean; address?: string; reason?: string }): Record<string, unknown> {
   const problem = list.setAsideProblem;
-  // A folder Kiln can't start from gives its summary and next step, and a null track; its panel's files and prompt stay on the page (Kiln Home Unrecognized Source Folders AC-CLI-01).
-  // The panel's reason and prompt are the page's alone: the command lists no reason (Kiln Home Why Is This Here, Out of Scope).
-  const line = ({ unstartable, ...one }: Omit<HomeItem, "why">) => ({
+  // A line outside Finished with no track gives a null one: source material, set aside or not (Kiln Home Find Your Work AC-CLI-01), and
+  // a folder Kiln can't start from, which gives its summary and next step; its panel's files and prompt stay on the page (Kiln Home
+  // Unrecognized Source Folders AC-CLI-01). The panel's reason and prompt are the page's alone: the command lists no reason (Kiln Home Why Is This Here, Out of Scope).
+  const line = (whole: Omit<HomeItem, "why">) => { const one = { ...whole }; delete one.unstartable; return {
     ...(snake(one) as Record<string, unknown>),
-    ...(unstartable ? { track: null } : {}),
+    ...(one.group !== "finished" && !one.track ? { track: null } : {}),
     group: toSnake(one.group),
     run_path: runPath(one),
     started_here: home.running ? !!one.startedHere : null,
@@ -222,7 +223,7 @@ export function projectList(list: HomeList, home: { running: boolean; address?: 
       { name: "set-aside", available: !problem && one.canSetAside, reason: problem ?? (one.canSetAside ? null : one.group === "setAside" ? "This line is already set aside." : setAsideRefusal(one)), invocation: ["kiln", "home", "set-aside", runPath(one)] },
       { name: "put-back", available: !problem && one.canPutBack, reason: problem ?? (one.canPutBack ? null : "This line isn't set aside."), invocation: ["kiln", "home", "put-back", runPath(one)] },
     ].map(control => ({ ...control, reason: control.available ? null : control.reason })),
-  });
+  }; };
   const exit = home.running ? list.exit : undefined;
   const groups = Object.fromEntries(GROUPS.map(group => [toSnake(group), list[group].map(one => line(withoutWhy(one)))]));
   return {

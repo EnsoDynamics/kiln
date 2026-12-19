@@ -16,7 +16,7 @@ const report = (changes: Record<string, unknown> = {}) => JSON.stringify({ ...me
 
 describe("the usage report", () => {
   it("reads the monthly limit's percent and reset time, and on-demand off", () => {
-    expect(parseCursorUsage(report(), at)).toEqual({ limit: { percent: 7.488305, resetsAt: "2026-12-24T16:44:36.000Z" }, onDemand: { state: "off" }, observedAt: at });
+    expect(parseCursorUsage(report(), at)).toEqual({ limit: { percent: 7, resetsAt: "2026-12-24T16:44:36.000Z" }, onDemand: { state: "off" }, observedAt: at });
   });
 
   // AC-USAGE-02: 0% is a reading, distinct from no percent.
@@ -37,7 +37,7 @@ describe("the usage report", () => {
   // AC-USAGE-01: breakdowns are never added together and spend is never turned into a percent.
   it("takes the report's own percent, never a sum of the breakdowns beside it", () => {
     const breakdowns = { pools: [{ name: "composer", usedPercent: 40 }, { name: "auto", usedPercent: 60 }], breakdown: { included: 30, bonus: 20 } };
-    expect(parseCursorUsage(report({ usedPercent: 7.5, ...breakdowns }), at)?.limit).toEqual({ percent: 7.5, resetsAt: "2026-12-24T16:44:36.000Z" });
+    expect(parseCursorUsage(report({ usedPercent: 7.5, ...breakdowns }), at)?.limit).toEqual({ percent: 7, resetsAt: "2026-12-24T16:44:36.000Z" });
     expect(parseCursorUsage(report({ usedPercent: null, ...breakdowns }), at)).toEqual({ onDemand: { state: "off" }, observedAt: at });
   });
 
@@ -47,8 +47,8 @@ describe("the usage report", () => {
   });
 
   it("keeps the percent without a reset time when the time can't be read", () => {
-    expect(parseCursorUsage(report({ resetsAt: "next month" }), at)?.limit).toEqual({ percent: 7.488305 });
-    expect(parseCursorUsage(report({ resetsAt: undefined }), at)?.limit).toEqual({ percent: 7.488305 });
+    expect(parseCursorUsage(report({ resetsAt: "next month" }), at)?.limit).toEqual({ percent: 7 });
+    expect(parseCursorUsage(report({ resetsAt: undefined }), at)?.limit).toEqual({ percent: 7 });
   });
 
   it("is no report at all when the CLI printed something else", () => {
