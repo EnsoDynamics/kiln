@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prototype: the delivery audit ended partway</title>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&amp;family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#12110e;color:#ede8dd;font-family:Inter,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased}
+a{color:#e2694f}a:hover{color:#f0866e}
+.mono{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace}
+.serif{font-family:"Instrument Serif",Georgia,serif;font-weight:400}
+.eyebrow{margin:0;font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:#8c8577}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 20px;border-radius:999px;border:1px solid rgba(237,232,221,.24);background:transparent;color:#ede8dd;font:inherit;font-size:14px;font-weight:600;cursor:pointer;box-sizing:border-box;text-decoration:none}
+.btn:hover{border-color:rgba(237,232,221,.6)}
+.btn.solid{background:#ede8dd;color:#12110e;border-color:#ede8dd}
+.btn:disabled{opacity:.45;cursor:default}
+.linkbtn{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0;border:0;background:transparent;color:#bdb6a8;font:inherit;font-size:14px;font-weight:500;cursor:pointer;text-align:left}
+.linkbtn:hover{color:#ede8dd}
+.spin{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion: reduce){.spin{animation:none}}
+textarea:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid #e2694f;outline-offset:2px}
+</style>
+</head>
+<body>
+<div style="min-height: 100%; background: #12110e">
+
+<header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 10px 32px; border-bottom: 1px solid rgba(237,232,221,.12)">
+<span class="serif" style="font-size: 28px; line-height: 1; color: #ede8dd">kiln</span>
+<span style="display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; font-size: 14px; color: #bdb6a8"><span><span data-text="headCount"></span></span><span style="display: inline-flex; align-items: center; gap: 8px"><span style="width: 8px; height: 8px; border-radius: 999px; background: #9cc49a"></span>Connected to Kiln</span></span>
+</header>
+
+<main style="max-width: 1180px; margin: 0 auto; padding: 36px 32px 96px; box-sizing: border-box; display: flex; flex-direction: column; gap: 28px">
+
+<div style="display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 13px; color: #8c8577"><span>Repository <span class="mono" style="color: #ede8dd">acme-shop</span></span><span>PRD folder <span class="mono" style="color: #ede8dd">docs/prds/gift-card-balance/</span></span></div>
+<h1 class="serif" style="margin: 0; font-size: 64px; line-height: 1.05">Gift card balance</h1>
+<span data-if="stopped" style="display:contents">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px"><span style="display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px; border-radius: 999px; background: #e6b450; color: #12110e; font-size: 14px; font-weight: 600"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5l6 10.5H2z"></path><path d="M8 7v3"></path><path d="M8 11.8v.2"></path></svg>Needs you</span><span style="font-size: 14px; color: #bdb6a8">Delivery audit loop 1 · max 3</span><span style="font-size: 14px; color: #bdb6a8">Stopped today <span data-text="v_stopped"></span></span></div>
+</span>
+<span data-if="running" style="display:contents">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px"><span style="display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px; border-radius: 999px; background: #e2694f; color: #12110e; font-size: 14px; font-weight: 600"><svg class="spin" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 2a6 6 0 1 1-6 6"></path></svg>Delivery audit loop 1 · max 3</span><span style="font-size: 14px; color: #bdb6a8">4 of 4 phases done</span></div>
+</span>
+</div>
+
+<span data-if="stopped" style="display:contents">
+<div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 28px">
+
+<div style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 20px">
+
+<section aria-labelledby="ended-h" style="display: flex; flex-direction: column; gap: 18px; padding: 28px; border-radius: 18px; background: #1b1a16; border: 1px solid rgba(230,180,80,.55)">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h2 id="ended-h" class="serif" style="margin: 0; font-size: 40px; line-height: 1.1">The audit ended before its work was resolved.</h2>
+<p style="margin: 0; font-size: 15.5px; color: #bdb6a8; line-height: 1.6"><span data-text="v_line"></span></p>
+</div>
+<span data-if="partway" style="display:contents"><div class="mono" style="display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border-radius: 12px; background: #0d0c0a; border: 1px solid rgba(237,232,221,.12); font-size: 12.5px; line-height: 1.6; color: #bdb6a8"><span>12:38 PM  Round 2 found one gap: AC-BAL-07, the balance email has no void notice</span><span>12:40 PM  Committed phase-5-complete-void-notice-in-the-balance-email.md</span><span>12:41 PM  Starting round 3</span></div></span><span data-if="never" style="display:contents"><div style="display: flex; flex-direction: column; gap: 8px"><span class="eyebrow">What Kiln found</span><pre class="mono" style="margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; line-height: 1.6; padding: 14px 16px; background: #0d0c0a; border: 1px solid rgba(237,232,221,.12); border-radius: 12px; color: #ede8dd">Reading the start time of process 74410 timed out after 15000 ms.</pre><span class="mono" style="font-size: 12.5px; color: #8c8577">Kiln · launch failed · 12:04 PM · no conversation</span></div></span>
+<div style="display: flex; flex-direction: column; gap: 4px">
+<span class="eyebrow">Why Kiln stopped</span>
+<div style="display: flex; align-items: flex-start; gap: 12px; padding: 12px 0; border-top: 1px solid rgba(237,232,221,.12); border-bottom: 1px solid rgba(237,232,221,.12)">
+<span aria-hidden="true" style="flex: 0 0 auto; width: 20px; height: 20px; margin-top: 2px; border-radius: 999px; border: 1.5px dashed #e6b450; box-sizing: border-box"></span>
+<span style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px; font-weight: 500">Audit result recorded</span><span style="font-size: 13.5px; color: #8c8577; overflow-wrap: anywhere">No audit report at docs/prds/gift-card-balance/kiln-audit-3f2a9c1e.json yet. The audit session writes, commits and pushes it when the audit ends.</span></span>
+<span style="flex: 0 0 auto; font-size: 13.5px; color: #e6b450">Not yet</span>
+</div>
+</div>
+<span data-if="partway" style="display:contents"><a href="#ended-h" style="align-self: flex-start; display: inline-flex; align-items: center; min-height: 44px; font-size: 14.5px; font-weight: 600; text-decoration: none">Full session output · 1,284 lines →</a></span>
+</section>
+
+<section aria-labelledby="again-h" style="display: flex; flex-direction: column; gap: 16px; padding: 28px; border-radius: 18px; background: #1b1a16; border: 1px solid rgba(237,232,221,.12)">
+<h3 id="again-h" style="margin: 0; font-size: 20px; font-weight: 600; line-height: 1.35">Have Kiln run the audit again</h3>
+<p style="margin: 0; color: #bdb6a8; line-height: 1.6"><span data-text="v_card"></span></p>
+<div style="border-top: 1px solid rgba(237,232,221,.12); border-bottom: 1px solid rgba(237,232,221,.12)">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 10px 0; border-bottom: 1px solid rgba(237,232,221,.12); font-size: 13.5px"><span style="color: #8c8577">The audit’s work so far</span><span><span data-text="v_work"></span></span></div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 10px 0; font-size: 13.5px"><label for="agent-pick" style="color: #8c8577">It will run on</label>
+<span data-if="picking" style="display:contents"><select id="agent-pick" data-value="agent" data-change="pick" style="min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid rgba(237,232,221,.3); background: #12110e; color: #ede8dd; font: inherit; font-size: 14px"><option>Claude Code · Opus 5.5 · high effort</option><option>Claude Code · Sonnet 5.5 · high effort</option><option>Codex · GPT-6.2-Sol · xhigh effort</option></select></span>
+<span data-if="notPicking" style="display:contents"><span style="display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 14px"><span><span data-text="agent"></span></span><button type="button" class="linkbtn" data-click="change" style="text-decoration: underline; text-underline-offset: 3px">Change</button></span></span>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="note-box" style="font-size: 13px; color: #8c8577">A note for the new session (optional)</label>
+<textarea id="note-box" rows="2" style="width: 100%; min-height: 64px; padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(237,232,221,.3); background: #12110e; color: #ede8dd; font: inherit; font-size: 14.5px; line-height: 1.5; box-sizing: border-box; resize: vertical"></textarea>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px">
+<button type="button" class="btn solid" data-disabled="starting" data-attr-aria-busy="starting" data-click="start"><span data-if="starting" style="display:contents"><svg class="spin" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 2a6 6 0 1 1-6 6"></path></svg></span><span data-text="startLabel"></span></button>
+<span data-if="starting" style="display:contents"><span role="status" style="font-size: 13.5px; color: #bdb6a8">Starting a new session for the delivery audit.</span></span>
+</div>
+</section>
+
+<section aria-label="Run it yourself in a terminal" style="display: flex; flex-direction: column; gap: 16px; padding: 10px 28px; border-radius: 18px; border: 1px solid rgba(237,232,221,.12)">
+<button type="button" class="linkbtn" data-attr-aria-expanded="terminal" data-click="toggleTerminal" style="font-size: 15px; color: #ede8dd"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" data-rotate="chevron"><path d="M6 3l5 5-5 5"></path></svg>Or run it yourself in a terminal</button>
+<span data-if="terminal" style="display:contents">
+<ol style="margin: 0; padding: 0 0 18px; list-style: none; display: flex; flex-direction: column; gap: 20px">
+<li style="display: flex; flex-direction: column; gap: 10px"><span style="font-size: 15.5px; font-weight: 600">1. Start a fresh Claude Code session in the worktree</span>
+<pre class="mono" style="margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; line-height: 1.7; padding: 12px 14px; background: #0d0c0a; border: 1px solid rgba(237,232,221,.12); border-radius: 12px">cd ~/code/.worktrees/gift-card-balance/acme-shop
+claude</pre>
+<pre class="mono" style="margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; line-height: 1.7; padding: 12px 14px; background: #0d0c0a; border: 1px solid rgba(237,232,221,.12); border-radius: 12px; color: #bdb6a8"><span data-text="v_prompt"></span></pre>
+<button type="button" class="btn" data-click="copy" style="align-self: flex-start"><span data-text="copyLabel"></span></button></li>
+<li style="display: flex; flex-direction: column; gap: 4px"><span style="font-size: 15.5px; font-weight: 600">2. Finish the assigned audit</span><span style="font-size: 14px; color: #bdb6a8">The session writes, commits and pushes the audit report.</span></li>
+<li style="display: flex; flex-direction: column; gap: 4px"><span style="font-size: 15.5px; font-weight: 600">3. Come back and press Check again</span><span style="font-size: 14px; color: #bdb6a8">Kiln reads the report and carries on from it.</span></li>
+</ol>
+</span>
+</section>
+</div>
+
+<aside aria-labelledby="also-h" style="flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 14px; padding: 24px; border-radius: 18px; background: #1b1a16; border: 1px solid rgba(237,232,221,.12)">
+<h3 id="also-h" class="eyebrow">Also checked when Kiln stopped</h3>
+<div style="border-top: 1px solid rgba(237,232,221,.12)">
+<div style="display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid rgba(237,232,221,.12)"><span style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px; font-weight: 500">Everything committed</span><span style="font-size: 13px; color: #8c8577">Every assigned worktree is clean.</span></span><span style="font-size: 13.5px; color: #9cc49a">Yes</span></div>
+<div style="display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid rgba(237,232,221,.12)"><span style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px; font-weight: 500">Pushed</span><span style="font-size: 13px; color: #8c8577">Every assigned head matches origin.</span></span><span style="font-size: 13.5px; color: #9cc49a">Yes</span></div>
+</div>
+<button type="button" class="btn" data-disabled="checking" data-attr-aria-busy="checking" data-click="check"><span data-text="checkLabel"></span></button>
+<span role="status" style="font-size: 13px; color: #8c8577; line-height: 1.5"><span data-text="checkedText"></span></span>
+<div style="display: flex; flex-direction: column; gap: 10px; padding-top: 16px; border-top: 1px solid rgba(237,232,221,.12)">
+<span style="font-size: 16px; font-weight: 600; line-height: 1.35">Delivery audit is done, and Kiln’s check is wrong?</span>
+<button type="button" class="btn" data-disabled="markOff" data-click="mark"><span data-text="markLabel"></span></button>
+<span role="status" style="font-size: 13px; color: #8c8577; line-height: 1.5"><span data-text="markText"></span></span>
+</div>
+</aside>
+
+</div>
+</span>
+
+<span data-if="running" style="display:contents">
+<section aria-labelledby="now-h" style="display: flex; flex-direction: column; gap: 20px; padding: 28px; border-radius: 18px; background: #1b1a16; border: 1px solid #e2694f">
+<div style="display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 24px">
+<div style="display: flex; align-items: center; gap: 16px">
+<span class="mono" aria-hidden="true" style="width: 44px; height: 44px; border-radius: 999px; background: #e2694f; color: #12110e; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 500">DA</span>
+<div style="display: flex; flex-direction: column; gap: 2px"><span class="eyebrow">Now auditing · Delivery audit</span><h2 id="now-h" style="margin: 0; font-size: 26px; font-weight: 600; line-height: 1.2">Delivery audit</h2></div>
+</div>
+<div style="display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 14px; color: #bdb6a8"><span><span data-text="agent"></span></span><span>New session started <span data-text="v_started"></span> · 1m running</span></div>
+</div>
+<div class="mono" style="display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border-radius: 12px; background: #0d0c0a; border: 1px solid rgba(237,232,221,.12); font-size: 12.5px; line-height: 1.6; color: #bdb6a8"><span data-if="partway" style="display:contents"><span>12:52 PM  Reading what the earlier session left: 1 completion phase, no report</span><span>12:53 PM  Starting round 3 from AC-BAL-08</span></span><span data-if="never" style="display:contents"><span>12:31 PM  Reading the PRD’s acceptance criteria</span><span>12:32 PM  Tracing AC-BAL-01 from the staff order screen</span></span></div>
+<a href="#now-h" style="align-self: flex-end; display: inline-flex; align-items: center; min-height: 44px; font-size: 15px; font-weight: 600; text-decoration: none">Control live session →</a>
+</section>
+</span>
+
+</main>
+</div>
+<script>
+const V={
+  partway:{v_line:'The session exited after 38 minutes with no final message. These are the last lines it wrote.',v_stopped:'12:41 PM',v_card:'Kiln starts a new session for this audit in the same worktree and tells it what the earlier one left. The completion phase already added stays, and none is added twice.',v_work:'1 completion phase added · 1 commit · no report',v_prompt:'Carry on with the assigned Delivery audit, round 3, of the whole governing PRD at `docs/prds/gift-card-balance/gift-card-balance-prd.md`. Reconcile existing completion phases rather than adding duplicates. Complete this audit only; Kiln owns the next activity.',v_started:'12:52 PM',checked:'12:47 PM'},
+  never:{v_line:'The session ended before it began the audit, and so did the two Kiln started after it. Nothing was lost.',v_stopped:'12:04 PM',v_card:'Kiln starts the audit’s session again in the same worktree, exactly as it would have.',v_work:'Nothing yet',v_prompt:'Run the assigned Delivery audit, round 1, of the whole governing PRD at `docs/prds/gift-card-balance/gift-card-balance-prd.md`. Complete this audit only; Kiln owns the next activity.',v_started:'12:31 PM',checked:'12:10 PM'}
+};
+let state={step:'stopped',agent:'Claude Code · Opus 5.5 · high effort',picking:false,terminal:false,check:'none',marked:false,copied:false};
+const set=(patch)=>{state={...state,...patch};render();};
+function vals(){
+  const never=location.hash==='#never-began';const v=never?V.never:V.partway;const s=state;const starting=s.step==='starting';
+  return {...v,partway:!never,never,stopped:s.step!=='running',running:s.step==='running',starting,
+    headCount:s.step==='running'?'1 working':'1 needs you',agent:s.agent,picking:s.picking,notPicking:!s.picking,
+    change:()=>set({picking:true}),pick:(e)=>set({agent:e.target.value,picking:false}),
+    startLabel:starting?'Starting…':'Run the delivery audit again',
+    start:()=>{set({step:'starting',picking:false});setTimeout(()=>set({step:'running'}),1600);},
+    terminal:s.terminal,chevron:s.terminal?90:0,toggleTerminal:()=>set({terminal:!s.terminal}),
+    copyLabel:s.copied?'Copied':'Copy prompt',copy:()=>{navigator.clipboard&&navigator.clipboard.writeText(v.v_prompt).catch(()=>{});set({copied:true});},
+    checking:s.check==='checking',checkLabel:s.check==='checking'?'Checking…':'Check again',
+    checkedText:s.check==='done'?`Checked again ${v.checked}. Still no audit report.`:s.check==='checking'?'Running all of delivery audit’s completion checks.':`Checked when Kiln stopped, ${v.v_stopped}.`,
+    check:()=>{set({check:'checking'});setTimeout(()=>set({check:'done'}),1400);},
+    markOff:s.check!=='done'||s.marked,markLabel:s.marked?'Marked complete':'Mark delivery audit complete',
+    markText:s.marked?'Delivery audit shows as Complete · 1 check waived, with a warning: no audit report. Kiln moves to the test audit.':s.check==='done'?'Kiln skips the 1 failing check, records it as waived, never as passed, and moves to the test audit.':'Check again first. If a check still fails, this button becomes available.',
+    mark:()=>set({marked:true})};
+}
+let current={};
+function render(){
+  const v=current=vals();const q=(sel)=>document.querySelectorAll(sel);
+  q('[data-if]').forEach(e=>{e.hidden=!v[e.dataset.if];e.style.display=v[e.dataset.if]?'contents':'none';});
+  q('[data-text]').forEach(e=>{e.textContent=v[e.dataset.text];});
+  q('[data-disabled]').forEach(e=>{e.disabled=!!v[e.dataset.disabled];});
+  q('[data-value]').forEach(e=>{e.value=v[e.dataset.value];});
+  q('[data-attr-aria-busy]').forEach(e=>e.setAttribute('aria-busy',String(!!v[e.getAttribute('data-attr-aria-busy')])));
+  q('[data-attr-aria-expanded]').forEach(e=>e.setAttribute('aria-expanded',String(!!v[e.getAttribute('data-attr-aria-expanded')])));
+  q('[data-rotate]').forEach(e=>{e.style.transform=`rotate(${v[e.dataset.rotate]}deg)`;});
+  document.title=v.never?'Prototype: the delivery audit never began':'Prototype: the delivery audit ended partway';
+}
+document.addEventListener('click',e=>{const t=e.target.closest('[data-click]');if(t&&!t.disabled)current[t.dataset.click](e);});
+document.addEventListener('change',e=>{const t=e.target.closest('[data-change]');if(t)current[t.dataset.change](e);});
+window.addEventListener('hashchange',()=>{state={...state,step:'stopped',check:'none',marked:false,copied:false};render();});
+render();
+</script>
+</body>
+</html>
