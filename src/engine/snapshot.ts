@@ -417,6 +417,8 @@ export interface AfterDeliveryView {
   planPush?: PlanPushView;
   /** What Kiln did with each repository's local base branch after the merge (AC-MERGE-09); only repositories with something to say. */
   baseBranches?: { repository: string; line: string; command?: string }[];
+  /** Kiln's decision whether to merge by itself, with Auto merge when done on (AC-MERGE-11). */
+  autoMerge?: import("./delivery-reading.js").AutoMergeDecision;
 }
 export interface PlanPushView {
   key: string;
@@ -426,6 +428,8 @@ export interface PlanPushView {
 }
 export interface MergeView {
   state: "running" | "stopped" | "waiting" | "interrupted" | "done";
+  /** `auto`: Kiln started it, with Auto merge when done on (AC-MERGE-11). */
+  via?: "browser" | "command_line" | "auto";
   sessionId?: string; startedAt?: string; doneAt?: string; summary?: string;
   /** The pull requests the press opened it for. */
   pullRequests: { repository: string; number: number }[];
@@ -574,6 +578,8 @@ export interface Snapshot {
     developmentDeployments?: DevelopmentSettings;
     /** After Start: the settings' Allow early merges (Kiln Development Deployments AC-PERMIT-04). */
     earlyMerges?: EarlyMergesView;
+    /** Auto merge when done (Kiln After Delivery AC-MERGE-10). */
+    autoMerge?: AutoMergeView;
     /** The reason under Start while a repository row asks (find repositories anywhere "Asking Before Start"). */
     startBlockedBy?: string;
     /** After Start: the commit Kiln started from and what changed since Documents found was drawn (run restart AC-FROM-06). */
@@ -1041,6 +1047,7 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
     settings: {
       ...optional("developmentDeployments", settings.developmentDeployments),
       ...optional("earlyMerges", earlyMergesView(engine)),
+      autoMerge: autoMergeView(engine),
       ...(state === "not_started" ? optional("startBlockedBy", engine.startBlockedBy) : {}),
       ...(record.startedAt !== undefined ? optional("startedFrom", record.startedFrom) : {}),
       models: { tiers: tierCounts(engine), ...(state === "not_started" ? optional("problem", engine.modelsProblem) : {}), ...(state === "not_started" || state === "folder_missing" ? optional("spendingHold", engine.spendingHold()) : {}), ...settingsInForceView(engine), audits: auditsChoice(engine), revision: settingsRevision(engine.settingsPaths) },
@@ -2085,7 +2092,7 @@ function mergeState(engine: Engine): MergeView | undefined {
   const facts = record.phases[MERGE_KEY];
   const session = engine.latestSession(MERGE_KEY);
   const state: MergeView["state"] = merge.closedAt ? "done" : facts?.stop || record.billing?.hold?.phaseKey === MERGE_KEY ? "stopped" : engine.restartReview?.activityKey === MERGE_KEY ? "interrupted" : facts?.wait ? "waiting" : "running";
-  return { state, ...optional("sessionId", session?.sessionId), ...optional("startedAt", session?.runs[0]?.startedAt), ...optional("doneAt", merge.doneAt), ...optional("summary", merge.summary), pullRequests: merge.pullRequests, folder: displayPath(session ? engine.workingDirectoryOf(session) : engine.sessionFolder) };
+  return { state, via: merge.via, ...optional("sessionId", session?.sessionId), ...optional("startedAt", session?.runs[0]?.startedAt), ...optional("doneAt", merge.doneAt), ...optional("summary", merge.summary), pullRequests: merge.pullRequests, folder: displayPath(session ? engine.workingDirectoryOf(session) : engine.sessionFolder) };
 }
 
 /** The pull request card's facts (AC-MERGE-01, AC-MERGE-04, AC-MERGE-07, AC-WAIT-02). */
@@ -2112,6 +2119,7 @@ export function afterDeliveryView(engine: Engine): AfterDeliveryView {
     ...(offerView.note ? { mergeModel: engine.activityModel(MERGE_KEY, { finished: false }) } : {}),
     planPushModel: engine.activityModel(planPushKey("next"), { finished: false }),
     ...(merge ? { merge } : {}),
+    ...optional("autoMerge", state.autoMerge),
     ...(latestPlanPush(record) ? { planPush: planPushState(engine, latestPlanPush(record)!) } : {}),
     ...(baseBranchLines(state.baseBranches, multi).length ? { baseBranches: baseBranchLines(state.baseBranches, multi) } : {}),
   };
@@ -2878,6 +2886,21 @@ export interface EarlyMergeBranch { label: string; repository: string; baseBranc
  * repository branches in force.
  */
 export interface EarlyMergesView { on: boolean; pending: boolean; targets: EarlyMergeBranch[]; covered: EarlyMergeBranch[] }
+
+/**
+ * Auto merge when done (Kiln After Delivery AC-MERGE-10): the switch, whether it can still change
+ * (until the pull request opens, MERGE-004) and why not, and, until then, what the merge would run on.
+ */
+/** With several repositories, `bases` names each one's base branch, as switching it on asks (AC-MERGE-10). */
+export interface AutoMergeView { on: boolean; canChange: boolean; reason?: string; mergeModel?: ModelView; bases?: { label: string; baseBranch: string }[] }
+
+function autoMergeView(engine: Engine): AutoMergeView {
+  const { record } = engine;
+  const on = record.settings.autoMerge === true;
+  if (record.completedAt !== undefined) return { on, canChange: false, reason: "The pull request is open, so this is fixed." };
+  const repositories = engine.setUpRepositories;
+  return { on, canChange: true, mergeModel: engine.activityModel(MERGE_KEY, { finished: false }), ...(repositories.length > 1 ? { bases: repositories.map(repo => ({ label: engine.labelOf(repo.name), baseBranch: repo.baseBranch })) } : {}) };
+}
 
 function earlyMergesView(engine: Engine): EarlyMergesView | undefined {
   const { record } = engine;

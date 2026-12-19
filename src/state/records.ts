@@ -61,6 +61,8 @@ export interface Settings {
   auditLoops?: AuditLoopSettings;
   /** The optional steps turned off for this PRD; absent or empty, every step is on (Kiln Optional Implementation Steps AC-STEPS-02). */
   stepsOff?: OptionalStep[];
+  /** Auto merge when done (Kiln After Delivery AC-MERGE-10); absent is off. */
+  autoMerge?: boolean;
 }
 
 /**
@@ -921,6 +923,10 @@ export function migrateRecord(record: PrdRecord, stateDirectory?: string): PrdRe
   assertLedger(record.auditLoops);
   // Schema 32 adds the optional steps (Kiln Optional Implementation Steps, "Data Models"); nothing migrates.
   assertStepsOff(record.settings.stepsOff);
+  // Auto merge when done and its decision are optional, so older records need nothing (Kiln After Delivery, "Auto Merge When Done").
+  if (record.settings.autoMerge !== undefined && typeof record.settings.autoMerge !== "boolean") throw new Error("Malformed Auto merge when done setting.");
+  const auto = record.afterDelivery?.autoMerge;
+  if (auto && (!["started", "held", "refused"].includes(auto.outcome) || !Number.isFinite(Date.parse(auto.at)))) throw new Error("Malformed auto merge decision.");
   for (const facts of Object.values(record.phases)) assertPhaseSteps(facts.steps);
   // Schema 25: a check result saved under the old rules is dropped, so no stale "Plan needs reconciliation"
   // or waiting panel renders before the first new check (Kiln After Delivery "Data Models and Upgrade").

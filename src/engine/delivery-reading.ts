@@ -33,7 +33,8 @@ export interface MergeActivity {
   /** The receipt of the press that opened it. */
   operationId: string;
   requestedAt: string;
-  via: "browser" | "command_line";
+  /** `auto`: Kiln opened it itself, with Auto merge when done on (AC-MERGE-11). */
+  via: "browser" | "command_line" | "auto";
   /** The pull requests that read `open` at the press, in the order the session merges them. */
   pullRequests: { repository: string; number: number }[];
   /** Each of their worktrees' heads at the press. */
@@ -43,6 +44,7 @@ export interface MergeActivity {
   /** The merge session's closing message, word for word, when its own end closed the activity (AC-MERGE-04). */
   summary?: string;
 }
+export interface AutoMergeDecision { at: string; outcome: "started" | "held" | "refused"; reason?: string }
 export interface AfterDeliveryState {
   pullRequests: PullRequestReading[];
   /** The latest reading's failure, with each pull request it could not read. */
@@ -50,6 +52,8 @@ export interface AfterDeliveryState {
   /** A person's Check now or `kiln check-for-new-phases` read the PRD repository's pull request closed. */
   checkedWhileClosedAt?: string;
   merge?: MergeActivity;
+  /** Kiln's one decision whether to merge by itself (AC-MERGE-11): started, held by a critical finding, or refused as a press would be. */
+  autoMerge?: AutoMergeDecision;
   /** Continue's pushes of the plan, one per press that opened one, never removed (Kiln After Delivery, "Data Models"). */
   planPushes?: PlanPushActivity[];
   /** Each repository's local base branch after the merge (Kiln After Delivery AC-MERGE-09). */
@@ -178,7 +182,7 @@ const ORDER = /^\s*Merge order:\s*(\d+)\s+of\s+(\d+)\s*$/im;
 export async function readDelivery(input: ReadingInput): Promise<{ state: AfterDeliveryState; failed: { repository: string; number: number }[] }> {
   const { record } = input;
   const previous = record.afterDelivery;
-  const next: AfterDeliveryState = { pullRequests: [...(previous?.pullRequests ?? [])], ...(previous?.checkedWhileClosedAt ? { checkedWhileClosedAt: previous.checkedWhileClosedAt } : {}), ...(previous?.merge ? { merge: previous.merge } : {}), ...(previous?.planPushes ? { planPushes: previous.planPushes } : {}), ...(previous?.baseBranches ? { baseBranches: previous.baseBranches } : {}) };
+  const next: AfterDeliveryState = { pullRequests: [...(previous?.pullRequests ?? [])], ...(previous?.checkedWhileClosedAt ? { checkedWhileClosedAt: previous.checkedWhileClosedAt } : {}), ...(previous?.merge ? { merge: previous.merge } : {}), ...(previous?.autoMerge ? { autoMerge: previous.autoMerge } : {}), ...(previous?.planPushes ? { planPushes: previous.planPushes } : {}), ...(previous?.baseBranches ? { baseBranches: previous.baseBranches } : {}) };
   const problems: string[] = [];
   const fresh = new Set<PullRequestReading>();
   const failed: { repository: string; number: number }[] = [];

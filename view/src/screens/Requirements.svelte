@@ -22,6 +22,7 @@
   import RowModel from "../components/RowModel.svelte";
   import SettingsPanel from "../components/SettingsPanel.svelte";
   import EarlyMergesSetting from "../components/EarlyMergesSetting.svelte";
+  import AutoMergeSetting from "../components/AutoMergeSetting.svelte";
   import StateHeader from "../components/StateHeader.svelte";
   import TierTag from "../components/TierTag.svelte";
   import { inUseAgent } from "../lib/agents.js";
@@ -221,7 +222,7 @@
         <section class="panel settings" aria-labelledby="how-h">
           <h2 id="how-h" class="eyebrow">How Kiln will deliver it</h2>
           <ModelsCard {snapshot} />
-          <div class="set"><span class="lab">Feature branch</span><span class="mono value">{settings.featureBranch}</span><span class="help">Already holds the requirements. The build carries on from it and {settings.earlyMerges?.on ? "merges early where a phase needs a deployment, then opens a PR for the rest into" : "opens one PR into"} <span class="mono">{settings.baseBranch}</span>.</span></div>
+          <div class="set"><span class="lab">Feature branch</span><span class="mono value">{settings.featureBranch}</span><span class="help">Already holds the requirements. The build carries on from it and {settings.earlyMerges?.on ? "merges early where a phase needs a deployment, then opens a PR for the rest into" : "opens one PR into"} <span class="mono">{settings.baseBranch}</span>{settings.autoMerge?.on ? ", merged by Kiln once every phase is done" : ""}.</span></div>
           <div class="set"><span class="lab">Refined</span>
             {#if requirements.build?.refinementConfirmation === "needed"}
               <label class="refined"><input type="checkbox" bind:checked={confirmed} disabled={!connected || busy} /><span>I confirm the documents have been through requirements refinement.</span></label>
@@ -231,6 +232,8 @@
           <AccountsCard {snapshot} {connected} {now} />
           <!-- Allow early merges, as on Documents found, beside Start the build (Kiln Development Deployments AC-PERMIT-01). -->
           <EarlyMergesSetting {snapshot} {connected} choice />
+          <!-- Auto merge when done, a plain checkbox beneath it (Kiln After Delivery AC-MERGE-10). -->
+          <AutoMergeSetting {snapshot} {connected} choice />
           <div class="go">
             <button type="button" class="start" class:ready={!buildHold} class:busy={pressing === "build"} aria-busy={pressing === "build"} data-action="start-build" disabled={!!buildHold || busy} onclick={() => act(() => startBuild(config, confirmed), "build")}>Start the build</button>
             {#if pressing === "build"}<BusyStatus text={`Starting the build and launching ${inUseAgent(snapshot)?.agent ?? "Claude Code"}.`} />{/if}

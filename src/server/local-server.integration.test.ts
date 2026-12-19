@@ -258,6 +258,12 @@ describe("the local server", () => {
     // Allow early merges reaches the engine through this route, which refuses it before Start (Kiln Development Deployments AC-PERMIT-01, AC-PERMIT-04).
     expect(await post("/api/settings", { earlyMerges: "yes" })).toMatchObject({ status: 400, body: { reason: "earlyMerges must be true or false." } });
     expect(await post("/api/settings", { earlyMerges: true })).toMatchObject({ status: 409, body: { reason: "Before Start, choose Allow early merges on Documents found." } });
+    // Auto merge when done reaches the engine through this route and is saved before the pull request opens (Kiln After Delivery AC-MERGE-10).
+    expect(await post("/api/settings", { autoMerge: "yes" })).toMatchObject({ status: 400, body: { reason: "autoMerge must be true or false." } });
+    expect(await post("/api/settings", { autoMerge: true })).toMatchObject({ status: 200 });
+    expect(h.engine.record.settings.autoMerge).toBe(true);
+    expect(await post("/api/settings", { autoMerge: false })).toMatchObject({ status: 200 });
+    expect(h.engine.record.settings.autoMerge).toBe(false);
     // Resume after a usage limit is accepted at any time and applied at once (usage-limit recovery AC-AUTO-04).
     expect(await post("/api/settings", { resumeAfterUsageLimit: "no" })).toMatchObject({ status: 400, body: { reason: "resumeAfterUsageLimit must be true or false." } });
     expect(await post("/api/settings", { resumeAfterUsageLimit: false })).toMatchObject({ status: 200, body: { settings: { resumeAfterUsageLimit: false } } });
