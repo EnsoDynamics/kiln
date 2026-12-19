@@ -10,7 +10,7 @@
  */
 import { repositoryDetails } from "../engine/plan-repositories.js";
 import { loopsUsedText, recordedAuditName } from "../audit/audit-names.js";
-import { waivedTagText } from "../audit/for-you.js";
+import { isCritical, waivedTagText } from "../audit/for-you.js";
 import type { ClosingAudits } from "../state/audit-loops.js";
 import { PR_PHASE_KEY, type PrdRecord } from "../state/records.js";
 import { isPreflightKey, planPushKey } from "../state/activity-keys.js";
@@ -119,7 +119,7 @@ export function deliveredText(delivered: DeliveredJson | null | undefined, multi
   const pulls = delivered.pullRequests.map(pull => `Pull request${multiRepository ? ` (${pull.label ?? pull.repository})` : ""}: ${pull.url}`);
   const lines = [...delivered.forYou.items.map(item => `  - ${item.line}${item.waived_tag ? ` (Waived: ${item.waived_tag})` : ""}`), ...delivered.forYou.afterDelivery.map(action => `  - ${action}`)];
   const forYou = lines.length ? ["For you:", ...lines].join("\n") : undefined;
-  const critical = delivered.forYou.items.some(item => item.kind === "critical_next_step" || item.kind === "critical");
+  const critical = delivered.forYou.items.some(isCritical);
   return (critical ? [forYou, loops, ...pulls] : [loops, ...pulls, forYou]).filter(Boolean).join("\n");
 }
 

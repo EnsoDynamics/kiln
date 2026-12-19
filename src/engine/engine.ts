@@ -16,7 +16,7 @@ import { claudeReopenCheck, conversationBegan as sessionBegan, lastRecordedRun, 
 import { reopenSentence, type ReopenCheck } from "./reopen-check.js";
 import { markReasonRows, sessionStorageKey } from "../state/records.js";
 import { itemEffect, itemLine, itemWaiver, keptFields, kindWords, outstandingLines, personItems } from "../audit/person-items.js";
-import { deliveryBlock, forYou, waivedTagText, type ForYou } from "../audit/for-you.js";
+import { deliveryBlock, forYou, isCritical, waivedTagText, type ForYou } from "../audit/for-you.js";
 import { descriptionRow } from "./description-check.js";
 import { readContinuationProposal, type ContinuationProposal } from "./continuation-readiness.js";
 import { preparationPrompt, preparationImplementationPrompt, carryOnPrompt, freshSessionPrompt } from "../session/prompts.js";
@@ -6396,7 +6396,7 @@ export class Engine {
       this.changed();
     };
     this.autoMerging = (async () => {
-      if (this.deliveredForYou()?.items.some(item => item.kind === "critical_next_step" || item.kind === "critical")) { decide("held"); return; }
+      if (this.deliveredForYou()?.items.some(isCritical)) { decide("held"); return; }
       const answer = await this.openMergeActivity("auto", `auto-merge:${record.executionId}`);
       // Busy records nothing and is tried again; a stop leaves the decision to the next `kiln run`.
       if (answer.code === "busy" || this.record !== record || this.stopping || this.closed) return;
