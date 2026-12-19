@@ -156,7 +156,7 @@ The command is run where the base branch is checked out: `git -C <checkout> pull
 | Any `closed`, or any state unknown | Refused with that reason; nothing opens |
 | Otherwise | Opens the merge activity for the pull requests that read `open` |
 
-**Permission.** The accepted receipt for this execution is the whole permission. Nothing is written to settings, to the early-merge authorization or to a preference, and a continuation's fresh execution starts with no after-delivery state (AC-MERGE-02).
+**Permission.** The accepted receipt for this execution is the whole permission. Nothing is written to settings, to the early-merge authorization or to a preference, and a continuation's fresh execution starts with no after-delivery state (AC-MERGE-02). Auto merge when done is the one setting that gives the same permission, for the delivery of a build that finishes while it is on (§Auto Merge When Done).
 
 **The prompt** is a new template, `merge-session.txt`, filled with the pull requests to merge in order (stated positions first, then recorded order), each with its repository, number, feature branch, base branch and worktree. It carries AC-MERGE-03's two columns as written, and these fixed points:
 
@@ -183,6 +183,23 @@ A resumed session gets `resume-carry-on-merge.txt`, the same rules with the curr
 **Under early merges.** A run with early merges allowed delivers its remaining review pull requests the same way: they are the delivery's pull requests, and the merge session uses this prompt, not the early-merge authority block. `kiln run` on such a finished run evaluates delivery again, and today that evaluation requires an open review pull request holding the feature head, so a review pull request that has merged, by the merge session or by the person, would turn the merged run into a Needs you stop. On a finished run the evaluator therefore counts a repository as delivered when the delivery reading shows its review pull request `merged` (§The Delivery Reading), whoever merged it and however its branch was updated beforehand. For that repository it reads nothing from the run worktree: its branch, uncommitted work, pushed head and ancestry are not checked, and the worktree may be missing or part-way through a merge an interrupted merge session left. It does not look for the feature head the run recorded, since Update branch with rebase rewrites it. Early-merge checkpoints keep their own rules unchanged: each checkpoint's pull request must still merge at its prepared head, and its deployment and verification evidence is still judged. A run still in progress keeps today's rule, an open review pull request holding the current pushed head.
 
 **The statement of what Kiln may do** (AC-MERGE-08) gains its allowed lines wherever it is built: before Start, in the folder setup panel, and in the settings while Kiln works. The wording is mockup state 8's: the allowed list adds "Merge the delivery's pull requests only when you press Merge with {agent} on the finished page", and the line that forbids drops "merge" and reads "Never deploy or touch other branches". Where early merges are allowed, the early-merge lines stay and the merge line is added. In the PRD's repository only, the allowed list also adds "Push this PRD's documents to {base} only when you press Continue on the finished page" after the merge line; with early merges on, this line is still added, because the push is not an early merge. The settings statement, which only a run in several repositories shows (a run in one repository states nothing there), reads "…It merges the delivery's pull requests only when you press Merge with {agent} on the finished page, in the PRD's repository pushes this PRD's documents to its base only when you press Continue there, and never deploys or touches other branches." The README's sentence about what Kiln does by default changes the same way.
+
+## Auto Merge When Done (AC-MERGE-10, AC-MERGE-11)
+
+**The setting** is `settings.autoMerge`, a boolean that is absent for off, so older records need nothing. It is saved through the settings route like Keep awake: before Start from Start the build and Documents found, and after Start from Settings for this PRD until `completedAt` is written, when the engine refuses a change with the line that the pull request is open and Merge with {agent} is the way to merge (MERGE-004). Unlike Allow early merges it grants nothing to a session and changes no prompt, so a change applies at once, whatever is running. The confirmation before switching it on is the page's; the route takes the boolean either way. A continuation's acceptance copies the settings, so the setting carries into a build Continue starts.
+
+**The decision.** When a drive ends on a finished run (`currentlyComplete`) with the setting on and no merge activity, Kiln decides once, and records the decision as `afterDelivery.autoMerge`, which a later reading keeps as it keeps `merge`:
+
+| Kiln finds | It records | And |
+|---|---|---|
+| For you lists a critical finding (an item of kind `critical_next_step` or `critical`, as the page's critical-first rule reads it) | `held` | Starts nothing; the card shows the held note |
+| The press's own path, run with the run's state as its receipt, opens the merge activity | `started` | The activity has `via: "auto"`, and the drive goes on into the merge session as after a press |
+| That path finds every pull request already merged | Nothing | The run shows Merged as after a press, with no line saying Kiln merged it |
+| That path refuses, for any reason a press would be refused (busy aside) | `refused`, with the reason | The card shows the reason above the button; a press works as before |
+
+A refusal for `busy` records nothing, and the decision is tried again when what made Kiln busy ends: the next drive end, the end of a plan check, or a command's end. A refusal because Kiln is stopping records nothing either. The decision needs no page open: it is made at a drive's end, so a `kiln run` on a finished run whose drive ends without a decision makes it then, and also at the end of a plan check, which a page load can start. The press's path is shared, not copied: `applyMerge` and the automatic start both call `openMergeActivity` with an operation id and a `via`; the automatic start passes `auto-merge:<executionId>` as the operation id and writes no `controlApplied`, since no command asked for it.
+
+**Display.** The snapshot's `afterDelivery` gains `autoMerge?`, the recorded decision `{ at, outcome, reason? }`, and its `merge` gains `via`, so the card tells Kiln's own start from a press; the Merged line takes the agent, model and effort the merge session ran on from its row. The settings view gains `autoMerge: { on, canChange, reason?, mergeModel?, bases? }`, where `mergeModel` is the Merge row's first choice and first fallback as Model defaults route them, the line AC-MERGE-10 shows while the setting is on, and `bases`, with several repositories, names each one's base branch for the confirmation. The statement of what Kiln may do (§The Merge Session) swaps its merge line, while the setting is on, for "Merges that pull request as soon as it opens, with the merge model; a critical finding holds it" (the plural with several repositories), the folder setup panel's statement swaps it the same way, and the "Ends at" line of Documents found and the folder setup panel reads "One PR into {base}, merged by Kiln once every phase is done" (with Allow early merges on, "Confirmed development deliveries and any remaining PRs, merged by Kiln once every phase is done").
 
 ## The Plan Check on a Finished Run (AC-WAIT-01 to AC-WAIT-03, AC-BACK-01, AC-BACK-03, AC-BACK-04)
 
@@ -373,8 +390,9 @@ afterDelivery?:
   pullRequests: { repository, number, state, headSha?, mergedAt?, mergeCommit?, conflicts?, order?, readAt }[]
   readError?: { at, problem, pullRequests?: { repository, number }[] }   — the pull requests the latest reading could not read
   checkedWhileClosedAt?: string
-  merge?:    { operationId, requestedAt, via: "browser" | "command_line", pullRequests: { repository, number }[],
+  merge?:    { operationId, requestedAt, via: "browser" | "command_line" | "auto", pullRequests: { repository, number }[],
               pressHeads: { repository, sha }[], doneAt?, closedAt?, summary? }
+  autoMerge?: { at, outcome: "started" | "held" | "refused", reason? }   — §Auto Merge When Done; optional, so older records need nothing
   planPushes?: { operationId, requestedAt, via, proposalId, offered: { id, phaseScopeDigest }[], doneAt?, closedAt?,
                  refreshedScope? }[]
   baseBranches?: { repository, checkout, base, at, outcome: "fast_forwarded" | "branch_moved" | "current" | "left",

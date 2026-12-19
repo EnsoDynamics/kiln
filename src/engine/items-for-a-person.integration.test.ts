@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createHarness, landingSession, pullRequestSession, type Harness } from "../test-support/engine-harness.js";
+import { createHarness, landingSession, pullRequestSession, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { git } from "../test-support/git-repositories.js";
 import { startFixtureController } from "../test-support/controller-server.js";
 import { buildSnapshot } from "./snapshot.js";
@@ -267,8 +267,14 @@ describe("any other item is reported with the delivery (AC-ITEM-03, AC-LAST-05)"
     ];
     // A test audit that changed only tests delivers with items open (the released refusal is lifted).
     const current = await fixture([audit(), audit({ items })]);
+    // With Auto merge when done on, the critical finding holds the merge (Kiln After Delivery AC-MERGE-11).
+    expect((await current.engine.changeSettings({ autoMerge: true })).ok).toBe(true);
     await current.engine.start({ refinementConfirmed: true }); await current.engine.settled();
     expect(current.engine.record.completedAt, JSON.stringify(current.engine.record.phases)).toBeTruthy();
+    await waitFor(() => current.engine.record.afterDelivery?.autoMerge !== undefined);
+    expect(current.engine.record.afterDelivery).toMatchObject({ autoMerge: { outcome: "held" } });
+    expect(current.engine.record.afterDelivery!.merge).toBeUndefined();
+    expect(buildSnapshot(current.engine).afterDelivery?.autoMerge?.outcome).toBe("held");
     const forYou = buildSnapshot(current.engine).delivered!.forYou;
     expect(forYou.items.map(item => item.line)).toEqual([
       "Critical finding: An old log file holds customer emails. Delete logs/2026-10.log.",
@@ -287,8 +293,12 @@ describe("any other item is reported with the delivery (AC-ITEM-03, AC-LAST-05)"
     // Test audit loop 1 · max 1 saves test work; the session of test fixes ends with the row still Weak.
     const current = await fixture([audit(), audit({ continueTest: true, findingText: "AC-PROOF-01 is Weak." }), audit({ items: [weak], findingText: "AC-PROOF-01 is still Weak." })]);
     expect((await current.engine.changeSettings({ auditLoops: { deliveryLimit: 4, testLimit: 1 } })).ok).toBe(true);
+    // A test gap doesn't hold Auto merge when done; only a critical finding does (Kiln After Delivery AC-MERGE-11).
+    expect((await current.engine.changeSettings({ autoMerge: true })).ok).toBe(true);
     await current.engine.start({ refinementConfirmed: true }); await current.engine.settled();
     expect(current.engine.record.completedAt, JSON.stringify(current.engine.record.phases)).toBeTruthy();
+    await waitFor(() => current.engine.record.afterDelivery?.autoMerge !== undefined);
+    expect(current.engine.record.afterDelivery!.autoMerge!.outcome).not.toBe("held");
     expect(current.engine.record.completionAudits!.activities.map(a => `${a.kind} ${a.continuationIndex}`)).toEqual(["delivery_audit 1", "test_audit 1", "test_audit 2"]);
     // Kiln marks no criterion built: the PRD Kiln delivered still has the criterion unchecked.
     expect(git(current.sandbox, current.engine.worktreePath, "show", `HEAD:${directory}/proof-prd.md`)).toContain("- [ ] **AC-PROOF-01");

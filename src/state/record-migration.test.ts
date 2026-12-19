@@ -256,6 +256,18 @@ describe("schema 22: audit loop limits (Kiln Audit Loop Limits AC-LOOP-07)", () 
     record.settings.auditLoops = { deliveryLimit: 0, testLimit: 3 };
     expect(migrateRecord(record).settings.auditLoops).toEqual({ deliveryLimit: 0, testLimit: 3 });
   });
+
+  it("reads Auto merge when done and its decision as optional, and refuses either malformed (Kiln After Delivery AC-MERGE-10, AC-MERGE-11)", () => {
+    const record = migrateRecord(schemaOne({}));
+    expect(record.settings.autoMerge).toBeUndefined();
+    (record.settings as { autoMerge?: unknown }).autoMerge = "on";
+    expect(() => migrateRecord(record)).toThrow("Malformed Auto merge when done setting.");
+    record.settings.autoMerge = true;
+    record.afterDelivery = { pullRequests: [], autoMerge: { at: "2026-12-19T10:00:00.000Z", outcome: "maybe" as "held" } };
+    expect(() => migrateRecord(record)).toThrow("Malformed auto merge decision.");
+    record.afterDelivery.autoMerge = { at: "2026-12-19T10:00:00.000Z", outcome: "refused", reason: "GitHub couldn't be read." };
+    expect(migrateRecord(record).afterDelivery?.autoMerge).toEqual({ at: "2026-12-19T10:00:00.000Z", outcome: "refused", reason: "GitHub couldn't be read." });
+  });
 });
 
 describe("schema 24: a loop is one run of an audit (Kiln Deliver When Audit Loops Run Out, \"Upgrade\")", () => {

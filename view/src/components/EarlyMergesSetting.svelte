@@ -5,15 +5,17 @@
   // lands; switching it off asks nothing. A change waiting for the next session says so. Beneath it, the
   // collapsed "What Kiln does in each repository" list carries the statement of what Kiln may do (Kiln After
   // Delivery AC-MERGE-08, multi-repo AC-PRS-04). `choice` draws the requirements' Start the build version:
-  // a plain checkbox, as on Documents found, with no confirmation and no list.
+  // a plain checkbox, as on Documents found, with no confirmation and no list. `children` is drawn between the
+  // switch and the list: Auto merge when done, which the list's merge line follows (Kiln After Delivery AC-MERGE-10).
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import { repositoryLines } from "../../../src/engine/authority-statement.js";
   import { changeSettings } from "../lib/api.js";
   import { viewContext } from "../lib/view-context.js";
   import { mergeAgent } from "../lib/agents.js";
   import Icon from "./Icon.svelte";
+  import type { Snippet } from "svelte";
 
-  let { snapshot, connected, working = false, choice = false }: { snapshot: Snapshot; connected: boolean; working?: boolean; choice?: boolean } = $props();
+  let { snapshot, connected, working = false, choice = false, children }: { snapshot: Snapshot; connected: boolean; working?: boolean; choice?: boolean; children?: Snippet } = $props();
   const { config } = viewContext();
   const uid = $props.id();
   const view = $derived(snapshot.settings.earlyMerges);
@@ -26,7 +28,7 @@
   // A repository set up after early merges were allowed isn't covered until the switch is turned on again (AUTH-003).
   const uncovered = $derived(on && view && !view.pending ? view.targets.filter(one => !view.covered.some(row => row.repository === one.repository && row.baseBranch === one.baseBranch)) : []);
   const several = $derived(snapshot.feature.multiRepository);
-  const lines = $derived(repositoryLines(mergeAgent(snapshot), on, several));
+  const lines = $derived(repositoryLines(mergeAgent(snapshot), on, several, snapshot.settings.autoMerge?.on === true));
 
   async function save(enabled: boolean) {
     saving = true;
@@ -76,6 +78,7 @@
         </div>
       {/if}
       {#if reason}<span class="message" role="alert">{reason}</span>{/if}
+      {@render children?.()}
       <details class="does">
         <summary><span class="chev"><Icon name="chevron" size={12} /></span>What Kiln does in {several ? "each repository" : "this repository"}</summary>
         <ul>{#each lines as line (line.text)}<li><span class="mark" class:yes={line.allowed}><Icon name={line.allowed ? "check" : "cross"} size={14} /></span><span>{line.text}</span></li>{/each}</ul>
