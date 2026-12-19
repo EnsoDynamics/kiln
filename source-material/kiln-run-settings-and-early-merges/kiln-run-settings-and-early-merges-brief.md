@@ -1,7 +1,7 @@
 # Kiln Run Settings and Early Merges: Business Intent
 
 **Owner:** the product owner · **Started:** 2026-12-18 · **Status:** Approved 2026-12-18
-**Prototype:** `kiln-run-settings-and-early-merges-prototype.html` (mock data only; open it with `#Start%20the%20build` for the second screen), exported from the Claude Design canvas https://claude.ai/artifact/NeASULMEjYbxWdxpeqkoFN, sources in `design-canvas-sources/`. It shows what to build; its data and wording are placeholders.
+**Prototype:** `kiln-run-settings-and-early-merges-prototype.html` (mock data only; open it with `#Start%20the%20build` for the second screen). Its Claude Design sources are in `design-canvas-sources/`. It shows what to build; its data and wording are placeholders.
 
 ## Why This, Why Now (required)
 Three problems in the run's Settings for this PRD card, seen on a live multi-repository run:

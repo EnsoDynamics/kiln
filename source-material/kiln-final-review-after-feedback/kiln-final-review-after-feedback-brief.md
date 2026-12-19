@@ -1,7 +1,7 @@
 # Kiln Final Review, After Your Feedback: Business Intent
 
 **Owner:** the product owner · **Started:** 2026-12-18 · **Status:** Approved 2026-12-18
-**Prototype:** `kiln-final-review-after-feedback-prototype.html` (mock data only; open it with `#working` to start on the second screen), exported from the Claude Design canvas https://claude.ai/artifact/StrWqDEeATUW6WwZJLwo34, sources in `design-canvas-sources/`. It shows what to build; its data and wording are placeholders.
+**Prototype:** `kiln-final-review-after-feedback-prototype.html` (mock data only; open it with `#working` to start on the second screen). Its Claude Design sources are in `design-canvas-sources/`. It shows what to build; its data and wording are placeholders.
 
 ## Why This, Why Now (required)
 At the final review, Send feedback gives no say in what happens next, and the screen doesn't make it clear. Today Kiln always comes back to the final review after working the feedback in (Kiln Requirements Stages AC-FINAL-03), so a person who sends definitive answers and walks away returns to a screen waiting on them while the build could have been running. In the product owner's words: "If it's going to update this and then be back here like 15 minutes later, then it's going to waste a lot of time that it could have been implementing." And: "I don't even know what the feedback, what the expected functionality is. I'm not sure what it will do."
