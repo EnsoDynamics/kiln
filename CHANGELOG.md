@@ -1,8 +1,8 @@
 # Changelog
 
 What changed in each Kiln release, newest first. Each release's GitHub Release shows its
-section, and the newer version notice in Kiln's top bar links here. Each section opens with its
-highlights, which [ensomethod.org/kiln/release-notes](https://ensomethod.org/kiln/release-notes/)
+section. Each section opens with its highlights, which Kiln's update notice shows under What's
+new and [ensomethod.org/kiln/release-notes](https://ensomethod.org/kiln/release-notes/)
 shows.
 
 Work merged since the last release goes under Unreleased. Preparing a release renames that
@@ -14,6 +14,8 @@ section to the new version.
 
 ### Highlights
 
+- When a newer Kiln is out, every screen says so under its top bar with what's new, and
+  **Update Kiln** installs it and starts the home screen again on it, without stopping a run.
 - At the final review, choose when sending feedback whether Kiln shows the review again or starts
   the build once it is worked in, and change your mind while the feedback session runs.
 - On Home, type to search the whole list. The lines you changed
@@ -25,6 +27,12 @@ section to the new version.
   requirements' Start the build offers it beside the button.
 
 ### Added
+
+- **Update Kiln**, on the home screen and on a run's page, when Kiln was installed with
+  `npm install -g`: it installs the newer release with npm and the home screen starts again on
+  it in the same terminal, while every build already going finishes on the version it started
+  with. A Kiln that can't start the home screen again yet says why and what to do; a failed
+  install shows npm's own error and the command to run by hand.
 
 - At the final review, sending feedback offers a **Once it's worked in** choice: **Show me this
   review again** (default) or **Start the build**, with the Send button naming the choice
@@ -54,6 +62,11 @@ section to the new version.
   screens can provide and reports unreadable replies alongside the other screens.
 
 ### Changed
+
+- A newer Kiln is now announced in a strip under the top bar of every screen, with each
+  release's highlights under **What's new**, in place of the small `available` pill, which now
+  appears only after **Later**. `kiln` and `kiln run` print the newer version and the npm command
+  in the terminal when they start, and Kiln checks again every six hours while it stays open.
 
 - At the final review, **Nothing to change**'s button now reads **Check the plan and start the
   build** and takes you to the phase plan and **Start the build**.

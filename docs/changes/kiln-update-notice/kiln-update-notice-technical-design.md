@@ -28,7 +28,7 @@ On both the home's server and a run's, behind the token and same-origin checks l
 
 | Route | Does |
 |---|---|
-| `GET /api/kiln-update` | The state below |
+| `GET /api/kiln-update` | The state below, or `null` from a Kiln that doesn't check (a test server), which the page shows nothing for |
 | `POST /api/kiln-update` `{ action: "update" }` | Starts the install (202); 409 while one is under way, when nothing newer is known, or when Kiln can't update |
 | `POST /api/kiln-update` `{ action: "later" \| "show" \| "close" }` | Folds the strip, opens it again, or closes a finished state |
 | `POST /api/kiln-update/switch` (home only) | A run's install finished: start the home again on the new version, as after its own install |
@@ -37,16 +37,22 @@ On both the home's server and a run's, behind the token and same-origin checks l
 
 ```
 { running: "1.6.1", latest?: "1.7.0", highlights?: [{ version, lines: string[] }] | "unreadable",
-  canUpdate: boolean, folded: boolean, closed: boolean,
+  canUpdate: boolean, folded: boolean, closed: boolean, windows: boolean,
   stage: "idle" | "installing" | "restarting" | "installed" | "updated" | "stays" | "failed",
   target?: "1.7.0", from?: "1.6.1", finishing?: string[],
   stays?: { why: "exiting" | "exit_waiting" | "no_hand_over" | "failed", reason?: string },
-  failure?: { line: string, permission: boolean } }
+  failure?: { line: string, permission: boolean },
+  homeStays?: { why, reason?: string, running: string } }
+```
+
+`windows` picks the failure advice's wording. `homeStays`, on a run's page only, is the followed home's answer when it stays (AC-UPD-09). A newer release found while nothing is under way returns the state to `idle`, clearing an earlier update's own fields, so the strip shows it again (AC-UPD-02). The first `GET` waits for the first check, bounded by its timeouts, since a page usually loads while it runs; `POST /api/kiln-update/switch` answers 409 while the home is installing, since it starts again on its own install.
+
+```
 ```
 
 ## The Strip (AC-UPD-03 to 06)
 
-`view/src/components/KilnUpdateStrip.svelte` renders every state as the mockup draws it, directly under `TopBar`, in `App.svelte` (a run's pages) and `Home.svelte`. `view/src/lib/kiln-update.ts` asks for the state when the page loads and then every minute, every second while the stage is `installing` or `restarting`, so a recheck reaches an open page within a minute (AC-UPD-02). The pill in `TopBar` shows when the state is folded; selecting it posts `show`. The panel's own link and command, Copy included, use the existing `CopyButton`. Its colors come from `theme.css`.
+`view/src/components/KilnUpdateStrip.svelte` renders every state as the mockup draws it, directly under `TopBar`, in `App.svelte` (a run's pages) and `Home.svelte`. `view/src/lib/kiln-update.svelte.ts` asks for the state when the page loads and then every minute, every second while the stage is `installing` or `restarting`, so a recheck reaches an open page within a minute (AC-UPD-02). The pill in `TopBar` shows when the state is folded; selecting it posts `show`. The panel's own link and command, Copy included, use the existing `CopyButton`. Its colors come from `theme.css`.
 
 The stops-nothing line (AC-UPD-04) is the page's: the home page names its Working now lines, with the running version when every one of them is a run the home started (`list.exit.stops`); a run's page shows it while its feature state is `implementing` or `waiting`.
 
@@ -95,6 +101,6 @@ The home prints, with the local time as `HH:MM`: `Updating Kiln to 1.7.0, from t
 ## Tests
 
 - `src/kiln-update.test.ts`: against a local HTTP server standing in for the registry and the changelog, and a scripted `npm` on the `PATH`: the notice printed once per version and not for a development build or without a writer; a recheck that finds a newer version; Later, show and close; `releaseHighlights` across sections, continuation lines and a missing section; `canUpdate` for the global package, its copy, and another install; install success, already installed, and failures with permission and without; the error line chosen from npm's real `EACCES` output.
-- `src/server/kiln-update-browser.integration.test.ts`, headless Chrome against a run's real local server: the strip and its states, What's new, Later and the pill across a reload, and a failed install, with no request leaving the page's origin.
+- `src/server/kiln-update-browser.integration.test.ts`, headless Chrome on the built view, against the view fixture server answering each state: the strip under the top bar, What's new, Later and the pill, the stops-nothing line only while the build works, another install's command, each update state's wording on a run's page, and a phone's width. The routes themselves are proved on a run's real server in `local-server.integration.test.ts`.
 - `src/home/home-update.integration.test.ts`, with real processes: an older Kiln, a release build of this one saying 0.0.1, installed in a stand-in npm global folder, runs the home and a run it started, mid-step. Update Kiln from the home's page installs this build there through a stand-in `npm`, the home starts again on it at the same address in the same process tree, the page reloads onto it showing the updated strip, the run's process and saved record are untouched, and the terminal shows the update lines and no "handed over" line. A second case covers a home waiting to exit, which stays.
 - `TopBar.test.ts` and the screen tests: the pill only when folded.

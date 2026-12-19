@@ -36,7 +36,12 @@ import { withUnknownNextStep } from "./why.js";
 import { stopLine } from "./stop-line.js";
 import { changeSetAside, isSetAside, readSetAside, setAsideStamp } from "./set-aside.js";
 import { OriginFetcher, type FetchState } from "./fetch.js";
-import { HOME_EXIT_WAITING_ENV, HOME_PID_ENV, HOME_START_TIME_ENV, type HomeMessage } from "./home-link.js";
+import { HOME_EXIT_WAITING_ENV, HOME_PID_ENV, HOME_START_TIME_ENV, homeStateDirectory, type HomeMessage } from "./home-link.js";
+import { KilnUpdate, type SwitchAnswer } from "../kiln-update.js";
+import { keepsBuildingText, staysText, type StaysWhy } from "../kiln-update-text.js";
+import { installKilnUpdateRoutes } from "../server/kiln-update-routes.js";
+import { startSuccessor, UPDATED_FROM_ENV, type Successor } from "./home-update.js";
+import { terminalColors } from "../terminal-output.js";
 import type { ExitMode, ExitNotice } from "../engine/engine.js";
 import { isProcessLive, processStartTime } from "../platform/process-start-time.js";
 import { askToHandOver, buildLine, handsOver, holderLine, isNewerBuild, keepsRunningText, processPlace, waitForEnd, type KilnBuild } from "./hand-over.js";
@@ -547,12 +552,14 @@ export function startingRuns(children: Iterable<{ process: Pick<ChildProcess, "e
  *
  *   await runHome(context)  // 130 after Ctrl+C
  */
-export async function runHome(context: CommandContext, options: { viewDirectory?: string; kilnCommand?: string[]; childEnv?: NodeJS.ProcessEnv; version?: string; build?: KilnBuild; handOverWaitMs?: number; handOverAskMs?: number; planRecheckMs?: number; platform?: NodeJS.Platform } = {}): Promise<number> {
+export async function runHome(context: CommandContext, options: { viewDirectory?: string; kilnCommand?: string[]; childEnv?: NodeJS.ProcessEnv; version?: string; build?: KilnBuild; handOverWaitMs?: number; handOverAskMs?: number; planRecheckMs?: number; platform?: NodeJS.Platform; kilnUpdate?: KilnUpdate; startSuccessor?: typeof startSuccessor } = {}): Promise<number> {
+  // A home screen Update Kiln started, in the place of one on this version (technical design, "The Home Screen Starts Again").
+  const updatedFrom = context.env[UPDATED_FROM_ENV] || undefined;
   const git = findExecutable("git", context.env);
   if (!git) { context.stderr.write("kiln: git isn't on the PATH.\n"); return 1; }
   const scope = await homeScope(context.cwd, git, context.env);
   const root = stateRoot(context.env);
-  const directory = join(root, "home", createHash("sha256").update(scope.path).digest("hex").slice(0, 8));
+  const directory = homeStateDirectory(context.env, scope.path);
   ensurePrivateDirectory(directory);
   const tokenFile = join(directory, "token");
   if (!existsSync(tokenFile)) writeFileSync(tokenFile, newToken(), { mode: 0o600 });
@@ -599,7 +606,8 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     if (lock.reason === "already_running") {
       // A `kiln` for the same scope that doesn't take over opens the running one's address, and says which Kiln it is and where (AC-ONE-05).
       const address = viewAddress(lock.port, "home");
-      await open(address);
+      // Started by Update Kiln, the page it would open is already open on the home that stayed.
+      if (!updatedFrom) await open(address);
       context.stdout.write(`Kiln's home screen for ${scope.name} is already running at ${address}\n${holderLine(lock.holder, await processPlace(lock.holder.pid, context.env))}\n${refusal ? `${refusal}\n` : ""}`);
       return 0;
     }
@@ -611,6 +619,9 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
   context.stdout.write(`${startingLine(scope, options.version)}\n`);
   // Where this home screen runs from and since when, on its page and in `kiln status` (Kiln Home Find Your Work AC-WHERE-01, AC-WHERE-03).
   const runsFrom: HomeRunsFrom = { path: scope.path, shown: shownPath(scope.path, context.env.HOME || homedir()), startedAt: new Date().toISOString() };
+  // Kiln's own updates (Kiln Update Notice): the check, the terminal notice, the strip's state and Update Kiln.
+  const runningVersion = options.build?.version;
+  const update = options.kilnUpdate ?? (options.build ? new KilnUpdate({ version: options.build.version, build: options.build.build, env: context.env, where: "home", write: line => context.stdout.write(`${line}\n`), amber: terminalColors(context.stdout, context.env).amber }) : undefined);
 
   const abort = new AbortController();
   const children = new Set<Child>();
@@ -638,7 +649,43 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
   let exitVia: ExitNotice["via"] = "browser";
   let exitNotice: ExitNotice | undefined;
   // Handing over to a newer Kiln (Kiln One Home Screen): its version line and process, once this home has agreed.
-  let handOver: { by: string; pid: number } | undefined;
+  // `toSuccessor`: to the newer home screen Update Kiln started in this one's terminal (Kiln Update Notice).
+  let handOver: { by: string; pid: number; toSuccessor: boolean } | undefined;
+  // The newer home screen Update Kiln started, until it takes over or ends.
+  let successor: Successor | undefined;
+  /**
+   * After Update Kiln installed `version` (from this home's page or a run's), starts the home screen again on it by the
+   * hand-over, or says why it stays (Kiln Update Notice AC-UPD-08, AC-UPD-10; technical design, "The Home Screen Starts Again").
+   */
+  const startAgainOn = (version: string, via: "home" | "run"): SwitchAnswer => {
+    const installed = `✓ Kiln ${version} installed${via === "run" ? " from a run's page" : ""}.`;
+    const stays = (why: StaysWhy, reason?: string): SwitchAnswer => {
+      update!.staysOn(version, why, reason);
+      update!.say(`${installed} ${staysText(why, runningVersion!, reason)}`);
+      return { stays: { why, ...(reason ? { reason } : {}), running: runningVersion! } };
+    };
+    if (successor) { update!.restarting(version); return { restarting: true }; }
+    if (stopping || exitNotice) return stays("exiting");
+    if (exitState === "waiting") return stays("exit_waiting");
+    if (handOver) return stays("failed", "another Kiln is already taking its place");
+    if ((options.platform ?? process.platform) === "win32") return stays("no_hand_over");
+    const globalPackage = update!.installedPackage;
+    if (!globalPackage) return stays("failed", "Kiln couldn't find npm's global Kiln package");
+    update!.restarting(version);
+    update!.say(`${installed} Starting the home screen again on ${version}.`);
+    const started = (options.startSuccessor ?? startSuccessor)(globalPackage, { cwd: context.cwd, env: context.env, from: runningVersion!, stderr: context.stderr });
+    successor = started;
+    void started.exited.then(({ code, lastError }) => {
+      if (handOver?.toSuccessor) return;
+      // It ended without taking this home's place: this home carries on as it was (AC-UPD-10).
+      successor = undefined;
+      const why: StaysWhy = stopping || exitNotice ? "exiting" : exitState === "waiting" ? "exit_waiting" : "failed";
+      update!.staysOn(version, why, why === "failed" ? lastError ?? `it ended with code ${code}` : undefined);
+      update!.say(staysText(why, runningVersion!, why === "failed" ? lastError ?? `it ended with code ${code}` : undefined));
+    });
+    return { restarting: true };
+  };
+  if (update) update.onInstalled = version => { startAgainOn(version, "home"); };
   // Set once Ctrl+C or a signal began stopping the home: it then hands over to no one.
   let stopping = false;
   let finishHome!: (code: number) => void;
@@ -1075,6 +1122,16 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     void exitHome(via, mode === "now");
     return c.json({ ok: true, outcome: "exited" });
   });
+  // The update strip's state and its buttons, and a run's request that this home start again on what it installed (Kiln Update Notice, "Routes").
+  installKilnUpdateRoutes(app, update);
+  app.post("/api/kiln-update/switch", async (c) => {
+    if (!update) return refuse(c, 404, "This Kiln doesn't check for updates.");
+    // This home is installing itself: it starts again on what it installs once that finishes.
+    if (update.busy) return refuse(c, 409, "This home screen is already updating Kiln.");
+    const installed = await update.ensureGlobalPackage() ? update.installedVersion() : undefined;
+    if (!update.isNewer(installed)) return refuse(c, 409, "npm's global Kiln isn't newer than this home screen.");
+    return c.json(startAgainOn(installed, "run"));
+  });
   // A newer Kiln asks this home to hand over (Kiln One Home Screen AC-ONE-02, AC-ONE-04): it ends without stopping any run.
   app.post("/api/home/hand-over", async (c) => {
     const body = await c.req.json().catch(() => undefined) as { by?: unknown; pid?: unknown; from?: { pid?: unknown; processStartTime?: unknown } } | undefined;
@@ -1084,7 +1141,7 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     if (handOver) return c.json({ ok: false, code: "handing_over", to: handOver.pid, reason: "The home screen is already handing over to a newer Kiln." }, 409);
     if (exitNotice || stopping) return c.json({ ok: false, code: "exiting", reason: "The home screen is exiting." }, 409);
     if (exitState === "waiting") return c.json({ ok: false, code: "exit_waiting", reason: "The home screen is waiting to exit after the current step." }, 409);
-    handOver = { by: body.by, pid: body.pid as number };
+    handOver = { by: body.by, pid: body.pid as number, toSuccessor: successor !== undefined && successor.pid === body.pid };
     const keepsRunning = liveChildren().map(child => child.item.title);
     handOverHome(keepsRunning);
     return c.json({ ok: true, keepsRunning }, 202);
@@ -1139,7 +1196,7 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
     // its end tells the run this home is gone, however the home ends (One Tab, "Noticing the home is gone").
     // A run started while the home waits to exit is held before any message could reach it (Exit after the current step).
     const identity = homeStart ? { [HOME_PID_ENV]: String(process.pid), [HOME_START_TIME_ENV]: homeStart, ...(exitState === "waiting" ? { [HOME_EXIT_WAITING_ENV]: "1" } : {}) } : {};
-    const child = spawn(command[0]!, args, { cwd: item.checkout, env: { ...context.env, ...options.childEnv, ...identity }, stdio: ["pipe", "pipe", "pipe"],
+    const child = spawn(command[0]!, args, { cwd: item.checkout, env: withoutUpdatedFrom({ ...context.env, ...options.childEnv, ...identity }), stdio: ["pipe", "pipe", "pipe"],
       // Its own process group, so a terminal's Ctrl+C reaches it once, from the home, as its own Ctrl+C would.
       detached: process.platform !== "win32" });
     // Never written to; an error on it as the run ends is nothing to report.
@@ -1225,7 +1282,8 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
    * the run sees its home gone and carries on as one no live home started. Then the home exits with code 0.
    */
   function handOverHome(keepsRunning: string[]): void {
-    for (const stream of streams) void stream.writeSSE({ event: "replaced", data: JSON.stringify({ by: handOver!.by }) });
+    // `update`: Update Kiln started the home screen taking this one's place, so the page keeps its list under the strip.
+    for (const stream of streams) void stream.writeSSE({ event: "replaced", data: JSON.stringify({ by: handOver!.by, ...(handOver!.toSuccessor ? { update: update!.view() } : {}) }) });
     stopBackgroundWork();
     handedOver = keepsRunning;
     for (const child of children) {
@@ -1313,42 +1371,75 @@ export async function runHome(context: CommandContext, options: { viewDirectory?
   const signalHandlers = Object.entries(signals) as [keyof typeof signals, () => void][];
   for (const [signal, listener] of signalHandlers) context.signals?.on(signal, listener);
   let server: Server | undefined;
+  let code: number;
   try {
     await new Promise<void>((done, reject) => {
       server = serve({ fetch: app.fetch, port: lock.port, hostname: "127.0.0.1" }, () => done()) as Server;
       server.once("error", reject);
     });
-    if (abort.signal.aborted) return await stopped;
-    const address = viewAddress(lock.port, "home");
-    homeAddress = address;
-    context.stdout.write(`● Kiln's home screen for ${scope.name} is at ${address}\n`);
-    if (tookOver) context.stdout.write(`It took the place of the home screen from Kiln ${tookOver.from}.${tookOver.keepsRunning.length ? ` ${keepsRunningText(tookOver.keepsRunning)}.` : ""}\n`);
-    if (terminal) {
-      titleShown = terminalTitle(scope.name, list.exit.stops.length);
-      context.stdout.write(titleSaveAndSet(titleShown));
+    if (abort.signal.aborted) code = await stopped;
+    else {
+      const address = viewAddress(lock.port, "home");
+      homeAddress = address;
+      context.stdout.write(`● Kiln's home screen for ${scope.name} is at ${address}\n`);
+      // Started again by Update Kiln, it says which builds finish on the old version, and its strip says it updated (AC-UPD-08).
+      if (updatedFrom) {
+        const finishing = tookOver?.keepsRunning ?? [];
+        if (finishing.length) context.stdout.write(`${keepsBuildingText(finishing, updatedFrom)!.replace(/^Updating stops nothing\. /, "")}\n`);
+        update?.updated(updatedFrom, finishing);
+      } else if (tookOver) context.stdout.write(`It took the place of the home screen from Kiln ${tookOver.from}.${tookOver.keepsRunning.length ? ` ${keepsRunningText(tookOver.keepsRunning)}.` : ""}\n`);
+      if (terminal) {
+        titleShown = terminalTitle(scope.name, list.exit.stops.length);
+        context.stdout.write(titleSaveAndSet(titleShown));
+      }
+      void readPlans();
+      void tellRuns();
+      // The home fetches each origin when it starts (AC-FETCH-01).
+      void fetcher.fetch();
+      update?.start();
+      // A request or signal can finish Home while the platform is still opening the browser. A home Update Kiln started opens
+      // nothing: the page it replaces reloads onto it.
+      code = await Promise.race([stopped, (updatedFrom ? Promise.resolve() : open(address, abort.signal)).then(() => stopped)]);
     }
-    void readPlans();
-    void tellRuns();
-    // The home fetches each origin when it starts (AC-FETCH-01).
-    void fetcher.fetch();
-    // A request or signal can finish Home while the platform is still opening the browser.
-    return await Promise.race([stopped, open(address, abort.signal).then(() => stopped)]);
   } catch (error) {
     stop("SIGINT");
     await stopped;
     throw error;
   } finally {
+    update?.stop();
     for (const stream of streams) stream.abort();
     const closing = server;
     if (closing) await new Promise<void>((done) => { closing.close(() => done()); closing.closeAllConnections(); });
+    // The tab no longer shows Kiln's title, however the home ended (AC-WHERE-02): put back before the lock is released, so a
+    // home screen that takes its place, and sets its own title once it holds the lock, keeps its title.
+    if (titleShown !== undefined) context.stdout.write(TITLE_PUT_BACK);
     lock.release();
     for (const [signal, listener] of signalHandlers) context.signals?.off(signal, listener);
-    // The tab no longer shows Kiln's title, however the home ended (AC-WHERE-02).
-    if (titleShown !== undefined) context.stdout.write(TITLE_PUT_BACK);
-    // Where it was exited from, and the command that opens it again (AC-EXIT-04).
-    if (handOver && handedOver) context.stdout.write(`Kiln's home screen handed over to Kiln ${handOver.by} (process ${handOver.pid}).${handedOver.length ? ` ${keepsRunningText(handedOver)}; ${handedOver.length === 1 ? "its lines now show" : "their lines now show"} only on ${handedOver.length === 1 ? "its page" : "their pages"}.` : ""}\n`);
-    else context.stdout.write(exitNotice ? `Kiln's home screen exited from ${exitNotice.via === "browser" ? "the page" : "the command line"}. Run ${exitNotice.command} to open it again.\n` : "Kiln's home screen stopped.\n");
+    // Where it was exited from, and the command that opens it again (AC-EXIT-04). Handing over to its own successor it says
+    // nothing: the successor's lines say it (Kiln Update Notice AC-UPD-08).
+    if (!handOver?.toSuccessor) {
+      if (handOver && handedOver) context.stdout.write(`Kiln's home screen handed over to Kiln ${handOver.by} (process ${handOver.pid}).${handedOver.length ? ` ${keepsRunningText(handedOver)}; ${handedOver.length === 1 ? "its lines now show" : "their lines now show"} only on ${handedOver.length === 1 ? "its page" : "their pages"}.` : ""}\n`);
+      else context.stdout.write(exitNotice ? `Kiln's home screen exited from ${exitNotice.via === "browser" ? "the page" : "the command line"}. Run ${exitNotice.command} to open it again.\n` : "Kiln's home screen stopped.\n");
+    }
   }
+  // Handed over to the newer home screen Update Kiln started in this terminal: this process stays as the terminal's hold on
+  // it until it ends (Kiln Update Notice AC-UPD-08).
+  if (handOver?.toSuccessor && successor) return await waitForSuccessor(successor, context.signals);
+  return code;
+}
+
+/**
+ * Waits for the newer home screen this one started to end, and gives its exit code. Ctrl+C reaches it from the terminal, both
+ * being in the terminal's foreground process group, so this process ignores it; a stop or hang-up aimed at this process is
+ * passed on (Kiln Update Notice technical design, "The old home while the successor starts").
+ */
+async function waitForSuccessor(successor: Successor, signals: CommandContext["signals"]): Promise<number> {
+  const ignore = () => undefined;
+  const passOn = (signal: NodeJS.Signals) => () => successor.kill(signal);
+  const handlers: [NodeJS.Signals, () => void][] = [["SIGINT", ignore], ["SIGTERM", passOn("SIGTERM")], ["SIGHUP", passOn("SIGHUP")]];
+  for (const [signal, handler] of handlers) signals?.on(signal, handler);
+  try { return (await successor.exited).code; }
+  finally { for (const [signal, handler] of handlers) signals?.off(signal, handler); }
 }
 
 /** The home's stop request to a run it started (technical design, "Stopping a run"): true once the run accepted it. */
@@ -1395,6 +1486,13 @@ export function setAsideRefusal(item: HomeItem): string {
   if (item.starting) return "Kiln is still starting this run and can't read its state yet; it can't be set aside.";
   if (item.state?.kind === "unreadable") return "Kiln can't read this run's state, so it may be working; it can't be set aside.";
   return "This line can't be set aside.";
+}
+
+/** A run's environment, without the marker that says Update Kiln started this home screen. */
+function withoutUpdatedFrom(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const { [UPDATED_FROM_ENV]: _from, ...rest } = env;
+  void _from;
+  return rest;
 }
 
 function refuse(c: Context, status: 403 | 404 | 409, reason: string) { return c.json({ ok: false, reason }, status); }

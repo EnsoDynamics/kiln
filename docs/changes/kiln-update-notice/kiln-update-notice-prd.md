@@ -1,5 +1,7 @@
 # PRD: Kiln Update Notice
 
+**Closed:** 2026-12-19
+
 **Source:** The product owner's brief approved on 2026-12-19, after reviewing the prototype this PRD's mockup starts from.
 
 **Follow-on to:** [Kiln Newer Version Notice](../kiln-newer-version-notice/kiln-newer-version-notice-prd.md)

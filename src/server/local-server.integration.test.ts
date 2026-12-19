@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createHarness, landingSession, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { git } from "../test-support/git-repositories.js";
 import { startLocalServer, type LocalServer } from "./local-server.js";
+import { KilnUpdate } from "../kiln-update.js";
 import type { Snapshot } from "../engine/snapshot.js";
 
 let harness: Harness | undefined;
@@ -25,9 +26,9 @@ afterEach(async () => {
   await harness?.cleanup();
 });
 
-async function serve(sessions = [landingSession()], newerVersion?: Promise<string | undefined>) {
+async function serve(sessions = [landingSession()], kilnUpdate?: KilnUpdate) {
   harness = await createHarness({ sessions });
-  server = await startLocalServer({ engine: harness.engine, port: 0, folderName: "customer-returns", featureName: "Customer returns", token: harness.engine.record.token, heartbeatMs: 100, ...(newerVersion ? { newerVersion } : {}) });
+  server = await startLocalServer({ engine: harness.engine, port: 0, folderName: "customer-returns", featureName: "Customer returns", token: harness.engine.record.token, heartbeatMs: 100, ...(kilnUpdate ? { kilnUpdate } : {}) });
   const origin = new URL(server.address).origin;
   return { h: harness, port: Number(new URL(origin).port), origin, token: harness.engine.record.token };
 }
@@ -97,23 +98,33 @@ describe("the local server", () => {
     }
   });
 
-  it("answers npm's newer Kiln once the check settles, only with the token (newer version notice, AC-NEWER-01)", async () => {
-    let settle!: (version: string | undefined) => void;
-    const { port, token } = await serve(undefined, new Promise(resolve => { settle = resolve; }));
+  it("answers the update strip's state and its buttons, only with the token (Kiln Update Notice, \"Routes\")", async () => {
+    // A development build asks npm nothing, so the state is this Kiln's own until a button changes it.
+    const update = new KilnUpdate({ version: "1.6.1", build: undefined, env: {}, where: "run" });
+    const { port, token } = await serve(undefined, update);
     const host = `127.0.0.1:${port}`;
-    expect((await raw(port, "/api/newer-version", { Host: host })).status).toBe(403);
-    // The view and its snapshot don't wait for npm; the answer arrives when the check does.
-    expect((await raw(port, "/api/snapshot", { Host: host, "X-Kiln-Token": token })).status).toBe(200);
-    const pending = raw(port, "/api/newer-version", { Host: host, "X-Kiln-Token": token });
-    settle("1.2.0");
-    const answer = await pending;
-    expect(answer.status).toBe(200);
-    expect(JSON.parse(answer.body)).toEqual({ latest: "1.2.0" });
+    const origin = `http://${host}`;
+    expect((await raw(port, "/api/kiln-update", { Host: host })).status).toBe(403);
+    expect(JSON.parse((await raw(port, "/api/kiln-update", { Host: host, "X-Kiln-Token": token })).body)).toMatchObject({ running: "1.6.1", stage: "idle", folded: false, canUpdate: false });
+    const post = (body: string) => raw(port, "/api/kiln-update", { Host: host, Origin: origin, "X-Kiln-Token": token, "Content-Type": "application/json" }, "POST", body);
+    const later = await post(JSON.stringify({ action: "later" }));
+    expect(later.status).toBe(200);
+    expect(JSON.parse(later.body).update).toMatchObject({ folded: true });
+    // Folded for every page of this Kiln, a reload included (AC-UPD-06).
+    expect(JSON.parse((await raw(port, "/api/kiln-update", { Host: host, "X-Kiln-Token": token })).body)).toMatchObject({ folded: true });
+    // Nothing newer to install: Update Kiln is refused with the reason.
+    const refused = await post(JSON.stringify({ action: "update" }));
+    expect(refused.status).toBe(409);
+    expect(JSON.parse(refused.body).reason).toBe("npm has no newer Kiln.");
+    expect((await post(JSON.stringify({ action: "uninstall" }))).status).toBe(400);
   });
 
-  it("answers no newer Kiln when there is none or no check ran", async () => {
+  it("answers null for the update state when this Kiln doesn't check, and refuses an update", async () => {
     const { port, token } = await serve();
-    expect(JSON.parse((await raw(port, "/api/newer-version", { Host: `127.0.0.1:${port}`, "X-Kiln-Token": token })).body)).toEqual({ latest: null });
+    const state = await raw(port, "/api/kiln-update", { Host: `127.0.0.1:${port}`, "X-Kiln-Token": token });
+    expect([state.status, JSON.parse(state.body)]).toEqual([200, null]);
+    const pressed = await raw(port, "/api/kiln-update", { Host: `127.0.0.1:${port}`, Origin: `http://127.0.0.1:${port}`, "X-Kiln-Token": token, "Content-Type": "application/json" }, "POST", JSON.stringify({ action: "update" }));
+    expect(pressed.status).toBe(404);
   });
 
   it("refuses API requests without the PRD's token, and changes from another site's Origin", async () => {
