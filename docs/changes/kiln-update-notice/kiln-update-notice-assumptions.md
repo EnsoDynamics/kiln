@@ -31,15 +31,15 @@
 
 ### UPD-001. Offer Update Kiln only to a Kiln installed globally with npm, and show the command everywhere else?
 
-**Assumption**: **Yes.** Update Kiln appears only when the running Kiln is the one `npm install -g` replaces: a release build that runs from the global npm folder of the `npm` on its PATH. A Kiln installed into a project, linked from a checkout, or installed by another package manager or another Node's npm gets the strip without the button, and the command with Copy in its place.
+**Assumption**: **Yes.** Update Kiln appears only when the running Kiln is the one `npm install -g @ensodynamics/kiln` would replace. A Kiln installed some other way, such as into one project, from a checkout of its code, or with another package manager, still gets the strip, What's new and Later, but in place of the button the strip says to update Kiln the way it was installed and gives the npm command with Copy.
 
-**If they choose otherwise**: Update Kiln would show everywhere, and for those installs it would put a second Kiln in npm's global folder while the one the person runs stays where it was, so the strip would still say they're behind after a "successful" update.
+**If they choose otherwise**: Kiln would hide the strip entirely for those installs, so their users would learn of a release only from the terminal notice.
 
-**Evidence**: The approved brief left this open in its own words: "how it was installed (npm, another package manager, a linked checkout) decides whether Update Kiln can be offered at all." Kiln's documented install is `npm install -g @ensodynamics/kiln`, which is what nearly everyone runs.
+**Evidence**: The approved brief left this open in its own words: "how it was installed (npm, another package manager, a linked checkout) decides whether Update Kiln can be offered at all." For those installs a button can't do the right thing: npm's global install would put a second Kiln beside the one the person runs, and the strip would still say they're behind. Kiln's README gives `npm install -g @ensodynamics/kiln` as the way to install it.
 
 **Confirm or Correct**:
 - [ ] Correct as stated
-- [ ] Wrong — hide the strip entirely for those installs
+- [ ] Wrong — hide the strip entirely for installs Update Kiln can't update
 - [ ] Wrong — correct answer: _______________
 
 **Confidence**: 90% | **Impact**: 🟢 LOW

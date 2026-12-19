@@ -63,7 +63,7 @@ button:focus-visible,a:focus-visible{outline:2px solid #e2694f;outline-offset:2p
 <sc-if value="{{ canUpdate }}" hint-placeholder-val="{{ true }}"><button type="button" class="btn solid" onClick="{{ update }}">Update Kiln</button></sc-if>
 </div>
 <sc-if value="{{ noUpdate }}" hint-placeholder-val="{{ false }}">
-<div style="flex: 1 1 100%; padding-left: 34px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px"><span style="font-size: 13.5px; color: #bdb6a8">To update, run</span><div style="display: flex; align-items: center; gap: 8px; padding: 5px 5px 5px 12px; background: #0d0c0a; border: 1px solid rgba(237,232,221,.12); border-radius: 6px"><code class="mono" style="font-size: 13px; white-space: nowrap">npm install -g @ensodynamics/kiln</code><button type="button" class="btn small" onClick="{{ copy }}">{{ copyLabel }}</button></div></div>
+<div style="flex: 1 1 100%; padding-left: 34px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px"><span style="font-size: 13.5px; color: #bdb6a8">Update Kiln the way you installed it. With npm:</span><div style="display: flex; align-items: center; gap: 8px; padding: 5px 5px 5px 12px; background: #0d0c0a; border: 1px solid rgba(237,232,221,.12); border-radius: 6px"><code class="mono" style="font-size: 13px; white-space: nowrap">npm install -g @ensodynamics/kiln</code><button type="button" class="btn small" onClick="{{ copy }}">{{ copyLabel }}</button></div></div>
 </sc-if>
 <span style="flex: 1 1 100%; padding-left: 34px; font-size: 13.5px; color: #bdb6a8">{{ keepsLine }}</span>
 </div>
@@ -170,7 +170,7 @@ button:focus-visible,a:focus-visible{outline:2px solid #e2694f;outline-offset:2p
 <div><span style="color: #9cc49a">●</span> Kiln's home screen for acme is at http://127.0.0.1:4700/</div>
 <div style="margin-top: 14px; color: #e6b450">▲ Kiln 1.7.0 is out. You're on 1.6.1.</div>
 <div style="padding-left: 2ch">To update, run:&nbsp; <span style="color: #ede8dd; font-weight: 500">npm install -g @ensodynamics/kiln</span></div>
-<div style="padding-left: 2ch; color: #8c8577">Or press Update Kiln on the home screen. What's new: https://ensomethod.org/kiln/release-notes/</div>
+<div style="padding-left: 2ch; color: #8c8577">{{ pressLine }}What's new: https://ensomethod.org/kiln/release-notes/</div>
 <sc-if value="{{ termUpdated }}" hint-placeholder-val="{{ false }}">
 <div style="margin-top: 14px">
 <div><span style="color: #8c8577">11:42</span>&nbsp; Updating Kiln to 1.7.0, from the home screen…</div>
@@ -179,6 +179,12 @@ button:focus-visible,a:focus-visible{outline:2px solid #e2694f;outline-offset:2p
 <div>Taking over acme's home screen from Kiln 1.6.1…</div>
 <div><span style="color: #9cc49a">●</span> Kiln's home screen for acme is at http://127.0.0.1:4700/</div>
 <div style="color: #8c8577">Gift card balance keeps building on 1.6.1 until it finishes.</div>
+</div>
+</sc-if>
+<sc-if value="{{ termStays }}" hint-placeholder-val="{{ false }}">
+<div style="margin-top: 14px">
+<div><span style="color: #8c8577">11:42</span>&nbsp; Updating Kiln to 1.7.0, from the home screen…</div>
+<div><span style="color: #8c8577">11:42</span>&nbsp; <span style="color: #e6b450">✓</span> Kiln 1.7.0 installed. This home screen is waiting to exit after the current step, so it stays on 1.6.1. Run kiln again once it has exited.</div>
 </div>
 </sc-if>
 <sc-if value="{{ termFailed }}" hint-placeholder-val="{{ false }}">
@@ -218,8 +224,8 @@ class Component extends DCLogic {
       this.setState({ stage: 'installing', details: false, collapsed: false });
       this.t1 = setTimeout(() => {
         if (fails) { this.setState({ stage: 'failed' }); return; }
+        if (stays) { this.setState({ stage: home ? 'stays' : 'done' }); return; }
         if (!home) { this.setState({ stage: 'done' }); return; }
-        if (stays) { this.setState({ stage: 'stays' }); return; }
         this.setState({ stage: 'restarting' });
         this.t2 = setTimeout(() => this.setState({ stage: 'done' }), 1600);
       }, 2600);
@@ -233,7 +239,9 @@ class Component extends DCLogic {
       isTerminal: view === 'Terminal',
       isHome: home,
       isRun: run,
-      termUpdated: stage === 'done' || stage === 'restarting',
+      termUpdated: !stays && (stage === 'done' || stage === 'restarting'),
+      termStays: stays && (stage === 'stays' || stage === 'done'),
+      pressLine: updatable ? 'Or press Update Kiln on the home screen. ' : '',
       termFailed: stage === 'failed',
       shownVersion: switched ? '1.7.0' : '1.6.1',
       counts: home ? '1 needs you · 1 working' : 'Building phase 2 of 3',
@@ -262,7 +270,7 @@ class Component extends DCLogic {
       workingTitle: stage === 'restarting' ? 'Starting Kiln 1.7.0\u2026' : 'Updating Kiln to 1.7.0\u2026',
       workingLine: stage === 'restarting' ? 'This page reconnects by itself in a few seconds.' : (run ? 'This build keeps going while it installs.' : 'Builds that are going keep going.'),
       doneTitle: home ? 'You\u2019re on Kiln 1.7.0' : 'Kiln 1.7.0 is installed',
-      doneLine: home ? 'Gift card balance finishes on 1.6.1. Everything you start from now on uses 1.7.0.' : 'This build finishes on 1.6.1. Everything you start from now on, and the home screen, use 1.7.0.',
+      doneLine: home ? 'Gift card balance finishes on 1.6.1. Everything you start from now on uses 1.7.0.' : stays ? 'This build finishes on 1.6.1. Everything you start from now on uses 1.7.0. The home screen is waiting to exit after the current step, so it stays on 1.6.1. Run kiln again once it has exited.' : 'This build finishes on 1.6.1. Everything you start from now on, and the home screen, use 1.7.0.',
       rows: [
         { name: 'Gift card balance', where: 'acme-shop · phase 2 of 3', state: 'Building', color: '#e2694f' },
         { name: 'Store credit on returns', where: 'acme-shop, returns-api · final review', state: 'Needs you', color: '#e6b450' },
