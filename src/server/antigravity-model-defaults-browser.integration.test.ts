@@ -12,6 +12,7 @@ import { waitFor } from "../test-support/engine-harness.js";
 import { launchChrome, type BrowserPage, type HeadlessChrome } from "../test-support/headless-chrome.js";
 import { runPrdOn } from "../test-support/model-choices.js";
 import { documentsFoundSnapshot } from "../test-support/sample-snapshots.js";
+import { buildSnapshot } from "../engine/snapshot.js";
 import { modelDefaultsPath, prdSettingsPath } from "../models/model-defaults.js";
 import { startLocalServer, type LocalServer } from "./local-server.js";
 
@@ -20,8 +21,9 @@ let server: LocalServer | undefined;
 let chrome: HeadlessChrome | undefined;
 afterEach(async () => { await chrome?.close(); await server?.close(); await a?.h.cleanup(); chrome = undefined; server = undefined; a = undefined; });
 
+// GPT Astra is in neither usage group the stand-in reports, so it is listed last, under Limits unknown (AC-CHOOSE-02).
 // Gemini Hydrogen is listed first, so a start on Gemini Neon is the rule's and not the list's first model (AC-CHOOSE-04).
-const MODELS = "gemini-4-hydrogen-high\tGemini 4 Hydrogen (High)\ngemini-4-neon-low\tGemini 4 Neon (Low)\ngemini-4-neon-high\tGemini 4 Neon (High)\nclaude-opus-5-5-high\tClaude Opus 5.5 (High)\n";
+const MODELS = "gemini-4-hydrogen-high\tGemini 4 Hydrogen (High)\ngemini-4-neon-low\tGemini 4 Neon (Low)\ngemini-4-neon-high\tGemini 4 Neon (High)\ngpt-6-astra-high\tGPT 6 Astra (High)\nclaude-opus-5-5-high\tClaude Opus 5.5 (High)\n";
 const NEON = { agentId: "antigravity", family: "gemini-neon", effort: "high" };
 
 /** A real engine with Claude Code and the stand-in `agy` installed, and its pages in Chrome. */
@@ -56,6 +58,21 @@ it("saves Antigravity CLI from the browser as a fallback, a traded first choice 
   // An empty cell opens on Antigravity CLI, the one installed agent the row doesn't use, at Gemini Neon and high effort.
   await click(page, add("standard", "Fallback 2"));
   await page.waitFor(`document.querySelector('[data-editor="standard:fallback2"] select') !== null`);
+  expect(await held(page, "[data-editor]")).toEqual({ agent: "antigravity", model: "gemini-neon", effort: "high" });
+  // The models are listed under the pair of limits each draws on, Gemini's first, then Claude and GPT's, and a model in neither last (AC-CHOOSE-02).
+  expect(await page.evaluate<[string, string[]][]>(`[...document.querySelectorAll("[data-editor] .editor optgroup")].map(group => [group.label, [...group.querySelectorAll("option")].map(option => option.value)])`))
+    .toEqual([["Gemini limits", ["gemini-hydrogen", "gemini-neon"]], ["Claude and GPT limits", ["claude-opus"]], ["Limits unknown", ["gpt-astra"]]]);
+  // The run page's model choices carry the same places, from the same reading.
+  expect(buildSnapshot(a.engine).agents.find(agent => agent.agentId === "antigravity")!.models!.map(model => [model.value, model.group]))
+    .toEqual([["gemini-hydrogen", "gemini"], ["gemini-neon", "gemini"], ["claude-opus", "claude_gpt"], ["gpt-astra", "unknown"]]);
+  // A model under Gemini limits reads its pair's usage; one under Limits unknown reads as unknown.
+  const headline = `document.querySelector('[data-editor] .opt[data-agent="antigravity"] .ohead')?.innerText.trim()`;
+  const pick = (value: string) => page.evaluate(`(() => { const select = document.querySelector("[data-editor] .editor select"); select.value = ${JSON.stringify(value)}; select.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
+  expect(await page.evaluate<string>(headline)).toMatch(/^.+ \d+% used$/);
+  await pick("gpt-astra");
+  await page.waitFor(`${headline} === "Usage is unknown"`);
+  await pick("gemini-neon");
+  await page.waitFor(`/% used$/.test(${headline})`);
   expect(await held(page, "[data-editor]")).toEqual({ agent: "antigravity", model: "gemini-neon", effort: "high" });
   await click(page, button("[data-editor]", "Done"));
   await settled(page, "Saved for every PRD on this computer");
@@ -166,5 +183,23 @@ it("keeps Done unpressable in a row's Change while the row's own Antigravity cho
   expect(await text(page, `${row} .editor .problem`)).toBe(ANTIGRAVITY_NOT_SIGNED_IN);
   expect(await page.evaluate<number>(`document.querySelectorAll(${JSON.stringify(`${row} .editor select`)}).length`)).toBe(0);
   expect(await page.evaluate<boolean>(`${button(row, "Done")}.disabled`)).toBe(true);
+  expect(page.problems).toEqual([]);
+});
+
+it("shows Antigravity CLI's own threshold with the other agents' at 95%, and saves a change to it alone (AC-LIMIT-03)", async () => {
+  const { a, page } = await opened("/model-defaults");
+  await page.evaluate(`(() => { document.querySelector('input[name="fallback"][value="threshold"]').click(); return true; })()`);
+  await settled(page, "Saved for every PRD on this computer");
+  await page.waitFor(`document.querySelector('[data-threshold-agent="antigravity"] input') !== null`);
+  // Beside Claude Code's, under its own name, at 95% until the person changes it.
+  const fields = () => page.evaluate<[string, string, string][]>(`[...document.querySelectorAll("[data-threshold-agent]")].map(one => [one.dataset.thresholdAgent, one.querySelector(".tname").textContent.trim(), one.querySelector("input").value])`);
+  expect(await fields()).toEqual([["claude_code", "Claude Code", "95"], ["antigravity", "Antigravity CLI", "95"]]);
+  await page.evaluate(`(() => { const input = document.querySelector('[data-threshold-agent="antigravity"] input'); input.focus(); input.value = "70"; input.dispatchEvent(new Event("input", { bubbles: true })); input.blur(); return true; })()`);
+  await page.waitFor(`document.querySelector("[data-status]").innerText.trim() === "Saved for every PRD on this computer"`);
+  await waitFor(() => (savedAt(modelDefaultsPath(a.h.env)) as { fallback?: { thresholds?: Record<string, number> } } | undefined)?.fallback?.thresholds?.antigravity === 70);
+  // Only Antigravity CLI's threshold changed: the others stay at 95%.
+  expect((savedAt(modelDefaultsPath(a.h.env)) as { fallback: { use: string; thresholds: Record<string, number> } }).fallback).toEqual({ use: "threshold", thresholds: { claude_code: 95, codex: 95, cursor: 95, antigravity: 70 } });
+  expect(a.engine.fallbackThresholds).toMatchObject({ claude_code: 95, antigravity: 70 });
+  expect(await fields()).toEqual([["claude_code", "Claude Code", "95"], ["antigravity", "Antigravity CLI", "70"]]);
   expect(page.problems).toEqual([]);
 });

@@ -14,7 +14,10 @@ import { readModelDefaults } from "./model-defaults.js";
 import { cursorKey } from "./cursor-choice.js";
 import { configuredFallbacks } from "./resolver.js";
 import type { SettingsChange } from "./settings-change.js";
-import { ANTIGRAVITY_NOT_SIGNED_IN, antigravityModels, ORCHESTRATOR_REFUSED, parseModelList } from "../agents/antigravity-models.js";
+import { ANTIGRAVITY_NOT_SIGNED_IN, antigravityModels, parseModelList } from "../agents/antigravity-models.js";
+
+/** Kiln Antigravity CLI AC-CHOOSE-03's refusal, with its reason, as the requirement words it. */
+const ORCHESTRATOR_REFUSED_REASON = "Gemini Pro Orchestrator isn't offered: it chooses between models itself, and Kiln runs the one model a person picked.";
 
 let dir: string; let path: string; let own: string;
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "kiln-defaults-edit-")); path = join(dir, "model-defaults.json"); mkdirSync(join(dir, "prd")); own = join(dir, "prd", "model-settings.json"); });
@@ -594,15 +597,15 @@ describe("Antigravity CLI choices (Kiln Antigravity CLI AC-CHOOSE-01, AC-CHOOSE-
 
   it("refuses Gemini Pro Orchestrator with its reason, in any form", () => {
     for (const family of ["gemini-pro-orchestrator", "gemini-pro-orchestrator-neon"]) {
-      expect(forEveryPrd({ rows: { standard: { first: { agentId: "antigravity", family, effort: "high" } } } }, withAntigravity)).toEqual({ ok: false, status: 422, reason: ORCHESTRATOR_REFUSED });
+      expect(forEveryPrd({ rows: { standard: { first: { agentId: "antigravity", family, effort: "high" } } } }, withAntigravity)).toEqual({ ok: false, status: 422, reason: ORCHESTRATOR_REFUSED_REASON });
     }
-    expect(checkModelChoice({ agentId: "antigravity", model: "gemini-pro-orchestrator", effort: "high" }, withAntigravity)).toEqual({ ok: false, status: 422, reason: ORCHESTRATOR_REFUSED });
+    expect(checkModelChoice({ agentId: "antigravity", model: "gemini-pro-orchestrator", effort: "high" }, withAntigravity)).toEqual({ ok: false, status: 422, reason: ORCHESTRATOR_REFUSED_REASON });
     // While the model list can't be read, a choice for one activity or a remembered one still gets the orchestrator's reason, not the list's.
     for (const unreadable of [{ installed: true, error: ANTIGRAVITY_NOT_SIGNED_IN }, { installed: true, pending: true }, { installed: false }, undefined]) {
       const unread = { ...lists, ...(unreadable ? { antigravity: unreadable } : {}) };
-      expect(checkModelChoice({ agentId: "antigravity", model: "gemini-pro-orchestrator-neon", effort: "high" }, unread)).toEqual({ ok: false, status: 422, reason: ORCHESTRATOR_REFUSED });
-      expect(editSkillChoice(path, { remember: { skill: "prd-writing-standards", choice: rememberedForm({ agentId: "antigravity", model: "gemini-pro-orchestrator", effort: "high" }) } }, unread)).toEqual({ ok: false, status: 422, reason: ORCHESTRATOR_REFUSED });
-      expect(editSkillChoice(path, { remember: { skill: "prd-writing-standards", choice: { agentId: "antigravity", model: "gemini-pro-orchestrator", effort: "high" } } }, unread)).toEqual({ ok: false, status: 422, reason: ORCHESTRATOR_REFUSED });
+      expect(checkModelChoice({ agentId: "antigravity", model: "gemini-pro-orchestrator-neon", effort: "high" }, unread)).toEqual({ ok: false, status: 422, reason: ORCHESTRATOR_REFUSED_REASON });
+      expect(editSkillChoice(path, { remember: { skill: "prd-writing-standards", choice: rememberedForm({ agentId: "antigravity", model: "gemini-pro-orchestrator", effort: "high" }) } }, unread)).toEqual({ ok: false, status: 422, reason: ORCHESTRATOR_REFUSED_REASON });
+      expect(editSkillChoice(path, { remember: { skill: "prd-writing-standards", choice: { agentId: "antigravity", model: "gemini-pro-orchestrator", effort: "high" } } }, unread)).toEqual({ ok: false, status: 422, reason: ORCHESTRATOR_REFUSED_REASON });
     }
     expect(familyOptions("antigravity", antigravity).map(option => [option.family, option.group])).toEqual([["gemini-neon", "unknown"], ["claude-opus", "unknown"]]);
   });

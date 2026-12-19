@@ -371,13 +371,70 @@ it.skipIf(!supported)("with no hold, a Resume that finds the conversation open i
   expect(engine.record.phases["1"]?.doneAt).toBeDefined();
 }, 180_000);
 
+// The terminal and the control API: the same controls, from the `kiln` commands a person or a bot
+// runs, on an Antigravity phase. Cancel pause is the browser's own (Kiln Pause Now, "Interfaces").
+it.skipIf(!supported)("takes a message, Pause after and its cancellation, Pause now, Verify and Resume from the kiln commands, and refuses Cancel pause once the stop has taken effect (AC-CTRL-01)", async () => {
+  const target = await setup(root => [
+    [SKILL, { text: "Half way through the intake form." }, { waitForFile: join(root, "never") }],
+    [{ text: "Short labels, then." }, { waitForFile: join(root, "never") }],
+    [{ text: "Carrying on." }, ...finishing],
+  ]);
+  const token = async () => String((await kiln(["status"])).body.status_token);
+  const statusControls = (await kiln(["status"])).body.controls as { name: string; available: boolean }[];
+  for (const name of ["message", "request-pause", "take-over"]) expect(statusControls.find(control => control.name === name)).toMatchObject({ available: true });
+  // A message from the terminal reaches the running session exactly as typed, at its next opportunity.
+  const text = "Keep the labels short.\n";
+  writeFileSync(file("message.txt"), text);
+  const sent = await kiln(["message", "--command-id", "terminal-message", "--only-if-status-matches", await token(), "--message-file", file("message.txt")]);
+  expect(sent.code, JSON.stringify(sent.body)).toBe(0);
+  await waitFor(() => receipt("terminal-message").message?.delivery === "received");
+  expect(prompts().slice(1)).toEqual([text]);
+  expect(receipt("terminal-message")).toMatchObject({ state: "completed", message: { agent: "Antigravity" }, effects: { message: "received" } });
+  // Pause after this phase, and its cancellation, from the terminal.
+  expect((await kiln(["request-pause", "--command-id", "pause-after", "--only-if-status-matches", await token()])).code).toBe(0);
+  await engine.commands.settled();
+  expect(engine.record.pause.requestedAt).toBeDefined();
+  expect((await kiln(["cancel-pause", "--command-id", "cancel-pause", "--only-if-status-matches", await token()])).code).toBe(0);
+  await engine.commands.settled();
+  expect(engine.record.pause.requestedAt).toBeUndefined();
+  // Pause now from the terminal: the turn is cancelled and the conversation released.
+  const taken = await kiln(["take-over", "--command-id", "pause-now", "--only-if-status-matches", await token()]);
+  expect(taken.code, JSON.stringify(taken.body)).toBe(0);
+  await engine.settled();
+  await released();
+  expect(readGate(run().live!.gateDirectory)).toMatchObject({ sealed: true, stop: { by: "cancel", operationId: receipt("pause-now").id } });
+  const paused = await kiln(["status"]);
+  expect(paused.body.live_control).toMatchObject({ agent: "Antigravity", pauseNow: { phase: "paused", agent: "Antigravity" } });
+  // Once the stop has taken effect, the pause can no longer be cancelled.
+  const late = await post("live/cancel-take-over", { instructionId: "late-cancel", target, takeoverInstructionId: "pause-now" });
+  expect(late).toMatchObject({ status: 409, body: { ok: false, code: "already_paused" } });
+  expect(engine.record.liveControl?.takeover.state).toBe("released");
+  // Verify runs Kiln's checks: the phase is unfinished, so nothing advances and the hold stays.
+  const verified = await kiln(["verify-and-advance", "--command-id", "verify", "--only-if-status-matches", String(paused.body.status_token)]);
+  expect(verified.code, JSON.stringify(verified.body)).toBe(0);
+  await waitFor(() => receipt("verify").state !== "in_progress" && receipt("verify").state !== "accepted", 60_000);
+  expect((await kiln(["command-status", "--command-id", "verify"])).body).toMatchObject({ operation: { state: "completed", outcome: "completion_checks_failed", effects: { session: "not_started", plan: "not_advanced" } } });
+  expect(engine.record.phases["1"]?.doneAt).toBeUndefined();
+  expect(acpRuns()).toBe(1);
+  // Resume from the terminal continues the same conversation, on the same model, and the phase lands.
+  const resumed = await kiln(["resume", "--command-id", "resume", "--only-if-status-matches", await token()]);
+  expect(resumed.code, JSON.stringify(resumed.body)).toBe(0);
+  await engine.commands.settled();
+  await engine.settled();
+  const [launched, , again, ...more] = written();
+  expect(more).toEqual([]);
+  expect(again).toMatchObject({ conversation: launched!.conversation, resumed: true, model: "gemini-4-neon", thought_level: "high" });
+  expect(engine.record.phases["1"]?.doneAt).toBeDefined();
+  expect(engine.record.liveControl).toBeUndefined();
+}, 180_000);
+
 /** A requirements stage running on Antigravity CLI, taking feedback live. `turns` is the stage session's. */
-async function stage(turns: (root: string) => Turn[]): Promise<void> {
+async function stage(turns: (root: string) => Turn[], after: AgySession[] = []): Promise<void> {
   const plan = "```kiln-plan\n" + JSON.stringify({ kilnPlan: 1, stages: [{ skill: "prd-writing-standards", title: "Write the PRD", reaches: [] }, { skill: "phase-split", title: "Phase plan", reaches: ["requirements_finished"] }], reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" } }) + "\n```";
   const made = await antigravityHarness([], {}, { sourceBrief: "# Count boxes\n", folder: "count-boxes", planSessions: [], choose: false, skills: ["prd-writing-standards", "phase-split", "stakeholder-review-package"] });
   ({ h, agy } = made);
   root = h.sandbox.root;
-  agy.setSessions([{ turns: [[{ text: plan }]] }, { turns: turns(root) }]);
+  agy.setSessions([{ turns: [[{ text: plan }]] }, { turns: turns(root) }, ...after]);
   await waitFor(() => h!.engine.planView().status !== "reading" && !h!.engine.planReadingSince);
   writeSettings(h.env, { rows: { requirements: { first: { agentId: "antigravity", family: "gemini-neon", effort: "high" } } } });
   updatePlanFile(dirname(modelDefaultsPath(h.env)), file => { file.failures = {}; });
@@ -391,7 +448,7 @@ const feedback = () => engine.record.requirements!.feedback;
 const stageSession = () => engine.latestSession(Object.keys(engine.record.phases).find(key => key.startsWith("req-"))!)!;
 const stagePrompts = () => agy.prompts().filter(prompt => prompt.conversation === stageSession().antigravity!.conversationId).map(prompt => prompt.text);
 const PRD_PATH = "docs/prds/count-boxes/count-boxes-prd.md";
-const report = (messages: string[]) => "```kiln-report\n" + JSON.stringify({ kilnReport: 1, ran: [{ skill: "prd-writing-standards", title: "prd-writing-standards" }], finished: true, next: { kind: "requirements", skill: "phase-split", title: "phase-split", reaches: ["requirements_finished"] }, milestones: [], prdDirectory: "docs/prds/count-boxes", messages: messages.map(id => ({ id, outcome: "worked_in" })) }) + "\n```";
+const report = (messages: string[], outcome = "worked_in", ran = ["prd-writing-standards"]) => "```kiln-report\n" + JSON.stringify({ kilnReport: 1, ran: ran.map(skill => ({ skill, title: skill })), finished: true, next: { kind: "requirements", skill: "phase-split", title: "phase-split", reaches: ["requirements_finished"] }, milestones: [], prdDirectory: "docs/prds/count-boxes", messages: messages.map(id => ({ id, outcome })) }) + "\n```";
 
 it.skipIf(!supported)("delivers feedback to a requirements stage one at a time: sent when written, read at its own turn's first response, with the next waiting in Kiln meanwhile (AC-CTRL-02)", async () => {
   await stage(root => [
@@ -433,4 +490,32 @@ it.skipIf(!supported)("leaves feedback the stage's session ended on, and feedbac
   expect(feedback().map(message => [message.id, message.state, message.sessionId, message.uuid, message.readAt])).toEqual([["m-1", "waiting", undefined, undefined, undefined], ["m-2", "waiting", undefined, undefined, undefined]]);
   expect(stagePrompts().slice(1)).toEqual(["Kiln feedback m-1:\nCount crates."]);
   expect(engine.record.liveControl).toBeUndefined();
+}, 180_000);
+
+it.skipIf(!supported)("applies feedback the stage's session read and left unworked in a fresh feedback session on Antigravity CLI, which commits it (AC-RUN-01)", async () => {
+  await stage(root => [
+    [{ skill: "prd-writing-standards" }, { text: "Drafting the PRD." }, { waitForFile: join(root, "never") }],
+    [{ text: "I'll leave crates for later." }, { write: { path: PRD_PATH, content: PRD } }, { commit: "draft" }, { text: report(["m-1"], "not_worked_in") }],
+  ], [
+    // The feedback session: a conversation of its own, which works the message in and commits it.
+    { turns: [[{ write: { path: PRD_PATH, content: `${PRD}\nCount crates too.\n` } }, { commit: "docs(count-boxes): count crates" }, { text: report(["m-1"], "worked_in", []) }]] },
+    // The next stage stops without a report, so the run waits for the person there.
+    { turns: [[{ text: "Not finished." }]] },
+  ]);
+  expect(await engine.addFeedback("Count crates.")).toMatchObject({ ok: true, outcome: "feedback_delivered" });
+  await engine.settled();
+  const [drafted, applied] = engine.record.requirements!.stages;
+  expect(applied).toMatchObject({ task: "feedback", messageIds: ["m-1"], pushedSha: expect.any(String) });
+  expect(drafted!.task).toBe("stage");
+  // It ran on Antigravity CLI, on the stage's model, in a conversation other than the stage's, given the message.
+  const session = engine.latestSession(`req-${applied!.activityId}`)!;
+  expect(session.agentId).toBe("antigravity");
+  const given = agy.prompts().filter(prompt => prompt.conversation === session.antigravity!.conversationId);
+  expect(given).toHaveLength(1);
+  expect(given[0]).toMatchObject({ resumed: false, model: "gemini-4-neon", thought_level: "high" });
+  expect(given[0]!.conversation).not.toBe(stageSession().antigravity!.conversationId);
+  expect(given[0]!.text).toContain("Count crates.");
+  // The message ends applied, with the feedback session's commit, which origin holds.
+  expect(feedback()).toEqual([expect.objectContaining({ id: "m-1", state: "applied", appliedCommit: applied!.pushedSha })]);
+  expect(git(h!.sandbox, h!.origin, "show", `${applied!.pushedSha}:${PRD_PATH}`)).toContain("Count crates too.");
 }, 180_000);

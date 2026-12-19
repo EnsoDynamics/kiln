@@ -35,15 +35,15 @@ function useFixtureAgents() {
   Object.assign(h.env, { KILN_CODEX_METADATA: codex.env.KILN_CODEX_METADATA, PATH: fixtureAgentPath(h.env, join(h.sandbox.root, "bin"), join(h.sandbox.root, "codex-bin")) });
 }
 
-/** A signed-in `agy` 1.5.32 on PATH, offering Gemini 4 Neon with every method skill loaded (Kiln Antigravity CLI). */
-function standInAgy(directory: string): string {
+/** A signed-in `agy` 1.5.32 on PATH, offering Gemini 4 Neon with every method skill loaded, or one signed out (Kiln Antigravity CLI). */
+function standInAgy(directory: string, signedOut = false): string {
   mkdirSync(directory, { recursive: true });
   const command = (name: string, data: unknown) => JSON.stringify({ num_turns: 0, command: { name, data } });
   const skills = command("skills", { skills: [...METHOD_SKILLS, "using-the-enso-method"].map(name => ({ name, path: `/skills/${name}/SKILL.md` })) });
   writeFileSync(join(directory, "agy"), `#!/bin/sh
 case "$1" in
   --version) echo 1.5.32 ;;
-  models) printf 'gemini-4-neon-high\\tGemini 4 Neon (High)\\n' ;;
+  models) ${signedOut ? `echo "Please sign in to use Antigravity CLI." >&2; exit 1` : `printf 'gemini-4-neon-high\\tGemini 4 Neon (High)\\n'`} ;;
   usage) echo '{}' ;;
   -p) if [ "$2" = "/config" ]; then echo '${command("config", { config: { toolPermission: "request-review" } })}'; else echo '${skills}'; fi ;;
   *) exit 3 ;;
@@ -391,6 +391,20 @@ it("prints and changes Model defaults with no PRD path and no running Kiln, refu
   const oneAntigravity = await cli(["model-defaults", "one-model", "--agent", "antigravity", "--model", "gemini-neon", "--effort", "high", "--json"]);
   expect(oneAntigravity.code, oneAntigravity.stdout).toBe(0);
   expect(saved()).toMatchObject({ oneModel: neon });
+  // Kiln Antigravity CLI AC-CHOOSE-03: a command naming Gemini Pro Orchestrator, in any form, is refused with the reason and saves nothing.
+  const beforeOrchestrator = readFileSync(path, "utf8");
+  for (const args of [["set", "--row", "mechanical", "--first-agent", "antigravity", "--first-model", "gemini-pro-orchestrator-neon", "--first-effort", "high"], ["one-model", "--agent", "antigravity", "--model", "Gemini-Pro-Orchestrator", "--effort", "high"]]) {
+    const refused = await cli(["model-defaults", ...args, "--json"]);
+    expect([refused.code, refused.json().errors], `${args.join(" ")}: ${refused.stdout}`).toEqual([2, [expect.objectContaining({ code: "invalid_input", message: "Gemini Pro Orchestrator isn't offered: it chooses between models itself, and Kiln runs the one model a person picked." })]]);
+  }
+  expect(readFileSync(path, "utf8")).toBe(beforeOrchestrator);
+  // Kiln Antigravity CLI AC-READY-01: with Antigravity CLI signed out, a command saving an Antigravity choice is refused with the sentence, and saves nothing.
+  h.env.PATH = `${standInAgy(join(h.sandbox.root, "agy-signed-out"), true)}${delimiter}${h.env.PATH}`;
+  for (const args of [["set", "--row", "demanding", "--first-agent", "antigravity", "--first-model", "gemini-neon", "--first-effort", "high"], ["remember", "--skill", "phase-split", "--agent", "antigravity", "--model", "gemini-neon", "--effort", "high"]]) {
+    const refused = await cli(["model-defaults", ...args, "--json"]);
+    expect([refused.code, refused.json().errors], `${args.join(" ")}: ${refused.stdout}`).toEqual([2, [expect.objectContaining({ message: "Not signed in. Run agy login in a terminal, then press Refresh in the Accounts card." })]]);
+  }
+  expect(readFileSync(path, "utf8")).toBe(beforeOrchestrator);
   const help = await cli(["--help"]);
   expect(help.stdout).toMatch(/Message, pause or take over\n(?: {2}.*\n)+Choose models\n {2}model, model-defaults, model-defaults set, model-defaults remember,\n {2}model-defaults forget, model-defaults restore, model-defaults fallback,\n {2}model-defaults mode, model-defaults one-model, model-defaults use-defaults\nLook closer/);
   expect((await cli(["model-defaults", "--help"])).stdout).toContain("Subcommand: kiln model-defaults set --help");
