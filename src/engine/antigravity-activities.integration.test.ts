@@ -51,14 +51,15 @@ async function control(engine: Engine, action: string, inputs: Record<string, un
 describe("the kinds of work Antigravity CLI does (AC-RUN-01)", () => {
   it("runs the preflight, every phase, the pull request and the merge, named as Antigravity CLI wherever the agent shows (AC-RUN-02, AC-RUN-05)", async () => {
     const merging: AgySession = { turns: [[{ run: `git push -q origin HEAD:develop && node "${MARK_MERGED}" ${KEY} "$(git rev-parse HEAD)"`, bypass: true }, { text: SUMMARY }]] };
-    const made = await antigravityHarness([{ turns: [[{ skill: "build-preflight" }, { permission: { name: "run_command", rawInput: { CommandLine: "gh auth refresh" } } }], [{ text: "Preflight: ready" }]] }, landing("src/intake.txt"), landing("src/credit.txt"), landing("src/dashboard.txt"), pullRequest, merging], {}, { preflight: true, skills: ["build-preflight"] });
+    const made = await antigravityHarness([{ turns: [[{ skill: "build-preflight" }, { permission: { name: "run_command", rawInput: { CommandLine: "gh auth refresh" } } }], [{ subagent: "Check that the build tools are installed, and report as the preflight skill says.", output: "Preflight: 2 items need you\n1. Install Node 24.\n2. Sign in to gh." }, { text: "Preflight: ready" }]] }, landing("src/intake.txt"), landing("src/credit.txt"), landing("src/dashboard.txt"), pullRequest, merging], {}, { preflight: true, skills: ["build-preflight"] });
     ({ h, agy } = made); const engine = made.engine;
     h.useGithubOrigin();
     expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
     await engine.settled();
     expect(engine.record.completedAt, JSON.stringify(buildSnapshot(engine).needsYou)).toBeDefined();
-    // The preflight's report is taken as written; each phase and the pull request are Done by Kiln's checks.
+    // The preflight's report is taken as written, not a subagent's, which reported items for a person; each phase and the pull request are Done by Kiln's checks.
     expect(engine.record.preflight?.activities.map(one => one.result?.outcome)).toEqual(["ready"]);
+    expect(JSON.stringify(engine.record.preflight?.activities[0]?.result)).not.toContain("Install Node 24");
     // A request the preflight made was refused: it was asked to report again, its report decided, and the refusal failed nothing (AC-RUN-03).
     expect(agy.prompts()[1]!.text).toBe("Nobody is here to approve actions, so that request was refused. Don't retry it or work around it. Carry on with the rest of the work, and say at the end what couldn't be done.\n\nEnd with the skill's report as your final message, its fixed first line first (`Preflight: ready` or `Preflight: N items need you`) with nothing before it. Sort any check you couldn't run by the skill's own rules.");
     for (const key of ["1", "2b", "3", "pr"]) expect(session(engine, key), key).toMatchObject({ agentId: "antigravity", model: "gemini-neon", effort: "high" });

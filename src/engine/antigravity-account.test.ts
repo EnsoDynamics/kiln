@@ -112,16 +112,53 @@ describe("Antigravity CLI's entry (AC-LIMIT-01)", () => {
   });
 });
 
+describe("what happens next counts only the chosen model's pair of limits (AC-LIMIT-02)", () => {
+  const GEMINI = { agentId: "antigravity" as const, model: "gemini-neon" };
+  const CLAUDE = { agentId: "claude_code" as const, model: "opus" };
+  /** Antigravity CLI leads, running `model`, with Claude Code as Fallback 1; the next phase starts on `now`, and on Claude Code once a limit is past. */
+  const leading = (reading: AntigravityReading, model: string, now: "antigravity" | "claude_code" = "antigravity") => entry(reading, {
+    needed: ["antigravity", "claude_code"],
+    subject: { name: "phase 3", inUse: true, agentId: "antigravity", model, positions: [{ agentId: "antigravity", slot: 0 }, { agentId: "claude_code", slot: 1 }] },
+    next: { name: "the next phase", preview: adjust => adjust?.past || !adjust && now === "claude_code" ? CLAUDE : { ...GEMINI, model } },
+  });
+  const reading = (gemini5h: number, geminiWeekly: number, other: number) => plan({ limits: [
+    limit("gemini-5h", "antigravity_gemini_5h", "5-hour · Gemini", "gemini", gemini5h, "2026-12-17T18:00:00Z"), limit("gemini-weekly", "antigravity_gemini_weekly", "Weekly · Gemini", "gemini", geminiWeekly, "2026-12-21T00:00:00Z"),
+    limit("3p-5h", "antigravity_claude_gpt_5h", "5-hour · Claude and GPT", "claude_gpt", other), limit("3p-weekly", "antigravity_claude_gpt_weekly", "Weekly · Claude and GPT", "claude_gpt", other)] });
+
+  it("says nothing of a used-up Claude and GPT pair to a Gemini model, and names the Gemini limit past the threshold", () => {
+    // Both Claude and GPT limits at 100%, Gemini at 40% and 38%: a Gemini Neon phase stays here and the line names no limit.
+    const gemini = leading(reading(40, 38, 100), "gemini-neon");
+    expect(gemini.next).toBeUndefined();
+    // The other pair keeps its own marks.
+    expect(gemini.limits.map(one => [one.label, one.past ?? false])).toEqual([["5-hour · Gemini", false], ["Weekly · Gemini", false], ["5-hour · Claude and GPT", true], ["Weekly · Claude and GPT", true]]);
+    // The reverse: 5-hour · Gemini at 97% is past Antigravity CLI's threshold of 95, so the next phase goes to Claude Code.
+    expect(leading(reading(97, 38, 0), "gemini-neon", "claude_code").next).toEqual({ state: "past", limit: "5-hour · Gemini", activity: "the next phase", to: { agentId: "claude_code", agent: "Claude Code" } });
+  });
+
+  it("reads the Claude and GPT pair for a Claude model on Antigravity CLI, never the Gemini pair", () => {
+    expect(leading(reading(100, 100, 40), "claude-opus").next).toBeUndefined();
+    expect(leading(reading(10, 10, 96), "claude-opus", "claude_code").next).toEqual({ state: "past", limit: "5-hour · Claude and GPT", activity: "the next phase", to: { agentId: "claude_code", agent: "Claude Code" } });
+  });
+});
+
 describe("how the account pays (AC-BILL-03)", () => {
   it("names the plan, then whether AI credits are on, off or unknown, never off for a setting Kiln couldn't read", () => {
     expect(entry(PLAN).billingLine).toBe("Google AI Pro plan. AI credits are off.");
     expect(entry(plan({ config: { aiCredits: "on" } })).billingLine).toBe("Google AI Pro plan. AI credits are on.");
     expect(entry(plan({ config: { aiCredits: "unknown" } })).billingLine).toBe("Google AI Pro plan. Kiln couldn't read whether AI credits are on.");
     expect(entry(plan({ config: undefined })).billingLine).toBe("Google AI Pro plan. Kiln couldn't read whether AI credits are on.");
+    // The Ultra plan, as Google AI Ultra reported it (tier g1-ultra-lite-tier), can use AI credits too.
+    expect(entry(plan({ plan: "Google AI Ultra", tier: "g1-ultra-lite-tier", config: { aiCredits: "on" } })).billingLine).toBe("Google AI Ultra plan. AI credits are on.");
+    expect(entry(plan({ plan: "Google AI Ultra", tier: "g1-ultra-lite-tier", config: { aiCredits: "off" } })).billingLine).toBe("Google AI Ultra plan. AI credits are off.");
   });
 
   it("leaves AI credits out for a free account and one charged separately, which have none", () => {
     expect(entry(plan({ plan: "Free", tier: "free-tier", email: "sam@gmail.com" })).billingLine).toBe("Free plan.");
+    // AI credits are a Google AI Pro or Ultra plan's: Google AI Plus has none, whatever the setting reads (its tier name is inferred, ACCT-001).
+    for (const aiCredits of ["on", "off", "unknown"] as const) expect(entry(plan({ plan: "Google AI Plus", tier: "g1-plus-tier", config: { aiCredits } })).billingLine).toBe("Google AI Plus plan.");
+    // By its plan name alone: a tier name without "plus", or no tier when an earlier reading's plan is kept.
+    expect(entry(plan({ plan: "Google AI Plus", tier: "g1-tier-2", config: { aiCredits: "on" } })).billingLine).toBe("Google AI Plus plan.");
+    expect(entry(plan({ plan: "Google AI Plus", tier: undefined, config: { aiCredits: "on" } })).billingLine).toBe("Google AI Plus plan.");
     expect(antigravityBillingLine({ accountKind: "cloud_project", aiCredits: "on" })).toBe("Google Cloud project. Billed for each request.");
     // A Cloud sign-in whose license Kiln couldn't read is no Google AI plan either.
     expect(entry(plan({ plan: undefined, tier: undefined, authMethod: "agent-platform", accountKind: "unidentified", config: { aiCredits: "unknown", project: "acme-shop-ai" } })).billingLine).toBe("Plan unknown.");

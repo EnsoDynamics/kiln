@@ -24,6 +24,8 @@ const project = (name: string) => reading({ ...cloud(name), accountKind: "cloud_
 const ENTERPRISE = reading({ ...cloud("acme-shop-ai"), accountKind: "unidentified", tierRead: true, tier: "standard-tier", plan: "Gemini Enterprise" });
 const LICENSE_UNREAD = reading({ ...cloud("acme-shop-ai"), accountKind: "unidentified" });
 const WORKSPACE_FREE = reading({ email: "sam@acme-shop.dev", authMethod: "consumer", plan: "Free", tier: "free-tier", accountKind: "unidentified" });
+// A Google AI plan tier on a Google sign-in with no metered limit: a Workspace seat or Workspace Pay-As-You-Go (ACCT-001).
+const WORKSPACE_SEAT = reading({ email: "sam@acme-shop.dev", authMethod: "consumer", plan: "Google AI Pro", tier: "g1-pro-tier", tierRead: true, accountKind: "unidentified" });
 const PLAN_UNREAD = reading({ email: "sam@gmail.com", authMethod: "consumer", accountKind: "unidentified" });
 const FAILED = reading({ failed: true, problem: "Kiln couldn't read Antigravity CLI's model list. Press Refresh in the Accounts card." });
 const SIGNED_OUT = reading({ signedOut: true, problem: ANTIGRAVITY_NOT_SIGNED_IN });
@@ -93,6 +95,7 @@ describe("what pays decides whether Kiln uses the account, asks first or can't u
   });
 
   it.each([
+    ["a Google Workspace seat, which reports no metered limit", WORKSPACE_SEAT, {}, ANTIGRAVITY_UNIDENTIFIED],
     ["a free-tier account whose address isn't a personal one", WORKSPACE_FREE, {}, ANTIGRAVITY_NOT_PERSONAL],
     ["a Google sign-in whose plan read failed", PLAN_UNREAD, {}, ANTIGRAVITY_PLAN_UNREAD],
     ["Gemini Enterprise signed in through Google Cloud with a project set", ENTERPRISE, {}, ANTIGRAVITY_LICENSED_CLOUD],
@@ -119,6 +122,8 @@ describe("what pays decides whether Kiln uses the account, asks first or can't u
   it("says what does work wherever it can't tell that the account is one it uses", () => {
     for (const sentence of [ANTIGRAVITY_NOT_PERSONAL, ANTIGRAVITY_UNIDENTIFIED, ANTIGRAVITY_LICENSED_CLOUD]) expect(sentence).toContain(ANTIGRAVITY_WHAT_WORKS);
     expect(ANTIGRAVITY_NOT_PERSONAL).toMatch(/^Kiln can't tell that this Google account is a personal one/);
+    // The words, as the requirement's table gives what works: a personal Google account, free or on a Google AI plan; a Gemini API key or a Google Cloud project once allowed.
+    expect(ANTIGRAVITY_UNIDENTIFIED).toBe("Kiln can't identify how this Antigravity CLI account pays, so it doesn't use it. Kiln can use Antigravity CLI signed in to a personal Google account, free or on a Google AI plan, or, once you allow its charges for a run, on a Gemini API key or a Google Cloud project.");
   });
 });
 

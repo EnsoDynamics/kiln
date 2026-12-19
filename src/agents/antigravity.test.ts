@@ -5,6 +5,7 @@
 import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { ANTIGRAVITY_NOT_SIGNED_IN, missingSkillProblem, readAntigravity, readPlan, readSkills, SETTINGS_UNREAD, STRICT_TOOL_PERMISSION, tooOldProblem } from "./antigravity.js";
 import { METHOD_SKILLS } from "./codex-metadata.js";
@@ -92,6 +93,16 @@ const signal = () => new AbortController().signal;
 const promptedCalls = (agy: ReturnType<typeof standIn>) => agy.runs().filter(run => run.args[0] === "-p").map(run => run.args[1]);
 const leftovers = () => new Set(readdirSync(tmpdir()).filter(name => name.startsWith("kiln-agy-")));
 
+it("names none of Antigravity's sign-in credential files or keychain entries anywhere in Kiln's program, so it can't open them (AC-RUN-04)", () => {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const sources = readdirSync(root, { recursive: true, withFileTypes: true })
+    .filter(one => one.isFile() && /\.(ts|mjs|js)$/.test(one.name) && !/\.test\.ts$/.test(one.name) && !join(one.parentPath, one.name).includes(`${join("src", "test-support")}`))
+    .map(one => join(one.parentPath, one.name));
+  expect(sources.length).toBeGreaterThan(100);
+  const naming = sources.filter(file => /oauth_creds|google_accounts\.json|find-generic-password|keytar|antigravity-cli[/\\]credentials/i.test(readFileSync(file, "utf8")));
+  expect(naming).toEqual([]);
+});
+
 describe("one reading", () => {
   it("reads a Google AI plan's four limits, its plan from a private ACP session, and leaves no folder behind (AC-LIMIT-01, AC-BILL-03, AC-RUN-04)", async () => {
     const agy = standIn({ signIn: { email: "sam@example.com", authMethod: "consumer" }, tier: { name: "Google AI Ultra", id: "g1-ultra-lite-tier" } });
@@ -106,6 +117,16 @@ describe("one reading", () => {
     expect(acp.args[1]).toBe("--gemini-dir");
     expect(acp.args[2]!.startsWith(join(tmpdir(), "kiln-agy-plan-"))).toBe(true);
     expect([...leftovers()].filter(name => !before.has(name))).toEqual([]);
+  });
+
+  it("doesn't identify a Google sign-in whose usage report has no metered limit, as a Workspace seat's shared pool reports (AC-BILL-01, ACCT-001)", async () => {
+    const workspace = JSON.stringify({ num_turns: 0, command: { name: "usage", data: { groups: [
+      { name: "Gemini Models", description: "Models within this group: Gemini 4 Neon", buckets: [] }, { name: "Claude and GPT models", description: "Models within this group: Claude Opus 5.5", buckets: [] }] } } });
+    const agy = standIn({ signIn: { email: "sam@acme-shop.dev", authMethod: "consumer" }, tier: { name: "Google AI Pro", id: "g1-pro-tier" }, usage: workspace });
+    expect(await readAntigravity(agy.executable, tmpdir(), process.env, signal())).toMatchObject({ email: "sam@acme-shop.dev", tier: "g1-pro-tier", accountKind: "unidentified" });
+    // The same account with its metered limits is personal: only the limits differ.
+    agy.set({ usage: USAGE });
+    expect(await readAntigravity(agy.executable, tmpdir(), process.env, signal())).toMatchObject({ accountKind: "personal" });
   });
 
   it("is not signed in when `agy models` asks for a sign-in, and runs nothing after it (AC-READY-01)", async () => {

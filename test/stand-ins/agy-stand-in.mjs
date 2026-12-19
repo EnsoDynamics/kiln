@@ -12,8 +12,10 @@
 //   scenario.json   { "sessions": [ { "turns": [ [ <action>, … ], … ] }, … ] }: each conversation that
 //                   gets a prompt takes the next session, and each `session/prompt` in the process its next turn.
 //                   A process whose scenario has no turn left ends the turn with no text.
-//   runs.jsonl      every run: its arguments, folder, CMUX_ANTIGRAVITY_HOOKS_DISABLED and process-owner mark
+//   runs.jsonl      every run: its arguments, folder, CMUX_ANTIGRAVITY_HOOKS_DISABLED, process-owner mark and whole environment
 //   prompts.jsonl   every prompt: the conversation, whether it was resumed, the model, effort and mode in force, and the text
+//   configs.jsonl   every session/set_config_option: the conversation, whether it was resumed, the setting and the value asked for
+// A conversation opens on a model and effort no test picks, so a prompt on the picked ones proves Kiln set them.
 // A plan read (an `acp` run with `--gemini-dir`) takes no session.
 //
 // Actions:
@@ -26,7 +28,7 @@
 //   { "close": true }                          Closed line on the prompt's phase doc
 //   { "commit": "feat: x" } { "push": true }   run_commands for git add -A && git commit, and git push -u origin <branch>
 //   { "openPullRequest": { "number": 7 } }     adds a pull request to the gh stand-in's state
-//   { "subagent": "<prompt>" }                 an invoke_subagent carrying that prompt
+//   { "subagent": "<prompt>", "output": "…" }  an invoke_subagent carrying that prompt, finished with that output
 //   { "ask": { "question": "…", "options": ["a", "b"] } }   an ask_question left pending; the turn ends
 //   { "permission": { "name": "run_command", "rawInput": { "CommandLine": "…" }, "locations": [], "waitForFile": "<path>" } }
 //                                              a permission request; refused, the action fails and the turn ends. With
@@ -66,7 +68,7 @@ const folder = process.env.KILN_AGY_STANDIN;
 if (!folder) { process.stderr.write("KILN_AGY_STANDIN is not set.\n"); process.exit(2); }
 const read = (name, fallback) => existsSync(join(folder, name)) ? JSON.parse(readFileSync(join(folder, name), "utf8")) : fallback;
 const facts = read("facts.json", {});
-appendFileSync(join(folder, "runs.jsonl"), `${JSON.stringify({ args, cwd: process.cwd(), hooks: process.env.CMUX_ANTIGRAVITY_HOOKS_DISABLED, owner: process.env.KILN_CODEX_PROCESS_OWNER })}\n`);
+appendFileSync(join(folder, "runs.jsonl"), `${JSON.stringify({ args, cwd: process.cwd(), hooks: process.env.CMUX_ANTIGRAVITY_HOOKS_DISABLED, owner: process.env.KILN_CODEX_PROCESS_OWNER, env: process.env })}\n`);
 delete process.env.GIT_TRACE2_EVENT;
 
 const say = text => process.stdout.write(`${text}\n`);
@@ -103,7 +105,7 @@ const planRead = args.includes("--gemini-dir");
 const tier = facts.tier === null ? undefined : facts.tier ?? { name: "Google AI Ultra", id: "g1-ultra-lite-tier" };
 const send = message => say(JSON.stringify({ jsonrpc: "2.0", ...message }));
 const conversations = join(process.env.HOME ?? homedir(), ".gemini", "antigravity-cli", "conversations");
-const state = { sessionId: undefined, resumed: false, config: { model: "gemini-4-neon", thought_level: "high", mode: "default" } };
+const state = { sessionId: undefined, resumed: false, config: { model: "gemini-3-stand-in-default", thought_level: "minimal", mode: "default" } };
 const configOptions = () => Object.entries(state.config).map(([id, currentValue]) => ({ id, currentValue, options: [] }));
 const update = one => send({ method: "session/update", params: { sessionId: state.sessionId, update: one } });
 let callCount = 0;
@@ -206,7 +208,7 @@ async function play({ turn: actions, phaseDoc }, prompt) {
       gh.pulls.push({ repo: "acme/acme-shop", number: action.openPullRequest.number, title: action.openPullRequest.title ?? "Customer returns", url: `https://github.com/acme/acme-shop/pull/${action.openPullRequest.number}`, isDraft: action.openPullRequest.isDraft ?? false, isCrossRepository: false, headRefName: branch(), baseRefName: base, additions: 120, deletions: 4, commits: [{ oid: "a" }, { oid: "b" }] });
       writeFileSync(statePath, JSON.stringify(gh));
       runCommand(`echo ${gh.pulls.at(-1).url}`, { bypass: true, summary: "Open the pull request" });
-    } else if (action.subagent !== undefined) finish(tool("invoke_subagent", { Prompt: action.subagent, AgentName: "reviewer" }, { kind: "other", title: "Subagent reviewer" }), "completed", "Subagent finished.");
+    } else if (action.subagent !== undefined) finish(tool("invoke_subagent", { Prompt: action.subagent, AgentName: "reviewer" }, { kind: "other", title: "Subagent reviewer" }), "completed", action.output ?? "Subagent finished.");
     else if (action.ask) {
       const call = tool("ask_question", { questions: [{ question: action.ask.question, options: action.ask.options ?? [], is_multi_select: false }] }, { kind: "other", title: "Question" });
       update({ sessionUpdate: "tool_call_update", ...call, status: "pending" });
@@ -302,6 +304,7 @@ createInterface({ input: process.stdin }).on("line", line => {
       } else state.sessionId = planRead ? "plan-read" : randomUUID();
       send({ id, result: { sessionId: state.sessionId, models: { availableModels: [], currentModelId: state.config.model }, modes: { currentModeId: "default", availableModes: [] }, configOptions: configOptions(), ...(tier ? { _meta: { antigravity: { tier } } } : {}) } });
     } else if (method === "session/set_config_option") {
+      appendFileSync(join(folder, "configs.jsonl"), `${JSON.stringify({ conversation: state.sessionId, resumed: state.resumed, configId: params.configId, value: params.value })}\n`);
       if (facts.refuseConfig === params.configId) { send({ id, error: { code: -32602, message: params.configId === "model" ? `Unknown model ID: ${params.value}` : `Unknown value for ${params.configId}: ${params.value}` } }); return; }
       state.config[params.configId] = facts.readsBack?.[params.configId] ?? params.value;
       send({ id, result: { configOptions: configOptions() } });

@@ -17,7 +17,7 @@ import { findExecutable } from "../platform/helper-process.js";
 import { isProcessLive } from "../platform/process-start-time.js";
 import { updatePlanFile } from "../requirements/plan.js";
 import type { LocalServer } from "../server/local-server.js";
-import type { AgyFacts, AgySession, AgyStandIn } from "../test-support/agy-stand-in.js";
+import { ownSetup, plantOwnSetup, type AgyFacts, type AgySession, type AgyStandIn } from "../test-support/agy-stand-in.js";
 import { antigravityHarness } from "../test-support/antigravity-engine.js";
 import { startFixtureController } from "../test-support/controller-server.js";
 import { waitFor, type Harness } from "../test-support/engine-harness.js";
@@ -240,6 +240,9 @@ it.skipIf(!supported)("Pause now stops the session, names the background command
     finishing,
   ]);
   const background = until(file("never"));
+  // The person's own Antigravity setup: Pause now, the takeover and Resume add nothing to it and change nothing in it (AC-RUN-04, CTRL-003).
+  plantOwnSetup(agy.env.HOME);
+  const setupBefore = ownSetup(agy.env.HOME);
   await waitFor(() => Object.values(gate().operations).some(operation => operation.process));
   const left = Object.values(gate().operations).find(operation => operation.process)!.process!;
   expect((await post("live/take-over", { instructionId: "pause", target })).status).toBe(202);
@@ -297,6 +300,8 @@ it.skipIf(!supported)("Pause now stops the session, names the background command
   // The paused attempt's target is no longer a live one: a message to it writes nothing.
   expect((await post("live/message", { instructionId: "stale", target, text: "to the old attempt" })).status).toBe(409);
   expect(written()).toHaveLength(2);
+  // The lock the person's own terminal left is its file, not Kiln's.
+  expect(ownSetup(agy.env.HOME, [antigravityPresenceLock(h!.env, conversation())])).toEqual(setupBefore);
 }, 180_000);
 
 it.skipIf(!supported)("Check again under a Pause now hold moves on once the person finished the phase in their terminal and exited it (AC-CTRL-01, AC-CTRL-03)", async () => {

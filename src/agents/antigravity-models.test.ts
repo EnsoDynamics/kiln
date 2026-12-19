@@ -157,6 +157,10 @@ describe("how the account pays (AC-BILL-03)", () => {
     // A license tier there is Gemini Enterprise, and a read that failed could be: neither is used as a Cloud project.
     expect(accountKindOf({ ...cloud, tierRead: true, tier: "standard-tier" })).toBe("unidentified");
     expect(accountKindOf(cloud)).toBe("unidentified");
+    // A Google sign-in with no metered limit is a Workspace seat or Workspace Pay-As-You-Go, whatever its tier or address (ACCT-001).
+    expect(accountKindOf({ authMethod: "consumer", email: "sam@acme.example", tier: "g1-pro-tier", tierRead: true, metered: false, config: off })).toBe("unidentified");
+    expect(accountKindOf({ authMethod: "consumer", email: "sam@gmail.com", tier: "g1-pro-tier", tierRead: true, metered: false, config: off })).toBe("unidentified");
+    expect(accountKindOf({ authMethod: "consumer", email: "sam@gmail.com", tier: "free-tier", tierRead: true, metered: false, config: off })).toBe("unidentified");
     // A plan read that failed leaves a Google sign-in not identified.
     expect(accountKindOf({ authMethod: "consumer", email: "sam@example.com", metered: true, config: off })).toBe("unidentified");
     expect(accountKindOf({ authMethod: "consumer", email: "sam@example.com", tier: "g1-pro-tier", metered: true, config: off, env: { GOOGLE_GEMINI_BASE_URL: "https://proxy.example" } })).toBe("unidentified");

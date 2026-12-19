@@ -7,10 +7,10 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { landingSession, waitFor, type Harness, type HarnessOptions } from "../test-support/engine-harness.js";
-import { usageWith, type AgyFacts, type AgySession, type AgyStandIn } from "../test-support/agy-stand-in.js";
+import { ownSetup, plantOwnSetup, SIGN_IN_TOKEN, usageWith, type AgyFacts, type AgySession, type AgyStandIn } from "../test-support/agy-stand-in.js";
 import { antigravityHarness, type AntigravityHarness } from "../test-support/antigravity-engine.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
-import { writeSettings } from "../test-support/model-choices.js";
+import { runPrdOn, writeSettings } from "../test-support/model-choices.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import { modelDefaultsPath, type FamilyChoice } from "../models/model-defaults.js";
 import { buildSnapshot } from "./snapshot.js";
@@ -73,6 +73,77 @@ describe("a phase on Antigravity CLI", () => {
     expect(agy.runs().filter(run => run.args[0] === "acp").every(run => run.hooks === "1")).toBe(true);
     // No Claude Code session ran: Antigravity CLI did the work.
     expect(h!.claudeCalls()).toEqual([]);
+  }, 120_000);
+
+  it("names a pick that isn't Antigravity's own default at launch and again at Resume, and sets nothing but the model, effort and mode (AC-CHOOSE-05, AC-BILL-03)", async () => {
+    const engine = await onAntigravity([{ turns: [[{ skill: "implement-from-requirements" }, { text: "Half way through the intake form." }], finishing] }, landing], {}, {}, false);
+    await runPrdOn(engine, { agentId: "antigravity", model: "gemini-neon", effort: "medium" });
+    expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+    await engine.settled();
+    expect(engine.record.phases["1"]!.stop).toBeDefined();
+    const first = session(engine);
+    expect(first).toMatchObject({ agentId: "antigravity", model: "gemini-neon", effort: "medium", antigravity: { family: "gemini-neon", base: "gemini-4-neon" } });
+    expect(first.runs[0]!.antigravity).toMatchObject({ confirmed: { model: "gemini-4-neon", effort: "medium", mode: "auto" } });
+    expect(agy.prompts()[0]).toMatchObject({ resumed: false, model: "gemini-4-neon", thought_level: "medium", mode: "auto" });
+    await engine.resume(recoveryRequest(engine));
+    await waitFor(() => engine.record.phases["1"]?.doneAt !== undefined, 60_000);
+    // The resumed conversation came back on Antigravity's own default, and Kiln named the pick again before its prompt.
+    expect(agy.prompts()[1]).toMatchObject({ conversation: first.antigravity!.conversationId, resumed: true, model: "gemini-4-neon", thought_level: "medium", mode: "auto" });
+    const asked = (conversation: string) => agy.configs().filter(one => one.conversation === conversation).map(one => [one.resumed, one.configId, one.value]);
+    expect(asked(first.antigravity!.conversationId!)).toEqual([[false, "model", "gemini-4-neon"], [false, "thought_level", "medium"], [false, "mode", "auto"], [true, "model", "gemini-4-neon"], [true, "thought_level", "medium"], [true, "mode", "auto"]]);
+    // No other Antigravity setting is touched, in any conversation of the run (AC-BILL-03: the person's own setting decides AI credits).
+    expect(new Set(agy.configs().map(one => one.configId))).toEqual(new Set(["model", "thought_level", "mode"]));
+  }, 120_000);
+
+  it("runs a phase set to Gemini Hydrogen on Gemini 4 Hydrogen, never on Antigravity's own default (AC-CHOOSE-05)", async () => {
+    const engine = await onAntigravity([landing], {}, {}, false);
+    await runPrdOn(engine, { agentId: "antigravity", model: "gemini-hydrogen", effort: "high" });
+    expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+    await waitFor(() => engine.record.phases["1"]?.doneAt !== undefined, 60_000);
+    expect(session(engine)).toMatchObject({ agentId: "antigravity", model: "gemini-hydrogen", antigravity: { base: "gemini-4-hydrogen" } });
+    expect(session(engine).runs[0]!.antigravity).toMatchObject({ confirmed: { model: "gemini-4-hydrogen", effort: "high", mode: "auto" } });
+    expect(agy.prompts()[0]).toMatchObject({ model: "gemini-4-hydrogen", thought_level: "high", mode: "auto" });
+  }, 120_000);
+
+  it.each([
+    ["on", { useG1Credits: true, toolPermission: "request-review" }, "Google AI Ultra plan. AI credits are on."],
+    ["unknown", { toolPermission: "request-review" }, "Google AI Ultra plan. Kiln couldn't read whether AI credits are on."],
+  ] as [string, Record<string, unknown>, string][])("starts on another agent at Antigravity CLI's threshold with AI credits %s: the threshold decides where an activity starts (AC-BILL-03)", async (_credits, config, line) => {
+    const engine = await onAntigravity([], { usage: usageWith({ "gemini-weekly": 0.03 }), config }, { sessions: [landingSession()] }, false);
+    await rowsOn(engine, GEMINI_NEON, [OPUS], "threshold");
+    expect(buildSnapshot(engine).accounts.entries.find(one => one.agentId === "antigravity")!.billingLine).toBe(line);
+    expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+    // Where the phase starts is decided before its session opens.
+    await waitFor(() => sessionIds(engine).length > 0, 60_000);
+    expect(session(engine)).toMatchObject({ agentId: "claude_code", launch: { fallback: { used: true, slot: 1, limit: { agentId: "antigravity", label: "Weekly · Gemini", percent: 97 }, threshold: 95 } } });
+    await waitFor(() => engine.record.phases["1"]?.doneAt !== undefined, 60_000);
+    expect(agy.prompts()).toEqual([]);
+  }, 120_000);
+
+  it("leaves the person's own Antigravity setup and sign-in untouched, and keeps no copy of the sign-in, through readings and a phase (AC-RUN-04)", async () => {
+    const engine = await onAntigravity([landing, landing]);
+    const home = agy.env.HOME;
+    const planted = plantOwnSetup(home);
+    const program = readFileSync(agy.executable, "utf8");
+    const before = ownSetup(home);
+    expect(Object.keys(before).sort()).toEqual(planted.sort());
+    await engine.readers.antigravity.refresh();
+    await engine.refreshBilling(true);
+    expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+    await waitFor(() => engine.record.phases["1"]?.doneAt !== undefined, 60_000);
+    await engine.readers.antigravity.refresh();
+    // Every Antigravity Kiln reached was the installed program, and the person's own folders are as they were.
+    expect(agy.runs().length).toBeGreaterThan(0);
+    expect(readFileSync(agy.executable, "utf8")).toBe(program);
+    // Only the commands that read and the ACP sessions: nothing that changes a setting or deletes a conversation.
+    const FORMS = [/^--version$/, /^models$/, /^usage --json$/, /^-p \/config --output-format json --log-file \S+$/, /^-p \/skills --output-format json$/, /^acp --gemini-dir \S+$/, /^acp --add-dir \S+$/];
+    expect(agy.runs().map(run => run.args.join(" ")).filter(line => !FORMS.some(form => form.test(line)))).toEqual([]);
+    // The sign-in reaches `agy` in no argument and no environment variable: `agy` finds it for itself.
+    expect(JSON.stringify(agy.runs())).not.toContain(SIGN_IN_TOKEN);
+    expect(ownSetup(home)).toEqual(before);
+    // Nothing Kiln keeps or shows holds the sign-in.
+    expect(filesUnder(h!.stateDirectory).filter(file => readFileSync(file, "utf8").includes(SIGN_IN_TOKEN))).toEqual([]);
+    expect(JSON.stringify(buildSnapshot(engine))).not.toContain(SIGN_IN_TOKEN);
   }, 120_000);
 
   it("starts on another agent when a Gemini limit reads at Antigravity CLI's threshold, and sends Antigravity no prompt (AC-LIMIT-02, AC-PROOF-02)", async () => {

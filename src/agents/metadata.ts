@@ -83,6 +83,9 @@ export function attemptOutcome(agentId: AgentId, account: AgentAccount): Account
   return "read";
 }
 
+/** Google AI Plus, which has no AI credits; its tier name was never seen, so its plan name counts too (ACCT-001). */
+const aiPlusPlan = (reading: Pick<AntigravityReading, "tier" | "plan">) => /plus/i.test(reading.tier ?? "") || /\bplus\b/i.test(reading.plan ?? "");
+
 /**
  * Antigravity CLI's reading as an account (Kiln Antigravity CLI AC-LIMIT-01, AC-BILL-03): the
  * limits it reports, each scoped to its group of models; none for an account charged separately.
@@ -95,8 +98,8 @@ export function antigravityAccountOf(reading: AntigravityReading): AgentAccount 
   if (reading.accountKind) account.accountKind = reading.accountKind;
   if (reading.config?.project) account.project = reading.config.project;
   if (reading.config?.location) account.location = reading.config.location;
-  // Only a Google AI plan has AI credits, so no Cloud sign-in does; a setting Kiln couldn't read is unknown, never off (AC-BILL-03).
-  if ((reading.tier === undefined || reading.tier.startsWith("g1-")) && reading.accountKind !== "api_key" && signInOf(reading.authMethod, reading.config) !== "cloud") account.aiCredits = reading.config?.aiCredits ?? "unknown";
+  // Only a Google AI Pro or Ultra plan has AI credits, so no Cloud sign-in and no Google AI Plus plan does; a setting Kiln couldn't read is unknown, never off (AC-BILL-03).
+  if ((reading.tier === undefined || reading.tier.startsWith("g1-")) && !aiPlusPlan(reading) && reading.accountKind !== "api_key" && signInOf(reading.authMethod, reading.config) !== "cloud") account.aiCredits = reading.config?.aiCredits ?? "unknown";
   if (reading.signedOut) account.error = ANTIGRAVITY_NOT_SIGNED_IN;
   else if (reading.failed || reading.tooOld) account.error = reading.problem!;
   if (reading.limits) {

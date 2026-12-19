@@ -151,7 +151,7 @@ A failed plan read after an earlier good one for the same email and sign-in meth
 
 Replaces in part: [Cursor CLI and Ordered Fallbacks, §Spending authority](../kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-technical-design.md) (adds Antigravity's accounts and the two it bills separately).
 
-**The billing line** names the plan, or who bills, then AI credits: on or off from `/config`, and unknown when that field is missing. It is left out for a free account and one charged separately, which have no AI credits. Kiln never changes the setting.
+**The billing line** names the plan, or who bills, then AI credits: on or off from `/config`, and unknown when that field is missing. It is left out for a free account, a Google AI Plus plan (known by its plan name, since its tier name is inferred) and one charged separately, which have no AI credits: the PRD gives them to Google AI Pro and Ultra. Kiln never changes the setting.
 
 ### Not ready
 
