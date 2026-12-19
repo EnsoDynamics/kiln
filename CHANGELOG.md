@@ -100,6 +100,8 @@ section to the new version.
 
 ### Fixed
 
+- `kiln model-defaults` on a computer where Kiln had saved nothing yet lists Claude Code's models
+  again, instead of saying it couldn't read the Claude Code account.
 - In a folder whose repositories hold well over a thousand branches, Finished lines no longer stay
   on "Checking where it reached…" while Home rereads the repositories without end.
 - A Finished line keeps the date and link of the merge that delivered or cancelled the work when its
