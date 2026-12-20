@@ -11,7 +11,8 @@ import { whereItStands } from "../underway-output.js";
 import type { Engine } from "../engine/engine.js";
 import { startFixtureController } from "../test-support/controller-server.js";
 import { waitFor as poll, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
-import { drivenRun, LAND, parallelSession, planOf } from "../test-support/parallel-run.js";
+import { drivenRun, homeItem, LAND, parallelSession, planOf } from "../test-support/parallel-run.js";
+import { runLine } from "../control/run-line.js";
 import { statusProjection } from "../control/projection.js";
 import { readWork } from "../control/private-state.js";
 import { stateRoot } from "../state/state-files.js";
@@ -109,6 +110,8 @@ darwin("the run's Pause now pauses both running phases, refuses Start and contin
   expect(buildSnapshot(engine).header?.state).toMatchObject({ kind: "pausing", phases: ["1", "2"] });
   expect(buildSnapshot(engine).inProgress!.map(one => one.headerState)).toEqual(["pausing", "pausing"]);
   expect(whereItStands(engine)).toMatch(/^pausing phases 1 and 2\b/);
+  // The home screen's line says the same (AC-PAGE-03).
+  expect(runLine(engine, buildSnapshot(engine)).doing).toMatchObject({ text: "Pausing phases 1 and 2 · up to 2 at once · nothing else can start yet" });
   // While the run pause stands: Pause after, Start and kiln continue are refused, with the run's words.
   await waitFor(() => !engine.commands.busy);
   expect(control(engine, "request-pause")).toMatchObject({ available: false, reason: "The run is pausing or paused." });
@@ -132,6 +135,7 @@ darwin("the run's Pause now pauses both running phases, refuses Start and contin
   expect(buildSnapshot(engine).inProgress!.map(one => one.headerState)).toEqual(["paused", "paused"]);
   expect(pauseReport(engine)).toEqual({ 1: ["paused", "Paused."], 2: ["paused", "Paused."] });
   expect(whereItStands(engine)).toMatch(/^paused in phases 1 and 2\b/);
+  expect(await homeItem(h, engine)).toMatchObject({ state: { kind: "paused", words: "Paused in phases 1 and 2 · up to 2 at once · nothing else can start yet" } });
   expect(buildSnapshot(engine).pause.run!.cancel.available).toBe(false);
   expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: false, reason: "The run is paused. Resume a paused phase to carry on." });
 

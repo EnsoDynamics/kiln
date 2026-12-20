@@ -108,3 +108,16 @@ it("names only the phases being implemented as Running now while several hold a 
   expect(runSteps(beside(card("2b", "running"), { ...card("3", "running"), launchHeldByBilling: true } as ReturnType<typeof card>)).current).toEqual({ title: "Phase 2b", skill: build });
   for (const state of ["needs_you", "pausing", "paused", "waiting", "interrupted"]) expect(runSteps(beside(card("2b", state), card("3", state))).current).toBeUndefined();
 });
+
+// Catches Running now's next step being the first unstarted row rather than the one the phase plan marks Next, or naming nothing once no phase is left (Kiln Parallel Phases AC-PAGE-03).
+it("names the row the phase plan marks Next as what follows the phases being implemented, else the delivery audit", () => {
+  const running = runningSnapshot();
+  const build = "implement-from-requirements";
+  const card = (phaseId: string) => ({ phaseId, key: phaseId, headerState: "running" });
+  const rows = running.phases.map(row => row.id === "3" ? { ...row, state: "planned", waits: { reason: "after", phases: ["2b"] } } : row.id === "4" ? { ...row, state: "next", waits: { reason: "no_place" } } : row);
+  expect(runSteps({ ...running, phases: rows, inProgress: [card("2a"), card("2b")] } as unknown as Snapshot)).toEqual({ current: { title: "Phases 2a and 2b", skill: build }, following: { title: "Phase 4", skill: build } });
+  // Every phase started or done: the delivery audit follows.
+  const audit = { id: "planned-delivery-audit", kind: "delivery_audit", title: "Delivery audit", file: "", state: "planned", plannedActivity: true, finishedByPerson: false } as unknown as Snapshot["phases"][number];
+  const last = { ...running, phases: [...running.phases.map(row => row.id === "3" ? { ...row, state: "implementing" } : row.id === "4" || row.id === "2b" ? { ...row, state: "done" } : row), audit], inProgress: [card("3"), card("2b")] } as unknown as Snapshot;
+  expect(runSteps(last).following).toEqual({ title: "Delivery audit", skill: "delivery-audit" });
+});

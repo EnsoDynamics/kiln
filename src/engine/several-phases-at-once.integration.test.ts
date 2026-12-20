@@ -11,7 +11,7 @@ import type { LocalServer } from "../server/local-server.js";
 import { startFixtureController } from "../test-support/controller-server.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import { readReceipts } from "../control/commands.js";
-import { readPrdRecord } from "../state/records.js";
+import { readPrdRecord, writeSessionRecord } from "../state/records.js";
 import { auditKey } from "../audit/workflow.js";
 import { buildSnapshot } from "./snapshot.js";
 import { runLine } from "../control/run-line.js";
@@ -68,6 +68,10 @@ describe("several phases in progress at once", () => {
     expect(runLine(h.engine, snapshot).doing).toMatchObject({ text: "Implementing 2 phases · up to 2 at once · phase 3 starts when one finishes" });
     expect(whereItStands(h.engine)).toBe("implementing 2 phases · up to 2 at once · phase 3 starts when one finishes");
     expect(runLine(h.engine, snapshot).current).toMatchObject({ title: "Phases 1 and 2" });
+    // On the home screen, Running now names both phases, each outlined on the track, then the phase the plan marks Next (AC-PAGE-03).
+    const home = await homeItem(h);
+    expect(home.track!.flatMap(stage => stage.steps).filter(step => step.status === "running_now").map(step => step.key)).toEqual(["phase:1", "phase:2"]);
+    expect(home.nextStep).toEqual({ state: "known", lead: "Running now", title: "Phases 1 and 2", skill: "implement-from-requirements", then: { title: "Phase 3: Part 3 (3 of 4)", skill: "implement-from-requirements" } });
     // Status reports the header and what each unstarted phase waits for, and text mode leads with them (AC-CLI-01).
     const facts = parallelFacts(h.engine.record, snapshot, h.engine, "customer-returns");
     expect(facts).toMatchObject({ phases_run: { choice: "in_parallel", at_most: 2 }, header: { state: "running", label: "Implementing 2 phases", additions: ["up to 2 at once", "phase 3 starts when one finishes"] } });
@@ -440,6 +444,11 @@ describe("several phases in progress at once", () => {
     const held = await readStatus();
     expect(held).toMatchObject({ header: { state: "needs_you", subject: "Billing needs a decision" }, run_stops: [{ reason: "billing", title: "Billing needs a decision", stopped_at: expect.any(String) as string }] });
     expect(held.run_stops).toHaveLength(1);
+    // The header names the stop and when it stopped, and adds that nothing new starts; the terminal and the home screen's Needs you line say the same (AC-PAGE-03).
+    const runStoppedAt = (held.run_stops as { stopped_at: string }[])[0]!.stopped_at;
+    expect(held.header).toEqual({ state: "needs_you", label: "Needs you", phases: [], subject: "Billing needs a decision", stopped_at: runStoppedAt, additions: ["up to 2 at once", "nothing new starts until it is resolved"] });
+    expect(whereItStands(engine)).toMatch(/^needs you · Billing needs a decision · stopped \d{1,2}:\d{2} [AP]M · up to 2 at once · nothing new starts until it is resolved$/);
+    expect((await homeItem(h)).nextStep).toEqual({ state: "known", lead: "Needs you", title: "Billing needs a decision · up to 2 at once · nothing new starts until it is resolved." });
     expect(await command("second", "2")).toMatchObject({ status: 202 });
     await waitFor(() => settledReceipt("second"));
     await engine.settled();
@@ -522,6 +531,58 @@ describe("several phases in progress at once", () => {
     expect(engine.record.completedAt).toBeDefined();
     // Each phase's own conversation was taken up again, never a second one.
     expect(["1", "2"].map(id => engine.record.phases[id]!.sessionIds.length)).toEqual([1, 1]);
+  });
+
+  // Catches the PRD total adding up overlapping sessions, or a row's time taking in another phase's (AC-PAGE-05).
+  it("counts the time two phases ran at once once in the PRD total, and each phase's own time on its row", async () => {
+    const { h, script } = await parallelRun(["None", "None"]);
+    script({ 1: [parallelSession("src/1.txt")], 2: [parallelSession("src/2.txt")] });
+    await h.engine.start({ refinementConfirmed: true });
+    await h.engine.settled();
+    expect(h.engine.record.completedAt).toBeDefined();
+    // Phase 1 ran 10:00 to 10:20 and 10:40 to 11:00, Phase 2 10:30 to 11:30, and the pull request 11:45 to 12:00, when the PRD completed.
+    const at = (time: string) => `2026-12-18T${time}:00.000Z`;
+    const ran: Record<string, [string, string][]> = { 1: [[at("10:00"), at("10:20")], [at("10:40"), at("11:00")]], 2: [[at("10:30"), at("11:30")]], pr: [[at("11:45"), at("12:00")]] };
+    expect(Object.keys(h.engine.record.phases).sort()).toEqual(Object.keys(ran).sort());
+    for (const [key, runs] of Object.entries(ran)) {
+      const sessions = h.engine.phaseSessions(key);
+      expect(sessions).toHaveLength(1);
+      const session = sessions[0]!;
+      session.runs = runs.map(([startedAt, endedAt]) => ({ ...session.runs[0]!, startedAt, endedAt }));
+      writeSessionRecord(h.stateDirectory, session);
+      h.engine.record.phases[key]!.doneAt = runs.at(-1)![1];
+    }
+    h.engine.record.startedAt = at("10:00"); h.engine.record.completedAt = at("12:00");
+    const snapshot = buildSnapshot(h.engine);
+    const minutes = 60_000;
+    // 10:00 to 10:20 and 10:30 to 11:30 once, not the 100 minutes the two phases' sessions add up to, then 15 minutes of pull request.
+    expect(snapshot.feature.timing).toMatchObject({ runningMs: 95 * minutes, waitingMs: 25 * minutes, asOf: at("12:00") });
+    // Phase 1's row keeps its own 40 minutes, not the minutes Phase 2 ran while it waited.
+    expect(["1", "2"].map(id => snapshot.phases.find(row => row.id === id)!.timing)).toEqual([
+      { runningMs: 40 * minutes, waitingMs: 20 * minutes, asOf: at("11:00") },
+      { runningMs: 60 * minutes, waitingMs: 0, asOf: at("11:30") },
+    ]);
+  });
+
+  // Catches the header ranking a running phase over one that needs the person, or adding a later row of its table over the first that applies (AC-PAGE-03).
+  it("leads with the phase that needs the person, and names the phase waiting for it ahead of the one that starts when a place is free", async () => {
+    const { h, gate, script, done } = await parallelRun(["None", "None", "1", "None"]);
+    const { engine } = h;
+    script({ 1: [parallelSession("src/1.txt", { land: false, waits: gate.path("1") })], 2: [parallelSession("src/2.txt", { waits: gate.path("2") })], 4: [parallelSession("src/4.txt")] });
+    await engine.start({ refinementConfirmed: true });
+    await gate.reached("1", "2");
+    gate.open("1");
+    await waitFor(() => engine.record.phases["1"]?.stop !== undefined && !engine.forPhase("1", () => engine.checking));
+    await waitFor(() => buildSnapshot(engine).inProgress?.[0]?.state === "needs_you");
+    const snapshot = buildSnapshot(engine);
+    // Phase 4 could start when a place is free, but Phase 3 waiting for the stopped Phase 1 is the first row that applies.
+    expect(snapshot.phases.find(row => row.id === "4")!.waits).toEqual({ reason: "no_place" });
+    expect(snapshot.header).toEqual({ state: { kind: "needs_you", phases: ["1"], inProgress: 2, stoppedAt: snapshot.inProgress![0]!.needsYou!.stoppedAt, title: "Part 1" }, maximum: 2, addition: { kind: "wait_for_stopped", phases: ["3"], stopped: "1" } });
+    // The terminal says the same, with when the phase stopped.
+    expect(whereItStands(engine)).toMatch(/^needs you · Phase 1 · Part 1 · stopped \d{1,2}:\d{2} [AP]M · up to 2 at once · phase 3 waits for phase 1$/);
+    // The home screen's Needs you line names the stopped phase and adds the same.
+    expect((await homeItem(h)).nextStep).toEqual({ state: "known", lead: "Needs you", title: "Phase 1 · Part 1 stopped · up to 2 at once · phase 3 waits for phase 1." });
+    gate.open("2"); await done("2"); await done("4");
   });
 });
 

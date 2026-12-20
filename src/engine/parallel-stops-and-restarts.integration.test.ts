@@ -81,6 +81,11 @@ describe("a phase waiting for usage", () => {
     await waitFor(() => engine.record.phases["1"]?.wait !== undefined);
     await waitFor(() => states(engine)["1"] === "waiting");
     expect(states(engine)).toEqual({ 1: "waiting", 2: "working", 3: "working" });
+    // Phase 1's card holds its own wait, the limit its refusal named; the phases beside it hold none (AC-PAGE-01). Running ranks over Waiting for usage (AC-PAGE-03).
+    const beside = buildSnapshot(engine);
+    expect(beside.inProgress!.map(one => one.waiting?.phaseId)).toEqual(["1", undefined, undefined]);
+    expect(beside.inProgress![0]!.waiting).toMatchObject({ sessionId: engine.latestSession("1")!.sessionId, since: engine.record.phases["1"]!.wait!.since, limit: { resetsAt: new Date(account.reset * 1000).toISOString() } });
+    expect(beside.header!.state).toEqual({ kind: "running", phases: ["2", "3"], inProgress: 3 });
     // Another that reaches the same limit waits as well.
     gate.open("3");
     await waitFor(() => states(engine)["3"] === "waiting");

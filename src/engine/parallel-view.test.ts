@@ -4,9 +4,14 @@
 
 import { describe, expect, it } from "vitest";
 import { stepStates } from "../session/session-output.js";
-import { atMergeBack, bringingInHeading, bringingInLine, headerAdditions, headerLabel, headerSubject, headerText, homeNeedsLine, planWaitLine, runsAloneWhy } from "./parallel-view.js";
+import { atMergeBack, bringingInHeading, bringingInLine, HEADER_ORDER, headerAdditions, headerLabel, headerSubject, headerText, homeNeedsLine, planWaitLine, runsAloneWhy } from "./parallel-view.js";
 
 describe("the header (AC-PAGE-03)", () => {
+  // Catches the state row picking a later state over an earlier one: the engine takes the first of these any phase in progress is in.
+  it("ranks Needs you, then Interrupted, Running, Pausing, Paused and Waiting for usage", () => {
+    expect(HEADER_ORDER).toEqual(["needs_you", "interrupted", "running", "pausing", "paused", "waiting"]);
+  });
+
   it("counts the phases being implemented and names those pausing or paused", () => {
     expect(headerLabel({ kind: "running", phases: ["3", "4"], inProgress: 2 })).toBe("Implementing 2 phases");
     expect(headerLabel({ kind: "running", phases: ["3"], inProgress: 2 })).toBe("Implementing phase 3");

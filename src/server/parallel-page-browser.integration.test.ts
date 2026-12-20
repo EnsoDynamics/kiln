@@ -8,7 +8,7 @@ import { writeFileSync } from "node:fs";
 import type { IncomingHttpHeaders } from "node:http";
 import { join } from "node:path";
 import type { Snapshot } from "../engine/snapshot.js";
-import { accountsSample, needsYouMessageSnapshot, pausedHoldSnapshot, USAGE_LIMIT_NOW, pausingSnapshot, runningSnapshot, waitingSnapshot } from "../test-support/sample-snapshots.js";
+import { accountsSample, handBackSnapshot, needsYouMessageSnapshot, needsYouUsageLimitSnapshot, pausedHoldSnapshot, USAGE_LIMIT_NOW, pausingSnapshot, runningSnapshot, waitingSnapshot } from "../test-support/sample-snapshots.js";
 
 const running = runningSnapshot;
 import { serveViewFixture } from "../test-support/view-fixture-server.js";
@@ -285,6 +285,16 @@ it("gives a pausing, a paused and a waiting phase the card today's page gives on
     expect(await page.evaluate<number>("document.querySelectorAll('[data-phase-card=\"1\"] progress').length")).toBe(1);
     expect(freeCard).toMatch(/exit 1/);
     expect(freeCard).toMatch(/Go sooner on another account[\s\S]*claude auth login[\s\S]*--email/i);
+    // The waiting card holds the waiting screen's facts: the limit, its reset, the signed-in account with its plan and percent, and the 100% line (AC-LIMIT-01, AC-LIMIT-03).
+    expect(freeCard).toMatch(/Phase 1 is waiting for the 5-hour usage limit to reset\./);
+    expect(freeCard).toMatch(/Resets at 3:40 PM, in 1h 2m\./);
+    expect(freeCard).toMatch(/Signed in now[\s\S]*alex@acme-shop\.dev · Max plan[\s\S]*5-hour window 100%/i);
+    expect(freeCard).toContain("This account’s 5-hour usage limit is at 100% until 3:40 PM.");
+    // Each resting card shows its own progress steps.
+    const stepsOf = (phase: string) => page.evaluate<string[]>(`Array.from(document.querySelectorAll('[data-phase-card="${phase}"] .steps li:not(.rule)')).map(e=>e.innerText.trim())`);
+    expect([waitingSnapshot().waiting!.steps!.length, pausedHoldSnapshot().needsYou!.steps!.length]).toEqual([6, 6]);
+    expect(await stepsOf("1")).toEqual(waitingSnapshot().waiting!.steps!.map(step => expect.stringContaining(step.name)));
+    expect(await stepsOf("3")).toEqual(pausedHoldSnapshot().needsYou!.steps!.map(step => expect.stringContaining(step.name)));
     // Waiting under the run's pause: action is required, and Resume now is offered, the hand-back that ends the run's pause.
     const heldCard = await page.evaluate<string>(cardText("4"));
     expect(heldCard).toContain("Action required: the run’s pause holds its automatic resume.");
@@ -352,5 +362,85 @@ it("shows the whole run's stop on a card above the one phase that holds a place,
     await page.waitFor(`document.querySelectorAll('[data-phase-card]').length===0 && document.body.innerText.includes('phase-4-labels.md: the dependency list names phase 9')`);
     expect(await page.evaluate<number>("document.querySelectorAll('[data-run-stop]').length")).toBe(0);
     expect(await page.evaluate<boolean>(`!!${button("Check again")}`)).toBe(true);
+  } finally { await page.close(); await server.close(); }
+});
+
+/** Phases 2b, 3 and 4 each stopped with an action today's Needs you page offers for that stop, beside each other. */
+function stoppedCards(): Snapshot {
+  const base = runningSnapshot();
+  const recovery = (phaseKey: string, stop: NonNullable<Snapshot["needsYou"]>) => ({ ...stop, phaseId: phaseKey, phaseRecovery: { target: { executionId: "display-execution", phaseKey, sessionId: stop.sessionId!, stoppedAt: stop.stoppedAt }, completion: "incomplete" as const } });
+  const message = needsYouMessageSnapshot().needsYou!;
+  const work = { repositories: [{ name: "acme-shop", commits: [], uncommittedFiles: 0 }], builtNothing: true };
+  const marked = recovery("2b", handBackSnapshot({ rechecked: true }).needsYou!);
+  const startAgain = recovery("3", { ...message, case: "could_not_start", launchFailure: { ran: "claude", folder: "/w", sentence: "Kiln ran `claude` in the worktree, and the computer couldn't start it.", error: "spawn claude EAGAIN", at: message.stoppedAt }, startAgain: { available: true }, nothingToCheck: true, resumeOffered: false, work, checks: [] } as NonNullable<Snapshot["needsYou"]>);
+  delete startAgain.finalMessage; delete startAgain.resumeCommand;
+  const carry = recovery("4", { ...message, case: "built_nothing", conversationRanMs: 120_000, nothingToCheck: true, resumeOffered: false, reopen: { state: "unavailable", reason: "missing" }, carryOn: { available: true }, work, checks: [] } as NonNullable<Snapshot["needsYou"]>);
+  delete carry.resumeCommand;
+  const place = (id: string) => ({ folder: `~/devel/acme-shop-kiln/customer-returns-phase-${id}`, branch: `wt/customer-returns-phase-${id}` });
+  const card = (stop: NonNullable<Snapshot["needsYou"]>) => ({ phaseId: stop.phaseId, key: stop.phaseId, state: "needs_you", headerState: "needs_you", needsYou: stop, workspace: place(stop.phaseId), controlToken: `token-${stop.phaseId}` });
+  return {
+    ...base,
+    phases: base.phases.map(row => ["2b", "3", "4"].includes(row.id) ? { ...row, state: "needs_you" } : row),
+    inProgress: [card(marked), card(startAgain), card(carry)],
+    header: { state: { kind: "needs_you", phases: ["2b", "3", "4"], inProgress: 3 }, maximum: 3 },
+  } as unknown as Snapshot;
+}
+
+// Catches a Needs you card dropping an action today's page offers for its stop, or sending it for another phase (AC-PAGE-01).
+it("gives each Needs you card the actions today's page offers for its stop, each sent for its own phase (AC-PAGE-01)", async () => {
+  const sent: { command: string; headers: IncomingHttpHeaders }[] = [];
+  const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: stoppedCards(), respond: async (command, _body, headers) => { sent.push({ command, headers }); return { status: 200, body: { ok: true } }; } });
+  const page = await chrome.open(server.address, { width: 1200, height: 1600 });
+  try {
+    await page.waitFor(`document.querySelectorAll('[data-phase-card]').length===3`);
+    const buttons = (phase: string) => page.evaluate<string[]>(`Array.from(document.querySelectorAll('[data-phase-card="${phase}"] button')).map(e=>e.textContent.trim())`);
+    // Mark complete on the rechecked stop, Start again where the session never began, and Carry on where the conversation can't be reopened.
+    expect(await buttons("2b")).toEqual(["Send reply & resume Phase 2b", "Copy resume command", "Copy fresh-session prompt", "Have Kiln resume Phase 2b", "Check Phase 2b again", "Mark Phase 2b complete"]);
+    expect(await buttons("3")).toEqual(["Start Phase 3 again", "Check Phase 3 anyway"]);
+    expect(await buttons("4")).toEqual(["Send reply & continue Phase 4", "Check again", "Copy terminal command", "Copy recovery prompt", "Check Phase 4 anyway"]);
+    expect(await page.evaluate<string>(cardText("4"))).toContain("Reply here and let Kiln carry on");
+    const press = async (phase: string, label: string) => {
+      sent.length = 0;
+      await page.waitFor(`!!${cardButton(phase, label)} && !${cardButton(phase, label)}.disabled`);
+      await page.evaluate(`${cardButton(phase, label)}.click()`);
+      for (let tries = 0; tries < 100 && !sent.length; tries++) await new Promise(resolve => setTimeout(resolve, 25));
+      return sent.map(one => [one.command, one.headers["x-kiln-phase"], one.headers["x-kiln-status"]]);
+    };
+    expect(await press("2b", "Mark Phase 2b complete")).toEqual([["POST /api/mark-complete", "2b", "token-2b"]]);
+    expect(await press("3", "Start Phase 3 again")).toEqual([["POST /api/start-again", "3", "token-3"]]);
+    expect(await press("4", "Send reply & continue Phase 4")).toEqual([["POST /api/carry-on", "4", "token-4"]]);
+  } finally { await page.close(); await server.close(); }
+});
+
+// Catches a card dropping the missing-repository question or a usage-limit stop's facts and choices (AC-PAGE-01).
+it("gives a card stopped for a repository Kiln couldn't find its question, and one stopped at a usage limit its facts and choices (AC-PAGE-01)", async () => {
+  const base = runningSnapshot();
+  const located: NonNullable<Snapshot["needsYou"]> = {
+    phaseId: "3", kind: "plan", stoppedAt: "2026-10-17T18:05:00Z", checkedAt: "2026-10-17T18:05:00Z", resumeOffered: false,
+    checks: [{ name: "Phase plan reads", passed: false, facts: ["phase-3-returns-dashboard.md names acme-labs/inventory, and Kiln couldn’t find a checkout of it"] }],
+    freshSessionPrompt: "", freshSessionCommand: "",
+    locate: [{ kind: "where", repository: "acme-labs/inventory", label: "inventory", searchedFrom: "~/code/acme", checkouts: [], found: 0, phaseFile: "phase-3-returns-dashboard.md" }],
+  } as NonNullable<Snapshot["needsYou"]>;
+  const limited = { ...needsYouUsageLimitSnapshot().needsYou!, phaseId: "4" };
+  const card = (stop: NonNullable<Snapshot["needsYou"]>) => ({ phaseId: stop.phaseId, key: stop.phaseId, state: "needs_you", headerState: "needs_you", needsYou: stop, workspace: { folder: `~/devel/acme-shop-kiln/customer-returns-phase-${stop.phaseId}`, branch: `wt/customer-returns-phase-${stop.phaseId}` }, controlToken: `token-${stop.phaseId}` });
+  const snapshot = { ...base, agents: needsYouUsageLimitSnapshot().agents, phases: base.phases.map(row => ["3", "4"].includes(row.id) ? { ...row, state: "needs_you" } : row), inProgress: [card(located), card(limited)], header: { state: { kind: "needs_you", phases: ["3", "4"], inProgress: 2 }, maximum: 2 } } as unknown as Snapshot;
+  const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot, respond: async () => ({ status: 200, body: { ok: true } }) });
+  const page = await chrome.open(server.address, { width: 1200, height: 1600, clock: USAGE_LIMIT_NOW + 60_000 });
+  try {
+    await page.waitFor(`document.querySelectorAll('[data-phase-card]').length===2`);
+    // The repository question, with its folder field and Use this folder, as today's Needs you page asks it.
+    const locateCard = await page.evaluate<string>(cardText("3"));
+    expect(locateCard).toContain("Phase 3 names acme-labs/inventory, and Kiln couldn’t add it to the workspace.");
+    expect(locateCard).toContain("Kiln couldn’t find a checkout of acme-labs/inventory. It searched outward from ~/code/acme/, never above your home folder.");
+    expect(locateCard).toMatch(/Where is it on this computer\?[\s\S]*Use this folder/);
+    expect(await page.evaluate<boolean>(`!!document.querySelector('[data-phase-card="3"] [id="where-acme-labs/inventory"]')`)).toBe(true);
+    // The usage-limit stop: the limit and its reset, the signed-in account, and its two ways to carry on.
+    const limitCard = await page.evaluate<string>(cardText("4"));
+    expect(limitCard).toContain("Phase 4 stopped at the 5-hour usage limit.");
+    expect(limitCard).toContain("Resets at 3:40 PM, in 1h 11m.");
+    expect(limitCard).toMatch(/Two ways to carry on[\s\S]*1\s*Wait for the reset[\s\S]*2\s*Or switch to another Claude account now[\s\S]*claude auth login/i);
+    expect(limitCard).toMatch(/Signed in now[\s\S]*alex@acme-shop\.dev · Max plan[\s\S]*5-hour window 100%/i);
+    expect(limitCard).toContain("This account’s 5-hour usage limit is at 100% until 3:40 PM.");
+    expect(await page.evaluate<boolean>(`!!${cardButton("4", "Resume")}`)).toBe(true);
   } finally { await page.close(); await server.close(); }
 });
