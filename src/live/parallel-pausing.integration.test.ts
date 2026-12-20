@@ -291,6 +291,7 @@ darwin("a phase paused on its own holds up only the phases that wait for it, say
   } finally { hold.releasedAt = releasedAt!; }
   expect(buildSnapshot(engine).inProgress!.find(one => one.key === "1")).toMatchObject({ headerState: "paused", needsYou: { phaseId: "1" } });
   expect(pauseReport(engine)).toEqual({ 1: ["paused", "Paused."], 2: ["running", null] });
+  expect(buildSnapshot(engine).phases.find(row => row.id === "3")!.waits).toEqual({ reason: "after", phases: ["1"], stopped: { phase: "1", state: "paused" } });
   // Phase 2 carries on and lands. Phase 4, which doesn't wait for phase 1, takes the place it frees; phase 3, which does, waits.
   gate.open("2");
   await done("2");

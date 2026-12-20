@@ -162,7 +162,7 @@ describe("a phase waiting for usage", () => {
     expect(states(engine)).toEqual({ 1: "waiting", 3: "working" });
     expect(engine.record.phases["2"]).toBeUndefined();
     expect(h.claudeCalls()).toHaveLength(2);
-    expect(buildSnapshot(engine).phases.find(row => row.id === "2")!.waits).toMatchObject({ reason: "after", phases: ["1"] });
+    expect(buildSnapshot(engine).phases.find(row => row.id === "2")!.waits).toEqual({ reason: "after", phases: ["1"], stopped: { phase: "1", state: "waiting" } });
     // At the reset Phase 1 goes on and lands; only then does Phase 2 start.
     account.to(account.reset * 1000 + 61_000);
     void account.claude.refreshAccount();

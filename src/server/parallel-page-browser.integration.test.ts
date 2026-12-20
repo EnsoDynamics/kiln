@@ -207,6 +207,21 @@ function afterRestart(): Snapshot {
   } as unknown as Snapshot;
 }
 
+it("keeps the Runs alone tag on a phase that has already started (AC-PAGE-04)", async () => {
+  const snapshot = afterRestart();
+  snapshot.phases = snapshot.phases.map(row => row.id === "2b" ? { ...row, runsAlone: { reason: "merge_in", phases: ["2a"] } } : row.id === "3" ? { ...row, state: "planned" } : row);
+  snapshot.inProgress = snapshot.inProgress!.slice(0, 1);
+  snapshot.restartReview = { activityKey: "2b", action: "resume", phases: [{ activityKey: "2b", action: "resume" }] };
+  snapshot.header = { state: { kind: "interrupted", phases: ["2b"], inProgress: 1, title: "Store credit" }, maximum: 2 };
+  const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot, respond: async () => ({ status: 200, body: { ok: true } }) });
+  const page = await chrome.open(server.address, { width: 1200, height: 1100 });
+  try {
+    await page.waitFor(`!!document.querySelector('li[data-phase="2b"]')`);
+    expect(await page.evaluate(`document.querySelector('li[data-phase="2b"] .alone')?.textContent`)).toBe("Runs alone");
+    expect(await page.evaluate(`document.querySelector('li[data-phase="2b"] [data-runs-alone]')?.textContent`)).toBe("Runs alone: merges in phase 2a");
+  } finally { await page.close(); await server.close(); }
+});
+
 it("after a restart shows the review above the cards with Resume Kiln, an interrupted card, and a waiting card that says the restart review holds it (AC-PAGE-01)", async () => {
   const sent: string[] = [];
   const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: afterRestart(), respond: async command => { sent.push(command); return { status: 200, body: { ok: true } }; } });

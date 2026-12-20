@@ -90,6 +90,16 @@ describe("parallel estimates", () => {
     });
   });
 
+  it("gives phases the same length even when their model tiers differ (AC-EST-02)", () => {
+    const plan = recordedPlan(readPhasePlan([
+      phase("1", "None", "**Model tier:** demanding — shared release work"),
+      phase("2", "None", "**Model tier:** mechanical"),
+      phase("3", "1 and 2", "**Model tier:** standard"),
+    ]));
+    expect(plan.map(row => row.modelTier?.tier)).toEqual(["demanding", "mechanical", "standard"]);
+    expect(estimateParallelPhases(plan, new Set(), 2)).toMatchObject({ groups: [["1", "2"], ["3"]], time: "A third less" });
+  });
+
   it("respects all solo barriers, then finishes a chain without promising savings", () => {
     const plan = recordedPlan(readPhasePlan([
       phase("1", "None"), phase("2", "None", "**Attended:** A person checks this"),
@@ -130,8 +140,26 @@ describe("parallel estimates", () => {
       phases: { together: 2, total: 11 }, time: "Under a tenth less", tokenIncrease: 2, fallback: { thresholds: [1, 6] },
     });
     expect(estimateParallelPhases(plan, new Set(), 2, new Set([5])).fallback).toEqual({ thresholds: [1, 5] });
-    expect([4, 5, 10].map(length => estimateParallelPhases(plan.slice(0, length), new Set(), 2).time))
-      .toEqual(["A quarter less", "A fifth less", "A tenth less"]);
     expect([...startedLeafIds([{ id: "2a" }, { id: "2b" }, { id: "3" }], ["2"])]).toEqual(["2a"]);
+  });
+
+  it.each([
+    [1, 2, "Half the time"], [2, 5, "A third less"],
+    [1, 3, "A third less"], [2, 7, "A quarter less"],
+    [1, 4, "A quarter less"], [2, 9, "A fifth less"],
+    [1, 5, "A fifth less"], [1, 6, "A tenth less"],
+    [1, 10, "A tenth less"], [1, 11, "Under a tenth less"],
+  ] as const)("prints %s groups that save a phase out of %s planned phases as %s (AC-EST-02)", (pairs, total, expected) => {
+    // Each pair runs together, followed by one phase at a time. A pair saves one phase's time.
+    const files: PhaseFile[] = [];
+    let previous = "None";
+    for (let id = 1; id <= total;) {
+      const group = id <= 2 * pairs ? [id, id + 1] : [id];
+      for (const member of group) files.push(phase(String(member), previous));
+      previous = group.join(" and ");
+      id += group.length;
+    }
+    const plan = recordedPlan(readPhasePlan(files));
+    expect(estimateParallelPhases(plan, new Set(), 2).time).toBe(expected);
   });
 });

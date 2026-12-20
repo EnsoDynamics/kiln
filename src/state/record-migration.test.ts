@@ -5,6 +5,7 @@
 import { preflightSettled } from "../engine/preflight.js";
 import { describe, expect, it } from "vitest";
 import { join } from "node:path";
+import { phasesRunOf } from "./phases-run.js";
 import { migrateRecord, SCHEMA_VERSION, type PrdRecord } from "./records.js";
 
 function schemaOne(extra: Record<string, unknown>): PrdRecord {
@@ -101,6 +102,16 @@ describe("migrating a schema 1 record", () => {
     const before = structuredClone(record.phases);
     expect(migrateRecord(record)).toMatchObject({ schemaVersion: 34, phases: before });
     expect(record.settings).not.toHaveProperty("phasesRun");
+  });
+
+  it("opens a schema 33 PRD that has never started in One at a time (AC-MODE-05)", () => {
+    const saved = migrateRecord(schemaOne({}));
+    saved.schemaVersion = 33;
+    const migrated = migrateRecord(saved);
+    expect(migrated).toMatchObject({ schemaVersion: 34, phases: {} });
+    expect(migrated).not.toHaveProperty("startedAt");
+    expect(migrated.settings).not.toHaveProperty("phasesRun");
+    expect(phasesRunOf(migrated.settings.phasesRun)).toEqual({ choice: "one_at_a_time" });
   });
 
   it("carries a run paused before the upgrade on as it was: version 1's one hold becomes the one entry of the holds, and a malformed one is refused (AC-MODE-05)", () => {

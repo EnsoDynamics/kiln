@@ -246,12 +246,12 @@ describe("a run with phases in parallel", () => {
     writeFileSync(hold, "");
     await waitFor(() => existsSync(`${second}.here`));
     expect(buildSnapshot(h.engine).phases.filter(row => row.file).map(row => row.id)).toEqual(["1", "2"]);
+    expect(existsSync(join(prd, "src/one.txt"))).toBe(true);
     rmSync(stray); writeFileSync(second, "");
     await h.engine.settled();
     const calls = h.claudeCalls();
     expect(calls.map(call => call.cwd)).toEqual([own("1"), prd, prd]);
     expect(calls[1]!.prompt).not.toContain("being built beside");
-    expect(existsSync(join(prd, "src/one.txt"))).toBe(true);
     expect(h.engine.record.completedAt).toBeDefined();
   });
 

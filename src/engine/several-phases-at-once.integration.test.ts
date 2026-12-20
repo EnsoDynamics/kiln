@@ -107,8 +107,12 @@ describe("several phases in progress at once", () => {
     launches.slice(1).forEach((receipt, index) => expect(Date.parse(receipt.accepted_at)).toBeGreaterThanOrEqual(Date.parse(launches[index]!.updated_at)));
   });
 
-  it("runs a phase that needs a person with nothing beside it, at its stop too", async () => {
-    const { h, prd, gate, script, doing, done } = await parallelRun(["None", "None", "None"], { files: planOf(["None", "None", "None"], { 2: "**Attended:** the person signs in" }) });
+  it.each([
+    ["attended", "**Attended:** the person signs in", { reason: "attended" }],
+    ["early-merge", "**Early merge:** develop, for AC-RET-01", { reason: "early_merge", branch: "develop" }],
+    ["merge-in", "## Phase-specific notes\n\n- **First step: merge Phase 1.** Merge the prepared work.", { reason: "merge_in", phases: ["1"] }],
+  ] as const)("runs the %s phase with nothing beside it, at its stop too", async (_kind, instruction, runsAlone) => {
+    const { h, prd, gate, script, doing, done } = await parallelRun(["None", "None", "None"], { files: planOf(["None", "None", "None"], { 2: instruction }) });
     script({
       1: [parallelSession("src/1.txt", { waits: gate.path("1") })],
       2: [{ actions: [{ touch: `${gate.path("2")}.here` }, { waitForFile: gate.path("2") }, { result: "The person has to sign in." }, { exit: 0 }] }, landingSession("src/2.txt")],
@@ -121,7 +125,7 @@ describe("several phases in progress at once", () => {
     // Phase 2's row has the Runs alone tag and waits for Phase 1; Phase 3's follows Phase 2 (AC-PAGE-04), and the line names Phase 2 (AC-PAGE-03).
     const before = buildSnapshot(h.engine);
     expect(before.phases.slice(1, 3).map(row => [row.id, row.runsAlone, row.waits])).toEqual([
-      ["2", { reason: "attended" }, { reason: "waits_to_run_alone", phases: ["1"] }],
+      ["2", runsAlone, { reason: "waits_to_run_alone", phases: ["1"] }],
       ["3", undefined, { reason: "behind_runs_alone", phase: "2" }],
     ]);
     expect(before.header?.addition).toEqual({ kind: "runs_alone", phase: "2" });
@@ -130,7 +134,7 @@ describe("several phases in progress at once", () => {
     // Running, Phase 2 keeps its tag and waits for nothing; the line still names it, as the phase that holds a place.
     const alone = buildSnapshot(h.engine);
     expect(alone.phases.slice(1, 3).map(row => [row.id, row.runsAlone, row.waits])).toEqual([
-      ["2", { reason: "attended" }, undefined],
+      ["2", runsAlone, undefined],
       ["3", undefined, { reason: "behind_runs_alone", phase: "2" }],
     ]);
     expect(alone.header?.addition).toEqual({ kind: "runs_alone", phase: "2" });
@@ -139,6 +143,7 @@ describe("several phases in progress at once", () => {
     await h.engine.settled();
     expect(h.engine.stoppedPhaseKey()).toBe("2");
     expect(doing()).toEqual(["2"]);
+    expect(buildSnapshot(h.engine).phases.find(row => row.id === "3")!.waits).toEqual({ reason: "behind_runs_alone", phase: "2" });
     expect(h.claudeCalls()).toHaveLength(2);
     expect(await h.engine.resume(recoveryRequest(h.engine))).toMatchObject({ ok: true });
     await done("2"); await gate.reached("3");
@@ -160,8 +165,13 @@ describe("several phases in progress at once", () => {
     await gate.reached("1", "2", "3");
     // Both phases wait only for a place; the earliest alone is marked Next (AC-PAGE-04).
     expect(buildSnapshot(h.engine).phases.slice(3).map(row => [row.id, row.state, row.waits])).toEqual([["4", "next", { reason: "no_place" }], ["5", "planned", { reason: "no_place" }]]);
-    expect(await h.engine.changeSettings({ phasesRun: { choice: "one_at_a_time" } })).toMatchObject({ ok: true });
+    expect(await h.engine.changeSettings({ phasesRun: { atMost: 2 } })).toMatchObject({ ok: true });
     gate.open("1"); await done("1");
+    expect(doing()).toEqual(["2", "3"]);
+    const reduced = buildSnapshot(h.engine);
+    expect(reduced.header?.maximum).toBe(2);
+    expect(reduced.phases.find(row => row.id === "4")!.waits).toEqual({ reason: "no_place" });
+    expect(await h.engine.changeSettings({ phasesRun: { choice: "one_at_a_time" } })).toMatchObject({ ok: true });
     gate.open("2"); await done("2");
     await waitFor(() => doing().length === 1);
     expect(doing()).toEqual(["3"]);
@@ -603,6 +613,7 @@ describe("several phases in progress at once", () => {
     await waitFor(() => buildSnapshot(engine).inProgress?.[0]?.state === "needs_you");
     const snapshot = buildSnapshot(engine);
     // Phase 4 could start when a place is free, but Phase 3 waiting for the stopped Phase 1 is the first row that applies.
+    expect(snapshot.phases.find(row => row.id === "3")!.waits).toEqual({ reason: "after", phases: ["1"], stopped: { phase: "1", state: "needs_you" } });
     expect(snapshot.phases.find(row => row.id === "4")!.waits).toEqual({ reason: "no_place" });
     expect(snapshot.phases.find(row => row.id === "5")!.waits).toEqual({ reason: "waits_to_run_alone", phases: ["1", "2"] });
     expect(snapshot.header).toEqual({ state: { kind: "needs_you", phases: ["1"], inProgress: 2, stoppedAt: snapshot.inProgress![0]!.needsYou!.stoppedAt, title: "Part 1" }, maximum: 2, addition: { kind: "wait_for_stopped", phases: ["3"], stopped: "1" } });

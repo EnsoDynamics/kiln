@@ -276,6 +276,17 @@ it("holds at both reviews and refuses a build without phase documents, including
     writeSettings(h.env, { fallback: { use: "threshold", threshold: 95 } });
     reopened.modelChoicesChanged();
     const phaseChoice = 'main.requirements [aria-label="Phases run"] button';
+    expect(await page.evaluate(`(() => {
+      const start = document.querySelector('${startButton}');
+      const settings = start.closest('section');
+      const choice = settings.querySelector('.phases-setting');
+      return {
+        heading: settings.querySelector('h2').textContent,
+        label: choice.querySelector('.choice-label').textContent,
+        buttons: [...choice.querySelectorAll('button')].map(button => [button.textContent, button.getAttribute('aria-pressed')]),
+        beforeStart: choice.getBoundingClientRect().bottom <= start.getBoundingClientRect().top,
+      };
+    })()`)).toEqual({ heading: "How Kiln will deliver it", label: "Phases run", buttons: [["One at a time", "true"], ["In parallel", "false"]], beforeStart: true });
     await page.click(phaseChoice + ":last-child");
     await page.waitFor('document.body.innerText.includes("ESTIMATE FOR THIS PLAN") && !document.querySelector(\'main.requirements [aria-label="At most, at once"] button:last-child\').disabled');
     const estimate = await page.evaluate<string>('document.querySelector("main.requirements .phases-setting .estimate").innerText');
