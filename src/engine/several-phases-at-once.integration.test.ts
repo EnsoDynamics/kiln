@@ -31,6 +31,20 @@ const parallelRun: typeof drivenRun = async (...given) => { const made = await d
 const rowStates = (h: Harness) => Object.fromEntries(buildSnapshot(h.engine).phases.map(row => [row.id, row.state]));
 
 describe("several phases in progress at once", () => {
+  it("lists the phases in progress in plan order, though a later one started first (AC-PAGE-01)", async () => {
+    const { h, gate, script, doing, done } = await parallelRun(["None", "1", "None"]);
+    script({ 1: [parallelSession("src/1.txt", { waits: gate.path("1") })], 2: [parallelSession("src/2.txt", { waits: gate.path("2") })], 3: [parallelSession("src/3.txt", { waits: gate.path("3") })] });
+    await h.engine.start({ refinementConfirmed: true });
+    await gate.reached("1", "3");
+    // Phase 1 lands; Phase 2, which waits for it, starts after Phase 3.
+    gate.open("1"); await done("1"); await gate.reached("2");
+    expect(Date.parse(h.engine.latestSession("2")!.runs[0]!.startedAt)).toBeGreaterThan(Date.parse(h.engine.latestSession("3")!.runs[0]!.startedAt));
+    expect(doing()).toEqual(["2", "3"]);
+    expect(buildSnapshot(h.engine).inProgress!.map(one => one.key)).toEqual(["2", "3"]);
+    gate.open("2"); gate.open("3");
+    await h.engine.settled();
+  });
+
   it("starts each phase as soon as what it waits for is done and a place is free, in plan order, and shows each one's own view", async () => {
     // Phases 1 and 2 both change the same file, which Kiln doesn't look at: their documents say None (AC-START-02).
     const touches = "This phase changes `src/shared.txt`.";

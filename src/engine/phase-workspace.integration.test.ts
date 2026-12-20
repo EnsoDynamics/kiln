@@ -116,6 +116,12 @@ test("a phase in several repositories has a worktree of each, and one it didn't 
   const outcome = await check(facts, "2", [product, returns], ["storefront"]);
   expect(outcome.passed).toBe(true);
   expect(outcome.checks[2]!.facts).toEqual([expect.stringMatching(/^product: [0-9a-f]{7} is in feature\/gift-cards on origin$/), "returns-api: no changes to merge back", "storefront: not in this phase's workspace"]);
+  // A file left uncommitted in the second repository's own worktree fails the check, naming that repository (AC-MERGE-01).
+  writeFileSync(join(workspaceFolder, "returns-api", "draft.txt"), "draft\n");
+  const dirty = await check(facts, "2", [product, returns]);
+  expect(dirty.passed).toBe(false);
+  expect(dirty.checks[1]).toMatchObject({ name: "Everything committed", passed: false, facts: ["returns-api: 1 file changed, not committed"] });
+  rmSync(join(workspaceFolder, "returns-api", "draft.txt"));
   commit(join(workspaceFolder, "returns-api"), "api.txt");
   expect((await check(facts, "2", [product, returns])).checks[2]!.facts).toEqual([expect.stringMatching(/^returns-api: [0-9a-f]{7} hasn't merged back: feature\/gift-cards isn't on origin yet$/)]);
   // A repository added mid-phase gets the phase's own worktree, on its own branch.

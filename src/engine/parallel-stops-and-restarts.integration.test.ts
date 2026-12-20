@@ -16,13 +16,16 @@ import { whereItStands } from "../underway-output.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
 import { startLocalServer } from "../server/local-server.js";
 import type { Receipt } from "../control/commands.js";
-import type { Engine } from "./engine.js";
+import { Engine } from "./engine.js";
+import { prdTreeAtHead } from "./worktree-setup.js";
 import { buildSnapshot } from "./snapshot.js";
 import { readBaseline } from "./plan-reconciliation.js";
 import { parallelStatusText } from "../control/client.js";
+import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
+import { reviewCodexFixtureWarning } from "../test-support/model-choices.js";
 
-let harness: Harness | undefined; let release: (() => void) | undefined;
-afterEach(async () => { release?.(); release = undefined; await harness?.cleanup(); harness = undefined; });
+let harness: Harness | undefined; let release: (() => void) | undefined; let codex: ReturnType<typeof codexWorkFixture> | undefined;
+afterEach(async () => { release?.(); release = undefined; await harness?.cleanup(); harness = undefined; await codex?.sandbox.cleanup(); codex = undefined; });
 const parallelRun: typeof drivenRun = async (...given) => { const made = await drivenRun(...given); harness = made.h; return made; };
 
 /** Several phases share the machine with the suite's other runs, so each wait is given a minute. */
@@ -154,6 +157,83 @@ describe("a phase waiting for usage", () => {
     gate.open("3");
     await engine.settled();
     expect(engine.record.completedAt).toBeDefined();
+  });
+
+  it("doesn't resume by itself at its reset while another phase's billing approval is pending, and resumes once it is given (AC-PAGE-01)", async () => {
+    const account = usage();
+    const { h, gate, script, done } = await parallelRun(["None", "None"], { engineOptions: account.options });
+    const { engine } = h;
+    script({
+      1: [{ actions: [{ touch: `${gate.path("1")}.here` }, { waitForFile: gate.path("1") }, { write: { path: "src/1.txt", content: "half\n" } }, { refuse: { rateLimitType: "five_hour", resetsAt: account.reset } }, { exit: 1 }] }, wholePhase("1")],
+      2: [parallelSession("src/2.txt", { land: false }), landed],
+    });
+    await engine.start({ refinementConfirmed: true });
+    await gate.reached("1");
+    await waitFor(() => engine.record.phases["2"]?.stop !== undefined);
+    account.fill(); gate.open("1");
+    await waitFor(() => states(engine)["1"] === "waiting");
+    // Phase 2's Resume meets a changed account: its billing approval is pending.
+    h.env.KILN_STANDIN_API_ORG = "test-api-organization"; h.env.ANTHROPIC_AUTH_TOKEN = "changed-credential-canary";
+    await submit(engine, "resume", "2");
+    await waitFor(() => engine.record.billing?.hold?.phaseKey === "2");
+    const waitingCard = () => buildSnapshot(engine).inProgress!.find(one => one.key === "1")!;
+    expect(waitingCard().resumeHeldBy).toEqual({ reason: "billing", activityKey: "2" });
+
+    // Phase 1's reset passes, and a fresh reading shows usage left: the pending approval still holds its resume.
+    account.to(account.reset * 1000 + 61_000);
+    await account.claude.refreshAccount();
+    await engine.settled();
+    await new Promise(resolve => setTimeout(resolve, 1_000));
+    expect(states(engine)["1"]).toBe("waiting");
+    expect(engine.latestSession("1")!.runs).toHaveLength(1);
+    expect(waitingCard().resumeHeldBy).toEqual({ reason: "billing", activityKey: "2" });
+    expect(h.claudeCalls()).toHaveLength(2);
+
+    // Approved and checked again, the hold lifts: Phase 1 resumes its conversation and lands, and so does Phase 2.
+    await approveBilling(engine);
+    expect(await submit(engine, "verify-and-advance", "2")).toMatchObject({ state: "completed" });
+    await done("1"); await done("2");
+    expect(engine.latestSession("1")!.runs.map(run => run.cause)).toEqual(["launch", "limit_resume"]);
+  });
+
+  it("lets a phase that would launch on another account start in the place a landed phase frees, while it still waits (AC-STOP-01)", async () => {
+    const account = usage();
+    const { h, gate, script, done } = await parallelRun(["None", "None", "None"], { engineOptions: account.options });
+    // Codex's stand-in, whose session stays at work, for the phase the person puts on Codex.
+    codex = codexWorkFixture();
+    Object.assign(h.tools, { codex: codex.options.executable });
+    codex.configureEnvironment(h.env);
+    codex.set({ dynamicRecord: true, stateDirectory: h.stateDirectory, usage: { accountId: "proof-account", ordinaryUsageAllowed: true, rateLimits: {}, rateLimitsByLimitId: { codex: { limitId: "codex", primary: { usedPercent: 10, windowDurationMins: 300 } } } }, hang: true });
+    h.engine.close();
+    const prdTree = await prdTreeAtHead({ git: h.tools.git, env: h.env }, h.repository, h.engine.paths.prdDirectoryFromRoot);
+    const engine = h.engine = new Engine({ prdTree: prdTree!, paths: h.engine.paths, record: h.engine.record, tools: h.tools, env: h.env, stateDirectory: h.stateDirectory, originRetryMs: 0, sleepReader: { next: async () => [] }, onTerminal: event => h.events.push(event), ...account.options });
+    await engine.refreshAgents();
+    await waitFor(() => !engine.readers.claude_code.state.pending && !engine.readers.codex.state.pending);
+    await reviewCodexFixtureWarning(engine, h.env);
+    await engine.refreshBilling();
+    script({
+      1: [{ actions: [{ touch: `${gate.path("1")}.here` }, { waitForFile: gate.path("1") }, { write: { path: "src/1.txt", content: "half\n" } }, { refuse: { rateLimitType: "five_hour", resetsAt: account.reset } }, { exit: 1 }] }, wholePhase("1")],
+      2: [parallelSession("src/2.txt", { waits: gate.path("2") })],
+    });
+    await engine.start({ refinementConfirmed: true });
+    await gate.reached("1", "2");
+    // Both places held, the person puts Phase 3 on Codex.
+    expect(await engine.changeModel({ phase: "3" }, { agentId: "codex", model: "gpt-6.1-sol", effort: "low" })).toMatchObject({ ok: true });
+    account.fill(); gate.open("1");
+    await waitFor(() => states(engine)["1"] === "waiting");
+    // Phase 1 waiting keeps its place beside Phase 2's, though Phase 3 would start on another account.
+    await new Promise(resolve => setTimeout(resolve, 500));
+    expect(engine.record.phases["3"]).toBeUndefined();
+    expect(buildSnapshot(engine).phases.find(row => row.id === "3")!.waits).toEqual({ reason: "no_place" });
+
+    // Phase 2 lands. Phase 3 would start on Codex, not on the account at its limit, so it takes the free place while Phase 1 still waits.
+    gate.open("2"); await done("2");
+    await waitFor(() => engine.latestSession("3") !== undefined && states(engine)["3"] === "working");
+    expect(engine.latestSession("3")).toMatchObject({ agentId: "codex", model: "gpt-6.1-sol" });
+    expect(Date.parse(engine.latestSession("3")!.createdAt)).toBeGreaterThanOrEqual(Date.parse(engine.record.phases["2"]!.doneAt!));
+    expect(states(engine)).toEqual({ 1: "waiting", 3: "working" });
+    expect(engine.latestSession("1")!.runs).toHaveLength(1);
+    expect(h.claudeCalls()).toHaveLength(2);
   });
 
   it("that stopped instead, with Resume after a usage limit off, holds back the next phase on that account only until the reset; an exit then starts nothing in a place that comes free", async () => {
@@ -433,6 +513,12 @@ describe("a plan that stops reading while a phase runs", () => {
     expect(engine.record.phases["4"]).toBeUndefined();
     expect(h.claudeCalls()).toHaveLength(2);
     expect(engine.record.phases["run"]!.stop).toBeDefined();
+    // No phase holds a place now: the stop is today's Needs you page, not a card (AC-PAGE-01).
+    const alone = buildSnapshot(engine);
+    expect(alone.inProgress ?? []).toEqual([]);
+    expect(alone.feature.state).toBe("needs_you");
+    expect(alone.needsYou!.phaseId).toBe("run");
+    expect(JSON.stringify(alone.needsYou!.checks)).toContain("phase-4-part.md depends on phase 9, which has no phase document.");
 
     // The person mends Phase 4's document on the feature branch, and by mistake rewrites Phase 1's too:
     // the plan reads again, but Phase 1's document no longer matches what it completed.
@@ -685,8 +771,11 @@ describe("after an interruption", () => {
   it("one Resume Kiln carries on every phase it lists, leaves the stopped one to its own controls, and starts nothing new until each is under way", async () => {
     const account = usage();
     const { h, gate, script } = await parallelRun(["None", "None", "None", "None"], { atMost: 3, engineOptions: { ...STOPPED_AT_A_GATE, ...account.options } });
+    // Phase 1 is interrupted at its deliverable review, past its build.
+    const reviewing = parallelSession("src/1.txt", { waits: gate.path("1") });
+    reviewing.actions.splice(1, 0, { skill: "enso-method:deliverable-review" });
     script({
-      1: [parallelSession("src/1.txt", { waits: gate.path("1") }), { actions: [{ touch: `${gate.path("again")}.here` }, { waitForFile: gate.path("again") }, ...wholePhase("1").actions] }],
+      1: [reviewing, { actions: [{ touch: `${gate.path("again")}.here` }, { waitForFile: gate.path("again") }, ...wholePhase("1").actions] }],
       2: [parallelSession("src/2.txt", { land: false }), landed],
       3: [{ actions: [{ touch: `${gate.path("3")}.here` }, { waitForFile: gate.path("3") }, { write: { path: "src/3.txt", content: "half\n" } }, { refuse: { rateLimitType: "five_hour", resetsAt: account.reset } }, { exit: 1 }] }, wholePhase("3")],
       4: [parallelSession("src/4.txt")],
@@ -695,11 +784,18 @@ describe("after an interruption", () => {
     await gate.reached("1", "3");
     account.fill(); gate.open("3");
     await waitFor(() => h.engine.record.phases["2"]?.stop !== undefined && h.engine.record.phases["3"]?.wait !== undefined);
+    const stepsBefore = buildSnapshot(h.engine).inProgress!.find(one => one.key === "1")!.current!.steps;
     await h.engine.stop("sigint");
     const engine = h.reopenFromDisk();
     await engine.decide({ review: true });
 
     const review = buildSnapshot(engine);
+    // The interrupted card shows its steps as they stood in its latest session, and no running view or stop (AC-PAGE-01).
+    const interruptedCard = review.inProgress!.find(one => one.key === "1")!;
+    expect(stepsBefore.slice(0, 2).map(step => [step.name, step.state])).toEqual([["Build", "finished"], ["Deliverable review", "current"]]);
+    expect(interruptedCard.steps!.map(step => [step.name, step.state])).toEqual(stepsBefore.map(step => [step.name, step.state]));
+    expect(interruptedCard.current).toBeUndefined();
+    expect(interruptedCard.needsYou).toBeUndefined();
     expect(review.restartReview).toEqual({ activityKey: "1", action: "resume", phases: [{ activityKey: "1", action: "resume" }, { activityKey: "3", action: "wait" }] });
     expect(states(engine)).toEqual({ 1: "interrupted", 2: "needs_you", 3: "waiting" });
     expect(review.inProgress!.find(one => one.key === "3")!.resumeHeldBy).toEqual({ reason: "restart" });
@@ -785,6 +881,45 @@ describe("after an interruption", () => {
     void account.claude.refreshAccount();
     gate.open("again");
     await waitFor(() => ["1", "2", "4"].every(id => engine.record.phases[id]?.doneAt !== undefined));
+    await engine.settled();
+    expect(engine.record.completedAt).toBeDefined();
+  });
+
+  it("a recovered phase found done no longer holds the phases that don't wait for it once Resume Kiln is pressed (AC-STOP-01)", async () => {
+    const { h, own, run, gate, script, done } = await parallelRun(["None", "None", "None"], { engineOptions: STOPPED_AT_A_GATE });
+    script({
+      // Phase 1 commits its work, and Kiln stops before it lands it.
+      1: [parallelSession("src/1.txt", { land: false, hold: gate.path("1") })],
+      2: [parallelSession("src/2.txt", { land: false }), landed],
+      3: [wholePhase("3")],
+    });
+    await h.engine.start({ refinementConfirmed: true });
+    await gate.reached("1");
+    await waitFor(() => h.engine.record.phases["2"]?.stop !== undefined);
+    await h.engine.stop("sigint");
+    // While Kiln is stopped, the person lands Phase 1's work on the feature branch, the first work on origin.
+    run(own("1"), "push", "-q", "origin", `HEAD:${FEATURE}`);
+    const engine = h.reopenFromDisk();
+    expect(engine.record.phases["1"]!.doneAt).toBeUndefined();
+    // Recovering, Kiln finds Phase 1's work merged back: it is done without a session of its own, and Resume Kiln has only Phase 3 to start.
+    await engine.decide({ review: true });
+    expect(engine.record.phases["1"]!.doneAt).toBeDefined();
+    expect(engine.phasesInProgress()).toEqual(["2"]);
+    expect(engine.restartReview?.phases).toEqual([{ activityKey: "3", action: "start" }]);
+    // Phase 2's own Resume lands it and frees a place; Phase 3 waits for no phase, but the restart holds it.
+    await submit(engine, "resume", "2");
+    await done("2");
+    await engine.settled();
+    expect(engine.record.phases["3"]).toBeUndefined();
+    const calls = h.claudeCalls().length;
+
+    expect(buildSnapshot(engine).phases.find(row => row.id === "3")!.waits).toEqual({ reason: "run_held", hold: "restart" });
+    // Resume Kiln: the recovered phase is done, so nothing holds Phase 3 any longer.
+    expect(await engine.start()).toMatchObject({ ok: true });
+    await done("3");
+    expect(engine.latestSession("1")!.runs).toHaveLength(1);
+    expect(engine.record.phases["1"]!.sessionIds).toHaveLength(1);
+    expect(h.claudeCalls()).toHaveLength(calls + 1);
     await engine.settled();
     expect(engine.record.completedAt).toBeDefined();
   });

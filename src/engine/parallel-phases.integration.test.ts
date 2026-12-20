@@ -94,6 +94,54 @@ describe("a run with phases in parallel", () => {
     expect(h.engine.record.phases["1"]!.doneAt).toBeDefined();
   });
 
+  it("makes Merge back current at the session's first rebase after its commit, before any push (AC-MERGE-01)", async () => {
+    const { h } = await parallelRun(["None"], []);
+    const hold = join(h.sandbox.root, "hold");
+    const session = { actions: [
+      { skill: "enso-method:implement-from-requirements" },
+      { write: { path: "src/one.txt", content: "one\n" } }, { close: true },
+      { skill: "enso-method:test-hardening" },
+      { commit: "feat: one" },
+      // The merge back begins by bringing in the feature branch as it now stands; nothing is pushed yet.
+      { bash: `git rebase -q ${FEATURE}` },
+      { touch: `${hold}.here` }, { waitForFile: hold },
+      { bash: `git push -q origin HEAD:${FEATURE}` },
+      { result: "The phase is finished." }, { exit: 0 },
+    ] };
+    writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [session, pullRequestSession()] }));
+    await h.engine.start({ refinementConfirmed: true });
+    await waitFor(() => existsSync(`${hold}.here`));
+    expect(git(h.sandbox, h.origin, "branch", "--list", FEATURE).trim()).toBe("");
+    const steps = buildSnapshot(h.engine).current!.steps;
+    expect(steps.at(-1)).toMatchObject({ name: "Merge back", state: "current" });
+    expect(steps.find(step => step.name === "Test & commit")!.state).toBe("finished");
+    writeFileSync(hold, "");
+    await h.engine.settled();
+    expect(h.engine.record.phases["1"]!.doneAt).toBeDefined();
+  });
+
+  it("shows Merge back as the last step before the phase's session exists, while its workspace is set up (AC-MERGE-01)", async () => {
+    const { h } = await parallelRun(["None"], [parallelSession("src/one.txt"), pullRequestSession()]);
+    // Phase 1's workspace setup is held, so the card is drawn before any session of the phase is launched.
+    let setUp!: () => void;
+    const held = new Promise<void>(go => { setUp = go; });
+    const inside = h.engine as unknown as { readyPlace(key: string, known?: unknown): Promise<boolean> };
+    const readyPlace = inside.readyPlace.bind(h.engine);
+    let reached = false;
+    inside.readyPlace = async (key, known) => { if (key === "1") { reached = true; await held; } return readyPlace(key, known); };
+    await h.engine.start({ refinementConfirmed: true });
+    await waitFor(() => reached);
+    const current = buildSnapshot(h.engine).current!;
+    expect(current.phaseId).toBe("1");
+    expect(h.engine.current!.session).toBeUndefined();
+    expect(h.claudeCalls()).toHaveLength(0);
+    expect(current.steps.at(-1)!.name).toBe("Merge back");
+    expect(current.steps.map(step => step.name)).not.toContain("Push");
+    setUp();
+    await h.engine.settled();
+    expect(h.engine.record.phases["1"]!.doneAt).toBeDefined();
+  });
+
   it("stops a phase whose work hasn't landed, keeps its worktree, and finishes it on Resume", async () => {
     const { h, own } = await parallelRun(["None"], [
       parallelSession("src/one.txt", { land: false }),

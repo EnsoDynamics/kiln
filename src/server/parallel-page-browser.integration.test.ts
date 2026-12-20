@@ -189,7 +189,7 @@ it.each([1200, 390])("shows a card per phase, the run's stop above them, the hea
   } finally { await page.close(); await server.close(); }
 });
 
-/** After a restart: phase 2b interrupted, phase 3 waiting for usage with the run's pause holding its resume, and the restart review over both. */
+/** After a restart: phase 2b interrupted, phase 3 waiting for usage with the restart review holding its resume, and the review over both. */
 function afterRestart(): Snapshot {
   const running = runningSnapshot();
   const waiting = { ...waitingSnapshot().waiting!, phaseId: "3" };
@@ -200,26 +200,29 @@ function afterRestart(): Snapshot {
     current: undefined,
     inProgress: [
       { phaseId: "2b", key: "2b", state: "interrupted", headerState: "interrupted", steps: running.current!.steps, workspace: { folder: "~/devel/acme-shop-kiln/customer-returns-phase-2b", branch: "wt/customer-returns-phase-2b" }, controlToken: "token-2b" },
-      { phaseId: "3", key: "3", state: "waiting", headerState: "waiting", waiting, resumeHeldBy: { reason: "pause" }, workspace: { folder: "~/devel/acme-shop-kiln/customer-returns-phase-3", branch: "wt/customer-returns-phase-3" }, controlToken: "token-3" },
+      { phaseId: "3", key: "3", state: "waiting", headerState: "waiting", waiting, resumeHeldBy: { reason: "restart" }, workspace: { folder: "~/devel/acme-shop-kiln/customer-returns-phase-3", branch: "wt/customer-returns-phase-3" }, controlToken: "token-3" },
     ],
     restartReview: { phases: [{ activityKey: "2b", action: "resume" }, { activityKey: "3", action: "wait" }] },
     header: { state: { kind: "interrupted", phases: ["2b"], inProgress: 2, title: "Store credit" }, maximum: 2 },
   } as unknown as Snapshot;
 }
 
-it("after a restart shows the review above the cards with Resume Kiln, an interrupted card, and a waiting card that says the run's pause holds it (AC-PAGE-01)", async () => {
+it("after a restart shows the review above the cards with Resume Kiln, an interrupted card, and a waiting card that says the restart review holds it (AC-PAGE-01)", async () => {
   const sent: string[] = [];
   const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: afterRestart(), respond: async command => { sent.push(command); return { status: 200, body: { ok: true } }; } });
   const page = await chrome.open(server.address, { width: 1200, height: 1100 });
   try {
     await page.waitFor(`document.querySelectorAll('[data-phase-card]').length===2 && !!document.querySelector('[data-restart-review]')`);
+    // The run's card sits above the phases' cards.
+    expect(await page.evaluate<boolean>("!!(document.querySelector('[data-restart-review]').compareDocumentPosition(document.querySelector('[data-phase-card]')) & Node.DOCUMENT_POSITION_FOLLOWING)")).toBe(true);
     expect(await page.evaluate<string>("document.querySelector('[data-restart-review]').innerText")).toMatch(/Kiln was stopped while 2 phases were in progress[\s\S]*2b[\s\S]*Interrupted\. Resume Kiln carries it on\.[\s\S]*3[\s\S]*Waits for usage again, with a fresh reading\.[\s\S]*Resume Kiln/);
     expect(await page.evaluate<string>("document.querySelector('[data-phase-card=\"2b\"]').innerText")).toMatch(/INTERRUPTED|Interrupted/);
     // Its steps as they stood (mockup 17).
     expect(await page.evaluate<number>("document.querySelectorAll('[data-phase-card=\"2b\"] .steps li:not(.rule)').length")).toBe(running().current!.steps.length);
     const waitingCard = await page.evaluate<string>("document.querySelector('[data-phase-card=\"3\"]').innerText");
     expect(waitingCard).toMatch(/Waiting for usage/i);
-    expect(waitingCard).toContain("Action required: the run’s pause holds its automatic resume.");
+    expect(waitingCard).toContain("Action required: the restart review holds its automatic resume.");
+    expect(waitingCard).not.toContain("resumes by itself");
     // A phase the review lists has no Resume now of its own; Resume Kiln acts on it.
     expect(await page.evaluate<boolean>(`!${cardButton("3", "Resume now")}`)).toBe(true);
     await page.evaluate(`${button("Resume Kiln")}.click()`);
@@ -305,5 +308,49 @@ it("gives a pausing, a paused and a waiting phase the card today's page gives on
     await page.evaluate(`Array.from(document.querySelectorAll('[data-phase-card="2b"] a')).find(e=>e.textContent.includes('Control live session')).click()`);
     await page.waitFor(`location.pathname.endsWith('/phase/2b') && !!document.querySelector('a.back') && document.querySelector('a.back').textContent.includes('All phases')`);
     await page.waitFor(`document.querySelector('.detail-page [role="status"]')?.innerText.includes('checking nothing is still running')`);
+  } finally { await page.close(); await server.close(); }
+});
+
+it("puts the cards in plan order whatever order they arrive in, and a waiting card whose resume a billing decision holds says action is required (AC-PAGE-01)", async () => {
+  const snapshot = restingCards();
+  snapshot.inProgress!.reverse();
+  snapshot.inProgress!.find(entry => entry.phaseId === "4")!.resumeHeldBy = { reason: "billing", activityKey: "2b" };
+  const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot, respond: async () => ({ status: 200, body: { ok: true } }) });
+  const page = await chrome.open(server.address, { width: 1200, height: 1400, clock: USAGE_LIMIT_NOW + 10 * 60_000 });
+  try {
+    await page.waitFor(`document.querySelectorAll('[data-phase-card]').length===5`);
+    expect(await page.evaluate<string[]>("Array.from(document.querySelectorAll('[data-phase-card]')).map(e=>e.dataset.phaseCard)")).toEqual(["1", "2b", "3", "4", "5"]);
+    const heldCard = await page.evaluate<string>(cardText("4"));
+    expect(heldCard).toContain("Action required: a billing decision for phase 2b holds its automatic resume.");
+    expect(heldCard).not.toContain("resumes by itself");
+    expect(await page.evaluate<string>(cardText("1"))).toContain("resumes by itself");
+  } finally { await page.close(); await server.close(); }
+});
+
+it("shows the whole run's stop on a card above the one phase that holds a place, and today's Needs you page for it once none does (AC-PAGE-01)", async () => {
+  const one = sideBySide();
+  one.inProgress = one.inProgress!.slice(0, 1);
+  one.runStops = one.runStops!.slice(0, 1);
+  one.header = { ...one.header!, state: { ...one.header!.state, inProgress: 1 } } as NonNullable<Snapshot["header"]>;
+  const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: one, respond: async () => ({ status: 200, body: { ok: true } }) });
+  const page = await chrome.open(server.address, { width: 1200, height: 1100 });
+  try {
+    await page.waitFor(`document.querySelectorAll('[data-phase-card]').length===1 && !!document.querySelector('[data-run-stop]')`);
+    expect(await page.evaluate<number>("document.querySelectorAll('[data-run-stop]').length")).toBe(1);
+    expect(await page.evaluate<string[]>("Array.from(document.querySelectorAll('[data-phase-card]')).map(e=>e.dataset.phaseCard)")).toEqual(["2b"]);
+    expect(await page.evaluate<boolean>("!!(document.querySelector('[data-run-stop]').compareDocumentPosition(document.querySelector('[data-phase-card]')) & Node.DOCUMENT_POSITION_FOLLOWING)")).toBe(true);
+    const stop = await page.evaluate<string>("document.querySelector('[data-run-stop]').innerText");
+    expect(stop).toMatch(/The phase plan doesn't read[\s\S]*phase-4-labels\.md: the dependency list names phase 9/);
+    expect(await page.evaluate<boolean>(`!!Array.from(document.querySelectorAll('[data-run-stop] button')).find(e=>e.textContent.trim()==="Check again")`)).toBe(true);
+
+    // No phase holds a place: the stop is today's Needs you page, with its Check again, and no card.
+    const none = sideBySide();
+    const [planStop] = none.runStops!;
+    Object.assign(none, { inProgress: [], runStops: [planStop], current: undefined, feature: { ...none.feature, state: "needs_you" },
+      needsYou: { ...needsYouMessageSnapshot().needsYou!, phaseId: "run", kind: "done_check", title: planStop!.title, checks: planStop!.checks } });
+    server.send("snapshot", none);
+    await page.waitFor(`document.querySelectorAll('[data-phase-card]').length===0 && document.body.innerText.includes('phase-4-labels.md: the dependency list names phase 9')`);
+    expect(await page.evaluate<number>("document.querySelectorAll('[data-run-stop]').length")).toBe(0);
+    expect(await page.evaluate<boolean>(`!!${button("Check again")}`)).toBe(true);
   } finally { await page.close(); await server.close(); }
 });
