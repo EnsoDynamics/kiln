@@ -1,10 +1,10 @@
 # Test audit: Kiln Parallel Phases
 
-**Status:** 25 to fix (AC-STOP-01, AC-MERGE-02, AC-CLI-01, AC-ALONE-01, AC-START-02, AC-PAGE-03, AC-PAGE-04, AC-PAGE-01, AC-STOP-02, AC-STOP-03, AC-AUDIT-01, AC-THRESH-01, AC-CARD-01, AC-THRESH-03, AC-TREE-03, AC-EST-02, AC-EST-01, AC-MODE-01, AC-MODE-04, AC-PAGE-02, AC-MODE-02, AC-MODE-05, AC-EST-03, AC-EST-04, AC-PAGE-05)
-**Last audit:** 2026-12-19, whole PRD, at `ce5ce433`
+**Status:** 22 to fix (AC-STOP-01, AC-CLI-01, AC-PAGE-03, AC-PAGE-04, AC-PAGE-01, AC-STOP-02, AC-STOP-03, AC-AUDIT-01, AC-THRESH-01, AC-CARD-01, AC-THRESH-03, AC-TREE-03, AC-EST-02, AC-EST-01, AC-MODE-01, AC-MODE-04, AC-PAGE-02, AC-MODE-02, AC-MODE-05, AC-EST-03, AC-EST-04, AC-PAGE-05); waiting on delivery: AC-STOP-01 (phase 14)
+**Last audit:** 2026-12-19, whole PRD, at `ce5ce433`; batch 1 fixed and re-graded 2026-12-19
 **PRD:** [kiln-parallel-phases-prd.md](./kiln-parallel-phases-prd.md)
 
-All 13 phases are closed; no criterion is superseded. Short names for test files used below:
+Phases 1 to 13 are closed; phase 14, added by this audit, is open. No criterion is superseded. Short names for test files used below:
 SP `src/engine/several-phases-at-once.integration.test.ts`, PP `src/engine/parallel-phases.integration.test.ts`,
 PW `src/engine/phase-workspace.integration.test.ts`, PSR `src/engine/parallel-stops-and-restarts.integration.test.ts`,
 PT `src/engine/parallel-thresholds.integration.test.ts`, PAUSE `src/live/parallel-pausing.integration.test.ts`,
@@ -28,18 +28,18 @@ PRF `src/control/phases-run-flags.test.ts`, PROMPTS `src/session/parallel-phase-
 | AC-EST-03 — The estimate counts the plan's phases only, and says so | Weak | 2 of 3 | EST, CHOICE, REQ | `src/engine/parallel-estimate.ts`, `PhasesRunSettings.svelte` | 2026-12-19 `ce5ce433` |
 | AC-EST-04 — A plan where no phase can run beside another says so | Weak | 4 of 5 | REQ, EST | `PhasesRunSettings.svelte` | 2026-12-19 `ce5ce433` |
 | AC-START-01 — A phase starts when its dependencies are done and a place is free (high risk) | Adequate | 8 of 8 | SCHED, SP, PP, PSR, PT | `src/engine/phase-schedule.ts` | 2026-12-19 `ce5ce433` |
-| AC-START-02 — What a phase waits for comes from the phase documents alone (high risk) | Weak | 6 of 7 | EST, SCHED, SP | `src/plan/parallel-dependencies.ts` | 2026-12-19 `ce5ce433` |
+| AC-START-02 — What a phase waits for comes from the phase documents alone (high risk) | Adequate | 8 of 8 | EST, SCHED, SP | `src/plan/parallel-dependencies.ts` | 2026-12-19 `b398dfb1` |
 | AC-TREE-01 — Each parallel phase works in a worktree and branch of its own | Adequate | 7 of 7 | PP, PW, SP, KR | `src/engine/phase-workspace.ts` | 2026-12-19 `ce5ce433` |
 | AC-TREE-02 — A parallel phase's worktree and branch are removed once merged back (high risk) | Adequate | 8 of 8 | PW, PP, KR | `src/engine/phase-workspace.ts` | 2026-12-19 `ce5ce433` |
 | AC-TREE-03 — A parallel phase's session knows it runs beside others | Weak | 5 of 8 | PROMPTS, PP | `prompts/phase-session-parallel*.txt`, `src/session/prompts.ts` | 2026-12-19 `ce5ce433` |
 | AC-TREE-04 — With several repositories, each parallel phase has a workspace of its own | Adequate | 6 of 6 | KR, PW, PROMPTS | `src/engine/phase-workspace.ts` | 2026-12-19 `ce5ce433` |
 | AC-MERGE-01 — A parallel phase is done only when its work is in the feature branch (high risk) | Adequate | 8 of 8 | PP, PW, KR, `src/session/session-output.test.ts`, `codex-output.test.ts` | `src/engine/checks.ts` | 2026-12-19 `ce5ce433` |
-| AC-MERGE-02 — Each phase's own session merges its work back (high risk) | Weak | 2 of 4 | PP, PROMPTS | `src/engine/engine.ts`, `src/engine/checks.ts` | 2026-12-19 `ce5ce433` |
+| AC-MERGE-02 — Each phase's own session merges its work back (high risk) | Adequate | 5 of 5 | PP, PROMPTS, KR | `src/engine/engine.ts`, `src/engine/checks.ts` | 2026-12-19 `b398dfb1` |
 | AC-MERGE-03 — A merge back that can't be finished stops that phase and loses nothing (high risk) | Adequate | 8 of 8 | PP, PW, KR, SP, `view/src/lib/workspace.test.ts` | `src/engine/phase-workspace.ts`, `src/engine/snapshot.ts` | 2026-12-19 `ce5ce433` |
-| AC-ALONE-01 — Attended, early-merge and merge-in phases run alone (high risk) | Weak | 6 of 7 | SP, SCHED, PP, EST | `src/engine/phase-schedule.ts` | 2026-12-19 `ce5ce433` |
+| AC-ALONE-01 — Attended, early-merge and merge-in phases run alone (high risk) | Adequate | 10 of 10 | SP, SCHED, PP, EST | `src/engine/phase-schedule.ts` | 2026-12-19 `b398dfb1` |
 | AC-AUDIT-01 — Audits run alone, and the phases they add run in parallel | Weak | 5 of 9 | SP, PSR, `planned-test-fix-batches.integration.test.ts` | `src/engine/engine.ts` | 2026-12-19 `ce5ce433` |
 | AC-SPLIT-01 — A phase that splits itself mid-build is followed in parallel too | Adequate | 5 of 5 | SP, PP | `src/engine/engine.ts` | 2026-12-19 `ce5ce433` |
-| AC-STOP-01 — When one phase stops, the others carry on (high risk) | Weak | 16 of 19 | SP, PSR, PP, PAUSE, SCHED, `folder-setup-limits.integration.test.ts` | `src/engine/phase-schedule.ts`, `src/engine/engine.ts` | 2026-12-19 `ce5ce433` |
+| AC-STOP-01 — When one phase stops, the others carry on (high risk) | Weak, waiting on delivery | 21 of 22 | SP, PSR, PP, PAUSE, SCHED, `folder-setup-limits.integration.test.ts` | `src/engine/phase-schedule.ts`, `src/engine/engine.ts` | 2026-12-19 `b398dfb1` |
 | AC-STOP-02 — Each pause control acts on the run or on one phase | Weak | 13 of 19 | PAUSE, RPB, PSR | `src/engine/engine.ts`, `src/live/pause-now.ts` | 2026-12-19 `ce5ce433` |
 | AC-STOP-03 — Only a pause of the run holds the other phases | Weak | 9 of 12 | PAUSE, RPB | `src/engine/engine.ts`, `src/live/pause-now.ts` | 2026-12-19 `ce5ce433` |
 | AC-THRESH-01 — An account's threshold comes down 5 points per other phase on it | Weak | 8 of 11 | `src/models/thresholds.test.ts`, PT | `src/models/thresholds.ts`, `src/engine/engine.ts` | 2026-12-19 `ce5ce433` |
@@ -51,7 +51,7 @@ PRF `src/control/phases-run-flags.test.ts`, PROMPTS `src/session/parallel-phase-
 | AC-PAGE-03 — The header says how many phases are running and what comes next | Weak | 9 of 21 | PVT, SP, PSR, PAUSE, `run-words.test.ts`, `track.test.ts` | `src/engine/parallel-view.ts`, `src/engine/snapshot.ts` | 2026-12-19 `ce5ce433` |
 | AC-PAGE-04 — The phase plan says what each unstarted phase waits for | Weak | 14 of 25 | SCHED, PVT, SP, PSR, PT, APS, PAGE | `src/engine/parallel-view.ts`, `src/engine/snapshot.ts` | 2026-12-19 `ce5ce433` |
 | AC-PAGE-05 — The PRD total counts time on the clock once | Weak | 1 of 2 | `src/session/timing.test.ts`, SP | `src/engine/snapshot.ts`, `src/session/timing.ts` | 2026-12-19 `ce5ce433` |
-| AC-CLI-01 — Status lists every phase in progress, and a command says which phase (high risk) | Weak | 9 of 11 | SP, PSR, PRF, REQ | `src/control/projection.ts`, `src/control/commands.ts` | 2026-12-19 `ce5ce433` |
+| AC-CLI-01 — Status lists every phase in progress, and a command says which phase (high risk) | Weak | 10 of 14 | SP, PSR, PRF, REQ | `src/control/projection.ts`, `src/control/commands.ts` | 2026-12-19 `b398dfb1` |
 | AC-GUIDE-01 — The public guide describes running phases in parallel | Adequate | 10 of 10 | `src/parallel-phases-guide.test.ts` | `README.md`, `docs/kiln-command-line-and-bot-control.md` | 2026-12-19 `ce5ce433` |
 
 Red checks seen red at `ce5ce433`: AC-START-01 (the maximum), AC-TREE-02 (removal once merged back), AC-MERGE-01
@@ -60,20 +60,34 @@ the phase), AC-SPLIT-01 (a part judged as its split phase), AC-THRESH-02 (thresh
 points), AC-MODE-03 (no other setting). AC-MODE-02 stayed green: accepting 4 as a maximum fails no test (CHOICE's
 `{atMost: 4}` is refused for a different reason, as `{atMost: 3}` is; PRF passes too). AC-TREE-01 is not yet seen to fail.
 
+Red checks of batch 1's new tests, 2026-12-19: AC-ALONE-01 seen red (an Early merge line no longer read as running
+alone); AC-START-02 seen red (a None list read as every earlier phase: the two phases changing the same file no longer
+start together); AC-CLI-01 seen red twice (`carry-on` dropped from the one-phase actions; each phase's control reasons
+blanked in status); AC-MERGE-02's trace filter seen to catch `-C <dir> push`, `-c … rebase` and `--no-pager commit`
+lines (the break is on a write guard, so it is checked against recorded lines, not code); AC-STOP-01's recovered phase
+that stops again seen red with both of `recovering`'s clearing conditions broken (the stop condition alone stays green,
+since the resumed session runs first). Red check not possible for two AC-STOP-01 parts: a stop of the whole run for a
+broken plan holds every start a second way, since each start read fails while the plan doesn't read (the hold itself is
+seen in PSR's Feature branch current stop); and a phase the run's Pause now was still pausing when Kiln stopped is kept
+paused at several independent points (its recorded stop, its hold in recovery, the restart review), so five separate
+breaks stayed green while a crude break showed the test runs that path.
+
 ## To fix, in order
 
-**Batch 1 of 5:** AC-STOP-01, AC-MERGE-02, AC-CLI-01, AC-ALONE-01, AC-START-02
-**Batch 2 of 5:** AC-PAGE-03, AC-PAGE-04
-**Batch 3 of 5:** AC-PAGE-01, AC-STOP-02, AC-STOP-03
-**Batch 4 of 5:** AC-AUDIT-01, AC-THRESH-01, AC-CARD-01, AC-THRESH-03, AC-TREE-03
-**Batch 5 of 5:** AC-EST-02, AC-EST-01, AC-MODE-01, AC-MODE-04, AC-PAGE-02, AC-MODE-02, AC-MODE-05, AC-EST-03, AC-EST-04, AC-PAGE-05
+**Batch 2 of 6:** AC-STOP-01, AC-CLI-01
+**Batch 3 of 6:** AC-PAGE-03, AC-PAGE-04
+**Batch 4 of 6:** AC-PAGE-01, AC-STOP-02, AC-STOP-03
+**Batch 5 of 6:** AC-AUDIT-01, AC-THRESH-01, AC-CARD-01, AC-THRESH-03, AC-TREE-03
+**Batch 6 of 6:** AC-EST-02, AC-EST-01, AC-MODE-01, AC-MODE-04, AC-PAGE-02, AC-MODE-02, AC-MODE-05, AC-EST-03, AC-EST-04, AC-PAGE-05
 
 **Weak**
-- **AC-STOP-01** (high risk): 3 parts untested. A phase a Pause now was pausing when Kiln stopped is recovered as paused, not interrupted; a recovered phase that stops again no longer holds the rest (built: `recovering` clears on a stop); the broken-plan whole-run stop while a phase runs. Fix: in PAUSE, press the run's Pause now on two running phases, stop Kiln while still pausing, reopen and assert both read paused with holds standing and nothing launched; in PSR (shaped like "one Resume Kiln…"), let phase 1's resumed session stop at Needs you and assert an independent phase then starts; in a parallel run, land a phase document naming a missing phase and assert the "Phase plan reads" run stop, the other phase landing, and no new start until Check again.
-- **AC-MERGE-02** (high risk): PP's git-trace filter skips only `-c` options, so a Kiln `-C <dir> push|commit|rebase` would pass; the trace is asserted only on the success path. Fix: match the subcommand after any `-C`/`-c` pairs, and add the same trace assertion to PP "stops a phase whose work hasn't landed…" and "marks such a phase complete…". The break is on a write guard, so see the new filter fail against a recorded `-C … push` trace line rather than by breaking the code.
-- **AC-CLI-01** (high risk): with the controller connected, no test pins each phase's control `available`/`reason` in status; the no-phase refusal is tested only for `resume` and `waive-and-advance`, so dropping `message`, `reply`, `take-over`, `carry-on`, `start-again`, `locate-repository`, `check-again` or `verify-and-advance` from `ONE_PHASE_ACTIONS` fails nothing. Fix: in SP "keeps one billing hold…", assert each phase's controls match `engine.controlView(phase)`, and loop the 8 actions with no phase expecting 409 `phase_required` with the phases listed and nothing changed.
-- **AC-ALONE-01** (high risk): no schedule or engine test runs an Early merge phase (the estimate test's groups come out the same either way). Fix: in EST, a plan with an Early merge phase between two independent ones, asserting `phasesToStart` starts it only alone and nothing beside it.
-- **AC-START-02** (high risk): nothing shows Kiln ignores which files phases change. Fix: in SP, two "None" phases whose sessions touch the same file, asserting both start in the same pass.
+- **AC-STOP-01** (high risk): 1 stated part untested: after Resume Kiln, the hold on new starts lifts once a recovered phase is waiting for usage again (built: `recovering` clears on `facts.wait`). Fix: in PSR, shaped like "one Resume Kiln…", keep the clock before phase 3's reset so Resume Kiln puts it back to waiting, let phase 1 resume, and assert phase 4's row no longer reads `run_held: recovery`, then that it starts on another account (`engine.changeModel` to Codex) or reads `account_at_limit`. The other part still open, a broken plan that a merged-back phase caused being cleared by mending it and Check again, is build work: see Waiting.
+- **AC-CLI-01** (high risk): 4 of 14 parts.
+  - A paused or pausing phase reported with its own pause status. Fix: in PAUSE, with one phase paused by its own Pause now while another runs, assert `statusProjection(...).phases_in_progress` gives the paused phase's pause status (pausing, then paused) and the running one's `null`.
+  - Each phase's controls where the phases differ: the SP billing-hold test compares each phase's controls with `controlView`, but both phases are at Needs you, so one phase's controls reported for the other would pass. Fix: in SP "leaves one phase's stop to that phase…", with phase 1 at Needs you and phase 2 running, assert phase 1's resume available and take-over unavailable, and phase 2's the reverse, from those states.
+    tried 2026-12-19: pinned each phase's control availability and reason against `controlView`, and Resume and take-over, in the billing-hold test; the re-grader found both phases there are in the same state.
+  - `--phase` acting on the named phase only, for message, reply, carry-on, start-again, locate-repository and handoff. Fix: in a parallel run with one phase running and one stopped, send each through `/api/control/v1/commands` with `phase` and assert only that phase is affected (its session gets the message or reply; only its `sessionIds` grow; handoff names its session; locate answers its question).
+  - Mark complete (`waive-and-advance` with the offered check run) given no phase, at a stop of the whole run while phases hold a place, acts on that stop. Fix: in PSR "lets the running phase land…", while the Feature branch current stop stands and phases 2 and 3 hold places, Mark complete with no phase and assert the run's stop is cleared and each phase's own stop is untouched.
 - **AC-PAGE-03**: 12 of 21 parts unpinned at the engine: state order (Needs you over lower states, Interrupted over Running, Running over Pausing/Paused/Waiting, Paused over Waiting), the additions `run_stopped`, `wait_for_stopped`, `runs_alone`, the run stop's title and time ranked first, "up to N at once" with one phase in progress, the Next-marked row after Running now, and Needs you on the home line and terminal. Fix: assert `buildSnapshot(engine).header` at moments PSR, SP and PAUSE already reach (PSR ~l.80 and ~l.196; SP "leaves one phase's stop…" and "runs a phase that needs a person…"); a unit test that `HEADER_ORDER` matches the PRD; a `run-words.test.ts` case where a later row is marked Next.
 - **AC-PAGE-04**: 11 of 25 parts: the words for a dependency waiting for usage, the billing, pause, Pause after, restart and exit holds; the run-stop and billing holds on a real row; a split part's name; only the earliest `no_place` row marked Next; the "started one at a time" tag and the tag on a row at all (the browser test's snapshot is hand-built); no lines under One at a time. Fix: `planWaitLine` assertions in PVT for each hold; row assertions in PSR/APS for `run_stop`, `billing` and `restart`; an SP case with two `no_place` rows; in SP "applies a change of choice…" assert rows carry no `waits`/`runsAlone` under One at a time, then `runsAlone: one_at_a_time` and `behind_runs_alone` after switching, and `runsAlone: attended` in "runs a phase that needs a person…".
 - **AC-PAGE-01**: 6 of 26 parts: cards in plan order; the card while a stop is recorded but the pause not yet released; "Action required" for a billing or restart hold; the restart card above the phase cards; today's Needs you page with no phase holding a place. Fix in PAGE: assert `[data-phase-card]` order on the out-of-order resting fixture; waiting entries with `resumeHeldBy` billing and restart asserting their lines; `[data-restart-review]` before the first card; a snapshot with `runStops` and no `inProgress` showing today's page; in PAUSE l.255–263 pin `current` on the unreleased card and add a matching PAGE fixture.
@@ -96,7 +110,13 @@ points), AC-MODE-03 (no other setting). AC-MODE-02 stayed green: accepting 4 as 
 - **AC-PAGE-05**: 1 of 2 parts: no test pins the PRD total in a run where phases overlap, so summing the phases' times would pass. Fix: in SP's first test assert `feature.timing.runningMs` equals the overlap-once total and is below the plain sum, and each row keeps its own.
 
 **Strong, if asked** (high-risk criteria)
+- **AC-MERGE-02:** red-check the done check's part (make `mergedBackCheck` pass whatever origin's tip is), and trace Kiln's git calls in a run with several repositories and in one whose session leaves changes uncommitted.
+- **AC-ALONE-01:** seen red on the Early merge reading; break a phase already running alone as a barrier, and run an Early merge and a "First step: merge" phase through the engine.
+- **AC-START-02:** seen red on None; break the every-earlier fallback for a list Kiln can't read.
 - **AC-START-01:** seen red on the maximum only; break the wait for an unfinished dependency and the held-place counting too.
 - **AC-TREE-02:** seen red on removal once merged back; the refusal itself is a deletion guard and can't be red-checked.
 - **AC-MERGE-01:** seen red on the Merged back verdict; break the Closed-line and uncommitted rows in turn.
 - **AC-MERGE-03:** seen red on the stop naming its worktree; never-discard rests on refusal guards that can't be red-checked.
+
+## Waiting
+- **AC-STOP-01:** waiting on delivery, phase 14 ([phase-14-mend-a-plan-a-merged-back-phase-broke.md](./phase-14-mend-a-plan-a-merged-back-phase-broke.md)). Once a parallel phase merges back at a commit where the plan doesn't read, mending the documents and pressing Check again never clears the run's stop: every read re-reads the plan at that phase's completion commit. The test that showed it was cut back to the stop, the running phase landing and nothing starting; phase 14's build carries the rest.
