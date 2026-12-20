@@ -1,6 +1,6 @@
 # Test audit: Kiln Parallel Phases
 
-**Status:** 19 to fix (AC-PAGE-01, AC-PAGE-03, AC-PAGE-05, AC-PAGE-04, AC-PAGE-02, AC-STOP-02, AC-STOP-03, AC-AUDIT-01, AC-THRESH-01, AC-CARD-01, AC-THRESH-03, AC-TREE-03, AC-EST-01, AC-EST-02, AC-EST-04, AC-MODE-01, AC-MODE-02, AC-MODE-04, AC-MODE-05)
+**Status:** 18 to fix (AC-PAGE-01, AC-PAGE-03, AC-PAGE-04, AC-PAGE-02, AC-STOP-02, AC-STOP-03, AC-AUDIT-01, AC-THRESH-01, AC-CARD-01, AC-THRESH-03, AC-TREE-03, AC-EST-01, AC-EST-02, AC-EST-04, AC-MODE-01, AC-MODE-02, AC-MODE-04, AC-MODE-05)
 **Last audit:** 2026-12-20, whole PRD, at `1901b9d1` (re-audit after Phase 14; the 22 rows below Adequate and AC-MERGE-01 re-assessed)
 **PRD:** [kiln-parallel-phases-prd.md](./kiln-parallel-phases-prd.md)
 
@@ -47,11 +47,11 @@ FSL `src/engine/folder-setup-limits.integration.test.ts`.
 | AC-THRESH-02 — The Accounts card marks the threshold in force | Adequate | 4 of 4 | PT, `src/engine/accounts.test.ts`, `AccountsCard.test.ts` | `src/engine/engine.ts`, `src/engine/accounts.ts` | 2026-12-19 `ce5ce433` |
 | AC-CARD-01 — The Accounts card shows every account a phase is on | Weak | 8 of 10 | PT, `src/engine/accounts.test.ts`, `AccountsCard.test.ts` | `src/engine/accounts.ts`, `src/engine/engine.ts` | 2026-12-20 `1901b9d1` |
 | AC-THRESH-03 — The settings say how the threshold comes down | Weak | 3 of 7 | CHOICE, EST | `PhasesRunSettings.svelte` | 2026-12-20 `1901b9d1` |
-| AC-PAGE-01 — Each phase in progress has its own card (high risk) | Weak | 25 of 30 | PAGE, SP, PSR, APS, PAUSE | `src/engine/snapshot.ts`, `src/engine/engine.ts`, `view/src/components/PhaseCards.svelte`, `view/src/screens/Waiting.svelte`, `view/src/lib/phases-in-progress.ts` | 2026-12-20 `98d4a2d6` |
+| AC-PAGE-01 — Each phase in progress has its own card (high risk) | Weak | 27 of 29 | PAGE, SP, PSR, APS, PAUSE | `src/engine/snapshot.ts`, `src/engine/engine.ts`, `view/src/components/PhaseCards.svelte`, `view/src/components/PhaseCardStop.svelte`, `view/src/screens/Waiting.svelte`, `view/src/lib/phases-in-progress.ts` | 2026-12-20 `ae9ee371` |
 | AC-PAGE-02 — A phase bringing in another's work says so | Weak | 2 of 6 | SP, PVT, PAGE | `src/engine/snapshot.ts`, `src/engine/parallel-view.ts` | 2026-12-20 `1901b9d1` |
-| AC-PAGE-03 — The header says how many phases are running and what comes next | Weak | 9 of 25 | PVT, SP, PSR, PAUSE, `run-words.test.ts`, `track.test.ts` | `src/engine/parallel-view.ts`, `src/engine/snapshot.ts` | 2026-12-20 `1901b9d1` |
+| AC-PAGE-03 — The header says how many phases are running and what comes next | Weak | 24 of 26 | PVT, SP, PSR, APS, PAUSE, `run-words.test.ts`, `track.test.ts` | `src/engine/parallel-view.ts`, `src/engine/snapshot.ts`, `src/engine/run-words.ts`, `src/control/run-line.ts`, `src/underway-output.ts`, `src/home/scan.ts` | 2026-12-20 `ae9ee371` |
 | AC-PAGE-04 — The phase plan says what each unstarted phase waits for | Weak | 20 of 31 | SCHED, PVT, SP, PSR, PT, APS, PAGE, EST | `src/engine/parallel-view.ts`, `src/engine/snapshot.ts` | 2026-12-20 `1901b9d1` |
-| AC-PAGE-05 — The PRD total counts time on the clock once | Weak | 0 of 2 | `src/session/timing.test.ts`, SP | `src/engine/snapshot.ts`, `src/session/timing.ts` | 2026-12-20 `1901b9d1` |
+| AC-PAGE-05 — The PRD total counts time on the clock once | Adequate | 2 of 2 | SP, `src/session/timing.test.ts` | `src/engine/snapshot.ts`, `src/session/timing.ts` | 2026-12-20 `ae9ee371` |
 | AC-CLI-01 — Status lists every phase in progress, and a command says which phase (high risk) | Adequate | 12 of 12 | SP, PSR, PAUSE, PRF, REQ | `src/control/projection.ts`, `src/control/commands.ts`, `src/control/client.ts`, `src/engine/engine.ts` | 2026-12-20 `45711308` |
 | AC-GUIDE-01 — The public guide describes running phases in parallel | Adequate | 10 of 10 | `src/parallel-phases-guide.test.ts` | `README.md`, `docs/kiln-command-line-and-bot-control.md` | 2026-12-19 `ce5ce433` |
 
@@ -107,26 +107,39 @@ billing guard, which decides whether a session is sent. The batch's commit gate,
 `98d4a2d6`: 3088 passed, 2 skipped, 2 failed under load in 87 minutes; both failures are home-screen tests outside these
 criteria, and each passes run alone.
 
+Red checks of round 2's batch 3 tests, 2026-12-20, each seen red twice: AC-PAGE-05, overlapping runs summed in
+`runTiming` (SP "counts the time two phases ran at once once…": 115 minutes for 95) and a row's time taken over every
+phase's sessions (the same test: phase 1's row 50 minutes for 40). AC-PAGE-03, `HEADER_ORDER` reversed (PVT's order
+test, SP "leads with the phase that needs the person…", PSR "keeps its place while the phase beside it lands…"); the
+waits-for-a-stopped-phase row dropped (SP "leads with…": phase 4's row wins); the runs-alone row dropped (APS "reads
+Interrupted…"); the run-stopped row dropped (APS "has its own Needs you card…", SP "keeps one billing hold…"); the plan
+stop's title lost (APS); the terminal's stop time dropped, for a phase and for the run (SP "leads with…", APS); the home
+Needs you line's additions dropped (SP "leads with…" and "keeps one billing hold…"); the home line's additions dropped
+(PAUSE's run Pause now test, pausing); the track outlining only the first phase (SP "starts each phase…"); Running now's
+next step ignoring Next, and no delivery audit once no phase is left (`run-words.test.ts`). AC-PAGE-01, a waiting card
+given no wait or another phase's (PSR "keeps its place…"); in the built view, a waiting card's and a paused card's steps
+dropped, a waiting card's signed-in account dropped (PAGE "gives a pausing, a paused…"), a stopped card's hand-back screen
+swapped for the plain Needs you screen (PAGE "gives each Needs you card…"), and the repository question and a usage-limit
+stop's two ways dropped on a card (PAGE "gives a card stopped for a repository…"). A first AC-PAGE-01 break, every card
+given the run's waiting phase, stayed green because each card is built inside its own phase's scope, where that phase is
+the waiting one: the break changed nothing. The run of every red-checked file together had one failure under load, PSR's
+"…given no phase act on the run's stop…" (AC-CLI-01), untouched by this batch; it passed twice run alone. The batch's
+commit gate, the full `npm run test:integration` at `ae9ee371`: 3093 passed, 2 skipped, 1 failed under load in 89 minutes; the failure, PAUSE "reports each phase's own controls where the phases differ…" (AC-CLI-01), is untouched by this batch and passes twice run alone.
+
 ## To fix, in order
 
-**Batch 3 of 7:** AC-PAGE-01, AC-PAGE-03, AC-PAGE-05
-**Batch 4 of 7:** AC-PAGE-04, AC-PAGE-02
+**Batch 4 of 7:** AC-PAGE-01, AC-PAGE-03, AC-PAGE-04, AC-PAGE-02
 **Batch 5 of 7:** AC-STOP-02, AC-STOP-03, AC-AUDIT-01
 **Batch 6 of 7:** AC-THRESH-01, AC-CARD-01, AC-THRESH-03, AC-TREE-03
 **Batch 7 of 7:** AC-EST-01, AC-EST-02, AC-EST-04, AC-MODE-01, AC-MODE-02, AC-MODE-04, AC-MODE-05
 
 **Weak**
-- **AC-PAGE-01** (high risk): 5 of 30 stated parts, found by the re-grade of 2026-12-20 (the 7 batch 2 worked are covered).
-  - A waiting card's own facts: the engine's `inProgress[].waiting` is never pinned to that phase's own wait, and no card is asserted to show the limit, its reset, the account's email and plan, its percent or the amber 100% line (AC-LIMIT-01, AC-LIMIT-03). Fix: in PSR "keeps its place while the phase beside it lands…", once phase 1 waits, assert its entry's `waiting` has `phaseId: "1"` and the refusal's `resetsAt`, and phase 2's entry no `waiting`; in PAGE "gives a pausing…", card 1 contains "5-hour window", "Resets at", "alex@acme-shop.dev", "Max plan", "100%" and "This account’s 5-hour usage limit is at 100% until".
-  - A waiting card's and a paused card's progress steps: unasserted. Fix: in PAGE "gives a pausing…", `[data-phase-card="1"] .steps li:not(.rule)` and `[data-phase-card="3"] .steps li:not(.rule)` counts equal their fixtures' step counts.
-  - A Needs you card's other actions: Mark complete when offered, Start again, Carry on at a stop, the missing-repository question, and a usage-limit stop's facts and two choices. Fix: a PAGE case with phase 3's `needsYou` carrying `markComplete: markCompleteOfferSample()` and a carry-on or start-again offer, asserting each on the card and that Mark complete posts with `x-kiln-phase: 3` and token-3; a second with `needsYouUsageLimitSnapshot().needsYou` on a card, asserting the limit facts and both choices.
-- **AC-PAGE-03**: 16 of 25 parts unpinned at the engine.
-  - State order: Needs you over the rest, Interrupted over Running, Running over Pausing/Paused/Waiting, Paused over Waiting. Fix: a PVT case that `HEADER_ORDER` is `["needs_you","interrupted","running","pausing","paused","waiting"]`; in SP "leaves one phase's stop…" after phase 1 stops, assert the header `{kind:"needs_you", phases:["1"], …}` and `whereItStands` starting "needs you · Phase 1 · "; in PSR "keeps its place…" (phase 1 waiting, 2 and 3 working) assert `{kind:"running", phases:["2","3"]}`.
-  - The additions `run_stopped`, `wait_for_stopped`, `runs_alone`, only the first row that applies, and "up to N at once" with one phase. Fix: plan `["None","None","1","None"]` at 2 with phase 1 stopping at Needs you: assert `{kind:"wait_for_stopped", phases:["3"], stopped:"1"}` (beating phase 4's row); in APS's alone-first run, `{maximum:2, addition:{kind:"runs_alone", phase:"1"}}`.
-  - The run stop's title and time ranked first, with one phase too. Fix: in APS "has its own Needs you card…", after `recordRunStop`, assert the header's `runStop` title and `stoppedAt`, addition `run_stopped`, and `whereItStands` "needs you · The phase plan doesn't read · stopped <time> · up to 2 at once · nothing new starts until it is resolved"; in SP's billing test extend the status match to the additions and `stopped_at`.
-  - The home line for Pausing, Paused and Needs you, and the terminal for Needs you and a run stop. Fix: in PAUSE's first test assert `runLine` while pausing and once paused; in SP's billing test assert `homeItem`'s Needs you line and `whereItStands`.
-  - The track outlining the phases in progress (`liveStepAt`), and Running now's Next-marked row and `delivery-audit` once none is left. Fix: in SP "starts each phase…", assert `homeItem(h)`'s track highlights phases 1 and 2 and `following` is Phase 3 with `implement-from-requirements`; `run-words.test.ts` cases for a later row marked Next and for no phase left.
-- **AC-PAGE-05**: 2 of 2 parts: no test pins the PRD total in a run where phases overlap, nor each row's own time. Fix: a snapshot test with phase 1's session 10:00–11:00 and phase 2's 10:30–11:30, PRD started 10:00 and both done by 12:00: assert `feature.timing.runningMs` is 1.5 hours and `waitingMs` 0.5, and each row's `runningMs` exactly 1 hour.
+- **AC-PAGE-01** (high risk): 2 of 29 stated parts, found by the re-grade of 2026-12-20 (the 5 batch 3 worked are covered).
+  - Each running card's own steps and Control live session link: every browser fixture's one running card is phase 2b, which is also the snapshot's top-level `current`, so a card reading the run's current instead of its own fails no test. Fix: in PAGE's `restingCards()` add a working entry "6" whose `current` has `phaseId: "6"` and step states unlike the top-level current; assert card 6's step names and states, and that its Control live session link opens `/phase/6`.
+  - A waiting card offers no Check again and no terminal hand-back (AC-LIMIT-04). Fix: in PAGE "gives a pausing, a paused…", card 1's buttons exactly the `claude auth login` copy button and "Resume now", with no "Check again", "Copy terminal command" or "Copy resume command".
+- **AC-PAGE-03**: 2 of 26 stated parts, found by the re-grade of 2026-12-20 (the 16 batch 3 worked are covered).
+  - A phase that runs alone and can start next adds "phase N runs alone", ranked above "starts when one finishes": no engine test reaches `headerAddition`'s `waits_to_run_alone` or `schedule.starts` branch. Fix: SP at 2 with phases 1 and 2 running, phase 3 attended (so its wait is `waits_to_run_alone`) and phase 4 free to start (`no_place`): assert `header.addition` `{ kind: "runs_alone", phase: "3" }` and `whereItStands` ending "· up to 2 at once · phase 3 runs alone".
+  - The waits-for-a-stopped-phase row ranked above the runs-alone row. Fix: in SP "leads with the phase that needs the person…", make phase 4 attended and assert the addition stays `wait_for_stopped`.
 - **AC-PAGE-04**: 11 of 31 parts.
   - Unpinned words: a dependency waiting for usage, the run's pause, Pause after, billing and restart holds. Fix: `planWaitLine` assertions in PVT for each ("After phase 3, which is waiting for usage", "Waits for the run's pause to end", "Waits: the run pauses after the phases in progress", "Waits for the billing decision", "Waits for Resume Kiln").
   - Rows never asserted from the engine: `run_stop` (PSR "a stop of the whole run…" ~l.192, "a plan that stops reading…" ~l.262), `billing` (the same test where the approval alone holds every start), `restart` (PSR "one Resume Kiln…" before `engine.start()`); a split part's name (SP "starts the parts a running phase leaves…", row 3 `part: {phase:"1b", of:"1"}`).
