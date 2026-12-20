@@ -139,10 +139,23 @@ it("gives each phase a workspace of its own, adds a repository to it, lands ever
 
   const calls = readJsonLines<{ cwd: string; prompt: string }>(`${scenarioPath}.calls.jsonl`);
   expect(calls.map(call => call.cwd)).toEqual([own(1), own(2), own(2), join(workspaces, FOLDER)]);
+  expect(calls[0]!.prompt).toContain("Other phases of this PRD are being built beside this one, each in a workspace of its own.");
+  expect(calls[0]!.prompt).toContain("Work by the method's rules for working beside another session");
+  expect(calls[0]!.prompt).toContain("Stay inside this workspace and the PRD's worktrees listed below");
+  expect(calls[0]!.prompt).toContain(`the PRD's worktree is \`${join(workspaces, FOLDER, "product")}\``);
+  expect(calls[0]!.prompt).toContain(`the PRD's worktree is \`${join(workspaces, FOLDER, "returns-api")}\``);
+  expect(calls[0]!.prompt).toContain(`commit to \`wt/${FOLDER}-phase-1\` and land it on \`${FEATURE}\` on origin without forcing, in each repository you change`);
+  expect(calls[0]!.prompt).not.toContain("Work only in this Kiln workspace");
+  expect(calls[0]!.prompt).not.toMatch(/\b(?:works?|runs?) alone\b/i);
   expect(calls[0]!.prompt).toContain(`Work in this phase's workspace, \`${own(1)}\``);
   expect(calls[0]!.prompt).toContain(join(own(1), "returns-api"));
   // The repository phase 1 added is in the PRD's workspace, so phase 2's own has it too.
   expect(calls[1]!.prompt).toContain(join(own(2), "notifications"));
+  expect(calls[2]!.prompt).toContain("check the workspace first");
+  expect(calls[2]!.prompt).toContain(`Other phases of this PRD are being built beside this one, so stay on \`wt/${FOLDER}-phase-2\` and land your work on \`${FEATURE}\` as the first message says. Everything in the first message still applies.`);
+  expect(calls[2]!.prompt).not.toContain("Work only in this Kiln workspace");
+  expect(calls[2]!.prompt).not.toContain("not parallel-session worktrees");
+  expect(calls[2]!.prompt).not.toMatch(/\b(?:works?|runs?) alone\b/i);
   const tree = (name: string) => git(box, bare[name]!, "ls-tree", "-r", "--name-only", FEATURE);
   expect(tree("returns-api")).toContain("src/intake.ts");
   expect(tree("returns-api")).toContain("src/credit.ts");

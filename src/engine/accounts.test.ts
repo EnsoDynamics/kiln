@@ -365,6 +365,15 @@ describe("with phases in parallel (Kiln Parallel Phases AC-THRESH-02, AC-CARD-01
     expect(entryOf(below, "claude_code").limits.find(limit => limit.label === "Weekly")!.past).toBe(true);
   });
 
+  it("labels other accounts by the next activity while both phases are on one account", () => {
+    const onClaude = { claude_code: { count: 2, first: 0 } };
+    const needed: AccountsContext["needed"] = ["claude_code", "codex", "cursor"];
+    const withSecondFallback = buildAccounts(parallel(onClaude, { needed }, { positions: [{ agentId: "codex", slot: 0 }, { agentId: "claude_code", slot: 1 }, { agentId: "cursor", slot: 2 }] }), []);
+    expect(tags(withSecondFallback)).toEqual(["claude_code in_use", "codex first_choice", "cursor fallback 2"]);
+    const withLaterAccount = buildAccounts(parallel(onClaude, { needed }, { positions: [{ agentId: "cursor", slot: 0 }, { agentId: "claude_code", slot: 1 }] }), []);
+    expect(tags(withLaterAccount)).toEqual(["claude_code in_use", "cursor first_choice", "codex used_later"]);
+  });
+
   it("names each phase that started on a fallback with the figure it met, on the entry of the limit's account", () => {
     const view = buildAccounts(parallel({ claude_code: { count: 1, first: 0 }, codex: { count: 1, first: 1 } }, { handovers: [{ name: "phase 4", to: "codex", limit: { agentId: "claude_code", label: "Weekly" }, firstModel: "opus", met: 90 }] }), []);
     expect(entryOf(view, "claude_code").phasesHandedOver).toEqual([{ started: true, activity: "phase 4", to: { agentId: "codex", agent: "Codex" }, limit: "Weekly", met: 90 }]);

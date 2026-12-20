@@ -22,7 +22,8 @@ import { buildSnapshot } from "./snapshot.js";
 import { readBaseline } from "./plan-reconciliation.js";
 import { parallelStatusText } from "../control/client.js";
 import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
-import { reviewCodexFixtureWarning } from "../test-support/model-choices.js";
+import { reviewCodexFixtureWarning, writeSettings } from "../test-support/model-choices.js";
+import { tagText } from "../../view/src/lib/accounts.js";
 
 let harness: Harness | undefined; let release: (() => void) | undefined; let codex: ReturnType<typeof codexWorkFixture> | undefined;
 afterEach(async () => { release?.(); release = undefined; await harness?.cleanup(); harness = undefined; await codex?.sandbox.cleanup(); codex = undefined; });
@@ -788,6 +789,8 @@ describe("after an interruption", () => {
   it("one Resume Kiln carries on every phase it lists, leaves the stopped one to its own controls, and starts nothing new until each is under way", async () => {
     const account = usage();
     const { h, gate, script } = await parallelRun(["None", "None", "None", "None"], { atMost: 3, engineOptions: { ...STOPPED_AT_A_GATE, ...account.options } });
+    writeSettings(h.env, { fallback: { use: "threshold", threshold: 95 } });
+    h.engine.modelChoicesChanged();
     // Phase 1 is interrupted at its deliverable review, past its build.
     const reviewing = parallelSession("src/1.txt", { waits: gate.path("1") });
     reviewing.actions.splice(1, 0, { skill: "enso-method:deliverable-review" });
@@ -815,6 +818,10 @@ describe("after an interruption", () => {
     expect(interruptedCard.needsYou).toBeUndefined();
     expect(review.restartReview).toEqual({ activityKey: "1", action: "resume", phases: [{ activityKey: "1", action: "resume" }, { activityKey: "3", action: "wait" }] });
     expect(states(engine)).toEqual({ 1: "interrupted", 2: "needs_you", 3: "waiting" });
+    const accounts = engine.accountsContext(undefined, false);
+    expect(accounts.phasesOn?.claude_code?.count).toBe(3);
+    expect(accounts.thresholds?.claude_code).toBe(85);
+    expect(tagText(review.accounts.entries[0]!)).toBe("In use by 3 phases");
     expect(review.inProgress!.find(one => one.key === "3")!.resumeHeldBy).toEqual({ reason: "restart" });
     expect(review.phases.find(row => row.id === "1")).toMatchObject({ interrupted: true });
     // A listed phase has no Resume of its own; the stopped one keeps its controls, and using them doesn't end the review.

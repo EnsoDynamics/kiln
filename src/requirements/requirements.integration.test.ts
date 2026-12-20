@@ -273,6 +273,8 @@ it("holds at both reviews and refuses a build without phase documents, including
     await page.waitFor('document.querySelector(\'[data-action="start-build"]\')?.textContent.trim() === "Start the build"');
     await page.waitFor('document.querySelector(\'[data-action="start-build"]\')?.disabled === false');
     // The final review saves Phases run through the active settings journal before Start the build.
+    writeSettings(h.env, { fallback: { use: "threshold", threshold: 95 } });
+    reopened.modelChoicesChanged();
     const phaseChoice = 'main.requirements [aria-label="Phases run"] button';
     await page.click(phaseChoice + ":last-child");
     await page.waitFor('document.body.innerText.includes("ESTIMATE FOR THIS PLAN") && !document.querySelector(\'main.requirements [aria-label="At most, at once"] button:last-child\').disabled');
@@ -280,10 +282,14 @@ it("holds at both reviews and refuses a build without phase documents, including
     expect(estimate).toContain("0 of 1");
     expect(estimate.match(/No change/g)).toHaveLength(2);
     expect(estimate).toContain("Phases the audits add may still run together");
+    expect(await page.evaluate<string[]>('[...document.querySelectorAll("main.requirements .phases-setting .fallback > span")].map(span => span.textContent)'))
+      .toEqual(["Fallback", "At 90% of a limit while two phases are in progress on an account, 95% with one."]);
     expect(await page.evaluate<string>('document.querySelector("main.requirements .groups").getAttribute("aria-label")')).toBe("Phase 1");
     await page.click('main.requirements [aria-label="At most, at once"] button:last-child');
     await waitFor(() => reopened.record.settings.phasesRun?.max === 3);
     expect(reopened.record.controlApplied?.settings).toMatchObject({ phases_run: "in_parallel", at_most: 3 });
+    if (savedDefaults === undefined) rmSync(defaultsFile); else writeFileSync(defaultsFile, savedDefaults);
+    reopened.modelChoicesChanged();
     if (process.env.KILN_SCREENSHOTS) writeFileSync(join(process.env.KILN_SCREENSHOTS, "parallel-final-review.png"), await page.screenshot());
     await page.waitFor('!document.querySelector(\'[data-action="start-build"]\').disabled');
     await page.click(startButton);

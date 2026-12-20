@@ -129,6 +129,7 @@ describe("parallel estimates", () => {
     expect(estimateParallelPhases(plan, new Set(), 2, new Set([6]))).toMatchObject({
       phases: { together: 2, total: 11 }, time: "Under a tenth less", tokenIncrease: 2, fallback: { thresholds: [1, 6] },
     });
+    expect(estimateParallelPhases(plan, new Set(), 2, new Set([5])).fallback).toEqual({ thresholds: [1, 5] });
     expect([4, 5, 10].map(length => estimateParallelPhases(plan.slice(0, length), new Set(), 2).time))
       .toEqual(["A quarter less", "A fifth less", "A tenth less"]);
     expect([...startedLeafIds([{ id: "2a" }, { id: "2b" }, { id: "3" }], ["2"])]).toEqual(["2a"]);

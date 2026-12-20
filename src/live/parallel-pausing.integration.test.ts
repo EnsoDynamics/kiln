@@ -11,6 +11,7 @@ import { whereItStands } from "../underway-output.js";
 import type { Engine } from "../engine/engine.js";
 import { startFixtureController } from "../test-support/controller-server.js";
 import { waitFor as poll, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
+import { writeSettings } from "../test-support/model-choices.js";
 import { drivenRun, homeItem, LAND, parallelSession, planOf } from "../test-support/parallel-run.js";
 import { runLine } from "../control/run-line.js";
 import { statusProjection } from "../control/projection.js";
@@ -161,6 +162,8 @@ darwin("the run's Pause now pauses both running phases, refuses Start and contin
 darwin("Cancel before the stop lets every phase the run was pausing carry on, and leaves a phase paused on its own paused (AC-STOP-02)", async () => {
   const { h, gate, script, done } = await pausable(["None", "None", "None"], { atMost: 3 });
   const { engine } = h;
+  writeSettings(h.env, { fallback: { use: "threshold", threshold: 95 } });
+  engine.modelChoicesChanged();
   script({ 1: [working(gate.path("1"), "1"), finishing("1")], 2: [working(gate.path("2"), "2"), finishing("2")], 3: [working(gate.path("3"), "3"), finishing("3")] });
   await engine.start({ refinementConfirmed: true });
   await host(engine);
@@ -185,6 +188,9 @@ darwin("Cancel before the stop lets every phase the run was pausing carry on, an
   expect(engine.record.liveControl?.run).toBeUndefined();
   // Phase 1 had stopped, so it stays paused with its own Resume; phase 2 carries on in the same session and finishes.
   expect(holdOn(engine.record, "1")).toMatchObject({ instructionId: "run-2" });
+  const accounts = engine.accountsContext(undefined, false);
+  expect(accounts.phasesOn?.claude_code?.count).toBe(3);
+  expect(accounts.thresholds?.claude_code).toBe(85);
   expect(holdOn(engine.record, "2")).toBeUndefined();
   expect(holdOn(engine.record, "3")).toMatchObject({ instructionId: "own-3" });
   gate.open("2");

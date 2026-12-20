@@ -56,6 +56,7 @@ describe("a run with phases in parallel", () => {
     expect(calls[0]!.prompt).toContain(`on branch \`${branchOf("1")}\``);
     expect(calls[0]!.prompt).toContain("Other phases of this PRD are being built beside this one");
     expect(calls[0]!.prompt).not.toContain("not a parallel-session worktree");
+    expect(calls[0]!.prompt).not.toMatch(/\b(?:works?|runs?) alone\b/i);
     // It may write in the PRD's folder too, where its last landing step acts.
     expect(calls[0]!.args[calls[0]!.args.indexOf("--add-dir") + 1]).toBe(join(own("1"), ".."));
     expect(calls[0]!.args).toContain(join(prd, ".."));
@@ -160,8 +161,17 @@ describe("a run with phases in parallel", () => {
     expect(await h.engine.resume(recoveryRequest(h.engine))).toMatchObject({ ok: true });
     await h.engine.settled();
     const calls = h.claudeCalls();
+    expect(calls[0]!.prompt).toContain("Other phases of this PRD are being built beside this one");
+    expect(calls[0]!.prompt).toContain("Work by the method's rules for working beside another session");
+    expect(calls[0]!.prompt).toContain(`commit to \`${branchOf("1")}\`, land it on \`${FEATURE}\` on origin without forcing`);
+    expect(calls[0]!.prompt).toContain(`and the PRD's worktree, \`${h.engine.worktreePath}\``);
+    expect(calls[0]!.prompt).not.toContain("Work only in this worktree");
+    expect(calls[0]!.prompt).not.toContain("not a parallel-session worktree");
     expect(calls[1]!.cwd).toBe(own("1"));
-    expect(calls[1]!.prompt).toContain(`so stay on \`${branchOf("1")}\``);
+    expect(calls[1]!.prompt).toContain(`Other phases of this PRD are being built beside this one, so stay on \`${branchOf("1")}\` and land your work on \`${FEATURE}\` as the first message says. Everything in the first message still applies.`);
+    expect(calls[1]!.prompt).not.toContain("Work only in this worktree");
+    expect(calls[1]!.prompt).not.toContain("not a parallel-session worktree");
+    expect(calls[1]!.prompt).not.toMatch(/\b(?:works?|runs?) alone\b/i);
     expect(h.engine.record.phases["1"]!.doneAt).toBeDefined();
     expect(existsSync(own("1"))).toBe(false);
     // The stop and the Resume landed nothing either: the phase's own session did (AC-MERGE-02).

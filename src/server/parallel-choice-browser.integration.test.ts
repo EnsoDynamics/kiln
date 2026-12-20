@@ -53,10 +53,13 @@ it("saves and redraws the plan estimate before Start and edits the remaining pla
         const text = "document.body.innerText";
         const choice = '[aria-label="Phases run"] button';
         const maximum = '[aria-label="At most, at once"] button';
+        const fallback = () => page.evaluate<string[]>(`[...document.querySelectorAll(".phases-setting .fallback > span")].map(span => span.textContent)`);
         await page.waitFor(`document.querySelector('${choice}[aria-pressed="true"]')?.textContent === "One at a time"`);
         expect(await page.evaluate(`document.querySelector('${maximum}')`)).toBeNull();
+        expect(await fallback()).toEqual([]);
         await page.click(choice + ":last-child");
         await page.waitFor(`${text}.includes("Up to about 6% more") && ${text}.includes("At 90% of a limit")`);
+        expect(await fallback()).toEqual(["Fallback", "At 90% of a limit while two phases are in progress on an account, 95% with one."]);
         const selectedNumbers = await page.evaluate<string[]>(`[...document.querySelectorAll('${maximum}')].map(button => button.textContent + ":" + button.getAttribute("aria-pressed"))`);
         expect(selectedNumbers).toEqual(["2:true", "3:false"]);
         expect(await page.evaluate<string[]>('[...document.querySelectorAll(".phases-setting .parallel :is(button, input, select, textarea)")].map(control => control.textContent)')).toEqual(["2", "3"]);
@@ -71,18 +74,38 @@ it("saves and redraws the plan estimate before Start and edits the remaining pla
         expect(await page.evaluate<string>('document.querySelector(".phases-setting .parallel > p:last-child").innerText'))
           .toBe("Each phase that may run beside another gets a worktree of its own next to the PRD’s worktree. Kiln removes it once the phase has merged back.");
         await waitFor(() => readPrdRecord(harness.stateDirectory)?.settings.phasesRun?.max === 2);
+        const mixedThresholds = { use: "threshold", thresholds: { claude_code: 95, codex: 85, cursor: 80 } } as const;
+        const mixedText = "Each account's threshold drops 5 percentage points for each phase on it after the first, to a minimum of 1%.";
+        writeSettings(harness.env, { fallback: mixedThresholds });
+        engine.modelChoicesChanged();
+        await page.waitFor('document.querySelector(".phases-setting .fallback")?.innerText.includes("drops 5 percentage points")');
+        expect(await fallback()).toEqual(["Fallback", `${mixedText} Up to 2 phases at once.`]);
+        writeSettings(harness.env, { fallback: { use: "threshold", thresholds: { claude_code: 95, codex: 95, cursor: 80 } } });
+        engine.modelChoicesChanged();
+        await page.waitFor(`${text}.includes("At 90% of a limit")`);
         await page.waitFor(`!document.querySelector('${maximum}:last-child').disabled`);
         await page.click(maximum + ":last-child");
         await page.waitFor(`${text}.includes("Half the time") && ${text}.includes("Up to about 8% more") && ${text}.includes("At 85% of a limit")`);
+        expect(await fallback()).toEqual(["Fallback", "At 85% of a limit while three phases are in progress on an account, 90% with two, 95% with one."]);
         expect(await diagramLabel()).toBe("Phase 1, then Phase 2, then Phases 3, 4, 6 together, then Phases 5, 7, 8 together");
         await waitFor(() => readPrdRecord(harness.stateDirectory)?.settings.phasesRun?.max === 3);
-        writeSettings(harness.env, { fallback: { use: "threshold", thresholds: { claude_code: 95, codex: 85, cursor: 80 } } });
+        writeSettings(harness.env, { fallback: mixedThresholds });
         engine.modelChoicesChanged();
         await page.waitFor('document.querySelector(".phases-setting .fallback")?.innerText.includes("drops 5 percentage points")');
-        expect(await page.evaluate<string>('document.querySelector(".phases-setting .fallback").innerText')).not.toContain("At 85% of a limit");
+        expect(await fallback()).toEqual(["Fallback", `${mixedText} Up to 3 phases at once.`]);
         writeSettings(harness.env, { fallback: { use: "never" } });
         engine.modelChoicesChanged();
         await page.waitFor('document.querySelector(".phases-setting .estimate") && !document.querySelector(".phases-setting .fallback")');
+        writeSettings(harness.env, { fallback: { use: "everything", threshold: 95 } });
+        engine.modelChoicesChanged();
+        await page.navigate("location.reload()");
+        await page.waitFor('document.querySelector(".phases-setting .figures dd")');
+        expect(await fallback()).toEqual([]);
+        writeSettings(harness.env, { mode: "one_model", fallback: { use: "threshold", threshold: 95 } });
+        engine.modelChoicesChanged();
+        await page.navigate("location.reload()");
+        await page.waitFor('document.querySelector(".phases-setting .figures dd")');
+        expect(await fallback()).toEqual([]);
         writeSettings(harness.env, { fallback: { use: "threshold", thresholds: { claude_code: 95, codex: 95, cursor: 80 } } });
         engine.modelChoicesChanged();
         await page.navigate("location.reload()");
@@ -111,6 +134,7 @@ it("saves and redraws the plan estimate before Start and edits the remaining pla
         expect(summaryRows.every(row => Math.abs(row.top - summaryRows[0]!.top) < 5), JSON.stringify(summaryRows)).toBe(true);
         await page.click('[aria-label="Change how phases run"]');
         await page.waitFor(`${text}.includes("ESTIMATE FOR THE PHASES THAT HAVEN’T STARTED") && ${text}.includes("6 of 7")`);
+        expect(await fallback()).toEqual(["Fallback", "At 85% of a limit while three phases are in progress on an account, 90% with two, 95% with one."]);
         if (process.env.KILN_SCREENSHOTS) writeFileSync(join(process.env.KILN_SCREENSHOTS, "parallel-run-settings.png"), await page.screenshot());
         for (const [id, change, max] of [
           ["phase-run-maximum-two", { atMost: 2 }, 2],
