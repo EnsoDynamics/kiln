@@ -104,7 +104,7 @@ describe("looking for the conversation in a terminal", () => {
     await expect(outcome(requireNoAntigravityTerminal(env, ID, { platform, ps: others, lsof: tool(env, "lsof-nobody", "", 1) }))).resolves.toBe("nobody");
     const mine = tool(env, "ps-mine", `  ${process.getuid?.() ?? 0} /opt/homebrew/bin/antigravity -r ${ID}\n`);
     await expect(outcome(requireNoAntigravityTerminal(env, ID, { platform, ps: mine, lsof: tool(env, "lsof-nobody", "", 1) }))).resolves.toBe(`terminal_in_use: ${ANTIGRAVITY_TERMINAL_IN_USE}`);
-  });
+  }, 20_000); // About twenty stand-in ps and lsof processes, one after another.
 
   it("doesn't check where Kiln can't see a terminal", async () => {
     const env = home();
