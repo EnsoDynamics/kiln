@@ -127,6 +127,32 @@ export function readPhasePlan(files: PhaseFile[]): PhasePlan {
 }
 
 /**
+ * What keeps one phase's own line from reading: the phase and each phase it was split from need
+ * one document each, with a Repositories line that reads, and each must be listed by the one
+ * above it. Nothing else in the plan is judged, so this holds where the plan as a whole doesn't
+ * read. Worded as {@link readPhasePlan} words the same problems.
+ *
+ *   lineageProblems(files, "2a")  // ["phase-2a-queue.md is phase 2a, but phase-2-retries.md doesn't list it under ## Split into."]
+ */
+export function lineageProblems(files: PhaseFile[], id: string): string[] {
+  const problems: string[] = [];
+  let child: PhaseDocument | undefined;
+  for (let current: string | undefined = id; current !== undefined; current = parentId(current)) {
+    const found = files.filter((file) => idTextFromFileName(file.fileName) === current).sort((a, b) => (a.fileName < b.fileName ? -1 : 1));
+    if (found.length > 1) problems.push(`${found[0]!.fileName} and ${found[1]!.fileName} both have phase id ${current}.`);
+    if (found.length === 0 && child) problems.push(`${child.fileName} is phase ${child.idText}, but there is no phase ${current} document to list it.`);
+    if (found.length !== 1) break;
+    const document = readPhaseDocument(found[0]!.fileName, found[0]!.markdown);
+    if (document.repositoriesProblem !== undefined) problems.push(document.repositoriesProblem);
+    if (child && !document.splitInto?.some((row) => row.id === child!.idText)) {
+      problems.push(`${child.fileName} is phase ${child.idText}, but ${document.fileName} doesn't list it under ## Split into.`);
+    }
+    child = document;
+  }
+  return problems;
+}
+
+/**
  * Every readable phase in plan order, cancelled ones marked; for a plan saved before Kiln read
  * cancellations, its phases.
  *

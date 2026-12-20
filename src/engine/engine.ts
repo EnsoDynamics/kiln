@@ -214,7 +214,7 @@ import { firstParentCommits, firstParentCount, listWorktrees, localBranchCommit,
 import { GitReadError, observeGitPlan, readGitPlan, readPhaseFiles, remoteBase } from "./completed-plan-sources.js";
 import { choosePlanCommit, proveClosedOutside } from "./plan-commit.js";
 import { addToWorkspace, bringCurrent, makeWorkspace, readWorkspaceState, refusalText, removePrepared, removeWorkspace, restoreWorkspace, type OriginTips, type WorkspaceContext } from "./phase-workspace.js";
-import { PLAN_NORMALIZER_VERSION, PlanBaselineWriteFailure, PlanCapacityError, phaseRepositories, scopeKey, completedPhaseScopeUnchanged, comparisonBaseline, BASELINE_LIMIT, addedLeaves, completedLeafProblem, completedScopeProblems, observePlan, observeActivePlan, readBaseline, retainBaseline, type PlanBaseline, type PlanSource, type UnfollowedLink } from "./plan-reconciliation.js";
+import { PLAN_NORMALIZER_VERSION, PlanBaselineWriteFailure, PlanCapacityError, phaseRepositories, scopeKey, completedPhaseScopeUnchanged, completedScopeSource, comparisonBaseline, BASELINE_LIMIT, addedLeaves, completedLeafProblem, completedScopeProblems, observePlan, observeActivePlan, readBaseline, retainBaseline, type PlanBaseline, type PlanSource, type UnfollowedLink } from "./plan-reconciliation.js";
 import { hasPhaseDocuments, judgedPhase, nextLeaf, phaseFilesIn, planFromFiles, readPlanAt, recordedLeaves, recordedPlan, type PlanRead } from "./plan-reading.js";
 import { repositoriesParent, type FoundRepository } from "./repositories.js";
 import { besideAddressPath, planNames, recordedName, recordLabelSet, resolvePlanRepositories, type NamedRepositoryRow } from "./plan-repositories.js";
@@ -15896,7 +15896,8 @@ export class Engine {
               if (waiverId && !revision) scopeRepositories = phaseRepositories(active, phase.id);
               else {
                 if (!revision) throw new Error(`baseline_unavailable: Phase ${phase.id} has no retained scope or recorded published document revision. Restore that receipt/revision before returning control.`);
-                const original = await observeGitPlan(git, this.worktreePath, this.paths.prdDirectoryFromRoot, revision!);
+                // From the phase documents alone: the plan at the commit it completed at may not read, when its own merge back or a waived problem left it so.
+                const original = completedScopeSource(this.paths.prdDirectoryFromRoot, await readPhaseFiles(git, this.worktreePath, this.paths.prdDirectoryFromRoot, revision!), phase.id);
                 if (!original.plan.phases.find(p => p.id === phase.id)?.closed && !this.waiverClosed(phase.id) || !completedPhaseScopeUnchanged(original, active, phase.id)) throw new Error(`baseline_unavailable: Phase ${phase.id} differs from, or cannot be read at, its recorded completion revision ${revision}. Reconcile the earlier completed scope or restore that revision; today's document cannot prove yesterday's work.`);
                 scopeRepositories = phaseRepositories(original, phase.id);
               }

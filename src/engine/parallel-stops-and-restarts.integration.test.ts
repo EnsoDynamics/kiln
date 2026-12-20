@@ -2,11 +2,11 @@
 // with scripted sessions over real git: a phase waiting for usage, a stop of the whole run, a
 // billing approval on top of it, and a restart with one Resume Kiln for every phase in progress.
 
-import { rmSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { waitFor as poll, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
-import { drivenRun, homeItem, LAND, parallelSession } from "../test-support/parallel-run.js";
+import { drivenRun, FEATURE, homeItem, LAND, parallelSession } from "../test-support/parallel-run.js";
 import { cacheSnapshot, parallelFacts, PLANNED_CONTROLS, statusProjection } from "../control/projection.js";
 import { readWork } from "../control/private-state.js";
 import { stateRoot } from "../state/state-files.js";
@@ -18,6 +18,7 @@ import { startLocalServer } from "../server/local-server.js";
 import type { Receipt } from "../control/commands.js";
 import type { Engine } from "./engine.js";
 import { buildSnapshot } from "./snapshot.js";
+import { readBaseline } from "./plan-reconciliation.js";
 import { parallelStatusText } from "../control/client.js";
 
 let harness: Harness | undefined; let release: (() => void) | undefined;
@@ -245,8 +246,8 @@ describe("a stop of the whole run", () => {
 });
 
 describe("a plan that stops reading while a phase runs", () => {
-  it("stops the run, lets the running phase land, and starts nothing new (AC-STOP-01)", async () => {
-    const { h, gate, script, doing, done } = await parallelRun(["None", "None", "None", "None"]);
+  it("stops the run, lets the running phase land, and starts nothing new; once the person mends the plan on the feature branch, Check again clears the stop with the landed phases' scope still checked (AC-STOP-01)", async () => {
+    const { h, prd, run, gate, script, doing, done } = await parallelRun(["None", "None", "None", "None"]);
     const { engine } = h;
     const fourth = (dependencies: string) => `# Phase 4: Part 4\n\n## Acceptance criteria covered\nAC-RET-01\n\n## Phase dependencies\n${dependencies}\n`;
     const breaks = parallelSession("src/1.txt");
@@ -271,6 +272,33 @@ describe("a plan that stops reading while a phase runs", () => {
     expect(engine.record.phases["4"]).toBeUndefined();
     expect(h.claudeCalls()).toHaveLength(2);
     expect(engine.record.phases["run"]!.stop).toBeDefined();
+
+    // The person mends Phase 4's document on the feature branch, and by mistake rewrites Phase 1's too:
+    // the plan reads again, but Phase 1's document no longer matches what it completed.
+    const document = (id: string) => join(prd, `docs/prds/customer-returns/phase-${id}-part.md`);
+    const push = (message: string) => { run(prd, "commit", "-qam", message); run(prd, "push", "-q", "origin", `HEAD:${FEATURE}`); };
+    run(prd, "fetch", "-q", "origin"); run(prd, "merge", "-q", "--ff-only", `origin/${FEATURE}`);
+    const landedFirst = readFileSync(document("1"), "utf8");
+    writeFileSync(document("4"), fourth("None"));
+    writeFileSync(document("1"), `${landedFirst}\n## Phase-specific notes\nAlso rebuild the returns ledger.\n`);
+    push("docs: mend phase 4");
+    await submit(engine, "check-again");
+    const still = JSON.stringify(engine.record.phases["run"]!.stop!.checks);
+    expect(still).toContain(`Phase 1 differs from, or cannot be read at, its recorded completion revision ${engine.record.phases["1"]!.repositories["acme-shop"]!.pushedSha}`);
+    expect(still).not.toContain("phase 9");
+    expect(engine.record.phases["3"]).toBeUndefined();
+
+    // With Phase 1's document as it completed, Check again clears the stop and the phases held start and finish.
+    writeFileSync(document("1"), landedFirst);
+    push("docs: put phase 1 back");
+    await submit(engine, "check-again");
+    expect(engine.record.phases["run"]?.stop).toBeUndefined();
+    await done("3"); await done("4");
+    await engine.settled();
+    expect(buildSnapshot(engine).runStops).toBeUndefined();
+    // Each phase that landed while the plan didn't read has its scope on record, from its own completion commit.
+    const { completions } = readBaseline(h.stateDirectory, engine.record.planReconciliation!.baselineId!);
+    for (const id of ["1", "2"]) expect(completions[id]).toMatchObject({ kind: "kiln", scopeRepositories: [], revision: engine.record.phases[id]!.repositories["acme-shop"]!.pushedSha });
   });
 });
 

@@ -1,5 +1,6 @@
 # Phase 14: Let Check again clear a plan stop once the plan is mended, after a phase merged back at the broken commit
 
+**Closed:** 2026-12-20
 **Added by test audit:** 2026-12-19, after every planned phase closed. It builds what earlier phases left out of the criterion below.
 **Parent PRD:** docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md
 **Technical design:** docs/changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md — relevant sections: "The Schedule" (What holds the run, The run's stop), "The Plan Reader" (One read at a time), "Merging Back and the Done Check" (The check)
