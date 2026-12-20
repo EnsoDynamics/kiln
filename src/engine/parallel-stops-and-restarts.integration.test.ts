@@ -440,6 +440,8 @@ describe("a stop of the whole run", () => {
     expect(stopped.feature.state).toBe("needs_you");
     expect(stopped.needsYou!.phaseId).toBe("run");
     expect(stopped.runStops).toMatchObject([{ phaseId: "run", kind: "plan", checks: [{ name: "Feature branch current", passed: false }] }]);
+    // Its row says what it waits on (AC-PAGE-04).
+    expect(stopped.phases.find(row => row.id === "4")!.waits).toEqual({ reason: "run_held", hold: "run_stop" });
     for (const name of ["freshSessionPrompt", "freshSessionCommand", "resumeCommand", "sessionId"]) expect(stopped.runStops![0]).not.toHaveProperty(name);
     expect(states(engine)).toEqual({ 2: "working", 3: "needs_you" });
 
@@ -478,6 +480,7 @@ describe("a stop of the whole run", () => {
     expect(engine.record.billing?.hold).toBeDefined();
     expect(h.claudeCalls()).toHaveLength(4);
     expect(engine.record.phases["4"]).toBeUndefined();
+    expect(buildSnapshot(engine).phases.find(row => row.id === "4")!.waits).toEqual({ reason: "run_held", hold: "billing" });
     // With the run's own stop gone, the card's Check again is the held phase's.
     expect(await submit(engine, "verify-and-advance")).toMatchObject({ state: "completed" });
     expect(engine.record.billing?.hold).toBeUndefined();
@@ -509,6 +512,7 @@ describe("a plan that stops reading while a phase runs", () => {
     expect(stopped.runStops).toMatchObject([{ phaseId: "run", kind: "plan", checks: [{ name: "Phase plan reads", passed: false }] }]);
     expect(JSON.stringify(stopped.runStops![0]!.checks)).toContain("phase-4-part.md depends on phase 9, which has no phase document.");
     expect(doing()).toEqual(["2"]);
+    expect(stopped.phases.find(row => row.id === "3")!.waits).toEqual({ reason: "run_held", hold: "run_stop" });
     expect(states(engine)).toEqual({ 2: "working" });
 
     // The running phase carries on and merges back, and still nothing starts.

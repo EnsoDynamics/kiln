@@ -62,6 +62,12 @@ describe("the schedule", () => {
     expect(answer(behind, { maximum: 3, done: new Set(["1"]), holding: new Set(["2"]), alone: new Set(["2"]), atLimit, forecast }).waits).toEqual({
       3: { reason: "account_at_limit", agentId: "claude_code" }, 4: { reason: "behind_runs_alone", phase: "2" }, 5: { reason: "behind_runs_alone", phase: "2" },
     });
+    // The first row that applies (AC-PAGE-04): a hold on the whole run comes before a phase that runs alone, whether it is about to start or holds a place.
+    expect(answer(solo, { maximum: 3, done: new Set(["1"]), held: "pause" }).waits).toEqual({ 2: { reason: "run_held", hold: "pause" }, 3: { reason: "run_held", hold: "pause" } });
+    expect(answer(solo, { maximum: 3, done: new Set(["1"]), holding: new Set(["2"]), alone: new Set(["2"]), held: "run_stop" }).waits).toEqual({ 3: { reason: "run_held", hold: "run_stop" } });
+    // And following a phase that runs alone and is about to start comes before waiting for a place, with every place held.
+    const full = [{ id: "1", waits: [] }, { id: "2", waits: [] }, { id: "3", waits: [], runsAlone: attended }, { id: "4", waits: [] }];
+    expect(answer(full, { holding: new Set(["1", "2"]) }).waits).toEqual({ 3: { reason: "waits_to_run_alone", phases: ["1", "2"] }, 4: { reason: "behind_runs_alone", phase: "3" } });
     // One that can't start yet is no barrier.
     expect(answer([{ id: "1", waits: [] }, { id: "2", waits: ["1"], runsAlone: attended }, { id: "3", waits: [] }]).starts).toEqual(["1", "3"]);
   });

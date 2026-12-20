@@ -290,6 +290,8 @@ it("gives a pausing, a paused and a waiting phase the card today's page gives on
     expect(freeCard).toMatch(/Resets at 3:40 PM, in 1h 2m\./);
     expect(freeCard).toMatch(/Signed in now[\s\S]*alex@acme-shop\.dev · Max plan[\s\S]*5-hour window 100%/i);
     expect(freeCard).toContain("This account’s 5-hour usage limit is at 100% until 3:40 PM.");
+    // Its actions are the waiting screen's: no Check again and no terminal hand-back (AC-LIMIT-04).
+    expect(await page.evaluate<string[]>(`Array.from(document.querySelectorAll('[data-phase-card="1"] button')).map(e=>e.textContent.trim())`)).toEqual(["Copy command", "Resume now"]);
     // Each resting card shows its own progress steps.
     const stepsOf = (phase: string) => page.evaluate<string[]>(`Array.from(document.querySelectorAll('[data-phase-card="${phase}"] .steps li:not(.rule)')).map(e=>e.innerText.trim())`);
     expect([waitingSnapshot().waiting!.steps!.length, pausedHoldSnapshot().needsYou!.steps!.length]).toEqual([6, 6]);
@@ -362,6 +364,36 @@ it("shows the whole run's stop on a card above the one phase that holds a place,
     await page.waitFor(`document.querySelectorAll('[data-phase-card]').length===0 && document.body.innerText.includes('phase-4-labels.md: the dependency list names phase 9')`);
     expect(await page.evaluate<number>("document.querySelectorAll('[data-run-stop]').length")).toBe(0);
     expect(await page.evaluate<boolean>(`!!${button("Check again")}`)).toBe(true);
+  } finally { await page.close(); await server.close(); }
+});
+
+// Catches a running card showing the run's current phase's steps or link in place of its own (AC-PAGE-01).
+it("gives each running card its own progress steps and its own Control live session link", async () => {
+  const base = runningSnapshot();
+  const steps = base.current!.steps.map((step, index) => ({ ...step, state: index < 3 ? "finished" as const : index === 3 ? "current" as const : "unreached" as const }));
+  const sixth = { ...base.current!, phaseId: "6", sessionId: "session-6", steps };
+  const snapshot = {
+    ...base,
+    feature: { ...base.feature, phasesTotal: 6 },
+    phases: [...base.phases, { ...base.phases.at(-1)!, id: "6", title: "Gift cards", state: "implementing" }],
+    inProgress: [
+      { phaseId: "2b", key: "2b", state: "working", headerState: "running", shown: true, current: base.current, workspace: { folder: "~/devel/acme-shop-kiln/customer-returns-phase-2b", branch: "wt/customer-returns-phase-2b" }, controlToken: "token-2b" },
+      { phaseId: "6", key: "6", state: "working", headerState: "running", current: sixth, workspace: { folder: "~/devel/acme-shop-kiln/customer-returns-phase-6", branch: "wt/customer-returns-phase-6" }, controlToken: "token-6" },
+    ],
+    header: { state: { kind: "running", phases: ["2b", "6"], inProgress: 2 }, maximum: 2, addition: { kind: "nothing_else" } },
+  } as unknown as Snapshot;
+  const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot, respond: async () => ({ status: 200, body: { ok: true } }) });
+  const page = await chrome.open(server.address, { width: 1200, height: 1100 });
+  try {
+    await page.waitFor(`document.querySelectorAll('[data-phase-card]').length===2`);
+    const stepsOf = (phase: string) => page.evaluate<string[]>(`Array.from(document.querySelectorAll('[data-phase-card="${phase}"] .steps li:not(.rule)')).map(e=>e.className.split(' ')[0]+':'+e.textContent.trim())`);
+    expect(await stepsOf("6")).toEqual(steps.map(step => `${step.state}:${step.name}`));
+    expect(await stepsOf("2b")).toEqual(base.current!.steps.map(step => `${step.state}:${step.name}`));
+    const link = (phase: string) => page.evaluate<string>(`Array.from(document.querySelectorAll('[data-phase-card="${phase}"] a')).find(e=>e.textContent.includes('Control live session')).getAttribute('href')`);
+    expect(await link("6")).toMatch(/\/phase\/6$/);
+    expect(await link("2b")).toMatch(/\/phase\/2b$/);
+    await page.evaluate(`Array.from(document.querySelectorAll('[data-phase-card="6"] a')).find(e=>e.textContent.includes('Control live session')).click()`);
+    await page.waitFor(`location.pathname.endsWith('/phase/6')`);
   } finally { await page.close(); await server.close(); }
 });
 

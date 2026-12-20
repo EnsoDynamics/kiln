@@ -59,6 +59,12 @@ describe("the plan's rows (AC-PAGE-04)", () => {
     expect(planWaitLine({ reason: "waits_to_run_alone", phases: ["3", "4"] })).toBe("Runs alone: waits for phases 3 and 4 to finish");
     expect(planWaitLine({ reason: "behind_runs_alone", phase: "5" })).toBe("After phase 5, which runs alone");
     expect(planWaitLine({ reason: "run_held", hold: "run_stop" })).toBe("Waits for the run's stop to be resolved");
+    // Catches a row losing what a dependency or the run's hold is waiting on (AC-PAGE-04, rows 1 and 2).
+    expect(planWaitLine({ reason: "after", phases: ["3"], stopped: { phase: "3", state: "waiting" } })).toBe("After phase 3, which is waiting for usage");
+    expect(planWaitLine({ reason: "run_held", hold: "pause" })).toBe("Waits for the run's pause to end");
+    expect(planWaitLine({ reason: "run_held", hold: "pause_after" })).toBe("Waits: the run pauses after the phases in progress");
+    expect(planWaitLine({ reason: "run_held", hold: "billing" })).toBe("Waits for the billing decision");
+    expect(planWaitLine({ reason: "run_held", hold: "restart" })).toBe("Waits for Resume Kiln");
   });
 
   it("says why a phase runs alone", () => {
