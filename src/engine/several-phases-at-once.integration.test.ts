@@ -29,6 +29,8 @@ afterEach(async () => { await server?.close(); server = undefined; release?.(); 
 const parallelRun: typeof drivenRun = async (...given) => { const made = await drivenRun(...given); harness = made.h; return made; };
 
 const rowStates = (h: Harness) => Object.fromEntries(buildSnapshot(h.engine).phases.map(row => [row.id, row.state]));
+/** The last report under an audit prompt's "Prior accepted work". */
+const latestReport = (prompt: string) => JSON.parse(prompt.slice(prompt.indexOf("Prior accepted work:") + "Prior accepted work:".length, prompt.indexOf("Current development authority")).trim().split(/\n{3,}/).at(-1)!) as { fixBatches?: { criteria: string[] }[] };
 
 describe("several phases in progress at once", () => {
   it("lists the phases in progress in plan order, though a later one started first (AC-PAGE-01)", async () => {
@@ -702,5 +704,42 @@ describe("phases an audit adds", () => {
     const runs = [...h.engine.record.completionAudits!.activities.map(one => auditKey(one)).slice(1), "pr"].map(key => h.engine.latestSession(key)!.runs[0]!);
     expect(h.claudeCalls().slice(-runs.length).map(call => call.cwd)).toEqual(runs.map(() => prd));
     runs.slice(1).forEach((run, index) => expect(Date.parse(run.startedAt)).toBeGreaterThanOrEqual(Date.parse(runs[index]!.endedAt!)));
+    // The batches run one at a time in the audit's order: each session of test fixes is given the latest report, whose first batch is the one it takes.
+    expect(h.claudeCalls().slice(-3, -1).map(call => latestReport(call.prompt).fixBatches?.[0]?.criteria)).toEqual([["AC-RET-01"], ["AC-RET-02"]]);
+  }, 240_000);
+
+  it("added by a test audit run side by side too, and no audit starts until both are done", async () => {
+    const directory = "docs/prds/customer-returns";
+    const { h, run, gate, script, doing, done } = await parallelRun(["None"], { auditCycles: true, files: { ...planOf(["None"]), "value.test.mjs": "// The fixes' test file.\n" } });
+    h.useGithubOrigin();
+    writeFileSync(join(h.repository, ".gitignore"), ".proof/\n");
+    run(h.repository, "add", "--", ".gitignore"); run(h.repository, "commit", "-q", "-m", "chore: ignore audit requests"); run(h.repository, "push", "-q", "origin", "develop");
+    const audit = (behavior: Record<string, unknown> = {}) => ({ actions: [{ auditReport: behavior }, { result: "Audit ended." }, { exit: 0 }] });
+    script({
+      1: [parallelSession(`${directory}/value.mjs`)],
+      2: [parallelSession("src/2.txt", { waits: gate.path("2") })],
+      3: [parallelSession("src/3.txt", { waits: gate.path("3") })],
+    }, { auditSessions: [audit(), audit({ gap: true, gapPhases: 2 }), audit(), audit(), audit()] });
+    const hosted = await startFixtureController({ engine: h.engine, folderName: "customer-returns", featureName: "Customer returns", token: h.engine.record.token });
+    server = hosted.server; release = hosted.release;
+    await h.engine.start({ refinementConfirmed: true });
+    // The delivery audit passes; the test audit adds phases 2 and 3, which wait for no phase and start together.
+    await waitFor(() => h.engine.phasesInProgress().length === 2, 60_000);
+    await gate.reached("2", "3");
+    expect(doing()).toEqual(["2", "3"]);
+    const audits = () => h.engine.record.completionAudits!.activities.map(one => one.kind);
+    expect(audits()).toEqual(["delivery_audit", "test_audit"]);
+    gate.open("3"); await done("3");
+    // One added phase done is not enough: the next audit waits for the other, which is still at its gate.
+    await waitFor(() => doing().length === 1);
+    await new Promise(resolve => setTimeout(resolve, 1_000));
+    expect(doing()).toEqual(["2"]);
+    expect(audits()).toEqual(["delivery_audit", "test_audit"]);
+    gate.open("2");
+    await h.engine.settled();
+    expect(h.engine.record.completedAt).toBeDefined();
+    const next = h.engine.record.completionAudits!.activities[2]!;
+    const startedAt = Date.parse(h.engine.latestSession(auditKey(next))!.runs[0]!.startedAt);
+    expect(startedAt).toBeGreaterThanOrEqual(Math.max(...["2", "3"].map(id => Date.parse(h.engine.record.phases[id]!.doneAt!))));
   }, 240_000);
 });

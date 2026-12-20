@@ -115,6 +115,14 @@ describe("a phase waiting for usage", () => {
     // Until it takes effect, the phase that can start waits for the pause after the phases in progress (AC-PAGE-04).
     const row4 = () => buildSnapshot(engine).phases.find(row => row.id === "4")?.waits;
     expect(row4()).toEqual({ reason: "run_held", hold: "pause_after" });
+    // Both phases' usage waits withhold neither the After choice nor its Cancel, on the run's card too (AC-STOP-02). Cancel withdraws the request, and Phase 4 no longer waits for it.
+    expect(engine.controlView().controls.find(one => one.name === "cancel-pause")).toMatchObject({ available: true });
+    expect(buildSnapshot(engine).pause).toMatchObject({ pending: true, afterLabel: "Pause after these phases", after: { available: true } });
+    expect(await submit(engine, "cancel-pause")).toMatchObject({ state: "completed" });
+    expect(engine.record.pause.requestedAt).toBeUndefined();
+    expect(row4()?.reason).not.toBe("run_held");
+    expect(await submit(engine, "request-pause")).toMatchObject({ state: "completed" });
+    expect(row4()).toEqual({ reason: "run_held", hold: "pause_after" });
     // The reset passes while an instruction is being applied: the pass after it settles takes the wait up.
     const applying = submit(engine, "settings", undefined, { keep_awake: false });
     expect(engine.commands.busy).toBe(true);
