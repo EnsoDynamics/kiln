@@ -1,7 +1,8 @@
 # Test audit: Kiln Parallel Phases
 
-**Status:** 7 to fix (AC-EST-01, AC-EST-02, AC-EST-04, AC-MODE-01, AC-MODE-02, AC-MODE-04, AC-MODE-05)
+**Status:** Done 2026-12-20
 **Last audit:** 2026-12-20, whole PRD, at `1901b9d1` (re-audit after Phase 14; the 22 rows below Adequate and AC-MERGE-01 re-assessed)
+**Final test re-grade:** 2026-12-20, whole PRD, at `12fdd03b`
 **PRD:** [kiln-parallel-phases-prd.md](./kiln-parallel-phases-prd.md)
 
 Phases 1 to 14 are closed. No criterion is superseded. Short names for test files used below:
@@ -19,17 +20,17 @@ FSL `src/engine/folder-setup-limits.integration.test.ts`.
 
 | Criterion | Grade | Parts covered | Tests | Code | Checked |
 |---|---|---|---|---|---|
-| AC-MODE-01 — The settings offer One at a time or In parallel | Weak | 7 of 9 | `view/src/screens/DocumentsFound.test.ts`, CHOICE, REQ, SP, PP, SCHED | `view/src/components/PhasesRunSettings.svelte`, `src/state/phases-run.ts` | 2026-12-20 `1901b9d1` |
-| AC-MODE-02 — In parallel asks for one number: two or three | Weak | 1 of 3 | CHOICE, PRF | `src/state/phases-run.ts`, `PhasesRunSettings.svelte` | 2026-12-20 `1901b9d1` |
-| AC-MODE-03 — There is nothing else to set | Adequate | 5 of 5 | CHOICE, PP, SP | `src/server/local-server.ts`, `view/src/screens/DocumentsFound.svelte` | 2026-12-19 `ce5ce433` |
-| AC-MODE-04 — The choice can be changed while the PRD runs | Weak | 5 of 6 | CHOICE, SP, SCHED | `PhasesRunSettings.svelte`, `src/engine/engine.ts` | 2026-12-20 `1901b9d1` |
-| AC-MODE-05 — A PRD saved before this change runs one at a time | Weak | 4 of 5 | `src/state/record-migration.test.ts`, `record-migration.integration.test.ts` | `src/state/records.ts` | 2026-12-20 `1901b9d1` |
-| AC-EST-01 — Choosing In parallel shows an estimate as three figures | Weak | 5 of 8 | CHOICE, REQ | `PhasesRunSettings.svelte` | 2026-12-20 `1901b9d1` |
-| AC-EST-02 — The figures come from the plan as Kiln would run it | Weak | 11 of 14 | EST, CHOICE, SP, PP | `src/engine/parallel-estimate.ts`, `PhasesRunSettings.svelte` | 2026-12-20 `1901b9d1` |
-| AC-EST-03 — The estimate counts the plan's phases only, and says so | Adequate | 3 of 3 | EST, CHOICE, SP | `src/engine/parallel-estimate.ts`, `src/engine/engine.ts`, `PhasesRunSettings.svelte` | 2026-12-20 `1901b9d1` |
-| AC-EST-04 — A plan where no phase can run beside another says so | Weak | 7 of 8 | REQ, EST | `PhasesRunSettings.svelte` | 2026-12-20 `1901b9d1` |
+| AC-MODE-01 — The settings offer One at a time or In parallel | Adequate | 12 of 12 | `view/src/screens/DocumentsFound.test.ts`, CHOICE, REQ, `src/server/requirements-screens-browser.integration.test.ts`, SP, PP, SCHED | `DocumentsFound.svelte`, `Requirements.svelte`, `PhasesRunSettings.svelte`, `src/engine/engine.ts` | 2026-12-20 `12fdd03b` |
+| AC-MODE-02 — In parallel asks for one number: two or three | Adequate | 5 of 5 | CHOICE, PRF | `src/state/phases-run.ts`, `PhasesRunSettings.svelte`, `src/control/client.ts` | 2026-12-20 `12fdd03b` |
+| AC-MODE-03 — There is nothing else to set | Adequate | 5 of 5 | CHOICE, PP, SP | `src/server/local-server.ts`, `DocumentsFound.svelte`, `PhasesRunSettings.svelte` | 2026-12-20 `12fdd03b` |
+| AC-MODE-04 — The choice can be changed while the PRD runs | Adequate | 9 of 9 | CHOICE, SP, SCHED | `PhasesRunSettings.svelte`, `src/engine/engine.ts` | 2026-12-20 `12fdd03b` |
+| AC-MODE-05 — A PRD saved before this change runs one at a time | Adequate | 5 of 5 | `src/state/record-migration.test.ts`, `src/state/record-migration.integration.test.ts` | `src/state/records.ts`, `src/state/phases-run.ts` | 2026-12-20 `12fdd03b` |
+| AC-EST-01 — Choosing In parallel shows an estimate as three figures | Adequate | 10 of 10 | CHOICE, REQ | `PhasesRunSettings.svelte` | 2026-12-20 `12fdd03b` |
+| AC-EST-02 — The figures come from the plan as Kiln would run it | Adequate | 23 of 23 | EST, CHOICE, SP, PP | `src/engine/parallel-estimate.ts`, `PhasesRunSettings.svelte` | 2026-12-20 `12fdd03b` |
+| AC-EST-03 — The estimate counts the plan's phases only, and says so | Adequate | 3 of 3 | EST, CHOICE, SP | `src/engine/parallel-estimate.ts`, `src/engine/engine.ts`, `PhasesRunSettings.svelte` | 2026-12-20 `12fdd03b` |
+| AC-EST-04 — A plan where no phase can run beside another says so | Adequate | 7 of 7 | CHOICE, REQ, EST | `PhasesRunSettings.svelte`, `src/engine/parallel-estimate.ts` | 2026-12-20 `12fdd03b` |
 | AC-START-01 — A phase starts when its dependencies are done and a place is free (high risk) | Adequate | 8 of 8 | SCHED, SP, PP, PSR, PT | `src/engine/phase-schedule.ts` | 2026-12-19 `ce5ce433` |
-| AC-START-02 — What a phase waits for comes from the phase documents alone (high risk) | Adequate | 8 of 8 | EST, SCHED, SP | `src/plan/parallel-dependencies.ts` | 2026-12-19 `b398dfb1` |
+| AC-START-02 — What a phase waits for comes from the phase documents alone (high risk) | Adequate | 8 of 8 | EST, SCHED, SP | `src/plan/parallel-dependencies.ts`, `src/engine/phase-schedule.ts` | 2026-12-20 `12fdd03b` |
 | AC-TREE-01 — Each parallel phase works in a worktree and branch of its own | Adequate | 7 of 7 | PP, PW, SP, KR | `src/engine/phase-workspace.ts` | 2026-12-19 `ce5ce433` |
 | AC-TREE-02 — A parallel phase's worktree and branch are removed once merged back (high risk) | Adequate | 8 of 8 | PW, PP, KR | `src/engine/phase-workspace.ts` | 2026-12-19 `ce5ce433` |
 | AC-TREE-03 — A parallel phase's session knows it runs beside others (high risk) | Adequate | 14 of 14 | PROMPTS, PP, KR | `prompts/phase-session-parallel*.txt`, `prompts/resume-carry-on-parallel-phase.txt`, `src/session/prompts.ts` | 2026-12-20 `fda624d2` |
@@ -37,20 +38,20 @@ FSL `src/engine/folder-setup-limits.integration.test.ts`.
 | AC-MERGE-01 — A parallel phase is done only when its work is in the feature branch (high risk) | Adequate | 13 of 13 | PP, PW, KR, `src/session/session-output.test.ts`, `codex-output.test.ts` | `src/engine/checks.ts`, `src/engine/snapshot.ts`, `src/engine/engine.ts` | 2026-12-20 `98d4a2d6` |
 | AC-MERGE-02 — Each phase's own session merges its work back (high risk) | Adequate | 5 of 5 | PP, PROMPTS, KR | `src/engine/engine.ts`, `src/engine/checks.ts` | 2026-12-19 `b398dfb1` |
 | AC-MERGE-03 — A merge back that can't be finished stops that phase and loses nothing (high risk) | Adequate | 8 of 8 | PP, PW, KR, SP, `view/src/lib/workspace.test.ts` | `src/engine/phase-workspace.ts`, `src/engine/snapshot.ts` | 2026-12-19 `ce5ce433` |
-| AC-ALONE-01 — Attended, early-merge and merge-in phases run alone (high risk) | Adequate | 10 of 10 | SP, SCHED, PP, EST | `src/engine/phase-schedule.ts` | 2026-12-19 `b398dfb1` |
+| AC-ALONE-01 — Attended, early-merge and merge-in phases run alone (high risk) | Adequate | 10 of 10 | SP, SCHED, PP, EST | `src/engine/phase-schedule.ts`, `src/engine/engine.ts`, `src/plan/phase-document.ts` | 2026-12-20 `12fdd03b` |
 | AC-AUDIT-01 — Audits run alone, and the phases they add run in parallel | Adequate | 11 of 11 | SP, PSR, `planned-test-fix-batches.integration.test.ts` | `src/engine/engine.ts` | 2026-12-20 `b579ccf8` |
 | AC-SPLIT-01 — A phase that splits itself mid-build is followed in parallel too | Adequate | 5 of 5 | SP, PP | `src/engine/engine.ts` | 2026-12-19 `ce5ce433` |
 | AC-STOP-01 — When one phase stops, the others carry on (high risk) | Adequate | 33 of 33 | PSR, SP, PP, PAUSE, SCHED, PT, FSL | `src/engine/phase-schedule.ts`, `src/engine/engine.ts`, `src/engine/plan-reconciliation.ts` | 2026-12-20 `98d4a2d6` |
 | AC-STOP-02 — Each pause control acts on the run or on one phase | Adequate | 22 of 22 | PAUSE, RPB, PSR | `src/engine/engine.ts`, `src/live/pause-now.ts`, `src/control/server.ts` | 2026-12-20 `b579ccf8` |
 | AC-STOP-03 — Only a pause of the run holds the other phases | Adequate | 16 of 16 | PAUSE, RPB | `src/engine/engine.ts`, `src/live/pause-now.ts` | 2026-12-20 `b579ccf8` |
 | AC-THRESH-01 — An account's threshold comes down 5 points per other phase on it (high risk) | Adequate | 22 of 22 | PT, PSR, PAUSE, EST, `src/models/thresholds.test.ts`, `AccountsCard.test.ts` | `src/models/thresholds.ts`, `src/engine/engine.ts`, `view/src/lib/accounts.ts` | 2026-12-20 `fda624d2` |
-| AC-THRESH-02 — The Accounts card marks the threshold in force | Adequate | 4 of 4 | PT, `src/engine/accounts.test.ts`, `AccountsCard.test.ts` | `src/engine/engine.ts`, `src/engine/accounts.ts` | 2026-12-19 `ce5ce433` |
+| AC-THRESH-02 — The Accounts card marks the threshold in force | Adequate | 4 of 4 | PT, SCHED, `src/engine/accounts.test.ts`, `src/models/thresholds.test.ts`, `AccountsCard.test.ts` | `src/engine/engine.ts`, `src/engine/accounts.ts` | 2026-12-20 `12fdd03b` |
 | AC-CARD-01 — The Accounts card shows every account a phase is on | Adequate | 13 of 13 | PT, PSR, `src/engine/accounts.test.ts`, `AccountsCard.test.ts` | `src/engine/accounts.ts`, `src/engine/engine.ts`, `view/src/lib/accounts.ts` | 2026-12-20 `fda624d2` |
 | AC-THRESH-03 — The settings say how the threshold comes down | Adequate | 13 of 13 | CHOICE, REQ, EST | `view/src/components/PhasesRunSettings.svelte`, `src/engine/parallel-estimate.ts`, `src/engine/engine.ts` | 2026-12-20 `fda624d2` |
 | AC-PAGE-01 — Each phase in progress has its own card (high risk) | Adequate | 29 of 29 | PAGE, SP, PSR, APS, PAUSE | `src/engine/snapshot.ts`, `src/engine/engine.ts`, `view/src/components/PhaseCards.svelte`, `view/src/components/PhaseCardStop.svelte`, `view/src/screens/Waiting.svelte`, `view/src/lib/phases-in-progress.ts` | 2026-12-20 `11a4c7a7` |
 | AC-PAGE-02 — A phase bringing in another's work says so | Adequate | 6 of 6 | SP, PVT, PAGE | `src/engine/snapshot.ts`, `src/engine/parallel-view.ts`, `view/src/components/CurrentPhase.svelte` | 2026-12-20 `11a4c7a7` |
 | AC-PAGE-03 — The header says how many phases are running and what comes next | Adequate | 28 of 28 | PVT, SP, PSR, APS, PAUSE, PAGE, `run-words.test.ts`, `track.test.ts` | `src/engine/parallel-view.ts`, `src/engine/snapshot.ts`, `src/engine/run-words.ts`, `src/control/run-line.ts`, `src/underway-output.ts`, `src/home/scan.ts` | 2026-12-20 `11a4c7a7` |
-| AC-PAGE-04 — The phase plan says what each unstarted phase waits for | Adequate | 25 of 25 | SCHED, PVT, SP, PSR, PT, APS, PAGE, EST | `src/engine/phase-schedule.ts`, `src/engine/parallel-view.ts`, `src/engine/snapshot.ts` | 2026-12-20 `11a4c7a7` |
+| AC-PAGE-04 — The phase plan says what each unstarted phase waits for | Adequate | 27 of 27 | SCHED, PVT, SP, PSR, PT, APS, PAUSE, PAGE, EST | `src/engine/phase-schedule.ts`, `src/engine/parallel-view.ts`, `src/engine/snapshot.ts`, `PhasePlan.svelte` | 2026-12-20 `12fdd03b` |
 | AC-PAGE-05 — The PRD total counts time on the clock once | Adequate | 2 of 2 | SP, `src/session/timing.test.ts` | `src/engine/snapshot.ts`, `src/session/timing.ts` | 2026-12-20 `ae9ee371` |
 | AC-CLI-01 — Status lists every phase in progress, and a command says which phase (high risk) | Adequate | 12 of 12 | SP, PSR, PAUSE, PRF, REQ | `src/control/projection.ts`, `src/control/commands.ts`, `src/control/client.ts`, `src/engine/engine.ts` | 2026-12-20 `45711308` |
 | AC-GUIDE-01 — The public guide describes running phases in parallel | Adequate | 10 of 10 | `src/parallel-phases-guide.test.ts` | `README.md`, `docs/kiln-command-line-and-bot-control.md` | 2026-12-19 `ce5ce433` |
@@ -177,28 +178,59 @@ timed out waiting for its third scripted launch and passed in 31 seconds alone. 
 read an incomplete fixture JSON line and passed in 15 seconds alone. The focused checks of the revised cases also
 passed, including the occupied-fallback case after simplifying how the fixture starts a phase on each account.
 
+## Final batch verification
+
+Fresh reviewers re-graded the seven rows scheduled for the last batch and three
+related rows whose evidence needed strengthening. Every criterion has Adequate
+test evidence.
+
+The browser cases pin the visible settings, per-PRD isolation, both numeric
+limits, the three figures and the diagram, and the immediate redraw while the
+real save request is held. The estimate tests pin equal-length phases, every
+time cutoff and the category just below it. The engine cases exercise reductions
+in the maximum, all three solo modes through a stop, what each unstarted phase
+waits for, and the worktree contents at the start of the next phase. Record
+migration covers a schema 33 PRD before its first phase.
+
+Each of the 26 deliberate breaks failed at its intended assertion twice. The
+checks covered the dependency and added-phase readers, estimate calculations and
+layout, settings and migration, and the solo and dependency rows. The source
+files were restored and the targeted tests passed together. Red check not possible
+for changing when the worktree is brought current or invalid settings are
+accepted because those changes affect what Git or the settings handler writes.
+
+`npm test` passed all 2,278 unit tests in 14.33 seconds. The full
+`npm run test:integration` logged 2,002 cases before the full-run limit of
+116 minutes 40 seconds. All nine reported failures passed in isolated reruns.
+After the cutoff, all 102 focused unit tests and 13 focused integration tests
+passed. Lint and type checking passed. The pull request's CI runs the full suite
+and needs to pass before merge.
+
+The isolated reruns covered Cancel before a pause finishes, resume at a usage
+reset, both requirements reviews, the pull-request recheck after pause, two
+continuations after delivery, two rounds of appended audit work, live-message
+admission, and account refresh.
+
+The four added browser and engine cases took about 69 seconds total in the
+focused run. The Early merge and merge-in cases account for roughly 32 and 31
+seconds, because each launches real local Git work and goes through a stop,
+resume and completion. The two-PRD browser case took 5.6 seconds and shared
+Chrome with the existing case. The 12 added unit cases run in the three focused
+unit files, which completed in 0.81 seconds.
+
 ## To fix, in order
 
-**Batch 7 of 7:** AC-EST-01, AC-EST-02, AC-EST-04, AC-MODE-01, AC-MODE-02, AC-MODE-04, AC-MODE-05
-
-**Weak**
-- **AC-EST-01**: 3 of 8 parts: the Phases and Tokens lines beneath their figures; the three figures side by side; the order number → figures → diagram → Fallback → worktree line. Fix in CHOICE: each `.figures > div`'s `dd` texts (Phases `["6 of 8","can run beside another"]`, Tokens `["Up to about 6% more","Merging phases back and re-running tests"]`); the three share a top and their lefts increase; top-to-bottom order of the "At most, at once" row, `.estimate .eyebrow`, `.figures`, `.groups`, `.fallback` and the worktree line.
-- **AC-EST-02**: 3 of 14 parts: the Phases and Tokens lines (as AC-EST-01), and the Time limit at exactly a third. Fix: AC-EST-01's `dd` assertions; in EST "never rounds time saved up…", a three-phase slice (`[1,2],[3]`) reading "A third less" and a seven-phase plan (`[1,2],[3],[4,5],[6],[7]`, a saving of 2/7) reading "A quarter less".
-- **AC-EST-04**: 1 of 8 parts: "No planned phase can run beside another" is never asserted. Fix: a CHOICE case with mockup 4's chain plan ("None", "1", "2"): "0 of 3", two "No change", the diagram label "Phase 1, then Phase 2, then Phase 3", `.diagram p` exactly "No planned phase can run beside another. Phases the audits add may still run together and are counted when they are added." and In parallel still pressed (also covers AC-EST-03's implied part).
-- **AC-MODE-01**: 2 of 9 parts: the choice belongs to one PRD alone; a plan with an older or unreadable dependency list offers the same choice. Fix: two PRD records on one Kiln home, assert PRD B stays One at a time after A chooses In parallel; a DocumentsFound or CHOICE render of a plan with "All prior phases" showing the same buttons and lines.
-- **AC-MODE-02**: 2 of 3 parts: the red check stayed green (a maximum of 4 accepted by `isParallelMaximum` fails no test: CHOICE's `{atMost: 4}` is refused for another reason); the visible "At most, at once" label is unpinned. Fix: once In parallel is chosen, POST `{atMost: 4}` (and 1) and assert 400 with "At most, at once takes 2 or 3."; in PRF, `--at-most 4` and `1` refused by the 2-or-3 rule; assert `.maximum-label` textContent "At most, at once".
-- **AC-MODE-04**: 1 of 6 parts: the run page's "One at a time" line with Change. Fix: in CHOICE, after the final click on One at a time, click Done and assert the summary "Phases run One at a time" with Change on the same line; right after Change, assert the number buttons `["2:false","3:true"]`.
-- **AC-MODE-05**: 1 of 5 parts: a PRD saved before the upgrade and not yet started reads One at a time. Fix: in `record-migration.test.ts`, migrate a schema 33 record with no `startedAt` and assert no `phasesRun` and `phasesRunOf` gives One at a time.
+None.
 
 **Strong, if asked** (high-risk criteria)
 - **AC-THRESH-01:** red-check each stated threshold and launch variant independently.
 - **AC-TREE-03:** exercise the same instructions at the Codex launch and resume boundary, then red-check each stated part.
 - **AC-PAGE-01:** one phase holding a place shows today's panel, not a card; the restart card's "Starts again" row; the pausing card's Cancel and the paused card's Resume pressed and sent for their own phase; the waiting card's countdown headline; a waiting card with resuming by itself off; then red-check each stated part.
-- **AC-STOP-01:** an Early merge or merge-first phase stopped in a parallel run holding every start, through the engine; then red-check each stated part (the billing hold's start and the broken plan's start rest on guards that can't each be broken alone).
+- **AC-STOP-01:** red-check each safely testable stated part. The billing hold and the broken plan each rely on launch guards.
 - **AC-MERGE-01:** a phase running alone in a parallel run showing Push; a Codex phase's Merge back through the engine and its recovery; then red-check each stated part.
 - **AC-CLI-01:** `check-again --phase N` and a confirmed `waive-and-advance --phase N` through the commands route, leaving the other phase as it was; status `phases_run` under One at a time and at 3; `kiln settings` through the command line during a build; then red-check each stated part.
 - **AC-MERGE-02:** red-check the done check's part (make `mergedBackCheck` pass whatever origin's tip is), and trace Kiln's git calls in a run with several repositories and in one whose session leaves changes uncommitted.
-- **AC-ALONE-01:** seen red on the Early merge reading; break a phase already running alone as a barrier, and run an Early merge and a "First step: merge" phase through the engine.
+- **AC-ALONE-01:** the real engine holds work behind each of the three solo variants through a stop. The Early merge and merge-in plan rows were seen to fail. Red check not possible for the launch barrier because breaking it changes which sessions run and can write.
 - **AC-START-02:** seen red on None; break the every-earlier fallback for a list Kiln can't read.
 - **AC-START-01:** seen red on the maximum only; break the wait for an unfinished dependency and the held-place counting too.
 - **AC-TREE-02:** seen red on removal once merged back; the refusal itself is a deletion guard and can't be red-checked.
