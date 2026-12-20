@@ -120,6 +120,8 @@ section to the new version.
 
 ### Fixed
 
+- Relative times of a day or more — such as **Last changed** and **Recently changed** on the home
+  screen — now show days, weeks, months or years instead of total hours.
 - `kiln model-defaults` on a computer where Kiln had saved nothing yet lists Claude Code's models
   again, instead of saying it couldn't read the Claude Code account.
 - In a folder whose repositories hold well over a thousand branches, Finished lines no longer stay

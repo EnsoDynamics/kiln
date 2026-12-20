@@ -367,6 +367,8 @@ it("shows each line's facts, a change in the last day brighter, and a folder Kil
   const lineOf = (title: string) => html.match(new RegExp(`<li class="item[^"]*" data-item="acme-shop:${title}"[\\s\\S]*?</li>`))![0];
   expect(lineOf("Fresh")).toMatch(/data-fact="last-changed">Last changed <span class="value[^"]*\brecent\b/);
   expect(lineOf("Stale")).not.toMatch(/\brecent\b/);
+  expect(text(lineOf("Stale"))).toContain("Last changed 1 day ago");
+  expect(text(html.match(/<li class="recent-row[^"]*" data-recent-row="acme-shop:Stale"[\s\S]*?<\/li>/)![0])).toContain("Changed 1 day ago");
   expect(lineOf("photos")).toMatch(/data-summary.*data-kind.*source-material\//s);
   expect(text(lineOf("photos"))).toContain("Documents source-material/photos/ Needs you Name the brief.");
 });

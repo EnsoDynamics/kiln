@@ -93,18 +93,29 @@ export function timingAt(timing: import("../../../src/session/timing.js").Timing
   };
 }
 
-/** "2 min ago", "just now", "1h 5m ago". */
+function relativeUnits(minutes: number): string {
+  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 24 * 60) return shortDuration(minutes * 60_000);
+  const days = Math.floor(minutes / (24 * 60));
+  const unit = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
+  if (days < 14) return unit(days, "day");
+  if (days < 30) return unit(Math.floor(days / 7), "week");
+  if (days < 365) return unit(Math.min(11, Math.floor(days / 30)), "month");
+  return unit(Math.floor(days / 365), "year");
+}
+
+/** "just now", "2 min ago", "1h 5m ago", "3 days ago", "2 weeks ago", "2 months ago", "1 year ago". */
 export function ago(iso: string, now: Date): string {
   const minutes = Math.floor((now.getTime() - new Date(iso).getTime()) / 60_000);
   if (minutes < 1) return "just now";
-  return minutes < 60 ? `${minutes} min ago` : `${shortDuration(minutes * 60_000)} ago`;
+  return `${relativeUnits(minutes)} ago`;
 }
 
-/** "8 min earlier": how long before a stop something was seen. */
+/** "8 min earlier", "2 days earlier": how long before a stop something was seen. */
 export function earlier(iso: string, beforeIso: string): string {
   const minutes = Math.max(0, Math.floor((new Date(beforeIso).getTime() - new Date(iso).getTime()) / 60_000));
   if (minutes < 1) return "moments earlier";
-  return minutes < 60 ? `${minutes} min earlier` : `${shortDuration(minutes * 60_000)} earlier`;
+  return `${relativeUnits(minutes)} earlier`;
 }
 
 /** "Resets in 1h 12m", "Resets in 4d". */

@@ -27,6 +27,8 @@ it("gives an Idle or Needs you line no time at it", () => {
 it("says how long ago a line's documents last changed", () => {
   expect(lastChangedWords("2026-12-03T15:30:00Z", now)).toBe("12 min ago");
   expect(lastChangedWords("2026-12-03T13:12:00Z", now)).toBe("2h 30m ago");
+  expect(lastChangedWords("2026-11-29T11:42:00Z", now)).toBe("4 days ago");
+  expect(lastChangedWords("2026-09-21T21:45:00Z", now)).toBe("2 months ago");
 });
 
 // Catches a tip and its accessible name saying different things, or a working line's step not saying the line's lead (AC-PATH-08).

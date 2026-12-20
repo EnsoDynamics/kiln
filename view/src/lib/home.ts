@@ -57,7 +57,7 @@ export function atItFor(item: Pick<HomeItem, "state">, now: Date): string | unde
   return `${elapsed(now.getTime() - Date.parse(state.since))} on this step`;
 }
 
-/** When a line's documents last changed, among its facts (Kiln Home Find Your Work AC-FACTS-01): "12 min ago", "2h 30m ago". */
+/** When a line's documents last changed, among its facts (Kiln Home Find Your Work AC-FACTS-01): "12 min ago", "2h 30m ago", "3 days ago", "2 months ago". */
 export function lastChangedWords(iso: string, now: Date): string {
   return ago(iso, now);
 }
