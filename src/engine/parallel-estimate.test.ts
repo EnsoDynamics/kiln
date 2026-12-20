@@ -105,6 +105,17 @@ describe("parallel estimates", () => {
     expect(phasesToStart(plan, { maximum: 1, done: new Set(["1"]), holding: new Set() })).toEqual(["2"]);
   });
 
+  it("starts a phase with an Early merge line only with nothing beside it, and nothing beside it once it runs (AC-ALONE-01)", () => {
+    const plan = recordedPlan(readPhasePlan([phase("1", "None"), phase("2", "None", "**Early merge:** develop, for AC-FIX-01"), phase("3", "None")]));
+    // Phases 1 and 3 need nothing, but Phase 2 comes between them and merges early: only Phase 1 starts.
+    expect(phasesToStart(plan, { maximum: 3, done: new Set(), holding: new Set() })).toEqual(["1"]);
+    // It waits for Phase 1, then starts on its own, and Phase 3 waits behind it.
+    expect(phasesToStart(plan, { maximum: 3, done: new Set(), holding: new Set(["1"]) })).toEqual([]);
+    expect(phasesToStart(plan, { maximum: 3, done: new Set(["1"]), holding: new Set() })).toEqual(["2"]);
+    expect(phasesToStart(plan, { maximum: 3, done: new Set(["1"]), holding: new Set(["2"]), alone: new Set(["2"]) })).toEqual([]);
+    expect(phasesToStart(plan, { maximum: 3, done: new Set(["1", "2"]), holding: new Set() })).toEqual(["3"]);
+  });
+
   it("waits for all earlier leaves when any dependency is unreadable, without blocking independent work", () => {
     const plan = recordedPlan(readPhasePlan([phase("1", "None"), phase("2", "1"), phase("3", "1, all prior phases"), phase("4", "None")]));
     expect(estimateParallelPhases(plan, new Set(), 3).groups).toEqual([["1", "4"], ["2"], ["3"]]);

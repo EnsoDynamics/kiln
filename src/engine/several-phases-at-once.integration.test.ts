@@ -32,8 +32,10 @@ const rowStates = (h: Harness) => Object.fromEntries(buildSnapshot(h.engine).pha
 
 describe("several phases in progress at once", () => {
   it("starts each phase as soon as what it waits for is done and a place is free, in plan order, and shows each one's own view", async () => {
-    const { h, own, gate, script, doing, done } = await parallelRun(["None", "None", "None", "1"]);
-    script(Object.fromEntries(["1", "2", "3", "4"].map(id => [id, [parallelSession(`src/${id}.txt`, { waits: gate.path(id) })]])));
+    // Phases 1 and 2 both change the same file, which Kiln doesn't look at: their documents say None (AC-START-02).
+    const touches = "This phase changes `src/shared.txt`.";
+    const { h, own, gate, script, doing, done } = await parallelRun(["None", "None", "None", "1"], { files: planOf(["None", "None", "None", "1"], { 1: touches, 2: touches }) });
+    script(Object.fromEntries(["1", "2", "3", "4"].map(id => [id, [parallelSession(Number(id) <= 2 ? "src/shared.txt" : `src/${id}.txt`, { waits: gate.path(id) })]])));
     await h.engine.start({ refinementConfirmed: true });
     await gate.reached("1", "2");
     // Phase 3 waits for nothing, and Phase 4 for Phase 1: with two places taken, neither starts.
@@ -366,6 +368,37 @@ describe("several phases in progress at once", () => {
         expect(refused, control.name).not.toMatch(/Unknown or duplicate flag/);
       }
     }
+    // Each phase's controls are reported with their availability and reason, as today's report gives one phase's (AC-CLI-01).
+    type Reported = { name: string; available: boolean; reason: string | null };
+    for (const one of status.phases_in_progress as unknown as { phase_id: string; controls: Reported[] }[]) {
+      // The status projection adds `handoff`, which isn't one of the run's controls.
+      expect(one.controls.filter(control => control.name !== "handoff").map(({ name, available, reason }) => ({ name, available, reason })))
+        .toEqual(engine.controlView(one.phase_id).controls.filter(control => control.name !== "message-review").map(({ name, available, reason }) => ({ name, available, reason: reason ?? null })));
+      // Both phases are stopped at Needs you: Resume is there for each, and there is no live session to take over.
+      expect(one.controls.find(control => control.name === "resume")).toMatchObject({ available: true, reason: null });
+      expect(one.controls.find(control => control.name === "take-over")).toMatchObject({ available: false, reason: expect.any(String) as string });
+    }
+    // Every other command that acts on one phase, given none, is refused, lists the phases it can act on now, and changes nothing (AC-CLI-01).
+    const calls = h.claudeCalls().length;
+    const oneEach: [string, Record<string, unknown>][] = [
+      // A message or a takeover with no live target, as `kiln message` and `kiln take-over` send one, names no phase either.
+      ["message", { text: "Carry on." }], ["reply", { message: "Carry on." }], ["take-over", {}], ["carry-on", {}],
+      ["start-again", {}], ["locate-repository", { repository: "acme/other", folder: h.sandbox.root }], ["check-again", {}], ["verify-and-advance", {}],
+    ];
+    for (const [action, inputs] of oneEach) {
+      const response = await fetch(`${origin}/api/control/v1/commands`, { method: "POST", headers: { "X-Kiln-Token": engine.record.token, "Content-Type": "application/json", Origin: origin },
+        body: JSON.stringify({ command_id: `unnamed-${action}`, execution_id: engine.record.executionId, status_token: engine.controlView().token, action, inputs }) });
+      expect(response.status, action).toBe(409);
+      const body = await response.json() as { errors: { code: string; phases?: { phase: string }[] }[] };
+      const listed = body.errors.find(error => error.code === "phase_required");
+      expect(listed, action).toBeDefined();
+      const able = status.phases_in_progress.filter(one => (one.controls as unknown as Reported[]).find(control => control.name === action)?.available).map(one => one.phase_id);
+      expect(listed!.phases!.map(one => one.phase), action).toEqual(able);
+      expect(settledReceipt(`unnamed-${action}`), action).toBe(false);
+    }
+    expect(h.claudeCalls()).toHaveLength(calls);
+    expect(["1", "2"].map(id => engine.record.phases[id]!.stop!.checks)).toEqual(stops);
+    expect(engine.phasesInProgress()).toEqual(["1", "2"]);
     const standing = engine.controlView("2").token;
     // The same through the kiln command: given no phase it changes nothing and lists the phases it can act on; --phase names one (AC-CLI-01).
     let out = "";

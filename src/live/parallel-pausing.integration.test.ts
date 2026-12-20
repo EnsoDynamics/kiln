@@ -318,6 +318,38 @@ darwin("after a restart the run pause still stands, and a Folder missing Start f
   expect(h.engine.record.liveControl?.run).toBeUndefined();
 }, 240_000);
 
+darwin("recovers each phase the run's Pause now was still pausing when Kiln stopped as paused, not interrupted, and starts nothing (AC-STOP-01)", async () => {
+  const { h, gate, script } = await pausable(["None", "None", "None"], { atMost: 2, stopWaitMs: 500 });
+  const { engine } = h;
+  script({ 1: [working(gate.path("1"), "1"), finishing("1")], 2: [working(gate.path("2"), "2"), finishing("2")], 3: [finishing("3")] });
+  await engine.start({ refinementConfirmed: true });
+  await host(engine);
+  await waitFor(() => running(engine, "1") && running(engine, "2"));
+  expect((await post("live/pause-run", { instructionId: "run-6", targets: buildSnapshot(engine).pause.runOffer!.targets })).status).toBe(202);
+  // Kiln stops while both phases are still pausing: neither command has ended.
+  expect(rowsOf(engine)).toEqual([["1", "pausing"], ["2", "pausing"]]);
+  hosted?.release(); await hosted?.server.close(); hosted = undefined;
+  await engine.stop("sigint");
+
+  h.engine = h.reopenFromDisk();
+  await h.engine.decide({ review: true });
+  // Each phase is recovered as stopped by the run's pause, not interrupted: no Resume Kiln review, and both holds stand.
+  // Kiln finishes the pause once each stopped command's record is complete, as today (AC-PAUSE-03).
+  expect(rowsOf(h.engine)).toEqual([["1", "paused"], ["2", "paused"]]);
+  const reopened = buildSnapshot(h.engine);
+  expect(reopened.phases.filter(row => row.interrupted).map(row => row.id)).toEqual([]);
+  expect(reopened.restartReview).toBeUndefined();
+  expect(h.engine.restartReview).toBeUndefined();
+  expect(reopened.header?.state).toMatchObject({ kind: "pausing", phases: ["1", "2"] });
+  expect(["1", "2"].map(id => holdOn(h.engine.record, id)?.instructionId)).toEqual(["run-6", "run-6"]);
+  expect(h.engine.record.liveControl?.run).toMatchObject({ instructionId: "run-6", held: ["1", "2"] });
+  // Nothing is taken up again or started: Phase 3 waits for no phase, but the run's pause holds it.
+  expect(await h.engine.start()).toMatchObject({ ok: false, reason: expect.stringMatching(/^The run is paused\./) as string });
+  await h.engine.settled();
+  expect(["1", "2"].map(id => h.engine.latestSession(id)!.runs.length)).toEqual([1, 1]);
+  expect(h.engine.record.phases["3"]).toBeUndefined();
+}, 240_000);
+
 /** Real time moved forward by `to`, with a reader of the account's usage the test answers. */
 function usage() {
   let offset = 0;

@@ -244,6 +244,36 @@ describe("a stop of the whole run", () => {
   });
 });
 
+describe("a plan that stops reading while a phase runs", () => {
+  it("stops the run, lets the running phase land, and starts nothing new (AC-STOP-01)", async () => {
+    const { h, gate, script, doing, done } = await parallelRun(["None", "None", "None", "None"]);
+    const { engine } = h;
+    const fourth = (dependencies: string) => `# Phase 4: Part 4\n\n## Acceptance criteria covered\nAC-RET-01\n\n## Phase dependencies\n${dependencies}\n`;
+    const breaks = parallelSession("src/1.txt");
+    // Phase 1's work lands a phase document that names a phase with no document.
+    breaks.actions.splice(2, 0, { write: { path: "docs/prds/customer-returns/phase-4-part.md", content: fourth("9") } });
+    script({ 1: [breaks], 2: [parallelSession("src/2.txt", { waits: gate.path("2") })], 3: [wholePhase("3")], 4: [wholePhase("4")] });
+    await engine.start({ refinementConfirmed: true });
+    await gate.reached("2");
+    await done("1");
+    await waitFor(() => engine.record.phases["run"]?.stop !== undefined);
+    // A place is free and Phase 3 waits for nothing, but the run's stop holds every start.
+    const stopped = buildSnapshot(engine);
+    expect(stopped.runStops).toMatchObject([{ phaseId: "run", kind: "plan", checks: [{ name: "Phase plan reads", passed: false }] }]);
+    expect(JSON.stringify(stopped.runStops![0]!.checks)).toContain("phase-4-part.md depends on phase 9, which has no phase document.");
+    expect(doing()).toEqual(["2"]);
+    expect(states(engine)).toEqual({ 2: "working" });
+
+    // The running phase carries on and merges back, and still nothing starts.
+    gate.open("2"); await done("2");
+    await engine.settled();
+    expect(engine.record.phases["3"]).toBeUndefined();
+    expect(engine.record.phases["4"]).toBeUndefined();
+    expect(h.claudeCalls()).toHaveLength(2);
+    expect(engine.record.phases["run"]!.stop).toBeDefined();
+  });
+});
+
 describe("after an interruption", () => {
   it.each(["restart", "sleep"] as const)("keeps a %s resume pending when another phase's billing approval blocks it (AC-PAGE-01, AC-STOP-01)", async mode => {
     let wake: (() => void) | undefined;
@@ -463,6 +493,34 @@ describe("after an interruption", () => {
     // Each conversation was taken up again.
     expect(["1", "2", "3"].map(id => [engine.record.phases[id]!.sessionIds.length, engine.latestSession(id)!.runs.length])).toEqual([[1, 2], [1, 2], [1, 2]]);
     expect(engine.record.completedAt).toBeDefined();
+  });
+
+  it("a recovered phase that stops again no longer holds the phases that don't wait for it (AC-STOP-01)", async () => {
+    const { h, gate, script } = await parallelRun(["None", "None", "None"], { engineOptions: STOPPED_AT_A_GATE });
+    script({
+      // Phase 1 is interrupted at its gate; taken up again, its conversation ends without its work landed.
+      1: [parallelSession("src/1.txt", { waits: gate.path("1") }), { actions: [{ result: "Stopping here." }, { exit: 0 }] }],
+      2: [parallelSession("src/2.txt", { land: false }), landed],
+      3: [wholePhase("3")],
+    });
+    await h.engine.start({ refinementConfirmed: true });
+    await gate.reached("1");
+    await waitFor(() => h.engine.record.phases["2"]?.stop !== undefined);
+    await h.engine.stop("sigint");
+    const engine = h.reopenFromDisk();
+    await engine.decide({ review: true });
+    expect(states(engine)).toEqual({ 1: "interrupted", 2: "needs_you" });
+    // Phase 2's own Resume lands it, which frees a place; Phase 3 waits for no phase, but the restart holds it.
+    await submit(engine, "resume", "2");
+    await waitFor(() => engine.record.phases["2"]!.doneAt !== undefined);
+    await engine.settled();
+    expect(engine.record.phases["3"]).toBeUndefined();
+    expect(await engine.start()).toMatchObject({ ok: true });
+    // Phase 1 is taken up again and stops at Needs you: Phase 3 starts beside it.
+    await waitFor(() => engine.record.phases["3"]?.doneAt !== undefined);
+    expect(engine.record.phases["1"]!.stop).toBeDefined();
+    expect(engine.latestSession("1")!.runs.map(run => run.cause)).toEqual(["launch", "resume"]);
+    expect(engine.record.phases["1"]!.doneAt).toBeUndefined();
   });
 
   it("the preflight Resume Kiln asks for runs with nothing beside it, under a billing hold too, and no instruction on a phase launches until it has finished", async () => {

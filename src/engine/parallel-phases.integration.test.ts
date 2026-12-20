@@ -26,6 +26,21 @@ async function parallelRun(...args: Parameters<typeof parallelHarness>) {
 const failingFacts = (h: Harness) => buildSnapshot(h.engine).needsYou!.checks!.filter(check => !check.passed).flatMap(check => check.facts);
 const branchOf = (phase: string) => `wt/customer-returns-phase-${phase}`;
 
+/**
+ * The git calls of Kiln's own that would put work into a branch: a push, commit, rebase, cherry-pick
+ * or merge other than the fast-forward that moves the PRD's worktree, read past any `-C <dir>` or
+ * `-c <setting>` before the command (AC-MERGE-02).
+ *
+ *   landingCalls(["-C /w push origin HEAD:f", "merge --ff-only origin/f", "merge-base a b"])  // ["-C /w push origin HEAD:f"]
+ */
+function landingCalls(calls: string[]): string[] {
+  return calls.filter(call => {
+    const [command, ...rest] = call.replace(/^((-C|-c) \S+ |--\S+ )*/, "").split(" ");
+    if (command === "merge" || command === "pull") return !rest.includes("--ff-only");
+    return ["push", "commit", "commit-tree", "rebase", "cherry-pick", "am", "revert"].includes(command!);
+  });
+}
+
 describe("a run with phases in parallel", () => {
   it("builds each phase in a worktree of its own, lands it, and removes the worktree and branch", async () => {
     const { h, prd, own, run, branches } = await parallelRun(["None", "None", "1 and 2"], [pullRequestSession()], { logGit: true, phaseSessions: {
@@ -54,9 +69,11 @@ describe("a run with phases in parallel", () => {
     const tip = run(h.origin, "rev-parse", FEATURE);
     expect(run(prd, "rev-parse", "HEAD")).toBe(tip);
     for (const file of ["one", "two", "three"]) expect(existsSync(join(prd, "src", `${file}.txt`))).toBe(true);
-    // Kiln pushed, merged and rebased nothing for a phase (AC-MERGE-02).
-    expect(h.kilnGitCalls().filter(call => /^(-c \S+ )*(push|rebase|commit)\b/.test(call))).toEqual([]);
-    expect(h.kilnGitCalls().filter(call => /(^| )merge( |$)/.test(call) && !call.includes("--ff-only"))).toEqual([]);
+    // Kiln pushed, merged and rebased nothing for a phase (AC-MERGE-02), however its git call is shaped.
+    expect(landingCalls(["-C /w push -q origin HEAD:f", "-c a=b -C /w rebase origin/f", "--no-pager commit -m x", "merge origin/f", "merge --ff-only origin/f", "merge-base a b", "-C /w status"]))
+      .toEqual(["-C /w push -q origin HEAD:f", "-c a=b -C /w rebase origin/f", "--no-pager commit -m x", "merge origin/f"]);
+    expect(h.kilnGitCalls().length).toBeGreaterThan(0);
+    expect(landingCalls(h.kilnGitCalls())).toEqual([]);
     const snapshot = buildSnapshot(h.engine);
     expect(snapshot.phases.filter(row => row.state === "done").map(row => row.id)).toEqual(["1", "2", "3", "pr"]);
   });
@@ -82,7 +99,7 @@ describe("a run with phases in parallel", () => {
       parallelSession("src/one.txt", { land: false }),
       { actions: [LAND, { result: "Landed." }, { exit: 0 }] },
       pullRequestSession(),
-    ]);
+    ], { logGit: true });
     await h.engine.start({ refinementConfirmed: true });
     await h.engine.settled();
     expect(h.engine.stoppedPhaseKey()).toBe("1");
@@ -99,12 +116,14 @@ describe("a run with phases in parallel", () => {
     expect(calls[1]!.prompt).toContain(`so stay on \`${branchOf("1")}\``);
     expect(h.engine.record.phases["1"]!.doneAt).toBeDefined();
     expect(existsSync(own("1"))).toBe(false);
+    // The stop and the Resume landed nothing either: the phase's own session did (AC-MERGE-02).
+    expect(landingCalls(h.kilnGitCalls())).toEqual([]);
   });
 
   it("marks such a phase complete without its work: the worktree stays, and the next phase starts", async () => {
     const { h, prd, own, run, branches } = await parallelRun(["None", "1"], [
       parallelSession("src/one.txt", { land: false }), parallelSession("src/two.txt"), pullRequestSession(),
-    ]);
+    ], { logGit: true });
     await h.engine.start({ refinementConfirmed: true });
     await h.engine.settled();
     // Nothing that depends on it starts while it is stopped.
@@ -119,6 +138,8 @@ describe("a run with phases in parallel", () => {
     // What was waived is this phase's own branch, not the feature branch.
     expect(h.engine.record.phases["1"]!.repositories["acme-shop"]!.waivedHead).toBe(run(h.repository, "rev-parse", branchOf("1")));
     expect(run(h.origin, "ls-tree", "-r", "--name-only", FEATURE)).not.toContain("src/one.txt");
+    // Marking it complete merged, committed and pushed nothing of its work (AC-MERGE-02).
+    expect(landingCalls(h.kilnGitCalls())).toEqual([]);
   });
 
   it("says so when the worktree and branch have gone, and makes both again on Resume", async () => {
