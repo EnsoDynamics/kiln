@@ -102,7 +102,7 @@ export class PauseLedger {
   readonly actions: TrackedAction[] = [];
   /** Every direct child classified as a command, by PID and start time, with the action that claimed it. */
   private commands = new Map<string, { pid: number; startTime: string; claimedBy?: string; alive: boolean }>();
-  /** Direct children already classified, so each is classified once. */
+  /** Commands already classified, so each is classified once. */
   private seen = new Set<string>();
   private waitedActions: Set<string> | undefined;
   private waitedProcesses = new Set<string>();
@@ -143,8 +143,10 @@ export class PauseLedger {
     for (const child of children) {
       const id = `${child.pid}:${child.startTime}`;
       if (this.seen.has(id)) continue;
-      this.seen.add(id);
+      // Not yet leading its own session on a terminal: a command that has just started looks like
+      // this until it does, so it is looked at again in the next scan rather than set aside.
       if (!isCommandProcess(child.stat)) continue;
+      this.seen.add(id);
       const claimant = this.actions.find(action => (action.kind === "command" || action.kind === "daemon") && !action.process && !action.settled && !action.afterStop);
       this.commands.set(id, { pid: child.pid, startTime: child.startTime, alive: true, ...(claimant ? { claimedBy: claimant.key } : {}) });
       if (claimant) { claimant.process = { pid: child.pid, startTime: child.startTime }; claimed.push(claimant); }

@@ -329,16 +329,17 @@ describe.skipIf(!supported)("Pause now (AC-CTRL-01)", () => {
 
   it("waits for a subagent's command, never for a daemon, and names the daemon it stopped", async () => {
     const f = fixture([]);
-    const finish = f.file("finish"), never = f.file("never"), claimed = f.file("claimed");
+    const finish = f.file("finish"), never = f.file("never"), claimed = f.file("claimed"), started = f.file("started");
     const daemon = "sleep 300";
-    f.agy.setSessions([{ turns: [[{ command: daemon, asDaemon: true }, { waitForFile: claimed }, { subagentCommand: f.until(finish) }, { waitForFile: never }]] }]);
+    f.agy.setSessions([{ turns: [[{ command: daemon, asDaemon: true }, { waitForFile: claimed }, { subagentCommand: `touch ${started}; ${f.until(finish)}` }, { waitForFile: never }]] }]);
     const { ended: running } = await f.start();
     await waitFor(() => operation(f, daemon)?.process !== undefined);
     // The subagent's command starts once the daemon's process is claimed, so neither is taken for the other.
     touch(claimed);
     const [pid] = f.agy.daemons();
     expect(operation(f, daemon)).toMatchObject({ unwaited: true, process: { pid } });
-    // Long enough for a scan to have seen the subagent's command before the press.
+    // Long enough, once the subagent's command runs, for a scan to have seen it before the press.
+    await waitFor(() => existsSync(started));
     await pause(900);
     await f.hold();
     await pause(700);
