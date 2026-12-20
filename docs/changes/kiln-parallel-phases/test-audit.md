@@ -1,6 +1,6 @@
 # Test audit: Kiln Parallel Phases
 
-**Status:** 11 to fix (AC-THRESH-01, AC-CARD-01, AC-THRESH-03, AC-TREE-03, AC-EST-01, AC-EST-02, AC-EST-04, AC-MODE-01, AC-MODE-02, AC-MODE-04, AC-MODE-05)
+**Status:** 7 to fix (AC-EST-01, AC-EST-02, AC-EST-04, AC-MODE-01, AC-MODE-02, AC-MODE-04, AC-MODE-05)
 **Last audit:** 2026-12-20, whole PRD, at `1901b9d1` (re-audit after Phase 14; the 22 rows below Adequate and AC-MERGE-01 re-assessed)
 **PRD:** [kiln-parallel-phases-prd.md](./kiln-parallel-phases-prd.md)
 
@@ -32,7 +32,7 @@ FSL `src/engine/folder-setup-limits.integration.test.ts`.
 | AC-START-02 — What a phase waits for comes from the phase documents alone (high risk) | Adequate | 8 of 8 | EST, SCHED, SP | `src/plan/parallel-dependencies.ts` | 2026-12-19 `b398dfb1` |
 | AC-TREE-01 — Each parallel phase works in a worktree and branch of its own | Adequate | 7 of 7 | PP, PW, SP, KR | `src/engine/phase-workspace.ts` | 2026-12-19 `ce5ce433` |
 | AC-TREE-02 — A parallel phase's worktree and branch are removed once merged back (high risk) | Adequate | 8 of 8 | PW, PP, KR | `src/engine/phase-workspace.ts` | 2026-12-19 `ce5ce433` |
-| AC-TREE-03 — A parallel phase's session knows it runs beside others | Weak | 5 of 12 | PROMPTS, PP, KR | `prompts/phase-session-parallel*.txt`, `prompts/resume-carry-on-parallel-phase.txt`, `src/session/prompts.ts` | 2026-12-20 `1901b9d1` |
+| AC-TREE-03 — A parallel phase's session knows it runs beside others (high risk) | Adequate | 14 of 14 | PROMPTS, PP, KR | `prompts/phase-session-parallel*.txt`, `prompts/resume-carry-on-parallel-phase.txt`, `src/session/prompts.ts` | 2026-12-20 `fda624d2` |
 | AC-TREE-04 — With several repositories, each parallel phase has a workspace of its own | Adequate | 6 of 6 | KR, PW, PROMPTS | `src/engine/phase-workspace.ts` | 2026-12-19 `ce5ce433` |
 | AC-MERGE-01 — A parallel phase is done only when its work is in the feature branch (high risk) | Adequate | 13 of 13 | PP, PW, KR, `src/session/session-output.test.ts`, `codex-output.test.ts` | `src/engine/checks.ts`, `src/engine/snapshot.ts`, `src/engine/engine.ts` | 2026-12-20 `98d4a2d6` |
 | AC-MERGE-02 — Each phase's own session merges its work back (high risk) | Adequate | 5 of 5 | PP, PROMPTS, KR | `src/engine/engine.ts`, `src/engine/checks.ts` | 2026-12-19 `b398dfb1` |
@@ -43,10 +43,10 @@ FSL `src/engine/folder-setup-limits.integration.test.ts`.
 | AC-STOP-01 — When one phase stops, the others carry on (high risk) | Adequate | 33 of 33 | PSR, SP, PP, PAUSE, SCHED, PT, FSL | `src/engine/phase-schedule.ts`, `src/engine/engine.ts`, `src/engine/plan-reconciliation.ts` | 2026-12-20 `98d4a2d6` |
 | AC-STOP-02 — Each pause control acts on the run or on one phase | Adequate | 22 of 22 | PAUSE, RPB, PSR | `src/engine/engine.ts`, `src/live/pause-now.ts`, `src/control/server.ts` | 2026-12-20 `b579ccf8` |
 | AC-STOP-03 — Only a pause of the run holds the other phases | Adequate | 16 of 16 | PAUSE, RPB | `src/engine/engine.ts`, `src/live/pause-now.ts` | 2026-12-20 `b579ccf8` |
-| AC-THRESH-01 — An account's threshold comes down 5 points per other phase on it | Weak | 6 of 14 | `src/models/thresholds.test.ts`, PT, `AccountsCard.test.ts` | `src/models/thresholds.ts`, `src/engine/engine.ts` | 2026-12-20 `1901b9d1` |
+| AC-THRESH-01 — An account's threshold comes down 5 points per other phase on it (high risk) | Adequate | 22 of 22 | PT, PSR, PAUSE, EST, `src/models/thresholds.test.ts`, `AccountsCard.test.ts` | `src/models/thresholds.ts`, `src/engine/engine.ts`, `view/src/lib/accounts.ts` | 2026-12-20 `fda624d2` |
 | AC-THRESH-02 — The Accounts card marks the threshold in force | Adequate | 4 of 4 | PT, `src/engine/accounts.test.ts`, `AccountsCard.test.ts` | `src/engine/engine.ts`, `src/engine/accounts.ts` | 2026-12-19 `ce5ce433` |
-| AC-CARD-01 — The Accounts card shows every account a phase is on | Weak | 8 of 10 | PT, `src/engine/accounts.test.ts`, `AccountsCard.test.ts` | `src/engine/accounts.ts`, `src/engine/engine.ts` | 2026-12-20 `1901b9d1` |
-| AC-THRESH-03 — The settings say how the threshold comes down | Weak | 3 of 7 | CHOICE, EST | `PhasesRunSettings.svelte` | 2026-12-20 `1901b9d1` |
+| AC-CARD-01 — The Accounts card shows every account a phase is on | Adequate | 13 of 13 | PT, PSR, `src/engine/accounts.test.ts`, `AccountsCard.test.ts` | `src/engine/accounts.ts`, `src/engine/engine.ts`, `view/src/lib/accounts.ts` | 2026-12-20 `fda624d2` |
+| AC-THRESH-03 — The settings say how the threshold comes down | Adequate | 13 of 13 | CHOICE, REQ, EST | `view/src/components/PhasesRunSettings.svelte`, `src/engine/parallel-estimate.ts`, `src/engine/engine.ts` | 2026-12-20 `fda624d2` |
 | AC-PAGE-01 — Each phase in progress has its own card (high risk) | Adequate | 29 of 29 | PAGE, SP, PSR, APS, PAUSE | `src/engine/snapshot.ts`, `src/engine/engine.ts`, `view/src/components/PhaseCards.svelte`, `view/src/components/PhaseCardStop.svelte`, `view/src/screens/Waiting.svelte`, `view/src/lib/phases-in-progress.ts` | 2026-12-20 `11a4c7a7` |
 | AC-PAGE-02 — A phase bringing in another's work says so | Adequate | 6 of 6 | SP, PVT, PAGE | `src/engine/snapshot.ts`, `src/engine/parallel-view.ts`, `view/src/components/CurrentPhase.svelte` | 2026-12-20 `11a4c7a7` |
 | AC-PAGE-03 — The header says how many phases are running and what comes next | Adequate | 28 of 28 | PVT, SP, PSR, APS, PAUSE, PAGE, `run-words.test.ts`, `track.test.ts` | `src/engine/parallel-view.ts`, `src/engine/snapshot.ts`, `src/engine/run-words.ts`, `src/control/run-line.ts`, `src/underway-output.ts`, `src/home/scan.ts` | 2026-12-20 `11a4c7a7` |
@@ -163,20 +163,25 @@ times run alone. After it, the new Cancel test and the Codex stand-in test were 
 for the same race, and the message test was added; the whole of PAUSE then passed (15 tests). The unit suite, 2265
 passed. Re-graded by fresh reviewers: AC-STOP-02 22 of 22, AC-STOP-03 16 of 16, AC-AUDIT-01 11 of 11.
 
+Red checks of round 2's batch 6 tests, 2026-12-20. Each of 33 distinct breaks failed its assertion twice. The dispatch
+checks caught the wrong figure for a first launch or an occupied fallback, and the wrong figure for phases that hold
+their place while paused, waiting, stopped or interrupted. The account-card checks caught launch order replacing plan
+order, the wrong next activity, and missing or incorrect tags. Browser checks caught the changed Fallback line and its
+absence in final review and in the running settings. The prompt checks caught missing or contradictory instructions on
+launch and resume. Every mutation was restored. Fresh re-grades found all stated parts covered in the four rows.
+
+The full commit gate at `fda624d2` ran `npm test` (2,266 passed in 11.55 seconds) and `npm run test:integration`
+(3,110 passed, 2 skipped, 3 failed in 115 minutes 45 seconds). All three failures passed alone. The requirements final
+review reached the runner deadline in the full run and passed in 71 seconds alone. The pull-request recovery test
+timed out waiting for its third scripted launch and passed in 31 seconds alone. The Cursor pause-and-hand-back test
+read an incomplete fixture JSON line and passed in 15 seconds alone. The focused checks of the revised cases also
+passed, including the occupied-fallback case after simplifying how the fixture starts a phase on each account.
+
 ## To fix, in order
 
-**Batch 6 of 7:** AC-THRESH-01, AC-CARD-01, AC-THRESH-03, AC-TREE-03
 **Batch 7 of 7:** AC-EST-01, AC-EST-02, AC-EST-04, AC-MODE-01, AC-MODE-02, AC-MODE-04, AC-MODE-05
 
 **Weak**
-- **AC-THRESH-01**: 8 of 14 parts.
-  - A phase waiting or stopped still counts on its account, and the figure goes back up once one of two phases finishes. Fix: in PT2, with phase 2 waiting, the Claude entry `{phases: 2, threshold: 90}`; in PT3, once phase 2 is done, `threshold: 95` with `phases: 1`.
-  - A fallback with no phase on it judged at its own figure (Codex at 10% can't tell 95 from 90), and one with a phase on it at the lowered figure. Fix: PT1 with `codexUsage(92)`, phase 2 still starts on Codex; a case at 3 with phase 2 on Codex, both accounts at 92, phase 3 not started on Codex (88 does).
-  - A phase that runs alone and an audit meet their own threshold. Fix: a runs-alone phase (and the audit after the last phase) with Claude Weekly at 92 launches on Claude with no fallback.
-  - One at a time with two phases still on one account, and the other fallback settings. Fix: in PT3 switch to One at a time and assert `threshold: 95`, no `rule`; with For everything no lowered threshold or rule; under Never no threshold.
-- **AC-CARD-01**: 2 of 10 parts: an account whose phase is waiting or stopped still tagged; the earliest unstarted phase as the line's subject when nothing could start (the `firstUnstarted` branch, reached today only through One at a time's early return). Fix: in PT2 with phase 2 waiting, `tagText(entries[0])` "In use by 2 phases"; a PT case at 2 with plan `None, None, 1, 2` and both places held, `accountsContext(undefined,false).subject?.name` "phase 3".
-- **AC-THRESH-03**: 4 of 7 parts: the "Fallback" label and the full lines at 2 and 3 are pinned by substrings only; no line with fallbacks For everything. Fix: in CHOICE, `.phases-setting .fallback .small-label` textContent "Fallback"; the value textContent exactly "At 90% of a limit while two phases are in progress on an account, 95% with one." at 2 and "At 85% of a limit while three phases are in progress on an account, 90% with two, 95% with one." at 3; after the Never step, set `use: "everything"` and assert no `.fallback`.
-- **AC-TREE-03**: 7 of 12 parts: the method's rules for working beside another session (one-repository and workspace start prompts, and resume); the workspace start prompt saying others run beside it, not saying it works alone, and committing to its own branch in each repository; the resume prompt's beside-others sentence. Fix in PROMPTS: `toContain("Work by the method's rules for working beside another session")` in the first test and the workspace test; in the workspace test `toContain` the "beside" sentence, "every one on branch `wt/gift-cards-phase-2`" and the commit-and-land sentence, `not.toContain("Work only in this Kiln workspace")` and `not.toContain("not parallel-session worktrees")`; in the resume test the "beside" sentence and "Everything in the first message still applies"; in KR, `calls[0].prompt` holds the "beside" sentence. Each seen red by deleting its sentence from the template.
 - **AC-EST-01**: 3 of 8 parts: the Phases and Tokens lines beneath their figures; the three figures side by side; the order number → figures → diagram → Fallback → worktree line. Fix in CHOICE: each `.figures > div`'s `dd` texts (Phases `["6 of 8","can run beside another"]`, Tokens `["Up to about 6% more","Merging phases back and re-running tests"]`); the three share a top and their lefts increase; top-to-bottom order of the "At most, at once" row, `.estimate .eyebrow`, `.figures`, `.groups`, `.fallback` and the worktree line.
 - **AC-EST-02**: 3 of 14 parts: the Phases and Tokens lines (as AC-EST-01), and the Time limit at exactly a third. Fix: AC-EST-01's `dd` assertions; in EST "never rounds time saved up…", a three-phase slice (`[1,2],[3]`) reading "A third less" and a seven-phase plan (`[1,2],[3],[4,5],[6],[7]`, a saving of 2/7) reading "A quarter less".
 - **AC-EST-04**: 1 of 8 parts: "No planned phase can run beside another" is never asserted. Fix: a CHOICE case with mockup 4's chain plan ("None", "1", "2"): "0 of 3", two "No change", the diagram label "Phase 1, then Phase 2, then Phase 3", `.diagram p` exactly "No planned phase can run beside another. Phases the audits add may still run together and are counted when they are added." and In parallel still pressed (also covers AC-EST-03's implied part).
@@ -186,6 +191,8 @@ passed. Re-graded by fresh reviewers: AC-STOP-02 22 of 22, AC-STOP-03 16 of 16, 
 - **AC-MODE-05**: 1 of 5 parts: a PRD saved before the upgrade and not yet started reads One at a time. Fix: in `record-migration.test.ts`, migrate a schema 33 record with no `startedAt` and assert no `phasesRun` and `phasesRunOf` gives One at a time.
 
 **Strong, if asked** (high-risk criteria)
+- **AC-THRESH-01:** red-check each stated threshold and launch variant independently.
+- **AC-TREE-03:** exercise the same instructions at the Codex launch and resume boundary, then red-check each stated part.
 - **AC-PAGE-01:** one phase holding a place shows today's panel, not a card; the restart card's "Starts again" row; the pausing card's Cancel and the paused card's Resume pressed and sent for their own phase; the waiting card's countdown headline; a waiting card with resuming by itself off; then red-check each stated part.
 - **AC-STOP-01:** an Early merge or merge-first phase stopped in a parallel run holding every start, through the engine; then red-check each stated part (the billing hold's start and the broken plan's start rest on guards that can't each be broken alone).
 - **AC-MERGE-01:** a phase running alone in a parallel run showing Push; a Codex phase's Merge back through the engine and its recovery; then red-check each stated part.

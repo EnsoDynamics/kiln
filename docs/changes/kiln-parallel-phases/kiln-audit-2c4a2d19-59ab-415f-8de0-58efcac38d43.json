@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 2,
+  "executionId": "132ce727-48ad-4f84-b7b7-206b70b42aa7",
+  "activityId": "2c4a2d19-59ab-415f-8de0-58efcac38d43",
+  "kind": "test_audit",
+  "outcome": "continue_test",
+  "summary": "Batch 6 of the whole-PRD test audit raised four criteria from Weak to Adequate at fda624d2. Fresh reviewers confirmed the new evidence and 33 distinct red checks failed their intended assertions twice. All 2,266 unit tests passed. The full integration suite finished in 116 minutes with 3,110 passed, 2 skipped and 3 failed. The final-review, pull-request recovery and Cursor live-control failures each passed in isolation. Seven criteria remain in the final batch.",
+  "completionPhases": [],
+  "needsYou": [],
+  "settled": [],
+  "changedImplementation": false,
+  "raised": [
+    "AC-THRESH-01",
+    "AC-CARD-01",
+    "AC-THRESH-03",
+    "AC-TREE-03"
+  ],
+  "fixBatches": [
+    {
+      "criteria": [
+        "AC-EST-01",
+        "AC-EST-02",
+        "AC-EST-04",
+        "AC-MODE-01",
+        "AC-MODE-02",
+        "AC-MODE-04",
+        "AC-MODE-05"
+      ]
+    }
+  ]
+}
