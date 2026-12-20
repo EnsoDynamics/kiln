@@ -127,6 +127,35 @@ describe("a phase waiting for usage", () => {
     expect(engine.record.completedAt).toBeDefined();
   });
 
+  it("holds a phase that waits for it until it is done, though a place is free (AC-STOP-01)", async () => {
+    const account = usage();
+    const { h, gate, script, done } = await parallelRun(["None", "1", "None"], { atMost: 3, engineOptions: account.options });
+    const { engine } = h;
+    script({
+      1: [{ actions: [{ touch: `${gate.path("1")}.here` }, { waitForFile: gate.path("1") }, { write: { path: "src/1.txt", content: "half\n" } }, { refuse: { rateLimitType: "five_hour", resetsAt: account.reset } }, { exit: 1 }] }, wholePhase("1")],
+      2: [wholePhase("2")],
+      3: [parallelSession("src/3.txt", { waits: gate.path("3") })],
+    });
+    await engine.start({ refinementConfirmed: true });
+    await gate.reached("1", "3");
+    account.fill(); gate.open("1");
+    await waitFor(() => states(engine)["1"] === "waiting");
+    await new Promise(resolve => setTimeout(resolve, 500));
+    // A place is free, but Phase 2 waits for Phase 1, which is waiting for usage: it doesn't start.
+    expect(states(engine)).toEqual({ 1: "waiting", 3: "working" });
+    expect(engine.record.phases["2"]).toBeUndefined();
+    expect(h.claudeCalls()).toHaveLength(2);
+    expect(buildSnapshot(engine).phases.find(row => row.id === "2")!.waits).toMatchObject({ reason: "after", phases: ["1"] });
+    // At the reset Phase 1 goes on and lands; only then does Phase 2 start.
+    account.to(account.reset * 1000 + 61_000);
+    void account.claude.refreshAccount();
+    await done("1"); await done("2");
+    expect(Date.parse(engine.latestSession("2")!.runs[0]!.startedAt)).toBeGreaterThanOrEqual(Date.parse(engine.record.phases["1"]!.doneAt!));
+    gate.open("3");
+    await engine.settled();
+    expect(engine.record.completedAt).toBeDefined();
+  });
+
   it("that stopped instead, with Resume after a usage limit off, holds back the next phase on that account only until the reset; an exit then starts nothing in a place that comes free", async () => {
     const account = usage();
     const { h, gate, script, doing, done } = await parallelRun(["None", "None", "None", "None"], { engineOptions: account.options });
@@ -161,6 +190,138 @@ describe("a phase waiting for usage", () => {
     expect(doing()).toEqual(["1"]);
     engine.liftExitHold("home");
     await done("4");
+  });
+});
+
+/**
+ * An instruction as `kiln <action> --phase <phase>` sends it, through the controller's commands
+ * route: its admission answer, and once admitted its receipt as it settles.
+ */
+async function sent(engine: Engine, origin: string, action: string, phase: string | undefined, inputs: Record<string, unknown> = {}) {
+  const id = `stops-${++commands}`;
+  const response = await fetch(`${origin}/api/control/v1/commands`, { method: "POST", headers: { "X-Kiln-Token": engine.record.token, "Content-Type": "application/json", Origin: origin },
+    body: JSON.stringify({ command_id: id, execution_id: engine.record.executionId, status_token: engine.controlView(phase).token, action, inputs, ...(phase ? { phase } : {}) }) });
+  const body = await response.json() as { errors?: { code: string; message: string }[] };
+  if (response.status !== 202) return { status: response.status, errors: body.errors ?? [] };
+  const receipt = () => engine.commands.all().find(one => one.command_id === id)!;
+  await waitFor(() => !["accepted", "in_progress"].includes(receipt().state));
+  return { status: response.status, errors: [], receipt: receipt() };
+}
+
+describe("a phase at Needs you", () => {
+  it("keeps its place: a phase that waits for nothing starts only in the place another frees, and a handoff or a reply naming the stopped phase acts on it alone (AC-STOP-01, AC-CLI-01)", async () => {
+    const { h, own, gate, script, doing, done } = await parallelRun(["None", "None", "None", "None"]);
+    const { engine } = h;
+    script({
+      1: [parallelSession("src/1.txt", { land: false }), { actions: [{ touch: `${gate.path("again")}.here` }, { waitForFile: gate.path("again") }, LAND, { result: "Landed." }, { exit: 0 }] }],
+      2: [parallelSession("src/2.txt", { waits: gate.path("2") })],
+      3: [parallelSession("src/3.txt", { waits: gate.path("3") })],
+      4: [parallelSession("src/4.txt", { waits: gate.path("4") })],
+    });
+    await engine.start({ refinementConfirmed: true });
+    await gate.reached("2");
+    await waitFor(() => engine.record.phases["1"]?.stop !== undefined && !engine.forPhase("1", () => engine.checking) && states(engine)["1"] === "needs_you");
+    // Phase 3 waits for no phase, but Phase 1's stop keeps its place beside Phase 2's: nothing starts.
+    await new Promise(resolve => setTimeout(resolve, 500));
+    expect(doing()).toEqual(["1", "2"]);
+    expect(h.claudeCalls()).toHaveLength(2);
+    expect(engine.record.phases["3"]).toBeUndefined();
+    expect(buildSnapshot(engine).phases.find(row => row.id === "3")!.waits).toEqual({ reason: "no_place" });
+
+    // Phase 2 lands: Phase 3 takes the place it frees. Phase 1 still holds its own, so Phase 4 doesn't start beside them.
+    gate.open("2"); await done("2"); await gate.reached("3");
+    expect(Date.parse(engine.latestSession("3")!.runs[0]!.startedAt)).toBeGreaterThanOrEqual(Date.parse(engine.record.phases["2"]!.doneAt!));
+    await new Promise(resolve => setTimeout(resolve, 500));
+    expect(doing()).toEqual(["1", "3"]);
+    expect(engine.record.phases["4"]).toBeUndefined();
+    expect(buildSnapshot(engine).phases.find(row => row.id === "4")!.waits).toEqual({ reason: "no_place" });
+    // Phase 3 finishes while Phase 1 is still at Needs you, and Phase 4 takes its place.
+    gate.open("3"); await done("3"); await gate.reached("4");
+    expect(states(engine)).toEqual({ 1: "needs_you", 4: "working" });
+    expect(engine.record.phases["1"]!.sessionIds).toHaveLength(1);
+
+    const hosted = await startFixtureController({ engine, folderName: "customer-returns", featureName: "Customer returns", token: engine.record.token });
+    release = hosted.release;
+    try {
+      const origin = new URL(hosted.server.address).origin;
+      // `kiln handoff --phase 1` hands over Phase 1's stopped conversation; `--phase 4` names Phase 4's, which Kiln still owns.
+      let out = "";
+      const kiln = (...argv: string[]) => { out = ""; return runKilnCommand([...argv, "--json"], { cwd: h.repository, env: h.env, stdout: { write: (text: string) => out += text }, stderr: { write: (text: string) => out += text } }); };
+      const handedOver = () => (JSON.parse(out) as { data: { phase_key: string; session_id: string; resumable: boolean; resume_command: string | null } }).data;
+      expect(await kiln("handoff", engine.record.prdDirectory!, "--phase", "1"), out).toBe(0);
+      expect(handedOver()).toMatchObject({ phase_key: "1", session_id: engine.latestSession("1")!.sessionId, resumable: true, resume_command: expect.stringContaining(engine.latestSession("1")!.sessionId) as string });
+      expect(out).not.toContain(engine.latestSession("4")!.sessionId);
+      expect(await kiln("handoff", engine.record.prdDirectory!, "--phase", "4"), out).toBe(4);
+      expect(handedOver()).toMatchObject({ phase_key: "4", session_id: engine.latestSession("4")!.sessionId, resumable: false, active_under_kiln: true });
+      expect(out).not.toContain(engine.latestSession("1")!.sessionId);
+
+      // `kiln reply --phase 1` takes Phase 1's conversation up with the reply; Phase 4's session is untouched.
+      const calls = h.claudeCalls().length;
+      const reply = await sent(engine, origin, "reply", "1", { message: "Land the returns form now." });
+      expect(reply.receipt, JSON.stringify(reply.errors)).toMatchObject({ state: "completed" });
+      await gate.reached("again");
+      expect(h.claudeCalls()).toHaveLength(calls + 1);
+      expect(h.claudeCalls().at(-1)).toMatchObject({ cwd: own("1"), prompt: expect.stringContaining("Land the returns form now.") as string });
+      expect(engine.latestSession("1")!.runs.map(run => run.cause)).toEqual(["launch", "person_resume"]);
+      expect([engine.record.phases["4"]!.sessionIds.length, engine.latestSession("4")!.runs.length]).toEqual([1, 1]);
+      expect(states(engine)).toEqual({ 1: "working", 4: "working" });
+    } finally { await hosted.server.close(); }
+    gate.open("again"); gate.open("4");
+    await engine.settled();
+    expect(engine.record.completedAt).toBeDefined();
+  });
+
+  it("each phase's own controls are reported for it, and start again, carry on and locate repository naming a phase act on that phase alone (AC-CLI-01)", async () => {
+    const { h, own, script, done } = await parallelRun(["None", "None", "None"], { atMost: 3 });
+    const { engine } = h;
+    script({
+      // Phase 1 never begins a conversation; Phase 2's can't be reopened; Phase 3 ends without landing its work.
+      1: [{ noInit: true, actions: [] }, parallelSession("src/1.txt")],
+      2: [{ noTranscript: true, actions: [{ skill: "enso-method:implement-from-requirements" }, { write: { path: "src/2.txt", content: "half\n" } }, { commit: "wip: 2" }, { result: "Blocked before landing." }, { exit: 0 }] }, wholePhase("2")],
+      3: [parallelSession("src/3.txt", { land: false })],
+    });
+    await engine.start({ refinementConfirmed: true });
+    await waitFor(() => ["1", "2", "3"].every(id => engine.record.phases[id]?.stop !== undefined));
+    await engine.settled();
+    // A session of Phase 3's asks for a repository Kiln can't place: Phase 3's stop asks where it is.
+    expect(await engine.addRepository("acme/ledger", "3")).toMatchObject({ ok: false, asked: true });
+    await waitFor(() => engine.record.phases["3"]!.stop!.locate?.length === 1);
+
+    // Status reports each phase's controls as they stand for that phase: each offers only its own way forward.
+    const report = statusProjection(readWork(stateRoot(h.env), h.stateDirectory), engine).phases_in_progress as { phase_id: string; controls: { name: string; available: boolean }[] }[];
+    const offered = (id: string) => Object.fromEntries(report.find(one => one.phase_id === id)!.controls.filter(control => ["start-again", "carry-on", "resume", "reply", "locate-repository"].includes(control.name)).map(control => [control.name, control.available]));
+    expect(offered("1")).toEqual({ "start-again": true, "carry-on": false, resume: false, reply: false, "locate-repository": false });
+    expect(offered("2")).toEqual({ "start-again": false, "carry-on": true, resume: false, reply: false, "locate-repository": false });
+    expect(offered("3")).toEqual({ "start-again": false, "carry-on": false, resume: true, reply: true, "locate-repository": true });
+
+    const hosted = await startFixtureController({ engine, folderName: "customer-returns", featureName: "Customer returns", token: engine.record.token });
+    release = hosted.release;
+    try {
+      const origin = new URL(hosted.server.address).origin;
+      // `kiln locate-repository --phase 1` is refused: Phase 1's stop asks nothing. Named for Phase 3, it takes up Phase 3's question.
+      const elsewhere = await sent(engine, origin, "locate-repository", "1", { repository: "acme/ledger", folder: h.sandbox.root });
+      expect(elsewhere.errors[0]).toMatchObject({ code: "control_unavailable", message: "No stop is asking where acme/ledger is." });
+      const located = await sent(engine, origin, "locate-repository", "3", { repository: "acme/ledger", folder: h.repository });
+      expect(located.receipt, JSON.stringify(located.errors)).toMatchObject({ state: "completed", reason: expect.stringMatching(/^That checkout’s origin is .*acme-shop\.git, not acme\/ledger\.$/) as string });
+      expect(engine.record.phases["3"]!.stop!.locate).toHaveLength(1);
+
+      // `kiln start-again --phase 1` launches Phase 1's first session again; no other phase gains a session.
+      const calls = h.claudeCalls().length;
+      expect((await sent(engine, origin, "start-again", "1")).receipt).toMatchObject({ state: "completed" });
+      await done("1");
+      expect(h.claudeCalls()).toHaveLength(calls + 1);
+      expect(h.claudeCalls().at(-1)!.cwd).toBe(own("1"));
+      expect(["2", "3"].map(id => engine.record.phases[id]!.sessionIds.length)).toEqual([1, 1]);
+
+      // `kiln carry-on --phase 2` starts Phase 2's new session with the reply; Phase 3 keeps its stop and its one session.
+      expect((await sent(engine, origin, "carry-on", "2", { message: "The ledger work is merged now." })).receipt).toMatchObject({ state: "completed", outcome: "session_started" });
+      await done("2");
+      expect(h.claudeCalls()).toHaveLength(calls + 2);
+      expect(h.claudeCalls().at(-1)).toMatchObject({ cwd: own("2"), prompt: expect.stringContaining("The ledger work is merged now.") as string });
+      expect(engine.record.phases["2"]!.sessionIds).toHaveLength(2);
+      expect(engine.record.phases["3"]!.sessionIds).toHaveLength(1);
+      expect(engine.record.phases["3"]!.stop).toBeDefined();
+    } finally { await hosted.server.close(); }
   });
 });
 
@@ -299,6 +460,67 @@ describe("a plan that stops reading while a phase runs", () => {
     // Each phase that landed while the plan didn't read has its scope on record, from its own completion commit.
     const { completions } = readBaseline(h.stateDirectory, engine.record.planReconciliation!.baselineId!);
     for (const id of ["1", "2"]) expect(completions[id]).toMatchObject({ kind: "kiln", scopeRepositories: [], revision: engine.record.phases[id]!.repositories["acme-shop"]!.pushedSha });
+  });
+
+  it("while two phases hold a place, `kiln waive-and-advance` and `kiln check-again` given no phase act on the run's stop and leave each phase as it was (AC-CLI-01)", async () => {
+    const { h, gate, script, done } = await parallelRun(["None", "None", "None", "None"], { atMost: 3 });
+    const { engine } = h;
+    const fourth = (dependencies: string) => `# Phase 4: Part 4\n\n## Acceptance criteria covered\nAC-RET-01\n\n## Phase dependencies\n${dependencies}\n`;
+    const breaks = parallelSession("src/1.txt");
+    breaks.actions.splice(2, 0, { write: { path: "docs/prds/customer-returns/phase-4-part.md", content: fourth("9") } });
+    script({ 1: [breaks], 2: [parallelSession("src/2.txt", { waits: gate.path("2") })], 3: [parallelSession("src/3.txt", { land: false }), landed], 4: [wholePhase("4")] });
+    await engine.start({ refinementConfirmed: true });
+    await gate.reached("2");
+    await done("1");
+    await waitFor(() => engine.record.phases["run"]?.stop !== undefined && engine.record.phases["3"]?.stop !== undefined && states(engine)["3"] === "needs_you");
+    expect(states(engine)).toEqual({ 2: "working", 3: "needs_you" });
+    const before = { tokens: ["2", "3"].map(id => engine.controlView(id).token), stop: structuredClone(engine.record.phases["3"]!.stop) };
+    const unchanged = () => {
+      expect(states(engine)).toEqual({ 2: "working", 3: "needs_you" });
+      expect(["2", "3"].map(id => engine.controlView(id).token)).toEqual(before.tokens);
+      expect(engine.record.phases["3"]!.stop).toEqual(before.stop);
+      expect(engine.record.phases["2"]!.stop).toBeUndefined();
+    };
+
+    const hosted = await startFixtureController({ engine, folderName: "customer-returns", featureName: "Customer returns", token: engine.record.token });
+    release = hosted.release;
+    try {
+      let out = "";
+      const kiln = (...argv: string[]) => { out = ""; return runKilnCommand([...argv, "--json"], { cwd: h.repository, env: h.env, stdout: { write: (text: string) => out += text }, stderr: { write: (text: string) => out += text } }); };
+      const settled = (id: string) => waitFor(() => engine.commands.all().some(one => one.command_id === id && !["accepted", "in_progress"].includes(one.state)));
+      const broken = () => expect(JSON.stringify(engine.record.phases["run"]!.stop!.checks)).toContain("phase-4-part.md depends on phase 9, which has no phase document.");
+      // `kiln check-again` rechecks the run's stop, which still stands: the plan still doesn't read.
+      expect(await kiln("check-again", engine.record.prdDirectory!, "--only-if-status-matches", engine.controlView().token, "--command-id", "run-check-again"), out).toBe(0);
+      expect(out).not.toContain("phase_required");
+      await settled("run-check-again");
+      broken();
+      unchanged();
+      // `kiln waive-and-advance` without --confirm rechecks it too, and offers Mark complete for the run's stop, naming no phase.
+      const seen = engine.controlView().token;
+      const preview = () => kiln("waive-and-advance", engine.record.prdDirectory!, "--only-if-status-matches", seen, "--command-id", "run-recheck");
+      expect(await preview(), out).toBe(0);
+      await settled("run-recheck");
+      expect(engine.commands.all().find(one => one.command_id === "run-recheck")!.instruction).toMatchObject({ action: "check-again" });
+      expect(await preview(), out).toBe(0);
+      const offer = (JSON.parse(out) as { mark_complete: { offered: boolean; next_argv: string[] } }).mark_complete;
+      expect(offer.offered, out).toBe(true);
+      expect(offer.next_argv).not.toContain("--phase");
+      broken();
+      unchanged();
+      // Confirmed with no phase, Mark complete waives the plan problem: the run's stop is gone, and each phase is as it was.
+      expect(await kiln(...offer.next_argv.slice(1).map(arg => arg === "<new-command-id>" ? "run-mark-complete" : arg)), out).toBe(0);
+      await settled("run-mark-complete");
+      expect(engine.commands.all().find(one => one.command_id === "run-mark-complete")).toMatchObject({ state: "completed", instruction: { action: "waive-and-advance" } });
+      expect(engine.record.phases["run"]?.stop).toBeUndefined();
+      expect(buildSnapshot(engine).runStops).toBeUndefined();
+      expect(states(engine)).toEqual({ 2: "working", 3: "needs_you" });
+      expect(engine.record.phases["3"]!.stop).toEqual(before.stop);
+      expect(engine.record.phases["3"]!.sessionIds).toHaveLength(1);
+    } finally { await hosted.server.close(); }
+    gate.open("2"); await done("2");
+    await submit(engine, "resume", "3"); await done("3");
+    await engine.settled();
+    expect(engine.record.completedAt).toBeDefined();
   });
 });
 
@@ -520,6 +742,50 @@ describe("after an interruption", () => {
     await engine.settled();
     // Each conversation was taken up again.
     expect(["1", "2", "3"].map(id => [engine.record.phases[id]!.sessionIds.length, engine.latestSession(id)!.runs.length])).toEqual([[1, 2], [1, 2], [1, 2]]);
+    expect(engine.record.completedAt).toBeDefined();
+  });
+
+  it("once Resume Kiln has put a phase back to waiting for usage, the recovery holds nothing: a phase that can start waits for that account's usage instead (AC-STOP-01)", async () => {
+    const account = usage();
+    const { h, gate, script } = await parallelRun(["None", "None", "None", "None"], { atMost: 3, engineOptions: { ...STOPPED_AT_A_GATE, ...account.options } });
+    script({
+      1: [parallelSession("src/1.txt", { waits: gate.path("1") }), { actions: [{ touch: `${gate.path("again")}.here` }, { waitForFile: gate.path("again") }, ...wholePhase("1").actions] }],
+      2: [{ actions: [{ touch: `${gate.path("2")}.here` }, { waitForFile: gate.path("2") }, { write: { path: "src/2.txt", content: "half\n" } }, { refuse: { rateLimitType: "five_hour", resetsAt: account.reset } }, { exit: 1 }] }, wholePhase("2")],
+      3: [parallelSession("src/3.txt", { land: false }), landed],
+      4: [wholePhase("4")],
+    });
+    await h.engine.start({ refinementConfirmed: true });
+    await gate.reached("1", "2");
+    account.fill(); gate.open("2");
+    await waitFor(() => h.engine.record.phases["3"]?.stop !== undefined && h.engine.record.phases["2"]?.wait !== undefined);
+    await h.engine.stop("sigint");
+    const engine = h.reopenFromDisk();
+    await engine.decide({ review: true });
+    expect(states(engine)).toEqual({ 1: "interrupted", 2: "waiting", 3: "needs_you" });
+    // Phase 3's own Resume lands it and frees a place. Phase 4 waits for no phase, but the restart holds it until Resume Kiln.
+    await submit(engine, "resume", "3");
+    await waitFor(() => engine.record.phases["3"]!.doneAt !== undefined);
+    await engine.settled();
+    const row4 = () => buildSnapshot(engine).phases.find(row => row.id === "4")!.waits;
+    expect(row4()).toEqual({ reason: "run_held", hold: "restart" });
+    expect(engine.record.phases["4"]).toBeUndefined();
+
+    // Resume Kiln before Phase 2's reset: Phase 1 is taken up again, and Phase 2 is waiting for usage again.
+    expect(await engine.start()).toMatchObject({ ok: true });
+    await gate.reached("again");
+    await waitFor(() => states(engine)["2"] === "waiting" && engine.restartReview === undefined);
+    // Every recovered phase is running or waiting again, so the recovery no longer holds Phase 4: the account it would start on is at its limit, and it waits for that.
+    await waitFor(() => row4()?.reason !== "run_held");
+    expect(row4()).toEqual({ reason: "account_at_limit", agent: "Claude Code" });
+    expect(engine.record.phases["4"]).toBeUndefined();
+    expect(engine.latestSession("2")!.runs).toHaveLength(1);
+
+    // At the reset Phase 2 goes on, and Phase 4 starts.
+    account.to(account.reset * 1000 + 61_000);
+    void account.claude.refreshAccount();
+    gate.open("again");
+    await waitFor(() => ["1", "2", "4"].every(id => engine.record.phases[id]?.doneAt !== undefined));
+    await engine.settled();
     expect(engine.record.completedAt).toBeDefined();
   });
 

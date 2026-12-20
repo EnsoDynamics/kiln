@@ -3,7 +3,7 @@
 // hand-back ending it while the other phases stay paused, the refusals while it stands, and a
 // phase's own Pause now holding up only the phases that wait for it. Real engine, journal, gates,
 // checkpoint hook and HTTP routes, with the scripted Claude stand-in running Kiln's hooks.
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { buildSnapshot } from "../engine/snapshot.js";
@@ -11,7 +11,10 @@ import { whereItStands } from "../underway-output.js";
 import type { Engine } from "../engine/engine.js";
 import { startFixtureController } from "../test-support/controller-server.js";
 import { waitFor as poll, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
-import { drivenRun, LAND, planOf } from "../test-support/parallel-run.js";
+import { drivenRun, LAND, parallelSession, planOf } from "../test-support/parallel-run.js";
+import { statusProjection } from "../control/projection.js";
+import { readWork } from "../control/private-state.js";
+import { stateRoot } from "../state/state-files.js";
 import type { CheckResult } from "../state/records.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
 import type { Receipt } from "../control/commands.js";
@@ -63,6 +66,10 @@ async function submit(engine: Engine, action: string, phase?: string, inputs: Re
 const control = (engine: Engine, name: string) => engine.controlView().controls.find(one => one.name === name);
 const rowsOf = (engine: Engine) => buildSnapshot(engine).pause.run?.rows.map(row => [row.activityKey, row.kind]);
 async function settle(engine: Engine) { await engine.reconcileTakeover(); }
+/** Each phase in progress as `kiln status` reports it: its state as the header reads it, and its pause status. */
+const pauseReport = (engine: Engine) => Object.fromEntries((statusProjection(readWork(stateRoot(h!.env), h!.stateDirectory), engine).phases_in_progress as { phase_id: string; header_state: string; pause_status: string | null }[]).map(one => [one.phase_id, [one.header_state, one.pause_status]]));
+/** The pause status of a phase whose session is running a command: today's pausing row, naming the command. */
+const finishingCommand = () => expect.stringMatching(/^Pausing — finishing the command it is running\. \S/) as string;
 
 darwin("the run's Pause now pauses both running phases, refuses Start and continue while it stands, and a Resume of one ends it while the other stays paused (AC-STOP-02, AC-STOP-03)", async () => {
   const { h, gate, script, done } = await pausable(["None", "None", "None"], { atMost: 2 });
@@ -96,6 +103,8 @@ darwin("the run's Pause now pauses both running phases, refuses Start and contin
   expect(pausing.run).toMatchObject({ phase: "pausing", cancel: { available: true } });
   expect(pausing.run!.finishingFirst).toBeUndefined();
   expect(rowsOf(engine)).toEqual([["1", "pausing"], ["2", "pausing"]]);
+  // Status reports each phase the run's pause is waiting on with its own pausing status, as today's report for one (AC-CLI-01).
+  expect(pauseReport(engine)).toEqual({ 1: ["pausing", finishingCommand()], 2: ["pausing", finishingCommand()] });
   // The header, each card and the terminal say the run is pausing (Kiln Parallel Phases AC-PAGE-03).
   expect(buildSnapshot(engine).header?.state).toMatchObject({ kind: "pausing", phases: ["1", "2"] });
   expect(buildSnapshot(engine).inProgress!.map(one => one.headerState)).toEqual(["pausing", "pausing"]);
@@ -121,6 +130,7 @@ darwin("the run's Pause now pauses both running phases, refuses Start and contin
   expect(rowsOf(engine)).toEqual([["1", "paused"], ["2", "paused"]]);
   expect(buildSnapshot(engine).header?.state).toMatchObject({ kind: "paused", phases: ["1", "2"] });
   expect(buildSnapshot(engine).inProgress!.map(one => one.headerState)).toEqual(["paused", "paused"]);
+  expect(pauseReport(engine)).toEqual({ 1: ["paused", "Paused."], 2: ["paused", "Paused."] });
   expect(whereItStands(engine)).toMatch(/^paused in phases 1 and 2\b/);
   expect(buildSnapshot(engine).pause.run!.cancel.available).toBe(false);
   expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: false, reason: "The run is paused. Resume a paused phase to carry on." });
@@ -239,6 +249,8 @@ darwin("a phase paused on its own holds up only the phases that wait for it, say
   const pausingCard = buildSnapshot(engine).inProgress!.find(one => one.key === "1")!;
   expect(pausingCard).toMatchObject({ headerState: "pausing", current: { phaseId: "1" }, liveControl: { pauseNow: { phase: "pausing" } } });
   expect(pausingCard.current!.steps.map(step => step.name).at(-1)).toBe("Merge back");
+  // Status reports the pausing phase with its own pause status, and the running one with none (AC-CLI-01).
+  expect(pauseReport(engine)).toEqual({ 1: ["pausing", finishingCommand()], 2: ["running", null] });
   expect(OTHERS_CARRY_ON).toBe("The other phases carry on. Only the phases that wait for this one are held.");
   // Another phase's pause doesn't withhold Pause after these phases.
   expect(control(engine, "request-pause")).toMatchObject({ available: true });
@@ -262,6 +274,7 @@ darwin("a phase paused on its own holds up only the phases that wait for it, say
     expect(unreleased).toMatchObject({ headerState: "pausing", needsYou: { phaseId: "1", phaseRecovery: expect.any(Object) }, liveControl: { pauseNow: { phase: "pausing" } } });
   } finally { hold.releasedAt = releasedAt!; }
   expect(buildSnapshot(engine).inProgress!.find(one => one.key === "1")).toMatchObject({ headerState: "paused", needsYou: { phaseId: "1" } });
+  expect(pauseReport(engine)).toEqual({ 1: ["paused", "Paused."], 2: ["running", null] });
   // Phase 2 carries on and lands. Phase 4, which doesn't wait for phase 1, takes the place it frees; phase 3, which does, waits.
   gate.open("2");
   await done("2");
@@ -414,4 +427,39 @@ darwin("the phase in the PRD's worktree, paused by its own Pause now, shows its 
   const snapshot = buildSnapshot(engine);
   expect(snapshot.runStops).toMatchObject([{ phaseId: "run" }]);
   expect(snapshot.inProgress!.find(one => one.key === "1")).toMatchObject({ headerState: "paused", needsYou: { phaseId: "1", phaseRecovery: expect.any(Object) }, liveControl: { pauseNow: { phase: "paused", activityKey: "1" } } });
+}, 240_000);
+
+darwin("reports each phase's own controls where the phases differ, and a message naming the running phase reaches its session alone (AC-CLI-01)", async () => {
+  const { h, gate, script, done } = await pausable(["None", "None"], { atMost: 2 });
+  const { engine } = h;
+  script({
+    1: [parallelSession("src/1.txt", { land: false }), finishing("1")],
+    2: [{ actions: [{ skill: "enso-method:implement-from-requirements" }, { text: "Working on the phase." }, { touch: `${gate.path("2")}.here` }, { waitForFile: gate.path("2") }, { liveMessages: 1 }, { write: { path: "src/2.txt", content: "2\n" } }, { close: true }, { commit: "feat: 2" }, LAND, { result: "The phase is finished." }, { exit: 0 }] }],
+  });
+  await engine.start({ refinementConfirmed: true });
+  await host(engine);
+  await gate.reached("2");
+  await waitFor(() => engine.record.phases["1"]?.stop !== undefined && !engine.forPhase("1", () => engine.checking) && engine.forPhase("2", () => engine.liveView()?.input?.available === true) && !engine.commands.busy);
+
+  // Phase 1 is at Needs you and Phase 2 is running: each one's controls are its own.
+  const report = statusProjection(readWork(stateRoot(h.env), h.stateDirectory), engine).phases_in_progress as { phase_id: string; controls: { name: string; available: boolean }[] }[];
+  const offered = (id: string) => Object.fromEntries(report.find(one => one.phase_id === id)!.controls.filter(one => ["resume", "reply", "take-over", "message"].includes(one.name)).map(one => [one.name, one.available]));
+  expect(offered("1")).toEqual({ resume: true, reply: true, "take-over": false, message: false });
+  expect(offered("2")).toEqual({ resume: false, reply: false, "take-over": true, message: true });
+
+  // `kiln message --phase 2`, as the command line sends it: no live target, the phase named.
+  const text = "Use the ledger's new endpoint.";
+  const response = await fetch(`${origin}/api/control/v1/commands`, { method: "POST", headers: { Origin: origin, "X-Kiln-Token": engine.record.token, "Content-Type": "application/json" },
+    body: JSON.stringify({ command_id: "message-2", execution_id: engine.record.executionId, status_token: engine.controlView("2").token, action: "message", inputs: { text }, phase: "2" }) });
+  expect(response.status, JSON.stringify(await response.clone().json())).toBe(202);
+  gate.open("2");
+  const receipt = () => engine.commands.all().find(one => one.command_id === "message-2")!;
+  await waitFor(() => receipt().message?.delivery === "received");
+  expect(receipt().live_target).toMatchObject({ activityKey: "2", providerSessionId: engine.latestSession("2")!.sessionId });
+  const delivered = readFileSync(`${h.scenarioPath}.live-inputs.jsonl`, "utf8").trim().split("\n").map(line => JSON.parse(line) as { message: { content: string } });
+  expect(delivered.map(one => one.message.content)).toEqual([text]);
+  await done("2");
+  // Phase 1 is still at its stop, with its one session.
+  expect(engine.record.phases["1"]!.stop).toBeDefined();
+  expect([engine.record.phases["1"]!.sessionIds.length, engine.latestSession("1")!.runs.length]).toEqual([1, 1]);
 }, 240_000);
