@@ -2,7 +2,7 @@ import { cursorSkills } from "../agents/cursor-skills.js";
 import { cursorHome, cursorParent, CURSOR_PARENT_UNQUALIFIED } from "../session/cursor-admission.js";
 import { closeCursorGate, cursorInputEvidence, cursorSettlement, disarmCursorPlugin, requireNoCursorTerminal, runCursorSession } from "../session/cursor-session.js";
 import { stopCodexOwnedProcesses } from "../session/codex-owned-processes.js";
-import { codexSessionPrompt, cursorLivePrompt, cursorPromptText, cursorUnattendedPrompt, requiredBackgroundWorkPrompt, requirementsPrompt } from "../session/prompts.js";
+import { antigravityClosing, codexSessionPrompt, cursorLivePrompt, cursorPromptText, cursorUnattendedPrompt, requiredBackgroundWorkPrompt, requirementsPrompt } from "../session/prompts.js";
 import { ACCOUNT_REFRESH_MS } from "../account/claude-info.js";
 import { ACCOUNT_READ_FAILED, CLAUDE_MODEL_KEYS, readingFailed } from "../billing/contract.js";
 import { controlModelChoice, cursorChoice, cursorKey, parseCursorSpec } from "../models/cursor-choice.js";
@@ -34,8 +34,8 @@ import { captureOwnedProcesses } from "../live/owned-processes.js";
 import { execFileSync } from "node:child_process";
 import { createGate, gateDirectory, readGate, withGate, unsettled, observeGate, type GateState } from "../live/gate.js";
 import { ALREADY_PAUSED, type PauseNowView } from "../live/pause-now.js";
-import { aliveTrackedProcesses, backgroundedWork, lastCommandOf, lastSaidOf, runningOperations } from "./pause-now-state.js";
-import { sameLiveTarget, validLiveTarget, consumedUuids, liveAgentName, messageContractProblem, messageProblem, type LiveTarget, type LiveView, type TakeoverHold } from "../live/target.js";
+import { aliveTrackedProcesses, backgroundedWork, lastCommandOf, lastSaidOf, runningOperations, stoppedCommandsOf } from "./pause-now-state.js";
+import { sameLiveTarget, validLiveTarget, consumedUuids, liveAgentName, messageContractProblem, messageProblem, type LiveAgent, type LiveTarget, type LiveView, type TakeoverHold } from "../live/target.js";
 import { OwnershipError, requireExited, requireHistory, requireNoTerminal } from "../live/ownership.js";
 import { writeDurableMetadata } from "../control/durable-file.js";
 import { runHelper } from "../platform/helper-process.js";
@@ -106,12 +106,12 @@ import { accountReadingOf, cursorReadingCurrent, type AccountReading } from "./a
 import { adjustedAccount, type AccountsContext, type UsageAdjust } from "./accounts.js";
 import { CURSOR_LIMIT_LABEL } from "../models/counted-limits.js";
 import { AGENT_IDS, AGENT_NAMES, type AgentId, type CodexUsageRecovery, type RecordedPlanPhase } from "../state/records.js";
-import { fallbackInForce, thresholdsInForce, modelDefaultsPath, prdSettingsPath, readModelDefaults, settingsInForce, settingsRevision, type DefaultsRow, type ModelChoice, type ModelDefaultsRead, type SettingsInForce } from "../models/model-defaults.js";
+import { fallbackInForce, onThisComputer, thresholdsInForce, modelDefaultsPath, prdSettingsPath, readModelDefaults, settingsInForce, settingsRevision, type DefaultsRow, type ModelChoice, type ModelDefaultsRead, type SettingsInForce } from "../models/model-defaults.js";
 import { checkModelChoice, editSkillChoice, rememberedForm } from "../models/model-defaults-edit.js";
 import { continuedModelChoices } from "../models/keep.js";
 import { activityFallback, activityGroup, rowOfGroup, choiceOrigin, choiceView, launchMarks, launchSource, limitView, notStartedFallback, ranOnView, rowOfActivity, countedFor, launchDecisionView, type LaunchDecisionView, fallbackView, installRemedy, launchRecord, listWords, planReadRoute, PLANNED_AUDITS_KEY, PLANNED_PREFLIGHT_KEY, type AgentNeed, modelView, notStartedChoice, settingsNow, phaseFinished, ranOnChoice, startedSession, tierView, PLAN_READ_KEY, PLANNED_STAGE_PREFIX, requirementsSkill, type ChoiceStandingView, type ModelContext, type ModelView, type PlanReadRoute, type TierView } from "./activity-models.js";
 import { codexNotDispatched, firstResponseInSavedEvents, retainsAttempt } from "../models/start-line.js";
-import { configuredFallbacks, type ActivityChoice, type ModelList, type ResolvedChoice } from "../models/resolver.js";
+import { configuredFallbacks, startChoice, type ActivityChoice, type ModelList, type ResolvedChoice } from "../models/resolver.js";
 import { chooseRoute, passedOver, toDecisionChoice, type RouteCandidate } from "../models/ordered-route.js";
 import { everyThreshold, type Thresholds } from "../models/thresholds.js";
 import { choiceWords, fallbackReason, limitWords, type DecisionChoice, type LaunchFallback, type UsageSide } from "../models/launch-decision.js";
@@ -131,6 +131,7 @@ import { METHOD_ENTRY_SKILL, readCodexMetadata } from "../agents/codex-metadata.
 import { codexBillingSummary } from "../billing/codex.js";
 import { codexCredential } from "../billing/provider-terms.js";
 import { inspectCursor, inspectCursorContinuation } from "../billing/cursor.js";
+import { inspectAntigravity } from "../billing/antigravity.js";
 import { readAccount, type AccountView } from "../account/claude-account.js";
 import type { ClaudeInfoSource } from "../account/claude-info.js";
 import type { ModelEntry } from "../account/model-list.js";
@@ -201,8 +202,12 @@ import { readPhasePlan } from "../plan/phase-plan.js";
 import { isPhaseFileName } from "../plan/phase-ids.js";
 import { CHECK_NAMES, planCheck, runDoneCheck, runPullRequestChecks, type CheckedRepository, type DoneCheckOutcome } from "./checks.js";
 import { auditCodexConversation } from "../session/codex-evidence.js";
-import { applyCodexHistoryReadings, liveContractAtLaunch, liveNotice, liveNoticeReason, noticeText, writeNotice } from "./compatibility-notices.js";
+import { applyCodexHistoryReadings, clearNoticeForOtherVersion, liveContractAtLaunch, liveNotice, liveNoticeReason, noticeText, writeNotice } from "./compatibility-notices.js";
 import { compareToMinimum } from "../agents/tooling-minimums.js";
+import { ANTIGRAVITY_ENV, readSkills, removeLeftoverReadings } from "../agents/antigravity.js";
+import { antigravityConversationExists, antigravityFolder, requireNoAntigravityTerminal } from "../agents/antigravity-conversation.js";
+import { antigravityInputEvidence, closeAntigravityGate, runAntigravitySession, SAVED_CONVERSATION_UNOPENED } from "../session/antigravity-session.js";
+import { antigravityWaitSchedule, groupOf, limitRefusalOf, normalEndCanBeLimit, RESET_BUFFER_MS, waitVerdict } from "./antigravity-limits.js";
 type CodexHistoryReading = Parameters<typeof applyCodexHistoryReadings>[1][number];
 import { claudeConfigFolder, findTranscripts, claudeHistoryAvailability, readTranscriptRecords } from "../session/transcripts.js";
 import { firstParentCommits, firstParentCount, listWorktrees, localBranchCommit, originBranches, type GitContext } from "./git-reads.js";
@@ -251,6 +256,7 @@ export interface EngineTools {
   claude: string;
   codex?: string;
   cursor?: string;
+  antigravity?: string;
 }
 
 /** What the terminal prints while Kiln works (AC-START-09): one line per event. */
@@ -718,6 +724,7 @@ export class Engine {
     this.claudeCodeInstalled = executableAvailable(options.tools.claude, options.env);
     this.codexInstalled = !!options.tools.codex && executableAvailable(options.tools.codex, options.env);
     this.cursorInstalled = !!options.tools.cursor && executableAvailable(options.tools.cursor, options.env);
+    this.antigravityInstalled = !!options.tools.antigravity && executableAvailable(options.tools.antigravity, options.env);
     // One reader per agent (Kiln Phase Model Tiers, "Agents"): each holds its own readiness, model list, account and usage.
     const claudeReader = new AgentInfo({ agentId: "claude_code", ...(options.claude ? { claude: options.claude } : {}), executable: options.tools, cwd: options.paths.mainCheckoutPath, claudeCwd: options.stateDirectory, env: options.env });
     const savedCursorChoices = () => {
@@ -731,8 +738,8 @@ export class Engine {
       const defaults = [...held(inForce.read), ...(inForce.source === "prd" ? held(readModelDefaults(this.defaultsPath)) : [])];
       return [...values, ...defaults].flatMap(value => { const cursor = cursorChoice(value); return cursor ? [cursor] : []; });
     };
-    const siblingReader = (agentId: "codex" | "cursor") => new AgentInfo({ agentId, savedCursorChoices, claude: claudeReader.claude, executable: options.tools, cwd: options.paths.mainCheckoutPath, claudeCwd: options.stateDirectory, env: options.env });
-    this.readers = { claude_code: claudeReader, codex: siblingReader("codex"), cursor: siblingReader("cursor") };
+    const siblingReader = (agentId: "codex" | "cursor" | "antigravity") => new AgentInfo({ agentId, savedCursorChoices, claude: claudeReader.claude, executable: options.tools, cwd: options.paths.mainCheckoutPath, claudeCwd: options.stateDirectory, env: options.env });
+    this.readers = { claude_code: claudeReader, codex: siblingReader("codex"), cursor: siblingReader("cursor"), antigravity: siblingReader("antigravity") };
     this.offClaude = (() => { const offs = AGENT_IDS.map(id => this.readers[id].onChange(() => this.modelsChanged())); return () => offs.forEach(off => off()); })();
     this.record.executionId ??= randomUUID();
     this.record.billing ??= newBillingState(this.record.executionId);
@@ -745,6 +752,13 @@ export class Engine {
       // A billing read in flight holds only while its agent is needed (Kiln Accounts and Usage, "The schedule").
       neededAgents: () => new Set(Object.keys(this.neededBy()) as AgentId[]),
       inspect: async (cwd, env, args, target, fresh) => {
+        // How Antigravity CLI's account pays (Kiln Antigravity CLI, "How the account pays"): a launch takes its own account
+        // reading, in the session's folder with its environment; every other read shares the one the Accounts card shows.
+        if (target.agentId === "antigravity") {
+          const reader = this.readers.antigravity;
+          return inspectAntigravity(this.options.tools.antigravity ?? "agy", cwd, env, this.abort.signal,
+            fresh ? { earlier: () => [reader.state.account, reader.accountAttempt?.lastGood?.account] } : { panel: () => reader.readAntigravityAccount() });
+        }
         if (target.agentId === "cursor" && args.includes("--resume")) return inspectCursorContinuation(this.options.tools.cursor ?? "agent", cwd, env, this.abort.signal);
         if (target.agentId === "cursor") {
           // A launch takes its own bracketed usage read, which then replaces the account reading when the
@@ -811,6 +825,7 @@ export class Engine {
     this.record.controlEpoch = this.controlEpoch;
     this.save();
     if (this.record.liveControl) this.watchTakeover();
+    if (this.antigravityInstalled) removeLeftoverReadings();
     this.startReaders();
     this.watchModelDefaults();
     void this.refreshBilling().catch(() => this.changed());
@@ -915,8 +930,8 @@ export class Engine {
       // With no phase documents the reason is the plan read's own fact, as the screen shows it (AC-FINAL-06).
       "start-build": this.reviewStop === "final" ? (() => { const plan = this.requirementsBuildPlan; return plan && !plan.ok ? plan.problem : this.finalStartProblems[0] ?? this.buildRouteHold() ?? (this.billing.busy ? "Kiln is saving a billing approval." : "The phase plan must pass the start checks."); })() : "Start the build is available only at the final review.",
       feedback: !this.record.requirements ? "This run has no requirements stages." : this.record.startedAt === undefined ? "Feedback is taken once Start is pressed." : !this.requirementsOpen ? "The build has started. Feedback goes to the requirements before the build." : this.folderMissing ? FOLDER_MISSING_REASON : "Another instruction owns control; send the feedback again in a moment.",
-      "take-over": this.liveView()?.reason ?? (preflightRunning ? PREFLIGHT_LIVE_REASON : "Pause now needs an active supported Claude or Cursor phase or audit."),
-      message: this.liveView()?.input?.reason ?? (preflightRunning ? PREFLIGHT_LIVE_REASON : "No active supported Claude or Cursor input is available."),
+      "take-over": this.liveView()?.reason ?? (preflightRunning ? PREFLIGHT_LIVE_REASON : "Pause now needs an active supported Claude, Cursor or Antigravity CLI phase or audit."),
+      message: this.liveView()?.input?.reason ?? (preflightRunning ? PREFLIGHT_LIVE_REASON : "No active supported Claude, Cursor or Antigravity CLI input is available."),
       "request-pause": !this.isUnderway || this.currentlyComplete ? "Nothing is running to pause after." : !this.record.pause.requestedAt && this.record.liveControl && this.record.liveControl.takeover.kind !== "delivery_recovery" && key ? `${this.auditActivity(key) ? auditSentenceStart(this.auditName(key)!) : `Phase ${this.judgedId(key)}`} is pausing or paused, which offers no pause after.` : "A pause is already requested or this activity cannot pause.",
       "cancel-pause": "No pause is requested.",
       // A paused Pause now whose later reading found an obstacle (Claude open on the conversation) says so (AC-PAUSE-06).
@@ -1061,9 +1076,9 @@ export class Engine {
       const run = session?.runs.find(r => r.control?.operationId === receipt.id);
       if (run && (run.spawnError && !run.pid || session?.agentId === "codex" && codexNotDispatched(run))) return { ...receipt, state: "failed", stage: "settled", outcome: "dispatch_not_started", effects: { ...receipt.effects, session: "not_started", reply: receipt.reply_text === null ? "not_applicable" : "not_sent" } };
       const starting = isStartingReceipt(receipt);
-      if (session && run && (run.control?.delivered || run.control?.submitted && receipt.reply_text === null && (session.agentId === "cursor" ? run.control?.submitted : session.agentId === "codex" ? run.codex?.turnId : runReportedInit(this.stateDirectory, session, session.runs.indexOf(run))))) return { ...receipt, state: "completed", stage: "settled", outcome: starting ? "session_started" : "session_resumed", effects: { ...receipt.effects, session: starting ? "started" : "resumed", reply: receipt.reply_text === null ? "not_applicable" : "delivered" } };
+      if (session && run && (run.control?.delivered || run.control?.submitted && receipt.reply_text === null && (session.agentId === "cursor" || session.agentId === "antigravity" ? run.control?.submitted : session.agentId === "codex" ? run.codex?.turnId : runReportedInit(this.stateDirectory, session, session.runs.indexOf(run))))) return { ...receipt, state: "completed", stage: "settled", outcome: starting ? "session_started" : "session_resumed", effects: { ...receipt.effects, session: starting ? "started" : "resumed", reply: receipt.reply_text === null ? "not_applicable" : "delivered" } };
       // A carry-on or start-again whose run ended without beginning a conversation started nothing.
-      if (starting && session && run?.endedAt && !(session.agentId === "cursor" ? run.cursor?.inputAttemptedAt : session.agentId === "codex" ? run.codex?.turnId : runReportedInit(this.stateDirectory, session, session.runs.indexOf(run)))) return { ...receipt, state: "failed", stage: "settled", outcome: "dispatch_not_started", effects: { ...receipt.effects, session: "not_started" } };
+      if (starting && session && run?.endedAt && !(session.agentId === "cursor" ? run.cursor?.inputAttemptedAt : session.agentId === "antigravity" ? run.antigravity?.promptedAt : session.agentId === "codex" ? run.codex?.turnId : runReportedInit(this.stateDirectory, session, session.runs.indexOf(run)))) return { ...receipt, state: "failed", stage: "settled", outcome: "dispatch_not_started", effects: { ...receipt.effects, session: "not_started" } };
     }
     // Dispatch is saved as dispatching before spawn; completion is stamped in
     // its atomic record write. After ruling out both above, applying proves
@@ -1232,7 +1247,17 @@ export class Engine {
     this.save();
   }
 
+  /** A message that waited behind another and was never written: Not sent, its text kept to copy (Kiln Antigravity CLI, "Send a message"). */
+  private unsendWaitingMessage(r: Receipt): void {
+    const m = r.message!;
+    delete m.waiting;
+    m.delivery = "not_sent"; r.effects.message = "not_sent";
+    r.state = "failed"; r.outcome = "input_unavailable"; r.reason = "The session ended, paused or lost an earlier message before this one could be sent. Nothing was sent.";
+  }
+
   private recoverLiveMessages(): void {
+    // A message that was still waiting behind another when Kiln stopped was never written (Kiln Antigravity CLI, "Send a message").
+    for (const r of this.messageReceipts()) if (r.message!.waiting && r.execution_id === this.record.executionId) { this.unsendWaitingMessage(r); this.commands.checkpoint(r); }
     const messages = this.messageReceipts().filter(r => r.live_target && r.execution_id === this.record.executionId && r.message!.writeStartedAt && !r.message!.resolvedBy);
     const targets = new Map(messages.map(r => [JSON.stringify(r.live_target), r.live_target!]));
     // Replay the attempt ledger through the same identity/order validation as live
@@ -1245,7 +1270,8 @@ export class Engine {
       const index = session?.runs.findIndex((run, i) => (run.control?.attemptId ?? this.legacyAttempt(session!, i)) === target.attemptId);
       if (!session || index === undefined || index < 0) continue;
       // A Cursor attempt's receipts are reconciled from its saved conversation, never resent.
-      const evidence = session.runs[index]!.cursor ? cursorInputEvidence(session, session.runs[index]!, cursorHome(this.environment)).map(e => ({ event: e.event, at: e.at })) : eventsOfRun(this.stateDirectory, session, index);
+      // An Antigravity attempt's receipts are read from what its run recorded of each message.
+      const evidence = session.runs[index]!.cursor ? cursorInputEvidence(session, session.runs[index]!, cursorHome(this.environment)).map(e => ({ event: e.event, at: e.at })) : session.runs[index]!.antigravity ? antigravityInputEvidence(session, session.runs[index]!) : eventsOfRun(this.stateDirectory, session, index);
       for (const saved of evidence) this.observeLiveMessage(target, saved.event, saved.at, consumed);
     }
     for (const r of messages) {
@@ -1393,8 +1419,12 @@ export class Engine {
       if (Object.values(inputs).filter(i => !i.terminal).length >= 32) return;
       receipt.live_target = raw;
       if (session.agentId === "cursor") receipt.message!.agent = "Cursor";
-      receipt.message!.writeStartedAt = this.now().toISOString();
-      receipt.effects.message = "unknown";
+      if (session.agentId === "antigravity") receipt.message!.agent = "Antigravity";
+      // An Antigravity message may wait behind an earlier one, so its write is saved as it goes (`beforeAntigravityWrite`).
+      else {
+        receipt.message!.writeStartedAt = this.now().toISOString();
+        receipt.effects.message = "unknown";
+      }
       this.commands.checkpoint(receipt); // fsync before any bytes can be supplied to stdin.
       inputs[receipt.message!.uuid] = { terminal: false };
       delete gate.turnEndedAt; // Newly admitted input starts a turn (Kiln Pause Now, background row).
@@ -1407,6 +1437,21 @@ export class Engine {
       return { ok: true, outcome: "delivery_uncertain" };
     }
     if (!admitted) return fail("busy", "Input admission closed or reached 32 unsettled messages. Nothing was sent.");
+    if (session.agentId === "antigravity" && !receipt.message!.writeStartedAt && receipt.message!.delivery === "submitting") {
+      // An earlier message hasn't read Received: this one waits in Kiln, reading Submitting, and is settled when the session writes it or no longer can.
+      receipt.message!.waiting = true;
+      this.commands.checkpoint(receipt); this.changed();
+      void writing!.then(outcome => {
+        if (!receipt.message!.waiting) return;
+        if (outcome === "written") {
+          delete receipt.message!.waiting;
+          receipt.message!.writeSettledAt = receipt.message!.writeCompletedAt = this.now().toISOString();
+          if (receipt.message!.delivery === "submitting") { receipt.message!.delivery = "submitted"; receipt.effects.message = "submitted"; }
+        } else this.unsendWaitingMessage(receipt);
+        this.commands.checkpoint(receipt); this.changed();
+      });
+      return { ok: true, outcome: "message_waiting" };
+    }
     const outcome = await writing!;
     receipt.message!.writeSettledAt = this.now().toISOString();
     if (outcome === "not_sent") {
@@ -1414,7 +1459,7 @@ export class Engine {
       delete receipt.message!.writeStartedAt;
       await withGate(run.live.gateDirectory, gate => { const input = gate.inputs?.[receipt.message!.uuid]; if (input) input.terminal = true; });
       this.commands.checkpoint(receipt); this.changed();
-      return fail("input_unavailable", `${this.liveAgent(raw)}’s prompt was not ready for a message. Nothing was sent.`);
+      return fail("input_unavailable", session.agentId === "antigravity" ? "This attempt no longer accepts live input. Your text was not sent." : `${this.liveAgent(raw)}’s prompt was not ready for a message. Nothing was sent.`);
     }
     if (outcome === "uncertain") { this.holdMessage(receipt); this.watchTakeover(); }
     else {
@@ -1441,13 +1486,14 @@ export class Engine {
     const current = this.current;
     const session = current?.session;
     // Final delivery and the preflight have no live controls (build preflight "The Preflight Stop").
-    if (!current?.processRunning || !session || session.agentId !== "claude_code" && session.agentId !== "cursor" || session.kind === "pull_request" || session.kind === "preflight" || session.kind === "merge" || session.kind === "plan_push") return undefined;
+    if (!current?.processRunning || !session || session.agentId !== "claude_code" && session.agentId !== "cursor" && session.agentId !== "antigravity" || session.kind === "pull_request" || session.kind === "preflight" || session.kind === "merge" || session.kind === "plan_push") return undefined;
     const run = session.runs.at(-1); if (!run || run.endedAt) return undefined;
-    // A Cursor attempt is a live target once its gate exists, which names the provider conversation.
-    if (session.agentId === "cursor") return run.live ? readGate(run.live.gateDirectory).target : undefined;
+    // A Cursor or Antigravity attempt is a live target once its gate exists, which names the provider conversation.
+    // Off macOS an Antigravity attempt never has one, and is a target as Claude Code's is, so the reasons for its missing controls show.
+    if (session.agentId === "cursor" || session.agentId === "antigravity" && process.platform === "darwin") return run.live ? readGate(run.live.gateDirectory).target : undefined;
     const activity = activityHistory(this.record, this.stateDirectory).findLast(a => a.key === current.phaseKey);
     if (!activity || session.executionId !== this.record.executionId) return undefined;
-    return { executionId: this.record.executionId!, activityId: activity.activityId, activityKey: current.phaseKey, sessionId: session.sessionId, providerSessionId: session.sessionId, attemptId: run.control?.attemptId ?? this.legacyAttempt(session, session.runs.length - 1) };
+    return { executionId: this.record.executionId!, activityId: activity.activityId, activityKey: current.phaseKey, sessionId: session.sessionId, providerSessionId: session.antigravity?.conversationId ?? session.sessionId, attemptId: run.control?.attemptId ?? this.legacyAttempt(session, session.runs.length - 1) };
   }
 
   liveView(): LiveView | undefined {
@@ -1466,9 +1512,10 @@ export class Engine {
     // Each contract Kiln stops recognising turns its feature off for the attempt (AC-AGENT-04).
     const messageOff = run?.live?.messageContract === "unrecognised";
     const hookOff = !!run?.live && (run.live.hookContract === "unrecognised" || !!gate?.contract);
-    const pending = messages.filter(r => r.message?.writeStartedAt && !r.message.resultAt).length;
+    // A message waiting in Kiln behind an earlier one is accepted and not settled; nothing is being written, so the box and Pause now stay open.
+    const pending = messages.filter(r => r.message?.waiting || r.message?.writeStartedAt && !r.message.resultAt).length;
     const uncertain = messages.some(r => r.message?.delivery === "uncertain");
-    const submitting = messages.some(r => r.message?.delivery === "submitting");
+    const submitting = messages.some(r => r.message?.delivery === "submitting" && !r.message.waiting);
     const inputAvailable = !submitting && !!run?.live?.literalInput && !messageOff && !!this.control?.inputOpen?.() && !hold && !sealed && pending < 32;
     // Until a carry-on's run ends the hold, the hold is the live target and the new attempt is starting (AC-CARRY-06).
     const starting = !!hold && this.returningTakeover && !!this.current?.processRunning;
@@ -1477,8 +1524,8 @@ export class Engine {
     // During the requirements a message is feedback: POST /api/live/message adds it to the feedback list, which delivers it to this
     // session when it can and otherwise has a fresh session apply it, so the composer takes it whenever no Pause now hold stands (AC-STAGE-04).
     const requirementsInput = { available: !hold && !starting, reason: hold ? "Pause now is pausing or has paused this activity." : starting ? "The new session is starting." : this.feedbackGoesLive() ? "Kiln sends this as feedback: this stage's session reads it at its next opportunity." : "Kiln sends this as feedback: a fresh session applies it before the next stage.", pending, feedback: true as const };
-    const inputReason = starting ? "The new session is starting." : this.recoveredLive ? "Input connection lost. Your unsent draft is retained; use Pause now to recover." : hold ? uncertain || hold.kind === "delivery_recovery" ? "Delivery uncertain. Review the message in the conversation before handing back." : "Pause now is pausing or has paused this activity." : pending >= 32 ? `Busy: ${pending} accepted messages await terminal results (limit 32).` : messageOff ? liveNoticeReason(this.record, "live_messages") ?? "Message Claude is unavailable for this attempt." : !run?.live?.literalInput ? unreadVersion("live_messages") ?? "Live messages need a supported Claude Code on macOS." : !inputAvailable ? agent === "Cursor" && pending ? "Cursor is still taking in your last message. Send the next one once it shows as received." : "This attempt is starting, submitting, or no longer accepting input." : `${agent} reads this at its next opportunity. The current tool may finish first.`;
-    return { target, agent, label, observedAt: this.now().toISOString(), input: this.requirementsOpen ? requirementsInput : { available: inputAvailable, reason: inputReason, pending }, messages: messages.slice(-50).map(r => ({ id: r.id, instructionId: r.command_id, acceptedAt: r.accepted_at, delivery: r.message!.delivery, ...(r.message!.reviewedAt ? { reviewedAt: r.message!.reviewedAt } : {}) })), reviewRequired: messages.filter(r => r.message?.delivery === "uncertain" && !r.message.reviewedAt).map(r => r.id), available: !starting && !submitting && capable && !hookOff && (!hold || hold.kind === "delivery_recovery") && !!this.current?.processRunning, reason: (starting ? "The new session is starting." : undefined) ?? (hold && this.checkpointUnavailable(hold)) ?? hold?.reason ?? (!capable ? unreadVersion("takeover") ?? (agent === "Cursor" ? "Pause now becomes available once Cursor has opened this conversation on macOS. Pause after the current activity remains available." : "Pause now needs a supported Claude Code on macOS. Pause after the current activity remains available.") : hookOff ? this.takeoverNotice(run!.live!, gate?.contract?.detail) : this.recoveredLive ? GATELESS_PAUSE_REASON : "Finish the current operation, then stop before starting more work."), ...(hold ? { takeover: hold } : {}), ...(pauseNow ? { pauseNow } : {}) };
+    const inputReason = starting ? "The new session is starting." : this.recoveredLive ? "Input connection lost. Your unsent draft is retained; use Pause now to recover." : hold ? uncertain || hold.kind === "delivery_recovery" ? "Delivery uncertain. Review the message in the conversation before handing back." : "Pause now is pausing or has paused this activity." : pending >= 32 ? `Busy: ${pending} accepted messages await terminal results (limit 32).` : messageOff ? liveNoticeReason(this.record, "live_messages") ?? "Message Claude is unavailable for this attempt." : !run?.live?.literalInput ? unreadVersion("live_messages") ?? (agent === "Antigravity" ? "Live messages to Antigravity CLI need macOS." : "Live messages need a supported Claude Code on macOS.") : !inputAvailable ? agent === "Cursor" && pending ? "Cursor is still taking in your last message. Send the next one once it shows as received." : "This attempt is starting, submitting, or no longer accepting input." : `${agent} reads this at its next opportunity. The current tool may finish first.`;
+    return { target, agent, label, observedAt: this.now().toISOString(), input: this.requirementsOpen ? requirementsInput : { available: inputAvailable, reason: inputReason, pending }, messages: messages.slice(-50).map(r => ({ id: r.id, instructionId: r.command_id, acceptedAt: r.accepted_at, delivery: r.message!.delivery, ...(r.message!.reviewedAt ? { reviewedAt: r.message!.reviewedAt } : {}), ...(r.message!.waiting ? { waiting: true as const } : {}) })), reviewRequired: messages.filter(r => r.message?.delivery === "uncertain" && !r.message.reviewedAt).map(r => r.id), available: !starting && !submitting && capable && !hookOff && (!hold || hold.kind === "delivery_recovery") && !!this.current?.processRunning, reason: (starting ? "The new session is starting." : undefined) ?? (hold && this.checkpointUnavailable(hold)) ?? hold?.reason ?? (!capable ? unreadVersion("takeover") ?? (agent === "Cursor" ? "Pause now becomes available once Cursor has opened this conversation on macOS. Pause after the current activity remains available." : agent === "Antigravity" ? "Pause now for Antigravity CLI needs macOS. Pause after the current activity remains available." : "Pause now needs a supported Claude Code on macOS. Pause after the current activity remains available.") : hookOff ? this.takeoverNotice(run!.live!, gate?.contract?.detail) : this.recoveredLive ? GATELESS_PAUSE_REASON : "Finish the current operation, then stop before starting more work."), ...(hold ? { takeover: hold } : {}), ...(pauseNow ? { pauseNow } : {}) };
   }
 
   /** The Pause now state (Kiln Pause Now technical design, "The Pause Now State"): one projection every surface reads. */
@@ -1497,8 +1544,10 @@ export class Engine {
     const running = gate ? runningOperations(gate) : [];
     const processes = this.pauseNowProcesses?.operationId === hold.operationId ? this.pauseNowProcesses.entries : [];
     // Kind 1 while Claude runs; once its process has exited and Kiln's last observation finished, kind 2 (processes still alive).
-    const background = !gate ? [] : processRunning ? backgroundedWork(gate, stopped) : processes;
+    // An Antigravity release never waits on a process: what the attempt left running is stopped, and named (Kiln Antigravity CLI, "Pause now", step 4).
+    const background = !gate || run?.antigravity ? [] : processRunning ? backgroundedWork(gate, stopped) : processes;
     const lastCommand = gate ? lastCommandOf(gate) : undefined;
+    const stoppedCommands = gate && run?.antigravity && phase === "paused" ? stoppedCommandsOf(gate) : [];
     if (phase === "paused" && this.pauseNowSaid?.operationId !== hold.operationId && session && runIndex >= 0) {
       let text: string | undefined;
       try { text = run?.cursor ? this.cursorLastSaid(session, run) : lastSaidOf(eventsOfRun(this.stateDirectory, session, runIndex), gateStop); } catch { text = undefined; }
@@ -1514,14 +1563,14 @@ export class Engine {
     const activityKey = audit ? hold.target.activityKey : this.judgedId(hold.target.activityKey);
     return {
       phase, agent, activityKey, label: audit ? label.toLowerCase() : `phase ${activityKey}`, requestedAt: hold.requestedAt, ...(hold.releasedAt !== undefined ? { releasedAt: hold.releasedAt } : {}),
-      stopped, running: processRunning ? running : [], ...(background.length ? { background } : {}), ...(lastCommand ? { lastCommand } : {}), ...(lastSaid ? { lastSaid } : {}),
+      stopped, running: processRunning ? running : [], ...(background.length ? { background } : {}), ...(lastCommand ? { lastCommand } : {}), ...(stoppedCommands.length ? { stoppedCommands } : {}), ...(lastSaid ? { lastSaid } : {}),
       ...(phase === "pausing" && waited !== undefined && waited >= 30 ? { waitingSeconds: waited } : {}), ...(hold.obstacle ? { obstacle: hold.obstacle } : {}),
       cancel: cancelAvailable ? { available: true } : { available: false, reason: cancelReason }, ...(run && !run.live ? { gateless: true } : {}),
     };
   }
 
   /** The agent a live target's conversation belongs to, as the live controls name it. */
-  private liveAgent(target: LiveTarget): "Claude" | "Cursor" {
+  private liveAgent(target: LiveTarget): LiveAgent {
     return liveAgentName(this.sessionRecord(target.activityKey, target.sessionId)?.agentId);
   }
 
@@ -1536,6 +1585,23 @@ export class Engine {
     if (run?.cursor && !run.cursor.settled) throw new OwnershipError("takeover_pending", run.cursor.failure ?? "Waiting for Cursor's tools and delegates to settle.");
     if (this.transcriptMissing(session)) throw new OwnershipError("history_unavailable", "The saved Cursor conversation is missing or unreadable. Restore its history and retry release checks. Use the existing fresh-session recovery guidance if it cannot be restored.");
     await requireNoCursorTerminal(session.cursor!.chatId!, cwd);
+  }
+
+  /**
+   * An Antigravity hold's release (Kiln Antigravity CLI, "Take over and hand back"): everything the
+   * attempt started has stopped, its gate is closed, the saved conversation is still there, and no
+   * terminal has it open.
+   */
+  private async requireAntigravityReturn(session: SessionRecord, run: SessionRun | undefined, hold: TakeoverHold): Promise<void> {
+    if (run?.antigravity?.cleanupFailure) throw new OwnershipError("takeover_pending", run.antigravity.cleanupFailure);
+    if (run?.live) {
+      const gate = readGate(run.live.gateDirectory);
+      hold.latestActivityAt = gate.observedAt;
+      if (!sameLiveTarget(gate.target, hold.target) || hold.kind !== "delivery_recovery" && gate.held?.operationId !== hold.operationId) throw new Error("Durable checkpoint hold cannot be established.");
+      if (unsettled(gate).length || !gate.sealed) throw new OwnershipError("takeover_pending", "Waiting for Antigravity CLI's session to close.");
+    }
+    if (this.transcriptMissing(session)) throw new OwnershipError("history_unavailable", session.antigravity?.resumeError ? SAVED_CONVERSATION_UNOPENED : "The saved Antigravity CLI conversation is missing. Restore it and check again, or start a fresh session.");
+    await requireNoAntigravityTerminal(this.sessionEnv(), session.antigravity!.conversationId!);
   }
 
   private async acceptTakeover(raw: unknown, receipt: Receipt) {
@@ -1663,7 +1729,7 @@ export class Engine {
       // A pending hold whose saved conversation can't be reopened ends by a carry-on (run restart AC-CARRY-06):
       // release stops here, and the carry-on ownership check runs in its place.
       if (!this.returningTakeover) {
-        const check: ReopenCheck = session.agentId === "cursor" ? this.cursorReopenCheck(session) : claudeReopenCheck(this.environment, this.stateDirectory, session, true);
+        const check: ReopenCheck = session.agentId === "cursor" ? this.cursorReopenCheck(session) : session.agentId === "antigravity" ? this.antigravityReopenCheck(session) : claudeReopenCheck(this.environment, this.stateDirectory, session, true);
         if (check.state === "unavailable") {
           const first = !hold.history;
           hold.history = check;
@@ -1688,6 +1754,14 @@ export class Engine {
           if (pending.length || !gate.sealed) throw new OwnershipError("takeover_pending", pending.length ? `Waiting for completed-operation evidence: ${pending.join(", ")}.` : "Waiting for Cursor's input to close.");
         }
         await this.requireCursorReturn(session, run, this.workingDirectoryOf(session));
+        hold.state = "released"; hold.reason = hold.kind === "delivery_recovery" ? "Conversation released. Review uncertain messages before explicit Resume or Verify." : "Paused.";
+        if (pauseNow && sameHold()) { hold.releasedAt ??= this.now().toISOString(); delete hold.obstacle; }
+        return;
+      }
+      if (session.agentId === "antigravity") {
+        // The session driver kept this attempt's gate, and stopped what the attempt left running as it ended (Kiln Antigravity CLI, "Pause now", step 4).
+        if (run.antigravity?.cleanupFailure) await this.stopLeftOverProcess(session);
+        await this.requireAntigravityReturn(session, run, hold);
         hold.state = "released"; hold.reason = hold.kind === "delivery_recovery" ? "Conversation released. Review uncertain messages before explicit Resume or Verify." : "Paused.";
         if (pauseNow && sameHold()) { hold.releasedAt ??= this.now().toISOString(); delete hold.obstacle; }
         return;
@@ -1825,7 +1899,8 @@ export class Engine {
     const running = this.current?.session; const attempt = running?.runs.at(-1);
     if (this.current?.processRunning && running?.sessionId === hold.target.sessionId && attempt && (attempt.control?.attemptId ?? this.legacyAttempt(running, running.runs.length - 1)) === hold.target.attemptId) throw new OwnershipError("ownership_unknown", "Waiting for the paused session's final observations to be saved.");
     if (run.cursor && !run.cursor.settled) throw new OwnershipError("ownership_unknown", "Work the paused session started may still be running. Kiln can't confirm it has ended.");
-    if (run.live && !run.cursor) {
+    if (run.antigravity?.cleanupFailure) throw new OwnershipError("ownership_unknown", "Work the paused session started is still running.");
+    if (run.live && !run.cursor && !run.antigravity) {
       try { await captureOwnedProcesses(run.live.gateDirectory, run.pid!, run.processStartTime!); }
       catch (error) { throw new OwnershipError("ownership_unknown", `Kiln couldn't read the paused session's processes: ${(error as Error).message}`); }
       const gate = readGate(run.live.gateDirectory);
@@ -1836,9 +1911,9 @@ export class Engine {
       }
     }
     const held = this.sessionRecord(hold.target.activityKey, hold.target.sessionId);
-    try { await (held?.agentId === "cursor" ? requireNoCursorTerminal(hold.target.providerSessionId, this.workingDirectoryOf(held)) : requireNoTerminal(this.environment, hold.target.providerSessionId)); }
+    try { await (held?.agentId === "cursor" ? requireNoCursorTerminal(hold.target.providerSessionId, this.workingDirectoryOf(held)) : held?.agentId === "antigravity" ? requireNoAntigravityTerminal(this.sessionEnv(), hold.target.providerSessionId) : requireNoTerminal(this.environment, hold.target.providerSessionId)); }
     catch (error) {
-      if (error instanceof OwnershipError && error.code === "terminal_in_use") throw new OwnershipError("terminal_in_use", `${this.liveAgent(hold.target)} is open on this conversation in a terminal. Exit it first.`);
+      if (error instanceof OwnershipError && error.code === "terminal_in_use") throw new OwnershipError("terminal_in_use", `${held?.agentId === "antigravity" ? "Antigravity CLI" : this.liveAgent(hold.target)} is open on this conversation in a terminal. Exit it first.`);
       throw error instanceof OwnershipError ? new OwnershipError("ownership_unknown", error.message) : new OwnershipError("ownership_unknown", (error as Error).message);
     }
   }
@@ -1864,6 +1939,7 @@ export class Engine {
     if (hold.state !== "released") throw new OwnershipError("takeover_pending", hold.reason);
     const session = this.sessionRecord(hold.target.activityKey, hold.target.sessionId);
     if (session?.agentId === "cursor") { await this.requireCursorReturn(session, session.runs.find(r => r.cursor?.attemptId === hold.target.attemptId), this.workingDirectoryOf(session)); return; }
+    if (session?.agentId === "antigravity") { await this.requireAntigravityReturn(session, session.runs.find(r => r.live?.attemptId === hold.target.attemptId), hold); return; }
     await requireNoTerminal(this.environment, hold.target.providerSessionId);
     requireHistory(this.environment, hold.target.providerSessionId);
   }
@@ -1874,6 +1950,7 @@ export class Engine {
   /** Whether Codex is installed, read when Kiln starts and at each refresh. */
   codexInstalled: boolean;
   cursorInstalled: boolean;
+  antigravityInstalled: boolean;
   installedAgents(): AgentId[] { return AGENT_IDS.filter(id => this.installed(id)); }
   readonly billing: BillingAuthority;
   private billingLaunch: BillingSummary | undefined;
@@ -2211,7 +2288,7 @@ export class Engine {
     for (const id of AGENT_IDS) {
       const metadata = this.readers?.[id]?.state;
       if (!metadata) continue;
-      lists[id] = !this.installed(id) ? { installed: false, error: id === "cursor" ? installRemedy(id) : `${AGENT_NAMES[id]} isn't installed.` } : { installed: true, models: metadata.models, error: metadata.modelListError, pending: metadata.pending && !metadata.models };
+      lists[id] = !this.installed(id) ? { installed: false, error: id === "cursor" || id === "antigravity" ? installRemedy(id) : `${AGENT_NAMES[id]} isn't installed.` } : { installed: true, models: metadata.models, error: metadata.modelListError, pending: metadata.pending && !metadata.models };
     }
     return {
       record: this.record, plan: this.shownPlan, defaultsPath: this.defaultsPath, settingsPath: this.settingsPath, claudeCodeInstalled: this.claudeCodeInstalled,
@@ -2242,7 +2319,12 @@ export class Engine {
   fallbackOf(key: string): ReturnType<typeof activityFallback> { return activityFallback(this.modelContext, key, this.notStartedChoice(key)); }
 
   /** The settings in force for this PRD as the files say now: its own when it has them, otherwise Model defaults (Kiln Model Modes, "Settings in Force"). */
-  get settingsInForce(): SettingsInForce { return this.snapshotSettings ?? settingsInForce(this.settingsPaths); }
+  get settingsInForce(): SettingsInForce {
+    if (this.snapshotSettings) return this.snapshotSettings;
+    // The mode is the one this computer is on: One model for everything while its start applies (Kiln Antigravity CLI AC-CHOOSE-06). Only what the start reads is gathered here.
+    const lists = Object.fromEntries(AGENT_IDS.map(id => [id, this.installed(id) ? { installed: true, models: this.readers?.[id]?.state.models } : { installed: false }]));
+    return onThisComputer(settingsInForce(this.settingsPaths), startChoice(lists));
+  }
   private snapshotSettings?: SettingsInForce;
   /** Resolve every row and spending route in one synchronous snapshot from the same settings read. */
   withSnapshotSettings<T>(read: () => T): T {
@@ -2563,6 +2645,8 @@ export class Engine {
     if (!this.installed(choice.agentId)) return;
     const payer = this.billing?.routeView(this.billingTarget(choice.agentId, choice.launchSpec ?? choice.model ?? "")).next;
     if (choice.agentId === "cursor") return this.usageForPayer(this.currentCursorAccount(), payer);
+    if (choice.agentId === "antigravity") return this.usageForPayer(this.readers.antigravity.state.account, payer);
+    if (choice.agentId !== "codex" && choice.agentId !== "claude_code") throw new Error(`No usage reading for agent ${String(choice.agentId)}.`);
     const account = choice.agentId === "codex" ? this.readers.codex.state.account
       : this.claude?.account && { ...this.claude.account, agentId: "claude_code" as const };
     return this.usageForPayer(account, payer);
@@ -2718,6 +2802,11 @@ export class Engine {
       const read = await raceTimeout(this.readers.codex.refresh([this.sessionFolder, ...this.sessionRepositories.map((entry) => expandHome(entry.worktreePath))]), RESUME_READING_MS);
       return read && !this.readers.codex.state.pending ? this.readers.codex.state.account : undefined;
     }
+    if (agentId === "antigravity") {
+      const read = await raceTimeout(this.readers.antigravity.refresh([this.sessionFolder, ...this.sessionRepositories.map((entry) => expandHome(entry.worktreePath))]), RESUME_READING_MS);
+      return read && !this.readers.antigravity.state.pending ? this.readers.antigravity.state.account : undefined;
+    }
+    if (agentId !== "claude_code") throw new Error(`No usage reading for agent ${String(agentId)}.`);
     const claude = this.claude;
     if (!claude) return undefined;
     // The model list is read again too, as every launch's checks read it (AC-WATCH-09).
@@ -2752,7 +2841,7 @@ export class Engine {
     if (quick !== undefined) return { problem: quick };
     const choice = toDecisionChoice(fallback);
     let skill: LaunchDecision["skill"];
-    const skillOptions = { agent: fallback.agentId, claude: this.options.tools.claude, ...(this.options.tools.codex ? { codex: this.options.tools.codex } : {}), cwd: this.sessionFolder, env: this.options.env, signal: this.abort.signal };
+    const skillOptions = { agent: fallback.agentId, ...this.skillTools, cwd: this.sessionFolder, env: this.options.env, signal: this.abort.signal };
     const auditKind = kind ?? this.auditActivity(key)?.kind;
     if (auditKind) {
       try { skill = await resolveAuditSkill({ ...skillOptions, kind: auditKind }); }
@@ -2965,6 +3054,7 @@ export class Engine {
     this.claudeCodeInstalled = executableAvailable(this.options.tools.claude, this.options.env);
     this.codexInstalled = !!this.options.tools.codex && executableAvailable(this.options.tools.codex, this.options.env);
     this.cursorInstalled = !!this.options.tools.cursor && executableAvailable(this.options.tools.cursor, this.options.env);
+    this.antigravityInstalled = !!this.options.tools.antigravity && executableAvailable(this.options.tools.antigravity, this.options.env);
     this.startReaders();
     const agents = this.installedAgents();
     const billing = (target: { agentId: AgentId; model: string }) => this.trackRefresh(target.agentId, this.billing.refresh(this.billingCwd, this.sessionEnv(), [], false, target));
@@ -3059,7 +3149,7 @@ export class Engine {
   private readAccount(agentId: AgentId): Promise<unknown> {
     const held = this.accountReading.get(agentId);
     if (held) return held;
-    const reads: Promise<unknown>[] = [agentId === "cursor" ? this.readers.cursor.readCursorAccount() : agentId === "codex" ? this.readers.codex.refresh() : this.claude?.refreshAccount() ?? Promise.resolve()];
+    const reads: Promise<unknown>[] = [agentId === "cursor" ? this.readers.cursor.readCursorAccount() : agentId === "codex" || agentId === "antigravity" ? this.readers[agentId].refresh() : this.claude?.refreshAccount() ?? Promise.resolve()];
     if (!this.isNeeded(agentId)) reads.push(this.billing.refresh(this.billingCwd, this.sessionEnv(), [], false, this.billingTarget(agentId, "")));
     const read = Promise.allSettled(reads).finally(() => this.accountReading.delete(agentId));
     this.accountReading.set(agentId, read);
@@ -3098,7 +3188,7 @@ export class Engine {
   /** Whether the run needs the agent now: an unfinished activity or, with the threshold setting in force, a fallback names it. */
   isNeeded(agentId: AgentId): boolean { return this.neededBy()[agentId] !== undefined; }
   /** Whether the agent is installed, read when Kiln starts and at each refresh. */
-  installed(agentId: AgentId): boolean { if (agentId === "cursor") return this.cursorInstalled; return agentId === "claude_code" ? this.claudeCodeInstalled : this.codexInstalled; }
+  installed(agentId: AgentId): boolean { if (agentId === "cursor") return this.cursorInstalled; if (agentId === "antigravity") return this.antigravityInstalled; return agentId === "claude_code" ? this.claudeCodeInstalled : this.codexInstalled; }
 
   /**
    * Every activity not yet finished that Kiln will run, with the plan row Start's reason names it
@@ -3587,6 +3677,11 @@ export class Engine {
     if (cursor && cursor !== this.lastCursorAttempt) {
       this.lastCursorAttempt = cursor;
       this.cursorReadingArrived(cursor.account);
+    }
+    const antigravity = this.readers.antigravity.accountAttempt;
+    if (antigravity && antigravity !== this.lastAntigravityAttempt) {
+      this.lastAntigravityAttempt = antigravity;
+      this.antigravityReadingArrived(antigravity.account);
     }
     // A plan read that waited for the agent's model list starts once it arrives.
     this.retryHeldPlanRead();
@@ -4129,7 +4224,7 @@ export class Engine {
       const latest = this.latestSession(key)!;
       // A hold whose conversation can't be reopened ends by a carry-on, on the carry-on ownership check (run restart AC-CARRY-06).
       if (this.record.liveControl) await (action === "carry_on" || this.record.liveControl.takeover.history ? this.requireCarryOnOwnership() : this.requireTakeoverReturn());
-      if (latest.agentId === "codex" || latest.agentId === "cursor") await this.stopLiveProcess(latest);
+      if (latest.agentId === "codex" || latest.agentId === "cursor" || latest.agentId === "antigravity") await this.stopLiveProcess(latest);
       if (activityKeyKind(key) === "requirements") {
         // Resume and carry on judge the stage as Check again does: one the person finished and committed in their
         // terminal moves on, and a reply becomes feedback; with work left, the session resumes or a fresh one carries on (AC-STAGE-04).
@@ -4828,7 +4923,7 @@ export class Engine {
       if (kind !== "selection" && kind !== "done_check" || this.record.billing?.hold?.phaseKey === key) return { offered: false, available: false };
     } else if (key === undefined || (activityKeyKind(key) === "requirements" ? !this.requirementsStageCanRetry(key) : this.conversationBegan(key))) return { offered: false, available: false };
     const safety = this.codexSafetyProblems(key, false);
-    const reason = this.exitHoldReason || this.launchBusy() || (safety.length ? `Kiln found a ${this.cursorUnsettled(key) ? "Cursor" : "Codex"} safety problem: ${safety.join(" ")}` : this.launchRestriction());
+    const reason = this.exitHoldReason || this.launchBusy() || (safety.length ? `Kiln found ${this.cursorUnsettled(key) ? "a Cursor" : this.latestSession(key)?.agentId === "antigravity" ? "an Antigravity CLI" : "a Codex"} safety problem: ${safety.join(" ")}` : this.launchRestriction());
     return { offered: true, available: !reason, ...(reason ? { reason } : {}) };
   }
 
@@ -5460,6 +5555,12 @@ export class Engine {
     const session = phaseKey ? this.sessionRecord(phaseKey, id) : undefined;
     if (!session) throw new DeliveryRefusal("The command session does not belong to this execution.");
     if (session.agentId === "cursor") return session.runs.flatMap(run => run.cursor?.commands ?? []);
+    if (session.agentId === "antigravity") {
+      // A read of a session whose latest run is on another version of `agy` removes the notice an earlier version left ("Commands Kiln doesn't recognise").
+      const version = session.runs.findLast(run => run.antigravity)?.antigravity?.version;
+      if (version && clearNoticeForOtherVersion(this.record, "antigravity_commands", version)) { this.save(); this.changed(); }
+      return session.runs.flatMap(run => run.antigravity?.commands ?? []);
+    }
     if (session.agentId === "codex") {
       if (!session.conversation?.threadId || !session.conversation.codexHome || !this.options.tools.codex) throw new DeliveryRefusal("Codex command history is unavailable.");
       const audit = await auditCodexConversation({ threadId: session.conversation.threadId, codexHome: session.conversation.codexHome, worktrees: this.setUpRepositories.map(one => one.worktreePath), cwd: this.workingDirectoryOf(session), executable: this.options.tools.codex, env: this.options.env, signal, commandProjection: true });
@@ -5715,6 +5816,19 @@ export class Engine {
         // Its controller died before closing the attempt's gate, which a hold's release reads.
         await closeCursorGate(run);
       } catch (error) { run.cursor.failure = (error as Error).message; }
+      writeSessionRecord(this.stateDirectory, session);
+      return;
+    }
+    if (run?.antigravity) {
+      // The program ends when Kiln's end of its input closes; one still running, and everything it recorded starting, is stopped ("After Kiln restarts").
+      if (run.endedAt && !run.antigravity.cleanupFailure) return;
+      // A process Kiln couldn't stop is recorded, and holds the resume until a later try stops it: never two programs on one conversation.
+      try {
+        await stopCodexOwnedProcesses(run); delete run.antigravity.cleanupFailure; run.endedAt ??= this.now().toISOString();
+        // Its driver died before closing the attempt's gate, which a hold's release reads.
+        await closeAntigravityGate(run);
+      }
+      catch (error) { run.antigravity.cleanupFailure = (error as Error).message; }
       writeSessionRecord(this.stateDirectory, session);
       return;
     }
@@ -6649,6 +6763,7 @@ export class Engine {
     if (result.done) return ops.done(key === MERGE_KEY ? this.mergeSummary() : undefined);
     const session = this.latestSession(key);
     const runIndex = (session?.runs.length ?? 0) - 1;
+    if (!result.unreadable && session?.agentId === "antigravity") await this.readAntigravityLimit(session, runIndex, "not_done");
     if (!result.unreadable && !notResumable && session?.runs[runIndex]?.limitRefusal !== undefined) return this.settleRefused(key, session, runIndex, result.checks);
     this.recordStop(key, notResumable ? "not_resumable" : ops.stopKind, result.checks);
     return { kind: "stopped" };
@@ -7914,7 +8029,7 @@ export class Engine {
     const sessions = (this.record.phases[key]?.sessionIds ?? []).map(id => this.sessionRecord(key, id));
     if (!activity.skill || !sessions.some(session => session && (session.agentId ?? "claude_code") !== decided.choice.agentId)) return true;
     if (preflight) { delete preflight.skill; this.save(); return true; }
-    try { audit!.skill = await resolveAuditSkill({ kind: audit!.kind, agent: decided.choice.agentId, claude: this.options.tools.claude, ...(this.options.tools.codex ? { codex: this.options.tools.codex } : {}), cwd: this.sessionFolder, env: this.options.env, signal: this.abort.signal }); this.save(); return true; }
+    try { audit!.skill = await resolveAuditSkill({ kind: audit!.kind, agent: decided.choice.agentId, ...this.skillTools, cwd: this.sessionFolder, env: this.options.env, signal: this.abort.signal }); this.save(); return true; }
     catch (error) {
       if (this.stopping) return false;
       this.current = undefined;
@@ -8270,7 +8385,7 @@ export class Engine {
 
   /** One agent's installed copy of the method, or why it can't be read. */
   private async installedMethod(agentId: AgentId): Promise<{ method: NonNullable<Engine["planMethod"]> } | { problem: string }> {
-    const found = await resolveSkill({ name: METHOD_ENTRY_SKILL, agent: agentId, cwd: this.paths.mainCheckoutPath, claude: this.options.tools.claude, ...(this.options.tools.codex ? { codex: this.options.tools.codex } : {}), env: this.options.env, signal: this.abort.signal });
+    const found = await resolveSkill({ name: METHOD_ENTRY_SKILL, agent: agentId, cwd: this.paths.mainCheckoutPath, ...this.skillTools, env: this.options.env, signal: this.abort.signal });
     if (found.kind !== "found") return { problem: found.message };
     try { return { method: { agentId, ...methodOf(found.skill.path, this.options.env), skillPath: found.skill.path } }; }
     catch (error) { return { problem: `Kiln can't read the installed method: ${(error as Error).message}` }; }
@@ -8513,7 +8628,13 @@ export class Engine {
       this.planLaunch = ranOn;
       this.planReadingSince = startedAt;
       this.changed();
-      const result = await runPlanRead({ agentId, choice, claude: this.options.tools.claude, ...(this.options.tools.codex ? { codex: this.options.tools.codex } : {}), ...(this.options.tools.cursor ? { cursor: this.options.tools.cursor } : {}), env: billing.env, root: this.planRoot, skillPath: method.skillPath, methodFolder: method.folder, signal: this.abort.signal,
+      // An Antigravity CLI read sets the base model its account offers for the family now; a model list not read yet is read first.
+      let base: string | undefined;
+      if (agentId === "antigravity") {
+        if (!this.readers.antigravity.state.models) await this.readers.antigravity.refresh();
+        base = this.readers.antigravity.state.models?.find(entry => entry.value === choice.model)?.resolvedModel;
+      }
+      const result = await runPlanRead({ agentId, choice: base ? { ...choice, base } : choice, ...this.skillTools, ...(this.options.tools.cursor ? { cursor: this.options.tools.cursor } : {}), env: billing.env, root: this.planRoot, skillPath: method.skillPath, methodFolder: method.folder, signal: this.abort.signal,
         launch: decided.launch, billing: billing.summary, checkSpending: () => { if (!this.billing.stillPermitted(billing.summary, billing.target)) throw new Error(`The billing route changed. ${this.billingRemedy(billing.summary, "before Kiln reads the plan")}`); } });
       if (!result.ok && result.refused) return result.refused;
       this.planForced = false;
@@ -8841,7 +8962,9 @@ export class Engine {
         if (!billing.stillPermitted() || gate.sealed || gate.held || gate.messageContract || this.record.liveControl || !control.inputOpen?.()) return;
         const inputs = gate.inputs ??= {};
         if (Object.values(inputs).filter(input => !input.terminal).length >= 32) return;
-        Object.assign(message, { state: "sent", sessionId: session.sessionId, uuid, sentAt: this.now().toISOString() });
+        // Feedback to an Antigravity session stays waiting, with the session it waits for, until that session writes it (`beforeAntigravityWrite`).
+        if (session.agentId === "antigravity") Object.assign(message, { sessionId: session.sessionId, uuid });
+        else Object.assign(message, { state: "sent", sessionId: session.sessionId, uuid, sentAt: this.now().toISOString() });
         delete message.readAt;
         this.save();
         inputs[uuid] = { terminal: false };
@@ -8850,10 +8973,45 @@ export class Engine {
         writing = control.sendMessage!(`Kiln feedback ${message.id}:\n${message.text}`, uuid);
       });
     } catch { /* Delivery could not begin, or its outcome is unknown: the message waits for a feedback session. */ }
+    if (writing && session.agentId === "antigravity" && message.state === "waiting" && message.uuid === uuid) {
+      // Earlier feedback is still sent and not read: this one waits in Kiln, and the session writes it once that one reads read.
+      void writing.then(outcome => {
+        if (outcome === "written" || message.uuid !== uuid || message.state === "applied") return;
+        // Still unwritten when the session ended, paused or lost the one before: it waits for a feedback session, never Not sent.
+        this.unsendFeedback(message);
+        this.save(); this.changed();
+      });
+      return;
+    }
     const outcome = writing ? await writing.catch(() => "uncertain" as const) : undefined;
     if (outcome === "written" || message.state !== "sent") return;
     this.unsendFeedback(message);
     this.save();
+  }
+
+  /**
+   * An Antigravity session is about to write a person's message or feedback as its next prompt
+   * (Kiln Antigravity CLI, "Send a message"): the write is saved, synced, before any of it reaches
+   * the program, so a message is never written twice. Returns false, writing nothing, when spending
+   * is no longer permitted or the message is no longer waiting to go.
+   */
+  private beforeAntigravityWrite(session: SessionRecord, billing: BillingSummary, target: ReturnType<Engine["resumeBillingTarget"]>, uuid: string): boolean {
+    if (!this.billing.stillPermitted(billing, target)) return false;
+    const at = this.now().toISOString();
+    const receipt = this.messageReceipts().find(r => r.message!.uuid === uuid);
+    if (receipt) {
+      if (receipt.message!.writeStartedAt || receipt.message!.delivery !== "submitting") return false;
+      receipt.message!.writeStartedAt = at;
+      receipt.effects.message = "unknown";
+      this.commands.checkpoint(receipt);
+      return true;
+    }
+    const feedback = this.record.requirements?.feedback.find(message => message.uuid === uuid && message.sessionId === session.sessionId);
+    if (!feedback || feedback.state !== "waiting") return false;
+    Object.assign(feedback, { state: "sent", sentAt: at });
+    delete feedback.readAt;
+    this.save();
+    return true;
   }
 
   /** Whether a message sent now would be delivered to the running session (technical design, "Feedback"). */
@@ -8861,7 +9019,7 @@ export class Engine {
     const key = this.current?.phaseKey;
     const stage = key && this.record.requirements?.stages.find(one => `req-${one.activityId}` === key);
     const run = this.current?.session?.runs.at(-1);
-    return !!stage && stage.task !== "review" && this.current?.session?.agentId === "claude_code" && !!run && !run.endedAt && !!run.live?.literalInput
+    return !!stage && stage.task !== "review" && (this.current?.session?.agentId === "claude_code" || this.current?.session?.agentId === "antigravity") && !!run && !run.endedAt && !!run.live?.literalInput
       && run.live.messageContract !== "unrecognised" && !!this.control?.sendMessage && !!this.control.inputOpen?.() && !this.record.liveControl && !!this.current?.processRunning;
   }
 
@@ -8941,7 +9099,7 @@ export class Engine {
 
   private async launchRequirementStage(stage: RequirementsStage, options: Pick<SessionLaunchOptions, "started" | "relaunchOf" | "beforeFirstResponse"> & { carryOn?: { note?: string } } = {}): Promise<void> {
     const key = `req-${stage.activityId}`;
-    const found = await resolveSkill({ name: "using-the-enso-method", agent: this.agentOf(key), cwd: this.sessionFolder, claude: this.options.tools.claude, ...(this.options.tools.codex ? { codex: this.options.tools.codex } : {}), env: this.options.env, signal: this.abort.signal });
+    const found = await resolveSkill({ name: "using-the-enso-method", agent: this.agentOf(key), cwd: this.sessionFolder, ...this.skillTools, env: this.options.env, signal: this.abort.signal });
     if (found.kind !== "found") {
       this.current = undefined;
       this.recordStop(key, "selection", [{ name: "Installed Enso Method", passed: false, facts: [found.message] }]);
@@ -9133,7 +9291,7 @@ export class Engine {
       }
       agent = forecast.choice.agentId;
     }
-    return resolveSkill({ name: PREFLIGHT_SKILL, agent, claude: this.options.tools.claude, ...(this.options.tools.codex ? { codex: this.options.tools.codex } : {}), cwd: this.sessionFolder, env: this.options.env, signal: this.abort.signal });
+    return resolveSkill({ name: PREFLIGHT_SKILL, agent, ...this.skillTools, cwd: this.sessionFolder, env: this.options.env, signal: this.abort.signal });
   }
 
   /**
@@ -9315,12 +9473,15 @@ export class Engine {
     if (run.spawnError && run.pid === undefined) { this.finishPreflight(activity, { outcome: "no_report", reason: run.spawnError.message }); return { kind: "done", judgedId: key }; }
     const safety = await this.preflightSafety(key);
     if (safety) { this.recordStop(key, "done_check", [safety]); return { kind: "stopped" }; }
+    // Antigravity CLI saves closing narration and report as one message too, so its report is read from its first heading.
+    const fromHeading = session.agentId === "cursor" || session.agentId === "antigravity";
+    if (session.agentId === "antigravity" && readPreflightReport(run.result?.text, true).outcome === "no_report") await this.readAntigravityLimit(session, runIndex, "not_done");
     if (session.agentId === "cursor" && run.limitRefusal) return this.settleRefused(key, session, runIndex, []);
     if (run.limitRefusal !== undefined && this.record.settings.resumeAfterUsageLimit && !this.transcriptMissing(session) && !(run.cause === "limit_resume" && this.refusedAgain(session, runIndex))) {
       this.recordWait(key, session, runIndex, []);
       return { kind: "waiting" };
     }
-    return this.applyPreflightReport(activity, readPreflightReport(run.result?.text, session.agentId === "cursor"), session.sessionId, runIndex);
+    return this.applyPreflightReport(activity, readPreflightReport(run.result?.text, fromHeading), session.sessionId, runIndex);
   }
 
   /** The Codex safety check's failing row on a preflight key, unless a waiver covers it; undefined when it passes. */
@@ -9350,7 +9511,7 @@ export class Engine {
     const session = this.latestSession(key);
     const runIndex = (session?.runs.length ?? 0) - 1;
     const run = session?.runs[runIndex];
-    return { report: readPreflightReport(run?.result?.text, session?.agentId === "cursor"), ...(session && run ? { sessionId: session.sessionId, run: runIndex } : {}) };
+    return { report: readPreflightReport(run?.result?.text, session?.agentId === "cursor" || session?.agentId === "antigravity"), ...(session && run ? { sessionId: session.sessionId, run: runIndex } : {}) };
   }
 
   /**
@@ -9369,7 +9530,7 @@ export class Engine {
     if (!stop || stop.kind === "preflight") return stop ? "still_stopped" : undefined;
     if (stop.kind !== "done_check" && stop.kind !== "not_resumable") return undefined;
     const latest = this.latestSession(key);
-    if (latest?.agentId === "codex" || latest?.agentId === "cursor") await this.stopLiveProcess(latest);
+    if (latest?.agentId === "codex" || latest?.agentId === "cursor" || latest?.agentId === "antigravity") await this.stopLiveProcess(latest);
     const safety = await this.preflightSafety(key);
     if (this.stopping) return "still_stopped";
     if (safety) { this.updateStop(key, [safety], false); return "still_stopped"; }
@@ -9545,7 +9706,7 @@ export class Engine {
       const choice = await this.decideLaunch(PLANNED_AUDITS_KEY, false, undefined, kind);
       if (choice.problem) throw new Error(choice.problem);
       if (choice.skill) return choice.skill;
-      return await resolveAuditSkill({ kind, agent: choice.choice.agentId, claude: this.options.tools.claude, ...(this.options.tools.codex ? { codex: this.options.tools.codex } : {}), cwd: this.sessionFolder, env: this.options.env, signal: this.abort.signal }); }
+      return await resolveAuditSkill({ kind, agent: choice.choice.agentId, ...this.skillTools, cwd: this.sessionFolder, env: this.options.env, signal: this.abort.signal }); }
     catch (error) { throw new AuditSkillUnresolved((error as Error).message); }
   }
 
@@ -9858,7 +10019,8 @@ export class Engine {
 
   /** Adapter shutdown has drained the scanner; every retained owner must also exit. */
   private async requirePreparationRelease(key: string, session: SessionRecord): Promise<void> {
-    if (session.agentId === "codex" || session.agentId === "cursor") {
+    // Codex, Cursor CLI and Antigravity CLI stop what an attempt leaves running when it ends, so their release is that cleanup; only Claude Code's live gate and profile are checked below.
+    if (session.agentId === "codex" || session.agentId === "cursor" || session.agentId === "antigravity") {
       const problems = this.codexSafetyProblems(key);
       if (problems.length) throw new Error(problems.join(" "));
       return;
@@ -10043,11 +10205,15 @@ export class Engine {
     // Each launch runs on its activity's own choice: what it started on, else its current one (Kiln Phase Model Tiers AC-PICK-01, AC-PICK-04).
     const choice = this.launchChoice(phaseKey);
     const { model, effort } = choice;
+    // Antigravity CLI runs the family's base model as the account offers it now, and both are recorded ("Running the pick").
+    const offered = choice.agentId === "antigravity" ? this.readers.antigravity.state.models?.find(entry => entry.value === model) : undefined;
+    if (choice.agentId === "antigravity" && !offered?.resolvedModel) throw new Error(`Antigravity CLI's model list doesn't offer ${choice.modelName}.`);
     if (session && session.runs.length === 0 && (session.agentId !== choice.agentId || session.model !== model || session.effort !== effort)) {
       // A record with no run takes the choice of the launch that reuses it.
       session.agentId = choice.agentId; session.model = model; session.modelDisplayName = choice.modelName;
       if (effort === undefined) delete session.effort; else session.effort = effort;
       if (choice.agentId !== "cursor") delete session.cursor;
+      if (choice.agentId !== "antigravity") delete session.antigravity;
       writeSessionRecord(this.options.stateDirectory, session);
     }
     if (!session || session.runs.length > 0) {
@@ -10077,6 +10243,12 @@ export class Engine {
     if (choice.agentId === "cursor") {
       if (!cursorParent(choice.launchSpec)) throw new Error("Cursor requires a qualified named configuration.");
       session.cursor = { launchSpec: choice.launchSpec! };
+      writeSessionRecord(this.options.stateDirectory, session);
+    }
+    if (offered) {
+      // The session's group is recorded at launch; none while the reading places its model in no group ("Reaching a Limit During Work").
+      const group = offered.antigravity?.group;
+      session.antigravity = { family: model, base: offered.resolvedModel!, group: group === "gemini" || group === "claude_gpt" ? group : null, skills: [] };
       writeSessionRecord(this.options.stateDirectory, session);
     }
     // The launch decision is saved on the session before its process starts (Kiln Phase Model Tiers, "The launch decision").
@@ -10135,6 +10307,8 @@ export class Engine {
       }
       // A session no run of which was dispatched has no history to read.
       if (!session || session.firstResponseAt || !session.runs.some(run => run.cursor?.inputAttemptedAt || run.pid !== undefined && !codexNotDispatched(run))) continue;
+      // Antigravity CLI's conversation is never opened to read: what its runs recorded is all there is, and it shows no response.
+      if (session.agentId === "antigravity") continue;
       if (session.agentId === "cursor") {
         const attempt = session.runs.at(-1)?.cursor;
         if (attempt?.inputAttemptedAt && !attempt.terminal) unreadable ??= "Cursor input may have been delivered. Inspect the saved conversation before starting another session.";
@@ -10324,14 +10498,14 @@ export class Engine {
         return;
       }
     }
-    if (session.agentId === "cursor" && this.codexSafetyProblems(phaseKey, false).length) {
+    if ((session.agentId === "cursor" || session.agentId === "antigravity") && this.codexSafetyProblems(phaseKey, false).length) {
       this.checking = false;
-      this.recordStop(phaseKey, "done_check", [{ name: "Cursor recovery", passed: false, facts: this.codexSafetyProblems(phaseKey, false) }]);
+      this.recordStop(phaseKey, "done_check", [{ name: session.agentId === "cursor" ? "Cursor recovery" : "Antigravity CLI recovery", passed: false, facts: this.codexSafetyProblems(phaseKey, false) }]);
       return;
     }
     if (session.agentId !== "codex" && this.transcriptMissing(session)) {
       this.checking = false;
-      this.recordStop(phaseKey, "not_resumable", [{ name: session.agentId === "cursor" ? "Cursor recovery" : "Claude recovery", passed: false, facts: ["The saved conversation has no usable history. Use the fresh-session recovery instructions."] }]);
+      this.recordStop(phaseKey, "not_resumable", [this.conversationGone(session)]);
       return;
     }
     const facts = this.record.phases[phaseKey]!;
@@ -10543,7 +10717,7 @@ export class Engine {
     }
     if (cause !== "launch" && session.agentId !== "codex" && this.transcriptMissing(session)) {
       this.checking = false;
-      this.recordStop(phaseKey, "not_resumable", [{ name: session.agentId === "cursor" ? "Cursor recovery" : "Claude recovery", passed: false, facts: ["The saved conversation has no usable history. Use the fresh-session recovery instructions."] }]);
+      this.recordStop(phaseKey, "not_resumable", [this.conversationGone(session)]);
       if (dispatchedControl) {
         dispatchedControl.effects.session = "not_started";
         if (dispatchedControl.reply_text !== null) dispatchedControl.effects.reply = "not_sent";
@@ -10613,6 +10787,65 @@ export class Engine {
         stopping: () => !!this.stopping,
         beforeEnd: () => this.readSleep(false),
       });
+    } else if (session.agentId === "antigravity") {
+      const billing = this.billingLaunch!;
+      const target = this.sessionBillingTarget(session, cause);
+      const executable = this.options.tools.antigravity ?? "agy";
+      const env = { ...launchEnv, ...ANTIGRAVITY_ENV };
+      // The skills Antigravity loads here are saved at launch: reading one of them is a progress step ("Progress steps").
+      // A list that can't be read is a failed session, as the whole agent can't run.
+      let skillsUnread = false;
+      if (cause === "launch") {
+        const skills = await readSkills(executable, undefined, cwd, env, this.abort.signal);
+        if (skills) session.antigravity!.skills = skills; else skillsUnread = true;
+        writeSessionRecord(this.stateDirectory, session);
+      }
+      const closing = antigravityClosing(session.kind);
+      // Live control eligibility: on macOS, wherever Claude Code has it. The gate names the provider conversation.
+      const liveActivity = !["pull_request", "preflight", "merge", "plan_push"].includes(session.kind) && process.platform === "darwin" && session.executionId === this.record.executionId ? activityHistory(this.record, this.stateDirectory).findLast(a => a.key === phaseKey) : undefined;
+      let liveTarget: LiveTarget | undefined;
+      const antigravityLive = liveActivity ? {
+        create: (conversationId: string) => {
+          const attemptId = dispatchedControl!.attempt_id!;
+          liveTarget = { executionId: this.record.executionId!, activityId: liveActivity.activityId, activityKey: phaseKey, sessionId: session.sessionId, providerSessionId: conversationId, attemptId };
+          const directory = gateDirectory(this.stateDirectory, attemptId);
+          createGate(directory, liveTarget);
+          return { attemptId, agentId: "antigravity" as const, gateDirectory: directory, configRoot: antigravityFolder(env), profile: "antigravity/darwin", literalInput: true };
+        },
+        beforeMessageWrite: (uuid: string) => this.beforeAntigravityWrite(session, billing, target, uuid),
+        onEvent: (event: Record<string, unknown>, at: string) => { if (liveTarget) { this.observeLiveMessage(liveTarget, event, at); this.observeFeedbackReceipt(session.sessionId, event, at); } },
+        onExit: () => { if (liveTarget) this.endLiveMessages(liveTarget); },
+      } : undefined;
+      await runAntigravitySession({ executable, stateDirectory: this.stateDirectory, cwd, additionalRoots: this.addDirs(cwd), env, session, cause, prompt,
+        model: session.antigravity!.base, ...(session.effort ? { effort: session.effort } : {}), ...(closing ? { followUpClosing: closing } : {}), ...(note === undefined ? {} : { note }), ...(skillsUnread ? { launchProblem: "Kiln couldn't read Antigravity CLI's skills list." } : {}),
+        askedToSkip: this.record.phases[phaseKey]?.steps?.askedToSkip ?? [], billing, ...(antigravityLive ? { live: antigravityLive } : {}),
+        control: { operationId: dispatchedControl!.id, attemptId: dispatchedControl!.attempt_id!, promptDigest: createHash("sha256").update(prompt).digest("hex") },
+        // Spending is checked before every prompt, a follow-up's included: a Gemini API key or Cloud project asks first (AC-BILL-01).
+        checkSpending: () => {
+          if (this.billing.stillPermitted(billing, target)) return;
+          const reason = `The billing route changed. ${this.billingRemedy(billing, "before resuming")}`;
+          this.holdBilling(phaseKey, session, cause, billing, reason);
+          throw new BillingError("spending_withdrawn", reason);
+        },
+        onSubmitted: () => { this.record.billing!.lastLaunch = { ...this.record.billing!.lastLaunch, antigravity: structuredClone(billing) }; this.save(); },
+        onSpawned: control => { this.control = control; if (this.stopping) control.interrupt(); },
+        onReader: reader => (current.reader = reader),
+        onOutput: lines => {
+          current.latestLine = lines[lines.length - 1]!;
+          for (const listener of this.outputListeners) listener(session.sessionId, lines);
+          void this.refreshCommits(current, false);
+          this.changed();
+        },
+        onRecordChange: () => { this.observeControlDispatch(session); this.markTold(session); this.noteStart(phaseKey, session); this.noteRanAnyway(phaseKey, session); this.changed(); },
+        // A command Kiln can't record names the installed version in a notice ("Commands Kiln doesn't recognise").
+        onUnrecognisedCommand: (detail, version) => {
+          if (writeNotice(this.record, { feature: "antigravity_commands", agentId: "antigravity", agentVersion: version, detail, attemptId: dispatchedControl!.attempt_id!, observedAt: this.now().toISOString() })) { this.save(); this.changed(); }
+        },
+        beforeEnd: () => this.readSleep(false),
+        stopping: () => this.stopping !== undefined,
+        now: this.now,
+      });
+      await this.readAntigravityLimit(session, session.runs.length - 1, "ended");
     } else await runSessionProcess({
       claude: this.options.tools.claude,
       args,
@@ -10704,7 +10937,7 @@ export class Engine {
       const run = session.runs.find(r => r.control?.operationId === dispatchedControl.id);
       const neverStarted = !run || !!run.spawnError && !run.pid || !dispatchFailed && !!run.endedAt && (session.agentId === "codex"
         ? codexNotDispatched(run)
-        : session.agentId === "cursor" ? !run.cursor?.inputAttemptedAt : !runReportedInit(this.stateDirectory, session, session.runs.indexOf(run)));
+        : session.agentId === "cursor" ? !run.cursor?.inputAttemptedAt : session.agentId === "antigravity" ? !run.antigravity?.promptedAt : !runReportedInit(this.stateDirectory, session, session.runs.indexOf(run)));
       dispatchedControl.effects.session = neverStarted ? "not_started" : "unknown";
       if (dispatchedControl.reply_text !== null) dispatchedControl.effects.reply = dispatchedControl.effects.session === "unknown" ? "unknown" : "not_sent";
       try { this.commands.finishAutomatic(dispatchedControl); } catch { /* Journal fault keeps dispatch blocked. */ }
@@ -10720,7 +10953,7 @@ export class Engine {
     const receipt = this.controlDispatch;
     if (!receipt) return;
     const run = session.runs.find(r => r.control?.operationId === receipt.id);
-    if (!run?.control?.submitted || !(session.agentId === "cursor" ? run.control?.submitted : session.agentId === "codex" ? run.codex?.turnId : runReportedInit(this.stateDirectory, session, session.runs.indexOf(run)))) return;
+    if (!run?.control?.submitted || !(session.agentId === "cursor" || session.agentId === "antigravity" ? run.control?.submitted : session.agentId === "codex" ? run.codex?.turnId : runReportedInit(this.stateDirectory, session, session.runs.indexOf(run)))) return;
     if (this.returningTakeover && this.record.liveControl) { this.resolveMessageHold(); delete this.record.liveControl; this.returningTakeover = false; this.save(); }
     receipt.effects.session = isStartingReceipt(receipt) ? "started" : "resumed";
     if (receipt.reply_text !== null) receipt.effects.reply = run.control.delivered ? "delivered" : "submitted";
@@ -10995,8 +11228,9 @@ export class Engine {
         this.recordStop(phaseKey, "selection", [{ name: "Codex launch settings", passed: false, facts: [this.launchStopFact(phaseKey, run.codex.verificationFailure, session)] }]);
         return { kind: "stopped" };
       }
-      const notResumable = session !== undefined && run !== undefined && run.cause !== "launch" && run.pid !== undefined && (session.agentId === "codex" || session.agentId === "cursor" ? this.transcriptMissing(session) : !runReportedInit(this.options.stateDirectory, session, runIndex));
+      const notResumable = session !== undefined && run !== undefined && run.cause !== "launch" && run.pid !== undefined && (session.agentId === "codex" || session.agentId === "cursor" || session.agentId === "antigravity" ? this.transcriptMissing(session) : !runReportedInit(this.options.stateDirectory, session, runIndex));
       if (activityKeyKind(phaseKey) === "requirements") {
+        if (session?.agentId === "antigravity" && !readStageReport(run?.result?.text ?? "", this.record.requirements!.stages.find(one => `req-${one.activityId}` === phaseKey)!.task)?.finished) await this.readAntigravityLimit(session, runIndex, "not_done");
         if (!notResumable && run?.limitRefusal && session) return this.settleRefused(phaseKey, session, runIndex, [{ name: "Requirements stage", passed: false, facts: ["The agent reached its usage limit."] }]);
         return await this.judgeRequirements(phaseKey, false, notResumable);
       }
@@ -11017,6 +11251,7 @@ export class Engine {
           return { kind: "complete" };
         }
         if (this.finalNeedsAudits(check)) return { kind: "done", judgedId: PR_PHASE_KEY };
+        if (session?.agentId === "antigravity") await this.readAntigravityLimit(session, runIndex, "not_done");
         if (!notResumable && run?.limitRefusal !== undefined) return this.settleRefused(PR_PHASE_KEY, session!, runIndex, check.checks);
         this.recordStop(PR_PHASE_KEY, notResumable ? "not_resumable" : "pull_request_check", check.checks);
         return { kind: "stopped" };
@@ -11028,6 +11263,7 @@ export class Engine {
         await this.recordDone(phaseKey, outcome, byPerson);
         return { kind: "done", judgedId: outcome.judgedLeafId };
       }
+      if (!outcome.unavailable && session?.agentId === "antigravity") await this.readAntigravityLimit(session, runIndex, "not_done");
       if (!outcome.unavailable && !notResumable && run?.limitRefusal !== undefined) return this.settleRefused(phaseKey, session!, runIndex, outcome.checks);
       this.recordStop(phaseKey, notResumable ? "not_resumable" : "done_check", outcome.checks);
       return { kind: "stopped" };
@@ -11170,7 +11406,7 @@ export class Engine {
     // A loop stop saved by Kiln 1.3.0: Kiln no longer stops at a limit, so its recheck always clears it and routing goes on (technical design, "Upgrade").
     if (stop.kind === "loop_limit") return this.clearStop(phaseKey);
     const latest = this.latestSession(phaseKey);
-    if (latest?.agentId === "codex" || latest?.agentId === "cursor") await this.stopLiveProcess(latest);
+    if (latest?.agentId === "codex" || latest?.agentId === "cursor" || latest?.agentId === "antigravity") await this.stopLiveProcess(latest);
     if (stop.kind === "selection" && stop.checks.some(check => check.name === HOLD_CHECK)) return this.recheckHold(phaseKey, routeAudits);
     if (stop.kind === "selection" && stop.checks.some(check => check.name === READINESS_CHECK)) {
       // The scheduling decision and, when the next step is an audit, its skill resolution, without allocating an activity.
@@ -11424,6 +11660,7 @@ export class Engine {
       if (codexSessionNotDispatched(session)) return [];
       const run = session?.runs.at(-1);
       if (run?.cursor) return run.cursor.settled ? [] : [run.cursor.failure ?? "Cursor work has not settled. Inspect the terminal and delegates before continuing."];
+      if (run?.antigravity) return run.antigravity.cleanupFailure ? [run.antigravity.cleanupFailure] : [];
       if (!run?.codex) return [];
       return [
         ...(includeVerification && run.codex.verificationFailure ? [run.codex.verificationFailure] : []),
@@ -12095,7 +12332,7 @@ export class Engine {
     const previous = session.runs[runIndex - 1]?.limitRefusal;
     if (previous === undefined || run.limitRefusal === undefined) return false;
     if (eventsOfRun(this.options.stateDirectory, session, runIndex).some((saved) => isModelResponse(saved.event))) return false;
-    return sameAccount(run.account, previous.account) && run.limitRefusal.rateLimitType === previous.rateLimitType;
+    return sameAccount(refusedAccount(run), previous.account) && run.limitRefusal.rateLimitType === previous.rateLimitType;
   }
 
   /**
@@ -12113,7 +12350,7 @@ export class Engine {
       if (link.reason !== "next_slot") waited = true;
       const earlier = this.sessionRecord(key, link.sessionId);
       const previous = earlier?.runs[link.run]?.limitRefusal;
-      if (waited && previous && previous.agentId !== "codex" && sameAccount(run.account, previous.account) && run.limitRefusal.rateLimitType === previous.rateLimitType) return true;
+      if (waited && previous && previous.agentId !== "codex" && sameAccount(refusedAccount(run), previous.account) && run.limitRefusal.rateLimitType === previous.rateLimitType) return true;
       link = earlier?.relaunchOf;
     }
     return false;
@@ -12289,6 +12526,20 @@ export class Engine {
     delete watch.resetTimer;
     const found = this.refusedRun(watch.phaseKey);
     if (!found || found.session.agentId === "codex") return;
+    if (found.session.agentId === "antigravity") {
+      // One reading at the latest reset among the counted limits at 100%, plus a minute, while that is ahead; a reset that has passed isn't read again ("The wait").
+      const at = antigravityWaitSchedule(found.refusal, this.readers.antigravity.accountAttempt?.account, found.session.antigravity?.group).at;
+      const due = at === undefined ? 0 : Date.parse(at) - this.now().getTime();
+      if (due <= 0) return;
+      const delay = Math.min(due, LONGEST_TIMER_MS);
+      watch.resetTimer = setTimeout(() => {
+        if (delay < due) return this.armResetReading();
+        this.changed();
+        this.askReading();
+      }, delay);
+      watch.resetTimer.unref();
+      return;
+    }
     if (found.session.agentId === "cursor") {
       const reset = Date.parse(found.refusal.resetsAt ?? "");
       if (!Number.isFinite(reset)) return;
@@ -12327,6 +12578,7 @@ export class Engine {
       void this.readAccount("cursor");
       return;
     }
+    if (key !== undefined && this.waitAgent(key) === "antigravity") { void this.readers.antigravity.refresh(); return; }
     if (key !== undefined && this.waitAgent(key) === "codex") void this.readers.codex.refresh();
     else void this.claude?.refreshAccount();
   }
@@ -12350,6 +12602,77 @@ export class Engine {
     return !!refused && this.waitsBeforeStart(key) && this.waitAgent(key) === "cursor" && !this.sameAsRefused(key, refused.session);
   }
   private lastCursorAttempt: import("../agents/metadata.js").AccountAttempt | undefined;
+  private lastAntigravityAttempt: import("../agents/metadata.js").AccountAttempt | undefined;
+
+  /** A session with no group yet takes the one the first reading places its base model in; once recorded it is kept ("Reaching a Limit During Work"). */
+  private recordAntigravityGroup(session: SessionRecord, reading: AgentAccount): void {
+    const saved = session.antigravity;
+    if (!saved || saved.group !== null) return;
+    const group = groupOf(reading, saved.base);
+    if (!group) return;
+    saved.group = group;
+    writeSessionRecord(this.stateDirectory, session);
+  }
+
+  /**
+   * Antigravity CLI reports no limit in its session, so a fresh usage reading decides why a turn
+   * ended (Kiln Antigravity CLI AC-LIMIT-04, "Reaching a Limit During Work"): taken when the turn
+   * ended in an error (`ended`), or ended normally with the activity not done (`not_done`), once
+   * for a run. A counted limit at 100% makes the run a usage-limit stop. With AI credits on or
+   * unknown a normal end is never one, and a reading that fails leaves an ordinary failed session.
+   */
+  private async readAntigravityLimit(session: SessionRecord, runIndex: number, when: "ended" | "not_done"): Promise<void> {
+    const run = session.runs[runIndex];
+    const facts = run?.antigravity;
+    if (!run || !facts || run.limitRefusal || facts.limitRead || !run.endedAt || run.interruptedBy || this.stopping || !facts.promptedAt) return;
+    const errored = facts.turnError !== undefined || facts.failure?.kind === "protocol";
+    if (when === "ended" ? !errored : errored || !!facts.failure) return;
+    facts.limitRead = true;
+    const reader = this.readers.antigravity;
+    await reader.refresh();
+    // A reading already under way when the turn ended says nothing about it: one taken after it is read.
+    if (reader.accountAttempt && Date.parse(reader.accountAttempt.account.startedAt) < Date.parse(run.endedAt)) await reader.refresh();
+    const reading = reader.accountAttempt?.account;
+    if (this.stopping) { delete facts.limitRead; return; }
+    if (reading && Date.parse(reading.startedAt) >= Date.parse(run.endedAt)) {
+      this.recordAntigravityGroup(session, reading);
+      const refusal = when === "ended" || normalEndCanBeLimit(reading) ? limitRefusalOf(reading, session.antigravity?.group, run.endedAt) : undefined;
+      if (refusal) run.limitRefusal = { ...refusal, ...(reading.email ? { account: { email: reading.email } } : {}) };
+    }
+    writeSessionRecord(this.stateDirectory, session);
+  }
+
+  /**
+   * A reading of Antigravity CLI's account during a wait or a usage-limit stop ("The wait"): the
+   * wait resumes at the first reading taken after the stop that shows neither counted limit at
+   * 100%. One that fails can't decide, and follows the rule for the other agents' readings: it
+   * resumes past the reset, and goes to Needs you when there is no reset and it is the wait's first.
+   */
+  private antigravityReadingArrived(reading: AgentAccount): void {
+    const working = this.current?.processRunning ? this.current.session : undefined;
+    if (working?.agentId === "antigravity") this.recordAntigravityGroup(working, reading);
+    if (this.folderMissing || this.record.billing?.hold || this.stopping || this.checking) return;
+    const key = this.waitingPhaseKey() ?? this.limitStopKey();
+    if (key === undefined || this.fallbackEndsWait(key, reading.startedAt)) return;
+    const found = this.refusedRun(key);
+    if (!found || this.waitAgent(key) !== "antigravity") return;
+    if (Date.parse(reading.startedAt) < Date.parse(found.refusal.at)) { this.askReading(); return; }
+    // A wait whose activity hasn't started watches its current choice: one other than the refused one ends once no counted limit reads 100%.
+    if (found.session.agentId !== "antigravity" || this.waitsBeforeStart(key) && !this.sameAsRefused(key, found.session)) { this.readingForOtherChoice(key, reading); return; }
+    this.recordAntigravityGroup(found.session, reading);
+    const facts = this.record.phases[key]!;
+    const watch = this.waitWatch;
+    if (facts.wait === undefined || watch?.phaseKey !== key) return;
+    const first = watch.readings === 0;
+    watch.readings++;
+    this.armResetReading();
+    const verdict = waitVerdict(reading, found.session.antigravity?.group);
+    if (verdict === "no_usage_left") return;
+    const reset = found.refusal.resetsAt;
+    const resetPassed = reset !== undefined && this.now().getTime() >= Date.parse(reset) + RESET_BUFFER_MS;
+    if (verdict === "usage_left" || resetPassed) void this.resumeWait(key, "limit_resume");
+    else if (reset === undefined && first) this.waitToStop(key, facts.wait.checks, facts.wait.checkedAt);
+  }
 
   private codexReadingArrived(reading: AgentAccount): void {
     // A wait neither resumes nor stops while a folder is missing; it is checked again after recovery.
@@ -13762,6 +14085,8 @@ export class Engine {
 
   /** Whether a session ran and Claude Code holds no transcript for it, so it can't be resumed (OUT-003). */
   transcriptMissing(session: SessionRecord): boolean {
+    // Antigravity CLI: the conversation's file is there (never opened), and no resume found it unopenable ("Whether the conversation still exists").
+    if (session.agentId === "antigravity") return !session.antigravity?.conversationId || !!session.antigravity.resumeError || !antigravityConversationExists(this.sessionEnv(), session.antigravity.conversationId);
     if (session.agentId === "cursor") return !session.cursor?.chatId || !session.cursor.transcript || !existsSync(session.cursor.transcript) || this.codexFolderMoved(session);
     if (session.agentId === "codex") {
       if (!session.conversation?.threadId) return true;
@@ -13769,6 +14094,18 @@ export class Engine {
       return session.codex?.conversationUnavailable === true;
     }
     return !claudeHistoryAvailability(this.options.env, session.sessionId).available;
+  }
+
+  /** The programs a skill lookup may run: Claude Code's, and Codex's and Antigravity CLI's where this run was given one. */
+  private get skillTools() {
+    const tools = this.options.tools;
+    return { claude: tools.claude, ...(tools.codex ? { codex: tools.codex } : {}), ...(tools.antigravity ? { antigravity: tools.antigravity } : {}) };
+  }
+
+  /** The failed check of a stop whose saved conversation can't be reopened. */
+  private conversationGone(session: SessionRecord): CheckResult {
+    if (session.agentId === "antigravity") return { name: "Antigravity CLI recovery", passed: false, facts: [session.antigravity?.resumeError ? SAVED_CONVERSATION_UNOPENED : "Antigravity CLI has no saved conversation for this session."] };
+    return { name: session.agentId === "cursor" ? "Cursor recovery" : "Claude recovery", passed: false, facts: ["The saved conversation has no usable history. Use the fresh-session recovery instructions."] };
   }
 
   /** A Codex conversation resumes only in its recorded folder: one that is neither the session folder nor a set-up worktree, as after a Folder missing recovery moved it, can't be resumed (WTR-004). */
@@ -13851,6 +14188,11 @@ export class Engine {
     return (this.record.phases[phaseKey]?.sessionIds ?? []).reduce((sum, id) => sum + (this.sessionSummary(phaseKey, id)?.runs ?? 0), 0);
   }
 
+  private antigravityReopenCheck(session: SessionRecord): ReopenCheck {
+    if (!this.transcriptMissing(session)) return { state: "available" };
+    return { state: "unavailable", reason: "antigravity", detail: this.conversationGone(session).facts[0]! };
+  }
+
   private cursorReopenCheck(session: SessionRecord): ReopenCheck {
     if (!this.transcriptMissing(session)) return { state: "available" };
     return { state: "unavailable", reason: "cursor", detail: this.codexFolderMoved(session) ? `Cursor reopens this conversation only in ${session.workingDirectory}, which is no longer this run's folder.` : reopenSentence({ state: "unavailable", reason: "cursor" }) };
@@ -13875,6 +14217,11 @@ export class Engine {
       if (!this.transcriptMissing(session)) return { state: "available" };
       const detail = this.codexFolderMoved(session) ? `Codex reopens this conversation only in ${session.workingDirectory}, which is no longer this run's folder.` : session.codex?.resumeError ?? "Codex conversation cannot be opened.";
       return { state: "unavailable", reason: "codex", detail };
+    }
+    if (session.agentId === "antigravity") {
+      const problems = this.codexSafetyProblems(phaseKey, false);
+      if (problems.length) return { state: "safety", problems };
+      return this.antigravityReopenCheck(session);
     }
     // A held phase's check reads the saved file alone, as release does (run restart "Whether the conversation can be reopened", row 6).
     return claudeReopenCheck(this.options.env, this.stateDirectory, session, this.record.liveControl?.takeover.target.activityKey === phaseKey);
@@ -14208,6 +14555,15 @@ export type ModelTarget = { phase: string } | "audits" | "preflight" | "pull_req
 
 function codexSessionNotDispatched(session: SessionRecord | undefined): boolean {
   return session?.agentId === "codex" && session.runs.length > 0 && session.runs.every(codexNotDispatched);
+}
+
+/**
+ * The account a run's limit refusal was on, for the refused-again rules (AC-AUTO-05): the reading
+ * taken just before a Claude Code resume, or the one Antigravity CLI's limit stop was read from,
+ * which is the only account an Antigravity run records.
+ */
+function refusedAccount(run: SessionRun): AccountIdentity | undefined {
+  return run.account ?? (run.antigravity ? run.limitRefusal?.account : undefined);
 }
 
 /** A refusal's facts as a stop carries them. */

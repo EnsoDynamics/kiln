@@ -4,7 +4,7 @@
 // unless that use writes its own (technical design, Compatibility notices row).
 import { AGENT_NAMES, type CompatibilityNotice, type CompatibilityFeature, type LiveContract, type LiveRunFacts, type PrdRecord, type SessionRecord } from "../state/records.js";
 
-const featureNames: Record<CompatibilityFeature, string> = { live_messages: "Message Claude", takeover: "Pause now", codex_history: "Codex command evidence" };
+const featureNames: Record<CompatibilityFeature, string> = { live_messages: "Message Claude", takeover: "Pause now", codex_history: "Codex command evidence", antigravity_commands: "Antigravity CLI command evidence" };
 
 /** `<feature> unavailable with <agent> <version>: <detail>` */
 export const noticeText = (notice: CompatibilityNotice): string =>

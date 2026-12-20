@@ -1,0 +1,1 @@
+End with the skill's report as your final message, its fixed first line first (`Preflight: ready` or `Preflight: N items need you`) with nothing before it. Sort any check you couldn't run by the skill's own rules.

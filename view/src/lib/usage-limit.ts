@@ -97,7 +97,7 @@ function usageObservation(limit: LimitView, now: Date): string {
 }
 
 /** The waiting screen's words (AC-LIMIT-01, AC-LIMIT-02, AC-LIMIT-04). */
-export function waitingCopy(phaseId: string, limit: LimitView, now: Date, agent = limit.agentId === "cursor" ? "Cursor" : "Claude Code"): WaitingCopy {
+export function waitingCopy(phaseId: string, limit: LimitView, now: Date, agent = limit.agentId === "cursor" ? "Cursor" : limit.agentId === "antigravity" ? "Antigravity CLI" : "Claude Code"): WaitingCopy {
   if (limit.agentId === "codex") return {
     headline: `${sessionName(phaseId)} is waiting for Codex usage permission.`,
     reported: "Codex reported an exhausted allowance. No applicable reset was reported.",
@@ -144,7 +144,7 @@ export interface LimitStopCopy {
 }
 
 /** A usage-limit Needs you's words (AC-LIMIT-01 to 03, AC-AUTO-05); without Resume the account card says nothing of it. */
-export function limitStopCopy(phaseId: string, limit: LimitView & { refusedAgainAt?: string }, resumeOffered: boolean, now: Date, agent = limit.agentId === "cursor" ? "Cursor" : "Claude Code"): LimitStopCopy {
+export function limitStopCopy(phaseId: string, limit: LimitView & { refusedAgainAt?: string }, resumeOffered: boolean, now: Date, agent = limit.agentId === "cursor" ? "Cursor" : limit.agentId === "antigravity" ? "Antigravity CLI" : "Claude Code"): LimitStopCopy {
   if (limit.agentId === "codex") return {
     headline: `${sessionName(phaseId)} stopped at a Codex usage limit.`,
     reported: limit.recovery?.reason ?? "Codex reported an exhausted allowance. Automatic usage recovery is off or a recovery check failed.",

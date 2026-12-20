@@ -50,9 +50,9 @@ export function readHistory(work: SavedWork, activeId?: string, deadline = Date.
         validateInspectionSession(work, phase, id, session, deadline);
         if (selectors.has(id)) unread(`Duplicate execution-local session selector: ${id}. Selection is ambiguous.`);
         selectors.add(id);
-        const rawProvider = session.agentId === "cursor" ? session.cursor?.chatId : session.agentId === "codex" ? session.conversation?.threadId : session.sessionId;
+        const rawProvider = session.agentId === "cursor" ? session.cursor?.chatId : session.agentId === "codex" ? session.conversation?.threadId : session.agentId === "antigravity" ? session.antigravity?.conversationId : session.sessionId;
         const provider = typeof rawProvider === "string" && safeSelector(rawProvider) ? rawProvider : null;
-        if ((session.agentId === "codex" || session.agentId === "cursor") && rawProvider != null && !provider) unread(`Saved session ${phase}/${id} has a malformed provider conversation ID.`);
+        if ((session.agentId === "codex" || session.agentId === "cursor" || session.agentId === "antigravity") && rawProvider != null && !provider) unread(`Saved session ${phase}/${id} has a malformed provider conversation ID.`);
         const attempt = session.runs.at(-1);
         const entry = { session_id: id, provider_session_id: provider, agent: session.agentId ?? "claude_code", activity_kind: session.kind,
           identity_availability: provider ? "known" : "unknown", identity_reason: provider ? null : "Provider conversation ID was never observed.",
@@ -138,7 +138,7 @@ export function readInspectionSession(work: SavedWork, phase: string, id: string
 }
 function validateInspectionSession(work: SavedWork, phase: string, id: string, session: SessionRecord, deadline: number): void {
   if (!session || !Number.isInteger(session.schemaVersion) || session.schemaVersion < 1 || session.schemaVersion > SCHEMA_VERSION || session.schemaVersion >= 4 && session.agentId === undefined
-    || session.sessionId !== id || sessionStorageKey(session) !== phase || !Array.isArray(session.runs) || !["claude_code", "codex", "cursor", undefined].includes(session.agentId)
+    || session.sessionId !== id || sessionStorageKey(session) !== phase || !Array.isArray(session.runs) || !["claude_code", "codex", "cursor", "antigravity", undefined].includes(session.agentId)
     || session.executionId && session.executionId !== work.record.executionId) throw new ControlFailure("state_unavailable", "Saved inspection session identity does not match this execution.");
   if (!session.executionId) {
     const binding = privateJson<{ execution_id: string; sessions: Record<string, string> }>(work.root, join(work.directory, "inspection-bindings.json"), deadline);

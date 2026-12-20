@@ -1,7 +1,10 @@
 <script lang="ts">
   import type { SessionIdentityView } from "../../../src/engine/snapshot.js";
   import { modelAndEffort } from "../lib/progress.js";
-  let { facts }: { facts: SessionIdentityView } = $props();
+  // `details`: the session's own details page, where an Antigravity CLI conversation that couldn't be
+  // opened shows `agy`'s message; the stopped page gives Kiln's own sentence instead (Kiln Antigravity
+  // CLI, "Whether the conversation still exists").
+  let { facts, details = false }: { facts: SessionIdentityView; details?: boolean } = $props();
 </script>
 
 {#if facts.agentId === "codex"}
@@ -36,6 +39,8 @@
     {#if facts.resumeError}<p class="warning">{facts.resumeError}</p>{/if}
     {#if facts.cleanupWarning}<p class="warning">{facts.cleanupWarning}</p>{/if}
   </section>
+{:else if facts.agentId === "antigravity" && details && facts.resumeError}
+  <section class="codex-facts" data-resume-error><p class="warning">{facts.resumeError}</p></section>
 {/if}
 
 <style>

@@ -14,6 +14,8 @@ import { EFFORT_LEVELS, type Effort } from "../state/records.js";
 export interface ModelEntry {
   value: string;
   cursor?: import("../models/cursor-choice.js").CursorChoice;
+  /** An Antigravity CLI family: where the picker lists it (Kiln Antigravity CLI AC-CHOOSE-02) and its name. */
+  antigravity?: { group: import("../agents/antigravity-models.js").AntigravityPlace; familyName: string };
   resolvedModel: string;
   /** Kiln's name, made from the model ID: "Opus 5.5". */
   displayName: string;

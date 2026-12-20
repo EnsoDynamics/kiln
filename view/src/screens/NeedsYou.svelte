@@ -1,4 +1,5 @@
 <script lang="ts">
+  import RefusedActions from "../components/RefusedActions.svelte";
   import RequirementsFeedback from "../components/RequirementsFeedback.svelte";
   import { stagePosition } from "../lib/requirements.js";
   import ModelChanges from "../components/ModelChanges.svelte";
@@ -201,6 +202,7 @@
       {#if stop.choiceSource}<p class="line" data-choice-source>{choiceSourceLine(stop.choiceSource, stop)}</p>{/if}
     </div>
     {#if stop.launchFailure}<LaunchFound failure={stop.launchFailure} now={nowDate} />{/if}
+    <RefusedActions actions={stop.refusedActions} />
     {@render requests()}
     {#if stop.catchUp && !snapshot.liveControl && (stop.startAgain || stop.carryOn)}<CatchUpOffer offer={stop.catchUp} where="stop" {activity} bind:ticked={catchUpTicked} disabled={busy || !!restartPending} />{/if}
     {#if stop.startAgain}
@@ -289,6 +291,7 @@
         {#if reasonsFirst}<div class="why" data-why-stopped><span class="eyebrow">{copy.sideHeading}</span>{@render checkRows(reasonRows)}</div>{/if}
         <PersonItems {snapshot} />
         {#if failure}<p class="failure">{failure}</p>{/if}
+        <RefusedActions actions={stop.refusedActions} />
         {#if copy.showFacts && ending}
           <div class="facts mono"><span>{ending}</span><span>{clockTime(stop.stoppedAt, nowDate)}</span>{#if stop.lastSkill}<span>last skill seen: {stop.lastSkill.name}, {earlier(stop.lastSkill.at, stop.stoppedAt)}</span>{/if}</div>
         {/if}

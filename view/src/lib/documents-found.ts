@@ -197,7 +197,7 @@ export function startState(snapshot: Snapshot, refinementConfirmed: boolean, con
 export function agentsHoldStart(snapshot: Snapshot): string | undefined {
   const agents = neededAgents(snapshot);
   const pending = agents.find((agent) => agent.pending || agent.billing?.pending);
-  if (pending) return pending.agentId === "codex" ? "Checking Codex information…" : pending.billing?.pending ? "Checking Claude settings…" : `Reading ${pending.agent} information…`;
+  if (pending) return pending.agentId === "codex" ? "Checking Codex information…" : pending.billing?.pending && pending.agentId !== "antigravity" ? "Checking Claude settings…" : `Reading ${pending.agent} information…`;
   // Names the agent, what to do and the activities that need it, or a choice its agent doesn't offer (AC-PICK-06); then the account's card and what to do there.
   return snapshot.settings.models.problem ?? snapshot.settings.models.spendingHold;
 }

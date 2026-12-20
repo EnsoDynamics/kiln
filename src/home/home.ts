@@ -328,10 +328,11 @@ export function homeExit(lines: HomeItem[], state: HomeExit["state"], owned: Rea
 }
 
 /** The agents a plan read can run on. */
-function planTools(env: NodeJS.ProcessEnv): { claude: string; codex?: string; cursor?: string } {
+function planTools(env: NodeJS.ProcessEnv): { claude: string; codex?: string; cursor?: string; antigravity?: string } {
   const codex = findExecutable("codex", env);
   const cursor = findExecutable("agent", env);
-  return { claude: findExecutable("claude", env) ?? "claude", ...(codex ? { codex } : {}), ...(cursor ? { cursor } : {}) };
+  const antigravity = findExecutable("agy", env);
+  return { claude: findExecutable("claude", env) ?? "claude", ...(codex ? { codex } : {}), ...(cursor ? { cursor } : {}), ...(antigravity ? { antigravity } : {}) };
 }
 
 /**

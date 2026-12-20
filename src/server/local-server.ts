@@ -1236,11 +1236,11 @@ function modelChange(body: Record<string, unknown>): { target: ModelTarget; choi
 }
 
 /** A choice in a body: `{ agentId, model | family, effort? }`, the effort never empty; a string is why it was refused. */
-function modelChoiceOf(raw: unknown, name: "model" | "family"): { agentId: "claude_code" | "codex"; value: string; effort?: string } | string {
+function modelChoiceOf(raw: unknown, name: "model" | "family"): { agentId: "claude_code" | "codex" | "antigravity"; value: string; effort?: string } | string {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return `A choice is { agentId, ${name}, effort? }.`;
   const choice = raw as Record<string, unknown>;
   if (Object.keys(choice).some(key => !["agentId", name, "effort"].includes(key))) return `A choice takes agentId, ${name} and effort.`;
-  if (choice.agentId !== "claude_code" && choice.agentId !== "codex") return "agentId is claude_code or codex.";
+  if (choice.agentId !== "claude_code" && choice.agentId !== "codex" && choice.agentId !== "antigravity") return "agentId is claude_code, codex, cursor or antigravity.";
   if (typeof choice[name] !== "string" || choice[name] === "") return `${name} must be text.`;
   if (choice.effort !== undefined && (typeof choice.effort !== "string" || choice.effort === "")) return "effort can't be empty; leave it out to use the agent's default.";
   return { agentId: choice.agentId, value: choice[name] as string, ...(choice.effort === undefined ? {} : { effort: choice.effort as string }) };

@@ -6,6 +6,7 @@ import type { SpendingEvidence, ChargeObservation } from "./spending.js";
 import { reviewSpending } from "./spending.js";
 import type { BillingState } from "./authority.js";
 import { ANTHROPIC_API_SETTINGS_URL } from "./cards.js";
+import { ANTIGRAVITY_UNIDENTIFIED } from "./antigravity.js";
 import { readingFailed } from "./contract.js";
 
 /** A Claude Code reading that failed: Kiln couldn't check the account, which says nothing about its plan (AC-ROUTE-05). */
@@ -38,6 +39,9 @@ export function providerTerms(read: Inspection, continuingSubscription = false):
     charge = { payer: s.email ?? "Signed-in subscription", plan: s.plan ?? "Subscription plan unavailable", route: "ChatGPT personal credits", trigger: "Credit draw after the included allowance", exposure: "Reload and spending limit unreadable, potentially uncapped",
       instructions: "The account owner can review credits and auto-reload in ChatGPT Settings → Usage. Turning off auto-reload leaves existing credits available. An in-flight turn can still draw credits.",
       settingsUrl: "https://chatgpt.com/codex/settings/usage", status: paid ? "payable" : "overflow-unknown" };
+  } else if (s.agentId === "antigravity") {
+    // Antigravity CLI's inspection gives its own terms (`inspectAntigravityReading`); a reading with none names no payer Kiln can use.
+    return { ...evidence, unavailable: ANTIGRAVITY_UNIDENTIFIED };
   } else {
     return { ...evidence, unavailable: "Check the model’s payer, including external keys and delegated requests, or choose a qualified account.", unavailableAbout: "model" };
   }

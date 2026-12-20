@@ -13,7 +13,7 @@ export interface WorkspaceCredits {
   unlimited?: boolean;
 }
 export interface BillingSummary {
-  agentId: "claude_code" | "codex" | "cursor";
+  agentId: import("../state/agent-ids.js").AgentId;
   routedAccount?: boolean;
   fastMode?: boolean;
   firstUseModels?: string[];

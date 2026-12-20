@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 2,
+  "executionId": "bc24b8cb-afd7-47f1-bd88-5922ef00b09b",
+  "activityId": "c7e9a82b-9168-4bf6-88ce-487f850e5d68",
+  "kind": "delivery_audit",
+  "outcome": "completion_phases",
+  "summary": "Delivery audit of Kiln Antigravity CLI (whole PRD, HEAD 1cead29e): 14 of 28 criteria are not fully built. Phase 5 completes Model defaults saving, editor start, Accounts entry wording, the /config blocker and Gemini Enterprise refusal (AC-CHOOSE-01, 03, 04, AC-LIMIT-01, AC-READY-01, 02, AC-BILL-01). Phase 6 completes preparation phases, usage-limit screens and refused-again handling, refused actions on the hand-back page, live-control wording, the validation page and the command-line guide (AC-LIMIT-04, AC-RUN-01, 03, 05, AC-CTRL-02, AC-PROOF-03, AC-GUIDE-01). Three assessment rounds; the third confirmed no new gap.",
+  "completionPhases": ["5", "6"],
+  "needsYou": [],
+  "settled": []
+}
