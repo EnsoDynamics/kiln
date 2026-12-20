@@ -10,7 +10,7 @@ import { CODEX_CHOICE, reviewCodexFixtureWarning, runPrdOn } from "../test-suppo
 import { delimiter, dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { createHarness, landingSession, pullRequestSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
+import { createHarness, finalPhaseRun, landingSession, pullRequestSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
 import { createBareOrigin, createRepository, git } from "../test-support/git-repositories.js";
 import { recordedPullRequest } from "../test-support/recorded-pull-requests.js";
 import { buildSnapshot } from "./snapshot.js";
@@ -37,9 +37,11 @@ const mergeStep = { bash: `git push -q origin HEAD:develop && node "${MARK_MERGE
 const merging = (extra: Record<string, unknown>[] = []): ScenarioSession => ({ actions: [...extra, mergeStep, { result: SUMMARY }, { exit: 0 }] });
 const stopping = (message: string): ScenarioSession => ({ actions: [{ result: message }, { exit: 0 }] });
 
-/** A finished run: three phases and pull request #218 opened, GitHub showing it open at the feature head. */
-async function finished(after: ScenarioSession[], view: "open" | "conflicting" = "open"): Promise<Harness> {
-  h = await createHarness({ sessions: [landingSession("src/intake.txt"), landingSession("src/credit.txt"), landingSession("src/dashboard.txt"), pullRequestSession(218), ...after] });
+/** A finished run: pull request #218 opened, GitHub showing it open at the feature head. */
+async function finished(after: ScenarioSession[], view: "open" | "conflicting" = "open", phases: "all" | "last" = "last"): Promise<Harness> {
+  h = await createHarness(phases === "all"
+    ? { sessions: [landingSession("src/intake.txt"), landingSession("src/credit.txt"), landingSession("src/dashboard.txt"), pullRequestSession(218), ...after] }
+    : finalPhaseRun(pullRequestSession(218), ...after));
   h.useGithubOrigin();
   expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
   await h.engine.settled();
@@ -72,7 +74,8 @@ function mergeByHand(): void {
 
 describe("Merge with the agent (Kiln After Delivery AC-MERGE-01 to AC-MERGE-04, AC-MERGE-07, AC-WAIT-03, AC-BOT-01, AC-BOT-02)", () => {
   it("offers the merge from GitHub's reading, merges with one press, shows Merged with the session's summary and checks for new phases unasked", async () => {
-    await finished([merging()]);
+    // This case compares the merge model with phase 1 and checks the multi-commit summary.
+    await finished([merging()], "open", "all");
     const authorization = structuredClone(h!.engine.record.developmentAuthorization);
     const page = buildSnapshot(h!.engine);
     expect(page.feature.state).toBe("complete");

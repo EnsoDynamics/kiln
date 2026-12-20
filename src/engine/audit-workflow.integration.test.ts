@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as auditAdmission from "../audit/admission.js";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createHarness, landingSession, pullRequestSession, waitFor, type Harness } from "../test-support/engine-harness.js";
+import { createHarness, expectScriptedCheckpoints, landingSession, pullRequestSession, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { git } from "../test-support/git-repositories.js";
 import { startLocalServer, type LocalServer } from "../server/local-server.js";
 import { startFixtureController } from "../test-support/controller-server.js";
@@ -496,6 +496,10 @@ describe("automatic completion activities", () => {
     expect(h.engine.record.completionAudits!.activities.map(a => a.kind)).toEqual(["delivery_audit", "test_audit"]);
     expect(h.engine.record.completionAudits!.activities.every(a => a.acceptedResult && h.engine.record.phases[auditKey(a)]?.doneAt)).toBe(true);
     expect(h.claudeCalls().map(c => /^Run (Delivery audit|Test audit)/.exec(c.prompt)?.[1] ?? "Final delivery")).toEqual(["Delivery audit", "Test audit", "Final delivery"]);
+    for (const audit of h.engine.record.completionAudits!.activities) {
+      // Load the skill, add, commit, push and submit the report.
+      expectScriptedCheckpoints(h, auditKey(audit), ["Skill", "Bash", "Bash", "Bash", "Bash"]);
+    }
     for (const key of [...h.engine.record.completionAudits!.activities.map(auditKey), "pr"]) {
       expect(h.engine.latestSession(key)!.runs[0]!.billing).toMatchObject({ route: "metered", approved: true });
     }

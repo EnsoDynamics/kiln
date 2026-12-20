@@ -39,7 +39,7 @@ async function post(path: string, body: unknown) {
   return { status: response.status, body: await response.json() as Record<string, unknown> };
 }
 const gateOf = () => readGate(h.engine.latestSession("1")!.runs.at(-1)!.live!.gateDirectory);
-const hookCalls = () => existsSync(`${h.scenarioPath}.hooks.jsonl`) ? readFileSync(`${h.scenarioPath}.hooks.jsonl`, "utf8").trim().split("\n").map(line => JSON.parse(line) as { event: string; input: { tool_input?: { command?: string } }; stdout: string; status: number }) : [];
+const hookCalls = () => existsSync(`${h.scenarioPath}.hooks.jsonl`) ? readFileSync(`${h.scenarioPath}.hooks.jsonl`, "utf8").trim().split("\n").map(line => JSON.parse(line) as { event: string; inProcess: boolean; input: { tool_input?: { command?: string } }; stdout: string; status: number }) : [];
 const deniedCommands = () => hookCalls().filter(call => call.event === "PreToolUse" && (call.status === 2 || call.stdout.includes("\"deny\""))).map(call => call.input.tool_input?.command);
 const pauseNow = () => h.engine.liveView()?.pauseNow;
 async function cli(args: string[], json = true) {
@@ -112,7 +112,9 @@ darwin("cancels during a running command: the session carries on with no denied 
 
   writeFileSync(done, "done"); await h.engine.settled();
   // The next command started with no denied call, and no takeover stop or "stopped" pause line was recorded for it.
-  expect(hookCalls().some(call => call.event === "PreToolUse" && call.input.tool_input?.command === "echo next")).toBe(true);
+  const calls = hookCalls();
+  expect(calls.some(call => call.event === "PreToolUse" && call.input.tool_input?.command === "echo next")).toBe(true);
+  expect(calls.every(call => call.inProcess === false)).toBe(true);
   expect(deniedCommands()).toEqual([]);
   expect(h.events.filter(e => e.kind === "phase" && e.event === "paused")).toEqual([]);
   expect(h.engine.record.liveControl).toBeUndefined();
