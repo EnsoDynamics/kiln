@@ -1,6 +1,6 @@
 # Test audit: Kiln Parallel Phases
 
-**Status:** 14 to fix (AC-STOP-02, AC-STOP-03, AC-AUDIT-01, AC-THRESH-01, AC-CARD-01, AC-THRESH-03, AC-TREE-03, AC-EST-01, AC-EST-02, AC-EST-04, AC-MODE-01, AC-MODE-02, AC-MODE-04, AC-MODE-05)
+**Status:** 11 to fix (AC-THRESH-01, AC-CARD-01, AC-THRESH-03, AC-TREE-03, AC-EST-01, AC-EST-02, AC-EST-04, AC-MODE-01, AC-MODE-02, AC-MODE-04, AC-MODE-05)
 **Last audit:** 2026-12-20, whole PRD, at `1901b9d1` (re-audit after Phase 14; the 22 rows below Adequate and AC-MERGE-01 re-assessed)
 **PRD:** [kiln-parallel-phases-prd.md](./kiln-parallel-phases-prd.md)
 
@@ -38,11 +38,11 @@ FSL `src/engine/folder-setup-limits.integration.test.ts`.
 | AC-MERGE-02 — Each phase's own session merges its work back (high risk) | Adequate | 5 of 5 | PP, PROMPTS, KR | `src/engine/engine.ts`, `src/engine/checks.ts` | 2026-12-19 `b398dfb1` |
 | AC-MERGE-03 — A merge back that can't be finished stops that phase and loses nothing (high risk) | Adequate | 8 of 8 | PP, PW, KR, SP, `view/src/lib/workspace.test.ts` | `src/engine/phase-workspace.ts`, `src/engine/snapshot.ts` | 2026-12-19 `ce5ce433` |
 | AC-ALONE-01 — Attended, early-merge and merge-in phases run alone (high risk) | Adequate | 10 of 10 | SP, SCHED, PP, EST | `src/engine/phase-schedule.ts` | 2026-12-19 `b398dfb1` |
-| AC-AUDIT-01 — Audits run alone, and the phases they add run in parallel | Weak | 7 of 9 | SP, PSR, `planned-test-fix-batches.integration.test.ts` | `src/engine/engine.ts` | 2026-12-20 `1901b9d1` |
+| AC-AUDIT-01 — Audits run alone, and the phases they add run in parallel | Adequate | 11 of 11 | SP, PSR, `planned-test-fix-batches.integration.test.ts` | `src/engine/engine.ts` | 2026-12-20 `b579ccf8` |
 | AC-SPLIT-01 — A phase that splits itself mid-build is followed in parallel too | Adequate | 5 of 5 | SP, PP | `src/engine/engine.ts` | 2026-12-19 `ce5ce433` |
 | AC-STOP-01 — When one phase stops, the others carry on (high risk) | Adequate | 33 of 33 | PSR, SP, PP, PAUSE, SCHED, PT, FSL | `src/engine/phase-schedule.ts`, `src/engine/engine.ts`, `src/engine/plan-reconciliation.ts` | 2026-12-20 `98d4a2d6` |
-| AC-STOP-02 — Each pause control acts on the run or on one phase | Weak | 15 of 21 | PAUSE, RPB, PSR | `src/engine/engine.ts`, `src/live/pause-now.ts` | 2026-12-20 `1901b9d1` |
-| AC-STOP-03 — Only a pause of the run holds the other phases | Weak | 11 of 14 | PAUSE, RPB | `src/engine/engine.ts`, `src/live/pause-now.ts` | 2026-12-20 `1901b9d1` |
+| AC-STOP-02 — Each pause control acts on the run or on one phase | Adequate | 22 of 22 | PAUSE, RPB, PSR | `src/engine/engine.ts`, `src/live/pause-now.ts`, `src/control/server.ts` | 2026-12-20 `b579ccf8` |
+| AC-STOP-03 — Only a pause of the run holds the other phases | Adequate | 16 of 16 | PAUSE, RPB | `src/engine/engine.ts`, `src/live/pause-now.ts` | 2026-12-20 `b579ccf8` |
 | AC-THRESH-01 — An account's threshold comes down 5 points per other phase on it | Weak | 6 of 14 | `src/models/thresholds.test.ts`, PT, `AccountsCard.test.ts` | `src/models/thresholds.ts`, `src/engine/engine.ts` | 2026-12-20 `1901b9d1` |
 | AC-THRESH-02 — The Accounts card marks the threshold in force | Adequate | 4 of 4 | PT, `src/engine/accounts.test.ts`, `AccountsCard.test.ts` | `src/engine/engine.ts`, `src/engine/accounts.ts` | 2026-12-19 `ce5ce433` |
 | AC-CARD-01 — The Accounts card shows every account a phase is on | Weak | 8 of 10 | PT, `src/engine/accounts.test.ts`, `AccountsCard.test.ts` | `src/engine/accounts.ts`, `src/engine/engine.ts` | 2026-12-20 `1901b9d1` |
@@ -143,25 +143,32 @@ and a Check again added to a waiting card (PAGE "gives a pausing…"). The run o
 together passed (44 tests). The batch's commit gate, the full `npm run test:integration` at `11a4c7a7`: 3097 passed, 2
 skipped, none failed, in 93 minutes; the unit suite, 2265 passed.
 
+Red checks of round 2's batch 5 tests, 2026-12-20, each seen red twice: AC-AUDIT-01, an audit allowed to start while an
+added phase is still in progress (SP "added by a test audit run side by side too…": a third audit recorded with phase 2 at
+its gate) and each session of test fixes given the first test audit's report in place of the latest (SP "run side by
+side…": the second session given AC-RET-01 again). AC-STOP-02, After's Cancel withheld while a phase waits for usage (PSR
+"keeps its place while the phase beside it lands…"); the run's Pause now offered with no running phase able to pause, and
+After made the pause once no lane runs a session, a phase at Needs you aside (PAUSE "After stays a request…"); a phase's
+own Cancel not withdrawing its hold (PAUSE "Cancel of a phase's own Pause now…"); a phase-named message sent to the phase
+started last (PAUSE "a message naming one of two live phases…"); the run's Pause now offered during an audit (PAUSE "an
+audit in an In-parallel run…"). AC-STOP-03, `reply` dropped from the hand-backs (PAUSE "a reply to a phase at Needs
+you…"); a Resume ending the run's pause only for a phase it held (PAUSE "Cancel of a phase's own Pause now…"); the run's
+Cancel leaving its pause in place (PAUSE "Cancel of the run's Pause now lets…"); the others-carry-on line given only while
+another phase runs (PAUSE "a phase paused on its own…", whose stub offers a start, since a phase that can start is started
+at once). The run of every red-checked test together passed (10 tests). The batch's commit gate, the full `npm run
+test:integration` at the batch's tests before their last two changes: 3102 passed, 2 skipped, 1 failed, in 94 minutes;
+the failure, PAUSE "recovers each phase the run's Pause now was still pausing…" (AC-STOP-01), is a timing race in a test
+this batch didn't change (its looping `npm test` session can reach its stop before the rows are read) and passes three
+times run alone. After it, the new Cancel test and the Codex stand-in test were moved to sessions that wait at a file,
+for the same race, and the message test was added; the whole of PAUSE then passed (15 tests). The unit suite, 2265
+passed. Re-graded by fresh reviewers: AC-STOP-02 22 of 22, AC-STOP-03 16 of 16, AC-AUDIT-01 11 of 11.
+
 ## To fix, in order
 
-**Batch 5 of 7:** AC-STOP-02, AC-STOP-03, AC-AUDIT-01
 **Batch 6 of 7:** AC-THRESH-01, AC-CARD-01, AC-THRESH-03, AC-TREE-03
 **Batch 7 of 7:** AC-EST-01, AC-EST-02, AC-EST-04, AC-MODE-01, AC-MODE-02, AC-MODE-04, AC-MODE-05
 
 **Weak**
-- **AC-STOP-02**: 6 of 21 parts.
-  - After stays a request while a phase is at Needs you, and becomes the pause once that phase is done. Fix: phase 1 stops at Needs you, submit `request-pause`, let phase 2 land; assert `pause.activeSince` unset and phase 3 unstarted; finish phase 1 and assert it is set.
-  - After's Cancel offered through a phase's usage wait. Fix: in PSR "keeps its place…" after `request-pause`, assert `cancel-pause` available and `pause.after` available, submit it, and assert row 4 no longer waits `pause_after`.
-  - A message and a reply act on that phase only (with AC-CLI-01's `--phase` gap). Fix: in PAUSE, `message` to phase 2 reaches only phase 2's session; `reply` to phase 1 with both at Needs you relaunches only phase 1 with the message.
-  - Cancel of a phase's own Pause now withdraws only its hold. Fix: take phase 1 over, POST `live/cancel-take-over` with `X-Kiln-Phase: 1`; assert its hold gone, phase 2's none and no run pause.
-  - An audit in an In-parallel run keeps today's pause controls. Fix: in SP "phases an audit adds…", while an audit runs assert `pause.runOffer` and `afterLabel` undefined and `take-over`, `request-pause` as today.
-  - Implied: the run's Pause now withheld when no running phase can pause. Fix: in PAUSE with both phases on Codex, `runOffer` unavailable and `live/pause-run` refused.
-- **AC-STOP-03**: 3 of 14 parts.
-  - The others-carry-on panel when a phase can start but none runs. Fix: a unit test of `othersCarryOn` with a stubbed schedule that returns starts and nothing running, or a PAUSE case caught before the start.
-  - Hand-backs other than Resume end the run's pause: a phase at Needs you answered by reply or Mark complete, and a phase paused on its own resumed. Fix: in PAUSE, (a) run's Pause now while phase 2 stops at Needs you, then `reply` or `verify-and-advance` with phase "2", assert `liveControl.run` undefined and the next phase starts; (b) phase 3 paused on its own beside the run's pause over 1 and 2, Resume 3, assert the run's pause ends and holds 1 and 2 stay.
-  - Cancel lets the schedule start a waiting phase. Fix: in PAUSE at 2 with a third phase waiting for a place, Cancel the run's pause, let a phase land, assert the third starts.
-- **AC-AUDIT-01**: 2 of 9 parts: phases a test audit adds running in parallel, with the next audit waiting for them; fix batches under In parallel in the audit's order. Fix: in SP's "phases an audit adds" describe, a test audit returning `gap: true, gapPhases: 2`; assert both added phases run at once and no audit starts until both are done (the next audit's start ≥ both `doneAt`); in "run side by side…", assert the first fix session's prompt names AC-RET-01 and the second's AC-RET-02.
 - **AC-THRESH-01**: 8 of 14 parts.
   - A phase waiting or stopped still counts on its account, and the figure goes back up once one of two phases finishes. Fix: in PT2, with phase 2 waiting, the Claude entry `{phases: 2, threshold: 90}`; in PT3, once phase 2 is done, `threshold: 95` with `phases: 1`.
   - A fallback with no phase on it judged at its own figure (Codex at 10% can't tell 95 from 90), and one with a phase on it at the lowered figure. Fix: PT1 with `codexUsage(92)`, phase 2 still starts on Codex; a case at 3 with phase 2 on Codex, both accounts at 92, phase 3 not started on Codex (88 does).
