@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kiln Requirements Stages: before Start when the branch name is taken</title>
+<!-- AC-BEGIN-06. Middle column: the default name is held by a merged branch, so Kiln proposes the next free one.
+     Right column: the name belongs to a branch with commits the shared branch lacks; Start is held and one button
+     puts the next free name in the field. Left column: the screen before this change, kept for comparison. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#11100e}
+a{color:#e3b55c}a:hover{color:#f0cc84}
+code{font-family:'JetBrains Mono',monospace;font-size:13px;color:#ece8df}
+</style>
+</head>
+<body>
+<div style="width:1560px;box-sizing:border-box;padding:56px;background:#11100e;font-family:Inter,sans-serif;color:#ece8df;display:flex;flex-direction:column;gap:36px">
+  <div style="display:flex;flex-direction:column;gap:10px;max-width:1100px">
+    <div style="font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:#9d978a">Kiln · Start screen · Feature branch</div>
+    <h1 style="margin:0;font-family:Newsreader,serif;font-weight:500;font-size:52px;line-height:1.05">When the branch name is already taken</h1>
+    <p style="margin:0;font-size:17px;line-height:1.55;color:#bdb6a8">Kiln proposes <code>feature/&lt;folder&gt;</code> without checking it first, then refuses Start with no word on what the old branch is or where a new one comes from. Proposed: check before proposing, say what the old branch holds, and make the fix one click. A new name is always cut from <code>develop</code>, never from the old branch.</p>
+  </div>
+
+  <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px;align-items:start">
+
+    <!-- TODAY -->
+    <div style="display:flex;flex-direction:column;gap:14px">
+      <div style="display:flex;align-items:center;gap:10px"><span style="font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:#9d978a">Today</span><span style="height:1px;flex:1;background:#2e2c28"></span></div>
+      <div style="background:#1a1916;border:1px solid #34322d;border-radius:22px;padding:28px;display:flex;flex-direction:column;gap:14px;opacity:.92">
+        <label style="font-size:15px;font-weight:500">Feature branch</label>
+        <input value="feature/kiln-run-it-again" style="font-family:'JetBrains Mono',monospace;font-size:14px;background:#11100e;color:#ece8df;border:1px solid #3a3833;border-radius:10px;padding:13px 14px">
+        <div style="font-size:13px;line-height:1.5;color:#9d978a">Cut from develop when the first stage starts…</div>
+        <div style="height:1px;background:#2e2c28;margin:6px 0"></div>
+        <button disabled style="height:56px;border-radius:999px;border:1px solid #3a3833;background:transparent;color:#7d786d;font:600 17px Inter,sans-serif">Start</button>
+        <div style="border:1px solid #8a7138;background:#221f18;border-radius:14px;padding:18px 20px;display:flex;flex-direction:column;gap:6px">
+          <div style="color:#e3b55c;font-weight:600;font-size:16px">Can't start</div>
+          <div style="font-size:15px;line-height:1.5">That branch already exists. Choose a name no branch has; a new name starts this PRD over from develop.</div>
+        </div>
+      </div>
+      <ul style="margin:0;padding-left:18px;font-size:14px;line-height:1.6;color:#bdb6a8">
+        <li>Which branch? Local, origin, merged, someone's live work? Not said.</li>
+        <li>"Starts this PRD over" sounds like it throws work away.</li>
+        <li>Only way out is to invent a name by hand.</li>
+      </ul>
+    </div>
+
+    <!-- PROPOSED A -->
+    <div style="display:flex;flex-direction:column;gap:14px">
+      <div style="display:flex;align-items:center;gap:10px"><span style="font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:#e3b55c">Proposed · old branch already merged</span><span style="height:1px;flex:1;background:#2e2c28"></span></div>
+      <div style="background:#1a1916;border:1px solid #34322d;border-radius:22px;padding:28px;display:flex;flex-direction:column;gap:14px">
+        <label for="fbA" style="font-size:15px;font-weight:500">Feature branch</label>
+        <input id="fbA" value="feature/kiln-run-it-again-2" style="font-family:'JetBrains Mono',monospace;font-size:14px;background:#11100e;color:#ece8df;border:1px solid #3a3833;border-radius:10px;padding:13px 14px">
+        <div style="display:flex;gap:10px;align-items:flex-start;font-size:13.5px;line-height:1.55;color:#bdb6a8">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8fbf8a" stroke-width="2" stroke-linecap="round" style="flex:none;margin-top:2px"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="9" r="2.5"/><path d="M6 8.5v7M18 11.5c0 3-3 4-9.5 5"/></svg>
+          <span><code style="font-size:12.5px">feature/kiln-run-it-again</code> already exists, holding nothing develop doesn’t have, so Kiln picked the next free name.</span>
+        </div>
+        <div style="font-size:13px;line-height:1.5;color:#9d978a">Cut from develop when the first stage starts, and kept whatever the PRD’s folder is named.</div>
+        <div style="height:1px;background:#2e2c28;margin:6px 0"></div>
+        <button style="height:56px;border-radius:999px;border:none;background:#ece8df;color:#141311;font:600 17px Inter,sans-serif">Start</button>
+      </div>
+      <ul style="margin:0;padding-left:18px;font-size:14px;line-height:1.6;color:#bdb6a8">
+        <li>No error at all: Kiln checks before it proposes. This is the common case (brief brought in on a PR that reused the name).</li>
+        <li>Merged = zero commits develop lacks, so nothing is lost or hidden.</li>
+        <li>The header now says the source material is on develop, and names the feature branch once started.</li>
+      </ul>
+    </div>
+
+    <!-- PROPOSED B -->
+    <div style="display:flex;flex-direction:column;gap:14px">
+      <div style="display:flex;align-items:center;gap:10px"><span style="font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:#e3b55c">Proposed · old branch has unmerged work</span><span style="height:1px;flex:1;background:#2e2c28"></span></div>
+      <div style="background:#1a1916;border:1px solid #34322d;border-radius:22px;padding:28px;display:flex;flex-direction:column;gap:14px">
+        <label for="fbB" style="font-size:15px;font-weight:500">Feature branch</label>
+        <input id="fbB" value="feature/kiln-run-it-again" style="font-family:'JetBrains Mono',monospace;font-size:14px;background:#11100e;color:#ece8df;border:1px solid #3a3833;border-radius:10px;padding:13px 14px">
+        <div style="font-size:13px;line-height:1.5;color:#9d978a">Cut from develop when the first stage starts, and kept whatever the PRD’s folder is named.</div>
+        <div style="font-size:13px;line-height:1.55;color:#e3b55c">feature/kiln-run-it-again already exists on origin, with 3 commits develop doesn’t have; the last, “docs(source-material): add the brief”, on Dec 19, 2026. Kiln won’t build on a branch it didn’t make: it may be someone’s live work. If those commits belong to this work, merge them into develop and reopen; a new name is cut from develop.</div>
+        <button style="align-self:flex-start;min-height:44px;padding:0 18px;border-radius:999px;border:1px solid #8a7138;background:#221f18;color:#ece8df;font:600 13.5px Inter,sans-serif">Use <span style="font-family:'JetBrains Mono',monospace">feature/kiln-run-it-again-2</span></button>
+        <div style="height:1px;background:#2e2c28;margin:6px 0"></div>
+        <button disabled style="height:56px;border-radius:999px;border:1px solid #3a3833;background:transparent;color:#7d786d;font:600 17px Inter,sans-serif">Start</button>
+        <div style="border:1px solid #8a7138;background:#221f18;border-radius:14px;padding:16px 18px;display:flex;flex-direction:column;gap:6px">
+          <div style="color:#e3b55c;font-weight:600;font-size:15px">Can't start</div>
+          <div style="font-size:14px;line-height:1.5">The feature branch name is taken. Choose a free one above.</div>
+        </div>
+      </div>
+      <ul style="margin:0;padding-left:18px;font-size:14px;line-height:1.6;color:#bdb6a8">
+        <li>Says where the branch is and what it holds, so you can judge it.</li>
+        <li>If it is this work, the Git Flow way forward: merge into develop, then reopen.</li>
+        <li>One click to the next free name; Start points back at the field.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+</body>
+</html>

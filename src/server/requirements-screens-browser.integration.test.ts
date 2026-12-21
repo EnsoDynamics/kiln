@@ -166,6 +166,30 @@ it("shows the requirements run on Kiln's own screens from before Start to the fi
   await waitFor(() => ["refactor_pass", "test_hardening"].every(step => h!.engine.record.settings.stepsOff?.includes(step as "refactor_pass")) && h!.engine.record.settings.auditLoops?.testLimit === 0 && h!.engine.record.settings.auditLoops?.deliveryLimit === 0, 10_000);
 }, 240_000);
 
+it("explains a taken branch name beside its field, offers the next free one in a click, and names the branch above the title (AC-BEGIN-06, AC-BEGIN-07)", async () => {
+  h = await createHarness({ sourceBrief: "# Count boxes\n", folder, planSessions: [planSession], sessions: [] });
+  hosted(h);
+  const taken = h.engine.record.settings.featureBranch;
+  const side = git(h.sandbox, h.repository, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "Side work").trim();
+  git(h.sandbox, h.repository, "branch", taken, side);
+  await h.engine.refreshAgents();
+  await waitFor(() => h!.engine.planView().status === "read", 20_000);
+  const page = await open();
+  await page.waitFor(`document.querySelector('[data-action="use-free-branch"]')`);
+  await shot(page, "branch-name-taken");
+  const base = h.engine.record.settings.baseBranch;
+  const field = await text(page, "#feature-branch + .help ~ .message");
+  expect(field).toContain(`${taken} already exists in this checkout, with 1 commit ${base} doesn’t have; the last, “Side work”`);
+  expect(await text(page, '[data-action="use-free-branch"]')).toBe(`Use ${taken}-2`);
+  expect(await page.evaluate<boolean>(`document.querySelector('[data-action="start"]').disabled`)).toBe(true);
+  expect(await text(page, ".cant-start")).toBe("Can't start The feature branch name is taken. Choose a free one above.");
+  expect(await text(page, ".where")).toContain(`Source material source-material/${folder}/ on ${base}`);
+  await page.click('[data-action="use-free-branch"]');
+  await waitFor(() => h!.engine.record.settings.featureBranch === `${taken}-2`, 10_000);
+  await page.waitFor(`document.querySelector("#feature-branch").value === ${JSON.stringify(`${taken}-2`)} && !document.querySelector('[data-action="use-free-branch"]')`);
+  await waitFor(() => buildSnapshot(h!.engine).settings.fieldErrors.featureBranch === undefined, 20_000);
+});
+
 it("shows Needs you for a requirements stage that ended without its report", async () => {
   h = await createHarness({ sourceBrief: "# Count boxes\n", folder, planSessions: [planSession], sessions: [
     { actions: [{ write: { path: prd, content: PRD } }, { result: "I can't finish the PRD: the brief doesn't say who counts the boxes." }, { exit: 0 }] },

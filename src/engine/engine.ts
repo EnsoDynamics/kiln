@@ -253,6 +253,8 @@ import {
   type OriginRead,
   type PlannedRepository,
   type RepositoryPaths,
+  type FieldCheckOutcome,
+  type TakenBranch,
 } from "./worktree-setup.js";
 import { branchList, catchUpRepository, catchUpSentence, existingBranchPreview, newBranchPreview, otherStartedBranches, readCatchUp, readRepositoryRefs, startedFromNote, startPause, stoppedCatchUpOffer, uncommittedFiles, type BranchChoice, type CatchUpOffer, type StartPause, type StartPreview, type StartRepository } from "./start-from.js";
 import { gitError, isAncestor, shortSha } from "./git-reads.js";
@@ -597,6 +599,10 @@ export class Engine {
   private deliveryPending: Promise<void> | undefined;
   /** Field messages from the last field check, before Start. */
   fieldErrors: FieldErrors = {};
+  /** The last field check's taken feature branch name and the next free one (requirements stages AC-BEGIN-06). */
+  takenBranch: TakenBranch | undefined;
+  /** Why Kiln moved a source run's default branch name to the next free one, while the field still holds it (AC-BEGIN-06). */
+  private branchPicked: { name: string; note: string } | undefined;
   /** Each repository's base message other than the PRD's repository's, from the last field check. */
   baseErrors: Record<string, string> = {};
   /** Each other repository's base list, from its origin's branches. */
@@ -15145,7 +15151,9 @@ export class Engine {
         workspaceFixed: this.workspaceFixed,
       });
       if (run === this.fieldCheckRun) {
+        this.passOverMergedDefault(outcome, preview?.from);
         this.fieldErrors = outcome.errors;
+        this.takenBranch = (outcome as FieldCheckOutcome).takenBranch;
         this.baseErrors = outcome.baseErrors;
         // A PRD repository already set up is checked against its feature branch, not the base, so that match doesn't count.
         const prdSetUp = this.record.repositories.some(entry => entry.kind === "prd" && entry.setupCompletedAt !== undefined);
@@ -15158,6 +15166,29 @@ export class Engine {
       if (run === this.fieldCheckRun && this.baseCheck === "checking") this.baseCheck = undefined;
       this.changed();
     }
+  }
+
+  /**
+   * A source-material run not yet started whose field still holds the default name, taken by a
+   * branch merged into the base, moves to the next free name (requirements stages AC-BEGIN-06).
+   */
+  private passOverMergedDefault(outcome: FieldCheckOutcome, from: "new" | "existing" | undefined) {
+    const { settings, origin } = this.record;
+    const taken = outcome.takenBranch;
+    // A note is for the name Kiln picked; once the field holds another, it is gone for good.
+    if (this.branchPicked && this.branchPicked.name !== settings.featureBranch) this.branchPicked = undefined;
+    if (!taken?.merged || origin === undefined || origin.kind === "prd" || from === "existing" || this.record.startedAt !== undefined) return;
+    if (taken.name !== settings.featureBranch || taken.name !== `feature/${this.paths.folderName}`) return;
+    settings.featureBranch = taken.next;
+    this.save();
+    this.branchPicked = { name: taken.next, note: `${taken.name} already exists, holding nothing ${settings.baseBranch} doesn’t have, so Kiln picked the next free name.` };
+    delete outcome.errors.featureBranch;
+    delete outcome.takenBranch;
+  }
+
+  /** The line beside the feature branch field while it holds the name Kiln picked (AC-BEGIN-06). */
+  get branchNote(): string | undefined {
+    return this.branchPicked?.name === this.record.settings.featureBranch ? this.branchPicked.note : undefined;
   }
 
   /**
