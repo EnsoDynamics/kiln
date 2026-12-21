@@ -8,11 +8,11 @@ shows.
 Work merged since the last release goes under Unreleased. Preparing a release renames that
 section to the new version.
 
-<!-- Kiln 1.0.1, 1.1.5, 1.2.0, 1.2.1, 1.5.0 and 1.6.1 were prepared but never published; their changes shipped in 1.0.2, 1.1.6, 1.2.2, 1.5.1 and 1.7.0. -->
+<!-- Kiln 1.0.1, 1.1.5, 1.2.0, 1.2.1, 1.5.0, 1.6.1 and 1.7.0 were prepared but never published; their changes shipped in 1.0.2, 1.1.6, 1.2.2, 1.5.1 and 1.7.1. -->
 
 ## [Unreleased]
 
-## [1.7.0] - 2026-12-21
+## [1.7.1] - 2026-12-21
 
 ### Highlights
 
@@ -26,7 +26,10 @@ section to the new version.
 - At the final review, choose when sending feedback whether Kiln shows the review again or starts
   the build once it is worked in, and change your mind while the feedback session runs.
 - On Home, type to search the whole list. The lines you changed most recently sit near the top
-  with their next step and the line's main button, and Ctrl+C asks before interrupting work.
+  with their next step and the line's main button.
+- Ctrl+C in the home screen's terminal on macOS and Linux asks before interrupting work or a
+  run whose state Kiln can't read. A second press within 10 seconds confirms the same set of
+  runs. The terminal tab and `kiln status` say where each home screen runs.
 - Allow early merges can be switched on or off in a run's settings at any point, and the
   requirements' Start the build offers it beside the button.
 - A busy computer no longer makes Kiln freeze or refuse a valid Claude subscription; Kiln retries
