@@ -18,6 +18,8 @@ section to the new version.
   its own, with a card for each on the run's page, and **Pause now** there pauses them all at once.
 - A run whose requirements were written on the branch Kiln cut for it no longer crashes the home
   screen with "No phase documents" once its plan is split into phases.
+- A branch name left over from merged work no longer blocks Start: Kiln picks the next free name,
+  and a name taken by unmerged work says what that branch holds.
 
 ### Added
 
@@ -63,6 +65,12 @@ section to the new version.
 
 ### Changed
 
+- Starting from source material no longer stops at "That branch already exists" when the branch
+  name is left over from work already merged: Kiln proposes the next free name (`-2`, `-3`) and says
+  why. A name held by a branch with unmerged work now says where that branch is, how many commits
+  it has that the base lacks and its last commit, with one button for the next free name.
+- Above the title, a run's page says which shared branch its source material is on before Start,
+  and names the feature branch once it has started.
 - With **In parallel** chosen and fallbacks used at a threshold, an account's threshold comes down
   5 points for each other phase of the PRD on it, so phases hand over to the fallback earlier.
 

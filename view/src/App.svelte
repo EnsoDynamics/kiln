@@ -173,7 +173,7 @@
     {:else if snapshot.requirements?.beforePrd}
       <!-- The method puts a step before the PRD next, which Kiln doesn't run (Kiln Requirements Stages AC-PLAN-08). -->
       <main class="page-main">
-        <FeatureHeader repositoryName={snapshot.feature.repositoryLabel} prdFolder={snapshot.feature.prdFolder} location={snapshot.feature.location} name={snapshot.feature.name} layout="progress"><Pill tone="amber" icon="warning" large>Needs you</Pill><span class="before-prd-fact">{snapshot.requirements.beforePrd.title} comes first</span></FeatureHeader>
+        <FeatureHeader repositoryName={snapshot.feature.repositoryLabel} prdFolder={snapshot.feature.prdFolder} location={snapshot.feature.location} branch={snapshot.feature.branch} name={snapshot.feature.name} layout="progress"><Pill tone="amber" icon="warning" large>Needs you</Pill><span class="before-prd-fact">{snapshot.requirements.beforePrd.title} comes first</span></FeatureHeader>
         <section class="card before-prd"><h2>{snapshot.requirements.beforePrd.title} comes before the PRD.</h2>
           <p>The Enso Method puts <span class="mono">{snapshot.requirements.beforePrd.skill}</span> next for this work, and Kiln starts at the PRD. Run it in a session of your own, commit what it writes, then reset Kiln for this PRD below and start again.</p></section>
       </main>
