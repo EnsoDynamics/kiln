@@ -57,6 +57,11 @@ describe("kiln account's Accounts lines", () => {
     expect(publicAccountEntry({ id: "codex:", agentId: "codex", agent: "Codex", tag: "in_use", usage: "read", limits: [] })).toMatchObject({ no_account: null });
   });
 
+  it("says how many phases an account is in use by, and the rule with phases in parallel (Kiln Parallel Phases AC-THRESH-02, AC-CARD-01)", () => {
+    const text = accountsText([{ agent_name: "Claude Code", tag: "in_use", slot: null, phases: 2, usage: "read", threshold: 90, falls_back: "Falls back at 90% while two phases are in progress on it · 95% for one", limits: [] }]);
+    expect(text).toBe("Accounts\nClaude Code · In use by 2 phases\n  Falls back at 90% while two phases are in progress on it · 95% for one");
+  });
+
   it("prints nothing without accounts, as with no live controller", () => {
     expect(accountsText(undefined)).toBeUndefined();
   });

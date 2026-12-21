@@ -50,6 +50,8 @@ The existing local TypeScript application: the engine, its loopback server, the 
 
 ## Choosing the Branch (AC-PICKUP-06)
 
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §A Parallel Phase's Workspace, Removal (the branches other runs started include a parallel phase's branch not yet removed).
+
 `lineCopy({ git, cwd, directory, refs, shared?, record?, deliveries?, otherRunBranches })` returns `{ kind: "merged" | "run_worktree" | "run_branch" | "holding" | "shared" | "first_found", branch, ref, tip, holding: HoldingBranch[], deliveredHeads: string[] }`. `holding` is every branch holding later work, newest first, with branches carrying phase work ahead of the others. For a finished run it is only the branches carrying phase work, and with none `lineCopy` reads the base, unless the run's work isn't merged. `record` is passed only for a started run. `scanRepository` calls it in place of its inline selection and keeps every other step.
 
 **The base.** Every caller compares against the base the home uses today: the repository's shared branch, or the run's `settings.baseBranch` where Kiln can't tell the shared branch. A run's plan check and its offer from the base still read the run's own base (AC-BACK-03).

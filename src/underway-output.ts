@@ -14,9 +14,11 @@ import type { FolderMissingView } from "./engine/folder-facts.js";
 import { recordedLeaves } from "./engine/plan-reading.js";
 import { effectiveRecordedClosed } from "./engine/waivers.js";
 import { PR_PHASE_KEY } from "./state/records.js";
+import { headerOf } from "./engine/snapshot.js";
+import { headerText } from "./engine/parallel-view.js";
 import { resetClock, type TerminalColors } from "./terminal-output.js";
 
-const phaseName = (key: string, engine?: Engine) => (key === PR_PHASE_KEY ? "the pull request" : key === MERGE_KEY ? "the merge session" : activityKeyKind(key) === "plan_push" ? "the push session" : engine?.auditActivity(key) ? engine.titleOf(key).toLowerCase() : activityKeyKind(key) === "preflight" ? "the preflight" : `phase ${key}`);
+const phaseName = (key: string, engine?: Engine) => (key === PR_PHASE_KEY ? "the pull request" : key === MERGE_KEY ? "the merge session" : activityKeyKind(key) === "plan_push" ? "the push session" : engine?.auditActivity(key) ? engine.titleOf(key).toLowerCase() : activityKeyKind(key) === "preflight" ? "the preflight" : activityKeyKind(key) === "run" ? "the run" : `phase ${key}`);
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /**
@@ -25,6 +27,14 @@ const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(
  * "phase 3 is next" or "complete".
  */
 export function whereItStands(engine: Engine): string {
+  // While phases run side by side it says what the run's header says (Kiln Parallel Phases AC-PAGE-03).
+  const header = engine.currentlyComplete ? undefined : headerOf(engine);
+  if (!header) return standsAlone(engine);
+  const stoppedAt = header.state?.runStop?.stoppedAt ?? header.state?.stoppedAt;
+  return headerText(header, header.state ? "" : standsAlone(engine), stoppedAt === undefined ? undefined : resetClock(new Date(stoppedAt), engine.clock()));
+}
+
+function standsAlone(engine: Engine): string {
   const { record } = engine;
   if (engine.currentlyComplete) return engine.record.completedPlanCheck ? "earlier delivery complete; current plan checked" : "complete";
   if (record.completedAt && record.developmentAuthorization?.enabled && !openAfterDeliveryKey(record)) return "previously complete; current delivery is being reconciled";

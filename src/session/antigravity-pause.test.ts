@@ -72,12 +72,27 @@ describe("what a pending Pause now waits for", () => {
     ledger.announce("call_1", ...run("npm test"), at);
     ledger.processes([command(8)]);
     ledger.hold();
-    ledger.announce("call_2", "manage_task", { Action: "kill", TaskId: "1" }, at);
+    const trigger = ledger.announce("call_2", ...run("sleep 30"), at);
     expect(ledger.verdict()).toBe("cancel");
+    // The command that triggered the cancel claims no process even before stop() finishes its gate write.
+    expect(ledger.processes([command(8), command(9)])).toEqual([]);
+    expect(trigger.process).toBeUndefined();
     ledger.stop();
     expect(ledger.announce("call_3", ...run("npm run build"), at)).toMatchObject({ afterStop: true });
     // A command announced once the stop is recorded claims no process.
-    expect(ledger.processes([command(8), command(9)])).toEqual([]);
+    expect(ledger.processes([command(8), command(10)])).toEqual([]);
+  });
+
+  it("lets a command announced after the hold claim a process once Cancel pause withdraws the hold", () => {
+    const ledger = new PauseLedger();
+    ledger.announce("call_1", ...run("npm test"), at);
+    ledger.processes([command(8)]);
+    ledger.hold();
+    const next = ledger.announce("call_2", ...run("npm run build"), at);
+    expect(ledger.verdict()).toBe("cancel");
+    ledger.release();
+    expect(ledger.processes([command(8), command(9)])).toEqual([next]);
+    expect(next.process).toEqual({ pid: 9, startTime: command(9).startTime });
   });
 
   it("never waits for a timer or a daemon, and a timer announced after the hold doesn't cancel", () => {

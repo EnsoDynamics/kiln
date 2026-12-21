@@ -1,3 +1,4 @@
+import type { PhasesRunChange } from "../../../src/state/phases-run.js";
 import type { PhaseRecoveryTarget } from "../../../src/engine/phase-recovery.js";
 // How the view talks to Kiln: the token the server wrote into the page, sent with every API
 // request (technical design, "Local security"), and the engine's commands as plain requests.
@@ -9,6 +10,12 @@ import type { Settings } from "../../../src/state/records.js";
 export interface PageConfig {
   token: string;
   controlToken?: string;
+  /** The phase the page shows and its own token, while more than one is in progress (Kiln Parallel Phases, "HTTP"). */
+  phase?: { key: string; token: string };
+  /** Every phase in progress by its key, with its own token, so each card acts on its own phase (Kiln Parallel Phases AC-PAGE-01). */
+  phases?: Record<string, string>;
+  /** The phase whose card or page was last acted on; the shown phase when none. */
+  focus?: string;
   /** The view's path, `/<PRD folder name>`. */
   base: string;
 }
@@ -23,31 +30,53 @@ export type CommandAnswer = { ok: true; [key: string]: unknown } | { ok: false; 
   /** A paused Start: what changed and when it is safe to go on (run restart AC-FROM-06). */ paused?: StartPause;
   /** The request never reached Kiln. */ unreachable?: true };
 
-const pendingInstructions = new WeakMap<PageConfig, Map<string, { id: string; token: string }>>();
+/** The actions on one phase, which name it while more than one is in progress. */
+const ONE_PHASE_PATHS = ["/api/check-again", "/api/resume", "/api/carry-on", "/api/start-again", "/api/reopen-check", "/api/mark-complete", "/api/repository-location"];
+/**
+ * Points one-phase actions at the phase a card or phase page is about (AC-PAGE-01); `undefined`
+ * returns them to the phase Kiln shows.
+ *
+ *   focusPhase(config, "4");  // Resume on phase 4's card sends X-Kiln-Phase: 4 with phase 4's token
+ */
+export function focusPhase(config: PageConfig, key: string | undefined): void {
+  if (key === undefined) { delete config.focus; return; }
+  config.focus = key;
+  const token = config.phases?.[key];
+  if (token !== undefined) config.phase = { key, token };
+}
+const pendingInstructions = new WeakMap<PageConfig, Map<string, { id: string; token: string; phase?: string }>>();
 const actionQueues = new WeakMap<PageConfig, Promise<void>>();
-export async function send(config: PageConfig, method: "POST" | "DELETE", path: string, body?: unknown): Promise<CommandAnswer> {
+/** `whole` sends a one-phase path for the whole run, naming no phase: Check again on a stop of the whole run. */
+export async function send(config: PageConfig, method: "POST" | "DELETE", path: string, body?: unknown, whole = false): Promise<CommandAnswer> {
   const previous = actionQueues.get(config);
   let release!: () => void;
   const current = new Promise<void>(resolve => { release = resolve; }); actionQueues.set(config, current);
   await previous;
-  try { return await sendInstruction(config, method, path, body); }
+  try { return await sendInstruction(config, method, path, body, whole); }
   finally { release(); if (actionQueues.get(config) === current) actionQueues.delete(config); }
 }
-async function sendInstruction(config: PageConfig, method: "POST" | "DELETE", path: string, body?: unknown): Promise<CommandAnswer> {
-  const key = JSON.stringify([method, path, body]);
+async function sendInstruction(config: PageConfig, method: "POST" | "DELETE", path: string, body: unknown, whole: boolean): Promise<CommandAnswer> {
+  const shown = ONE_PHASE_PATHS.includes(path) && !whole ? config.phase : undefined;
+  const key = JSON.stringify([method, path, body, shown?.key]);
   let instructions = pendingInstructions.get(config);
   if (!instructions) { instructions = new Map(); pendingInstructions.set(config, instructions); }
-  const instruction = instructions.get(key) ?? (config.controlToken ? { id: crypto.randomUUID(), token: config.controlToken } : undefined);
+  const instruction = instructions.get(key) ?? (shown ? { id: crypto.randomUUID(), token: shown.token, phase: shown.key } : config.controlToken ? { id: crypto.randomUUID(), token: config.controlToken } : undefined);
   if (instruction) instructions.set(key, instruction);
   try {
     const response = await fetch(path, {
       method,
-      headers: { "X-Kiln-Token": config.token, ...(instruction ? { "X-Kiln-Status": instruction.token, "X-Kiln-Command-Id": instruction.id } : {}), ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+      headers: { "X-Kiln-Token": config.token, ...(instruction ? { "X-Kiln-Status": instruction.token, "X-Kiln-Command-Id": instruction.id, ...(instruction.phase === undefined ? {} : { "X-Kiln-Phase": instruction.phase }) } : {}), ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     const answer = (await response.json()) as Record<string, unknown>;
     const uncertain = answer.code === "operation_indeterminate" || (response.status >= 500 && answer.retryWithNewCommand !== true);
-    if ((response.ok || answer.retryWithNewCommand === true) && typeof answer.controlToken === "string") config.controlToken = answer.controlToken;
+    if ((response.ok || answer.retryWithNewCommand === true) && typeof answer.controlToken === "string") {
+      if (instruction?.phase === undefined) config.controlToken = answer.controlToken;
+      else {
+        if (config.phase?.key === instruction.phase) config.phase.token = answer.controlToken;
+        if (config.phases && instruction.phase in config.phases) config.phases[instruction.phase] = answer.controlToken;
+      }
+    }
     if (!uncertain) instructions.delete(key);
     return response.ok ? { ...answer, ok: true } : { ok: false, reason: String(answer.reason ?? response.statusText), ...(uncertain ? { uncertain: true } : {}), ...(answer.fieldErrors ? { fieldErrors: answer.fieldErrors as Record<string, string> } : {}), ...(typeof answer.code === "string" ? { code: answer.code } : {}), ...(answer.paused ? { paused: answer.paused as StartPause } : {}) };
   } catch (error) {
@@ -56,7 +85,7 @@ async function sendInstruction(config: PageConfig, method: "POST" | "DELETE", pa
 }
 
 /** `steps` names only the optional steps being changed, true for on (Kiln Optional Implementation Steps, "HTTP"). */
-export const changeSettings = (config: PageConfig, change: Partial<Settings> & { start?: { from: "new" | "existing"; bringUpToDate: boolean }; steps?: { deliverableReview?: boolean; testHardening?: boolean; refactorPass?: boolean }; earlyMerges?: boolean }) => send(config, "POST", "/api/settings", change);
+export const changeSettings = (config: PageConfig, change: Partial<Omit<Settings, "phasesRun">> & { phasesRun?: PhasesRunChange; start?: { from: "new" | "existing"; bringUpToDate: boolean }; steps?: { deliverableReview?: boolean; testHardening?: boolean; refactorPass?: boolean }; earlyMerges?: boolean }) => send(config, "POST", "/api/settings", change);
 /** Start submits the preview the page showed; `start_changed` with `paused` when the chosen branch may be in use (run restart "Start", AC-FROM-06). */
 /** The answer to where a repository is, before Start (find repositories anywhere "HTTP"). */
 export const locateRepository = (config: PageConfig, repository: string, folder: string) => send(config, "POST", "/api/repository-location", { repository, folder });
@@ -65,6 +94,8 @@ export const start = (config: PageConfig, refinementConfirmed: boolean, previewI
 export const pause = (config: PageConfig) => send(config, "POST", "/api/pause");
 export const keepGoing = (config: PageConfig) => send(config, "DELETE", "/api/pause");
 export const checkAgain = (config: PageConfig) => send(config, "POST", "/api/check-again");
+/** Check again on a stop of the whole run, which names no phase (Kiln Parallel Phases AC-PAGE-01). */
+export const checkAgainRun = (config: PageConfig) => send(config, "POST", "/api/check-again", undefined, true);
 /** Check again on the Folder missing page (missing worktree recovery AC-SETUP-06). */
 export const checkFolders = (config: PageConfig) => send(config, "POST", "/api/folder-setup/check");
 /** A Folder missing setup request: its answer as sent, uncertain only when no answer arrived. */
@@ -148,6 +179,8 @@ export const verifyPhase = (config: PageConfig, target: PhaseRecoveryTarget, int
  *   // { ok: true, outcome: "check_results_changed", changes: [{ check: "Pushed", subject: "example-app", change: "newly_failing", after: "…" }] }
  */
 export const markComplete = (config: PageConfig, body: { checkRunId: string; target?: import("../../../src/live/target.js").LiveTarget; withoutSendingReply?: true }) => send(config, "POST", "/api/mark-complete", body);
+/** Continue in normal order on a stop of the whole run, sent with no phase so it acts on that stop (Kiln Parallel Phases AC-PAGE-01, AC-CLI-01). */
+export const markCompleteRun = (config: PageConfig, checkRunId: string) => send(config, "POST", "/api/mark-complete", { checkRunId }, true);
 
 /**
  * Pause now (`take-over`) and Cancel pause and keep going (`cancel-take-over`): one instruction
@@ -170,6 +203,20 @@ export const takeOver = (config: PageConfig, target: import("../../../src/live/t
   sendLiveInstruction(config, "/api/live/take-over", JSON.stringify(["take-over", target]), { target });
 export const cancelTakeOver = (config: PageConfig, target: import("../../../src/live/target.js").LiveTarget, takeoverInstructionId: string): Promise<CommandAnswer> =>
   sendLiveInstruction(config, "/api/live/cancel-take-over", JSON.stringify(["cancel-take-over", target, takeoverInstructionId]), { target, takeoverInstructionId });
+
+/**
+ * The run's Pause now (Kiln Parallel Phases AC-STOP-02) and its Cancel: one instruction over the
+ * running phases the page showed, kept while its answer is uncertain like a single Pause now.
+ *
+ *   await pauseRun(config, snapshot.pause.runOffer!.targets)
+ *   // { ok: true, receipt, outcome: "run_pause_requested" }
+ *   await cancelPauseRun(config, run.instructionId, run.targets)
+ *   // { ok: true, receipt, outcome: "run_pause_withdrawn" }, or { ok: false, reason: "Kiln had already paused. …" }
+ */
+export const pauseRun = (config: PageConfig, targets: import("../../../src/live/target.js").LiveTarget[]): Promise<CommandAnswer> =>
+  sendLiveInstruction(config, "/api/live/pause-run", JSON.stringify(["pause-run"]), { targets });
+export const cancelPauseRun = (config: PageConfig, runInstructionId: string, targets: import("../../../src/live/target.js").LiveTarget[]): Promise<CommandAnswer> =>
+  sendLiveInstruction(config, "/api/live/cancel-pause-run", JSON.stringify(["cancel-pause-run", runInstructionId]), { runInstructionId, targets });
 
 const handBackIds = new Map<string, string>();
 async function sendHandBack(config: PageConfig, target: PhaseRecoveryTarget, action: "resume" | "verify" | "advance", note?: string, bringUpToDate = false): Promise<CommandAnswer> {

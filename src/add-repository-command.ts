@@ -6,6 +6,7 @@ import { startPath } from "./requirements/run-path.js";
 import { readdirSync, realpathSync } from "node:fs";
 import { request } from "node:http";
 import { basename, join, resolve } from "node:path";
+import { isInWorkspace } from "./engine/phase-workspace.js";
 import { comparable, displayPath, expandHome, isWithin, realPathOfNearestAncestor } from "./engine/worktree-setup.js";
 import { TOKEN_HEADER } from "./server/local-server.js";
 import { liveInstance } from "./state/instance-lock.js";
@@ -46,13 +47,13 @@ export async function runAddRepository(args: string[], context: CommandStreams):
   if (found.kind === "several") {
     return fail(`${directory} is in the workspace of more than one PRD (${found.featureNames.join(", ")}); run it from inside a repository's worktree.`);
   }
-  const { record, stateDirectory } = found;
+  const { record, stateDirectory, phaseId } = found;
   const instance = await liveInstance(stateDirectory);
   if (!instance) return fail(`kiln run isn't running for ${record.featureName}, so nothing was added.`);
 
   let answer: { status: number; body: Record<string, unknown> };
   try {
-    answer = await post(instance.port, record.token, { name });
+    answer = await post(instance.port, record.token, { name, ...(phaseId === undefined ? {} : { phase: phaseId }) });
   } catch (error) {
     return fail(`Couldn't reach Kiln at 127.0.0.1:${instance.port}: ${(error as Error).message}`);
   }
@@ -75,19 +76,21 @@ export async function runAddRepository(args: string[], context: CommandStreams):
   return 0;
 }
 
-type PrdLookup = { kind: "found"; record: PrdRecord; stateDirectory: string } | { kind: "none" } | { kind: "several"; featureNames: string[] };
+interface FoundPrd { record: PrdRecord; stateDirectory: string; /** The phase whose own workspace the folder is in (Kiln Parallel Phases, "Helper commands a session runs"). */ phaseId?: string }
+type PrdLookup = { kind: "found" } & FoundPrd | { kind: "none" } | { kind: "several"; featureNames: string[] };
 
 /**
- * The PRD whose recorded worktree contains the directory, else the one whose workspace folder
- * does, found among Kiln's state directories (`<root>/<repository>-<hash>/<PRD key>/prd.json`).
+ * The PRD and phase whose own workspace contains the directory, else the PRD whose recorded
+ * worktree contains it, else the one whose workspace folder does, found among Kiln's state directories (`<root>/<repository>-<hash>/<PRD key>/prd.json`).
  *
  * Only a record in the folder Kiln itself would name for it counts: a copy of a PRD's state set
  * aside beside the original (`<PRD key>.reset-20261111`) still claims the same worktree, and is
  * not a PRD. When several PRDs do claim the folder, the one a running Kiln holds is the answer.
  */
 export async function findPrd(root: string, directory: string): Promise<PrdLookup> {
-  const inWorktree: { record: PrdRecord; stateDirectory: string }[] = [];
-  const inWorkspace: { record: PrdRecord; stateDirectory: string }[] = [];
+  const inPhase: FoundPrd[] = [];
+  const inWorktree: FoundPrd[] = [];
+  const inWorkspace: FoundPrd[] = [];
   for (const stateDirectory of prdStateDirectories(root)) {
     let record: PrdRecord | undefined;
     try {
@@ -96,11 +99,13 @@ export async function findPrd(root: string, directory: string): Promise<PrdLooku
       continue;
     }
     if (!record || basename(stateDirectory) !== prdKey(startPath(record))) continue;
+    const phase = Object.entries(record.phases).find(([, facts]) => facts.parallel && facts.parallel.removedAt === undefined && isInWorkspace(directory, facts.parallel));
+    if (phase) { inPhase.push({ record, stateDirectory, phaseId: phase[0] }); continue; }
     const worktrees = record.repositories.length > 0 ? record.repositories.map((entry) => entry.worktreePath) : [record.settings.worktreePath];
     if (worktrees.some((path) => contains(path, directory))) inWorktree.push({ record, stateDirectory });
     else if (contains(record.settings.workspaceFolder, directory)) inWorkspace.push({ record, stateDirectory });
   }
-  for (const level of [inWorktree, inWorkspace]) {
+  for (const level of [inPhase, inWorktree, inWorkspace]) {
     if (level.length === 1) return { kind: "found", ...level[0]! };
     if (level.length > 1) {
       const running: typeof level = [];

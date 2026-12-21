@@ -56,6 +56,7 @@
   } from "../lib/documents-found.js";
   import { addedLabel, countWord, repositoryLabel } from "../lib/progress.js";
   import AuditLoopSettings from "../components/AuditLoopSettings.svelte";
+  import PhasesRunSettings from "../components/PhasesRunSettings.svelte";
   import OptionalStepsSettings from "../components/OptionalStepsSettings.svelte";
   import { byHandText } from "../../../src/audit/audit-names.js";
   import { auditsCanRun } from "../lib/optional-steps.js";
@@ -70,6 +71,9 @@
 
   const documents = $derived(snapshot.documents!);
   const settings = $derived(snapshot.settings);
+  let savingPhasesRun = $state(false);
+  let changingToParallel = $state(false);
+  const inParallel = $derived(changingToParallel || settings.phasesRun?.choice === "in_parallel");
   const rows = $derived(documents.plan ? planRows(documents.plan.phases) : []);
   // The planned Preflight row, above the activity it comes before, or after the phases (build preflight AC-PREFLIGHT-08).
   const preflightBefore = $derived(snapshot.preflight?.planned?.before);
@@ -137,7 +141,7 @@
   let drafts = $state<Partial<Record<TextField, string>>>({});
   const timers: Partial<Record<TextField, ReturnType<typeof setTimeout>>> = {};
 
-  async function save(change: Partial<Settings> & { start?: { from: "new" | "existing"; bringUpToDate: boolean } }) {
+  async function save(change: Partial<Omit<Settings, "phasesRun">> & { start?: { from: "new" | "existing"; bringUpToDate: boolean } }) {
     startReason = undefined;
     paused = undefined;
     const answer = await changeSettings(config, change);
@@ -322,7 +326,7 @@
           {#if existing && startFrom?.workspaceFolder}
             <span class="help">The branch's worktrees are in this folder, so Kiln works here: {startFrom.repositories.filter((repository) => repository.worktree).map((repository) => `${repositoryLabel(snapshot, repository.name)} with ${repository.worktree!.uncommittedFiles === undefined ? "an unknown number of" : repository.worktree!.uncommittedFiles === 0 ? "no" : repository.worktree!.uncommittedFiles} uncommitted ${repository.worktree!.uncommittedFiles === 1 ? "file" : "files"}`).join(", ")}. These are set once, before the first phase; keep-awake can be changed later.</span>
           {:else}
-            <span class="help">Holds a worktree of each repository below, all on the feature branch. Every phase works here in turn. These are set once, before the first phase; keep-awake can be changed later.</span>
+            <span class="help">Holds a worktree of each repository below, all on the feature branch.{inParallel ? "" : " Every phase works here in turn."} These are set once, before the first phase; keep-awake can be changed later.</span>
           {/if}
         </div>
 
@@ -371,7 +375,7 @@
             <input id="worktree" type="text" class="mono" class:changed={paused?.changed.includes("worktree")} value={drafts.worktreePath ?? settings.worktreePath} disabled={fixedLocked || settings.fixed.worktreePath} oninput={(event) => typed("worktreePath", event.currentTarget.value)} onblur={() => committed("worktreePath")} />
           {/if}
           {#if settings.fieldErrors.worktreePath}<span class="message">{settings.fieldErrors.worktreePath}</span>{/if}
-          <span class="help">{adopted ? adoptedWorktreeHelp(adopted.uncommittedFiles) : "One worktree and one branch for the whole PRD. Every phase works here in turn. These three are set once, before the first phase; keep-awake can be changed later."}</span>
+          <span class="help">{adopted ? adoptedWorktreeHelp(adopted.uncommittedFiles) : `${inParallel ? "The PRD has its own worktree and feature branch." : "One worktree and one branch for the whole PRD. Every phase works here in turn."} These three are set once, before the first phase; keep-awake can be changed later.`}</span>
         </div>
 
         <div class="field">
@@ -395,6 +399,8 @@
           <span class="help">{SESSIONS_ADD}</span>
         </div>
       {/if}
+
+      <PhasesRunSettings {snapshot} {config} disabled={fixedLocked || pressing} bind:saving={savingPhasesRun} bind:inParallel={changingToParallel} />
 
       <div class="field models">
         <ModelsCard {snapshot} />
@@ -472,11 +478,11 @@
           <span class="paused-tag">Paused · nothing has started</span>
           <strong class="paused-head">{paused.headline}</strong>
           <span class="paused-detail">{paused.detail}</span>
-          <button type="button" class="start anyway" class:ready={startNow.enabled} class:busy={pressing} aria-busy={pressing} disabled={!startNow.enabled || pressing} onclick={pressStart}>Start anyway</button>
+          <button type="button" class="start anyway" class:ready={startNow.enabled} class:busy={pressing} aria-busy={pressing} disabled={!startNow.enabled || pressing || savingPhasesRun} onclick={pressStart}>Start anyway</button>
           <span class="help">{paused.caution}</span>
         </div>
       {:else}
-        <button type="button" class="start" class:ready={startNow.enabled} class:busy={pressing} aria-busy={pressing} disabled={!startNow.enabled || pressing} onclick={pressStart}>{startLabel}</button>
+        <button type="button" class="start" class:ready={startNow.enabled} class:busy={pressing} aria-busy={pressing} disabled={!startNow.enabled || pressing || savingPhasesRun} onclick={pressStart}>{startLabel}</button>
       {/if}
       {#if pressing}<BusyStatus text={`Setting up the run and launching ${inUseAgent(snapshot)?.agent ?? "Claude Code"}.`} />{/if}
       {#if startNow.asks && closedLine}<span class="help">{closedLine} <span class="asks">{startNote}</span></span>

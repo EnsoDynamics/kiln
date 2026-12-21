@@ -48,6 +48,15 @@ it("counts a run setting up after Start as working, saying so since Start", () =
   expect(runLine(settingUp, view)).toEqual({ working: true, held: false, paused: false, doing: { text: "Setting up the worktree…", since: "2026-11-20T09:00:00Z" } });
 });
 
+// Catches phases a restart interrupted read as Not running on the home screen, and a wait's line without the phases it names (Kiln Parallel Phases AC-PAGE-03).
+it("places phases a restart interrupted as paused, and names the phases waiting in the working line, as the run's header does", () => {
+  const several = (kind: string, feature: string) => ({ feature: { state: feature, currentPhaseId: "3" }, phases: [{ id: "3", state: "implementing" }, { id: "4", state: "implementing" }], settings: {},
+    inProgress: [{ phaseId: "3" }, { phaseId: "4" }], header: { state: { kind, phases: ["3", "4"], inProgress: 2 }, maximum: 2, addition: { kind: "nothing_else" } },
+    waiting: { phaseId: "3", since: "2026-12-04T09:30:00Z", limit: { label: "5-hour limit" } } }) as unknown as Snapshot;
+  expect(runLine(engine(undefined), several("interrupted", "paused"))).toMatchObject({ working: false, paused: true, header: { label: "Interrupted", subject: "Phases 3 and 4", additions: ["up to 2 at once", "nothing else can start yet"] } });
+  expect(runLine(engine(undefined), several("waiting", "waiting"))).toMatchObject({ working: true, paused: false, doing: { text: "Waiting for usage · Phases 3 and 4 · up to 2 at once · nothing else can start yet" }, limit: { label: "5-hour limit" } });
+});
+
 // Catches status runLine missing the "Working in your feedback" copy or the build/review next step (AC-FINAL-03, AC-STAGE-05).
 it("names Working in your feedback and the chosen next step while final-review feedback runs", () => {
   const snap = (afterFinalFeedback: "review" | "build") => ({

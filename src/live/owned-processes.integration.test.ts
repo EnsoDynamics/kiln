@@ -11,6 +11,7 @@ import { createHarness, waitFor } from "../test-support/engine-harness.js";
 import { buildSnapshot } from "../engine/snapshot.js";
 import { LiveOwnedProcesses } from "./owned-processes.js";
 import { readGate, withGate } from "./gate.js";
+import { soleHold } from "../test-support/holds.js";
 
 afterEach(() => vi.restoreAllMocks());
 it.skipIf(process.platform !== "darwin").each(["throw", "blank", "delayed"])("retains partial descendant capture through reparenting, scanner close and restart after %s identity reads", async fault => {
@@ -61,7 +62,7 @@ it.skipIf(process.platform !== "darwin").each(["throw", "blank", "delayed"])("re
       // suspended. Readiness must return pending without racing that writer.
       await waitFor(async () => !await original(run.pid!));
       for (let i = 0; i < 2; i++) await h.engine.reconcileTakeover();
-      expect(h.engine.record.liveControl?.takeover).toMatchObject({ state: "pending", reason: expect.stringContaining("final attempt") });
+      expect(soleHold(h.engine.record)).toMatchObject({ state: "pending", reason: expect.stringContaining("final attempt") });
       expect(buildSnapshot(h.engine).needsYou?.resumeCommand).toBeUndefined();
       identityReleased = true; releaseIdentity();
     }
@@ -69,7 +70,7 @@ it.skipIf(process.platform !== "darwin").each(["throw", "blank", "delayed"])("re
     for (let restart = 0; restart < 2; restart++) {
       for (let check = 0; check < 2; check++) await h.engine.reconcileTakeover();
       expect(readGate(directory).tracked).toContainEqual({ pid: a, startTime: startA }); expect(readGate(directory).processObservations).toContain(b);
-      expect(h.engine.record.liveControl?.takeover.state).toBe("pending"); expect(buildSnapshot(h.engine).needsYou?.resumeCommand).toBeUndefined();
+      expect(soleHold(h.engine.record)!.state).toBe("pending"); expect(buildSnapshot(h.engine).needsYou?.resumeCommand).toBeUndefined();
       expect(await h.engine.resume({ target: h.engine.phaseRecoveryTarget()! })).toMatchObject({ ok: false, code: "recovery_unavailable" });
       expect(await h.engine.checkAgain({ target: h.engine.phaseRecoveryTarget()!, intent: "verify" })).toMatchObject({ ok: false, code: "check_unavailable" });
       expect(await original(a!)).toBe(startA); expect(h.claudeCalls()).toHaveLength(1); expect(h.engine.record.phases["1"]!.doneAt).toBeUndefined();
@@ -78,7 +79,7 @@ it.skipIf(process.platform !== "darwin").each(["throw", "blank", "delayed"])("re
     // Fresh identity success resolves B but A and B still own work after reparenting.
     inject = false; await h.engine.reconcileTakeover();
     expect(readGate(directory).processObservations).toEqual([]); expect(readGate(directory).tracked.some(p => p.pid === b)).toBe(true);
-    expect(h.engine.record.liveControl?.takeover.state).toBe("pending");
+    expect(soleHold(h.engine.record)!.state).toBe("pending");
     writeFileSync(endA, "exit A"); writeFileSync(endB, "exit B");
     await waitFor(async () => !await original(a!) && !await original(b!));
     if (fault === "throw") {
@@ -92,15 +93,15 @@ it.skipIf(process.platform !== "darwin").each(["throw", "blank", "delayed"])("re
         if (insertObservation) { insertObservation = false; await withGate(directory, state => { state.processObservations!.push(late!.pid!); }); }
       });
       await h.engine.reconcileTakeover();
-      expect(h.engine.record.liveControl?.takeover).toMatchObject({ state: "pending", reason: expect.stringContaining("evidence changed") });
+      expect(soleHold(h.engine.record)).toMatchObject({ state: "pending", reason: expect.stringContaining("evidence changed") });
       expect(buildSnapshot(h.engine).needsYou?.resumeCommand).toBeUndefined();
       await h.engine.reconcileTakeover();
       expect(readGate(directory).tracked.some(p => p.pid === late!.pid)).toBe(true);
-      expect(h.engine.record.liveControl?.takeover.state).toBe("pending");
+      expect(soleHold(h.engine.record)!.state).toBe("pending");
       expect(await h.engine.resume({ target: h.engine.phaseRecoveryTarget()! })).toMatchObject({ ok: false });
       late.stdin!.end(); await lateExit;
     }
-    await waitFor(async () => { await h.engine.reconcileTakeover(); return h.engine.record.liveControl?.takeover.state === "released"; });
+    await waitFor(async () => { await h.engine.reconcileTakeover(); return soleHold(h.engine.record)?.state === "released"; });
     // The resume is offered once the billing reading for it lands, which on a slow machine comes after the release.
     await waitFor(() => buildSnapshot(h.engine).needsYou?.resumeCommand !== undefined);
     expect(buildSnapshot(h.engine).needsYou?.resumeCommand).toContain(target.providerSessionId);

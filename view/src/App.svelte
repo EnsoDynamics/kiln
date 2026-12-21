@@ -25,7 +25,7 @@
   import FolderMissing from "./screens/FolderMissing.svelte";
   import PhaseHandoff from "./screens/PhaseHandoff.svelte";
   import PausedHold from "./screens/PausedHold.svelte";
-  import type { PhaseRecoveryPage } from "./lib/phase-recovery-page.js";
+  import { recoveryPageFor, type PhaseRecoveryPage } from "./lib/phase-recovery-page.js";
   import NeedsYou from "./screens/NeedsYou.svelte";
   import Paused from "./screens/Paused.svelte";
   import PhaseDetail from "./screens/PhaseDetail.svelte";
@@ -35,6 +35,8 @@
   import RunExit from "./screens/RunExit.svelte";
   import ExitWaitingBanner from "./components/ExitWaitingBanner.svelte";
   import { exitedLabel, runExitHref } from "./lib/exit.js";
+  import { focusPhase } from "./lib/api.js";
+  import { BILLING_LAUNCH_HOLD, phaseInProgress, phaseSnapshot, showsCards } from "./lib/phases-in-progress.js";
 
   let { config }: { config: PageConfig } = $props();
   // The page's config never changes after load.
@@ -51,16 +53,8 @@
   let recoveryPage = $state<PhaseRecoveryPage>({ key: "", draft: "", choice: false, unsent: false });
   const snapshot = $derived(connection.snapshot);
   $effect(() => {
-    const recovery = snapshot?.needsYou?.phaseRecovery;
-    const target = recovery?.target;
-    const key = target ? JSON.stringify(target) : undefined;
-    const attemptKey = target && recovery?.attemptStartedAt ? JSON.stringify([target.executionId, target.phaseKey, target.sessionId, recovery.attemptStartedAt]) : undefined;
-    if (key && key !== recoveryPage.key) {
-      // A deferred refusal creates a new stop/hold, but did not deliver the reply or start a turn.
-      // Rebind that exact attempt's draft only; another turn/session always starts empty.
-      const draft = attemptKey && attemptKey === recoveryPage.attemptKey ? recoveryPage.draft : "";
-      recoveryPage = { key, attemptKey, draft, choice: false, unsent: !!draft };
-    }
+    const next = recoveryPageFor(recoveryPage, (pageSnapshot ?? snapshot)?.needsYou?.phaseRecovery);
+    if (next !== recoveryPage) recoveryPage = next;
   });
   const connected = $derived(connection.connected);
 
@@ -87,6 +81,8 @@
   const phaseScreen = $derived.by(() => {
     const route = router.route;
     if (route.screen !== "phase" || !snapshot) return undefined;
+    // While phases run side by side, each has a page of its own (Kiln Parallel Phases AC-PAGE-01).
+    if (showsCards(snapshot) && phaseInProgress(snapshot, route.phaseId)) return route.phaseId;
     if (snapshot.activities?.some(row => row.id === route.phaseId && (row.details || row.byHand))) return route.phaseId;
     if (snapshot.current?.phaseId === route.phaseId) return route.phaseId;
     if (snapshot.needsYou?.phaseId === route.phaseId && snapshot.needsYou.sessionId) return route.phaseId;
@@ -97,6 +93,11 @@
   $effect(() => {
     if (router.route.screen === "phase" && snapshot && connected && phaseScreen === undefined) router.replace(config.base);
   });
+  // A phase page acts on its own phase; the progress view on the phase each card names.
+  const pagePhase = $derived(phaseScreen !== undefined && snapshot && showsCards(snapshot) ? phaseInProgress(snapshot, phaseScreen) : undefined);
+  $effect(() => { focusPhase(config, pagePhase?.key); });
+  const pageSnapshot = $derived(pagePhase && snapshot ? phaseSnapshot(snapshot, pagePhase) : undefined);
+  const billingLaunchNotice = $derived(pagePhase?.launchHeldByBilling && pagePhase.resumeHeldBy?.reason !== "billing");
 
   // Kiln's own updates: the strip under the top bar and, after Later, the pill (Kiln Update Notice).
   const update = untrack(() => new KilnUpdateState(config));
@@ -123,12 +124,13 @@
     <!-- After an exit (Kiln Home Status and Navigation AC-EXIT-07): the exited state replaces every screen, All work above stays as it was, and the page stops updating. -->
     <Exited exit={connection.exited} runName={snapshot?.feature.name} {now} />
   {:else}
-  {#if connection.notice || snapshot?.compatibility?.length || preparation || snapshot?.continuation?.planCheck || handback || exitWaiting}
+  {#if connection.notice || snapshot?.compatibility?.length || preparation || snapshot?.continuation?.planCheck || handback || exitWaiting || billingLaunchNotice}
     <!-- Notices sit in the page's column, one line each where they can be: a dismiss only on what merely happened. -->
     <div class="notices">
       <!-- While an exit waits for the current step, every page of the run says so (Kiln Home Status and Navigation AC-EXIT-05, AC-EXIT-08). -->
       {#if exitWaiting && snapshot}<ExitWaitingBanner {snapshot} {config} {connected} />{/if}
       {#if connection.notice}<PageNotice tone="info" onDismiss={() => { connection.notice = undefined; }}>{connection.notice}</PageNotice>{/if}
+      {#if billingLaunchNotice}<PageNotice tone="info">{BILLING_LAUNCH_HOLD}</PageNotice>{/if}
       {#if snapshot?.compatibility?.length}
         <PageNotice tone="limited" title="Agent compatibility" label="Agent compatibility" stacked>{#each snapshot.compatibility as line}<p>{line}</p>{/each}</PageNotice>
       {/if}
@@ -152,8 +154,16 @@
     {:else if router.route.screen === "model-defaults"}
       <!-- Model defaults, a page of its own: every PRD's settings or this PRD's, each change saved as it is made, so the browser never asks before the page is left (Kiln Accounts and Usage AC-VIEW-01 to AC-VIEW-08). -->
       <ModelDefaults {snapshot} {connected} {now} />
+    {:else if pagePhase && pageSnapshot && (pageSnapshot.needsYou || pageSnapshot.waiting) && !(pagePhase.headerState === "pausing" && pagePhase.current)}
+      <!-- One phase's own stop or wait. While it is still pausing with its session, the phase detail keeps showing it. -->
+      {#key pagePhase.key}
+        {#if pageSnapshot.needsYou?.phaseRecovery && pageSnapshot.liveControl?.pauseNow && !recoveryPage.choice && !recoveryPage.rechecked}<PausedHold snapshot={pageSnapshot} {now} page={recoveryPage} />
+        {:else if pageSnapshot.needsYou?.phaseRecovery}<PhaseHandoff snapshot={pageSnapshot} {now} page={recoveryPage} />
+        {:else if pageSnapshot.needsYou}<NeedsYou snapshot={pageSnapshot} {now} />
+        {:else}<Waiting snapshot={pageSnapshot} {now} heldBy={pagePhase.resumeHeldBy} />{/if}
+      {/key}
     {:else if phaseScreen !== undefined}
-      {#key phaseScreen}<PhaseDetail {snapshot} phaseId={phaseScreen} {connected} {now} {lastSeenAt} />{/key}
+      {#key phaseScreen}<PhaseDetail snapshot={pageSnapshot ?? snapshot} phaseId={pagePhase?.phaseId ?? phaseScreen} progress={pagePhase} {connected} {now} {lastSeenAt} />{/key}
     {:else if snapshot.feature.state === "folder_missing" && snapshot.folderMissing}
       <FolderMissing {snapshot} {connected} {now} {lastSeenAt} />
     {:else if snapshot.requirements && ["not_started", "early_review", "final_review"].includes(snapshot.feature.state)}
@@ -167,6 +177,8 @@
         <section class="card before-prd"><h2>{snapshot.requirements.beforePrd.title} comes before the PRD.</h2>
           <p>The Enso Method puts <span class="mono">{snapshot.requirements.beforePrd.skill}</span> next for this work, and Kiln starts at the PRD. Run it in a session of your own, commit what it writes, then reset Kiln for this PRD below and start again.</p></section>
       </main>
+    {:else if connected && showsCards(snapshot)}
+      <Running {snapshot} {connected} {now} {lastSeenAt} />
     {:else if snapshot.feature.state === "needs_you" && connected}
       <!-- A held Pause now gets its own screen until Resume finds the work complete, when the recovery page's advance flow takes over (Kiln Pause Now, "The Paused Page"). -->
       {#if snapshot.needsYou?.phaseRecovery && snapshot.liveControl?.pauseNow && !recoveryPage.choice && !recoveryPage.rechecked}<PausedHold {snapshot} {now} page={recoveryPage} />

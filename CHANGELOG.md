@@ -8,9 +8,78 @@ shows.
 Work merged since the last release goes under Unreleased. Preparing a release renames that
 section to the new version.
 
-<!-- Kiln 1.0.1, 1.1.5, 1.2.0, 1.2.1 and 1.5.0 were prepared but never published; their changes shipped in 1.0.2, 1.1.6, 1.2.2 and 1.5.1. -->
+<!-- Kiln 1.0.1, 1.1.5, 1.2.0, 1.2.1, 1.5.0, 1.6.1 and 1.7.0 were prepared but never published; their changes shipped in 1.0.2, 1.1.6, 1.2.2, 1.5.1 and 1.7.1. -->
 
 ## [Unreleased]
+
+### Highlights
+
+- A PRD can build its phases in parallel, two or three at a time, each in a folder and branch of
+  its own, with a card for each on the run's page, and **Pause now** there pauses them all at once.
+- A run whose requirements were written on the branch Kiln cut for it no longer crashes the home
+  screen with "No phase documents" once its plan is split into phases.
+
+### Added
+
+- A PRD's settings have a **Phases run** choice: **One at a time**, as before, or **In parallel**.
+  With **In parallel** chosen, each phase builds in a folder and branch of its own, cut from the
+  PRD's feature branch, with every repository the PRD uses. Its session brings its own work into
+  the feature branch, and the phase's sixth step reads **Merge back**. Kiln counts the phase done
+  once that work is in the feature branch on origin, then removes the folder and branch. One that
+  still holds work is kept, and the plan and Needs you say where it is.
+- With **In parallel** chosen, Kiln starts each phase as soon as the phases it depends on are done,
+  up to two or three at a time, including phases an audit adds and the parts of a phase that splits
+  itself. A phase that needs you, merges early or first merges in earlier work runs by itself.
+  Changing the choice during a build applies to phases that haven't started.
+- With **In parallel** chosen, a phase that needs you or waits for usage holds up only the phases
+  that depend on it. One that would start on an account at its usage limit waits for that account
+  too. A pending billing approval or a plan that can't be read starts nothing new, while the phases
+  already running finish. After a restart, one **Resume Kiln** carries on every phase that was in
+  progress.
+- With **In parallel** chosen, **Pause now** on the run's page pauses every running phase after
+  the command it is running. A Codex phase, which can't be paused part way, finishes its phase and
+  merges back first, and the pausing panel says so. **Resume** on any paused phase carries the run
+  on, and the others stay paused until you resume them; **Cancel** before the stop lets them all
+  carry on. The After choice reads **Pause after these phases** and pauses once every phase in
+  progress is done. Pausing one phase from its own page, or taking it over in a terminal, holds up
+  only the phases that depend on it.
+- Choosing **In parallel** shows an estimate for the plan: how many phases can run beside another,
+  how much less time the planned phases take, about how many more tokens the build uses, and which
+  phases run together.
+- While phases run in parallel, the run's page has a card for each phase in progress, side by side,
+  with a card above them for a stop of the whole run or the review after a restart. The header says
+  how many phases are running and what starts next, the plan says what each phase that hasn't
+  started waits for and tags the phases that run alone, and a phase merging back says whose work
+  it is bringing in. Each card holds what the page shows for one phase in that state: a stopped or
+  paused phase's reply, resume and terminal steps, a waiting phase's time bar and **Go sooner**,
+  and a pausing phase's live session with its **Cancel**. A phase waiting under the run's pause
+  offers **Resume now**. The home screen and the terminal say the same.
+- `kiln settings --phases-run in-parallel --at-most 2|3` sets the choice from a terminal, at a
+  requirements run's final review too, before `kiln start-build`. While more than one phase is in
+  progress, `kiln status` reports each as it reports one phase, with its own controls and status
+  token, and a command that acts on one phase names it with `--phase`, by the part it is on when
+  the phase split itself. Restart any Kiln still running an earlier version
+  before using these options.
+
+### Changed
+
+- With **In parallel** chosen and fallbacks used at a threshold, an account's threshold comes down
+  5 points for each other phase of the PRD on it, so phases hand over to the fallback earlier.
+
+### Fixed
+
+- Starting a phase in parallel no longer stalls if Kiln removes a finished phase's folder
+  while checking where the new phase belongs.
+- **Update Kiln** waits until the page can tell you which builds will keep running.
+- **Pause now** stops a background command that Antigravity CLI reported just before its
+  turn ended, even if the next process scan hadn't run yet.
+- Kiln stays responsive during handback by saving progress once when it replays a Claude Code
+  session's recorded events.
+- A run whose branch Kiln cut before the PRD was written and split into phases no longer stops
+  with "No phase documents at …" on the home screen and in the terminal. Kiln now treats every
+  phase on such a branch as closed during the run.
+
+## [1.7.1] - 2026-12-21
 
 ### Highlights
 
@@ -19,24 +88,26 @@ section to the new version.
 - When a newer Kiln is out, every screen says so under its top bar with what's new, and
   **Update Kiln** installs it and starts the home screen again on it, without stopping a run.
 - **Auto merge when done** has Kiln merge the pull request itself once every phase is done,
-  unless the final audits report a critical finding.
+  unless the final audits report a critical finding, and agent merges now push first and run
+  local tests beside CI.
 - At the final review, choose when sending feedback whether Kiln shows the review again or starts
   the build once it is worked in, and change your mind while the feedback session runs.
-- On Home, type to search the whole list. The lines you changed
-  most recently sit near the top with their next step and the line's main button.
+- On Home, type to search the whole list. The lines you changed most recently sit near the top
+  with their next step and the line's main button.
 - Ctrl+C in the home screen's terminal on macOS and Linux asks before interrupting work or a
   run whose state Kiln can't read. A second press within 10 seconds confirms the same set of
   runs. The terminal tab and `kiln status` say where each home screen runs.
 - Allow early merges can be switched on or off in a run's settings at any point, and the
   requirements' Start the build offers it beside the button.
+- A busy computer no longer makes Kiln freeze or refuse a valid Claude subscription; Kiln retries
+  a failed account check and carries on by itself once it passes.
 
 ### Added
 
 - **Update Kiln**, on the home screen and on a run's page, when Kiln was installed with
   `npm install -g`: it installs the newer release with npm and the home screen starts again on
   it in the same terminal, while every build already going finishes on the version it started
-  with. Before you can press **Update Kiln**, the page tells you which builds will keep
-  running. A Kiln that can't start the home screen again yet says why and what to do. A failed
+  with. A Kiln that can't start the home screen again yet says why and what to do; a failed
   install shows npm's own error and the command to run by hand.
 - **Auto merge when done**, off by default, beside Start the build, on Documents found and in a
   run's settings: with it on, Kiln starts the merge session itself when the build finishes, on
@@ -99,7 +170,12 @@ section to the new version.
   release's highlights under **What's new**, in place of the small `available` pill, which now
   appears only after **Later**. `kiln` and `kiln run` print the newer version and the npm command
   in the terminal when they start, and Kiln checks again every six hours while it stays open.
-
+- Merge with Claude Code, Codex or Cursor pushes the base branch merge straight away and runs
+  the local tests while the pull request's checks run, instead of one after the other. It waits
+  for the required checks for as long as they run, and stops only when one fails, when none has
+  started 15 minutes after its push, or after 3 hours. It used to stop after 30 minutes.
+- The requirements reviews' **Resume** button is now **Recheck the documents**, which is what it
+  does after your own session; the command beside it is what reopens the conversation.
 - At the final review, **Nothing to change**'s button now reads **Check the plan and start the
   build** and takes you to the phase plan and **Start the build**.
 - The Models card's link is now a **Change models** button, and in a run's settings the line
@@ -121,10 +197,6 @@ section to the new version.
 
 ### Fixed
 
-- **Pause now** stops a background command that Antigravity CLI reported just before its
-  turn ended, even if the next process scan hadn't run yet.
-- Kiln stays responsive during handback by saving progress once when it replays a Claude Code
-  session's recorded events.
 - Relative times of a day or more — such as **Last changed** and **Recently changed** on the home
   screen — now show days, weeks, months or years instead of total hours.
 - `kiln model-defaults` on a computer where Kiln had saved nothing yet lists Claude Code's models
@@ -144,28 +216,6 @@ section to the new version.
 - Home no longer shows a line such as "Read on Claude Code · Fable 5.2 · high." under the search
   field. It names what read the requirements plan only when that read used a fallback or a stand-in,
   or failed.
-
-## [1.6.1] - 2026-12-17
-
-### Highlights
-
-- A busy computer no longer makes Kiln refuse a valid Claude subscription. Kiln tries a failed
-  account check again, and a run it stopped carries on by itself once the check passes.
-- Merge with the agent finishes sooner, and no longer leaves a passing pull request unmerged
-  because its CI took longer than 30 minutes.
-- Kiln no longer freezes for seconds while other Kiln runs are open.
-
-### Changed
-
-- Merge with Claude Code, Codex or Cursor pushes the base branch merge straight away and runs
-  the local tests while the pull request's checks run, instead of one after the other. It waits
-  for the required checks for as long as they run, and stops only when one fails, when none has
-  started 15 minutes after its push, or after 3 hours. It used to stop after 30 minutes.
-- The requirements reviews' **Resume** button is now **Recheck the documents**, which is what it
-  does after your own session; the command beside it is what reopens the conversation.
-
-### Fixed
-
 - When Kiln can't check a Claude Code account, it now says so, with **Check again** beside
   **Start the build**, instead of saying it couldn't establish a personal Claude subscription.
   It also tries the check once more first.
@@ -180,6 +230,9 @@ section to the new version.
   try if the check keeps failing.
 - The Accounts card shows usage percentages and workspace credits as whole numbers, not with a
   long run of decimal places.
+- Pause now on Antigravity CLI no longer names the command that triggered the cancel among the
+  stopped background commands, and resuming right after closing a terminal session re-checks
+  ownership fresh instead of reusing an in-flight poll.
 
 ## [1.6.0] - 2026-12-13
 

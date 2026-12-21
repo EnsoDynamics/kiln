@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 2,
+  "executionId": "132ce727-48ad-4f84-b7b7-206b70b42aa7",
+  "activityId": "29acde34-6679-4a2d-aca7-ec2000ee466d",
+  "kind": "test_audit",
+  "outcome": "continue_test",
+  "summary": "Test fixes for batch 1 of 7 of the Kiln Parallel Phases test audit (whole PRD), tests committed at 45711308. AC-CLI-01 rose from Weak to Adequate (12 of 12 stated parts covered): each phase's own controls and pause status, reply, handoff, start-again, carry-on, locate-repository and message naming a phase act on it alone, and check-again and waive-and-advance given no phase act on the run's stop while two phases hold a place. AC-STOP-01 now has 29 of 30 parts covered (both parts the batch named, plus a phase held behind one waiting for usage), but stays Weak: the re-grade found an unlisted part, a phase that would launch on another account starting during a usage wait, now in batch 2. Every new test was seen red. The full integration suite ran 3074 passed, 2 skipped and 8 failed under load in 96.5 minutes; each of the 8 passes run alone. 21 criteria remain Weak in 6 batches.",
+  "completionPhases": [],
+  "needsYou": [],
+  "settled": [],
+  "changedImplementation": false,
+  "raised": ["AC-CLI-01"],
+  "fixBatches": [
+    { "criteria": ["AC-PAGE-01", "AC-MERGE-01", "AC-STOP-01"] },
+    { "criteria": ["AC-PAGE-03", "AC-PAGE-05"] },
+    { "criteria": ["AC-PAGE-04", "AC-PAGE-02"] },
+    { "criteria": ["AC-STOP-02", "AC-STOP-03", "AC-AUDIT-01"] },
+    { "criteria": ["AC-THRESH-01", "AC-CARD-01", "AC-THRESH-03", "AC-TREE-03"] },
+    { "criteria": ["AC-EST-01", "AC-EST-02", "AC-EST-04", "AC-MODE-01", "AC-MODE-02", "AC-MODE-04", "AC-MODE-05"] }
+  ]
+}

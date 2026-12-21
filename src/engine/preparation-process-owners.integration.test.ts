@@ -12,6 +12,7 @@ import { git } from "../test-support/git-repositories.js";
 import { landingSession, waitFor } from "../test-support/engine-harness.js";
 import { CODEX_CHOICE } from "../test-support/model-choices.js";
 import { cleanUpPreparation, codexDefaults, fixture, h, nativeIt } from "../test-support/preparation-execution-fixture.js";
+import { soleHold } from "../test-support/holds.js";
 afterEach(cleanUpPreparation);
 
 nativeIt.each(["alive", "inventory", "identity", "operation", "takeover"])("holds ordinary Claude preparation on %s process evidence through restart, then retries safely", async obstacle => {
@@ -48,7 +49,7 @@ nativeIt.each(["alive", "inventory", "identity", "operation", "takeover"])("hold
       await h.engine.commands.settled();
     }
     await f.submit();
-    if (obstacle === "takeover") { await h.engine.reconcileTakeover(); expect(h.engine.record.liveControl?.takeover.state).toBe("pending"); }
+    if (obstacle === "takeover") { await h.engine.reconcileTakeover(); expect(soleHold(h.engine.record)!.state).toBe("pending"); }
     else expect(h.engine.record.preparation?.reason).toMatch(/process|inventory|unsettled/i);
     if (obstacle === "operation") { expect(insertedOperation).toBe(true); expect(h.engine.record.preparation?.reason).toContain("unsettled"); }
     expect(h.engine.record.preparation?.attempts).toHaveLength(0); expect(session.runs).toHaveLength(1);
@@ -57,7 +58,7 @@ nativeIt.each(["alive", "inventory", "identity", "operation", "takeover"])("hold
     await h.engine.decide(); expect(h.engine.record.preparation?.attempts).toHaveLength(0); expect(h.claudeCalls()).toHaveLength(1);
     identityFault?.mockRestore(); inventoryFault?.mockRestore(); operationFault?.mockRestore();
     child.stdin.end(); await exit;
-    if (obstacle === "takeover") await waitFor(async () => { await h.engine.reconcileTakeover(); return h.engine.record.liveControl?.takeover.state === "released"; });
+    if (obstacle === "takeover") await waitFor(async () => { await h.engine.reconcileTakeover(); return soleHold(h.engine.record)?.state === "released"; });
     if (obstacle === "operation") await withGate(gate, state => { state.operations.pending!.hookSettled = true; state.operations.pending!.settled = true; });
     expect(readGate(gate).tracked.length + (readGate(gate).processObservations?.length ?? 0)).toBeGreaterThan(0);
     const releaseAgain = join(h.sandbox.root, "release-process-recovery");

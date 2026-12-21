@@ -17,6 +17,7 @@ import { createHarness, waitFor } from "../test-support/engine-harness.js";
 import { launchChrome, type HeadlessChrome } from "../test-support/headless-chrome.js";
 import { boundPort } from "../test-support/os-ports.js";
 import { startLocalServer } from "./local-server.js";
+import { soleHold } from "../test-support/holds.js";
 
 let chrome: HeadlessChrome;
 beforeAll(async () => { chrome = await launchChrome(); });
@@ -66,7 +67,7 @@ it.skipIf(process.platform !== "darwin").each([1200, 390])("preserves elapsed wa
     clock = Date.parse(activityAt) + 29_000;
     for (let i = 0; i < 3; i++) await h.engine.reconcileTakeover();
     expect(unsettled(readGate(directory))).toEqual(["Bash blocker"]);
-    expect(h.engine.record.liveControl!.takeover).toMatchObject({ state: "pending", latestActivityAt: activityAt, observedAt: new Date(clock).toISOString() });
+    expect(soleHold(h.engine.record)).toMatchObject({ state: "pending", latestActivityAt: activityAt, observedAt: new Date(clock).toISOString() });
     page = await chrome.open(controller.address, { width, height: 1000 });
     // Claude has exited and the process it started is still alive: the pausing panel names that process,
     // never the hold's evidence reason, and offers no terminal command (Kiln Pause Now AC-PAUSE-03).
@@ -102,9 +103,9 @@ it.skipIf(process.platform !== "darwin").each([1200, 390])("preserves elapsed wa
     // joins that read, so only a later one is sure to see the appended result.
     for (let i = 0; i < 3; i++) await h.engine.reconcileTakeover();
     expect(unsettled(readGate(directory))).toEqual([]);
-    expect(h.engine.record.liveControl!.takeover.latestActivityAt).toBe(freshAt);
+    expect(soleHold(h.engine.record)!.latestActivityAt).toBe(freshAt);
     await page.waitFor(`!document.body.innerText.includes('seconds since the last observed activity')`);
-    expect(h.engine.record.liveControl!.takeover.reason).toContain("still owns");
+    expect(soleHold(h.engine.record)!.reason).toContain("still owns");
     clock += 45_000;
     await h.engine.reconcileTakeover(); await assertWaiting();
     // Restart reconstructs the same saved evidence without refreshing its activity time.
@@ -112,7 +113,7 @@ it.skipIf(process.platform !== "darwin").each([1200, 390])("preserves elapsed wa
     h.engine = h.reopenFromDisk(); await h.engine.prepare();
     expect((await h.engine.decide()).kind).toBe("needs_you");
     for (let i = 0; i < 3; i++) await h.engine.reconcileTakeover();
-    expect(h.engine.record.liveControl!.takeover.latestActivityAt).toBe(freshAt);
+    expect(soleHold(h.engine.record)!.latestActivityAt).toBe(freshAt);
     controller = await serve();
     page = await chrome.open(controller.address, { width, height: 1000 });
     await assertWaiting();
@@ -122,7 +123,7 @@ it.skipIf(process.platform !== "darwin").each([1200, 390])("preserves elapsed wa
     child.stdin!.end(); expect((await exit)[0]).toBe(0);
     // A timer read that began before the exit may still be in flight; see above.
     for (let i = 0; i < 3; i++) await h.engine.reconcileTakeover();
-    expect(h.engine.record.liveControl!.takeover.state).toBe("released");
+    expect(soleHold(h.engine.record)!.state).toBe("released");
     expect(buildSnapshot(h.engine).needsYou?.resumeCommand).toContain(target.sessionId);
     expect(h.claudeCalls()).toHaveLength(1);
   } finally {

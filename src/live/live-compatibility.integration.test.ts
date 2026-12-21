@@ -22,6 +22,7 @@ import { git } from "../test-support/git-repositories.js";
 import { isProcessLive } from "../platform/process-start-time.js";
 import { readPrdRecord } from "../state/records.js";
 import { statusCompatibility } from "../engine/compatibility-notices.js";
+import { soleHold } from "../test-support/holds.js";
 
 let h: Harness | undefined;
 afterEach(async () => { await h?.cleanup(); h = undefined; });
@@ -93,7 +94,7 @@ darwin("Message Claude: a message awaiting its receipt when the contract becomes
   await waitFor(() => !!h!.engine.latestSession("1")!.runs.at(-1)!.endedAt);
   const receipt = h!.engine.commands.lookup("m1").operation as Receipt;
   expect(receipt.message).toMatchObject({ delivery: "uncertain" });
-  expect(h!.engine.record.liveControl?.takeover.kind).toBe("delivery_recovery");
+  expect(soleHold(h!.engine.record)!.kind).toBe("delivery_recovery");
   expect(h!.engine.record.compatibility).toEqual([expect.objectContaining({ feature: "live_messages", detail: "user_message_uuids was not a list of message IDs" })]);
   expect(run("1")).toMatchObject({ exitCode: 0 }); expect(run("1").signal).toBeUndefined();
 });
@@ -151,15 +152,15 @@ for (const mutation of ["no-tool-use-id", "no-post-tool-use-id"] as const) {
     h!.engine.onChange(() => {
       const reason = h!.engine.liveView()?.reason; if (reason) reasons.push(reason);
       const view = h!.engine.liveView()?.pauseNow; if (view?.phase === "pausing" && view.obstacle) obstacles.push({ view, row: pausingRow(view) });
-      if (h!.engine.record.liveControl?.takeover.state === "released") releasedBeforeExit.push(!h!.engine.latestSession("1")!.runs.at(-1)!.endedAt);
+      if (soleHold(h!.engine.record)?.state === "released") releasedBeforeExit.push(!h!.engine.latestSession("1")!.runs.at(-1)!.endedAt);
     });
     await idle();
     const accepted = submit("take-over", "hold", h!.engine.liveTarget()!);
     expect(accepted.ok, JSON.stringify(accepted)).toBe(true);
     await h!.engine.commands.settled();
-    expect(h!.engine.record.liveControl?.takeover.state).toBe("pending");
+    expect(soleHold(h!.engine.record)!.state).toBe("pending");
     writeFileSync(file("one-release"), "");
-    await waitFor(async () => { await h!.engine.reconcileTakeover(); return h!.engine.record.liveControl?.takeover.state === "released"; });
+    await waitFor(async () => { await h!.engine.reconcileTakeover(); return soleHold(h!.engine.record)?.state === "released"; });
     expect(existsSync(file("second.txt"))).toBe(false);
     if (inFlight) expect(existsSync(file("first.txt"))).toBe(true);
     const ended = run("1");

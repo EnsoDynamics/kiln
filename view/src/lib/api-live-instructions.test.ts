@@ -2,7 +2,7 @@
 // pressed again after a Cancel is a new instruction (Kiln Pause Now, "Design Decisions").
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LiveTarget } from "../../../src/live/target.js";
-import { cancelTakeOver, checkForNewPhases, takeOver, type PageConfig } from "./api.js";
+import { cancelTakeOver, checkAgain, checkForNewPhases, pause, takeOver, type PageConfig } from "./api.js";
 
 const target: LiveTarget = { executionId: "e", activityId: "a", activityKey: "2b", sessionId: "s", providerSessionId: "s", attemptId: "t" };
 const config: PageConfig = { token: "token", base: "/customer-returns" };
@@ -54,5 +54,22 @@ describe("the check for new phases", () => {
     const page: PageConfig = { token: "token", base: "/customer-returns", controlToken: "e:before-check" };
     expect((await checkForNewPhases(page, false)).check).toMatchObject({ status: "unchanged" });
     expect(page.controlToken).toBe("e:after-check");
+  });
+});
+
+describe("the phase an action is for (Kiln Parallel Phases, \"HTTP\")", () => {
+  it("names the phase the page shows, with that phase's token, on an action on one phase, and sends the run's on the rest", async () => {
+    const sent: { path: string; headers: Record<string, string> }[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (path: string, init: RequestInit) => {
+      sent.push({ path, headers: init.headers as Record<string, string> });
+      return new Response(JSON.stringify({ ok: true, controlToken: `after ${path}` }));
+    }));
+    const shared: PageConfig = { token: "token", base: "/customer-returns", controlToken: "run", phase: { key: "2", token: "phase 2" } };
+    await checkAgain(shared); await pause(shared); await checkAgain(shared); await pause(shared);
+    expect(sent.map(({ path, headers }) => [path, headers["X-Kiln-Phase"], headers["X-Kiln-Status"]])).toEqual([
+      ["/api/check-again", "2", "phase 2"], ["/api/pause", undefined, "run"],
+      // Each answer's token replaces only its own.
+      ["/api/check-again", "2", "after /api/check-again"], ["/api/pause", undefined, "after /api/pause"],
+    ]);
   });
 });

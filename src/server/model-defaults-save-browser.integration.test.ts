@@ -284,6 +284,7 @@ it("saves the one model's effort, model and agent each as it is picked, to the f
   expect(json(defaults)).toMatchObject({ mode: "one_model", oneModel: { agentId: "codex", family: "sol" } });
   expect(existsSync(own)).toBe(false);
   // In This PRD only, a pick goes to the PRD's own settings, and Model defaults keep theirs.
+  await page.waitFor(`${idle} && document.querySelector('[data-view="this_prd"]').disabled === false`);
   await switchTo(page, "this_prd");
   await page.waitFor(`document.querySelector('[data-view="this_prd"]').getAttribute("aria-checked") === "true" && document.querySelector('[data-one-model] .opt[data-agent="claude_code"]') !== null && ${idle}`);
   await page.evaluate(`document.querySelector('[data-one-model] .opt[data-agent="claude_code"]').click()`);

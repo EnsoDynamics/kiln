@@ -127,6 +127,8 @@ A **multi-repository PRD** is one whose repositories number more than one, befor
 
 ## The Workspace
 
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §A Parallel Phase's Workspace (a parallel phase has a workspace of its own beside the PRD's, with a worktree of every repository).
+
 Superseded in part by: `docs/changes/kiln-missing-worktree-recovery/kiln-missing-worktree-recovery-technical-design.md`, §Start (a recovery re-creates missing worktrees in the saved workspace, or sets up a new workspace and branch).
 
 Superseded in part by: `docs/changes/kiln-continue-added-phases/kiln-continue-added-phases-technical-design.md`, §Implemented integrated-prerequisite continuation (Phase 3a), for explicitly accepted current-base continuation workspaces. Existing per-repository safety and delivery checks remain.
@@ -186,6 +188,8 @@ Kiln removes nothing at Complete. The Complete screen's settings panel and Kiln 
 
 ### The command (AC-ADD-01, CLI-001)
 
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Phases in Progress, Helper commands a session runs (a phase's workspace is matched before the PRD's, and the phase found is sent with the name).
+
 Replaces in part: `docs/prds/kiln-v1/technical-design.md`, §Command line ("`kiln run` is the only command")
 
 ```
@@ -202,6 +206,8 @@ A session whose Bash call times out while the command waits can run it again: a 
 So that sessions reach the same Kiln, on macOS and Linux Kiln puts the directory of `process.argv[1]` first on each session's `PATH`: npm links `kiln` to `dist/cli.js`, and Node keeps the link's path there, so that directory holds the `kiln` the person ran. On Windows npm's `kiln.cmd` shim starts Node with `dist/cli.js` itself, so the shim's directory isn't known; Kiln leaves `PATH` as it is, and the session finds `kiln` where the person's own shell does, which a global install provides. The command a session runs is still the one a person would type (AC-RUN-06).
 
 ### In the engine (AC-ADD-01, AC-ADD-02, AC-ADD-03)
+
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §A Parallel Phase's Workspace, Where its session starts (a parallel phase also gets its own worktree of the added repository).
 
 `addRepository(name, phaseId)` is an engine command like v1's others. It is allowed only as AC-ADD-01 gives. During the pull-request session, at its Needs you and in every other state it is refused with 409 and the reason ("Kiln adds a repository only while a phase is running or stopped at Needs you."). The pull-request session changes no code, so a repository added then would have no commits of its own and get no pull request (AC-PRS-05). Requests are serialized: a request for a repository already in `PrdRecord.repositories` and set up answers with its path and changes nothing; one for a repository whose setup is under way waits for it.
 
@@ -237,6 +243,8 @@ In the engine loop, after the plan is re-read and the next leaf chosen, Kiln col
 
 ## Sessions
 
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §A Parallel Phase's Workspace, Where its session starts (where a parallel phase's session starts and may write).
+
 Superseded in part by: `docs/changes/kiln-development-deployments/kiln-development-deployments-technical-design.md`, §Session Contract and Delivery Interface (conditional checkpoint PRs and saved target authority). Restricted execution behavior remains in force.
 
 Superseded in part by: `docs/prds/kiln-codex-support/kiln-codex-support-technical-design.md`, §Codex Authority and Conversation Lifecycle (agent-specific execution and assigned workspace protection; Claude behavior retained).
@@ -267,6 +275,8 @@ and the authorization and finished lines name every repository: "commit to `<bra
 **Fresh-session prompt and resume command (AC-SPACE-04).** The fresh-session prompt is the phase prompt plus v1's sentence, so it names the workspace and the repositories. It takes the workspace form whenever the PRD is multi-repository when Needs you is shown, so a one-repository PRD's session that added a repository and then stopped gets the workspace paragraph and every worktree, with its paths from the folder that session started in, the PRD's worktree. The resume command and the fresh-session command change to the folder the session started in, read from the session record (`workingDirectory`, new), not recomputed; when the stop has no session, a `plan` stop's (AC-ADD-04's included), the fresh-session command changes to the folder the phase's next session would start in. Both quote the folder as v1's [Paths shown](../../prds/kiln-v1/technical-design.md#snapshot) gives. Like v1's, both are the bare command a person would type: they carry none of the launch flags, so no `--add-dir` and no `--disallowedTools PowerShell`, as v1's carry no `--model` or `--permission-mode`. A session reopened by hand runs in the person's own permission mode, where Claude Code asks before a write outside the folder it started in, and a `PowerShell` call in such a turn fails [Stayed in the workspace](#stayed-in-the-workspace-ac-outside-01-to-04).
 
 ## The Done Check
+
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Merging Back and the Done Check, The check (Committed and Pushed for a parallel phase).
 
 Superseded in part by: `docs/changes/kiln-completion-checks/kiln-completion-checks-technical-design.md`, §Completion and recovery (workspace auditing and its confirmation only).
 
@@ -400,6 +410,8 @@ Superseded in part by: `docs/changes/kiln-find-repositories-anywhere/technical-d
   - `<time> PR <title> opened <name> #<n> · <name> #<n>`, in list order.
 
 ### HTTP API
+
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Phases in Progress, Helper commands a session runs (`POST /api/repositories` takes the phase).
 
 Superseded in part by: `docs/changes/kiln-needs-you-handoff/kiln-needs-you-handoff-technical-design.md`, §Local Interfaces (manual implementation-phase requests and outcomes).
 

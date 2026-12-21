@@ -1,0 +1,237 @@
+# Test audit: Kiln Parallel Phases
+
+**Status:** Done 2026-12-20
+**Last audit:** 2026-12-20, whole PRD, at `1901b9d1` (re-audit after Phase 14; the 22 rows below Adequate and AC-MERGE-01 re-assessed)
+**Final test re-grade:** 2026-12-20, whole PRD, at `12fdd03b`
+**PRD:** [kiln-parallel-phases-prd.md](./kiln-parallel-phases-prd.md)
+
+Phases 1 to 14 are closed. No criterion is superseded. Short names for test files used below:
+SP `src/engine/several-phases-at-once.integration.test.ts`, PP `src/engine/parallel-phases.integration.test.ts`,
+PW `src/engine/phase-workspace.integration.test.ts`, PSR `src/engine/parallel-stops-and-restarts.integration.test.ts`,
+PT `src/engine/parallel-thresholds.integration.test.ts`, PAUSE `src/live/parallel-pausing.integration.test.ts`,
+APS `src/engine/alone-phase-states.integration.test.ts`, KR `src/kiln-run-parallel-phases.integration.test.ts`,
+CHOICE `src/server/parallel-choice-browser.integration.test.ts`, PAGE `src/server/parallel-page-browser.integration.test.ts`,
+RPB `src/server/run-pause-browser.integration.test.ts`, REQ `src/requirements/requirements.integration.test.ts`,
+SCHED `src/engine/phase-schedule.test.ts`, EST `src/engine/parallel-estimate.test.ts`, PVT `src/engine/parallel-view.test.ts`,
+PRF `src/control/phases-run-flags.test.ts`, PROMPTS `src/session/parallel-phase-prompts.test.ts`,
+FSL `src/engine/folder-setup-limits.integration.test.ts`.
+
+## By criterion
+
+| Criterion | Grade | Parts covered | Tests | Code | Checked |
+|---|---|---|---|---|---|
+| AC-MODE-01 — The settings offer One at a time or In parallel | Adequate | 12 of 12 | `view/src/screens/DocumentsFound.test.ts`, CHOICE, REQ, `src/server/requirements-screens-browser.integration.test.ts`, SP, PP, SCHED | `DocumentsFound.svelte`, `Requirements.svelte`, `PhasesRunSettings.svelte`, `src/engine/engine.ts` | 2026-12-20 `12fdd03b` |
+| AC-MODE-02 — In parallel asks for one number: two or three | Adequate | 5 of 5 | CHOICE, PRF | `src/state/phases-run.ts`, `PhasesRunSettings.svelte`, `src/control/client.ts` | 2026-12-20 `12fdd03b` |
+| AC-MODE-03 — There is nothing else to set | Adequate | 5 of 5 | CHOICE, PP, SP | `src/server/local-server.ts`, `DocumentsFound.svelte`, `PhasesRunSettings.svelte` | 2026-12-20 `12fdd03b` |
+| AC-MODE-04 — The choice can be changed while the PRD runs | Adequate | 9 of 9 | CHOICE, SP, SCHED | `PhasesRunSettings.svelte`, `src/engine/engine.ts` | 2026-12-20 `12fdd03b` |
+| AC-MODE-05 — A PRD saved before this change runs one at a time | Adequate | 5 of 5 | `src/state/record-migration.test.ts`, `src/state/record-migration.integration.test.ts` | `src/state/records.ts`, `src/state/phases-run.ts` | 2026-12-20 `12fdd03b` |
+| AC-EST-01 — Choosing In parallel shows an estimate as three figures | Adequate | 10 of 10 | CHOICE, REQ | `PhasesRunSettings.svelte` | 2026-12-20 `12fdd03b` |
+| AC-EST-02 — The figures come from the plan as Kiln would run it | Adequate | 23 of 23 | EST, CHOICE, SP, PP | `src/engine/parallel-estimate.ts`, `PhasesRunSettings.svelte` | 2026-12-20 `12fdd03b` |
+| AC-EST-03 — The estimate counts the plan's phases only, and says so | Adequate | 3 of 3 | EST, CHOICE, SP | `src/engine/parallel-estimate.ts`, `src/engine/engine.ts`, `PhasesRunSettings.svelte` | 2026-12-20 `12fdd03b` |
+| AC-EST-04 — A plan where no phase can run beside another says so | Adequate | 7 of 7 | CHOICE, REQ, EST | `PhasesRunSettings.svelte`, `src/engine/parallel-estimate.ts` | 2026-12-20 `12fdd03b` |
+| AC-START-01 — A phase starts when its dependencies are done and a place is free (high risk) | Adequate | 8 of 8 | SCHED, SP, PP, PSR, PT | `src/engine/phase-schedule.ts` | 2026-12-19 `ce5ce433` |
+| AC-START-02 — What a phase waits for comes from the phase documents alone (high risk) | Adequate | 8 of 8 | EST, SCHED, SP | `src/plan/parallel-dependencies.ts`, `src/engine/phase-schedule.ts` | 2026-12-20 `12fdd03b` |
+| AC-TREE-01 — Each parallel phase works in a worktree and branch of its own | Adequate | 7 of 7 | PP, PW, SP, KR | `src/engine/phase-workspace.ts` | 2026-12-19 `ce5ce433` |
+| AC-TREE-02 — A parallel phase's worktree and branch are removed once merged back (high risk) | Adequate | 8 of 8 | PW, PP, KR | `src/engine/phase-workspace.ts` | 2026-12-19 `ce5ce433` |
+| AC-TREE-03 — A parallel phase's session knows it runs beside others (high risk) | Adequate | 14 of 14 | PROMPTS, PP, KR | `prompts/phase-session-parallel*.txt`, `prompts/resume-carry-on-parallel-phase.txt`, `src/session/prompts.ts` | 2026-12-20 `fda624d2` |
+| AC-TREE-04 — With several repositories, each parallel phase has a workspace of its own | Adequate | 6 of 6 | KR, PW, PROMPTS | `src/engine/phase-workspace.ts` | 2026-12-19 `ce5ce433` |
+| AC-MERGE-01 — A parallel phase is done only when its work is in the feature branch (high risk) | Adequate | 13 of 13 | PP, PW, KR, `src/session/session-output.test.ts`, `codex-output.test.ts` | `src/engine/checks.ts`, `src/engine/snapshot.ts`, `src/engine/engine.ts` | 2026-12-20 `98d4a2d6` |
+| AC-MERGE-02 — Each phase's own session merges its work back (high risk) | Adequate | 5 of 5 | PP, PROMPTS, KR | `src/engine/engine.ts`, `src/engine/checks.ts` | 2026-12-19 `b398dfb1` |
+| AC-MERGE-03 — A merge back that can't be finished stops that phase and loses nothing (high risk) | Adequate | 8 of 8 | PP, PW, KR, SP, `view/src/lib/workspace.test.ts` | `src/engine/phase-workspace.ts`, `src/engine/snapshot.ts` | 2026-12-19 `ce5ce433` |
+| AC-ALONE-01 — Attended, early-merge and merge-in phases run alone (high risk) | Adequate | 10 of 10 | SP, SCHED, PP, EST | `src/engine/phase-schedule.ts`, `src/engine/engine.ts`, `src/plan/phase-document.ts` | 2026-12-20 `12fdd03b` |
+| AC-AUDIT-01 — Audits run alone, and the phases they add run in parallel | Adequate | 11 of 11 | SP, PSR, `planned-test-fix-batches.integration.test.ts` | `src/engine/engine.ts` | 2026-12-20 `b579ccf8` |
+| AC-SPLIT-01 — A phase that splits itself mid-build is followed in parallel too | Adequate | 5 of 5 | SP, PP | `src/engine/engine.ts` | 2026-12-19 `ce5ce433` |
+| AC-STOP-01 — When one phase stops, the others carry on (high risk) | Adequate | 33 of 33 | PSR, SP, PP, PAUSE, SCHED, PT, FSL | `src/engine/phase-schedule.ts`, `src/engine/engine.ts`, `src/engine/plan-reconciliation.ts` | 2026-12-20 `98d4a2d6` |
+| AC-STOP-02 — Each pause control acts on the run or on one phase | Adequate | 22 of 22 | PAUSE, RPB, PSR | `src/engine/engine.ts`, `src/live/pause-now.ts`, `src/control/server.ts` | 2026-12-20 `b579ccf8` |
+| AC-STOP-03 — Only a pause of the run holds the other phases | Adequate | 16 of 16 | PAUSE, RPB | `src/engine/engine.ts`, `src/live/pause-now.ts` | 2026-12-20 `b579ccf8` |
+| AC-THRESH-01 — An account's threshold comes down 5 points per other phase on it (high risk) | Adequate | 22 of 22 | PT, PSR, PAUSE, EST, `src/models/thresholds.test.ts`, `AccountsCard.test.ts` | `src/models/thresholds.ts`, `src/engine/engine.ts`, `view/src/lib/accounts.ts` | 2026-12-20 `fda624d2` |
+| AC-THRESH-02 — The Accounts card marks the threshold in force | Adequate | 4 of 4 | PT, SCHED, `src/engine/accounts.test.ts`, `src/models/thresholds.test.ts`, `AccountsCard.test.ts` | `src/engine/engine.ts`, `src/engine/accounts.ts` | 2026-12-20 `12fdd03b` |
+| AC-CARD-01 — The Accounts card shows every account a phase is on | Adequate | 13 of 13 | PT, PSR, `src/engine/accounts.test.ts`, `AccountsCard.test.ts` | `src/engine/accounts.ts`, `src/engine/engine.ts`, `view/src/lib/accounts.ts` | 2026-12-20 `fda624d2` |
+| AC-THRESH-03 — The settings say how the threshold comes down | Adequate | 13 of 13 | CHOICE, REQ, EST | `view/src/components/PhasesRunSettings.svelte`, `src/engine/parallel-estimate.ts`, `src/engine/engine.ts` | 2026-12-20 `fda624d2` |
+| AC-PAGE-01 — Each phase in progress has its own card (high risk) | Adequate | 29 of 29 | PAGE, SP, PSR, APS, PAUSE | `src/engine/snapshot.ts`, `src/engine/engine.ts`, `view/src/components/PhaseCards.svelte`, `view/src/components/PhaseCardStop.svelte`, `view/src/screens/Waiting.svelte`, `view/src/lib/phases-in-progress.ts` | 2026-12-20 `11a4c7a7` |
+| AC-PAGE-02 — A phase bringing in another's work says so | Adequate | 6 of 6 | SP, PVT, PAGE | `src/engine/snapshot.ts`, `src/engine/parallel-view.ts`, `view/src/components/CurrentPhase.svelte` | 2026-12-20 `11a4c7a7` |
+| AC-PAGE-03 — The header says how many phases are running and what comes next | Adequate | 28 of 28 | PVT, SP, PSR, APS, PAUSE, PAGE, `run-words.test.ts`, `track.test.ts` | `src/engine/parallel-view.ts`, `src/engine/snapshot.ts`, `src/engine/run-words.ts`, `src/control/run-line.ts`, `src/underway-output.ts`, `src/home/scan.ts` | 2026-12-20 `11a4c7a7` |
+| AC-PAGE-04 — The phase plan says what each unstarted phase waits for | Adequate | 27 of 27 | SCHED, PVT, SP, PSR, PT, APS, PAUSE, PAGE, EST | `src/engine/phase-schedule.ts`, `src/engine/parallel-view.ts`, `src/engine/snapshot.ts`, `PhasePlan.svelte` | 2026-12-20 `12fdd03b` |
+| AC-PAGE-05 — The PRD total counts time on the clock once | Adequate | 2 of 2 | SP, `src/session/timing.test.ts` | `src/engine/snapshot.ts`, `src/session/timing.ts` | 2026-12-20 `ae9ee371` |
+| AC-CLI-01 — Status lists every phase in progress, and a command says which phase (high risk) | Adequate | 12 of 12 | SP, PSR, PAUSE, PRF, REQ | `src/control/projection.ts`, `src/control/commands.ts`, `src/control/client.ts`, `src/engine/engine.ts` | 2026-12-20 `45711308` |
+| AC-GUIDE-01 — The public guide describes running phases in parallel | Adequate | 10 of 10 | `src/parallel-phases-guide.test.ts` | `README.md`, `docs/kiln-command-line-and-bot-control.md` | 2026-12-19 `ce5ce433` |
+
+Red checks seen red at `ce5ce433`: AC-START-01 (the maximum), AC-TREE-02 (removal once merged back), AC-MERGE-01
+(Merged back verdict), AC-MERGE-03 (the stop names the kept worktree), AC-TREE-04 (a requested repository's worktree for
+the phase), AC-SPLIT-01 (a part judged as its split phase), AC-THRESH-02 (threshold in force), AC-GUIDE-01 (the 5
+points), AC-MODE-03 (no other setting). AC-MODE-02 stayed green: accepting 4 as a maximum fails no test (CHOICE's
+`{atMost: 4}` is refused for a different reason, as `{atMost: 3}` is; PRF passes too). AC-TREE-01 is not yet seen to fail.
+
+Red checks of batch 1's new tests, 2026-12-19: AC-ALONE-01 seen red (an Early merge line no longer read as running
+alone); AC-START-02 seen red (a None list read as every earlier phase: the two phases changing the same file no longer
+start together); AC-CLI-01 seen red twice (`carry-on` dropped from the one-phase actions; each phase's control reasons
+blanked in status); AC-MERGE-02's trace filter seen to catch `-C <dir> push`, `-c … rebase` and `--no-pager commit`
+lines (the break is on a write guard, so it is checked against recorded lines, not code); AC-STOP-01's recovered phase
+that stops again seen red with both of `recovering`'s clearing conditions broken. Red check not possible for two
+AC-STOP-01 parts: a stop of the whole run for a broken plan holds every start a second way, since each start read fails
+while the plan doesn't read; and a phase the run's Pause now was still pausing when Kiln stopped is kept paused at
+several independent points, so five separate breaks stayed green while a crude break showed the test runs that path.
+
+Red check at `1901b9d1`, 2026-12-20: AC-EST-03 seen red (twice): with `parallelEstimates` laying out the saved plan
+instead of the plan as scheduled, SP "estimates the phases that haven't started…" fails on the phase the waived order
+adds.
+
+Red checks of round 2's batch 1 tests, 2026-12-20, each seen red twice: AC-STOP-01, a phase at Needs you stops
+counting against the maximum (PSR "keeps its place…": Phase 3 starts beside it); a recovered phase waiting for usage
+stays recovering (PSR "once Resume Kiln has put a phase back to waiting…": Phase 4 stays held); a phase waiting for usage
+counted done for the phases that wait for it (PSR "holds a phase that waits for it…"). AC-CLI-01: the projection
+reports the first phase's controls for every phase (PSR "each phase's own controls…" and PAUSE "reports each phase's
+own controls…"); pause status swapped between Paused and Pausing (PAUSE's run Pause now and own-pause tests); a named
+instruction applied to another phase, for reply and locate, then start-again, carry-on and message one at a time;
+`kiln handoff --phase` reading no phase; check-again, the waive-and-advance recheck and the confirmed Mark complete each
+dropped from the run stop's no-phase rule (PSR "…given no phase act on the run's stop…"). An earlier break that left a
+stopped phase out of `holding` stayed green: the schedule then offers that phase as a start, which takes the free place
+anyway, so the break never freed it. The batch's commit gate, the full `npm run test:integration` at `45711308`: 3074
+passed, 2 skipped, 8 failed under load in 96.5 minutes; each of the 8 passes run alone, and none tests these criteria.
+
+Red checks of round 2's batch 2 tests, 2026-12-20, each seen red twice: AC-STOP-01, every phase held while any account
+is at its limit (PSR "lets a phase that would launch on another account start…": Phase 3 on Codex never starts); a
+waiting phase left out of the places held (the same test: Phase 3 starts while Phase 1 waits); a recovered phase found
+done kept as recovering (PSR "a recovered phase found done…": it still holds a place). AC-MERGE-01, Merge back left out
+of the steps before a session exists (PP "shows Merge back as the last step before the phase's session exists…");
+Everything committed judged in the first repository only (PW "a phase in several repositories…"); the engine not
+telling the session's reader the phase merges back (PP "makes Merge back current at the session's first rebase…").
+AC-PAGE-01, the engine's lanes left in start order (SP "lists the phases in progress in plan order…") and the page's
+cards left unsorted (PAGE "puts the cards in plan order…"); an interrupted card's steps read from an empty session (PSR
+"one Resume Kiln…"); the billing and restart hold lines (PAGE "puts the cards in plan order…", "after a restart…"); the
+restart review moved below the cards; the run's card shown only beside two or more phases, and shown with none (PAGE
+"shows the whole run's stop on a card above the one phase…"). Red check not possible for AC-PAGE-01's billing hold on a
+waiting phase's automatic resume (PSR "doesn't resume by itself at its reset while another phase's billing approval is
+pending…"): three independent guards hold it (the lane hold, the wait's own billing check and the launch's billing
+check); with the first two broken it stayed held, a probe showed the resume path reached, and the third is the launch's
+billing guard, which decides whether a session is sent. The batch's commit gate, the full `npm run test:integration` at
+`98d4a2d6`: 3088 passed, 2 skipped, 2 failed under load in 87 minutes; both failures are home-screen tests outside these
+criteria, and each passes run alone.
+
+Red checks of round 2's batch 3 tests, 2026-12-20, each seen red twice: AC-PAGE-05, overlapping runs summed in
+`runTiming` (SP "counts the time two phases ran at once once…": 115 minutes for 95) and a row's time taken over every
+phase's sessions (the same test: phase 1's row 50 minutes for 40). AC-PAGE-03, `HEADER_ORDER` reversed (PVT's order
+test, SP "leads with the phase that needs the person…", PSR "keeps its place while the phase beside it lands…"); the
+waits-for-a-stopped-phase row dropped (SP "leads with…": phase 4's row wins); the runs-alone row dropped (APS "reads
+Interrupted…"); the run-stopped row dropped (APS "has its own Needs you card…", SP "keeps one billing hold…"); the plan
+stop's title lost (APS); the terminal's stop time dropped, for a phase and for the run (SP "leads with…", APS); the home
+Needs you line's additions dropped (SP "leads with…" and "keeps one billing hold…"); the home line's additions dropped
+(PAUSE's run Pause now test, pausing); the track outlining only the first phase (SP "starts each phase…"); Running now's
+next step ignoring Next, and no delivery audit once no phase is left (`run-words.test.ts`). AC-PAGE-01, a waiting card
+given no wait or another phase's (PSR "keeps its place…"); in the built view, a waiting card's and a paused card's steps
+dropped, a waiting card's signed-in account dropped (PAGE "gives a pausing, a paused…"), a stopped card's hand-back screen
+swapped for the plain Needs you screen (PAGE "gives each Needs you card…"), and the repository question and a usage-limit
+stop's two ways dropped on a card (PAGE "gives a card stopped for a repository…"). A first AC-PAGE-01 break, every card
+given the run's waiting phase, stayed green because each card is built inside its own phase's scope, where that phase is
+the waiting one: the break changed nothing. The run of every red-checked file together had one failure under load, PSR's
+"…given no phase act on the run's stop…" (AC-CLI-01), untouched by this batch; it passed twice run alone. The batch's
+commit gate, the full `npm run test:integration` at `ae9ee371`: 3093 passed, 2 skipped, 1 failed under load in 89 minutes; the failure, PAUSE "reports each phase's own controls where the phases differ…" (AC-CLI-01), is untouched by this batch and passes twice run alone.
+
+Red checks of round 2's batch 4 tests, 2026-12-20, each seen red twice: AC-PAGE-04, each plan row's words for a dependency
+waiting for usage, the run's pause, Pause after, billing and Resume Kiln changed (PVT); the Runs alone tag not set (SP "runs a
+phase that needs a person…" and "applies a change of choice…"), not set on a started phase (the first), and a phase started
+one at a time given the attended why (the second); every `no_place` row marked Next (the second); a split part's name dropped
+(SP "starts the parts…"); the run stop's and the billing decision's rows swapped and the billing row alone (PSR "lets the
+running phase land…" and "stops the run…"); a run hold placed below a phase that runs alone, and a phase following one that
+runs alone placed below waiting for a place (SCHED "stops at a phase that runs alone…"). AC-PAGE-03, the line's runs-alone
+row placed below "starts when one finishes" (SP "names the phase that runs alone…"), above the waits-for-a-stopped-phase row
+(SP "leads with…"), and its waiting-to-run-alone branch dropped (SP "names the phase that runs alone…", "runs a phase that
+needs a person…"). AC-PAGE-02, the Merge back gate removed and a phase merged back before this one started named (SP "names
+on a phase's own card…"); dropping the plan-order sort stayed green, because the record's whole-number phase keys already
+iterate in plan order, so the order (implied) is not yet seen to fail. AC-PAGE-01, in the built view, a running card given the
+run's current phase (PAGE "gives each running card…"), its Control live session link pointed at the run's phase (the same),
+and a Check again added to a waiting card (PAGE "gives a pausing…"). The run of every red-checked file
+together passed (44 tests). The batch's commit gate, the full `npm run test:integration` at `11a4c7a7`: 3097 passed, 2
+skipped, none failed, in 93 minutes; the unit suite, 2265 passed.
+
+Red checks of round 2's batch 5 tests, 2026-12-20, each seen red twice: AC-AUDIT-01, an audit allowed to start while an
+added phase is still in progress (SP "added by a test audit run side by side too…": a third audit recorded with phase 2 at
+its gate) and each session of test fixes given the first test audit's report in place of the latest (SP "run side by
+side…": the second session given AC-RET-01 again). AC-STOP-02, After's Cancel withheld while a phase waits for usage (PSR
+"keeps its place while the phase beside it lands…"); the run's Pause now offered with no running phase able to pause, and
+After made the pause once no lane runs a session, a phase at Needs you aside (PAUSE "After stays a request…"); a phase's
+own Cancel not withdrawing its hold (PAUSE "Cancel of a phase's own Pause now…"); a phase-named message sent to the phase
+started last (PAUSE "a message naming one of two live phases…"); the run's Pause now offered during an audit (PAUSE "an
+audit in an In-parallel run…"). AC-STOP-03, `reply` dropped from the hand-backs (PAUSE "a reply to a phase at Needs
+you…"); a Resume ending the run's pause only for a phase it held (PAUSE "Cancel of a phase's own Pause now…"); the run's
+Cancel leaving its pause in place (PAUSE "Cancel of the run's Pause now lets…"); the others-carry-on line given only while
+another phase runs (PAUSE "a phase paused on its own…", whose stub offers a start, since a phase that can start is started
+at once). The run of every red-checked test together passed (10 tests). The batch's commit gate, the full `npm run
+test:integration` at the batch's tests before their last two changes: 3102 passed, 2 skipped, 1 failed, in 94 minutes;
+the failure, PAUSE "recovers each phase the run's Pause now was still pausing…" (AC-STOP-01), is a timing race in a test
+this batch didn't change (its looping `npm test` session can reach its stop before the rows are read) and passes three
+times run alone. After it, the new Cancel test and the Codex stand-in test were moved to sessions that wait at a file,
+for the same race, and the message test was added; the whole of PAUSE then passed (15 tests). The unit suite, 2265
+passed. Re-graded by fresh reviewers: AC-STOP-02 22 of 22, AC-STOP-03 16 of 16, AC-AUDIT-01 11 of 11.
+
+Red checks of round 2's batch 6 tests, 2026-12-20. Each of 33 distinct breaks failed its assertion twice. The dispatch
+checks caught the wrong figure for a first launch or an occupied fallback, and the wrong figure for phases that hold
+their place while paused, waiting, stopped or interrupted. The account-card checks caught launch order replacing plan
+order, the wrong next activity, and missing or incorrect tags. Browser checks caught the changed Fallback line and its
+absence in final review and in the running settings. The prompt checks caught missing or contradictory instructions on
+launch and resume. Every mutation was restored. Fresh re-grades found all stated parts covered in the four rows.
+
+The full commit gate at `fda624d2` ran `npm test` (2,266 passed in 11.55 seconds) and `npm run test:integration`
+(3,110 passed, 2 skipped, 3 failed in 115 minutes 45 seconds). All three failures passed alone. The requirements final
+review reached the runner deadline in the full run and passed in 71 seconds alone. The pull-request recovery test
+timed out waiting for its third scripted launch and passed in 31 seconds alone. The Cursor pause-and-hand-back test
+read an incomplete fixture JSON line and passed in 15 seconds alone. The focused checks of the revised cases also
+passed, including the occupied-fallback case after simplifying how the fixture starts a phase on each account.
+
+## Final batch verification
+
+Fresh reviewers re-graded the seven rows scheduled for the last batch and three
+related rows whose evidence needed strengthening. Every criterion has Adequate
+test evidence.
+
+The browser cases pin the visible settings, per-PRD isolation, both numeric
+limits, the three figures and the diagram, and the immediate redraw while the
+real save request is held. The estimate tests pin equal-length phases, every
+time cutoff and the category just below it. The engine cases exercise reductions
+in the maximum, all three solo modes through a stop, what each unstarted phase
+waits for, and the worktree contents at the start of the next phase. Record
+migration covers a schema 33 PRD before its first phase.
+
+Each of the 26 deliberate breaks failed at its intended assertion twice. The
+checks covered the dependency and added-phase readers, estimate calculations and
+layout, settings and migration, and the solo and dependency rows. The source
+files were restored and the targeted tests passed together. Red check not possible
+for changing when the worktree is brought current or invalid settings are
+accepted because those changes affect what Git or the settings handler writes.
+
+`npm test` passed all 2,278 unit tests in 14.33 seconds. The full
+`npm run test:integration` logged 2,002 cases before the full-run limit of
+116 minutes 40 seconds. All nine reported failures passed in isolated reruns.
+After the cutoff, all 102 focused unit tests and 13 focused integration tests
+passed. Lint and type checking passed. The pull request's CI runs the full suite
+and needs to pass before merge.
+
+The isolated reruns covered Cancel before a pause finishes, resume at a usage
+reset, both requirements reviews, the pull-request recheck after pause, two
+continuations after delivery, two rounds of appended audit work, live-message
+admission, and account refresh.
+
+The four added browser and engine cases took about 69 seconds total in the
+focused run. The Early merge and merge-in cases account for roughly 32 and 31
+seconds, because each launches real local Git work and goes through a stop,
+resume and completion. The two-PRD browser case took 5.6 seconds and shared
+Chrome with the existing case. The 12 added unit cases run in the three focused
+unit files, which completed in 0.81 seconds.
+
+## To fix, in order
+
+None.
+
+**Strong, if asked** (high-risk criteria)
+- **AC-THRESH-01:** red-check each stated threshold and launch variant independently.
+- **AC-TREE-03:** exercise the same instructions at the Codex launch and resume boundary, then red-check each stated part.
+- **AC-PAGE-01:** one phase holding a place shows today's panel, not a card; the restart card's "Starts again" row; the pausing card's Cancel and the paused card's Resume pressed and sent for their own phase; the waiting card's countdown headline; a waiting card with resuming by itself off; then red-check each stated part.
+- **AC-STOP-01:** red-check each safely testable stated part. The billing hold and the broken plan each rely on launch guards.
+- **AC-MERGE-01:** a phase running alone in a parallel run showing Push; a Codex phase's Merge back through the engine and its recovery; then red-check each stated part.
+- **AC-CLI-01:** `check-again --phase N` and a confirmed `waive-and-advance --phase N` through the commands route, leaving the other phase as it was; status `phases_run` under One at a time and at 3; `kiln settings` through the command line during a build; then red-check each stated part.
+- **AC-MERGE-02:** red-check the done check's part (make `mergedBackCheck` pass whatever origin's tip is), and trace Kiln's git calls in a run with several repositories and in one whose session leaves changes uncommitted.
+- **AC-ALONE-01:** the real engine holds work behind each of the three solo variants through a stop. The Early merge and merge-in plan rows were seen to fail. Red check not possible for the launch barrier because breaking it changes which sessions run and can write.
+- **AC-START-02:** seen red on None; break the every-earlier fallback for a list Kiln can't read.
+- **AC-START-01:** seen red on the maximum only; break the wait for an unfinished dependency and the held-place counting too.
+- **AC-TREE-02:** seen red on removal once merged back; the refusal itself is a deletion guard and can't be red-checked.
+- **AC-MERGE-03:** seen red on the stop naming its worktree; never-discard rests on refusal guards that can't be red-checked.

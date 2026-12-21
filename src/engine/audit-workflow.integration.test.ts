@@ -27,6 +27,7 @@ import { auditKey } from "../audit/workflow.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
 import type { EngineOptions } from "./engine.js";
 import { reviewSwitchedClaudeAccount, runPrdOn } from "../test-support/model-choices.js";
+import { soleHold } from "../test-support/holds.js";
 
 let h: Harness | undefined; let server: LocalServer | undefined; let release: (() => void) | undefined;
 afterEach(async () => { await server?.close(); server = undefined; release?.(); release = undefined; await h?.cleanup(); h = undefined; });
@@ -105,7 +106,7 @@ describe("automatic completion activities", () => {
     expect(engine.liveView()?.pauseNow).toMatchObject({ phase: "pausing", agent: "Cursor", activityKey: auditKey(audit()), running: [{ tool: "Shell", input: "first" }] });
     writeFileSync(held, "go");
     await engine.settled();
-    await waitFor(async () => { await engine.reconcileTakeover(); return engine.record.liveControl?.takeover.state === "released"; });
+    await waitFor(async () => { await engine.reconcileTakeover(); return soleHold(engine.record)?.state === "released"; });
     const tools = () => readFileSync(join(root, "cursor-tools.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line) as { command: string; outcome: string; notice?: string });
     expect(tools().map(tool => [tool.command, tool.outcome])).toEqual([["first", "ran"], ["second", "denied"]]);
     expect(tools()[1]!.notice).toMatch(/^Kiln paused this activity\./);
@@ -135,7 +136,7 @@ describe("automatic completion activities", () => {
     await engine.commands.settled();
     writeFileSync(held, "go");
     await engine.settled();
-    await waitFor(async () => { await engine.reconcileTakeover(); return engine.record.liveControl?.takeover.state === "released"; });
+    await waitFor(async () => { await engine.reconcileTakeover(); return soleHold(engine.record)?.state === "released"; });
     const tools = readFileSync(join(root, "cursor-tools.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line) as { command: string; outcome: string });
     expect(tools.map(tool => [tool.command, tool.outcome])).toEqual([["first", "ran"], ["second", "denied"]]);
     // The report reached the branch, yet nothing accepted it and no later activity started.

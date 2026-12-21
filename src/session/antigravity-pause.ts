@@ -19,6 +19,8 @@ export interface TrackedAction {
   settled: boolean;
   /** Announced after the stop was recorded: it never started. */
   afterStop?: true;
+  /** Announced while held and moved the session on: never claims a process unless the hold is withdrawn. */
+  triggeredCancel?: true;
   /** The command process this announcement claimed. */
   process?: { pid: number; startTime: string };
 }
@@ -120,10 +122,12 @@ export class PauseLedger {
   /** An announcement is its own action: a call ID announced again gets the next key. */
   announce(callId: string, name: string, rawInput: unknown, at: string): TrackedAction {
     const earlier = this.actions.filter(action => action.callId === callId).length;
-    const action: TrackedAction = { key: earlier === 0 ? callId : `${callId}#${earlier + 1}`, callId, kind: actionKind(name, rawInput), announcedAt: at, settled: false, ...(this.stopRecorded ? { afterStop: true as const } : {}) };
+    const kind = actionKind(name, rawInput);
+    const triggered = this.held && kind !== "check" && kind !== "timer";
+    const action: TrackedAction = { key: earlier === 0 ? callId : `${callId}#${earlier + 1}`, callId, kind, announcedAt: at, settled: false, ...(this.stopRecorded ? { afterStop: true as const } : {}), ...(triggered ? { triggeredCancel: true as const } : {}) };
     this.actions.push(action);
     // Announced after the hold: never added to what the pause waits for, and more than a check means the agent has moved on.
-    if (this.held && action.kind !== "check" && action.kind !== "timer") this.movedOn = true;
+    if (triggered) this.movedOn = true;
     return action;
   }
 
@@ -150,7 +154,7 @@ export class PauseLedger {
       // this until it does, so it is looked at again in the next scan rather than set aside.
       if (!isCommandProcess(child.stat)) continue;
       this.seen.add(id);
-      const claimant = this.actions.find(action => (action.kind === "command" || action.kind === "daemon") && !action.process && !action.settled && !action.afterStop);
+      const claimant = this.actions.find(action => (action.kind === "command" || action.kind === "daemon") && !action.process && !action.settled && !action.afterStop && !action.triggeredCancel);
       this.commands.set(id, { pid: child.pid, startTime: child.startTime, alive: true, ...(claimant ? { claimedBy: claimant.key } : {}) });
       if (claimant) { claimant.process = { pid: child.pid, startTime: child.startTime }; claimed.push(claimant); }
       else if (this.held) this.newSubagentCommand = true;
@@ -174,6 +178,7 @@ export class PauseLedger {
   release(): void {
     this.waitedActions = undefined; this.waitedProcesses = new Set();
     this.newSubagentCommand = false; this.movedOn = false;
+    for (const action of this.actions) delete action.triggeredCancel;
   }
 
   /** The gate keys of the actions noted at the hold: what can still finish after the press. */

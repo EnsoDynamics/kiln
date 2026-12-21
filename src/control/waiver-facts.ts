@@ -134,6 +134,7 @@ function rowLabel(record: PrdRecord, key: string, kind: string): { label: string
   // The after-delivery rows read as the screens name them (Kiln After Delivery AC-BOT-02).
   if (activityKeyKind(key) === "merge") return { label: "Merge", title: "" };
   if (activityKeyKind(key) === "plan_push") return { label: "Push the plan", title: "" };
+  if (activityKeyKind(key) === "run") return { label: "The run", title: "" };
   return { label: `Phase ${key}`, title: record.plan?.find(p => p.id === key)?.title ?? "" };
 }
 
@@ -269,7 +270,7 @@ export function statusPause(liveControl: unknown): { activityKey: string; phase:
  * The progress block `kiln status` prints first in text mode (the mockup's `kiln status` blocks).
  * An activity under Pause now reads "pausing" or "paused" where it says "needs you"; its JSON state stays `needs_you`.
  */
-export function progressText(heading: string, rows: readonly ProgressRow[], pauseNow?: { activityKey: string; phase: "pausing" | "paused" }, stopLines: readonly string[] = [], label: (name: string) => string = (name) => name): string {
+export function progressText(heading: string, rows: readonly ProgressRow[], pauseNow?: { activityKey: string; phase: "pausing" | "paused" }, stopLines: readonly string[] | ((row: ProgressRow) => readonly string[]) = [], label: (name: string) => string = (name) => name): string {
   const labelWidth = Math.max(0, ...rows.map(r => r.label.length)) + 3;
   const titleWidth = rows.some(r => r.title) ? Math.max(...rows.map(r => r.title.length)) + 3 : 0;
   const indent = " ".repeat(labelWidth + titleWidth);
@@ -278,8 +279,8 @@ export function progressText(heading: string, rows: readonly ProgressRow[], paus
     const suffix = row.state === "complete" ? waiverSuffix(row) : undefined;
     lines.push(`${row.label.padEnd(labelWidth)}${titleWidth ? row.title.padEnd(titleWidth) : ""}${pauseNow?.activityKey === row.key && row.state === "needs_you" ? pauseNow.phase : STATE_WORDS[row.state]}${suffix ? ` ${suffix}` : ""}`.trimEnd());
     lines.push(...waiverDetailLines(row, indent, label));
-    // A stop that asks where a repository is lists its questions under its row, under the title column (find repositories anywhere, mockup state 7).
-    if (row.state === "needs_you") lines.push(...stopLines.map(line => `${" ".repeat(labelWidth)}${line}`));
+    // A stop that asks where a repository is lists its questions under its row, under the title column (find repositories anywhere, mockup state 7); with phases side by side, each stopped phase's own (Kiln Parallel Phases AC-CLI-01).
+    if (row.state === "needs_you") lines.push(...(typeof stopLines === "function" ? stopLines(row) : stopLines).map(line => `${" ".repeat(labelWidth)}${line}`));
   }
   return `${lines.join("\n")}\n`;
 }
@@ -289,9 +290,10 @@ export function progressText(heading: string, rows: readonly ProgressRow[], paus
  * `next_argv` that repeats the command with `--confirm`, the new status token and a placeholder for
  * a new command id (AC-WAIVE-05).
  */
-export function markCompletePreview(offer: MarkCompleteOffer, canonical: string, token: string | null, withoutSendingReply = false): Record<string, unknown> {
+export function markCompletePreview(offer: MarkCompleteOffer, canonical: string, token: string | null, withoutSendingReply = false, phase?: string): Record<string, unknown> {
   if (!offer.offered) return { offered: false, reason: offer.reason };
-  const argv = token ? ["kiln", "waive-and-advance", canonical, "--confirm", ...(withoutSendingReply ? ["--without-sending-reply"] : []), "--only-if-status-matches", token, "--command-id", NEW_COMMAND_ID] : null;
+  // `phase`: one of several phases in progress, which the command names (Kiln Parallel Phases AC-CLI-01).
+  const argv = token ? ["kiln", "waive-and-advance", canonical, "--confirm", ...(withoutSendingReply ? ["--without-sending-reply"] : []), ...(phase === undefined ? [] : ["--phase", phase]), "--only-if-status-matches", token, "--command-id", NEW_COMMAND_ID] : null;
   return {
     offered: true, label: offer.label, heading: offer.heading, continue_in_order: offer.continueInOrder, ...(offer.hold ? { hold: offer.hold } : {}), check_run_id: offer.checkRunId,
     failing_checks: offer.failingChecks, items: offer.items.map(item => ({ check: item.check, kind: item.kind, subject: item.subject, text: item.text })),
@@ -353,7 +355,7 @@ export function previewLines(preview: Record<string, unknown>, checkedAt: string
 }
 
 function activityName(record: PrdRecord | undefined, key: string): string {
-  if (!record) return key === "pr" ? "Final delivery" : activityKeyKind(key) === "audit" ? "The audit" : activityKeyKind(key) === "preflight" ? "Preflight" : `Phase ${key}`;
+  if (!record) return key === "pr" ? "Final delivery" : activityKeyKind(key) === "audit" ? "The audit" : activityKeyKind(key) === "preflight" ? "Preflight" : activityKeyKind(key) === "run" ? "The run" : `Phase ${key}`;
   const { label } = rowLabel(record, key, activityRowKind(key));
   return label;
 }

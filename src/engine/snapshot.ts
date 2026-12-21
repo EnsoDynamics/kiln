@@ -1,3 +1,9 @@
+import { holdOn } from "../live/holds.js";
+import { phasesRunOf, type PhasesRunView, type ParallelMaximum } from "../state/phases-run.js";
+import type { ParallelEstimate } from "./parallel-estimate.js";
+import { atMergeBack, HEADER_ORDER, isStoppedDependency, type HeaderAddition, type HeaderPhaseState, type HeaderView, type PlanWaitView, type RunsAloneView } from "./parallel-view.js";
+import { PLAN_CHECK } from "./waivers.js";
+import type { Schedule, ScheduleWait } from "./phase-schedule.js";
 import { editorKey } from "../models/cursor-choice.js";
 import { cursorModelArguments } from "../session/cursor-admission.js";
 import { expectedStage, nextStageKey, type FeedbackMessage, type RequirementsOrigin } from "../requirements/stages.js";
@@ -71,7 +77,7 @@ import type { HomeView } from "../home/home-link.js";
 import { questionLabel } from "./plan-repositories.js";
 import { noticeLines } from "./compatibility-notices.js";
 import type { CatchUpOffer, StartPreview } from "./start-from.js";
-import { activityKeyKind, isPhaseKey, isPreflightKey } from "../state/activity-keys.js";
+import { activityKeyKind, isPhaseKey, isPreflightKey, RUN_KEY } from "../state/activity-keys.js";
 import { fallbackView, launchDecisionView, ranOnView, PLANNED_AUDITS_KEY, PLANNED_PREFLIGHT_KEY, PLANNED_STAGE_PREFIX, sessionChoice, tierView } from "./activity-models.js";
 import { keyOf as preflightKeyOf, preflightFound, preflightSettled, PREFLIGHT_TITLE, type PreflightOutcome } from "./preflight.js";
 
@@ -274,6 +280,12 @@ export interface PhaseView {
   splitInto?: string[];
   /** The phase document's `**Attended:**` text, closed or not (build preflight AC-ATTEND-01): the Needs you there marker. */
   attended?: string;
+  /** With In parallel chosen, what a phase that hasn't started waits for (Kiln Parallel Phases AC-PAGE-04). */
+  waits?: PlanWaitView;
+  /** With In parallel chosen, why a phase that runs alone does, started or not; absent once done (AC-PAGE-04). */
+  runsAlone?: RunsAloneView;
+  /** The phase's own workspace, which Kiln couldn't remove once its work had merged back, and why (Kiln Parallel Phases AC-TREE-02). */
+  workspaceKept?: { folder: string; branch: string; reason: string };
   /** A phase with no child phases: its Model tier tag (Kiln Phase Model Tiers AC-TIER-02). */
   tier?: TierView;
   /** What the activity will run on, runs on or ran on (AC-PICK-02); absent on rows that aren't Kiln activities. */
@@ -303,7 +315,7 @@ export interface PhaseView {
   skips?: RowSkips;
   /** An audit's planned row whose limit in force is 0: it says skipped in place of its model (AC-ZERO-03). */
   skippedByLimit?: true;
-  /** The merge row while its session is held at the restart review (Kiln After Delivery "Display Contract"): it reads Interrupted. */
+  /** The merge row while its session is held at the restart review (Kiln After Delivery "Display Contract"), or a parallel phase not picked up yet after a restart: it reads Interrupted. */
   interrupted?: true;
   details?: SessionIdentityView & Pick<LaunchDecisionView, "claudeCodeMissing" | "substituteSlot" | "savedPrimary" | "unlaunched"> & {
     from: string;
@@ -486,6 +498,40 @@ export interface RequirementsView {
   /** `routeHold`: why a build activity has no permitted route, which holds Start the build as it holds Start. */
   build?: { noPhasePlan?: true; checksFailed?: string[]; routeHold?: string; /** The hold waits on an account reading that failed: Check again beside Start takes it again (AC-ROUTE-05). */ routeRecheck?: true; /** Why Start the build after final-review feedback was refused (AC-FINAL-03). */ startRefusal?: string; refinementConfirmation: "needed" | "not_needed" };
 }
+export interface PhaseInProgressView {
+  phaseId: string;
+  /** The phase as launched, which an action on it is sent with; a phase its session split goes by its first part's `phaseId`. */
+  key: string;
+  /** `interrupted`: a conversation a restart left part-way, not picked up again yet. */
+  state: "working" | "waiting" | "needs_you" | "interrupted";
+  /** The state the header ranks it by: a Pause now hold reads pausing, then paused (AC-PAGE-03). */
+  headerState: HeaderPhaseState;
+  /** At Merge back: the other phases done since it started, whose work it brings in (AC-PAGE-02). */
+  bringingIn?: string[];
+  /** The one the snapshot's own `current`, `needsYou`, `waiting` and `liveControl` are about. */
+  shown?: true;
+  current?: Snapshot["current"];
+  /** The last session's progress while the phase is interrupted or its launch is held. */
+  steps?: StepView[];
+  /** This phase's launch is waiting on the billing approval shown on the run's card. */
+  launchHeldByBilling?: true;
+  needsYou?: Snapshot["needsYou"];
+  waiting?: Snapshot["waiting"];
+  /** What keeps a waiting phase from resuming by itself: a billing approval, with the activity it is pending on, or the restart review. */
+  resumeHeldBy?: { reason: "pause" } | { reason: "billing"; activityKey: string } | { reason: "restart" };
+  liveControl?: Snapshot["liveControl"];
+  workspace: { folder: string; branch: string };
+  /** Covers this phase's own state: a change in another leaves it current. */
+  controlToken: string;
+  unsentReplies?: { id: string; text: string }[];
+}
+/** A stop of the whole run while phases hold their places: what Needs you shows of it, less what is one session's. */
+export type RunStopView = Pick<NonNullable<Snapshot["needsYou"]>, typeof RUN_STOP_FIELDS[number]> & {
+  /** What this stop is, as its card's heading says it: "The phase plan doesn't read", "Billing needs a decision" (AC-PAGE-01). */
+  title: string;
+  billingAgentId?: AgentId;
+};
+const RUN_STOP_FIELDS = ["phaseId", "kind", "stoppedAt", "checks", "counts", "checkedAt", "checkRun", "rowsAreCompletionChecks", "recheckRunsAll", "markComplete", "checking"] as const;
 export interface Snapshot {
   /** The home screen this run follows: its address and name, and how many lines it has under Needs you and Working now (Kiln Home Status and Navigation AC-NAV-02, AC-NAV-03). Set by the local server. */
   home?: HomeView;
@@ -515,6 +561,16 @@ export interface Snapshot {
     paused?: import("./start-from.js").StartPause; handback?: import("./plan-reconciliation.js").HandbackNotice; planCheck?: { status: "failed"; attemptedAt: string; problem: string } };
   controlToken?: string;
   unsentReplies?: { id: string; text: string }[];
+  /**
+   * Each phase holding a place, in plan order, while more than one does, or while one does and the
+   * whole run is stopped (Kiln Parallel Phases, "Snapshot"): the view the fields below give for one phase, each phase's own. Those fields stay
+   * filled, with the phase `shown`.
+   */
+  inProgress?: PhaseInProgressView[];
+  /** While the whole run is stopped and any phase holds a place: the run's own stop, then the billing hold. The fields below carry the first. */
+  runStops?: RunStopView[];
+  /** The header while phases run side by side (Kiln Parallel Phases AC-PAGE-03); absent when it is today's. */
+  header?: HeaderView;
   /**
    * One entry per installed agent, plus one per needed agent that isn't installed (Kiln Phase Model
    * Tiers, "Snapshot"): models for every installed one; readiness, account and billing for each
@@ -574,7 +630,9 @@ export interface Snapshot {
   documents?: DocumentsFound & { starting?: true; startError?: string };
   /** Started PRDs only: present means the reset line shows (run restart "Availability"). */
   reset?: { available: boolean; reason?: string };
+  estimates?: Record<ParallelMaximum, ParallelEstimate>;
   settings: {
+    phasesRun?: PhasesRunView;
     developmentDeployments?: DevelopmentSettings;
     /** After Start: the settings' Allow early merges (Kiln Development Deployments AC-PERMIT-04). */
     earlyMerges?: EarlyMergesView;
@@ -640,6 +698,8 @@ export interface Snapshot {
   current?: SessionIdentityView & {
     deliveryActivity?: { label: string; repository?: string; environment?: string };
     phaseId: string;
+    /** At Merge back: the other phases done since it started, whose work it brings in (Kiln Parallel Phases AC-PAGE-02). */
+    bringingIn?: string[];
     /** A phase's tag (AC-PICK-02: the card shows its tier). */
     tier?: TierView;
     /** The choice the activity's row shows (AC-PICK-02). */
@@ -647,6 +707,9 @@ export interface Snapshot {
     /** The launch decision its session was launched on (AC-FALLBACK-03). */
     fallback?: FallbackView;
     sessionId?: string;
+    /** Where a phase built beside others works and the branch it is on; absent in the PRD's own (Kiln Parallel Phases AC-TREE-01). */
+    worktreePath?: string;
+    branch?: string;
     model: string;
     effort?: Effort;
     startedAt?: string;
@@ -667,6 +730,8 @@ export interface Snapshot {
     ownStep?: OwnStep;
     /** Each question the stop asks about where a repository is (find repositories anywhere AC-ASK-07); the plan stop's carry `phaseFile`. */
     locate?: (QuestionView & { phaseFile?: string })[];
+    /** The workspace a phase built beside others keeps; `gone` names the repositories its branch is gone from (Kiln Parallel Phases AC-MERGE-03). */
+    workspace?: { folder: string; branch: string; gone?: string[]; allGone?: true; closedOnOrigin?: boolean };
     stoppedAt: string;
     /** `stoppedAt` is the interrupted run's last output, since Kiln recorded no interruption time. */
     stoppedAtIsLastOutput?: true;
@@ -799,8 +864,18 @@ export interface Snapshot {
     /** The phase's commits by repository, read from Git when the wait started. */
     repositories: RepositoryCommits[];
   };
-  pause: { pending: boolean; active: boolean };
-  restartReview?: { activityKey: string; action: "start" | "resume" | "wait" };
+  pause: {
+    pending: boolean; active: boolean;
+    /** While more than one phase holds a place, the After choice's label: "Pause after these phases" (Kiln Parallel Phases AC-STOP-02). */
+    afterLabel?: string;
+    /** On the run's Pause card: whether its After choice, or that choice's Cancel while one is requested, is offered now, and why not. */
+    after?: { available: boolean; reason?: string };
+    /** In a parallel run, Pause now on the run's page is the run's: offered with the live targets it would hold. */
+    runOffer?: { available: boolean; reason?: string; targets: import("../live/target.js").LiveTarget[] };
+    /** The run's Pause now, while it stands. */
+    run?: import("../live/pause-now.js").RunPauseView;
+  };
+  restartReview?: import("./engine.js").ReviewedActivity & { /** Everything one Resume Kiln acts on, first things first, when phases can run side by side. */ phases?: import("./engine.js").ReviewedActivity[] };
   /** Each stopped, waiting or held activity whose Resume reopens its saved conversation, and whether that conversation's billing permits it (Kiln Cursor CLI and Ordered Fallbacks AC-SPEND-04). */
   resumes?: { activityKey: string; billingPermits: boolean }[];
   /** Every pull request, in list order, once the PRD is complete (multi-repo AC-PRS-03). */
@@ -998,10 +1073,13 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
   // While a folder is missing no phase state is current: earlier results are history only (AC-GONE-02).
   const needsYou = stoppedKey === undefined || folderMissing ? undefined : needsYouView(engine, stoppedKey);
   const waiting = state === "waiting" ? waitingView(engine, waitingKey!) : undefined;
-  const current = state === "implementing" ? currentView(engine, reads) : undefined;
+  const current = state === "implementing" ? withBringingIn(engine, currentView(engine, reads)) : undefined;
   const settings = record.settings;
 
   const views = state === "final_review" && !plan.length ? [] : phaseViews(engine, state, includeTiming);
+  const schedule = folderMissing ? undefined : engine.scheduleView();
+  if (schedule) withScheduleLines(engine, views, schedule);
+  const header = folderMissing || !schedule && !engine.severalInProgress ? undefined : headerView(engine, plan, schedule);
   const cards = billingCards(engine);
   const snapshot: Snapshot = {
     ...(record.continuation || record.completedPlanCheck || record.planReconciliation?.handback || record.planReconciliation?.check?.status === "failed" ? { continuation: {
@@ -1044,7 +1122,9 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
     ...optional("liveControl", engine.liveView()),
     ...(engine.record.compatibility?.length ? { compatibility: noticeLines(engine.record) } : {}),
     ...(stoppedKey !== undefined || deliveryEnabled(record) ? { developmentDelivery: engine.deliveryStatus() } : {}),
+    ...(state === "not_started" || state === "final_review" || !engine.requirementsOpen && state !== "folder_missing" && state !== "complete" ? { estimates: engine.parallelEstimates() } : {}),
     settings: {
+      phasesRun: phasesRunOf(settings.phasesRun),
       ...optional("developmentDeployments", settings.developmentDeployments),
       ...optional("earlyMerges", earlyMergesView(engine)),
       autoMerge: autoMergeView(engine),
@@ -1073,8 +1153,8 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
     phases: views,
     ...(record.waivers?.length ? { waivers: record.waivers.map(waiver => waiverView(engine, waiver)) } : {}),
     ...optional("restartReview", engine.restartReview),
-    ...optional("resumes", resumesView(engine, [stoppedKey, waitingKey, engine.restartReview?.activityKey, record.liveControl?.takeover.target.activityKey])),
-    pause: { pending: record.pause.requestedAt !== undefined && record.pause.activeSince === undefined, active: record.pause.activeSince !== undefined },
+    ...optional("resumes", resumesView(engine, [stoppedKey, waitingKey, engine.restartReview?.activityKey, ...(engine.restartReview?.phases ?? []).map(one => one.activityKey), ...Object.keys(record.liveControl?.holds ?? {})])),
+    pause: pauseView(engine),
     agents: agentViews(engine, needsYou?.phaseId ?? waiting?.phaseId ?? current?.phaseId),
     billingCards: cards,
     accounts: accountsView(engine, needsYou?.phaseId ?? waiting?.phaseId ?? current?.phaseId, state === "paused", cards),
@@ -1086,6 +1166,9 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
     ...optional("current", current),
     ...optional("needsYou", needsYou),
     ...optional("waiting", waiting),
+    ...(folderMissing ? {} : optional("inProgress", phasesInProgress(engine, reads, needsYou?.phaseId ?? waiting?.phaseId ?? current?.phaseId))),
+    ...(folderMissing ? {} : optional("runStops", runStops(engine))),
+    ...optional("header", header),
     ...(folderMissing ? { folderMissing: folderMissingSnapshot(folderMissing, engine) } : {}),
     // Every screen of a started PRD ends with the reset line (run restart AC-RESET-01).
     ...(record.startedAt !== undefined ? { reset: engine.resetControl() } : {}),
@@ -1146,7 +1229,7 @@ function addFallbackDetails(engine: Engine, snapshot: Snapshot): void {
     // A phase its session split shows its first child with the launched phase's facts.
     const decision = engine.detailsLaunchRoute(engine.factsKeyOf(row.id));
     if (row.details) Object.assign(row.details, decision);
-    else if (decision && engine.current?.phaseKey !== row.id) row.launchDecision = decision;
+    else if (decision && engine.forPhase(row.id, () => engine.current?.phaseKey) !== row.id) row.launchDecision = decision;
   }
 }
 
@@ -1312,6 +1395,183 @@ function judgedKeyFor(plan: RecordedPlanPhase[], launchedKey: string): string {
   return judgedPhase(plan, launchedKey)?.id ?? launchedKey;
 }
 
+/** Each phase in progress as the run's screens show one, read as that phase's own, while there is more than one. */
+function phasesInProgress(engine: Engine, reads: SnapshotReads, shown: string | undefined): PhaseInProgressView[] | undefined {
+  const keys = engine.phasesInProgress();
+  if (keys.length < 2 && !engine.wholeRunStops.length) return undefined;
+  return keys.map(key => engine.forPhase(key, () => {
+    const state = engine.phaseState(key);
+    const phaseId = judgedKeyFor(engine.record.plan ?? [], key);
+    const place = engine.placeOf(key);
+    const headerState = engine.headerPhaseState(key);
+    // Read in the phase's own scope, so the phase in the PRD's worktree has its own stop beside the run's.
+    const stopped = engine.stoppedPhaseKey() === key && engine.record.phases[key]?.stop !== undefined;
+    const controls = engine.controlView();
+    const unsent = engine.commands.unsent(controls.target).map(receipt => ({ id: receipt.id, text: receipt.reply_text! }));
+    // A phase a Pause now is still pausing has no stop yet: its card is the running card with the pausing panel.
+    // Until the pause is released its session stays on the running card while Kiln still has it; after that, today's pausing screen on its stop.
+    const current = headerState === "pausing" || !stopped && state === "working" ? withBringingIn(engine, currentView(engine, reads)) : undefined;
+    const launchHeldByBilling = engine.launchHeldByBilling(key);
+    const latest = state === "interrupted" || launchHeldByBilling ? engine.latestSession(key) : undefined;
+    return {
+      phaseId, key, state, headerState,
+      ...optional("bringingIn", current?.bringingIn),
+      ...(phaseId === shown ? { shown: true as const } : {}),
+      ...optional("current", current),
+      ...optional("steps", latest?.runs.length ? sessionSteps(engine, key, latest) : undefined),
+      ...(launchHeldByBilling ? { launchHeldByBilling: true as const } : {}),
+      ...optional("needsYou", stopped ? needsYouView(engine, key, "phase") : undefined),
+      ...optional("waiting", state === "waiting" ? waitingView(engine, key) : undefined),
+      ...optional("resumeHeldBy", engine.automaticResumeHeldBy(key)),
+      ...optional("liveControl", engine.liveView()),
+      workspace: { folder: displayPath(place.folder), branch: place.branch },
+      controlToken: controls.token,
+      ...(unsent.length ? { unsentReplies: unsent } : {}),
+    };
+  }));
+}
+
+function runStops(engine: Engine): RunStopView[] | undefined {
+  const keys = engine.wholeRunStops;
+  if (!keys.length) return undefined;
+  const billing = engine.record.billing?.hold;
+  return keys.map(key => engine.forPhase(key, () => {
+    const stop = needsYouView(engine, key, "run")!;
+    return { ...Object.fromEntries(RUN_STOP_FIELDS.flatMap(name => stop[name] === undefined ? [] : [[name, stop[name]]])), title: runStopTitle(engine, key, stop.checks), ...optional("billingAgentId", billing?.phaseKey === key ? billing.observed.agentId : undefined) } as RunStopView;
+  }));
+}
+
+/**
+ * The other phases a phase at Merge back is bringing in (Kiln Parallel Phases, "Bringing in
+ * another's work"): those with a recorded pushed commit, done after it started. A phase marked
+ * complete has none, so it is never named. No git read is needed.
+ */
+function bringingIn(engine: Engine, key: string): string[] | undefined {
+  const { record } = engine;
+  const since = record.phases[key]?.parallel?.startedAt;
+  if (since === undefined) return undefined;
+  const ids = Object.entries(record.phases).filter(([other, facts]) => other !== key && activityKeyKind(other) === "phase" && facts.doneAt !== undefined && facts.doneAt > since && !facts.finishedByPerson
+    && Object.values(facts.repositories).some(repository => repository.pushedSha !== undefined)).map(([other]) => engine.judgedId(other));
+  const order = recordedLeaves(record.plan ?? []).map(leaf => leaf.id);
+  ids.sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  return ids.length ? ids : undefined;
+}
+
+/** A schedule reason as its plan row says it, with the stopped phase it names and any split part (AC-PAGE-04). */
+function planWait(engine: Engine, plan: RecordedPlanPhase[], wait: ScheduleWait, states: ReadonlyMap<string, HeaderPhaseState>): PlanWaitView {
+  switch (wait.reason) {
+    case "waits_for": {
+      const stopped = wait.phases.flatMap(phase => {
+        const state = states.get(phase);
+        return isStoppedDependency(state) ? [{ phase, state }] : [];
+      })[0];
+      const of = wait.phases.map(id => ({ id, of: plan.find(phase => phase.splitInto?.includes(id))?.id })).find(one => one.of !== undefined);
+      return { reason: "after", phases: wait.phases, ...optional("stopped", stopped), ...(of ? { part: { phase: of.id, of: of.of! } } : {}) };
+    }
+    // A Pause after reads as one until it takes effect; then it is the pause in force.
+    case "run_held": return { reason: "run_held", hold: wait.hold === "pause" && !engine.runPause && engine.record.pause.requestedAt !== undefined && !engine.record.pause.activeSince ? "pause_after" : wait.hold };
+    case "account_at_limit": return { reason: "account_at_limit", agent: AGENT_NAMES[wait.agentId] };
+    default: return wait;
+  }
+}
+
+/**
+ * Each plan row's line and Runs alone tag with In parallel chosen (Kiln Parallel Phases AC-PAGE-04):
+ * the schedule's reason on a phase that hasn't started, and the earliest phase waiting only for a
+ * place marked Next. Every other running phase's row reads as today's.
+ */
+function withScheduleLines(engine: Engine, views: PhaseView[], schedule: Schedule & { alone?: string }): void {
+  if (engine.chosenMaximum === undefined) return;
+  const plan = engine.record.plan ?? [];
+  const leaves = new Map(recordedLeaves(plan).map(leaf => [leaf.id, leaf]));
+  const states = new Map(engine.phasesInProgress().map(key => [engine.judgedId(key), engine.headerPhaseState(key)]));
+  let marked = false;
+  for (const row of views) {
+    const leaf = leaves.get(row.id);
+    if (!leaf || row.state === "done" || row.state === "split") continue;
+    const alone: RunsAloneView | undefined = leaf.runsAlone ?? (schedule.alone === row.id ? { reason: "one_at_a_time" } : undefined);
+    if (alone && (schedule.alone === row.id || !states.has(row.id))) row.runsAlone = alone;
+    const wait = schedule.waits.get(row.id);
+    if (!wait) continue;
+    row.waits = planWait(engine, plan, wait, states);
+    if (wait.reason === "no_place" && !marked) { marked = true; row.state = "next"; }
+    else if (row.state === "next") row.state = "planned";
+  }
+}
+
+/** The title a stop of the whole run is named by in the state row (AC-PAGE-03, mockup 16). */
+function runStopTitle(engine: Engine, key: string, checks: readonly CheckResult[]): string {
+  if (key !== RUN_KEY) return "Billing needs a decision";
+  const failing = checks.filter(check => !check.passed).map(check => check.name);
+  if (failing.includes(PLAN_CHECK)) return "The phase plan doesn't read";
+  if (failing.includes("Feature branch current")) return "The feature branch isn't current";
+  return "The run is stopped";
+}
+
+/**
+ * The header while phases run side by side (Kiln Parallel Phases AC-PAGE-03): the state row while
+ * more than one phase holds a place or the whole run is stopped, and with In parallel chosen the
+ * maximum and the line's addition while any phase holds a place.
+ */
+function headerView(engine: Engine, plan: RecordedPlanPhase[], schedule: (Schedule & { alone?: string }) | undefined): HeaderView | undefined {
+  const keys = engine.phasesInProgress();
+  const maximum = engine.chosenMaximum;
+  const stops = engine.wholeRunStops;
+  if (!keys.length || keys.length < 2 && maximum === undefined && !stops.length) return undefined;
+  const phases = keys.map(key => ({ key, id: engine.judgedId(key), state: engine.headerPhaseState(key) }));
+  let state: HeaderView["state"];
+  if (stops.length) {
+    const first = engine.forPhase(stops[0]!, () => needsYouView(engine, stops[0]!, "run"));
+    state = { kind: "needs_you", phases: [], inProgress: keys.length, ...(first ? { runStop: { title: runStopTitle(engine, stops[0]!, first.checks), stoppedAt: first.stoppedAt } } : {}) };
+  } else if (keys.length > 1) {
+    const kind = HEADER_ORDER.find(one => phases.some(phase => phase.state === one))!;
+    const named = phases.filter(phase => phase.state === kind);
+    const stoppedAt = kind === "needs_you" ? engine.forPhase(named[0]!.key, () => needsYouView(engine, named[0]!.key))?.stoppedAt : undefined;
+    const title = named.length === 1 ? plan.find(phase => phase.id === named[0]!.id)?.title : undefined;
+    state = { kind, phases: named.map(phase => phase.id), inProgress: keys.length, ...optional("stoppedAt", stoppedAt), ...optional("title", title) };
+  }
+  return { ...optional("state", state), ...optional("maximum", maximum), ...optional("addition", maximum === undefined ? undefined : headerAddition(engine, phases, schedule, stops.length > 0)) };
+}
+
+/**
+ * The header as the engine stands now, for the terminal's account of where the PRD stands (Kiln
+ * Parallel Phases AC-PAGE-03, Kiln v1 AC-START-09), which says what the page's header says.
+ */
+export function headerOf(engine: Engine): HeaderView | undefined {
+  const schedule = engine.scheduleView();
+  return !schedule && !engine.severalInProgress ? undefined : headerView(engine, engine.record.plan ?? [], schedule);
+}
+
+/** The first row of AC-PAGE-03's table that applies. */
+function headerAddition(engine: Engine, phases: { id: string; state: HeaderPhaseState }[], schedule: (Schedule & { alone?: string }) | undefined, runStopped: boolean): HeaderAddition | undefined {
+  if (runStopped) return { kind: "run_stopped" };
+  if (!schedule) return undefined;
+  const waits = [...schedule.waits];
+  for (const stopped of phases.filter(phase => phase.state === "needs_you")) {
+    const waiting = waits.filter(([, wait]) => wait.reason === "waits_for" && wait.phases.includes(stopped.id)).map(([id]) => id);
+    if (waiting.length) return { kind: "wait_for_stopped", phases: waiting, stopped: stopped.id };
+  }
+  const alone = schedule.alone ?? waits.find(([, wait]) => wait.reason === "waits_to_run_alone")?.[0] ?? schedule.starts.find(id => recordedLeaves(engine.record.plan ?? []).find(leaf => leaf.id === id)?.runsAlone);
+  if (alone !== undefined) return { kind: "runs_alone", phase: alone };
+  const free = waits.find(([, wait]) => wait.reason === "no_place")?.[0];
+  if (free !== undefined) return { kind: "starts_when_one_finishes", phase: free };
+  return waits.length ? { kind: "nothing_else" } : undefined;
+}
+
+/** Whether a row's phase has a session under way now, its own when several phases do. */
+function underWay(engine: Engine, state: FeatureState, key: string | undefined, rowId: string): boolean {
+  const beside = engine.phasesInProgress().length > 1 || engine.wholeRunStops.length > 0;
+  const current = beside && key !== undefined ? engine.forPhase(key, () => engine.current) : engine.current;
+  return current !== undefined && judgedKeyFor(engine.record.plan ?? [], current.phaseKey) === rowId && (state === "implementing" || beside);
+}
+
+/** The current activity with the phases it brings in while it is at Merge back (AC-PAGE-02), with one phase in progress or several. */
+function withBringingIn(engine: Engine, current: Snapshot["current"]): Snapshot["current"] {
+  const key = engine.current?.phaseKey;
+  if (!current || key === undefined || !atMergeBack(current.steps)) return current;
+  return { ...current, ...optional("bringingIn", bringingIn(engine, key)) };
+}
+
 function currentView(engine: Engine, reads: SnapshotReads): Snapshot["current"] {
   const current = engine.current;
   if (!current) return undefined;
@@ -1321,13 +1581,14 @@ function currentView(engine: Engine, reads: SnapshotReads): Snapshot["current"] 
   if (!session) {
     // Until its session exists, the card takes the row's choice (Kiln Phase Model Tiers, "Snapshot").
     const choice = engine.activityModel(current.phaseKey, { finished: false }).choice;
-    return { phaseId: current.phaseKey, ...tier, ...optional("choice", choice), model: choice?.modelName ?? "", ...optional("effort", choice?.effort), steps: engine.auditActivity(current.phaseKey) || isPreflightKey(current.phaseKey) ? [] : withSkippedSteps(engine, current.phaseKey, stepStates([], choice?.agentId ?? engine.agentOf(current.phaseKey))), repositories: [] };
+    return { phaseId: current.phaseKey, ...tier, ...optional("choice", choice), model: choice?.modelName ?? "", ...optional("effort", choice?.effort), steps: engine.auditActivity(current.phaseKey) || isPreflightKey(current.phaseKey) ? [] : withSkippedSteps(engine, current.phaseKey, stepStates([], choice?.agentId ?? engine.agentOf(current.phaseKey), engine.mergesBack(current.phaseKey))), repositories: [] };
   }
   const followUp = session.runs.some((run, index) => run.cause === "person_resume" && (run.note !== undefined || session.runs[index - 1]?.limitRefusal === undefined));
   const steps = sessionSteps(engine, current.phaseKey, session).map(step => followUp && step.state === "current" ? { ...step, state: "observed" as const } : step);
   const latestStep = [...session.steps].sort((a, b) => (a.startedAt < b.startedAt ? -1 : 1)).at(-1);
   let seen: { text: string; at: string } | undefined;
-  if (latestStep) seen = { text: stepLine(latestStep.name), at: latestStep.startedAt };
+  const place = engine.placeOf(current.phaseKey);
+  if (latestStep) seen = { text: stepLine(latestStep.name, place.own), at: latestStep.startedAt };
   if (session.lastSkill && (!seen || session.lastSkill.at > seen.at)) seen = { text: `${session.lastSkill.name} skill started`, at: session.lastSkill.at };
   return {
     ...(deliveryEnabled(engine.record) ? { deliveryActivity: observedDeliveryActivity(engine, session, reads.output) } : {}),
@@ -1337,6 +1598,7 @@ function currentView(engine: Engine, reads: SnapshotReads): Snapshot["current"] 
     ...optional("fallback", cardFallback(engine, current.phaseKey, session)),
     ...sessionIdentity(session),
     sessionId: session.sessionId,
+    ...(place.own ? { worktreePath: displayPath(place.prdWorktree), branch: place.branch } : {}),
     model: session.modelDisplayName,
     ...optional("effort", session.effort),
     ...optional("startedAt", session.runs[0]?.startedAt),
@@ -1362,7 +1624,7 @@ function cardFallback(engine: Engine, key: string, session: SessionRecord): Fall
 }
 
 /** A started step's line on Phase detail (UI-010 item 11). */
-function stepLine(name: string): string {
+function stepLine(name: string, mergesBack: boolean): string {
   switch (name) {
     case "Build":
       return "implement-from-requirements skill started";
@@ -1375,18 +1637,20 @@ function stepLine(name: string): string {
     case "Commit":
       return "git commit after test hardening seen";
     default:
-      return "git push seen";
+      return mergesBack ? "merge back started" : "git push seen";
   }
 }
 
-function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
+function needsYouView(engine: Engine, phaseKey: string, scope: "activity" | "phase" | "run" = "activity"): Snapshot["needsYou"] {
   const { record } = engine;
-  const hold = record.billing?.hold?.phaseKey === phaseKey ? record.billing.hold : undefined;
+  const billing = record.billing?.hold?.phaseKey === phaseKey ? record.billing.hold : undefined;
+  const hold = scope === "phase" ? undefined : billing;
   const retainedStop = record.phases[phaseKey]?.stop;
   // A hold's own run and rows govern (waivers "Check Runs"); where the activity has run, the Billing approval row is shown beside them, outside the run.
   const holdRows = hold ? hold.checks ?? retainedStop?.checks ?? record.phases[phaseKey]?.wait?.checks ?? [] : [];
   const stop = hold ? { kind: "billing" as const, at: hold.at, checkedAt: hold.run?.at ?? hold.at, ...optional("run", hold.run), ...optional("rowsAreCompletionChecks", hold.rowsAreCompletionChecks), checks: holdRows.some(check => check.name === "Billing approval") ? holdRows : [...holdRows, { name: "Billing approval", passed: false, facts: [hold.reason, ...hold.observed.sources] }], ...(retainedStop?.limit ? { limit: retainedStop.limit } : {}) } : retainedStop!;
-  const phaseRecovery = engine.phaseRecoveryView();
+  // The run card shows the hold's own checks and time, including the approval it asks for.
+  const phaseRecovery = scope === "run" ? undefined : engine.phaseRecoveryView();
   const plan = record.plan ?? [];
   const isPr = phaseKey === PR_PHASE_KEY;
   const judged = judgedKeyFor(plan, phaseKey);
@@ -1404,7 +1668,7 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
     ...((phaseRecovery ? retainedStop?.rowsAreCompletionChecks : stop.rowsAreCompletionChecks) ? { rowsAreCompletionChecks: true as const } : {}),
     ...(engine.recheckRunsCompletion(phaseKey) ? { recheckRunsAll: true as const } : {}),
     ...(engine.accountCheckFailed(phaseKey) ? { accountCheckFailed: true as const } : {}),
-    markComplete: engine.markCompleteOffer(),
+    ...(scope === "phase" && billing ? {} : { markComplete: engine.markCompleteOffer() }),
     ...(phaseRecovery ? { phaseRecovery, ...optional("checkedAt", retainedStop?.checkedAt) } : { checkedAt: stop.checkedAt }),
     ...(engine.checking ? { checking: true as const } : {}),
     resumeOffered: engine.resumeOffered(phaseKey),
@@ -1416,6 +1680,7 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
     // Only a phase carries the line; an audit, preflight or final delivery stop never shows the card.
     ...optional("attended", isPhaseKey(phaseKey) ? plan.find(phase => phase.id === judged)?.attended : undefined),
     ...optional("locate", locateView(engine, retainedStop?.locate ?? hold?.locate)),
+    ...optional("workspace", engine.workspaceAtStop(phaseKey)),
     // At a billing hold the hold's page is shown and its heading governs.
     ...optional("ownStep", hold ? undefined : retainedStop?.ownStep),
   };
@@ -1423,7 +1688,8 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
   // Resume, reply and the terminal command read the latest conversation, or the latest launch when none began (run restart "A session record with no run").
   const recovery = session ? engine.recoverySession(phaseKey) ?? session : undefined;
   // The folder the session started in; with no session, the one the phase's next session would start in (AC-SPACE-04).
-  const folder = session ? engine.workingDirectoryOf(session) : engine.sessionFolder;
+  const place = engine.placeOf(phaseKey);
+  const folder = session ? engine.workingDirectoryOf(session) : place.folder;
   const auditTask = engine.auditRecoveryTask(phaseKey, folder);
   const preflight = engine.preflightActivity(phaseKey);
   // A requirements session's fresh session gets that stage, feedback or review session's own prompt (AC-STAGE-04).
@@ -1520,7 +1786,7 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
   // For an activity that hasn't started, only while its current choice is the one that session ran on (AC-PICK-07).
   // The saved conversation is judged as Kiln's own Resume judges it: an optional account reading that failed doesn't withhold it (AC-SPEND-04).
   const permitted = resumeBillingPermits(engine, recovery!);
-  const resumable = permitted && recovery!.runs.some(candidate => candidate.pid !== undefined) && engine.reopenMatchesChoice(phaseKey, recovery!) && engine.reopenCheck(phaseKey).state === "available" && (!record.liveControl || record.liveControl.takeover.state === "released" || record.liveControl.takeover.kind !== "delivery_recovery" && record.liveControl.takeover.releasedAt !== undefined);
+  const resumable = permitted && recovery!.runs.some(candidate => candidate.pid !== undefined) && engine.reopenMatchesChoice(phaseKey, recovery!) && engine.reopenCheck(phaseKey).state === "available" && (() => { const hold = holdOn(record, phaseKey); return !hold || hold.state === "released" || hold.kind !== "delivery_recovery" && hold.releasedAt !== undefined; })();
   // A held Pause now keeps its command from the release on, whatever later readings find (Kiln Pause Now, "The Paused Page").
   const resumeFolder = engine.workingDirectoryOf(recovery!);
   return {
@@ -1539,12 +1805,12 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
     ...(resumable ? {
       resumeCommand: recovery!.cursor ? cursorCommand(resumeFolder, recovery!.cursor.launchSpec, recovery!) : recovery!.agentId === "codex" ? codexResumeCommand(resumeFolder, recovery!) : recovery!.agentId === "antigravity" ? antigravityResumeCommand(resumeFolder, recovery!) : record.liveControl ? resumeCommand(resumeFolder, recovery!.sessionId, process.platform, true) : resumeCommand(resumeFolder, recovery!.sessionId),
       ...(engine.deliveryAuthority() ? { resumePrompt: resumePrompt({
-        deliveryAuthority: engine.deliveryAuthority(),
+        deliveryAuthority: engine.deliveryAuthority(phaseKey),
         agentId: session.agentId ?? "claude_code",
         endedOnItsOwn: interrupted === undefined,
         time: interrupted?.at ?? endedAt,
-        ...(auditTask ? { auditTask } : isPr ? {} : { phaseDoc: engine.pathFrom(folder, `${engine.paths.prdDirectoryFromRoot}/${engine.fileOf(judged) ?? ""}`), skipSteps: engine.skipStepsOf(phaseKey) }),
-        multiRepository: isPr ? engine.pullRequestRepositories().length > 1 : folder !== engine.worktreePath,
+        ...(auditTask ? { auditTask } : isPr ? {} : { phaseDoc: engine.pathFrom(folder, `${engine.paths.prdDirectoryFromRoot}/${engine.fileOf(judged) ?? ""}`, place.prdWorktree), skipSteps: engine.skipStepsOf(phaseKey), ...engine.parallelResume(phaseKey) }),
+        multiRepository: isPr ? engine.pullRequestRepositories().length > 1 : folder !== place.prdWorktree,
       }) } : {}),
     } : {}),
     ...optional("terminalSpendingReason", terminalSpendingReason),
@@ -1628,7 +1894,7 @@ function preflightStopFacts(engine: Engine, phaseKey: string): Partial<NonNullab
 }
 
 function restartFacts(engine: Engine, phaseKey: string, checkRun: CheckRun | undefined): Partial<NonNullable<Snapshot["needsYou"]>> {
-  const hold = engine.record.liveControl?.takeover;
+  const hold = holdOn(engine.record, phaseKey);
   const work = engine.workOf(phaseKey);
   const carry = engine.carryOnControl();
   const carryOn = carry.offered ? { available: carry.available, ...optional("reason", carry.reason) } : undefined;
@@ -1642,7 +1908,7 @@ function restartFacts(engine: Engine, phaseKey: string, checkRun: CheckRun | und
   const began = stoppedCase !== "could_not_start";
   const latest = engine.latestSession(phaseKey);
   const conversation = began ? engine.recoverySession(phaseKey) : undefined;
-  const failure = latest && latest.runs.length ? launchFailure(engine.stateDirectory, latest, engine.workingDirectoryOf(latest), engine.worktreePath, one => engine.outputLines(one)) : undefined;
+  const failure = latest && latest.runs.length ? launchFailure(engine.stateDirectory, latest, engine.workingDirectoryOf(latest), engine.placeOf(phaseKey).prdWorktree, one => engine.outputLines(one)) : undefined;
   const ranMs = conversation?.runs.length ? runTiming(conversation.runs.map((run, index) => ({ startedAt: run.startedAt, ...optional("interruptedAt", run.interruptedAt), endedAt: run.endedAt ?? runLastOutputAt(engine.stateDirectory, conversation, index) ?? run.startedAt })), conversation.runs[0]!.startedAt, conversation.runs.at(-1)!.endedAt ?? engine.clock().toISOString()).runningMs : undefined;
   const known = work && !("unknown" in work) ? work : undefined;
   const earlier = failure && conversation && conversation.sessionId !== latest?.sessionId ? conversation : undefined;
@@ -1893,8 +2159,6 @@ function phaseViews(engine: Engine, state: FeatureState, includeTiming: boolean)
   }
   const nextLeaf = recordedLeaves(plan).find((leaf) => !effectiveRecordedClosed(record, leaf));
   const multi = engine.multiRepository;
-  const currentRow = engine.current ? judgedKeyFor(plan, engine.current.phaseKey) : undefined;
-
   const rows: PhaseView[] = plan.map((phase) => {
     const base = { id: phase.id, title: phase.title, file: phase.file, finishedByPerson: false, ...optional("attended", phase.attended) };
     if (phase.splitInto !== undefined) return { ...base, state: "split" as const, splitInto: phase.splitInto };
@@ -1905,15 +2169,16 @@ function phaseViews(engine: Engine, state: FeatureState, includeTiming: boolean)
     const prdFacts = facts?.repositories[engine.paths.repositoryName];
     if (deliveryEnabled(record) && facts?.stop) view.state = "needs_you";
     else if (deliveryEnabled(record) && facts?.wait) view.state = "waiting";
-    else if (deliveryEnabled(record) && state === "implementing" && currentRow === phase.id) view.state = "implementing";
+    else if (deliveryEnabled(record) && underWay(engine, state, key, phase.id)) view.state = "implementing";
     else if (facts?.doneAt) {
       Object.assign(view, { state: "done", doneAt: facts.doneAt, finishedByPerson: facts.finishedByPerson }, optional("pushedSha", prdFacts?.pushedSha));
       if (multi) view.pushedRepositoryCount = Object.values(facts.repositories).filter((repository) => repository.pushedSha !== undefined && repository.pushedSha !== repository.startCommit).length;
     }
     else if (facts?.stop) view.state = "needs_you";
     else if (facts?.wait) view.state = "waiting";
-    else if (state === "implementing" && currentRow === phase.id) view.state = "implementing";
+    else if (underWay(engine, state, key, phase.id)) view.state = "implementing";
     else if (phase.closed) view.state = "done";
+    else if (key !== undefined && engine.phasesInProgress().includes(key) && engine.phaseState(key) === "interrupted") Object.assign(view, { state: "next", interrupted: true });
     else if (state === "paused" && nextLeaf?.id === phase.id) view.state = "next";
     const firstSession = key === undefined ? undefined : engine.sessionRecord(key, facts!.sessionIds[0] ?? "");
     const startedAt = firstSession?.runs[0]?.startedAt;
@@ -1921,7 +2186,7 @@ function phaseViews(engine: Engine, state: FeatureState, includeTiming: boolean)
       view.sessionStartedAt = startedAt;
       if (includeTiming) view.timing = timingFor(engine, [key!], startedAt, facts?.doneAt)!;
       // Done records its count and pushed commit; a stopped row has the commits Kiln read for the stop, newest first.
-      const read = engine.stoppedCommits;
+      const read = engine.forPhase(key, () => engine.stoppedCommits);
       const stopped = (view.state === "needs_you" || view.state === "waiting") && read?.phaseKey === key ? read?.commits : undefined;
       const prdStopped = stopped?.find((repository) => repository.name === engine.paths.repositoryName)?.commits;
       view.details = {
@@ -1930,15 +2195,15 @@ function phaseViews(engine: Engine, state: FeatureState, includeTiming: boolean)
         ...optional("to", facts?.doneAt ?? session.runs.at(-1)?.endedAt),
         model: session.modelDisplayName,
         ...optional("effort", session.effort),
-        worktree: displayPath(engine.worktreePath),
-        branch: record.settings.featureBranch,
+        worktree: displayPath(engine.placeOf(key).prdWorktree),
+        branch: engine.placeOf(key).branch,
         ...optional("commitCount", stopped ? (prdStopped?.length ?? 0) : prdFacts?.commitCount),
         ...optional("latestCommit", stopped ? prdStopped?.[0]?.sha : prdFacts?.pushedSha),
         sessionId: session.sessionId,
-        ...(multi ? { repositories: repositoryDetails(engine, facts!, stopped) } : {}),
+        ...(multi ? { repositories: repositoryDetails(engine, key!, facts!, stopped) } : {}),
       };
     }
-    if (key !== undefined) Object.assign(view, waivedFacts(engine, key, view.state === "done"));
+    if (key !== undefined) Object.assign(view, waivedFacts(engine, key, view.state === "done"), optional("workspaceKept", engine.workspaceRefusal(key)));
     // Every leaf shows its tag and what it will run on, runs on or ran on (Kiln Phase Model Tiers AC-TIER-02, AC-PICK-02).
     view.tier = engine.tierOf(phase.id);
     // A phase finished in an earlier execution has no facts in this one: its row reads the retained executions.
@@ -2249,11 +2514,12 @@ function labelled<T extends { name: string }>(engine: Engine, list: T[]): (T & {
   return list.map((one) => ({ ...one, label: engine.labelOf(one.name) }));
 }
 
-function repositoryDetails(engine: Engine, facts: { repositories: Record<string, { startCommit: string; pushedSha?: string; commitCount?: number }> }, stopped: RepositoryCommits[] | undefined): RepositoryDetails[] {
+function repositoryDetails(engine: Engine, key: string, facts: { repositories: Record<string, { startCommit: string; pushedSha?: string; commitCount?: number }> }, stopped: RepositoryCommits[] | undefined): RepositoryDetails[] {
   const rows: RepositoryDetails[] = [];
-  for (const entry of engine.setUpRepositories) {
+  const place = engine.placeOf(key);
+  for (const entry of place.repositories) {
     const added = entry.kind === "added" && entry.addedInPhase !== undefined ? { addedInPhase: engine.judgedId(entry.addedInPhase) } : {};
-    const base = { name: entry.name, label: engine.labelOf(entry.name), ...added, worktree: displayPath(expandHome(entry.worktreePath)), branch: engine.record.settings.featureBranch };
+    const base = { name: entry.name, label: engine.labelOf(entry.name), ...added, worktree: displayPath(expandHome(entry.worktreePath)), branch: place.branch };
     if (stopped) {
       const commits = stopped.find((repository) => repository.name === entry.name)?.commits ?? [];
       if (commits.length > 0) rows.push({ ...base, commitCount: commits.length, latestCommit: commits[0]!.sha });
@@ -2370,7 +2636,7 @@ function sessionSteps(engine: Engine, key: string, session: SessionRecord): Step
   // A preflight session runs build-preflight alone: it has none of a phase's build steps.
   if (isPreflightKey(key)) return [];
   const audit = engine.auditActivity(key);
-  if (!audit) return withSkippedSteps(engine, key, stepStates(session.steps, session.agentId));
+  if (!audit) return withSkippedSteps(engine, key, stepStates(session.steps, session.agentId, engine.mergesBack(key)));
   return [
     ...(audit.skill && session.lastSkill?.name.endsWith(audit.skill.name) ? [{ name: "Assessment", state: "observed" as const, startedAt: session.lastSkill.at }] : []),
     ...session.steps.filter(s => s.name === "Commit" || s.name === "Push").map(s => ({ ...s, state: "observed" as const })),
@@ -2545,8 +2811,9 @@ function choiceSource(engine: Engine, key: string, session: SessionRecord): stri
 
 /** A row's model (AC-PICK-02): a launching or running session's recorded choice shows until the activity starts. */
 function rowModel(engine: Engine, key: string, finished: boolean): ModelView {
-  const current = engine.current?.phaseKey === key;
-  const live = current ? engine.current!.session : undefined;
+  const own = engine.forPhase(key, () => engine.current);
+  const current = own?.phaseKey === key;
+  const live = current ? own!.session : undefined;
   return engine.activityModel(key, { finished, liveSession: live, current });
 }
 
@@ -2667,6 +2934,7 @@ function loopFacts(engine: Engine, key: string): Pick<PhaseView, "loops"> {
 /** "Phase 3", "Final delivery" or "Delivery audit": an activity's name in a sentence. */
 function activityName(engine: Engine, key: string): string {
   if (key === PR_PHASE_KEY) return "Final delivery";
+  if (key === RUN_KEY) return engine.titleOf(key);
   if (isPreflightKey(key)) return PREFLIGHT_TITLE;
   // A requirements stage is named by its row title (Kiln Requirements Stages AC-MODEL-06).
   if (activityKeyKind(key) === "requirements") return engine.titleOf(key);
@@ -2875,6 +3143,26 @@ function locationLabel(record: Engine["record"]): Snapshot["feature"]["location"
   if (!origin || record.prdDirectory || origin.kind === "prd") return undefined;
   if (origin.kind === "planned_prd" && origin.initiative) return { kind: "planned_prd", initiative: `${origin.initiative.path}/`, prd: origin.path.slice(origin.path.lastIndexOf("/") + 1) };
   return { kind: "source_material", folder: `${origin.path}/` };
+}
+
+/** The Pause card's state: today's two flags, and in a parallel run the run's Pause now and the After label (Kiln Parallel Phases, "Pausing"). */
+function pauseView(engine: Engine): Snapshot["pause"] {
+  const { record } = engine;
+  const run = engine.runPauseView();
+  const offer = engine.runPauseApplies && !run ? engine.runPauseControl() : undefined;
+  return {
+    pending: record.pause.requestedAt !== undefined && record.pause.activeSince === undefined, active: record.pause.activeSince !== undefined,
+    ...(engine.severalInProgress ? { afterLabel: "Pause after these phases" } : {}),
+    ...(offer || run ? { after: afterControl(engine, record.pause.requestedAt !== undefined ? "cancel-pause" : "request-pause") } : {}),
+    ...(offer ? { runOffer: { available: offer.available, ...optional("reason", offer.reason ?? undefined), targets: engine.runPauseTargetsSeen() } } : {}),
+    ...optional("run", run),
+  };
+}
+
+/** Whether Pause after, or its Cancel, is offered now, as the run's Pause card shows it. */
+function afterControl(engine: Engine, name: "request-pause" | "cancel-pause"): { available: boolean; reason?: string } {
+  const control = engine.controlView().controls.find(one => one.name === name);
+  return control?.available ? { available: true } : { available: false, ...optional("reason", control?.reason ?? undefined) };
 }
 
 /** A repository branch Allow early merges names: the repository's label, its GitHub identity and its base. */

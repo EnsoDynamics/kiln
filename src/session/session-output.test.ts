@@ -110,6 +110,24 @@ describe("SessionOutputReader", () => {
     expect(stepStates(reader.steps).find((step) => step.state === "current")?.name).toBe("Push");
   });
 
+  it("names a phase's last step Merge back on a branch of its own, from the first rebase, merge, pull or push after its commit (Kiln Parallel Phases AC-MERGE-01)", () => {
+    const started = (mergesBack: boolean, landing: string) => {
+      const reader = new SessionOutputReader(0, { mergesBack });
+      const call = (id: string, name: string, input: Record<string, unknown>, second: number) => reader.readEvent(assistant([{ type: "tool_use", id, name, input }]), `2026-10-17T18:00:0${second}.000Z`);
+      call("b", "Skill", { skill: "implement-from-requirements" }, 1);
+      call("early", "Bash", { command: "git rebase origin/feature/x" }, 2);
+      call("h", "Skill", { skill: "test-hardening" }, 3);
+      call("c", "Bash", { command: "git commit -m done" }, 4);
+      call("f", "Bash", { command: "git fetch origin" }, 5);
+      call("l", "Bash", { command: landing }, 6);
+      return stepStates(reader.steps, undefined, mergesBack).at(-1);
+    };
+    for (const landing of ["git rebase origin/feature/x", "git merge --ff-only origin/feature/x", "git pull --rebase", "git push origin HEAD:feature/x"]) {
+      expect(started(true, landing)).toEqual({ name: "Merge back", state: "current", startedAt: "2026-10-17T18:00:06.000Z" });
+    }
+    expect(started(false, "git rebase origin/feature/x")).toEqual({ name: "Push", state: "unreached" });
+  });
+
   it("at a push after test-hardening with no commit since, starts Test & commit back at the latest commit, then Push", () => {
     const reader = new SessionOutputReader();
     const call = (id: string, name: string, input: Record<string, unknown>, second: number) => reader.readEvent(assistant([{ type: "tool_use", id, name, input }]), `2026-10-17T18:00:${String(second).padStart(2, "0")}.000Z`);

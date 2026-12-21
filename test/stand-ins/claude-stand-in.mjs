@@ -5,7 +5,9 @@
 //
 // KILN_STANDIN_SCENARIO names a JSON file: { "sessions": [ { "actions": [ … ] }, … ] }; each
 // launch takes the next session. Audit launches take `auditSessions` and build preflight launches
-// `preflightSessions` in the same way, and a requirements plan read `planSessions`, each with its own count. Every launch is logged, with its arguments and prompt, to
+// `preflightSessions` in the same way, and a requirements plan read `planSessions`, each with its own count.
+// With "phaseSessions": { "1": [ … ], "2": [ … ] }, a phase session takes the next of its own phase's, so
+// phases running at once don't depend on which launches first. Every launch is logged, with its arguments and prompt, to
 // <scenario>.calls.jsonl, with its PATH. Actions:
 //   { "skill": "enso-method:implement-from-requirements" }   a top-level Skill call
 //   { "text": "Building phase 1." }                           an assistant text block
@@ -295,12 +297,14 @@ const isAudit = /^Run (Delivery audit|Test audit) on the whole governing PRD/.te
 const isPreflight = /^Run the Enso Method's build preflight/.test(prompt) || /Carry on with the build preflight/.test(prompt);
 // A requirements plan read takes the next of `planSessions`; with none, it returns no plan, so the read fails and is not retried.
 const isPlanRead = /^Read the installed Enso Method's requirements plan/.test(prompt);
-const counterPath = `${scenarioPath}.${isAudit ? "audit-" : isPreflight ? "preflight-" : isPlanRead ? "plan-" : ""}count`;
+const scenario = JSON.parse(readFileSync(scenarioPath, "utf8"));
+const launchedPhase = /-phase-([^/\\]+)(?:[/\\]|$)/.exec(process.cwd())?.[1] ?? /\/phase-([0-9a-z.]+)-[^/\s]*\.md/.exec(prompt)?.[1];
+const ownSessions = isAudit || isPreflight || isPlanRead || launchedPhase === undefined ? undefined : scenario.phaseSessions?.[launchedPhase];
+const counterPath = `${scenarioPath}.${isAudit ? "audit-" : isPreflight ? "preflight-" : isPlanRead ? "plan-" : ownSessions ? `phase-${launchedPhase}-` : ""}count`;
 const index = existsSync(counterPath) ? Number(readFileSync(counterPath, "utf8")) : 0;
 writeFileSync(counterPath, String(index + 1));
 appendFileSync(`${scenarioPath}.calls.jsonl`, `${JSON.stringify({ args, cwd: process.cwd(), prompt, path: process.env.PATH ?? process.env.Path })}\n`);
-const scenario = JSON.parse(readFileSync(scenarioPath, "utf8"));
-session = (isPlanRead ? scenario.planSessions?.[index] ?? { actions: [{ result: "No plan in this scenario." }, { exit: 0 }] } : isAudit ? scenario.auditSessions?.[index] ?? { actions: [{ auditReport: {} }, { result: "Audit recorded." }, { exit: 0 }] } : isPreflight ? scenario.preflightSessions?.[index] ?? { actions: [{ skill: "enso-method:build-preflight" }, { result: "Preflight: ready\n\nThe build runs to the end without stopping." }, { exit: 0 }] } : scenario.sessions[index]) ?? { actions: [{ result: "No scenario for this launch." }, { exit: 1 }] };
+session = (ownSessions ? ownSessions[index] : isPlanRead ? scenario.planSessions?.[index] ?? { actions: [{ result: "No plan in this scenario." }, { exit: 0 }] } : isAudit ? scenario.auditSessions?.[index] ?? { actions: [{ auditReport: {} }, { result: "Audit recorded." }, { exit: 0 }] } : isPreflight ? scenario.preflightSessions?.[index] ?? { actions: [{ skill: "enso-method:build-preflight" }, { result: "Preflight: ready\n\nThe build runs to the end without stopping." }, { exit: 0 }] } : scenario.sessions[index]) ?? { actions: [{ result: "No scenario for this launch." }, { exit: 1 }] };
 
 if (session.noInit) {
   const error = `No conversation found with session ID: ${sessionId}`;

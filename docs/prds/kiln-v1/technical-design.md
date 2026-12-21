@@ -81,6 +81,10 @@ Superseded in part by: docs/prds/kiln-codex-support/kiln-codex-support-technical
 
 ## Where a Feature Stands: what `kiln run` does
 
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §The Run's Page and §Interfaces, Snapshot (while more than one phase holds a place, the header's words name the phases in progress, or the stop of the whole run, with In parallel's additions; the terminal says the same).
+
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §The Schedule, Which phases start and §Phases in Progress, Restart (with In parallel chosen, which phase starts next and how many are in progress; one restart review listing every phase Resume Kiln acts on).
+
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Starting and Starting the Build, requirements before phase execution).
 
 Superseded in part by: `docs/changes/kiln-missing-worktree-recovery/kiln-missing-worktree-recovery-technical-design.md`, §The Folder Check and §Folder Missing (an unfinished run checks its folders before reading the plan and reports Folder missing, not progress).
@@ -177,6 +181,10 @@ Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-s
 
 ## The Plan Reader
 
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §The Schedule (the recorded plan includes a strict dependency reading for parallel scheduling; Start checks retain their own reading).
+
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §The Schedule, The plan and The run's stop (once In parallel is chosen or a parallel phase has started, the plan is read at one commit, the local or origin's feature tip, whichever contains the other; a plan that doesn't read, an origin out of reach or a feature branch that can't be brought current is the run's stop, recorded on the run rather than on the first unclosed leaf).
+
 Superseded in part by: [Kiln Continue Added Phases — active handback](../../changes/kiln-continue-added-phases/kiln-continue-added-phases-technical-design.md#active-execution-handback), Phase 1 (coherent active/known-source document reads before advancement; unrelated startup checks remain skipped).
 
 Superseded in part by: `docs/changes/kiln-multi-repo-delivery/technical-design.md`, §Named in the phase documents (a `**Repositories:**` line is read)
@@ -238,6 +246,8 @@ provider finish queued outcome-processing turns before judging the process exit.
 
 ### Starting a phase's session
 
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §A Parallel Phase's Workspace (a parallel phase's session starts in its own workspace and may write there and in the PRD's).
+
 Superseded in part by: `docs/changes/kiln-billing-safeguards/kiln-billing-safeguards-technical-design.md`, §Approval and Dispatch (Claude billing safeguards and additive private billing state only).
 
 Superseded in part by: `docs/changes/kiln-multi-repo-delivery/technical-design.md`, §Sessions (the workspace in place of the one worktree; no PowerShell tool)
@@ -262,6 +272,8 @@ Before spawning, Kiln writes the session record (ID, phase, model, the effort it
 **When `claude` can't be started.** If `spawn` returns no PID (ENOENT, EACCES or any other spawn error), Kiln records the run with no `pid` or `processStartTime`, `endedAt` equal to `startedAt`, no `exitCode`, and `spawnError: { code, message }`, in one write, and ignores the process's `close`, whose code is minus the errno, not an exit code, so no `exit` line follows. The error becomes a `stderr` output line, `Couldn't start claude in <worktree>: <message>` (ENOENT also means the working directory is missing). The run ended on its own, for a launch and a resume alike: the done check runs, or the pull-request check for the pull-request session, and a failure is a `done_check` Needs you (`pull_request_check` for the pull-request session) with no final message, its facts row headed by the error code ([How a session ended](#output-and-progress)). Kiln never retries (AC-STOP-01). A session with at least one run that started keeps the resume command on Needs you, and the line under the headline says Kiln couldn't restart it (wording: UI-007). When no run of the session ever started, nothing ran: the resume command and the last skill seen are left out, the line under the headline says Kiln couldn't start the session, step 1 offers the fresh session in the resume command's place, and that prompt omits the previous-session sentence (wording: UI-007).
 
 ### The prompts
+
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §A Parallel Phase's Workspace, What the session is told (a parallel phase starts and resumes from its own templates).
 
 Superseded in part by: `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-technical-design.md` (a phase's prompts carry its skip request).
 
@@ -306,6 +318,8 @@ For the pull-request session, "Carry on with `<phase doc>`" reads "Carry on open
 The Needs you resume command is `cd <worktree>` then `claude --resume <session ID>` (AC-STOP-05), its path shown and quoted as [Snapshot](#snapshot) gives under Paths shown; `<worktree path>` in the session prompts stays absolute.
 
 ### Output and progress
+
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Merging Back and the Done Check (a parallel phase's sixth step is Merge back, with its own start).
 
 Superseded in part by: `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-technical-design.md` (a step can be skipped; in a phase asked to skip a review, only its reviewer starts the step, and the skill opening neither starts it nor sets the last skill seen).
 
@@ -397,6 +411,8 @@ Kiln never touches the worktree on the way out (AC-KEEP-03). If Kiln itself is k
 
 ### Interruptions, sleep and resume
 
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §A Parallel Phase's Workspace (a parallel phase is resumed in its own workspace, made again from its branch when it has gone).
+
 Superseded in part by: [Safe Checkpoint and Release](../../changes/kiln-live-session-control/kiln-live-session-control-technical-design.md) — deliberate Claude takeover and safe recovered release; application shutdown and ordinary completed-attempt recovery retain their existing policy.
 
 Superseded in part by: [Message Delivery and Attempt Settlement](../../changes/kiln-live-session-control/kiln-live-session-control-technical-design.md#message-delivery-and-attempt-settlement) — exact live input, correlated multi-result settlement and unresolved-delivery recovery holds.
@@ -442,6 +458,8 @@ Kiln has no watchdog for a session that stops producing output without exiting; 
 
 ## The Done Check
 
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Merging Back and the Done Check, The check (a parallel phase's Closed and Pushed rows).
+
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (How a stage ends, validating the stage report and pushing the feature branch).
 
 Superseded in part by: `docs/changes/kiln-needs-you-handoff/kiln-needs-you-handoff-technical-design.md`, §Completion Evidence and Errors (manual phase evaluation/acceptance and unavailable-check display).
@@ -465,6 +483,8 @@ A check Kiln can't run at all (the worktree is gone, `git` or `gh` fails) fails 
 Superseded in part by: `docs/changes/kiln-multi-repo-delivery/technical-design.md`, §Delivery-history evidence (the no-further-GitHub-queries rule only for auxiliary delivery history; original completion facts remain historical).
 
 ## Worktree and Branch Setup
+
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §A Parallel Phase's Workspace (Kiln makes and removes a parallel phase's worktrees and branch, and fast-forwards the PRD's worktree).
 
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Branch and worktree, cutting the feature branch from the local shared tip).
 
@@ -573,6 +593,12 @@ Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-sta
 
 ### HTTP API
 
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Interfaces, HTTP (a route that acts on one phase takes the phase, and needs it while more than one phase holds a place).
+
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Interfaces (the settings route also accepts the Phases run choice and maximum).
+
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Phases in Progress, Helper commands a session runs (the repositories and delivery routes take the phase).
+
 Superseded in part by: `docs/changes/kiln-needs-you-handoff/kiln-needs-you-handoff-technical-design.md`, §Needs you Layout (implementation-phase Needs you presentation; manual request contracts are in §Local Interfaces).
 
 Superseded in part by: `docs/changes/kiln-billing-safeguards/kiln-billing-safeguards-technical-design.md`, §Local Interfaces (Claude billing safeguards and additive private billing state only).
@@ -620,6 +646,12 @@ While disconnected, every screen renders from that last snapshot by the rules th
 - **Dimmed.** Only the current-phase panel, relabelled "Last seen · phase <n> of <total>".
 
 ### Snapshot
+
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Interfaces, Snapshot (`inProgress` lists each phase in progress while more than one holds a place).
+
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Interfaces (the snapshot includes Phases run and estimates for two and three at once).
+
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §A Parallel Phase's Workspace (a phase's row carries a workspace Kiln kept, its card the phase's own worktree and branch, and a parallel phase's commits are read from its own branch).
 
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Interfaces, the source identity before a PRD exists).
 
@@ -751,6 +783,10 @@ Superseded in part by: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tie
 - **Effort (AC-START-06):** defaults to `high`. Claude Code never refuses an `--effort` the model can't honor: max or xhigh on a model without them quietly runs at high, and a model whose `supportsEffort` is false gets no effort at all. Kiln matches the setting to the chosen model so its records say what actually ran. Effort always shows all five buttons, as drawn; levels missing from the chosen entry's `supportedEffortLevels` are disabled (UI-011). For a model that takes effort, when the model list loads or the model changes and the saved effort isn't supported, Kiln saves the highest supported level below it, or the lowest supported level when none is below. If `supportsEffort` is false, all five are disabled, Kiln passes no `--effort`, and the model is shown without an effort wherever model and effort appear (UI-011); the saved effort is kept for the next model that takes one. A session records the effort Kiln passed, none when it passed none.
 
 ## Kiln's State on Disk
+
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Data Models (schema 34 adds the optional Phases run setting and records each phase’s strict dependencies and whether it runs alone).
+
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Data Models (a phase's own workspace, branch and where it works, and the run's stop).
 
 Superseded in part by: `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-technical-design.md` (the record gains `settings.stepsOff` and each phase's `steps`).
 
