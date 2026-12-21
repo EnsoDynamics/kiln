@@ -59,33 +59,6 @@ A stopped batch of test fixes, preflight, final delivery, requirements stage, me
 
 ---
 
-## Held-Instruction Assumptions
-
-### UI-003. Should the held-instruction card show where the instruction came from (this page, the command line or Kiln) instead of asking command-line callers to say whether they are a person or a bot? — ⏳ PENDING (Added 2026-12-21 — new question; 90% confidence)
-
-**Assumption**: **Yes: show whether the held instruction came from this page, the command line or Kiln**, along with when it was given, with no new command-line option. If a held **Mark complete** instruction already carries the optional name given with it, show that name beside **the command line**. For an older saved instruction recorded before Kiln stored where it came from, show **source unknown** instead of guessing.
-
-**Example**: When someone or a script runs a command in the terminal to change the Audits model and Kiln can't tell whether it finished, the card reads *"Given from the command line at 12:04 PM."* An action taken in the browser reads *"Given from this page at 12:04 PM."* Work Kiln started itself reads *"Started by Kiln at 12:04 PM."* A held **Mark complete** command that already included a name reads *"Given from the command line (Alex) at 12:04 PM."*
-
-**Why we think so**:
-- The 2026-12-19 brief didn't ask for a person-versus-bot label or a new command-line option; the goal was simply to let someone looking at a stuck instruction see where it came from and when.
-- Across Kiln today—exits, merges and completion waivers—Kiln consistently records and displays where an action entered (the page, the command line or Kiln itself) rather than asking command-line callers whether a human or an automated script typed the command. A terminal command alone cannot tell a person from a bot, and adding a self-reported option on every command just for a rare recovery card adds clutter without adding trust.
-- **Against:** the mockup shown in the 2026-12-21 stakeholder review read *"A bot gave this instruction at 12:04 PM"* without objection, so a stakeholder may still want the card to distinguish a person from a bot when a bot uses the command line.
-
-**If they choose otherwise**: add an optional way for command-line callers to label themselves as a person or a bot on every command that changes a run, showing *"command line, caller unknown"* whenever it is omitted—or require callers to declare it on every command. Older saved instructions would still have no recorded caller.
-
-**Confirm or Correct**:
-- [ ] Correct — show where the instruction came from (this page, the command line or Kiln, plus any name already given on Mark complete, or source unknown for older saved instructions), with no new command-line option
-- [ ] Wrong — add an optional person-or-bot label on commands that change a run, showing "command line, caller unknown" when omitted
-- [ ] Wrong — require every command that changes a run to state whether a person or a bot sent it
-- [ ] Wrong — different approach: _______________
-
-**Confidence**: 90% | **Impact**: 🟡 MEDIUM
-
-**Researched**: 2026-12-21; 2026-12-19 brief, PRD and mockups git history, 2026-12-21 stakeholder review, prior PRDs (bot control, completion waivers, after delivery, home/status), Kiln command journal, server routes and UI attribution screens
-
----
-
 ## Decided by the Project Team
 
 > Business decisions, not technical ones, that the team made because each follows from what stakeholders have said or from the entries above, or is easy to change later. The stakeholder review shows them in an optional closing section.
@@ -157,6 +130,31 @@ A stopped batch of test fixes, preflight, final delivery, requirements stage, me
 **Confidence**: 80% | **Impact**: 🟢 LOW
 
 **Researched**: 2026-12-21; the reviewer's 2026-12-21 comment, the PRD's held-instruction criteria, the button labels in Kiln's browser view, how Kiln's control code words an instruction it can't settle
+
+---
+
+### UI-003. Should the held-instruction card show where the instruction came from (this page, the command line or Kiln) instead of asking command-line callers to say whether they are a person or a bot? — ⏳ PENDING (Added 2026-12-21 — new question; 90% confidence)
+
+**Assumption**: **Yes: show whether the held instruction came from this page, the command line or Kiln**, along with when it was given, with no new command-line option. If a held **Mark complete** instruction already carries the optional name given with it, show that name beside **the command line**. For an older saved instruction recorded before Kiln stored where it came from, show **source unknown** instead of guessing.
+
+**Example**: When someone or a script runs a command in the terminal to change the Audits model and Kiln can't tell whether it finished, the card reads *"Given from the command line at 12:04 PM."* An action taken in the browser reads *"Given from this page at 12:04 PM."* Work Kiln started itself reads *"Started by Kiln at 12:04 PM."* A held **Mark complete** command that already included a name reads *"Given from the command line (Alex) at 12:04 PM."*
+
+**Why we think so**:
+- The 2026-12-19 brief didn't ask for a person-versus-bot label or a new command-line option; the goal was simply to let someone looking at a stuck instruction see where it came from and when.
+- Across Kiln today—exits, merges and completion waivers—Kiln consistently records and displays where an action entered (the page, the command line or Kiln itself) rather than asking command-line callers whether a human or an automated script typed the command. A terminal command alone cannot tell a person from a bot, and adding a self-reported option on every command just for a rare recovery card adds clutter without adding trust.
+- **Against:** the mockup shown in the 2026-12-21 stakeholder review read *"A bot gave this instruction at 12:04 PM"* without objection, so a stakeholder may still want the card to distinguish a person from a bot when a bot uses the command line.
+
+**If they choose otherwise**: add an optional way for command-line callers to label themselves as a person or a bot on every command that changes a run, showing *"command line, caller unknown"* whenever it is omitted—or require callers to declare it on every command. Older saved instructions would still have no recorded caller.
+
+**Confirm or Correct**:
+- [ ] Correct — show where the instruction came from (this page, the command line or Kiln, plus any name already given on Mark complete, or source unknown for older saved instructions), with no new command-line option
+- [ ] Wrong — add an optional person-or-bot label on commands that change a run, showing "command line, caller unknown" when omitted
+- [ ] Wrong — require every command that changes a run to state whether a person or a bot sent it
+- [ ] Wrong — different approach: _______________
+
+**Confidence**: 90% | **Impact**: 🟢 LOW
+
+**Researched**: 2026-12-21; 2026-12-19 brief, PRD and mockups git history, 2026-12-21 stakeholder review, prior PRDs (bot control, completion waivers, after delivery, home/status), Kiln command journal, server routes and UI attribution screens
 
 ---
 
