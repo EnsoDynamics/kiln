@@ -10,7 +10,7 @@ import type { PrdRecord, RepositoryEntry, CheckResult, PhaseFacts } from "../sta
 import { checkpointAgainst, emptyDevelopmentLedger, normalizeTarget, normalizeMergeTarget, authorizationTargetKey, permitsTarget, targetKey, type CommandEvidence, type DevelopmentLedger, type DeliveryCheckpoint, type DeliveryAssessment, type DeliverySplit, type EvidenceReference, type EvidenceRequirement, type EvidenceFact, type DeliveryOwner, deliveryOwner, sameOwner, ownerKey, ownerFields } from "../state/development-delivery.js";
 import { runGit, type GitContext } from "./git-reads.js";
 import { judgedPhase, readPlanAt } from "./plan-reading.js";
-import { observeGitPlan } from "./completed-plan-sources.js";
+import { NoPhaseDocumentsError, observeGitPlan } from "./completed-plan-sources.js";
 import { isAncestorOf } from "../plan/phase-ids.js";
 import type { PhasePlan } from "../plan/phase-plan.js";
 import { applyWaivers, effectivePlan, matchKey, type CheckItem, type Waiver } from "./waivers.js";
@@ -686,7 +686,8 @@ export function finishedWhileOff(record: PrdRecord, owner: DeliveryOwner): boole
 const closedAtBaseCache = new Map<string, ReadonlySet<string>>();
 /**
  * The leaves already Closed in the PRD repository's setup base commit, where this run began. The commit is immutable,
- * so the answer is cached. A record with no base commit yet names none, so every closed leaf owes its evidence.
+ * so the answer is cached. A record with no base commit yet names none, so every closed leaf owes its evidence, and so
+ * does a base with no phase documents yet, such as a branch cut before its PRD was written and split.
  */
 export async function leavesClosedAtRunBase(context: DeliveryContext): Promise<ReadonlySet<string>> {
   // Where the run began: an existing branch's tip, or where a branch cut new stood before its first catch-up (run restart "After Start").
@@ -696,8 +697,8 @@ export async function leavesClosedAtRunBase(context: DeliveryContext): Promise<R
   const key = `${context.prdWorktree}\0${context.prdDirectory}\0${base}`;
   let closed = closedAtBaseCache.get(key);
   if (!closed) {
-    const source = await observeGitPlan(context.git, context.prdWorktree, context.prdDirectory, base);
-    closed = new Set(source.plan.phases.filter(phase => phase.splitInto === undefined && phase.closed).map(phase => phase.id));
+    const source = await observeGitPlan(context.git, context.prdWorktree, context.prdDirectory, base).catch((error: unknown) => { if (error instanceof NoPhaseDocumentsError) return undefined; throw error; });
+    closed = new Set(source?.plan.phases.filter(phase => phase.splitInto === undefined && phase.closed).map(phase => phase.id));
     closedAtBaseCache.set(key, closed);
   }
   return closed;

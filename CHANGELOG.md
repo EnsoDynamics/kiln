@@ -12,6 +12,17 @@ section to the new version.
 
 ## [Unreleased]
 
+### Highlights
+
+- A run whose requirements were written on the branch Kiln cut for it no longer crashes the home
+  screen with "No phase documents" once its plan is split into phases.
+
+### Fixed
+
+- A run whose branch Kiln cut before the PRD was written and split into phases no longer stops
+  with "No phase documents at …" on the home screen and in the terminal. Kiln now treats every
+  phase on such a branch as closed during the run.
+
 ## [1.7.1] - 2026-12-21
 
 ### Highlights

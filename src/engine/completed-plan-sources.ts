@@ -16,6 +16,10 @@ export async function remoteBase(git: GitContext, path: string, branch: string, 
   if (fetch) await gitRead(git, path, ["fetch", "--no-tags", "--no-write-fetch-head", "origin", revision]);
   return revision;
 }
+/** A revision whose PRD directory holds no phase documents: it predates the plan, or the plan was never split there. */
+export class NoPhaseDocumentsError extends Error {
+  constructor(revision: string, directory: string) { super(`No phase documents at ${revision}:${directory}.`); }
+}
 /** A plan read from one immutable revision, with the links Kiln did not follow (Kiln Linked Documents AC-LINK-01). */
 export async function readGitPlan(git: GitContext, path: string, directory: string, revision: string): Promise<{ source: PlanSource; unfollowed: UnfollowedLink[] }> {
   if (!/^[a-f0-9]{40,64}$/.test(revision)) throw new Error("Invalid immutable plan revision.");
@@ -34,7 +38,7 @@ export async function readGitPlan(git: GitContext, path: string, directory: stri
   };
   const names = [...files.keys()].filter(file => posix.dirname(file) === directory).sort();
   const phases = names.filter(file => isPhaseFileName(posix.basename(file)));
-  if (!phases.length) throw new Error(`No phase documents at ${revision}:${directory}.`);
+  if (!phases.length) throw new NoPhaseDocumentsError(revision, directory);
   if (phases.length > PHASE_LIMIT) throw new PlanCapacityError(PHASE_LIMIT, "phase records");
   const prds = names.filter(file => file.endsWith("-prd.md"));
   if (prds.length !== 1) throw new Error(`Expected one governing PRD at ${revision}:${directory}.`);
