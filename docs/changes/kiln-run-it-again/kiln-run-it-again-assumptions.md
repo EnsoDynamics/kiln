@@ -59,6 +59,27 @@ A stopped batch of test fixes, preflight, final delivery, requirements stage, me
 
 ---
 
+### UI-003. What should the card say when a command doesn't identify who sent it? — ⏳ PENDING (Added 2026-12-21 — new question; 80% confidence)
+
+**Assumption**: **Say “command line, caller unknown”** when the sender hasn't said whether they're a person or a bot. Let either identify themselves with the command. Keep accepting existing commands. For an older instruction with no record of how it arrived, say “caller unknown”.
+
+**Example**: If a bot identifies itself when changing the Audits model, the card says a bot gave the instruction. The same command without that information leaves the caller unknown.
+
+**Why we think so**:
+- AC-HOLD-03 asks for a person, a bot or Kiln. Today's command records cannot distinguish a person typing a command from a bot sending the same command. Calling every command a bot's could send someone looking for a bot that never acted.
+- Requiring an answer from every sender would break existing scripts. The sender's description affects only the label and grants no permission.
+
+**If they choose otherwise**: Kiln could refuse new changing commands until the sender identifies themselves. Older saved instructions would still have gaps.
+
+**Confirm or Correct**:
+- [ ] Correct — keep accepting commands and say when the caller is unknown
+- [ ] Wrong — require a person or bot to be named on every new changing command
+- [ ] Wrong — different approach: _______________
+
+**Confidence**: 80% | **Impact**: 🟡 MEDIUM
+
+---
+
 ## Decided by the Project Team
 
 > Business decisions, not technical ones, that the team made because each follows from what stakeholders have said or from the entries above, or is easy to change later. The stakeholder review shows them in an optional closing section.

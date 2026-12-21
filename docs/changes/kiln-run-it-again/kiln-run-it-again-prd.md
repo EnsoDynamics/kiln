@@ -29,6 +29,7 @@ Sometimes a session's process fails to start, or ends before the conversation be
 A launch **ended before it began** when the agent's process didn't start, or ended, before the session had its prompt and began a conversation.
 
 - [ ] **AC-RETRY-01 — Kiln launches a session again when it ended before it began.** This holds for every session Kiln starts (SCOPE-001): a phase, a requirements stage, the preflight, an audit, a batch of test fixes, the final delivery, a merge and a push of the plan, whether the launch opens a new session or reopens a saved conversation. Kiln launches it again without asking, for the same step, on the same agent, model and effort, in the same worktree, with the same prompt, once the earlier process is gone. It makes up to three launches in all, and records no stop while one is left. A launch that ends for a cause Kiln already handles keeps that handling and is not launched again under this rule: a usage limit, a billing hold, an agent that isn't installed or signed in, and a refusal that moves Kiln to its next fallback choice.
+  - Replaces in part: AC-FALLBACK-02 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (quiet tries keep the same choice throughout the series).
   - Replaces in part: AC-STOP-01 in `docs/prds/kiln-v1/kiln-v1-prd.md` (a launch that ended before it began is launched again before any stop).
   - Replaces in part: AC-LOOP-04 in `docs/changes/kiln-completion-audits/kiln-completion-audits-prd.md` (an audit session that ended before it began is launched again by Kiln; one that began and ended without completing its audit is still a stop).
   - Replaces in part: AC-MERGE-06 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (a merge or push session that ended before it began is launched again; one that began is still never replaced by a fresh session).
@@ -91,6 +92,8 @@ This theme changes one page, the Needs you page headed **The audit ended before 
   | The audit's conversation can be reopened | Today's reply card with **Resume**, and no run-again card |
   | No conversation began, or the conversation can't be reopened for a reason in AC-CARRY-02's table in Kiln Run Restart | **Have Kiln run the audit again** (AC-PAGE-03) |
 
+  - Replaces in part: AC-PICK-07 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (on this stopped audit page, Resume reopens an available conversation even before the model's first response).
+
 - [ ] **AC-PAGE-03 — The run-again card says what Kiln will do and what it starts from.** The card **Have Kiln run the audit again** shows, in this order:
 
   - a sentence saying Kiln starts a new session for this audit in the same worktree and tells it what the earlier one left when an earlier session began, or starts the audit's session again in the same worktree when none began
@@ -102,6 +105,7 @@ This theme changes one page, the Needs you page headed **The audit ended before 
 
   The audit's **work** is the commits the PRD's branches have gained since the audit's first session started, leaving out any that came from the base branch, the completion phases those commits add, the uncommitted files in the PRD's worktrees, and whether the audit's report exists. An audit with none of these shows **Nothing yet**.
 - [ ] **AC-PAGE-04 — Change picks what this audit runs on.** **Change** offers the agent, model and effort choices the PRD's Audits choice offers. The new session runs on the one picked, and so does every later session of this audit. The PRD's Audits choice, and audits that haven't started, stay as they are (MODEL-001).
+  - Replaces in part: AC-CHOICE-04 in `docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-prd.md` (a pick on the run-again card binds this audit alone, including when it has already started).
   - Replaces in part: AC-PICK-04 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (a stopped audit that Kiln runs again can run on a different agent, model and effort from the one it started on).
 - [ ] **AC-PAGE-05 — Check again and Mark complete stay, and neither is the main button.** The side column keeps **Also checked when Kiln stopped**, **Check again** and **Mark delivery audit complete** or **Mark test audit complete**, each with today's behavior and availability. Neither button is solid.
 - [ ] **AC-PAGE-06 — The terminal steps are one click away, in the same place every time.** Below the main card—or below the first card when no main card is shown—every stopped audit's page has a closed section, **Or run it yourself in a terminal**. Opening it shows today's steps in place: the command that opens the same conversation when it can be reopened, otherwise a fresh session with its prompt to copy; then finishing the audit; then coming back to press Check again. The page has no other terminal card.
