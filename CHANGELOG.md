@@ -16,6 +16,8 @@ section to the new version.
 
 - A PRD can build its phases in parallel, two or three at a time, each in a folder and branch of
   its own, with a card for each on the run's page, and **Pause now** there pauses them all at once.
+- A run whose requirements were written on the branch Kiln cut for it no longer crashes the home
+  screen with "No phase documents" once its plan is split into phases.
 
 ### Added
 
@@ -63,6 +65,12 @@ section to the new version.
 
 - With **In parallel** chosen and fallbacks used at a threshold, an account's threshold comes down
   5 points for each other phase of the PRD on it, so phases hand over to the fallback earlier.
+
+### Fixed
+
+- A run whose branch Kiln cut before the PRD was written and split into phases no longer stops
+  with "No phase documents at …" on the home screen and in the terminal. Kiln now treats every
+  phase on such a branch as closed during the run.
 
 ## [1.7.1] - 2026-12-21
 
