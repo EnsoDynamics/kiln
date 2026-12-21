@@ -27,31 +27,6 @@
 
 ---
 
-## Stopped Audit Page Assumptions
-
-### RERUN-001. Is Run the audit again offered only when the earlier conversation can't be reopened, with Resume leading the page when it can?
-
-**Assumption**: **Yes: the page leads with Resume when the audit's conversation can be reopened, and with Run the audit again only when it can't** or when no conversation ever began. The page never shows both, so it always has **one main button**.
-
-**Why we think so**:
-- On 2026-12-19 the owner said "I want to make sure that the UI/UX is still good too. I don't want it to just be some additional button," and approved the design with this default in front of them without ruling on it separately.
-- Stopped phases already follow this rule, written up on 2026-11-11 after working through phase mockups with the owner: **one main action per stop state**, with no competing second button when **Resume** works.
-- **What this means in practice:** a stopped audit that ran partway and exited almost always leaves an intact, reopenable conversation and already gets **Resume**, keeping its prior context. **Run the audit again** appears when the launch never began, when the saved conversation is missing, unreadable or blocked by file permissions, or when a prior Resume failed (unless a provider safety problem withholds both).
-- **Against:** the owner's 2026-12-19 comment ("There should definitely be an ability for this to run it again and get itself back on track") was general, and the prototype's main screen drew a 38-minute exited session with **Run the audit again** (without drawing a separate Resume screen).
-
-**If they choose otherwise**: every stopped audit's page offers Run the audit again. Where the conversation can also be reopened, the page shows both cards, Resume first, and one of the two buttons is drawn as the lesser.
-
-**Confirm or Correct**:
-- [ ] Correct — Resume when the conversation can be reopened, Run the audit again only when it can't
-- [ ] Wrong — offer Run the audit again on every stopped audit's page, beside Resume
-- [ ] Wrong — different approach: _______________
-
-**Confidence**: 85% | **Impact**: 🟡 MEDIUM
-
-**Researched**: 2026-12-21; 2026-12-19 brief and prototype, prior PRDs and assumptions, git history, Kiln reopen-check and stopped-audit code
-
----
-
 ## Scope Assumptions
 
 ### SCOPE-001. Does the new run-again page cover only the delivery audit and the test audit, while quiet retries cover every session Kiln starts?
@@ -116,10 +91,8 @@ A stopped batch of test fixes, preflight, final delivery, requirements stage, me
 
 **Assumption**: **Yes: when the audit had a conversation that can't be reopened, the card says why under its button**, showing the quiet reason text from a stopped phase's card (for example, "Claude Code has no saved conversation for this session," and the copyable fix command when a folder or file permission blocked reopening), without duplicating the side column's **Check again** button. The side column's **Check again** rechecks whether the conversation can now be reopened so **Resume** returns once fixed. Never shown when no conversation began.
 
-**Depends on**: RERUN-001
-
 **Why we think so**:
-- With **RERUN-001**, silently dropping **Resume** after a long audit with no reason repeats the 2026-11-11 pain point that led to showing the reopen reason (and permission fix command) on stopped phases—where an intact conversation was blocked by a fixable folder permission.
+- The page leads with **Resume** whenever the conversation can be reopened, which the stakeholder review confirmed on 2026-12-21. So silently dropping **Resume** after a long audit with no reason repeats the 2026-11-11 pain point that led to showing the reopen reason (and permission fix command) on stopped phases—where an intact conversation was blocked by a fixable folder permission.
 - **Against:** the approved 2026-12-19 prototype omits this block on the partway-exited card, and in the same session the owner pushed back on extra UI clutter ("I don't want it to just be some additional button").
 
 **If they choose otherwise**: the card shows no reason, and the page looks as the approved prototype drew it.
@@ -135,10 +108,36 @@ A stopped batch of test fixes, preflight, final delivery, requirements stage, me
 
 ---
 
+### UI-002. Does the held-instruction card say what its button does above the button, with the button reading Stop waiting and check the run? — ⏳ PENDING (Added 2026-12-21 — new question; 80% confidence)
+
+**Assumption**: **Yes: the card says what pressing its button does, above the button and in ordinary type, and the button reads Stop waiting and check the run** in place of **Clear it**. The explanation says Kiln records the instruction as **not finished**, reads the run again, shows where the run stands, **starts no session** and doesn't carry the instruction out again by itself. What the button does is unchanged.
+
+**Example**: under "Kiln can't tell whether 'Change the Audits model' finished", the card reads "If you stop waiting: Kiln records this instruction as not finished, reads the run again from its documents, git and processes, and shows you where the run stands, so you can see whether the Audits model changed. No session starts, and Kiln doesn't make the change again by itself." Then the button, **Stop waiting and check the run**.
+
+**Why we think so**:
+- Per the stakeholder review returned 2026-12-21, on this card: "It's not super intuitive and clear to me what the 'Clear it' button is going to do. Can we make that more intuitive?"
+- **How we read it:** "Clear" names no effect. It could mean dismiss the card, cancel the instruction or undo it, and the only explanation sat in **small print under the button**, after the point of deciding.
+- Kiln's other buttons already name what they do: **Check again**, **Mark delivery audit complete**, **Run the delivery audit again**, **Start anyway**.
+- **Against:** the reviewer named no wording, the new label is longer, and "stop waiting" could suggest something is still running, though the card says nothing is.
+
+**If they choose otherwise**: the button carries the wording they give, or the explanation sits elsewhere on the card. What the button does stays as it is.
+
+**Confirm or Correct**:
+- [ ] Correct — say what the button does above it, and label it Stop waiting and check the run
+- [ ] Wrong — use this wording instead: _______________
+- [ ] Wrong — different approach: _______________
+
+**Confidence**: 80% | **Impact**: 🟢 LOW
+
+**Researched**: 2026-12-21; the reviewer's 2026-12-21 comment, the PRD's held-instruction criteria, the button labels in Kiln's browser view, how Kiln's control code words an instruction it can't settle
+
+---
+
 ## Validated Assumptions
 
 | ID | Assumption | Validated | Notes |
 |----|------------|-----------|-------|
+| RERUN-001 | The stopped audit's page leads with Resume when the audit's conversation can be reopened, and offers Run the audit again only when it can't or when no conversation began; it never shows both | 2026-12-21 | Confirmed as proposed in the stakeholder review (version 5c93d1b04788): PRD `AC-PAGE-02`, Out of Scope |
 | RETRY-001 | Kiln makes up to three launches in all (first launch and two retries) before stopping when launches end before they begin | Written up 2026-12-21 | The team's call, one sensible answer (two stops on a single brief spike; four or more risks 6–10 minutes of silent waiting on slower agents; approved 2026-12-19 design showed three): PRD `AC-RETRY-01`, `AC-RETRY-03` |
 | RETRY-001 (part) | No retry count is shown while Kiln is trying | Answered 2026-12-21 | PRD `AC-RETRY-02`, Out of Scope; owner's 2026-12-19 review feedback: "Does the user even really need to have that visibility into that?" |
 | SCOPE-001 (part) | Never showing an ended session as running and never letting a failed launch lock the page apply to every session Kiln starts | Written up 2026-12-21 | The team's call, one sensible answer (no stakeholder would keep stuck spinners or locked pages on other steps): PRD `AC-LIVE-01`, `AC-LIVE-02`, `AC-HOLD-01`–`AC-HOLD-04` |

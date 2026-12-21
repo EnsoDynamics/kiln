@@ -260,14 +260,14 @@ claude</pre>
 
 <section id="held-instruction">
 <h2>8. An instruction Kiln can’t settle</h2>
-<p class="note">A card above everything else on the run’s page, with the page’s other buttons unavailable under it and Exit Kiln still offered in the header. Covers AC-HOLD-02 and AC-HOLD-03.</p>
+<p class="note">A card above everything else on the run’s page, with the page’s other buttons unavailable under it and Exit Kiln still offered in the header. What the button does is said above it. Covers AC-HOLD-02 and AC-HOLD-03.</p>
 <div class="screen"><div class="page part">
 <div class="band">
-<span class="eyebrow amber">Kiln is holding an instruction</span>
+<span class="eyebrow amber">Kiln is waiting on an instruction</span>
 <h3>Kiln can’t tell whether “Change the Audits model” finished.</h3>
-<p>A bot gave this instruction at 12:04 PM. Nothing is running for it. Until it is cleared, Kiln takes no other instruction for this PRD except Exit Kiln.</p>
-<div><span class="btn solid">Clear it</span></div>
-<span class="small">Kiln records the instruction as not finished, reads the run again and shows where it stands. Clearing starts no session.</span>
+<p>A bot gave this instruction at 12:04 PM. Nothing is running for it now. Kiln takes one instruction at a time, so it will take no other instruction that changes this run until this one is settled. Exit Kiln still works.</p>
+<p><b style="color:#ede8dd;font-weight:600">If you stop waiting:</b> Kiln records this instruction as not finished, reads the run again from its documents, git and processes, and shows you where the run stands, so you can see whether the Audits model changed. No session starts, and Kiln doesn’t make the change again by itself.</p>
+<div><span class="btn solid">Stop waiting and check the run</span></div>
 </div>
 </div></div>
 </section>
