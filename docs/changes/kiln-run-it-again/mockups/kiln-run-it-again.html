@@ -88,11 +88,11 @@ ol.steps span{font-size:14px;color:#bdb6a8}
 <h2 class="serif">The audit ended before its work was resolved.</h2>
 <p>The session exited after 38 minutes with no final message. These are the last lines it wrote.</p>
 </div>
-<div class="out mono"><span>12:38 PM  Round 2 found one gap: AC-BAL-07, the balance email has no void notice</span><span>12:40 PM  Committed phase-5-complete-void-notice-in-the-balance-email.md</span><span>12:41 PM  Starting round 3</span></div>
 <div style="display:flex;flex-direction:column;gap:4px">
 <span class="eyebrow">Why Kiln stopped</span>
 <div class="rows"><div class="check"><span class="ring"></span><span class="t"><b>Audit result recorded</b><span>No audit report at docs/prds/gift-card-balance/kiln-audit-3f2a9c1e.json yet. The audit session writes, commits and pushes it when the audit ends.</span></span><span class="amber">Not yet</span></div></div>
 </div>
+<div class="out mono"><span>12:38 PM  Round 2 found one gap: AC-BAL-07, the balance email has no void notice</span><span>12:40 PM  Committed phase-5-complete-void-notice-in-the-balance-email.md</span><span>12:41 PM  Starting round 3</span></div>
 <a style="font-size:14.5px;font-weight:600;text-decoration:none">Full session output · 1,284 lines →</a>
 </div>
 
@@ -139,14 +139,14 @@ ol.steps span{font-size:14px;color:#bdb6a8}
 <h2 class="serif">The audit ended before its work was resolved.</h2>
 <p>The session ended before it began the audit, and so did the two Kiln started after it. Nothing was lost.</p>
 </div>
+<div style="display:flex;flex-direction:column;gap:4px">
+<span class="eyebrow">Why Kiln stopped</span>
+<div class="rows"><div class="check"><span class="ring"></span><span class="t"><b>Audit result recorded</b><span>No audit report at docs/prds/gift-card-balance/kiln-audit-3f2a9c1e.json yet. The audit session writes, commits and pushes it when the audit ends.</span></span><span class="amber">Not yet</span></div></div>
+</div>
 <div style="display:flex;flex-direction:column;gap:8px">
 <span class="eyebrow">What Kiln found</span>
 <pre class="out mono" style="color:#ede8dd">Reading the start time of process 74410 timed out.</pre>
 <span class="mono small">Kiln · launch failed · 12:04 PM · no conversation</span>
-</div>
-<div style="display:flex;flex-direction:column;gap:4px">
-<span class="eyebrow">Why Kiln stopped</span>
-<div class="rows"><div class="check"><span class="ring"></span><span class="t"><b>Audit result recorded</b><span>No audit report at docs/prds/gift-card-balance/kiln-audit-3f2a9c1e.json yet. The audit session writes, commits and pushes it when the audit ends.</span></span><span class="amber">Not yet</span></div></div>
 </div>
 </div>
 <div class="card">
@@ -208,11 +208,11 @@ claude</pre>
 <h2 class="serif">The audit ended before its work was resolved.</h2>
 <p>The session exited after 38 minutes. This is its last message.</p>
 </div>
-<div class="out"><span class="eyebrow">Last message from Claude Code</span><span style="font-size:14px;color:#ede8dd">Round 2 is recorded. I have not written the audit report yet: AC-BAL-08 needs a decision on whether a voided card shows a zero balance.</span></div>
 <div style="display:flex;flex-direction:column;gap:4px">
 <span class="eyebrow">Why Kiln stopped</span>
 <div class="rows"><div class="check"><span class="ring"></span><span class="t"><b>Audit result recorded</b><span>No audit report at docs/prds/gift-card-balance/kiln-audit-3f2a9c1e.json yet. The audit session writes, commits and pushes it when the audit ends.</span></span><span class="amber">Not yet</span></div></div>
 </div>
+<div class="out"><span class="eyebrow">Last message from Claude Code</span><span style="font-size:14px;color:#ede8dd">Round 2 is recorded. I have not written the audit report yet: AC-BAL-08 needs a decision on whether a voided card shows a zero balance.</span></div>
 <a style="font-size:14.5px;font-weight:600;text-decoration:none">Full session output · 1,284 lines →</a>
 </div>
 <div class="card">
@@ -265,7 +265,7 @@ claude</pre>
 <div class="band">
 <span class="eyebrow amber">Kiln is waiting on an instruction</span>
 <h3>Kiln can’t tell whether “Change the Audits model” finished.</h3>
-<p>A bot gave this instruction at 12:04 PM. Nothing is running for it now. Kiln takes one instruction at a time, so it will take no other instruction that changes this run until this one is settled. Exit Kiln still works.</p>
+<p>Given from the command line at 12:04 PM. Nothing is running for it now. Kiln takes one instruction at a time, so it will take no other instruction that changes this run until this one is settled. Exit Kiln still works.</p>
 <p><b style="color:#ede8dd;font-weight:600">If you stop waiting:</b> Kiln records this instruction as not finished, reads the run again from its documents, git and processes, and shows you where the run stands, so you can see whether the Audits model changed. No session starts, and Kiln doesn’t make the change again by itself.</p>
 <div><span class="btn solid">Stop waiting and check the run</span></div>
 </div>

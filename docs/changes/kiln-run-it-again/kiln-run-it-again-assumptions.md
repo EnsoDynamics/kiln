@@ -43,7 +43,7 @@ A stopped batch of test fixes, preflight, final delivery, requirements stage, me
 **Why we think so**:
 - The owner approved the design on 2026-12-19 with this scope in front of them without ruling on it separately, and hoped the change could stay bounded.
 - **Why quiet retries cover every session:** every session Kiln starts shares the same launch path, and retrying a launch that never began loses no work—even for a merge or push of the plan, where Kiln's existing rule against fresh sessions applies only after a session has begun.
-- **What stays out of the new page:** five of the excluded steps already have a start-again button (phases, requirements stages, preflight) or forbid fresh sessions once started (merge, push). Only **two** excluded steps still lack a Kiln run-again button when a conversation never began or can't be reopened: **test-fix batches ("Fixing tests")**, which share the same stopped-audit page today, and **final delivery**.
+- **What stays out of the new page:** five of the excluded steps already have their own handling—phases and requirements stages have a start-again button, the preflight finishes as No report without stopping when no session ran (and has a start-again button on its launch-check and safety stops), and merge and push forbid fresh sessions once started. Only **two** excluded steps still lack a Kiln run-again button when a conversation never began or can't be reopened: **test-fix batches ("Fixing tests")**, which share the same stopped-audit page today, and **final delivery**.
 
 **If they choose otherwise**: more steps—most likely test-fix batches ("Fixing tests") or final delivery—also get a page that leads with running them again; or quiet retries are limited to audits, leaving other steps to stop on the first failed launch.
 
@@ -59,24 +59,30 @@ A stopped batch of test fixes, preflight, final delivery, requirements stage, me
 
 ---
 
-### UI-003. What should the card say when a command doesn't identify who sent it? — ⏳ PENDING (Added 2026-12-21 — new question; 80% confidence)
+## Held-Instruction Assumptions
 
-**Assumption**: **Say “command line, caller unknown”** when the sender hasn't said whether they're a person or a bot. Let either identify themselves with the command. Keep accepting existing commands. For an older instruction with no record of how it arrived, say “caller unknown”.
+### UI-003. Should the held-instruction card show where the instruction came from (this page, the command line or Kiln) instead of asking command-line callers to say whether they are a person or a bot? — ⏳ PENDING (Added 2026-12-21 — new question; 90% confidence)
 
-**Example**: If a bot identifies itself when changing the Audits model, the card says a bot gave the instruction. The same command without that information leaves the caller unknown.
+**Assumption**: **Yes: show whether the held instruction came from this page, the command line or Kiln**, along with when it was given, with no new command-line option. If a held **Mark complete** instruction already carries the optional name given with it, show that name beside **the command line**. For an older saved instruction recorded before Kiln stored where it came from, show **source unknown** instead of guessing.
+
+**Example**: When someone or a script runs a command in the terminal to change the Audits model and Kiln can't tell whether it finished, the card reads *"Given from the command line at 12:04 PM."* An action taken in the browser reads *"Given from this page at 12:04 PM."* Work Kiln started itself reads *"Started by Kiln at 12:04 PM."* A held **Mark complete** command that already included a name reads *"Given from the command line (Alex) at 12:04 PM."*
 
 **Why we think so**:
-- AC-HOLD-03 asks for a person, a bot or Kiln. Today's command records cannot distinguish a person typing a command from a bot sending the same command. Calling every command a bot's could send someone looking for a bot that never acted.
-- Requiring an answer from every sender would break existing scripts. The sender's description affects only the label and grants no permission.
+- The 2026-12-19 brief didn't ask for a person-versus-bot label or a new command-line option; the goal was simply to let someone looking at a stuck instruction see where it came from and when.
+- Across Kiln today—exits, merges and completion waivers—Kiln consistently records and displays where an action entered (the page, the command line or Kiln itself) rather than asking command-line callers whether a human or an automated script typed the command. A terminal command alone cannot tell a person from a bot, and adding a self-reported option on every command just for a rare recovery card adds clutter without adding trust.
+- **Against:** the mockup shown in the 2026-12-21 stakeholder review read *"A bot gave this instruction at 12:04 PM"* without objection, so a stakeholder may still want the card to distinguish a person from a bot when a bot uses the command line.
 
-**If they choose otherwise**: Kiln could refuse new changing commands until the sender identifies themselves. Older saved instructions would still have gaps.
+**If they choose otherwise**: add an optional way for command-line callers to label themselves as a person or a bot on every command that changes a run, showing *"command line, caller unknown"* whenever it is omitted—or require callers to declare it on every command. Older saved instructions would still have no recorded caller.
 
 **Confirm or Correct**:
-- [ ] Correct — keep accepting commands and say when the caller is unknown
-- [ ] Wrong — require a person or bot to be named on every new changing command
+- [ ] Correct — show where the instruction came from (this page, the command line or Kiln, plus any name already given on Mark complete, or source unknown for older saved instructions), with no new command-line option
+- [ ] Wrong — add an optional person-or-bot label on commands that change a run, showing "command line, caller unknown" when omitted
+- [ ] Wrong — require every command that changes a run to state whether a person or a bot sent it
 - [ ] Wrong — different approach: _______________
 
-**Confidence**: 80% | **Impact**: 🟡 MEDIUM
+**Confidence**: 90% | **Impact**: 🟡 MEDIUM
+
+**Researched**: 2026-12-21; 2026-12-19 brief, PRD and mockups git history, 2026-12-21 stakeholder review, prior PRDs (bot control, completion waivers, after delivery, home/status), Kiln command journal, server routes and UI attribution screens
 
 ---
 
