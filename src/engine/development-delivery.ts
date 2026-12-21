@@ -9,7 +9,7 @@ import { writeJsonAtomically } from "../state/state-files.js";
 import type { PrdRecord, RepositoryEntry, CheckResult, PhaseFacts } from "../state/records.js";
 import { checkpointAgainst, emptyDevelopmentLedger, normalizeTarget, normalizeMergeTarget, authorizationTargetKey, permitsTarget, targetKey, type CommandEvidence, type DevelopmentLedger, type DeliveryCheckpoint, type DeliveryAssessment, type DeliverySplit, type EvidenceReference, type EvidenceRequirement, type EvidenceFact, type DeliveryOwner, deliveryOwner, sameOwner, ownerKey, ownerFields } from "../state/development-delivery.js";
 import { runGit, type GitContext } from "./git-reads.js";
-import { judgedPhase, readPlanAt } from "./plan-reading.js";
+import { judgedPhase, phaseFilesIn, planFromFiles, readPlanAt, type PlanRead } from "./plan-reading.js";
 import { NoPhaseDocumentsError, observeGitPlan } from "./completed-plan-sources.js";
 import { isAncestorOf } from "../plan/phase-ids.js";
 import type { PhasePlan } from "../plan/phase-plan.js";
@@ -20,6 +20,10 @@ export class DeliveryRefusal extends Error { constructor(message: string, readon
 class ObservedOperationFailure extends DeliveryRefusal { constructor(message: string, readonly rawPath: string) { super(message); } }
 export interface DeliveryContext {
   record: PrdRecord; stateDirectory: string; prdWorktree: string; prdDirectory: string;
+  /** The documents of the plan Kiln last recorded, by path in the PRD's repository, read in place of `prdWorktree`'s files (Kiln Parallel Phases, "Development delivery"). */
+  documents?: Record<string, string>;
+  /** The phase works in a workspace of its own, so it can record no checkpoint: one is pinned to the feature branch in the PRD's worktree (Kiln Parallel Phases, Design Decisions). */
+  parallelPhase?: true;
   git: GitContext; gh: string; env: NodeJS.ProcessEnv; phaseId?: string; owner?: DeliveryOwner;
   commands(sessionId: string, signal?: AbortSignal): Promise<CommandEvidence[]>; now(): string; signal?: AbortSignal;
   /** The label a repository is shown by, from Kiln's name for it (find repositories anywhere AC-FOLDER-02); its name when absent. */
@@ -46,14 +50,25 @@ export function validateStartTargets(record: PrdRecord, repositories: { github: 
   }
 }
 function mechanical(text: string): string { return text.replace(/^\*\*Closed:\*\*[^\n]*\n?/gm, "").replace(/^(\s*- )\[[ xX]\](\s+)/gm, "$1[ ]$2"); }
-export function documentsDigest(context: Pick<DeliveryContext, "prdWorktree" | "prdDirectory">, phaseId: string): string {
-  const plan = readPlanAt(context.prdWorktree, context.prdDirectory);
+type DocumentsContext = Pick<DeliveryContext, "prdWorktree" | "prdDirectory" | "documents">;
+function currentPlan(context: DocumentsContext): PlanRead {
+  return context.documents ? planFromFiles(phaseFilesIn(context.documents, context.prdDirectory), join(context.prdWorktree, context.prdDirectory)) : readPlanAt(context.prdWorktree, context.prdDirectory);
+}
+/** The file names in the PRD's directory, and one of its documents. */
+function documentNames(context: DocumentsContext): string[] {
+  return context.documents ? Object.keys(context.documents).filter(file => posix.dirname(file) === context.prdDirectory).map(file => posix.basename(file)) : readdirSync(join(context.prdWorktree, context.prdDirectory));
+}
+function documentText(context: DocumentsContext, fileName: string): string {
+  if (!context.documents) return readFileSync(join(context.prdWorktree, context.prdDirectory, fileName), "utf8");
+  const text = context.documents[posix.join(context.prdDirectory, fileName)]; need(text !== undefined, `${fileName} is not among the current plan's documents.`); return text;
+}
+export function documentsDigest(context: DocumentsContext, phaseId: string): string {
+  const plan = currentPlan(context);
   need(plan.ok, plan.ok ? "" : plan.problem);
   const phase = plan.plan.phases.find(one => one.id === phaseId); need(phase, `Phase ${phaseId} is not in the current plan.`);
-  const directory = join(context.prdWorktree, context.prdDirectory);
-  const files = readdirSync(directory).filter(file => file.endsWith("-prd.md") || /(?:^|-)technical-design\.md$/.test(file));
+  const files = documentNames(context).filter(file => file.endsWith("-prd.md") || /(?:^|-)technical-design\.md$/.test(file));
   need(files.some(file => file.endsWith("-prd.md")) && files.some(file => /(?:^|-)technical-design\.md$/.test(file)), "The governing PRD and technical design must be readable.");
-  return hash([...new Set([...files, phase.fileName])].sort().map(file => [file, mechanical(readFileSync(join(directory, file), "utf8"))]));
+  return hash([...new Set([...files, phase.fileName])].sort().map(file => [file, mechanical(documentText(context, file))]));
 }
 function repository(context: DeliveryContext, checkpoint: DeliveryCheckpoint): RepositoryEntry {
   const entry = context.record.repositories.find(repo => `github.com/${repo.github}`.toLowerCase() === checkpoint.target.repository && repo.baseBranch === checkpoint.target.baseBranch && repo.setupCompletedAt);
@@ -76,14 +91,14 @@ async function source(context: DeliveryContext, repo: RepositoryEntry, path: str
 }
 /** The current plan's leaves, a leaf whose Closed line a waiver covers or that was skipped under a plan waiver counting as closed (waivers "Effective plan"). */
 function currentLeaves(context: DeliveryContext) {
-  const plan = readPlanAt(context.prdWorktree, context.prdDirectory); need(plan.ok, plan.ok ? "" : plan.problem); return effectivePlan(plan.plan, context.record).plan.phases.filter(phase => !phase.splitInto);
+  const plan = currentPlan(context); need(plan.ok, plan.ok ? "" : plan.problem); return effectivePlan(plan.plan, context.record).plan.phases.filter(phase => !phase.splitInto);
 }
 /** A phase's own document alone, read as `documentsDigest` reads it. */
-export function phaseDocumentDigest(context: Pick<DeliveryContext, "prdWorktree" | "prdDirectory">, phaseId: string): string {
-  const plan = readPlanAt(context.prdWorktree, context.prdDirectory);
+export function phaseDocumentDigest(context: DocumentsContext, phaseId: string): string {
+  const plan = currentPlan(context);
   need(plan.ok, plan.ok ? "" : plan.problem);
   const phase = plan.plan.phases.find(one => one.id === phaseId); need(phase, `Phase ${phaseId} is not in the current plan.`);
-  return phaseFileDigest(phase.fileName, readFileSync(join(context.prdWorktree, context.prdDirectory, phase.fileName), "utf8"));
+  return phaseFileDigest(phase.fileName, documentText(context, phase.fileName));
 }
 export function phaseFileDigest(fileName: string, text: string): string { return hash([[fileName, mechanical(text)]]); }
 /**
@@ -172,6 +187,7 @@ function requirementsValid(checkpoint: DeliveryCheckpoint): void {
   }
   for (const purpose of ["deployment", "verification"] as const) need(checkpoint.requirements.some(one => one.purpose === purpose), `Declare required ${purpose} evidence.`, 422);
 }
+const PARALLEL_CHECKPOINT = "This phase works in a workspace of its own, so it can't merge early: a checkpoint is pinned to the feature branch in the PRD's worktree, which only a phase that runs alone works in.";
 export async function recordAssessment(context: DeliveryContext, body: Record<string, unknown>): Promise<void> {
   const assessment = body as unknown as DeliveryAssessment & { checkpoints?: DeliveryCheckpoint[]; split?: DeliverySplit; splits?: DeliverySplit[] };
   let owner: DeliveryOwner;
@@ -184,6 +200,7 @@ export async function recordAssessment(context: DeliveryContext, body: Record<st
     const keys = auditDeliveryScope(context, owner).manifest.criteria.map(one => one.key);
     need(new Set(assessment.criteria).size === keys.length && assessment.criteria.length === keys.length && assessment.criteria.every(key => keys.includes(key)), "Audit development assessment must account for every exact criterion key in its requirement manifest.", 422);
   }
+  need(!context.parallelPhase || !assessment.required && !assessment.checkpoints?.length, PARALLEL_CHECKPOINT);
   const state = ledger(context.record); const ids: string[] = []; const added: string[] = [];
   for (const candidate of assessment.checkpoints ?? []) {
     need(candidate && typeof candidate.id === "string" && candidate.id && candidate.executionId === context.record.executionId && sameOwner(candidate, { owner }) && candidate.requirementManifestDigest === binding.requirementManifestDigest && candidate.featureBranch === context.record.settings.featureBranch && sha(candidate.headSha) && sha(candidate.baseSha) && strings(candidate.criteria) && candidate.criteria.length && strings(candidate.dependsOn) && strings(candidate.requiredChecks) && typeof candidate.requireReview === "boolean", "Incomplete checkpoint identity or required checks.", 422);
@@ -216,7 +233,7 @@ export async function recordAssessment(context: DeliveryContext, body: Record<st
       }
       state.checkpoints.push(checkpoint); added.push(checkpoint.id);
     }
-    const document = readdirSync(join(context.prdWorktree, context.prdDirectory)).filter(file => file.endsWith("-prd.md")).map(file => readFileSync(join(context.prdWorktree, context.prdDirectory, file), "utf8")).join("\n");
+    const document = documentNames(context).filter(file => file.endsWith("-prd.md")).map(file => documentText(context, file)).join("\n");
     need(checkpoint.criteria.every(criterion => assessment.criteria.includes(criterion) && (owner.kind === "audit" ? auditDeliveryScope(context, owner).manifest.criteria.some(one => one.key === criterion) : document.includes(criterion) || (state.assignments ?? []).some(one => one.owner.kind === "phase" && one.owner.phaseId === owner.phaseId && one.criteria.includes(criterion) && document.includes(criterion.slice(criterion.lastIndexOf("#") + 1))))), "A checkpoint must identify governing PRD criteria from its assessment.", 422);
     ids.push(checkpoint.id);
   }
@@ -261,7 +278,7 @@ function dependencyProofDeclared(state: DevelopmentLedger, checkpoint: DeliveryC
 }
 function dependencyBound(requirement: EvidenceRequirement, id: string): boolean { return requirement.match.kind === "command" && Object.values(requirement.match.fields).includes(`$dependency:${id}`); }
 export function validateSplits(context: DeliveryContext): void {
-  const plan = readPlanAt(context.prdWorktree, context.prdDirectory); need(plan.ok, plan.ok ? "" : plan.problem);
+  const plan = currentPlan(context); need(plan.ok, plan.ok ? "" : plan.problem);
   validateDeliverySplits(ledger(context.record), plan.plan, id => documentsDigest(context, id), id => phaseDocumentDigest(context, id));
 }
 /**
@@ -732,7 +749,7 @@ export async function bindAtFinish(context: DeliveryContext, leafId: string): Pr
   let documents: Record<string, string>;
   // A finish commit whose plan no longer reads cannot show what the check passed against; the leaf then answers to the current documents.
   try { documents = (await observeGitPlan(context.git, context.prdWorktree, context.prdDirectory, revision)).documents; } catch { return false; }
-  const phase = readPlanAt(context.prdWorktree, context.prdDirectory); if (!phase.ok) return false;
+  const phase = currentPlan(context); if (!phase.ok) return false;
   const fileName = phase.plan.phases.find(one => one.id === leafId)?.fileName; const own = fileName === undefined ? undefined : documents[posix.join(context.prdDirectory, fileName)];
   if (fileName === undefined || own === undefined) return false;
   const files = Object.keys(documents).filter(file => posix.dirname(file) === context.prdDirectory && (file.endsWith("-prd.md") || /(?:^|-)technical-design\.md$/.test(posix.basename(file)) || posix.basename(file) === fileName)).sort();
@@ -809,6 +826,7 @@ export function requireOwnerDeliveryEvidence(state: DevelopmentLedger, owner: De
   if (first) throw new DeliveryRefusal(first.text);
 }
 export async function prepareOperation(context: DeliveryContext, body: Record<string, unknown>): Promise<{ operationId: string; disposition: "proceed" | "already_observed" | "unresolved"; facts: string[] }> {
+  need(!context.parallelPhase, PARALLEL_CHECKPOINT);
   const state = ledger(context.record); const checkpoint = state.checkpoints.find(one => one.id === body.checkpointId); need(checkpoint, "Unknown delivery checkpoint.", 422); granted(context, checkpoint);
   await reconcileDelivery(context);
   const request = object(body.operation); need(["merge", "deploy", "verify", "synchronize"].includes(String(request.kind)), "Unknown delivery operation.", 400);

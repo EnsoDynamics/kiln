@@ -13,7 +13,7 @@ import type { PauseNowView } from "../../../src/live/pause-now.js";
 import { stageOfTotal, stagePosition, stageRows, stagesDone } from "./requirements.js";
 
 export { PR_ID, namedActivity, phaseName } from "../../../src/engine/run-words.js";
-import { PR_ID, namedActivity, phaseName, runWords } from "../../../src/engine/run-words.js";
+import { PR_ID, headerLine, namedActivity, phaseName, runWords } from "../../../src/engine/run-words.js";
 
 /** An audit row's name, its title, line and sentence, from the facts the row carries (Kiln After Delivery AC-AUDIT-01). */
 export function rowAuditName(row: Pick<PhaseView, "kind" | "loops" | "fixing">): AuditName {
@@ -113,7 +113,26 @@ export function headerTotals(feature: Snapshot["feature"], now: Date): HeaderTot
   return { running: shortDuration(running), waiting: shortDuration(waiting), since };
 }
 
+const PARALLEL_KINDS = { needs_you: "needs_you", interrupted: "interrupted", running: "implementing", pausing: "pausing", paused: "paused", waiting: "waiting" } as const;
+
+/**
+ * While phases run side by side (Kiln Parallel Phases AC-PAGE-03): the state row the run's
+ * header ranks, with the phases it names, when the first stopped, and the line's additions; with
+ * one phase under In parallel, today's row with the additions after it.
+ */
 function headerStateOnly(snapshot: Snapshot, connected: boolean, now: Date): HeaderState {
+  const state = headerStateToday(snapshot, connected, now);
+  const line = connected && !["complete", "folder_missing"].includes(snapshot.feature.state) && !snapshot.home?.held ? headerLine(snapshot) : undefined;
+  if (!line) return state;
+  const ranked = snapshot.header?.state;
+  if (!ranked) return { ...state, facts: [...state.facts, ...line.additions] };
+  const done = `${snapshot.feature.phasesDone} of ${snapshot.feature.phasesTotal} phases done`;
+  // What the state row names, and when it stopped, stand in place of the count (mockup's header).
+  const named = [...(line.subject ? [line.subject] : []), ...(line.stoppedAt ? [`Stopped ${clockTime(line.stoppedAt, now, { afterWord: true })}`] : [])];
+  return { kind: PARALLEL_KINDS[ranked.kind], label: line.label, facts: [...(named.length ? named : [done]), ...line.additions] };
+}
+
+function headerStateToday(snapshot: Snapshot, connected: boolean, now: Date): HeaderState {
   const { feature } = snapshot;
   // Before the phase plan is written a run counts its requirements stages, not phases (Kiln Requirements Stages AC-STAGE-03).
   const done = snapshot.requirements && feature.phasesTotal === 0 ? stagesDone(snapshot) : `${feature.phasesDone} of ${feature.phasesTotal} phases done`;
@@ -156,6 +175,8 @@ function headerStateOnly(snapshot: Snapshot, connected: boolean, now: Date): Hea
       // A merge stop names what it was merging (Kiln After Delivery, mockup state 4).
       if (activityKeyKind(stopped.phaseId) === "merge") return { kind: "needs_you", label: "Needs you", facts: [mergingFact(snapshot), stoppedFact] };
       if (activityKeyKind(stopped.phaseId) === "plan_push") return { kind: "needs_you", label: "Needs you", facts: ["Push the plan", stoppedFact] };
+      // The run's own stop belongs to no phase (Kiln Parallel Phases, "The run's stop").
+      if (activityKeyKind(stopped.phaseId) === "run") return { kind: "needs_you", label: "Needs you", facts: ["The run", stoppedFact] };
       // An audit's own stop is named by its loop alone; any other stop keeps its name beside the latest loop.
       if (position) return { kind: "needs_you", label: "Needs you", facts: [...(activityKeyKind(stopped.phaseId) === "audit" ? [] : [`${which} · ${row?.title ?? ""}`]), positionText(position), stoppedFact] };
       return { kind: "needs_you", label: "Needs you", facts: [`${which} · ${row?.title ?? ""}`, stoppedFact] };
@@ -595,6 +616,24 @@ function stopCopy(stop: NeedsYou, settings: Snapshot["settings"], now: Date, mul
       freshLink: false,
       sideHeading: "Agent selection and readiness",
       footnote: "Check again refreshes the selected agent before starting a new session.",
+    };
+  }
+  if (stop.kind === "plan" && activityKeyKind(stop.phaseId) === "run") {
+    const branch = stop.checks.some(check => !check.passed && check.name === "Feature branch current");
+    return {
+      ...copy,
+      headline: branch ? "Kiln can’t bring the feature branch up to date." : "Kiln can’t read the phase plan.",
+      line: "No new phase starts until this is fixed. What Kiln found is under Why Kiln stopped.",
+      showFacts: false,
+      firstStep: "none",
+      freshLink: false,
+      finishTitle: branch ? "Fix the feature branch" : "Fix the phase plan",
+      finishText: branch
+        ? "Fix the feature branch named under Why Kiln stopped, then Check again."
+        : "Kiln reads the plan from the feature branch, so commit the fix there. It checks that every phase file has its own phase number, every `## Split into` row has a file, and every phase file is listed.",
+      sideHeading: "Kiln continues when",
+      footnote: "",
+      checkAgainText: "Kiln brings the feature branch up to date and reads the plan again. If both work, it carries on with the next phase, or pauses first if you pressed Pause.",
     };
   }
   if (stop.kind === "plan") {

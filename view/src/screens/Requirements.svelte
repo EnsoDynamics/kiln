@@ -15,6 +15,7 @@
   import DisconnectedBanner from "../components/DisconnectedBanner.svelte";
   import FeatureHeader from "../components/FeatureHeader.svelte";
   import ModelsCard from "../components/ModelsCard.svelte";
+  import PhasesRunSettings from "../components/PhasesRunSettings.svelte";
   import OptionalStepsSettings from "../components/OptionalStepsSettings.svelte";
   import PhaseCircle from "../components/PhaseCircle.svelte";
   import RequirementsFeedback from "../components/RequirementsFeedback.svelte";
@@ -39,6 +40,7 @@
   const requirements = $derived(snapshot.requirements!);
   const review = $derived(requirements.review);
   const settings = $derived(snapshot.settings);
+  let savingPhasesRun = $state(false);
   const origin = $derived(requirements.origin);
   const final = $derived(review?.kind === "final");
   const nowDate = $derived(new Date(now));
@@ -230,12 +232,13 @@
           </div>
           {@render phaseSettings()}
           <AccountsCard {snapshot} {connected} {now} />
+          <PhasesRunSettings {snapshot} {config} disabled={!connected || busy} bind:saving={savingPhasesRun} />
           <!-- Allow early merges, as on Documents found, beside Start the build (Kiln Development Deployments AC-PERMIT-01). -->
           <EarlyMergesSetting {snapshot} {connected} choice />
           <!-- Auto merge when done, a plain checkbox beneath it (Kiln After Delivery AC-MERGE-10). -->
           <AutoMergeSetting {snapshot} {connected} choice />
           <div class="go">
-            <button type="button" class="start" class:ready={!buildHold} class:busy={pressing === "build"} aria-busy={pressing === "build"} data-action="start-build" disabled={!!buildHold || busy} onclick={() => act(() => startBuild(config, confirmed), "build")}>Start the build</button>
+            <button type="button" class="start" class:ready={!buildHold} class:busy={pressing === "build"} aria-busy={pressing === "build"} data-action="start-build" disabled={!!buildHold || busy || savingPhasesRun} onclick={() => act(() => startBuild(config, confirmed), "build")}>Start the build</button>
             {#if pressing === "build"}<BusyStatus text={`Starting the build and launching ${inUseAgent(snapshot)?.agent ?? "Claude Code"}.`} />{/if}
             {#if (reason && lastPress === "build") || requirements.build?.startRefusal}<div class="cant-start" role="alert" data-build-refusal><strong>Kiln didn't start the build</strong><span>{reason && lastPress === "build" ? reason : requirements.build!.startRefusal}</span></div>{/if}
             {#if buildHold && connected && (noPhasePlan || requirements.build?.checksFailed?.length)}<div class="cant-start" role="status"><strong>Can't start the build</strong>{#if noPhasePlan}<span>{buildHold}</span>{:else}{#each requirements.build?.checksFailed ?? [] as failure}<span>{failure}</span>{/each}{/if}</div>

@@ -82,6 +82,7 @@ A phase marked as needing a person is not a surprise if it is shown before the r
   - Replaces in part: AC-CASE-04 and AC-LOOK-01 in `docs/changes/kiln-run-restart/kiln-run-restart-prd.md` (in a marked phase, this card comes first, above the latest launch's card)
   - Replaces in part: AC-LOOK-01 in `docs/prds/kiln-v1/kiln-v1-prd.md` (the card on both Needs you screens)
 - [ ] **AC-ATTEND-04 — A marked phase runs like any other.** Kiln starts and runs a marked phase with the same session and instructions as any other phase, and never holds it back or pauses before it. The marker and AC-ATTEND-03's card are only a heads-up (RUN-001).
+  - Superseded in part by: AC-ALONE-01 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (with In parallel chosen, a marked phase runs alone; the rest remains).
 
 ## Out of Scope
 

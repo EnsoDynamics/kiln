@@ -16,6 +16,12 @@ const without = (stop: NeedsYou, ...keys: (keyof NeedsYou)[]): NeedsYou => {
 };
 
 describe("the header", () => {
+  it("names the whole run's stop and when, in place of the count, then In parallel's additions; with nothing named, the count (Kiln Parallel Phases AC-PAGE-03)", () => {
+    const stopped = { ...runningSnapshot(), header: { state: { kind: "needs_you" as const, phases: [], inProgress: 2, runStop: { title: "Billing needs a decision", stoppedAt: "2026-10-17T15:50:00Z" } }, maximum: 2 as const, addition: { kind: "run_stopped" as const } } };
+    expect(headerState(stopped, true, now)).toEqual({ kind: "needs_you", label: "Needs you", facts: ["Billing needs a decision", "Stopped 11:50 AM", "up to 2 at once", "nothing new starts until it is resolved"] });
+    const running = { ...runningSnapshot(), header: { state: { kind: "running" as const, phases: ["2b", "3"], inProgress: 2 }, maximum: 2 as const } };
+    expect(headerState(running, true, now)).toMatchObject({ kind: "implementing", label: "Implementing 2 phases", facts: ["2 of 5 phases done", "up to 2 at once"] });
+  });
   it("says where the PRD stands, with how many phases are done (AC-WATCH-02)", () => {
     expect(headerState(runningSnapshot(), true, now)).toEqual({ kind: "implementing", label: "Implementing phase 2b", facts: ["2 of 5 phases done"] });
     expect(headerState(pausedSnapshot(), true, now)).toEqual({ kind: "paused", label: "Paused", facts: ["2 of 5 phases done"] });

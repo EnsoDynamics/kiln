@@ -27,6 +27,8 @@
   import { byHandText } from "../../../src/audit/audit-names.js";
   import { rowSkipsLine } from "../../../src/state/optional-steps.js";
   import { SKIPPED_FOR_PRD } from "../lib/optional-steps.js";
+  import { workspaceKeptLine } from "../lib/workspace.js";
+  import { planWaitLine, runsAloneWhy } from "../../../src/engine/parallel-view.js";
 
   let { snapshot, connected, now }: { snapshot: Snapshot; connected: boolean; now: number } = $props();
   const opened = $derived(openedLabel(snapshot));
@@ -63,14 +65,14 @@
       {@const pill = preflightPill(row)}
       {@const look = pill?.warning ? { circle: "amber" as const, pill: "amber-outline" as const, icon: "warning" as const } : LOOKS[state]}
       {@const facts = rowFacts(row, state, now)}
-      {@const accessible = Boolean(row.details || row.byHand) || snapshot.current?.phaseId === row.id || ((snapshot.needsYou?.sessionId || snapshot.waiting?.sessionId) && (snapshot.needsYou?.phaseId === row.id || snapshot.waiting?.phaseId === row.id))}
+      {@const accessible = Boolean(row.details || row.byHand) || snapshot.current?.phaseId === row.id || !!snapshot.inProgress?.some(phase => phase.phaseId === row.id) || ((snapshot.needsYou?.sessionId || snapshot.waiting?.sessionId) && (snapshot.needsYou?.phaseId === row.id || snapshot.waiting?.phaseId === row.id))}
       {@const link = phasePath(config.base, row.id)}
       {@const details = row.details ? detailRows(row.details, new Date(now)) : []}
       <li data-phase={row.id}>
         {#snippet title()}{#if accessible}<a class="title phase-link" href={link} onclick={(event) => routedClick(event, router, link)}>{row.title}<span aria-hidden="true"></span></a>{:else}<span class="title" class:quiet={state === "planned"}>{row.title}</span>{/if}{/snippet}
         <div class="row">
           <PhaseCircle id={circleId(row)} tone={look.circle} />
-          <span class="names">{#if row.attended !== undefined || row.tier}<span class="title-line">{@render title()}{" "}{#if row.tier}<TierTag tier={row.tier} models={snapshot.settings.models} />{/if}{" "}{#if row.attended !== undefined}<NeedsYouThere text={row.attended} />{/if}</span>{:else}{@render title()}{/if}{#if row.file}<span class="file mono">{row.file}</span>{/if}{#if row.byHand}<span class="by-hand">{byHandText(row.byHand)}</span>{:else if row.skippedByLimit}<span class="skipped-model">{SKIPPED_FOR_PRD}</span>{:else if row.model}<RowModel model={row.model} {underway} target={rowModelTarget(row)} agents={snapshot.agents} {connected} label={`${row.title} model`} decision={row.details ? undefined : row.launchDecision ?? (row.model.state === "ran_on" ? row.model : undefined)} unnamed={row.kind === "merge" || row.kind === "plan_push"} />{/if}{#if row.skips && rowSkipsLine(row.skips)}<span class="skips">{rowSkipsLine(row.skips)}</span>{/if}</span>
+          <span class="names">{#if row.attended !== undefined || row.tier || row.runsAlone}<span class="title-line">{@render title()}{" "}{#if row.tier}<TierTag tier={row.tier} models={snapshot.settings.models} />{/if}{" "}{#if row.attended !== undefined}<NeedsYouThere text={row.attended} />{/if}{" "}{#if row.runsAlone}<span class="alone" title={runsAloneWhy(row.runsAlone)}>Runs alone</span>{/if}</span>{:else}{@render title()}{/if}{#if row.waits}<span class="wait" data-plan-wait>{planWaitLine(row.waits)}</span>{/if}{#if row.runsAlone}<span class="skips" data-runs-alone>Runs alone: {runsAloneWhy(row.runsAlone)}</span>{/if}{#if row.file}<span class="file mono">{row.file}</span>{/if}{#if row.byHand}<span class="by-hand">{byHandText(row.byHand)}</span>{:else if row.skippedByLimit}<span class="skipped-model">{SKIPPED_FOR_PRD}</span>{:else if row.model}<RowModel model={row.model} {underway} target={rowModelTarget(row)} agents={snapshot.agents} {connected} label={`${row.title} model`} decision={row.details ? undefined : row.launchDecision ?? (row.model.state === "ran_on" ? row.model : undefined)} unnamed={row.kind === "merge" || row.kind === "plan_push"} />{/if}{#if row.skips && rowSkipsLine(row.skips)}<span class="skips">{rowSkipsLine(row.skips)}</span>{/if}</span>
           <span class="state">
             {#if facts}<span class="facts">{facts}</span>{/if}
             <Pill tone={look.pill} icon={look.icon} spin={state === "implementing"}>{rowPill(row, state, opened)}</Pill>
@@ -79,6 +81,8 @@
         </div>
         {#if row.preflight?.found}<p class="found"><span class="term">Found</span>{row.preflight.found}</p>{/if}
         {#if row.preflight?.reason}<p class="found"><span class="term">Why</span>{row.preflight.reason}</p>{/if}
+        <!-- A finished phase's own worktree that Kiln couldn't remove (Kiln Parallel Phases AC-TREE-02). -->
+        {#if row.workspaceKept}<p class="found"><span class="term">Kept</span>{workspaceKeptLine(row.workspaceKept)}</p>{/if}
         {#if details.length && state !== "implementing" && state !== "interrupted"}<DetailsList rows={details} indent />{/if}
       </li>
     {/each}
@@ -108,6 +112,9 @@
   .by-hand { font-size: 12.5px; color: var(--dim); overflow-wrap: anywhere; }
   .skipped-model { font-size: 13.5px; color: var(--muted); }
   .skips { font-size: 12.5px; color: var(--dim); }
+  /* What an unstarted phase waits for, and why one runs alone (Kiln Parallel Phases AC-PAGE-04). */
+  .wait { font-size: 13.5px; color: var(--muted); }
+  .alone { display: inline-block; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line-strong); font-size: 12px; color: var(--muted); }
   .state { flex: 0 0 auto; margin-top: 3px; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; }
   .restart-review .state { max-width: 100%; }
   .restart-review .facts { white-space: normal; overflow-wrap: anywhere; }

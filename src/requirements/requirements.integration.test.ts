@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { modelDefaultsPath } from "../models/model-defaults.js";
 import { writeSettings } from "../test-support/model-choices.js";
 import { EventEmitter } from "node:events";
@@ -43,7 +44,8 @@ it("holds at both reviews and refuses a build without phase documents, including
     { actions: [{ write: { path: initialDir + "/box-totals-stakeholder-review.html", content: "<h1>Count boxes</h1>" } }, { commit: "review" }, report("review", "design", [], initialDir), { exit: 0 }] },
     { actions: [{ waitForFile: dir + "/technical-design.md" }, { write: { path: dir + "/inventory-count-assumptions.md", content: ASSUMPTIONS } }, { write: { path: draft, content: PRD + "\nUpdated after the early review.\n" } }, { commit: "design" }, report("design", "build", ["design_ready"]), { exit: 0 }] },
     { actions: [{ write: { path: review, content: "<h1>Count boxes</h1><p>Revised final review</p>" } }, { commit: "refresh" }, report("review", "build", []), { exit: 0 }] },
-    landingSession(), pullRequestSession(218),
+    // The run is in parallel by now, so the phase lands its own branch in the feature branch.
+    { actions: landingSession().actions.map(action => "push" in action ? { bash: `git fetch -q origin && git rebase -q origin/feature/${folder} && git push -q origin HEAD:feature/${folder}` } : action) }, pullRequestSession(218),
   ] });
   const hosted = createGithubOrigin(h.sandbox, "acme", "acme-shop");
   git(h.sandbox, h.origin, "push", "-q", "--mirror", hosted.bare);
@@ -179,6 +181,15 @@ it("holds at both reviews and refuses a build without phase documents, including
     log = "";
     expect(await runKilnCommand(["start-build", dir, "--only-if-status-matches", statusToken, "--command-id", "no-phase-plan"], liveContext)).not.toBe(0);
     expect(log, log).toContain("No phase documents");
+    // At the final review the settings command shows and sets Phases run, so `kiln start-build` runs as chosen (Kiln Parallel Phases AC-CLI-01).
+    const settingsText = async () => { log = ""; expect(await runKilnCommand(["settings", dir], liveContext)).toBe(0); return log; };
+    const freshToken = async () => { log = ""; expect(await runKilnCommand(["status", dir, "--json"], liveContext)).toBe(0); return JSON.parse(log).status_token as string; };
+    log = "";
+    expect(await runKilnCommand(["settings", dir, "--phases-run", "in-parallel", "--at-most", "2", "--only-if-status-matches", await freshToken(), "--command-id", "final-phases-run"], liveContext), log).toBe(0);
+    expect(await settingsText()).toMatch(/^Phases run: In parallel, up to 2 at once\n/);
+    log = "";
+    expect(await runKilnCommand(["settings", dir, "--phases-run", "one-at-a-time", "--only-if-status-matches", await freshToken(), "--command-id", "final-one-at-a-time"], liveContext), log).toBe(0);
+    expect(await settingsText()).toMatch(/^Phases run: One at a time\n/);
   } finally { if (exit === undefined) signals.emit("SIGINT"); await controller; }
   const reopened = h.reopenFromDisk();
   await reopened.prepare();
@@ -275,15 +286,49 @@ it("holds at both reviews and refuses a build without phase documents, including
     const startButton = 'main.requirements [data-action="start-build"]';
     await page.waitFor('document.querySelector(\'[data-action="start-build"]\')?.textContent.trim() === "Start the build"');
     await page.waitFor('document.querySelector(\'[data-action="start-build"]\')?.disabled === false');
+    // The final review saves Phases run through the active settings journal before Start the build.
+    writeSettings(h.env, { fallback: { use: "threshold", threshold: 95 } });
+    reopened.modelChoicesChanged();
+    const phaseChoice = 'main.requirements [aria-label="Phases run"] button';
+    expect(await page.evaluate(`(() => {
+      const start = document.querySelector('${startButton}');
+      const settings = start.closest('section');
+      const choice = settings.querySelector('.phases-setting');
+      return {
+        heading: settings.querySelector('h2').textContent,
+        label: choice.querySelector('.choice-label').textContent,
+        buttons: [...choice.querySelectorAll('button')].map(button => [button.textContent, button.getAttribute('aria-pressed')]),
+        beforeStart: choice.getBoundingClientRect().bottom <= start.getBoundingClientRect().top,
+      };
+    })()`)).toEqual({ heading: "How Kiln will deliver it", label: "Phases run", buttons: [["One at a time", "true"], ["In parallel", "false"]], beforeStart: true });
+    await page.click(phaseChoice + ":last-child");
+    await page.waitFor('document.body.innerText.includes("ESTIMATE FOR THIS PLAN") && !document.querySelector(\'main.requirements [aria-label="At most, at once"] button:last-child\').disabled');
+    const estimate = await page.evaluate<string>('document.querySelector("main.requirements .phases-setting .estimate").innerText');
+    expect(estimate).toContain("0 of 1");
+    expect(estimate.match(/No change/g)).toHaveLength(2);
+    expect(estimate).toContain("Phases the audits add may still run together");
+    expect(await page.evaluate<string[]>('[...document.querySelectorAll("main.requirements .phases-setting .fallback > span")].map(span => span.textContent)'))
+      .toEqual(["Fallback", "At 90% of a limit while two phases are in progress on an account, 95% with one."]);
+    expect(await page.evaluate<string>('document.querySelector("main.requirements .groups").getAttribute("aria-label")')).toBe("Phase 1");
+    await page.click('main.requirements [aria-label="At most, at once"] button:last-child');
+    await waitFor(() => reopened.record.settings.phasesRun?.max === 3);
+    expect(reopened.record.controlApplied?.settings).toMatchObject({ phases_run: "in_parallel", at_most: 3 });
+    if (savedDefaults === undefined) rmSync(defaultsFile); else writeFileSync(defaultsFile, savedDefaults);
+    reopened.modelChoicesChanged();
+    if (process.env.KILN_SCREENSHOTS) writeFileSync(join(process.env.KILN_SCREENSHOTS, "parallel-final-review.png"), await page.screenshot());
+    await page.waitFor('!document.querySelector(\'[data-action="start-build"]\').disabled');
     await page.click(startButton);
     await waitFor(() => reopened.record.requirements?.phase === "closed");
+    expect(reopened.record.settings.phasesRun).toEqual({ max: 3 });
     await reopened.settled();
     expect(reopened.record.requirements?.phase).toBe("closed");
     expect(reopened.record.planReconciliation?.baselineId, JSON.stringify({ phases: reopened.record.phases, reconcile: reopened.record.planReconciliation, preflight: reopened.record.preflight })).toBeTruthy();
     expect(h.claudeCalls()[4]?.prompt).toContain(phase);
     expect(reopened.record.settings.featureBranch).toBe(featureBranch);
     expect(reopened.worktreePath).toBe(originalWorktree);
-    expect(h.claudeCalls().map(call => call.cwd)).toEqual(Array(6).fill(originalWorktree));
+    // With In parallel chosen here, the phase works in a worktree of its own (Kiln Parallel Phases AC-TREE-01).
+    const phaseWorktree = join(h.sandbox.root, ".worktrees", "inventory-count-phase-1", "acme-shop");
+    expect(h.claudeCalls().map(call => call.cwd)).toEqual([...Array<string>(4).fill(originalWorktree), phaseWorktree, originalWorktree]);
     expect(git(h.sandbox, hosted.bare, "merge-base", featureBranch, localTip).trim()).toBe(localTip);
     expect(reopened.record.pullRequests).toEqual([expect.objectContaining({ number: 218, head: featureBranch, base: "develop" })]);
     const commits = git(h.sandbox, hosted.bare, "log", "--format=%s", requirementsTip + ".." + featureBranch);
@@ -388,6 +433,58 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   await h.engine.settled();
   expect(h.claudeCalls()[2]?.prompt).toMatch(/^Run the Enso Method's build preflight on the governing PRD/);
   expect(h.engine.record.preflight?.activities).toHaveLength(1);
+});
+
+it("takes Phases run from kiln settings at the final review, so kiln start-build starts two independent phases together (Kiln Parallel Phases AC-CLI-01)", async () => {
+  const folder = "count-boxes";
+  const dir = "docs/prds/" + folder;
+  const report = (skill: string, next: string, milestones: string[]) => ({ result: "```kiln-report\n" + JSON.stringify({
+    kilnReport: 1, ran: [{ skill, title: skill }], finished: true, next: { kind: next === "build" ? "build" : "requirements", skill: next, title: next, reaches: [] },
+    milestones: milestones.map(name => ({ name, by: "this_session" })), prdDirectory: dir }) + "\n```" });
+  const phaseDoc = (id: number) => `# Phase ${id}: Part ${id}\n\n## Acceptance criteria covered\nAC-RET-01\n\n## Phase dependencies\nNone\n`;
+  const holds = mkdtempSync(join(tmpdir(), "kiln-final-parallel-"));
+  const go = (id: number) => join(holds, `go-${id}`);
+  h = await createHarness({ sourceBrief: "# Count boxes\n", folder, sessions: [
+    { actions: [{ write: { path: `${dir}/${folder}-prd.md`, content: PRD } }, { write: { path: `${dir}/technical-design.md`, content: DESIGN } },
+      { write: { path: `${dir}/phase-1-part.md`, content: phaseDoc(1) } }, { write: { path: `${dir}/phase-2-part.md`, content: phaseDoc(2) } }, { commit: "requirements" },
+      report("phase-split", "stakeholder-review-package", ["prd_refined", "design_ready", "requirements_finished"]), { exit: 0 }] },
+    { actions: [{ write: { path: `${dir}/${folder}-stakeholder-review.html`, content: "<h1>Final</h1>" } }, { commit: "review" }, report("stakeholder-review-package", "build", []), { exit: 0 }] },
+    { actions: [{ waitForFile: go(1) }, { result: "Held." }, { exit: 0 }] },
+    { actions: [{ waitForFile: go(2) }, { result: "Held." }, { exit: 0 }] },
+  ] });
+  const hosted = createGithubOrigin(h.sandbox, "acme", "acme-shop");
+  git(h.sandbox, h.origin, "push", "-q", "--mirror", hosted.bare);
+  git(h.sandbox, h.repository, "remote", "set-url", "origin", hosted.url);
+  h.env.GIT_SSH_COMMAND = h.sandbox.env.GIT_SSH_COMMAND;
+  const engine = h.engine;
+  expect(await engine.start()).toMatchObject({ ok: true });
+  await engine.settled();
+  expect(engine.reviewStop).toBe("final");
+  expect(engine.record.settings.phasesRun).toBeUndefined();
+  let log = "";
+  const context = { cwd: h.repository, env: h.env, stdout: { write: (text: string) => log += text }, stderr: { write: (text: string) => log += text } };
+  const instance = join(h.stateDirectory, "instance.lock");
+  const server = await startLocalServer({ engine, folderName: folder, featureName: folder, port: 0, token: engine.record.token });
+  try {
+    writeJsonAtomically(instance, { pid: process.pid, processStartTime: await processStartTime(process.pid), port: boundPort(server.address) });
+    const token = async () => { log = ""; expect(await runKilnCommand(["status", dir, "--json"], context), log).toBe(0); return JSON.parse(log).status_token as string; };
+    log = "";
+    expect(await runKilnCommand(["settings", dir, "--phases-run", "in-parallel", "--at-most", "3", "--only-if-status-matches", await token(), "--command-id", "final-in-parallel"], context), log).toBe(0);
+    expect(engine.record.settings.phasesRun).toEqual({ max: 3 });
+    await waitFor(() => engine.buildRouteHold() === undefined);
+    log = "";
+    expect(await runKilnCommand(["start-build", dir, "--only-if-status-matches", await token(), "--command-id", "final-start-build"], context), log).toBe(0);
+    // Neither phase depends on the other, so both start, each in its own workspace, before either finishes.
+    await waitFor(() => engine.phasesInProgress().length === 2 && h.claudeCalls().length === 4, 60_000);
+    expect(h.claudeCalls().slice(2).map(call => /phase-(\d)-part\.md/.exec(call.prompt)?.[1]).sort()).toEqual(["1", "2"]);
+    expect(engine.record.phases["1"]?.parallel).toBeDefined();
+    expect(engine.record.phases["2"]?.parallel).toBeDefined();
+  } finally {
+    writeFileSync(go(1), ""); writeFileSync(go(2), "");
+    rmSync(instance, { force: true }); await server.close();
+    await engine.settled();
+    rmSync(holds, { recursive: true, force: true });
+  }
 });
 
 it("offers a new branch for source material even when the default name's branch is left from a reset, and keeps a typed name (AC-BEGIN-06)", async () => {

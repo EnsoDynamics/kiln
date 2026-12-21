@@ -95,3 +95,9 @@ it("draws a step the work goes past, or an audit turned off, as skipped with why
   const shown = track({ stages: noDesign });
   expect(shown[2]!.steps).toEqual([{ key: "requirement:design", title: "Technical design", status: "skipped", reason: METHOD_SKIPS }]);
 });
+
+it("outlines every phase in progress side by side, and only them (Kiln Parallel Phases AC-PAGE-03)", () => {
+  const building = track({ requirements: { finished: true }, build: { kind: "phases", leaves: phases(6, 2) }, next: { at: { phases: ["3", "4"] }, status: "running_now" } });
+  expect(highlighted(building).map(step => step.key)).toEqual(["phase:3", "phase:4"]);
+  expect(building[4]!.steps.find(step => step.key === "phase:5")!.status).toBe("to_come");
+});

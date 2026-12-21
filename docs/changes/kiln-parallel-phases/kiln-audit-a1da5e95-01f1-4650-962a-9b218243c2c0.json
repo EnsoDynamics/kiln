@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 2,
+  "executionId": "132ce727-48ad-4f84-b7b7-206b70b42aa7",
+  "activityId": "a1da5e95-01f1-4650-962a-9b218243c2c0",
+  "kind": "test_audit",
+  "outcome": "continue_test",
+  "summary": "Re-audit of the Kiln Parallel Phases tests (whole PRD) after Phase 14, at 1901b9d1. Fresh assessors re-graded the 22 rows below Adequate and AC-MERGE-01, whose area Phase 14 touched. Phase 14's own part of AC-STOP-01 (mending a plan a merged-back phase broke, then Check again) is now tested. AC-EST-03 rose to Adequate and was seen red. AC-MERGE-01 fell to Weak: nothing pins Merge back as the last step before a phase's session exists. AC-PAGE-01 is now marked high risk: nothing tests that a pending billing approval holds a waiting phase's automatic resume. 22 criteria remain Weak, none Missing and no mapped test failing. The fixing is planned in 7 batches in test-audit.md.",
+  "completionPhases": [],
+  "needsYou": [],
+  "settled": [
+    {
+      "id": "item-1",
+      "how": "Phase 14's session ran the full `npm run test:integration` to the end on the branch at 1901b9d1: 286 files, 3076 passed, 2 skipped, the four deadline failures included (its commit message records the 107-minute run)."
+    }
+  ],
+  "changedImplementation": false,
+  "fixBatches": [
+    { "criteria": ["AC-STOP-01", "AC-CLI-01"] },
+    { "criteria": ["AC-PAGE-01", "AC-MERGE-01"] },
+    { "criteria": ["AC-PAGE-03", "AC-PAGE-05"] },
+    { "criteria": ["AC-PAGE-04", "AC-PAGE-02"] },
+    { "criteria": ["AC-STOP-02", "AC-STOP-03", "AC-AUDIT-01"] },
+    { "criteria": ["AC-THRESH-01", "AC-CARD-01", "AC-THRESH-03", "AC-TREE-03"] },
+    { "criteria": ["AC-EST-01", "AC-EST-02", "AC-EST-04", "AC-MODE-01", "AC-MODE-02", "AC-MODE-04", "AC-MODE-05"] }
+  ]
+}

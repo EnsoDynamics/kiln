@@ -44,6 +44,8 @@ An extension of the local TypeScript engine, the browser view and the CLI. No ne
 
 Superseded in part by: `docs/changes/kiln-after-delivery/kiln-after-delivery-technical-design.md`, §Continue and the Push Session (when Continue pushes the plan first, the push session runs before the preflight; the preflight's mark is set when the acceptance that follows the push activates).
 
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §The Schedule, Which phases start and §Phases in Progress, Restart (while phases hold places, a due preflight holds every phase start and automatic resume and is submitted once no phase's session is running or starting; Resume Kiln sets the `resume` mark whenever it acts on any phase; a person's instruction that would launch is refused from the preflight's submission until it finishes).
+
 An execution's preflight is **settled** once one of its preflight activities has `doneAt` and no `no_report` result: it reported ready, or Mark complete finished it at a preflight or launch-check stop before any report was read. So "marked complete" in AC-PREFLIGHT-01 means a Mark complete that finished the preflight: a waived Codex-safety check followed by no report leaves the preflight finished but not settled, and a later Resume runs one (AC-PREFLIGHT-06, Reading the Result).
 
 These entry points set `preflight.due` in the same record write that records the action, with the `trigger` shown (Data Models):
@@ -137,6 +139,8 @@ A preflight's items are never passed through the waiver coverage rule, and no la
 The hand-back page and terminal takeover are not offered at a preflight stop, nor a fresh session outside Kiln, though the stopped session can be reopened in a terminal (Display Contract, Reopening a preflight in a terminal); the page is the mockup's state 2. A preflight session has no live controls and no pause. While it runs, its session detail offers neither Message Claude nor Pause & take over, the running page shows no pause panel, and `request-pause` is refused with "Pause after this activity isn't offered during the preflight." Each disabled live action shows its unavailable reason, as for final delivery, and Reset's reason does not suggest pausing after the current activity. A person who wants to steer it waits for its result and reopens the session in a terminal from the preflight stop. No takeover hold, uncertain-message hold or hand-back page can therefore exist on a preflight's key.
 
 ## Phase Document Lines (AC-ATTEND-01, AC-ATTEND-05)
+
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §The Schedule, Which phases start (with In parallel chosen, an Attended or Early merge line makes its phase run alone; the lines are no longer display only).
 
 The plan reader reads two more lines from a phase document's preamble, the lines before its first `##` heading, where `phase-split` writes them beside **Repositories**:
 

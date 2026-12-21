@@ -14,8 +14,57 @@ section to the new version.
 
 ### Highlights
 
+- A PRD can build its phases in parallel, two or three at a time, each in a folder and branch of
+  its own, with a card for each on the run's page, and **Pause now** there pauses them all at once.
 - A run whose requirements were written on the branch Kiln cut for it no longer crashes the home
   screen with "No phase documents" once its plan is split into phases.
+
+### Added
+
+- A PRD's settings have a **Phases run** choice: **One at a time**, as before, or **In parallel**.
+  With **In parallel** chosen, each phase builds in a folder and branch of its own, cut from the
+  PRD's feature branch, with every repository the PRD uses. Its session brings its own work into
+  the feature branch, and the phase's sixth step reads **Merge back**. Kiln counts the phase done
+  once that work is in the feature branch on origin, then removes the folder and branch. One that
+  still holds work is kept, and the plan and Needs you say where it is.
+- With **In parallel** chosen, Kiln starts each phase as soon as the phases it depends on are done,
+  up to two or three at a time, including phases an audit adds and the parts of a phase that splits
+  itself. A phase that needs you, merges early or first merges in earlier work runs by itself.
+  Changing the choice during a build applies to phases that haven't started.
+- With **In parallel** chosen, a phase that needs you or waits for usage holds up only the phases
+  that depend on it. One that would start on an account at its usage limit waits for that account
+  too. A pending billing approval or a plan that can't be read starts nothing new, while the phases
+  already running finish. After a restart, one **Resume Kiln** carries on every phase that was in
+  progress.
+- With **In parallel** chosen, **Pause now** on the run's page pauses every running phase after
+  the command it is running. A Codex phase, which can't be paused part way, finishes its phase and
+  merges back first, and the pausing panel says so. **Resume** on any paused phase carries the run
+  on, and the others stay paused until you resume them; **Cancel** before the stop lets them all
+  carry on. The After choice reads **Pause after these phases** and pauses once every phase in
+  progress is done. Pausing one phase from its own page, or taking it over in a terminal, holds up
+  only the phases that depend on it.
+- Choosing **In parallel** shows an estimate for the plan: how many phases can run beside another,
+  how much less time the planned phases take, about how many more tokens the build uses, and which
+  phases run together.
+- While phases run in parallel, the run's page has a card for each phase in progress, side by side,
+  with a card above them for a stop of the whole run or the review after a restart. The header says
+  how many phases are running and what starts next, the plan says what each phase that hasn't
+  started waits for and tags the phases that run alone, and a phase merging back says whose work
+  it is bringing in. Each card holds what the page shows for one phase in that state: a stopped or
+  paused phase's reply, resume and terminal steps, a waiting phase's time bar and **Go sooner**,
+  and a pausing phase's live session with its **Cancel**. A phase waiting under the run's pause
+  offers **Resume now**. The home screen and the terminal say the same.
+- `kiln settings --phases-run in-parallel --at-most 2|3` sets the choice from a terminal, at a
+  requirements run's final review too, before `kiln start-build`. While more than one phase is in
+  progress, `kiln status` reports each as it reports one phase, with its own controls and status
+  token, and a command that acts on one phase names it with `--phase`, by the part it is on when
+  the phase split itself. Restart any Kiln still running an earlier version
+  before using these options.
+
+### Changed
+
+- With **In parallel** chosen and fallbacks used at a threshold, an account's threshold comes down
+  5 points for each other phase of the PRD on it, so phases hand over to the fallback earlier.
 
 ### Fixed
 

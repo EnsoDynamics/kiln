@@ -84,9 +84,10 @@ export async function isAncestor(context: GitContext, cwd: string, ancestor: str
   return (await runGit(context, cwd, ["merge-base", "--is-ancestor", ancestor, descendant])).exitCode === 0;
 }
 
-/** Commits on the branch's first-parent chain since `from`, newest first. */
-export async function firstParentCommits(context: GitContext, cwd: string, from: string, to: string): Promise<{ sha: string; subject: string }[]> {
-  const result = await runGit(context, cwd, ["log", "--first-parent", "--format=%H%x09%s", `${from}..${to}`]);
+/** Commits on the branch's first-parent chain since `from`, newest first, less those on `less` when that ref exists. */
+export async function firstParentCommits(context: GitContext, cwd: string, from: string, to: string, less?: string): Promise<{ sha: string; subject: string }[]> {
+  const without = less !== undefined && (await runGit(context, cwd, ["rev-parse", "--verify", "--quiet", `${less}^{commit}`])).exitCode === 0 ? [`^${less}`] : [];
+  const result = await runGit(context, cwd, ["log", "--first-parent", "--format=%H%x09%s", `${from}..${to}`, ...without]);
   if (result.exitCode !== 0) return [];
   return result.stdout
     .split(/\r?\n/)

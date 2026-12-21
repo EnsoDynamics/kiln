@@ -40,8 +40,24 @@ export interface AccountsContext {
   models: Partial<Record<AgentId, ModelEntry[] | undefined>>;
   /** The fallback setting in force; one model reads as never. */
   policy: "never" | "threshold" | "everything";
-  /** Each agent's threshold, only while the threshold setting is in force. */
+  /**
+   * Each agent's threshold, only while the threshold setting is in force. With `rule`, each
+   * agent's figure in force now, for the phases on its account (Kiln Parallel Phases AC-THRESH-01).
+   */
   thresholds?: Thresholds;
+  /** With In parallel chosen and the threshold setting in force: the number chosen and each agent's own threshold. */
+  rule?: { maximum: number; own: Thresholds };
+  /** The phases holding a place, by the agent each is on: how many, and the plan position of the earliest. */
+  phasesOn?: Partial<Record<AgentId, { count: number; first: number }>>;
+  /**
+   * More than one phase holds a place (Kiln Parallel Phases AC-CARD-01): every account a phase is
+   * on is In use, those lead, and the subject is the next activity, which tags the rest.
+   */
+  several?: true;
+  /** With `rule`: the figure the next activity would meet on each agent, beside the phases on it that it needn't wait for (AC-THRESH-02). */
+  nextMeets?: Thresholds;
+  /** With `several`: each phase in progress that started on a fallback because a limit was at or above the figure it met. */
+  handovers?: { name: string; to: AgentId; limit: RecordedLimit; firstModel: string; met?: number }[];
   /** The run is on the Paused page, which shows how to switch accounts. */
   paused: boolean;
   /** A read a Refresh started is in flight. */
@@ -60,8 +76,8 @@ export interface AccountsContext {
     positions: { agentId: AgentId; slot: number }[];
     /** The agent it continues on (started, held or recovering) with the place its saved decision launched it from. */
     continuing?: { agentId: AgentId; place: number };
-    /** Its started session began on a fallback because a limit was at or above a threshold. */
-    started?: { to: AgentId; limit: RecordedLimit; firstModel: string };
+    /** Its started session began on a fallback because a limit was at or above a threshold; `met`, with `rule`, the figure it met. */
+    started?: { to: AgentId; limit: RecordedLimit; firstModel: string; met?: number };
     /** The heads-up names the subject, which hasn't started and isn't in use (NEXT-002). */
     headsUp?: { to: AgentId; limit: RecordedLimit; firstModel: string };
   };
@@ -100,7 +116,10 @@ interface ShownLimit { shown: AccountLimit; reading: AccountReadingLimit }
 export function buildAccounts(context: AccountsContext, cards: BillingCard[]): AccountsView {
   const subject = context.subject;
   const places = placesOf(context);
-  const leadAgent = subject?.agentId;
+  const phasesOn = context.phasesOn ?? {};
+  // With several phases in progress the entry most phases are on leads, on a tie the one the earliest phase is on (AC-CARD-01).
+  const busiest = AGENT_IDS.filter(agentId => phasesOn[agentId]).sort((a, b) => phasesOn[b]!.count - phasesOn[a]!.count || phasesOn[a]!.first - phasesOn[b]!.first);
+  const leadAgent = context.several ? busiest[0] : subject?.agentId;
   const groups: { agentId: AgentId; entries: AccountEntry[]; limits: ShownLimit[] }[] = [];
   for (const agentId of AGENT_IDS) {
     const reading = context.readings.find(one => one.agentId === agentId);
@@ -121,7 +140,7 @@ export function buildAccounts(context: AccountsContext, cards: BillingCard[]): A
   const lead = groups.find(group => group.agentId === leadAgent);
   if (lead) {
     const entry = lead.entries[0]!;
-    const next = nextOf(context, entry, lead.limits);
+    const next = context.subject ? nextOf(context, entry, lead.limits) : undefined;
     if (next) entry.next = next;
     if (context.paused) entry.switchAccount = true;
   }
@@ -131,16 +150,34 @@ export function buildAccounts(context: AccountsContext, cards: BillingCard[]): A
     const agentId = handed.started ? handed.limit.agentId : subject.positions.find(position => position.slot === 0)?.agentId;
     const group = groups.find(one => one.agentId === agentId);
     if (!group) continue;
-    group.entries[0]!.handedOver = { started: handed.started, activity: subject.name, to: { agentId: handed.to, agent: AGENT_NAMES[handed.to] }, ...handedLimit(group.limits, handed.limit, handed.firstModel, context.models[group.agentId]) };
+    group.entries[0]!.handedOver = handedOver(group, handed, subject.name, context);
   }
-  const rank = (group: (typeof groups)[number]) => {
+  for (const handed of context.handovers ?? []) {
+    const group = groups.find(one => one.agentId === handed.limit.agentId);
+    if (!group) continue;
+    (group.entries[0]!.phasesHandedOver ??= []).push(handedOver(group, { ...handed, started: true }, handed.name, context));
+  }
+  const rank = (group: (typeof groups)[number]): number[] => {
     const head = group.entries[0]!;
-    return [group === lead ? -1 : TAG_ORDER[head.tag], head.slot ?? 0, AGENT_IDS.indexOf(group.agentId)];
+    const on = phasesOn[group.agentId];
+    // Every account a phase is on comes first, the one most phases are on leading (AC-CARD-01); the rest as for the next activity.
+    const placed = context.several ? on ? [0, -on.count, on.first] : [1, 0, 0] : [];
+    return [...placed, group === lead ? -1 : TAG_ORDER[head.tag], head.slot ?? 0, AGENT_IDS.indexOf(group.agentId)];
   };
-  groups.sort((a, b) => { const [x, y] = [rank(a), rank(b)]; return x[0]! - y[0]! || x[1]! - y[1]! || x[2]! - y[2]!; });
+  groups.sort((a, b) => { const [x, y] = [rank(a), rank(b)]; return x.reduce((order, value, index) => order || value - y[index]!, 0); });
   const entries = groups.flatMap(group => group.entries);
   const times = entries.flatMap(entry => entry.readAt ? [entry.readAt] : []).sort((a, b) => Date.parse(a) - Date.parse(b));
   return { ...(times[0] ? { readAt: times[0] } : {}), reading: context.refreshing, entries };
+}
+
+/** A handed-over line's facts; with In parallel chosen a started session names the limit and the figure it met (Kiln Parallel Phases AC-THRESH-02). */
+function handedOver(group: { agentId: AgentId; limits: ShownLimit[] }, handed: { started: boolean; to: AgentId; limit: RecordedLimit; firstModel: string; met?: number }, activity: string, context: AccountsContext): NonNullable<AccountEntry["handedOver"]> {
+  const base = { started: handed.started, activity, to: { agentId: handed.to, agent: AGENT_NAMES[handed.to] } };
+  if (handed.started && handed.met !== undefined) {
+    const row = group.limits.find(limit => limit.reading.label === handed.limit.label);
+    return { ...base, limit: row?.shown.label ?? handed.limit.label, met: handed.met };
+  }
+  return { ...base, ...handedLimit(group.limits, handed.limit, handed.firstModel, context.models[group.agentId]) };
 }
 
 /**
@@ -151,7 +188,10 @@ export function buildAccounts(context: AccountsContext, cards: BillingCard[]): A
 function placesOf(context: AccountsContext): Map<AgentId, Place> {
   const places = new Map<AgentId, Place>();
   const subject = context.subject;
-  if (!subject) return places;
+  if (!subject) {
+    if (context.several) for (const agentId of AGENT_IDS) if (context.phasesOn?.[agentId]) places.set(agentId, { tag: "in_use" });
+    return places;
+  }
   const held = new Map<AgentId, number>();
   for (const position of subject.positions) if (!held.has(position.agentId)) held.set(position.agentId, position.slot);
   const continuing = subject.continuing;
@@ -161,6 +201,8 @@ function placesOf(context: AccountsContext): Map<AgentId, Place> {
   }
   for (const [agentId, slot] of held) places.set(agentId, slot === 0 ? { tag: "first_choice" } : { tag: "fallback", slot: slot === 2 ? 2 : 1 });
   if (subject.inUse) places.set(subject.agentId, { tag: "in_use" });
+  // While more than one phase holds a place, every account a phase is on is In use (Kiln Parallel Phases AC-CARD-01).
+  if (context.several) for (const agentId of AGENT_IDS) if (context.phasesOn?.[agentId]) places.set(agentId, { tag: "in_use" });
   return places;
 }
 
@@ -212,6 +254,8 @@ function accountEntry(context: AccountsContext, agentId: AgentId, reading: Accou
     ...(reading?.failed ? { failed: reading.failed } : {}),
     ...(reading?.reading ? { reading: true as const } : {}),
     ...(threshold !== undefined && read.length ? { threshold } : {}),
+    ...(context.rule && threshold !== undefined && read.length ? { rule: { own: context.rule.own[agentId], maximum: context.rule.maximum, phases: context.phasesOn?.[agentId]?.count ?? 0 } } : {}),
+    ...(context.several && context.phasesOn?.[agentId] ? { phases: context.phasesOn[agentId]!.count } : {}),
     ...(card ? { billing: card } : {}),
   };
   return { entry, limits };
@@ -359,23 +403,28 @@ function nextOf(context: AccountsContext, entry: AccountEntry, limits: ShownLimi
     return top && top.shown.percent! >= NEAR ? { state: "close_to_limit", limit: top.shown.label } : undefined;
   }
   const threshold = context.thresholds[entry.agentId];
+  // With In parallel chosen, where the next activity starts is judged at the figure it would meet there (Kiln Parallel Phases AC-THRESH-02).
+  const meets = context.nextMeets?.[entry.agentId] ?? threshold;
   const next = context.next;
   // NEXT-001: the line names what happens next only when the next activity would start on this account were it below its threshold.
   let starts: RoutePick | undefined;
   if (next && !next.unknown) {
-    const pick = next.pick ?? next.preview?.({ agentId: entry.agentId, threshold });
+    const pick = next.pick ?? next.preview?.({ agentId: entry.agentId, threshold: meets });
     if (pick?.agentId === entry.agentId) starts = pick;
   }
   const top = countedTop(limits, starts ? starts.model : subject.model, models);
   // The 80% floor is the close row's alone: a threshold below 80 makes a limit past before it is near.
-  if (!top || top.shown.percent! < Math.min(NEAR, threshold)) return undefined;
+  if (!top || top.shown.percent! < Math.min(NEAR, threshold, meets)) return undefined;
   const state = top.shown.percent! >= threshold ? "past" : "close";
   const line = { state, limit: top.shown.label } as const;
   if (!starts || !next) return line;
+  const metPast = top.shown.percent! >= meets;
+  const figure = meets === threshold ? {} : { meets, ...(metPast ? { metPast: true as const } : {}) };
+  // Where the next activity starts is already chosen, so no figure it would meet is named.
   if (next.pick) return { ...line, activity: next.name, stays: true };
-  // Close: where it starts once this limit is past its threshold. Past: where it starts now.
-  const then = state === "close" ? next.preview!({ agentId: entry.agentId, threshold, past: { label: top.reading.label, kind: top.reading.kind } }) : next.preview!();
-  return then.agentId === entry.agentId ? { ...line, activity: next.name, stays: true } : { ...line, activity: next.name, to: { agentId: then.agentId, agent: AGENT_NAMES[then.agentId] } };
+  // Below the figure: where it starts once this limit is past it. At or above: where it starts now.
+  const then = metPast ? next.preview!() : next.preview!({ agentId: entry.agentId, threshold: meets, past: { label: top.reading.label, kind: top.reading.kind } });
+  return then.agentId === entry.agentId ? { ...line, activity: next.name, stays: true, ...(metPast ? {} : figure) } : { ...line, activity: next.name, to: { agentId: then.agentId, agent: AGENT_NAMES[then.agentId] }, ...figure };
 }
 
 /**

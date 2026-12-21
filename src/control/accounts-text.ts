@@ -10,7 +10,7 @@ export function accountsText(accounts: readonly Record<string, unknown>[] | unde
   if (!accounts.length) return "Accounts\nNo account is signed in.";
   const lines = ["Accounts"];
   for (const entry of accounts) {
-    const tag = tagWords(entry.tag as string, entry.slot as number | null);
+    const tag = tagWords(entry.tag as string, entry.slot as number | null, entry.phases as number | undefined);
     lines.push([entry.agent_name, tag, entry.identity, entry.plan].filter(part => typeof part === "string" && part !== "").join(" · "));
     if (typeof entry.problem === "string") lines.push(`  ${entry.problem}`);
     const noAccount = entry.no_account as { reason: string; remedy: string } | null | undefined;
@@ -20,7 +20,9 @@ export function accountsText(accounts: readonly Record<string, unknown>[] | unde
     if (!limits.length && entry.usage === "separate") lines.push("  No usage limits: charged separately from a subscription.");
     if (!limits.length && entry.usage === "unknown") lines.push("  Usage unknown");
     if (typeof entry.usage_problem === "string") lines.push(`  ${entry.usage_problem}`);
-    if (typeof entry.threshold === "number") lines.push(`  Falls back at ${entry.threshold}%`);
+    // With In parallel chosen the rule at the number chosen (Kiln Parallel Phases AC-THRESH-02).
+    if (typeof entry.falls_back === "string") lines.push(`  ${entry.falls_back}`);
+    else if (typeof entry.threshold === "number") lines.push(`  Falls back at ${entry.threshold}%`);
     if (typeof entry.billing === "string") lines.push(`  ${entry.billing}`);
     const failed = entry.failed as { at: string; last_good_at: string | null } | null | undefined;
     if (failed) lines.push(`  Usage could not be read at ${failed.at}. ${failed.last_good_at ? `The last reading was at ${failed.last_good_at}.` : "Kiln has no earlier reading."}`);
@@ -30,8 +32,8 @@ export function accountsText(accounts: readonly Record<string, unknown>[] | unde
   return lines.join("\n");
 }
 
-function tagWords(tag: string, slot: number | null): string {
-  if (tag === "in_use") return "In use now";
+function tagWords(tag: string, slot: number | null, phases?: number): string {
+  if (tag === "in_use") return phases !== undefined && phases > 1 ? `In use by ${phases} phases` : "In use now";
   if (tag === "first_choice") return "First choice";
   if (tag === "fallback") return `Fallback ${slot ?? 1}`;
   if (tag === "used_later") return "Used later";

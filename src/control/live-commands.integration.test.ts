@@ -19,6 +19,7 @@ import { writePrdRecord } from "../state/records.js";
 import { writeJsonAtomically } from "../state/state-files.js";
 import { readReceipts, type Receipt } from "./commands.js";
 import type { Result } from "./result.js";
+import { soleHold } from "../test-support/holds.js";
 let h: Harness; let server: LocalServer | undefined; let origin: string;
 afterEach(async () => { await server?.close(); server = undefined; await h?.cleanup(); });
 const path = () => join(h.repository, h.engine.record.prdDirectory!);
@@ -51,7 +52,7 @@ async function post(route: string, body: unknown, authenticated = true) {
   const response = await fetch(`${origin}/api/${route}`, { method: "POST", headers: { Origin: origin, "X-Kiln-Token": authenticated ? h.engine.record.token : "wrong", "Content-Type": "application/json" }, body: JSON.stringify(body) });
   return { status: response.status, body: await response.json() as Result };
 }
-async function release() { await h.engine.settled(); await waitFor(async () => { await h.engine.reconcileTakeover(); return h.engine.record.liveControl?.takeover.state === "released"; }); }
+async function release() { await h.engine.settled(); await waitFor(async () => { await h.engine.reconcileTakeover(); return soleHold(h.engine.record)?.state === "released"; }); }
 
 it.skipIf(process.platform !== "darwin")("sends exact file/stdin bytes once, preserves correlated receipts and retries across restart/execution replacement", async () => {
   const target = await setup([{ liveMessages: 1 }]);

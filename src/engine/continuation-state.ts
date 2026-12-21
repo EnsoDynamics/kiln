@@ -20,6 +20,8 @@ export interface ExecutionSummary {
   endedAt?: string; ending?: "completed" | "folder_missing_setup";
   /** Its sessions' recorded running time, saved when it was archived (time totals AC-TOTAL-02); absent on rows archived before. */
   runningMs?: number;
+  /** Workspaces Kiln made for its phases and hadn't removed when it was archived (Kiln Parallel Phases, "Removal"). */
+  workspaces?: { phaseId: string; folder: string; branch: string }[];
 }
 /** How an archived execution ended, with older summaries read as completed. */
 export function executionEnding(row: ExecutionSummary): { ending: "completed" | "folder_missing_setup"; endedAt: string } {

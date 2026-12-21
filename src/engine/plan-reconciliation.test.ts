@@ -1,5 +1,50 @@
 import { describe, it, expect } from "vitest";
-import { normalizedScope, PLAN_LIMIT, PlanCapacityError } from "./plan-reconciliation.js";
+import { completedPhaseScopeUnchanged, completedScopeSource, normalizedScope, PLAN_LIMIT, PlanCapacityError, planSourceFromDocuments } from "./plan-reconciliation.js";
+
+describe("a completed phase's scope, read from the phase documents at the commit it completed at", () => {
+  const directory = "docs/prds/comet";
+  const phase = (id: string, dependencies = "None", summary = "The work.") => `# Phase ${id}: Part ${id}\n\n**Closed:** 2026-10-01\n\n## Summary\n${summary}\n\n## Acceptance criteria covered\nAC-COMET-01\n\n## Phase dependencies\n${dependencies}\n`;
+  const files = (phases: Record<string, string>) => Object.entries(phases).map(([fileName, markdown]) => ({ fileName, markdown }));
+  const whole = (phases: Record<string, string>) => planSourceFromDocuments("/repo", directory, {
+    [`${directory}/comet-prd.md`]: "# Comet\n\n## Acceptance Criteria\n- [ ] **AC-COMET-01 — A catalog.** People find a title.\n",
+    ...Object.fromEntries(Object.entries(phases).map(([name, markdown]) => [`${directory}/${name}`, markdown])),
+  });
+  const split = (...parts: string[]) => `# Phase 3: Fines\n\n## Split into\n| Phase | Document |\n|---|---|\n${parts.map(id => `| ${id} | [Part ${id}](phase-${id}-part.md) |\n`).join("")}`;
+  const mended = { "phase-1-catalog.md": phase("1"), "phase-2-loans.md": phase("2"), "phase-3-fines.md": split("3a", "3b"), "phase-3a-part.md": phase("3a"), "phase-3b-part.md": phase("3b") };
+
+  it.each([
+    ["another phase depends on one with no document", { ...mended, "phase-2-loans.md": phase("2", "9") }, "phase-2-loans.md depends on phase 9, which has no phase document."],
+    ["another phase is a part with nothing to list it", { ...mended, "phase-4a-part.md": phase("4a") }, "phase-4a-part.md is phase 4a, but there is no phase 4 document to list it."],
+    ["a sibling part isn't listed by the split", { ...mended, "phase-3c-part.md": phase("3c") }, "phase-3c-part.md is phase 3c, but phase-3-fines.md doesn't list it under ## Split into."],
+    ["a sibling part's Repositories line doesn't read", { ...mended, "phase-3b-part.md": phase("3b").replace("**Closed:**", "**Repositories:**\n**Closed:**") }, "phase-3b-part.md has a Repositories line that names no repository."],
+  ])("reads where the plan doesn't because %s, and still holds the phase to the document it completed", (_, broken, problem) => {
+    expect(() => whole(broken)).toThrow(problem);
+    for (const id of ["1", "3a"]) {
+      const original = completedScopeSource(directory, files(broken), id);
+      expect(original.plan.phases.find(one => one.id === id)).toMatchObject({ closed: true, splitInto: undefined });
+      expect(completedPhaseScopeUnchanged(original, whole(mended), id)).toBe(true);
+      const name = id === "1" ? "phase-1-catalog.md" : "phase-3a-part.md";
+      expect(completedPhaseScopeUnchanged(original, whole({ ...mended, [name]: phase(id, "None", "More work.") }), id)).toBe(false);
+    }
+  });
+
+  it("refuses a phase whose own line doesn't read: two documents with its id, a parent that is missing or doesn't list it, or a Repositories line that doesn't read", () => {
+    const read = (phases: Record<string, string>, id: string) => () => completedScopeSource(directory, files(phases), id);
+    expect(read({ ...mended, "phase-1-catalogue.md": phase("1") }, "1")).toThrow("phase-1-catalog.md and phase-1-catalogue.md both have phase id 1.");
+    const orphaned = Object.fromEntries(Object.entries(mended).filter(([name]) => name !== "phase-3-fines.md"));
+    expect(read(orphaned, "3a")).toThrow("phase-3a-part.md is phase 3a, but there is no phase 3 document to list it.");
+    expect(read({ ...mended, "phase-3-fines.md": split("3b") }, "3a")).toThrow("phase-3a-part.md is phase 3a, but phase-3-fines.md doesn't list it under ## Split into.");
+    expect(read({ ...mended, "phase-3-fines.md": split("3a", "3b").replace("# Phase 3: Fines\n", "# Phase 3: Fines\n\n**Repositories:**\n") }, "3a")).toThrow("phase-3-fines.md has a Repositories line that names no repository.");
+    expect(read({ ...mended, "phase-3a-part.md": phase("3a").replace("**Closed:**", "**Repositories:**\n**Closed:**") }, "3a")).toThrow("phase-3a-part.md has a Repositories line that names no repository.");
+    // A repository the part's parent named when it completed is part of its scope: the mended plan can't drop it.
+    const named = (...names: string[]) => ({ ...mended, "phase-3-fines.md": split("3a", "3b").replace("# Phase 3: Fines\n", `# Phase 3: Fines\n\n**Repositories:** ${names.join(", ")}\n`) });
+    const completed = completedScopeSource(directory, files(named("comet-web", "comet-ledger")), "3a");
+    expect(completedPhaseScopeUnchanged(completed, whole(named("comet-web", "comet-ledger")), "3a")).toBe(true);
+    expect(completedPhaseScopeUnchanged(completed, whole(named("comet-web")), "3a")).toBe(false);
+    // A split the completed part's parent has since lost is a changed scope, as for any completed phase.
+    expect(completedPhaseScopeUnchanged(completedScopeSource(directory, files(mended), "3a"), whole({ ...mended, "phase-3-fines.md": split("3b", "3a") }), "3a")).toBe(false);
+  });
+});
 
 describe("versioned structural scope comparison", () => {
   it("ignores emphasis, wrapping, checkbox status and historical closure metadata", () => {

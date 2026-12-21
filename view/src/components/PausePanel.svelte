@@ -6,7 +6,7 @@
   // visible under the pausing wording.
   import { activityKeyKind } from "../../../src/state/activity-keys.js";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
-  import { COMMAND_FOLLOW, LID_SENTENCE, pausingRow } from "../../../src/live/pause-now.js";
+  import { COMMAND_FOLLOW, LID_SENTENCE, OTHERS_CARRY_ON, pausingRow } from "../../../src/live/pause-now.js";
   import { cancelTakeOver, keepGoing, pause, takeOver } from "../lib/api.js";
   import { capitalized, nextActivity, phaseName, rowAuditName } from "../lib/progress.js";
   import { liveDraft } from "../lib/live-drafts.svelte.js";
@@ -26,6 +26,8 @@
   const activity = $derived(audit && snapshot.liveControl?.label ? snapshot.liveControl.label : capitalized(name));
   const submitting = $derived(snapshot.liveControl && (liveDraft(snapshot.liveControl.target).submitting || !!liveDraft(snapshot.liveControl.target).instructionId || snapshot.liveControl.messages?.some(m => m.delivery === "submitting" && !m.waiting)));
   const held = $derived(snapshot.liveControl?.takeover);
+  // A phase paused on its own while others run says they carry on in place of the lid line (Kiln Parallel Phases AC-STOP-03).
+  const lid = $derived(pauseNow?.othersCarryOn ? OTHERS_CARRY_ON : LID_SENTENCE);
   const row = $derived(pauseNow?.phase === "pausing" ? pausingRow(pauseNow) : undefined);
   const cancelLabel = $derived(stage ? "Cancel end-of-stage pause" : audit ? "Cancel end-of-audit pause" : "Cancel end-of-phase pause");
   let pressing = $state(false);
@@ -57,12 +59,12 @@
         <p class="warning">{pauseNow.obstacle?.reason}</p>
       {:else if row.kind === "command"}
         <div class="running"><p class="label">Running now</p>{#each row.lines as line, index (index)}<p class="mono line">● {line}</p>{/each}</div>
-        <p>{COMMAND_FOLLOW} {LID_SENTENCE}</p>
+        <p>{COMMAND_FOLLOW} {lid}</p>
       {:else if row.kind === "background"}
         {#each row.lines as line, index (index)}<p class="mono line">{line}</p>{/each}
         <p>{row.note}</p>
       {:else}
-        <p>{LID_SENTENCE}</p>
+        <p>{lid}</p>
       {/if}
       {#if row.waiting}<p>{row.waiting}</p>{/if}
     </div>
@@ -85,8 +87,8 @@
         <h3>After {name}</h3>
         <p><strong>Lets the {stage ? "stage" : audit ? "audit" : "phase"} finish.</strong> {#if stage}Kiln checks and pushes its work, then waits before the next session.{:else}Kiln commits, pushes and runs the completion checks, then waits before starting {nextActivity(snapshot, id)}.{/if}</p>
         {#if snapshot.pause.pending}<p>Will pause after {activity} finishes. Current work continues.</p>{/if}
-        <button type="button" class="button wide" disabled={!connected || pressing || held?.state === "released" && !snapshot.pause.pending} onclick={() => press("after")}>{snapshot.pause.pending ? cancelLabel : `Pause after ${name}`}</button>
-        {#if held?.state === "released" && !snapshot.pause.pending}<p>This session is already stopped. Hand it back to Kiln before requesting an end-of-{stage ? "stage" : audit ? "audit" : "phase"} pause.</p>{/if}
+        <button type="button" class="button wide" disabled={!connected || pressing || held?.state === "released" && !snapshot.pause.pending && !snapshot.pause.afterLabel} onclick={() => press("after")}>{snapshot.pause.pending ? cancelLabel : snapshot.pause.afterLabel ?? `Pause after ${name}`}</button>
+        {#if held?.state === "released" && !snapshot.pause.pending && !snapshot.pause.afterLabel}<p>This session is already stopped. Hand it back to Kiln before requesting an end-of-{stage ? "stage" : audit ? "audit" : "phase"} pause.</p>{/if}
       </section>
     </div>
   {/if}
