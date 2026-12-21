@@ -425,7 +425,8 @@ describe("the guides to finding work and where Kiln is running (Kiln Home Find Y
   const readmeText = flat(section("Quick start"));
   const cli = flat(readFileSync(new URL("../docs/kiln-command-line-and-bot-control.md", import.meta.url), "utf8"));
   const changelog = readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8");
-  const unreleased = changelog.slice(changelog.indexOf("\n## [Unreleased]"), changelog.indexOf("\n## [", changelog.indexOf("\n## [Unreleased]") + 1));
+  // The entry shipped in 1.7.1, so it is read from that release's section, where it stays once later releases are prepared.
+  const released = changelog.slice(changelog.indexOf("\n## [1.7.1] - "), changelog.indexOf("\n## [", changelog.indexOf("\n## [1.7.1] - ") + 1));
 
   it("the README describes search, Recently changed, the facts on each line, More for a long summary only, the one-row Finished line, the progress line, the tab's title, the Ctrl+C question and where the page says it runs from", () => {
     for (const words of ["A search field under the heading narrows the whole list as you type, Finished and Set aside included",
@@ -455,28 +456,28 @@ describe("the guides to finding work and where Kiln is running (Kiln Home Find Y
     expect(cli).toContain("`null` for source material under `ready` or `not_ready`");
   });
 
-  it("the changelog's Unreleased section has entries for these, with a highlight", () => {
-    const highlights = unreleased.slice(unreleased.indexOf("### Highlights"), unreleased.indexOf("\n### ", unreleased.indexOf("### Highlights") + 1));
+  it("the changelog's 1.7.1 section has entries for these, with a highlight", () => {
+    const highlights = released.slice(released.indexOf("### Highlights"), released.indexOf("\n### ", released.indexOf("### Highlights") + 1));
     expect(highlights).toContain("type to search the whole list");
     expect(flat(highlights)).toContain("with their next step and the line's main button");
     expect(flat(highlights)).toContain("Ctrl+C in the home screen's terminal on macOS and Linux asks before interrupting work or a run whose state Kiln can't read.");
     expect(flat(highlights)).toContain("A second press within 10 seconds confirms the same set of runs");
-    for (const words of ["A search field on the home screen", "**Recently changed**", "One progress line", "names its terminal tab", "`kiln status` with no PRD named lists every home screen", "asks first", "A Finished line is one row", "`track` as `null`"]) expect(unreleased).toContain(words);
-    expect(flat(unreleased)).toContain("matches repository names in a folder of repositories when none is selected");
-    expect(flat(unreleased)).toContain("its main button when the line offers one");
-    expect(flat(unreleased)).toContain("its build or full cancellation landed");
-    expect(flat(unreleased)).toContain("reports unreadable replies alongside the other screens");
-    expect(flat(unreleased)).toContain("A second within 10 seconds stops them if it would interrupt the same runs");
+    for (const words of ["A search field on the home screen", "**Recently changed**", "One progress line", "names its terminal tab", "`kiln status` with no PRD named lists every home screen", "asks first", "A Finished line is one row", "`track` as `null`"]) expect(released).toContain(words);
+    expect(flat(released)).toContain("matches repository names in a folder of repositories when none is selected");
+    expect(flat(released)).toContain("its main button when the line offers one");
+    expect(flat(released)).toContain("its build or full cancellation landed");
+    expect(flat(released)).toContain("reports unreadable replies alongside the other screens");
+    expect(flat(released)).toContain("A second within 10 seconds stops them if it would interrupt the same runs");
     // The facts on each line, More only where the summary is cut, and the header saying where the home runs from.
-    expect(flat(unreleased)).toContain("Every unfinished line on the home screen shows its branch, documents folder and last change without **More**");
-    expect(flat(unreleased)).toContain("**More** shows only where the summary is cut");
-    expect(flat(unreleased)).toContain("its page's header says which folder it runs from and since when");
+    expect(flat(released)).toContain("Every unfinished line on the home screen shows its branch, documents folder and last change without **More**");
+    expect(flat(released)).toContain("**More** shows only where the summary is cut");
+    expect(flat(released)).toContain("its page's header says which folder it runs from and since when");
   });
 
   // Read in full, in any wording: More followed in the same clause by the branch, folder or last change (the guides' own "without
   // **More**" puts those before it, and the command-line guide's "(how it was built, which the page no longer shows" says it is gone).
   it("none still says More shows a line's branch, folder and last change, or that a Finished line on the page says how it was built", () => {
-    for (const [name, text] of Object.entries({ readme: flat(readme), cli, unreleased: flat(unreleased) })) {
+    for (const [name, text] of Object.entries({ readme: flat(readme), cli, released: flat(released) })) {
       expect(text, name).not.toMatch(/\bMore\b(?:\*\*)?[^.()]*?\b(?:branch|folder|last chang)/);
       expect(text, name).not.toMatch(/\b(?:says|shows|tells|with) how (?:it|the line|the work) was built/i);
       expect(text, name).not.toMatch(/\bFinished line[^.]*?\b(?:built in \d|built in phases|built in one|phases built)/i);
