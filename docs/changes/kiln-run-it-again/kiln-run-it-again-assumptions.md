@@ -23,7 +23,7 @@
 
 **Document Purpose**: This document lists the assumptions we're making to proceed with [Kiln Run It Again](kiln-run-it-again-prd.md). We're not waiting for answers—we're proceeding with these assumptions and need stakeholders to validate or correct any that are wrong. Every numbered entry before the Technical Assumptions section is a business assumption.
 
-**Technical details** will be documented in the technical design, which is not written yet.
+**Technical details** are documented in the [Technical Design](kiln-run-it-again-technical-design.md).
 
 ---
 
