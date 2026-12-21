@@ -233,6 +233,8 @@ it("puts the Accounts card above the table, in a fixed order with no tags or bil
     await choose(page, use);
     await page.waitFor(`${card}.querySelectorAll(".tick").length === 0`);
     expect(await page.evaluate<number>(`${card}.querySelectorAll(".key").length`)).toBe(0);
+    // The marks disappear immediately, but saving the fallback locks the picker.
+    await page.waitFor(`document.querySelector('input[name="fallback"][value="${use}"]').checked && document.querySelector('button[aria-label="Change Standard First choice"]')?.disabled === false`);
     await page.evaluate(`document.querySelector('button[aria-label="Change Standard First choice"]').click()`);
     await page.waitFor(`document.querySelector("[data-editor]") !== null`);
     expect(await page.evaluate<number>(`document.querySelectorAll("[data-editor] .tick").length`)).toBe(0);
