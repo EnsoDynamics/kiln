@@ -24,7 +24,7 @@
   const name = $derived(audit && snapshot.liveControl?.label ? snapshot.liveControl.label.toLowerCase() : auditRow && (auditRow.kind === "delivery_audit" || auditRow.kind === "test_audit") ? rowAuditName(auditRow).sentence : phaseName(id, snapshot));
   // The pending end-of-activity pause's sentence keeps its existing words ("Will pause after Phase 2b finishes.").
   const activity = $derived(audit && snapshot.liveControl?.label ? snapshot.liveControl.label : capitalized(name));
-  const submitting = $derived(snapshot.liveControl && (liveDraft(snapshot.liveControl.target).submitting || !!liveDraft(snapshot.liveControl.target).instructionId || snapshot.liveControl.messages?.some(m => m.delivery === "submitting")));
+  const submitting = $derived(snapshot.liveControl && (liveDraft(snapshot.liveControl.target).submitting || !!liveDraft(snapshot.liveControl.target).instructionId || snapshot.liveControl.messages?.some(m => m.delivery === "submitting" && !m.waiting)));
   const held = $derived(snapshot.liveControl?.takeover);
   // A phase paused on its own while others run says they carry on in place of the lid line (Kiln Parallel Phases AC-STOP-03).
   const lid = $derived(pauseNow?.othersCarryOn ? OTHERS_CARRY_ON : LID_SENTENCE);
@@ -81,7 +81,7 @@
         <p>Then either press Resume when you’re ready, or take the conversation over in your terminal. The paused page gives you the command.</p>
         <button type="button" class="button solid wide" disabled={!connected || pressing || submitting || !snapshot.liveControl?.available} onclick={() => press("now")}>Pause now</button>
         {#if submitting}<p>Wait for this message submission’s outcome before pausing.</p>{/if}
-        {#if !snapshot.liveControl?.available}<p>{snapshot.liveControl?.reason ?? "Pause now is available for running Claude and Cursor phases and audits."}</p>{/if}
+        {#if !snapshot.liveControl?.available}<p>{snapshot.liveControl?.reason ?? "Pause now is available for running Claude, Cursor and Antigravity CLI phases and audits."}</p>{/if}
       </section>
       <section>
         <h3>After {name}</h3>

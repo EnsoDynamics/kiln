@@ -36,6 +36,7 @@ Pause now is the existing safe takeover, renamed and re-presented. The hold, its
 ## The Stop and Cancel
 
 Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Pausing, The run (in a parallel run, the run's Cancel withdraws each hold the run's Pause now wrote that hasn't reached its stop; a phase paused by its own Pause now keeps its hold).
+Superseded in part by: `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-technical-design.md`, §Live Controls, "Pause now" (for an Antigravity session, the gate's stop can be a cancelled turn, and the release stops the attempt's processes still running instead of showing them as what it waits on).
 
 Replaces in part: `docs/changes/kiln-live-session-control/kiln-live-session-control-technical-design.md`, §Safe Checkpoint and Release (a pending takeover hold can be withdrawn before its stop).
 
@@ -62,6 +63,7 @@ The take-over receipt stays `takeover_requested`; the cancel receipt records `ta
 ## The Pause Now State
 
 Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Pausing (in a parallel run, a hold per phase, and the run pause beside them; one phase's panel says the others carry on while another runs or can start).
+Superseded in part by: `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-technical-design.md`, §Live Controls, "Pause now" (for an Antigravity session, the gate's stop can be a cancelled turn, and the release stops the attempt's processes still running instead of showing them as what it waits on).
 
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Stage Sessions, pausing a requirements stage).
 

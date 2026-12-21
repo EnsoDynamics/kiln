@@ -232,8 +232,10 @@ export function requirementsStatus(answer: Record<string, unknown>): string | un
   const requirements = answer.requirements as import("../engine/snapshot.js").RequirementsView | undefined;
   if (!requirements) return undefined;
   const heading = requirements.review ? `Waiting at the ${requirements.review.kind} stakeholder review.` : "Requirements stages";
+  const after = requirements.afterFinalFeedback ? [`When feedback is in: ${requirements.afterFinalFeedback === "build" ? "Kiln starts the build." : "Kiln shows the final review again."}`] : [];
+  const refusal = requirements.build?.startRefusal ? [`Start the build refused: ${requirements.build.startRefusal}`] : [];
   const feedback = (requirements.feedback ?? []).map(m => `Feedback ${m.id} · ${m.state}${m.appliedCommit ? ` in ${m.appliedCommit.slice(0, 7)}` : ""} · ${m.text.split("\n")[0]!.slice(0, 80)}`);
-  return [heading, ...requirements.rows.map(row => `${row.title} · ${row.state.replaceAll("_", " ")}${row.waivedChecks ? ` · ${checksWord(row.waivedChecks)} waived` : ""}`), ...feedback].join("\n");
+  return [heading, ...after, ...refusal, ...requirements.rows.map(row => `${row.title} · ${row.state.replaceAll("_", " ")}${row.waivedChecks ? ` · ${checksWord(row.waivedChecks)} waived` : ""}`), ...feedback].join("\n");
 }
 
 export function progressHeading(answer: Record<string, unknown>): string {

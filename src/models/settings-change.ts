@@ -7,6 +7,7 @@
 import { cursorKey } from "./cursor-choice.js";
 import type { DefaultsRow, FallbackUse, FamilyChoice, ModelMode } from "./model-defaults.js";
 import { sharedThreshold, type HeldThresholds, type Thresholds } from "./thresholds.js";
+import type { AgentId } from "../state/agent-ids.js";
 
 /** The changes a save carries; `restore` clears the file before the rest is applied (SAVE-008). */
 export interface RowChange { first?: FamilyChoice; fallback?: FamilyChoice; fallback2?: FamilyChoice; removeFallback?: 1 | 2; fallbacks?: FamilyChoice[] }
@@ -29,7 +30,8 @@ export interface SettingsValues {
   mode: ModelMode;
   oneModel: FamilyChoice;
   rows: Record<DefaultsRow, { first: FamilyChoice; fallbacks: FamilyChoice[] }>;
-  fallback: { use: FallbackUse; thresholds: Thresholds };
+  /** `set`: which agents' thresholds the file holds, where the caller knows it. */
+  fallback: { use: FallbackUse; thresholds: Thresholds; set?: Partial<Record<AgentId, boolean>> };
 }
 
 /** Where a save goes: Model defaults, for every PRD on this computer, or one PRD's own settings (AC-SAVE-01). */
@@ -62,13 +64,20 @@ export function carried<Change extends SettingsEdits>(change: Change, shown: Pic
   return {
     ...change,
     ...(change.mode === "one_model" && !change.oneModel ? { oneModel: copy(shown.oneModel) } : {}),
-    ...(change.fallback?.use === "threshold" && change.fallback.threshold === undefined ? { fallback: { ...change.fallback, ...shownThresholds(shown.fallback.thresholds, change.fallback.thresholds) } } : {}),
+    ...(change.fallback?.use === "threshold" && change.fallback.threshold === undefined ? { fallback: { ...change.fallback, ...shownThresholds(shown.fallback, change.fallback.thresholds) } } : {}),
   };
 }
 
-/** The thresholds shown, as a change carries them: the one every agent shares as `threshold`, else each agent's, the change's own kept. */
-function shownThresholds(shown: Thresholds, named: HeldThresholds | undefined): Pick<NonNullable<SettingsChange["fallback"]>, "threshold" | "thresholds"> {
-  const every = { ...shown, ...named };
+/**
+ * The thresholds shown, as a change carries them: the one every agent shares as `threshold`, else
+ * each agent's, the change's own kept. An Antigravity CLI threshold the file doesn't hold and the
+ * change doesn't name is never written for it (Kiln Antigravity CLI, technical design "Limits").
+ */
+function shownThresholds(shown: SettingsValues["fallback"], named: HeldThresholds | undefined): Pick<NonNullable<SettingsChange["fallback"]>, "threshold" | "thresholds"> {
+  const every = { ...shown.thresholds, ...named };
+  if (shown.set && !shown.set.antigravity && named?.antigravity === undefined) {
+    return { thresholds: Object.fromEntries(Object.entries(every).filter(([agentId]) => agentId !== "antigravity")) as HeldThresholds };
+  }
   const shared = sharedThreshold(every);
   return shared === undefined ? { thresholds: every } : { threshold: shared };
 }

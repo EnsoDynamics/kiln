@@ -68,6 +68,8 @@ Claude Code, Codex and Cursor CLI, through their existing adapters and passive r
 
 ## Account Readings (AC-READ-01 to 03)
 
+Superseded in part by: `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-technical-design.md`, §Account, Limits and Billing (a fourth agent, its limit names and its threshold; a limit scoped to a group of models).
+
 An **account reading** is what Kiln last read of one agent's account: who is signed in, the plan, each limit, the credits or on-demand setting, and the billing reading taken for no particular model. Claude Code's and Codex's come from the reads they make today. Each reading carries when its last attempt finished and, when that attempt failed, when the last good one was.
 
 **Cursor CLI.** `agent usage --json` returns the account's usage as one reading:
@@ -94,6 +96,7 @@ The reset time is shown only; Cursor's reset never schedules a recovery or a wai
 ## The Accounts Card (AC-ACCT-01 to 06, AC-NEXT-01 to 03, AC-PAY-01)
 
 Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Thresholds, The Accounts Card (with In parallel chosen, the mark, the line beneath the limits and the figure where the next activity starts; while more than one phase holds a place, the tags, the order and the first entry's line).
+Superseded in part by: `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-technical-design.md`, §Account, Limits and Billing (a fourth agent, its limit names and its threshold; a limit scoped to a group of models).
 
 The snapshot gains `accounts` (§Interfaces, Snapshot). The run's pages render it in place of the account panels, Documents found's account lines and the billing panels. `billingCards[]` stays in the snapshot for the commands, and each entry carries its card.
 
@@ -124,6 +127,7 @@ The snapshot gains `accounts` (§Interfaces, Snapshot). The run's pages render i
 ## Thresholds (AC-THRESH-01 to 05)
 
 Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Thresholds, The figure (with In parallel chosen, the figure read at a launch and on the card counts the phases on each account).
+Superseded in part by: `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-technical-design.md`, §Account, Limits and Billing (a fourth agent, its limit names and its threshold; a limit scoped to a group of models).
 
 **In force.** One lookup gives an agent's threshold from the settings in force, and nothing while the threshold setting isn't in force. The route preview, the launch decision, the marks and the wording all read it.
 
@@ -186,6 +190,8 @@ Superseded in part by: `docs/changes/kiln-optional-implementation-steps/kiln-opt
 "Model for each kind of work" replaces "Recommended model for each phase" in the view, the command output and help, the command contracts file and the guide. The stored mode, the snapshot's `mode` and the commands' `mode` field keep the value `recommended`.
 
 ## Interfaces
+
+Superseded in part by: `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-technical-design.md`, §Account, Limits and Billing (a fourth agent, its limit names and its threshold; a limit scoped to a group of models).
 
 ### Settings files
 

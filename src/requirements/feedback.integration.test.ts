@@ -53,8 +53,8 @@ function hostOnGithub() {
 async function serve() {
   server = await startLocalServer({ engine: h.engine, port: 0, folderName: folder, featureName: folder, token: h.engine.record.token });
   const origin = `http://127.0.0.1:${boundPort(server.address)}`;
-  return async (path: string, body: unknown) => {
-    const response = await fetch(`${origin}/api/${path}`, { method: "POST", headers: { Origin: origin, "X-Kiln-Token": h.engine.record.token, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  return async (path: string, body: unknown, extraHeaders: Record<string, string> = {}) => {
+    const response = await fetch(`${origin}/api/${path}`, { method: "POST", headers: { Origin: origin, "X-Kiln-Token": h.engine.record.token, "Content-Type": "application/json", ...extraHeaders }, body: JSON.stringify(body) });
     return { status: response.status, body: await response.json() as Record<string, unknown> };
   };
 }
@@ -292,7 +292,7 @@ it("applies feedback across every document at any moment without stopping the ru
     git(h.sandbox, h.engine.worktreePath, "commit", "-qm", message);
   };
   handEdit({ [design]: DESIGN + "\nStaff lookup uses the same page.\nCounts print nightly.\n", [review]: "<h1>Final review with nightly print</h1>" }, "design by hand");
-  expect(await h.engine.startRequirementsBuild(true)).toMatchObject({ ok: false, reason: "The technical design overview needs refreshing. Press Resume." });
+  expect(await h.engine.startRequirementsBuild(true)).toMatchObject({ ok: false, reason: "The technical design overview needs refreshing. Press Recheck the documents." });
   const byHand = git(h.sandbox, h.engine.worktreePath, "rev-parse", "HEAD").trim();
   // Resume has the overview refreshed; a review session that leaves it stale stops at Needs you, naming it.
   expect(await h.engine.resume()).toMatchObject({ ok: true });
@@ -890,3 +890,281 @@ it.each(["prd_refined", "design_ready"])("requires confirmation at Start when %s
     await waitFor(() => h.engine.record.requirements?.phase === "closed");
   } finally { await chrome.close(); }
 });
+
+it("lets the person choose Show me this review again or Start the build at the final review (browser and CLI), switch while feedback runs, stops with why on a failed start check, refuses stale tokens, and builds the updated phase plan (AC-FINAL-03, AC-STAGE-05, AC-STAGE-06)", async () => {
+  const signals = mkdtempSync(join(tmpdir(), "kiln-final-after-"));
+  onTestFinished(() => rmSync(signals, { recursive: true, force: true }));
+  const opened: string[] = [];
+  const fb1Working = join(signals, "fb1-working");
+  const fb1Go = join(signals, "fb1-go");
+  const fb3Working = join(signals, "fb3-working");
+  const fb3Go = join(signals, "fb3-go");
+  const phase2 = "phase-2-card-refunds.md";
+  const phase2Content = "# Phase 2: Card refunds\n\n## Acceptance criteria covered\nAC-RET-02\n\n## Phase dependencies\nPhase 1.\n";
+  h = await createHarness({
+    sourceBrief: "# Count boxes\n",
+    folder,
+    engineOptions: { openStakeholderReview: async () => { opened.push(h.engine.reviewStop ?? "none"); } },
+    sessions: [
+      // 1. Finish requirements with overview + phase plan.
+      { actions: [
+        { write: { path: prd, content: PRD } },
+        { write: { path: design, content: DESIGN } },
+        { write: { path: overview, content: "<h1>Overview</h1>" } },
+        { write: { path: assumptions, content: ASSUMPTIONS } },
+        { write: { path: `${dir}/${phase}`, content: PHASES[phase]! } },
+        { commit: "requirements done" },
+        report({ ran: ["phase-split"], next: "build", milestones: ["prd_refined", "design_ready", "requirements_finished"] }),
+        { exit: 0 },
+      ] },
+      // 2. Final review page.
+      reviewSession("<h1>Final review</h1>"),
+      // 3. Feedback #1 (sent in browser with Start the build, switched to Show me this review again mid-run).
+      { actions: [
+        { touch: fb1Working },
+        { waitForFile: fb1Go },
+        { write: { path: prd, content: PRD + "\nRound 1.\n" } },
+        { write: { path: review, content: "<h1>Final review round 1</h1>" } },
+        { commit: "fb1" },
+        report({ next: "build", milestones: ["prd_refined", "design_ready", "requirements_finished", "review_made"], messages: [["m-1", "worked_in"]], changes: ["Applied round 1."] }),
+        { exit: 0 },
+      ] },
+      // 4. Feedback #2 (sent via CLI --start-build, leaves no phase documents so start check fails).
+      { actions: [
+        { bash: `git rm -q ${dir}/${phase}` },
+        { write: { path: review, content: "<h1>Final review round 2</h1>" } },
+        { commit: "fb2 remove phase" },
+        report({ next: "build", milestones: ["prd_refined", "design_ready", "requirements_finished", "review_made"], messages: [["m-2", "worked_in"]], changes: ["Removed phase doc."] }),
+        { exit: 0 },
+      ] },
+      // 5. Feedback #3 (sent in browser with default Show me this review again, switched to Start the build instead mid-run;
+      // edits design & phase plan WITHOUT refreshing overview/review, so Kiln runs a review refresh session before auto-starting the build).
+      { actions: [
+        { touch: fb3Working },
+        { waitForFile: fb3Go },
+        { write: { path: design, content: DESIGN + "\nUpdated for phase 2.\n" } },
+        { write: { path: `${dir}/${phase}`, content: PHASES[phase]!.replace("# Phase 1: Return intake", "# Phase 1: Updated intake") } },
+        { write: { path: `${dir}/${phase2}`, content: phase2Content } },
+        { commit: "fb3 updated plan" },
+        report({ next: "build", milestones: ["prd_refined", "design_ready", "requirements_finished"], messages: [["m-3", "worked_in"]], changes: ["Updated phase plan."] }),
+        { exit: 0 },
+      ] },
+      // 6. Review refresh session triggered because fb3 edited design without updating overview/review.
+      { actions: [{ write: { path: overview, content: "<h1>Overview round 3</h1>" } }, ...reviewSession("<h1>Final review round 3</h1>").actions] },
+      // 7. Phase 1 launches once Kiln refreshes both pages and starts the build automatically; stop cleanly so the test settles.
+      { actions: [{ result: "Phase 1 paused for test." }, { exit: 0 }] },
+    ],
+  });
+  hostOnGithub();
+  const post = await serve();
+  writeJsonAtomically(join(h.stateDirectory, "instance.lock"), { pid: process.pid, processStartTime: await processStartTime(process.pid), port: boundPort(server!.address) });
+  const path = join(h.repository, "source-material", folder);
+  const cli = async (args: string[]) => {
+    const child = spawn(process.execPath, [fileURLToPath(new URL("../../dist/cli.js", import.meta.url)), ...args], { cwd: h.sandbox.root, env: h.env, stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = ""; let stderr = ""; child.stdout.on("data", data => stdout += String(data)); child.stderr.on("data", data => stderr += String(data));
+    const code = await new Promise<number | null>((resolve, reject) => { child.once("error", reject); child.once("close", resolve); });
+    return { code, stdout, stderr, json: () => JSON.parse(stdout) as Record<string, unknown> };
+  };
+
+  // Before Start, startBuild and /api/feedback/after are refused (AC-STAGE-06).
+  expect((await post("feedback", { text: "x", startBuild: true })).status).toBe(409);
+  expect((await post("feedback", { text: "x", stopAgain: true, startBuild: true })).status).toBe(400);
+  expect((await post("feedback", { text: "x", refinementConfirmed: true })).status).toBe(400);
+  expect((await post("feedback/after", { after: "build" })).status).toBe(409);
+  expect((await post("feedback/after", { after: "invalid" })).status).toBe(400);
+
+  expect(await h.engine.start()).toMatchObject({ ok: true });
+  const preFinalToken = h.engine.controlView().token;
+  await h.engine.settled();
+  expect(h.engine.reviewStop).toBe("final");
+  expect(opened).toEqual(["final"]);
+  expect((await post("feedback/after", { after: "build" })).status).toBe(409);
+
+  const chrome = await launchChrome();
+  onTestFinished(() => chrome.close());
+  const page = await chrome.open(server!.address);
+  await page.waitFor(`document.querySelector('[data-review="final"] [data-after-feedback]')`);
+
+  // Default is "Show me this review again"; button labels reflect the chosen radio, and Nothing to change names the goal.
+  expect(await page.evaluate<boolean>('document.querySelector(\'input[name="after-final-feedback"][value="review"]\').checked')).toBe(true);
+  expect(await page.evaluate<string>('document.querySelector("[data-feedback] button").textContent.trim()')).toBe("Send feedback");
+  expect(await page.evaluate<string>('document.querySelector(\'main.requirements a[href="#found-h"]\').textContent.trim()')).toBe("Check the plan and start the build");
+
+  const typeFeedback = async (msg: string) => {
+    await page.evaluate(`(() => {
+      const input = document.querySelector('textarea[aria-label="Your feedback"]');
+      input.value = ${JSON.stringify(msg)};
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`);
+  };
+
+  // Flow 1: Choose Start the build in browser, send, then switch to Stop at the final review instead while running.
+  await page.click('input[name="after-final-feedback"][value="build"]');
+  expect(await page.evaluate<string>('document.querySelector("[data-feedback] button").textContent.trim()')).toBe("Send feedback and start the build");
+  await typeFeedback("Adjust round 1.");
+  await page.click("[data-feedback] button");
+
+  await waitFor(() => existsSync(fb1Working), 20_000);
+  await page.waitFor(`document.querySelector('[data-after-feedback-working="build"]')`);
+  expect(await page.evaluate<string>("document.body.innerText")).toContain("Working in your feedback");
+  expect(await page.evaluate<string>("document.body.innerText")).toContain("Then Kiln starts the build. You can leave this.");
+  expect(await page.evaluate<string>('document.querySelector(\'[data-action="switch-after-feedback"]\').textContent.trim()')).toBe("Stop at the final review instead");
+
+  // While running, --start-build via feedback is refused both via HTTP and via CLI journal admission (not at final review).
+  expect((await post("feedback", { text: "Not at stop", startBuild: true })).status).toBe(409);
+  const runningToken = (await cli(["status", path, "--json"])).json().status_token as string;
+  const cliRunningStart = await cli(["feedback", path, "--text", "Not at stop", "--start-build", "--only-if-status-matches", runningToken, "--command-id", "fb-running-start", "--json"]);
+  expect(cliRunningStart.code).toBe(3);
+  expect((cliRunningStart.json().errors as { code: string }[])[0]!.code).toBe("control_unavailable");
+
+  // Switch while running: updates live to Show me this review again.
+  await page.click('[data-action="switch-after-feedback"]');
+  await page.waitFor(`document.querySelector('[data-after-feedback-working="review"]')`);
+  expect(await page.evaluate<string>("document.body.innerText")).toContain("Then Kiln shows you the final review again.");
+  expect(await page.evaluate<string>('document.querySelector(\'[data-action="switch-after-feedback"]\').textContent.trim()')).toBe("Start the build instead");
+
+  writeFileSync(fb1Go, "go");
+  await h.engine.settled();
+  expect(h.engine.reviewStop).toBe("final");
+  expect(opened).toEqual(["final", "final"]);
+  expect((await post("feedback/after", { after: "build" })).status).toBe(409);
+
+  // Flow 2: CLI `kiln feedback --start-build` refuses a stale status token from before the final review (AC-STAGE-06),
+  // and with the final review's exact token sends feedback that removes phase docs -> Kiln stops at final review and says why.
+  await page.waitFor(`document.querySelector('[data-review="final"] [data-after-feedback]')`);
+  expect(await page.evaluate<boolean>('document.querySelector(\'input[name="after-final-feedback"][value="review"]\').checked')).toBe(true);
+  const finalToken = (await cli(["status", path, "--json"])).json().status_token as string;
+  expect((await cli(["feedback", path, "--text", "x", "--stop-again", "--start-build", "--only-if-status-matches", finalToken, "--command-id", "fb-both", "--json"])).code).toBe(2);
+  expect((await cli(["feedback", path, "--text", "x", "--refinement-confirmed", "--only-if-status-matches", finalToken, "--command-id", "fb-ref", "--json"])).code).toBe(2);
+  const stale = await cli(["feedback", path, "--text", "Start from old token", "--start-build", "--only-if-status-matches", preFinalToken, "--command-id", "fb-stale", "--json"]);
+  expect(stale.code).toBe(3);
+  expect((stale.json().errors as { code: string }[])[0]!.code).toBe("stale_status_token");
+  expect(await post("feedback", { text: "Stale HTTP", startBuild: true }, { "X-Kiln-Status": preFinalToken })).toMatchObject({ status: 409, body: { code: "stale_status_token" } });
+  const cliSend = await cli(["feedback", path, "--text", "Remove phase plan.", "--start-build", "--only-if-status-matches", finalToken, "--command-id", "fb-cli-start", "--json"]);
+  expect(cliSend.code, cliSend.stdout + cliSend.stderr).toBe(0);
+  await h.engine.commands.settled();
+
+  await waitFor(() => h.engine.reviewStop === "final" && !!h.engine.record.requirements?.finalBuildRefusal, 20_000);
+  await h.engine.settled();
+  expect(h.engine.record.requirements?.phase).toBe("final_review");
+  expect(h.engine.record.requirements?.finalBuildRefusal).toMatch(/No phase documents/);
+  await page.waitFor(`document.querySelector('[data-build-refusal]')`);
+  expect(await page.evaluate<string>('document.querySelector("[data-build-refusal]").textContent')).toContain("Kiln didn't start the build");
+  expect(await page.evaluate<string>('document.querySelector("[data-build-refusal]").textContent')).toContain("No phase documents");
+
+  // Flow 3: Send with default (Show me this review again), switch to Start the build instead while running;
+  // feedback restores & changes the phase plan, and Kiln starts the build automatically on the updated plan.
+  await page.waitFor(`document.querySelector('[data-review="final"] [data-after-feedback]')`);
+  expect(await page.evaluate<boolean>('document.querySelector(\'input[name="after-final-feedback"][value="review"]\').checked')).toBe(true);
+  await typeFeedback("Add phase 2 and update phase 1.");
+  await page.click("[data-feedback] button");
+
+  await waitFor(() => existsSync(fb3Working), 20_000);
+  await page.waitFor(`document.querySelector('[data-after-feedback-working="review"]')`);
+  await page.click('[data-action="switch-after-feedback"]');
+  await page.waitFor(`document.querySelector('[data-after-feedback-working="build"]')`);
+
+  const opensBeforeBuild = opened.length;
+  writeFileSync(fb3Go, "go");
+  await h.engine.settled();
+  // Requirements closed and the build started on the updated phase plan after refreshing both pages, without reopening the review.
+  expect(h.engine.record.requirements?.phase).toBe("closed");
+  expect(opened.length).toBe(opensBeforeBuild);
+  expect(h.engine.record.plan?.map(p => p.title)).toEqual(["Updated intake", "Card refunds"]);
+  expect(h.engine.record.phases["1"]?.sessionIds).toHaveLength(1);
+  expect(h.claudeCalls().at(-2)!.prompt).toContain("Make or refresh the stakeholder review");
+  expect(h.claudeCalls().at(-1)!.prompt).toContain(phase);
+  // Once the build has started, /api/feedback/after refuses with 409.
+  expect(await post("feedback/after", { after: "review" })).toMatchObject({ status: 409, body: { reason: expect.stringMatching(/already started/i) } });
+}, 120_000);
+
+it("clears afterFinalFeedback when final-review feedback returns to an earlier stage, and enforces refinement confirmation on auto-build (AC-STAGE-06, AC-FINAL-03)", async () => {
+  const signals = mkdtempSync(join(tmpdir(), "kiln-final-edge-"));
+  onTestFinished(() => rmSync(signals, { recursive: true, force: true }));
+  const fb3Working = join(signals, "fb3-working");
+  const fb3Go = join(signals, "fb3-go");
+  h = await createHarness({
+    sourceBrief: "# Count boxes\n",
+    folder,
+    sessions: [
+      // 1. Reach final review with prd_refined achieved outside Kiln -> refinement confirmation needed.
+      { actions: [
+        { write: { path: prd, content: PRD } },
+        { write: { path: design, content: DESIGN } },
+        { write: { path: assumptions, content: ASSUMPTIONS } },
+        { write: { path: `${dir}/${phase}`, content: PHASES[phase]! } },
+        { write: { path: review, content: "<h1>Final review</h1>" } },
+        { commit: "initial requirements" },
+        report({ ran: ["phase-split"], next: "build", milestones: ["prd_refined", "design_ready", "requirements_finished", "review_made"], earlier: ["prd_refined"] }),
+        { exit: 0 },
+      ] },
+      // 2. Feedback #1 (sent with startBuild: true) pushes standing back to an earlier stage (no requirements_finished).
+      { actions: [
+        { write: { path: prd, content: PRD + "\nNeeds new design pass.\n" } },
+        { commit: "fb1 back to design" },
+        report({ next: "technical-design-writing-standards", milestones: ["prd_refined"], earlier: ["prd_refined"], messages: [["m-1", "worked_in"]], changes: ["Reopened technical design."] }),
+        { exit: 0 },
+      ] },
+      // 3. Subsequent stage finishes requirements again -> Kiln must stop at final_review (afterFinalFeedback was cleared).
+      { actions: [
+        { write: { path: design, content: DESIGN + "\nRevised design.\n" } },
+        { write: { path: review, content: "<h1>Final review after redesign</h1>" } },
+        { commit: "revised design" },
+        report({ ran: ["technical-design-writing-standards"], next: "build", milestones: ["prd_refined", "design_ready", "requirements_finished", "review_made"], earlier: ["prd_refined"] }),
+        { exit: 0 },
+      ] },
+      // 4. Feedback #2 (sent with startBuild: true, refinementConfirmed: false) -> refused at auto-build, stops at final_review.
+      { actions: [
+        { write: { path: review, content: "<h1>Final review round 2</h1>" } },
+        { commit: "fb2" },
+        report({ next: "build", milestones: ["prd_refined", "design_ready", "requirements_finished", "review_made"], earlier: ["prd_refined"], messages: [["m-2", "worked_in"]], changes: ["Minor wording tweak."] }),
+        { exit: 0 },
+      ] },
+      // 5. Feedback #3 (sent with default review, switched mid-run to build with refinementConfirmed: true) -> starts build!
+      { actions: [
+        { touch: fb3Working },
+        { waitForFile: fb3Go },
+        { write: { path: review, content: "<h1>Final review round 3</h1>" } },
+        { commit: "fb3" },
+        report({ next: "build", milestones: ["prd_refined", "design_ready", "requirements_finished", "review_made"], earlier: ["prd_refined"], messages: [["m-3", "worked_in"]], changes: ["Ready for build."] }),
+        { exit: 0 },
+      ] },
+      // 6. Phase 1 launches once auto-build succeeds.
+      { actions: [{ result: "Phase 1 started." }, { exit: 0 }] },
+    ],
+  });
+  hostOnGithub();
+  const post = await serve();
+
+  expect(await h.engine.start()).toMatchObject({ ok: true });
+  await h.engine.settled();
+  expect(h.engine.reviewStop).toBe("final");
+  expect(buildSnapshot(h.engine).requirements?.build?.refinementConfirmation).toBe("needed");
+
+  // Round 1: send with startBuild: true, feedback sends run back to an earlier stage -> next arrival stops at final_review.
+  expect((await post("feedback", { text: "Reopen technical design.", startBuild: true, refinementConfirmed: true })).status).toBe(202);
+  await h.engine.settled();
+  expect(h.engine.reviewStop).toBe("final");
+  expect(h.engine.record.requirements?.phase).toBe("final_review");
+  expect(h.engine.record.requirements?.afterFinalFeedback).toBeUndefined();
+  expect(h.engine.record.requirements?.finalBuildRefusal).toBeUndefined();
+
+  // Round 2: send with startBuild: true WITHOUT refinementConfirmed -> stops at final_review with refusal.
+  expect((await post("feedback", { text: "Minor wording tweak.", startBuild: true })).status).toBe(202);
+  await h.engine.settled();
+  expect(h.engine.reviewStop).toBe("final");
+  expect(h.engine.record.requirements?.phase).toBe("final_review");
+  expect(h.engine.record.requirements?.finalBuildRefusal).toMatch(/Confirm the documents have been through requirements refinement/);
+
+  // Round 3: send with default review, validate bad /api/feedback/after input, then switch to build WITH confirmation -> starts build.
+  expect((await post("feedback", { text: "Ready for build." })).status).toBe(202);
+  await waitFor(() => existsSync(fb3Working), 20_000);
+  expect(buildSnapshot(h.engine).requirements?.afterFinalFeedbackNeedsConfirmation).toBe(true);
+  expect((await post("feedback/after", { after: "review", refinementConfirmed: true })).status).toBe(400);
+  expect((await post("feedback/after", { after: "build", refinementConfirmed: true })).status).toBe(200);
+  expect(buildSnapshot(h.engine).requirements?.afterFinalFeedbackNeedsConfirmation).toBeUndefined();
+  writeFileSync(fb3Go, "go");
+  await h.engine.settled();
+  expect(h.engine.record.requirements?.phase).toBe("closed");
+  expect(h.engine.record.phases["1"]?.sessionIds).toHaveLength(1);
+}, 120_000);

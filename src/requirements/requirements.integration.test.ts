@@ -268,6 +268,20 @@ it("holds at both reviews and refuses a build without phase documents, including
     expect(reopened.controlView().controls.find(c => c.name === "start-build")).toMatchObject({ available: false, reason: expect.stringContaining("Billing holds") });
     expect(reopened.record.requirements?.phase).toBe("final_review");
     delete h.env.ANTHROPIC_API_KEY;
+    // A Claude Code reading that fails, even when taken again, holds Start the build: the hold says Kiln couldn't check the
+    // account, never that the subscription or seat doesn't qualify, and Check again beside Start takes it again (AC-ROUTE-05).
+    h.env.KILN_STANDIN_VERSION_FAILS = "1";
+    expect(await reopened.startRequirementsBuild(true)).toMatchObject({ ok: false, reason: expect.stringContaining("Kiln couldn't check the Claude Code account") });
+    const held = buildSnapshot(reopened).requirements?.build;
+    expect(held).toMatchObject({ routeHold: expect.stringContaining("Kiln couldn't check the Claude Code account"), routeRecheck: true });
+    expect(held?.routeHold).not.toMatch(/subscription|seat/i);
+    // Nowhere on the page, the build's rows included, does it say Kiln can't use the account or route.
+    expect(JSON.stringify(buildSnapshot(reopened))).not.toMatch(/Kiln can't use this account|Correct the account or route/);
+    await page.waitFor('!!document.querySelector(\'[data-build-recheck] [data-action="check-account-again"]\')');
+    delete h.env.KILN_STANDIN_VERSION_FAILS;
+    await page.click('[data-action="check-account-again"]');
+    await page.waitFor('!document.querySelector("[data-build-recheck]")');
+    expect(buildSnapshot(reopened).requirements?.build?.routeHold).toBeUndefined();
     await reopened.refreshBilling(true);
     const startButton = 'main.requirements [data-action="start-build"]';
     await page.waitFor('document.querySelector(\'[data-action="start-build"]\')?.textContent.trim() === "Start the build"');

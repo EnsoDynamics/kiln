@@ -8,6 +8,7 @@ import { claudeConfigFolder } from "../session/transcripts.js";
 import { readSkillList } from "../account/model-list.js";
 import { cursorSkills } from "../agents/cursor-skills.js";
 import { readCodexMetadata } from "../agents/codex-metadata.js";
+import { ANTIGRAVITY_ENV, readSkills } from "../agents/antigravity.js";
 import { auditCurrentness, type AdmissionContext } from "./admission.js";
 import { compareSnapshots } from "./snapshots.js";
 import { AuditRefusal, type AuditActivity, type AuditKind, type WorkSnapshot } from "./contracts.js";
@@ -105,7 +106,7 @@ export function continuablePredecessor(context: Pick<AdmissionContext, "record" 
   if (!predecessor || !context.record.phases[auditKey(predecessor)]?.doneAt) return undefined;
   return effectiveAudit(context.stateDirectory, predecessor)?.outcome === "continue_test" ? predecessor : undefined;
 }
-export interface SkillOptions { agent: string; claude: string; codex?: string; cwd: string; env: NodeJS.ProcessEnv; signal: AbortSignal }
+export interface SkillOptions { agent: string; claude: string; codex?: string; antigravity?: string; cwd: string; env: NodeJS.ProcessEnv; signal: AbortSignal }
 export type SkillResolution = { kind: "found"; skill: NonNullable<AuditActivity["skill"]> } | { kind: "absent"; message: string } | { kind: "unresolvable"; message: string };
 
 /** Discover enabled skills at the launch directory; ambiguity is a visible refusal. */
@@ -130,6 +131,12 @@ export async function resolveSkill(options: SkillOptions & { name: string }): Pr
   try {
     if (options.agent === "cursor") {
       candidates = [...(cursorSkills([options.cwd], options.env).get(name) ?? [])];
+      if (!candidates.length) return absent;
+    } else if (options.agent === "antigravity") {
+      // Antigravity CLI lists the skills it loads in a folder, each with its path ("Progress steps").
+      const listed = await readSkills(options.antigravity ?? "agy", undefined, options.cwd, { ...options.env, ...ANTIGRAVITY_ENV }, options.signal);
+      if (!listed) return unresolvable(`Kiln couldn't read the skills Antigravity CLI loads in ${options.cwd}.`);
+      candidates = listed.filter(skill => [name, `enso-method:${name}`].includes(skill.name)).map(skill => skill.path.endsWith(".md") ? skill.path : join(skill.path, "SKILL.md"));
       if (!candidates.length) return absent;
     } else if (options.agent === "codex") {
       const metadata = await readCodexMetadata({ executable: options.codex, cwd: options.cwd, cwds: [options.cwd], env: options.env, signal: options.signal });

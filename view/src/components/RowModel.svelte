@@ -47,6 +47,8 @@
   const line = $derived(unnamed && (model.state === "ran_on" || model.state === "running_on") ? undefined : rowModelLine(model, underway));
   const decided = $derived(launchDecisionNote(decision, model.state !== "ran_on" && model.state !== "running_on"));
   const offered = $derived(target !== undefined && model.change !== undefined);
+  // The agents Change offers, each with its models or the reason it has none.
+  const editorAgents = $derived(rowEditorAgents(agents));
   // The Fallback tag, the "fallback wasn't used" note and the heads-up (AC-FALLBACK-03, AC-FALLBACK-04).
   const notUsed = $derived(fallbackNotUsedNote(model.fallback));
   // A row that lists its choices says why each is skipped there, so the heads-up doesn't say it again (AC-BILL-05).
@@ -104,10 +106,11 @@
     {/if}
     {#if headsUp}<span class="full note" data-forecast>{headsUp}</span>{/if}
     {#if open}
-      <span class="full"><ModelEditor agents={rowEditorAgents(agents)} agentId={draft.agentId} value={draft.value} effort={draft.effort} {label} title={label.replace(/ model$/, "")} {usage} disabled={!connected || busy} onchange={(choice) => (draft = choice)}>
+      <span class="full"><ModelEditor agents={editorAgents} agentId={draft.agentId} value={draft.value} effort={draft.effort} {label} title={label.replace(/ model$/, "")} {usage} disabled={!connected || busy} onchange={(choice) => (draft = choice)}>
         {#snippet actions()}
           {#if rememberSkill}<label class="note remember"><input type="checkbox" bind:checked={remember} disabled={!connected || busy} /> Use this for <code>{rememberSkill}</code> on every PRD</label>{/if}
-          <button type="button" class="button small solid" disabled={!connected || busy || !draft.value} onclick={() => save(draft.agentId === "cursor" ? parseCursorSpec(draft.value)! : { agentId: draft.agentId, model: draft.value, ...(draft.effort ? { effort: draft.effort } : {}) })}>Done</button>
+          <!-- Antigravity CLI with no models to offer, as when it isn't signed in, can't be saved, even as the choice the row already has (Kiln Antigravity CLI AC-READY-01). -->
+          <button type="button" class="button small solid" disabled={!connected || busy || !draft.value || draft.agentId === "antigravity" && !!editorAgents.find(agent => agent.agentId === "antigravity")?.problem} onclick={() => save(draft.agentId === "cursor" ? parseCursorSpec(draft.value)! : { agentId: draft.agentId, model: draft.value, ...(draft.effort ? { effort: draft.effort } : {}) })}>Done</button>
           <button type="button" class="button small" disabled={busy} onclick={() => { open = false; reason = undefined; }}>Cancel</button>
           {#if reason}<span class="problem">{reason}</span>{/if}
         {/snippet}

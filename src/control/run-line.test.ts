@@ -56,3 +56,30 @@ it("places phases a restart interrupted as paused, and names the phases waiting 
   expect(runLine(engine(undefined), several("interrupted", "paused"))).toMatchObject({ working: false, paused: true, header: { label: "Interrupted", subject: "Phases 3 and 4", additions: ["up to 2 at once", "nothing else can start yet"] } });
   expect(runLine(engine(undefined), several("waiting", "waiting"))).toMatchObject({ working: true, paused: false, doing: { text: "Waiting for usage · Phases 3 and 4 · up to 2 at once · nothing else can start yet" }, limit: { label: "5-hour limit" } });
 });
+
+// Catches status runLine missing the "Working in your feedback" copy or the build/review next step (AC-FINAL-03, AC-STAGE-05).
+it("names Working in your feedback and the chosen next step while final-review feedback runs", () => {
+  const snap = (afterFinalFeedback: "review" | "build") => ({
+    feature: { state: "implementing", currentPhaseId: "req-fb-1" },
+    phases: [],
+    settings: {},
+    requirements: {
+      rows: [{ key: "kiln:feedback#1", activityId: "fb-1", title: "Applying your feedback", state: "running" }],
+      afterFinalFeedback,
+    },
+  }) as unknown as Snapshot;
+  expect(runLine(engine(undefined), snap("build"))).toMatchObject({
+    working: true,
+    doing: { text: "Working in your feedback" },
+    next: "build",
+    current: { title: "Working in your feedback" },
+    following: { title: "Build", skill: "implement-from-requirements" },
+  });
+  expect(runLine(engine(undefined), snap("review"))).toMatchObject({
+    working: true,
+    doing: { text: "Working in your feedback" },
+    next: "final stakeholder review",
+    current: { title: "Working in your feedback" },
+    following: { title: "Final stakeholder review" },
+  });
+});

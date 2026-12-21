@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { compareToMinimum } from "../agents/tooling-minimums.js";
 import { BILLING_CONTRACT, BILLING_KEYS, emptyInventory, ordinaryProfile, type Inventory } from "./contract.js";
-import { boundedRead } from "./bounded-process.js";
+import { boundedReadRetried } from "./bounded-process.js";
 import type { AccountStatus } from "../account/claude-account.js";
 export interface WorkspaceCredits {
   bucketId: string;
@@ -13,7 +13,7 @@ export interface WorkspaceCredits {
   unlimited?: boolean;
 }
 export interface BillingSummary {
-  agentId: "claude_code" | "codex" | "cursor";
+  agentId: import("../state/agent-ids.js").AgentId;
   routedAccount?: boolean;
   fastMode?: boolean;
   firstUseModels?: string[];
@@ -51,16 +51,19 @@ export interface Inspection {
 export interface InventoryRead { inventory: Inventory; version: string; projected: NodeJS.ProcessEnv; }
 export async function readInventory(options: { executable: string; cwd: string; env: NodeJS.ProcessEnv; args?: string[]; signal?: AbortSignal }): Promise<InventoryRead> {
   const started = Date.now();
-  const versionRead = await boundedRead(options.executable, ["--version"], { ...options, timeoutMs: 5000, resultLimit: 4096 });
+  // A reading that failed on a busy machine is taken once more before it counts (AC-SPEND-04).
+  const versionRead = await boundedReadRetried(options.executable, ["--version"], { ...options, timeoutMs: 5000, resultLimit: 4096 });
   // The settings worker runs on any Claude Code at or above the minimum; the
   // worker itself checks that the installed Agent SDK provides the resolver.
   // Recognition of the resolver's result is the gate (extractInventory).
   const reading = compareToMinimum("claudeCode", versionRead.exitCode === 0 ? versionRead.stdout : undefined);
   const version = reading.version ?? "unrecognised";
   const eligible = reading.state === "supported";
-  let inventory = emptyInventory(reading.state === "below_minimum" ? "inventory_claude_below_minimum" : "inventory_claude_version_unrecognised");
+  // A version read that didn't complete keeps its own diagnostic: it is a failed reading, not an unrecognised version.
+  let inventory = emptyInventory(reading.state === "below_minimum" ? "inventory_claude_below_minimum" : versionRead.diagnostic ?? "inventory_claude_version_unrecognised");
   if (eligible) {
-    const result = await boundedRead(process.execPath, [fileURLToPath(new URL("../../dist/billing/settings-worker.js", import.meta.url))], { ...options, timeoutMs: Math.max(1001, 30_000 - (Date.now() - started)) });
+    const worker = [fileURLToPath(new URL("../../dist/billing/settings-worker.js", import.meta.url))];
+    const result = await boundedReadRetried(process.execPath, worker, { ...options, deadline: started + 30_000 });
     if (result.diagnostic) inventory = emptyInventory(result.diagnostic);
     else {
       try { inventory = JSON.parse(result.stdout!) as Inventory; }

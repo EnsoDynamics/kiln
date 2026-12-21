@@ -93,6 +93,9 @@ it("heads a review as a wait for the person, and a stopped stage by its place an
   expect(headerState(snapshotWith({ review }, "early_review"), true, new Date(now))).toMatchObject({ kind: "review", label: "Waiting for your review", facts: ["The PRD is written and refined, and no design work has started. Nothing is spent while Kiln waits."] });
   expect(headerState(snapshotWith({ review: { ...review, kind: "final" } }, "final_review"), true, new Date(now))).toMatchObject({ kind: "review", label: "Waiting for your final review" });
   expect(headerState(snapshotWith({ review: { ...review, kind: "final" }, build: { noPhasePlan: true, refinementConfirmation: "not_needed" } }, "final_review"), true, new Date(now)).facts[0]).toContain("there is no phase plan");
+  expect(headerState(snapshotWith({ review: { ...review, kind: "final" }, build: { startRefusal: "Missing phase.", refinementConfirmation: "not_needed" } }, "final_review"), true, new Date(now)).facts).toEqual(["Your feedback is worked in, but Kiln couldn't start the build."]);
+  expect(headerState(snapshotWith({ afterFinalFeedback: "review" }, "implementing"), true, new Date(now))).toMatchObject({ kind: "implementing", label: "Working in your feedback", facts: ["Then Kiln shows you the final review again."] });
+  expect(headerState(snapshotWith({ afterFinalFeedback: "build" }, "implementing"), true, new Date(now))).toMatchObject({ kind: "implementing", label: "Working in your feedback", facts: ["Then Kiln starts the build. You can leave this."] });
   const stopped = needsYouCrashedSnapshot();
   const stop = { ...stopped.needsYou!, phaseId: `req-${ID}` };
   const needsYou = snapshotWith({ rows: rows().map(one => one.activityId === ID ? { ...one, state: "needs_you" as const } : one) }, "needs_you", { ...stopped, needsYou: stop });
@@ -108,6 +111,9 @@ it("heads a review as a wait for the person, and a stopped stage by its place an
 it("counts stages and names them on the paused and disconnected headers of a run still in its requirements", () => {
   // Paused between stages: the stage that finished and the one Start launches, by title.
   expect(pausedStages(snapshotWith({}, "paused"))).toEqual({ after: { title: "Write the PRD", doneAt: "2026-11-27T14:38:00Z" }, next: { title: "Refine the PRD", key: "autonomous-prd-refinement#1" } });
+  // Paused right before auto-starting the build after final-review feedback.
+  const allDone = rows().map(r => r.key === "build" ? r : { ...r, state: "done" as const });
+  expect(pausedStages(snapshotWith({ rows: allDone, afterFinalFeedback: "build" }, "paused"))).toEqual({ after: { title: "Phase plan", doneAt: undefined }, next: { title: "the build", key: "build" } });
   expect(headerState(snapshotWith({}, "paused"), true, new Date(now)).facts).toEqual(["1 of 4 requirements stages done"]);
   // Once the phase plan is written the rows are phases again.
   const built = snapshotWith({}, "paused");

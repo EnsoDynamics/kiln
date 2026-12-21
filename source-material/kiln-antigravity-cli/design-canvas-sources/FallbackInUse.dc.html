@@ -1,0 +1,815 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Prototype: Kiln Antigravity CLI</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&amp;family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#12110e;color:#ede8dd;font-family:Inter,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased}
+a{color:#bdb6a8}a:hover{color:#ede8dd}
+.mono{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace}
+.serif{font-family:"Instrument Serif",Georgia,serif;font-weight:400}
+.ic{fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:0 0 auto}
+.eyebrow{margin:0;font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:#8c8577}
+.card{background:#1b1a16;border:1px solid rgba(237,232,221,.12);border-radius:18px;padding:22px 24px;box-sizing:border-box;display:flex;flex-direction:column}
+.tag{display:inline-flex;align-items:center;padding:1px 9px;border-radius:999px;border:1px solid rgba(237,232,221,.24);font-size:12px;color:#bdb6a8;white-space:nowrap}
+.tag.on{border-color:#ede8dd;background:#ede8dd;color:#12110e;font-weight:600}
+.tag.dash{border-style:dashed;color:#8c8577}
+.pill{display:inline-flex;align-items:center;gap:7px;padding:5px 13px;border-radius:999px;font-size:13px;font-weight:600;line-height:1.2;white-space:nowrap;border:1px solid rgba(237,232,221,.5);color:#ede8dd}
+.dot{width:8px;height:8px;border-radius:999px;background:#9cc49a;flex:0 0 auto}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;border-radius:999px;border:1px solid rgba(237,232,221,.24);background:transparent;color:#ede8dd;font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;white-space:nowrap;box-sizing:border-box}
+.btn:hover{border-color:rgba(237,232,221,.6)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.primary{border-color:#ede8dd;background:#ede8dd;color:#12110e}
+.linkbtn{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0;border:0;background:transparent;color:#bdb6a8;font:inherit;font-size:13px;font-weight:500;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.linkbtn:hover{color:#ede8dd}
+.back{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0;border:0;background:transparent;color:#bdb6a8;font:inherit;font-size:14px;font-weight:500;cursor:pointer}
+.back:hover{color:#ede8dd}
+.acct{display:flex;flex-direction:column;gap:10px;padding:18px 0;border-top:1px solid rgba(237,232,221,.12)}
+.acct-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px}
+.aname{font-size:16px;font-weight:600}
+.aemail{font-size:12.5px;color:#8c8577;overflow-wrap:anywhere}
+.limits{display:flex;flex-direction:column;gap:12px}
+.limit{display:flex;flex-direction:column;gap:6px}
+.lhead{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.llabel{font-size:13.5px;color:#ede8dd}
+.lreset{font-size:12.5px;color:#8c8577;margin-left:6px}
+.lpct{font-size:13.5px;font-weight:600;white-space:nowrap}
+.meter{position:relative;display:block;height:6px;border-radius:999px;background:rgba(237,232,221,.16)}
+.fill{display:block;height:100%;border-radius:999px}
+.tick{position:absolute;top:-3px;width:2px;height:12px;border-radius:1px;background:#ede8dd}
+.note{margin:0;font-size:12.5px;line-height:1.5;color:#e0b45c}
+.bill{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 14px;font-size:12.5px;color:#8c8577}
+.kv{display:grid;grid-template-columns:76px minmax(0,1fr);gap:0 12px;align-items:baseline}
+.kv .k{font-size:12.5px;color:#8c8577}
+.kv .v{display:flex;flex-direction:column;gap:2px;font-size:14.5px;line-height:1.45}
+.kv .sub{font-size:12.5px;color:#bdb6a8}
+.facts{display:grid;grid-template-columns:repeat(1,minmax(0,1fr));gap:8px;margin:0;padding:12px 14px;border-radius:12px;background:#12110e}
+.fact{display:flex;flex-direction:column;gap:1px;font-size:12px;color:#8c8577;overflow-wrap:anywhere}
+.fact .v{font-size:12.5px;color:#bdb6a8}
+.warn{display:flex;flex-direction:column;gap:8px;padding:14px 16px;border-radius:12px;border:1px solid rgba(224,180,92,.5)}
+.warn .w{color:#e0b45c;font-weight:600;font-size:13.5px}
+.warn p{margin:0;font-size:13px;color:#bdb6a8}
+.warn label{display:flex;align-items:center;gap:9px;min-height:36px;font-size:13.5px;color:#ede8dd;cursor:pointer}
+.key{display:inline-flex;align-items:center;gap:8px;font-size:12px;color:#8c8577}
+.keytick{display:inline-block;width:2px;height:12px;border-radius:1px;background:#ede8dd}
+.circle{flex:0 0 auto;width:34px;height:34px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;font-size:12.5px;box-sizing:border-box;border:1px dashed rgba(237,232,221,.24);color:#8c8577}
+.circle.done{border:1px solid rgba(156,196,154,.45);background:rgba(156,196,154,.09);color:#9cc49a;font-weight:600}
+.circle.now{border:1px solid #e2694f;background:#e2694f;color:#12110e;font-weight:600}
+.circle.next{border:1px solid rgba(237,232,221,.4);color:#ede8dd}
+.pill.done{background:rgba(156,196,154,.09);color:#9cc49a;border-color:rgba(156,196,154,.45)}
+.pill.now{background:#e2694f;color:#12110e;border-color:#e2694f}
+.pill.next{border-color:rgba(237,232,221,.4);color:#ede8dd}
+.pill.planned{border-style:dashed;border-color:rgba(237,232,221,.24);color:#8c8577}
+.tag.strong{border-color:rgba(237,232,221,.4);color:#ede8dd;font-weight:500}
+.info{display:inline-flex;align-items:center;justify-content:center;width:28px;height:22px;margin:-2px -8px -2px 0;padding:0;border:0;background:transparent;color:#8c8577;cursor:pointer}
+.info:hover{color:#ede8dd}
+.tip{position:absolute;left:50px;top:46px;z-index:5;width:360px;max-width:calc(100% - 50px);box-sizing:border-box;padding:12px 14px;border-radius:12px;background:#0d0c0a;border:1px solid rgba(237,232,221,.24);box-shadow:0 12px 32px rgba(0,0,0,.5);display:flex;flex-direction:column;gap:6px}
+.prow{position:relative;display:flex;flex-direction:column;gap:8px;padding:16px 0;border-bottom:1px solid rgba(237,232,221,.12)}
+.prow-main{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px}
+.names{flex:1 1 200px;min-width:0;display:flex;flex-direction:column;gap:2px}
+.ptitle{font-size:16px;font-weight:500}
+.ptitle.quiet{color:#8c8577}
+.plink{padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.plink:hover{color:#e2694f;text-decoration:underline}
+.pfile{font-size:12.5px;color:#8c8577;overflow-wrap:anywhere}
+.mline{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;margin-top:4px}
+.pmodel{font-size:13.5px;color:#bdb6a8}
+.pnote{font-size:12.5px;color:#8c8577}
+.pnote.full{flex-basis:100%}
+.ftag{font-size:11.5px;font-weight:600;letter-spacing:.02em;padding:1px 7px;border-radius:999px;border:1px solid #e0b45c;color:#e0b45c}
+.linkbtn.inl{min-height:0;font-size:13px;color:#ede8dd}
+.pstate{flex:0 0 auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px 12px}
+.pfacts{font-size:13px;color:#8c8577;white-space:nowrap}
+.dtoggle{display:inline-flex;align-items:center;gap:8px;align-self:flex-start;min-height:28px;padding:0;border:0;background:none;color:#8c8577;font:inherit;font-size:13px;cursor:pointer}
+.dtoggle:hover{color:#ede8dd}
+.dtoggle[aria-expanded="true"] .chev{transform:rotate(90deg)}
+.dtoggle.indent,.dlist.indent{margin-left:50px}
+.dlist{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 18px;font-size:13px}
+.dlist .dt{color:#8c8577}
+.dlist .dd{color:#bdb6a8;overflow-wrap:anywhere}
+.dlist .dd.mono{font-size:12.5px}
+.nowcard{padding:24px 28px;border-radius:18px;background:#0d0c0a;border:1px solid rgba(226,105,79,.45);display:flex;flex-direction:column;gap:16px}
+.story{display:flex;flex-direction:column;gap:4px;padding:12px 14px;border-radius:12px;border:1px solid rgba(237,232,221,.24)}
+.story strong{font-size:14px;font-weight:600}
+.story p{margin:0;font-size:13.5px;color:#bdb6a8;line-height:1.5}
+.steps{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:14px}
+.st{display:inline-flex;align-items:center;gap:6px}
+.st.finished{color:#bdb6a8}
+.st.current{font-weight:600;color:#e2694f}
+.st.unreached{color:#8c8577}
+.rule{width:14px;height:1px;background:rgba(237,232,221,.3)}
+.watch{display:inline-flex;align-items:center;gap:6px;padding:0;border:0;background:none;font:inherit;font-size:14px;font-weight:600;color:#e2694f;cursor:pointer}
+.latest{font-size:12.5px;line-height:1.65;color:#bdb6a8;border-top:1px solid rgba(237,232,221,.12);padding-top:12px;overflow-wrap:anywhere}
+.totals{margin:0;display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;padding-top:12px;border-top:1px solid rgba(237,232,221,.12);max-width:640px;font-size:14px;color:#bdb6a8}
+.totals b{color:#ede8dd;font-weight:500}
+.thead,.trow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:26px;padding:12px 0;border-bottom:1px solid rgba(237,232,221,.12)}
+.thead{font-size:12.5px;color:#8c8577}
+.trow{align-items:center;padding:10px 0}
+.tgroup{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;padding:18px 0 4px;font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#bdb6a8}
+.tgroup .help{font-weight:400;letter-spacing:0;text-transform:none}
+.cellbtn{display:flex;align-items:center;justify-content:space-between;gap:10px;width:calc(100% + 13px);min-height:54px;margin-left:-13px;padding:8px 12px;border-radius:12px;border:1px solid rgba(237,232,221,.18);background:transparent;color:#ede8dd;font:inherit;text-align:left;cursor:pointer;box-sizing:border-box}
+.cellbtn:hover{border-color:rgba(237,232,221,.5)}
+.cellbtn:disabled{cursor:default;border-color:transparent}
+.cellbtn:disabled .caret{visibility:hidden}
+.cellbtn.on{border-color:#ede8dd;background:rgba(237,232,221,.09);box-shadow:inset 0 0 0 1px #ede8dd}
+.cellbtn.add{justify-content:flex-start;border-color:transparent;color:#8c8577;font-size:13.5px}
+.cellbtn.add:hover{border-style:dashed;border-color:rgba(237,232,221,.5);color:#ede8dd}
+.cellbtn.add:disabled:not(.on){visibility:hidden}
+.ctext{display:flex;flex-direction:column;gap:1px;min-width:0}
+.cagent{font-size:14px;font-weight:500}
+.cmodel{font-size:12.5px;color:#bdb6a8}
+.caret{flex:0 0 auto;color:#8c8577}
+.cell{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;overflow-wrap:anywhere}
+.cell strong{font-size:14px;font-weight:600}
+.help{font-size:12.5px;color:#8c8577;line-height:1.5}
+.choice{font-size:14px;color:#ede8dd}
+.links{display:flex;flex-wrap:wrap;gap:0 14px}
+.editor{display:flex;flex-direction:column;gap:14px;padding:18px;margin:12px 0;border-radius:14px;border:1px solid rgba(237,232,221,.3)}
+.group-name{font-size:13.5px;font-weight:600}
+.opt{display:flex;flex-direction:column;align-items:stretch;gap:6px;min-height:44px;padding:12px 14px;border-radius:12px;border:1px solid rgba(237,232,221,.18);background:transparent;color:#ede8dd;font:inherit;text-align:left;cursor:pointer}
+.opt:hover{border-color:rgba(237,232,221,.5)}
+.opt.on{border-color:#ede8dd;background:rgba(237,232,221,.09);box-shadow:inset 0 0 0 1px #ede8dd}
+.otop{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.omark{flex:0 0 auto;width:18px;height:18px;box-sizing:border-box;border-radius:50%;border:1.5px solid rgba(237,232,221,.35)}
+.opt.on .omark{border-color:#e2694f;background:radial-gradient(circle,#e2694f 0 4.5px,transparent 5px)}
+.opt:not(.on) .oname{color:#bdb6a8}
+.opt:disabled{opacity:.45;cursor:not-allowed}
+.oname{font-size:14.5px;font-weight:600}
+.ohead{font-size:12.5px}
+.otaken{font-size:12px;color:#8c8577}
+.chip{display:inline-flex;align-items:center;min-height:36px;padding:0 14px;border-radius:999px;border:1px solid rgba(237,232,221,.18);background:transparent;color:#bdb6a8;font:inherit;font-size:13.5px;cursor:pointer}
+.chip:hover{border-color:rgba(237,232,221,.5)}
+.chip.on{border-color:#ede8dd;color:#ede8dd;font-weight:600}
+.radio{display:flex;align-items:center;gap:9px;min-height:36px;font-size:14px;cursor:pointer}
+input[type="radio"],input[type="checkbox"]{width:18px;height:18px;margin:0;accent-color:#e2694f;flex:0 0 auto}
+.num{height:36px;width:72px;padding:0 10px;border-radius:10px;border:1px solid rgba(237,232,221,.3);background:#12110e;color:#ede8dd;font:inherit;font-size:14px;box-sizing:border-box}
+.aa{display:inline-flex;flex:none}
+.aatag{display:inline-flex;align-items:center;gap:2px;padding:2px 4px 2px 10px;border-radius:999px;border:1px solid rgba(224,180,92,.45);font-size:12px;font-weight:600;color:#e0b45c;white-space:nowrap}
+.aatag .info{color:#e0b45c;margin:-2px 0}
+.aatip{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:5;box-sizing:border-box;padding:12px 14px;border-radius:12px;background:#0d0c0a;border:1px solid rgba(237,232,221,.24);box-shadow:0 12px 32px rgba(0,0,0,.5);display:flex;flex-direction:column;gap:6px}
+.scope{display:flex;flex-direction:column;gap:10px;padding:14px 18px;border-radius:14px;background:#1b1a16;border:1px solid rgba(237,232,221,.12)}
+.segs{display:inline-flex;flex-wrap:wrap;border:1px solid rgba(237,232,221,.24);border-radius:23px;padding:3px}
+.seg{min-height:36px;padding:0 16px;border:0;border-radius:999px;background:transparent;color:#bdb6a8;font:inherit;font-size:13.5px;font-weight:600;cursor:pointer}
+.seg.on{background:#ede8dd;color:#12110e}
+.mgroup{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
+.mglabel{flex:0 0 auto;font-size:12.5px;color:#8c8577;min-width:148px}
+.problem{font-size:13px;color:#e0b45c;line-height:1.5}
+@keyframes spin{to{transform:rotate(360deg)}}
+.spin{stroke-width:2;transform-origin:center;animation:spin 1s linear infinite}
+@media (prefers-reduced-motion: reduce){.spin{animation:none}}
+</style>
+</helmet>
+<div style="min-height: 100%; background: #12110e">
+
+<header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 10px 32px; border-bottom: 1px solid rgba(237,232,221,.12)">
+<button type="button" class="back serif" onClick="{{ goRun }}" aria-label="Kiln, back to the run" style="font-size: 28px; line-height: 1; color: #ede8dd">kiln</button>
+<span style="display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: #bdb6a8"><span class="dot"></span>Connected</span>
+</header>
+
+<sc-if value="{{ isRun }}" hint-placeholder-val="{{ true }}">
+<main style="max-width: 1180px; margin: 0 auto; padding: 40px 32px 96px; box-sizing: border-box; display: flex; flex-direction: column; gap: 32px">
+
+<div style="display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 13px; color: #8c8577"><span>Repository <span class="mono" style="color: #ede8dd">acme-shop</span></span><span>PRD folder <span class="mono" style="color: #ede8dd">docs/prds/customer-returns/</span></span></div>
+<h1 class="serif" style="margin: 0; font-size: 64px; line-height: 1.05">Customer returns</h1>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px"><span class="pill now" style="padding: 8px 16px; font-size: 14px"><svg class="ic spin" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 1-6 6"></path></svg>{{ headPill }}</span><span style="font-size: 14px; color: #bdb6a8">{{ headFact }}</span></div>
+<p class="totals"><span class="eyebrow" style="font-size: 11px">PRD total</span><span><b>{{ totalRunning }}</b> running</span><span style="color: #8c8577" aria-hidden="true">·</span><span><b>0m</b> waiting</span><span style="color: #8c8577" aria-hidden="true">·</span><span style="color: #8c8577">since 7:04 AM</span></p>
+</div>
+
+<section class="nowcard" aria-labelledby="now-h">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px">
+<div style="display: flex; align-items: center; gap: 14px; min-width: 0"><span class="circle now mono">{{ cur.id }}</span><div style="display: flex; flex-direction: column; gap: 1px; min-width: 0"><span class="eyebrow">{{ cur.eyebrow }}</span><h2 id="now-h" style="margin: 0; font-size: 20px; font-weight: 600">{{ cur.title }}</h2></div></div>
+<span style="display: flex; flex-direction: column; align-items: flex-end; font-size: 13.5px; color: #8c8577; text-align: right"><span>{{ cur.meta1 }}</span><span>{{ cur.meta2 }}</span></span>
+</div>
+<sc-if value="{{ cur.hasStory }}" hint-placeholder-val="{{ false }}"><div class="story"><strong>{{ cur.storyHead }}</strong><p>{{ cur.storyBody }}</p></div></sc-if>
+<div class="steps">
+<sc-for list="{{ cur.steps }}" as="st" hint-placeholder-count="6"><sc-if value="{{ st.rule }}" hint-placeholder-val="{{ true }}"><span class="rule" aria-hidden="true"></span></sc-if><span class="st {{ st.cls }}"><sc-if value="{{ st.finished }}" hint-placeholder-val="{{ false }}"><svg class="ic" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" style="stroke-width: 2"><path d="M3 8.5l3.2 3.2L13 5"></path></svg></sc-if><sc-if value="{{ st.current }}" hint-placeholder-val="{{ false }}"><svg class="ic spin" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 1-6 6"></path></svg></sc-if>{{ st.name }}</span></sc-for>
+</div>
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px">
+<span style="font-size: 14px; color: #bdb6a8">Seen in the session: <strong style="color: #ede8dd; font-weight: 600">{{ cur.seen }}</strong> · {{ cur.seenAgo }}</span>
+<button type="button" class="watch">Control live session<svg class="ic" aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" style="stroke-width: 1.9"><path d="M3 8h10M9 4l4 4-4 4"></path></svg></button>
+</div>
+<div class="latest mono">{{ cur.latest }}</div>
+<button type="button" class="dtoggle" aria-expanded="{{ cur.detOpen }}" onClick="{{ cur.detToggle }}"><svg class="ic chev" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16"><path d="M6 3.5L10.5 8 6 12.5"></path></svg>Details</button>
+<sc-if value="{{ cur.detOpen }}" hint-placeholder-val="{{ false }}"><div class="dlist"><sc-for list="{{ cur.details }}" as="f" hint-placeholder-count="5"><span class="dt">{{ f.k }}</span><span class="dd {{ f.cls }}">{{ f.v }}</span></sc-for></div></sc-if>
+</section>
+
+<div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 28px">
+
+<div style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 20px">
+<section aria-labelledby="plan-h" style="display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px"><h2 id="plan-h" class="eyebrow">Phase plan</h2><span style="font-size: 13px; color: #8c8577">{{ planCount }}</span></div>
+<div style="border-top: 1px solid rgba(237,232,221,.12)">
+<sc-for list="{{ phases }}" as="p" hint-placeholder-count="9">
+<div class="prow">
+<div class="prow-main">
+<span class="circle mono {{ p.circleCls }}">{{ p.mark }}</span>
+<span class="names">
+<span style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px">
+<sc-if value="{{ p.linked }}" hint-placeholder-val="{{ true }}"><button type="button" class="ptitle plink">{{ p.name }}<span aria-hidden="true" style="color: #e2694f"> ›</span></button></sc-if>
+<sc-if value="{{ p.unlinked }}" hint-placeholder-val="{{ false }}"><span class="ptitle {{ p.titleCls }}">{{ p.name }}</span></sc-if>
+<sc-if value="{{ p.hasTier }}" hint-placeholder-val="{{ true }}"><span class="tag {{ p.tierCls }}" style="gap: 2px; padding-right: 4px; font-weight: 600">{{ p.tier }}<button type="button" class="info" aria-label="{{ p.tipHead }}" aria-expanded="{{ p.tipOpen }}" onClick="{{ p.tipToggle }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.2"></circle><path d="M8 7.2v4M8 4.8v.2"></path></svg></button></span></sc-if>
+</span>
+<sc-if value="{{ p.hasFile }}" hint-placeholder-val="{{ true }}"><span class="pfile {{ p.fileCls }}">{{ p.file }}</span></sc-if>
+<span class="mline"><span class="pmodel">{{ p.model }}</span><sc-if value="{{ p.hasVia }}" hint-placeholder-val="{{ false }}"><span class="ftag">{{ p.via }}</span></sc-if><sc-if value="{{ p.changed }}" hint-placeholder-val="{{ false }}"><span class="pnote">Changed by you · <button type="button" class="linkbtn inl" onClick="{{ p.useDefault }}" style="font-size: 12.5px">Use the default</button></span></sc-if><sc-if value="{{ p.canChange }}" hint-placeholder-val="{{ false }}"><button type="button" class="linkbtn inl" aria-label="{{ p.changeLabel }}" onClick="{{ p.change }}">Change</button></sc-if><sc-if value="{{ p.hasHeadsUp }}" hint-placeholder-val="{{ false }}"><span class="pnote full">{{ p.headsUp }}</span></sc-if></span>
+</span>
+<span class="pstate"><sc-if value="{{ p.hasFacts }}" hint-placeholder-val="{{ false }}"><span class="pfacts">{{ p.facts }}</span></sc-if><span class="pill {{ p.pillCls }}"><sc-if value="{{ p.done }}" hint-placeholder-val="{{ false }}"><svg class="ic" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" style="stroke-width: 2"><path d="M3 8.5l3.2 3.2L13 5"></path></svg></sc-if><sc-if value="{{ p.running }}" hint-placeholder-val="{{ false }}"><svg class="ic spin" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 1-6 6"></path></svg></sc-if>{{ p.word }}</span></span>
+</div>
+<sc-if value="{{ p.tipOpen }}" hint-placeholder-val="{{ false }}"><div role="tooltip" class="tip"><span style="font-size: 13px; font-weight: 600">{{ p.tipHead }}</span><span style="font-size: 13px; color: #bdb6a8; line-height: 1.5">{{ p.tipBody }}</span><sc-if value="{{ p.hasTipSource }}" hint-placeholder-val="{{ false }}"><span style="font-size: 12.5px; color: #8c8577">From the phase document's Model tier line.</span></sc-if></div></sc-if>
+<sc-if value="{{ p.editing }}" hint-placeholder-val="{{ false }}">
+<div class="editor" style="margin: 4px 0 4px 50px">
+<span class="group-name">{{ p.editTitle }}</span>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px">
+<sc-for list="{{ p.agentOptions }}" as="o" hint-placeholder-count="3">
+<button type="button" class="opt {{ o.cls }}" aria-pressed="{{ o.on }}" onClick="{{ o.pick }}">
+<span class="otop"><span class="oname">{{ o.name }}</span><span class="omark" aria-hidden="true"></span></span>
+<span class="ohead" style="color: {{ o.headColor }}">{{ o.headline }}</span>
+<sc-if value="{{ o.known }}" hint-placeholder-val="{{ true }}"><span class="meter" aria-hidden="true"><span class="fill" style="width: {{ o.width }}; background: {{ o.color }}"></span><sc-if value="{{ o.tick }}" hint-placeholder-val="{{ true }}"><span class="tick" style="left: {{ o.tickLeft }}"></span></sc-if></span></sc-if>
+</button>
+</sc-for>
+</div>
+<sc-if value="{{ p.hasProblem }}" hint-placeholder-val="{{ false }}"><span class="problem">{{ p.problem }}</span></sc-if>
+<sc-for list="{{ p.modelGroups }}" as="g" hint-placeholder-count="1">
+<div class="mgroup"><sc-if value="{{ g.lead }}" hint-placeholder-val="{{ true }}"><span class="help" style="flex: 0 0 52px">Model</span></sc-if><sc-if value="{{ g.follow }}" hint-placeholder-val="{{ false }}"><span style="flex: 0 0 52px" aria-hidden="true"></span></sc-if><sc-if value="{{ g.hasLabel }}" hint-placeholder-val="{{ false }}"><span class="mglabel">{{ g.label }}</span></sc-if><sc-for list="{{ g.models }}" as="m" hint-placeholder-count="3"><button type="button" class="chip {{ m.cls }}" aria-pressed="{{ m.on }}" onClick="{{ m.pick }}">{{ m.name }}</button></sc-for></div>
+</sc-for>
+<sc-if value="{{ p.hasEfforts }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px">
+<span class="help" style="flex: 0 0 52px">Effort</span>
+<sc-for list="{{ p.effortOptions }}" as="m" hint-placeholder-count="2"><button type="button" class="chip {{ m.cls }}" aria-pressed="{{ m.on }}" onClick="{{ m.pick }}">{{ m.name }}</button></sc-for>
+</div>
+</sc-if>
+<div style="display: flex; flex-wrap: wrap; gap: 10px">
+<button type="button" class="btn primary" disabled="{{ p.hasProblem }}" onClick="{{ p.done2 }}" style="min-height: 40px">Done</button>
+<button type="button" class="btn" onClick="{{ p.cancel }}" style="min-height: 40px">Cancel</button>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{ p.hasDetails }}" hint-placeholder-val="{{ false }}"><button type="button" class="dtoggle indent" aria-expanded="{{ p.detOpen }}" onClick="{{ p.detToggle }}"><svg class="ic chev" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16"><path d="M6 3.5L10.5 8 6 12.5"></path></svg>Details</button></sc-if>
+<sc-if value="{{ p.detOpen }}" hint-placeholder-val="{{ false }}"><div class="dlist indent"><sc-for list="{{ p.details }}" as="f" hint-placeholder-count="6"><span class="dt">{{ f.k }}</span><span class="dd {{ f.cls }}">{{ f.v }}</span></sc-for></div></sc-if>
+</div>
+</sc-for>
+</div>
+</section>
+</div>
+
+<div style="flex: 1 1 380px; min-width: 0; display: flex; flex-direction: column; gap: 20px">
+
+<section class="card" aria-labelledby="acct-h">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; padding-bottom: 8px">
+<h2 id="acct-h" class="eyebrow">Accounts</h2>
+<span style="display: inline-flex; align-items: center; gap: 12px; font-size: 12.5px; color: #8c8577">
+<sc-if value="{{ reading }}" hint-placeholder-val="{{ false }}"><span role="status" style="display: inline-flex; align-items: center; gap: 8px; min-height: 36px; color: #bdb6a8"><svg class="ic spin" aria-hidden="true" width="13" height="13" viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 1-6 6"></path></svg>Reading usage</span></sc-if>
+<sc-if value="{{ notReading }}" hint-placeholder-val="{{ true }}"><span style="display: inline-flex; align-items: center; gap: 12px"><span>{{ readText }}</span><button type="button" class="linkbtn" onClick="{{ refresh }}">Refresh</button></span></sc-if>
+</span>
+</div>
+
+<sc-for list="{{ accounts }}" as="a" hint-placeholder-count="3">
+<div class="acct">
+<div class="acct-head" style="position: relative"><span style="display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px"><span class="aname">{{ a.agent }}</span><sc-if value="{{ a.hasAA }}" hint-placeholder-val="{{ false }}"><span class="aa"><span class="aatag">Always-approve<button type="button" class="info" aria-label="{{ a.aaHead }}" aria-expanded="{{ a.aaOpen }}" onClick="{{ a.aaToggle }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.2"></circle><path d="M8 7.2v4M8 4.8v.2"></path></svg></button></span></span></sc-if></span><span class="tag {{ a.roleCls }}">{{ a.role }}</span><sc-if value="{{ a.aaOpen }}" hint-placeholder-val="{{ false }}"><span role="tooltip" class="aatip"><span style="font-size: 13px; font-weight: 600">{{ a.aaHead }}</span><span style="font-size: 13px; color: #bdb6a8; line-height: 1.5">{{ a.aaBody }}</span><span style="font-size: 12.5px; color: #8c8577">{{ a.aaSource }}</span></span></sc-if></div>
+<sc-if value="{{ a.idle }}" hint-placeholder-val="{{ false }}"><div class="bill"><span style="font-size: 13px; color: {{ a.sumColor }}">{{ a.sumText }}</span><sc-if value="{{ a.canShow }}" hint-placeholder-val="{{ true }}"><button type="button" class="linkbtn" aria-expanded="{{ a.full }}" onClick="{{ a.showToggle }}">{{ a.showText }}</button></sc-if></div></sc-if>
+<sc-if value="{{ a.full }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 10px">
+<sc-if value="{{ a.inRun }}" hint-placeholder-val="{{ true }}"><span class="aemail">{{ a.who }}</span></sc-if>
+<sc-if value="{{ a.hasLimits }}" hint-placeholder-val="{{ true }}">
+<div class="limits">
+<sc-for list="{{ a.limits }}" as="l" hint-placeholder-count="2">
+<div class="limit">
+<div class="lhead"><span><span class="llabel">{{ l.label }}</span><span class="lreset">{{ l.reset }}</span></span><span class="lpct" style="color: {{ l.pctColor }}">{{ l.pct }}</span></div>
+<sc-if value="{{ l.known }}" hint-placeholder-val="{{ true }}"><span class="meter" role="meter" aria-label="{{ l.aria }}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ l.now }}"><span class="fill" style="width: {{ l.width }}; background: {{ l.color }}"></span><sc-if value="{{ l.tick }}" hint-placeholder-val="{{ true }}"><span class="tick" style="left: {{ l.tickLeft }}"></span></sc-if></span></sc-if>
+</div>
+</sc-for>
+</div>
+</sc-if>
+<sc-if value="{{ a.hasKey }}" hint-placeholder-val="{{ true }}"><span class="key"><span class="keytick" aria-hidden="true"></span>{{ a.keyText }}</span></sc-if>
+<sc-if value="{{ a.hasNote }}" hint-placeholder-val="{{ false }}"><p class="note">{{ a.note }}</p></sc-if>
+<div class="bill"><span>{{ a.bill }}</span><button type="button" class="linkbtn" aria-expanded="{{ a.open }}" onClick="{{ a.toggle }}">{{ a.toggleText }}</button></div>
+<sc-if value="{{ a.open }}" hint-placeholder-val="{{ false }}">
+<div class="facts">
+<sc-for list="{{ a.details }}" as="d" hint-placeholder-count="3"><span class="fact"><span>{{ d.k }}</span><span class="v">{{ d.v }}</span></span></sc-for>
+<a href="{{ a.settingsUrl }}" target="_blank" rel="noreferrer" style="font-size: 12.5px; text-underline-offset: 3px">{{ a.settingsText }} ↗</a>
+</div>
+</sc-if>
+</div>
+</sc-if>
+</div>
+</sc-for>
+
+</section>
+
+<section class="card" aria-labelledby="models-h" style="gap: 12px">
+<h2 id="models-h" class="eyebrow">Models</h2>
+<div class="kv"><span class="k">Using</span><span class="v"><span>{{ usingText }}</span></span></div>
+<div class="kv"><span class="k">Fallbacks</span><span class="v"><span>{{ fbValue }}</span><span class="sub">{{ fbSub }}</span></span></div>
+<button type="button" class="linkbtn" onClick="{{ goDefaults }}" style="align-self: flex-start">Change in Model defaults</button>
+</section>
+
+<section class="card" aria-labelledby="pause-h" style="gap: 12px">
+<h2 id="pause-h" class="eyebrow">Pause</h2>
+<sc-if value="{{ pausing }}" hint-placeholder-val="{{ false }}"><span role="status" style="font-size: 14px; color: #e0b45c">{{ pauseText }}</span></sc-if>
+<button type="button" class="btn" onClick="{{ togglePause }}" style="align-self: flex-start">{{ pauseLabel }}</button>
+</section>
+
+</div>
+</div>
+</main>
+</sc-if>
+
+<sc-if value="{{ isDefaults }}" hint-placeholder-val="{{ false }}">
+<main style="max-width: 1080px; margin: 0 auto; padding: 28px 32px 96px; box-sizing: border-box; display: flex; flex-direction: column; gap: 22px">
+
+<button type="button" class="back" onClick="{{ goRun }}" style="align-self: flex-start"><svg class="ic" aria-hidden="true" width="14" height="14" viewBox="0 0 16 16"><path d="M9.5 3.5L5 8l4.5 4.5"></path></svg>Customer returns</button>
+<div style="display: flex; flex-direction: column; gap: 6px"><p class="eyebrow">Kiln settings</p><h1 class="serif" style="margin: 0; font-size: 40px; line-height: 1.05">Model defaults</h1></div>
+<section class="scope" aria-label="Settings shown">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px"><span id="show-l" style="font-size: 13.5px; font-weight: 600">Show and save settings for</span>
+<div class="segs" role="radiogroup" aria-labelledby="show-l"><button type="button" class="seg {{ everyCls }}" role="radio" aria-checked="{{ targetEvery }}" onClick="{{ pickEvery }}">Every PRD on this computer</button><button type="button" class="seg {{ thisCls }}" role="radio" aria-checked="{{ targetThis }}" onClick="{{ pickThis }}">This PRD only</button></div>
+<span role="status" style="font-size: 13px; color: {{ savedColor }}">{{ savedText }}</span></div>
+<span style="font-size: 13px; color: #bdb6a8">{{ scopeLine }}</span>
+</section>
+
+<section class="card" aria-labelledby="dacct-h" style="gap: 18px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px">
+<h2 id="dacct-h" class="eyebrow">Accounts</h2>
+<span style="display: inline-flex; align-items: center; gap: 12px; font-size: 12.5px; color: #8c8577">
+<sc-if value="{{ reading }}" hint-placeholder-val="{{ false }}"><span role="status" style="display: inline-flex; align-items: center; gap: 8px; min-height: 36px; color: #bdb6a8"><svg class="ic spin" aria-hidden="true" width="13" height="13" viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 1-6 6"></path></svg>Reading usage</span></sc-if>
+<sc-if value="{{ notReading }}" hint-placeholder-val="{{ true }}"><span style="display: inline-flex; align-items: center; gap: 12px"><span>{{ readText }}</span><button type="button" class="linkbtn" onClick="{{ refresh }}">Refresh</button></span></sc-if>
+</span>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 30px 48px">
+<sc-for list="{{ strip }}" as="a" hint-placeholder-count="3">
+<div style="display: flex; flex-direction: column; gap: 10px; min-width: 0">
+<div style="position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 3px"><span style="display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px"><span class="aname">{{ a.agent }}</span><sc-if value="{{ a.hasAA }}" hint-placeholder-val="{{ false }}"><span class="aa"><span class="aatag">Always-approve<button type="button" class="info" aria-label="{{ a.aaHead }}" aria-expanded="{{ a.aaOpen }}" onClick="{{ a.aaToggle }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.2"></circle><path d="M8 7.2v4M8 4.8v.2"></path></svg></button></span></span></sc-if></span><span class="aemail">{{ a.who }}</span><sc-if value="{{ a.aaOpen }}" hint-placeholder-val="{{ false }}"><span role="tooltip" class="aatip"><span style="font-size: 13px; font-weight: 600">{{ a.aaHead }}</span><span style="font-size: 13px; color: #bdb6a8; line-height: 1.5">{{ a.aaBody }}</span><span style="font-size: 12.5px; color: #8c8577">{{ a.aaSource }}</span></span></sc-if></div>
+<sc-if value="{{ a.hasLimits }}" hint-placeholder-val="{{ true }}">
+<div class="limits">
+<sc-for list="{{ a.limits }}" as="l" hint-placeholder-count="2">
+<div class="limit">
+<div class="lhead"><span><span class="llabel">{{ l.label }}</span><span class="lreset">{{ l.reset }}</span></span><span class="lpct" style="color: {{ l.pctColor }}">{{ l.pct }}</span></div>
+<sc-if value="{{ l.known }}" hint-placeholder-val="{{ true }}"><span class="meter" role="meter" aria-label="{{ l.aria }}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ l.now }}"><span class="fill" style="width: {{ l.width }}; background: {{ l.color }}"></span><sc-if value="{{ l.tick }}" hint-placeholder-val="{{ true }}"><span class="tick" style="left: {{ l.tickLeft }}"></span></sc-if></span></sc-if>
+</div>
+</sc-for>
+</div>
+</sc-if>
+<sc-if value="{{ a.hasKey }}" hint-placeholder-val="{{ true }}"><span class="key"><span class="keytick" aria-hidden="true"></span>{{ a.keyText }}</span></sc-if>
+<sc-if value="{{ a.hasPlainNote }}" hint-placeholder-val="{{ false }}"><p class="note">{{ a.plainNote }}</p></sc-if>
+</div>
+</sc-for>
+</div>
+</section>
+
+<section class="card" aria-labelledby="pick-h" style="gap: 18px">
+<h2 id="pick-h" style="margin: 0; font-size: 15px; font-weight: 600">How Kiln picks a model</h2>
+<div role="radiogroup" aria-labelledby="pick-h" style="display: flex; flex-direction: column">
+<label class="radio"><input type="radio" name="mode" checked="{{ modeEach }}" onChange="{{ pickEach }}"><span>Model for each kind of work</span></label>
+<span class="help" style="padding: 0 0 6px 27px">Each phase document says how capable a model its build needs. Kiln fills in the model for that tier.</span>
+<label class="radio"><input type="radio" name="mode" checked="{{ modeOne }}" onChange="{{ pickOneMode }}"><span>One model for everything</span></label>
+<span class="help" style="padding: 0 0 0 27px">Every requirements stage and phase, both audits, the preflight, and the pull request, merge and push sessions.</span>
+</div>
+<sc-if value="{{ modeOne }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 14px; padding-top: 14px; border-top: 1px solid rgba(237,232,221,.12)">
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px">
+<sc-for list="{{ one.agentOptions }}" as="o" hint-placeholder-count="4"><button type="button" class="opt {{ o.cls }}" aria-pressed="{{ o.on }}" onClick="{{ o.pick }}"><span class="otop"><span class="oname">{{ o.name }}</span><span class="omark" aria-hidden="true"></span></span><span class="ohead" style="color: {{ o.headColor }}">{{ o.headline }}</span><sc-if value="{{ o.known }}" hint-placeholder-val="{{ true }}"><span class="meter" aria-hidden="true"><span class="fill" style="width: {{ o.width }}; background: {{ o.color }}"></span></span></sc-if></button></sc-for>
+</div>
+<sc-if value="{{ one.hasProblem }}" hint-placeholder-val="{{ false }}"><span class="problem">{{ one.problem }}</span></sc-if>
+<sc-for list="{{ one.modelGroups }}" as="g" hint-placeholder-count="1">
+<div class="mgroup"><sc-if value="{{ g.lead }}" hint-placeholder-val="{{ true }}"><span class="help" style="flex: 0 0 52px">Model</span></sc-if><sc-if value="{{ g.follow }}" hint-placeholder-val="{{ false }}"><span style="flex: 0 0 52px" aria-hidden="true"></span></sc-if><sc-if value="{{ g.hasLabel }}" hint-placeholder-val="{{ false }}"><span class="mglabel">{{ g.label }}</span></sc-if><sc-for list="{{ g.models }}" as="m" hint-placeholder-count="3"><button type="button" class="chip {{ m.cls }}" aria-pressed="{{ m.on }}" onClick="{{ m.pick }}">{{ m.name }}</button></sc-for></div>
+</sc-for>
+<sc-if value="{{ one.hasEfforts }}" hint-placeholder-val="{{ true }}"><div class="mgroup"><span class="help" style="flex: 0 0 52px">Effort</span><sc-for list="{{ one.effortOptions }}" as="m" hint-placeholder-count="3"><button type="button" class="chip {{ m.cls }}" aria-pressed="{{ m.on }}" onClick="{{ m.pick }}">{{ m.name }}</button></sc-for></div></sc-if>
+<span class="help">At a usage limit a run waits and picks up again.</span>
+</div>
+</sc-if>
+<sc-if value="{{ modeEach }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 18px">
+
+<div style="overflow-x: auto">
+<div role="table" aria-label="Models for each kind of work" style="min-width: 700px">
+<div class="thead" role="row"><span role="columnheader">Work</span><span role="columnheader">First choice</span><span role="columnheader">Fallback 1</span><span role="columnheader">Fallback 2</span></div>
+<sc-for list="{{ rows }}" as="r" hint-placeholder-count="4">
+<div>
+<sc-if value="{{ r.hasGroup }}" hint-placeholder-val="{{ false }}"><div class="tgroup"><span>{{ r.group }}</span><span class="help">{{ r.groupHelp }}</span></div></sc-if>
+<div class="trow" role="row">
+<span class="cell" role="cell"><strong>{{ r.name }}</strong><span class="help">{{ r.help }}</span></span>
+<sc-for list="{{ r.sides }}" as="s" hint-placeholder-count="3">
+<span class="cell" role="cell">
+<sc-if value="{{ s.has }}" hint-placeholder-val="{{ true }}"><button type="button" class="cellbtn {{ s.cls }}" aria-label="{{ s.changeLabel }}" aria-expanded="{{ s.open }}" disabled="{{ s.locked }}" onClick="{{ s.change }}"><span class="ctext"><span class="cagent">{{ s.agent }}</span><span class="cmodel">{{ s.modelText }}</span></span><svg class="ic caret" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"></path></svg></button></sc-if>
+<sc-if value="{{ s.canAdd }}" hint-placeholder-val="{{ false }}"><button type="button" class="cellbtn add {{ s.cls }}" aria-expanded="{{ s.open }}" disabled="{{ s.locked }}" onClick="{{ s.change }}">{{ s.addText }}</button></sc-if>
+<sc-if value="{{ s.blank }}" hint-placeholder-val="{{ false }}"><span class="help" aria-label="None" style="padding: 0 0 0 1px">–</span></sc-if>
+</span>
+</sc-for>
+</div>
+<sc-if value="{{ r.editing }}" hint-placeholder-val="{{ false }}">
+<div class="editor">
+<span class="group-name">{{ r.editTitle }}</span>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px">
+<sc-for list="{{ r.agentOptions }}" as="o" hint-placeholder-count="3">
+<button type="button" class="opt {{ o.cls }}" aria-pressed="{{ o.on }}" disabled="{{ o.disabled }}" onClick="{{ o.pick }}">
+<span class="otop"><span class="oname">{{ o.name }}</span><span class="omark" aria-hidden="true"></span></span>
+<span class="ohead" style="color: {{ o.headColor }}">{{ o.headline }}</span>
+<sc-if value="{{ o.known }}" hint-placeholder-val="{{ true }}"><span class="meter" aria-hidden="true"><span class="fill" style="width: {{ o.width }}; background: {{ o.color }}"></span><sc-if value="{{ o.tick }}" hint-placeholder-val="{{ true }}"><span class="tick" style="left: {{ o.tickLeft }}"></span></sc-if></span></sc-if>
+<sc-if value="{{ o.hasTaken }}" hint-placeholder-val="{{ false }}"><span class="otaken">{{ o.taken }}</span></sc-if>
+</button>
+</sc-for>
+</div>
+<sc-if value="{{ r.hasProblem }}" hint-placeholder-val="{{ false }}"><span class="problem">{{ r.problem }}</span></sc-if>
+<sc-for list="{{ r.modelGroups }}" as="g" hint-placeholder-count="1">
+<div class="mgroup"><sc-if value="{{ g.lead }}" hint-placeholder-val="{{ true }}"><span class="help" style="flex: 0 0 52px">Model</span></sc-if><sc-if value="{{ g.follow }}" hint-placeholder-val="{{ false }}"><span style="flex: 0 0 52px" aria-hidden="true"></span></sc-if><sc-if value="{{ g.hasLabel }}" hint-placeholder-val="{{ false }}"><span class="mglabel">{{ g.label }}</span></sc-if><sc-for list="{{ g.models }}" as="m" hint-placeholder-count="3"><button type="button" class="chip {{ m.cls }}" aria-pressed="{{ m.on }}" onClick="{{ m.pick }}">{{ m.name }}</button></sc-for></div>
+</sc-for>
+<sc-if value="{{ r.hasEfforts }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px">
+<span class="help" style="flex: 0 0 52px">Effort</span>
+<sc-for list="{{ r.effortOptions }}" as="m" hint-placeholder-count="2"><button type="button" class="chip {{ m.cls }}" aria-pressed="{{ m.on }}" onClick="{{ m.pick }}">{{ m.name }}</button></sc-for>
+</div>
+</sc-if>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px">
+<button type="button" class="btn primary" disabled="{{ r.hasProblem }}" onClick="{{ r.done }}" style="min-height: 40px">Done</button>
+<button type="button" class="btn" onClick="{{ r.cancel }}" style="min-height: 40px">Cancel</button>
+<sc-if value="{{ r.canRemove }}" hint-placeholder-val="{{ false }}"><button type="button" class="linkbtn" onClick="{{ r.remove }}" style="margin-left: auto">{{ r.removeText }}</button></sc-if>
+</div>
+</div>
+</sc-if>
+</div>
+</sc-for>
+</div>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 4px">
+<span class="group-name" id="use-l">Use the fallback</span>
+<div role="radiogroup" aria-labelledby="use-l" style="display: flex; flex-direction: column">
+<label class="radio"><input type="radio" name="use" checked="{{ useNever }}" onChange="{{ pickNever }}"><span>Never</span></label>
+<label class="radio"><input type="radio" name="use" checked="{{ useThreshold }}" onChange="{{ pickThreshold }}"><span>When an account reaches its threshold</span></label>
+<sc-if value="{{ useThreshold }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 8px; padding: 4px 0 10px 27px">
+<sc-for list="{{ thresholds }}" as="t" hint-placeholder-count="3">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px">
+<label style="display: inline-flex; align-items: center; gap: 10px; font-size: 14px"><span style="flex: 0 0 124px">{{ t.agent }}</span><input class="num" type="number" min="1" max="100" step="1" inputmode="numeric" value="{{ t.text }}" onChange="{{ t.type }}"><span style="color: #bdb6a8">% of a limit</span></label>
+<span style="font-size: 12.5px; color: {{ t.ctxColor }}">{{ t.ctx }}</span>
+</div>
+</sc-for>
+</div>
+</sc-if>
+<label class="radio"><input type="radio" name="use" checked="{{ useEverything }}" onChange="{{ pickEverything }}"><span>Always use configured fallbacks</span></label>
+</div>
+</div>
+</div>
+</sc-if>
+</section>
+
+
+
+</main>
+</sc-if>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"scenario":{"editor":"enum","default":"Fallback in use","options":["Choosing Antigravity","Fallback in use","Not signed in"]},"$preview":{"width":1280,"height":2382}}'>
+class Component extends DCLogic {
+state = {
+view: this.scenario() === 'Fallback in use' ? 'run' : 'defaults', reading: false, readAt: '2 min ago', signedIn: this.scenario() !== 'Not signed in', open: {}, shown: {}, aa: '', pausing: false,
+mode: 'each', one: { agent: 'claude', model: 'Opus', effort: 'high' },
+use: 'threshold', thresholds: { claude: 95, codex: 95, cursor: 80, antigravity: 80 }, thresholdTexts: { claude: '95', codex: '95', cursor: '80', antigravity: '80' },
+rows: this.initialRows(), edit: null, target: 'every', saved: '', tip: '', pdet: {}, nowDet: false, pchoice: {}, pedit: null
+};
+
+agents() { return ['claude', 'codex', 'cursor', 'antigravity']; }
+
+initialRows() {
+const c = (agent, model, effort) => ({ agent: agent, model: model, effort: effort });
+const sc = this.scenario();
+const std = sc === 'Fallback in use' ? [c('claude', 'Opus', 'medium'), c('antigravity', 'Gemini Neon', 'high'), c('codex', 'GPT Sol', 'high')] : [c('claude', 'Opus', 'medium'), c('codex', 'GPT Sol', 'high'), null];
+const mech = sc === 'Not signed in' ? [c('claude', 'Sonnet', 'high'), c('codex', 'GPT Sol', 'high'), null] : [c('claude', 'Sonnet', 'high'), c('antigravity', 'Gemini Hydrogen', 'high'), c('codex', 'GPT Sol', 'high')];
+return [
+{ id: 'demanding', name: 'Demanding', help: 'Hard to get right, and costly if wrong.', sides: [c('claude', 'Fable', 'high'), c('codex', 'GPT Astra', 'high'), null] },
+{ id: 'standard', name: 'Standard', help: 'Most phases, and any phase with no tier.', sides: std },
+{ id: 'mechanical', name: 'Mechanical', help: 'Repeats something already built, with nothing left to decide.', sides: mech },
+{ id: 'audits', name: 'Audits', help: 'The delivery audit and the test audit.', sides: [c('claude', 'Opus', 'high'), c('codex', 'GPT Sol', 'extra high'), null] },
+{ id: 'preflight', name: 'Preflight', help: 'The check before the first phase.', sides: [c('claude', 'Opus', 'medium'), c('codex', 'GPT Sol', 'medium'), null] },
+{ id: 'pull_request', name: 'Pull request', help: 'The pull request session at the end, and the merge and push sessions after it.', sides: [c('claude', 'Opus', 'high'), c('codex', 'GPT Sol', 'high'), null] },
+{ id: 'requirements', name: 'Requirements stages', help: 'Requirements sessions, including stakeholder reviews.', sides: [c('claude', 'Fable', 'high'), c('codex', 'GPT Astra', 'high'), null] },
+{ id: 'refining_design', name: 'Refining the design', help: 'From the stage expected to make the design ready until it is ready.', sides: [c('claude', 'Opus', 'high'), c('codex', 'GPT Sol', 'extra high'), null] }
+];
+}
+
+catalog() {
+const three = ['low', 'medium', 'high'];
+const four = ['low', 'medium', 'high', 'extra high'];
+return {
+claude: { name: 'Claude Code', efforts: four, models: [{ name: 'Fable', counts: ['weekly', 'fable'] }, { name: 'Opus', counts: ['weekly'] }, { name: 'Sonnet', counts: ['weekly'] }] },
+codex: { name: 'Codex', efforts: four, models: [{ name: 'GPT Astra', counts: ['5h', 'weekly'] }, { name: 'GPT Sol', counts: ['5h', 'weekly'] }] },
+cursor: { name: 'Cursor CLI', efforts: [], models: [{ name: 'Composer 2.5', counts: ['own'] }, { name: 'Opus 4.8', counts: [] }] },
+antigravity: { name: 'Antigravity CLI', efforts: four, models: [
+{ name: 'Gemini Neon', group: 'Gemini limits', counts: ['g5', 'gw'] }, { name: 'Gemini Carbon', group: 'Gemini limits', counts: ['g5', 'gw'], efforts: three }, { name: 'Gemini Hydrogen', group: 'Gemini limits', counts: ['g5', 'gw'] },
+{ name: 'Claude Opus', group: 'Claude and GPT limits', counts: ['c5', 'cw'], efforts: three }, { name: 'Claude Sonnet', group: 'Claude and GPT limits', counts: ['c5', 'cw'], efforts: three }] }
+};
+}
+
+effortsOf(agentId, model) { const c = this.catalog()[agentId]; const m = c.models.find((one) => one.name === model); return (m && m.efforts) || c.efforts; }
+
+keepEffort(agentId, model, effort) { const all = this.effortsOf(agentId, model); return !all.length ? '' : all.indexOf(effort) >= 0 ? effort : 'high'; }
+
+marks() { return this.state.use === 'threshold' && this.state.mode === 'each'; }
+
+scenario() { return this.props.scenario ?? 'Fallback in use'; }
+
+readings() {
+const sw = this.scenario() === 'Fallback in use';
+const me = 'sam@acme.example · ';
+const aa = (name, why) => ({ head: name + ' sessions approve their own actions', body: why, source: 'A later Kiln release goes back to ' + name + '\'s own review once it can approve these commands.' });
+const claude = { id: 'claude', agent: 'Claude Code', plan: 'Max plan', who: me + 'Max plan', limits: [{ id: 'weekly', label: 'Weekly', pct: sw ? 96 : 84, reset: 'resets in 3d' }, { id: 'fable', label: 'Weekly · Fable', pct: 13, reset: 'resets in 3d' }], bill: 'Claude subscription. Usage credits are off.', settingsText: 'Claude usage settings', settingsUrl: 'https://claude.ai/settings/usage', details: [{ k: 'Usage credits', v: 'Off.' }, { k: 'Billing at the last launch', v: 'Claude subscription, Max plan, read today at 7:04 AM' }] };
+const codex = { id: 'codex', agent: 'Codex', plan: 'Pro plan', who: me + 'Pro plan', limits: [{ id: '5h', label: '5-hour', pct: 12, reset: 'resets in 2h 10m' }, { id: 'weekly', label: 'Weekly', pct: 31, reset: 'resets in 5d' }], bill: 'ChatGPT plan.', settingsText: 'ChatGPT usage settings', settingsUrl: 'https://chatgpt.com/codex/settings/usage', details: [{ k: 'Billing at the last launch', v: 'Not launched in this run' }] };
+const cursor = { id: 'cursor', agent: 'Cursor CLI', plan: 'Pro plan', who: me + 'Pro plan', aa: aa('Cursor', 'Cursor CLI\'s auto-review stops for a person on some ordinary commands, so an unattended phase would wait at Needs you. Kiln starts Cursor in always-approve mode instead: no Cursor safety review, though Kiln\'s own checks still apply.'), limits: [{ id: 'own', label: 'Cursor models', pct: 64, reset: 'resets in 14d' }, { id: 'other', label: 'Other models', pct: null, missing: 'Not reported', reset: '' }], bill: 'Cursor plan. On-demand spending is off.', settingsText: 'Cursor usage settings', settingsUrl: 'https://cursor.com/dashboard?tab=spending', details: [{ k: 'On-demand spending', v: 'Off. Work stops at the plan allowance.' }, { k: 'Billing at the last launch', v: 'Not launched in this run' }] };
+const on = this.state.signedIn;
+const antigravity = { id: 'antigravity', agent: 'Antigravity CLI', plan: on ? 'Google AI Pro' : 'Not signed in', who: on ? me + 'Google AI Pro' : '', out: on ? '' : 'Not signed in. Run agy login in a terminal, then press Refresh in the Accounts card.', limits: !on ? [] : [{ id: 'g5', label: '5-hour · Gemini', pct: sw ? 46 : 71, reset: sw ? 'resets in 3h 40m' : 'resets in 1h 25m' }, { id: 'gw', label: 'Weekly · Gemini', pct: sw ? 33 : 38, reset: 'resets in 4d' }, { id: 'c5', label: '5-hour · Claude and GPT', pct: 0, reset: '' }, { id: 'cw', label: 'Weekly · Claude and GPT', pct: 12, reset: 'resets in 4d' }], bill: 'Google AI Pro plan. AI credits are off.', settingsText: 'Google AI plan settings', settingsUrl: 'https://one.google.com/ai', details: [{ k: 'Gemini limits', v: 'Shared by Gemini Neon, Carbon and Hydrogen' }, { k: 'Claude and GPT limits', v: 'Shared by Claude Opus and Claude Sonnet' }, { k: 'AI credits', v: 'Off. Work stops at the plan\'s limits.' }, { k: 'Billing at the last launch', v: sw ? 'Google AI Pro plan, read today at 9:58 AM' : 'Not launched in this run' }] };
+return { claude: claude, codex: codex, cursor: cursor, antigravity: antigravity };
+}
+
+near(pct, id) { return pct >= 80 || (this.marks() && pct >= this.state.thresholds[id]); }
+
+limitView(l, id) {
+const s = this.state;
+const known = typeof l.pct === 'number';
+const near = known && this.near(l.pct, id);
+return { label: l.label, reset: l.reset, known: known, pct: known ? l.pct + '%' : l.missing, now: known ? l.pct : 0, width: known ? Math.min(100, l.pct) + '%' : '0%', color: near ? '#e0b45c' : '#bdb6a8', pctColor: !known ? '#8c8577' : near ? '#e0b45c' : '#ede8dd', tick: known && this.marks(), tickLeft: 'calc(' + s.thresholds[id] + '% - 1px)', aria: l.label + ' used' };
+}
+
+top(limits) {
+let best = null;
+limits.forEach((l) => { if (typeof l.pct === 'number' && (!best || l.pct > best.pct)) best = l; });
+return best;
+}
+
+headline(a, limits) {
+const t = this.top(limits);
+if (t) return t.label + ' ' + t.pct + '% used';
+return a.out ? 'Not signed in' : 'Usage is unknown';
+}
+
+applicable(a, agentId, model) {
+const m = this.catalog()[agentId].models.find((one) => one.name === model);
+return m ? a.limits.filter((l) => m.counts.indexOf(l.id) >= 0) : a.limits;
+}
+
+accountViews(r) {
+const s = this.state;
+const switched = this.scenario() === 'Fallback in use';
+const cat = this.catalog();
+const std = s.rows.find((one) => one.id === 'standard').sides;
+const used = (id) => { if (s.mode === 'one') return s.one.agent === id ? 0 : -1; let at = -1; s.rows.forEach((row) => row.sides.forEach((sd, i) => { if (sd && sd.agent === id && (at < 0 || i < at)) at = i; })); return at; };
+const running = switched ? 'antigravity' : 'claude';
+const role = (id) => { const at = used(id); return id === running ? ['In use now', 'on'] : at === 0 ? [s.mode === 'one' ? 'Used later' : 'First choice', ''] : at > 0 ? ['Fallback ' + at, ''] : ['Not used by this run', 'dash']; };
+const weight = (id) => (id === running ? 0 : used(id) < 0 ? 9 : 1 + used(id));
+return this.agents().map((id, i) => ({ id: id, i: i })).sort((x, y) => weight(x.id) - weight(y.id) || x.i - y.i).map(({ id }) => {
+const a = r[id];
+const t = this.top(a.limits);
+const mark = this.marks();
+const over = !!t && mark && t.pct >= s.thresholds[id];
+let note = '';
+if (id === 'claude' && t) {
+const to = std[1] ? cat[std[1].agent].name : '';
+if (switched) note = over ? 'Past its threshold until ' + t.label + ' ' + t.reset + '. Phase 4 started on Antigravity CLI.' : '';
+else if (mark) note = (over ? 'Past its threshold.' : t.pct >= 80 ? 'Close to its threshold.' : '') + (t.pct >= 80 || over ? (to ? (over ? ' Phase 4 starts on ' : ' Past it, the next phase starts on ') + to + '.' : '') : '');
+else note = t.pct >= 80 ? 'Close to the limit. Pause after this phase to switch accounts.' : '';
+}
+const open = !!s.open[id];
+const [word, cls] = role(id);
+const idle = cls === 'dash' || !!a.out;
+const full = !a.out && (!idle || !!s.shown[id]);
+const nearTop = !!t && this.near(t.pct, id);
+const aaOpen = !!a.aa && s.aa === id;
+return { id: id, threshold: s.thresholds[id], idle: idle, canShow: !a.out, full: full, inRun: !idle, sumText: a.out || (full ? a.who : this.headline(a, a.limits) + (t && t.reset ? ', ' + t.reset : '')), sumColor: !full && nearTop ? '#e0b45c' : '#8c8577', showText: full ? 'Hide usage' : 'Show usage', showToggle: () => this.setState({ shown: Object.assign({}, s.shown, { [id]: !s.shown[id] }) }), agent: a.agent, who: a.who, role: word, roleCls: cls, hasAA: !!a.aa, aaHead: a.aa ? a.aa.head : '', aaBody: a.aa ? a.aa.body : '', aaSource: a.aa ? a.aa.source : '', aaOpen: aaOpen, aaToggle: () => this.setState({ aa: aaOpen ? '' : id }), hasLimits: a.limits.length > 0, limits: a.limits.map((l) => this.limitView(l, id)), hasKey: mark && !!t, keyText: 'Falls back at ' + s.thresholds[id] + '%', note: note, hasNote: !!note, plainNote: a.out || '', hasPlainNote: !!a.out, bill: a.bill, open: open, toggleText: open ? 'Hide details' : 'Details', toggle: () => this.setState({ open: Object.assign({}, s.open, { [id]: !open }) }), details: a.details, settingsText: a.settingsText, settingsUrl: a.settingsUrl };
+});
+}
+
+line(c) { return this.catalog()[c.agent].name + ' · ' + c.model + (c.effort ? ' · ' + c.effort : ''); }
+
+pickView(e, r, set, extra) {
+const s = this.state;
+const cat = this.catalog();
+const a = r[e.agent];
+const groups = [];
+if (!a.out) cat[e.agent].models.forEach((m) => {
+const label = m.group || '';
+let g = groups.find((one) => one.label === label);
+if (!g) { g = { label: label, hasLabel: !!label, lead: !groups.length, follow: !!groups.length, models: [] }; groups.push(g); }
+g.models.push({ name: m.name, on: e.model === m.name, cls: e.model === m.name ? 'on' : '', pick: () => set({ model: m.name, effort: this.keepEffort(e.agent, m.name, e.effort) }) });
+});
+const efforts = a.out ? [] : this.effortsOf(e.agent, e.model);
+return {
+agentOptions: this.agents().map((id) => {
+const limits = e.agent === id ? this.applicable(r[id], id, e.model) : r[id].limits;
+const t = this.top(limits);
+const near = !!t && this.near(t.pct, id);
+return Object.assign({ name: cat[id].name, headline: this.headline(r[id], limits), headColor: near ? '#e0b45c' : '#bdb6a8', known: !!t, width: t ? Math.min(100, t.pct) + '%' : '0%', color: near ? '#e0b45c' : '#bdb6a8', tick: !!t && this.marks(), tickLeft: 'calc(' + s.thresholds[id] + '% - 1px)', on: e.agent === id, cls: e.agent === id ? 'on' : '', pick: () => { const m = cat[id].models[0].name; set({ agent: id, model: m, effort: this.keepEffort(id, m, 'high') }); } }, extra ? extra(id) : {});
+}),
+hasProblem: !!a.out, problem: a.out || '', modelGroups: groups,
+hasEfforts: efforts.length > 0,
+effortOptions: efforts.map((f) => ({ name: f.charAt(0).toUpperCase() + f.slice(1), on: e.effort === f, cls: e.effort === f ? 'on' : '', pick: () => set({ effort: f }) }))
+};
+}
+
+phases(r) {
+const s = this.state;
+const switched = this.scenario() === 'Fallback in use';
+const wt = '~/worktrees/acme-shop-customer-returns';
+const br = 'prd/customer-returns';
+const det = (ran, agent, model, commits, session) => [{ k: 'Ran', v: ran, cls: '' }, { k: 'Agent', v: agent, cls: '' }, { k: 'Model', v: model, cls: '' }, { k: 'Worktree', v: wt, cls: 'mono' }, { k: 'Branch', v: br, cls: 'mono' }, { k: 'Commits', v: commits, cls: '' }, { k: 'Session', v: session, cls: 'mono' }];
+const STD = 'Each phase document rates how capable a model its build needs. Standard is the usual rating, and the model for it is set in Model defaults.';
+const list = [
+{ id: 'PF', name: 'Preflight', file: 'Nothing to settle', row: 'preflight', at: 'done', ran: 'Claude Code · Opus · medium', facts: '3m', word: 'Ready' },
+{ id: '1', name: 'Returns request form', tier: 'Standard', tip: ['What standard means', STD], file: 'phase-1-returns-request-form.md', row: 'standard', at: 'done', ran: 'Claude Code · Opus · medium', facts: '38m · pushed a1c4e09', details: det('7:08 to 7:46 AM', 'Claude Code', 'Opus · medium effort', '3 · latest a1c4e09', '5f0c2d1e-8a47-4b9c-a3d6-7e1f90b24c58') },
+{ id: '2', name: 'Refund calculation rules', tier: 'Demanding', tip: ['Why this phase is demanding', 'Refund amounts depend on tax, partial shipments and store credit together, and a wrong rule costs money.'], file: 'phase-2-refund-calculation-rules.md', row: 'demanding', at: 'done', ran: 'Claude Code · Fable · high', facts: '1h 12m · pushed 5d81b37', details: det('7:47 to 8:59 AM', 'Claude Code', 'Fable · high effort', '4 · latest 5d81b37', 'c91e7a30-2b5d-4f16-9e08-4ad3b6f7c215') },
+{ id: '3', name: 'Carrier label purchase', tier: 'Demanding', tip: ['Why this phase is demanding', 'Buys labels through three carrier services, each with its own failures and retries.'], file: 'phase-3-carrier-label-purchase.md', row: 'demanding', at: switched ? 'done' : 'cur', ran: 'Claude Code · Fable · high', facts: switched ? '57m · pushed 9be02c4' : '42m', details: switched ? det('9:00 to 9:57 AM', 'Claude Code', 'Fable · high effort', '3 · latest 9be02c4', '2d6b8f47-e3a1-4c05-b7d9-0f5e1a93c6b8') : null },
+{ id: '4', name: 'Admin returns queue', tier: 'Standard', tip: ['What standard means', STD], file: 'phase-4-admin-returns-queue.md', row: 'standard', at: switched ? 'cur' : 'next', ran: 'Antigravity CLI · Gemini Neon · high', via: switched ? 'Fallback 1' : '', facts: switched ? '9m' : '' },
+{ id: '5', name: 'Customer emails and return status page', tier: 'Mechanical', tip: ['Why this phase is mechanical', 'Repeats the order emails and the order status page for returns.'], file: 'phase-5-customer-emails-and-return-status-page.md', row: 'mechanical', at: switched ? 'next' : 'planned' },
+{ id: 'DA', name: 'Delivery audit', row: 'audits', target: 'audits', at: 'planned' },
+{ id: 'TA', name: 'Test audit', row: 'audits', target: 'audits', at: 'planned' },
+{ id: 'PR', name: 'Pull request', row: 'pull_request', target: 'PR', at: 'planned' }
+];
+const names = { done: ['done', 'done', 'Done'], cur: ['now', 'now', 'Implementing'], next: ['next', 'next', 'Next'], planned: ['', 'planned', 'Planned'] };
+return list.map((p) => {
+const target = p.target || p.id;
+const unstarted = p.at === 'next' || p.at === 'planned';
+const row = s.rows.find((one) => one.id === p.row);
+const own = s.pchoice[target];
+const everything = unstarted && !own && s.mode === 'each' && s.use === 'everything' && !!row.sides[1];
+const choice = own || (s.mode === 'one' ? s.one : everything ? row.sides[1] : row.sides[0]);
+const t = unstarted && choice ? this.top(this.applicable(r[choice.agent], choice.agent, choice.model)) : null;
+const forecast = p.at === 'next' && !own && this.marks() && !!t && t.pct >= s.thresholds[choice.agent] && !!row.sides[1];
+const e = s.pedit && s.pedit.target === target && s.pedit.from === p.id ? s.pedit : null;
+const look = names[p.at];
+const view = {
+mark: p.id, name: p.name, circleCls: look[0], pillCls: look[1], word: p.word || look[2], done: p.at === 'done', running: p.at === 'cur',
+linked: p.at === 'done' || p.at === 'cur', unlinked: unstarted, titleCls: p.at === 'planned' ? 'quiet' : '',
+hasTier: !!p.tier, tier: p.tier || '', tierCls: p.tier === 'Demanding' ? 'strong' : '', tipHead: p.tip ? p.tip[0] : '', tipBody: p.tip ? p.tip[1] : '', hasTipSource: !!p.tip && p.tier !== 'Standard', tipOpen: s.tip === p.id, tipToggle: () => this.setState({ tip: s.tip === p.id ? '' : p.id }),
+hasFile: !!p.file, file: p.file || '', fileCls: /\.md$/.test(p.file || '') ? 'mono' : '',
+model: p.at === 'done' ? 'Ran on ' + p.ran : p.at === 'cur' ? 'Running on ' + p.ran : 'Will run on ' + this.line(choice),
+hasVia: !!p.via || everything, via: p.via || 'Fallback 1',
+changed: unstarted && !!own, useDefault: () => { const next = Object.assign({}, s.pchoice); delete next[target]; this.setState({ pchoice: next }); },
+canChange: unstarted && !s.pedit, changeLabel: 'Change the model for ' + p.name, change: () => this.setState({ tip: '', pedit: Object.assign({ target: target, from: p.id }, choice) }),
+hasHeadsUp: forecast, headsUp: forecast ? 'Or on ' + this.line(row.sides[1]) + ' (forecast: Fallback 1), if ' + this.catalog()[choice.agent].name + ' is still at or above ' + s.thresholds[choice.agent] + '% when it launches.' : '',
+hasFacts: !!p.facts, facts: p.facts || '',
+hasDetails: !!p.details, details: p.details || [], detOpen: !!p.details && !!s.pdet[p.id], detToggle: () => this.setState({ pdet: Object.assign({}, s.pdet, { [p.id]: !s.pdet[p.id] }) }),
+editing: !!e
+};
+if (!e) return view;
+const set = (part) => this.setState({ pedit: Object.assign({}, s.pedit, part) });
+return Object.assign(view, this.pickView(e, r, set), {
+editTitle: target === 'audits' ? 'Audits, for this PRD' : p.name,
+done2: () => { const base = row.sides[0]; const same = e.agent === base.agent && e.model === base.model && e.effort === base.effort; const next = Object.assign({}, s.pchoice); if (same) delete next[target]; else next[target] = { agent: e.agent, model: e.model, effort: e.effort }; this.setState({ pchoice: next, pedit: null }); },
+cancel: () => this.setState({ pedit: null })
+});
+});
+}
+
+current() {
+const s = this.state;
+const switched = this.scenario() === 'Fallback in use';
+const at = switched ? 0 : 1;
+const steps = ['Build', 'Deliverable review', 'Test hardening', 'Commit', 'Refactor pass', 'Push'].map((name, i) => ({ name: name, rule: i > 0, finished: i < at, current: i === at, cls: i < at ? 'finished' : i === at ? 'current' : 'unreached' }));
+const common = { steps: steps, detOpen: s.nowDet, detToggle: () => this.setState({ nowDet: !s.nowDet }) };
+const facts = (model, commits, session) => [{ k: 'Model', v: model, cls: '' }, { k: 'Worktree', v: '~/worktrees/acme-shop-customer-returns', cls: 'mono' }, { k: 'Branch', v: 'prd/customer-returns', cls: 'mono' }, { k: 'Commits', v: commits, cls: '' }, { k: 'Session', v: session, cls: 'mono' }];
+if (switched) return Object.assign(common, { id: '4', eyebrow: 'Now implementing · phase 4 of 5', title: 'Admin returns queue', meta1: 'Antigravity CLI · Gemini Neon · high effort', meta2: 'Standard phase · started 9:58 AM · 9m', hasStory: true, storyHead: 'This phase started on the fallback (Fallback 1)', storyBody: 'Claude Code\'s weekly limit was at 96% when the phase began, at or above your ' + s.thresholds.claude + '% threshold. The first choice was Claude Code · Opus · medium. The phase finishes on Antigravity CLI.', seen: 'Reading the returns data model', seenAgo: '1 min ago', latest: '10:06:48 AM  Reading src/returns/queue.ts and the phase document\'s acceptance criteria', details: facts('Gemini 4 Neon · high effort', 'None yet for this phase', '019b7e42-6c3a-7d15-8f90-3a2e5b1c4d67') });
+return Object.assign(common, { id: '3', eyebrow: 'Now implementing · phase 3 of 5', title: 'Carrier label purchase', meta1: 'Claude Code · Fable · high effort', meta2: 'Demanding phase · started 9:00 AM · 42m', hasStory: false, storyHead: '', storyBody: '', seen: 'Reviewing the label purchase against its acceptance criteria', seenAgo: '1 min ago', latest: '9:41:52 AM  The reviewer is tracing the refused-label case through src/labels/purchase.ts', details: facts('Fable · high effort', '2 · latest 7c3d9e1', '8e4a1f92-0d7b-4c63-b5a8-6f2e9d0c3b71') });
+}
+
+openEdit(rowId, i) {
+const row = this.state.rows.find((one) => one.id === rowId);
+const side = row.sides[i];
+if (side) return this.setState({ saved: '', edit: { row: rowId, side: i, agent: side.agent, model: side.model, effort: side.effort } });
+const used = row.sides.filter(Boolean).map((one) => one.agent);
+const free = this.agents().find((id) => used.indexOf(id) < 0);
+const m = this.catalog()[free].models[0].name;
+this.setState({ saved: '', edit: { row: rowId, side: i, agent: free, model: m, effort: this.keepEffort(free, m, 'high') } });
+}
+
+savedWords() { return this.state.target === 'every' ? 'Saved for every PRD on this computer' : 'Saved for this PRD only (Customer returns)'; }
+
+done() {
+const e = this.state.edit;
+const rows = this.state.rows.map((row) => {
+if (row.id !== e.row) return row;
+const sides = row.sides.slice();
+const was = sides[e.side];
+const other = sides.findIndex((sd, i) => sd && i !== e.side && sd.agent === e.agent);
+if (other >= 0) sides[other] = was && was.agent !== e.agent ? was : null;
+sides[e.side] = { agent: e.agent, model: e.model, effort: e.effort };
+if (!sides[1] && sides[2]) { sides[1] = sides[2]; sides[2] = null; }
+return Object.assign({}, row, { sides: sides });
+});
+this.setState({ rows: rows, edit: null, saved: this.savedWords() });
+}
+
+removeSide(rowId, i) {
+const rows = this.state.rows.map((row) => {
+if (row.id !== rowId) return row;
+const sides = row.sides.slice();
+sides[i] = null;
+if (!sides[1] && sides[2]) { sides[1] = sides[2]; sides[2] = null; }
+return Object.assign({}, row, { sides: sides });
+});
+this.setState({ rows: rows, saved: this.savedWords(), edit: null });
+}
+
+rowViews(r) {
+const s = this.state;
+const cat = this.catalog();
+const names = ['First choice', 'Fallback 1', 'Fallback 2'];
+return s.rows.map((row) => {
+const e = s.edit && s.edit.row === row.id ? s.edit : null;
+const sides = row.sides.map((side, i) => {
+const canAdd = !side && i > 0 && !!row.sides[i - 1];
+const open = !!e && e.side === i;
+return { has: !!side, agent: side ? cat[side.agent].name : '', modelText: side ? side.model + (side.effort ? ' · ' + side.effort : '') : '', text: side ? cat[side.agent].name + ' · ' + side.model + (side.effort ? ' · ' + side.effort : '') : '', cls: open ? 'on' : '', open: open, locked: !!s.edit, blank: !side && !canAdd, canAdd: canAdd, addText: '+ Add ' + names[i], changeLabel: 'Change ' + row.name + ' ' + names[i], change: () => this.openEdit(row.id, i) };
+});
+const group = row.id === 'demanding' ? ['Phases', 'Each phase document recommends one of these tiers.'] : row.id === 'audits' ? ['Other work', ''] : null;
+const view = { name: row.name, help: row.help, hasGroup: !!group, group: group ? group[0] : '', groupHelp: group ? group[1] : '', sides: sides, editing: !!e };
+if (!e) return view;
+const occupied = !!row.sides[e.side];
+const set = (part) => this.setState({ edit: Object.assign({}, e, part) });
+return Object.assign(view, this.pickView(e, r, set, (id) => {
+const takenAt = row.sides.findIndex((sd, i) => sd && i !== e.side && sd.agent === id);
+const disabled = takenAt >= 0 && !occupied;
+return { hasTaken: takenAt >= 0, taken: takenAt >= 0 ? (disabled ? 'Already ' + names[takenAt] : 'Swaps with ' + names[takenAt]) : '', disabled: disabled };
+}), {
+editTitle: row.name + ' · ' + names[e.side],
+canRemove: occupied && e.side > 0,
+removeText: 'Remove ' + names[e.side],
+remove: () => this.removeSide(e.row, e.side),
+done: () => this.done(),
+cancel: () => this.setState({ edit: null })
+});
+});
+}
+
+renderVals() {
+const s = this.state;
+const r = this.readings();
+const switched = this.scenario() === 'Fallback in use';
+const accounts = this.accountViews(r);
+const fbValue = s.mode === 'one' || s.use === 'never' ? 'Off' : s.use === 'everything' ? 'Always' : 'At each account\'s threshold';
+const fbSub = fbValue === 'Off' ? 'A phase waits at its account\'s limit.' : s.use === 'everything' ? 'Every phase runs on its fallback for now.' : accounts.filter((a) => !a.idle && a.hasKey).map((a) => a.agent + ' ' + a.threshold + '%').join(' · ');
+const pausePhase = switched ? 'phase 4' : 'phase 3';
+return {
+isRun: s.view === 'run',
+isDefaults: s.view === 'defaults',
+goRun: () => this.setState({ view: 'run', edit: null }),
+goDefaults: () => this.setState({ view: 'defaults', pedit: null, tip: '' }),
+phases: this.phases(r),
+cur: this.current(),
+headPill: switched ? 'Implementing phase 4' : 'Implementing phase 3',
+headFact: switched ? '3 of 5 phases done' : '2 of 5 phases done',
+planCount: switched ? '3 of 5 done' : '2 of 5 done',
+totalRunning: switched ? '2h 59m' : '2h 35m',
+accounts: accounts,
+strip: this.agents().map((id) => accounts.find((a) => a.id === id)),
+usingText: s.mode === 'one' ? 'One model for everything: ' + this.line(s.one) : 'Model for each kind of work',
+modeEach: s.mode === 'each', modeOne: s.mode === 'one',
+pickEach: () => this.setState({ mode: 'each', saved: this.savedWords() }), pickOneMode: () => this.setState({ mode: 'one', edit: null, saved: this.savedWords() }),
+one: this.pickView(s.one, r, (part) => this.setState({ one: Object.assign({}, s.one, part), saved: this.savedWords() })),
+reading: s.reading,
+notReading: !s.reading,
+readText: 'Read ' + s.readAt,
+refresh: () => { this.setState({ reading: true }); setTimeout(() => this.setState({ reading: false, readAt: 'just now', signedIn: true }), 1400); },
+fbValue: fbValue,
+fbSub: fbSub,
+pausing: s.pausing,
+pauseText: 'Kiln pauses when ' + pausePhase + ' finishes.',
+pauseLabel: s.pausing ? 'Cancel the pause' : 'Pause after this phase',
+togglePause: () => this.setState({ pausing: !s.pausing }),
+rows: this.rowViews(r),
+useNever: s.use === 'never',
+useThreshold: s.use === 'threshold',
+useEverything: s.use === 'everything',
+pickNever: () => this.setState({ use: 'never', saved: this.savedWords() }),
+pickThreshold: () => this.setState({ use: 'threshold', saved: this.savedWords() }),
+pickEverything: () => this.setState({ use: 'everything', saved: this.savedWords() }),
+thresholds: this.agents().filter((id) => !r[id].out).map((id) => {
+const a = r[id];
+const t = this.top(a.limits);
+const text = s.thresholdTexts[id];
+const bad = !(/^\d+$/.test(text) && Number(text) >= 1 && Number(text) <= 100);
+const over = !!t && t.pct >= s.thresholds[id];
+const now = t ? t.label + ' at ' + t.pct + '% now' : 'usage unknown';
+return { agent: a.agent, text: text, ctx: bad ? 'A whole-number percent from 1 to 100.' : a.plan + ' · ' + now + (over ? ', so its next launch goes to a fallback' : ''), ctxColor: bad || over ? '#e0b45c' : '#8c8577',
+type: (event) => {
+const typed = String(event.target.value).trim();
+const ok = /^\d+$/.test(typed) && Number(typed) >= 1 && Number(typed) <= 100;
+this.setState({ thresholdTexts: Object.assign({}, s.thresholdTexts, { [id]: typed }), thresholds: ok ? Object.assign({}, s.thresholds, { [id]: Number(typed) }) : s.thresholds, saved: ok ? this.savedWords() : '' });
+} };
+}),
+targetEvery: s.target === 'every',
+targetThis: s.target === 'this',
+pickEvery: () => this.setState({ target: 'every', saved: '' }),
+pickThis: () => this.setState({ target: 'this', saved: '' }),
+everyCls: s.target === 'every' ? 'on' : '', thisCls: s.target === 'this' ? 'on' : '',
+savedText: s.saved || 'Changes are saved as you make them', savedColor: s.saved ? '#9cc49a' : '#8c8577',
+scopeLine: s.target === 'every' ? 'These are your defaults. This PRD (Customer returns) follows them.' : 'This PRD (Customer returns) follows your defaults. A change made here gives it its own settings, and every other PRD keeps your defaults.'
+};
+}
+}
+</script>
+</body>
+</html>

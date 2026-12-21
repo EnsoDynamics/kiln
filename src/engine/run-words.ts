@@ -60,6 +60,7 @@ export function runWords(snapshot: Snapshot): { kind: RunWordsKind; label: strin
   if (requirements && ["implementing", "early_review", "final_review"].includes(feature.state)) {
     if (feature.state === "early_review") return { kind: "review", label: "Waiting for your review" };
     if (feature.state === "final_review") return { kind: "review", label: "Waiting for your final review" };
+    if (requirements.afterFinalFeedback) return { kind: "implementing", label: "Working in your feedback" };
     const running = requirements.rows.filter(row => row.key !== "build").find(row => row.state === "running");
     return { kind: "implementing", label: running ? `Running ${running.title}` : "Starting the next requirements stage" };
   }
@@ -116,6 +117,7 @@ export const wordsAreWorking = (kind: RunWordsKind) => kind === "implementing" |
 export function nextWords(snapshot: Snapshot): string | undefined {
   const { feature } = snapshot;
   const requirements = snapshot.requirements;
+  if (requirements?.afterFinalFeedback) return requirements.afterFinalFeedback === "build" ? "build" : "final stakeholder review";
   if (requirements && requirements.rows.some(row => row.key !== "build" && row.state !== "done")) {
     const rows = requirements.rows;
     const at = rows.findIndex(row => row.key !== "build" && row.state !== "done");
@@ -165,6 +167,12 @@ const requirementsStep = (row: RequirementsRow): NamedStep => row.key === "build
  */
 export function runSteps(snapshot: Snapshot): { current?: NamedStep; following?: NamedStep } {
   const requirements = snapshot.requirements;
+  if (requirements?.afterFinalFeedback) {
+    return {
+      current: { title: "Working in your feedback" },
+      following: requirements.afterFinalFeedback === "build" ? { title: "Build", skill: BUILD_SKILL } : { title: "Final stakeholder review" },
+    };
+  }
   if (requirements && requirements.rows.some(row => row.key !== "build" && row.state !== "done")) {
     const rows = requirements.rows;
     const at = rows.findIndex(row => row.key !== "build" && row.state !== "done");

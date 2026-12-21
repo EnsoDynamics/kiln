@@ -1,11 +1,11 @@
 // The requirements plan's own rules (Kiln Requirements Stages, "The Requirements Plan" and
 // "Rows"): the plan block, the method fingerprint and its date, keys, what a plan change says,
 // where the cursor goes, Kiln's review rows and the plan-read lock.
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { methodOf, planChanges, planKeys, readPlanBlock, readPlanFile, remapCursor, takePlanLock, updatePlanFile, type PlanStage, type RequirementsPlan } from "./plan.js";
+import { activePlanRead, methodOf, planChanges, planKeys, readPlanBlock, readPlanFile, remapCursor, takePlanLock, updatePlanFile, type PlanStage, type RequirementsPlan } from "./plan.js";
 import { rememberedForm } from "../models/model-defaults-edit.js";
 import { advanceCursor, plannedNext, plannedRows } from "./rows.js";
 import { newRequirements, type StageReport } from "./stages.js";
@@ -208,6 +208,36 @@ it("lets one process read at a time, and takes over a lock whose holder died", a
   expect(await takePlanLock(root, live)).toBeUndefined();
   held[0]!();
   expect(await takePlanLock(root, live)).toBeDefined();
+});
+
+// Catches Home saying the plan is being read for as long as it runs, after a plan read's last write failed (Kiln Home Find Your Work AC-READING-02).
+it("names a plan read under way only while its lock is held, and leaves no lock when the holder can't be written down", async () => {
+  const root = mkdtempSync(join(tmpdir(), "kiln-plan-active-"));
+  const { processStartTime } = await import("../platform/process-start-time.js");
+  const live = { agentId: "claude_code", fingerprint: "f", startedAt: "2026-12-17T00:00:00Z", pid: process.pid, processStartTime: (await processStartTime(process.pid))! };
+  const release = await takePlanLock(root, live);
+  expect(await activePlanRead(root)).toEqual(live);
+  // A release whose write failed leaves `reading` naming this live process, but its lock is gone: no read is under way.
+  const left = readFileSync(join(root, "requirements-plan.json"), "utf8");
+  release!();
+  writeFileSync(join(root, "requirements-plan.json"), left);
+  expect(readPlanFile(root).reading).toEqual(live);
+  expect(await activePlanRead(root)).toBeUndefined();
+  // A lock another holder took names no read by the one `reading` still names.
+  writeFileSync(join(root, "requirements-plan.lock"), JSON.stringify({ pid: process.pid, processStartTime: "another start", id: "x" }));
+  expect(await activePlanRead(root)).toBeUndefined();
+  // An earlier Kiln's lock holds its process id alone: the read `reading` names stands while that process lives.
+  writeFileSync(join(root, "requirements-plan.lock"), String(process.pid));
+  expect(await activePlanRead(root)).toEqual(live);
+  rmSync(join(root, "requirements-plan.lock"));
+  // The write naming the holder fails just after the lock is taken: the lock goes too, so the next read can take it.
+  rmSync(join(root, "requirements-plan.json"));
+  mkdirSync(join(root, "requirements-plan.json", "in-the-way"), { recursive: true });
+  await expect(takePlanLock(root, live)).rejects.toThrow();
+  expect(existsSync(join(root, "requirements-plan.lock"))).toBe(false);
+  rmSync(join(root, "requirements-plan.json"), { recursive: true });
+  expect(await takePlanLock(root, live)).toBeDefined();
+  rmSync(root, { recursive: true, force: true });
 });
 
 it("keeps a remembered stage choice as its model's family, or the exact model when it has none", () => {

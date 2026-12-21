@@ -36,6 +36,12 @@ it("words each notice as `<feature> unavailable with <agent> <version>: <detail>
   expect(statusCompatibility({} as PrdRecord)).toEqual([]);
 });
 
+it("names Antigravity CLI's command evidence in a notice and in status (Kiln Antigravity CLI AC-RUN-05)", () => {
+  const record = { compatibility: [notice({ feature: "antigravity_commands", agentId: "antigravity", agentVersion: "1.5.32", detail: "run_command has no CommandLine, so that command has no receipt" })] } as PrdRecord;
+  expect(noticeLines(record)).toEqual(["Antigravity CLI command evidence unavailable with Antigravity CLI 1.5.32: run_command has no CommandLine, so that command has no receipt"]);
+  expect(statusCompatibility(record)).toEqual([{ feature: "antigravity_commands", agent: "antigravity", agent_version: "1.5.32", detail: "run_command has no CommandLine, so that command has no receipt", attempt_id: null, observed_at: "2026-11-03T20:00:00Z" }]);
+});
+
 it("records a Codex evidence read's schema failures against the session's latest launch profile version, and clears them only on another version", () => {
   const profile = (version: string) => ({ codex: { profile: { version } } });
   const session = (versions: string[]) => ({ runs: [{}, ...versions.map(profile)], codex: { launchIntent: { version: "0.162.1" } } }) as unknown as SessionRecord;

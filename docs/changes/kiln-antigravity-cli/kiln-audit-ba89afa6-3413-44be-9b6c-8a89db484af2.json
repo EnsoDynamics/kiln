@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 2,
+  "executionId": "bc24b8cb-afd7-47f1-bd88-5922ef00b09b",
+  "activityId": "ba89afa6-3413-44be-9b6c-8a89db484af2",
+  "kind": "delivery_audit",
+  "outcome": "passed",
+  "summary": "Repair delivery audit of Kiln Antigravity CLI (whole PRD, HEAD 57503b4f) after the test audit's small fix, which leaves AI credits out of a Google AI Plus plan's entry. That fix is the only runtime change since the last clean audit, so the 12 criteria whose behavior runs through it or the design sentence it updated were re-read: AC-BILL-01, AC-BILL-02, AC-BILL-03, AC-LIMIT-01, AC-LIMIT-02, AC-LIMIT-04, AC-READY-01, AC-READY-02, AC-CHOOSE-07, AC-PROOF-02, AC-PROOF-03 and AC-GUIDE-01. All are implemented. One round found no gap. The other 16 criteria keep the Implemented status the last clean audit gave them. The two live-proof test rows are still waiting on a signed-in real agy.",
+  "completionPhases": [],
+  "needsYou": [
+    {
+      "id": "item-1",
+      "problem": "A real build on Gemini is proved only by the recorded live run of 2026-12-18; the proof script needs the real agy signed in to a Google account, so no test command runs it and the row stays Weak, blocked.",
+      "action": "Provide a machine with a signed-in agy and a test command that runs scripts/proof-run/antigravity-packaged-workflow-proof.mjs, or accept the row as blocked with the recorded run."
+    },
+    {
+      "id": "item-2",
+      "problem": "Fallbacks and controls on the real Antigravity CLI are proved only by the recorded live run of 2026-12-18; every test in the normal run uses the stand-in agy, so the row stays Weak, blocked.",
+      "action": "Provide a machine with a signed-in agy and a test command that runs the live proof, or accept the row as blocked with the recorded run."
+    }
+  ],
+  "settled": []
+}

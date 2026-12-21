@@ -52,7 +52,7 @@ describe("Documents found", () => {
     expect(pressedButtons.map(([, pressed, label]) => [label, pressed])).toEqual([["One at a time", "true"], ["In parallel", "false"]]);
     const words = text(page);
     // The delivery panel's Models card: its two labelled settings and its one link, with no Audits line (Kiln Accounts and Usage AC-MODELS-01; mockup 10, state E).
-    expect(words).toContain("Models Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change in Model defaults Listed models do not guarantee account access.");
+    expect(words).toContain("Models Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change models Listed models do not guarantee account access.");
     // The account is the Accounts card's entry, not a line under the models (Kiln Accounts and Usage AC-ACCT-01).
     expect(words).toMatch(/Accounts Read [^]*? Refresh Claude Code First choice alex@acme-shop\.dev · Max plan 5-hour 13% Weekly 22% Weekly · Fable 0% Claude subscription\. Details/);
     expect(words).not.toMatch(/Used: 5-hour|Refresh agent information/);
@@ -69,6 +69,15 @@ describe("Documents found", () => {
     expect(text(html())).toContain(
       "Starting lets Kiln Commit and push to feature/customer-returns Open one pull request into develop once every phase closes Merge the delivery’s pull requests only when you press Merge with Claude Code on the finished page Push this PRD’s documents to develop only when you press Continue on the finished page Never deploy or touch other branches Start Confirm refinement to start.",
     );
+  });
+
+  it("offers Auto merge when done as a checkbox, and with it on says Kiln merges the pull request (Kiln After Delivery AC-MERGE-08, AC-MERGE-10)", () => {
+    expect(text(html(documentsFoundSnapshot({ settings: { autoMerge: { on: false, canChange: true } } })))).toContain("Auto merge when done Kiln stops at PR ready for your review. Off");
+    const words = text(html(documentsFoundSnapshot({ settings: { autoMerge: { on: true, canChange: true } } })));
+    expect(words).toContain("Auto merge when done Kiln merges the pull request into develop once every phase is done. On");
+    expect(words).toContain("Ends at One PR into develop, merged by Kiln once every phase is done");
+    expect(words).toContain("Merge the delivery’s pull requests as soon as they open, with the merge model; a critical finding holds them");
+    expect(words).not.toContain("only when you press Merge with");
   });
 
   it("names the agent the merge session will run on in what Kiln may do, not the phases' agent (Kiln Model Modes AC-ROW-01)", () => {

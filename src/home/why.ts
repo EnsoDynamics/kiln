@@ -194,6 +194,14 @@ function nextFact(next: NextStep | undefined): string | undefined {
   return `Its next step is “${next.title.replace(/\.$/, "")}”${next.skill ? `, with ${next.skill}` : ""}.`;
 }
 
+/** Keep an open reason panel in step with a check that a failed refresh could not settle. */
+export function withUnknownNextStep(why: LineWhy, before: NextStep, after: NextStep): LineWhy {
+  const previous = nextFact(before);
+  const settled = nextFact(after);
+  return { ...why, because: why.because.replace(nextClause(before), nextClause(after)),
+    facts: why.facts.map(fact => fact === previous && settled ? settled : fact) };
+}
+
 function runClause(state: NonNullable<HomeItem["state"]>): string {
   if (state.kind === "unreadable") return "is running, but Kiln can't read its state";
   if (state.kind === "not_started") return "is open, and Start hasn't been pressed";

@@ -13,6 +13,27 @@ import type { Snapshot } from "../../../src/engine/snapshot.js";
 import { billingHeading, type BillingCard } from "../../../src/billing/cards.js";
 import { accountsSample, API_CARD, documentsFoundSnapshot, pausedSnapshot, runningSnapshot, RUNNING_NOW, type AccountsState } from "../../../src/test-support/sample-snapshots.js";
 import { defaultsEntries, failedLine, handedOverLine, headlineLine, nextLine, pickerHeadline, resetDay, tagText, thresholdLine } from "../lib/accounts.js";
+import { antigravityAccountOf, attemptOutcome } from "../../../src/agents/metadata.js";
+import { accountReadingOf } from "../../../src/engine/account-readings.js";
+import { buildAccounts } from "../../../src/engine/accounts.js";
+
+/**
+ * Antigravity CLI's entry as the server builds it from a reading of a Google AI Pro account: the Gemini pair at
+ * `gemini` percent, the Claude and GPT pair at `other` (Kiln Antigravity CLI AC-LIMIT-02, AC-RUN-02).
+ */
+function antigravityEntry(gemini: number, other: number): Entry {
+  const AT = "2026-12-17T16:30:00.000Z";
+  const limit = (id: string, kind: string, label: string, group: "gemini" | "claude_gpt", percent: number) =>
+    ({ id, kind, label, group, models: group === "gemini" ? ["gemini-neon", "gemini-4-neon"] : ["claude-opus", "claude-opus-5-5"], percent });
+  const account = antigravityAccountOf({ at: AT, startedAt: AT, installed: true, version: "1.5.32", email: "sam@example.com", authMethod: "consumer", plan: "Google AI Pro", tier: "g1-pro-tier", accountKind: "personal",
+    config: { aiCredits: "off", toolPermission: "request-review" },
+    limits: [limit("gemini-5h", "antigravity_gemini_5h", "5-hour · Gemini", "gemini", gemini), limit("gemini-weekly", "antigravity_gemini_weekly", "Weekly · Gemini", "gemini", gemini - 2),
+      limit("3p-5h", "antigravity_claude_gpt_5h", "5-hour · Claude and GPT", "claude_gpt", other), limit("3p-weekly", "antigravity_claude_gpt_weekly", "Weekly · Claude and GPT", "claude_gpt", other)] });
+  const outcome = attemptOutcome("antigravity", account);
+  const reading = accountReadingOf("antigravity", { account, at: AT, outcome, lastGood: { at: AT, account } }, { needed: false, reading: false });
+  return buildAccounts({ readings: [reading], installed: ["antigravity"], needed: [], problems: {}, models: {}, policy: "threshold", thresholds: { claude_code: 95, codex: 95, cursor: 80, antigravity: 95 }, paused: false, refreshing: false }, [])
+    .entries.find(one => one.agentId === "antigravity")!;
+}
 
 const html = (accounts: AccountsView, options: { snapshot?: Snapshot; connected?: boolean } = {}) => {
   const snapshot = options.snapshot ?? runningSnapshot();
@@ -250,6 +271,13 @@ describe("the picker's headline and the threshold line (AC-DEFAULTS-04, AC-THRES
     expect(pickerHeadline(codex)).toEqual({ text: "Weekly 31% used", percent: 31, near: false });
     expect(pickerHeadline(undefined)).toEqual({ text: "Usage is unknown" });
     expect(pickerHeadline({ usage: "separate", limits: [] })).toEqual({ text: "Charged separately" });
+  });
+
+  it("follows the chosen model on Antigravity CLI: a Gemini model shows the Gemini pair, a Claude model the Claude and GPT pair (Kiln Antigravity CLI AC-LIMIT-02)", () => {
+    const antigravity = antigravityEntry(40, 100);
+    expect(pickerHeadline(antigravity, "gemini-neon")).toEqual({ text: "5-hour · Gemini 40% used", percent: 40, near: false });
+    expect(pickerHeadline(antigravity, "claude-opus")).toEqual({ text: "5-hour · Claude and GPT 100% used", percent: 100, near: true });
+    expect(pickerHeadline(antigravityEntry(97, 12), "claude-opus").text).toBe("5-hour · Claude and GPT 12% used");
   });
 
   it("follows the chosen model: a Codex limit for one model counts only for it, and Cursor's limit counts for Composer, leaving another provider's model unknown", () => {
@@ -525,6 +553,20 @@ describe("Cursor CLI's Always-approve tag (Kiln Cursor CLI and Ordered Fallbacks
     const snapshot = runningSnapshot();
     snapshot.accounts = accountsSample("near_limit");
     const defaults = render(AccountsCard, { props: { snapshot, connected: true, now: RUNNING_NOW, defaults: { thresholds: {} } } }).body.replace(/<!--[\s\S]*?-->/g, "");
+    expect(tagged(defaults)).toEqual(["Cursor CLI"]);
+  });
+
+  it("isn't on Antigravity CLI's entry, which runs without always-approve, on a run's card or on Model defaults (Kiln Antigravity CLI AC-RUN-02)", () => {
+    const accounts = accountsSample("near_limit");
+    accounts.entries.push({ ...antigravityEntry(40, 12), tag: "fallback", slot: 2 });
+    const card = html(accounts);
+    expect(order(card)).toContain("Antigravity CLI");
+    expect(tagged(card)).toEqual(["Cursor CLI"]);
+    expect(entry(card, "Antigravity CLI")).not.toMatch(/data-always-approve|Always-approve/);
+    const snapshot = runningSnapshot();
+    snapshot.accounts = accounts;
+    const defaults = render(AccountsCard, { props: { snapshot, connected: true, now: RUNNING_NOW, defaults: { thresholds: {} } } }).body.replace(/<!--[\s\S]*?-->/g, "");
+    expect(order(defaults)).toContain("Antigravity CLI");
     expect(tagged(defaults)).toEqual(["Cursor CLI"]);
   });
 

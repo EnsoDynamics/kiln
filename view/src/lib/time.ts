@@ -2,6 +2,10 @@
 // A time that isn't today carries its day (assumptions UI-010 item 8): "Yesterday 11:52 PM",
 // "Mon 9:17 AM" within the last week, "Oct 12, 9:17 AM" before that.
 
+// Shared with the home's terminal, which says the same of a run Ctrl+C would stop (Kiln Home Find Your Work AC-STOP-01).
+import { elapsed, shortDuration } from "../../../src/home/stop-line.js";
+export { elapsed, shortDuration };
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 function startOfDay(date: Date): number {
@@ -74,15 +78,6 @@ export function stepTime(iso: string, now: Date): string {
   return `${dayPrefix(time, now, false)}${clock}`;
 }
 
-/** A span in a phase row: "52m", "5h 38m". */
-export function shortDuration(ms: number): string {
-  const minutes = Math.max(0, Math.round(ms / 60_000));
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  return rest === 0 ? `${hours}h` : `${hours}h ${rest}m`;
-}
-
 /** Running is recorded session execution; waiting includes stops and gaps between runs. */
 export function timingText(timing: import("../../../src/session/timing.js").Timing, now: number): string {
   const { running, waiting } = timingAt(timing, now);
@@ -98,24 +93,29 @@ export function timingAt(timing: import("../../../src/session/timing.js").Timing
   };
 }
 
-/** An elapsed time beside "Started": "49 min", "1h 12m". */
-export function elapsed(ms: number): string {
-  const minutes = Math.max(0, Math.floor(ms / 60_000));
-  return minutes < 60 ? `${minutes} min` : shortDuration(minutes * 60_000);
+function relativeUnits(minutes: number): string {
+  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 24 * 60) return shortDuration(minutes * 60_000);
+  const days = Math.floor(minutes / (24 * 60));
+  const unit = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
+  if (days < 14) return unit(days, "day");
+  if (days < 30) return unit(Math.floor(days / 7), "week");
+  if (days < 365) return unit(Math.min(11, Math.floor(days / 30)), "month");
+  return unit(Math.floor(days / 365), "year");
 }
 
-/** "2 min ago", "just now", "1h 5m ago". */
+/** "just now", "2 min ago", "1h 5m ago", "3 days ago", "2 weeks ago", "2 months ago", "1 year ago". */
 export function ago(iso: string, now: Date): string {
   const minutes = Math.floor((now.getTime() - new Date(iso).getTime()) / 60_000);
   if (minutes < 1) return "just now";
-  return minutes < 60 ? `${minutes} min ago` : `${shortDuration(minutes * 60_000)} ago`;
+  return `${relativeUnits(minutes)} ago`;
 }
 
-/** "8 min earlier": how long before a stop something was seen. */
+/** "8 min earlier", "2 days earlier": how long before a stop something was seen. */
 export function earlier(iso: string, beforeIso: string): string {
   const minutes = Math.max(0, Math.floor((new Date(beforeIso).getTime() - new Date(iso).getTime()) / 60_000));
   if (minutes < 1) return "moments earlier";
-  return minutes < 60 ? `${minutes} min earlier` : `${shortDuration(minutes * 60_000)} earlier`;
+  return `${relativeUnits(minutes)} earlier`;
 }
 
 /** "Resets in 1h 12m", "Resets in 4d". */

@@ -336,10 +336,29 @@ export async function takePlanLock(root: string, holder: NonNullable<PlanFile["r
       if (!createLock(path, own)) return undefined;
     } finally { if (contentOf(takeover) === own) rmSync(takeover, { force: true }); }
   }
-  updatePlanFile(root, file => { file.reading = holder; });
+  // A lock whose holder was never written down would hold every later read back while this process lives.
+  try { updatePlanFile(root, file => { file.reading = holder; }); }
+  catch (error) { if (contentOf(path) === own) rmSync(path, { force: true }); throw error; }
   return () => {
     if (contentOf(path) !== own) return;
     try { updatePlanFile(root, file => { if (file.reading?.pid === holder.pid && file.reading.startedAt === holder.startedAt) delete file.reading; }); }
     finally { rmSync(path, { force: true }); }
   };
+}
+
+/**
+ * The plan read under way now, by any Kiln: the plan file's `reading` while the lock it took is still there and its process is
+ * alive. A `reading` left behind by a release whose write failed names no read once the lock is gone, even while its Kiln lives.
+ *
+ *   await activePlanRead(root)  // { agentId: "claude_code", pid: 4242, … } while another Kiln reads the plan
+ */
+export async function activePlanRead(root: string): Promise<PlanFile["reading"]> {
+  const reading = readPlanFile(root).reading;
+  if (!reading) return undefined;
+  const content = contentOf(join(root, PLAN_LOCK));
+  if (content === undefined) return undefined;
+  let named: { pid?: unknown; processStartTime?: unknown } | undefined;
+  try { named = JSON.parse(content) as typeof named; } catch { /* An earlier Kiln's lock holds its process id alone. */ }
+  if (typeof named === "object" && typeof named?.pid === "number" && (named.pid !== reading.pid || named.processStartTime !== reading.processStartTime)) return undefined;
+  return await isProcessLive(reading.pid, reading.processStartTime) ? reading : undefined;
 }

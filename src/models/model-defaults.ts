@@ -7,18 +7,19 @@
 // (AC-DEFAULT-01, AC-ROW-01). Every resolution reads the files as they are.
 
 import { readFileSync, statSync } from "node:fs";
-import { SettingsRecoveryPending, withSettingsLock } from "./settings-transaction.js";
+import { SettingsRecoveryPending, withSettingsRead } from "./settings-transaction.js";
 import { join } from "node:path";
 import { cursorChoice, type CursorChoice } from "./cursor-choice.js";
 import { stateRoot } from "../state/state-files.js";
 import type { AgentId } from "../state/records.js";
-import { DEFAULT_THRESHOLD, everyThreshold, THRESHOLD_AGENTS, validThreshold, type HeldThresholds, type Thresholds } from "./thresholds.js";
+import { isOrchestrator } from "../agents/antigravity-models.js";
+import { DEFAULT_THRESHOLD, everyThreshold, LEGACY_THRESHOLD_AGENTS, THRESHOLD_AGENTS, validThreshold, type HeldThresholds, type Thresholds } from "./thresholds.js";
 
 export const MODEL_DEFAULTS_FILE = "model-defaults.json";
 /** A PRD's own settings, in that PRD's state directory (Kiln Model Modes, "Storage"). */
 export const MODEL_SETTINGS_FILE = "model-settings.json";
 /** Schema 5 holds a threshold for each agent (Kiln Accounts and Usage, "Settings files"). */
-export const MODEL_DEFAULTS_SCHEMA = 5;
+export const MODEL_DEFAULTS_SCHEMA = 6;
 
 export type DefaultsRow = "demanding" | "standard" | "mechanical" | "audits" | "preflight" | "pull_request" | "requirements" | "refining_design";
 export const DEFAULTS_ROWS: DefaultsRow[] = ["demanding", "standard", "mechanical", "audits", "preflight", "pull_request", "requirements", "refining_design"];
@@ -36,9 +37,9 @@ export type ModelMode = "recommended" | "one_model";
 export type FallbackUse = "never" | "threshold" | "everything";
 
 /** A Model defaults side: a model family, resolved to the newest version its agent offers at launch. */
-export type FamilyChoice = { agentId: "claude_code" | "codex"; family: string; effort?: string } | CursorChoice;
+export type FamilyChoice = { agentId: "claude_code" | "codex" | "antigravity"; family: string; effort?: string } | CursorChoice;
 /** A choice for one activity: the agent's model-list value. */
-export type ModelChoice = { agentId: "claude_code" | "codex"; model: string; effort?: string } | CursorChoice;
+export type ModelChoice = { agentId: "claude_code" | "codex" | "antigravity"; model: string; effort?: string } | CursorChoice;
 
 /** AC-DEFAULT-01's table (DEF-001, DEF-002) with the Preflight and Pull request rows (Kiln Preflight and Pull Request Models AC-SPLIT-01). */
 export const SHIPPED_DEFAULTS: Record<DefaultsRow, { first: FamilyChoice; fallback: FamilyChoice }> = {
@@ -63,10 +64,26 @@ export function shippedOneModel(claudeCodeInstalled: boolean): FamilyChoice {
   return claudeCodeInstalled ? { agentId: "claude_code", family: "opus", effort: "high" } : { agentId: "codex", family: "sol", effort: "high" };
 }
 
-/** Only a fresh installation with no saved model settings starts in the empty Cursor picker. */
-export function modelModeOf(settings: ModelDefaults, cursorOnly: boolean): ModelMode {
-  if (!cursorOnly || settings.modeSet || settings.oneModel || settings.fallback.useSet || Object.keys(settings.fallback.thresholds).length > 0) return settings.mode;
-  return DEFAULTS_ROWS.some(row => settings.rows[row].firstSet || settings.rows[row].fallbackSet) ? settings.mode : "one_model";
+/**
+ * The way of picking models in force on this computer. `start` is the one model a computer with
+ * neither Claude Code nor Codex starts with (`startChoice`), none on any other computer. While it
+ * has one and no model choice is saved, One model for everything is in force, and nothing is
+ * written until the person saves.
+ *
+ * A model choice is saved once the file holds a mode, a one model, or a first choice or fallback
+ * in any row. On a computer with only Cursor CLI a saved fallback setting or threshold counts too.
+ * On one that starts on Antigravity CLI neither does: they aren't in force under One model for
+ * everything, so saving one keeps the computer on Antigravity (Kiln Antigravity CLI AC-CHOOSE-06).
+ *
+ *   modelModeOf(shippedDefaults(), { agentId: "antigravity", family: "gemini-neon", effort: "high" })  // "one_model"
+ *   modelModeOf(shippedDefaults(), undefined)                                                         // "recommended"
+ */
+export function modelModeOf(settings: ModelDefaults, start: FamilyChoice | undefined): ModelMode {
+  if (!start) return settings.mode;
+  const choiceSaved = settings.modeSet || settings.oneModel !== undefined || DEFAULTS_ROWS.some(row => settings.rows[row].firstSet || settings.rows[row].fallbackSet);
+  if (choiceSaved) return settings.mode;
+  if (start.agentId === "cursor" && (settings.fallback.useSet || Object.keys(settings.fallback.thresholds).length > 0)) return settings.mode;
+  return "one_model";
 }
 
 export interface DefaultsRowView { first: FamilyChoice; fallbacks: FamilyChoice[]; firstSet: boolean; fallbackSet: boolean }
@@ -98,9 +115,28 @@ export function shippedDefaults(): ModelDefaults {
   return { skills: Object.create(null), mode: "recommended", modeSet: false, rows, fallback: { ...SHIPPED_FALLBACK, useSet: false, thresholds: {} } };
 }
 
-/** The one model in force: the one the file holds, else Kiln's for this computer. */
-export function oneModelOf(settings: Pick<ModelDefaults, "oneModel">, claudeCodeInstalled: boolean, cursorOnly = false): FamilyChoice {
-  return settings.oneModel ?? (cursorOnly ? { agentId: "cursor", model: "", parameters: {} } : shippedOneModel(claudeCodeInstalled));
+/**
+ * The one model in force: the one the file holds, else Kiln's for this computer, which is `start`
+ * (`startChoice`) on a computer with neither Claude Code nor Codex.
+ *
+ *   oneModelOf(shippedDefaults(), false, { agentId: "antigravity", family: "gemini-neon", effort: "high" })  // that Antigravity choice
+ *   oneModelOf(shippedDefaults(), true)                                                                     // { agentId: "claude_code", family: "opus", effort: "high" }
+ */
+export function oneModelOf(settings: Pick<ModelDefaults, "oneModel">, claudeCodeInstalled: boolean, start?: FamilyChoice): FamilyChoice {
+  return settings.oneModel ?? start ?? shippedOneModel(claudeCodeInstalled);
+}
+
+/**
+ * The settings in force with the way of picking models this computer is on (`modelModeOf`), so
+ * every reader of the mode, the fallback setting and the thresholds in force sees One model for
+ * everything while the computer's start applies. A file that can't be read is returned as it is.
+ *
+ *   onThisComputer(settingsInForce(paths), startChoice(lists)).read  // { ok: true, defaults: { mode: "one_model", modeSet: false, … } }
+ */
+export function onThisComputer(inForce: SettingsInForce, start: FamilyChoice | undefined): SettingsInForce {
+  if (!inForce.read.ok) return inForce;
+  const mode = modelModeOf(inForce.read.defaults, start);
+  return mode === inForce.read.defaults.mode ? inForce : { ...inForce, read: { ok: true, defaults: { ...inForce.read.defaults, mode } } };
 }
 
 /**
@@ -118,6 +154,15 @@ export function fallbackInForce(settings: Pick<ModelDefaults, "mode" | "fallback
  *
  *   agentThreshold({ thresholds: { cursor: 80 } }, "codex")  // 95
  */
+/**
+ * Whether a settings file names Antigravity CLI: its threshold, the one model, a row or a
+ * remembered skill choice (Kiln Antigravity CLI, technical design "Limits", which agents are in play).
+ */
+export function namesAntigravity(settings: Pick<ModelDefaults, "oneModel" | "rows" | "skills" | "fallback">): boolean {
+  if (settings.fallback.thresholds.antigravity !== undefined || settings.oneModel?.agentId === "antigravity") return true;
+  return Object.values(settings.rows).some(row => [row.first, ...row.fallbacks].some(choice => choice.agentId === "antigravity")) || Object.values(settings.skills).some(choice => choice.agentId === "antigravity");
+}
+
 export function agentThreshold(fallback: Pick<ModelDefaults["fallback"], "thresholds">, agentId: AgentId): number {
   return fallback.thresholds[agentId] ?? DEFAULT_THRESHOLD;
 }
@@ -171,7 +216,7 @@ function readSettingsFile(path: string, kind: FileKind): ModelDefaultsRead | "mi
  */
 export function readModelDefaults(path: string): ModelDefaultsRead {
   try {
-    const read = withSettingsLock(path, () => readSettingsFile(path, "defaults"));
+    const read = withSettingsRead(path, [path], () => readSettingsFile(path, "defaults"));
     return read === "missing" ? { ok: true, defaults: shippedDefaults() } : read;
   } catch (error) { return { ok: false, path, canRestore: false, reason: (error as Error).message }; }
 }
@@ -190,7 +235,7 @@ export interface SettingsInForce { source: "defaults" | "prd"; path: string; rea
  *   settingsInForce({ defaultsPath, settingsPath })  // { source: "prd", path: "…/model-settings.json", read: { ok: true, defaults: { mode: "one_model", … } } }
  */
 export function settingsInForce(paths: SettingsPaths): SettingsInForce {
-  try { return withSettingsLock(paths.defaultsPath, () => readInForce(paths)); }
+  try { return withSettingsRead(paths.defaultsPath, [paths.defaultsPath, paths.settingsPath], () => readInForce(paths)); }
   catch (error) {
     return { source: "defaults", path: paths.defaultsPath, read: { ok: false, path: paths.defaultsPath, canRestore: false, reason: (error as Error).message } };
   }
@@ -212,7 +257,7 @@ function readInForce(paths: SettingsPaths): SettingsInForce {
  */
 export function settingsRevision(paths: SettingsPaths): string {
   const one = (path: string | undefined) => { if (path === undefined) return "missing"; try { return statKey(path); } catch { return "missing"; } };
-  try { return withSettingsLock(paths.defaultsPath, () => `${one(paths.defaultsPath)}|${one(paths.settingsPath)}`); }
+  try { return withSettingsRead(paths.defaultsPath, [paths.defaultsPath, paths.settingsPath], () => `${one(paths.defaultsPath)}|${one(paths.settingsPath)}`); }
   catch (error) { return error instanceof SettingsRecoveryPending ? `pending:${error.transactionId}` : `unreadable:${(error as Error).message}`; }
 }
 
@@ -228,7 +273,7 @@ function parse(path: string, kind: FileKind): ModelDefaultsRead | "missing" {
   }
   if (!isObject(raw)) return unreadable("isn't a settings object");
   if (typeof raw.schemaVersion === "number" && raw.schemaVersion > MODEL_DEFAULTS_SCHEMA) return refuse(`${noun} at ${path} was written by a newer Kiln; update Kiln.`, false);
-  if (![1, 2, 3, 4, MODEL_DEFAULTS_SCHEMA].includes(raw.schemaVersion as number)) return unreadable("has no schema version Kiln reads");
+  if (![1, 2, 3, 4, 5, MODEL_DEFAULTS_SCHEMA].includes(raw.schemaVersion as number)) return unreadable("has no schema version Kiln reads");
   const legacy = raw.schemaVersion === 1;
   const fields = ["schemaVersion", "rows", "fallback"];
   if (!legacy) fields.push("mode", "oneModel");
@@ -288,8 +333,9 @@ function parse(path: string, kind: FileKind): ModelDefaultsRead | "missing" {
   if (raw.fallback !== undefined) {
     const fallback = raw.fallback;
     const thresholdOk = (value: unknown) => value === undefined || validThreshold(value);
-    // Schema 5 holds a threshold for each agent; 4 and older held one (Kiln Accounts and Usage, "Settings files").
-    const byAgent = raw.schemaVersion === MODEL_DEFAULTS_SCHEMA;
+    // Schemas 5 and 6 hold a threshold for each agent; 4 and older held one (Kiln Accounts and Usage, "Settings files").
+    // Only schema 6 can name Antigravity CLI, which an older Kiln doesn't know (Kiln Antigravity CLI, "Data Models").
+    const byAgent = (raw.schemaVersion as number) >= 5;
     const thresholdKey = byAgent ? "thresholds" : "threshold";
     if (legacy || raw.schemaVersion === 2 && kind === "defaults" && isObject(fallback) && "enabled" in fallback) {
       if (!isObject(fallback) || Object.keys(fallback).some(one => one !== "enabled" && one !== "threshold") || fallback.enabled !== undefined && typeof fallback.enabled !== "boolean" || !thresholdOk(fallback.threshold)) return unreadable("has a fallback switch or threshold Kiln can't read");
@@ -301,11 +347,12 @@ function parse(path: string, kind: FileKind): ModelDefaultsRead | "missing" {
     }
     if (byAgent && fallback.thresholds !== undefined) {
       const held = fallback.thresholds;
-      if (!isObject(held) || Object.entries(held).some(([agentId, value]) => !THRESHOLD_AGENTS.includes(agentId as AgentId) || !validThreshold(value))) return unreadable("has fallback thresholds Kiln can't read");
+      if (!isObject(held) || Object.entries(held).some(([agentId, value]) => !(raw.schemaVersion === 5 ? LEGACY_THRESHOLD_AGENTS : THRESHOLD_AGENTS).includes(agentId as AgentId) || !validThreshold(value))) return unreadable("has fallback thresholds Kiln can't read");
       defaults.fallback.thresholds = { ...held } as HeldThresholds;
     }
     // AC-THRESH-03: the one threshold an older file saved becomes every agent's, set where the one was set.
-    if (!byAgent && typeof fallback.threshold === "number") defaults.fallback.thresholds = Object.fromEntries(THRESHOLD_AGENTS.map(agentId => [agentId, fallback.threshold])) as HeldThresholds;
+    // Never to Antigravity CLI, which starts at 95% (Kiln Antigravity CLI AC-LIMIT-03).
+    if (!byAgent && typeof fallback.threshold === "number") defaults.fallback.thresholds = Object.fromEntries(LEGACY_THRESHOLD_AGENTS.map(agentId => [agentId, fallback.threshold])) as HeldThresholds;
   }
   if (legacy) carryAuditsRow(defaults);
   return { ok: true, defaults };
@@ -341,8 +388,10 @@ function setSides(from: DefaultsRowView, into: DefaultsRowView): DefaultsRowView
 function familyChoice(value: unknown): FamilyChoice | undefined {
   if (isObject(value) && value.agentId === "cursor") return cursorChoice(value);
   if (!isObject(value) || Object.keys(value).some(key => !["agentId", "family", "effort"].includes(key))) return undefined;
-  if (value.agentId !== "claude_code" && value.agentId !== "codex") return undefined;
+  if (value.agentId !== "claude_code" && value.agentId !== "codex" && value.agentId !== "antigravity") return undefined;
   if (typeof value.family !== "string" || value.family.trim() === "") return undefined;
+  // No saved choice holds Gemini Pro Orchestrator (Kiln Antigravity CLI AC-CHOOSE-03).
+  if (value.agentId === "antigravity" && isOrchestrator(value.family)) return undefined;
   if (value.effort !== undefined && (typeof value.effort !== "string" || value.effort === "")) return undefined;
   return { agentId: value.agentId, family: value.family, ...(value.effort === undefined ? {} : { effort: value.effort as string }) };
 }

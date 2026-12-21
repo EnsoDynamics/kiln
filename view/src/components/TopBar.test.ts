@@ -8,7 +8,7 @@ import { version } from "../../../package.json";
 import type { BuildInfo } from "../../../src/build-label.js";
 
 const RELEASE = { kind: "release" } as const;
-const html = (props: { connected: boolean; lastEventAt: number | undefined; now: number; latest?: string; open?: boolean; build?: BuildInfo }) => render(TopBar, { props: { build: RELEASE, ...props } }).body.replace(/<!--[\s\S]*?-->/g, "");
+const html = (props: { connected: boolean; lastEventAt: number | undefined; now: number; latest?: string; build?: BuildInfo }) => render(TopBar, { props: { build: RELEASE, ...props } }).body.replace(/<!--[\s\S]*?-->/g, "");
 const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 
 describe("the top bar", () => {
@@ -33,23 +33,15 @@ describe("the top bar", () => {
     expect(page).not.toMatch(/\bconnected"/);
   });
 
-  it("shows no newer-version pill unless npm has a newer Kiln (AC-NEWER-02)", () => {
+  it("shows no pill unless the update strip was folded away with a newer Kiln (AC-UPD-06)", () => {
     expect(html({ connected: true, lastEventAt: 10_000, now: 12_000 })).not.toContain("available");
   });
 
-  it("shows the newer version as a pill beside the running one, with the command only once opened (AC-NEWER-03)", () => {
-    const closed = html({ connected: true, lastEventAt: 10_000, now: 12_000, latest: "99.0.0" });
-    expect(text(closed)).toBe(`kiln v${version} v99.0.0 available Connected to Kiln · updated 2s ago The Enso Method`);
-    expect(closed).toMatch(/<span class="version[^"]*"[^>]*>v[^<]+<\/span> <div class="newer[^"]*"><button type="button" class="pill[^"]*" aria-expanded="false"/);
-    expect(closed).not.toContain("npm install");
-
-    const open = html({ connected: true, lastEventAt: 10_000, now: 12_000, latest: "99.0.0", open: true });
-    expect(open).toMatch(/aria-expanded="true"/);
-    const panel = text(open.slice(open.indexOf('data-testid="newer-kiln"')));
-    expect(panel).toContain(`Kiln v99.0.0 is out · you're on v${version}`);
-    expect(panel).toContain("npm install -g @ensodynamics/kiln Copy");
-    expect(panel).toContain(`This Kiln stays on v${version} until you start it again. What changed`);
-    expect(open).toContain('href="https://github.com/EnsoDynamics/kiln/blob/main/CHANGELOG.md"');
+  it("shows the newer version as a pill beside the running one, which opens the strip again (AC-UPD-06)", () => {
+    const page = html({ connected: true, lastEventAt: 10_000, now: 12_000, latest: "99.0.0" });
+    expect(text(page)).toBe(`kiln v${version} v99.0.0 available Connected to Kiln · updated 2s ago The Enso Method`);
+    expect(page).toMatch(/<span class="version[^"]*"[^>]*>v[^<]+<\/span> <button type="button" class="pill[^"]*" data-testid="newer-kiln"/);
+    expect(page).not.toContain("npm install");
   });
 
   it("follows a development build's version with its commit and build time in the browser's time zone (AC-LOOK-05)", () => {

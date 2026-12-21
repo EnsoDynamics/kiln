@@ -19,25 +19,43 @@ import { type SettingsChange } from "../models/settings-change.js";
 import { findExecutable } from "../platform/helper-process.js";
 import { featureNameFor } from "../prd-location.js";
 import { AGENT_IDS, AGENT_NAMES, type AgentId } from "../state/records.js";
-import { stateRoot } from "../state/state-files.js";
+import { ensurePrivateDirectory, stateRoot } from "../state/state-files.js";
 import { THRESHOLD_AGENTS } from "../models/thresholds.js";
 import type { ParsedCommand } from "./help.js";
 import { targetWork, type SavedWork } from "./private-state.js";
 import { ControlFailure, errorFact, result, type Result } from "./result.js";
 
-/** Each installed agent's model list and readiness, read now. */
-async function readAgents(env: NodeJS.ProcessEnv, cwd: string, cursorChoices: CursorChoice[]): Promise<{ lists: Partial<Record<AgentId, ModelList>>; agents: { agentId: AgentId; installed: boolean; readinessErrors?: string[] }[] }> {
+/** The values `--agent` takes. */
+const AGENT_FLAG_VALUES = "claude_code, codex, cursor or antigravity";
+
+/** What Antigravity CLI's entry says when the command didn't wait for its reading (Kiln Antigravity CLI AC-CHOOSE-07). */
+export const ANTIGRAVITY_NOT_READ = "Antigravity CLI's models weren't read: no model choice here names it, so Kiln didn't wait for them.";
+
+/**
+ * Each installed agent's model list and readiness, read now, all at once. A command whose choices
+ * name Antigravity CLI nowhere doesn't wait on its reading (Kiln Antigravity CLI AC-CHOOSE-07):
+ * that reading runs beside the others, its entry holds what it gave by the time the others
+ * finished, and says so when it hadn't. `antigravityNamed`: a choice the command reads or sets
+ * names it. A computer with neither Claude Code nor Codex starts on it (AC-CHOOSE-06), so it waits there too.
+ */
+async function readAgents(env: NodeJS.ProcessEnv, cwd: string, cursorChoices: CursorChoice[], antigravityNamed: boolean): Promise<{ lists: Partial<Record<AgentId, ModelList>>; agents: { agentId: AgentId; installed: boolean; readinessErrors?: string[] }[] }> {
   const claude = findExecutable("claude", env); const codex = findExecutable("codex", env);
-  const cursor = findExecutable("agent", env);
-  const programs = { claude_code: claude, codex, cursor };
+  const cursor = findExecutable("agent", env); const antigravity = findExecutable("agy", env);
+  const programs: Record<AgentId, string | undefined> = { claude_code: claude, codex, cursor, antigravity };
   const installed = AGENT_IDS.filter(id => programs[id] !== undefined);
-  const executable = { claude: claude ?? "claude", ...(codex ? { codex } : {}), ...(cursor ? { cursor } : {}) };
-  const readers = installed.map(agentId => new AgentInfo({ agentId, cursorChoices, executable, cwd, claudeCwd: stateRoot(env), env }));
+  const executable = { claude: claude ?? "claude", ...(codex ? { codex } : {}), ...(cursor ? { cursor } : {}), ...(antigravity ? { antigravity } : {}) };
+  // Claude Code's helpers run in Kiln's state folder, which a read of the settings no longer creates.
+  const claudeCwd = stateRoot(env);
+  if (claude) ensurePrivateDirectory(claudeCwd);
+  const readers = installed.map(agentId => new AgentInfo({ agentId, cursorChoices, executable, cwd, claudeCwd, env }));
+  const waitedFor = (agentId: AgentId) => agentId !== "antigravity" || antigravityNamed || (!claude && !codex);
   try {
-    await Promise.all(readers.map(reader => reader.refresh()));
+    const reads = readers.map(reader => ({ reader, read: reader.refresh() }));
+    await Promise.all(reads.filter(one => waitedFor(one.reader.state.agentId)).map(one => one.read));
     const lists: Partial<Record<AgentId, ModelList>> = {};
-    for (const reader of readers) lists[reader.state.agentId] = { models: reader.state.models, error: reader.state.modelListError };
-    return { lists, agents: readers.map(reader => ({ agentId: reader.state.agentId, installed: true, ...(reader.state.blockers.length ? { readinessErrors: reader.state.blockers } : {}) })) };
+    const unread = new Set(readers.filter(reader => !waitedFor(reader.state.agentId) && reader.state.pending).map(reader => reader.state.agentId));
+    for (const reader of readers) lists[reader.state.agentId] = unread.has(reader.state.agentId) ? { error: ANTIGRAVITY_NOT_READ } : { models: reader.state.models, error: reader.state.modelListError };
+    return { lists, agents: readers.map(reader => ({ agentId: reader.state.agentId, installed: true, ...(!unread.has(reader.state.agentId) && reader.state.blockers.length ? { readinessErrors: reader.state.blockers } : {}) })) };
   } finally { for (const reader of readers) reader.close(); }
 }
 
@@ -102,7 +120,7 @@ function sideFlags(flags: ParsedCommand["flags"], side: "first" | "fallback" | "
     if (!choice || effort !== undefined) throw new ControlFailure("invalid_input", "Give a quoted complete Cursor preset, including its parameters.", 2);
     return choice;
   }
-  if (agent !== "claude_code" && agent !== "codex") throw new ControlFailure("invalid_input", `--${name("agent")} takes claude_code, codex or cursor.`, 2);
+  if (agent !== "claude_code" && agent !== "codex" && agent !== "antigravity") throw new ControlFailure("invalid_input", `--${name("agent")} takes ${AGENT_FLAG_VALUES}.`, 2);
   return { agentId: agent, family: model, ...(typeof effort === "string" ? { effort } : {}) };
 }
 
@@ -139,8 +157,9 @@ function changeOf(parsed: ParsedCommand): SettingsChange | SkillChange {
       if (!choice || effort !== undefined) throw new ControlFailure("invalid_input", "Give a quoted complete Cursor preset, including its parameters.", 2);
       return { remember: { skill, choice } };
     }
-    if (agent !== "claude_code" && agent !== "codex") throw new ControlFailure("invalid_input", "--agent takes claude_code, codex or cursor.", 2);
-    const family = /^[a-z]+$/.test(model);
+    if (agent !== "claude_code" && agent !== "codex" && agent !== "antigravity") throw new ControlFailure("invalid_input", `--agent takes ${AGENT_FLAG_VALUES}.`, 2);
+    // An Antigravity model is always named by its family, such as gemini-neon (Kiln Antigravity CLI, "Data Models").
+    const family = agent === "antigravity" || /^[a-z]+$/.test(model);
     const extra = typeof effort === "string" ? { effort } : {};
     return { remember: { skill, choice: family ? { agentId: agent, family: model, ...extra } : rememberedForm({ agentId: agent, model, ...extra }) } };
   }
@@ -160,7 +179,7 @@ function changeOf(parsed: ParsedCommand): SettingsChange | SkillChange {
     if (threshold !== undefined && !/^\d+$/.test(String(threshold))) throw new ControlFailure("invalid_input", "--threshold takes a whole-number percent from 1 to 100.", 2);
     // `--agent` names whose threshold `--threshold` sets, installed or not (Kiln Accounts and Usage, "Command line").
     if (agent !== undefined && threshold === undefined) throw new ControlFailure("invalid_input", "--agent goes with --threshold: give the percent to set for that agent.", 2);
-    if (agent !== undefined && !THRESHOLD_AGENTS.includes(agent as AgentId)) throw new ControlFailure("invalid_input", "--agent takes claude_code, codex or cursor.", 2);
+    if (agent !== undefined && !THRESHOLD_AGENTS.includes(agent as AgentId)) throw new ControlFailure("invalid_input", `--agent takes ${AGENT_FLAG_VALUES}.`, 2);
     if (!given.length && threshold === undefined) throw new ControlFailure("invalid_input", "Give --never, --at-threshold, --for-everything or --threshold.", 2);
     const percent = threshold === undefined ? {} : agent === undefined ? { threshold: Number(threshold) } : { thresholds: { [agent as AgentId]: Number(threshold) } };
     return { fallback: { ...(given.length ? { use: USE_FLAGS[given[0]!] } : {}), ...percent } };
@@ -226,7 +245,7 @@ export async function modelDefaultsCommand(parsed: ParsedCommand, env: NodeJS.Pr
   // Remembered skill choices live in Model defaults even when a PRD has its own settings, and the view lists them.
   const remembered = readModelDefaults(paths.defaultsPath);
   if (remembered.ok) choices.push(...Object.values(remembered.defaults.skills));
-  const { lists, agents } = await readAgents(env, cwd, choices.flatMap(value => { const choice = cursorChoice(value); return choice ? [choice] : []; }));
+  const { lists, agents } = await readAgents(env, cwd, choices.flatMap(value => { const choice = cursorChoice(value); return choice ? [choice] : []; }), choices.some(value => value?.agentId === "antigravity"));
   const context = { ...(work ? { prd: work.record.prdDirectory ? featureNameFor(basename(work.record.prdDirectory)) : work.record.featureName } : {}), lists, agents };
   const facts = (path: string) => ({ path, ...(work ? { prd_path: work.canonical } : {}) });
   /** A refusal as the command reports it: a file that can't be read names its one allowed write as the next step. */

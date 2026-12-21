@@ -17,7 +17,8 @@ import { runAudit } from "./audit-command.js";
 import { commandContracts } from "./control/help.js";
 import { readFileSync } from "node:fs";
 import { readBuildInfo, versionLine } from "./build-info.js";
-import { newerKilnVersion } from "./newer-version.js";
+import { KilnUpdate } from "./kiln-update.js";
+import { tellHomeToSwitch } from "./home/home-update.js";
 // The `kiln` command line: `kiln run <path>` (PRD AC-START-01, AC-CLI-02) resolves the PRD,
 // takes the PRD's instance lock and port, and moves the feature forward (AC-CLI-01; technical
 // design, "Where a Feature Stands"). `kiln add-repository <name>` asks a running Kiln for a
@@ -236,7 +237,7 @@ export async function runKilnCommand(args: string[], context: CommandContext): P
   }
   if ("problem" in resolution) return usageError(context, `kiln: ${resolution.problem}`);
   const { location } = resolution;
-  const tools = { git, gh: findExecutable("gh", context.env), claude: findExecutable("claude", context.env), codex: findExecutable("codex", context.env), cursor: findExecutable("agent", context.env) };
+  const tools = { git, gh: findExecutable("gh", context.env), claude: findExecutable("claude", context.env), codex: findExecutable("codex", context.env), cursor: findExecutable("agent", context.env), antigravity: findExecutable("agy", context.env) };
 
   // The first step after resolving the PRD: its instance lock, which settles its port (AC-MULTI-04).
   const root = stateRoot(context.env);
@@ -311,7 +312,7 @@ async function followWrittenPrd(location: PrdLocation, saved: PrdRecord, cwd: st
 interface KilnRun {
   resumeImmediately: boolean;
   location: PrdLocation;
-  tools: { git: string; gh: string | undefined; claude: string | undefined; codex: string | undefined; cursor: string | undefined };
+  tools: { git: string; gh: string | undefined; claude: string | undefined; codex: string | undefined; cursor: string | undefined; antigravity: string | undefined };
   context: CommandContext;
   stop: StopControl;
   stateDirectory: string;
@@ -399,7 +400,7 @@ function makeEngine(
       featureName: location.featureName,
     },
     // A missing gh or claude fails its call, and so the check or session that needed it, as git's errors do.
-    tools: { git: tools.git, gh: tools.gh ?? "gh", claude: tools.claude ?? "claude", ...(tools.codex ? { codex: tools.codex } : {}), cursor: tools.cursor ?? "agent" },
+    tools: { git: tools.git, gh: tools.gh ?? "gh", claude: tools.claude ?? "claude", ...(tools.codex ? { codex: tools.codex } : {}), cursor: tools.cursor ?? "agent", ...(tools.antigravity ? { antigravity: tools.antigravity } : {}) },
     env: context.env,
     stateDirectory: run.stateDirectory,
     record,
@@ -529,15 +530,32 @@ function terminalWriter(run: KilnRun): (line: string) => void {
 /** Shown on a terminal while `kiln run` checks things before its first lines (erased once they print). */
 const STARTUP_STATUS = "Checking where things stand…";
 
-/** npm asked once per `kiln` process, however many times it serves the view (newer version notice, AC-NEWER-01). */
-let newerVersionCheck: Promise<string | undefined> | undefined;
+/** One update state per `kiln run` process, however many times it serves the view (Kiln Update Notice, "One Update State per Kiln Process"). */
+let kilnUpdate: KilnUpdate | undefined;
+
+/** The run's update state: its terminal notice goes to the run's terminal unless a home screen started it (AC-UPD-01). */
+function runUpdate(run: KilnRun): KilnUpdate {
+  if (kilnUpdate) return kilnUpdate;
+  const startedByHome = !!startingHome(run.context.env);
+  const write = terminalWriter(run);
+  const update = new KilnUpdate({ version: KILN_VERSION, build: readBuildInfo(new URL("./build-info.json", import.meta.url)), env: run.context.env, where: "run",
+    ...(startedByHome ? {} : { write, amber: terminalColors(run.context.stdout, run.context.env).amber }) });
+  // After an install from this run's page: the run finishes on its version, and the home it follows starts again on the new one (AC-UPD-09).
+  update.onInstalled = async (version) => {
+    update.say(`✓ Kiln ${version} installed. This run finishes on ${KILN_VERSION}.`);
+    const followed = run.homeLink.followed;
+    if (followed) update.homeAnswered(await tellHomeToSwitch(run.context.env, followed));
+  };
+  update.start();
+  return kilnUpdate = update;
+}
 
 /** Serves the browser view, then opens it; resolves with its address and what came of opening it. */
 async function serveAndOpen(run: KilnRun, engine: Engine, documents?: Parameters<typeof startLocalServer>[0]["documents"]): Promise<{ address: string; opening: BrowserOpening }> {
   const server = await startLocalServer({
     engine,
     ...(documents ? { documents } : {}),
-    newerVersion: newerVersionCheck ??= newerKilnVersion(KILN_VERSION, readBuildInfo(new URL("./build-info.json", import.meta.url))),
+    kilnUpdate: runUpdate(run),
     port: run.port,
     folderName: run.location.folderName,
     featureName: run.location.featureName,

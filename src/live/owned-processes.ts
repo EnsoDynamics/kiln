@@ -10,7 +10,8 @@ export async function captureOwnedProcesses(directory: string, pid: number, star
     // An older scanner's obstacle may stand for observations it never saved.
     // A new inventory cannot reconstruct descendants which have since reparented.
     if (gate.obstacle && !gate.processObservations) throw new Error(gate.obstacle);
-    await withGate(directory, state => { state.version = 2; state.processObservations ??= []; });
+    // The scan runs every 250 ms; each gate update is a lock and several fsyncs on the main thread, so an update that would change nothing isn't made.
+    if (gate.version !== 2 || !gate.processObservations) await withGate(directory, state => { state.version = 2; state.processObservations ??= []; });
     const result = await runHelper("/bin/ps", ["-A", "-o", "pid=,ppid="], { cwd: process.cwd(), timeoutMs: 5000 });
     if (result.failure || result.exitCode !== 0) throw new Error("Tracked process inventory is unavailable; retry release checks.");
     const rows = result.stdout.trim().split(/\r?\n/).filter(Boolean).map(line => {
@@ -36,8 +37,9 @@ export async function captureOwnedProcesses(directory: string, pid: number, star
         parents.add(child); observed.add(child); changed = true;
       }
     }
-    await withGate(directory, state => {
-      for (const child of observed) if (!state.processObservations!.includes(child)) state.processObservations!.push(child);
+    if ([...observed].some(child => !gate.processObservations?.includes(child))) await withGate(directory, state => {
+      state.processObservations ??= [];
+      for (const child of observed) if (!state.processObservations.includes(child)) state.processObservations.push(child);
     });
     const rootStart = await processStartTime(pid, { timeoutMs: 5000 });
     if (rootStart !== undefined && rootStart !== startTime) throw new Error("Tracked root PID was reused; its ownership remains unresolved.");
@@ -59,9 +61,12 @@ export async function captureOwnedProcesses(directory: string, pid: number, star
       });
     }
     if (readGate(directory).tracked.length > 4096) throw new Error("Tracked process count exceeds the supported release bound.");
-    await withGate(directory, state => { delete state.obstacle; });
+    if (readGate(directory).obstacle !== undefined) await withGate(directory, state => { delete state.obstacle; });
   } catch (error) {
-    await withGate(directory, state => { state.obstacle = (error as Error).message; });
+    const obstacle = (error as Error).message;
+    let saved: string | undefined;
+    try { saved = readGate(directory).obstacle; } catch { saved = undefined; }
+    if (saved !== obstacle) await withGate(directory, state => { state.obstacle = obstacle; });
     throw error;
   }
 }
@@ -79,5 +84,10 @@ export class LiveOwnedProcesses {
     };
     scan(); this.timer = setInterval(scan, 250); this.timer.unref();
   }
-  async close(): Promise<void> { clearInterval(this.timer); await this.reading; }
+  async close(): Promise<void> {
+    clearInterval(this.timer);
+    await this.reading;
+    // One final scan after exit clears short-lived children (such as hooks) that exited since the last tick.
+    await captureOwnedProcesses(this.directory, this.pid, this.startTime).catch(() => {});
+  }
 }

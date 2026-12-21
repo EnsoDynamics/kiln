@@ -42,7 +42,7 @@ async function open(harness: Harness) {
   server = await startLocalServer({ engine: harness.engine, documents: documentsFoundSnapshot().documents!, port: 0, folderName: "customer-returns", featureName: "Customer returns", token: harness.engine.record.token });
   chrome = await launchChrome();
   const page = await chrome.open(server.address, { width: 1200 });
-  const link = `[...document.querySelectorAll("a")].find(a => a.textContent.trim() === "Change in Model defaults")`;
+  const link = `[...document.querySelectorAll("a")].find(a => a.textContent.trim() === "Change models")`;
   await page.waitFor(`${link} !== undefined`);
   await page.evaluate(`${link}.click()`);
   await page.waitFor(`document.querySelector('input[name="fallback"]') !== null`);
@@ -79,7 +79,8 @@ it("offers Never, the threshold setting and Always, and under the threshold each
   // Chosen, it is saved with each agent's percentage shown, and each installed agent gets its field.
   await choose(page, "threshold");
   await waitFor(() => existsSync(defaults));
-  expect(json(defaults)).toEqual({ schemaVersion: 5, fallback: { use: "threshold", thresholds: { claude_code: 95, codex: 95, cursor: 95 } } });
+  // Antigravity CLI's threshold, which nothing set, is never written for it (Kiln Antigravity CLI, technical design "Limits").
+  expect(json(defaults)).toEqual({ schemaVersion: 6, fallback: { use: "threshold", thresholds: { claude_code: 95, codex: 95, cursor: 95 } } });
   await page.waitFor(`${field("claude_code")} !== null`);
   expect(await page.evaluate<string[]>(`[...document.querySelectorAll("[data-threshold-agent]")].map(row => row.dataset.thresholdAgent)`)).toEqual(["claude_code"]);
   expect(await page.evaluate<{ value: string; min: string; max: string; step: string }>(`(() => { const input = ${field("claude_code")}; return { value: input.value, min: input.min, max: input.max, step: input.step }; })()`)).toEqual({ value: "95", min: "1", max: "100", step: "1" });
@@ -201,16 +202,16 @@ it("puts the Accounts card above the table, in a fixed order with no tags or bil
   await waitFor(() => !h!.engine.readers.claude_code.state.pending && !h!.engine.readers.codex.state.pending);
   const { page } = await open(h);
   const card = `document.querySelector("main [data-accounts]")`;
-  await page.waitFor(`${card}?.querySelectorAll("[data-account]").length === 3`);
+  await page.waitFor(`${card}?.querySelectorAll("[data-account]").length === 4`);
   // Under the panel and above the table.
   expect(await page.evaluate<boolean>(`!!(document.querySelector("[data-scope]").compareDocumentPosition(${card}) & Node.DOCUMENT_POSITION_FOLLOWING) && !!(${card}.compareDocumentPosition(document.querySelector(".table")) & Node.DOCUMENT_POSITION_FOLLOWING)`)).toBe(true);
-  expect(await page.evaluate<string[]>(`[...${card}.querySelectorAll(".aname")].map(name => name.textContent.trim())`)).toEqual(["Claude Code", "Codex", "Cursor CLI"]);
+  expect(await page.evaluate<string[]>(`[...${card}.querySelectorAll(".aname")].map(name => name.textContent.trim())`)).toEqual(["Claude Code", "Codex", "Cursor CLI", "Antigravity CLI"]);
   const shown = await page.evaluate<string>(`${card}.innerText`);
   expect(await page.evaluate<number>(`${card}.querySelectorAll("[data-tag]").length`)).toBe(0);
   expect(shown).not.toMatch(/In use now|First choice|Fallback 1|Not used by this run|Show usage|Details|Claude subscription|Usage credits/);
   // Each agent's mark from its own threshold in view.
   const ticks = () => page.evaluate<string[]>(`[...${card}.querySelectorAll("[data-account]")].map(entry => [...new Set([...entry.querySelectorAll(".tick")].map(tick => tick.dataset.threshold))].join(","))`);
-  expect(await ticks()).toEqual(["95", "80", ""]);
+  expect(await ticks()).toEqual(["95", "80", "", ""]);
   // Cursor CLI isn't installed: its entry says how to install it (AC-ACCT-01).
   expect(await page.evaluate<string>(`${card}.querySelector('[data-account^="cursor:"] [data-no-account="not_installed"]').innerText`)).toMatch(/^Not installed\. Install the Cursor CLI/);
   expect(await page.evaluate<string[]>(`[...${card}.querySelectorAll(".key")].map(key => key.textContent.trim())`)).toEqual(["Falls back at 95%", "Falls back at 80%"]);

@@ -20,14 +20,16 @@ import { loopsUsedText } from "./audit-names.js";
 export interface ForYouItem extends PersonItem { line: string; words: string | null; waiver?: WaiverRef }
 export interface ForYou { items: ForYouItem[]; afterDelivery: string[] }
 
+/** A critical finding: listed first under For you, and what holds Auto merge when done (Kiln After Delivery AC-MERGE-11). */
+export const isCritical = (item: { kind: string | null }): boolean => item.kind === "critical_next_step" || item.kind === "critical";
+
 export function forYou(stateDirectory: string, record: Pick<PrdRecord, "completionAudits" | "waivers" | "auditLoops" | "settings">, store: Pick<AuditStore, "read"> = new AuditStore(stateDirectory)): ForYou {
   const ledger = personItems(stateDirectory, record, Infinity, store);
   const items = ledger.outstanding.map(item => {
     const waiver = itemWaiver(item, record.waivers);
     return { ...item, line: itemLine(item), words: kindWords(item.kind), ...(waiver ? { waiver } : {}) };
   });
-  const critical = (item: ForYouItem) => item.kind === "critical_next_step" || item.kind === "critical";
-  return { items: [...items.filter(critical), ...items.filter(item => !critical(item))], afterDelivery: afterDeliveryActions(stateDirectory, record.completionAudits?.activities ?? [], store) };
+  return { items: [...items.filter(isCritical), ...items.filter(item => !isCritical(item))], afterDelivery: afterDeliveryActions(stateDirectory, record.completionAudits?.activities ?? [], store) };
 }
 
 /**

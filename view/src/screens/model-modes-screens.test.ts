@@ -41,7 +41,7 @@ const ASTRA = choice("Codex", "GPT Astra", "high");
 const FOR_EVERYTHING: FallbackView = { used: true, forEverything: true, first: FABLE, from: "model_defaults" };
 type Models = Snapshot["settings"]["models"];
 const settings = (snapshot: Snapshot, over: Partial<Models>): Snapshot => { snapshot.settings.models = { ...snapshot.settings.models, ...over }; return snapshot; };
-const EVERYTHING: Partial<Models> = { fallback: { use: "everything", thresholds: { claude_code: 95, codex: 95, cursor: 95 }, enabled: true } };
+const EVERYTHING: Partial<Models> = { fallback: { use: "everything", thresholds: { claude_code: 95, codex: 95, cursor: 95, antigravity: 95 }, enabled: true } };
 const ONE_MODEL: Partial<Models> = { mode: "one_model", oneModel: { agentId: "claude_code", agent: "Claude Code", family: "opus", familyName: "Opus", modelName: "Opus 5.5", effort: "high" } };
 /** The audits' planned rows the server puts in `activities` before Start, each on `model` and with no Change (Kiln Accounts and Usage AC-MODELS-03). */
 function withAuditRows(snapshot: Snapshot, model: ModelView): Snapshot {
@@ -107,7 +107,7 @@ describe("the plan before Start while the fallback is used for everything (AC-WH
     const words = text(documentsFound(snapshot));
     expect(words).not.toContain("above your");
     expect(words).not.toMatch(/Or on .* if .* when it launches/);
-    expect(words).toContain("Models Using Model for each kind of work Fallbacks Always Every phase runs on its fallback for now. Change in Model defaults");
+    expect(words).toContain("Models Using Model for each kind of work Fallbacks Always Every phase runs on its fallback for now. Change models");
   });
 
   it("explains a row with no fallback because Claude Code isn't installed, in place of the usual note that it runs on Codex", () => {
@@ -126,7 +126,7 @@ describe("the model lines (AC-MODE-02, AC-MODE-03, AC-WHEN-03, AC-ROW-01)", () =
   it("say one model runs everything and name it, with no Audits line; an audits choice the PRD holds shows Changed by you on the audits' rows (Kiln Accounts and Usage AC-MODELS-01, AC-MODELS-03)", () => {
     expect(oneModelLine(ONE_MODEL.oneModel!)).toBe("Claude Code · Opus 5.5 · high");
     const words = text(documentsFound(settings(documentsFoundSnapshot(), ONE_MODEL)));
-    expect(words).toContain("Models Using One model for everything Claude Code · Opus 5.5 · high Fallbacks Not used One model has no fallback. At a usage limit this PRD waits and picks up again. Change in Model defaults");
+    expect(words).toContain("Models Using One model for everything Claude Code · Opus 5.5 · high Fallbacks Not used One model has no fallback. At a usage limit this PRD waits and picks up again. Change models");
     expect(words).not.toContain("Audits Claude Code");
     expect(words).not.toContain("Not a tier: they check the whole PRD.");
     // The server marks the audits' planned rows Changed by you; before Start they offer neither Change nor Use the default.
@@ -146,13 +146,13 @@ describe("the model lines (AC-MODE-02, AC-MODE-03, AC-WHEN-03, AC-ROW-01)", () =
   });
 
   it("say one model has no fallback, whatever the fallback setting says, and mark no limit as above a threshold", () => {
-    expect(thresholdInForce({ mode: "one_model", fallback: { use: "threshold", thresholds: { claude_code: 90, codex: 90, cursor: 90 }, enabled: true } }, "claude_code")).toBeUndefined();
-    expect(thresholdInForce({ mode: "recommended", fallback: { use: "everything", thresholds: { claude_code: 90, codex: 90, cursor: 90 }, enabled: true } }, "claude_code")).toBeUndefined();
-    expect(thresholdInForce({ mode: "recommended", fallback: { use: "never", thresholds: { claude_code: 90, codex: 90, cursor: 90 }, enabled: false } }, "claude_code")).toBeUndefined();
-    expect(thresholdInForce({ mode: "recommended", fallback: { use: "threshold", thresholds: { claude_code: 90, codex: 90, cursor: 90 }, enabled: true } }, "claude_code")).toBe(90);
+    expect(thresholdInForce({ mode: "one_model", fallback: { use: "threshold", thresholds: { claude_code: 90, codex: 90, cursor: 90, antigravity: 90 }, enabled: true } }, "claude_code")).toBeUndefined();
+    expect(thresholdInForce({ mode: "recommended", fallback: { use: "everything", thresholds: { claude_code: 90, codex: 90, cursor: 90, antigravity: 90 }, enabled: true } }, "claude_code")).toBeUndefined();
+    expect(thresholdInForce({ mode: "recommended", fallback: { use: "never", thresholds: { claude_code: 90, codex: 90, cursor: 90, antigravity: 90 }, enabled: false } }, "claude_code")).toBeUndefined();
+    expect(thresholdInForce({ mode: "recommended", fallback: { use: "threshold", thresholds: { claude_code: 90, codex: 90, cursor: 90, antigravity: 90 }, enabled: true } }, "claude_code")).toBe(90);
     // Each agent's own threshold (Kiln Accounts and Usage AC-THRESH-04).
-    expect(thresholdInForce({ mode: "recommended", fallback: { use: "threshold", thresholds: { claude_code: 95, codex: 95, cursor: 80 }, enabled: true } }, "cursor")).toBe(80);
-    const snapshot = settings(documentsFoundSnapshot(), { ...ONE_MODEL, fallback: { use: "threshold", thresholds: { claude_code: 10, codex: 10, cursor: 10 }, enabled: true } });
+    expect(thresholdInForce({ mode: "recommended", fallback: { use: "threshold", thresholds: { claude_code: 95, codex: 95, cursor: 80, antigravity: 95 }, enabled: true } }, "cursor")).toBe(80);
+    const snapshot = settings(documentsFoundSnapshot(), { ...ONE_MODEL, fallback: { use: "threshold", thresholds: { claude_code: 10, codex: 10, cursor: 10, antigravity: 10 }, enabled: true } });
     const account = snapshot.agents[0]!.account!;
     snapshot.agents[0]!.account = { ...account, limits: account.limits.map(limit => ({ ...limit, overThreshold: true as const })) };
     const words = text(documentsFound(snapshot));
@@ -164,7 +164,7 @@ describe("the model lines (AC-MODE-02, AC-MODE-03, AC-WHEN-03, AC-ROW-01)", () =
     const snapshot = withAuditRows(settings(documentsFoundSnapshot(), { ...EVERYTHING, source: "prd" }), { state: "will_run_on", choice: choice("Codex", "GPT Sol", "extra high"), from: "model_defaults", fallback: { ...FOR_EVERYTHING, first: choice("Claude Code", "Opus 5.5", "high") } });
     const page = documentsFound(snapshot);
     expect(rowText(page, "planned-delivery-audit")).toBe("DA Delivery audit Codex · GPT Sol · extra high Fallback");
-    expect(text(cardOf(page))).toContain("This PRD has its own settings. Change in Model defaults");
+    expect(text(cardOf(page))).toContain("This PRD has its own settings. Change models");
     expect(cardOf(page)).toMatch(/data-own-settings[^>]*>This PRD has its own settings\.</);
     expect(text(documentsFound(documentsFoundSnapshot()))).not.toContain("This PRD has its own settings.");
   });
@@ -209,8 +209,8 @@ describe("Change on the Preflight and pull request rows (Kiln Preflight and Pull
 });
 
 describe("the Models card (Kiln Accounts and Usage AC-MODELS-01, AC-MODELS-02, AC-NAME-01; mockups 1 and 10 E and F)", () => {
-  const THRESHOLDS = { claude_code: 95, codex: 90, cursor: 80 };
-  const NAMES = { claude_code: "Claude Code", codex: "Codex", cursor: "Cursor CLI" } as const;
+  const THRESHOLDS = { claude_code: 95, codex: 90, cursor: 80, antigravity: 95 };
+  const NAMES = { claude_code: "Claude Code", codex: "Codex", cursor: "Cursor CLI", antigravity: "Antigravity CLI" } as const;
   const entry = (agentId: AccountEntry["agentId"], tag: AccountEntry["tag"], usage: AccountEntry["usage"], over: Partial<AccountEntry> = {}): AccountEntry => ({ id: `${agentId}:you@example.com`, agentId, agent: NAMES[agentId], tag, usage, limits: [], ...over });
   const fallback = (use: Models["fallback"]["use"]): Models["fallback"] => ({ use, thresholds: THRESHOLDS, enabled: use !== "never" });
 
@@ -234,7 +234,7 @@ describe("the Models card (Kiln Accounts and Usage AC-MODELS-01, AC-MODELS-02, A
     expect(cardThresholds(THRESHOLDS, [entry("claude_code", "in_use", "read", { threshold: 50 }), entry("claude_code", "used_later", "read")])).toBe("Claude Code 95%");
     const snapshot = settings(documentsFoundSnapshot(), { fallback: fallback("threshold") });
     snapshot.accounts.entries = [entry("codex", "first_choice", "unknown"), entry("claude_code", "fallback", "read", { slot: 1, threshold: 50 }), entry("cursor", "not_used", "read"), entry("claude_code", "used_later", "separate")];
-    expect(text(cardOf(documentsFound(snapshot)))).toBe("Models Using Model for each kind of work Fallbacks At each account's threshold Codex 90% · Claude Code 95% Change in Model defaults");
+    expect(text(cardOf(documentsFound(snapshot)))).toBe("Models Using Model for each kind of work Fallbacks At each account's threshold Codex 90% · Claude Code 95% Change models");
   });
 
   // Every page of a run that shows the card (AC-MODELS-01), and whether the page heads it Models itself.
@@ -270,22 +270,22 @@ describe("the Models card (Kiln Accounts and Usage AC-MODELS-01, AC-MODELS-02, A
     expect(one.match(/data-models-card/g)).toHaveLength(1);
     const card = cardOf(one);
     expect(card).toContain('data-models-mode="one_model"');
-    expect(text(card)).toBe(`${named}Using One model for everything Claude Code · Opus 5.5 · high Fallbacks Not used One model has no fallback. At a usage limit this PRD waits and picks up again. This PRD has its own settings. Change in Model defaults`);
-    expect(card).toMatch(/<a [^>]*href="\/model-defaults"[^>]*>Change in Model defaults<\/a>/);
+    expect(text(card)).toBe(`${named}Using One model for everything Claude Code · Opus 5.5 · high Fallbacks Not used One model has no fallback. At a usage limit this PRD waits and picks up again. This PRD has its own settings. Change models`);
+    expect(card).toMatch(/<a [^>]*href="\/model-defaults"[^>]*>Change models<svg[^>]*>.*?<\/svg><\/a>/s);
     // Nothing in the card acts, and nothing on the page switches the way models are picked or changes the one model.
     expect(card).not.toMatch(/<(input|select|button)\b/);
     for (const shown of [one, draw(snapshotOf())]) expect(shown).not.toMatch(/name="prd-mode"|aria-label="One model for (this PRD|everything)"|Use my defaults here|Recommended model for each phase|One model for this PRD|>Audits</);
     const off = draw(settings(snapshotOf(), { fallback: fallback("never") }));
     expect(cardOf(off)).toContain('data-models-mode="recommended"');
-    expect(text(cardOf(off))).toBe(`${named}Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change in Model defaults`);
+    expect(text(cardOf(off))).toBe(`${named}Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change models`);
   });
 
   it("follows Documents found's settings at each fallback setting (mockup 10, state E)", () => {
     const card = (use: Models["fallback"]["use"]) => text(cardOf(documentsFound(settings(documentsFoundSnapshot(), { fallback: fallback(use) }))));
     // The sample's one account the run uses is Claude Code's.
-    expect(card("threshold")).toBe("Models Using Model for each kind of work Fallbacks At each account's threshold Claude Code 95% Change in Model defaults");
-    expect(card("never")).toBe("Models Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change in Model defaults");
-    expect(card("everything")).toBe("Models Using Model for each kind of work Fallbacks Always Every phase runs on its fallback for now. Change in Model defaults");
+    expect(card("threshold")).toBe("Models Using Model for each kind of work Fallbacks At each account's threshold Claude Code 95% Change models");
+    expect(card("never")).toBe("Models Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change models");
+    expect(card("everything")).toBe("Models Using Model for each kind of work Fallbacks Always Every phase runs on its fallback for now. Change models");
   });
 
   it("says why the one model can't be used now, beneath it", () => {

@@ -156,7 +156,8 @@ function headerStateToday(snapshot: Snapshot, connected: boolean, now: Date): He
     const counted = stagesDone(snapshot);
     // A review is a planned stop, not a problem: the accent, with what the wait means (mockups 8, 9, 12 and 14).
     if (feature.state === "early_review") return { kind: "review", label: words, facts: [requirements.review?.refreshedAt ? "Your feedback is worked in. No design work has started, and nothing is spent while Kiln waits." : "The PRD is written and refined, and no design work has started. Nothing is spent while Kiln waits."] };
-    if (feature.state === "final_review") return { kind: "review", label: words, facts: [requirements.build?.noPhasePlan ? "The requirements are done, but there is no phase plan. Kiln builds from phase documents, so the build can't start yet." : "The requirements are done and the phase plan is written. This is the last stop before the build."] };
+    if (feature.state === "final_review") return { kind: "review", label: words, facts: [requirements.build?.noPhasePlan ? "The requirements are done, but there is no phase plan. Kiln builds from phase documents, so the build can't start yet." : requirements.build?.startRefusal ? "Your feedback is worked in, but Kiln couldn't start the build." : "The requirements are done and the phase plan is written. This is the last stop before the build."] };
+    if (requirements.afterFinalFeedback) return { kind: "implementing", label: words, facts: [requirements.afterFinalFeedback === "build" ? "Then Kiln starts the build. You can leave this." : "Then Kiln shows you the final review again."] };
     const waits = snapshot.settings.waitAtEarlyReview?.value !== false;
     const stop = stages.find(row => row.state !== "done" && row.stop && (row.stop === "final" || waits))?.stop;
     return { kind: "implementing", label: words, facts: [counted, ...(stop ? [`Kiln stops next at the ${stop} review`] : [])] };
@@ -360,7 +361,7 @@ export function detailRows(details: NonNullable<PhaseView["details"]>, now: Date
   const rows: DetailRow[] = [];
   if (details.to !== undefined) rows.push({ term: "Ran", value: timeSpan(details.from, details.to, now) });
   if (details.agent) rows.push({ term: "Agent", value: details.agent });
-  if (details.providerSessionId) rows.push({ term: `${details.agentId === "cursor" ? "Cursor" : "Codex"} conversation`, value: details.providerSessionId, mono: true });
+  if (details.providerSessionId) rows.push({ term: `${details.agentId === "cursor" ? "Cursor" : details.agentId === "antigravity" ? "Antigravity CLI" : "Codex"} conversation`, value: details.providerSessionId, mono: true });
   rows.push({ term: "Model", value: modelAndEffort(details.model, details.effort) });
   if (details.repositories !== undefined) {
     const total = details.repositories.reduce((sum, repository) => sum + repository.commitCount, 0);
@@ -466,6 +467,9 @@ export function pausedStages(snapshot: Snapshot): { after?: { title: string; don
   const rows = stageRows(snapshot);
   const after = rows.filter(row => row.state === "done").at(-1);
   const next = rows.find(row => row.state !== "done");
+  if (!next && snapshot.requirements.afterFinalFeedback === "build") {
+    return { ...(after ? { after: { title: after.title, ...(after.finishedAt ? { doneAt: after.finishedAt } : {}) } } : {}), next: { title: "the build", key: "build" } };
+  }
   return { ...(after ? { after: { title: after.title, ...(after.finishedAt ? { doneAt: after.finishedAt } : {}) } } : {}), ...(next ? { next: { title: next.title, key: next.key } } : {}) };
 }
 
@@ -590,6 +594,16 @@ function stopCopy(stop: NeedsYou, settings: Snapshot["settings"], now: Date, mul
   if (stop.bookkeeping) {
     const builder = stop.bookkeeping.finishedBy === stop.phaseId ? "Its own session" : `${capitalized(phaseName(stop.bookkeeping.finishedBy))}’s session`;
     return { ...copy, headline: `${name} is done. Only Kiln’s record of it is out of date.`, line: `${builder} built and closed it, and Kiln accepted it then. The documents its delivery assessment was made against have changed since, and no session is left to assess it again. Kiln found nothing else missing: mark it complete to carry on.`, showFacts: false, firstStep: "none", freshLink: false };
+  }
+  // Nothing to approve: the account couldn't be checked (AC-ROUTE-05).
+  if (stop.accountCheckFailed) {
+    return {
+      ...copy,
+      headline: "Kiln couldn’t check your Claude Code account.",
+      line: "This usually means the computer was busy, not that anything is wrong with your subscription. Your work is saved. Kiln keeps checking and carries on by itself once it gets an answer.",
+      showFacts: false, firstStep: "none", freshLink: false, sideHeading: "Why Kiln stopped",
+      footnote: "When the check passes, Kiln carries on with the run.",
+    };
   }
   if (stop.kind === "billing") return { ...copy, headline: "The next AI launch is held for review.", line: "Your recorded session and completed work are saved. Review billing below, then explicitly continue.", showFacts: true, firstStep: "none", freshLink: false, finishTitle: "Review billing above", finishText: "Approve the detected billing route, or change its source and recheck. Use Resume for a saved conversation; use Check again if no AI run has started.", sideHeading: "Billing and continuation", checkAgainText: "Local completion checks remain available. Any AI work still requires current billing eligibility.", footnote: "Approval and rechecking do not resume AI work." };
   if (stop.kind === "selection") {

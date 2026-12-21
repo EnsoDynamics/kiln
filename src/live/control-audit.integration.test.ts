@@ -88,7 +88,7 @@ it.skipIf(process.platform !== "darwin").each(["resume", "verify"] as const)("re
     expect(JSON.stringify(answer.body)).toMatch(/terminal|conversation/i);
     expect(answer.body.outcome).not.toBe("advanced"); expect(answer.body.outcome).not.toBe("resume_requested");
     expect(h.engine.record.liveControl).toBeDefined(); expect(h.engine.record.phases["1"]!.doneAt).toBeUndefined(); expect(h.claudeCalls()).toHaveLength(1);
-  } finally { owner.stdin!.end(); await closed; rmSync(entry); }
+  } finally { rmSync(entry, { force: true }); owner.stdin!.end(); await closed; }
   await h.engine.reconcileTakeover();
   const afterExit = await request("resume", "POST", { target: h.engine.phaseRecoveryTarget() });
   expect(afterExit.body.outcome, JSON.stringify(afterExit)).toBe("already_complete");

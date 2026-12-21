@@ -6,7 +6,8 @@
   import CheckFacts from "./CheckFacts.svelte";
   import Icon from "./Icon.svelte";
 
-  let { snapshot, checks, changes }: { snapshot: Snapshot; checks: readonly CheckResult[]; changes: readonly ItemChange[] } = $props();
+  // `accountCheckFailed`: the Billing approval row is the failed account check, so it is named for it.
+  let { snapshot, checks, changes, accountCheckFailed = false }: { snapshot: Snapshot; checks: readonly CheckResult[]; changes: readonly ItemChange[]; accountCheckFailed?: boolean } = $props();
   const VERDICT = { passed: "Yes", waived: "Waived", failed: "Not yet" } as const;
 </script>
 
@@ -15,7 +16,7 @@
     {@const state = verdict(check)}
     <li>
       <span class="mark" class:passed={state === "passed"} class:waived={state === "waived"}>{#if state === "passed"}<Icon name="check" size={11} strokeWidth={2.4} />{/if}</span>
-      <span class="check"><span class="check-head">{check.name}<span class="verdict" class:passed={state === "passed"} class:waived={state === "waived"}>{VERDICT[state]}</span></span><CheckFacts {snapshot} {check} {changes} /></span>
+      <span class="check"><span class="check-head">{accountCheckFailed && check.name === "Billing approval" ? "Account check" : check.name}<span class="verdict" class:passed={state === "passed"} class:waived={state === "waived"}>{VERDICT[state]}</span></span><CheckFacts {snapshot} {check} {changes} /></span>
     </li>
   {/each}
 </ul>

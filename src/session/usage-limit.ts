@@ -49,12 +49,14 @@ export function labelForType(rateLimitType: string | undefined): string {
 
 /**
  * A label in a sentence (technical design, "Screens"): "the 5-hour usage limit", "the weekly
- * usage limit", "the weekly Fable usage limit", or "a usage limit".
+ * usage limit", "the weekly Fable usage limit", "the 5-hour Gemini usage limit", or "a usage limit".
  */
 export function limitSentence(label: string): string {
   if (label === "5-hour window") return "the 5-hour usage limit";
   if (label === "Weekly") return "the weekly usage limit";
   if (label.startsWith("Weekly · ")) return `the weekly ${label.slice("Weekly · ".length)} usage limit`;
+  // Antigravity CLI's 5-hour limits name their group of models: "the 5-hour Gemini usage limit".
+  if (label.startsWith("5-hour · ")) return `the 5-hour ${label.slice("5-hour · ".length)} usage limit`;
   return "a usage limit";
 }
 

@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Prototype: Kiln, a newer version and Update Kiln</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&amp;family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#12110e;color:#ede8dd;font-family:Inter,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased}
+a{color:#bdb6a8}a:hover{color:#ede8dd}
+.mono{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace}
+.serif{font-family:"Instrument Serif",Georgia,serif;font-weight:400}
+.eyebrow{margin:0;font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:#8c8577}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 18px;border-radius:999px;border:1px solid rgba(237,232,221,.24);background:transparent;color:#ede8dd;font:inherit;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap;box-sizing:border-box;text-decoration:none}
+.btn:hover{border-color:rgba(237,232,221,.6)}
+.btn.solid{background:#ede8dd;color:#12110e;border-color:#ede8dd}
+.btn.small{min-height:32px;padding:0 12px;font-size:12.5px;font-weight:500}
+.linkbtn{display:inline-flex;align-items:center;min-height:32px;padding:0;border:0;background:transparent;color:#bdb6a8;font:inherit;font-size:13.5px;font-weight:500;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.linkbtn:hover{color:#ede8dd}
+.pill{font:12px/1 Inter,sans-serif;color:#e6b450;padding:5px 9px;border:1px solid rgba(230,180,80,.55);border-radius:999px;background:rgba(230,180,80,.08);cursor:pointer}
+.x{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border:0;border-radius:999px;background:transparent;color:#bdb6a8;cursor:pointer}
+.x:hover{color:#ede8dd;background:rgba(237,232,221,.08)}
+.spin{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion: reduce){.spin{animation:none}}
+button:focus-visible,a:focus-visible{outline:2px solid #e2694f;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 100%; background: #12110e">
+
+<sc-if value="{{ isWeb }}" hint-placeholder-val="{{ true }}">
+<div>
+<header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; padding: 14px 32px; border-bottom: 1px solid rgba(237,232,221,.12)">
+<div style="display: flex; align-items: center; gap: 14px; min-width: 0">
+<a href="#" style="display: inline-flex; align-items: center; gap: 9px; color: #ede8dd; text-decoration: none"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 20.5V11a7 7 0 0 1 14 0v9.5" stroke="#ede8dd" stroke-width="1.6"></path><path d="M2.5 20.5h19" stroke="#ede8dd" stroke-width="1.6" stroke-linecap="round"></path><path d="M12 18c-1.8 0-2.8-1.2-2.8-2.6 0-1.7 1.5-2.5 1.9-4.1 1 .7 3.6 2.1 3.6 4.2 0 1.4-1 2.5-2.7 2.5z" fill="#e2694f"></path></svg><span class="serif" style="font-size: 28px; line-height: 1">kiln</span></a>
+<span class="mono" style="font-size: 12px; color: #8c8577">v{{ shownVersion }}</span>
+<sc-if value="{{ showPill }}" hint-placeholder-val="{{ false }}"><button type="button" class="pill" onClick="{{ reopen }}">v1.7.0 available</button></sc-if>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; font-size: 13px; color: #bdb6a8">
+<span>{{ counts }}</span>
+<span style="display: inline-flex; align-items: center; gap: 8px"><span style="width: 8px; height: 8px; border-radius: 999px; background: #9cc49a"></span>Connected to Kiln</span>
+<span style="width: 1px; height: 18px; background: rgba(237,232,221,.18)"></span>
+<span>The Enso Method</span>
+</div>
+</header>
+
+<sc-if value="{{ showBanner }}" hint-placeholder-val="{{ true }}">
+<section aria-label="Kiln update" style="background: {{ bannerBg }}; border-bottom: 1px solid {{ bannerLine }}">
+<div style="max-width: 1180px; margin: 0 auto; padding: 12px 32px; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px">
+
+<sc-if value="{{ isIdle }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-width: 0">
+<svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="8.2" stroke="#e6b450" stroke-width="1.6"></circle><path d="M10 14V6.5M6.8 9.5 10 6.3l3.2 3.2" stroke="#e6b450" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+<span style="font-size: 15px; font-weight: 600">Kiln 1.7.0 is out</span>
+<span style="font-size: 14px; color: #bdb6a8">You're on 1.6.1</span>
+<button type="button" class="linkbtn" aria-expanded="{{ detailsOpen }}" onClick="{{ toggleDetails }}">{{ detailsLabel }}</button>
+</div>
+<div style="display: flex; align-items: center; gap: 16px">
+<button type="button" class="linkbtn" onClick="{{ later }}">Later</button>
+<button type="button" class="btn solid" onClick="{{ update }}">Update Kiln</button>
+</div>
+<span style="flex: 1 1 100%; padding-left: 34px; font-size: 13.5px; color: #bdb6a8">{{ keepsLine }}</span>
+</div>
+</sc-if>
+
+<sc-if value="{{ showDetails }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-wrap: wrap; gap: 16px 40px; padding: 4px 0 6px 34px">
+<div style="flex: 999 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; flex-direction: column; gap: 4px"><span class="eyebrow">1.7.0</span><span style="font-size: 14px">Phases that don't depend on each other build at the same time.</span><span style="font-size: 14px">After final-review feedback, choose to start the build once it's worked in.</span></div>
+<div style="display: flex; flex-direction: column; gap: 4px"><span class="eyebrow">1.6.2</span><span style="font-size: 14px">A run no longer stops when a usage limit resets during a merge.</span></div>
+<a href="#" style="font-size: 13.5px">All release notes</a>
+</div>
+<div style="flex: 1 1 380px; min-width: 0; display: flex; flex-direction: column; gap: 8px">
+<span style="font-size: 13px; color: #8c8577">Or update in a terminal</span>
+<div style="display: flex; align-items: center; gap: 8px; padding: 5px 5px 5px 12px; background: #0d0c0a; border: 1px solid rgba(237,232,221,.12); border-radius: 6px"><code class="mono" style="flex: 1; min-width: 0; font-size: 13px; white-space: nowrap; overflow-x: auto">npm install -g @ensodynamics/kiln</code><button type="button" class="btn small" onClick="{{ copy }}">{{ copyLabel }}</button></div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ isUpdating }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-height: 40px">
+<svg class="spin" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#e6b450" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 2a6 6 0 1 1-6 6"></path></svg>
+<span style="font-size: 15px; font-weight: 600">{{ workingTitle }}</span>
+<span style="font-size: 14px; color: #bdb6a8">{{ workingLine }}</span>
+</div>
+</sc-if>
+
+<sc-if value="{{ isDone }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-width: 0">
+<svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="7.4" stroke="#9cc49a" stroke-width="1.6"></circle><path d="m5.8 9.2 2.2 2.2 4.2-4.6" stroke="#9cc49a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+<span style="font-size: 15px; font-weight: 600">{{ doneTitle }}</span>
+<span style="font-size: 14px; color: #bdb6a8">{{ doneLine }}</span>
+<a href="#" style="font-size: 13.5px">What's new</a>
+</div>
+<button type="button" class="x" aria-label="Close" onClick="{{ dismiss }}"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3 3l8 8M11 3l-8 8"></path></svg></button>
+</div>
+</sc-if>
+
+<sc-if value="{{ isFailed }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 32px">
+<div style="flex: 999 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 4px">
+<span style="display: inline-flex; align-items: center; gap: 12px; font-size: 15px; font-weight: 600"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M9 2.2 16.2 15H1.8L9 2.2z" stroke="#e6b450" stroke-width="1.5" stroke-linejoin="round"></path><path d="M9 7v3.6M9 12.8v.2" stroke="#e6b450" stroke-width="1.6" stroke-linecap="round"></path></svg>Kiln couldn't install 1.7.0</span>
+<span style="font-size: 14px; color: #bdb6a8">npm needs permission to change the folder Kiln is installed in. Run the command yourself in a terminal, with <span class="mono" style="font-size: 13px; color: #ede8dd">sudo</span> in front if it asks for permission again.</span>
+<span class="mono" style="font-size: 12.5px; color: #8c8577">npm error EACCES: permission denied, mkdir '/usr/local/lib/node_modules/@ensodynamics'</span>
+</div>
+<div style="flex: 1 1 380px; min-width: 0; display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; align-items: center; gap: 8px; padding: 5px 5px 5px 12px; background: #0d0c0a; border: 1px solid rgba(237,232,221,.12); border-radius: 6px"><code class="mono" style="flex: 1; min-width: 0; font-size: 13px; white-space: nowrap; overflow-x: auto">npm install -g @ensodynamics/kiln</code><button type="button" class="btn small" onClick="{{ copy }}">{{ copyLabel }}</button></div>
+<button type="button" class="linkbtn" style="align-self: flex-start" onClick="{{ update }}">Try Update Kiln again</button>
+</div>
+</div>
+</sc-if>
+
+</div>
+</section>
+</sc-if>
+
+<main style="max-width: 1180px; margin: 0 auto; padding: 40px 32px 80px; box-sizing: border-box; display: flex; flex-direction: column; gap: 24px">
+<sc-if value="{{ isHome }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 22px">
+<div style="display: flex; flex-direction: column; gap: 4px"><span style="font-size: 13px; color: #8c8577">6 repositories in <span class="mono" style="color: #ede8dd">~/code/acme</span></span><h1 class="serif" style="margin: 0; font-size: 56px; line-height: 1.05">acme</h1></div>
+<div style="border-top: 1px solid rgba(237,232,221,.12)">
+<sc-for list="{{ rows }}" as="r" hint-placeholder-count="5">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; padding: 14px 0; border-bottom: 1px solid rgba(237,232,221,.12)">
+<span style="display: flex; flex-direction: column; gap: 1px; min-width: 0"><span style="font-size: 15.5px; font-weight: 500">{{ r.name }}</span><span style="font-size: 13px; color: #8c8577">{{ r.where }}</span></span>
+<span style="font-size: 13.5px; color: {{ r.color }}">{{ r.state }}</span>
+</div>
+</sc-for>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{ isRun }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 22px">
+<div style="display: flex; flex-direction: column; gap: 10px"><span style="font-size: 13px; color: #8c8577">Repository <span class="mono" style="color: #ede8dd">acme-shop</span></span><h1 class="serif" style="margin: 0; font-size: 56px; line-height: 1.05">Gift card balance</h1><span style="display: inline-flex; align-self: flex-start; align-items: center; gap: 8px; padding: 7px 14px; border-radius: 999px; background: #e2694f; color: #12110e; font-size: 14px; font-weight: 600">Building phase 2 of 3</span></div>
+<div style="border-top: 1px solid rgba(237,232,221,.12)">
+<sc-for list="{{ phases }}" as="p" hint-placeholder-count="4">
+<div style="display: flex; align-items: center; gap: 14px; padding: 14px 0; border-bottom: 1px solid rgba(237,232,221,.12)"><span class="mono" style="width: 34px; height: 34px; border-radius: 999px; border: 1px solid rgba(237,232,221,.24); color: #8c8577; display: inline-flex; align-items: center; justify-content: center; font-size: 12.5px; box-sizing: border-box">{{ p.mark }}</span><span style="flex: 1; font-size: 15.5px; font-weight: 500">{{ p.name }}</span><span style="font-size: 13.5px; color: {{ p.color }}">{{ p.state }}</span></div>
+</sc-for>
+</div>
+</div>
+</sc-if>
+</main>
+</div>
+</sc-if>
+
+<sc-if value="{{ isTerminal }}" hint-placeholder-val="{{ false }}">
+<main style="max-width: 1080px; margin: 0 auto; padding: 48px 32px 80px; box-sizing: border-box">
+<div style="border-radius: 12px; overflow: hidden; border: 1px solid rgba(237,232,221,.18); background: #0d0c0a">
+<div style="display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid rgba(237,232,221,.12)"><span style="width: 11px; height: 11px; border-radius: 999px; background: #3a3832"></span><span style="width: 11px; height: 11px; border-radius: 999px; background: #3a3832"></span><span style="width: 11px; height: 11px; border-radius: 999px; background: #3a3832"></span><span style="flex: 1; text-align: center; font-size: 12.5px; color: #8c8577">Kiln · acme</span></div>
+<div class="mono" style="padding: 18px 20px 28px; font-size: 13.5px; line-height: 1.7; overflow-x: auto">
+<div><span style="color: #8c8577">~/code/acme $</span> kiln</div>
+<div>Kiln 1.6.1 · reading 6 repositories in acme…</div>
+<div><span style="color: #9cc49a">●</span> Kiln's home screen for acme is at http://127.0.0.1:4700/</div>
+<div style="margin-top: 14px; color: #e6b450">▲ Kiln 1.7.0 is out. You're on 1.6.1.</div>
+<div style="padding-left: 2ch">To update, run:&nbsp; <span style="color: #ede8dd; font-weight: 500">npm install -g @ensodynamics/kiln</span></div>
+<div style="padding-left: 2ch; color: #8c8577">Or press Update Kiln on the home screen. What's new: https://ensomethod.org/kiln/release-notes/</div>
+<sc-if value="{{ termUpdated }}" hint-placeholder-val="{{ false }}">
+<div style="margin-top: 14px">
+<div><span style="color: #8c8577">11:42</span>&nbsp; Updating Kiln to 1.7.0, from the home screen…</div>
+<div><span style="color: #8c8577">11:42</span>&nbsp; <span style="color: #9cc49a">✓</span> Kiln 1.7.0 installed. Starting the home screen again on 1.7.0.</div>
+<div>Kiln 1.7.0 · reading 6 repositories in acme…</div>
+<div>Taking over acme's home screen from Kiln 1.6.1…</div>
+<div><span style="color: #9cc49a">●</span> Kiln's home screen for acme is at http://127.0.0.1:4700/</div>
+<div style="color: #8c8577">Gift card balance keeps building on 1.6.1 until it finishes.</div>
+</div>
+</sc-if>
+<sc-if value="{{ termFailed }}" hint-placeholder-val="{{ false }}">
+<div style="margin-top: 14px">
+<div><span style="color: #8c8577">11:42</span>&nbsp; Updating Kiln to 1.7.0, from the home screen…</div>
+<div><span style="color: #8c8577">11:42</span>&nbsp; <span style="color: #e6b450">✗</span> npm couldn't install it: EACCES: permission denied, mkdir '/usr/local/lib/node_modules/@ensodynamics'</div>
+<div style="padding-left: 7ch">Run it yourself:&nbsp; <span style="color: #ede8dd; font-weight: 500">npm install -g @ensodynamics/kiln</span>&nbsp; <span style="color: #8c8577">(with sudo in front if it asks for permission again)</span></div>
+</div>
+</sc-if>
+<div style="margin-top: 6px"><span style="display: inline-block; width: 8px; height: 16px; vertical-align: middle; background: #bdb6a8"></span></div>
+</div>
+</div>
+</main>
+</sc-if>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"view":{"editor":"enum","options":["Home screen","Run page","Terminal"],"default":"Home screen"},"outcome":{"editor":"enum","options":["Installs","Needs permission"],"default":"Installs"},"$preview":{"width":1280,"height":1000}}'>
+class Component extends DCLogic {
+  componentWillUnmount() { clearTimeout(this.t1); clearTimeout(this.t2); clearTimeout(this.t3); }
+  renderVals() {
+    const view = this.props.view ?? 'Home screen';
+    const fails = (this.props.outcome ?? 'Installs') === 'Needs permission';
+    const stage = this.state.stage ?? 'idle';
+    const home = view === 'Home screen';
+    const run = view === 'Run page';
+    const switched = stage === 'done' && home;
+    const update = () => {
+      clearTimeout(this.t1); clearTimeout(this.t2); clearTimeout(this.t3);
+      this.setState({ stage: 'installing', details: false, collapsed: false });
+      this.t1 = setTimeout(() => {
+        if (fails) { this.setState({ stage: 'failed' }); return; }
+        if (!home) { this.setState({ stage: 'done' }); return; }
+        this.setState({ stage: 'restarting' });
+        this.t2 = setTimeout(() => this.setState({ stage: 'done' }), 1600);
+      }, 2600);
+    };
+    const copy = () => { this.setState({ copied: true }); clearTimeout(this.t3); this.t3 = setTimeout(() => this.setState({ copied: false }), 1600); };
+    const collapsed = !!this.state.collapsed;
+    const dismissed = !!this.state.dismissed;
+    const failedOrIdle = stage === 'idle' || stage === 'failed';
+    return {
+      isWeb: !(view === 'Terminal'),
+      isTerminal: view === 'Terminal',
+      isHome: home,
+      isRun: run,
+      termUpdated: stage === 'done' || stage === 'restarting',
+      termFailed: stage === 'failed',
+      shownVersion: switched ? '1.7.0' : '1.6.1',
+      counts: home ? '1 needs you · 1 working' : 'Building phase 2 of 3',
+      showPill: collapsed && failedOrIdle,
+      showBanner: !collapsed && !dismissed,
+      bannerBg: stage === 'done' ? 'rgba(156,196,154,.07)' : 'rgba(230,180,80,.09)',
+      bannerLine: stage === 'done' ? 'rgba(156,196,154,.35)' : 'rgba(230,180,80,.45)',
+      isIdle: stage === 'idle',
+      isUpdating: stage === 'installing' || stage === 'restarting',
+      isDone: stage === 'done',
+      isFailed: stage === 'failed',
+      showDetails: stage === 'idle' && !!this.state.details,
+      detailsOpen: !!this.state.details,
+      detailsLabel: this.state.details ? 'Hide what\u2019s new' : 'What\u2019s new',
+      toggleDetails: () => this.setState({ details: !this.state.details }),
+      later: () => this.setState({ collapsed: true, details: false }),
+      reopen: () => this.setState({ collapsed: false }),
+      dismiss: () => this.setState({ dismissed: true }),
+      update,
+      copy,
+      keepsLine: run ? 'Updating stops nothing. This build keeps going on 1.6.1 until it finishes.' : 'Updating stops nothing. Gift card balance keeps building on 1.6.1 until it finishes.',
+      copyLabel: this.state.copied ? 'Copied' : 'Copy',
+      workingTitle: stage === 'restarting' ? 'Starting Kiln 1.7.0\u2026' : 'Updating Kiln to 1.7.0\u2026',
+      workingLine: stage === 'restarting' ? 'This page reconnects by itself in a few seconds.' : (run ? 'This build keeps going while it installs.' : 'Builds that are going keep going.'),
+      doneTitle: home ? 'You\u2019re on Kiln 1.7.0' : 'Kiln 1.7.0 is installed',
+      doneLine: home ? 'Gift card balance finishes on 1.6.1. Everything you start from now on uses 1.7.0.' : 'This build finishes on 1.6.1. Everything you start from now on, and the home screen, use 1.7.0.',
+      rows: [
+        { name: 'Gift card balance', where: 'acme-shop · phase 2 of 3', state: 'Building', color: '#e2694f' },
+        { name: 'Store credit on returns', where: 'acme-shop, returns-api · final review', state: 'Needs you', color: '#e6b450' },
+        { name: 'Wholesale price lists', where: 'pricing · requirements ready', state: 'Ready to start', color: '#bdb6a8' },
+        { name: 'Order notes for packers', where: 'fulfillment · merged Dec 16', state: 'Done', color: '#8c8577' },
+        { name: 'Back in stock emails', where: 'acme-shop · source material', state: 'Not ready', color: '#8c8577' }
+      ],
+      phases: [
+        { mark: '1', name: 'Balance lookup and card storage', state: 'Done', color: '#9cc49a' },
+        { mark: '2', name: 'Store manager voids', state: 'Building', color: '#e2694f' },
+        { mark: '3', name: 'Receipts and the balance email', state: 'Waiting', color: '#8c8577' },
+        { mark: 'PR', name: 'Pull request into develop', state: 'Waiting', color: '#8c8577' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

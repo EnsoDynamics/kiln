@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Prototype: Kiln final review, after your feedback</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&amp;family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#12110e;color:#ede8dd;font-family:Inter,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased}
+a{color:#bdb6a8}a:hover{color:#ede8dd}
+.mono{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace}
+.serif{font-family:"Instrument Serif",Georgia,serif;font-weight:400}
+.eyebrow{margin:0;font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:#8c8577}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 20px;border-radius:999px;border:1px solid rgba(237,232,221,.24);background:transparent;color:#ede8dd;font:inherit;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap;box-sizing:border-box;text-decoration:none}
+.btn:hover{border-color:rgba(237,232,221,.6)}
+.btn.solid{background:#ede8dd;color:#12110e;border-color:#ede8dd}
+.btn.start{background:#e2694f;color:#12110e;border-color:#e2694f;font-size:15px;padding:0 30px;min-height:48px}
+.btn:disabled{opacity:.4;cursor:default}
+.linkbtn{display:inline-flex;align-items:center;min-height:32px;padding:0;border:0;background:transparent;color:#bdb6a8;font:inherit;font-size:13px;font-weight:500;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.linkbtn:hover{color:#ede8dd}
+.opt{display:grid;grid-template-columns:18px minmax(0,1fr);gap:2px 12px;padding:12px 14px;border-radius:12px;border:1px solid rgba(237,232,221,.12);cursor:pointer}
+.opt.on{border-color:rgba(237,232,221,.5);background:rgba(237,232,221,.04)}
+.opt input{width:18px;height:18px;margin:2px 0 0;accent-color:#e2694f}
+.spin{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion: reduce){.spin{animation:none}}
+textarea:focus-visible,input:focus-visible,button:focus-visible{outline:2px solid #e2694f;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 100%; background: #12110e">
+
+<header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 10px 32px; border-bottom: 1px solid rgba(237,232,221,.12)">
+<span class="serif" style="font-size: 28px; line-height: 1; color: #ede8dd">kiln</span>
+<span style="display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: #bdb6a8"><span style="width: 8px; height: 8px; border-radius: 999px; background: #9cc49a"></span>Connected</span>
+</header>
+
+<main style="max-width: 1180px; margin: 0 auto; padding: 40px 32px 96px; box-sizing: border-box; display: flex; flex-direction: column; gap: 28px">
+
+<div style="display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 13px; color: #8c8577"><span>Repository <span class="mono" style="color: #ede8dd">acme-shop</span></span><span>PRD folder <span class="mono" style="color: #ede8dd">docs/prds/gift-card-balance/</span></span></div>
+<h1 class="serif" style="margin: 0; font-size: 64px; line-height: 1.05">Gift card balance</h1>
+<sc-if value="{{ isReview }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px"><span style="display: inline-flex; align-items: center; padding: 8px 16px; border-radius: 999px; border: 1px solid #e0b45c; color: #e0b45c; font-size: 14px; font-weight: 600">Waiting for you</span><span style="font-size: 14px; color: #bdb6a8">The requirements are done. Review them, then start the build.</span></div>
+</sc-if>
+<sc-if value="{{ isWorking }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px"><span style="display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px; border-radius: 999px; background: #e2694f; color: #12110e; font-size: 14px; font-weight: 600"><svg class="spin" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 2a6 6 0 1 1-6 6"></path></svg>Working in your feedback</span><span style="font-size: 14px; color: #bdb6a8">{{ headLine }}</span></div>
+</sc-if>
+</div>
+
+<sc-if value="{{ isReview }}" hint-placeholder-val="{{ true }}">
+<section aria-labelledby="review-h" style="display: flex; flex-direction: column; gap: 22px; padding: 28px; border-radius: 18px; background: #1b1a16; border: 1px solid rgba(237,232,221,.12)">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<span class="eyebrow">After the design and the phase plan · ready since 1:12 PM</span>
+<h2 id="review-h" class="serif" style="margin: 0; font-size: 36px; line-height: 1.1">Your final review is ready</h2>
+<p style="margin: 0; font-size: 14.5px; color: #bdb6a8">Two pages, both made from the requirements as they now stand.</p>
+</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 18px; border-radius: 14px; border: 1px solid rgba(237,232,221,.12)"><span class="eyebrow">What will be built</span><span style="font-size: 17px; font-weight: 600">Stakeholder review</span><span style="font-size: 13.5px; color: #8c8577"><b style="color: #ede8dd">3</b> assumptions not yet confirmed. The build can go ahead on them.</span><a class="btn solid" href="#review-h" style="align-self: flex-start; margin-top: 6px">Open the stakeholder review</a></div>
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 18px; border-radius: 14px; border: 1px solid rgba(237,232,221,.12)"><span class="eyebrow">How it will be built</span><span style="font-size: 17px; font-weight: 600">Technical design overview</span><span style="font-size: 13.5px; color: #8c8577">The technical design on one page.</span><a class="btn solid" href="#review-h" style="align-self: flex-start; margin-top: 6px">Open the technical design overview</a></div>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px">
+<div style="flex: 999 1 460px; min-width: 0; display: flex; flex-direction: column; gap: 14px; padding: 22px; border-radius: 14px; background: #201f1a; border: 1px solid rgba(237,232,221,.12)">
+<div style="display: flex; flex-direction: column; gap: 4px"><h3 style="margin: 0; font-size: 17px; font-weight: 600">Something to change</h3><span style="font-size: 14px; color: #bdb6a8">About either page. Paste the reply the stakeholder review gives you with <span style="color: #ede8dd">Copy reply to clipboard</span>, or write it in your own words.</span></div>
+<div style="display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border-radius: 12px; background: #12110e; border: 1px solid rgba(237,232,221,.12)"><span style="font-size: 12.5px; color: #8c8577">You · 10:41 AM</span><span style="font-size: 14.5px">Staff look up a balance by the last four digits too, not only the full card number.</span><span style="font-size: 12.5px; color: #9cc49a">Worked in at 10:59 AM, in d5cb67e</span></div>
+<label for="feedback-box" style="font-size: 12.5px; color: #8c8577">Your feedback</label>
+<textarea id="feedback-box" rows="4" style="width: 100%; min-height: 96px; padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(237,232,221,.3); background: #12110e; color: #ede8dd; font: inherit; font-size: 14.5px; line-height: 1.5; box-sizing: border-box; resize: vertical">Answers to the review:
+BAL-002: Confirmed. Only a store manager can void a balance.
+BAL-004: Use the proposal as written.</textarea>
+
+<fieldset style="margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 8px">
+<legend style="padding: 0 0 8px; font-size: 14px; font-weight: 600; color: #ede8dd">Once it's worked in</legend>
+<label class="opt {{ againCls }}"><input type="radio" name="after" checked="{{ isAgain }}" onChange="{{ pickAgain }}"><span style="font-size: 14.5px; font-weight: 600">Show me this review again</span><span></span><span style="font-size: 13px; color: #bdb6a8">Both pages refreshed, with the phase plan as it then stands. Nothing builds until you press Start the build.</span></label>
+<label class="opt {{ buildCls }}"><input type="radio" name="after" checked="{{ isBuild }}" onChange="{{ pickBuild }}"><span style="font-size: 14.5px; font-weight: 600">Start the build</span><span></span><span style="font-size: 13px; color: #bdb6a8">Builds the phase plan as your feedback leaves it, on the models and settings below. If the build can't start, Kiln stops here and says why.</span></label>
+</fieldset>
+
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px"><span style="flex: 1 1 220px; font-size: 12.5px; color: #8c8577; line-height: 1.5">A fresh session works it into the PRD, the technical design and the phase plan.</span><button type="button" class="btn solid" onClick="{{ send }}">{{ sendLabel }}</button></div>
+</div>
+
+<div style="flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 14px; padding: 22px; border-radius: 14px; background: #201f1a; border: 1px solid rgba(237,232,221,.12)">
+<div style="display: flex; flex-direction: column; gap: 4px"><h3 style="margin: 0; font-size: 17px; font-weight: 600">Nothing to change</h3><span style="font-size: 14px; color: #bdb6a8">The build runs the phase plan below, each phase on the model shown. It goes ahead on the 3 open assumptions unless you answer them.</span></div>
+<a class="btn" href="#plan-h" style="align-self: flex-start">Check the plan and start the build</a>
+</div>
+</div>
+</section>
+</sc-if>
+
+<sc-if value="{{ isWorking }}" hint-placeholder-val="{{ false }}">
+<section aria-labelledby="work-h" style="display: flex; flex-direction: column; gap: 18px; padding: 28px; border-radius: 18px; background: #1b1a16; border: 1px solid #e2694f">
+<div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px 16px">
+<div style="display: flex; flex-direction: column; gap: 4px"><span class="eyebrow">Feedback from the final review · started 1:24 PM · 3m</span><h2 id="work-h" style="margin: 0; font-size: 22px; font-weight: 600">A fresh session is working in your feedback</h2></div>
+<span style="font-size: 13.5px; color: #8c8577">Claude Code · Opus · high effort</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border-radius: 12px; background: #12110e; border: 1px solid rgba(237,232,221,.12)"><span style="font-size: 12.5px; color: #8c8577">You · 1:24 PM</span><span style="font-size: 14.5px; white-space: pre-line">Answers to the review:
+BAL-002: Confirmed. Only a store manager can void a balance.
+BAL-004: Use the proposal as written.</span><span style="font-size: 12.5px; color: #bdb6a8">Read by the session at 1:24 PM</span></div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding-top: 16px; border-top: 1px solid rgba(237,232,221,.12)">
+<div style="display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 360px"><span class="eyebrow">When it's in</span><span style="font-size: 17px; font-weight: 600">{{ thenTitle }}</span><span style="font-size: 13.5px; color: #bdb6a8">{{ thenLine }}</span></div>
+<button type="button" class="btn" onClick="{{ flip }}">{{ flipLabel }}</button>
+</div>
+</section>
+</sc-if>
+
+<section aria-labelledby="plan-h" style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 28px">
+<div style="flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px"><h2 id="plan-h" class="eyebrow">Phase plan</h2><span style="font-size: 13px; color: #8c8577">3 phase docs · each runs on the model shown</span></div>
+<div style="border-top: 1px solid rgba(237,232,221,.12)">
+<sc-for list="{{ phases }}" as="p" hint-placeholder-count="5">
+<div style="display: flex; align-items: center; gap: 14px; padding: 14px 0; border-bottom: 1px solid rgba(237,232,221,.12)">
+<span class="mono" style="flex: 0 0 auto; width: 34px; height: 34px; border-radius: 999px; border: 1px dashed rgba(237,232,221,.24); color: #8c8577; display: inline-flex; align-items: center; justify-content: center; font-size: 12.5px; box-sizing: border-box">{{ p.mark }}</span>
+<span style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px"><span style="font-size: 15.5px; font-weight: 500">{{ p.name }}</span><span style="font-size: 13px; color: #8c8577">{{ p.model }}</span></span>
+</div>
+</sc-for>
+</div>
+</div>
+<div style="flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 14px; padding: 22px; border-radius: 18px; background: #1b1a16; border: 1px solid rgba(237,232,221,.12)">
+<h2 class="eyebrow">How Kiln will deliver it</h2>
+<div style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 12.5px; color: #8c8577">Feature branch</span><span class="mono" style="font-size: 13.5px">feature/gift-card-balance</span></div>
+<div style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 12.5px; color: #8c8577">Refined</span><span style="font-size: 14px">By Kiln</span></div>
+<button type="button" class="btn start" disabled="{{ isWorking }}" style="align-self: flex-start">Start the build</button>
+<span style="font-size: 12.5px; color: #8c8577; line-height: 1.5">{{ startCaption }}</span>
+</div>
+</section>
+
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"screen":{"editor":"enum","options":["Final review","Working in feedback"],"default":"Final review"},"after":{"editor":"enum","options":["Show me again","Start the build"],"default":"Show me again"},"$preview":{"width":1280,"height":1720}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const screen = this.state.screen ?? this.props.screen ?? 'Final review';
+    const after = this.state.after ?? this.props.after ?? 'Show me again';
+    const build = after === 'Start the build';
+    const working = screen === 'Working in feedback';
+    return {
+      isReview: !working,
+      isWorking: working,
+      isAgain: !build,
+      isBuild: build,
+      againCls: build ? '' : 'on',
+      buildCls: build ? 'on' : '',
+      pickAgain: () => this.setState({ after: 'Show me again' }),
+      pickBuild: () => this.setState({ after: 'Start the build' }),
+      sendLabel: build ? 'Send feedback and start the build' : 'Send feedback',
+      send: () => this.setState({ screen: 'Working in feedback', after }),
+      flip: () => this.setState({ after: build ? 'Show me again' : 'Start the build' }),
+      flipLabel: build ? 'Stop at the final review instead' : 'Start the build instead',
+      headLine: build ? 'Then Kiln starts the build. You can leave this.' : 'Then Kiln shows you the final review again.',
+      thenTitle: build ? 'Kiln starts the build' : 'Kiln shows you the final review again',
+      thenLine: build ? 'On the phase plan as your feedback leaves it. If the build can\u2019t start, Kiln stops at the final review and says why.' : 'With both pages refreshed and the phase plan as it then stands.',
+      startCaption: working ? 'Waiting for your feedback to be worked in.' : 'Starting the build is how you say the review is done. From here on, Kiln comes back to you only if a phase needs you.',
+      phases: [
+        { mark: 'PF', name: 'Preflight', model: 'Claude Code · Sonnet · medium effort' },
+        { mark: '1', name: 'Balance lookup and card storage', model: 'Claude Code · Opus · high effort' },
+        { mark: '2', name: 'Store manager voids', model: 'Claude Code · Opus · high effort' },
+        { mark: '3', name: 'Receipts and the balance email', model: 'Claude Code · Sonnet · high effort' },
+        { mark: 'PR', name: 'Pull request into develop', model: 'Claude Code · Sonnet · medium effort' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

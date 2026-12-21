@@ -8,6 +8,7 @@
   // wait for usage, its phase labeled last known (live-session control AC-LIVE-02).
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import AccountsCard from "../components/AccountsCard.svelte";
+  import AfterFinalFeedbackBar from "../components/AfterFinalFeedbackBar.svelte";
   import CurrentPhase from "../components/CurrentPhase.svelte";
   import DisconnectedBanner from "../components/DisconnectedBanner.svelte";
   import KilnPanel from "../components/KilnPanel.svelte";
@@ -40,15 +41,16 @@
     <DisconnectedBanner {lastSeenAt} phaseClause={phaseInView === undefined ? undefined : phaseName(phaseInView, snapshot)} {now} />
   {/if}
   {#if cards}<PhaseCards {snapshot} {connected} now={shownNow} />
-  {:else if snapshot.current}<CurrentPhase {snapshot} {connected} now={shownNow} />{/if}
+  {:else if snapshot.current}<CurrentPhase {snapshot} {connected} now={shownNow} />
+  {:else if snapshot.requirements?.afterFinalFeedback}<section class="card" aria-label="After your feedback"><AfterFinalFeedbackBar after={snapshot.requirements.afterFinalFeedback} hasOverview={snapshot.requirements.afterFinalFeedbackHasOverview} needsConfirmation={snapshot.requirements.afterFinalFeedbackNeedsConfirmation} {connected} standalone /></section>{/if}
   {#if cards}<!-- Each card carries its own phase's controls. -->
   {:else if snapshot.current && isPr}
-    <section class="card"><p>Live messages and Pause now are unavailable during final delivery. Live controls support Claude and Cursor phases and audits.</p></section>
+    <section class="card"><p>Live messages and Pause now are unavailable during final delivery. Live controls support Claude, Cursor and Antigravity CLI phases and audits.</p></section>
   {:else if snapshot.current && isPreflight}
     <section class="card"><p>{PREFLIGHT_LIVE_REASON}</p></section>
   {/if}
   <div class="columns-main">
-    <div class="column-wide">{#if snapshot.requirements}<RequirementsFeedback {snapshot} {connected} />{/if}<PhasePlan {snapshot} {connected} now={shownNow} /></div>
+    <div class="column-wide">{#if snapshot.requirements}<RequirementsFeedback {snapshot} {connected} showAfterCard={false} />{/if}<PhasePlan {snapshot} {connected} now={shownNow} /></div>
     <div class="column-side">
       <AccountsCard {snapshot} {connected} now={shownNow} />
       <SettingsPanel {snapshot} {connected} />

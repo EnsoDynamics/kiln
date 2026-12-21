@@ -60,7 +60,9 @@ describe("automatic completion activities", () => {
     const root = current.sandbox.root; const held = join(root, "release-first");
     writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "success", audit: true, live: { tools: [{ command: "first", waitFor: held }] } }));
     expect(await current.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
-    await waitFor(() => current.engine.liveView()?.input?.available === true);
+    // Cursor's prompt hook opens input before any tool starts, and this pause names the command it finds running.
+    const live = () => current.engine.latestSession(auditKey(current.engine.record.completionAudits!.activities[0]!))?.runs.at(-1)?.live;
+    await waitFor(() => current.engine.liveView()?.input?.available === true && !!live() && Object.keys(readGate(live()!.gateDirectory).operations).length === 1);
     const engine = current.engine; const target = engine.liveTarget()!;
     const audit = engine.record.completionAudits!.activities[0]!;
     expect(target).toMatchObject({ activityKey: auditKey(audit), providerSessionId: engine.latestSession(auditKey(audit))!.cursor!.chatId });

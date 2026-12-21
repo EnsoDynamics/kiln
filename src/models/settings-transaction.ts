@@ -1,7 +1,7 @@
 // A process-scoped SQLite write lock serializes settings access across Kiln controllers and
 // standalone commands. The OS releases it on process death. The durable JSON record survives
 // that death and is replayed while holding the lock, before exposing either settings file.
-import { closeSync, existsSync, fsyncSync, openSync, unlinkSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, openSync, statSync, unlinkSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 // Node 22 emits an experimental-module notice on first import, including in --json commands.
 import type { DatabaseSync } from "node:sqlite";
@@ -76,6 +76,35 @@ export function withSettingsLock<T>(defaultsPath: string, work: () => T): T {
     held.delete(root);
     lock.close();
   }
+}
+
+/** Each file's identity: a rename gives a replaced file a new inode, so any save changes it. */
+function fileKeys(paths: (string | undefined)[]): string {
+  return paths.map(path => {
+    if (path === undefined) return "-";
+    try { const stat = statSync(path, { bigint: true }); return `${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`; }
+    catch { return "missing"; }
+  }).join("|");
+}
+
+/**
+ * Reads settings without the write lock, which every Kiln process on the machine shares: waiting on it
+ * froze the controller's main thread for seconds while other controllers read. Both files are replaced
+ * by rename, so a read that found no save in progress, and the same `files` before and after, saw one
+ * consistent state. Otherwise the read is taken under the lock, which also finishes a pending save.
+ *
+ *   withSettingsRead(defaultsPath, [defaultsPath, settingsPath], () => readInForce(paths))
+ */
+export function withSettingsRead<T>(defaultsPath: string, files: (string | undefined)[], work: () => T): T {
+  const root = dirname(resolve(defaultsPath));
+  if (held.has(root)) return work();
+  const journal = journalPath(root);
+  if (!existsSync(journal)) {
+    const before = fileKeys(files);
+    const result = work();
+    if (!existsSync(journal) && fileKeys(files) === before) return result;
+  }
+  return withSettingsLock(defaultsPath, work);
 }
 
 /** Old controllers do not participate in the state-root lock. Coordinate the upgrade before writing. */

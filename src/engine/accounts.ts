@@ -3,10 +3,12 @@
 // entries are built from (`Engine.accountsContext`); `buildAccounts` turns it into entries with no
 // file access, so every rule here is tested on its own as well as through the engine.
 import type { AgentAccount } from "../agents/metadata.js";
+import { creditWords } from "../agents/usage-figures.js";
 import type { ModelEntry } from "../account/model-list.js";
 import type { BillingCard } from "../billing/cards.js";
 import { CURSOR_OTHER_LABEL, countedFor, recordedLimit } from "../models/counted-limits.js";
 import { installRemedy, signInRemedy } from "./activity-models.js";
+import { shownPercent } from "../agents/antigravity-models.js";
 import type { Thresholds } from "../models/thresholds.js";
 import { AGENT_IDS, AGENT_NAMES, type AgentId } from "../state/records.js";
 import type { AccountReading, AccountReadingLimit } from "./account-readings.js";
@@ -213,7 +215,8 @@ function conflicts(card: BillingCard, reading: AccountReading | undefined): bool
 }
 
 function accountEntry(context: AccountsContext, agentId: AgentId, reading: AccountReading | undefined, card: BillingCard | undefined, place: Place, signedIn: boolean): { entry: AccountEntry; limits: ShownLimit[] } {
-  const separate = card?.billed === "separate";
+  // An Antigravity account signed in with a Gemini API key or a Cloud project is charged separately, with no plan limits (AC-LIMIT-01).
+  const separate = card?.billed === "separate" || agentId === "antigravity" && signedIn && (reading?.accountKind === "api_key" || reading?.accountKind === "cloud_project");
   // Claude Code billed through an API key, a provider or its settings: the account that pays isn't the subscription
   // its sign-in names, so the entry is that payer's, with no subscription limits (AC-PAY-01).
   const payer = separate || agentId === "claude_code" && !!card?.reading?.route && card.reading.route !== "subscription";
@@ -225,8 +228,14 @@ function accountEntry(context: AccountsContext, agentId: AgentId, reading: Accou
   // An agent the run doesn't need with no account to read still has an entry, saying how to install it or sign in (AC-ACCT-01).
   const noAccount = needed || signedIn ? undefined : !context.installed.includes(agentId) ? { reason: "not_installed" as const, remedy: installRemedy(agentId) } : { reason: "signed_out" as const, remedy: signInRemedy(agentId) };
   const problem = needed ? context.problems[agentId] ?? (signedIn ? undefined : `${AGENT_NAMES[agentId]} isn't signed in. Sign in in a terminal, then press Refresh in the Accounts card.`) : undefined;
-  const identity = payer ? card?.reading?.route === "metered" && card.reading.orgId ? `Organization ${card.reading.orgId}` : card?.identity : signedIn ? reading?.email : undefined;
-  const plan = payer ? card?.plan : signedIn ? reading?.plan : undefined;
+  // Who pays for an Antigravity account charged separately: the key, as `agy` shows it, or the Cloud project.
+  const separatePayer = agentId === "antigravity" && separate ? reading?.accountKind === "api_key" ? "Gemini API key" : "Google Cloud project" : undefined;
+  // Who is signed in to Antigravity reads as unknown when its log doesn't say, never guessed (AC-LIMIT-01); the billing line says when the plan is unknown.
+  const unreadSignIn = agentId === "antigravity" && signedIn && !!reading && !reading.email ? ANTIGRAVITY_SIGN_IN_UNKNOWN : undefined;
+  const identity = separatePayer ?? (payer ? card?.reading?.route === "metered" && card.reading.orgId ? `Organization ${card.reading.orgId}` : card?.identity : signedIn ? reading?.email ?? unreadSignIn : undefined);
+  // Its plan reads as unknown too when the plan read gave none: Model defaults' entry has no billing line to say so.
+  const unreadPlan = agentId === "antigravity" && !!reading && reading.status !== "unread" ? ANTIGRAVITY_PLAN_UNKNOWN : undefined;
+  const plan = separatePayer ?? (payer ? card?.plan : signedIn ? reading?.plan ?? unreadPlan : undefined);
   const billingLine = billingLineOf(agentId, signedIn ? reading : undefined, card);
   // A failed attempt has its own line; any other reason the limits read Unknown is told here.
   const usageProblem = reading && !reading.failed && limits.some(limit => limit.shown.state === "unknown") ? reading.usageProblem : undefined;
@@ -270,8 +279,10 @@ function shownLimits(agentId: AgentId, reading: AccountReading, threshold: numbe
     if (used.has(label)) label = limit.label;
     used.add(label);
     const percent = limit.state === "read" ? limit.percent : undefined;
+    // Antigravity's percent is shown whole and never rounded up, so 94.6% used never reads as a 95% threshold reached.
+    const whole = percent !== undefined && agentId === "antigravity" ? shownPercent(percent) : percent;
     return { reading: limit, shown: {
-      label, state: limit.state, ...(percent !== undefined ? { percent } : {}),
+      label, state: limit.state, ...(whole !== undefined ? { percent: whole } : {}),
       ...(limit.resetsAt ? { resetsAt: limit.resetsAt } : {}), ...(limit.resetsOn ? { resetsOn: limit.resetsOn } : {}),
       near: percent !== undefined && percent >= NEAR, ...(percent !== undefined && threshold !== undefined && percent >= threshold ? { past: true as const } : {}),
       ...(limit.scope ? { scope: limit.scope } : {}), ...(limit.modelSlug ? { modelSlug: limit.modelSlug } : {}), ...(limit.limitName ? { limitName: limit.limitName } : {}),
@@ -330,10 +341,32 @@ export function billingLineOf(agentId: AgentId, reading: AccountReading | undefi
   if (agentId === "codex") {
     // Never "unlimited": Kiln doesn't claim credits are unlimited, whatever the reading reports (billing safeguards).
     const credit = reading.credits?.find(one => one.balance !== undefined || one.hasCredits !== undefined);
-    const words = !credit ? "" : credit.balance !== undefined ? ` ${credit.balance} workspace credits available.` : credit.hasCredits ? " Workspace credits available." : " No workspace credits.";
+    const words = !credit ? "" : credit.balance !== undefined ? ` ${creditWords(credit.balance)} workspace credits available.` : credit.hasCredits ? " Workspace credits available." : " No workspace credits.";
     return `ChatGPT plan.${words}`;
   }
+  if (agentId === "antigravity") return antigravityBillingLine(reading);
   return `Cursor plan. ${onDemandWords(reading.onDemand)}`;
+}
+
+/** Who is signed in to Antigravity CLI, when its log doesn't say (AC-LIMIT-01). */
+export const ANTIGRAVITY_SIGN_IN_UNKNOWN = "Signed-in account unknown";
+/** Antigravity CLI's plan, when Kiln couldn't read one (AC-LIMIT-01). */
+export const ANTIGRAVITY_PLAN_UNKNOWN = "Plan unknown";
+
+/**
+ * Antigravity CLI's billing line (AC-BILL-03): the plan, or who bills, then AI credits where the
+ * account can use them. A setting Kiln couldn't read is unknown, never off.
+ *
+ *   antigravityBillingLine({ plan: "Google AI Pro", aiCredits: "off", … })  // "Google AI Pro plan. AI credits are off."
+ *   antigravityBillingLine({ accountKind: "api_key", … })                  // "Gemini API. Billed for each request."
+ */
+export function antigravityBillingLine(reading: Pick<AccountReading, "plan" | "accountKind" | "aiCredits">): string {
+  if (reading.accountKind === "api_key") return "Gemini API. Billed for each request.";
+  if (reading.accountKind === "cloud_project") return "Google Cloud project. Billed for each request.";
+  const plan = reading.plan ? `${reading.plan} plan.` : `${ANTIGRAVITY_PLAN_UNKNOWN}.`;
+  if (!reading.aiCredits) return plan;
+  const credits = reading.aiCredits === "on" ? "AI credits are on." : reading.aiCredits === "off" ? "AI credits are off." : "Kiln couldn't read whether AI credits are on.";
+  return `${plan} ${credits}`;
 }
 
 /** Cursor's on-demand setting in a sentence; with no good reading yet, that Kiln couldn't read it. */

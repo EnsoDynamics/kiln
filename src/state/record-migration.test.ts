@@ -92,23 +92,23 @@ describe("migrating a schema 1 record", () => {
     expect(migrateRecord(record)).toBe(record);
     expect(record).toMatchObject({ ...before, schemaVersion: SCHEMA_VERSION, settings: { ...record.settings, modelChoices: { phases: {}, kept: { agentId: "claude_code", model: "opus", effort: "high" } }, resumeAfterUsageLimit: true } });
     for (const retired of ["model", "effort", "agentId", "agentChoices", "selectionGeneration"]) expect(record.settings).not.toHaveProperty(retired);
-    expect(SCHEMA_VERSION).toBe(34);
+    expect(SCHEMA_VERSION).toBe(35);
   });
 
-  it("keeps a schema 33 active run one at a time, with its phase facts intact (AC-MODE-05)", () => {
+  it("keeps a schema 34 active run one at a time, with its phase facts intact (AC-MODE-05)", () => {
     const record = migrateRecord(schemaOne({ startedAt: "2026-12-15T14:00:00Z" }));
-    record.schemaVersion = 33;
+    record.schemaVersion = 34;
     record.phases["1"] = { sessionIds: ["existing-session"], repositories: {}, finishedByPerson: false };
     const before = structuredClone(record.phases);
-    expect(migrateRecord(record)).toMatchObject({ schemaVersion: 34, phases: before });
+    expect(migrateRecord(record)).toMatchObject({ schemaVersion: 35, phases: before });
     expect(record.settings).not.toHaveProperty("phasesRun");
   });
 
-  it("opens a schema 33 PRD that has never started in One at a time (AC-MODE-05)", () => {
+  it("opens a schema 34 PRD that has never started in One at a time (AC-MODE-05)", () => {
     const saved = migrateRecord(schemaOne({}));
-    saved.schemaVersion = 33;
+    saved.schemaVersion = 34;
     const migrated = migrateRecord(saved);
-    expect(migrated).toMatchObject({ schemaVersion: 34, phases: {} });
+    expect(migrated).toMatchObject({ schemaVersion: 35, phases: {} });
     expect(migrated).not.toHaveProperty("startedAt");
     expect(migrated.settings).not.toHaveProperty("phasesRun");
     expect(phasesRunOf(migrated.settings.phasesRun)).toEqual({ choice: "one_at_a_time" });
@@ -292,6 +292,18 @@ describe("schema 22: audit loop limits (Kiln Audit Loop Limits AC-LOOP-07)", () 
     expect(() => migrateRecord(record)).toThrow("Malformed audit loop settings.");
     record.settings.auditLoops = { deliveryLimit: 0, testLimit: 3 };
     expect(migrateRecord(record).settings.auditLoops).toEqual({ deliveryLimit: 0, testLimit: 3 });
+  });
+
+  it("reads Auto merge when done and its decision as optional, and refuses either malformed (Kiln After Delivery AC-MERGE-10, AC-MERGE-11)", () => {
+    const record = migrateRecord(schemaOne({}));
+    expect(record.settings.autoMerge).toBeUndefined();
+    (record.settings as { autoMerge?: unknown }).autoMerge = "on";
+    expect(() => migrateRecord(record)).toThrow("Malformed Auto merge when done setting.");
+    record.settings.autoMerge = true;
+    record.afterDelivery = { pullRequests: [], autoMerge: { at: "2026-12-19T10:00:00.000Z", outcome: "maybe" as "held" } };
+    expect(() => migrateRecord(record)).toThrow("Malformed auto merge decision.");
+    record.afterDelivery.autoMerge = { at: "2026-12-19T10:00:00.000Z", outcome: "refused", reason: "GitHub couldn't be read." };
+    expect(migrateRecord(record).afterDelivery?.autoMerge).toEqual({ at: "2026-12-19T10:00:00.000Z", outcome: "refused", reason: "GitHub couldn't be read." });
   });
 });
 

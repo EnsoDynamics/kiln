@@ -14,6 +14,16 @@ describe("Cursor's limit for its own models", () => {
   });
 });
 
+describe("Antigravity CLI's limits (Kiln Antigravity CLI AC-CHOOSE-02)", () => {
+  it("count only for the models in their group, so a model under Limits unknown has none", () => {
+    const gemini = { scope: { by: "group" as const, name: "gemini" as const, models: ["gemini-4-neon", "gemini-4-neon-0611"] } };
+    const claudeGpt = { scope: { by: "group" as const, name: "claude_gpt" as const, models: ["claude-opus-5-5"] } };
+    expect([countedFor(gemini, "gemini-4-neon"), countedFor(gemini, "Gemini-4-Neon-0611"), countedFor(gemini, "claude-opus-5-5")]).toEqual([true, true, false]);
+    expect([countedFor(claudeGpt, "claude-opus-5-5"), countedFor(claudeGpt, "gemini-4-neon")]).toEqual([true, false]);
+    expect([gemini, claudeGpt].some(limit => countedFor(limit, "mystery-model"))).toBe(false);
+  });
+});
+
 describe("the recorded limit", () => {
   it("is the highest percent; on a tie the one resetting latest, unknown latest; then reading order", () => {
     const soon = { label: "5-hour", percent: 97, resetsAt: "2026-12-05T15:00:00Z" };

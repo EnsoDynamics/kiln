@@ -14,6 +14,8 @@ Superseded in part by: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-u
 
 Superseded in part by: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Model Defaults, Saving (single-model mode no longer retains a PRD's rows and fallback setting once the PRD returns to the defaults; no page draft or Discard; "Atomic scope changes": no save writes two settings files).
 
+Superseded in part by: `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-technical-design.md`, §Choosing a Model (a computer with Cursor CLI and Antigravity CLI but neither Claude Code nor Codex no longer waits for a pick).
+
 **AC-MODEL-01, AC-MODEL-02, AC-MODEL-05, AC-MODEL-07 · AC-CHOICE-01 to AC-CHOICE-04.** The provider ID identifies the agent that works and owns the conversation. A Claude model run by Cursor has provider ID `cursor`. Billing attribution is a separate contract.
 
 | Setting | Stored meaning |
@@ -75,7 +77,13 @@ Replaces in part: [Model Modes, § Launching](../kiln-model-modes/kiln-model-mod
 
 Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Billing Cards (where the warning, the choices and the acceptance are shown: the account's card and the activity's row; what they require is unchanged).
 
+Superseded in part by: `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-technical-design.md`, §Account, Limits and Billing, How the account pays (adds Antigravity's accounts and the two it bills separately).
+
 **AC-SPEND-01 to AC-SPEND-04 · AC-ROUTE-05.** Classify the effective connection for each reachable activity, fallback and helper. For a supported CLI signed in with a subscription, proceed under provider account settings. Personal or managed overages, first-use subscription credits, prepaid balances and top-ups are informational. Account inspection for usage routing is independent. An unavailable meter yields unknown under the existing routing policy.
+
+A Claude Code reading that didn't complete (the version or settings read timed out, couldn't start, exited with an error or was cancelled) is a failed reading, not a classification; each of those reads is taken once more before it counts. A read that completed with output Kiln can't use, such as an unrecognised version or a malformed inventory, is not a failed reading and keeps its earlier handling. A failed reading with no detected metered evidence leaves a saved subscription conversation resumable, by Kiln and from the person's terminal. Its environment is still read, so the only override it can miss is one added to a Claude Code settings file since the conversation last launched, during a reading that fails twice; the next reading that completes finds it. For a new launch its terms are unavailable with the reason "Kiln couldn't check …", marked as a reading failure, so the activity rows give that reason and the final review's hold offers **Check again** beside **Start the build**, which refreshes every account reading as the Accounts card's Refresh does. A reading's process deadline is judged after the I/O pending on the event loop is handled, so a child that finished while the controller's main thread was busy is never judged timed out.
+
+A launch hold whose reading failed, with no metered evidence, is rechecked by the controller itself (`watchHeldReading` in `src/engine/engine.ts`). A failed reading is the version or settings read, or the sign-in or skills read beside it (`account_read_failed`) when nothing else was found wrong. The controller runs the same Check again a person would press, one minute after the hold and then at doubling waits up to 15 minutes, for as long as the hold stands and across a Kiln restart. An exit, a session held in the person's terminal or a command in progress puts a recheck off to the next one. A recheck that finds the same rows keeps their check run, so a Mark complete already offered still stands. The snapshot's `needsYou.accountCheckFailed` marks this hold and replaces the billing review's wording on Needs you. Every other hold keeps that wording and its own reason.
 
 For a separately billed API credential or cloud override, show the applicable billing provider, payer, charge trigger and known limit before the route can be used. Disclose an unknown limit as such. A route with multiple charge components, such as Bedrock inference plus a Cursor fee, needs a warning covering each component. Leave an unsupported route unavailable with its remedy. Preserve Codex’s existing authentication restrictions.
 

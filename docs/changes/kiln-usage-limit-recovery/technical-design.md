@@ -48,6 +48,8 @@ Superseded in part by: `docs/prds/kiln-codex-support/kiln-codex-support-technica
 
 Superseded in part by: `docs/prds/kiln-codex-support/kiln-codex-support-technical-design.md`, §Account Usage and Recovery (Codex refusal classification, fresh usage identity and bounded automatic attempts; Claude rules retained).
 
+Superseded in part by: `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-technical-design.md`, §Reaching a Limit During Work (for Antigravity CLI, a reading of its account decides instead of the session's own report, and the wait reads Antigravity's account by its own rule).
+
 Tagged synthetic refusals from the parent and subagents count equally. An allowed rate report or a later model response clears the pending verdict. Keep the most recent rate report separately: a later tagged refusal can retain that rejected report's type/reset even when buffered model output arrived between them. Without a rejected report, record “A usage limit” with no reset; never parse the error text for dates or labels. The regression fixture `test/fixtures/usage-limit/weekly-refusal-with-subagents.jsonl` projects the observed 2026-10-26 weekly refusal stream with anonymous message/parent IDs.
 
 On every run's end, before the verdict, Kiln reads that run's saved events (those that arrived from its `startedAt` to its end, as [The prompts](../../prds/kiln-v1/technical-design.md#the-prompts) counts them) and, when the rule above holds, writes `limitRefusal` on the run in the same write as its end. A run cut off by an interruption is never a usage limit: `interruptedBy` wins, as it does for sleep. A session refused on its very first request is treated like any refused run.
@@ -57,6 +59,8 @@ On every run's end, before the verdict, Kiln reads that run's saved events (thos
 ## The Wait
 
 Superseded in part by: `docs/changes/kiln-billing-safeguards/kiln-billing-safeguards-technical-design.md`, §Approval and Dispatch (Claude billing safeguards and additive private billing state only).
+
+Superseded in part by: `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-technical-design.md`, §Reaching a Limit During Work (for Antigravity CLI, a reading of its account decides instead of the session's own report, and the wait reads Antigravity's account by its own rule).
 
 Superseded in part by: `docs/prds/kiln-codex-support/kiln-codex-support-technical-design.md`, §Account Usage and Recovery (Codex refusal classification, fresh usage identity and bounded automatic attempts; Claude rules retained).
 

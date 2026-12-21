@@ -2,7 +2,7 @@
 // technical design, "Whether the conversation can be reopened"). The check reports the cause as
 // data; the page and the command line word it. Browser-safe: no Node imports.
 
-export type ReopenReason = "missing" | "unsafe" | "not_a_file" | "no_messages" | "unreadable" | "reopen_failed" | "codex" | "cursor";
+export type ReopenReason = "missing" | "unsafe" | "not_a_file" | "no_messages" | "unreadable" | "reopen_failed" | "codex" | "cursor" | "antigravity";
 export type ReopenDefect = "writable_by_others" | "link" | "other_owner";
 
 /**
@@ -19,7 +19,7 @@ export interface ReopenCheck {
   defects?: ReopenDefect[];
   /** `unsafe`, only when `defects` is exactly `writable_by_others`. */
   fixCommand?: string;
-  /** `codex`: the wording of the first Codex cause that applies. */
+  /** `codex`: the wording of the first Codex cause that applies. `antigravity`: the stopped page's sentence. */
   detail?: string;
   /** `safety`: the recorded sentences of the phase's Codex safety problems. */
   problems?: string[];
@@ -48,6 +48,7 @@ export function reopenSentence(check: ReopenCheck): string {
     case "reopen_failed": return "Kiln tried to reopen the conversation, and the agent stopped before it began.";
     case "cursor": return check.detail ?? "Kiln could not open the saved Cursor conversation.";
     case "codex": return check.detail ?? "Kiln couldn't open the saved Codex conversation.";
+    case "antigravity": return check.detail ?? "Antigravity CLI has no saved conversation for this session.";
     default: return "";
   }
 }

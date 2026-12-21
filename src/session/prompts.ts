@@ -14,6 +14,36 @@ export function requiredBackgroundWorkPrompt(prompt: string): string {
   return `${prompt}\n\n${template("required-background-work.txt")}`;
 }
 
+/**
+ * What every Antigravity CLI prompt ends with (Kiln Antigravity CLI, "Running a Session", "The note"):
+ * the required-background-work instruction, then the note that nobody can answer or approve, that
+ * Git and network commands run outside the sandbox from the start, and that a message may arrive.
+ */
+export function antigravityPrompt(prompt: string): string {
+  return `${requiredBackgroundWorkPrompt(prompt)}\n\n${template("antigravity-note.txt")}`;
+}
+
+/**
+ * The follow-up sent after a refused request (Kiln Antigravity CLI, "Refused Actions", "Carrying on"),
+ * ending with the closing instruction the conversation's other prompts use, when it has one.
+ *
+ *   antigravityRefusedPrompt("End with the kiln-report requested in your original instructions.")
+ */
+export function antigravityRefusedPrompt(closing?: string): string {
+  return closing ? `${template("antigravity-refused-action.txt")}\n\n${closing}` : template("antigravity-refused-action.txt");
+}
+
+/**
+ * The closing instruction the follow-up after a refused request ends with: the one the
+ * conversation's other prompts use. Work judged by Git gets none.
+ *
+ *   antigravityClosing("requirements")  // "End with the kiln-report requested in your original instructions."
+ *   antigravityClosing("phase")         // undefined
+ */
+export function antigravityClosing(kind: "requirements" | "preflight" | "plan" | string): string | undefined {
+  return kind === "requirements" || kind === "preflight" || kind === "plan" ? template(`antigravity-closing-${kind}.txt`).trim() : undefined;
+}
+
 /** Every Cursor session is told that nobody answers Cursor's own confirmation for its file delete tool. */
 export function cursorUnattendedPrompt(prompt: string): string {
   return `${prompt}\n\n${template("cursor-unattended.txt")}`;
@@ -345,7 +375,7 @@ export interface ResumePromptValues {
  */
 export function resumePrompt(values: ResumePromptValues): string {
   const opening = values.usageLimit !== undefined
-    ? fill(template("resume-opening-usage-limit.txt"), { time: values.time, agent: AGENT_NAMES[values.agentId ?? "claude_code"], account: values.agentId === "codex" ? "Codex" : values.agentId === "cursor" ? "Cursor" : "Claude", limit: values.usageLimit === "" ? "" : ` (${values.usageLimit})` })
+    ? fill(template("resume-opening-usage-limit.txt"), { time: values.time, agent: AGENT_NAMES[values.agentId ?? "claude_code"], account: values.agentId === "codex" ? "Codex" : values.agentId === "cursor" ? "Cursor" : values.agentId === "antigravity" ? "Antigravity CLI" : "Claude", limit: values.usageLimit === "" ? "" : ` (${values.usageLimit})` })
     : values.endedOnItsOwn
     ? fill(template("resume-opening-stopped.txt"), { time: values.time })
     : values.cause === undefined

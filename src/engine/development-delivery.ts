@@ -682,10 +682,23 @@ export async function reconcileDelivery(context: DeliveryContext): Promise<void>
  *   owesDevelopmentEvidence(record, "3", false)  // true: closed during the run, so its evidence is owed
  */
 export function owesDevelopmentEvidence(record: PrdRecord, phaseId: string, closedBeforeRun: boolean): boolean {
+  if (finishedWhileOff(record, { kind: "phase", phaseId })) return false;
   if (!closedBeforeRun) return true;
   if (Object.entries(record.phases).some(([key, facts]) => facts.sessionIds.length && (key === phaseId || isAncestorOf(key, phaseId)))) return true;
   const state = ledger(record); const owner: DeliveryOwner = { kind: "phase", phaseId };
   return state.assessments.some(one => sameOwner(one, ownerFields(owner))) || state.checkpoints.some(checkpoint => assignedObligations(state, checkpoint, owner).length > 0);
+}
+/**
+ * Whether an owner finished before the settings switch turned early merges on, and so ran without them: it owes no
+ * development evidence unless the ledger records an assessment or obligation of its own (Kiln Development
+ * Deployments AC-PERMIT-04). Turning early merges on is forward-only.
+ *
+ *   finishedWhileOff(record, { kind: "phase", phaseId: "2" })  // true for Phase 2 finished before the switch went on
+ */
+export function finishedWhileOff(record: PrdRecord, owner: DeliveryOwner): boolean {
+  if (!record.developmentAuthorization?.finishedWhileOff?.includes(ownerKey(owner))) return false;
+  const state = ledger(record);
+  return !state.assessments.some(one => sameOwner(one, ownerFields(owner))) && !state.checkpoints.some(checkpoint => assignedObligations(state, checkpoint, owner).length > 0);
 }
 const closedAtBaseCache = new Map<string, ReadonlySet<string>>();
 /**

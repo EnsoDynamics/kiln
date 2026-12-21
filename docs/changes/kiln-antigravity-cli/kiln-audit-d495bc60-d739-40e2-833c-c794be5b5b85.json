@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 2,
+  "executionId": "bc24b8cb-afd7-47f1-bd88-5922ef00b09b",
+  "activityId": "d495bc60-d739-40e2-833c-c794be5b5b85",
+  "kind": "test_audit",
+  "outcome": "continue_test",
+  "summary": "Test audit of Kiln Antigravity CLI (whole PRD, at 9ef43494): 8 of 28 criteria are Adequate, and a red check on each went red. 18 are Weak, 7 of them high risk (AC-CHOOSE-05, AC-LIMIT-02, AC-BILL-01, AC-BILL-03, AC-RUN-02, AC-RUN-03, AC-RUN-04), and are planned for three fixing sessions in test-audit.md. AC-PROOF-01 and AC-PROOF-02 are Weak and blocked: no test run has the real agy signed in to a Google account. None is Missing, failing or not implemented.",
+  "completionPhases": [],
+  "needsYou": [
+    {
+      "kind": "test",
+      "criterion": "AC-PROOF-01",
+      "problem": "A real build on Gemini is proved only by the recorded live run of 2026-12-18; the proof script needs the real agy signed in to a Google account, so no test command runs it and the row stays Weak, blocked.",
+      "action": "Provide a machine with a signed-in agy and a test command that runs scripts/proof-run/antigravity-packaged-workflow-proof.mjs, or accept the row as blocked with the recorded run."
+    },
+    {
+      "kind": "test",
+      "criterion": "AC-PROOF-02",
+      "problem": "Fallbacks and controls on the real Antigravity CLI are proved only by the recorded live run of 2026-12-18; every test in the normal run uses the stand-in agy, so the row stays Weak, blocked.",
+      "action": "Provide a machine with a signed-in agy and a test command that runs the live proof, or accept the row as blocked with the recorded run."
+    }
+  ],
+  "settled": [],
+  "changedImplementation": false,
+  "fixBatches": [
+    { "criteria": ["AC-CHOOSE-05", "AC-LIMIT-02", "AC-BILL-01", "AC-BILL-03", "AC-RUN-02", "AC-RUN-03", "AC-RUN-04"] },
+    { "criteria": ["AC-PROOF-03", "AC-GUIDE-01", "AC-RUN-05", "AC-CHOOSE-01", "AC-READY-02"] },
+    { "criteria": ["AC-CTRL-01", "AC-CHOOSE-02", "AC-READY-01", "AC-CHOOSE-03", "AC-LIMIT-03", "AC-RUN-01"] }
+  ]
+}

@@ -8,7 +8,10 @@
 // home holds open and never writes to, ends; any other followed home is checked every five seconds
 // with signal 0 to its pid. Nothing here is saved.
 
+import { createHash } from "node:crypto";
+import { join } from "node:path";
 import type { Readable } from "node:stream";
+import { stateRoot } from "../state/state-files.js";
 
 /** Where a run started by a home screen finds that home's identity. */
 export const HOME_PID_ENV = "KILN_HOME_PID";
@@ -36,6 +39,11 @@ export interface HomeView {
 }
 
 const CHECK_MS = 5_000;
+
+/** The state directory of the home screen for `folder`, where its lock and token are. */
+export function homeStateDirectory(env: NodeJS.ProcessEnv, folder: string): string {
+  return join(stateRoot(env), "home", createHash("sha256").update(folder).digest("hex").slice(0, 8));
+}
 
 /** The identity of the home that started this run, from its environment; undefined for a run started with `kiln run`. */
 export function startingHome(env: NodeJS.ProcessEnv): HomeIdentity | undefined {
@@ -98,6 +106,11 @@ export class HomeLink {
 
   /** Whether the run follows a live home: the status answer's `follows_home`. */
   get follows(): boolean { return !!this.message; }
+
+  /** The followed home's folder and address, while it is followed. */
+  get followed(): { folder: string; address: string } | undefined {
+    return this.message ? { folder: this.message.home.directory, address: this.message.home.address } : undefined;
+  }
 
   /** Whether the run follows the home that started it. */
   get startedHere(): boolean { return !!this.message && !!this.started; }

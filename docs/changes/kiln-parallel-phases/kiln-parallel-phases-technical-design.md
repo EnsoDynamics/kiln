@@ -355,7 +355,7 @@ With one phase holding a place and the whole run not stopped, the existing singl
 
 ## Data Models
 
-Record schema 34. Raised by one; the one migration rewrites a saved takeover record into the new shape. An earlier Kiln refuses a record this version has written.
+Record schema 35 (Kiln Antigravity CLI took 34). Raised by one; the one migration rewrites a saved takeover record into the new shape. An earlier Kiln refuses a record this version has written.
 
 | Where | Field | Notes |
 |---|---|---|

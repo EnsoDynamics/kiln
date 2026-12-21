@@ -2,6 +2,7 @@
 // design, "Account and Usage"): `claude auth status --json` for the account and a headless
 // `/usage` for the limits, which is answered locally and spends none of the person's usage.
 
+import { wholePercent } from "../agents/usage-figures.js";
 import { boundedRead } from "../billing/bounded-process.js";
 import { runHelper, type HelperResult } from "../platform/helper-process.js";
 
@@ -143,7 +144,7 @@ export function parseUsage(stdout: string, hasPlan: boolean): UsageReading {
     rows.push({
       kind,
       ...labels,
-      percent: row.percent,
+      percent: wholePercent(row.percent),
       ...(typeof row.resets_at === "string" ? { resetsAt: row.resets_at } : {}),
       nearLimit: row.percent >= NEAR_LIMIT_PERCENT,
     });

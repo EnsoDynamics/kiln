@@ -26,7 +26,19 @@ export interface DevelopmentSettings { enabled: boolean; targets: DevelopmentCan
 export interface DevelopmentAuthorization {
   revision: number; enabled: boolean;
   activationRecovery?: ActivationRecovery;
-  grants: { target: MergeTarget; confirmedAt: string; source: "start" | "needs_you" | "continuation" }[];
+  grants: { target: MergeTarget; confirmedAt: string; source: "start" | "needs_you" | "continuation" | "settings" }[];
+  /**
+   * The settings' Allow early merges, changed after Start and waiting for no session to be working
+   * (Kiln Development Deployments AC-PERMIT-04): on, with the repository branches its confirmation
+   * named, or off. Kiln applies it and removes it before the next session's prompt is built.
+   */
+  requested?: { enabled: boolean; targets: MergeTarget[]; at: string };
+  /**
+   * The owners (`ownerKey`) already finished when the switch turned early merges on: they ran
+   * without them and are accepted on the checks a restricted execution applies, unless the ledger
+   * records an assessment or obligation of theirs.
+   */
+  finishedWhileOff?: string[];
 }
 export interface CommandEvidence {
   source: string; callId: string; command: string; cwd: string; calledAt: string;
@@ -130,9 +142,16 @@ export function assertDevelopmentState(record: { developmentAuthorization?: Deve
   require(object(state) && Number.isSafeInteger(state.revision) && state.revision >= 0 && Array.isArray(state.assessments) && Array.isArray(state.checkpoints) && Array.isArray(state.splits) && Array.isArray(state.repositoryResults), "delivery ledger");
   if (!authority || !state) return; // The guards above always throw; narrows optional types.
   for (const grant of authority.grants) {
-    require(object(grant) && timestamp(grant.confirmedAt) && ["start", "needs_you", "continuation"].includes(grant.source), "target grant"); normalizeMergeTarget(grant.target);
+    require(object(grant) && timestamp(grant.confirmedAt) && ["start", "needs_you", "continuation", "settings"].includes(grant.source), "target grant"); normalizeMergeTarget(grant.target);
   }
-  require(!authority.enabled || text(record.executionId) && authority.grants.length > 0, "enabled execution identity/grants");
+  // Switched off after something was recorded under it, an enabled authority keeps its accounting with no grant (AC-PERMIT-04).
+  require(!authority.enabled || text(record.executionId), "enabled execution identity");
+  if (authority.requested !== undefined) {
+    const requested = authority.requested;
+    require(object(requested) && typeof requested.enabled === "boolean" && Array.isArray(requested.targets) && timestamp(requested.at) && (!requested.enabled || requested.targets.length > 0), "requested early merges");
+    for (const target of requested.targets) normalizeMergeTarget(target);
+  }
+  require(authority.finishedWhileOff === undefined || texts(authority.finishedWhileOff), "owners finished while early merges were off");
   const validOwner = (value: unknown) => object(value) && (value.kind === "phase" && text(value.phaseId) && value.activityId === undefined || value.kind === "audit" && text(value.activityId) && value.phaseId === undefined && record.completionAudits?.activities.some(one => one.activityId === value.activityId));
   const owned = (value: DeliveryOwnership) => { try { return validOwner(deliveryOwner(value)); } catch { return false; } };
   if (authority.activationRecovery) {

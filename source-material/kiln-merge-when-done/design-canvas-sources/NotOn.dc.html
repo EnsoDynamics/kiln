@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Prototype: Kiln critical finding at the end, auto merge off</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&amp;family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#12110e;color:#ede8dd;font-family:Inter,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased}
+a{color:#bdb6a8}a:hover{color:#ede8dd}
+.mono{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace}
+.serif{font-family:"Instrument Serif",Georgia,serif;font-weight:400}
+.eyebrow{margin:0;font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:#8c8577}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 24px;border-radius:999px;border:1px solid rgba(237,232,221,.3);background:transparent;color:#ede8dd;font:inherit;font-size:15px;font-weight:600;cursor:pointer;white-space:nowrap;box-sizing:border-box;text-decoration:none}
+.btn:hover{border-color:rgba(237,232,221,.7);color:#ede8dd}
+.btn.solid{background:#ede8dd;color:#12110e;border-color:#ede8dd}
+.btn.solid:hover{color:#12110e}
+a:focus-visible,button:focus-visible{outline:2px solid #e2694f;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 100%; background: #12110e">
+
+<header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 10px 32px; border-bottom: 1px solid rgba(237,232,221,.12)">
+<span class="serif" style="font-size: 28px; line-height: 1; color: #ede8dd">kiln</span>
+<span style="display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: #bdb6a8"><span style="width: 8px; height: 8px; border-radius: 999px; background: #9cc49a"></span>Connected to Kiln</span>
+</header>
+
+<main style="max-width: 1180px; margin: 0 auto; padding: 32px 32px 96px; box-sizing: border-box; display: flex; flex-direction: column; gap: 28px">
+<a href="#top" style="font-size: 15px; text-decoration: none">‹ All work</a>
+
+<div style="display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 13px; color: #8c8577"><span>Repository <span class="mono" style="color: #ede8dd">storefront</span></span><span>PRD folder <span class="mono" style="color: #ede8dd">docs/changes/gift-card-balance/</span></span></div>
+<h1 class="serif" style="margin: 0; font-size: 64px; line-height: 1.05">Gift card balance</h1>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px"><span style="display: inline-flex; align-items: center; padding: 8px 16px; border-radius: 999px; background: #9cc49a; color: #12110e; font-size: 14px; font-weight: 600">PR ready for review</span><span style="font-size: 14px; color: #bdb6a8">6 of 6 phases done · Finished 10:04 AM</span></div>
+</div>
+
+<section id="for-you" aria-labelledby="for-you-h" style="background: #1b1a16; border: 1px solid rgba(224,180,92,.5); border-radius: 18px; padding: 28px 32px; display: flex; flex-direction: column; gap: 12px">
+<h2 id="for-you-h" style="margin: 0; font-size: 20px; font-weight: 600">For you</h2>
+<ul style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; font-size: 15px; line-height: 1.55">
+<li><strong style="color: #e0b45c">Critical finding:</strong> Phase 3's migration drops <span class="mono" style="font-size: 13.5px">gift_cards.legacy_code</span>, which the admin balance report still reads. Once develop deploys, that report fails for every store. Restore the column or change the report before this reaches develop.</li>
+<li><strong>Test:</strong> Report totals by store (AC-RPT-02) has no test.</li>
+<li>Tell store managers the balance lookup is live.</li>
+</ul>
+</section>
+
+<section aria-labelledby="pr-h" style="background: #1b1a16; border: 1px solid rgba(156,196,154,.45); border-radius: 18px; padding: 36px; display: flex; flex-direction: column; gap: 18px">
+<div class="mono" style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; color: #9cc49a; font-size: 14px"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="6" cy="6" r="2.5"></circle><circle cx="6" cy="18" r="2.5"></circle><circle cx="18" cy="18" r="2.5"></circle><path d="M6 8.5v7M18 15.5V10a3 3 0 0 0-3-3h-4M13 5l-2 2 2 2"></path></svg><span>Pull request #48</span><span style="color: #8c8577">·</span><span style="color: #bdb6a8; font-size: 13px">feature/gift-card-balance → develop</span></div>
+<h2 id="pr-h" class="serif" style="margin: 0; font-size: 40px; line-height: 1.1">feat(gift cards): check a card's balance at the till and online</h2>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; font-size: 14px; color: #bdb6a8"><span>38 commits</span><span style="color: #8c8577">·</span><span>+13,050 −590</span></div>
+
+<sc-if value="{{ held }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: 12px; border: 1px solid rgba(224,180,92,.45); background: rgba(224,180,92,.06)">
+<svg aria-hidden="true" width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="#e0b45c" stroke-width="1.8" stroke-linecap="round" style="flex: 0 0 auto; margin-top: 3px"><rect x="4" y="3" width="2.5" height="10" rx="0.5"></rect><rect x="9.5" y="3" width="2.5" height="10" rx="0.5"></rect></svg>
+<p style="margin: 0; font-size: 15px; line-height: 1.55">Not merged automatically. Auto merge when done is on, but Kiln holds the merge when the final audits report a critical finding. Read it in <a href="#for-you" style="color: #ede8dd">For you</a>; merge when you're satisfied.</p>
+</div>
+</sc-if>
+
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px"><button type="button" class="btn solid">Merge with Claude Code</button><a class="btn" href="#pr-h"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2h5v5M14 2L7 9M12 9.5V13a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3.5"></path></svg>Open on GitHub</a></div>
+<p style="margin: 0; font-size: 13.5px; color: #8c8577; line-height: 1.55">Merge with Claude Code starts one more session in this PRD's worktree. It brings develop into the branch, resolves any conflicts, pushes, runs the tests while the required checks run and merges #48 into develop. Merging into develop may start its CI or deployment. To review it yourself first, open it on GitHub.</p>
+<div style="display: flex; flex-direction: column; gap: 8px; font-size: 14px; color: #bdb6a8">
+<span>Will run on Claude Code · Opus 5.5 · high</span>
+<span style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px"><span style="padding: 2px 10px; border-radius: 999px; border: 1px solid rgba(237,232,221,.25); font-size: 12.5px">First choice</span>Claude Code · Opus 5.5 · high · Used.</span>
+<span style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px"><span style="padding: 2px 10px; border-radius: 999px; border: 1px solid rgba(237,232,221,.25); font-size: 12.5px">Fallback 1</span>Codex · GPT-6.2-Sol · high · Alternative, used if Claude Code reaches 95% of its limit.</span>
+</div>
+</section>
+
+<section aria-labelledby="plan-h" style="max-width: 720px; display: flex; flex-direction: column; gap: 6px">
+<h2 id="plan-h" class="eyebrow">Phase plan</h2>
+<div style="border-top: 1px solid rgba(237,232,221,.12)">
+<sc-for list="{{ phases }}" as="p" hint-placeholder-count="6">
+<div style="display: flex; align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid rgba(237,232,221,.12)">
+<span class="mono" style="flex: 0 0 auto; width: 34px; height: 34px; border-radius: 999px; border: 1px solid rgba(156,196,154,.5); color: #9cc49a; display: inline-flex; align-items: center; justify-content: center; font-size: 12.5px; box-sizing: border-box">{{ p.mark }}</span>
+<span style="flex: 1 1 auto; min-width: 0; font-size: 15px">{{ p.name }}</span>
+<span style="font-size: 13px; color: #8c8577">Done</span>
+</div>
+</sc-for>
+</div>
+</section>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1600}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {
+      held: false,
+      phases: [
+        { mark: 'PF', name: 'Preflight' },
+        { mark: '1', name: 'Balance lookup and card storage' },
+        { mark: '2', name: 'Store manager voids' },
+        { mark: '3', name: 'Receipts and the balance email' },
+        { mark: '4', name: 'Admin balance report' },
+        { mark: 'PR', name: 'Pull request' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

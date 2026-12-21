@@ -169,6 +169,10 @@
         {#if terminalInUse}<p>Cursor is open on this conversation.</p>{/if}
         <p class="hint">When you’re done: <strong>Exit Cursor, then press Resume.</strong> Kiln waits for a Cursor terminal it can see on this conversation; one opened another way may not be seen, so exit it first. If you finished {name} there, Kiln sees that and offers to move on instead.</p>
         <p class="hint">Changed the plan? Ask Cursor to record those decisions in the requirements before you exit. No special handoff phrase is needed.</p>
+      {:else if pauseNow.agent === "Antigravity"}
+        {#if terminalInUse}<p>Antigravity CLI is open on this conversation.</p>{/if}
+        <p class="hint">When you’re done: <strong>Exit Antigravity CLI, then press Resume.</strong> If you finished {name} there, Kiln sees that and offers to move on instead.</p>
+        <p class="hint">Changed the plan? Ask Antigravity to record those decisions in the requirements before you exit. No special handoff phrase is needed.</p>
       {:else}
         {#if terminalInUse}<p>Claude is open on this conversation; exit it, then press Resume.</p>{/if}
         <p class="hint">When you’re done, exit Claude and press <strong>Resume</strong>. If you finished {name} there, Kiln sees that and offers to move on instead.</p>

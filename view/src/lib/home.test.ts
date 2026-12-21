@@ -2,7 +2,7 @@
 process.env.TZ = "America/New_York";
 
 import { describe, expect, it } from "vitest";
-import { atItFor, doingWords, finishedPhases, landedWords, landingReference, lastChangedWords, trackStepLabel } from "./home.js";
+import { atItFor, doingWords, landedWords, landingReference, lastChangedWords, trackStepLabel } from "./home.js";
 
 const now = new Date("2026-12-03T15:42:00Z");
 
@@ -27,6 +27,8 @@ it("gives an Idle or Needs you line no time at it", () => {
 it("says how long ago a line's documents last changed", () => {
   expect(lastChangedWords("2026-12-03T15:30:00Z", now)).toBe("12 min ago");
   expect(lastChangedWords("2026-12-03T13:12:00Z", now)).toBe("2h 30m ago");
+  expect(lastChangedWords("2026-11-29T11:42:00Z", now)).toBe("4 days ago");
+  expect(lastChangedWords("2026-09-21T21:45:00Z", now)).toBe("2 months ago");
 });
 
 // Catches a tip and its accessible name saying different things, or a working line's step not saying the line's lead (AC-PATH-08).
@@ -37,15 +39,7 @@ it("gives a track step's tip words as its accessible name, with its skill, statu
   expect(trackStepLabel({ title: "Merge feature/a into develop", status: "needs_you" }, "Merge")).toBe("Merge: Merge feature/a into develop. Needs you.");
 });
 
-describe("a Finished line's words (Kiln Home Next Step AC-READ-01, AC-FIN-01, AC-FIN-02)", () => {
-  it("says how it was built, cancelled phases apart from built ones, including a plan cancelled in full", () => {
-    expect(finishedPhases({ build: "phased", phases: 11, cancelled: 1 })).toBe("11 phases built, 1 cancelled");
-    expect(finishedPhases({ build: "phased", phases: 0, cancelled: 2 })).toBe("0 phases built, 2 cancelled");
-    expect(finishedPhases({ build: "phased", phases: 2 })).toBe("2 phases");
-    expect(finishedPhases({ build: "phased", phases: 1 })).toBe("1 phase");
-    expect(finishedPhases({ build: "whole", phases: 0 })).toBe("Built whole, not split into phases");
-  });
-
+describe("a Finished line's words (Kiln Home Next Step AC-FIN-01, AC-FIN-02)", () => {
   // Catches a direct commit said to be merged, a cancellation dated as a build, and a reference that hides how the work got there.
   it("says merged into, or on, the shared branch with the date, and names the pull request or the commit", () => {
     const landedAt = "2026-12-08T14:04:27Z";
@@ -59,6 +53,7 @@ describe("a Finished line's words (Kiln Home Next Step AC-READ-01, AC-FIN-01, AC
     expect(landedWords(at("commit", "cancellation"))).toBe("Cancellation on develop Dec 8, 2026");
     expect(landedWords(at("pull_request", "cancellation", { number: 3 }))).toBe("Cancellation merged into develop Dec 8, 2026");
     expect(landedWords({ sharedBranch: "trunk" })).toBe("On trunk");
+    expect(landedWords({ sharedBranch: "trunk", phases: 2, cancelled: 1 })).toBe("On trunk");
     // While the home is still finding where it landed, it says so rather than look like a build with no landing (Kiln Home Next Step AC-NEXT-08).
     expect(landedWords({ sharedBranch: "trunk", landingChecking: true })).toBe("Checking where it reached trunk…");
     expect(landingReference(at("pull_request", "build", { number: 36, url: `${url}pull/36` }))).toEqual({ words: "Pull request #36", url: `${url}pull/36` });

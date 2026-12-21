@@ -193,5 +193,9 @@ it("marks received/ with no intake record by where it actually is (AC-BRANCH-02,
   expect(line(scan, "Pallets").nextStep?.title).not.toMatch(/up to date/);
   // A change in the checkout under the committed folder is Not committed.
   writeFileSync(join(repo, "source-material/pallets/received/more.txt"), "more\n");
-  expect(line(await scanOf(repo, []), "Pallets").branch).toEqual({ name: "develop", marks: ["not_committed"] });
+  mkdirSync(join(repo, "source-material/bins"), { recursive: true });
+  writeFileSync(join(repo, "source-material/bins/draft.md"), "draft\n");
+  const changed = await scanOf(repo, []);
+  expect(line(changed, "Pallets").branch).toEqual({ name: "develop", marks: ["not_committed"] });
+  expect(line(changed, "Bins").branch).toEqual({ name: "develop", marks: ["not_committed", "origin_only"] });
 });
