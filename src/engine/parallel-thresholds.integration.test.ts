@@ -24,6 +24,8 @@ let harness: Harness | undefined;
 let codex: ReturnType<typeof codexWorkFixture> | undefined;
 afterEach(async () => { await harness?.cleanup(); harness = undefined; await codex?.sandbox.cleanup(); codex = undefined; });
 const waitFor = (condition: () => boolean) => poll(condition, 60_000);
+// The stand-in can reach its gate before Kiln records the first response that starts a session.
+const waitForStarts = (engine: Engine, ...ids: string[]) => waitFor(() => ids.every(id => engine.startedSessionOf(id) !== undefined));
 
 /** A Claude account reader that answers every reading at once with the reading the test set last. */
 class SetClaude implements ClaudeInfoSource {
@@ -85,8 +87,7 @@ describe("phases in parallel on one account", () => {
     expect(engine.forecastAgent("2", ["claude_code"])).toBe("codex");
     await engine.start({ refinementConfirmed: true });
     await gate.reached("1");
-    // A session counts as started at its first response, which can come after its stand-in reaches the gate.
-    await waitFor(() => engine.startedSessionOf("1") !== undefined && engine.startedSessionOf("2") !== undefined);
+    await waitForStarts(engine, "1", "2");
 
     // The first of the two was measured against 95% and stayed; the second counted it and met 90%, which Weekly at 92% is past (AC-THRESH-01).
     expect(engine.startedSessionOf("1")).toMatchObject({ agentId: "claude_code" });
@@ -160,8 +161,8 @@ describe("phases in parallel on one account", () => {
     const { engine } = h;
     script({ 1: [parallelSession("src/1.txt", { waits: gate.path("1") })], 2: [parallelSession("src/2.txt", { waits: gate.path("2") })] });
     await engine.start({ refinementConfirmed: true });
-    await gate.reached("1");
-    await gate.reached("2");
+    await gate.reached("1", "2");
+    await waitForStarts(engine, "1", "2");
     // Phase 2 counted phase 1 and met 90%, which Weekly at 87% is below (AC-THRESH-01).
     expect(engine.startedSessionOf("2")).toMatchObject({ agentId: "claude_code" });
     expect(engine.startedSessionOf("2")!.launch?.fallback?.used).toBeFalsy();
@@ -229,6 +230,7 @@ describe("phases in parallel on one account", () => {
     expect(engine.latestSession("1")).toMatchObject({ agentId: "claude_code" });
     await gate.reached("1", "2");
     expect(engine.rowOf("2")).toBe("mechanical");
+    await waitForStarts(engine, "2");
     expect(engine.startedSessionOf("2")).toMatchObject({ agentId: "claude_code" });
   });
 
@@ -266,6 +268,7 @@ describe("phases in parallel on one account", () => {
     });
     expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
     await gate.reached("1", "2");
+    await waitForStarts(engine, "1", "2");
     expect(engine.accountsContext(undefined, false).thresholds?.claude_code).toBe(90);
 
     const other = await h.engineFor("other-returns");
@@ -274,6 +277,7 @@ describe("phases in parallel on one account", () => {
     expect(await other.changeSettings({ phasesRun: { choice: "in_parallel" } })).toMatchObject({ ok: true });
     expect(await other.start({ refinementConfirmed: true })).toEqual({ ok: true });
     await gate.reached("other");
+    await waitForStarts(other, "1");
     expect(other.startedSessionOf("1")).toMatchObject({ agentId: "claude_code" });
     expect(other.accountsContext(undefined, false).thresholds?.claude_code).toBe(95);
     expect(engine.accountsContext(undefined, false).thresholds?.claude_code).toBe(90);
