@@ -71,7 +71,7 @@ ol.steps span{font-size:14px;color:#bdb6a8}
 
 <section id="ran-and-exited">
 <h2>1. A stopped delivery audit whose session ran and exited</h2>
-<p class="note">The whole page. The session's conversation can't be reopened, so the main card is Have Kiln run the audit again, with the page's one solid button. Covers AC-PAGE-01, AC-PAGE-02, AC-PAGE-03, AC-PAGE-05 and AC-PAGE-06 (terminal steps closed).</p>
+<p class="note">The whole page. The session's conversation can't be reopened, so the main card is Have Kiln run the audit again, with the page's one solid button. Covers AC-PAGE-01, AC-PAGE-02, AC-PAGE-03, AC-PAGE-04, AC-PAGE-05 and AC-PAGE-06 (terminal steps closed).</p>
 <div class="screen"><div class="page">
 <div class="head"><span class="serif" style="font-size:28px;line-height:1">kiln</span><span class="right"><span>1 needs you</span><span><span class="dot"></span>Connected to Kiln</span><span>Exit Kiln</span></span></div>
 <div class="body">
@@ -132,7 +132,7 @@ ol.steps span{font-size:14px;color:#bdb6a8}
 
 <section id="never-began">
 <h2>2. The same page when the session never began</h2>
-<p class="note">The first card only; the rest of the page is state 1's, with “Nothing yet” as the audit’s work so far, the card’s text as drawn below, and no line about an earlier conversation. Kiln’s own tries all ended before the audit began, so the evidence is what Kiln found. Covers AC-PAGE-01, AC-PAGE-02 and AC-RETRY-03.</p>
+<p class="note">The first two cards; the rest of the page is state 1’s. Kiln’s own tries all ended before the audit began, so the evidence is what Kiln found, the audit’s work so far is “Nothing yet”, and there is no line about an earlier conversation. Covers AC-PAGE-01, AC-PAGE-02, AC-PAGE-03, AC-PAGE-04 and AC-RETRY-03.</p>
 <div class="screen"><div class="page part" style="display:flex;flex-direction:column;gap:20px">
 <div class="card stop">
 <div style="display:flex;flex-direction:column;gap:8px">
@@ -183,7 +183,7 @@ claude</pre>
 
 <section id="test-audit">
 <h2>4. A stopped test audit</h2>
-<p class="note">The main card only. The page is state 1’s or state 2’s with the test audit named in place of the delivery audit, here after a session that ran and exited. Covers AC-PAGE-01 and AC-PAGE-03.</p>
+<p class="note">The main card only. The page is state 1’s or state 2’s with the test audit named in place of the delivery audit, here after a session that ran and exited. Covers AC-PAGE-01, AC-PAGE-03 and AC-PAGE-04.</p>
 <div class="screen"><div class="page part">
 <div class="card">
 <h3>Have Kiln run the audit again</h3>
@@ -201,7 +201,7 @@ claude</pre>
 
 <section id="resume">
 <h2>5. A stopped audit whose conversation can be reopened</h2>
-<p class="note">The main column only; the side column is state 1’s. Today’s reply card leads with Resume, the page’s one solid button, and there is no Have Kiln run the audit again card. The terminal steps fold away here too, and open on the same conversation. Covers AC-PAGE-02, AC-PAGE-05 and AC-PAGE-06.</p>
+<p class="note">The main column only; the side column is state 1’s. Today’s reply card leads with Resume, the page’s one solid button, and there is no Have Kiln run the audit again card. The terminal steps fold away here too, and open on the same conversation. Covers AC-PAGE-01, AC-PAGE-02, AC-PAGE-05 and AC-PAGE-06.</p>
 <div class="screen"><div class="page part" style="display:flex;flex-direction:column;gap:20px">
 <div class="card stop">
 <div style="display:flex;flex-direction:column;gap:8px">
@@ -209,6 +209,10 @@ claude</pre>
 <p>The session exited after 38 minutes. This is its last message.</p>
 </div>
 <div class="out"><span class="eyebrow">Last message from Claude Code</span><span style="font-size:14px;color:#ede8dd">Round 2 is recorded. I have not written the audit report yet: AC-BAL-08 needs a decision on whether a voided card shows a zero balance.</span></div>
+<div style="display:flex;flex-direction:column;gap:4px">
+<span class="eyebrow">Why Kiln stopped</span>
+<div class="rows"><div class="check"><span class="ring"></span><span class="t"><b>Audit result recorded</b><span>No audit report at docs/prds/gift-card-balance/kiln-audit-3f2a9c1e.json yet. The audit session writes, commits and pushes it when the audit ends.</span></span><span class="amber">Not yet</span></div></div>
+</div>
 <a style="font-size:14.5px;font-weight:600;text-decoration:none">Full session output · 1,284 lines →</a>
 </div>
 <div class="card">
@@ -223,8 +227,8 @@ claude</pre>
 </section>
 
 <section id="started-again">
-<h2>6. After Run the delivery audit again, and while Kiln tries a launch again by itself</h2>
-<p class="note">The run page’s working card, as Kiln draws it for any start. It names no count of tries. Covers AC-AGAIN-01 and AC-RETRY-02.</p>
+<h2>6. After Run the delivery audit again</h2>
+<p class="note">Today’s working card once the new session starts. While Kiln is quietly trying a launch again before a conversation begins, the run page shows today’s ordinary starting state instead, with no count of tries and no notice. Covers AC-AGAIN-01 and AC-RETRY-02.</p>
 <div class="screen"><div class="page part" style="display:flex;flex-direction:column;gap:20px">
 <div class="pillrow"><span class="pill work">Delivery audit loop 1 · max 3</span><span>4 of 4 phases done</span></div>
 <div class="card now">
@@ -260,8 +264,8 @@ claude</pre>
 <div class="screen"><div class="page part">
 <div class="band">
 <span class="eyebrow amber">Kiln is holding an instruction</span>
-<h3>Kiln can’t tell whether “Start the delivery audit” finished.</h3>
-<p>Kiln gave itself this instruction at 12:04 PM. Nothing is running for it. Until it is cleared, Kiln takes no other instruction for this PRD except Exit Kiln.</p>
+<h3>Kiln can’t tell whether “Change the Audits model” finished.</h3>
+<p>A bot gave this instruction at 12:04 PM. Nothing is running for it. Until it is cleared, Kiln takes no other instruction for this PRD except Exit Kiln.</p>
 <div><span class="btn solid">Clear it</span></div>
 <span class="small">Kiln records the instruction as not finished, reads the run again and shows where it stands. Clearing starts no session.</span>
 </div>

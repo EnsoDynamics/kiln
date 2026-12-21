@@ -34,9 +34,10 @@
 **Assumption**: **Yes: the page leads with Resume when the audit's conversation can be reopened, and with Run the audit again only when it can't** or when no conversation ever began. The page never shows both, so it always has **one main button**.
 
 **Why we think so**:
-- The owner approved the design on 2026-12-19 with this default in front of them, and did not rule on it separately.
-- A stopped phase already works this way. The rule for phases was written up on 2026-11-11 from the concept the owner worked through that day: a new session is offered only when the conversation can't be reopened, and each stop page keeps one way forward.
-- **Against:** the owner's words were general: "There should definitely be an ability for this to run it again and get itself back on track." An audit whose session ran for a while can usually be reopened, so under this answer the commonest stopped audit shows Resume and no Run the audit again.
+- On 2026-12-19 the owner said "I want to make sure that the UI/UX is still good too. I don't want it to just be some additional button," and approved the design with this default in front of them without ruling on it separately.
+- Stopped phases already follow this rule, written up on 2026-11-11 after working through phase mockups with the owner: **one main action per stop state**, with no competing second button when **Resume** works.
+- **What this means in practice:** a stopped audit that ran partway and exited almost always leaves an intact, reopenable conversation and already gets **Resume**, keeping its prior context. **Run the audit again** appears when the launch never began, when the saved conversation is missing, unreadable or blocked by file permissions, or when a prior Resume failed (unless a provider safety problem withholds both).
+- **Against:** the owner's 2026-12-19 comment ("There should definitely be an ability for this to run it again and get itself back on track") was general, and the prototype's main screen drew a 38-minute exited session with **Run the audit again** (without drawing a separate Resume screen).
 
 **If they choose otherwise**: every stopped audit's page offers Run the audit again. Where the conversation can also be reopened, the page shows both cards, Resume first, and one of the two buttons is drawn as the lesser.
 
@@ -45,38 +46,41 @@
 - [ ] Wrong — offer Run the audit again on every stopped audit's page, beside Resume
 - [ ] Wrong — different approach: _______________
 
-**Confidence**: 75% | **Impact**: 🟡 MEDIUM
+**Confidence**: 85% | **Impact**: 🟡 MEDIUM
+
+**Researched**: 2026-12-21; 2026-12-19 brief and prototype, prior PRDs and assumptions, git history, Kiln reopen-check and stopped-audit code
 
 ---
 
 ## Scope Assumptions
 
-### SCOPE-001. Do the quiet retries and the two safety rules cover every session Kiln starts, while the new page covers only the delivery audit and the test audit?
+### SCOPE-001. Does the new run-again page cover only the delivery audit and the test audit, while quiet retries cover every session Kiln starts?
 
-**Assumption**: **Yes: three things apply to every session Kiln starts, and the new page applies to the two audits only.**
+**Assumption**: **Yes: the new run-again page covers only the delivery audit and the test audit, while quiet retries cover every session Kiln starts.**
 
 | Applies to | What |
 |---|---|
-| **Every session**: a phase, a requirements stage, the preflight, an audit, a batch of test fixes, the final delivery, a merge, a push of the plan | Kiln starting it again by itself when it never got its work; never showing an ended session as running; never letting a failed launch lock the page |
+| **Every session**: a phase, a requirements stage, the preflight, an audit, a batch of test fixes, the final delivery, a merge, a push of the plan | Kiln starting it again by itself when a launch ended before a conversation began |
 | **The delivery audit and the test audit only** | The page that leads with **Run the audit again** |
 
 A stopped batch of test fixes, preflight, final delivery, requirements stage, merge or push keeps the page it has today.
 
 **Why we think so**:
-- The owner approved the design on 2026-12-19 with this default in front of them, and did not rule on it separately.
-- The failure on 2026-12-18 was in how Kiln launches any session, so the three protections belong everywhere. A fix only for audits would leave the same 22-hour dead end for a phase or the final delivery.
-- The owner asked for the run-again button about an audit, and the approved prototype draws only an audit's page. A phase Kiln couldn't launch already has its own page with **Start Phase N again**.
-- **One existing rule bends:** Kiln never starts a fresh merge or push session after one has stopped. Under this answer, a merge or push session that ended before it was handed anything is started again, since nothing had begun. One that began is still never replaced.
+- The owner approved the design on 2026-12-19 with this scope in front of them without ruling on it separately, and hoped the change could stay bounded.
+- **Why quiet retries cover every session:** every session Kiln starts shares the same launch path, and retrying a launch that never began loses no work—even for a merge or push of the plan, where Kiln's existing rule against fresh sessions applies only after a session has begun.
+- **What stays out of the new page:** five of the excluded steps already have a start-again button (phases, requirements stages, preflight) or forbid fresh sessions once started (merge, push). Only **two** excluded steps still lack a Kiln run-again button when a conversation never began or can't be reopened: **test-fix batches ("Fixing tests")**, which share the same stopped-audit page today, and **final delivery**.
 
-**If they choose otherwise**: either the retries and safety rules are limited to audits, and other steps keep today's behavior when a launch fails; or more steps get a page that leads with running them again, each needing its own design.
+**If they choose otherwise**: more steps—most likely test-fix batches ("Fixing tests") or final delivery—also get a page that leads with running them again; or quiet retries are limited to audits, leaving other steps to stop on the first failed launch.
 
 **Confirm or Correct**:
-- [ ] Correct — the protections for every session, the new page for the two audits
-- [ ] Wrong — limit everything to audits
-- [ ] Wrong — give these other steps the run-again page too: _______________
+- [ ] Correct — quiet retries for every session, the new run-again page for the delivery audit and the test audit only
+- [ ] Wrong — give these other steps the run-again page too (e.g., test-fix batches, final delivery): _______________
+- [ ] Wrong — limit quiet retries to audits only
 - [ ] Wrong — different approach: _______________
 
 **Confidence**: 80% | **Impact**: 🟡 MEDIUM
+
+**Researched**: 2026-12-21; 2026-12-19 brief and prototype, prior PRDs and assumptions, all Kiln session launchers and stop screens in code
 
 ---
 
@@ -84,58 +88,39 @@ A stopped batch of test fixes, preflight, final delivery, requirements stage, me
 
 > Business decisions, not technical ones, that the team made because each follows from what stakeholders have said or from the entries above, or is easy to change later. The stakeholder review shows them in an optional closing section.
 
-### RETRY-001. Does Kiln make three launches in all before it stops, without showing a count while it tries?
-
-**Assumption**: **Yes: up to three launches in all, the first and two more, then the stop.** No count shows while Kiln is trying. The stop page says how many launches ended before they began.
-
-**Why we think so**:
-- The owner approved the design on 2026-12-19 with this default in front of them, and did not rule on it separately.
-- On a first draft that listed each try, the owner asked: "Does the user even really need to have that visibility into that?"
-- Too few tries and a busy computer still stops the run. Too many and a real problem takes a long time to surface.
-
-**If they choose otherwise**: Kiln makes a different number of launches before it stops, or the run page shows which try it is on.
-
-**Confirm or Correct**:
-- [ ] Correct — three launches in all, no count shown while trying
-- [ ] Wrong — a different number: _______________
-- [ ] Wrong — show the count while Kiln is trying
-
-**Confidence**: 80% | **Impact**: 🟢 LOW
-
----
-
 ### MODEL-001. Does a change of agent or model on the run-again card apply to this audit only?
 
-**Assumption**: **Yes: this audit only.** The agent, model and effort picked on the card are what the new session runs on, and any later session of the same audit. The PRD's **Audits** choice stays as it is, so audits that haven't started still run on it.
+**Assumption**: **Yes: this audit only.** The agent, model and effort picked on the card are what the new session runs on, and any later session of the same audit. The PRD's **Audits** setting and later unstarted audits stay as they are.
 
-**Example**: a delivery audit that started on Claude Code is stopped, and the person picks Codex on the card. This delivery audit carries on with Codex. The test audit that follows still runs on Claude Code unless the person changes the Audits choice in the run's settings.
+**Example**: a delivery audit that started on Claude Code is stopped, and the person picks Codex on the card. This delivery audit carries on with Codex. The test audit that follows still runs on Claude Code unless the person changes it on **Model defaults** (via **Change models** on the run page) or with **Change** on that audit's row in the plan.
 
 **Why we think so**:
-- The approved design shows "It will run on" with **Change** on the card and says nothing about other audits.
-- Today an audit that has started keeps what it started on, and the Audits choice can only be changed for audits that haven't started. Changing one stopped audit is the smallest step away from that.
-- **Against:** someone who changes the agent because the first one keeps failing may expect the rest of the run to follow.
+- The approved 2026-12-19 design puts "It will run on" and **Change** inside the card for running *this* audit again (both when it ran partway and when it never began) with no mention of changing later audits.
+- Matches the owner's earlier preferences to keep PRD-wide model settings changed in one place (2026-12-04) and avoid silent permanent changes from a single-session adjustment (2026-11-26). Updating the PRD's **Audits** setting from this card would silently mark the later test audit and future audit loops as "Changed by you," detaching them from Model defaults (even overriding "One model for everything"); anyone who wants to change later audits can still do so on **Model defaults** (via **Change models** on the run page) or with **Change** on an audit's row in the plan.
+- **Against:** someone switching agents because of an ongoing outage may want the rest of the run's audits to switch too.
 
-**If they choose otherwise**: a pick on the card also becomes the PRD's Audits choice, so every audit, preflight and final delivery that hasn't started runs on it too.
+**If they choose otherwise**: a pick on the card also becomes the PRD's Audits setting, so every audit that hasn't started (the delivery audit, the test audit and later audit loops) runs on it too; preflight and final delivery keep their own settings.
 
 **Confirm or Correct**:
 - [ ] Correct — this audit only
 - [ ] Wrong — make it the Audits choice for the rest of the run too
 - [ ] Wrong — different approach: _______________
 
-**Confidence**: 70% | **Impact**: 🟢 LOW
+**Confidence**: 80% | **Impact**: 🟢 LOW
+
+**Researched**: 2026-12-21; 2026-12-19 brief and prototype, prior PRDs and assumptions on model choices and accounts, Kiln model-choice and stop-screen code
 
 ---
 
 ### UI-001. Does the run-again card say why the earlier conversation can't be reopened, as a stopped phase's card does?
 
-**Assumption**: **Yes: when the audit had a conversation that can't be reopened, the card says why under its button**, in the words a stopped phase's card already uses, for example "Claude Code has no saved conversation for this session." **Check again** checks the conversation again, and the page offers Resume if it can now be reopened.
+**Assumption**: **Yes: when the audit had a conversation that can't be reopened, the card says why under its button**, showing the quiet reason text from a stopped phase's card (for example, "Claude Code has no saved conversation for this session," and the copyable fix command when a folder or file permission blocked reopening), without duplicating the side column's **Check again** button. The side column's **Check again** rechecks whether the conversation can now be reopened so **Resume** returns once fixed. Never shown when no conversation began.
 
 **Depends on**: RERUN-001
 
 **Why we think so**:
-- With RERUN-001, the page shows Resume or Run the audit again depending on a check the person can't see. Without the reason, someone who expected Resume has no way to tell why it is missing.
-- A stopped phase's page already does this. The reading recorded with the approved design was that an audit's page should match a phase's page for the same situation, so a person learns one pattern. The owner has not confirmed that reading.
-- **Against:** the approved prototype doesn't draw this line.
+- With **RERUN-001**, silently dropping **Resume** after a long audit with no reason repeats the 2026-11-11 pain point that led to showing the reopen reason (and permission fix command) on stopped phases—where an intact conversation was blocked by a fixable folder permission.
+- **Against:** the approved 2026-12-19 prototype omits this block on the partway-exited card, and in the same session the owner pushed back on extra UI clutter ("I don't want it to just be some additional button").
 
 **If they choose otherwise**: the card shows no reason, and the page looks as the approved prototype drew it.
 
@@ -144,7 +129,9 @@ A stopped batch of test fixes, preflight, final delivery, requirements stage, me
 - [ ] Wrong — leave the reason off the card
 - [ ] Wrong — different approach: _______________
 
-**Confidence**: 85% | **Impact**: 🟢 LOW
+**Confidence**: 75% | **Impact**: 🟢 LOW
+
+**Researched**: 2026-12-21; 2026-12-19 brief and prototype, Kiln Run Restart PRD/assumptions/mockups, Kiln carry-on card and reopen-check code, git history
 
 ---
 
@@ -152,3 +139,6 @@ A stopped batch of test fixes, preflight, final delivery, requirements stage, me
 
 | ID | Assumption | Validated | Notes |
 |----|------------|-----------|-------|
+| RETRY-001 | Kiln makes up to three launches in all (first launch and two retries) before stopping when launches end before they begin | Written up 2026-12-21 | The team's call, one sensible answer (two stops on a single brief spike; four or more risks 6–10 minutes of silent waiting on slower agents; approved 2026-12-19 design showed three): PRD `AC-RETRY-01`, `AC-RETRY-03` |
+| RETRY-001 (part) | No retry count is shown while Kiln is trying | Answered 2026-12-21 | PRD `AC-RETRY-02`, Out of Scope; owner's 2026-12-19 review feedback: "Does the user even really need to have that visibility into that?" |
+| SCOPE-001 (part) | Never showing an ended session as running and never letting a failed launch lock the page apply to every session Kiln starts | Written up 2026-12-21 | The team's call, one sensible answer (no stakeholder would keep stuck spinners or locked pages on other steps): PRD `AC-LIVE-01`, `AC-LIVE-02`, `AC-HOLD-01`–`AC-HOLD-04` |

@@ -28,17 +28,17 @@ Sometimes a session's process fails to start, or ends before the conversation be
 
 A launch **ended before it began** when the agent's process didn't start, or ended, before the session had its prompt and began a conversation.
 
-- [ ] **AC-RETRY-01 — Kiln launches a session again when it ended before it began.** This holds for every session Kiln starts (SCOPE-001): a phase, a requirements stage, the preflight, an audit, a batch of test fixes, the final delivery, a merge and a push of the plan, whether the launch opens a new session or reopens a saved conversation. Kiln launches it again without asking, for the same step, on the same agent, model and effort, in the same worktree, with the same prompt, once the earlier process is gone. It makes up to three launches in all (RETRY-001), and records no stop while one is left. A launch that ends for a cause Kiln already handles keeps that handling and is not launched again under this rule: a usage limit, a billing hold, an agent that isn't installed or signed in, and a refusal that moves Kiln to its next fallback choice.
+- [ ] **AC-RETRY-01 — Kiln launches a session again when it ended before it began.** This holds for every session Kiln starts (SCOPE-001): a phase, a requirements stage, the preflight, an audit, a batch of test fixes, the final delivery, a merge and a push of the plan, whether the launch opens a new session or reopens a saved conversation. Kiln launches it again without asking, for the same step, on the same agent, model and effort, in the same worktree, with the same prompt, once the earlier process is gone. It makes up to three launches in all, and records no stop while one is left. A launch that ends for a cause Kiln already handles keeps that handling and is not launched again under this rule: a usage limit, a billing hold, an agent that isn't installed or signed in, and a refusal that moves Kiln to its next fallback choice.
   - Replaces in part: AC-STOP-01 in `docs/prds/kiln-v1/kiln-v1-prd.md` (a launch that ended before it began is launched again before any stop).
   - Replaces in part: AC-LOOP-04 in `docs/changes/kiln-completion-audits/kiln-completion-audits-prd.md` (an audit session that ended before it began is launched again by Kiln; one that began and ended without completing its audit is still a stop).
   - Replaces in part: AC-MERGE-06 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (a merge or push session that ended before it began is launched again; one that began is still never replaced by a fresh session).
-- [ ] **AC-RETRY-02 — Kiln's own tries are quiet, and the session's details record them.** While Kiln is trying, the run page shows the step starting as it does for any start, with no count of tries, no notice and no page of its own. Once a launch begins its conversation, the session's details say that an earlier launch ended before it began, when, and what Kiln found. They say so on the Session card in the step's details and in `kiln status --detail full`.
+- [ ] **AC-RETRY-02 — Kiln's own tries are quiet, and the session's details record them.** While Kiln is trying, the run page shows the step starting as it does for any start, with no count of tries, no notice and no page of its own. Once a launch begins its conversation, the session's details record each earlier launch that ended before it began, when, and what Kiln found. They say so on the Session card in the step's details and in `kiln status --detail full`.
 - [ ] **AC-RETRY-03 — When the last launch also ends before it began, Kiln stops and says what it found.** The step stops at Needs you, on the page the table names. The page shows what Kiln found on the last launch, and says that Kiln tried again by itself and how many launches ended this way. The stop counts and shows like any other stop: in the header, on the home screen and in `kiln status`.
 
   | The step | Its page |
   |---|---|
   | A delivery audit or a test audit | The stopped audit's page (AC-PAGE-01) |
-  | A phase | **Kiln couldn't start Phase N.** (AC-CASE-01 in Kiln Run Restart) |
+  | A phase | The stopped phase's page (AC-CASE-01 and AC-CASE-04 in Kiln Run Restart): **Kiln couldn't start Phase N.** when no conversation has begun, or the phase's stopped headline with **What Kiln found** above the earlier conversation when one has |
   | Any other step | The page that step has today when its session couldn't be launched |
 
 - [ ] **AC-RETRY-04 — Every launch that ended before it began is recorded as ended.** Kiln saves when it ended and what Kiln found, whichever agent it was and whatever went wrong, and no agent process is left behind from it.
@@ -55,13 +55,19 @@ On 2026-12-18 the page showed an audit as running for 22 hours after its session
 An **instruction** is anything Kiln is told to do for a run: a button pressed, a bot's command, or a step Kiln gives itself, such as starting the next session. Kiln takes one instruction that changes a run at a time, so one whose result Kiln doesn't know holds back every other. On 2026-12-18 a failed launch left such an instruction, and Kiln refused everything after it.
 
 - [ ] **AC-HOLD-01 — A failed launch leaves no instruction held.** When a launch ends before it began, or its session's process ends in any other way, Kiln settles the instruction that started it, as finished or as failed with what Kiln found. Later instructions, such as a settings change, a reply or Reset, are then taken as usual.
-  - Replaces in part: AC-ACT-05 in `docs/prds/kiln-bot-control/kiln-bot-control-prd.md` (a result stays unknown only while Kiln can't tell; an instruction whose session's process is gone is settled).
+  - Replaces in part: AC-ACT-05 in `docs/prds/kiln-bot-control/kiln-bot-control-prd.md` (a result stays unknown only while Kiln can't tell; a launch instruction with no live session process is settled).
 - [ ] **AC-HOLD-02 — Exit Kiln is never held back.** **Exit Kiln** in the header and `kiln exit` work as today whatever instruction is held. A held instruction is left for the next start to settle (AC-HOLD-04).
-- [ ] **AC-HOLD-03 — A held instruction is named and can be cleared.** When an instruction's result is unknown and nothing is running for it, the run's page shows a card above everything else. The card says which instruction it is, whether the person, a bot or Kiln gave it, when, and that nothing is running for it, and it offers **Clear it**. Any button or command refused meanwhile says which instruction holds it back. Clearing records the instruction as not finished, has Kiln read the run again (its documents, git and processes) and shows the page for where the run stands. It starts no session. While a session's process is alive for the instruction, the step is working and the card doesn't show. `kiln status` reports the held instruction, and clearing has a command with the button's effect and eligibility, which follows bot control's rules for changing commands (AC-ACT-04, AC-ACT-05 and AC-CLI-01/02 in Kiln Bot Control).
-  - Replaces in part: AC-ACT-05 in `docs/prds/kiln-bot-control/kiln-bot-control-prd.md` (the person or a bot can clear an unknown result when nothing is running for it).
+- [ ] **AC-HOLD-03 — A held instruction is named and can be cleared.** An instruction whose unknown result holds back other instructions is surfaced and clearable as follows:
+
+  - **Card and refusals.** When nothing is running for the held instruction, the run's page shows a card above everything else saying which instruction it is, whether the person, a bot or Kiln gave it, when, and that nothing is running for it, with **Clear it**. Any button or command refused meanwhile says which instruction holds it back.
+  - **Clearing.** **Clear it** records the instruction as not finished, has Kiln read the run again (its documents, git and processes) and shows the page for where the run stands. It starts no session.
+  - **When the card doesn't show.** While a session's process is alive for the instruction, the step is working and the card doesn't show. A live message waiting for delivery review (AC-MSG-05 in Kiln Live Session Control) is not a held instruction here and keeps its own review flow.
+  - **CLI and bots.** `kiln status` reports the held instruction, and clearing has a command with the button's effect and eligibility, following bot control's rules for changing commands (AC-ACT-04, AC-ACT-05 and AC-CLI-01/02 in Kiln Bot Control).
+
+  - Replaces in part: AC-ACT-05 in `docs/prds/kiln-bot-control/kiln-bot-control-prd.md` (the person or a bot can clear an unknown result that is holding back other instructions when nothing is running for it; live-message delivery review under AC-MSG-05 in Kiln Live Session Control stays unchanged).
   - Replaces in part: AC-ACT-01 in `docs/prds/kiln-bot-control/kiln-bot-control-prd.md` (one more command joins the controls for a run already started).
   - Replaces in part: AC-VIEW-02 in `docs/prds/kiln-v1/kiln-v1-prd.md` (Clear it joins the browser view's controls).
-- [ ] **AC-HOLD-04 — A Kiln that is started again clears what it can and carries on.** When Kiln is started on a run with a held instruction whose session's process is gone, it settles the instruction as AC-HOLD-01 says and goes on by today's rules for a run reopened after a restart. A launch it settles this way that ended before it began counts as one of AC-RETRY-01's launches. Only an instruction Kiln still can't settle shows AC-HOLD-03's card.
+- [ ] **AC-HOLD-04 — A Kiln that is started again settles what it can and carries on.** When Kiln is started on a run with a held instruction (AC-HOLD-03), it settles every instruction whose outcome it can determine from the run's records, git and processes. This includes every session launch that has no live process, whether no process was recorded or its process is gone, settled as AC-HOLD-01 says. A launch settled this way that ended before it began counts as one of AC-RETRY-01's launches. After settling what it can, Kiln carries on by today's rules for a run reopened after a restart. Only an instruction whose outcome Kiln still can't determine stays held and shows AC-HOLD-03's card.
 
 ### Give a Stopped Audit One Page That Leads With Running It Again
 
@@ -76,16 +82,17 @@ This theme changes one page, the Needs you page headed **The audit ended before 
   | Began a conversation | Today's line on how the session ended, its last message or its last lines, and the link to its full output |
   | Ended before it began | A line saying the session ended before it began the audit, how many launches ended this way and that nothing was lost; then **What Kiln found**, as a phase Kiln couldn't launch shows it (AC-CASE-04 in Kiln Run Restart); then any earlier conversation's last message |
 
-- [ ] **AC-PAGE-02 — The page leads with one way for Kiln to carry the audit on.** The main card follows the table (RERUN-001), and its button is the page's only solid button. **Check again** also checks the conversation again, and the page changes its main card when the answer changes, without restarting Kiln.
+- [ ] **AC-PAGE-02 — The page leads with one way for Kiln to carry the audit on.** The main card follows the first row that applies (RERUN-001), and when one is shown its button is the page's only solid button. **Check again** also rechecks any provider safety problem and whether the conversation can be reopened, and the page changes its main card when the answer changes, without restarting Kiln.
 
   | Kiln finds | Main card |
   |---|---|
+  | A provider safety problem (unresolved cleanup, unsettled work or ambiguous dispatch for Codex, Cursor CLI or Antigravity CLI), whatever else holds | None: neither **Resume** nor **Have Kiln run the audit again** is offered. Today's safety-problem warning stays, with **Check again** and the folded terminal steps. |
   | The audit's conversation can be reopened | Today's reply card with **Resume**, and no run-again card |
-  | No conversation began, or it can't be reopened for a reason in AC-CARRY-02's table in Kiln Run Restart | **Have Kiln run the audit again** (AC-PAGE-03) |
+  | No conversation began, or the conversation can't be reopened for a reason in AC-CARRY-02's table in Kiln Run Restart | **Have Kiln run the audit again** (AC-PAGE-03) |
 
 - [ ] **AC-PAGE-03 — The run-again card says what Kiln will do and what it starts from.** The card **Have Kiln run the audit again** shows, in this order:
 
-  - a sentence saying Kiln starts a new session for this audit in the same worktree and tells it what the earlier one left
+  - a sentence saying Kiln starts a new session for this audit in the same worktree and tells it what the earlier one left when an earlier session began, or starts the audit's session again in the same worktree when none began
   - the audit's work so far
   - the agent, model and effort the new session will run on, with **Change** (AC-PAGE-04)
   - an optional note for the new session
@@ -96,7 +103,7 @@ This theme changes one page, the Needs you page headed **The audit ended before 
 - [ ] **AC-PAGE-04 — Change picks what this audit runs on.** **Change** offers the agent, model and effort choices the PRD's Audits choice offers. The new session runs on the one picked, and so does every later session of this audit. The PRD's Audits choice, and audits that haven't started, stay as they are (MODEL-001).
   - Replaces in part: AC-PICK-04 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (a stopped audit that Kiln runs again can run on a different agent, model and effort from the one it started on).
 - [ ] **AC-PAGE-05 — Check again and Mark complete stay, and neither is the main button.** The side column keeps **Also checked when Kiln stopped**, **Check again** and **Mark delivery audit complete** or **Mark test audit complete**, each with today's behavior and availability. Neither button is solid.
-- [ ] **AC-PAGE-06 — The terminal steps are one click away, in the same place every time.** Under the main card, every stopped audit's page has a closed section, **Or run it yourself in a terminal**. Opening it shows today's steps in place: the command that opens the same conversation when it can be reopened, otherwise a fresh session with its prompt to copy; then finishing the audit; then coming back to press Check again. The page has no other terminal card.
+- [ ] **AC-PAGE-06 — The terminal steps are one click away, in the same place every time.** Below the main card—or below the first card when no main card is shown—every stopped audit's page has a closed section, **Or run it yourself in a terminal**. Opening it shows today's steps in place: the command that opens the same conversation when it can be reopened, otherwise a fresh session with its prompt to copy; then finishing the audit; then coming back to press Check again. The page has no other terminal card.
   - Replaces in part: AC-STOP-05 and AC-STOP-06 in `docs/prds/kiln-v1/kiln-v1-prd.md` (on a stopped audit's page the resume command and the fresh-session prompt sit inside a closed section).
 
 ### Run the Audit Again in a New Session
@@ -107,7 +114,7 @@ The new session carries on from what the earlier one left. It does not start the
   - Replaces in part: AC-LOOP-04 in `docs/changes/kiln-completion-audits/kiln-completion-audits-prd.md` (the person can have Kiln run a stopped audit again in a new session; Kiln still doesn't do so by itself once the audit has begun).
   - Replaces in part: AC-STOP-08 in `docs/prds/kiln-v1/kiln-v1-prd.md` (another way for a session to start after a stop).
   - Replaces in part: AC-VIEW-02 in `docs/prds/kiln-v1/kiln-v1-prd.md` (Run the audit again joins the browser view's controls).
-- [ ] **AC-AGAIN-02 — Starting the session keeps the existing limits.** The button is unavailable, with the reason, in each case AC-CARRY-03 in Kiln Run Restart lists for **Start Phase N again**. Pressing it twice starts one session.
+- [ ] **AC-AGAIN-02 — Starting the session keeps the existing limits.** When **Have Kiln run the audit again** is offered (AC-PAGE-02), its button is unavailable, with the reason, while a session for this PRD is running or billing restrictions would stop a launch (the running and billing limits of AC-CARRY-03 in Kiln Run Restart). A provider safety problem withholds the card altogether (AC-PAGE-02). Pressing the button twice starts one session.
 - [ ] **AC-AGAIN-03 — Bots can run the audit again too.** Running the audit again has a command with the button's effect, eligibility and limits, accepted only where the button would be offered. It takes an optional note and an optional agent, model and effort. It follows bot control's rules for changing commands (AC-ACT-04, AC-ACT-05 and AC-CLI-01/02 in Kiln Bot Control), is listed among the controls `kiln status` reports, and neither its name nor its output promises to resume the earlier conversation.
   - Replaces in part: AC-ACT-01 in `docs/prds/kiln-bot-control/kiln-bot-control-prd.md` (one more command joins the controls for a run already started).
 
@@ -117,9 +124,9 @@ The mockups start from the prototype the owner approved on 2026-12-19. The owner
 
 **Design.** These are built in the mockups' arrangement, on a stopped delivery audit's page and a stopped test audit's page (mockups 1 to 5):
 
-- The first card: the headline, the line under it, the evidence (the session's last lines or message with the link to its full output, or What Kiln found), then Why Kiln stopped.
+- The first card: the headline, the line under it, the evidence (the session's last lines or message, or What Kiln found), Why Kiln stopped, then the link to full session output when a conversation began.
 - The Have Kiln run the audit again card, in the order AC-PAGE-03 gives.
-- The closed Or run it yourself in a terminal section under the main card, and its steps when opened.
+- The closed Or run it yourself in a terminal section under the main card (or under the first card when no main card is shown), and its steps when opened.
 - Check again and Mark complete as outline buttons in the side column.
 
 **Context.** These stay as Kiln has them:
