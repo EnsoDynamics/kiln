@@ -94,7 +94,7 @@ A **stopped audit** is a delivery audit or a test audit whose session has ended,
 
 This theme changes one page, the Needs you page headed **The audit ended before its work was resolved.** A stop with a page of its own keeps it: a billing hold, an agent that isn't installed or signed in, a usage-limit wait, a hold by Pause now, Pause & take over or a message Kiln isn't sure was delivered, and audit loops that ran out.
 
-- [ ] **AC-PAGE-01 — A stopped audit has one page, whatever stopped it.** The page is headed **The audit ended before its work was resolved.** for a delivery audit and for a test audit, whether the session ran and exited or never began. In both cases the first card shows the checks that failed above the evidence, under **Why Kiln stopped** (preserving AC-WHY-02 in Kiln Home Status and Navigation). Only the line under the headline and the evidence below **Why Kiln stopped** differ, as the table says.
+- [ ] **AC-PAGE-01 — A stopped audit has one page, whatever stopped it.** The page is headed **The audit ended before its work was resolved.** for a delivery audit and for a test audit, whether the session ran and exited or never began. In both cases the first card shows the checks that failed above the evidence, under **Why Kiln stopped** (preserving AC-WHY-02 in Kiln Home Status and Navigation). Only the line under the headline and the evidence below **Why Kiln stopped** differ, as the table says. When the audit's latest valid report listed items for a person (`AC-ITEM-02` in Kiln Deliver When Audit Loops Run Out), the first card keeps **Kiln needs you for one thing** (or **for N things**) as its heading and lists those items under **Why Kiln stopped**, above the evidence, while the rest of the page follows this stopped-audit layout (including the failed-launch line and **What Kiln found** if a later launch ended before it began).
 
   | The audit's latest launch | The first card shows |
   |---|---|
@@ -151,7 +151,7 @@ The mockups start from the prototype the owner approved on 2026-12-19. The owner
 
 **Design.** These are built in the mockups' arrangement, on a stopped delivery audit's page and a stopped test audit's page (mockups 1 to 5):
 
-- The first card: the headline, the line under it, Why Kiln stopped (above the evidence, keeping AC-WHY-02 in Kiln Home Status and Navigation), the evidence (the session's last lines or message, or What Kiln found followed by any earlier conversation's last message), then the link to full session output when a conversation began.
+- The first card: the headline, the line under it, Why Kiln stopped (above the evidence, keeping AC-WHY-02 in Kiln Home Status and Navigation), the evidence (the session's last lines or message, or What Kiln found followed by any earlier conversation's last message), then the link to full session output when a conversation began (with **Kiln needs you for one thing / N things** and its items list under Why Kiln stopped when the audit's report listed items for a person, keeping AC-ITEM-02).
 - The Have Kiln run the audit again card, in the order AC-PAGE-03 gives.
 - The closed Or run it yourself in a terminal section under the main card (or under the first card when no main card is shown), and its steps when opened.
 - Check again and Mark complete as outline buttons in the side column.
