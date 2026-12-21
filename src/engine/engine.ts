@@ -74,7 +74,7 @@ import { captureSnapshot } from "../audit/snapshots.js";
 import { runTiming } from "../session/timing.js";
 import { auditSessionPrompt, planPushPrompt, preflightSessionPrompt } from "../session/prompts.js";
 import { isPreflightKey, activityKeyKind, isAfterDeliveryKey, isPlanPushKey, MERGE_KEY, planPushKey } from "../state/activity-keys.js";
-import { keyOf as preflightKeyOf, latestPreflight, preflightActivity, preflightSettled, readPreflightReport, setPreflightDue, unfinishedPreflight, PREFLIGHT_CHECK, PREFLIGHT_LIVE_REASON, PREFLIGHT_PAUSE_REASON, PREFLIGHT_SKILL, PREFLIGHT_STOP_REASON, PREFLIGHT_TITLE, type PreflightActivity, type PreflightReport, type PreflightTrigger } from "./preflight.js";
+import { keyOf as preflightKeyOf, latestPreflight, preflightActivity, preflightSettled, readPreflightReport, setPreflightDue, unfinishedPreflight, PREFLIGHT_CHECK, PREFLIGHT_LIVE_REASON, PREFLIGHT_PAUSE_REASON, PREFLIGHT_SKILL, PREFLIGHT_STOP_REASON, PREFLIGHT_TITLE, type PendingRepository, type PreflightActivity, type PreflightReport, type PreflightTrigger } from "./preflight.js";
 import { changedStepsOff, inStepOrder, OPTIONAL_STEPS, optionalStepOf, phaseSkips, skippedStepsSentence, stepsOffOf, stepsOn, type OptionalStep, type PhaseSteps, type RowSkips } from "../state/optional-steps.js";
 import { appendLoop, closedKinds, closingAudits, limitFloor, limitsInForce, LOOP_STOP_LINE, loopSettings, REMOVED_LOOP_COMMAND, startedLedger, validLimit, type AuditLoopSettings } from "../state/audit-loops.js";
 import { nextStepsForecast } from "./next-steps.js";
@@ -215,7 +215,7 @@ import { observeGitPlan, remoteBase } from "./completed-plan-sources.js";
 import { PLAN_NORMALIZER_VERSION, PlanBaselineWriteFailure, PlanCapacityError, phaseRepositories, scopeKey, completedPhaseScopeUnchanged, comparisonBaseline, BASELINE_LIMIT, addedLeaves, completedLeafProblem, completedScopeProblems, observePlan, observeActivePlan, readBaseline, retainBaseline, type PlanBaseline, type PlanSource, type UnfollowedLink } from "./plan-reconciliation.js";
 import { hasPhaseDocuments, judgedPhase, nextLeaf, readPlanAt, recordedLeaves, recordedPlan, type PlanRead } from "./plan-reading.js";
 import { repositoriesParent, type FoundRepository } from "./repositories.js";
-import { besideAddressPath, planNames, recordedName, recordLabelSet, resolvePlanRepositories, type NamedRepositoryRow } from "./plan-repositories.js";
+import { besideAddressPath, pendingRepositories, planNames, recordedName, recordLabelSet, resolvePlanRepositories, type NamedRepositoryRow } from "./plan-repositories.js";
 import { checkAnswer, resolveNames, type Question } from "./repository-finding.js";
 import { planStopFact, requestRefusal, savedQuestion, stopNowAsks, withQuestion } from "./stop-questions.js";
 import type { OwnStep, SavedQuestion } from "../state/records.js";
@@ -9400,8 +9400,35 @@ export class Engine {
     this.emitPreflight(activity, "done");
   }
 
+  /**
+   * Reads, for a fresh preflight session, the repositories the phases still to build name that
+   * aren't set up, as the additions before a phase reach them (multi-repo AC-ADD-04), and saves
+   * them on the activity for its prompt (build preflight technical design, "The Preflight
+   * Session"). Changes nothing in any repository. A plan that doesn't read names none here: the
+   * run stops on it once the preflight has finished.
+   */
+  private async readPendingRepositories(activity: PreflightActivity): Promise<void> {
+    const read = readPlanAt(this.worktreePath, this.paths.prdDirectoryFromRoot);
+    let pending: PendingRepository[] = [];
+    if (read.ok) {
+      const leaves = leavesOf(effectivePlan(read.plan, this.record, this.carriedClosed()).plan).filter(leaf => !leaf.closed);
+      const resolution = await resolvePlanRepositories({
+        git: this.git,
+        env: this.options.env,
+        prd: { name: this.paths.repositoryName, mainCheckoutPath: this.paths.mainCheckoutPath, github: this.record.repository.github },
+        entries: this.record.repositories,
+        phases: read.plan.phases,
+        say: (line) => this.repositoryLine(line),
+        said: this.repositoryLinesSaid,
+      });
+      pending = pendingRepositories(leaves, read.plan.phases, this.paths.repositoryName, this.record.repositories, resolution);
+    }
+    if (pending.length) activity.pending = pending; else delete activity.pending;
+    this.save();
+  }
+
   preflightPrompt(activity: PreflightActivity, folder = this.sessionFolder): string {
-    return preflightSessionPrompt({ skillName: activity.skill?.name ?? PREFLIGHT_SKILL, skillPath: activity.skill?.path ?? PREFLIGHT_SKILL, prdFile: this.pathFrom(folder, this.prdFile()), repositories: this.promptRepositories(this.setUpRepositories), branch: this.record.settings.featureBranch });
+    return preflightSessionPrompt({ skillName: activity.skill?.name ?? PREFLIGHT_SKILL, skillPath: activity.skill?.path ?? PREFLIGHT_SKILL, prdFile: this.pathFrom(folder, this.prdFile()), repositories: this.promptRepositories(this.setUpRepositories), branch: this.record.settings.featureBranch, workspaceFolder: this.workspaceFolder, ...(activity.pending ? { pending: activity.pending } : {}) });
   }
 
   private emitPreflight(activity: PreflightActivity, event: "started" | "stopped" | "paused" | "done" | "interrupted" | "resumed" | "waiting", limit?: { label: string; resetsAt?: string }): void {
@@ -9422,6 +9449,8 @@ export class Engine {
       if (resolved.kind !== "found") { this.current = undefined; this.finishPreflight(activity, { outcome: "no_report", reason: resolved.message }); return "done"; }
       activity.skill = resolved.skill; this.save();
     }
+    await this.readPendingRepositories(activity);
+    if (this.stopping) return "stopped";
     this.emitPreflight(activity, "started");
     await this.launchSession(key, "preflight", this.preflightPrompt(activity));
     if (!this.latestSession(key)?.runs.length) { this.current = undefined; this.changed(); return "stopped"; }
@@ -9450,6 +9479,8 @@ export class Engine {
     }
     activity.skill = resolved.skill;
     this.save();
+    await this.readPendingRepositories(activity);
+    if (this.stopping) { this.checking = false; return; }
     const started = () => {
       if (launch.started && !launch.started()) return false;
       delete facts.stop;

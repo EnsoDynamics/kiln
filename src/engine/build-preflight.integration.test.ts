@@ -3,8 +3,8 @@ import { reviewContinuationSpending } from "../test-support/continuation-executi
 // real Git with the stand-in claude and gh: when it runs, how its report's first line is read, its
 // stop, Check Preflight again, Mark complete, the refused controls, its row and terminal lines.
 
-import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { git } from "../test-support/git-repositories.js";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createGithubOrigin, createRepository, git } from "../test-support/git-repositories.js";
 import { prdDirectoryFiles } from "../test-support/fixture-documents.js";
 import { startFixtureController } from "../test-support/controller-server.js";
 import { resolveSkill } from "../audit/workflow.js";
@@ -961,5 +961,59 @@ describe("test audit, second fixing chat: the preflight stop's terminal command,
     await h.engine.start({ refinementConfirmed: true });
     await h.engine.settled();
     expect(await submit(h.engine, "reply", { message: "Done." })).toMatchObject({ state: "refused", reason: "At a preflight stop, use Check Preflight again or Mark complete." });
+  });
+});
+
+describe("the preflight is told which named repositories Kiln adds before their phases (build preflight \"The Preflight Session\")", () => {
+  /** A phase document of the fixture with a `**Repositories:**` line under its title. */
+  const naming = (file: string, names: string) => { const [title, ...rest] = prdDirectoryFiles()[file]!.split("\n"); return [title, "", `**Repositories:** ${names}`, ...rest].join("\n"); };
+
+  it("lists a repository the plan names that isn't set up with its checkout and phase, and reads the plan again at each Check Preflight again", async () => {
+    // Phase 2's split record names returns-api. The harness's Start has no start plan, as a run that
+    // began at a requirements stage has none, so Start sets up the PRD's repository alone.
+    harness = await createHarness({ sessions: allPhases, preflight: true, files: { ...prdDirectoryFiles(), "phase-2-refunds.md": naming("phase-2-refunds.md", "returns-api") } });
+    const h = await fixture([items, items, items]);
+    const hosted = createGithubOrigin(h.sandbox, "acme", "returns-api");
+    const checkout = createRepository(h.sandbox, "returns-api", hosted.url);
+    git(h.sandbox, checkout, "push", "-q", "origin", "develop");
+    h.env.GIT_SSH_COMMAND = h.sandbox.env.GIT_SSH_COMMAND;
+    await h.engine.start({ refinementConfirmed: true });
+    await h.engine.settled();
+    // 2a is closed, so 2b is the first phase still to build under the split record.
+    const line = `- returns-api (acme/returns-api): checkout ${checkout}, set up before phase 2b`;
+    const first = prompts(h)[0]!;
+    expect(first).toContain(`Repositories:\n- acme-shop: ${h.engine.worktreePath}, base develop\n\nThe plan also names the repositories below, which are not set up yet. Kiln sets each one up`);
+    expect(first).toContain(`${line}\n\nThis preflight changes nothing in those worktrees.`);
+    expect(first).not.toContain("Kiln cannot set these up");
+    // Reading the names set nothing up: no entry, no branch in the repository's own checkout and no worktree.
+    const nothingSetUp = () => {
+      expect(readPrdRecord(h.stateDirectory)!.repositories.map(entry => entry.name)).toEqual(["acme-shop"]);
+      expect(git(h.sandbox, checkout, "branch", "--list", "feature/customer-returns").trim()).toBe("");
+      expect(existsSync(join(h.engine.workspaceFolder, "returns-api"))).toBe(false);
+    };
+    nothingSetUp();
+    // Saved on the activity, so the prompt `kiln status` gives after a restart is the one the session had.
+    const saved = readPrdRecord(h.stateDirectory)!.preflight!.activities[0]!;
+    expect(saved.pending).toEqual([{ name: "returns-api", phase: "2b", addressPath: "acme/returns-api", checkout }]);
+    // The session's prompt is that one with the agent's own notes after it.
+    expect(h.engine.preflightPrompt(saved)).toContain(line);
+    expect(first.startsWith(h.engine.preflightPrompt(saved))).toBe(true);
+
+    // The person edits the plan at the stop: phase 3 now names a folder that isn't beside the PRD's repository.
+    writeFileSync(join(h.engine.worktreePath, "docs/prds/customer-returns/phase-3-returns-dashboard.md"), naming("phase-3-returns-dashboard.md", "ghost"));
+    expect(await submit(h.engine, "check-again")).toMatchObject({ state: "completed", outcome: "session_started" });
+    await h.engine.settled();
+    const second = prompts(h).filter(isPreflightPrompt)[1]!;
+    expect(second).toContain(`${line}\n\nKiln cannot set these up as things stand.`);
+    expect(second).toMatch(/settles what Kiln found:\n- phase 3: phase-3-returns-dashboard\.md names ghost, which isn’t in .+\n\nThis preflight changes nothing/);
+    nothingSetUp();
+
+    // The plan names no repository any more: the saved list goes, and the prompt is the one a plan that names none gets.
+    for (const file of ["phase-2-refunds.md", "phase-3-returns-dashboard.md"]) writeFileSync(join(h.engine.worktreePath, "docs/prds/customer-returns", file), prdDirectoryFiles()[file]!);
+    expect(await submit(h.engine, "check-again")).toMatchObject({ state: "completed", outcome: "session_started" });
+    await h.engine.settled();
+    const third = prompts(h).filter(isPreflightPrompt)[2]!;
+    expect(third).toContain(`Repositories:\n- acme-shop: ${h.engine.worktreePath}, base develop\nThis preflight changes nothing in those worktrees.`);
+    expect(readPrdRecord(h.stateDirectory)!.preflight!.activities[0]!).not.toHaveProperty("pending");
   });
 });
