@@ -153,13 +153,16 @@ it("saves and redraws the plan estimate before Start and edits the remaining pla
         expect(await fallback()).toEqual(["Fallback", "At 85% of a limit while three phases are in progress on an account, 90% with two, 95% with one."]);
         if (process.env.KILN_SCREENSHOTS) writeFileSync(join(process.env.KILN_SCREENSHOTS, "parallel-run-settings.png"), await page.screenshot());
         for (const [id, change, max] of [
+          ["phase-run-keep-maximum", { choice: "in_parallel" }, 3],
           ["phase-run-maximum-two", { atMost: 2 }, 2],
           ["phase-run-maximum-three", { atMost: 3 }, 3],
-          ["phase-run-keep-maximum", { choice: "in_parallel" }, 3],
         ] as const) {
           const response = await post(change, id);
           expect(response.status).toBe(200);
           expect(await response.json()).toMatchObject({ operation: { state: "completed", settings: { phases_run: "in_parallel", at_most: max } } });
+          // These requests bypass the page. See 2 and then 3 on the live page before
+          // clicking with its status token, even though the initial maximum was also 3.
+          await page.waitFor(`document.querySelector('${maximum}[aria-pressed="true"]')?.textContent === "${max}"`);
         }
         await page.click(choice + ":first-child");
         await page.waitFor(`document.querySelector('${choice}[aria-pressed="true"]')?.textContent === "One at a time"`);

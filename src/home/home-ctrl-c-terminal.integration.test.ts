@@ -195,6 +195,14 @@ it.runIf(unix)("names its terminal tab, asks before a Ctrl+C interrupts a workin
   const returns = await home.open("Customer returns");
   const gift = await home.open("Gift wrap");
   const exportRun = await home.open("Order export");
+  // All three open runs belong to acme-shop. Wait for acme-ops to publish its
+  // own line before holding scans and starting the timed Ctrl+C sequence.
+  const labels = async () => allLines(await home.list()).find(one => one.title === "Labels");
+  let labelsId: string | undefined;
+  await waitFor(async () => {
+    labelsId = (await labels())?.id;
+    return labelsId !== undefined;
+  }, 20_000);
   await returns.start();
   await home.interrupts(["Customer returns"]);
   // The number follows the runs a Ctrl+C would interrupt.
@@ -227,8 +235,8 @@ it.runIf(unix)("names its terminal tab, asks before a Ctrl+C interrupts a workin
   expect(after(home.out(), QUESTION)).toMatch(/would interrupt 2 runs[\s\S]*Customer returns[\s\S]*Order export[\s\S]*to stop them and exit\.\r?\nTo let each finish its current step first/);
   try {
     // A scan of the other repository publishes first, while acme-shop's lines are still the ones from before.
-    const labels = allLines(await home.list()).find(one => one.title === "Labels")!;
-    expect(await home.post("/api/home/set-aside", { item: labels.id })).toMatchObject({ status: 200 });
+    expect(await labels()).toMatchObject({ id: labelsId });
+    expect(await home.post("/api/home/set-aside", { item: labelsId })).toMatchObject({ status: 200 });
     expect((await home.list()).setAside.map(one => one.title)).toContain("Labels");
     // The exit list and the title follow the runs' own answers, not their lines (AC-WHERE-02).
     expect((await home.list()).idle.map(one => one.title)).toContain("Order export");
