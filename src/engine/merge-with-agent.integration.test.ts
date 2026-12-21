@@ -76,7 +76,7 @@ describe("Merge with the agent (Kiln After Delivery AC-MERGE-01 to AC-MERGE-04, 
     const authorization = structuredClone(h!.engine.record.developmentAuthorization);
     const page = buildSnapshot(h!.engine);
     expect(page.feature.state).toBe("complete");
-    expect(page.afterDelivery?.offer).toEqual({ kind: "offered", available: true, note: "Merge with Claude Code starts one more session in this PRD’s worktree. It brings develop into the branch, resolves any conflicts, runs the tests, pushes, waits for the required checks and merges #218 into develop. Merging into develop may start its CI or deployment. To review it yourself first, open it on GitHub." });
+    expect(page.afterDelivery?.offer).toEqual({ kind: "offered", available: true, note: "Merge with Claude Code starts one more session in this PRD’s worktree. It brings develop into the branch, resolves any conflicts, pushes, runs the tests while the required checks run and merges #218 into develop. Merging into develop may start its CI or deployment. To review it yourself first, open it on GitHub." });
     // kiln status lists the control and says what the card says (AC-BOT-01, AC-BOT-02).
     expect(status().controls.find(one => one.name === "merge")).toMatchObject({ available: true, reason: null });
     expect(afterDeliveryText(status().after_delivery, false)).toMatch(/^Merge with the agent: Merge with Claude Code starts one more session/);
@@ -98,7 +98,13 @@ describe("Merge with the agent (Kiln After Delivery AC-MERGE-01 to AC-MERGE-04, 
     expect(prompt).toContain("Rewrite a feature branch's history or force-push.");
     expect(prompt).toContain("`git pull --ff-only origin <feature branch>`");
     expect(prompt).toContain("--match-head-commit");
-    expect(prompt).toContain("for at most 30 minutes after your last push");
+    // It pushes the base merge at once, runs the local suite while the checks run, and waits while they run, within the two named limits.
+    expect(prompt).toContain("Once the merge is committed, push the feature branch with a plain `git push` at once, before you run anything else.");
+    expect(prompt).toContain("Run the project's full local test suite on the head you pushed while its checks run on GitHub, and merge only when both have passed on the head you last pushed.");
+    expect(prompt).toContain("for at most 3 hours after that push");
+    expect(prompt).toContain("When it requires some and none has started 15 minutes after your last push, they are not reported");
+    expect(prompt).toContain("`gh run list --commit <head>`");
+    expect(prompt).not.toMatch(/\{\{|at most 30 minutes/);
     expect(prompt).toContain("Never use `--admin`, and never delete the branch.");
     // Both columns of AC-MERGE-03's table, as written, and the rule for a pull request it cannot merge.
     for (const line of ["Merge the base branch into each feature branch and resolve the conflicts.", "Run the project's own checks, push the feature branches and wait for each pull request's required checks.", "Fix failures caused by the merge or by the delivery's own work, and push again.", "Merge the delivery's pull requests listed above, by a merge method the repository allows.", "Rewrite a feature branch's history or force-push.", "Push to any branch but the delivery's feature branches.", "Merge while a required review or check has not passed, wait without end on a required check, or go around branch protection by an override or a change to the branch protection settings.", "Merge any other pull request, delete a branch or worktree, or deploy.", "If you cannot merge a pull request, end without merging the ones after it. Your last message names what is outstanding: a conflict to decide, a missing required review, a required check failing or never reported, or a pull request closed on GitHub.", "Merge them in that order. Read each description before you merge it and follow any merge order it states", "Never reopen, recreate or replace a pull request.", "abort the unfinished merge (`git merge --abort`)"]) expect(prompt).toContain(line);
@@ -242,6 +248,9 @@ describe("Merge with the agent (Kiln After Delivery AC-MERGE-01 to AC-MERGE-04, 
     expect(resumed.args).toContain("--resume"); expect(resumed.args).toContain(stopped.sessionId);
     expect(resumed.prompt).toContain("Fix the flaky test instead of skipping it.");
     expect(resumed.prompt).toContain("Carry on merging the delivery's pull requests from where you stopped.");
+    // A local run from before the stop did not survive it, and the wait keeps the first message's limits.
+    expect(resumed.prompt).toContain("run the full local suite on that head again, beside its checks on GitHub.");
+    expect(resumed.prompt).toContain("for at most 3 hours after your last push, and ending the session when required checks have not started 15 minutes after that push");
     expect(resumed.prompt).toContain("1. `acme-shop` #218 (`acme/acme-shop`): `feature/customer-returns` into `develop`, worktree");
     expect(h!.engine.record.afterDelivery!.merge).toMatchObject({ summary: SUMMARY, closedAt: expect.any(String) });
   });
@@ -595,7 +604,7 @@ describe("a delivery of two pull requests (AC-MERGE-01, AC-MERGE-02, AC-MERGE-04
     const offer = buildSnapshot(h!.engine).afterDelivery!.offer;
     // One press for the whole delivery, whose note names both in the stated order (AC-MERGE-01).
     expect(offer).toMatchObject({ kind: "offered", available: true });
-    expect(offer.note).toBe("Merge with Claude Code starts one more session in this PRD’s workspace. It merges acme-api #57 first and then acme-shop #218, the order the pull requests state, bringing develop into each branch, resolving any conflicts, running the tests and waiting for the required checks before each merge. If one can’t be merged, it stops there and leaves the other open. Each merge into develop may start that repository’s CI or deployment.");
+    expect(offer.note).toBe("Merge with Claude Code starts one more session in this PRD’s workspace. It merges acme-api #57 first and then acme-shop #218, the order the pull requests state, bringing develop into each branch, resolving any conflicts and pushing, then running the tests while the required checks run, before each merge. If one can’t be merged, it stops there and leaves the other open. Each merge into develop may start that repository’s CI or deployment.");
     expect(await control("merge")).toMatchObject({ state: "completed", outcome: "merge_started" });
     await h!.engine.settled();
     expect(mergeCalls()).toHaveLength(1);
@@ -657,7 +666,7 @@ describe("a delivery of two pull requests (AC-MERGE-01, AC-MERGE-02, AC-MERGE-04
     expect(card.pullRequests.find(row => row.repository === "acme-api")).toMatchObject({ number: 57, state: "merged", mergeCommit: apiHead() });
     expect(card.pullRequests.find(row => row.repository === "acme-shop")).toMatchObject({ number: 218, state: "open" });
     expect(card.offer).toMatchObject({ kind: "offered", available: true });
-    expect(card.offer.note).toBe("acme-api #57 is already merged, so Merge with Claude Code merges only acme-shop #218. It starts one more session in this PRD’s workspace. It brings develop into the branch, resolves any conflicts, runs the tests, pushes, waits for the required checks and merges acme-shop #218 into develop. Merging into develop may start its CI or deployment.");
+    expect(card.offer.note).toBe("acme-api #57 is already merged, so Merge with Claude Code merges only acme-shop #218. It starts one more session in this PRD’s workspace. It brings develop into the branch, resolves any conflicts, pushes, runs the tests while the required checks run and merges acme-shop #218 into develop. Merging into develop may start its CI or deployment.");
     // One merged and one open is not Merged.
     expect(h!.engine.currentlyComplete).toBe(true);
     expect(card.merge).toBeUndefined();

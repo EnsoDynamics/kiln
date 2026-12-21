@@ -12,6 +12,8 @@ import { type Action, type Receipt } from "../control/commands.js";
 import { sameRecoveryTarget, validRecoveryTarget } from "../engine/phase-recovery.js";
 import { ControlFailure, errorFact, exitFor, result as controlResult } from "../control/result.js";
 import { installInspectionRoutes } from "../control/server.js";
+import type { KilnUpdate } from "../kiln-update.js";
+import { installKilnUpdateRoutes } from "./kiln-update-routes.js";
 import { bindLegacySessions, cacheSnapshot, inspectionSnapshot } from "../control/projection.js";
 import { BillingError } from "../billing/authority.js";
 import { normalizeMergeTarget, type DevelopmentSettings } from "../state/development-delivery.js";
@@ -62,8 +64,8 @@ export interface LocalServerOptions {
   viewDirectory?: string;
   /** How often the event stream sends a heartbeat: every 5 seconds. */
   heartbeatMs?: number;
-  /** npm's newer Kiln, when there is one, asked once as this `kiln` started (newer version notice, AC-NEWER-01). */
-  newerVersion?: Promise<string | undefined>;
+  /** This Kiln's update state: the newer release, What's new, Later and Update Kiln (Kiln Update Notice). */
+  kilnUpdate?: KilnUpdate;
   /** The home screen this run follows, whose message `POST /api/control/v1/home` takes and whose address and counts the snapshot carries (Kiln Home Status and Navigation, "One Tab"). */
   homeLink?: HomeLink;
 }
@@ -326,8 +328,8 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
   });
 
   app.get("/api/snapshot", (c) => c.json(snapshot()));
-  // Settles within the check's own timeout, so a view that loads first gets the answer when it arrives.
-  app.get("/api/newer-version", async c => c.json({ latest: (await options.newerVersion) ?? null }));
+  // The update strip's state and its buttons (Kiln Update Notice, "Routes").
+  installKilnUpdateRoutes(app, options.kilnUpdate);
 
   // Check again on the Folder missing page: the folder check, the facts and, once every folder passes, leaving the mode (AC-SETUP-06).
   app.post("/api/folder-setup/check", async (c) => {
@@ -692,7 +694,8 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
   // Feedback (Kiln Requirements Stages, "Feedback"): the feedback box, Send feedback at either review, and Message Claude to a requirements session.
   const feedbackControl = async (c: Context, id: string, inputs: Record<string, unknown>) => {
     try {
-      const answer = engine.commands.submit({ command_id: id, execution_id: engine.record.executionId ?? "", status_token: engine.controlView().token, action: "feedback", inputs });
+      const statusToken = inputs.start_build === true ? (c.req.header("X-Kiln-Status") ?? engine.controlView().token) : engine.controlView().token;
+      const answer = engine.commands.submit({ command_id: id, execution_id: engine.record.executionId ?? "", status_token: statusToken, action: "feedback", inputs });
       if (!answer.ok) return c.json({ ok: false, code: answer.errors[0]!.code, reason: answer.errors[0]!.message }, answer.errors[0]!.code === "invalid_input" ? 400 : 409);
       await engine.commands.settled();
       const op = engine.commands.lookup(id).operation as Receipt;
@@ -705,14 +708,32 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
   };
   app.post("/api/feedback", async c => {
     const body = await jsonBody(c);
-    if (!body || Object.keys(body).some(key => !["text", "stopAgain"].includes(key)) || body.stopAgain !== undefined && typeof body.stopAgain !== "boolean") return refuse(c, 400, "Send { text, stopAgain? }.");
+    if (!body || Object.keys(body).some(key => !["text", "stopAgain", "startBuild", "refinementConfirmed"].includes(key))
+      || body.stopAgain !== undefined && typeof body.stopAgain !== "boolean"
+      || body.startBuild !== undefined && typeof body.startBuild !== "boolean"
+      || body.refinementConfirmed !== undefined && typeof body.refinementConfirmed !== "boolean") return refuse(c, 400, "Send { text, stopAgain?, startBuild?, refinementConfirmed? }.");
+    if (body.stopAgain === true && body.startBuild === true) return refuse(c, 400, "Choose either stopAgain or startBuild, not both.");
+    if (body.refinementConfirmed === true && body.startBuild !== true) return refuse(c, 400, "refinementConfirmed goes with startBuild.");
     if (typeof body.text === "string" && Buffer.byteLength(body.text, "utf8") > FEEDBACK_LIMIT_BYTES) return refuse(c, 413, feedbackProblem(body.text)!);
     const problem = feedbackProblem(body.text);
     if (problem) return refuse(c, 400, problem);
-    if (!engine.record.requirements || engine.record.startedAt === undefined) return refuse(c, 409, "Feedback is taken once Start is pressed.");
-    if (!engine.requirementsOpen) return refuse(c, 409, "The build has started. Feedback goes to the requirements before the build.");
-    if (body.stopAgain === true && engine.reviewStop !== "early") return refuse(c, 409, "Stop here again is offered only at the early review.");
-    return feedbackControl(c, c.req.header("X-Kiln-Command-Id") ?? randomUUID(), { text: body.text, ...(body.stopAgain === true ? { stop_again: true } : {}) });
+    const id = c.req.header("X-Kiln-Command-Id") ?? randomUUID();
+    if (!engine.commands.has(id)) {
+      if (!engine.record.requirements || engine.record.startedAt === undefined) return refuse(c, 409, "Feedback is taken once Start is pressed.");
+      if (!engine.requirementsOpen) return refuse(c, 409, "The build has started. Feedback goes to the requirements before the build.");
+      if (body.stopAgain === true && engine.reviewStop !== "early") return refuse(c, 409, "Stop here again is offered only at the early review.");
+      if (body.startBuild === true && engine.reviewStop !== "final") return refuse(c, 409, "Start the build after feedback is offered only at the final review.");
+    }
+    return feedbackControl(c, id, { text: body.text, ...(body.stopAgain === true ? { stop_again: true } : {}), ...(body.startBuild === true ? { start_build: true } : {}), ...(body.refinementConfirmed === true ? { refinement_confirmed: true } : {}) });
+  });
+  app.post("/api/feedback/after", async c => {
+    const body = await jsonBody(c);
+    if (!body || Object.keys(body).some(key => !["after", "refinementConfirmed"].includes(key))
+      || body.after !== "review" && body.after !== "build"
+      || body.refinementConfirmed !== undefined && typeof body.refinementConfirmed !== "boolean") return refuse(c, 400, "Send { after: \"review\" | \"build\", refinementConfirmed? }.");
+    if (body.refinementConfirmed === true && body.after !== "build") return refuse(c, 400, "refinementConfirmed goes with after: \"build\".");
+    const result = engine.setAfterFinalFeedback(body.after, body.refinementConfirmed === true);
+    return result.ok ? c.json({ ok: true, after: body.after }) : commandRefused(c, result);
   });
   app.post("/api/review/continue", c => engine.reviewStop === "early" ? legacyControl(c, "continue") : refuse(c, 409, "Continue is available only at the early review."));
   app.post("/api/build/start", async c => {
@@ -1159,7 +1180,8 @@ function settingsChange(body: Record<string, unknown>): RunSettingsChange | stri
     if (Object.values(steps).some(value => typeof value !== "boolean")) return "Each step is true or false.";
     change.steps = Object.fromEntries(Object.entries(steps).map(([key, value]) => [names[key as keyof typeof names], value]));
   }
-  for (const field of ["keepAwake", "resumeAfterUsageLimit", "waitAtEarlyReview"] as const) {
+  // Allow early merges after Start, on or off (Kiln Development Deployments AC-PERMIT-04), and Auto merge when done (Kiln After Delivery AC-MERGE-10).
+  for (const field of ["keepAwake", "resumeAfterUsageLimit", "waitAtEarlyReview", "earlyMerges", "autoMerge"] as const) {
     const value = body[field];
     if (value === undefined) continue;
     if (typeof value !== "boolean") return `${field} must be true or false.`;
@@ -1176,7 +1198,7 @@ function settingsChange(body: Record<string, unknown>): RunSettingsChange | stri
   // The agent, model and effort for the whole PRD are gone: each activity has its own choice (Kiln Phase Model Tiers AC-KEEP-01).
   const retired = Object.keys(body).filter((key) => ["agentId", "selectionGeneration", "model", "effort"].includes(key));
   if (retired.length > 0) return `${retired.join(", ")} ${retired.length === 1 ? "is" : "are"} no longer a setting: Kiln chooses each phase's model from its tier and Model defaults.`;
-  const unknown = Object.keys(body).filter((key) => !["developmentDeployments", "keepAwake", "resumeAfterUsageLimit", "waitAtEarlyReview", "auditLoops", "steps", "workspaceFolder", "worktreePath", "featureBranch", "baseBranch", "bases"].includes(key));
+  const unknown = Object.keys(body).filter((key) => !["developmentDeployments", "earlyMerges", "autoMerge", "keepAwake", "resumeAfterUsageLimit", "waitAtEarlyReview", "auditLoops", "steps", "workspaceFolder", "worktreePath", "featureBranch", "baseBranch", "bases"].includes(key));
   if (unknown.length > 0) return `Unknown setting: ${unknown.join(", ")}.`;
   return change;
 }
@@ -1214,11 +1236,11 @@ function modelChange(body: Record<string, unknown>): { target: ModelTarget; choi
 }
 
 /** A choice in a body: `{ agentId, model | family, effort? }`, the effort never empty; a string is why it was refused. */
-function modelChoiceOf(raw: unknown, name: "model" | "family"): { agentId: "claude_code" | "codex"; value: string; effort?: string } | string {
+function modelChoiceOf(raw: unknown, name: "model" | "family"): { agentId: "claude_code" | "codex" | "antigravity"; value: string; effort?: string } | string {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return `A choice is { agentId, ${name}, effort? }.`;
   const choice = raw as Record<string, unknown>;
   if (Object.keys(choice).some(key => !["agentId", name, "effort"].includes(key))) return `A choice takes agentId, ${name} and effort.`;
-  if (choice.agentId !== "claude_code" && choice.agentId !== "codex") return "agentId is claude_code or codex.";
+  if (choice.agentId !== "claude_code" && choice.agentId !== "codex" && choice.agentId !== "antigravity") return "agentId is claude_code, codex, cursor or antigravity.";
   if (typeof choice[name] !== "string" || choice[name] === "") return `${name} must be text.`;
   if (choice.effort !== undefined && (typeof choice.effort !== "string" || choice.effort === "")) return "effort can't be empty; leave it out to use the agent's default.";
   return { agentId: choice.agentId, value: choice[name] as string, ...(choice.effort === undefined ? {} : { effort: choice.effort as string }) };

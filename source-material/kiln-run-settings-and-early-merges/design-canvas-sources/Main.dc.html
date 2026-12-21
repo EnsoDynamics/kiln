@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Prototype: Kiln run settings</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&amp;family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#12110e;color:#ede8dd;font-family:Inter,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased}
+a{color:#bdb6a8}a:hover{color:#ede8dd}
+.mono{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace}
+.serif{font-family:"Instrument Serif",Georgia,serif;font-weight:400}
+.eyebrow{margin:0;font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:#8c8577}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;border-radius:999px;border:1px solid rgba(237,232,221,.3);background:rgba(237,232,221,.06);color:#ede8dd;font:inherit;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap;box-sizing:border-box;text-decoration:none}
+.btn:hover{border-color:rgba(237,232,221,.7);color:#ede8dd}
+.btn.accent{background:#e2694f;color:#12110e;border-color:#e2694f}
+.btn.quiet{background:transparent;border-color:transparent;color:#bdb6a8}
+.chk{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:#bdb6a8;cursor:pointer;flex:0 0 auto}
+.chk input{width:18px;height:18px;margin:0;accent-color:#e2694f}
+details>summary{list-style:none;cursor:pointer}
+details>summary::-webkit-details-marker{display:none}
+details[open] .chev{transform:rotate(90deg)}
+.chev{display:inline-flex;transition:transform .15s}
+input:focus-visible,button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid #e2694f;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 100%; background: #12110e">
+
+<header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 10px 32px; border-bottom: 1px solid rgba(237,232,221,.12)">
+<span class="serif" style="font-size: 28px; line-height: 1; color: #ede8dd">kiln</span>
+<span style="display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: #bdb6a8"><span style="width: 8px; height: 8px; border-radius: 999px; background: #9cc49a"></span>Connected</span>
+</header>
+
+<main style="max-width: 1180px; margin: 0 auto; padding: 40px 32px 96px; box-sizing: border-box; display: flex; flex-direction: column; gap: 28px">
+
+<div style="display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 13px; color: #8c8577"><span>Repository <span class="mono" style="color: #ede8dd">shop-docs</span></span><span>PRD folder <span class="mono" style="color: #ede8dd">docs/prds/gift-card-balance/</span></span></div>
+<h1 class="serif" style="margin: 0; font-size: 64px; line-height: 1.05">Gift card balance</h1>
+<sc-if value="{{ isRunning }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px"><span style="display: inline-flex; align-items: center; padding: 8px 16px; border-radius: 999px; background: #e2694f; color: #12110e; font-size: 14px; font-weight: 600">Working</span><span style="font-size: 14px; color: #bdb6a8">Phase 2 of 4 · Store manager voids · building</span></div>
+</sc-if>
+<sc-if value="{{ isStart }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px"><span style="display: inline-flex; align-items: center; padding: 8px 16px; border-radius: 999px; border: 1px solid #e0b45c; color: #e0b45c; font-size: 14px; font-weight: 600">Waiting for you</span><span style="font-size: 14px; color: #bdb6a8">The requirements are done. Check the phase plan, then start the build.</span></div>
+</sc-if>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 28px">
+
+<section aria-labelledby="plan-h" style="flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px"><h2 id="plan-h" class="eyebrow">Phase plan</h2><span style="font-size: 13px; color: #8c8577">4 phases</span></div>
+<div style="border-top: 1px solid rgba(237,232,221,.12)">
+<sc-for list="{{ phases }}" as="p" hint-placeholder-count="6">
+<div style="display: flex; align-items: center; gap: 14px; padding: 14px 0; border-bottom: 1px solid rgba(237,232,221,.12)">
+<span class="mono" style="flex: 0 0 auto; width: 34px; height: 34px; border-radius: 999px; border: 1px dashed rgba(237,232,221,.24); color: #8c8577; display: inline-flex; align-items: center; justify-content: center; font-size: 12.5px; box-sizing: border-box">{{ p.mark }}</span>
+<span style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px"><span style="font-size: 15.5px; font-weight: 500">{{ p.name }}</span><span style="font-size: 13px; color: #8c8577">{{ p.model }}</span></span>
+<span style="font-size: 13px; color: #8c8577">{{ p.state }}</span>
+</div>
+</sc-for>
+</div>
+
+<sc-if value="{{ isStart }}" hint-placeholder-val="{{ false }}">
+<div style="margin-top: 22px; display: flex; flex-direction: column; gap: 16px; padding: 22px; border-radius: 18px; background: #1b1a16; border: 1px solid rgba(237,232,221,.12)">
+<h2 class="eyebrow">How Kiln will deliver it</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 14px 40px">
+<div style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 12.5px; color: #8c8577">Feature branch</span><span class="mono" style="font-size: 13.5px">feature/gift-card-balance</span></div>
+<div style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 12.5px; color: #8c8577">Ends at</span><span style="font-size: 14px">{{ endsAt }}</span></div>
+</div>
+<div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding-top: 14px; border-top: 1px solid rgba(237,232,221,.12)">
+<div style="display: flex; flex-direction: column; gap: 3px; min-width: 0"><span style="font-size: 14.5px">Allow early merges</span><span style="font-size: 13px; color: #8c8577; line-height: 1.5">{{ earlyHelp }}</span></div>
+<label class="chk"><input type="checkbox" checked="{{ startEarly }}" onChange="{{ toggleStartEarly }}" aria-label="Allow early merges">{{ startEarlyWord }}</label>
+</div>
+<sc-if value="{{ startEarly }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #bdb6a8">
+<span>Covers each repository's base branch:</span>
+<sc-for list="{{ repos }}" as="r" hint-placeholder-count="4"><span><span class="mono" style="color: #ede8dd">{{ r.name }}</span> <span style="color: #8c8577">into</span> <span class="mono" style="color: #ede8dd">{{ r.base }}</span></span></sc-for>
+<span style="color: #8c8577">Their CI/CD may deploy as soon as a merge lands.</span>
+</div>
+</sc-if>
+<button type="button" class="btn accent" style="align-self: flex-start; min-height: 48px; padding: 0 30px; font-size: 15px">Start the build</button>
+</div>
+</sc-if>
+</section>
+
+<sc-if value="{{ isRunning }}" hint-placeholder-val="{{ true }}">
+<section aria-labelledby="set-h" style="flex: 1 1 360px; max-width: 420px; min-width: 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 18px; padding: 26px; border-radius: 22px; background: #1b1a16; border: 1px solid rgba(237,232,221,.12)">
+<h2 id="set-h" class="eyebrow">Settings for this PRD</h2>
+
+<div role="group" aria-labelledby="models-h" style="display: flex; flex-direction: column; gap: 10px; padding-top: 16px; border-top: 1px solid rgba(237,232,221,.12)">
+<span id="models-h" style="font-size: 12.5px; color: #8c8577">Models</span>
+<div style="display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 0 12px; align-items: baseline"><span style="font-size: 12.5px; color: #8c8577">Using</span><span style="font-size: 14.5px">Model for each kind of work</span></div>
+<div style="display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 0 12px; align-items: baseline"><span style="font-size: 12.5px; color: #8c8577">Fallbacks</span><span style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 14.5px">At each account's threshold</span><span style="font-size: 12.5px; color: #bdb6a8">Claude Code 95% · Codex 95%</span></span></div>
+<a class="btn" href="#models-h" style="align-self: stretch; margin-top: 4px">Change models<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M9 4l4 4-4 4"></path></svg></a>
+<span style="font-size: 12.5px; color: #8c8577; line-height: 1.5">A phase that has started keeps the model it started with.</span>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 14px; padding-top: 16px; border-top: 1px solid rgba(237,232,221,.12)">
+<div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 12px"><div style="display: flex; flex-direction: column; gap: 3px; min-width: 0"><span style="font-size: 12.5px; color: #8c8577">Keep awake</span><span style="font-size: 14.5px">While a session works or Kiln waits</span><span style="font-size: 12.5px; color: #8c8577; line-height: 1.5">Closing the lid can still put the computer to sleep.</span></div><label class="chk"><input type="checkbox" checked aria-label="Keep this computer awake">On</label></div>
+<div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 12px"><div style="display: flex; flex-direction: column; gap: 3px; min-width: 0"><span style="font-size: 12.5px; color: #8c8577">Resume after a usage limit</span><span style="font-size: 13px; color: #8c8577; line-height: 1.5">Switch off to finish the phase yourself; Needs you then shows how.</span></div><label class="chk"><input type="checkbox" checked aria-label="Resume after a usage limit">On</label></div>
+</div>
+
+<div role="group" aria-labelledby="merge-h" style="display: flex; flex-direction: column; gap: 12px; padding-top: 16px; border-top: 1px solid rgba(237,232,221,.12)">
+<div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 12px">
+<div style="display: flex; flex-direction: column; gap: 3px; min-width: 0"><span id="merge-h" style="font-size: 12.5px; color: #8c8577">Allow early merges</span><span style="font-size: 13px; color: #8c8577; line-height: 1.5">{{ earlyHelp }}</span><sc-if value="{{ showPending }}" hint-placeholder-val="{{ false }}"><span style="font-size: 12.5px; color: #e0b45c; line-height: 1.5">{{ pendingLine }}</span></sc-if></div>
+<label class="chk"><input type="checkbox" checked="{{ earlyShown }}" onChange="{{ toggleEarly }}" aria-label="Allow early merges">{{ earlyWord }}</label>
+</div>
+<sc-if value="{{ confirming }}" hint-placeholder-val="{{ false }}">
+<div role="alertdialog" aria-labelledby="confirm-h" style="display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 14px; border: 1px solid rgba(224,180,92,.45); background: rgba(224,180,92,.06)">
+<span id="confirm-h" style="font-size: 14.5px; font-weight: 600">Let Kiln merge into these branches before the PRD finishes?</span>
+<div style="display: flex; flex-direction: column; gap: 4px; font-size: 13px">
+<sc-for list="{{ repos }}" as="r" hint-placeholder-count="4"><span><span class="mono" style="color: #ede8dd">{{ r.name }}</span> <span style="color: #8c8577">into</span> <span class="mono" style="color: #ede8dd">{{ r.base }}</span></span></sc-for>
+</div>
+<span style="font-size: 13px; color: #bdb6a8; line-height: 1.5">Their CI/CD may deploy as soon as a merge lands. Required checks and reviews still apply. The session working now carries on without it; the next one can merge.</span>
+<div style="display: flex; flex-wrap: wrap; gap: 8px"><button type="button" class="btn accent" onClick="{{ confirmEarly }}">Allow early merges</button><button type="button" class="btn quiet" onClick="{{ cancelEarly }}">Cancel</button></div>
+</div>
+</sc-if>
+<details>
+<summary style="display: inline-flex; align-items: center; gap: 6px; min-height: 32px; font-size: 13px; color: #bdb6a8"><span class="chev"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3l5 5-5 5"></path></svg></span>What Kiln does in each repository</summary>
+<ul style="list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 7px; font-size: 13px; color: #bdb6a8; line-height: 1.5">
+<sc-for list="{{ does }}" as="d" hint-placeholder-count="5">
+<li style="display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 10px; align-items: start"><sc-if value="{{ d.yes }}" hint-placeholder-val="{{ true }}"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#9cc49a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-top: 3px"><path d="M3 8.5l3.2 3L13 4.5"></path></svg></sc-if><sc-if value="{{ d.no }}" hint-placeholder-val="{{ false }}"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#8c8577" stroke-width="2" stroke-linecap="round" style="margin-top: 3px"><path d="M4 4l8 8M12 4l-8 8"></path></svg></sc-if><span>{{ d.text }}</span></li>
+</sc-for>
+</ul>
+</details>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 12px; padding-top: 16px; border-top: 1px solid rgba(237,232,221,.12)">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 12px"><span style="font-size: 12.5px; color: #8c8577">Where Kiln works</span><span style="display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; border: 1px solid rgba(237,232,221,.2); font-size: 12px; color: #bdb6a8"><svg aria-hidden="true" width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="7" width="10" height="7" rx="1.5"></rect><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"></path></svg>Fixed for this PRD</span></div>
+<div style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 12.5px; color: #8c8577">Workspace folder</span><span class="mono" style="font-size: 13px; overflow-wrap: anywhere">~/work/.worktrees/gift-card-balance/</span><span style="font-size: 13px; color: #bdb6a8">4 repositories, three added in phase 1</span></div>
+<div style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 12.5px; color: #8c8577">Feature branch</span><span class="mono" style="font-size: 13px">feature/gift-card-balance</span></div>
+<div style="display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; justify-content: space-between; gap: 12px; font-size: 12.5px; color: #8c8577"><span>Repositories</span><span>Branch from, and PR into</span></div>
+<ul style="list-style: none; margin: 0; padding: 0; border-top: 1px solid rgba(237,232,221,.12)">
+<sc-for list="{{ repos }}" as="r" hint-placeholder-count="4">
+<li style="display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid rgba(237,232,221,.12)"><span style="display: flex; flex-direction: column; gap: 3px; min-width: 0"><span style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px"><span class="mono" style="font-size: 13px">{{ r.name }}</span><span style="padding: 1px 9px; border-radius: 999px; border: 1px solid rgba(237,232,221,.2); font-size: 12px; color: #8c8577">{{ r.tag }}</span></span><span class="mono" style="font-size: 12px; color: #bdb6a8; overflow-wrap: anywhere">{{ r.address }}</span></span><span class="mono" style="font-size: 13px; color: #bdb6a8">{{ r.base }}</span></li>
+</sc-for>
+</ul>
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 12.5px; color: #8c8577">Started from</span><span style="font-size: 13.5px; color: #bdb6a8"><span class="mono">main</span> at <span class="mono">c8e06fc</span></span></div>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 10px; padding-top: 16px; border-top: 1px solid rgba(237,232,221,.12)">
+<h3 class="eyebrow">Each implementation phase runs</h3>
+<span style="font-size: 14px; color: #bdb6a8">Build · Deliverable review · Test hardening · Refactor pass · Commit and push</span>
+</div>
+</section>
+</sc-if>
+
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"screen":{"editor":"enum","options":["Running","Start the build"],"default":"Running"},"$preview":{"width":1280,"height":1900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const screen = this.state.screen ?? this.props.screen ?? 'Running';
+    const running = screen === 'Running';
+    const early = this.state.early ?? false;
+    const confirming = this.state.confirming ?? false;
+    const changed = this.state.changed ?? false;
+    const startEarly = this.state.startEarly ?? false;
+    const on = running ? early : startEarly;
+    const offHelp = 'Kiln keeps all work on the feature branch for review.';
+    const onHelp = 'Kiln may merge into each base branch when a phase needs a deployment to check its work.';
+    const repos = [
+      { name: 'shop-docs', tag: 'PRD\u2019s repository', address: 'acme/shop-docs', base: 'main' },
+      { name: 'storefront', tag: 'added in phase 1', address: 'acme/storefront', base: 'develop' },
+      { name: 'api', tag: 'added in phase 1', address: 'acme/api', base: 'develop' },
+      { name: 'admin', tag: 'added in phase 1', address: 'acme/admin', base: 'develop' }
+    ];
+    const does = early ? [
+      { yes: true, no: false, text: 'Commits and pushes to the feature branch after every phase' },
+      { yes: true, no: false, text: 'Merges into the base branch early when a phase needs a deployment; required checks and reviews still apply' },
+      { yes: true, no: false, text: 'Opens one pull request for whatever is left once every phase closes' },
+      { yes: true, no: false, text: 'Merges those pull requests only when you press Merge with Claude Code' },
+      { yes: true, no: false, text: 'In the PRD\u2019s repository, pushes this PRD\u2019s documents to its base only when you press Continue' },
+      { yes: false, no: true, text: 'Never touches other branches or does anything destructive' }
+    ] : [
+      { yes: true, no: false, text: 'Commits and pushes to the feature branch after every phase' },
+      { yes: true, no: false, text: 'Opens one pull request into the base branch once every phase closes' },
+      { yes: true, no: false, text: 'Merges those pull requests only when you press Merge with Claude Code' },
+      { yes: true, no: false, text: 'In the PRD\u2019s repository, pushes this PRD\u2019s documents to its base only when you press Continue' },
+      { yes: false, no: true, text: 'Never deploys or touches other branches' }
+    ];
+    return {
+      isRunning: running,
+      isStart: !running,
+      repos,
+      does,
+      confirming,
+      earlyShown: early,
+      earlyWord: early ? 'On' : 'Off',
+      earlyHelp: on ? onHelp : offHelp,
+      showPending: changed && !confirming,
+      pendingLine: early ? 'Starts with the next session.' : 'Off from the next session. Merges already made stay merged.',
+      toggleEarly: (event) => {
+        if (early) this.setState({ early: false, confirming: false, changed: true });
+        else { if (event && event.target) event.target.checked = false; this.setState({ confirming: true }); }
+      },
+      confirmEarly: () => this.setState({ early: true, confirming: false, changed: true }),
+      cancelEarly: () => this.setState({ confirming: false }),
+      startEarly,
+      startEarlyWord: startEarly ? 'On' : 'Off',
+      toggleStartEarly: () => this.setState({ startEarly: !startEarly }),
+      endsAt: startEarly ? 'Early merges where a phase needs them, then a PR for the rest' : 'One PR in each repository that changed, ready for review',
+      phases: running ? [
+        { mark: 'PF', name: 'Preflight', model: 'Claude Code · Sonnet · medium effort', state: 'Done' },
+        { mark: '1', name: 'Balance lookup and card storage', model: 'Claude Code · Opus · high effort', state: 'Done' },
+        { mark: '2', name: 'Store manager voids', model: 'Claude Code · Opus · high effort', state: 'Building' },
+        { mark: '3', name: 'Receipts and the balance email', model: 'Claude Code · Sonnet · high effort', state: '' },
+        { mark: '4', name: 'Admin balance report', model: 'Claude Code · Sonnet · high effort', state: '' },
+        { mark: 'PR', name: 'Pull requests', model: 'Claude Code · Sonnet · medium effort', state: '' }
+      ] : [
+        { mark: 'PF', name: 'Preflight', model: 'Claude Code · Sonnet · medium effort', state: '' },
+        { mark: '1', name: 'Balance lookup and card storage', model: 'Claude Code · Opus · high effort', state: '' },
+        { mark: '2', name: 'Store manager voids', model: 'Claude Code · Opus · high effort', state: '' },
+        { mark: '3', name: 'Receipts and the balance email', model: 'Claude Code · Sonnet · high effort', state: '' },
+        { mark: '4', name: 'Admin balance report', model: 'Claude Code · Sonnet · high effort', state: '' },
+        { mark: 'PR', name: 'Pull requests', model: 'Claude Code · Sonnet · medium effort', state: '' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

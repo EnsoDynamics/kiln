@@ -12,10 +12,11 @@ import { rmSync } from "node:fs";
 import { autoModeError, type ModelEntry } from "../account/model-list.js";
 import { AGENT_NAMES, type AgentId } from "../state/records.js";
 import { writeJsonAtomically } from "../state/state-files.js";
-import { agentThreshold, DEFAULTS_ROWS, MODEL_DEFAULTS_SCHEMA, readModelDefaults, modelModeOf, oneModelOf, ROW_NAMES, settingsRevision, settingsInForce, shippedDefaults, type DefaultsRow, type FallbackUse, type FamilyChoice, type ModelChoice, type ModelDefaults, type ModelDefaultsRead, type ModelMode, type SettingsPaths } from "./model-defaults.js";
-import { cursorOnlyInstallation, codexFamilyOf, familyName, installedIn, newestOfFamily, type ModelList } from "./resolver.js";
+import { agentThreshold, namesAntigravity, DEFAULTS_ROWS, MODEL_DEFAULTS_SCHEMA, readModelDefaults, modelModeOf, oneModelOf, ROW_NAMES, settingsRevision, settingsInForce, shippedDefaults, type DefaultsRow, type FallbackUse, type FamilyChoice, type ModelChoice, type ModelDefaults, type ModelDefaultsRead, type ModelMode, type SettingsPaths } from "./model-defaults.js";
+import { cursorOnlyInstallation, codexFamilyOf, familyName, installedIn, newestOfFamily, startChoice, type ModelList } from "./resolver.js";
 import { carried, sameChoice, sameFallbacks, type SaveTarget, type SettingsChange } from "./settings-change.js";
-import { everyThreshold, sharedThreshold, THRESHOLD_AGENTS, validThreshold, type HeldThresholds, type Thresholds } from "./thresholds.js";
+import { isOrchestrator, ORCHESTRATOR_REFUSED } from "../agents/antigravity-models.js";
+import { agentsInPlay, everyThreshold, sharedThreshold, THRESHOLD_AGENTS, validThreshold, type HeldThresholds, type Thresholds } from "./thresholds.js";
 
 /**
  * A refusal: 400 malformed, 409 the settings in force can't be read (`source` says which file,
@@ -46,6 +47,7 @@ export function effortToSave(entry: ModelEntry, effort: string | undefined): { e
 function listRefusal(agentId: AgentId, list: ModelList | undefined): string | undefined {
   if (agentId === "cursor" && (!list || list.installed === false)) return "Install Cursor CLI on PATH, sign in with agent login, then press Refresh in the Accounts card.";
   if (agentId === "cursor" && list?.models?.length === 0) return "Cursor offers no verified named models on this account. Check team access and press Refresh in the Accounts card.";
+  if (agentId === "antigravity" && (!list || list.installed === false)) return "Install Antigravity CLI on PATH, sign in with agy login, then press Refresh in the Accounts card.";
   if (list?.models) return undefined;
   if (list?.pending) return `Reading ${AGENT_NAMES[agentId]} models… Try again in a moment.`;
   return list?.error ?? `${AGENT_NAMES[agentId]}'s model list can't be read.`;
@@ -58,6 +60,12 @@ function listRefusal(agentId: AgentId, list: ModelList | undefined): string | un
  *   checkModelChoice({ agentId: "claude_code", model: "sonnet", effort: "low" }, lists)  // { ok: true, choice: { agentId: "claude_code", model: "sonnet", effort: "low" } }
  */
 export function checkModelChoice(choice: ModelChoice, lists: Partial<Record<AgentId, ModelList>>): { ok: true; choice: ModelChoice } | Refusal {
+  // A choice for one activity names an Antigravity family too: the base model is resolved at launch (Kiln Antigravity CLI, "Running the pick").
+  // It is checked as a family before its list is, so Gemini Pro Orchestrator gets its own reason while the list can't be read (AC-CHOOSE-03).
+  if (choice.agentId === "antigravity") {
+    const checked = checkFamilyChoice({ agentId: "antigravity", family: choice.model, ...(choice.effort ? { effort: choice.effort } : {}) }, lists);
+    return checked.ok ? { ok: true, choice: { agentId: "antigravity", model: (checked.choice as { family: string }).family, ...(checked.choice.effort ? { effort: checked.choice.effort } : {}) } } : checked;
+  }
   const list = lists[choice.agentId];
   const unreadable = listRefusal(choice.agentId, list);
   if (unreadable) return { ok: false, status: 422, reason: unreadable };
@@ -74,6 +82,8 @@ export function checkModelChoice(choice: ModelChoice, lists: Partial<Record<Agen
 /** A Model defaults side, checked the same way against the newest model of its family. */
 export function checkFamilyChoice(choice: FamilyChoice, lists: Partial<Record<AgentId, ModelList>>): { ok: true; choice: FamilyChoice } | Refusal {
   const list = lists[choice.agentId];
+  // Gemini Pro Orchestrator is refused with its reason, whatever the list reads (AC-CHOOSE-03).
+  if (choice.agentId === "antigravity" && isOrchestrator(choice.family)) return { ok: false, status: 422, reason: ORCHESTRATOR_REFUSED };
   const unreadable = listRefusal(choice.agentId, list);
   if (unreadable) return { ok: false, status: 422, reason: unreadable };
   if (choice.agentId === "cursor") return checkedCursor(choice, list!.models!);
@@ -109,6 +119,8 @@ export function rememberedForm(choice: ModelChoice): FamilyChoice | ModelChoice 
   // A Cursor configuration is kept whole: its model ID can look like another agent's family (AC-CHOICE-03).
   if (choice.agentId === "cursor") return choice;
   const effort = choice.effort ? { effort: choice.effort } : {};
+  // An Antigravity choice already names its family (Kiln Antigravity CLI, "Data Models").
+  if (choice.agentId === "antigravity") return { agentId: "antigravity", family: choice.model, ...effort };
   if (choice.agentId === "codex") { const parsed = codexFamilyOf(choice.model); return parsed ? { agentId: "codex", family: parsed.family, ...effort } : choice; }
   const family = /^claude-([a-z]+)-\d/.exec(choice.model)?.[1] ?? (/^[a-z]+$/.test(choice.model) ? choice.model : undefined);
   return family ? { agentId: "claude_code", family, ...effort } : choice;
@@ -124,7 +136,7 @@ type Lists = Partial<Record<AgentId, ModelList>>;
  * clears every field the file holds, then the rest. Each side and the one model pass the checks a
  * choice passes anywhere, and a row's two sides can't end on one agent. Nothing is written here.
  *
- *   withChange(shippedDefaults(), { fallback: { use: "everything" } }, lists)  // { ok: true, raw: { schemaVersion: 5, fallback: { use: "everything" } } }
+ *   withChange(shippedDefaults(), { fallback: { use: "everything" } }, lists)  // { ok: true, raw: { schemaVersion: 6, fallback: { use: "everything" } } }
  */
 function withChange(held: ModelDefaults, change: SettingsChange, lists: Lists): { ok: true; raw: RawFile } | Refusal {
   const settings = change.restore ? shippedDefaults() : held;
@@ -263,7 +275,8 @@ export function saveSettings(paths: SettingsPaths, target: SaveTarget, change: S
 
 /** What the page shows under a choice a change makes, for a command's save (`carried`). */
 function shownUnder(settings: ModelDefaults, lists: Lists): Parameters<typeof carried>[1] {
-  return { oneModel: oneModelOf(settings, installedIn(lists, "claude_code"), cursorOnlyInstallation(lists)), fallback: { use: settings.fallback.use, thresholds: everyThreshold(settings.fallback.thresholds) } };
+  const set = Object.fromEntries(THRESHOLD_AGENTS.map(agentId => [agentId, settings.fallback.thresholds[agentId] !== undefined]));
+  return { oneModel: oneModelOf(settings, installedIn(lists, "claude_code"), startChoice(lists)), fallback: { use: settings.fallback.use, thresholds: everyThreshold(settings.fallback.thresholds), set } };
 }
 
 function saveDefaultsLocked(defaultsPath: string, change: SettingsChange, lists: Lists, includeShown: boolean): { ok: true; notice?: string } | Refusal {
@@ -332,10 +345,10 @@ function useDefaultsLocked(paths: SettingsPaths): { ok: true; follows?: Followed
  *   sameShown(own, defaults, lists)  // true when own differs from the defaults only in a threshold under Never
  */
 export function sameShown(one: ModelDefaults, other: ModelDefaults, lists: Lists): boolean {
-  const cursorOnly = cursorOnlyInstallation(lists);
-  const mode = modelModeOf(one, cursorOnly);
-  if (mode !== modelModeOf(other, cursorOnly)) return false;
-  if (mode === "one_model") { const claude = installedIn(lists, "claude_code"); return sameChoice(oneModelOf(one, claude, cursorOnly), oneModelOf(other, claude, cursorOnly)); }
+  const start = startChoice(lists);
+  const mode = modelModeOf(one, start);
+  if (mode !== modelModeOf(other, start)) return false;
+  if (mode === "one_model") { const claude = installedIn(lists, "claude_code"); return sameChoice(oneModelOf(one, claude, start), oneModelOf(other, claude, start)); }
   if (DEFAULTS_ROWS.some(row => !sameChoice(one.rows[row].first, other.rows[row].first) || !sameFallbacks(one.rows[row].fallbacks, other.rows[row].fallbacks))) return false;
   if (one.fallback.use !== other.fallback.use) return false;
   return one.fallback.use !== "threshold" || THRESHOLD_AGENTS.every(agentId => !installedIn(lists, agentId) || agentThreshold(one.fallback, agentId) === agentThreshold(other.fallback, agentId));
@@ -348,7 +361,7 @@ export function sameShown(one: ModelDefaults, other: ModelDefaults, lists: Lists
  *
  * An older file's one threshold is written as every agent's (Kiln Accounts and Usage AC-THRESH-03).
  *
- *   heldFields(shippedDefaults())  // { schemaVersion: 5 }
+ *   heldFields(shippedDefaults())  // { schemaVersion: 6 }
  */
 export function heldFields(settings: ModelDefaults): RawFile {
   const rows: NonNullable<RawFile["rows"]> = {};
@@ -371,7 +384,7 @@ export function heldFields(settings: ModelDefaults): RawFile {
 export interface DefaultsSideView { model?: string; parameters?: CursorChoice["parameters"]; launchSpec?: string; agentId: AgentId; agent: string; family: string; familyName: string; effort?: string; modelName?: string; problem?: string; set: boolean }
 
 /** A family an agent offers, for the page's editor: its newest model, that model's ID (which the counted-limits rule compares with a limit), and the efforts it takes. */
-export interface FamilyOption { model?: string; parameters?: CursorChoice["parameters"]; launchSpec?: string; family: string; familyName: string; modelName: string; efforts: string[]; defaultEffort?: string }
+export interface FamilyOption { /** Where an Antigravity CLI picker lists it: under its pair of limits, Limits unknown, or no heading. */ group?: import("../agents/antigravity-models.js").AntigravityPlace; model?: string; parameters?: CursorChoice["parameters"]; launchSpec?: string; family: string; familyName: string; modelName: string; efforts: string[]; defaultEffort?: string }
 
 /** The settings a page or command shows, each choice with the model it resolves to now. */
 export interface SettingsValuesView {
@@ -418,6 +431,8 @@ export interface ModelDefaultsView extends SettingsValuesView {
 
 /** The families each agent's list offers: Claude Code's aliases, Codex's `gpt-<version>-<family>` names, each at its newest version. */
 export function familyOptions(agentId: AgentId, models: ModelEntry[]): FamilyOption[] {
+  // Antigravity's list holds each family once, with where the picker lists it (Kiln Antigravity CLI AC-CHOOSE-02).
+  if (agentId === "antigravity") return models.map(entry => ({ model: entry.resolvedModel, family: entry.value, familyName: entry.antigravity?.familyName ?? entry.displayName, modelName: entry.displayName, efforts: [...entry.supportedEffortLevels], ...(entry.antigravity ? { group: entry.antigravity.group } : {}) }));
   if (agentId === "cursor") return models.flatMap(entry => entry.cursor ? [{ ...entry.cursor, family: cursorKey(entry.cursor), familyName: entry.displayName, modelName: entry.displayName, efforts: [] }] : []);
   const families = agentId === "claude_code" ? models.map(entry => entry.value) : [...new Set(models.flatMap(entry => { const parsed = codexFamilyOf(entry.value); return parsed ? [parsed.family] : []; }))];
   return families.flatMap(family => {
@@ -435,9 +450,9 @@ export function familyOptions(agentId: AgentId, models: ModelEntry[]): FamilyOpt
  *   fallbackView({ use: "threshold", useSet: true, thresholds: { cursor: 80 } })
  *   // { use: "threshold", thresholds: { claude_code: { percent: 95, set: false }, codex: { percent: 95, set: false }, cursor: { percent: 80, set: true } }, enabled: true }
  */
-export function fallbackView(fallback: ModelDefaults["fallback"]): SettingsValuesView["fallback"] {
+export function fallbackView(fallback: ModelDefaults["fallback"], antigravityInPlay = fallback.thresholds.antigravity !== undefined): SettingsValuesView["fallback"] {
   const every: Thresholds = everyThreshold(fallback.thresholds);
-  const shared = sharedThreshold(every);
+  const shared = sharedThreshold(every, agentsInPlay(antigravityInPlay));
   const thresholds = Object.fromEntries(THRESHOLD_AGENTS.map(agentId => [agentId, { percent: every[agentId], set: fallback.thresholds[agentId] !== undefined }])) as SettingsValuesView["fallback"]["thresholds"];
   return { use: fallback.use, thresholds, ...(shared === undefined ? {} : { threshold: shared }), enabled: fallback.use !== "never" };
 }
@@ -480,7 +495,8 @@ function settingsViewLocked(paths: SettingsPaths, context: SettingsViewContext):
   if (!inForce.read.ok) return unreadable(inForce.source, inForce.read);
   const { lists, agents } = context;
   const claudeCodeInstalled = context.claudeCodeInstalled ?? agents.some(agent => agent.agentId === "claude_code" && agent.installed);
-  const cursorOnly = agents.some(agent => agent.agentId === "cursor" && agent.installed) && !agents.some(agent => agent.agentId !== "cursor" && agent.installed);
+  // What this computer starts with while no model choice is saved, by the agents the caller found installed (Kiln Antigravity CLI AC-CHOOSE-06).
+  const start = startChoice(Object.fromEntries(agents.map(agent => [agent.agentId, agent.installed ? lists[agent.agentId] ?? {} : { installed: false }])));
   const side = (choice: FamilyChoice, set: boolean): DefaultsSideView => {
     const list = lists[choice.agentId];
     const found = list?.models ? newestOfFamily(choice, list.models) : undefined;
@@ -488,7 +504,7 @@ function settingsViewLocked(paths: SettingsPaths, context: SettingsViewContext):
   };
   const values = (settings: ModelDefaults): SettingsValuesView => {
     const rows = Object.fromEntries(DEFAULTS_ROWS.map(row => { const one = settings.rows[row]; const fallbacks = one.fallbacks.map(item => side(item, one.fallbackSet)); return [row, { first: side(one.first, one.firstSet), fallback: fallbacks[0], fallbacks }]; })) as SettingsValuesView["rows"];
-    return { mode: modelModeOf(settings, cursorOnly), oneModel: side(oneModelOf(settings, claudeCodeInstalled, cursorOnly), settings.oneModel !== undefined), rows, fallback: fallbackView(settings.fallback) };
+    return { mode: modelModeOf(settings, start), oneModel: side(oneModelOf(settings, claudeCodeInstalled, start), settings.oneModel !== undefined), rows, fallback: fallbackView(settings.fallback, namesAntigravity(settings)) };
   };
   const defaults = inForce.source === "prd" ? readModelDefaults(paths.defaultsPath) : inForce.read;
   // A remembered Cursor choice is returned whole and named by its configuration, so two configurations of one model read apart (AC-MODEL-01, AC-CHOICE-03).

@@ -91,7 +91,7 @@ describe("migrating a schema 1 record", () => {
     expect(migrateRecord(record)).toBe(record);
     expect(record).toMatchObject({ ...before, schemaVersion: SCHEMA_VERSION, settings: { ...record.settings, modelChoices: { phases: {}, kept: { agentId: "claude_code", model: "opus", effort: "high" } }, resumeAfterUsageLimit: true } });
     for (const retired of ["model", "effort", "agentId", "agentChoices", "selectionGeneration"]) expect(record.settings).not.toHaveProperty(retired);
-    expect(SCHEMA_VERSION).toBe(33);
+    expect(SCHEMA_VERSION).toBe(34);
   });
 
   it("retires legacy spending permission while retaining launch evidence and the execution", () => {
@@ -255,6 +255,18 @@ describe("schema 22: audit loop limits (Kiln Audit Loop Limits AC-LOOP-07)", () 
     expect(() => migrateRecord(record)).toThrow("Malformed audit loop settings.");
     record.settings.auditLoops = { deliveryLimit: 0, testLimit: 3 };
     expect(migrateRecord(record).settings.auditLoops).toEqual({ deliveryLimit: 0, testLimit: 3 });
+  });
+
+  it("reads Auto merge when done and its decision as optional, and refuses either malformed (Kiln After Delivery AC-MERGE-10, AC-MERGE-11)", () => {
+    const record = migrateRecord(schemaOne({}));
+    expect(record.settings.autoMerge).toBeUndefined();
+    (record.settings as { autoMerge?: unknown }).autoMerge = "on";
+    expect(() => migrateRecord(record)).toThrow("Malformed Auto merge when done setting.");
+    record.settings.autoMerge = true;
+    record.afterDelivery = { pullRequests: [], autoMerge: { at: "2026-12-19T10:00:00.000Z", outcome: "maybe" as "held" } };
+    expect(() => migrateRecord(record)).toThrow("Malformed auto merge decision.");
+    record.afterDelivery.autoMerge = { at: "2026-12-19T10:00:00.000Z", outcome: "refused", reason: "GitHub couldn't be read." };
+    expect(migrateRecord(record).afterDelivery?.autoMerge).toEqual({ at: "2026-12-19T10:00:00.000Z", outcome: "refused", reason: "GitHub couldn't be read." });
   });
 });
 

@@ -15,11 +15,18 @@ export interface GateState {
   inputs?: Record<string, { terminal: boolean }>; sealed?: boolean;
   observedAt: string; checkpoint?: string; obstacle?: string;
   /** The stop (Kiln Pause Now, "The Stop and Cancel"): written once, by the first response that acts on the hold. Bound to the hold's operation ID. */
-  stop?: { at: string; by: "deny" | "yield" | "seal"; operationId: string };
+  /** `cancel`: an Antigravity turn Kiln cancelled (Kiln Antigravity CLI, "Pause now", step 3). */
+  stop?: { at: string; by: "deny" | "yield" | "seal" | "cancel"; operationId: string };
   /** Set on a `result` for the target conversation, cleared by a later `assistant` event or newly admitted input. */
   turnEndedAt?: string;
-  /** `label`: the tool and its main input at admission, for display only. `backgrounded`: its tool result arrived while a task it started was unsettled. */
-  operations: Record<string, { name: string; agentId?: string; parentId?: string; admittedAt: string; hookSettled?: boolean; settled?: boolean; response?: unknown; resultSeen?: boolean; label?: { tool: string; input?: string }; backgrounded?: boolean }>;
+  /**
+   * `label`: the tool and its main input at admission, for display only. `backgrounded`: its tool result arrived while a task it started was unsettled.
+   * An Antigravity operation is one announcement of an action (Kiln Antigravity CLI, "Pause now"):
+   * `process` is the command process its announcement claimed, `stopped` marks a command the pause
+   * stopped, `unwaited` a daemon, a timer or an action that only checks, which a pause never
+   * shows as running or names as its last command, and `cut` an action the stop ended before it finished.
+   */
+  operations: Record<string, { name: string; agentId?: string; parentId?: string; admittedAt: string; hookSettled?: boolean; settled?: boolean; response?: unknown; resultSeen?: boolean; label?: { tool: string; input?: string }; backgrounded?: boolean; process?: { pid: number; startTime: string }; stopped?: true; unwaited?: true; cut?: true }>;
   tasks: Record<string, { toolId?: string; settled: boolean; ambient?: boolean }>;
   tracked: { pid: number; startTime: string }[];
   /** Observed descendant PIDs awaiting identity or conclusive disappearance. */
@@ -169,12 +176,14 @@ function stillHeld(lock: string, holder: Holder, taken: string): boolean {
  * which only one contender can win, and a taker killed before it frees the lock is then the
  * holder. A helper killed at any point leaves either no lock or one whose holder is recorded.
  */
+let ownStartTime: string | undefined;
 export async function withGate<T>(directory: string, update: (state: GateState) => T): Promise<T> {
   // The claim's record is not named owner.json, so an earlier Kiln's lock path can never reach it
   // through this release's symlink: an earlier Kiln reads such a lock as unknown and waits.
   const lock = join(directory, "admission.lock"); const ownerFile = join(lock, "holder.json");
   const deadline = Date.now() + 5000; const generation = randomUUID();
-  const start = await processStartTime(process.pid, { timeoutMs: 5000 });
+  // Kiln's own start time never changes, so it is read once, not by a `ps` on every update.
+  const start = ownStartTime ??= await processStartTime(process.pid, { timeoutMs: 5000 });
   if (!start) throw new Error("Cannot establish admission owner identity.");
   const claimName = `admission.owner.${generation}`; const claim = join(directory, claimName);
   mkdirSync(claim, { mode: 0o700 });
@@ -222,7 +231,7 @@ export async function withGate<T>(directory: string, update: (state: GateState) 
   }
 }
 /** Records the stop the first time a response acts on the hold; later responses leave it as written. */
-export function recordStop(state: GateState, by: "deny" | "yield" | "seal", at: string): void {
+export function recordStop(state: GateState, by: NonNullable<GateState["stop"]>["by"], at: string): void {
   if (state.held && !state.stop) state.stop = { at, by, operationId: state.held.operationId };
 }
 /** An operation's tool result settles it; an Agent or Task only once its agent has ended. */

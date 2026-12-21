@@ -6,6 +6,11 @@ import type { SpendingEvidence, ChargeObservation } from "./spending.js";
 import { reviewSpending } from "./spending.js";
 import type { BillingState } from "./authority.js";
 import { ANTHROPIC_API_SETTINGS_URL } from "./cards.js";
+import { ANTIGRAVITY_UNIDENTIFIED } from "./antigravity.js";
+import { readingFailed } from "./contract.js";
+
+/** A Claude Code reading that failed: Kiln couldn't check the account, which says nothing about its plan (AC-ROUTE-05). */
+export const CLAUDE_READING_FAILED = "Kiln couldn't check the Claude Code account: reading its settings failed.";
 
 export function providerTerms(read: Inspection, continuingSubscription = false): SpendingEvidence {
   const s = read.summary;
@@ -19,7 +24,10 @@ export function providerTerms(read: Inspection, continuingSubscription = false):
     charge = { payer: s.orgId, plan: s.plan, route: "Anthropic API", trigger: "API inference, including delegated work, from the first request", exposure: "Organization limit unreadable, potentially uncapped",
       instructions: "The organization owner can check Anthropic Console billing and spend limits. Remove the API credential to use a qualified subscription.", settingsUrl: ANTHROPIC_API_SETTINGS_URL, status: "payable" };
   } else if (s.agentId === "claude_code") {
-    if (!subscription || (!missingPlanAllowed && !/^(pro|max) plan$/i.test(s.plan ?? "")) || s.diagnostics.length) {
+    // A failed reading with no metered evidence: a saved subscription conversation continues; a new launch waits for a reading (AC-SPEND-04, AC-ROUTE-05).
+    const failedReading = s.route !== "metered" && readingFailed(s.diagnostics);
+    if (failedReading && !continuation) return { ...evidence, unavailable: CLAUDE_READING_FAILED, unavailableAbout: "reading" };
+    if (!subscription || (!missingPlanAllowed && !/^(pro|max) plan$/i.test(s.plan ?? "")) || s.diagnostics.length && !failedReading) {
       return { ...evidence, unavailable: s.route === "metered" ? "Kiln cannot identify the billing organization and contract for this API or cloud credential. Remove the override and refresh, or choose a qualified account." : "Kiln could not establish a personal Claude subscription and its payer. Check sign-in and seat type, or choose a qualified account." };
     }
     charge = { payer: s.email ?? "Signed-in subscription", plan: s.plan ?? "Subscription plan unavailable", route: "Claude subscription", trigger: s.fastMode ? "Usage credits from the first fast-mode request" : "Usage credits after the included allowance", exposure: s.overflow?.limit ?? "Monthly usage-credit limit unreadable, potentially uncapped",
@@ -31,6 +39,9 @@ export function providerTerms(read: Inspection, continuingSubscription = false):
     charge = { payer: s.email ?? "Signed-in subscription", plan: s.plan ?? "Subscription plan unavailable", route: "ChatGPT personal credits", trigger: "Credit draw after the included allowance", exposure: "Reload and spending limit unreadable, potentially uncapped",
       instructions: "The account owner can review credits and auto-reload in ChatGPT Settings → Usage. Turning off auto-reload leaves existing credits available. An in-flight turn can still draw credits.",
       settingsUrl: "https://chatgpt.com/codex/settings/usage", status: paid ? "payable" : "overflow-unknown" };
+  } else if (s.agentId === "antigravity") {
+    // Antigravity CLI's inspection gives its own terms (`inspectAntigravityReading`); a reading with none names no payer Kiln can use.
+    return { ...evidence, unavailable: ANTIGRAVITY_UNIDENTIFIED };
   } else {
     return { ...evidence, unavailable: "Check the model’s payer, including external keys and delegated requests, or choose a qualified account.", unavailableAbout: "model" };
   }

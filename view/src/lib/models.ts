@@ -162,7 +162,8 @@ export function tierExplanation(tier: TierView, models?: Pick<ModelSettings, "mo
 }
 
 /** One choice an editor offers: a model (a row's Change) or a family (Model defaults). */
-export interface EditorOption { value: string; name: string; efforts: string[]; defaultEffort?: string | undefined }
+export interface EditorOption { value: string; name: string; efforts: string[]; defaultEffort?: string | undefined; /** Antigravity CLI: the pair of limits it is listed under; null under no heading (AC-CHOOSE-02). */ group?: AntigravityPlace | undefined }
+type AntigravityPlace = import("../../../src/agents/antigravity-models.js").AntigravityPlace;
 /** An agent's choices in an editor; none while its list can't be read, with the reason. */
 export interface EditorAgent { agentId: AgentId; agent: string; options: EditorOption[]; problem?: string | undefined }
 type AgentId = import("../../../src/state/records.js").AgentId;
@@ -180,7 +181,7 @@ export function effortWord(effort: string): string {
 
 /** The agents a row's Change offers, from the snapshot: each installed agent's models, none for one whose list can't be read. */
 export function rowEditorAgents(agents: Snapshot["agents"]): EditorAgent[] {
-  return agents.filter(agent => agent.installed).map(agent => ({ agentId: agent.agentId, agent: agent.agent, options: (agent.models ?? []).map(model => ({ value: model.value, name: model.displayName, efforts: model.efforts, defaultEffort: model.defaultEffort })), ...(agent.models ? {} : { problem: agent.modelListError ?? `Reading ${agent.agent} models…` }) }));
+  return agents.filter(agent => agent.installed).map(agent => ({ agentId: agent.agentId, agent: agent.agent, options: (agent.models ?? []).map(model => ({ value: model.value, name: model.displayName, efforts: model.efforts, defaultEffort: model.defaultEffort, ...(model.group !== undefined ? { group: model.group } : {}) })), ...(agent.models ? {} : { problem: agent.modelListError ?? `Reading ${agent.agent} models…` }) }));
 }
 
 /**
@@ -190,8 +191,8 @@ export function rowEditorAgents(agents: Snapshot["agents"]): EditorAgent[] {
  *   familyEditorAgents([{ agentId: "claude_code", agent: "Claude Code", families: [{ family: "opus", familyName: "Opus", modelName: "Opus 5.5", efforts: ["high"] }] }])
  *   // [{ agentId: "claude_code", agent: "Claude Code", options: [{ value: "opus", name: "Opus, latest (Opus 5.5)", efforts: ["high"] }] }]
  */
-export function familyEditorAgents(agents: { agentId: AgentId; agent: string; families: { family: string; familyName: string; modelName: string; efforts: string[]; defaultEffort?: string | undefined }[]; modelListError?: string | undefined }[]): EditorAgent[] {
-  return agents.map(agent => ({ agentId: agent.agentId, agent: agent.agent, options: agent.families.map(one => ({ value: one.family, name: agent.agentId === "cursor" ? one.modelName : `${one.familyName}, latest (${one.modelName})`, efforts: one.efforts, defaultEffort: one.defaultEffort })), ...(agent.families.length ? {} : { problem: agent.modelListError ?? `${agent.agent} offers no model families Kiln can read.` }) }));
+export function familyEditorAgents(agents: { agentId: AgentId; agent: string; families: { family: string; familyName: string; modelName: string; efforts: string[]; defaultEffort?: string | undefined; group?: AntigravityPlace | undefined }[]; modelListError?: string | undefined }[]): EditorAgent[] {
+  return agents.map(agent => ({ agentId: agent.agentId, agent: agent.agent, options: agent.families.map(one => ({ value: one.family, name: agent.agentId === "cursor" ? one.modelName : `${one.familyName}, latest (${one.modelName})`, efforts: one.efforts, defaultEffort: one.defaultEffort, ...(one.group !== undefined ? { group: one.group } : {}) })), ...(agent.families.length ? {} : { problem: agent.modelListError ?? `${agent.agent} offers no model families Kiln can read.` }) }));
 }
 
 /**
@@ -366,15 +367,18 @@ export type PlanReadFacts = Pick<ModelView, "fallback" | "claudeCodeMissing" | "
  * What the requirements plan was read on, and why when that wasn't simply its first choice: a fallback,
  * a limit that opened the list, or Codex standing in because Claude Code isn't installed (Kiln Cursor
  * CLI and Ordered Fallbacks AC-MODEL-06, AC-ROUTE-04): the run's plan and the home screen's plan line both say it.
+ * `explainedOnly`: nothing for a read that ran on its first choice and didn't fail, as the home screen
+ * shows it, where a bare "Read on …" says nothing a person needs.
  *
  *   planReadRouteText({ agent: "Codex", ranOn, fallback: { used: true, slot: 1, forEverything: true, first } }, "read")
  *   // "Read on Codex · GPT Sol 6.2 · high. This plan read started on the fallback (Fallback 1). The fallback is set to be used for everything, so the plan read began on it without reading usage. The first choice was Claude Code · Fable 5.2 · high. The plan read finishes on Codex."
  */
-export function planReadRouteText(facts: PlanReadFacts, status: "reading" | "read" | "failed" | "none"): string | undefined {
+export function planReadRouteText(facts: PlanReadFacts, status: "reading" | "read" | "failed" | "none", explainedOnly = false): string | undefined {
   const verb = { reading: "Reading on", read: "Read on", failed: "The read ran on", none: "The read ran on" }[status];
   const story = fallbackStory(facts.fallback, "plan read", facts.agent);
-  const why = story ? `${story.heading}. ${story.body}` : fallbackNotUsedNote(facts.fallback);
-  return [facts.ranOn ? `${verb} ${choiceLine(facts.ranOn)}.` : undefined, codexStandInNote(facts, true), why].filter(Boolean).join(" ") || undefined;
+  const why = [codexStandInNote(facts, true), story ? `${story.heading}. ${story.body}` : fallbackNotUsedNote(facts.fallback)].filter(Boolean);
+  if (explainedOnly && !why.length && status !== "failed") return undefined;
+  return [facts.ranOn ? `${verb} ${choiceLine(facts.ranOn)}.` : undefined, ...why].join(" ") || undefined;
 }
 
 /** Settings families are read separately from the live snapshot. Refresh when its native catalog changes. */

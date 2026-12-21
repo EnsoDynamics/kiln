@@ -26,11 +26,11 @@ import { personItems, settledLines } from "../audit/person-items.js";
 import type { WorkSnapshot } from "../audit/contracts.js";
 import { simpleCommands } from "../session/bash-command.js";
 import { DELIVERY_CHECK, deliveryEnabled, finishedBy } from "./development-delivery.js";
-import { sameOwner, type DevelopmentSettings } from "../state/development-delivery.js";
+import { sameOwner, type DevelopmentSettings, type MergeTarget } from "../state/development-delivery.js";
 import { AGENT_IDS, AGENT_NAMES, type AgentId } from "../state/records.js";
 import { everyThreshold, type Thresholds } from "../models/thresholds.js";
-import { modelModeOf, readModelDefaults, oneModelOf, settingsRevision, shippedDefaults, type FallbackUse, type ModelMode } from "../models/model-defaults.js";
-import { familyName, resolveFamily } from "../models/resolver.js";
+import { modelModeOf, namesAntigravity, readModelDefaults, oneModelOf, settingsRevision, shippedDefaults, type FallbackUse, type ModelMode } from "../models/model-defaults.js";
+import { familyName, resolveFamily, startChoice } from "../models/resolver.js";
 import type { AgentAccount } from "../agents/metadata.js";
 import { readSessionRecord, STEP_LABELS, type StepName } from "../state/records.js";
 import { optionalStepOf, stepsOffOf, stepsOn, type OptionalStep, type RowSkips } from "../state/optional-steps.js";
@@ -49,6 +49,7 @@ import { readOutputLines } from "../session/claude-session.js";
 import { runTiming, type Timing } from "../session/timing.js";
 import { stepStates, stopExcerpt, type OutputLine } from "../session/session-output.js";
 import { automaticResumeSchedule, blockingRow, limitRow, UNKNOWN_LIMIT_LABEL } from "../session/usage-limit.js";
+import { antigravityWaitSchedule, stoppingAndBlocking } from "./antigravity-limits.js";
 import type { StartCheckReport } from "../start-checks.js";
 import { deliveryWaiting, latestPlanPush, mergeOffer, openAfterDeliveryKey, type MergeOffer, type PlanPushActivity } from "./delivery-reading.js";
 import { closedOfferLine, mergeNote, unreadableLine } from "./merge-wording.js";
@@ -65,7 +66,7 @@ import { judgedPhase, recordedLeaves } from "./plan-reading.js";
 import { baseFor, displayPath, expandHome, type FieldErrors } from "./worktree-setup.js";
 import { labelAmong } from "./repository-labels.js";
 import type { Question } from "./repository-finding.js";
-import type { OwnStep, SavedQuestion } from "../state/records.js";
+import type { OwnStep, RefusedAction, SavedQuestion } from "../state/records.js";
 import type { HomeView } from "../home/home-link.js";
 import { questionLabel } from "./plan-repositories.js";
 import { noticeLines } from "./compatibility-notices.js";
@@ -147,6 +148,17 @@ export function sessionIdentity(session: SessionRecord): SessionIdentityView {
     ...(attempt?.cursor?.confirmedModel ? { effective: { model: attempt.cursor.confirmedModel } } : {}),
     ...optional("failure", attempt?.cursor?.failure),
   };
+  if (session.agentId === "antigravity") {
+    const confirmed = attempt?.antigravity?.confirmed;
+    return {
+      agentId: "antigravity", agent: AGENT_NAMES.antigravity,
+      ...optional("providerSessionId", session.antigravity?.conversationId),
+      requested: { model: session.model, ...optional("effort", session.effort) },
+      ...(confirmed ? { effective: { model: confirmed.model, ...optional("effort", confirmed.effort) } } : {}),
+      // Why the saved conversation couldn't be opened, in `agy`'s own words (Kiln Antigravity CLI, "Whether the conversation still exists").
+      ...optional("resumeError", session.antigravity?.resumeError),
+    };
+  }
   const run = attempt?.codex;
   return {
     agentId: session.agentId ?? "claude_code", agent: AGENT_NAMES[session.agentId ?? "claude_code"],
@@ -158,6 +170,18 @@ export function sessionIdentity(session: SessionRecord): SessionIdentityView {
     ...optional("cleanupWarning", run?.cleanupWarning), ...optional("cleanupFailure", run?.cleanupFailure),
     ...optional("failure", run?.failure), ...optional("humanRequests", run?.humanRequests), ...optional("resumeError", session.codex?.resumeError),
   };
+}
+
+/**
+ * The actions Antigravity CLI asked permission for in any run of a session, which Kiln refused
+ * (Kiln Antigravity CLI AC-RUN-03): a conversation belongs to its session, so a stop shows those
+ * of every run. Undefined when there are none.
+ *
+ *   refusedActionsOf(session)  // [{ tool: "run_command", action: "git push --force origin main", at: "2026-12-17T15:31:02Z" }]
+ */
+export function refusedActionsOf(session: Pick<SessionRecord, "runs">): RefusedAction[] | undefined {
+  const refused = session.runs.flatMap(run => run.antigravity?.refusals ?? []).map(({ tool, action, at }) => ({ tool, action, at }));
+  return refused.length ? refused : undefined;
 }
 
 export interface DocumentsFound {
@@ -393,6 +417,8 @@ export interface AfterDeliveryView {
   planPush?: PlanPushView;
   /** What Kiln did with each repository's local base branch after the merge (AC-MERGE-09); only repositories with something to say. */
   baseBranches?: { repository: string; line: string; command?: string }[];
+  /** Kiln's decision whether to merge by itself, with Auto merge when done on (AC-MERGE-11). */
+  autoMerge?: import("./delivery-reading.js").AutoMergeDecision;
 }
 export interface PlanPushView {
   key: string;
@@ -402,6 +428,8 @@ export interface PlanPushView {
 }
 export interface MergeView {
   state: "running" | "stopped" | "waiting" | "interrupted" | "done";
+  /** `auto`: Kiln started it, with Auto merge when done on (AC-MERGE-11). */
+  via?: "browser" | "command_line" | "auto";
   sessionId?: string; startedAt?: string; doneAt?: string; summary?: string;
   /** The pull requests the press opened it for. */
   pullRequests: { repository: string; number: number }[];
@@ -448,9 +476,15 @@ export interface RequirementsView {
   feedbackTo?: "running_session" | "next_session";
   /** What feedback sent at a review changed, once Kiln carried on from it without stopping again (AC-EARLY-04). */
   whatChanged?: { kind: "early" | "final"; items: string[]; commit: string };
+  /** While working in feedback sent at the final review: what Kiln will do once it's in (AC-FINAL-03). */
+  afterFinalFeedback?: "review" | "build";
+  /** Whether a technical design overview exists while working in final-review feedback. */
+  afterFinalFeedbackHasOverview?: true;
+  /** Whether starting the build after final-review feedback still needs refinement confirmation. */
+  afterFinalFeedbackNeedsConfirmation?: true;
   review?: { kind: "early" | "final"; file: string; overviewFile?: string; readySince: string; resumeAvailable?: boolean; refreshedAt?: string; whatChanged?: { items: string[]; commit: string }; openAssumptions: number; resumeCommand?: string; /** The conversation `resumeCommand` reopens, so an offline `kiln handoff` can stand by the judgment it was offered under (AC-SPEND-04). */ resumeSessionId?: string; freshSessionCommand: string; terminalSpendingReason?: string };
   /** `routeHold`: why a build activity has no permitted route, which holds Start the build as it holds Start. */
-  build?: { noPhasePlan?: true; checksFailed?: string[]; routeHold?: string; refinementConfirmation: "needed" | "not_needed" };
+  build?: { noPhasePlan?: true; checksFailed?: string[]; routeHold?: string; /** The hold waits on an account reading that failed: Check again beside Start takes it again (AC-ROUTE-05). */ routeRecheck?: true; /** Why Start the build after final-review feedback was refused (AC-FINAL-03). */ startRefusal?: string; refinementConfirmation: "needed" | "not_needed" };
 }
 export interface Snapshot {
   /** The home screen this run follows: its address and name, and how many lines it has under Needs you and Working now (Kiln Home Status and Navigation AC-NAV-02, AC-NAV-03). Set by the local server. */
@@ -542,6 +576,10 @@ export interface Snapshot {
   reset?: { available: boolean; reason?: string };
   settings: {
     developmentDeployments?: DevelopmentSettings;
+    /** After Start: the settings' Allow early merges (Kiln Development Deployments AC-PERMIT-04). */
+    earlyMerges?: EarlyMergesView;
+    /** Auto merge when done (Kiln After Delivery AC-MERGE-10). */
+    autoMerge?: AutoMergeView;
     /** The reason under Start while a repository row asks (find repositories anywhere "Asking Before Start"). */
     startBlockedBy?: string;
     /** After Start: the commit Kiln started from and what changed since Documents found was drawn (run restart AC-FROM-06). */
@@ -565,7 +603,8 @@ export interface Snapshot {
        * agent's threshold from the settings in force, Kiln's 95 for one they don't set (Kiln
        * Accounts and Usage, "Snapshot").
        */
-      fallback: { use: FallbackUse; thresholds: Thresholds; enabled: boolean; warning?: { agent: string; agentId: AgentId; problem: string; remedy: string } };
+      /** `antigravityInPlay`: the settings in force or this run's choices name Antigravity CLI, so its threshold counts toward the one `threshold` reported. */
+      fallback: { use: FallbackUse; thresholds: Thresholds; enabled: boolean; antigravityInPlay?: true; warning?: { agent: string; agentId: AgentId; problem: string; remedy: string } };
       /** This PRD's Audits choice, which the delivery audit and the test audit run on (AC-OTHER-01, AC-ROW-01). */
       audits: AuditsChoiceView;
       /** Changes whenever the Model defaults file is written, so the Model defaults page reads it again. */
@@ -634,6 +673,8 @@ export interface Snapshot {
     /** A `not_resumable` stop left by the person's Resume, not by Kiln resuming an interruption (usage-limit recovery AC-RESUME-04). */
     pressedResume?: true;
     finalMessage?: string;
+    /** The actions Antigravity CLI asked permission for in this stop's session, which Kiln refused; never on a preflight's stop (Kiln Antigravity CLI AC-RUN-03). */
+    refusedActions?: RefusedAction[];
     exitCode?: number;
     signal?: string;
     spawnError?: { code: string; message: string };
@@ -667,6 +708,8 @@ export interface Snapshot {
     /** `cd <worktree>` then `claude`: how a fresh session starts when there is nothing to resume (UI-007). */
     freshSessionCommand: string;
     terminalSpendingReason?: string;
+    /** A held launch whose Claude Code account Kiln couldn't check (`failed`, rechecked by itself) or couldn't recognize as one it can use (AC-ROUTE-05). */
+    accountCheckFailed?: true;
     outputLineCount?: number;
     sessionEndedAt?: string;
     steps?: StepView[];
@@ -873,7 +916,8 @@ export function requirementsView(engine: Engine): RequirementsView {
     ...(state.draftNote && !state.review ? { draftNote: state.draftNote } : {}),
     ...(state.standsAt ? { standsAt: state.standsAt } : {}),
     ...(willBeUnknown && engine.startPreview ? { start: requirementsStart(engine, engine.startPreview) } : {}),
-    ...(engine.record.startedAt !== undefined && state.phase === "stages" ? { feedbackTo: engine.feedbackGoesLive() ? "running_session" as const : "next_session" as const } : {}) };
+    ...(engine.record.startedAt !== undefined && state.phase === "stages" ? { feedbackTo: engine.feedbackGoesLive() ? "running_session" as const : "next_session" as const } : {}),
+    ...(state.phase === "stages" && state.afterFinalFeedback ? { afterFinalFeedback: state.afterFinalFeedback, ...(engine.record.prdDirectory && existsSync(join(engine.worktreePath, overviewFile(engine.record.prdDirectory))) ? { afterFinalFeedbackHasOverview: true as const } : {}), ...(engine.needsRefinementConfirmation && !state.afterFinalFeedbackConfirmed ? { afterFinalFeedbackNeedsConfirmation: true as const } : {}) } : {}) };
   const last = state.stages.at(-1);
   if (last?.report?.next?.kind === "before_prd" && engine.record.phases[`req-${last.activityId}`]?.stop) view.beforePrd = last.report.next;
   const review = state.review;
@@ -900,7 +944,7 @@ export function requirementsView(engine: Engine): RequirementsView {
     const freshPermitted = freshBilling.canLaunch && (agent !== "codex" || reviewedCodexHome(engine.record.billing, freshBilling.next, engine.environment));
     const terminalSpendingReason = freshPermitted ? undefined : freshBilling.next?.readinessError ?? engine.billingRemedy(freshBilling.next, "before opening a terminal session");
     view.review = { kind: review.kind, file: review.file, ...(overview && existsSync(join(engine.worktreePath, overview)) ? { overviewFile: overview } : {}), readySince: review.readySince, ...(review.refreshedAt ? { refreshedAt: review.refreshedAt } : {}), ...(review.whatChanged ? { whatChanged: review.whatChanged } : {}), openAssumptions: file ? countAssumptions(readFileSync(file, "utf8")).notYetConfirmed : 0,
-      freshSessionCommand: terminalSpendingReason ? "" : agent === "cursor" ? cursorCommand(cwd, model) : agent === "codex" ? codexCommand(cwd) : claudeCommand(cwd),
+      freshSessionCommand: terminalSpendingReason ? "" : agent === "cursor" ? cursorCommand(cwd, model) : agent === "codex" ? codexCommand(cwd) : agent === "antigravity" ? antigravityCommand(cwd) : claudeCommand(cwd),
       ...optional("terminalSpendingReason", terminalSpendingReason),
       // The terminal hand-back is judged as a stopped phase's is: a separate API route now in effect or a sign-out withholds it, a failed optional account reading doesn't (AC-SPEND-04).
       ...(latest && session && engine.reopenCheck(latest).state === "available" && resumeBillingPermits(engine, session) ? { resumeCommand: session.cursor ? cursorCommand(cwd, session.cursor.launchSpec, session) : agent === "codex" ? codexResumeCommand(cwd, session) : resumeCommand(cwd, session.sessionId), resumeSessionId: session.sessionId } : {}) };
@@ -909,7 +953,7 @@ export function requirementsView(engine: Engine): RequirementsView {
       const failures = [...new Set([...(plan && !plan.ok ? [plan.problem] : []), ...engine.finalStartProblems])];
       // The build's activities need a permitted route before Start the build, as at Start (AC-ROUTE-05, AC-SPEND-02).
       const routeHold = engine.buildRouteHold();
-      view.build = { ...(failures.length ? { checksFailed: failures } : {}), ...optional("routeHold", routeHold), refinementConfirmation: engine.needsRefinementConfirmation ? "needed" : "not_needed", ...(plan && !plan.ok ? { ...(plan.problem.startsWith("No phase documents") ? { noPhasePlan: true } : {}) } : {}) };
+      view.build = { ...(failures.length ? { checksFailed: failures } : {}), ...optional("routeHold", routeHold), ...(routeHold && engine.buildRouteRecheck() ? { routeRecheck: true as const } : {}), ...optional("startRefusal", state.finalBuildRefusal), refinementConfirmation: engine.needsRefinementConfirmation ? "needed" : "not_needed", ...(plan && !plan.ok ? { ...(plan.problem.startsWith("No phase documents") ? { noPhasePlan: true } : {}) } : {}) };
     }
   }
   return view;
@@ -1002,6 +1046,8 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
     ...(stoppedKey !== undefined || deliveryEnabled(record) ? { developmentDelivery: engine.deliveryStatus() } : {}),
     settings: {
       ...optional("developmentDeployments", settings.developmentDeployments),
+      ...optional("earlyMerges", earlyMergesView(engine)),
+      autoMerge: autoMergeView(engine),
       ...(state === "not_started" ? optional("startBlockedBy", engine.startBlockedBy) : {}),
       ...(record.startedAt !== undefined ? optional("startedFrom", record.startedFrom) : {}),
       models: { tiers: tierCounts(engine), ...(state === "not_started" ? optional("problem", engine.modelsProblem) : {}), ...(state === "not_started" || state === "folder_missing" ? optional("spendingHold", engine.spendingHold()) : {}), ...settingsInForceView(engine), audits: auditsChoice(engine), revision: settingsRevision(engine.settingsPaths) },
@@ -1357,6 +1403,7 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
     ...optional("checkRun", checkRun),
     ...((phaseRecovery ? retainedStop?.rowsAreCompletionChecks : stop.rowsAreCompletionChecks) ? { rowsAreCompletionChecks: true as const } : {}),
     ...(engine.recheckRunsCompletion(phaseKey) ? { recheckRunsAll: true as const } : {}),
+    ...(engine.accountCheckFailed(phaseKey) ? { accountCheckFailed: true as const } : {}),
     markComplete: engine.markCompleteOffer(),
     ...(phaseRecovery ? { phaseRecovery, ...optional("checkedAt", retainedStop?.checkedAt) } : { checkedAt: stop.checkedAt }),
     ...(engine.checking ? { checking: true as const } : {}),
@@ -1414,7 +1461,7 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
   const freshPermitted = freshBilling.canLaunch && (nextAgent !== "codex" || reviewedCodexHome(record.billing, freshBilling.next, engine.environment));
   const terminalSpendingReason = freshPermitted ? undefined : freshBilling.next?.readinessError ?? engine.billingRemedy(freshBilling.next, "before opening a terminal session");
   const prompts = (ran: boolean) => terminalSpendingReason ? "" : nextAgent === "codex" && session?.agentId === "codex" && session.kind === "phase" && session.codex ? codexSessionPrompt(originalPrompts(ran), session.codex.launchIntent.skills) : originalPrompts(ran);
-  const freshSessionCommand = terminalSpendingReason ? "" : nextAgent === "cursor" ? cursorCommand(folder, nextModel) : nextAgent === "codex" ? codexCommand(folder) : claudeCommand(folder);
+  const freshSessionCommand = terminalSpendingReason ? "" : nextAgent === "cursor" ? cursorCommand(folder, nextModel) : nextAgent === "codex" ? codexCommand(folder) : nextAgent === "antigravity" ? antigravityCommand(folder) : claudeCommand(folder);
   if (!session) return { ...base, ...optional("terminalSpendingReason", terminalSpendingReason), stoppedAt: stop.at, freshSessionPrompt: prompts(false), freshSessionCommand };
 
   const run = session.runs.at(-1);
@@ -1425,6 +1472,8 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
     ...optional("effort", session.effort),
     ...optional("choiceSource", choiceSource(engine, phaseKey, session)),
     ...optional("sessionStartedAt", session.runs[0]?.startedAt),
+    // A preflight is read from its report alone, so its stop never lists them ("Deciding the result").
+    ...optional("refusedActions", preflight ? undefined : refusedActionsOf(session)),
     repositories: labelled(engine, engine.stoppedCommits?.phaseKey === phaseKey ? engine.stoppedCommits.commits : []),
   };
   const everStarted = session.runs.some((candidate) => candidate.pid !== undefined);
@@ -1488,7 +1537,7 @@ function needsYouView(engine: Engine, phaseKey: string): Snapshot["needsYou"] {
     ...(finalMessage === undefined ? { lastLines: stopExcerpt(lines) } : {}),
     ...(finalMessage === undefined && interrupted === undefined && run?.hookStop ? { stoppedByHook: true as const } : {}),
     ...(resumable ? {
-      resumeCommand: recovery!.cursor ? cursorCommand(resumeFolder, recovery!.cursor.launchSpec, recovery!) : recovery!.agentId === "codex" ? codexResumeCommand(resumeFolder, recovery!) : record.liveControl ? resumeCommand(resumeFolder, recovery!.sessionId, process.platform, true) : resumeCommand(resumeFolder, recovery!.sessionId),
+      resumeCommand: recovery!.cursor ? cursorCommand(resumeFolder, recovery!.cursor.launchSpec, recovery!) : recovery!.agentId === "codex" ? codexResumeCommand(resumeFolder, recovery!) : recovery!.agentId === "antigravity" ? antigravityResumeCommand(resumeFolder, recovery!) : record.liveControl ? resumeCommand(resumeFolder, recovery!.sessionId, process.platform, true) : resumeCommand(resumeFolder, recovery!.sessionId),
       ...(engine.deliveryAuthority() ? { resumePrompt: resumePrompt({
         deliveryAuthority: engine.deliveryAuthority(),
         agentId: session.agentId ?? "claude_code",
@@ -1678,6 +1727,24 @@ function limitView(engine: Engine, phaseKey: string, stop: StopLimit | undefined
     readingOf("Cursor", engine.readers.cursor.state.account);
     return view;
   }
+  if (found && watched === "antigravity") {
+    view.agentId = "antigravity";
+    readingOf("Antigravity CLI", engine.readers.antigravity.state.account);
+    if (found.session.agentId !== "antigravity" || !refusal) return view;
+    // The engine's own schedule: the latest reading after the stop, else the stop's reset; a limit with no reset time is waited out on the 5-minute readings alone.
+    const group = found.session.antigravity?.group;
+    const latest = engine.readers.antigravity.accountAttempt?.account;
+    const reading = latest && Date.parse(latest.startedAt) >= Date.parse(refusal.at) ? latest : undefined;
+    if (waitingScreen) view.automaticResume = antigravityWaitSchedule(refusal, reading, group);
+    if (!reading || !view.account) return view;
+    const { row, blocking } = stoppingAndBlocking(reading, refusal, group);
+    if (row?.percent !== undefined) {
+      view.account.percent = row.percent;
+      if (row.percent >= 100 && row.resetsAt !== undefined && Date.parse(row.resetsAt) > now) view.account.atLimitUntil = row.resetsAt;
+    }
+    if (waitingScreen && view.resetPassed && blocking) view.blockingLimit = { label: blocking.label, ...optional("resetsAt", blocking.resetsAt) };
+    return view;
+  }
   if (found && watched === "codex") {
     view.agentId = "codex";
     const release = (found.session.agentId === "codex" && engine.startedSessionOf(phaseKey) ? found.session.codex?.usageRecovery : engine.record.phases[phaseKey]?.codexUsageRecovery ?? found.session.codex?.usageRecovery)?.release;
@@ -1750,6 +1817,27 @@ export function codexCommand(folder: string, args: string[] = [], platform: Node
 export function codexResumeCommand(folder: string, session: SessionRecord, platform: NodeJS.Platform = process.platform): string {
   if (!session.conversation?.threadId) throw new Error("Codex conversation identity is missing.");
   return codexCommand(folder, ["resume", session.conversation.threadId, "--model", session.model, ...(session.effort ? ["-c", `model_reasoning_effort=${JSON.stringify(session.effort)}`] : [])], platform, session.conversation.codexHome);
+}
+
+/** `cd <worktree>` then `agy`, with any arguments: a fresh Antigravity CLI session in a terminal. */
+export function antigravityCommand(folder: string, args: string[] = [], platform: NodeJS.Platform = process.platform): string {
+  const prefix = claudeCommand(folder, undefined, platform).replace(/claude$/, "");
+  return `${prefix}agy${args.length ? ` ${args.map(arg => shellArgument(arg, platform)).join(" ")}` : ""}`;
+}
+
+/** The arguments that reopen a session's Antigravity CLI conversation on its model: the base model with its effort, as `agy models` lists it. */
+export function antigravityResumeArguments(session: SessionRecord): string[] {
+  if (!session.antigravity?.conversationId) throw new Error("Antigravity CLI conversation identity is missing.");
+  return ["--conversation", session.antigravity.conversationId, "--model", session.effort ? `${session.antigravity.base}-${session.effort}` : session.antigravity.base];
+}
+
+/**
+ * `cd <worktree> && agy --conversation <id> --model <model with effort>` (Kiln Antigravity CLI, "Take over and hand back").
+ *
+ *   antigravityResumeCommand("/work/acme-shop", session)  // "cd /work/acme-shop\nagy --conversation 5f0c… --model gemini-4-neon-high"
+ */
+export function antigravityResumeCommand(folder: string, session: SessionRecord, platform: NodeJS.Platform = process.platform): string {
+  return antigravityCommand(folder, antigravityResumeArguments(session), platform);
 }
 
 /** Timing is derived from saved runs; historical open runs stop at their last evidence. */
@@ -2004,7 +2092,7 @@ function mergeState(engine: Engine): MergeView | undefined {
   const facts = record.phases[MERGE_KEY];
   const session = engine.latestSession(MERGE_KEY);
   const state: MergeView["state"] = merge.closedAt ? "done" : facts?.stop || record.billing?.hold?.phaseKey === MERGE_KEY ? "stopped" : engine.restartReview?.activityKey === MERGE_KEY ? "interrupted" : facts?.wait ? "waiting" : "running";
-  return { state, ...optional("sessionId", session?.sessionId), ...optional("startedAt", session?.runs[0]?.startedAt), ...optional("doneAt", merge.doneAt), ...optional("summary", merge.summary), pullRequests: merge.pullRequests, folder: displayPath(session ? engine.workingDirectoryOf(session) : engine.sessionFolder) };
+  return { state, via: merge.via, ...optional("sessionId", session?.sessionId), ...optional("startedAt", session?.runs[0]?.startedAt), ...optional("doneAt", merge.doneAt), ...optional("summary", merge.summary), pullRequests: merge.pullRequests, folder: displayPath(session ? engine.workingDirectoryOf(session) : engine.sessionFolder) };
 }
 
 /** The pull request card's facts (AC-MERGE-01, AC-MERGE-04, AC-MERGE-07, AC-WAIT-02). */
@@ -2031,6 +2119,7 @@ export function afterDeliveryView(engine: Engine): AfterDeliveryView {
     ...(offerView.note ? { mergeModel: engine.activityModel(MERGE_KEY, { finished: false }) } : {}),
     planPushModel: engine.activityModel(planPushKey("next"), { finished: false }),
     ...(merge ? { merge } : {}),
+    ...optional("autoMerge", state.autoMerge),
     ...(latestPlanPush(record) ? { planPush: planPushState(engine, latestPlanPush(record)!) } : {}),
     ...(baseBranchLines(state.baseBranches, multi).length ? { baseBranches: baseBranchLines(state.baseBranches, multi) } : {}),
   };
@@ -2659,7 +2748,7 @@ export interface AgentView {
   readinessErrors?: string[];
   neededBy: { activities: string[]; fallbackOnly: boolean };
   /** Each model the agent offers, with the efforts it takes (none for one that takes no effort), for Change's editor. */
-  models?: { model?: string; parameters?: import("../models/cursor-choice.js").CursorParameters; launchSpec?: string; value: string; displayName: string; efforts: string[]; defaultEffort?: string; needsAutoMode?: true }[];
+  models?: { model?: string; parameters?: import("../models/cursor-choice.js").CursorParameters; launchSpec?: string; value: string; displayName: string; efforts: string[]; defaultEffort?: string; needsAutoMode?: true; /** Antigravity CLI: the pair of limits the picker lists it under (AC-CHOOSE-02). */ group?: import("../agents/antigravity-models.js").AntigravityPlace }[];
   modelListError?: string;
   /** Today's account view, the one the current activity runs on marked in use, and each limit at or above its agent's fallback threshold marked. */
   account?: AgentAccount & { inUse?: true; limits: (AgentAccount["limits"][number] & { overThreshold?: true })[] };
@@ -2704,13 +2793,16 @@ function auditsChoice(engine: Engine): AuditsChoiceView {
 function settingsInForceView(engine: Engine): Pick<Snapshot["settings"]["models"], "source" | "mode" | "oneModel" | "fallback"> {
   const inForce = engine.settingsInForce;
   const settings = inForce.read.ok ? inForce.read.defaults : shippedDefaults();
-  const cursorOnly = engine.cursorInstalled && !engine.codexInstalled && !engine.claudeCodeInstalled;
-  const one = oneModelOf(settings, engine.claudeCodeInstalled, cursorOnly);
+  const start = startChoice(engine.modelContext.lists);
+  const one = oneModelOf(settings, engine.claudeCodeInstalled, start);
   const resolved = resolveFamily(one, engine.modelContext.lists[one.agentId] ?? { pending: true });
   const oneModel: OneModelView = { ...(one.agentId === "cursor" ? one : {}), agentId: one.agentId, agent: AGENT_NAMES[one.agentId], family: editorKey(one), familyName: familyName(one), ...(resolved.model ? { modelName: resolved.modelName } : {}), ...optional("effort", one.effort), ...optional("problem", resolved.problem) };
   const warning = engine.fallbackWarning();
   const { use, thresholds } = settings.fallback;
-  return { source: inForce.source, mode: modelModeOf(settings, cursorOnly), oneModel, fallback: { use, thresholds: everyThreshold(thresholds), enabled: use !== "never", ...(warning ? { warning } : {}) } };
+  const saved = engine.record.settings.modelChoices;
+  const runNames = [saved.kept, saved.audits, saved.preflight, saved.pullRequest, ...Object.values(saved.phases), ...Object.values(saved.stages ?? {})].some(choice => typeof choice === "object" && choice.agentId === "antigravity");
+  const antigravityInPlay = namesAntigravity(settings) || runNames;
+  return { source: inForce.source, mode: modelModeOf(settings, start), oneModel, fallback: { use, thresholds: everyThreshold(thresholds), enabled: use !== "never", ...(antigravityInPlay ? { antigravityInPlay: true as const } : {}), ...(warning ? { warning } : {}) } };
 }
 
 /**
@@ -2735,7 +2827,7 @@ function agentViews(engine: Engine, currentKey: string | undefined): AgentView[]
     const metadata = engine.readers[agentId].state;
     const view: AgentView = { agentId, agent: AGENT_NAMES[agentId], installed, pending: installed && metadata.pending, ...(need && inUse === agentId ? { inUse: true as const } : {}), neededBy: need ?? { activities: [], fallbackOnly: false } };
     if (installed) {
-      if (metadata.models) view.models = metadata.models.map(model => ({ ...(model.cursor ? { model: model.cursor.model, parameters: model.cursor.parameters, launchSpec: model.cursor.launchSpec } : {}), value: model.value, displayName: model.displayName, efforts: model.supportsEffort ? [...model.supportedEffortLevels] : [], ...optional("defaultEffort", model.defaultEffort), ...(agentId !== "claude_code" || model.supportsAutoMode ? {} : { needsAutoMode: true as const }) }));
+      if (metadata.models) view.models = metadata.models.map(model => ({ ...(model.cursor ? { model: model.cursor.model, parameters: model.cursor.parameters, launchSpec: model.cursor.launchSpec } : {}), value: model.value, displayName: model.displayName, efforts: model.supportsEffort ? [...model.supportedEffortLevels] : [], ...optional("defaultEffort", model.defaultEffort), ...(agentId !== "claude_code" || model.supportsAutoMode ? {} : { needsAutoMode: true as const }), ...(model.antigravity ? { group: model.antigravity.group } : {}) }));
       if (metadata.modelListError) view.modelListError = metadata.modelListError;
     }
     if (need) {
@@ -2783,4 +2875,48 @@ function locationLabel(record: Engine["record"]): Snapshot["feature"]["location"
   if (!origin || record.prdDirectory || origin.kind === "prd") return undefined;
   if (origin.kind === "planned_prd" && origin.initiative) return { kind: "planned_prd", initiative: `${origin.initiative.path}/`, prd: origin.path.slice(origin.path.lastIndexOf("/") + 1) };
   return { kind: "source_material", folder: `${origin.path}/` };
+}
+
+/** A repository branch Allow early merges names: the repository's label, its GitHub identity and its base. */
+export interface EarlyMergeBranch { label: string; repository: string; baseBranch: string }
+/**
+ * The settings' Allow early merges after Start (Kiln Development Deployments AC-PERMIT-04). `on` is the switch: a
+ * change waiting for the next session when there is one, else whether a grant is in force. `pending` says a change
+ * waits. `targets` are what switching it on now would cover, as its confirmation names them, and `covered` the
+ * repository branches in force.
+ */
+export interface EarlyMergesView { on: boolean; pending: boolean; targets: EarlyMergeBranch[]; covered: EarlyMergeBranch[] }
+
+/**
+ * Auto merge when done (Kiln After Delivery AC-MERGE-10): the switch, whether it can still change
+ * (until the pull request opens, MERGE-004) and why not, and, until then, what the merge would run on.
+ */
+/** With several repositories, `bases` names each one's base branch, as switching it on asks (AC-MERGE-10). */
+export interface AutoMergeView { on: boolean; canChange: boolean; reason?: string; mergeModel?: ModelView; bases?: { label: string; baseBranch: string }[] }
+
+function autoMergeView(engine: Engine): AutoMergeView {
+  const { record } = engine;
+  const on = record.settings.autoMerge === true;
+  if (record.completedAt !== undefined) return { on, canChange: false, reason: "The pull request is open, so this is fixed." };
+  const repositories = engine.setUpRepositories;
+  return { on, canChange: true, mergeModel: engine.activityModel(MERGE_KEY, { finished: false }), ...(repositories.length > 1 ? { bases: repositories.map(repo => ({ label: engine.labelOf(repo.name), baseBranch: repo.baseBranch })) } : {}) };
+}
+
+function earlyMergesView(engine: Engine): EarlyMergesView | undefined {
+  const { record } = engine;
+  const authority = record.developmentAuthorization;
+  if (record.startedAt === undefined || !authority) return undefined;
+  const branch = (target: MergeTarget): EarlyMergeBranch => {
+    const repo = record.repositories.find(one => `github.com/${one.github}`.toLowerCase() === target.repository && one.baseBranch === target.baseBranch);
+    return { label: repo ? engine.labelOf(repo.name) : target.repository.replace(/^github\.com\//, ""), repository: target.repository, baseBranch: target.baseBranch };
+  };
+  const inForce = authority.grants.length > 0;
+  const requested = authority.requested;
+  // The engine keeps a request only while it would change something, so a request is a change still waiting.
+  return {
+    on: requested ? requested.enabled : inForce,
+    pending: requested !== undefined,
+    targets: engine.earlyMergeTargets().map(branch),
+    covered: authority.grants.map(grant => branch(grant.target)),
+  };
 }

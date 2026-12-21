@@ -9,6 +9,7 @@ import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Snapshot } from "../engine/snapshot.js";
 import type { HomeList } from "../home/home.js";
+import type { KilnUpdateView } from "../kiln-update.js";
 import { SECURITY_HEADERS } from "../server/local-server.js";
 import type { OutputLine } from "../session/session-output.js";
 
@@ -41,6 +42,8 @@ export async function serveViewFixture(options: {
   respond?: (command: string, body: string, headers: IncomingHttpHeaders) => Promise<{ status: number; body: unknown } | null>;
   /** With `folder: "home"`, the home screen's list, sent on its event stream as the home process sends it. */
   home?: HomeList;
+  /** The update strip's state, as `GET /api/kiln-update` answers it; an up-to-date Kiln when absent. */
+  kilnUpdate?: KilnUpdateView;
 }): Promise<ViewFixtureServer> {
   if (!existsSync(join(VIEW, "index.html"))) throw new Error("The view isn't built; run npm run build first.");
   let snapshot = options.snapshot;
@@ -70,11 +73,11 @@ export async function serveViewFixture(options: {
       });
       return;
     }
-    // Every page asks once on load whether npm has a newer Kiln; the fixture has none, and the
-    // question is not a command, so it never reaches `respond` (newer version notice, AC-NEWER-01).
-    if (url.pathname === "/api/newer-version") {
+    // Every page asks for Kiln's update state on load and then every minute; the question is not a command, so it never
+    // reaches `respond` (Kiln Update Notice, "Routes").
+    if (url.pathname === "/api/kiln-update" && request.method === "GET") {
       response.writeHead(200, headers("application/json"));
-      response.end(JSON.stringify({ latest: null }));
+      response.end(JSON.stringify(options.kilnUpdate ?? { running: "1.0.0", canUpdate: false, folded: false, closed: false, windows: false, stage: "idle" }));
       return;
     }
     if (url.pathname.startsWith("/api/sessions/")) {

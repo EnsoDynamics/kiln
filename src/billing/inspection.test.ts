@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { classify, type InventoryRead } from "./inspection.js";
+import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { classify, readInventory, type InventoryRead } from "./inspection.js";
 import { extractInventory, emptyInventory, resolveInventory } from "./contract.js";
 const at = "2026-10-26T14:00:00Z";
 const auth = { authMethod: "claude.ai", apiProvider: "firstParty", email: "subscription@example.test", orgId: "org", plan: "Max plan" };
@@ -164,5 +167,21 @@ describe("billing evidence classification", () => {
     const calls: unknown[] = [];
     const inventory = await resolveInventory({ resolveSettings: async (options: unknown) => { calls.push(options); return { effective: { env: {} }, sources: [] }; } }, "/repo");
     expect(calls).toEqual([{ cwd: "/repo", settingSources: ["user", "project", "local"] }]); expect(inventory).toMatchObject({ complete: true, diagnostics: [] });
+  });
+});
+
+describe("readInventory's version read (Kiln Cursor CLI and Ordered Fallbacks AC-SPEND-04)", () => {
+  it.skipIf(process.platform === "win32")("keeps a version read that failed, even when taken again, apart from a version Kiln doesn't recognise", async () => {
+    const failing = join(mkdtempSync(join(tmpdir(), "kiln-version-")), "claude");
+    writeFileSync(failing, "#!/bin/sh\nexit 1\n"); chmodSync(failing, 0o755);
+    expect((await readInventory({ executable: failing, cwd: process.cwd(), env: process.env })).inventory.diagnostics).toEqual(["inspection_read_failed"]);
+    // A version read that fails once is taken again, and the second answer counts.
+    const folder = mkdtempSync(join(tmpdir(), "kiln-version-"));
+    const once = join(folder, "claude-once");
+    writeFileSync(once, `#!/bin/sh\nif [ ! -e "${folder}/tried" ]; then touch "${folder}/tried"; exit 1; fi\necho '2.1.311 (Claude Code)'\n`); chmodSync(once, 0o755);
+    expect((await readInventory({ executable: once, cwd: process.cwd(), env: process.env })).version).toBe("2.1.311");
+    const unrecognised = join(mkdtempSync(join(tmpdir(), "kiln-version-")), "claude");
+    writeFileSync(unrecognised, "#!/bin/sh\necho 'Claude Code (development build)'\n"); chmodSync(unrecognised, 0o755);
+    expect((await readInventory({ executable: unrecognised, cwd: process.cwd(), env: process.env })).inventory.diagnostics).toEqual(["inventory_claude_version_unrecognised"]);
   });
 });

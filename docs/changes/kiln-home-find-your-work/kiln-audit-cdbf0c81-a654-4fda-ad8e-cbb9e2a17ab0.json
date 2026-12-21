@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "executionId": "281c31fe-0183-4169-bdec-7a1d41d5049e",
+  "activityId": "cdbf0c81-a654-4fda-ad8e-cbb9e2a17ab0",
+  "kind": "test_audit",
+  "outcome": "continue_test",
+  "summary": "The whole-PRD test audit graded all 24 criteria at 521d7e7e. 7 are Adequate, and the 5 sampled by red checks failed as they should. 17 are Weak, with no Missing rows, failing tests or delivery gaps. Two of the Weak rows are high risk: the Ctrl+C question and the other ways of stopping. The gaps are mostly one or two untested parts per criterion. test-audit.md plans the fixing in two batches: terminal and process behavior first, then the page, the list command and the guides.",
+  "completionPhases": [],
+  "needsYou": [
+    {
+      "id": "item-1",
+      "problem": "For some source material outside the shared branch, Home and Recently changed show the shared destination in Branch. The earlier owner-approved Home requirements say to show the branch that holds the documents.",
+      "action": "Decide whether the shared-destination convention should replace the current requirement and record the decision for Home lines and their Recently changed rows."
+    },
+    {
+      "kind": "test",
+      "criterion": "AC-STOP-01",
+      "problem": "High-risk AC-STOP-01 is Weak. No test covers three parts: a second press after the named runs shrank, the idle runs that end on a confirmed press, or a press just inside the 10-second window.",
+      "action": "None yet. Batch 1 of the test fixes adds these tests. Look at this again only if the row is still Weak at delivery."
+    },
+    {
+      "kind": "test",
+      "criterion": "AC-STOP-02",
+      "problem": "High-risk AC-STOP-02 is Weak. No test covers Ctrl+C on Windows stopping everything at once, and no test covers a repeated Ctrl+C, non-terminal interrupt or terminal close being passed on to the runs.",
+      "action": "None yet. Batch 1 of the test fixes adds these tests. Look at this again only if the row is still Weak at delivery."
+    }
+  ],
+  "settled": [],
+  "changedImplementation": false,
+  "fixBatches": [
+    { "criteria": ["AC-STOP-02", "AC-STOP-01", "AC-WHERE-02", "AC-WHERE-01", "AC-WHERE-03", "AC-READING-03"] },
+    { "criteria": ["AC-GUIDE-01", "AC-SEARCH-01", "AC-SEARCH-02", "AC-READING-01", "AC-RECENT-01", "AC-RECENT-03", "AC-FACTS-03", "AC-TOP-02", "AC-FINISHED-01", "AC-TRACK-01", "AC-CLI-01"] }
+  ],
+  "afterDeliveryActions": [
+    "Once the pull request has merged, release Kiln as a minor version, as the technical design's Delivery section specifies."
+  ]
+}

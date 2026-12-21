@@ -7,6 +7,7 @@ import { auditRecoveryPrompt, auditSessionPrompt, freshSessionPrompt, outsideWor
 import { keepAwakeMissingMessage, keepAwakeTool } from "../platform/keep-awake.js";
 import { formatPhaseLine, formatStartedLine, planColumns, terminalColors, terminalTime } from "../terminal-output.js";
 import { PHASES } from "../test-support/fixture-documents.js";
+import { heldReadingWait } from "./engine.js";
 import { judgedLeaf, nextLeaf } from "./plan-reading.js";
 import { resumeCommand } from "./snapshot.js";
 import { baseBranchChoices, defaultSettings, displayPath } from "./worktree-setup.js";
@@ -407,5 +408,11 @@ describe("audit recovery prompt (AC-RUN-02)", () => {
   });
   it("says nothing about a refusal when there is none", () => {
     expect(auditRecoveryPrompt(task)).not.toContain("did not accept it");
+  });
+});
+
+describe("the wait before a failed account reading is taken again (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-05)", () => {
+  it("starts at one minute, doubles, and never passes 15 minutes", () => {
+    expect([0, 1, 2, 3, 4, 5, 50].map(tries => heldReadingWait(tries) / 60_000)).toEqual([1, 2, 4, 8, 15, 15, 15]);
   });
 });

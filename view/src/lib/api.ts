@@ -56,7 +56,7 @@ async function sendInstruction(config: PageConfig, method: "POST" | "DELETE", pa
 }
 
 /** `steps` names only the optional steps being changed, true for on (Kiln Optional Implementation Steps, "HTTP"). */
-export const changeSettings = (config: PageConfig, change: Partial<Settings> & { start?: { from: "new" | "existing"; bringUpToDate: boolean }; steps?: { deliverableReview?: boolean; testHardening?: boolean; refactorPass?: boolean } }) => send(config, "POST", "/api/settings", change);
+export const changeSettings = (config: PageConfig, change: Partial<Settings> & { start?: { from: "new" | "existing"; bringUpToDate: boolean }; steps?: { deliverableReview?: boolean; testHardening?: boolean; refactorPass?: boolean }; earlyMerges?: boolean }) => send(config, "POST", "/api/settings", change);
 /** Start submits the preview the page showed; `start_changed` with `paused` when the chosen branch may be in use (run restart "Start", AC-FROM-06). */
 /** The answer to where a repository is, before Start (find repositories anywhere "HTTP"). */
 export const locateRepository = (config: PageConfig, repository: string, folder: string) => send(config, "POST", "/api/repository-location", { repository, folder });
@@ -243,19 +243,21 @@ export async function resetPreview(config: PageConfig): Promise<import("../../..
 export const reset = (config: PageConfig) => send(config, "POST", "/api/reset");
 /** Check again on the carry-on card (run restart AC-CARRY-02). */
 export const reopenCheckAgain = (config: PageConfig) => send(config, "POST", "/api/reopen-check");
-/** npm's newer Kiln, or undefined when there is none or Kiln can't say (newer version notice, AC-NEWER-02). */
-export async function newerVersion(config: PageConfig): Promise<string | undefined> {
-  try {
-    const response = await fetch("/api/newer-version", { headers: { "X-Kiln-Token": config.token } });
-    const answer = response.ok ? ((await response.json()) as { latest?: unknown }) : {};
-    return typeof answer.latest === "string" ? answer.latest : undefined;
-  } catch {
-    return undefined;
-  }
-}
 export const merge = (config: PageConfig) => send(config, "POST", "/api/merge");
 
 export const continueReview = (config: PageConfig) => send(config, "POST", "/api/review/continue");
 export const startBuild = (config: PageConfig, confirmed: boolean) => send(config, "POST", "/api/build/start", { refinementConfirmed: confirmed });
+export interface FeedbackOptions { stopAgain?: boolean; startBuild?: boolean; refinementConfirmed?: boolean }
 /** Feedback to the requirements (Kiln Requirements Stages, "Feedback"): the feedback box and Send feedback at either review. */
-export const sendFeedback = (config: PageConfig, text: string, stopAgain = false) => send(config, "POST", "/api/feedback", { text, ...(stopAgain ? { stopAgain: true } : {}) });
+export const sendFeedback = (config: PageConfig, text: string, options: boolean | FeedbackOptions = false) => {
+  const { stopAgain = false, startBuild = false, refinementConfirmed = false } = typeof options === "boolean" ? { stopAgain: options } : options;
+  return send(config, "POST", "/api/feedback", {
+    text,
+    ...(stopAgain ? { stopAgain: true } : {}),
+    ...(startBuild ? { startBuild: true } : {}),
+    ...(startBuild && refinementConfirmed ? { refinementConfirmed: true } : {}),
+  });
+};
+/** Switch what happens once feedback sent at the final review is worked in (AC-FINAL-03). */
+export const switchAfterFinalFeedback = (config: PageConfig, after: "review" | "build", refinementConfirmed = false) =>
+  send(config, "POST", "/api/feedback/after", { after, ...(after === "build" && refinementConfirmed ? { refinementConfirmed: true } : {}) });

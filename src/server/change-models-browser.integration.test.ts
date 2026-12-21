@@ -63,8 +63,8 @@ it("changes a phase on Documents found, then Model defaults on its own page", as
   }
   expect(await page.evaluate<string>(`document.body.innerText`)).not.toContain("Not a tier: they check the whole PRD.");
 
-  // The card's Change in Model defaults link opens the page of its own.
-  await page.evaluate(`([...document.querySelectorAll("[data-models-card] a")].find(a => a.textContent.trim() === "Change in Model defaults")).click()`);
+  // The card's Change models link opens the page of its own.
+  await page.evaluate(`([...document.querySelectorAll("[data-models-card] a")].find(a => a.textContent.trim() === "Change models")).click()`);
   await page.waitFor(`document.querySelector("h1")?.textContent === "Model defaults" && document.querySelector('[data-row="standard"]')`);
   expect(await page.evaluate<string>("location.pathname")).toBe("/customer-returns/model-defaults");
   // The eight rows, each with its first choice and fallback as AC-DEFAULT-01's table and Kiln Preflight and Pull Request Models AC-SPLIT-01's give them (AC-DEFAULT-02).
@@ -90,7 +90,7 @@ it("changes a phase on Documents found, then Model defaults on its own page", as
   // Done saves the row at once, for every PRD while that view is shown (Kiln Accounts and Usage AC-VIEW-02).
   const saved = () => { try { return JSON.parse(readFileSync(modelDefaultsPath(h!.env), "utf8")) as { rows?: unknown; fallback?: { use?: string } }; } catch { return undefined; } };
   await waitFor(() => saved()?.rows !== undefined);
-  expect(saved()).toEqual({ schemaVersion: 5, rows: { standard: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } } } });
+  expect(saved()).toEqual({ schemaVersion: 6, rows: { standard: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } } } });
   await page.waitFor(`document.querySelector("[data-status]")?.textContent.trim() === "Saved for every PRD on this computer"`);
   expect(await sides("standard")).toEqual(["Claude Code · Sonnet · low", "Codex · GPT Sol · high"]);
 
@@ -99,14 +99,14 @@ it("changes a phase on Documents found, then Model defaults on its own page", as
   await page.waitFor(`document.querySelector("[data-restore-confirm]") !== null`);
   await press(page, "[data-restore-confirm]", "Restore Kiln's defaults");
   await waitFor(() => saved()?.rows === undefined);
-  expect(saved()).toEqual({ schemaVersion: 5 });
+  expect(saved()).toEqual({ schemaVersion: 6 });
   await page.waitFor(`document.querySelector('[data-row="standard"]').innerText.includes("Opus · medium")`);
 
   // The threshold setting, for every PRD, saved with the threshold the page shows.
   await page.waitFor(`document.querySelector('input[name="fallback"][value="threshold"]:enabled') !== null`);
   await page.evaluate(`document.querySelector('input[name="fallback"][value="threshold"]').click()`);
   await waitFor(() => saved()?.fallback?.use === "threshold");
-  expect(saved()).toEqual({ schemaVersion: 5, fallback: { use: "threshold", thresholds: { claude_code: 95, codex: 95, cursor: 95 } } });
+  expect(saved()).toEqual({ schemaVersion: 6, fallback: { use: "threshold", thresholds: { claude_code: 95, codex: 95, cursor: 95 } } });
 
   // The button back, named for the PRD, returns to it, which shows the fallback's threshold.
   await page.waitFor(`document.querySelector("[data-status]")?.textContent.trim() === "Saved for every PRD on this computer"`);

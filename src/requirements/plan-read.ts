@@ -13,10 +13,12 @@ import { ensurePrivateDirectory } from "../state/state-files.js";
 import { launchArguments, runSessionProcess, type SessionControl } from "../session/claude-session.js";
 import { runCodexSession } from "../session/codex-session.js";
 import { runCursorSession } from "../session/cursor-session.js";
-import { cursorPromptText, cursorUnattendedPrompt, planReadPrompt } from "../session/prompts.js";
+import { antigravityClosing, cursorPromptText, cursorUnattendedPrompt, planReadPrompt } from "../session/prompts.js";
 import type { BillingSummary } from "../billing/inspection.js";
 import { PLAN_READ_LIMIT_MS, readPlanBlock, type PlanBindings, type PlanStage } from "./plan.js";
 import type { Skill } from "./stages.js";
+import { ANTIGRAVITY_ENV } from "../agents/antigravity.js";
+import { runAntigravitySession } from "../session/antigravity-session.js";
 
 /** The state root's folder that holds every plan-read session; its name is the sessions' storage key. */
 export const PLAN_SESSIONS = "requirements-plan";
@@ -24,10 +26,12 @@ export const PLAN_SESSIONS = "requirements-plan";
 export interface PlanReadOptions {
   agentId: AgentId;
   /** `launchSpec`: a Cursor choice's saved configuration, which the Cursor launch requires. */
-  choice: { model: string; modelName: string; effort?: string; launchSpec?: string };
+  /** `base`: an Antigravity CLI choice's base model as the account offers it now, which its session sets and confirms. */
+  choice: { model: string; modelName: string; effort?: string; launchSpec?: string; base?: string | undefined };
   claude: string;
   codex?: string;
   cursor?: string;
+  antigravity?: string;
   /** A Cursor launch's reviewed billing, saved on its run, and the check before its prompt that it still holds. */
   billing?: BillingSummary;
   checkSpending?: () => void;
@@ -56,6 +60,7 @@ export interface PlanReadFailure {
  */
 export async function runPlanRead(options: PlanReadOptions): Promise<PlanReadResult> {
   // A Cursor read launches only on its saved configuration, with its reviewed billing: never Cursor's default model.
+  if (options.agentId === "antigravity" && !options.choice.base) return { ok: false, reason: `Antigravity CLI's model list doesn't offer ${options.choice.modelName}.` };
   if (options.agentId === "cursor" && (!options.choice.launchSpec || !options.billing)) return { ok: false, reason: "The Requirements stages choice on Cursor CLI has no saved configuration and reviewed billing to read the plan on." };
   const sessionId = randomUUID();
   const directory = join(options.root, PLAN_SESSIONS, sessionId, "work");
@@ -64,7 +69,8 @@ export async function runPlanRead(options: PlanReadOptions): Promise<PlanReadRes
     schemaVersion: SCHEMA_VERSION, sessionId, phaseId: PLAN_SESSIONS, kind: "requirements", agentId: options.agentId,
     createdAt: new Date().toISOString(), model: options.choice.model, modelDisplayName: options.choice.modelName,
     ...(options.choice.effort ? { effort: options.choice.effort } : {}), workingDirectory: directory, runs: [], sleeps: [], steps: [],
-    ...(options.agentId === "cursor" ? { cursor: { launchSpec: options.choice.launchSpec! } } : {}), ...(options.launch ? { launch: options.launch } : {}),
+    ...(options.agentId === "cursor" ? { cursor: { launchSpec: options.choice.launchSpec! } } : {}),
+    ...(options.agentId === "antigravity" ? { antigravity: { family: options.choice.model, base: options.choice.base!, group: null, skills: [] } } : {}), ...(options.launch ? { launch: options.launch } : {}),
   };
   writeSessionRecord(options.root, record);
   const prompt = planReadPrompt({ skillPath: options.skillPath, methodFolder: options.methodFolder });
@@ -82,6 +88,10 @@ export async function runPlanRead(options: PlanReadOptions): Promise<PlanReadRes
         control: { operationId: randomUUID(), attemptId: randomUUID(), promptDigest: createHash("sha256").update(text).digest("hex") },
         checkSpending: () => options.checkSpending?.(), onSubmitted: () => {}, onSpawned: one => { control = one; }, output: () => {}, changed: () => {}, stopping: () => timedOut || options.signal.aborted });
       run = record.runs.at(-1)!;
+    } else if (options.agentId === "antigravity") {
+      run = await runAntigravitySession({ executable: options.antigravity ?? "agy", stateDirectory: options.root, cwd: directory, additionalRoots: [], env: { ...options.env, ...ANTIGRAVITY_ENV }, session: record, cause: "launch", prompt,
+        model: options.choice.base!, ...(options.choice.effort ? { effort: options.choice.effort } : {}), followUpClosing: antigravityClosing("plan")!, ...(options.billing ? { billing: options.billing } : {}),
+        checkSpending: () => options.checkSpending?.(), onSpawned: one => { control = one; }, stopping: () => timedOut || options.signal.aborted });
     } else run = options.agentId === "codex"
       ? await runCodexSession({ executable: options.codex ?? "codex", cwd: directory, writableRoots: [directory], repositories: [], planRead: true, env: options.env, signal: options.signal, record, stateDirectory: options.root, prompt, cause: "launch", onSpawned: one => { control = one; } })
       : await runSessionProcess({ claude: options.claude, args: launchArguments(sessionId, record.model, record.effort), cwd: directory, env: options.env, prompt, cause: "launch", stateDirectory: options.root, record, onSpawned: one => { control = one; } });
@@ -98,7 +108,7 @@ export async function runPlanRead(options: PlanReadOptions): Promise<PlanReadRes
   if (run.preWorkRefusal && !run.interruptedBy) return { ok: false, reason: run.preWorkRefusal.reason, sessionId, refused: record };
   const failure = providerFailure(options.agentId, run);
   // A Cursor attempt that failed reports why in place of the reply, and a Codex turn on another model or effort isn't the read Kiln asked for (AC-MODEL-02).
-  if (failure && (options.agentId === "cursor" && run.result?.isError || run.codex?.verificationFailure)) return { ok: false, reason: failure, sessionId };
+  if (failure && ((options.agentId === "cursor" || options.agentId === "antigravity") && run.result?.isError || run.codex?.verificationFailure)) return { ok: false, reason: failure, sessionId };
   const read = readPlanBlock(run.result?.text ?? "");
   if ("problem" in read) return { ok: false, reason: failure ?? read.problem, sessionId };
   return { ok: true, ...read, sessionId };

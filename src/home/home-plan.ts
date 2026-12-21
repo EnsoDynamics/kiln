@@ -18,21 +18,22 @@ import { codexCredential, providerTerms } from "../billing/provider-terms.js";
 import { emptySpending, reviewSpending } from "../billing/spending.js";
 import { installRemedy, launchRecord, planReadRoute, type PlanReadRoute } from "../engine/activity-models.js";
 import { cursorChoice } from "../models/cursor-choice.js";
-import { fallbackInForce, modelDefaultsPath, readModelDefaults, settingsRevision } from "../models/model-defaults.js";
+import { fallbackInForce, modelDefaultsPath, modelModeOf, namesAntigravity, readModelDefaults, settingsRevision } from "../models/model-defaults.js";
 import { chooseRoute, passedOver, toDecisionChoice, type RouteCandidate } from "../models/ordered-route.js";
-import { configuredFallbacks, resolveNotStarted, type ModelList, type ResolvedChoice } from "../models/resolver.js";
+import { configuredFallbacks, resolveNotStarted, startChoice, type ModelList, type ResolvedChoice } from "../models/resolver.js";
 import { everyThreshold } from "../models/thresholds.js";
 import { executableAvailable } from "../platform/helper-process.js";
-import { isProcessLive, processStartTime } from "../platform/process-start-time.js";
+import { processStartTime } from "../platform/process-start-time.js";
 import { cursorParent, CURSOR_PARENT_UNQUALIFIED } from "../session/cursor-admission.js";
 import { launchArguments } from "../session/claude-session.js";
 import { AGENT_IDS, AGENT_NAMES, type AgentId } from "../state/records.js";
-import { bindingsSettled, findFailure, findPlan, methodOf, planEntry, planRanOn, readPlanFile, takePlanLock, updatePlanFile, type PlanFailure, type PlanFile, type PlanRanOn, type RequirementsPlan } from "../requirements/plan.js";
+import { activePlanRead, bindingsSettled, findFailure, findPlan, methodOf, planEntry, planRanOn, readPlanFile, takePlanLock, updatePlanFile, type PlanFailure, type PlanFile, type PlanRanOn, type RequirementsPlan } from "../requirements/plan.js";
 import { runPlanRead } from "../requirements/plan-read.js";
+import { inspectAntigravity } from "../billing/antigravity.js";
 
 export interface HomePlanOptions {
   repository: string;
-  tools: { claude: string; codex?: string; cursor?: string };
+  tools: { claude: string; codex?: string; cursor?: string; antigravity?: string };
   env: NodeJS.ProcessEnv;
   /** The home's own state directory, where the agent readers keep what they read. */
   homeState: string;
@@ -40,6 +41,8 @@ export interface HomePlanOptions {
   knownOnly?: boolean;
   /** With `knownOnly`, also the plan an earlier read made on a fallback, when the first choice's agent has none, or one whose display bindings are still to be read: `kiln home list` reads no usage to pick the route with. */
   fallbackPlans?: boolean;
+  /** Home can observe the cache and its live read while it waits to exit. Rechecked before launching a session. */
+  canStart?: () => boolean;
   /** The route an earlier read was refused on (`refusedOn`): while it resolves the same, the provider isn't asked again. */
   refused?: HomePlanResult;
   /** Called as a read starts, with what it runs on. */
@@ -93,9 +96,11 @@ async function readPlan(options: HomePlanOptions): Promise<HomePlanOutcome | Hom
   const revision = settingsRevision({ defaultsPath: defaultsFile });
   const defaults = read.defaults;
   const tools = options.tools;
-  const executable: Record<AgentId, string | undefined> = { claude_code: tools.claude, codex: tools.codex, cursor: tools.cursor };
+  const executable: Record<AgentId, string | undefined> = { claude_code: tools.claude, codex: tools.codex, cursor: tools.cursor, antigravity: tools.antigravity };
   const installed = (agentId: AgentId) => !!executable[agentId] && executableAvailable(executable[agentId]!, env);
-  const policy = fallbackInForce(defaults);
+  // What this computer starts with while no model choice is saved: under it one model runs everything and no fallback is in force (Kiln Antigravity CLI AC-CHOOSE-06).
+  const starts = startChoice(Object.fromEntries(AGENT_IDS.map(agentId => [agentId, { installed: installed(agentId) }])));
+  const policy = fallbackInForce({ ...defaults, mode: modelModeOf(defaults, starts) });
   // The Requirements stages row's choice as the settings in force give it, one-model mode included (AC-CHOICE-01).
   const choices = (lists: Partial<Record<AgentId, ModelList>>) => {
     const resolved = resolveNotStarted({ defaults, source: "defaults", row: "requirements", claudeCodeInstalled: installed("claude_code"), lists });
@@ -107,16 +112,24 @@ async function readPlan(options: HomePlanOptions): Promise<HomePlanOutcome | Hom
   // The plan already known for the agent the row names needs no route and no model list. An agent that can't be used there is left to the route.
   const named = choices(Object.fromEntries(AGENT_IDS.map(agentId => [agentId, installed(agentId) ? { installed: true, pending: true } : missing(agentId)])));
   const tentative: Lookup = installed(named.resolved.agentId) ? await lookup(options, root, named.resolved.agentId) : {};
-  if (options.knownOnly) {
-    const own: HomePlanResult = tentative.outcome ?? (tentative.missing ? { outcome: "failed", failure: tentative.missing, held: true } : { outcome: "unavailable" });
-    if (!options.fallbackPlans || own.plan && bindingsSettled(own.plan)) return own;
+  const launchHeld = () => options.canStart?.() === false;
+  if (options.knownOnly || launchHeld()) {
+    const own: HomePlanResult = tentative.outcome ?? (tentative.known ? knownResult(tentative.known.plan) : tentative.missing ? { outcome: "failed", failure: tentative.missing, held: true } : { outcome: "unavailable" });
+    if (own.outcome === "busy" || options.knownOnly && !options.fallbackPlans || own.plan && bindingsSettled(own.plan)) return own;
+    if (!options.knownOnly) {
+      // An observed read may be on a fallback even when the first choice couldn't be looked up.
+      const holder = await activePlanRead(root);
+      if (holder) return busyResult(holder.ranOn, own.plan);
+    }
     let failure: HomePlanResult | undefined = own.failure ? own : undefined;
     for (const { agentId } of named.alternatives) {
-      const other = installed(agentId) ? (await lookup(options, root, agentId)).outcome : undefined;
+      const other = installed(agentId) ? (await lookup({ ...options, knownOnly: true }, root, agentId)).outcome : undefined;
       if (other?.fallback?.used && other.plan && (!own.plan || bindingsSettled(other.plan))) return other;
       if (other?.fallback?.used && other.outcome === "failed") failure ??= other;
     }
-    return own.plan ? own : failure ?? own;
+    const answer = own.plan ? own : failure ?? own;
+    if (!options.knownOnly && (answer.outcome === "unavailable" || answer.plan && !bindingsSettled(answer.plan))) return { ...answer, held: true };
+    return answer;
   }
   if (tentative.outcome) return tentative.outcome;
 
@@ -124,12 +137,15 @@ async function readPlan(options: HomePlanOptions): Promise<HomePlanOutcome | Hom
   // and a failure is saved on the plan, so each scan doesn't read again (Kiln Home Next Step).
   let kept: KnownPlan | undefined = tentative.known;
   // What came of that read is said beside those rows (AC-MODEL-06).
-  const beside = (result: HomePlanResult): HomePlanResult => kept && !result.plan ? { ...result, outcome: "known", plan: kept.plan } : result;
+  const beside = (result: HomePlanResult): HomePlanResult => kept && !result.plan
+    ? { ...result, outcome: result.outcome === "busy" ? "busy" : "known", plan: kept.plan } : result;
   // A read that couldn't launch, or that its provider refused, is reported and never saved: nothing about the method was learned, so it is tried again (AC-PLAN-05).
   const held = (reason: string, refusal?: Refusal): HomePlanResult => beside({ outcome: "failed", failure: reason, held: true, ...(refusal ? { ...homeRoute(refusal.ranOn), refusedOn: refusal.route } : {}) });
   const waits = (refusal?: Refusal): HomePlanResult => beside({ outcome: "metered", waitsForBilling: true, held: true, ...(refusal ? { failure: refusal.reason, ...homeRoute(refusal.ranOn), refusedOn: refusal.route } : {}) });
   const savedCursorChoices = () => [defaults.oneModel, ...Object.values(defaults.rows).flatMap(row => [row.first, ...row.fallbacks])].flatMap(value => { const one = value && cursorChoice(value); return one ? [one] : []; });
-  const infos = new Map(AGENT_IDS.filter(installed).map(agentId => [agentId, new AgentInfo({ agentId, executable: tools, cwd: repository, claudeCwd: options.homeState, env, ...(agentId === "cursor" ? { savedCursorChoices } : {}) })]));
+  // Antigravity CLI is read only when a choice names it, so work that doesn't never waits on it (Kiln Antigravity CLI AC-CHOOSE-07).
+  const readNow = (agentId: AgentId) => installed(agentId) && (agentId !== "antigravity" || namesAntigravity(defaults) || starts?.agentId === "antigravity");
+  const infos = new Map(AGENT_IDS.filter(readNow).map(agentId => [agentId, new AgentInfo({ agentId, executable: tools, cwd: repository, claudeCwd: options.homeState, env, ...(agentId === "cursor" ? { savedCursorChoices } : {}) })]));
   try {
     await Promise.all([...infos.values()].map(info => info.refreshModels()));
     if (signal.aborted) return "unavailable";
@@ -181,6 +197,8 @@ async function readPlan(options: HomePlanOptions): Promise<HomePlanOutcome | Hom
     const attempted: number[] = [];
     // Each pass is one attempt; only a definitive pre-work refusal moves to the next permitted position, as a launch's does (AC-ROUTE-03).
     for (let refusal: Refusal | undefined; ;) {
+      if (signal.aborted) return "unavailable";
+      if (launchHeld()) return beside({ outcome: "unavailable", held: true });
       const picked = route.choice;
       // A blocked first choice keeps its wait or stop: a billing approval it needs waits for a PRD's (AC-PLAN-03).
       const problem = route.problem ?? (route.fallback?.used ? undefined : picked.problem);
@@ -202,7 +220,7 @@ async function readPlan(options: HomePlanOptions): Promise<HomePlanOutcome | Hom
       const ranOn = planRanOn(choice, launch);
       const startedAt = new Date().toISOString();
       const release = await takePlanLock(root, { agentId: picked.agentId, fingerprint, startedAt, pid: process.pid, processStartTime: await processStartTime(process.pid) ?? "", ranOn });
-      if (!release) return beside({ outcome: "busy", held: true });
+      if (!release) return beside(busyResult(readPlanFile(root).reading?.ranOn));
       try {
         // Another Kiln may have read it while this one chose its route and waited for the lock: what it saved stands (AC-ROUTE-03).
         const now = readPlanFile(root);
@@ -210,8 +228,10 @@ async function readPlan(options: HomePlanOptions): Promise<HomePlanOutcome | Hom
         if (landed) return beside(landed);
         const plan = findPlan(now, picked.agentId, fingerprint);
         kept = plan ? { agentId: picked.agentId, fingerprint, plan } : kept;
+        if (signal.aborted) return "unavailable";
+        if (launchHeld()) return beside({ outcome: "unavailable", held: true });
         options.reading?.(homeRoute(ranOn));
-        const result = await runPlanRead({ agentId: picked.agentId, choice, claude: tools.claude, ...(tools.codex ? { codex: tools.codex } : {}), ...(tools.cursor ? { cursor: tools.cursor } : {}), env: inspection.launchEnv, root, skillPath: found.skillPath!, methodFolder: method.folder, signal, launch, billing: summary });
+        const result = await runPlanRead({ agentId: picked.agentId, choice: { ...choice, ...(picked.agentId === "antigravity" ? { base: infos.get("antigravity")?.state.models?.find(entry => entry.value === choice.model)?.resolvedModel } : {}) }, claude: tools.claude, ...(tools.codex ? { codex: tools.codex } : {}), ...(tools.cursor ? { cursor: tools.cursor } : {}), ...(tools.antigravity ? { antigravity: tools.antigravity } : {}), env: inspection.launchEnv, root, skillPath: found.skillPath!, methodFolder: method.folder, signal, launch, billing: summary });
         const at = new Date().toISOString();
         const failed = (reason: string): HomePlanResult => {
           const failure: PlanFailure = { reason, at, ranOn };
@@ -261,7 +281,8 @@ interface Refusal { reason: string; ranOn: PlanRanOn; route: string }
 /** `outcome` when the plan file already answers; `missing` when the agent has no copy of the method Kiln can read; otherwise the method to read, and the plan saved for it whose display bindings are still to be read. */
 interface Lookup { outcome?: HomePlanResult; missing?: string; method?: ReturnType<typeof methodOf>; skillPath?: string; known?: KnownPlan }
 
-const homeRoute = (ranOn: PlanRanOn | undefined): HomePlanRoute => {
+/** What a plan read runs on, as the home list names it. */
+export const homeRoute = (ranOn: PlanRanOn | undefined): HomePlanRoute => {
   const { ranOnAgent, ...route } = planReadRoute(ranOn);
   return { ...(ranOnAgent ? { agent: ranOnAgent } : {}), ...route };
 };
@@ -272,6 +293,8 @@ const planResult = (outcome: "read" | "known", plan: RequirementsPlan): HomePlan
   return { outcome, plan, ...(missing ? { failure: missing.reason } : {}), ...homeRoute(missing?.ranOn ?? plan.ranOn) };
 };
 const knownResult = (plan: RequirementsPlan): HomePlanResult => planResult("known", plan);
+const busyResult = (ranOn: PlanRanOn | undefined, plan?: RequirementsPlan): HomePlanResult =>
+  ({ outcome: "busy", held: true, ...homeRoute(ranOn), ...(plan ? { plan } : {}) });
 
 /** What the plan file already answers for one agent's copy of the method: a plan with nothing left to read, or a read that failed. */
 function savedAnswer(file: PlanFile, agentId: AgentId, fingerprint: string): HomePlanResult | undefined {
@@ -284,7 +307,7 @@ function savedAnswer(file: PlanFile, agentId: AgentId, fingerprint: string): Hom
 /** The method as one agent has it installed, and whether its plan is known, failed or being read already. */
 async function lookup(options: HomePlanOptions, root: string, agentId: AgentId): Promise<Lookup> {
   const { tools, env, signal, repository } = options;
-  const found = await resolveSkill({ name: METHOD_ENTRY_SKILL, agent: agentId, cwd: repository, claude: tools.claude, ...(tools.codex ? { codex: tools.codex } : {}), env, signal });
+  const found = await resolveSkill({ name: METHOD_ENTRY_SKILL, agent: agentId, cwd: repository, claude: tools.claude, ...(tools.codex ? { codex: tools.codex } : {}), ...(tools.antigravity ? { antigravity: tools.antigravity } : {}), env, signal });
   if (found.kind !== "found") return { missing: found.message };
   let method: ReturnType<typeof methodOf>;
   try { method = methodOf(found.skill.path, env); } catch (error) { return { missing: `Kiln can't read the installed method: ${(error as Error).message}` }; }
@@ -293,7 +316,8 @@ async function lookup(options: HomePlanOptions, root: string, agentId: AgentId):
   if (saved) return { outcome: saved };
   const plan = findPlan(file, agentId, method.fingerprint);
   if (options.knownOnly) return { outcome: plan ? knownResult(plan) : { outcome: "unavailable" } };
-  if (file.reading && await isProcessLive(file.reading.pid, file.reading.processStartTime)) return { outcome: plan ? { ...knownResult(plan), held: true } : { outcome: "busy", held: true } };
+  const holder = await activePlanRead(root);
+  if (holder) return { outcome: busyResult(holder.ranOn, plan) };
   return { method, skillPath: found.skill.path, ...(plan ? { known: { agentId, fingerprint: method.fingerprint, plan } } : {}) };
 }
 
@@ -301,6 +325,8 @@ async function lookup(options: HomePlanOptions, root: string, agentId: AgentId):
 async function inspect(options: HomePlanOptions, executable: Record<AgentId, string | undefined>, infos: Map<AgentId, AgentInfo>, position: ResolvedChoice): Promise<Inspection> {
   const { env, signal, repository } = options;
   if (position.agentId === "cursor") return inspectCursor(executable.cursor!, repository, env, signal, position.launchSpec ?? position.model ?? "");
+  // Antigravity CLI's billing comes from the account reading this read already took ("How the account pays").
+  if (position.agentId === "antigravity") return inspectAntigravity(executable.antigravity!, repository, env, signal, { panel: () => infos.get("antigravity")!.readAntigravityAccount() });
   if (position.agentId === "codex") {
     const metadata = await readCodexMetadata({ executable: executable.codex, cwd: repository, cwds: [repository], env, signal, subscriptionContinuation: true });
     const summary = codexBillingSummary(metadata.account);
@@ -316,6 +342,7 @@ async function inspect(options: HomePlanOptions, executable: Record<AgentId, str
 async function usageOf(options: HomePlanOptions, infos: Map<AgentId, AgentInfo>, agentId: AgentId, inspection: Inspection): Promise<AgentAccount | undefined> {
   if (agentId === "cursor") return inspection.cursorUsage && cursorAccountOf(inspection.cursorUsage);
   if (agentId === "codex") { await infos.get("codex")!.refresh([options.repository]); return infos.get("codex")!.state.account; }
+  if (agentId === "antigravity") return infos.get("antigravity")!.state.account;
   const account = await readAccount({ claude: options.tools.claude, cwd: options.homeState, env: inspection.launchEnv, signal: options.signal, usageTimeoutMs: 5_000 });
   return { ...account, agentId: "claude_code" };
 }

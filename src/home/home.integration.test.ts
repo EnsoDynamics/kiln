@@ -7,7 +7,7 @@
 import { statuses } from "../test-support/home-track.js";
 import { execFileSync, spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -16,11 +16,12 @@ import { waitFor } from "../test-support/engine-harness.js";
 import { PRD, PHASES, DESIGN } from "../test-support/fixture-documents.js";
 import { commitFiles, commitWholePrdAudits, createBareOrigin, createGithubOrigin, createRepository, createSandbox, fixtureAgentPath, git, installStandIns, type Sandbox } from "../test-support/git-repositories.js";
 import { reservePortRange } from "../test-support/os-ports.js";
-import { runHome, type HomeList } from "./home.js";
+import { runHome, TITLE_PUT_BACK, titleSaveAndSet, type HomeList } from "./home.js";
 import { sessionCommand } from "./session-command.js";
 import { countsText } from "../../view/src/lib/home.js";
 import { allLines } from "./place.js";
-import { methodOf, updatePlanFile } from "../requirements/plan.js";
+import { methodOf, planPath, readPlanFile, takePlanLock, updatePlanFile } from "../requirements/plan.js";
+import { processStartTime } from "../platform/process-start-time.js";
 import { modelDefaultsPath } from "../models/model-defaults.js";
 import { writeSettings } from "../test-support/model-choices.js";
 import { newPrdRecord } from "../state/new-record.js";
@@ -40,6 +41,39 @@ afterEach(async () => { await chrome?.close(); chrome = undefined; await sandbox
 const CLI = fileURLToPath(new URL("../../dist/cli.js", import.meta.url));
 const VERSION = (JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string }).version;
 const closed = (markdown: string) => markdown.replace(/^(# .+)$/m, "$1\n\n**Closed:** 2026-11-01");
+
+/** A real Home server whose browser opener is still pending when the test takes its next action. */
+async function homeWithPendingOpener(cwd: string, options: { home?: string; kilnCommand?: string[]; terminal?: boolean; platform?: NodeJS.Platform } = {}) {
+  const signals = new EventEmitter();
+  const environment = { ...env(), ...(options.home ? { HOME: options.home } : {}) };
+  let address = "";
+  let output = "";
+  let releaseOpener!: () => void;
+  const done = runHome({
+    cwd, env: environment, signals,
+    stdout: { isTTY: options.terminal ?? true, write: text => (output += text) },
+    stderr: { write: text => (output += text) },
+    openBrowser: url => new Promise(resolve => {
+      address = url;
+      releaseOpener = () => resolve({ kind: "opened" });
+    }),
+  }, { ...(options.kilnCommand ? { kilnCommand: options.kilnCommand } : {}), ...(options.platform ? { platform: options.platform } : {}) });
+  const stop = async () => { releaseOpener?.(); signals.emit("SIGTERM"); await done; };
+  try {
+    await waitFor(() => !!address);
+    const origin = new URL(address).origin;
+    const token = /name="kiln-token" content="([^"]+)"/.exec(await (await fetch(address)).text())![1]!;
+    const headers = { "X-Kiln-Token": token, Origin: origin, "Content-Type": "application/json" };
+    return {
+      address, done, signals, stop, output: () => output,
+      list: async () => await (await fetch(`${origin}/api/home/list`, { headers })).json() as HomeList,
+      post: (route: string, body: unknown) => fetch(`${origin}/api/home/${route}`, { method: "POST", headers, body: JSON.stringify(body) }),
+    };
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+}
 
 function repository(name: string) {
   const origin = createGithubOrigin(sandbox!, "acme", name);
@@ -283,6 +317,12 @@ it("lists each item in one place by file names and Git, keeps the list current, 
       writeFileSync(join(linked, "source-material/supplier-notes/email.md"), "Email\n");
       await waitFor(async () => (await files())?.length === 2, 20_000);
       expect(await files()).toEqual(["call.md", "email.md"]);
+      // Saving a file that already had changes moves the line's Last changed on the open page (Kiln Home Find Your Work AC-RECENT-01).
+      // A whole second: Node stores a time with milliseconds a hair early, and it would read back a millisecond short.
+      const saved = new Date(Math.ceil((Date.now() + 60_000) / 1000) * 1000);
+      writeFileSync(join(linked, "source-material/supplier-notes/email.md"), "Email, edited\n");
+      utimesSync(join(linked, "source-material/supplier-notes/email.md"), saved, saved);
+      await waitFor(() => pushed().includes(`"lastChanged":"${saved.toISOString()}"`), 20_000);
       git(sandbox!, repo, "worktree", "remove", "--force", linked);
       await waitFor(async () => (await files()) === undefined, 20_000);
     }
@@ -483,7 +523,7 @@ it("starts a planned PRD and its first build phase while its built dependency is
       const current = await run.snapshot();
       if (current.feature.state === "needs_you") throw new Error(JSON.stringify(current.needsYou));
       return current.requirements?.review?.kind === "final";
-    });
+    }, 60_000); // The planning and review sessions run first; on a busy machine they take over 20 seconds.
     await startPage.close();
     await waitFor(async () => (await run.status()).controls.some(control => control.name === "start-build" && control.available));
     const build = await run.startBuild((await run.status()).status_token);
@@ -493,7 +533,7 @@ it("starts a planned PRD and its first build phase while its built dependency is
   });
 });
 
-it("covers each repository directly inside a folder in one list, naming its repository and those with nothing found (AC-HOME-09, AC-HOME-10, AC-HOME-11)", async () => {
+it("covers each repository directly inside a folder in one list, naming its repository and those with nothing found, and says the folder it runs from (AC-HOME-09, AC-HOME-10, AC-HOME-11; Kiln Home Find Your Work AC-WHERE-01)", async () => {
   sandbox = createSandbox();
   const folder = join(sandbox.root, "acme");
   mkdirSync(folder);
@@ -525,6 +565,8 @@ it("covers each repository directly inside a folder in one list, naming its repo
   });
   // A linked worktree inside the folder counts as its main checkout's repository, never as a second one.
   git(sandbox, shop, "worktree", "add", "-q", "-b", "feature/side", join(folder, "acme-shop-side"));
+  // The person's home folder holds the folder, so the header shows it under "~" (Kiln Home Find Your Work AC-WHERE-01).
+  sandbox.env.HOME = sandbox.root;
   await home(folder, async (page) => {
     // A second kiln for the same scope, of the same build, opens the first one's address, says which Kiln it is and where, and exits (AC-HOME-01; Kiln One Home Screen AC-ONE-05).
     let second = "";
@@ -538,6 +580,7 @@ it("covers each repository directly inside a folder in one list, naming its repo
     expect(refused).toBe("kiln: kiln new takes no arguments.\nUsage: kiln new\nUse kiln new --help for details.\n");
     const list = await page.list();
     expect(list.scope).toMatchObject({ kind: "folder", name: "acme", repositories: ["acme-admin", "acme-docs", "acme-ops", "acme-shop"], nothingFound: ["acme-admin", "acme-docs"] });
+    expect(list.runsFrom).toEqual({ path: folder, shown: join("~", "acme"), startedAt: expect.any(String) });
     expect(list.ready.map(item => [item.repository, item.title])).toEqual([["acme-ops", "Stock counts"], ["acme-shop", "Gift card balance lookup"]]);
     // The run stopped in phase 1 is Needs you; the PRD with a phase open and no run is Idle.
     expect([...list.needsYou, ...list.workingNow, ...list.idle].map(item => [item.repository, item.group, item.title, item.alsoChanges])).toEqual([["acme-shop", "needsYou", "Customer returns", ["acme-admin"]], ["acme-ops", "idle", "Restock", []]]);
@@ -670,17 +713,72 @@ it("shows the reason the plan read it just made failed, never an older method's 
   await home(repo.path, async (page) => {
     await waitFor(async () => (await page.list()).plan.status === "failed", 20_000);
     expect((await page.list()).plan).toEqual({ status: "failed", failure: "This method's read failed." });
+    const origin = new URL(page.address).origin;
+    const token = /name="kiln-token" content="([^"]+)"/.exec(await (await fetch(page.address)).text())![1]!;
+    const readAgain = () => fetch(`${origin}/api/requirements-plan/read`, { method: "POST", headers: { "X-Kiln-Token": token, Origin: origin } });
+    const events = page.events();
+    await waitFor(() => events().includes("This method's read failed."));
+    const file = planPath(dirname(modelDefaultsPath(runEnv)));
+    renameSync(file, `${file}.fixture-backup`);
+    mkdirSync(file);
+    try {
+      expect((await readAgain()).status).toBe(200);
+      await waitFor(() => events().includes("couldn't clear the saved plan failures"));
+      expect((await page.list()).plan).toMatchObject({ status: "failed", failure: expect.stringContaining("couldn't clear the saved plan failures") });
+    } finally {
+      rmdirSync(file);
+      renameSync(`${file}.fixture-backup`, file);
+    }
     // Read again, on a plan whose display bindings a read couldn't give, reads past that reason (Kiln Cursor CLI and Ordered Fallbacks AC-CHOICE-01, AC-MODEL-06).
     const at = new Date().toISOString();
     updatePlanFile(dirname(modelDefaultsPath(runEnv)), file => {
       delete file.failures.claude_code;
       file.plans.claude_code = { [fingerprint]: { methodUpdatedAt: at, readAt: at, usedAt: at, stages: stages.map(({ skill, title, reaches }) => ({ skill, title, reaches })) as never, reviewSkill, bindingsFailure: { reason: "No evidence.", at } } };
     });
-    const origin = new URL(page.address).origin;
-    const token = /name="kiln-token" content="([^"]+)"/.exec(await (await fetch(page.address)).text())![1]!;
-    expect((await fetch(`${origin}/api/requirements-plan/read`, { method: "POST", headers: { "X-Kiln-Token": token, Origin: origin, "Content-Type": "application/json" }, body: "{}" })).status).toBe(200);
+    expect((await readAgain()).status).toBe(200);
     await waitFor(async () => (await page.list()).plan.status === "read", 30_000);
     expect((await page.list()).plan).toMatchObject({ agent: "Claude Code", ranOn: { modelName: expect.any(String) } });
+  });
+});
+
+it("publishes a plan notice when a queued Read again can't clear the cache (AC-READING-03)", async () => {
+  sandbox = createSandbox();
+  const repo = repository("shop");
+  const runEnv = knownTwoStageMethod();
+  const root = dirname(modelDefaultsPath(runEnv));
+  const { fingerprint } = methodOf(join(sandbox.root, "claude-config/skills/using-the-enso-method/SKILL.md"), runEnv);
+  updatePlanFile(root, file => {
+    delete file.plans.claude_code;
+    file.failures.claude_code = { [fingerprint]: { reason: "Previous read failed.", at: new Date().toISOString() } };
+  });
+  const account = join(sandbox.root, "account.json");
+  const release = join(sandbox.root, "release-auth");
+  const helpers = join(sandbox.root, "home-sessions.json.helpers.jsonl");
+  sandbox.env.KILN_STANDIN_ACCOUNT = account;
+  sandbox.env.KILN_STANDIN_AUTH_WAIT = release;
+  sandbox.env.PATH = fixtureAgentPath(process.env);
+  writeFileSync(account, JSON.stringify({ loggedIn: true, authMethod: "api_key", apiProvider: "firstParty", orgId: "fixture-api-org" }));
+  await home(repo.path, async page => {
+    try {
+      await waitFor(async () => (await page.list()).plan.failure === "Previous read failed.");
+      const events = page.events();
+      await waitFor(() => events().includes("Previous read failed."));
+      // Changing settings triggers a quiet retry. Hold it in billing inspection before any provider session starts.
+      updatePlanFile(root, file => { delete file.failures.claude_code; });
+      writeSettings(runEnv, { rows: { requirements: { first: { agentId: "claude_code", family: "fable", effort: "high" } } } });
+      await waitFor(() => readJsonLines<{ kind: string }>(helpers).some(one => one.kind === "account"), 20_000);
+      const origin = new URL(page.address).origin;
+      const token = /name="kiln-token" content="([^"]+)"/.exec(await (await fetch(page.address)).text())![1]!;
+      expect((await fetch(`${origin}/api/requirements-plan/read`, { method: "POST", headers: { "X-Kiln-Token": token, Origin: origin } })).status).toBe(200);
+      expect((await page.list()).plan.failure).toBe("Previous read failed.");
+      rmSync(planPath(root));
+      mkdirSync(planPath(root));
+      writeFileSync(release, "");
+      await waitFor(() => events().includes("couldn't clear the saved plan failures"), 20_000);
+      expect((await page.list()).plan).toMatchObject({ status: "failed", failure: expect.stringContaining("couldn't clear the saved plan failures") });
+    } finally {
+      writeFileSync(release, "");
+    }
   });
 });
 
@@ -799,19 +897,15 @@ it("sets a line aside and puts it back from the page, keeps the choice in the st
     expect(saved.ok && Object.keys(saved.file.repositories[repo] ?? {})).toEqual(["source-material/gift-card-balance"]);
     // Nothing is written into the repository for it (AC-ASIDE-03).
     expect(git(sandbox!, repo, "status", "--porcelain")).toBe("");
-    // A folded line shows the same track, in order, once its group is opened (Kiln Home Next Step AC-PATH-01).
+    // A folded source line, once its group is opened, carries no track (Kiln Home Find Your Work AC-TRACK-01).
     const stepsIn = (group: string) => browser.evaluate<string[][]>(`Array.from(document.querySelectorAll('section[data-group="${group}"] li'), li => Array.from(li.querySelectorAll("[data-track] [data-step]"), step => step.dataset.step + ":" + step.dataset.status))`);
     await browser.click('section[data-group="setAside"] button.fold');
     await browser.waitFor(`document.querySelectorAll('section[data-group="setAside"] li').length === 1`);
-    expect(await stepsIn("setAside")).toEqual([["source:done", "requirement:prd:to_come", "requirement:design:to_come", "requirement:review_plan:to_come", "build:to_come", "delivery_audit:to_come", "test_audit:to_come", "merge:to_come"]]);
-    // A set-aside line has More, which opens its details and reads Less, and Less closes them (Kiln Home Next Step AC-LINE-01).
+    expect(await stepsIn("setAside")).toEqual([[]]);
+    // A set-aside line shows its kind and facts without More, and has no summary to open (Kiln Home Find Your Work AC-FACTS-01, AC-FACTS-02).
     const aside = `section[data-group="setAside"] ${row}`;
-    await browser.click(`${aside} button.more`);
-    await browser.waitFor(`!!document.querySelector('${aside} [data-details]')`);
-    expect(await browser.evaluate<string>(`document.querySelector('${aside} button.more').textContent.trim()`)).toBe("Less");
-    await browser.click(`${aside} button.more`);
-    await browser.waitFor(`!document.querySelector('${aside} [data-details]')`);
-    expect(await browser.evaluate<string>(`document.querySelector('${aside} button.more').textContent.trim()`)).toBe("More");
+    expect(await browser.evaluate<string>(`document.querySelector('${aside} [data-facts]').innerText.replace(/\\s+/g, " ")`)).toMatch(/^Brief Branch develop ?Documents source-material\/gift-card-balance\/ Last changed /);
+    expect(await browser.evaluate<boolean>(`!!document.querySelector('${aside} button.more')`)).toBe(false);
     await browser.evaluate(`${button("Undo")}.click()`);
     await browser.waitFor(`!!document.querySelector('section[data-group="ready"] ${row}')`);
     // Later, in the opened Set aside group, the line's only control is Put back, which returns it to its group (AC-ASIDE-02).
@@ -822,14 +916,14 @@ it("sets a line aside and puts it back from the page, keeps the choice in the st
     await browser.evaluate(`document.querySelector('section[data-group="setAside"] ${row} .actions button').click()`);
     await browser.waitFor(`!!document.querySelector('section[data-group="ready"] ${row}')`);
     expect((await page.list()).setAside).toEqual([]);
-    // Finished folds shut; opened, each line says its phases, where its build reached develop and when, and links the commit
-    // that brought it there, with no track and no buttons (AC-DONE-01, AC-FIN-01, AC-FIN-02).
+    // Finished folds shut; opened, each line is one row saying where its build reached develop and when, and linking the commit
+    // that brought it there, with no count of phases, no track and no buttons (AC-DONE-01, AC-FIN-01, AC-FIN-02; Kiln Home Find Your Work AC-FINISHED-01).
     expect(await browser.evaluate(`document.querySelectorAll('section[data-group="finished"] li').length`)).toBe(0);
     await browser.click('section[data-group="finished"] button.fold');
     await browser.waitFor(`document.querySelectorAll('section[data-group="finished"] li').length === 2`);
     const finished = await browser.evaluate<string[]>(`Array.from(document.querySelectorAll('section[data-group="finished"] li'), li => li.innerText.replace(/\\s+/g, " "))`);
-    expect(finished[0]).toMatch(/^newer-merge 2 phases On develop Nov 20, 2026 No pull request recorded · commit [0-9a-f]{8}$/);
-    expect(finished[1]).toMatch(/^earlier-merge 2 phases On develop Nov 10, 2026 No pull request recorded · commit [0-9a-f]{8}$/);
+    expect(finished[0]).toMatch(/^newer-merge On develop Nov 20, 2026 No pull request recorded · commit [0-9a-f]{8}$/);
+    expect(finished[1]).toMatch(/^earlier-merge On develop Nov 10, 2026 No pull request recorded · commit [0-9a-f]{8}$/);
     expect(await browser.evaluate<string[]>(`Array.from(document.querySelectorAll('section[data-group="finished"] li a'), a => a.getAttribute("href"))`)).toEqual(
       first.finished.map(item => `https://github.com/acme/acme-shop/commit/${item.finished!.landing!.commit}`));
     expect(await stepsIn("finished")).toEqual([[], []]);
@@ -1066,6 +1160,145 @@ function knownTwoStageMethod(): NodeJS.ProcessEnv {
   return runEnv;
 }
 
+it("keeps source checks visible for a live plan lock and publishes its failure even when the repository refresh rejects (AC-READING-01 to 03)", async () => {
+  sandbox = createSandbox();
+  const repo = repository("shop");
+  commitFiles(sandbox, repo.path, "source-material/pickup", { "pickup-brief.md": "# Brief: Pickup\n" });
+  const runEnv = knownTwoStageMethod();
+  const root = dirname(modelDefaultsPath(runEnv));
+  const { fingerprint } = methodOf(join(sandbox.root, "claude-config/skills/using-the-enso-method/SKILL.md"), runEnv);
+  updatePlanFile(root, file => { delete file.plans.claude_code?.[fingerprint]; });
+  const release = await takePlanLock(root, { agentId: "claude_code", fingerprint, pid: process.pid, processStartTime: (await processStartTime(process.pid))!, startedAt: new Date().toISOString(), ranOn: { agentId: "claude_code", from: "model_defaults" } });
+  expect(release).toBeTypeOf("function");
+  try {
+    await home(repo.path, async page => {
+      await waitFor(async () => (await page.list()).plan.agent === "Claude Code");
+      chrome = await launchChrome();
+      const view = await chrome.open(page.address);
+      try {
+        await view.waitFor(`document.querySelector('[data-reading-count]')?.textContent === '0 of 1 lines' && document.querySelector('[data-reading-note]')?.textContent === 'Reading the requirements plan'`);
+        expect((await page.list()).scope.scanning).toBeUndefined();
+        // Reject at readdirSync without changing the brief's Git or checkout state.
+        mkdirSync(join(repo.path, "docs"));
+        writeFileSync(join(repo.path, "docs", "initiatives"), "file in place of a directory\n");
+        updatePlanFile(root, file => { file.failures.claude_code = { [fingerprint]: { reason: "The plan read in the other Kiln failed.", at: new Date().toISOString() } }; });
+        release!();
+        await view.waitFor(`document.querySelector('[data-plan="failed"]')?.textContent.includes('The plan read in the other Kiln failed')`, 20_000);
+        await view.waitFor(`!document.querySelector('[data-reading]') && document.querySelector('[data-item] .next')?.textContent.includes('Next step unknown')`);
+        expect((await page.list()).ready[0]?.nextStep).toMatchObject({ state: "unknown", detail: expect.stringContaining("couldn't refresh the repository") });
+      } finally { await view.close(); }
+    });
+  } finally { release?.(); }
+});
+
+// Catches a home that looks at the plan file again only for its own held reads: a read another Kiln starts later, such as Read again
+// on a run's page, shows no progress line, and its result never replaces "couldn't be read" (AC-READING-01, AC-READING-02).
+it("shows a plan read another Kiln starts once its own read has settled, takes what that read saves, and drops a reading its holder left behind", async () => {
+  sandbox = createSandbox();
+  const repo = repository("shop");
+  const runEnv = knownTwoStageMethod();
+  const root = dirname(modelDefaultsPath(runEnv));
+  const { fingerprint } = methodOf(join(sandbox.root, "claude-config/skills/using-the-enso-method/SKILL.md"), runEnv);
+  const known = readPlanFile(root).plans.claude_code![fingerprint]!;
+  updatePlanFile(root, file => { delete file.plans.claude_code?.[fingerprint]; file.failures.claude_code = { [fingerprint]: { reason: "The first read failed.", at: new Date().toISOString() } }; });
+  const holder = { agentId: "claude_code", fingerprint, pid: process.pid, processStartTime: (await processStartTime(process.pid))!, ranOn: { agentId: "claude_code" as const, from: "model_defaults" as const } };
+  await home(repo.path, async page => {
+    await waitFor(async () => (await page.list()).plan.failure === "The first read failed.", 20_000);
+    expect((await page.list()).plan.reading).toBeUndefined();
+    // Another Kiln reads it again: the progress line shows, over the failure the page still names.
+    const release = await takePlanLock(root, { ...holder, startedAt: new Date().toISOString() });
+    await waitFor(async () => (await page.list()).plan.reading?.agent === "Claude Code", 20_000);
+    expect((await page.list()).plan).toMatchObject({ status: "failed", failure: "The first read failed." });
+    // It succeeds: the page takes its plan, and the progress line leaves.
+    updatePlanFile(root, file => { delete file.failures.claude_code?.[fingerprint]; (file.plans.claude_code ??= {})[fingerprint] = known; });
+    release!();
+    await waitFor(async () => { const { plan } = await page.list(); return plan.status === "read" && !plan.reading; }, 20_000);
+    // Another read starts and shows; its last write fails, leaving `reading` naming a live process but no lock: the line leaves.
+    const again = await takePlanLock(root, { ...holder, startedAt: new Date().toISOString() });
+    await waitFor(async () => (await page.list()).plan.status === "reading", 20_000);
+    const left = readFileSync(planPath(root), "utf8");
+    again!();
+    writeFileSync(planPath(root), left);
+    expect(readPlanFile(root).reading).toBeDefined();
+    await waitFor(async () => { const { plan } = await page.list(); return plan.status === "read" && !plan.reading; }, 20_000);
+  });
+});
+
+it("resumes a plan-only read after a billing wait and removes progress on success even when refresh fails (AC-READING-02, AC-READING-03)", async () => {
+  sandbox = createSandbox();
+  const repo = repository("shop");
+  const runEnv = knownTwoStageMethod();
+  const root = dirname(modelDefaultsPath(runEnv));
+  updatePlanFile(root, file => { delete file.plans.claude_code; });
+  const account = join(sandbox.root, "account.json");
+  sandbox.env.KILN_STANDIN_ACCOUNT = account;
+  sandbox.env.PATH = fixtureAgentPath(process.env);
+  writeFileSync(account, JSON.stringify({ loggedIn: true, authMethod: "api_key", apiProvider: "firstParty", orgId: "fixture-api-org" }));
+  const release = join(sandbox.root, "finish-plan");
+  const plan = "```kiln-plan\n" + JSON.stringify({ kilnPlan: 1, evidence: 2, stages: [{ skill: "prd-writing-standards", title: "Write the PRD", reaches: [], done: [{ file: "{name}-prd.md" }] }, { skill: "phase-split", title: "Phase plan", reaches: ["requirements_finished"], done: [{ file: "{name}-technical-design.md" }] }], reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" } }) + "\n```";
+  scriptedPlanRead = { sessions: [], planSessions: [{ actions: [{ waitForFile: release }, { result: plan }, { exit: 0 }] }] };
+  await home(repo.path, async page => {
+    chrome = await launchChrome();
+    const view = await chrome.open(page.address);
+    try {
+      await view.waitFor(`document.querySelector('[data-plan="waits"]')?.textContent.includes('once billing is approved') && !document.querySelector('[data-reading]')`);
+      writeFileSync(account, JSON.stringify({ loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty", orgId: "fixture-subscription-org", subscriptionType: "max" }));
+      await view.waitFor(`document.querySelector('[data-reading-words]')?.textContent === 'Reading the requirements plan' && !!document.querySelector('[data-indeterminate]')`, 20_000);
+      writeFileSync(join(repo.path, "source-material"), "file in place of the source folder\n");
+      writeFileSync(release, "");
+      await view.waitFor(`!document.querySelector('[data-plan]') && !document.querySelector('[data-reading]')`);
+      expect((await page.list()).plan).toMatchObject({ status: "read", agent: "Claude Code" });
+      // Read on its first choice, the plan has nothing to explain on the home screen.
+      expect(await view.evaluate(`!document.querySelector('[data-plan-fallback]')`)).toBe(true);
+    } finally {
+      writeFileSync(release, "");
+      await view.close();
+    }
+  }, [], {}, { planRecheckMs: 0 });
+});
+
+it("opens the Recently changed source row in its own checkout when repository names and document paths match (AC-RECENT-03)", async () => {
+  sandbox = createSandbox();
+  const folder = join(sandbox.root, "siblings");
+  mkdirSync(folder);
+  const make = (parent: string, title: string, date: string) => {
+    const origin = createGithubOrigin(sandbox!, parent, "shop");
+    const repo = createRepository(sandbox!, `${parent}/shop`, origin.url);
+    sandbox!.env.GIT_COMMITTER_DATE = date;
+    commitFiles(sandbox!, repo, "source-material/pickup", { "pickup-brief.md": `# Brief: ${title}\n` });
+    git(sandbox!, repo, "push", "-qu", "origin", "develop");
+    git(sandbox!, repo, "worktree", "add", "-q", "--detach", join(folder, parent));
+    return realpathSync.native(repo);
+  };
+  const first = make("a", "Pickup east", "2026-11-01T10:00:00Z");
+  const second = make("b", "Pickup west", "2026-11-02T10:00:00Z");
+  delete sandbox.env.GIT_COMMITTER_DATE;
+  knownTwoStageMethod();
+  saveRun(first, "pickup", "Pickup east", record => {
+    record.origin = { kind: "brief", title: "Pickup east", path: "source-material/pickup", files: [], commit: "a".repeat(40), committedAt: "2026-11-01T10:00:00Z" };
+    delete record.prdDirectory;
+  });
+
+  await home(folder, async page => {
+    const list = await page.list();
+    const east = list.idle.find(one => one.checkout === first)!;
+    const west = list.ready.find(one => one.checkout === second)!;
+    expect(east.path).toBe(west.path);
+    expect(east.id).not.toBe(west.id);
+    chrome = await launchChrome();
+    const view = await chrome.open(page.address);
+    try {
+      const action = `[data-recent-row=${JSON.stringify(west.id)}] [data-open]`;
+      await view.waitFor(`document.querySelector(${JSON.stringify(action)})?.textContent.trim() === 'Review and start'`);
+      await view.click(action);
+      await view.waitFor(`location.pathname !== '/home' || !!document.querySelector('.recent-row .problem')`, 30_000);
+      expect(await view.evaluate(`document.querySelector('.recent-row .problem')?.textContent`)).toBeUndefined();
+      const address = await view.evaluate<string>("location.href");
+      expect((await (await openedRun(address)).snapshot()).requirements?.origin.title).toBe("Pickup west");
+    } finally { await view.close(); }
+  });
+});
+
 // Catches a next step that needs a page reload to settle, a slow check holding the other lines back, and a terminal answer that
 // disagrees with the page's (Kiln Home Next Step AC-NEXT-08; technical design, "Progressive display").
 it("settles a line's next step in place once its history is read, the other lines usable meanwhile, as the terminal gives it (AC-NEXT-08)", async () => {
@@ -1198,9 +1431,9 @@ it.skipIf(process.platform === "win32")("shows each repository's lines as soon a
   const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
   writeFileSync(join(sandbox.root, "bin", "git"), `#!/bin/sh
 here=$(pwd -P)
-case "$here" in "${slow}"*) case " $* " in *" log -1 --format=%cI "*) while [ -e "${holdScan}" ]; do sleep 0.05; done;; esac;; esac
-case "$here" in "${slow}"*) case " $* " in *" for-each-ref "*) while [ -e "${holdRefs}" ]; do sleep 0.05; done;; esac;; esac
-case "$here" in "${fast}"*) case " $* " in *" log --follow "*) while [ -e "${holdEvidence}" ]; do sleep 0.05; done;; esac;; esac
+case "$here" in "${slow}"*) case " $* " in *" log -1 --format=%cI "*) while [ -e "${holdScan}" ]; do sleep 0.2; done;; esac;; esac
+case "$here" in "${slow}"*) case " $* " in *" for-each-ref "*) while [ -e "${holdRefs}" ]; do sleep 0.2; done;; esac;; esac
+case "$here" in "${fast}"*) case " $* " in *" log --follow "*) while [ -e "${holdEvidence}" ]; do sleep 0.2; done;; esac;; esac
 exec "${realGit}" "$@"
 `, { mode: 0o755 });
   writeFileSync(holdScan, "");
@@ -1211,7 +1444,8 @@ exec "${realGit}" "$@"
   await home(folder, async page => {
     const events = page.events();
     // The page is served, and the fast repository's lines are listed with their controls, while the slow one is still being read.
-    await waitFor(async () => !!line(await page.list(), "Labels"), 20_000);
+    // A line is listed as Checking until its own read lands, so this waits for the Labels line's read, with the other reads still held.
+    await waitFor(async () => line(await page.list(), "Labels")?.nextStep?.state === "known", 30_000);
     const first = await page.list();
     expect(first.scope.scanning).toEqual(["acme-slow"]);
     expect(first.scope.nothingFound).toEqual([]);
@@ -1259,3 +1493,272 @@ exec "${realGit}" "$@"
     await waitFor(async () => !!line(await page.list(), "Credits"), 30_000);
   }, [], {}, { firstScan: "skip" });
 });
+
+it("shows a symlinked home as ~ on both home pages, and finishes browser exit while the opener is pending (AC-WHERE-01, AC-WHERE-02, AC-STOP-02)", async () => {
+  sandbox = createSandbox();
+  const { path: repo } = repository("shop");
+  const alias = join(sandbox.root, "home-alias");
+  symlinkSync(sandbox.root, alias, "junction");
+  const beforeStart = Date.now();
+  const running = await homeWithPendingOpener(repo, { home: alias });
+  const served = Date.now();
+  try {
+    // When it started is when this home screen started, the same on every read, not when the list was asked for.
+    await new Promise(resolve => setTimeout(resolve, 20));
+    const { runsFrom } = await running.list();
+    expect(runsFrom).toEqual({ path: repo, shown: join("~", "shop"), startedAt: expect.any(String) });
+    expect(Date.parse(runsFrom!.startedAt)).toBeGreaterThanOrEqual(beforeStart);
+    expect(Date.parse(runsFrom!.startedAt)).toBeLessThanOrEqual(served);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect((await running.list()).runsFrom!.startedAt).toBe(runsFrom!.startedAt);
+    chrome = await launchChrome();
+    for (const url of [running.address, running.address + "/exit"]) {
+      const page = await chrome.open(url);
+      try {
+        await page.waitFor(`document.querySelector("header [data-runs-from]")?.textContent.includes(${JSON.stringify(runsFrom!.shown)}) === true`);
+        expect(await page.evaluate(`document.querySelector("header [data-runs-from]").nextElementSibling.hasAttribute("data-exit-kiln")`)).toBe(true);
+      } finally { await page.close(); }
+    }
+    expect(running.output()).toContain(titleSaveAndSet("Kiln · shop"));
+    const answer = await running.post("exit", { mode: "nothing_working", stops: (await running.list()).exit.token });
+    expect(answer.status, await answer.clone().text()).toBe(200);
+    await waitFor(() => running.output().includes(TITLE_PUT_BACK), 5_000);
+    expect(await running.done).toBe(0);
+    await expect(fetch(running.address)).rejects.toThrow();
+  } finally { await running.stop(); }
+}, 45_000);
+
+it.runIf(process.platform !== "win32")("finishes handover and restores the title while the opener is pending (AC-WHERE-02)", async () => {
+  sandbox = createSandbox();
+  const { path: repo } = repository("shop");
+  const running = await homeWithPendingOpener(repo);
+  try {
+    const answer = await running.post("hand-over", { by: "9.9.9", pid: process.pid, from: { pid: process.pid, processStartTime: await processStartTime(process.pid) } });
+    expect(answer.status).toBe(202);
+    await waitFor(() => running.output().includes(TITLE_PUT_BACK), 5_000);
+    expect(await running.done).toBe(0);
+    expect(running.output()).toContain("handed over to Kiln 9.9.9");
+    expect(running.signals.listenerCount("SIGINT")).toBe(0);
+    await expect(fetch(running.address)).rejects.toThrow();
+  } finally { await running.stop(); }
+});
+
+it.runIf(process.platform !== "win32").each([["SIGINT", "saved", 130], ["SIGINT", "unsaved", 130], ["SIGHUP", "saved", 129], ["SIGTERM", "saved", 143]] as const)(
+  "%s stops a child with %s state before its controller takes a lock and Home refuses any new open during shutdown (AC-STOP-01, AC-STOP-02)", async (signal, record, exitCode) => {
+    sandbox = createSandbox();
+    const { path: repo } = repository("acme-shop");
+    for (const folder of ["existing", "new"]) {
+      commitFiles(sandbox, repo, `docs/prds/${folder}`, { [`${folder}-prd.md`]: `# PRD: ${folder}\n` });
+    }
+    git(sandbox, repo, "push", "-qu", "origin", "develop");
+    if (record === "saved") saveRun(repo, "existing", "existing", () => undefined);
+    const childScript = join(sandbox.root, "starting-run.cjs");
+    const childPid = join(sandbox.root, "child-pid");
+    const caught = join(sandbox.root, "child-signal");
+    const release = join(sandbox.root, "child-release");
+    // A real child in the pre-lock window. Keep it alive after the signal so HTTP requests can exercise closing Home.
+    writeFileSync(childScript, `
+      const { writeFileSync, existsSync } = require("node:fs");
+      for (const signal of ["SIGINT", "SIGHUP", "SIGTERM"]) {
+        process.on(signal, () => writeFileSync(${JSON.stringify(caught)}, signal));
+      }
+      setInterval(() => { if (existsSync(${JSON.stringify(release)})) process.exit(0); }, 25);
+      writeFileSync(${JSON.stringify(childPid)}, String(process.pid), { flag: "wx" });
+    `);
+    const running = await homeWithPendingOpener(repo, { kilnCommand: [process.execPath, childScript] });
+    let pendingOpen: Promise<Response> | undefined;
+    try {
+      await waitFor(async () => allLines(await running.list()).length === 2);
+      const items = allLines(await running.list());
+      const id = (title: string) => items.find(one => one.title === title)!.id;
+      pendingOpen = running.post("open", { item: id("existing") });
+      // The file exists a moment before the child's pid is written into it; an empty read is pid 0, which names this process group.
+      await waitFor(() => existsSync(childPid) && Number(readFileSync(childPid, "utf8")) > 0);
+      const pid = Number(readFileSync(childPid, "utf8"));
+      if (record === "saved") {
+        await waitFor(async () => (await running.list()).exit.stops.some(run => run.id === id("existing") && run.unreadable));
+        expect((await running.list()).exit.stops).toMatchObject([{ title: "existing", unreadable: true }]);
+      } else expect((await running.list()).exit.stops).toEqual([]);
+      expect(existsSync(join(prdStateDirectory(stateRoot(sandbox.env), repo, "acme-shop", "docs/prds/existing"), "instance.lock"))).toBe(false);
+      if (signal === "SIGINT" && record === "saved") {
+        running.signals.emit(signal);
+        await waitFor(() => running.output().includes("existing   Kiln can't read its state"));
+        expect(existsSync(caught)).toBe(false);
+      }
+      running.signals.emit(signal);
+      await waitFor(() => existsSync(caught), 5_000);
+      expect(readFileSync(caught, "utf8")).toBe(signal);
+      expect((await running.post("open", { item: id("new") })).status).toBe(409);
+      expect((await pendingOpen).status).toBe(502);
+      writeFileSync(release, "go");
+      await waitFor(() => running.output().includes(TITLE_PUT_BACK), 5_000);
+      expect(await running.done).toBe(exitCode);
+      expect(() => process.kill(pid, 0)).toThrow();
+      if (signal !== "SIGINT" || record === "unsaved") expect(running.output()).not.toContain("Ctrl+C would interrupt");
+    } finally {
+      writeFileSync(release, "go");
+      await running.stop();
+      await pendingOpen?.catch(() => undefined);
+    }
+  }, 30_000);
+
+/**
+ * A stand-in for the Kiln a home starts for a line, that never takes its lock: each one adds its process id to `pids`, appends
+ * every stop signal it gets to `signals-<pid>`, and ends once `release-<pid>` or `release` exists. With a saved record and no
+ * lock its state can't be read, so the home lists it as a run a Ctrl+C would interrupt; with no record it is listed as none.
+ */
+function standInRuns(root: string) {
+  const script = join(root, "stand-in-run.cjs");
+  const at = (name: string) => join(root, name);
+  writeFileSync(script, `
+    const { appendFileSync, existsSync } = require("node:fs");
+    const at = name => require("node:path").join(${JSON.stringify(root)}, name);
+    for (const signal of ["SIGINT", "SIGHUP", "SIGTERM"]) process.on(signal, () => appendFileSync(at("signals-" + process.pid), signal + "\\n"));
+    setInterval(() => { if (existsSync(at("release")) || existsSync(at("release-" + process.pid))) process.exit(0); }, 25);
+    appendFileSync(at("pids"), process.pid + "\\n");
+  `);
+  // A run's line is read only once written whole: the file can exist, or end mid-line, a moment before its pid is in it.
+  const pids = () => existsSync(at("pids")) ? readFileSync(at("pids"), "utf8").split("\n").slice(0, -1).map(Number) : [];
+  return {
+    kilnCommand: [process.execPath, script],
+    pids,
+    /** The stop signals run `pid` has had, in order. */
+    signals: (pid: number) => existsSync(at(`signals-${pid}`)) ? readFileSync(at(`signals-${pid}`), "utf8").trim().split("\n") : [],
+    release: (pid?: number) => writeFileSync(at(pid === undefined ? "release" : `release-${pid}`), "go"),
+  };
+}
+
+const live = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+
+// Catches a second press that confirms after the runs it would interrupt changed, and a window shorter than the ten seconds the
+// question gives (AC-STOP-01).
+it.runIf(process.platform !== "win32")("asks again when a press inside the window would interrupt fewer runs, and a press nine seconds after the question still stops (AC-STOP-01)", async () => {
+  sandbox = createSandbox();
+  const { path: repo } = repository("acme-shop");
+  for (const folder of ["alpha", "beta"]) commitFiles(sandbox, repo, `docs/prds/${folder}`, { [`${folder}-prd.md`]: `# PRD: ${folder}\n` });
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  for (const folder of ["alpha", "beta"]) saveRun(repo, folder, folder, () => undefined);
+  const runs = standInRuns(sandbox.root);
+  const running = await homeWithPendingOpener(repo, { kilnCommand: runs.kilnCommand });
+  const opens: Promise<Response>[] = [];
+  try {
+    await waitFor(async () => allLines(await running.list()).length === 2);
+    for (const title of ["alpha", "beta"]) {
+      opens.push(running.post("open", { item: allLines(await running.list()).find(one => one.title === title)!.id }));
+      await waitFor(() => runs.pids().length === opens.length);
+    }
+    const [alpha, beta] = runs.pids() as [number, number];
+    await waitFor(async () => (await running.list()).exit.stops.length === 2);
+    const asked = () => running.output().split("Ctrl+C would interrupt").length - 1;
+    const question = () => running.output().slice(running.output().lastIndexOf("Ctrl+C would interrupt"));
+    running.signals.emit("SIGINT");
+    await waitFor(() => asked() === 1);
+    expect(question()).toMatch(/^Ctrl\+C would interrupt 2 runs this home screen started:\n {2}alpha {3}Kiln can't read its state\n {2}beta {4}Kiln can't read its state\n/);
+    // One of the named runs ends: a press within the window would now interrupt only the other, so it asks again.
+    runs.release(alpha);
+    await waitFor(() => !live(alpha));
+    await waitFor(async () => (await running.list()).exit.stops.length === 1);
+    running.signals.emit("SIGINT");
+    await waitFor(() => asked() === 2);
+    expect(question()).toMatch(/^Ctrl\+C would interrupt 1 run this home screen started:\n {2}beta {3}Kiln can't read its state\nNothing has stopped\. Press Ctrl\+C again within 10 seconds/);
+    expect(runs.signals(beta)).toEqual([]);
+    // Just inside the ten seconds the question gives, the same run named: the press stops it and the home.
+    await new Promise(resolve => setTimeout(resolve, 9_000));
+    running.signals.emit("SIGINT");
+    await waitFor(() => running.output().includes("Interrupting beta…"));
+    expect(asked()).toBe(2);
+    await waitFor(() => runs.signals(beta).length === 1);
+    expect(runs.signals(beta)).toEqual(["SIGINT"]);
+    runs.release();
+    expect(await running.done).toBe(130);
+  } finally {
+    runs.release();
+    await running.stop();
+    await Promise.all(opens.map(one => one.catch(() => undefined)));
+  }
+}, 45_000);
+
+// Catches a home that asks on Windows, asks when its output isn't a terminal, or ignores each stop after the first rather than
+// passing it on, so a run's wait for a session that doesn't stop can't be cut short (AC-STOP-02).
+it.runIf(process.platform !== "win32").each([
+  { how: "a confirmed Ctrl+C", signal: "SIGINT", presses: 2, code: 130, terminal: true },
+  { how: "an interrupt with no terminal", signal: "SIGINT", presses: 1, code: 130, terminal: false },
+  { how: "Ctrl+C on Windows", signal: "SIGINT", presses: 1, code: 130, terminal: true, platform: "win32" },
+  { how: "closing the terminal", signal: "SIGHUP", presses: 1, code: 129, terminal: true },
+  { how: "a stop signal", signal: "SIGTERM", presses: 1, code: 143, terminal: true },
+] as const)("$how stops the home and a run it would interrupt, and passes each further one to that run (AC-STOP-02)", async ({ signal, presses, code, terminal, ...rest }) => {
+  sandbox = createSandbox();
+  const { path: repo } = repository("acme-shop");
+  commitFiles(sandbox, repo, "docs/prds/existing", { "existing-prd.md": "# PRD: existing\n" });
+  git(sandbox, repo, "push", "-qu", "origin", "develop");
+  saveRun(repo, "existing", "existing", () => undefined);
+  const runs = standInRuns(sandbox.root);
+  const running = await homeWithPendingOpener(repo, { kilnCommand: runs.kilnCommand, terminal, ...("platform" in rest ? { platform: rest.platform } : {}) });
+  let opening: Promise<Response> | undefined;
+  try {
+    await waitFor(async () => allLines(await running.list()).length === 1);
+    opening = running.post("open", { item: allLines(await running.list())[0]!.id });
+    await waitFor(() => runs.pids().length === 1);
+    const [run] = runs.pids() as [number];
+    await waitFor(async () => (await running.list()).exit.stops.length === 1);
+    for (let press = 1; press <= presses; press++) {
+      running.signals.emit(signal);
+      if (press < presses) await waitFor(() => running.output().includes("Ctrl+C would interrupt"));
+    }
+    await waitFor(() => runs.signals(run).length === 1);
+    expect(runs.signals(run)).toEqual([signal]);
+    expect(running.output().includes("Ctrl+C would interrupt")).toBe(presses > 1);
+    // The run doesn't stop for the first: the next one reaches it too.
+    running.signals.emit(signal);
+    await waitFor(() => runs.signals(run).length === 2);
+    expect(runs.signals(run)).toEqual([signal, signal]);
+    runs.release();
+    expect(await running.done).toBe(code);
+  } finally {
+    runs.release();
+    await running.stop();
+    await opening?.catch(() => undefined);
+  }
+}, 30_000);
+
+// Catches a plan line that loses its wait for billing when a recheck runs while the home waits to exit: the retry it makes then
+// is held before it launches and learns nothing, so it must not replace the reason the page gives (AC-READING-03).
+it.runIf(process.platform !== "win32")("keeps the plan's wait for billing through a recheck while the home waits to exit after the current step (AC-READING-03)", async () => {
+  sandbox = createSandbox();
+  const repo = repository("shop");
+  commitFiles(sandbox, repo.path, "docs/prds/existing", { "existing-prd.md": "# PRD: existing\n" });
+  git(sandbox, repo.path, "push", "-qu", "origin", "develop");
+  saveRun(repo.path, "existing", "existing", () => undefined);
+  const runEnv = knownTwoStageMethod();
+  const root = dirname(modelDefaultsPath(runEnv));
+  updatePlanFile(root, file => { delete file.plans.claude_code; });
+  const account = join(sandbox.root, "account.json");
+  sandbox.env.KILN_STANDIN_ACCOUNT = account;
+  sandbox.env.PATH = fixtureAgentPath(process.env);
+  writeFileSync(account, JSON.stringify({ loggedIn: true, authMethod: "api_key", apiProvider: "firstParty", orgId: "fixture-api-org" }));
+  const runs = standInRuns(sandbox.root);
+  const running = await homeWithPendingOpener(repo.path, { kilnCommand: runs.kilnCommand });
+  let opening: Promise<Response> | undefined;
+  try {
+    await waitFor(async () => (await running.list()).plan.waitsForBilling === true, 20_000);
+    const waiting = (await running.list()).plan;
+    expect(waiting).toMatchObject({ status: "none", waitsForBilling: true });
+    opening = running.post("open", { item: allLines(await running.list()).find(one => one.title === "existing")!.id });
+    await waitFor(async () => (await running.list()).exit.stops.length === 1);
+    const exit = await running.post("exit", { mode: "after_current_step", stops: (await running.list()).exit.token });
+    expect(await exit.json()).toEqual({ ok: true, outcome: "exit_waiting" });
+    // The plan file changes, so the home reads the plan again; the read is held, because nothing starts while the home waits to exit.
+    const plan = join(root, "requirements-plan.json");
+    const later = new Date(Date.now() + 60_000);
+    utimesSync(plan, later, later);
+    // The home rechecks on its five-second tick; the held read it makes then returns at once.
+    await new Promise(resolve => setTimeout(resolve, 7_000));
+    const after = await running.list();
+    expect(after.exit.state).toBe("waiting");
+    expect(after.plan).toEqual(waiting);
+  } finally {
+    runs.release();
+    await running.stop();
+    await opening?.catch(() => undefined);
+  }
+}, 60_000);

@@ -146,3 +146,37 @@ nativeIt("rechecks retained process owners after native verification before impl
     expect(h.engine.latestSession("9")!.runs).toHaveLength(1); expect(h.claudeCalls()).toHaveLength(1);
   } finally { vi.restoreAllMocks(); child.stdin.end(); await exit; }
 }, 120_000);
+
+nativeIt("verifies Antigravity CLI preparation by its own cleanup and goes on to the implementation turn in the same conversation (Kiln Antigravity CLI AC-RUN-01)", async () => {
+  const f = await fixture();
+  const { installAgy, methodSkillFiles, usageWith } = await import("../test-support/agy-stand-in.js");
+  const { GEMINI_NEON_HIGH } = await import("../test-support/antigravity-engine.js");
+  const { METHOD_ENTRY_SKILL, METHOD_SKILLS } = await import("../agents/codex-metadata.js");
+  const { writeModelDefaults } = await import("../test-support/model-choices.js");
+  const agy = installAgy(h.sandbox.root, { facts: { skills: methodSkillFiles(h.sandbox.root, [...METHOD_SKILLS, METHOD_ENTRY_SKILL, "delivery-audit", "test-audit"]), usage: usageWith({}) } });
+  // The preparation turn runs the project's check once released; the implementation turn lands the phase.
+  agy.setSessions([{ turns: [
+    [{ text: "Preparing the pinned source." }, { waitForFile: f.release }, { run: "git diff --quiet HEAD && git rev-parse HEAD && ./validate" }, { text: "Prepared source references submitted." }],
+    [{ skill: "implement-from-requirements" }, { write: { path: "src/change.txt", content: "work\n" } }, { close: true }, { commit: "feat: the phase" }, { push: true }, { text: "Phase landed." }],
+  ] }]);
+  h.engine.close(); Object.assign(h.env, agy.env); Object.assign(h.tools, { antigravity: agy.executable });
+  const row = { first: { agentId: "antigravity" as const, family: "gemini-neon", effort: "high" }, fallback: { agentId: "claude_code" as const, family: "opus", effort: "medium" } };
+  h.engine.record.settings.modelChoices.kept = { ...GEMINI_NEON_HIGH }; writeModelDefaults(h.env, { demanding: row, standard: row, mechanical: row, audits: row });
+  writePrdRecord(h.stateDirectory, h.engine.record); h.engine = f.make();
+  await h.engine.refreshAgents(); await waitFor(() => !h.engine.readers.antigravity.state.pending && !h.engine.billing.pending && !h.engine.billing.busy);
+  const check = await h.engine.checkCompletedPlan(); expect(check.status, JSON.stringify(check)).toBe("available");
+  expect(await h.engine.continuationCommand("accept", { proposalId: check.result!.proposal!.id, executionId: h.engine.record.executionId, commandId: "antigravity-preparation", statusToken: h.engine.controlView().token })).toMatchObject({ ok: true });
+  await reviewContinuationSpending(h.engine, false);
+  await waitFor(() => agy.prompts().length === 1);
+  expect(h.engine.latestSession("9")).toMatchObject({ agentId: "antigravity" });
+  git(h.sandbox, h.engine.worktreePath, "merge", "--no-edit", f.sha);
+  for (const binding of h.engine.record.preparation!.bindings) expect(await h.engine.submitPreparation({ executionId: h.engine.record.executionId, phaseId: "9", bindingId: binding.id, references: [{ kind: "git_revision", repository: binding.repository, commit: binding.sourceRevision }] })).toMatchObject({ ok: true });
+  writeFileSync(f.release, "release");
+  await waitFor(() => agy.prompts().length === 2, 60_000);
+  // No Claude Code gate or profile is asked of an Antigravity attempt: the preparation verified, and the implementation turn resumed the same conversation.
+  expect(h.engine.record.preparation?.reason ?? "").not.toContain("Claude profile");
+  expect(h.engine.record.preparation?.stage).toBe("implementation");
+  const [first, second] = agy.prompts();
+  expect(second!.conversation).toBe(first!.conversation);
+  expect(h.claudeCalls()).toEqual([]);
+}, 120_000);

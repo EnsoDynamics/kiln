@@ -20,7 +20,7 @@ export const OPEN_GROUPS = ["needsYou", "workingNow", "idle", "ready", "notReady
 export const GROUP_HEADINGS: Record<Group, string> = { needsYou: "Needs you", workingNow: "Working now", idle: "Idle", ready: "Ready to start", notReady: "Not ready yet", finished: "Finished", setAside: "Set aside" };
 
 export const MARK_WORDS: Record<BranchMark, string> = { not_merged: "Not merged", origin_only: "On origin only", not_committed: "Not committed" };
-export const KIND_WORDS = { brief: "Brief", intake: "Intake record", planned_prd: "Planned PRD" } as const;
+export const KIND_WORDS = { brief: "Brief", intake: "Intake record", unfinished_intake: "Unfinished intake", planned_prd: "Planned PRD" } as const;
 
 /** Each bar's share of the track's width, by how long its stage usually takes; Build's holds however many phases it has (AC-PATH-06). */
 export const STAGE_WIDTHS: Record<StageKey, number> = { source: 0, prd: 4, design: 5, review_plan: 2.4, build: 8, audits: 3, merge: 0 };
@@ -57,25 +57,12 @@ export function atItFor(item: Pick<HomeItem, "state">, now: Date): string | unde
   return `${elapsed(now.getTime() - Date.parse(state.since))} on this step`;
 }
 
-/** When a line's documents last changed, under More (AC-LINE-02): "12 min ago", "2h 30m ago". */
+/** When a line's documents last changed, among its facts (Kiln Home Find Your Work AC-FACTS-01): "12 min ago", "2h 30m ago", "3 days ago", "2 months ago". */
 export function lastChangedWords(iso: string, now: Date): string {
   return ago(iso, now);
 }
 
 type Finished = NonNullable<HomeItem["finished"]>;
-
-/**
- * How a Finished line was built (AC-FIN-01): its phases, cancelled ones apart (AC-READ-01), or that it was built whole.
- *
- *   finishedPhases({ build: "phased", phases: 11, cancelled: 1 })  // "11 phases built, 1 cancelled"
- *   finishedPhases({ build: "phased", phases: 0, cancelled: 2 })   // "0 phases built, 2 cancelled"
- *   finishedPhases({ build: "whole", phases: 0 })                  // "Built whole, not split into phases"
- */
-export function finishedPhases(finished: Pick<Finished, "build" | "phases" | "cancelled">): string {
-  const { phases, cancelled = 0 } = finished;
-  if (finished.build === "whole") return "Built whole, not split into phases";
-  return `${phases} ${phases === 1 ? "phase" : "phases"}${cancelled ? ` built, ${cancelled} cancelled` : ""}`;
-}
 
 /** A Finished line's date. */
 export function mergedOn(iso: string | undefined): string | undefined {
@@ -90,14 +77,15 @@ export function mergedOn(iso: string | undefined): string | undefined {
  *   landedWords({ sharedBranch: "develop", landedAt, landing: { subject: "build", kind: "commit", … } })           // "On develop Oct 30, 2026"
  *   landedWords({ sharedBranch: "develop", landedAt, landing: { subject: "cancellation", kind: "commit", … } })    // "Cancellation on develop Nov 12, 2026"
  */
-export function landedWords(finished: Pick<Finished, "sharedBranch" | "landedAt" | "landing" | "landingChecking">): string {
+export function landedWords(finished: Pick<Finished, "sharedBranch" | "landedAt" | "landing" | "landingChecking"> & Partial<Pick<Finished, "phases" | "cancelled">>): string {
   // While the walk that finds the landing runs, the line says so, rather than look like a build Kiln found no landing for (AC-NEXT-08).
   if (finished.landingChecking) return `Checking where it reached ${finished.sharedBranch}…`;
-  // Without a landing Kiln found, it says only what placing the line established: the build is on the shared branch.
+  // The phase plan can establish cancellation even when the Git history doesn't identify its landing.
+  const cancelled = finished.landing ? finished.landing.subject === "cancellation" : finished.phases === 0 && !!finished.cancelled;
   const on = !finished.landing || finished.landing.kind === "commit";
   const words = `${on ? "On" : "Merged into"} ${finished.sharedBranch}`;
   const date = mergedOn(finished.landedAt);
-  const full = finished.landing?.subject === "cancellation" ? `Cancellation ${words.charAt(0).toLowerCase()}${words.slice(1)}` : words;
+  const full = cancelled ? `Cancellation ${words.charAt(0).toLowerCase()}${words.slice(1)}` : words;
   return date ? `${full} ${date}` : full;
 }
 
@@ -119,10 +107,22 @@ export function landingReference(finished: Pick<Finished, "landing">): { words: 
   return { words, ...(landing.url ? { url: landing.url } : {}) };
 }
 
-/** Each repository with the number of lines it holds, and the repositories with nothing found (AC-HOME-09). */
-export function repositoryFilters(list: HomeList): { name: string; count: number }[] {
-  const items = allLines(list);
-  return list.scope.repositories.map(name => ({ name, count: items.filter(item => item.repository === name).length })).filter(one => one.count > 0);
+/** Where checkout names coincide, include their paths so a filter or a line identifies one checkout. */
+export function repositoryLabel(names: string[], name: string, checkout: string): string {
+  return names.indexOf(name) !== names.lastIndexOf(name) ? `${name} (${checkout})` : name;
+}
+
+/** Each repository with the number of lines it holds (AC-HOME-09). */
+export function repositoryFilters(list: HomeList): { checkout: string; label: string; count: number }[] {
+  const byCheckout = new Map<string, { name: string; count: number }>();
+  for (const item of allLines(list)) {
+    const filter = byCheckout.get(item.checkout);
+    if (filter) filter.count++;
+    else byCheckout.set(item.checkout, { name: item.repository, count: 1 });
+  }
+  const names = list.scope.repositories;
+  return [...byCheckout].sort(([left, a], [right, b]) => names.indexOf(a.name) - names.indexOf(b.name) || left.localeCompare(right))
+    .map(([checkout, { name, count }]) => ({ checkout, label: repositoryLabel(names, name, checkout), count }));
 }
 
 /**

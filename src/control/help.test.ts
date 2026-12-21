@@ -2,6 +2,7 @@
 // complete reference for bots (AC-HELP-02).
 
 import { describe, expect, it } from "vitest";
+import { AGENT_IDS } from "../state/agent-ids.js";
 import { commandContracts, commandHelp, parseCommand, wrapNames } from "./help.js";
 
 const GROUPS = ["start", "home", "answer", "live", "models", "inspect", "reset", "kiln-sessions"];
@@ -16,8 +17,9 @@ describe("top-level text help", () => {
 
   it("opens with how to start and how to see what's running", () => {
     // The home screen joins how to start (Kiln Requirements Stages AC-HOME-01).
-    expect(lines.slice(0, 6)).toEqual([
-      "Kiln runs an Enso Method phase plan with Claude Code, Codex or Cursor CLI.",
+    expect(lines.slice(0, 7)).toEqual([
+      "Kiln runs an Enso Method phase plan with Claude Code, Codex, Cursor CLI or",
+      "Antigravity CLI.",
       "",
       "Start:        kiln run <PRD-path>",
       "Home screen:  kiln new, or kiln alone",
@@ -126,6 +128,16 @@ describe("the commands that start a stopped phase's session (run restart AC-CARR
   });
 });
 
+describe("what status says of an Antigravity CLI session (Kiln Antigravity CLI AC-RUN-03, AC-RUN-05)", () => {
+  const status = commandContracts.find(c => c.path.join(" ") === "status")!;
+
+  it("documents the refused actions on a stop and Antigravity CLI's notice name", () => {
+    expect(status.result_fields.stop).toContain("refusedActions: [{tool, action, at}]");
+    expect(status.result_fields.stop).toContain("never on a preflight's stop");
+    expect(status.result_fields.compatibility).toContain("antigravity_commands");
+  });
+});
+
 describe("the Model defaults commands (Kiln Model Modes AC-CLI-01)", () => {
   const contract = (name: string) => commandContracts.find(c => c.path.join(" ") === name)!;
   const saving = ["model-defaults set", "model-defaults mode", "model-defaults one-model", "model-defaults fallback", "model-defaults restore"];
@@ -208,5 +220,30 @@ describe("the home screen's commands and a run's exit choices (Kiln Home Status 
     expect(contract("cancel-exit")).toMatchObject({ group: "answer", side_effect: "change", usage: "kiln cancel-exit <PRD-path> [options]" });
     expect(commandHelp(["cancel-exit"], false)).toContain("Keep Kiln open");
     expect(() => parseCommand(["cancel-exit", "prd"])).toThrow(/command-id/);
+  });
+
+  it("documents and parses kiln feedback --start-build and --refinement-confirmed, mutually exclusive with --stop-again (AC-FINAL-03, AC-STAGE-05)", () => {
+    const fb = contract("feedback");
+    expect(Object.keys(fb.flags)).toEqual(expect.arrayContaining(["start-build", "refinement-confirmed"]));
+    expect(fb.required_exclusive_groups).toContainEqual({ at_most_one: ["stop-again", "start-build"] });
+    const parsed = parseCommand(["feedback", "prd", "--text", "hi", "--start-build", "--refinement-confirmed", "--only-if-status-matches", "s", "--command-id", "c"]);
+    expect(parsed.flags["start-build"]).toBe(true);
+    expect(parsed.flags["refinement-confirmed"]).toBe(true);
+    expect(() => parseCommand(["feedback", "prd", "--text", "hi", "--stop-again", "--start-build", "--only-if-status-matches", "s", "--command-id", "c"])).toThrow(/At most one of --stop-again, --start-build/);
+  });
+});
+
+describe("agent lists in command help", () => {
+  // Every list of the agents in command help names every agent Kiln runs (Kiln Antigravity CLI AC-GUIDE-01).
+  it("give every agent flag and usage the whole agent list, and name Antigravity CLI wherever Claude is named with Cursor, or Claude Code with Codex", () => {
+    const all = AGENT_IDS.join("|");
+    const agentFlags = commandContracts.flatMap(c => Object.entries(c.flags ?? {}).filter(([name]) => /(^|-)agent$/.test(name)).map(([name, flag]) => [`${c.path.join(" ")} --${name}`, flag.value] as const));
+    expect(agentFlags.length).toBeGreaterThan(4);
+    for (const [where, value] of agentFlags) expect(value, where).toBe(all);
+    for (const c of commandContracts) for (const usage of c.usage.match(/--[\w-]*agent <[^>]*\|[^>]*>/g) ?? []) expect(usage, c.path.join(" ")).toContain(`<${all}>`);
+    const strings = (value: unknown): string[] => typeof value === "string" ? [value] : Array.isArray(value) ? value.flatMap(strings) : value && typeof value === "object" ? Object.values(value).flatMap(strings) : [];
+    const lists = strings(commandContracts).filter(text => text.includes("Claude") && text.includes("Cursor") || text.includes("Claude Code") && text.includes("Codex"));
+    expect(lists.length).toBeGreaterThan(0);
+    for (const text of lists) expect(text).toContain("Antigravity");
   });
 });

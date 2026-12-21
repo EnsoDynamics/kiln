@@ -4,6 +4,8 @@
 
 ## The Check (AC-NEWER-01, AC-NEWER-02, AC-NEWER-04)
 
+Superseded in part by: `docs/changes/kiln-update-notice/kiln-update-notice-technical-design.md`, §One Update State per Kiln Process (where the check runs, and its recheck); the check itself stays.
+
 The view can't ask npm itself: its Content-Security-Policy allows only Kiln's own origin (`connect-src 'self'`), and keeping it that way keeps AC-INSTALL-02's promise about what the page loads. So the `kiln` process asks, and the view reads the answer from the local server.
 
 `src/newer-version.ts` exports `newerKilnVersion(running, build, options)`, which returns a promise of the newer version or `undefined`:
@@ -17,9 +19,13 @@ The check runs once per `kiln` process: `serveAndOpen` in `kiln-command.ts` star
 
 ## The Route
 
+Superseded by: `docs/changes/kiln-update-notice/kiln-update-notice-technical-design.md`, §Routes.
+
 `GET /api/newer-version` answers `{ "latest": "1.2.0" }` or `{ "latest": null }`. It is behind the same token check as every other `/api/` route. It awaits the promise, which settles within the 3-second timeout, so a view that loads before npm answers gets the answer when it arrives. With no `newerVersion` option, as in tests that don't give one, it answers `null`.
 
 ## The View (AC-NEWER-03)
+
+Superseded by: `docs/changes/kiln-update-notice/kiln-update-notice-technical-design.md`, §The Strip.
 
 `App.svelte` asks for `/api/newer-version` once on mount, with the page's token, and passes `latest` to `TopBar`. A failed request leaves it undefined. `TopBar` shows the pill only when `latest` is set, and owns the panel's open state: the pill toggles it; Escape and a pointer press outside the pill and panel close it. The panel uses the existing `CopyButton` (compact, labelled `Copy`) for the command. The link opens `CHANGELOG.md` on GitHub's `main` branch in a new tab: every release's section, newest first, rather than one release's notes. Colors come from `theme.css` (`--amber`, `--amber-border`, `--panel`, `--deep`), as the mockup draws.
 

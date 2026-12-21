@@ -4,6 +4,7 @@ on:
   push:
     branches: [develop]
     # Keep only the documentation fixtures and browser references tests consume.
+    # source-material/ holds briefs and prototypes for PRDs not yet written; nothing builds or tests it.
     # README.md is packaged, and prompts/ contains runtime inputs; neither is skipped.
     # Add new documentation dependencies to both lists when tests start reading them.
     # npm's explicit package.json files list takes precedence over root .gitignore.
@@ -11,6 +12,7 @@ on:
       - '**'
       - '!.gitignore'
       - '!docs/**'
+      - '!source-material/**'
       - 'docs/prds/kiln-v1/kiln-v1-prd.md'
       - 'docs/prds/kiln-v1/technical-design.md'
       - 'docs/prds/kiln-v1/assumptions.md'
@@ -23,6 +25,7 @@ on:
       - '**'
       - '!.gitignore'
       - '!docs/**'
+      - '!source-material/**'
       - 'docs/prds/kiln-v1/kiln-v1-prd.md'
       - 'docs/prds/kiln-v1/technical-design.md'
       - 'docs/prds/kiln-v1/assumptions.md'
@@ -90,6 +93,10 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
+      # Whether script on this runner gives a program a terminal, turns a typed Ctrl+C into its interrupt and passes its exit
+      # code on, as the home screen's terminal tests need (Kiln Home Find Your Work, technical assumption PLAT-003).
+      - name: Check that script passes a typed Ctrl+C on as an interrupt
+        run: node scripts/exploration/pty-ctrl-c-under-script.mjs
       # Everything in npm run verify except the integration suite, which the shard jobs below run.
       - run: npm run verify:development
       - id: pack

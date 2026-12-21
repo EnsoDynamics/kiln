@@ -158,7 +158,11 @@ it("aligns every line's track and keeps the bars' proportions at a wide and a na
       // the Needs you panel, inset by its padding, keeps the same proportions.
       const [panel, returns, invoices, notes, refunds] = bars as [typeof bars[0], typeof bars[0], typeof bars[0], typeof bars[0], typeof bars[0]];
       expect(await page.evaluate<string[]>(`[...document.querySelectorAll('li[data-item="acme-shop:Notes"] .name.now, li[data-item="acme-shop:Refunds"] .name.now')].map(name => name.textContent.trim())`)).toEqual(["Source material", "Merge"]);
-      for (const other of [invoices, notes, refunds]) for (const [stage, box] of Object.entries(returns)) expect([box.left, Math.round(box.width)], `${width}px ${stage}`).toEqual([other[stage]!.left, Math.round(other[stage]!.width)]);
+      // Within a pixel: a stage placed at 665.5 on one line and 665.49 on another rounds to different whole pixels.
+      for (const other of [invoices, notes, refunds]) for (const [stage, box] of Object.entries(returns)) {
+        expect(Math.abs(box.left - other[stage]!.left), `${width}px ${stage} left`).toBeLessThanOrEqual(1);
+        expect(Math.abs(box.width - other[stage]!.width), `${width}px ${stage} width`).toBeLessThanOrEqual(1);
+      }
       for (const [stage, box] of Object.entries(panel)) expect(box.width / panel.prd!.width, `${width}px panel ${stage}`).toBeCloseTo(returns[stage]!.width / returns.prd!.width, 2);
       const prd = bars[0]!.prd!.width;
       const shares = { prd: 4, design: 5, review_plan: 2.4, build: 8, audits: 3 };
@@ -175,32 +179,34 @@ it("aligns every line's track and keeps the bars' proportions at a wide and a na
         expect(one.source.right).toBeLessThan(one.prd.left);
         expect(one.merge.left).toBeGreaterThan(one.audits.right);
       }
-      // Opened with More, a line's facts wrap within the window too.
-      await page.click('li[data-item="acme-shop:Invoices"] button.more');
-      await page.waitFor(`!!document.querySelector('li[data-item="acme-shop:Invoices"] [data-details]')`);
-      expect(await page.evaluate<boolean>(`document.documentElement.scrollWidth <= innerWidth`)).toBe(true);
+      // A line's facts, shown without More, are within the window too (Kiln Home Find Your Work AC-FACTS-01).
+      expect(await page.evaluate<number>(`document.querySelectorAll('li[data-item="acme-shop:Invoices"] [data-fact]').length`)).toBe(3);
     } finally { await page.close(); }
   }
 }, 60_000);
 
-// Catches a refresh of the list that closes a line's More, drops keyboard focus from a piece, or shows a stale step.
-it("keeps the focused piece, its tip and an opened line's facts when the list refreshes (AC-PATH-08, AC-LINE-02)", async () => {
-  server = await serveViewFixture({ port: 0, folder: "home", snapshot: runningSnapshot(), home: home(3) });
+// Catches a refresh of the list that closes a line's opened summary, drops keyboard focus from a piece, or shows a stale step.
+it("keeps the focused piece, its tip and an opened line's summary and facts when the list refreshes (AC-PATH-08, AC-LINE-02; Kiln Home Find Your Work AC-FACTS-01, AC-FACTS-02)", async () => {
+  // A summary long enough to be cut, so the line has More (Kiln Home Find Your Work AC-FACTS-02).
+  const withLongSummary = (list: HomeList) => { list.idle[0]!.summary = "Invoices for the shop's customers, sent by email with each order and kept in their account. ".repeat(4).trim(); return list; };
+  server = await serveViewFixture({ port: 0, folder: "home", snapshot: runningSnapshot(), home: withLongSummary(home(3)) });
   const page = await chrome.open(`${new URL(server.address).origin}/home`, { width: 1280, height: 900 });
+  const opened = `document.querySelector('li[data-item="acme-shop:Invoices"] button.more')?.innerText === "Less"`;
   try {
     await page.waitFor(`!!document.querySelector('li[data-item="acme-shop:Invoices"] button.more')`, 15_000);
     await page.click('li[data-item="acme-shop:Invoices"] button.more');
-    await page.waitFor(`!!document.querySelector('li[data-item="acme-shop:Invoices"] [data-details]')`);
+    await page.waitFor(opened);
     expect(await page.evaluate<string[]>(`[...document.querySelectorAll('li[data-item="acme-shop:Invoices"] [data-fact]')].map(fact => fact.dataset.fact)`)).toEqual(["branch", "documents", "last-changed"]);
     await page.evaluate(`document.querySelector('${piece("Returns", "phase:5")}').focus()`);
     await page.waitFor(`${tipOf("Returns", "phase:5")} !== null`);
     expect(await page.evaluate<string>(tipOf("Returns", "phase:5"))).toBe("To come Phase 5: P5 (5 of 7) implement-from-requirements");
     // The run moves on to phase 5: the list is pushed again.
-    server.send("home", home(5));
+    server.send("home", withLongSummary(home(5)));
     await page.waitFor(`document.querySelector('${piece("Returns", "phase:5")}').dataset.status === "running_now"`);
     expect(await page.evaluate<string | undefined>(`document.activeElement?.dataset.step`)).toBe("phase:5");
     expect(await page.evaluate<string>(tipOf("Returns", "phase:5"))).toBe("Running now Phase 5: P5 (5 of 7) implement-from-requirements");
-    expect(await page.evaluate<boolean>(`!!document.querySelector('li[data-item="acme-shop:Invoices"] [data-details]')`)).toBe(true);
+    expect(await page.evaluate<boolean>(opened)).toBe(true);
+    expect(await page.evaluate<string[]>(`[...document.querySelectorAll('li[data-item="acme-shop:Invoices"] [data-fact]')].map(fact => fact.dataset.fact)`)).toEqual(["branch", "documents", "last-changed"]);
     expect(await page.evaluate<string>(`document.querySelector('li[data-item="acme-shop:Returns"] [data-stage="build"] .name').innerText`)).toBe("Build · 4 of 7 phases");
   } finally { await page.close(); }
 }, 60_000);

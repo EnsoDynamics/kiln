@@ -3,10 +3,10 @@ import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { createHarness, landingSession, type Harness } from "../test-support/engine-harness.js";
+import { createHarness, landingSession, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { SCHEMA_VERSION, readPrdRecord, writePrdRecord } from "../state/records.js";
 import { createGithubOrigin, createRepository, git } from "../test-support/git-repositories.js";
-import { documentsDigest } from "./development-delivery.js";
+import { documentsDigest, finishedWhileOff, owesDevelopmentEvidence } from "./development-delivery.js";
 import { buildSnapshot } from "./snapshot.js";
 let h: Harness | undefined;
 afterEach(async () => { await h?.cleanup(); h = undefined; });
@@ -249,4 +249,123 @@ it("grants a branch without environment or attestation, survives restart, and re
   const restarted = h.reopenFromDisk(); await restarted.refreshAgents();
   expect(restarted.record.developmentAuthorization).toEqual(again.record.developmentAuthorization);
   expect(JSON.parse(restarted.deliveryAuthority()!).grants).toEqual([target, branch]);
+});
+
+
+describe("Allow early merges in the run's settings (Kiln Development Deployments AC-PERMIT-04)", () => {
+  const branch = { repository: target.repository, baseBranch: target.baseBranch };
+  it("refuses before Start and once every phase is done", async () => {
+    h = await createHarness({ sessions: [{ actions: [] }] });
+    expect(await h.engine.changeSettings({ earlyMerges: true })).toMatchObject({ ok: false, status: 409, reason: expect.stringContaining("Documents found") });
+    await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
+    // Auto merge when done changes after Start until the pull request opens (Kiln After Delivery AC-MERGE-10, MERGE-004).
+    expect(await h.engine.changeSettings({ autoMerge: true })).toEqual({ ok: true });
+    h.engine.record.completedAt = new Date().toISOString();
+    expect(await h.engine.changeSettings({ earlyMerges: true })).toMatchObject({ ok: false, status: 409, reason: expect.stringContaining("Every phase is done") });
+    expect(await h.engine.changeSettings({ autoMerge: false })).toMatchObject({ ok: false, reason: expect.stringContaining("The pull request is open, so Auto merge when done is fixed.") });
+    expect(h.engine.record.settings.autoMerge).toBe(true);
+  });
+  it("applies at once when no session works, covers every repository at its base, and switches back to restricted while nothing is recorded", async () => {
+    const h = await stopped(); const revision = h.engine.record.developmentAuthorization!.revision;
+    expect(await h.engine.changeSettings({ earlyMerges: true })).toEqual({ ok: true });
+    const saved = readPrdRecord(h.stateDirectory)!.developmentAuthorization!;
+    expect(saved).toMatchObject({ revision: revision + 1, enabled: true, grants: [{ target: branch, source: "settings" }] });
+    expect(saved.requested).toBeUndefined();
+    // Only the leaf already closed in the plan had finished, and it owes nothing (forward-only).
+    expect(saved.finishedWhileOff).toEqual(["phase:2a"]);
+    expect(saved.activationRecovery).toBeUndefined();
+    expect(buildSnapshot(h.engine).settings.earlyMerges).toMatchObject({ on: true, pending: false, covered: [{ repository: target.repository, baseBranch: target.baseBranch }] });
+    expect(await h.engine.changeSettings({ earlyMerges: false })).toEqual({ ok: true });
+    expect(readPrdRecord(h.stateDirectory)!.developmentAuthorization).toEqual({ revision: revision + 2, enabled: false, grants: [] });
+    expect(h.engine.deliveryAuthority()).toBeUndefined();
+    // Off again changes nothing, so a Needs you grant read at this revision stays current.
+    expect(await h.engine.changeSettings({ earlyMerges: false })).toEqual({ ok: true });
+    expect(h.engine.record.developmentAuthorization!.revision).toBe(revision + 2);
+    // A session a person has taken over counts as working: the change waits until it is handed back.
+    const at = new Date().toISOString();
+    h.engine.record.liveControl = { version: 1, revision: 1, takeover: { target: { executionId: h.engine.record.executionId!, activityId: "1", activityKey: "1", sessionId: "s", providerSessionId: "s", attemptId: "attempt-1" }, operationId: "hold", instructionId: "hold", requestedAt: at, state: "pending", observedAt: at, reason: "Taken over." } };
+    expect(await h.engine.changeSettings({ earlyMerges: true })).toEqual({ ok: true });
+    expect(h.engine.record.developmentAuthorization).toMatchObject({ enabled: false, grants: [], requested: { enabled: true } });
+    delete h.engine.record.liveControl;
+    expect(await h.engine.changeSettings({ earlyMerges: false })).toEqual({ ok: true });
+    expect(h.engine.record.developmentAuthorization!.requested).toBeUndefined();
+    expect(h.engine.record.developmentAuthorization!.revision).toBe(revision + 2);
+    expect(grant(h, { target: branch, authorizationRevision: revision + 2 })).toEqual({ ok: true });
+  });
+  it("exempts what finished while it was off, and turning it off keeps the record once there is one", async () => {
+    h = await createHarness({ sessions: [landingSession(), { actions: [] }] });
+    await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
+    expect(h.engine.record.phases["2b"]?.stop).toBeDefined();
+    expect(await h.engine.changeSettings({ earlyMerges: true })).toEqual({ ok: true });
+    const authority = h.engine.record.developmentAuthorization!;
+    expect(authority.finishedWhileOff).toEqual(expect.arrayContaining(["phase:1", "phase:2a"]));
+    expect(authority.finishedWhileOff).not.toContain("phase:2b");
+    expect(authority.activationRecovery).toBeUndefined();
+    const current = h.engine.deliveryStatus();
+    expect(await h.engine.deliveryCommand("assessment", { executionId: current.executionId, revision: current.revision, phaseId: "2b", documentsDigest: documentsDigest({ prdWorktree: h.engine.worktreePath, prdDirectory: h.engine.paths.prdDirectoryFromRoot }, "2b"), required: false, criteria: [], reason: "No criterion requires development delivery.", checkpoints: [] })).toMatchObject({ ok: true });
+    // With an assessment recorded, Off withdraws every grant but keeps the accounting.
+    expect(await h.engine.changeSettings({ earlyMerges: false })).toEqual({ ok: true });
+    expect(h.engine.record.developmentAuthorization).toMatchObject({ enabled: true, grants: [] });
+    expect(buildSnapshot(h.engine).settings.earlyMerges).toMatchObject({ on: false, covered: [] });
+  });
+  it("Off during a first grant's recovery leaves no earlier owner owing evidence it can no longer record", async () => {
+    h = await createHarness({ sessions: [landingSession(), { actions: [] }] });
+    await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
+    expect(grant(h)).toEqual({ ok: true });
+    expect(h.engine.record.developmentAuthorization!.activationRecovery?.phaseIds).toEqual(["1", "2a", "2b"]);
+    const current = h.engine.deliveryStatus();
+    expect(await h.engine.deliveryCommand("assessment", { executionId: current.executionId, revision: current.revision, phaseId: "1", documentsDigest: documentsDigest({ prdWorktree: h.engine.worktreePath, prdDirectory: h.engine.paths.prdDirectoryFromRoot }, "1"), required: false, criteria: [], reason: "No criterion requires development delivery.", checkpoints: [] })).toMatchObject({ ok: true });
+    expect(await h.engine.changeSettings({ earlyMerges: false })).toEqual({ ok: true });
+    const authority = h.engine.record.developmentAuthorization!;
+    expect(authority).toMatchObject({ enabled: true, grants: [] });
+    expect(authority.activationRecovery).toBeUndefined();
+    // 2a can no longer be assessed and is exempt; 1 keeps its assessment; 2b, stopped, still records its own.
+    // Recovery's earlier owners join it, the stopped one aside; 1's own assessment keeps it accounted.
+    expect(authority.finishedWhileOff).toEqual(["phase:1", "phase:2a"]);
+    expect(finishedWhileOff(h.engine.record, { kind: "phase", phaseId: "1" })).toBe(false);
+    expect(finishedWhileOff(h.engine.record, { kind: "phase", phaseId: "2a" })).toBe(true);
+  });
+  it("waits for a working session either way, applies before the next session's prompt or once the run stops, and survives a restart", async () => {
+    h = await createHarness({ sessions: [] });
+    const started = join(h.sandbox.root, "working"); const release = join(h.sandbox.root, "release");
+    const startedTwo = join(h.sandbox.root, "working-two"); const releaseTwo = join(h.sandbox.root, "release-two");
+    const first = landingSession("one.txt"); first.actions.unshift({ touch: started }, { waitForFile: release });
+    // Phase 2b works until released, then ends without finishing, so the run stops at Needs you.
+    const second = { actions: [{ touch: startedTwo }, { waitForFile: releaseTwo }, { result: "Stopped." }] };
+    writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [first, second, { actions: [] }] }));
+    await h.engine.start({ refinementConfirmed: true });
+    await waitFor(() => existsSync(started));
+    expect(await h.engine.changeSettings({ earlyMerges: true })).toEqual({ ok: true });
+    expect(h.engine.record.developmentAuthorization).toMatchObject({ enabled: false, grants: [], requested: { enabled: true, targets: [branch] } });
+    expect(buildSnapshot(h.engine).settings.earlyMerges).toMatchObject({ on: true, pending: true, covered: [] });
+    // A waiting request is saved, so a restart keeps it.
+    expect(readPrdRecord(h.stateDirectory)!.developmentAuthorization?.requested).toMatchObject({ enabled: true, targets: [branch] });
+    // Switched back before the session ends, nothing is pending and nothing changes.
+    expect(await h.engine.changeSettings({ earlyMerges: false })).toEqual({ ok: true });
+    expect(buildSnapshot(h.engine).settings.earlyMerges).toMatchObject({ on: false, pending: false });
+    expect(await h.engine.changeSettings({ earlyMerges: true })).toEqual({ ok: true });
+    writeFileSync(release, "");
+    await waitFor(() => existsSync(startedTwo));
+    const [one, two] = h.claudeCalls();
+    expect(one!.prompt).not.toContain(target.repository);
+    expect(two!.prompt).toContain(`"repository": "${target.repository}"`);
+    expect(h.engine.record.developmentAuthorization).toMatchObject({ enabled: true, grants: [{ target: branch, source: "settings" }], finishedWhileOff: ["phase:1", "phase:2a"] });
+    expect(h.engine.record.developmentAuthorization!.requested).toBeUndefined();
+    // Phase 1 finished before it was on, so it was asked for nothing: the drive reached 2b without stopping there.
+    expect(h.engine.record.phases["1"]?.stop).toBeUndefined();
+    expect(owesDevelopmentEvidence(h.engine.record, "1", false)).toBe(false);
+    expect(owesDevelopmentEvidence(h.engine.record, "2b", false)).toBe(true);
+    // Off while 2b works waits too; 2b keeps the grant its prompt carried.
+    expect(await h.engine.changeSettings({ earlyMerges: false })).toEqual({ ok: true });
+    expect(h.engine.record.developmentAuthorization).toMatchObject({ grants: [{ target: branch }], requested: { enabled: false } });
+    expect(buildSnapshot(h.engine).settings.earlyMerges).toMatchObject({ on: false, pending: true });
+    // 2b stops, so the drive ends without another loop top and the change applies as the run settles.
+    writeFileSync(releaseTwo, "");
+    await h.engine.settled();
+    expect(h.engine.stoppedPhaseKey()).toBe("2b");
+    // Nothing was recorded under it, so it returns to restricted.
+    expect(h.engine.record.developmentAuthorization).toEqual({ revision: 3, enabled: false, grants: [] });
+    const reopened = h.reopenFromDisk(); await reopened.refreshAgents();
+    expect(reopened.record.developmentAuthorization).toEqual(h.engine.record.developmentAuthorization);
+  });
 });

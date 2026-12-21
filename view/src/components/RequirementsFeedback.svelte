@@ -8,13 +8,15 @@
   import type { FeedbackView, Snapshot } from "../../../src/engine/snapshot.js";
   import { sendFeedback } from "../lib/api.js";
   import { viewContext } from "../lib/view-context.js";
+  import AfterFinalFeedbackBar from "./AfterFinalFeedbackBar.svelte";
 
-  let { snapshot, connected }: { snapshot: Snapshot; connected: boolean } = $props();
+  let { snapshot, connected, refinementConfirmed = false, showAfterCard = true }: { snapshot: Snapshot; connected: boolean; refinementConfirmed?: boolean; showAfterCard?: boolean } = $props();
   const { config } = viewContext();
   const requirements = $derived(snapshot.requirements!);
   const review = $derived(requirements.review);
   let text = $state("");
   let stopAgain = $state(false);
+  let afterFinal = $state<"review" | "build">("review");
   let busy = $state(false);
   let reason = $state("");
   const time = (at: string) => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -24,15 +26,20 @@
       : m.state === "sent" ? "Sent to the session, not yet confirmed read"
       : "Waiting: a fresh session applies it before the next stage";
   const help = $derived(review
-    ? review.kind === "early" ? "A fresh session works it into the PRD, its assumptions and its mockups, refreshes the review, and shows you what changed." : review.overviewFile ? "A fresh session works it into the PRD, the technical design and the phase plan, refreshes both pages, and brings you back here." : "A fresh session works it into the PRD, the design and the phase plan, refreshes the review, and brings you back here."
+    ? review.kind === "early" ? "A fresh session works it into the PRD, its assumptions and its mockups, refreshes the review, and shows you what changed." : "A fresh session works it into the PRD, the technical design and the phase plan."
     : requirements.feedbackTo === "running_session" ? "The session running now reads it at its next opportunity. Nothing stops while you write." : "No session can take it now, so Kiln applies it in a fresh session before the next stage. Nothing stops.");
+  const sendLabel = $derived(review ? review.kind === "final" && afterFinal === "build" ? "Send feedback and start the build" : "Send feedback" : "Send");
   async function send() {
     if (busy || !text.trim()) return;
     busy = true;
     try {
-      const answer = await sendFeedback(config, text, review?.kind === "early" && stopAgain);
+      const answer = await sendFeedback(config, text, review?.kind === "early"
+        ? { stopAgain }
+        : review?.kind === "final" && afterFinal === "build"
+          ? { startBuild: true, refinementConfirmed }
+          : {});
       reason = answer.ok ? "" : answer.reason;
-      if (answer.ok) { text = ""; stopAgain = false; }
+      if (answer.ok) { text = ""; stopAgain = false; afterFinal = "review"; }
     } finally { busy = false; }
   }
 </script>
@@ -55,7 +62,29 @@
 {#snippet box(label: string)}
   <label class="lab" for="feedback-box">{label}</label>
   <textarea id="feedback-box" bind:value={text} rows="4" aria-label="Your feedback" disabled={!connected || busy}></textarea>
-  <div class="send"><span class="help">{help}</span><button type="button" class="button solid" disabled={!connected || busy || !text.trim()} onclick={send}>{review ? "Send feedback" : "Send"}</button></div>
+  {#if review?.kind === "final"}
+    <fieldset class="after-feedback" data-after-feedback>
+      <legend>Once it's worked in</legend>
+      <label class="after-opt" class:selected={afterFinal === "review"} data-after-opt="review">
+        <input type="radio" name="after-final-feedback" value="review" bind:group={afterFinal} disabled={!connected || busy} />
+        <span class="after-text">
+          <span class="after-title">Show me this review again</span>
+          <span class="after-desc">{review.overviewFile ? "Both pages refreshed" : "The review refreshed"}, with the phase plan as it then stands. Nothing builds until you press Start the build.</span>
+        </span>
+      </label>
+      <label class="after-opt" class:selected={afterFinal === "build"} data-after-opt="build">
+        <input type="radio" name="after-final-feedback" value="build" bind:group={afterFinal} disabled={!connected || busy} />
+        <span class="after-text">
+          <span class="after-title">Start the build</span>
+          <span class="after-desc">Builds the phase plan as your feedback leaves it, on the models and settings below. If the build can't start, Kiln stops here and says why.</span>
+        </span>
+      </label>
+      {#if afterFinal === "build" && requirements.build?.refinementConfirmation === "needed" && !refinementConfirmed}
+        <p class="problem" data-refinement-hint>Tick the refinement confirmation under How Kiln will deliver it below before sending, or Kiln will stop at the final review to ask for it.</p>
+      {/if}
+    </fieldset>
+  {/if}
+  <div class="send"><span class="help">{help}</span><button type="button" class="button solid" disabled={!connected || busy || !text.trim()} onclick={send}>{sendLabel}</button></div>
   {#if review?.kind === "early"}
     <label class="again"><input type="checkbox" bind:checked={stopAgain} disabled={!connected || busy} /><span>Stop here again once my feedback is in. Otherwise Kiln carries on to the technical design, and you see it again as the final review.</span></label>
   {/if}
@@ -70,6 +99,11 @@
     {@render box("Your feedback")}
   </div>
 {:else}
+  {#if showAfterCard && requirements.afterFinalFeedback}
+    <section class="card" aria-label="After your feedback">
+      <AfterFinalFeedbackBar after={requirements.afterFinalFeedback} hasOverview={requirements.afterFinalFeedbackHasOverview} needsConfirmation={requirements.afterFinalFeedbackNeedsConfirmation} {connected} standalone />
+    </section>
+  {/if}
   {#if requirements.whatChanged}
     <section class="card" aria-labelledby="carried-h">
       <h2 id="carried-h" class="eyebrow">What your feedback at the {requirements.whatChanged.kind} review changed · pushed <span class="mono">{requirements.whatChanged.commit.slice(0, 7)}</span></h2>
@@ -126,6 +160,14 @@
   .help { margin: 0; flex: 1 1 220px; min-width: 0; font-size: 12.5px; color: var(--dim); line-height: 1.5; }
   .again { display: flex; align-items: flex-start; gap: 10px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 13.5px; color: var(--muted); line-height: 1.5; cursor: pointer; }
   .again input { flex: 0 0 auto; width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--red); }
+  .after-feedback { margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .after-feedback legend { padding: 0 0 8px; font-size: 14px; font-weight: 600; color: var(--text); }
+  .after-opt { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 2px 12px; align-items: start; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); cursor: pointer; }
+  .after-opt.selected { border-color: var(--line-stronger); background: rgba(237, 232, 221, 0.04); }
+  .after-opt input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--red); }
+  .after-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .after-title { font-size: 14.5px; font-weight: 600; color: var(--text); }
+  .after-desc { font-size: 13px; color: var(--muted); line-height: 1.5; }
   .problem { margin: 0; font-size: 13.5px; color: var(--amber); line-height: 1.5; overflow-wrap: anywhere; }
   .choice { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 14px; padding: 22px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); box-sizing: border-box; }
   .lead { display: flex; flex-direction: column; gap: 4px; }

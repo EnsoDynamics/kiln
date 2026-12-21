@@ -47,13 +47,13 @@
         "inventory_complete": "False means zero results cannot be assumed. True means every saved run is listed and counted; a row can still report missing details.",
         "counts": "Live controllers, working sessions, paused/waiting/Needs you, stopped unfinished, unknown.",
         "runs": "Canonical paths, controller identity and dated work facts. A stopped run with missing saved details has ok false and its own errors.",
-        "stop": "Complete final_message or explicit absence, failed_checks, human_requests and browser recovery instructions.",
+        "stop": "Complete final_message or explicit absence, failed_checks, human_requests and browser recovery instructions. refusedActions: [{tool, action, at}], each action Antigravity CLI asked permission for in any run of the stop's session and Kiln refused; absent when there are none, and never on a preflight's stop.",
         "controls": "Each supported control has availability, reason, required_inputs and invocation. A compatible live controller enforces eligibility and existing authority; disconnected controls are unavailable.",
         "status_token": "Opaque current execution/controller/control-state token from reachable status; copy unchanged to --only-if-status-matches. Null when disconnected. Ordinary output alone does not invalidate it.",
         "session_history": "complete/errors/phases; Kiln selectors and provider IDs are separate; every attempt is retained.",
         "last_activity": "Latest dated saved output, session/skill or run transition, retained after pause/completion; observed_at and description with current/stale/unavailable state. Fragment metadata marks bounded output text.",
         "unsent_replies": "Current stop-bound unsent command IDs and literal text, marked not_sent; inspect receipts before explicitly advancing.",
-        "compatibility": "Agent compatibility notices from the saved record, present with the controller stopped: [{feature (live_messages, takeover or codex_history), agent, agent_version, detail, attempt_id, observed_at}], at most one per feature; empty when none. A listed feature is unavailable on that agent version; the rest of the run keeps working.",
+        "compatibility": "Agent compatibility notices from the saved record, present with the controller stopped: [{feature (live_messages, takeover, codex_history or antigravity_commands), agent, agent_version, detail, attempt_id, observed_at}], at most one per feature; empty when none. A listed feature is unavailable on that agent version; the rest of the run keeps working.",
         "live_control": "Exact live target, activity label/audit round, observedAt, input availability/reason, message receipts and reviewRequired IDs, takeover checkpoint/release progress. state current/stale; disconnected actions disabled. pause_status distinguishes takeover from an independent deferred pause.",
         "audit_loops": "Audit loop limits: settings {deliveryLimit, testLimit}, the limits saved in the run's settings; delivery and test {used, limit, closed, floor, skipped}, each kind's runs against its limit in force, whether no further audit of that kind runs, the lowest value kiln settings accepts, and whether its limit in force is 0, which skips that audit; frozen {at} once the first pull request session launched or the run completed, after which a change applies only to a continuation; position {audit delivery | test, loop, limit, fixing, batch {number, of}} naming the audit loop running, the latest test loop while a session of test fixes runs with batch k of the plan's current count when that session is a planned batch, or the latest loop at a Needs you stop. A loop is one audit plus the work it finds, and each limit is the most loops of that audit a run makes; Kiln never stops at a limit.",
         "optional_steps": "Each implementation phase runs: deliverable_review, test_hardening and refactor_pass, each on or off, as the PRD's settings have them now. A change applies to each implementation phase Kiln starts afterwards.",
@@ -608,7 +608,7 @@
         "message"
       ],
       "group": "live",
-      "purpose": "Send exact plain text to the active Claude Code or Cursor phase or audit. The agent reads this at its next opportunity. The current tool may finish first.",
+      "purpose": "Send exact plain text to the active Claude Code, Cursor CLI or Antigravity CLI phase or audit. The agent reads this at its next opportunity. The current tool may finish first.",
       "side_effect": "change",
       "implemented": true,
       "availability": "Available on a compatible live controller; status reports current eligibility.",
@@ -665,7 +665,7 @@
         "Command IDs: 1–128 ASCII characters [A-Za-z0-9_.-], preferably UUIDs. Retained for the saved execution history lifetime; receipts remain readable after completion/controller closure.",
         "HTTP body 64 KiB; response wait 5 seconds. Lost response is operation_indeterminate; inspect command-status before retrying.",
         "Exactly one UTF-8 file/stdin source, at most 32 KiB within 5 seconds. Nonempty plain text, at most 4,000 UTF-16 code units BEFORE normalization; outer whitespace is preserved. Reject malformed UTF-8, Unicode, NUL and oversize input; never truncate. No restart, new conversation, tool interruption or shell interpretation.",
-        "message sends to a running Claude Code or Cursor attempt. reply resumes a stopped conversation. take-over waits for a safe stopping point; request-pause waits for the whole phase/audit and its completion checks. On macOS, live messages and take-over support Claude Code and Cursor CLI. Cursor requires tmux on PATH and accepts one pending message at a time. Kiln can't guarantee how every Claude version handles a message. A feature whose agent information Kiln stops recognising turns off with a compatibility notice.",
+        "message sends to a running Claude Code, Cursor CLI or Antigravity CLI attempt. reply resumes a stopped conversation. take-over waits for a safe stopping point; request-pause waits for the whole phase/audit and its completion checks. On macOS, live messages and take-over support Claude Code, Cursor CLI and Antigravity CLI. Cursor requires tmux on PATH and accepts one pending message at a time; Antigravity holds a later message in Kiln, Submitting, until the one before reads Received. Kiln can't guarantee how every Claude version handles a message. A feature whose agent information Kiln stops recognising turns off with a compatibility notice.",
         "Delivery uncertain holds progression. Inspect command-status and session output; never automatically resend or interpret receipt acceptance as compliance."
       ],
       "result_fields": {
@@ -690,10 +690,10 @@
         "operation.settings": "Resulting keep_awake and resume_after_usage_limit booleans for settings operations; optional on other receipts.",
         "run_state": "Current run state when live; last_known for a closed-controller receipt read. The operation retains its original execution_id across execution replacement.",
         "retry": "After disconnect inspect command-status. An identical ID/token/inputs replays its receipt before current eligibility, including refusals. New intent or changed token/inputs needs a new ID.",
-        "operation.message": "Exact text and provider UUID; delivery is submitting | submitted | received | not_sent | uncertain. submitted: Sent to session — not confirmed read. received: correlated provider evidence identifies the message as received by Claude or Cursor. uncertain: Delivery uncertain. reviewedAt acknowledges human review; resolvedBy records successful explicit hand-back.",
+        "operation.message": "Exact text and provider UUID; delivery is submitting | submitted | received | not_sent | uncertain. submitted: Sent to session — not confirmed read. received: correlated provider evidence identifies the message as received by Claude, Cursor or Antigravity. uncertain: Delivery uncertain. reviewedAt acknowledges human review; resolvedBy records successful explicit hand-back.",
         "operation.effects.message": "not_sent | submitted | received | unknown. A live message keeps session not_started and plan not_advanced.",
         "operation.live_target": "Exact execution/activity/conversation/attempt; the controller resolves it from guarded status, or the retained original receipt on retry.",
-        "message_receipt": "User-facing receipt: Submitting | Sent to session — not confirmed read | Received by Claude | Received by Cursor | Not sent | Delivery uncertain. Derived from saved message evidence, never from operation acceptance."
+        "message_receipt": "User-facing receipt: Submitting | Sent to session — not confirmed read | Received by Claude | Received by Cursor | Received by Antigravity | Not sent | Delivery uncertain. Derived from saved message evidence, never from operation acceptance."
       },
       "errors": [
         "invalid_input",
@@ -1657,7 +1657,7 @@
         "Changing work requires a matching compatible live controller, an available status control, --only-if-status-matches and --command-id. Existing authentication, billing, workspace and delivery checks remain.",
         "Command IDs: 1–128 ASCII characters [A-Za-z0-9_.-], preferably UUIDs. Retained for the saved execution history lifetime; receipts remain readable after completion/controller closure.",
         "HTTP body 64 KiB; response wait 5 seconds. Lost response is operation_indeterminate; inspect command-status before retrying.",
-        "Acceptance immediately holds progression but is not terminal readiness. On macOS, open the Claude Code or Cursor conversation using the command from kiln handoff after it reports safe release and readable history. Cursor requires tmux on PATH. No interrupt or automatic terminal launch. Cancelling a pending Pause now is a browser control only; from the command line, let the pause complete, then resume.",
+        "Acceptance immediately holds progression but is not terminal readiness. On macOS, open the Claude Code, Cursor CLI or Antigravity CLI conversation using the command from kiln handoff after it reports safe release and readable history. Cursor requires tmux on PATH. No interrupt or automatic terminal launch. Cancelling a pending Pause now is a browser control only; from the command line, let the pause complete, then resume.",
         "request-pause lets the whole phase/audit, commits, pushes and required checks finish. cancel-pause only cancels that independent end-of-activity pause. reply resumes stopped work; message sends to a running attempt."
       ],
       "result_fields": {
@@ -2203,7 +2203,7 @@
       "side_effect": "change",
       "implemented": true,
       "availability": "Available on a compatible live controller; status reports current eligibility.",
-      "usage": "kiln feedback <PRD-path> (--text <text> | --file <file>) [--stop-again] [options]",
+      "usage": "kiln feedback <PRD-path> (--text <text> | --file <file>) [--stop-again | --start-build [--refinement-confirmed]] [options]",
       "arguments": [
         {
           "name": "PRD-path",
@@ -2239,6 +2239,14 @@
         "stop-again": {
           "value": null,
           "source": "At the early review only: stop there again once the feedback is worked in, instead of carrying on to the technical design."
+        },
+        "start-build": {
+          "value": null,
+          "source": "At the final review only: start the build once the feedback is worked in, instead of stopping at the final review again."
+        },
+        "refinement-confirmed": {
+          "value": null,
+          "source": "With --start-build, confirm the refinements when requested at the final review."
         }
       },
       "required_exclusive_groups": [
@@ -2246,6 +2254,12 @@
           "exactly_one": [
             "text",
             "file"
+          ]
+        },
+        {
+          "at_most_one": [
+            "stop-again",
+            "start-build"
           ]
         },
         {
@@ -2259,7 +2273,7 @@
         "Changing work requires a matching compatible live controller, an available status control, --only-if-status-matches and --command-id. Existing authentication, billing, workspace and delivery checks remain.",
         "Command IDs: 1–128 ASCII characters [A-Za-z0-9_.-], preferably UUIDs. Retained for the saved execution history lifetime; receipts remain readable after completion/controller closure.",
         "HTTP body 64 KiB; response wait 5 seconds. Lost response is operation_indeterminate; inspect command-status before retrying.",
-        "Feedback is nonempty plain text of at most 32 KiB of UTF-8, without NUL or malformed Unicode; never truncated. A message over 4,000 characters is never delivered live: a fresh session applies it. The status token binds the run only, so feedback sent as the run moves on is never refused as stale. Refused before Start and once the build has started."
+        "Feedback is nonempty plain text of at most 32 KiB of UTF-8, without NUL or malformed Unicode; never truncated. A message over 4,000 characters is never delivered live: a fresh session applies it. For ordinary feedback the status token binds the run only, so feedback sent as the run moves on is never refused as stale; with --start-build it binds the final review's exact status token and is refused anywhere outside the final review. Refused before Start and once the build has started."
       ],
       "result_fields": {
         "schema_version": "Public result schema, currently 1.",
@@ -2361,7 +2375,7 @@
       "side_effect": "change",
       "implemented": true,
       "availability": "Available on a compatible live controller with the model feature, in a run underway that isn't complete; status reports current eligibility, and each activity's model.change says whether its phase can change.",
-      "usage": "kiln model <PRD-path> (--phase <id> | --stage <row key or id> [--remember] | --audits | --preflight | --pull-request) (--agent <claude_code|codex|cursor> --model <value> [--effort <value>] | --use-default) --only-if-status-matches <token> --command-id <id> [--json]",
+      "usage": "kiln model <PRD-path> (--phase <id> | --stage <row key or id> [--remember] | --audits | --preflight | --pull-request) (--agent <claude_code|codex|cursor|antigravity> --model <value> [--effort <value>] | --use-default) --only-if-status-matches <token> --command-id <id> [--json]",
       "arguments": [
         {
           "name": "PRD-path",
@@ -2403,7 +2417,7 @@
           "source": "This PRD's Pull request choice, which the pull request session, and the merge and push sessions after delivery, run on. Never refused for an activity's state: it reaches every such activity that hasn't started, and one launching or running takes it only if it ends with no response. Refused once the run is complete."
         },
         "agent": {
-          "value": "claude_code|codex|cursor",
+          "value": "claude_code|codex|cursor|antigravity",
           "source": "The agent to run on."
         },
         "model": {
@@ -2613,7 +2627,7 @@
         "path": "The settings file in force: <state root>/model-defaults.json, or the PRD's own model-settings.json in its state directory when it has its own settings.",
         "prd_path": "With --prd, the canonical absolute PRD directory.",
         "source": "defaults, or prd when the settings in force are the PRD's own.",
-        "data": "view (every_prd, or this_prd when the settings are a PRD's own), source (defaults, or prd when the PRD has its own settings), follows (whether the PRD --prd names follows Model defaults, having no settings of its own), prd (the PRD's name, with --prd), mode (recommended or one_model), oneModel (a choice with the same fields as a row's side), rows (demanding, standard, mechanical, audits, preflight, pull_request, requirements, refining_design; each first and fallback with agentId, agent, family, familyName, effort, modelName as the agent offers it now, problem, and set: whether the file in force holds it), fallback (use: never, threshold or everything; thresholds (each agent's threshold by agent ID, claude_code, codex and cursor, every agent present: percent, and set, whether the file in force holds it, 95 when it doesn't); threshold, present only while every agent's is the same; enabled, true unless use is never), skills (choices saved for every PRD by skill name), agents (each installed agent's families with their newest model's ID and their efforts, and its readiness), kilnChoices (the same settings as a file holding nothing reads now) and holdsSettings (whether Model defaults or this PRD's own settings hold any field).",
+        "data": "view (every_prd, or this_prd when the settings are a PRD's own), source (defaults, or prd when the PRD has its own settings), follows (whether the PRD --prd names follows Model defaults, having no settings of its own), prd (the PRD's name, with --prd), mode (recommended or one_model), oneModel (a choice with the same fields as a row's side), rows (demanding, standard, mechanical, audits, preflight, pull_request, requirements, refining_design; each first and fallback with agentId, agent, family, familyName, effort, modelName as the agent offers it now, problem, and set: whether the file in force holds it), fallback (use: never, threshold or everything; thresholds (each agent's threshold by agent ID, claude_code, codex, cursor and antigravity, every agent present: percent, and set, whether the file in force holds it, 95 when it doesn't); threshold, present only while every agent's is the same, Antigravity CLI's counting once the file holds it or a choice names it; enabled, true unless use is never), skills (choices saved for every PRD by skill name), agents (each installed agent's families with their newest model's ID and their efforts, and its readiness), kilnChoices (the same settings as a file holding nothing reads now) and holdsSettings (whether Model defaults or this PRD's own settings hold any field).",
         "notice": "Present after Restore over Model defaults that didn't parse: the fallback is now off.",
         "can_restore": "On state_unavailable: whether the one write allowed over the unread file is available (restore over Model defaults, use-defaults over a PRD's own settings).",
         "errors": "Stable code, message, retryable, next_command and next_argv."
@@ -2676,24 +2690,24 @@
           "source": "--help or -h; complete reference; no controller, Git, sign-in or TTY required."
         },
         "first-agent": {
-          "value": "claude_code|codex|cursor",
+          "value": "claude_code|codex|cursor|antigravity",
           "source": "The first choice's agent; goes with --first-model."
         },
         "first-model": {
           "value": "family",
-          "source": "The first choice's model family: Claude Code's alias (fable, opus, sonnet, haiku) or Codex's family (sol, astra). Kiln uses the newest version of the family each time it launches an activity. For Cursor, give the quoted complete named preset with its parameters."
+          "source": "The first choice's model family: Claude Code's alias (fable, opus, sonnet, haiku), Codex's family (sol, astra) or Antigravity CLI's family (such as gemini-neon or claude-opus). Kiln uses the newest version of the family each time it launches an activity. For Cursor, give the quoted complete named preset with its parameters."
         },
         "first-effort": {
           "value": "value",
           "source": "The first choice's effort. Omitted: none for a model that takes no effort, otherwise the default the agent reports for the family's newest model, refused when it reports none (Claude Code reports none)."
         },
         "fallback-agent": {
-          "value": "claude_code|codex|cursor",
+          "value": "claude_code|codex|cursor|antigravity",
           "source": "The fallback's agent; goes with --fallback-model."
         },
         "fallback-model": {
           "value": "family",
-          "source": "The fallback's model family: Claude Code's alias (fable, opus, sonnet, haiku) or Codex's family (sol, astra). Kiln uses the newest version of the family each time it launches an activity. For Cursor, give the quoted complete named preset with its parameters."
+          "source": "The fallback's model family: Claude Code's alias (fable, opus, sonnet, haiku), Codex's family (sol, astra) or Antigravity CLI's family (such as gemini-neon or claude-opus). Kiln uses the newest version of the family each time it launches an activity. For Cursor, give the quoted complete named preset with its parameters."
         },
         "fallback-effort": {
           "value": "value",
@@ -2708,7 +2722,7 @@
           "source": "A PRD file or directory Kiln has a record of, as kiln status lists it. The command then reads the settings in force for that PRD, or saves for that PRD only, which gives it settings of its own when it has none; every other PRD keeps Model defaults."
         },
         "fallback-2-agent": {
-          "value": "claude_code|codex|cursor",
+          "value": "claude_code|codex|cursor|antigravity",
           "source": "The CLI in Fallback 2."
         },
         "fallback-2-model": {
@@ -2717,7 +2731,7 @@
         },
         "fallback-2-effort": {
           "value": "value",
-          "source": "The effort in Fallback 2 for Claude Code or Codex."
+          "source": "The effort in Fallback 2 for Claude Code, Codex or Antigravity CLI."
         },
         "remove-fallback": {
           "value": "1|2|all",
@@ -2745,7 +2759,7 @@
         "path": "The settings file in force: <state root>/model-defaults.json, or the PRD's own model-settings.json in its state directory when it has its own settings.",
         "prd_path": "With --prd, the canonical absolute PRD directory.",
         "source": "defaults, or prd when the settings in force are the PRD's own.",
-        "data": "view (every_prd, or this_prd when the settings are a PRD's own), source (defaults, or prd when the PRD has its own settings), follows (whether the PRD --prd names follows Model defaults, having no settings of its own), prd (the PRD's name, with --prd), mode (recommended or one_model), oneModel (a choice with the same fields as a row's side), rows (demanding, standard, mechanical, audits, preflight, pull_request, requirements, refining_design; each first and fallback with agentId, agent, family, familyName, effort, modelName as the agent offers it now, problem, and set: whether the file in force holds it), fallback (use: never, threshold or everything; thresholds (each agent's threshold by agent ID, claude_code, codex and cursor, every agent present: percent, and set, whether the file in force holds it, 95 when it doesn't); threshold, present only while every agent's is the same; enabled, true unless use is never), skills (choices saved for every PRD by skill name), agents (each installed agent's families with their newest model's ID and their efforts, and its readiness), kilnChoices (the same settings as a file holding nothing reads now) and holdsSettings (whether Model defaults or this PRD's own settings hold any field).",
+        "data": "view (every_prd, or this_prd when the settings are a PRD's own), source (defaults, or prd when the PRD has its own settings), follows (whether the PRD --prd names follows Model defaults, having no settings of its own), prd (the PRD's name, with --prd), mode (recommended or one_model), oneModel (a choice with the same fields as a row's side), rows (demanding, standard, mechanical, audits, preflight, pull_request, requirements, refining_design; each first and fallback with agentId, agent, family, familyName, effort, modelName as the agent offers it now, problem, and set: whether the file in force holds it), fallback (use: never, threshold or everything; thresholds (each agent's threshold by agent ID, claude_code, codex, cursor and antigravity, every agent present: percent, and set, whether the file in force holds it, 95 when it doesn't); threshold, present only while every agent's is the same, Antigravity CLI's counting once the file holds it or a choice names it; enabled, true unless use is never), skills (choices saved for every PRD by skill name), agents (each installed agent's families with their newest model's ID and their efforts, and its readiness), kilnChoices (the same settings as a file holding nothing reads now) and holdsSettings (whether Model defaults or this PRD's own settings hold any field).",
         "notice": "Present after Restore over Model defaults that didn't parse: the fallback is now off.",
         "can_restore": "On state_unavailable: whether the one write allowed over the unread file is available (restore over Model defaults, use-defaults over a PRD's own settings).",
         "errors": "Stable code, message, retryable, next_command and next_argv."
@@ -2802,7 +2816,7 @@
       "side_effect": "computer_setting",
       "implemented": true,
       "availability": "Executable on this computer; needs no PRD path and no running Kiln.",
-      "usage": "kiln model-defaults remember --skill <name> --agent <claude_code|codex> --model <family or model> [--effort <value>] [--json]",
+      "usage": "kiln model-defaults remember --skill <name> --agent <claude_code|codex|cursor|antigravity> --model <family or model> [--effort <value>] [--json]",
       "arguments": [],
       "flags": {
         "json": {
@@ -2818,12 +2832,12 @@
           "source": "The skill the method names for the stage, as kiln status gives it on a requirements row's skill."
         },
         "agent": {
-          "value": "claude_code|codex",
+          "value": "claude_code|codex|cursor|antigravity",
           "source": "The agent to run on."
         },
         "model": {
           "value": "family or model",
-          "source": "A model family (fable, opus, sonnet, haiku, sol, astra), kept as the newest version each time a stage launches, or an exact model value from the agent's list."
+          "source": "A model family (fable, opus, sonnet, haiku, sol, astra, or an Antigravity CLI family such as gemini-neon), kept as the newest version each time a stage launches, or an exact model value from the agent's list. For Cursor CLI, the quoted complete preset, with no --effort."
         },
         "effort": {
           "value": "value",
@@ -2857,7 +2871,7 @@
         "ok": "Whether the read or change completed.",
         "observed_at": "Collection time in ISO 8601 UTC.",
         "path": "The Model defaults file: <state root>/model-defaults.json.",
-        "data": "rows (demanding, standard, mechanical, audits, requirements, refining_design; each first and fallback with agentId, agent, family, familyName, effort, modelName as the agent offers it now, problem, and set: whether the person set it), fallback (enabled; thresholds (each agent's threshold by agent ID, claude_code, codex and cursor, every agent present: percent, and set, whether the file in force holds it, 95 when it doesn't); threshold, present only while every agent's is the same), skills (each choice saved for a requirements stage's skill: skill, agentId, agent, name, effort, and family or model) and agents (each installed agent's families with their efforts, and its readiness).",
+        "data": "rows (demanding, standard, mechanical, audits, requirements, refining_design; each first and fallback with agentId, agent, family, familyName, effort, modelName as the agent offers it now, problem, and set: whether the person set it), fallback (enabled; thresholds (each agent's threshold by agent ID, claude_code, codex, cursor and antigravity, every agent present: percent, and set, whether the file in force holds it, 95 when it doesn't); threshold, present only while every agent's is the same, Antigravity CLI's counting once the file holds it or a choice names it), skills (each choice saved for a requirements stage's skill: skill, agentId, agent, name, effort, and family or model) and agents (each installed agent's families with their efforts, and its readiness).",
         "notice": "Present after Restore over a file that didn't parse: the fallback is now off.",
         "errors": "Stable code, message, retryable, next_command and next_argv."
       },
@@ -2936,7 +2950,7 @@
         "ok": "Whether the read or change completed.",
         "observed_at": "Collection time in ISO 8601 UTC.",
         "path": "The Model defaults file: <state root>/model-defaults.json.",
-        "data": "rows (demanding, standard, mechanical, audits, requirements, refining_design; each first and fallback with agentId, agent, family, familyName, effort, modelName as the agent offers it now, problem, and set: whether the person set it), fallback (enabled; thresholds (each agent's threshold by agent ID, claude_code, codex and cursor, every agent present: percent, and set, whether the file in force holds it, 95 when it doesn't); threshold, present only while every agent's is the same), skills (each choice saved for a requirements stage's skill: skill, agentId, agent, name, effort, and family or model) and agents (each installed agent's families with their efforts, and its readiness).",
+        "data": "rows (demanding, standard, mechanical, audits, requirements, refining_design; each first and fallback with agentId, agent, family, familyName, effort, modelName as the agent offers it now, problem, and set: whether the person set it), fallback (enabled; thresholds (each agent's threshold by agent ID, claude_code, codex, cursor and antigravity, every agent present: percent, and set, whether the file in force holds it, 95 when it doesn't); threshold, present only while every agent's is the same, Antigravity CLI's counting once the file holds it or a choice names it), skills (each choice saved for a requirements stage's skill: skill, agentId, agent, name, effort, and family or model) and agents (each installed agent's families with their efforts, and its readiness).",
         "notice": "Present after Restore over a file that didn't parse: the fallback is now off.",
         "errors": "Stable code, message, retryable, next_command and next_argv."
       },
@@ -3009,7 +3023,7 @@
         "path": "The settings file in force: <state root>/model-defaults.json, or the PRD's own model-settings.json in its state directory when it has its own settings.",
         "prd_path": "With --prd, the canonical absolute PRD directory.",
         "source": "defaults, or prd when the settings in force are the PRD's own.",
-        "data": "view (every_prd, or this_prd when the settings are a PRD's own), source (defaults, or prd when the PRD has its own settings), follows (whether the PRD --prd names follows Model defaults, having no settings of its own), prd (the PRD's name, with --prd), mode (recommended or one_model), oneModel (a choice with the same fields as a row's side), rows (demanding, standard, mechanical, audits, preflight, pull_request, requirements, refining_design; each first and fallback with agentId, agent, family, familyName, effort, modelName as the agent offers it now, problem, and set: whether the file in force holds it), fallback (use: never, threshold or everything; thresholds (each agent's threshold by agent ID, claude_code, codex and cursor, every agent present: percent, and set, whether the file in force holds it, 95 when it doesn't); threshold, present only while every agent's is the same; enabled, true unless use is never), skills (choices saved for every PRD by skill name), agents (each installed agent's families with their newest model's ID and their efforts, and its readiness), kilnChoices (the same settings as a file holding nothing reads now) and holdsSettings (whether Model defaults or this PRD's own settings hold any field).",
+        "data": "view (every_prd, or this_prd when the settings are a PRD's own), source (defaults, or prd when the PRD has its own settings), follows (whether the PRD --prd names follows Model defaults, having no settings of its own), prd (the PRD's name, with --prd), mode (recommended or one_model), oneModel (a choice with the same fields as a row's side), rows (demanding, standard, mechanical, audits, preflight, pull_request, requirements, refining_design; each first and fallback with agentId, agent, family, familyName, effort, modelName as the agent offers it now, problem, and set: whether the file in force holds it), fallback (use: never, threshold or everything; thresholds (each agent's threshold by agent ID, claude_code, codex, cursor and antigravity, every agent present: percent, and set, whether the file in force holds it, 95 when it doesn't); threshold, present only while every agent's is the same, Antigravity CLI's counting once the file holds it or a choice names it; enabled, true unless use is never), skills (choices saved for every PRD by skill name), agents (each installed agent's families with their newest model's ID and their efforts, and its readiness), kilnChoices (the same settings as a file holding nothing reads now) and holdsSettings (whether Model defaults or this PRD's own settings hold any field).",
         "notice": "Present after Restore over Model defaults that didn't parse: the fallback is now off.",
         "can_restore": "On state_unavailable: whether the one write allowed over the unread file is available (restore over Model defaults, use-defaults over a PRD's own settings).",
         "errors": "Stable code, message, retryable, next_command and next_argv."
@@ -3058,7 +3072,7 @@
       "side_effect": "computer_setting",
       "implemented": true,
       "availability": "Executable on this computer; needs no running Kiln. With --prd, needs Kiln's record of that PRD, which exists once kiln run has opened it.",
-      "usage": "kiln model-defaults fallback [--never | --at-threshold | --for-everything | --on | --off] [--threshold <1..100> [--agent <claude_code|codex|cursor>]] [--prd <PRD-path>] [--json]",
+      "usage": "kiln model-defaults fallback [--never | --at-threshold | --for-everything | --on | --off] [--threshold <1..100> [--agent <claude_code|codex|cursor|antigravity>]] [--prd <PRD-path>] [--json]",
       "arguments": [],
       "flags": {
         "json": {
@@ -3094,8 +3108,8 @@
           "source": "A whole-number percent; 95 until changed. Sets every agent's threshold, or with --agent that agent's alone."
         },
         "agent": {
-          "value": "claude_code|codex|cursor",
-          "source": "The agent whose threshold --threshold sets; the other agents keep theirs. Any of the three, installed on this computer or not: an agent that isn't installed keeps its threshold for when it is. Goes only with --threshold."
+          "value": "claude_code|codex|cursor|antigravity",
+          "source": "The agent whose threshold --threshold sets; the other agents keep theirs. Any of the four, installed on this computer or not: an agent that isn't installed keeps its threshold for when it is. Goes only with --threshold."
         },
         "prd": {
           "value": "PRD-path",
@@ -3126,7 +3140,7 @@
         "path": "The settings file in force: <state root>/model-defaults.json, or the PRD's own model-settings.json in its state directory when it has its own settings.",
         "prd_path": "With --prd, the canonical absolute PRD directory.",
         "source": "defaults, or prd when the settings in force are the PRD's own.",
-        "data": "view (every_prd, or this_prd when the settings are a PRD's own), source (defaults, or prd when the PRD has its own settings), follows (whether the PRD --prd names follows Model defaults, having no settings of its own), prd (the PRD's name, with --prd), mode (recommended or one_model), oneModel (a choice with the same fields as a row's side), rows (demanding, standard, mechanical, audits, preflight, pull_request, requirements, refining_design; each first and fallback with agentId, agent, family, familyName, effort, modelName as the agent offers it now, problem, and set: whether the file in force holds it), fallback (use: never, threshold or everything; thresholds (each agent's threshold by agent ID, claude_code, codex and cursor, every agent present: percent, and set, whether the file in force holds it, 95 when it doesn't); threshold, present only while every agent's is the same; enabled, true unless use is never), skills (choices saved for every PRD by skill name), agents (each installed agent's families with their newest model's ID and their efforts, and its readiness), kilnChoices (the same settings as a file holding nothing reads now) and holdsSettings (whether Model defaults or this PRD's own settings hold any field).",
+        "data": "view (every_prd, or this_prd when the settings are a PRD's own), source (defaults, or prd when the PRD has its own settings), follows (whether the PRD --prd names follows Model defaults, having no settings of its own), prd (the PRD's name, with --prd), mode (recommended or one_model), oneModel (a choice with the same fields as a row's side), rows (demanding, standard, mechanical, audits, preflight, pull_request, requirements, refining_design; each first and fallback with agentId, agent, family, familyName, effort, modelName as the agent offers it now, problem, and set: whether the file in force holds it), fallback (use: never, threshold or everything; thresholds (each agent's threshold by agent ID, claude_code, codex, cursor and antigravity, every agent present: percent, and set, whether the file in force holds it, 95 when it doesn't); threshold, present only while every agent's is the same, Antigravity CLI's counting once the file holds it or a choice names it; enabled, true unless use is never), skills (choices saved for every PRD by skill name), agents (each installed agent's families with their newest model's ID and their efforts, and its readiness), kilnChoices (the same settings as a file holding nothing reads now) and holdsSettings (whether Model defaults or this PRD's own settings hold any field).",
         "notice": "Present after Restore over Model defaults that didn't parse: the fallback is now off.",
         "can_restore": "On state_unavailable: whether the one write allowed over the unread file is available (restore over Model defaults, use-defaults over a PRD's own settings).",
         "errors": "Stable code, message, retryable, next_command and next_argv."
@@ -3196,7 +3210,7 @@
       "side_effect": "computer_setting",
       "implemented": true,
       "availability": "Executable on this computer; needs no running Kiln. With --prd, needs Kiln's record of that PRD, which exists once kiln run has opened it.",
-      "usage": "kiln model-defaults mode (--each-kind-of-work | --recommended | --one-model [--agent <claude_code|codex|cursor> --model <family> [--effort <value>]]) [--prd <PRD-path>] [--json]",
+      "usage": "kiln model-defaults mode (--each-kind-of-work | --recommended | --one-model [--agent <claude_code|codex|cursor|antigravity> --model <family> [--effort <value>]]) [--prd <PRD-path>] [--json]",
       "arguments": [],
       "flags": {
         "json": {
@@ -3220,12 +3234,12 @@
           "source": "One model for everything: every phase, both audits, the preflight, and the pull request, merge and push sessions that haven't started run on one agent, model and effort, with no fallback."
         },
         "agent": {
-          "value": "claude_code|codex|cursor",
+          "value": "claude_code|codex|cursor|antigravity",
           "source": "The one model's agent; goes with --model and --one-model."
         },
         "model": {
           "value": "family",
-          "source": "The one model's family: Claude Code's alias (fable, opus, sonnet, haiku) or Codex's family (sol, astra). Kiln uses the newest version of the family each time it launches an activity. For Cursor, give the quoted complete named preset with its parameters."
+          "source": "The one model's family: Claude Code's alias (fable, opus, sonnet, haiku), Codex's family (sol, astra) or Antigravity CLI's family (such as gemini-neon or claude-opus). Kiln uses the newest version of the family each time it launches an activity. For Cursor, give the quoted complete named preset with its parameters."
         },
         "effort": {
           "value": "value",
@@ -3249,7 +3263,7 @@
         "Without --prd, changes a setting for every PRD in every repository on this computer that follows Model defaults, including runs underway: each activity that hasn't started takes it at its next resolution. It never changes an activity that has started, a phase changed for one PRD, or a PRD that has its own settings.",
         "With --prd, saves for that PRD only, as This PRD only does on the Model defaults page: the PRD gets settings of its own when it has none, starting from what Model defaults holds. When the save leaves its settings showing the same on the page as Model defaults, they are removed and the PRD follows the defaults again: the result then reads source: defaults, and the text says it follows the defaults again, or still does. A save without --prd changes Model defaults and never a PRD's own settings.",
         "Takes neither --command-id nor --only-if-status-matches.",
-        "--one-model without --agent and --model saves the one model the command would print: the one already picked, else Claude Code · Opus · high, or Codex · GPT Sol · high where Claude Code isn't installed.",
+        "--one-model without --agent and --model saves the one model the command would print: the one already picked, else Claude Code · Opus · high, or Codex · GPT Sol · high where Claude Code isn't installed, or Antigravity CLI · Gemini Neon · high where neither is (Gemini Hydrogen · high on an account without Gemini Neon).",
         "Each way of picking models keeps its settings while the other is selected."
       ],
       "result_fields": {
@@ -3259,7 +3273,7 @@
         "path": "The settings file in force: <state root>/model-defaults.json, or the PRD's own model-settings.json in its state directory when it has its own settings.",
         "prd_path": "With --prd, the canonical absolute PRD directory.",
         "source": "defaults, or prd when the settings in force are the PRD's own.",
-        "data": "view (every_prd, or this_prd when the settings are a PRD's own), source (defaults, or prd when the PRD has its own settings), follows (whether the PRD --prd names follows Model defaults, having no settings of its own), prd (the PRD's name, with --prd), mode (recommended or one_model), oneModel (a choice with the same fields as a row's side), rows (demanding, standard, mechanical, audits, preflight, pull_request; each first and fallback with agentId, agent, family, familyName, effort, modelName as the agent offers it now, problem, and set: whether the file in force holds it), fallback (use: never, threshold or everything; thresholds (each agent's threshold by agent ID, claude_code, codex and cursor, every agent present: percent, and set, whether the file in force holds it, 95 when it doesn't); threshold, present only while every agent's is the same; enabled, true unless use is never), agents (each installed agent's families with their newest model's ID and their efforts, and its readiness), kilnChoices (the same settings as a file holding nothing reads now) and holdsSettings (whether Model defaults or this PRD's own settings hold any field).",
+        "data": "view (every_prd, or this_prd when the settings are a PRD's own), source (defaults, or prd when the PRD has its own settings), follows (whether the PRD --prd names follows Model defaults, having no settings of its own), prd (the PRD's name, with --prd), mode (recommended or one_model), oneModel (a choice with the same fields as a row's side), rows (demanding, standard, mechanical, audits, preflight, pull_request; each first and fallback with agentId, agent, family, familyName, effort, modelName as the agent offers it now, problem, and set: whether the file in force holds it), fallback (use: never, threshold or everything; thresholds (each agent's threshold by agent ID, claude_code, codex, cursor and antigravity, every agent present: percent, and set, whether the file in force holds it, 95 when it doesn't); threshold, present only while every agent's is the same, Antigravity CLI's counting once the file holds it or a choice names it; enabled, true unless use is never), agents (each installed agent's families with their newest model's ID and their efforts, and its readiness), kilnChoices (the same settings as a file holding nothing reads now) and holdsSettings (whether Model defaults or this PRD's own settings hold any field).",
         "notice": "Present after Restore over Model defaults that didn't parse: the fallback is now off.",
         "can_restore": "On state_unavailable: whether the one write allowed over the unread file is available (restore over Model defaults, use-defaults over a PRD's own settings).",
         "errors": "Stable code, message, retryable, next_command and next_argv."
@@ -3318,7 +3332,7 @@
       "side_effect": "computer_setting",
       "implemented": true,
       "availability": "Executable on this computer; needs no running Kiln. With --prd, needs Kiln's record of that PRD, which exists once kiln run has opened it.",
-      "usage": "kiln model-defaults one-model --agent <claude_code|codex|cursor> --model <family> [--effort <value>] [--prd <PRD-path>] [--json]",
+      "usage": "kiln model-defaults one-model --agent <claude_code|codex|cursor|antigravity> --model <family> [--effort <value>] [--prd <PRD-path>] [--json]",
       "arguments": [],
       "flags": {
         "json": {
@@ -3330,12 +3344,12 @@
           "source": "--help or -h; complete reference; no controller, Git, sign-in or TTY required."
         },
         "agent": {
-          "value": "claude_code|codex|cursor",
+          "value": "claude_code|codex|cursor|antigravity",
           "source": "The one model's agent; goes with --model."
         },
         "model": {
           "value": "family",
-          "source": "The one model's family: Claude Code's alias (fable, opus, sonnet, haiku) or Codex's family (sol, astra). Kiln uses the newest version of the family each time it launches an activity. For Cursor, give the quoted complete named preset with its parameters."
+          "source": "The one model's family: Claude Code's alias (fable, opus, sonnet, haiku), Codex's family (sol, astra) or Antigravity CLI's family (such as gemini-neon or claude-opus). Kiln uses the newest version of the family each time it launches an activity. For Cursor, give the quoted complete named preset with its parameters."
         },
         "effort": {
           "value": "value",
@@ -3367,7 +3381,7 @@
         "path": "The settings file in force: <state root>/model-defaults.json, or the PRD's own model-settings.json in its state directory when it has its own settings.",
         "prd_path": "With --prd, the canonical absolute PRD directory.",
         "source": "defaults, or prd when the settings in force are the PRD's own.",
-        "data": "view (every_prd, or this_prd when the settings are a PRD's own), source (defaults, or prd when the PRD has its own settings), follows (whether the PRD --prd names follows Model defaults, having no settings of its own), prd (the PRD's name, with --prd), mode (recommended or one_model), oneModel (a choice with the same fields as a row's side), rows (demanding, standard, mechanical, audits, preflight, pull_request; each first and fallback with agentId, agent, family, familyName, effort, modelName as the agent offers it now, problem, and set: whether the file in force holds it), fallback (use: never, threshold or everything; thresholds (each agent's threshold by agent ID, claude_code, codex and cursor, every agent present: percent, and set, whether the file in force holds it, 95 when it doesn't); threshold, present only while every agent's is the same; enabled, true unless use is never), agents (each installed agent's families with their newest model's ID and their efforts, and its readiness), kilnChoices (the same settings as a file holding nothing reads now) and holdsSettings (whether Model defaults or this PRD's own settings hold any field).",
+        "data": "view (every_prd, or this_prd when the settings are a PRD's own), source (defaults, or prd when the PRD has its own settings), follows (whether the PRD --prd names follows Model defaults, having no settings of its own), prd (the PRD's name, with --prd), mode (recommended or one_model), oneModel (a choice with the same fields as a row's side), rows (demanding, standard, mechanical, audits, preflight, pull_request; each first and fallback with agentId, agent, family, familyName, effort, modelName as the agent offers it now, problem, and set: whether the file in force holds it), fallback (use: never, threshold or everything; thresholds (each agent's threshold by agent ID, claude_code, codex, cursor and antigravity, every agent present: percent, and set, whether the file in force holds it, 95 when it doesn't); threshold, present only while every agent's is the same, Antigravity CLI's counting once the file holds it or a choice names it; enabled, true unless use is never), agents (each installed agent's families with their newest model's ID and their efforts, and its readiness), kilnChoices (the same settings as a file holding nothing reads now) and holdsSettings (whether Model defaults or this PRD's own settings hold any field).",
         "notice": "Present after Restore over Model defaults that didn't parse: the fallback is now off.",
         "can_restore": "On state_unavailable: whether the one write allowed over the unread file is available (restore over Model defaults, use-defaults over a PRD's own settings).",
         "errors": "Stable code, message, retryable, next_command and next_argv."
@@ -3450,7 +3464,7 @@
         "path": "The settings file in force: <state root>/model-defaults.json, or the PRD's own model-settings.json in its state directory when it has its own settings.",
         "prd_path": "With --prd, the canonical absolute PRD directory.",
         "source": "defaults, or prd when the settings in force are the PRD's own.",
-        "data": "view (every_prd, or this_prd when the settings are a PRD's own), source (defaults, or prd when the PRD has its own settings), follows (whether the PRD --prd names follows Model defaults, having no settings of its own), prd (the PRD's name, with --prd), mode (recommended or one_model), oneModel (a choice with the same fields as a row's side), rows (demanding, standard, mechanical, audits, preflight, pull_request; each first and fallback with agentId, agent, family, familyName, effort, modelName as the agent offers it now, problem, and set: whether the file in force holds it), fallback (use: never, threshold or everything; thresholds (each agent's threshold by agent ID, claude_code, codex and cursor, every agent present: percent, and set, whether the file in force holds it, 95 when it doesn't); threshold, present only while every agent's is the same; enabled, true unless use is never), agents (each installed agent's families with their newest model's ID and their efforts, and its readiness), kilnChoices (the same settings as a file holding nothing reads now) and holdsSettings (whether Model defaults or this PRD's own settings hold any field).",
+        "data": "view (every_prd, or this_prd when the settings are a PRD's own), source (defaults, or prd when the PRD has its own settings), follows (whether the PRD --prd names follows Model defaults, having no settings of its own), prd (the PRD's name, with --prd), mode (recommended or one_model), oneModel (a choice with the same fields as a row's side), rows (demanding, standard, mechanical, audits, preflight, pull_request; each first and fallback with agentId, agent, family, familyName, effort, modelName as the agent offers it now, problem, and set: whether the file in force holds it), fallback (use: never, threshold or everything; thresholds (each agent's threshold by agent ID, claude_code, codex, cursor and antigravity, every agent present: percent, and set, whether the file in force holds it, 95 when it doesn't); threshold, present only while every agent's is the same, Antigravity CLI's counting once the file holds it or a choice names it; enabled, true unless use is never), agents (each installed agent's families with their newest model's ID and their efforts, and its readiness), kilnChoices (the same settings as a file holding nothing reads now) and holdsSettings (whether Model defaults or this PRD's own settings hold any field).",
         "notice": "Present after Restore over Model defaults that didn't parse: the fallback is now off.",
         "can_restore": "On state_unavailable: whether the one write allowed over the unread file is available (restore over Model defaults, use-defaults over a PRD's own settings).",
         "errors": "Stable code, message, retryable, next_command and next_argv."
@@ -4145,7 +4159,7 @@
         "merge"
       ],
       "group": "answer",
-      "purpose": "On a finished run, merge the delivery’s pull requests, as Merge with {agent} on the finished page does. Merge with {agent} starts one more session in this PRD’s worktree or workspace. It brings each base branch into its feature branch, resolves any conflicts, runs the tests, pushes, waits for the required checks and merges the delivery’s open pull requests, in any order their descriptions state. If one can’t be merged, it stops there and leaves the rest open. Each merge into a base branch may start that repository’s CI or deployment. Running this command is the permission for that delivery only; nothing is remembered for other pull requests, other PRDs or a later run.",
+      "purpose": "On a finished run, merge the delivery’s pull requests, as Merge with {agent} on the finished page does. Merge with {agent} starts one more session in this PRD’s worktree or workspace. It brings each base branch into its feature branch, resolves any conflicts, pushes, runs the tests while the required checks run and merges the delivery’s open pull requests, in any order their descriptions state. If one can’t be merged, it stops there and leaves the rest open. Each merge into a base branch may start that repository’s CI or deployment. Running this command is the permission for that delivery only; nothing is remembered for other pull requests, other PRDs or a later run.",
       "side_effect": "change",
       "implemented": true,
       "availability": "Available on a compatible live controller with the after_delivery feature, on a finished run whose pull requests GitHub last showed open (some may be merged) and before any merge session was started for this delivery; status reports current eligibility.",
@@ -4609,7 +4623,7 @@
         "data": "The home list in snake_case: home, scope (kind, name, shared_branch, repositories, nothing_found, and scanning while a running home screen is still reading a repository), plan, counts (needs_you, working), fetch (state, last_fetched_at, unreachable) or null, exit (state, token, stops, keeps_running) or null, set_aside_problem when the set-aside file can't be read, controls, and one array per group in the home screen's order: needs_you, working_now, idle, ready, not_ready, finished, set_aside.",
         "data.home": "running (whether a home screen is running for this folder), with its address when it is, or the reason when it isn't.",
         "data.controls": "The home's controls: fetch; exit once for each mode (after_current_step, now, nothing_working) with available, reason, stops (the runs it would stop) and invocation carrying the exit token; keep-open.",
-        "data.<group>[]": "Each line: id, group, title, repository, checkout, path, run_path (the path kiln run and kiln home take for it), where, kind, state (kind, words, since, resets_at, address), summary, next_step (state: known, checking or unknown; lead, such as Next session runs, Next step, Running now, Waiting for usage or Needs you, or Checking next step… or Next step unknown; title, the step in plain words or the last fact Kiln could establish; skill where a session runs it; detail, what is done or why it is unknown; then, the following step on a working line, with its title and skill) on every unfinished line, track (one entry per stage in order: source, prd, design, review_plan, build, audits, merge, each with key, name and steps, each step with key, title, skill, status: done, next, to_come, skipped, running_now, waiting_for_usage or needs_you, and reason when skipped) on every unfinished line, audits (delivery and test, each with status), branch (name, marks), last_changed, started_here and waited_for (null with no home running), finished on a Finished line in place of next_step and track (build: whole or phased, phases, cancelled, shared_branch, landed_at, landing_checking while a running home screen is still finding the landing, and landing: subject build or cancellation, kind pull_request, local_merge, merge or commit, commit, number for a pull request, and url when origin is on GitHub), also_changes, build_waits_for, and controls: set-aside and put-back with available, reason when not, and invocation."
+        "data.<group>[]": "Each line: id, group, title, repository, checkout, path, run_path (the path kiln run and kiln home take for it), where, kind, state (kind, words, since, resets_at, address), summary, next_step (state: known, checking or unknown; lead, such as Next session runs, Next step, Running now, Waiting for usage or Needs you, or Checking next step… or Next step unknown; title, the step in plain words or the last fact Kiln could establish; skill where a session runs it; detail, what is done or why it is unknown; then, the following step on a working line, with its title and skill) on every unfinished line, track (one entry per stage in order: source, prd, design, review_plan, build, audits, merge, each with key, name and steps, each step with key, title, skill, status: done, next, to_come, skipped, running_now, waiting_for_usage or needs_you, and reason when skipped) on every unfinished line, null on source material (under ready or not_ready, or set aside) and on a folder Kiln can't start from, audits (delivery and test, each with status), branch (name, marks), last_changed, started_here and waited_for (null with no home running), finished on a Finished line in place of next_step and track (build: whole or phased, phases, cancelled, shared_branch, landed_at, landing_checking while a running home screen is still finding the landing, and landing: subject build or cancellation, kind pull_request, local_merge, merge or commit, commit, number for a pull request, and url when origin is on GitHub), also_changes, build_waits_for, and controls: set-aside and put-back with available, reason when not, and invocation."
       },
       "errors": [
         "invalid_input",

@@ -35,6 +35,8 @@ Pause now is the existing safe takeover, renamed and re-presented. The hold, its
 
 ## The Stop and Cancel
 
+Superseded in part by: `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-technical-design.md`, §Live Controls, "Pause now" (for an Antigravity session, the gate's stop can be a cancelled turn, and the release stops the attempt's processes still running instead of showing them as what it waits on).
+
 Replaces in part: `docs/changes/kiln-live-session-control/kiln-live-session-control-technical-design.md`, §Safe Checkpoint and Release (a pending takeover hold can be withdrawn before its stop).
 
 Replaces in part: `docs/changes/kiln-public-release-readiness/kiln-public-release-readiness-technical-design.md`, §Design Decisions, Takeover hook recognition row (an accepted takeover can be withdrawn before its stop; the hook reads `tool_input` for a label without making it part of the recognised contract).
@@ -58,6 +60,8 @@ The take-over receipt stays `takeover_requested`; the cancel receipt records `ta
 **Sleep while pausing (PAUSE-003).** The design adds nothing for sleep. No timer, signal or deadline in the hold moves it forward: the stop happens only when the gate next acts, which needs the session to run. The lid-close run under §Delivery confirms the assumption on real hardware.
 
 ## The Pause Now State
+
+Superseded in part by: `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-technical-design.md`, §Live Controls, "Pause now" (for an Antigravity session, the gate's stop can be a cancelled turn, and the release stops the attempt's processes still running instead of showing them as what it waits on).
 
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Stage Sessions, pausing a requirements stage).
 

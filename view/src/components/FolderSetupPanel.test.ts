@@ -31,7 +31,7 @@ describe("the setup panel's model line (AC-SETUP-01; Kiln Phase Model Tiers AC-K
     const snapshot = withPanel({});
     claude(snapshot).modelListError = "Claude Code couldn’t list its models.";
     // The panel shows the Models card, which has no control of its own (Kiln Accounts and Usage AC-MODELS-01, AC-MODELS-02).
-    expect(text(html(snapshot))).toContain("Models Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change in Model defaults Claude Code couldn’t list its models.");
+    expect(text(html(snapshot))).toContain("Models Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change models Claude Code couldn’t list its models.");
     expect(text(html(snapshot))).toContain("Claude Code couldn’t list its models.");
   });
 
@@ -203,6 +203,12 @@ describe("the panel's sections and first-Start words (AC-SETUP-01)", () => {
     expect(words(folderMissingSnapshot("multi"))).toBe("One PR in each repository that changed, ready for review. Kiln won’t merge.");
     const early = withPanel({});
     early.settings.developmentDeployments = { enabled: true, targets: [] };
+    // After Start, the settings' switch says what is in force, whatever was chosen at Start (Kiln Development Deployments AC-PERMIT-04).
+    early.settings.earlyMerges = { ...early.settings.earlyMerges!, on: true };
+    expect(words(early)).toBe("Confirmed development deliveries and any remaining review PRs");
+    early.settings.earlyMerges = { ...early.settings.earlyMerges!, on: false };
+    expect(words(early)).toBe("One PR, ready for review. Kiln won’t merge.");
+    delete early.settings.earlyMerges;
     expect(words(early)).toBe("Confirmed development deliveries and any remaining review PRs");
   });
 

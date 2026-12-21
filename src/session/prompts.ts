@@ -14,6 +14,36 @@ export function requiredBackgroundWorkPrompt(prompt: string): string {
   return `${prompt}\n\n${template("required-background-work.txt")}`;
 }
 
+/**
+ * What every Antigravity CLI prompt ends with (Kiln Antigravity CLI, "Running a Session", "The note"):
+ * the required-background-work instruction, then the note that nobody can answer or approve, that
+ * Git and network commands run outside the sandbox from the start, and that a message may arrive.
+ */
+export function antigravityPrompt(prompt: string): string {
+  return `${requiredBackgroundWorkPrompt(prompt)}\n\n${template("antigravity-note.txt")}`;
+}
+
+/**
+ * The follow-up sent after a refused request (Kiln Antigravity CLI, "Refused Actions", "Carrying on"),
+ * ending with the closing instruction the conversation's other prompts use, when it has one.
+ *
+ *   antigravityRefusedPrompt("End with the kiln-report requested in your original instructions.")
+ */
+export function antigravityRefusedPrompt(closing?: string): string {
+  return closing ? `${template("antigravity-refused-action.txt")}\n\n${closing}` : template("antigravity-refused-action.txt");
+}
+
+/**
+ * The closing instruction the follow-up after a refused request ends with: the one the
+ * conversation's other prompts use. Work judged by Git gets none.
+ *
+ *   antigravityClosing("requirements")  // "End with the kiln-report requested in your original instructions."
+ *   antigravityClosing("phase")         // undefined
+ */
+export function antigravityClosing(kind: "requirements" | "preflight" | "plan" | string): string | undefined {
+  return kind === "requirements" || kind === "preflight" || kind === "plan" ? template(`antigravity-closing-${kind}.txt`).trim() : undefined;
+}
+
 /** Every Cursor session is told that nobody answers Cursor's own confirmation for its file delete tool. */
 export function cursorUnattendedPrompt(prompt: string): string {
   return `${prompt}\n\n${template("cursor-unattended.txt")}`;
@@ -167,8 +197,14 @@ export function planPushPrompt(values: { featureName: string; prdFile: string; p
   return fill(template("plan-push-session.txt"), { featureName: values.featureName, prdFile: values.prdFile, prdDirectory: values.prdDirectory, checkout: values.checkout, baseBranch: values.baseBranch, commitList });
 }
 
-/** How long the merge session waits for a pull request's required checks after its last push (Kiln After Delivery, "The Merge Session"). */
-export const MERGE_CHECK_WAIT_MINUTES = 30;
+/**
+ * The merge session's wait for a pull request's required checks (Kiln After Delivery, "The Merge Session"):
+ * it waits while they run, ends unmerged when no check has started this many minutes after its last push…
+ */
+export const MERGE_CHECK_START_MINUTES = 15;
+/** …and ends unmerged when a required check is still running this many hours after its last push. */
+export const MERGE_CHECK_CEILING_HOURS = 3;
+const mergeWaitValues = { checkStartMinutes: String(MERGE_CHECK_START_MINUTES), checkCeilingHours: String(MERGE_CHECK_CEILING_HOURS) };
 
 /** One pull request the merge session merges, in the order it merges them. */
 export interface MergePullRequest {
@@ -196,7 +232,7 @@ const mergeList = (pulls: MergePullRequest[], withState: boolean) => pulls
  *   // "You are merging the finished work of Customer returns, … 1. `acme-shop` #218 (`acme/acme-shop`): `feature/customer-returns` into `develop`, worktree `/w/customer-returns` …"
  */
 export function mergeSessionPrompt(values: { featureName: string; prdFile: string; agent: string; pullRequests: MergePullRequest[] }): string {
-  return fill(template("merge-session.txt"), { featureName: values.featureName, prdFile: values.prdFile, agent: values.agent, pullRequestList: mergeList(values.pullRequests, false), checkWaitMinutes: String(MERGE_CHECK_WAIT_MINUTES) });
+  return fill(template("merge-session.txt"), { featureName: values.featureName, prdFile: values.prdFile, agent: values.agent, pullRequestList: mergeList(values.pullRequests, false), ...mergeWaitValues });
 }
 
 /**
@@ -319,7 +355,7 @@ export interface ResumePromptValues {
  */
 export function resumePrompt(values: ResumePromptValues): string {
   const opening = values.usageLimit !== undefined
-    ? fill(template("resume-opening-usage-limit.txt"), { time: values.time, agent: AGENT_NAMES[values.agentId ?? "claude_code"], account: values.agentId === "codex" ? "Codex" : values.agentId === "cursor" ? "Cursor" : "Claude", limit: values.usageLimit === "" ? "" : ` (${values.usageLimit})` })
+    ? fill(template("resume-opening-usage-limit.txt"), { time: values.time, agent: AGENT_NAMES[values.agentId ?? "claude_code"], account: values.agentId === "codex" ? "Codex" : values.agentId === "cursor" ? "Cursor" : values.agentId === "antigravity" ? "Antigravity CLI" : "Claude", limit: values.usageLimit === "" ? "" : ` (${values.usageLimit})` })
     : values.endedOnItsOwn
     ? fill(template("resume-opening-stopped.txt"), { time: values.time })
     : values.cause === undefined
@@ -327,7 +363,7 @@ export function resumePrompt(values: ResumePromptValues): string {
       : fill(template("resume-opening-interrupted.txt"), { time: values.time, cause: INTERRUPT_CAUSES[values.cause] });
   const carryOn =
     values.requirementsStage ? "Continue your assigned requirements stage from where you stopped. End with the kiln-report requested in your original instructions."
-    : values.mergeTask ? fill(template("resume-carry-on-merge.txt"), { pullRequestList: mergeList(values.mergeTask.pullRequests, true), checkWaitMinutes: String(MERGE_CHECK_WAIT_MINUTES) })
+    : values.mergeTask ? fill(template("resume-carry-on-merge.txt"), { pullRequestList: mergeList(values.mergeTask.pullRequests, true), ...mergeWaitValues })
     : values.planPushTask ? fill(template("resume-carry-on-plan-push.txt"), values.planPushTask)
     : values.preflightTask ? preflightRecoveryPrompt(values.preflightTask) : values.auditTask ? auditRecoveryPrompt(values.auditTask) : values.phaseDoc === undefined
       ? values.deliveryAuthority

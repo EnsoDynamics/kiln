@@ -68,7 +68,7 @@
   let editing = $state<{ row: DefaultsRow; side: Side; agentId: string; value: string; effort?: string | undefined; reason?: string | undefined } | undefined>(undefined);
   /** A row's reason shown outside any editor, as when no other agent can be added. */
   let rowReason = $state<{ row: DefaultsRow; text: string } | undefined>(undefined);
-  /** Cursor picked as the one model with no named model: held on the page, saving nothing, until one is named. */
+  /** Cursor picked as the one model with no named model, or Antigravity CLI while it offers none (not signed in): held on the page, saving nothing, until one is named. */
   let held = $state<Picked | undefined>(undefined);
   let confirming = $state(false);
   // A threshold typed since it was last saved: kept through every redraw until it is saved or dropped.
@@ -191,7 +191,8 @@
   }
 
   // ── Each change, saved as it is made (AC-VIEW-02) ──
-  const shownValues = () => ({ oneModel: choiceOf(view!.oneModel), fallback: { use: view!.fallback.use, thresholds: percents! } });
+  // Which thresholds the file holds, so a change never writes Antigravity CLI's unasked (technical design "Limits").
+  const shownValues = () => ({ oneModel: choiceOf(view!.oneModel), fallback: { use: view!.fallback.use, thresholds: percents!, set: Object.fromEntries(THRESHOLD_AGENTS.map(agentId => [agentId, view!.fallback.thresholds[agentId].set])) } });
   async function setMode(mode: ModelMode) {
     if (!view) return;
     if (mode === "recommended") { held = undefined; if (view.mode === "recommended") return; }
@@ -206,7 +207,8 @@
   }
   async function pickOne(choice: Picked) {
     if (!view) return;
-    if (choice.agentId === "cursor" && !choice.value) { held = choice; return; }
+    // Antigravity CLI with no models to offer is held too: its editor says how to sign in, and nothing is saved (Kiln Antigravity CLI AC-READY-01).
+    if ((choice.agentId === "cursor" || choice.agentId === "antigravity") && !choice.value) { held = choice; return; }
     // Naming a model after a held Cursor pick, or over a Cursor one model with none named (a Cursor-only install), saves the mode and the one model together.
     const first = !!held || view.mode !== "one_model" || !editorKey(choiceOf(view.oneModel));
     held = undefined;
@@ -214,6 +216,10 @@
     pending = { oneModel: choice, ...(first ? { mode: "one_model" as const } : {}) };
     await save(first ? { mode: "one_model", oneModel } : { oneModel });
     pending = {};
+  }
+  /** A held Antigravity pick is saved once its editor can hold a model: the person has signed in and pressed Refresh (AC-READY-01, AC-CHOOSE-04). */
+  function completeHeld(choice: Picked) {
+    if (held?.agentId === "antigravity" && choice.agentId === "antigravity" && choice.value) void pickOne(choice);
   }
   async function setUse(use: FallbackUse) {
     if (!view || use === view.fallback.use) return;
@@ -364,7 +370,8 @@
                   <div class="cell-editor" data-editor={`${one.row}:${cell.side}`}>
                     <ModelEditor agents={familyAgents} agentId={cell.agentId} value={cell.value} effort={cell.effort} label={`${one.name} · ${POSITION[cell.side]}`} title={`${one.name} · ${POSITION[cell.side]}`} usage={usage(marks, takenIn(one.row, cell.side))} disabled={locked} onchange={(choice) => { if (editing) editing = { ...editing, agentId: choice.agentId, value: choice.value, effort: choice.effort, reason: undefined }; }}>
                       {#snippet actions()}
-                        <button type="button" class="button small solid" disabled={locked} onclick={done}>Done</button>
+                        <!-- Antigravity CLI signed out offers no models, so its choice can't be saved (AC-READY-01). -->
+                        <button type="button" class="button small solid" disabled={locked || cell.agentId === "antigravity" && !!familyAgents.find(agent => agent.agentId === "antigravity")?.problem} onclick={done}>Done</button>
                         <button type="button" class="button small" disabled={saving > 0} onclick={() => (editing = undefined)}>Cancel</button>
                         {#if cell.side !== "first" && sideOf(one.row, cell.side)}<button type="button" class="linkbtn push" disabled={locked} onclick={remove}>Remove {POSITION[cell.side]}</button>{/if}
                         {#if cell.reason}<span class="message full" role="alert">{cell.reason}</span>{/if}
@@ -399,7 +406,7 @@
         </div>
       {:else if shownOne}
         <div class="one-model" data-one-model>
-          <ModelEditor agents={familyAgents} agentId={shownOne.agentId} value={shownOne.value} effort={shownOne.effort} label="One model for everything" framed={false} usage={usage(undefined)} disabled={locked} onchange={() => {}} onpick={pickOne} />
+          <ModelEditor agents={familyAgents} agentId={shownOne.agentId} value={shownOne.value} effort={shownOne.effort} label="One model for everything" framed={false} usage={usage(undefined)} disabled={locked} onchange={completeHeld} onpick={pickOne} />
           {#if shownOne.agentId === "cursor" && !shownOne.value}<p class="message" data-cursor-hold>Choose a named Cursor model to finish setup.</p>
           {:else if !held && !pending.oneModel && view.oneModel.problem}<p class="message">{view.oneModel.problem}</p>{/if}
           <p class="help">At a usage limit a run waits and picks up again.</p>

@@ -12,6 +12,7 @@
   import { ago, clockTime, elapsed, timingText } from "../lib/time.js";
   import { viewContext } from "../lib/view-context.js";
   import DetailsList from "./DetailsList.svelte";
+  import AfterFinalFeedbackBar from "./AfterFinalFeedbackBar.svelte";
   import Icon from "./Icon.svelte";
   import TerminalOutputRow from "./TerminalOutputRow.svelte";
   import PhaseCircle from "./PhaseCircle.svelte";
@@ -31,6 +32,7 @@
   // A requirements stage (Kiln Requirements Stages AC-STAGE-03, mockup 6): its place in the plan, its title and the skill it runs; no build steps.
   const isStage = $derived(activityKeyKind(current.phaseId) === "requirements");
   const stage = $derived(isStage ? stagePosition(snapshot, current.phaseId) : undefined);
+  const isFinalFeedback = $derived(isStage && !!snapshot.requirements?.afterFinalFeedback && !!stage?.row.key.startsWith("kiln:feedback"));
   const nowDate = $derived(new Date(now));
   // A tool call the session has waited on for a minute or more (Kiln Phase Progress Steps AC-PROG-02).
   const runningFor = $derived.by(() => {
@@ -62,7 +64,7 @@
   <div class="top">
     <div class="name">
       <PhaseCircle id={isStage ? stage?.mark ?? "R" : row?.kind === "delivery_audit" ? "DA" : row?.kind === "test_audit" ? "TA" : isPreflight ? "PF" : current.phaseId} tone={connected ? "implementing" : "amber"} />
-      <div class="words"><span class="eyebrow">{connected ? isStage ? "Now" : isPreflight ? "Now checking" : row?.kind?.endsWith("audit") ? "Now auditing" : "Now implementing" : "Last seen"}{isPreflight ? "" : ` · ${isStage ? stageOfTotal(stage).toLowerCase() : phaseOfTotal(snapshot, current.phaseId)}`}</span><h2 id="now-h">{isStage ? stage?.row.title ?? "Requirements stage" : isPreflight ? PREFLIGHT_HEADING : row?.title ?? ""}</h2></div>
+      <div class="words"><span class="eyebrow">{isFinalFeedback ? (connected ? "Feedback from the final review" : "Last seen · feedback from the final review") : `${connected ? isStage ? "Now" : isPreflight ? "Now checking" : row?.kind?.endsWith("audit") ? "Now auditing" : "Now implementing" : "Last seen"}${isPreflight ? "" : ` · ${isStage ? stageOfTotal(stage).toLowerCase() : phaseOfTotal(snapshot, current.phaseId)}`}`}</span><h2 id="now-h">{isFinalFeedback ? "A fresh session is working in your feedback" : isStage ? stage?.row.title ?? "Requirements stage" : isPreflight ? PREFLIGHT_HEADING : row?.title ?? ""}</h2></div>
     </div>
     <!-- The row's choice and, for a phase, its tier (Kiln Phase Model Tiers AC-PICK-02). -->
     <span class="meta">{current.choice?.agent ?? current.agent ?? inUseAgent(snapshot)?.agent} · {modelAndEffort(current.choice?.modelName ?? current.model, current.choice ? current.choice.effort : current.effort)}{#if current.tier || current.startedAt}<br />{#if current.tier}{TIER_LABELS[current.tier.value]} phase{#if current.startedAt}{" · "}{/if}{/if}{#if current.startedAt}{current.tier ? "started" : "Started"} {clockTime(current.startedAt, nowDate, { afterWord: true })} · {row?.timing ? timingText(row.timing, now) : elapsed(now - Date.parse(current.startedAt))}{/if}{/if}{#if stage?.row.skill}<br />running <span class="mono skill">{stage.row.skill}</span>{/if}</span>
@@ -79,6 +81,7 @@
   {#if current.deliveryActivity}<p class="seen-text">{current.deliveryActivity.label}{#if current.deliveryActivity.repository} · {current.deliveryActivity.repository} · {current.deliveryActivity.environment}{/if}</p>{/if}
   {#if current.latestLine}<div class="latest mono"><TerminalOutputRow line={current.latestLine} now={nowDate} previewOnly /></div>{/if}
   <DetailsList rows={details} />
+  {#if snapshot.requirements?.afterFinalFeedback}<AfterFinalFeedbackBar after={snapshot.requirements.afterFinalFeedback} hasOverview={snapshot.requirements.afterFinalFeedbackHasOverview} needsConfirmation={snapshot.requirements.afterFinalFeedbackNeedsConfirmation} {connected} />{/if}
 </section>
 
 <style>

@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Engine } from "./engine.js";
-import { acceptAuditDocuments, documentsDigest, evaluateRepositories, ownerDeliveryCheck, ownerDocuments, phaseDeliveryCheck, prepareOperation, recordAssessment, reconcileDelivery, type DeliveryContext } from "./development-delivery.js";
+import { acceptAuditDocuments, documentsDigest, evaluateRepositories, finishedWhileOff, ownerDeliveryCheck, ownerDocuments, phaseDeliveryCheck, prepareOperation, recordAssessment, reconcileDelivery, type DeliveryContext } from "./development-delivery.js";
 import { assignAuditObligations } from "./development-owners.js";
 import { deliveryFixture } from "../test-support/development-delivery-fixture.js";
 import { readPlanAt, recordedPlan } from "./plan-reading.js";
@@ -343,6 +343,20 @@ describe("audit development owners", () => {
     expect(page.problems).toEqual([]); expect(engine.current).toBeUndefined();
   });
 
+  it("owes nothing for an audit finished before the settings switched early merges on, until it is assessed (Kiln Development Deployments AC-PERMIT-04)", async () => {
+    const f = await fixture();
+    f.record.developmentAuthorization = { revision: 1, enabled: false, grants: [] };
+    f.record.developmentDelivery!.assessments = []; f.record.developmentDelivery!.checkpoints = [];
+    const key = `audit-${f.activity.activityId}`;
+    delete f.record.phases[key]!.stop; f.record.phases[key]!.doneAt = f.activity.createdAt;
+    const engine = new Engine({ record: f.record, stateDirectory: f.h.stateDirectory, paths: f.h.engine.paths, tools: f.h.tools, env: f.h.env }); cleanups.push(async () => engine.close()); await engine.refreshAgents();
+    expect(await engine.changeSettings({ earlyMerges: true })).toEqual({ ok: true });
+    expect(engine.record.developmentAuthorization!.finishedWhileOff).toContain(`audit:${f.activity.activityId}`);
+    expect(finishedWhileOff(engine.record, f.owner)).toBe(true);
+    // Its own assessment, once recorded, ends the exemption: it is then accounted like any other owner.
+    engine.record.developmentDelivery!.assessments.push({ owner: f.owner, documentsDigest: "d", required: false, criteria: [], reason: "Assessed after all", checkpointIds: [] });
+    expect(finishedWhileOff(engine.record, f.owner)).toBe(false);
+  });
   it("activates earlier phase/audit assessments in order and retains current authority in the manual audit recovery prompt", async () => {
     const f = await fixture();
     f.record.developmentAuthorization = { revision: 1, enabled: false, grants: [] };

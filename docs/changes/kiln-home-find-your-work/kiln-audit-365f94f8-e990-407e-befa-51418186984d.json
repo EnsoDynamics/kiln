@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 2,
+  "executionId": "281c31fe-0183-4169-bdec-7a1d41d5049e",
+  "activityId": "365f94f8-e990-407e-befa-51418186984d",
+  "kind": "delivery_audit",
+  "outcome": "completion_phases",
+  "summary": "The whole-PRD audit traced all 24 criteria at 2c953849 and found nine with behavior still missing. Phase 6 covers Home list facts, filtering and progress. Phase 7 covers Ctrl+C confirmation, the terminal title and the status inventory. The fourth round still found missing cases.",
+  "completionPhases": ["6", "7"],
+  "needsYou": [
+    {
+      "id": "item-1",
+      "problem": "For some source material outside the shared branch, Home and Recently changed show the shared destination in Branch. The earlier owner-approved Home requirements say to show the branch that holds the documents.",
+      "action": "Decide whether the shared-destination convention should replace the current requirement and record the decision for Home lines and their Recently changed rows."
+    }
+  ],
+  "afterDeliveryActions": [
+    "Once the pull request has merged, release Kiln as a minor version, as the technical design's Delivery section specifies."
+  ]
+}

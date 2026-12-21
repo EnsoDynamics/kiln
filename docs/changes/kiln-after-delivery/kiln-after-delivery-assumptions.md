@@ -18,7 +18,7 @@
      Gaps in numbering (e.g., DATA-001, DATA-003) are expected
      when assumptions are validated and moved. NEVER close gaps. -->
 
-**Last Updated**: 2026-11-21
+**Last Updated**: 2026-12-19
 **Status**: DRAFT - Pending business validation
 
 **Document Purpose**: This document lists the assumptions we're making to proceed with Kiln After Delivery. We're not waiting for answers—we're proceeding with these assumptions and need stakeholders to validate or correct any that are wrong. Every numbered entry before the Technical Assumptions section is a business assumption.
@@ -102,6 +102,27 @@ This widens the draft, which offered the merge only when there was a single pull
 **Confidence**: 80% | **Impact**: 🟢 LOW
 
 **Researched**: 2026-11-21, three passes; Doug's drafting-chat messages; the Continue Added Phases requirements; the method's phase skills; Kiln's plan-checking code; the git history of closed phase documents in Kiln's repository and two others Kiln has run on. The last pass found nothing further.
+
+---
+
+## Decided by the Project Team
+
+> Business decisions, not technical ones, that the team made because each follows from what stakeholders have said or is easy to change later.
+
+### MERGE-004. Fix Auto merge when done once the pull request opens?
+
+**Assumption**: **Yes: Auto merge when done can be switched in Settings for this PRD until the build opens its pull request, and is fixed from then on.** From that moment the finished page's **Merge with {agent}** button is the way to merge, and a held or refused auto merge is finished the same way.
+
+**Evidence**: The product owner asked that, "like all the other settings, you don't have to set it just when you start the build. It should be something that you can change at any point before the whole build is done" (2026-12-19, Kiln Auto Merge When Done brief). The build is done when its pull request opens; Kiln decides whether to merge at that moment (AC-MERGE-11), so a switch changed afterwards would have nothing left to decide.
+
+**If they choose otherwise**: The switch would stay open on the finished page, and turning it on there would start the merge at once, as pressing Merge with {agent} does.
+
+**Confirm or Correct**:
+- [ ] Correct: fixed once the pull request opens
+- [ ] Wrong: still switchable on the finished page, where switching it on starts the merge
+- [ ] Wrong — different approach: _______________
+
+**Confidence**: 85% | **Impact**: 🟢 LOW
 
 ---
 

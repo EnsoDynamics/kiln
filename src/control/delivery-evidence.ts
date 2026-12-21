@@ -18,6 +18,8 @@ export async function deliveredInHistory(session: SessionRecord, run: SessionRun
   if (session.agentId === "cursor") {
     return !!(run.cursor && session.cursor?.transcript && recordedCursorTurn(session.cursor.transcript, run.cursor, run.control));
   }
+  // Antigravity CLI's conversation is never opened: the prompt Kiln wrote over ACP, recorded on the run, is the evidence.
+  if (session.agentId === "antigravity") return !!run.antigravity?.promptedAt;
   const signal = AbortSignal.timeout(5000);
   if (session.agentId === "codex") {
     if (!session.conversation?.threadId || !run.codex?.turnId || !session.workingDirectory) return false;

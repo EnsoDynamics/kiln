@@ -32,28 +32,32 @@ const OPENER_WAIT_MS = 5_000;
  * Opens the address and resolves with what came of it. Over SSH, or with no opener on the
  * machine, nothing is tried. The opener is spawned detached with no pipes, so an `xdg-open`
  * that runs the browser in the foreground neither holds Kiln up nor goes down with it; only a
- * spawn error or a non-zero exit within a few seconds counts as a failure.
+ * spawn error or a non-zero exit within a few seconds counts as a failure. A caller can stop
+ * waiting without ending the opener.
  *
  *   await openBrowser("http://127.0.0.1:4700/customer-returns", process.env)  // { kind: "opened" }
  */
-export function openBrowser(address: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): Promise<BrowserOpening> {
+export function openBrowser(address: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform, signal?: AbortSignal): Promise<BrowserOpening> {
+  const cancelled: BrowserOpening = { kind: "failed", reason: "Kiln stopped waiting for the browser to open." };
+  if (signal?.aborted) return Promise.resolve(cancelled);
   if (overSsh(env)) return Promise.resolve({ kind: "remote" });
   const opener = browserCommand(platform, address, env);
   if ("missing" in opener) return Promise.resolve({ kind: "no_opener" });
   return new Promise((resolve) => {
     const child = spawn(opener.command, opener.args, { env, detached: platform !== "win32", windowsHide: true, stdio: "ignore" });
-    const timer = setTimeout(() => {
+    const finish = (outcome: BrowserOpening) => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", cancel);
       child.unref();
-      resolve({ kind: "opened" });
-    }, OPENER_WAIT_MS);
+      resolve(outcome);
+    };
+    const cancel = () => finish(cancelled);
+    const timer = setTimeout(() => finish({ kind: "opened" }), OPENER_WAIT_MS);
     timer.unref();
-    child.once("error", (error) => {
-      clearTimeout(timer);
-      resolve({ kind: "failed", reason: error.message });
-    });
-    child.once("exit", (code, signal) => {
-      clearTimeout(timer);
-      resolve(code === 0 ? { kind: "opened" } : { kind: "failed", reason: `${opener.command} exited with ${code === null ? signal : `code ${code}`}` });
+    signal?.addEventListener("abort", cancel, { once: true });
+    child.once("error", error => finish({ kind: "failed", reason: error.message }));
+    child.once("exit", (code, childSignal) => {
+      finish(code === 0 ? { kind: "opened" } : { kind: "failed", reason: `${opener.command} exited with ${code === null ? childSignal : `code ${code}`}` });
     });
   });
 }

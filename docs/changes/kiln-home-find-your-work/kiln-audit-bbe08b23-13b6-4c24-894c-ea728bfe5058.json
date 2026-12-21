@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 2,
+  "executionId": "281c31fe-0183-4169-bdec-7a1d41d5049e",
+  "activityId": "bbe08b23-13b6-4c24-894c-ea728bfe5058",
+  "kind": "delivery_audit",
+  "outcome": "completion_phases",
+  "summary": "The audit traced all 24 criteria and found 17 with missing behavior. Phases 3 through 5 cover the home list, where Home runs and how it stops, and status compatibility and the guides. The shared-destination branch convention is a documentation action. The final assessment also found that a failed repository refresh can suppress the plan-read notice.",
+  "completionPhases": [
+    "3",
+    "4",
+    "5"
+  ],
+  "needsYou": [
+    {
+      "kind": "other",
+      "problem": "For some source material whose documents live on another branch, Kiln shows the shared destination in Branch. The governing Home requirements call for the branch holding the documents. The earlier implementation and its integration test establish the shared-destination convention.",
+      "action": "Record the established shared-destination convention for source material in the Home requirements, including its use on Recently changed rows."
+    }
+  ],
+  "afterDeliveryActions": [
+    "Once the pull request has merged, release Kiln as a minor version, as the technical design's Delivery section specifies."
+  ]
+}

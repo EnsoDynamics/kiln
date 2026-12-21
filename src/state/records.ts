@@ -30,10 +30,11 @@ import { assertAuditLoopSettings, assertLedger, defaultLoopSettings, rebuiltLedg
 import type { RequirementsOrigin, RequirementsState } from "../requirements/stages.js";
 
 // Schema 29 had two meanings on two branches, Cursor CLI's agent and Kiln Requirements Stages' records; schema 30 reads both.
-export const SCHEMA_VERSION = 33;
+// Schema 34: a PRD's model choices can name Antigravity CLI, which an older Kiln can't read (Kiln Antigravity CLI, "Data Models").
+export const SCHEMA_VERSION = 34;
 
 export type Effort = string;
-import type { AgentId } from "./agent-ids.js";
+import { AGENT_IDS, type AgentId } from "./agent-ids.js";
 export { AGENT_IDS, AGENT_NAMES, type AgentId } from "./agent-ids.js";
 export interface AgentChoice { model: string; effort?: string }
 export type { ModelChoice } from "../models/model-defaults.js";
@@ -60,6 +61,8 @@ export interface Settings {
   auditLoops?: AuditLoopSettings;
   /** The optional steps turned off for this PRD; absent or empty, every step is on (Kiln Optional Implementation Steps AC-STEPS-02). */
   stepsOff?: OptionalStep[];
+  /** Auto merge when done (Kiln After Delivery AC-MERGE-10); absent is off. */
+  autoMerge?: boolean;
 }
 
 /**
@@ -84,7 +87,7 @@ export function agentSettings(settings: Omit<Settings, "modelChoices"> & { model
 }
 
 export function assertAgent(agent: unknown): asserts agent is AgentId {
-  if (agent !== "claude_code" && agent !== "codex" && agent !== "cursor") throw new NewerSchemaError(`Unknown Kiln agent: ${String(agent)}. Update Kiln.`);
+  if (!(AGENT_IDS as readonly unknown[]).includes(agent)) throw new NewerSchemaError(`Unknown Kiln agent: ${String(agent)}. Update Kiln.`);
 }
 
 /** `preflight`: a preflight that reported items stops on its key (build preflight "The Preflight Stop"). */
@@ -385,7 +388,7 @@ export interface BranchCatchUp {
   toldSessionId?: string;
 }
 
-export type CompatibilityFeature = "live_messages" | "takeover" | "codex_history";
+export type CompatibilityFeature = "live_messages" | "takeover" | "codex_history" | "antigravity_commands";
 /**
  * A feature found agent information it needs missing or in a form Kiln doesn't recognise
  * (AC-AGENT-04). Additive and optional: records without notices read as before.
@@ -492,8 +495,8 @@ export type InterruptCause = "sigint" | "sighup" | "sigterm" | "sleep";
  */
 export interface LiveRunFacts {
   attemptId: string; gateDirectory: string; configRoot: string; profile: string;
-  /** Absent on a Claude Code attempt. A Cursor attempt's gate is kept by its terminal adapter. */
-  agentId?: "cursor";
+  /** Absent on a Claude Code attempt. A Cursor attempt's gate is kept by its terminal adapter, and an Antigravity attempt's by its session driver. */
+  agentId?: "cursor" | "antigravity";
   /** The message contract was offered at launch (`--replay-user-messages`). */
   literalInput?: boolean;
   /** Claude Code's `--version` as reported, or `unrecognised`; notices name it. */
@@ -540,7 +543,52 @@ export interface CursorRunFacts {
   failure?: string;
 }
 
+/** An action Antigravity CLI asked permission for, which Kiln refused (Kiln Antigravity CLI, "The refusal record"). */
+export interface RefusedAction {
+  tool: string;
+  /** The command line for `run_command`; for any other tool, its name and the first location's path. */
+  action: string;
+  at: string;
+}
+
+/** What one run of an Antigravity CLI session recorded (Kiln Antigravity CLI, "Data Models"). */
+export interface AntigravityRunFacts {
+  /** The `agy` version `initialize` reported. */
+  version?: string;
+  /** The model, effort and mode the session read back, set once all three match what Kiln asked for. */
+  confirmed?: { model: string; effort?: string; mode: string };
+  /** When the run's first `session/prompt` was written: a conversation began ("Running a Session", step 4). */
+  promptedAt?: string;
+  refusals: RefusedAction[];
+  /** Follow-up prompts sent after a refused request in this attempt. */
+  followUps: number;
+  commands: import("./development-delivery.js").CommandEvidence[];
+  processOwner: string;
+  ownedProcesses?: { pid: number; startTime: string }[];
+  /** A process of this run Kiln couldn't stop when the attempt ended; it holds a resume until a later try stops it. */
+  cleanupFailure?: string;
+  /** The turn answering the latest prompt ended with a question still waiting; it is the run's result. */
+  question?: true;
+  /** The usage reading that decides why the turn ended was taken ("Reaching a Limit During Work"); once for a run. */
+  limitRead?: true;
+  /** A turn ended in an error, or normally: what the fresh usage reading decides a limit stop from ("Reaching a Limit During Work"). */
+  turnError?: string;
+  /**
+   * Why the run failed: before any prompt, not signed in, a refused model, effort or mode, a
+   * conversation that couldn't be opened, or one open in a terminal ("Two controllers"); at any
+   * point, a program that stopped answering as ACP does.
+   */
+  failure?: { kind: "not_signed_in" | "refused_setting" | "conversation" | "terminal" | "protocol"; message: string };
+  /**
+   * The person's messages written to this attempt, oldest first ("Send a message"): when each
+   * prompt was written, and when the first model response of its own turn arrived. A restarted
+   * Kiln reads its receipts from here; a message is never written twice.
+   */
+  messages?: { id: string; writtenAt: string; receivedAt?: string }[];
+}
+
 export interface SessionRun {
+  antigravity?: AntigravityRunFacts;
   cursor?: CursorRunFacts;
   live?: LiveRunFacts;
   control?: { operationId: string; attemptId: string; submitted?: boolean; promptDigest: string; delivered?: boolean };
@@ -660,6 +708,12 @@ export const STEP_LABELS: Record<StepName, string> = {
 };
 
 export interface SessionRecord {
+  /**
+   * An Antigravity CLI session (Kiln Antigravity CLI, "Data Models"): the saved family and the base
+   * model it resolved to at launch, the usage group its limits count by (null until a reading places
+   * the base model, then kept), its conversation, and the `/skills` list saved at launch.
+   */
+  antigravity?: { family: string; base: string; group: "gemini" | "claude_gpt" | null; conversationId?: string; resumeError?: string; skills: { name: string; path: string }[] };
   cursor?: { launchSpec: string; chatId?: string; transcript?: string; skills?: { name: string; path: string }[] };
   /** Changes before any replacement of saved output; ordinary appends retain the generation. */
   outputGeneration?: string;
@@ -869,6 +923,10 @@ export function migrateRecord(record: PrdRecord, stateDirectory?: string): PrdRe
   assertLedger(record.auditLoops);
   // Schema 32 adds the optional steps (Kiln Optional Implementation Steps, "Data Models"); nothing migrates.
   assertStepsOff(record.settings.stepsOff);
+  // Auto merge when done and its decision are optional, so older records need nothing (Kiln After Delivery, "Auto Merge When Done").
+  if (record.settings.autoMerge !== undefined && typeof record.settings.autoMerge !== "boolean") throw new Error("Malformed Auto merge when done setting.");
+  const auto = record.afterDelivery?.autoMerge;
+  if (auto && (!["started", "held", "refused"].includes(auto.outcome) || !Number.isFinite(Date.parse(auto.at)))) throw new Error("Malformed auto merge decision.");
   for (const facts of Object.values(record.phases)) assertPhaseSteps(facts.steps);
   // Schema 25: a check result saved under the old rules is dropped, so no stale "Plan needs reconciliation"
   // or waiting panel renders before the first new check (Kiln After Delivery "Data Models and Upgrade").

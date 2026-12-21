@@ -29,9 +29,9 @@ it("compares both files' revisions under the process lock and merges disjoint un
     expect(result.find(answer => !answer.ok)).toMatchObject({ status: 409 });
     const read = (file: string) => JSON.parse(readFileSync(file, "utf8"));
     const won = result[0].ok ? 77 : 83;
-    expect(read(paths.defaultsPath).fallback.thresholds).toEqual({ claude_code: won, codex: won, cursor: won });
+    expect(read(paths.defaultsPath).fallback.thresholds).toEqual({ claude_code: won, codex: won, cursor: won, antigravity: won });
     expect(await Promise.all([save({ rows: { standard: { fallbacks: [] } } }), save({ fallback: { use: "threshold" } })])).toEqual([{ ok: true }, { ok: true }]);
-    expect(read(paths.defaultsPath)).toEqual({ schemaVersion: 5, rows: { standard: { fallbacks: [] } }, fallback: { thresholds: { claude_code: won, codex: won, cursor: won }, use: "threshold" } });
+    expect(read(paths.defaultsPath)).toEqual({ schemaVersion: 6, rows: { standard: { fallbacks: [] } }, fallback: { thresholds: { claude_code: won, codex: won, cursor: won, antigravity: won }, use: "threshold" } });
     expect(readFileSync(paths.settingsPath, "utf8")).toBe(own);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

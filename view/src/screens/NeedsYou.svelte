@@ -1,4 +1,5 @@
 <script lang="ts">
+  import RefusedActions from "../components/RefusedActions.svelte";
   import RequirementsFeedback from "../components/RequirementsFeedback.svelte";
   import { stagePosition } from "../lib/requirements.js";
   import ModelChanges from "../components/ModelChanges.svelte";
@@ -201,6 +202,7 @@
       {#if stop.choiceSource}<p class="line" data-choice-source>{choiceSourceLine(stop.choiceSource, stop)}</p>{/if}
     </div>
     {#if stop.launchFailure}<LaunchFound failure={stop.launchFailure} now={nowDate} />{/if}
+    <RefusedActions actions={stop.refusedActions} />
     {@render requests()}
     {#if stop.catchUp && !snapshot.liveControl && (stop.startAgain || stop.carryOn)}<CatchUpOffer offer={stop.catchUp} where="stop" {activity} bind:ticked={catchUpTicked} disabled={busy || !!restartPending} />{/if}
     {#if stop.startAgain}
@@ -289,6 +291,7 @@
         {#if reasonsFirst}<div class="why" data-why-stopped><span class="eyebrow">{copy.sideHeading}</span>{@render checkRows(reasonRows)}</div>{/if}
         <PersonItems {snapshot} />
         {#if failure}<p class="failure">{failure}</p>{/if}
+        <RefusedActions actions={stop.refusedActions} />
         {#if copy.showFacts && ending}
           <div class="facts mono"><span>{ending}</span><span>{clockTime(stop.stoppedAt, nowDate)}</span>{#if stop.lastSkill}<span>last skill seen: {stop.lastSkill.name}, {earlier(stop.lastSkill.at, stop.stoppedAt)}</span>{/if}</div>
         {/if}
@@ -396,6 +399,18 @@
             <p class="hint">When you're done there, press Check Preflight again.</p>
           </section>
         {/if}
+      {:else if stop.accountCheckFailed}
+        <!-- Nothing to finish by hand: what to try when the check keeps failing, closed until asked for (AC-ROUTE-05). -->
+        <section class="card pick" data-account-help>
+          <details>
+            <summary><span class="chev"><Icon name="chevron" size={12} /></span>Still stuck? Three things to try</summary>
+            <ol>
+              <li><span class="number">1</span><div class="step"><span class="step-title">See if Claude Code answers</span><p>Run this in a terminal. If it takes more than a second or two, close some heavy work and press Check again.</p><div class="block"><pre>claude --version</pre><div class="actions"><CopyButton text="claude --version" /></div></div></div></li>
+              <li><span class="number">2</span><div class="step"><span class="step-title">See who is signed in</span><p>Kiln needs a Pro or Max plan. To sign in again, run <span class="mono">claude auth login</span>.</p><div class="block"><pre>claude auth status</pre><div class="actions"><CopyButton text="claude auth status" /></div></div></div></li>
+              <li><span class="number">3</span><div class="step"><span class="step-title">Restart Kiln</span><p>Press Exit Kiln, then start it again the way you did before. The run picks up where it stopped.</p></div></li>
+            </ol>
+          </details>
+        </section>
       {:else}
       <section class="card pick">
         <span class="eyebrow">{stop.kind === "billing" ? "Continue this execution" : stop.resumeOffered ? "Or pick it up yourself" : "Pick it up yourself"}</span>
@@ -472,7 +487,7 @@
       {@const state = verdict(check)}
       <li>
         <span class="mark" class:passed={state === "passed"} class:waived={state === "waived"}>{#if state === "passed"}<Icon name="check" size={11} strokeWidth={2.4} />{/if}</span>
-        <span class="check"><span class="check-head">{check.name}<span class="verdict" class:passed={state === "passed"} class:waived={state === "waived"}>{VERDICT[state]}</span></span><CheckFacts {snapshot} {check} changes={markChanges} /></span>
+        <span class="check"><span class="check-head">{stop.accountCheckFailed && check.name === "Billing approval" ? "Account check" : check.name}<span class="verdict" class:passed={state === "passed"} class:waived={state === "waived"}>{VERDICT[state]}</span></span><CheckFacts {snapshot} {check} changes={markChanges} /></span>
       </li>
     {/each}
   </ul>
@@ -516,6 +531,11 @@
   textarea { width: 100%; box-sizing: border-box; resize: vertical; font-family: var(--sans); font-size: 14.5px; line-height: 1.6; color: var(--text); background: var(--deep); border: 1px solid var(--line-stronger); border-radius: 12px; padding: 12px 14px; }
   textarea::placeholder { color: var(--dim); }
   .pick { gap: 18px; }
+  .pick summary { list-style: none; display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 14.5px; font-weight: 600; color: var(--muted); }
+  .pick summary::-webkit-details-marker { display: none; }
+  .chev { display: inline-flex; transition: transform 150ms; }
+  .pick details[open] .chev { transform: rotate(90deg); }
+  .pick details[open] summary { margin-bottom: 22px; }
   ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 26px; }
   ol > li { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 0 16px; }
   .number { width: 36px; height: 36px; border-radius: 999px; border: 1px solid var(--line-stronger); display: inline-flex; align-items: center; justify-content: center; font-family: var(--serif); font-size: 20px; color: var(--text); box-sizing: border-box; }

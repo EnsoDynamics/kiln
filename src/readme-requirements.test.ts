@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { displayMinimum, TOOLING_MINIMUMS, toolName, type Tool } from "./agents/tooling-minimums.js";
 import { GROUPS } from "./home/place.js";
+import { ANTIGRAVITY_LIMITS, ANTIGRAVITY_MINIMUM } from "./agents/antigravity-models.js";
 import { GROUP_HEADINGS } from "../view/src/lib/home.js";
 
 const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
@@ -125,7 +126,7 @@ describe("the guide to model tiers, Model defaults and the usage fallback", () =
   });
 
   it("say how to change Model defaults in the browser and from a terminal", () => {
-    expect(choosing).toContain("It has one link, **Change in Model defaults**, and no controls of its own.");
+    expect(choosing).toContain("It has one button, **Change models**, and no controls of its own.");
     expect(choosing).toContain("the **Model defaults** page, with both ways to pick models, each row's first choice and fallbacks, the fallback setting with each agent's threshold");
     expect(choosing).toContain("**Restore Kiln's defaults**");
     expect(terminal).toContain("`kiln model-defaults` prints and saves everything the Model defaults page does, for every PRD or, with `--prd`, for one");
@@ -186,7 +187,7 @@ describe("the guide to model tiers, Model defaults and the usage fallback", () =
   it("describe the Accounts card, each agent's threshold and where settings are changed, under the name Model for each kind of work", () => {
     const accounts = subsection("The Accounts card");
     // The card, and what an account the run doesn't use shows.
-    expect(accounts).toContain("Every page of a run has one **Accounts** card, which lists each signed-in agent account, Cursor CLI's included with its two usage pools.");
+    expect(accounts).toContain("Every page of a run has one **Accounts** card, which lists each signed-in agent account, Cursor CLI's included with its two usage pools and Antigravity CLI's with its four limits.");
     for (const tag of ["**In use now**", "**First choice**", "**Fallback 1** or **Fallback 2**", "**Used later**", "**Not used by this run**"]) expect(accounts, tag).toContain(tag);
     expect(accounts).toContain("An account the run doesn't use is one line: its highest reading and when that limit resets, that its usage is unknown, or that it is charged separately from a subscription. **Show usage** opens it in full.");
     expect(accounts).toContain("A limit Kiln couldn't read says **Unknown**, never 0%.");
@@ -198,7 +199,16 @@ describe("the guide to model tiers, Model defaults and the usage fallback", () =
     expect(fallback).toContain("The option lists one field for each installed agent, beside what its account reads now; a percentage is saved when you leave its field or press Enter.");
     expect(fallback).toContain("measures each choice against its own agent's threshold");
     expect(guideModels).toContain("kiln model-defaults fallback --threshold 80 --agent cursor");
-    expect(guideModels).toContain("`--threshold <1..100>` sets every agent's, and with `--agent <claude_code|codex|cursor>` only that agent's");
+    expect(guideModels).toContain("`--threshold <1..100>` sets every agent's, and with `--agent <claude_code|codex|cursor|antigravity>` only that agent's");
+    // The command line guide says what Antigravity CLI needs, where it reads skills from and when Google charges outside the plan (Kiln Antigravity CLI AC-GUIDE-01).
+    expect(guideModels).toContain(`Antigravity CLI needs \`agy\` ${ANTIGRAVITY_MINIMUM} or later on the PATH, signed in with \`agy login\``);
+    expect(guideModels).toContain("It reads the method's skills from `.agents/skills` in the repository, `~/.agents/skills` and `~/.gemini/config/skills`");
+    expect(guideModels).toContain("A Gemini API key or a Google Cloud project is billed by Google for every request");
+    expect(guideModels).toContain("A personal Google account, free or on a Google AI plan, runs within the plan's limits and isn't charged outside the plan; with AI credits on");
+    // The validation page says what was seen and what was simulated (Kiln Antigravity CLI AC-PROOF-03).
+    const validation = readFileSync(new URL("../docs/release/kiln-antigravity-macos-validation.md", import.meta.url), "utf8");
+    expect(validation).toContain("- **Pause after the activity, taking effect.** **Not observed live**");
+    expect(validation).toMatch(/\| Google Cloud project \| \*\*Simulated\*\*.*The plan read on a Cloud sign-in is simulated and was never observed live \(ACCT-001\)/);
     // How models are picked is changed on Model defaults, whose switch chooses the settings, and a change is saved as it is made.
     expect(choosing).toContain("The switch at the top, **Show and save settings for**, chooses between **Every PRD on this computer** and **This PRD only**");
     expect(choosing).toContain("Each change is saved as you make it, to the settings in view, and the panel says where it was saved.");
@@ -210,7 +220,8 @@ describe("the guide to model tiers, Model defaults and the usage fallback", () =
       expect(text).not.toMatch(/recommended model for each phase/i);
       expect(text).not.toMatch(/press \*\*Save\*\*|\*\*Discard\*\*|Models block|One model for this PRD|Audits line/);
       // The reread controls the pages no longer have: the Accounts card's Refresh replaces them (AC-ACCT-06).
-      expect(text).not.toMatch(/recheck|refresh (codex|cursor|agent) information/i);
+      // The review's Recheck the documents (Kiln Requirements Stages AC-EARLY-03) is not one of them.
+      expect(text).not.toMatch(/recheck(?! the documents)|refresh (codex|cursor|agent) information/i);
     }
     expect(readme).toContain("then press Refresh in the Accounts card |");
     expect(guide).not.toContain("goes into both");
@@ -290,20 +301,19 @@ describe("the guides to the home line as built (Kiln Home Next Step AC-GUIDE-01)
   };
   const STAGES = ["Source material", "PRD", "Technical design", "Review & plan", "Build", "Audits", "Merge"];
 
-  it("the README leads each line with its next step, names the seven stages in order, says what More opens and links the pull request on a Finished line", () => {
+  // What More opens and the Finished line's words were replaced in part by Kiln Home Find Your Work AC-GUIDE-01, checked below.
+  it("the README leads each line with its next step, names the seven stages in order and links the pull request on a Finished line", () => {
     const text = guides.readme;
     expect(text).toContain("Each unfinished line leads with its next step: the skill the next session runs and the step in plain words");
     expect(text).toContain("a track runs from **Source material** to **Merge**, with **PRD**, **Technical design**, **Review & plan**, **Build** and **Audits** between");
-    expect(text).toContain("**More** shows the rest, with the line's branch, the folder its documents are in, and when it last changed");
-    expect(text).toContain("A Finished line instead says how it was built and links the pull request");
+    expect(text).toContain("When a link is available, it points to the pull request, merge or commit that brought it there");
   });
 
-  it("the command-line guide gives each line's next_step, its track by the seven stages in order, what More shows, and a Finished line's pull request with its url", () => {
+  it("the command-line guide gives each line's next_step, its track by the seven stages in order, and a Finished line's pull request with its url", () => {
     const text = guides.cli;
     expect(text).toContain("`next_step` (its lead, the skill where it has one, the step in plain words");
     expect(text).toContain(`\`track\` (the seven stages in order: ${STAGES.slice(0, -1).join(", ")} and Merge`);
-    expect(text).toContain("**More** shows the rest with the line's branch, its documents folder and when it last changed");
-    expect(text).toContain("`finished` on a Finished line (how it was built and its `landing`: the pull request, merge or commit that brought it to the shared branch, with its `url`");
+    expect(text).toContain("and its `landing`: the pull request, merge or commit that brought it to the shared branch, with its `url`");
   });
 
   it("the changelog's 1.6.0 entry gives the next step, the seven stages in order, what More opens and the Finished line's pull request link", () => {
@@ -360,6 +370,116 @@ describe("the guides to Why is this here? (Kiln Home Why Is This Here AC-GUIDE-0
       expect(text, name).toMatch(/the documents, the git history and every branch/);
       expect(text, name).toMatch(/where the work really stands/);
       expect(text, name).toMatch(/changing nothing until you agree/);
+    }
+  });
+});
+
+describe("the guides to Antigravity CLI (Kiln Antigravity CLI AC-GUIDE-01)", () => {
+  const guide = readFileSync(new URL("../docs/kiln-command-line-and-bot-control.md", import.meta.url), "utf8");
+  const FOLDERS = "`.agents/skills` in the repository, `~/.agents/skills` and `~/.gemini/config/skills`";
+
+  it("say in the README which version it needs, how to sign in and which folders it reads skills from", () => {
+    const requirements = section("Requirements");
+    expect(requirements).toContain(`Antigravity CLI ${ANTIGRAVITY_MINIMUM} or later, signed in (\`agy login\`)`);
+    expect(readme).toContain(`Antigravity CLI reads skills from ${FOLDERS}.`);
+    expect(readme).toContain("Kiln checks Antigravity's own `/skills` list before Start");
+    expect(readme).toContain("| Claude, Codex, Cursor or Antigravity sign-in fails | `claude auth login`, `codex login`, `agent login` or `agy login`, then press Refresh in the Accounts card |");
+  });
+
+  it("say in both guides which controls it supports", () => {
+    expect(readme).toContain("**Message Antigravity** with Antigravity CLI");
+    expect(readme).toContain("Antigravity takes one at a time, holding the next until the one before reads Received.");
+    expect(readme).toContain("On Antigravity CLI, a command the agent left running in the background is stopped at the release, and the paused page names it. You can cancel before release. Once paused, press **Resume** or open the same conversation in your terminal.");
+    expect(guide).toContain("For a running Claude Code, Cursor CLI or Antigravity CLI phase or audit, `kiln message <PRD-path>` sends exact text");
+    expect(guide).toContain("Its paused page gives two lines, `cd <worktree>` and `agy --conversation <id> --model <model with effort>`");
+    expect(guide).toContain("Kiln won't resume the conversation while it sees it open in a terminal");
+  });
+
+  it("say in both guides how its two pairs of limits work", () => {
+    const [gemini5h, geminiWeekly, other5h, otherWeekly] = ANTIGRAVITY_LIMITS.map(limit => limit.label);
+    expect(readme).toContain(`Antigravity CLI has two pairs of limits. Its Gemini models share **${gemini5h}** and **${geminiWeekly}**; its Claude and GPT models share **${other5h}** and **${otherWeekly}**.`);
+    expect(readme).toContain("Using up one pair leaves the other untouched, and only the pair of the model an activity runs on decides whether it starts on its fallback or waits");
+    expect(guide).toContain(`Antigravity CLI's four are named for their window and the models they cover: \`${gemini5h}\`, \`${geminiWeekly}\`, \`${other5h}\` and \`${otherWeekly}\`, and only the pair of the chosen model counts`);
+    expect(guide).toContain("with `group` naming the pair of limits it draws on (`gemini`, or `claude_gpt` for Claude and GPT models)");
+  });
+
+  it("say in the README when Google charges outside the plan", () => {
+    expect(readme).toContain("A personal Google account, free or on a Google AI plan, is used without asking: its limits come with the plan.");
+    expect(readme).toContain("With AI credits on, which is your own setting in Antigravity, a session that uses up a limit goes on spending the plan's prepaid credits");
+    expect(readme).toContain("A Gemini API key or a Google Cloud project has no plan behind it, and Google bills every request. Kiln shows the warning and asks");
+  });
+
+  it("name Antigravity CLI in every list of the agents Kiln supports, in both guides", () => {
+    // A sentence or table row that names Claude Code beside Cursor, or the agent IDs, is a list of Kiln's agents.
+    for (const [name, text] of [["README", readme], ["command line guide", guide]] as const) {
+      const sentences = text.split(/(?<=[.!?])\s+(?=[A-Z`*(|])|\n/);
+      const lists = sentences.filter(one => /Claude Code/.test(one) && /Cursor/.test(one) || /claude_code\|codex\|cursor/.test(one));
+      expect(lists.length, name).toBeGreaterThan(1);
+      for (const one of lists) expect(one, `${name}: ${one.slice(0, 120)}`).toMatch(/Antigravity|antigravity/);
+    }
+  });
+});
+
+describe("the guides to finding work and where Kiln is running (Kiln Home Find Your Work AC-GUIDE-01)", () => {
+  const flat = (text: string) => text.replace(/\s+/g, " ");
+  const readmeText = flat(section("Quick start"));
+  const cli = flat(readFileSync(new URL("../docs/kiln-command-line-and-bot-control.md", import.meta.url), "utf8"));
+  const changelog = readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8");
+  const unreleased = changelog.slice(changelog.indexOf("\n## [Unreleased]"), changelog.indexOf("\n## [", changelog.indexOf("\n## [Unreleased]") + 1));
+
+  it("the README describes search, Recently changed, the facts on each line, More for a long summary only, the one-row Finished line, the progress line, the tab's title, the Ctrl+C question and where the page says it runs from", () => {
+    for (const words of ["A search field under the heading narrows the whole list as you type, Finished and Set aside included",
+      "**Recently changed**, directly under Needs you", "every line outside Finished shows its **Branch**, the folder its **Documents** are in, and when it **Last changed**",
+      "**More** shows only where it is cut", "Finished is one row a line", "one progress line at the top of the page says how far it has got",
+      "names the tab of the terminal it runs in, as in `Kiln · acme · 2 working`", "**Ctrl+C in the home screen's terminal** asks first",
+      "Pressing Ctrl+C again within 10 seconds stops the home screen", "if it would interrupt the same runs",
+      "its page's header says which folder it runs from and when it started"]) expect(readmeText).toContain(words);
+    expect(readmeText).toContain("includes its main button when the line offers one");
+    expect(readmeText).toContain("With a repository chosen, search covers only that repository's lines");
+    expect(readmeText).toMatch(/\*\*Finished\*\* \| .*a plan cancelled in full before any phase was built/);
+    expect(readmeText).toContain("the shared branch where the build or full cancellation landed, with the date when Kiln can find it");
+    expect(readmeText).toContain("includes runs that are working or whose state Kiln can't read");
+    const update = flat(section("Update"));
+    expect(update).toContain("if any run it started is working or has a state Kiln can't read");
+    expect(update).toContain("Press Ctrl+C again within 10 seconds while it would interrupt the same runs");
+  });
+
+  it("the command-line guide describes the home screens kiln status lists and the null track", () => {
+    expect(cli).toContain("`kiln status` with no PRD named, from any folder, also lists every home screen you have running, under `home_screens`");
+    expect(cli).toContain("`interrupts`, each run a Ctrl+C in its terminal would interrupt");
+    expect(cli).toContain("`interrupts: []` when none of the runs it started is working or has an unreadable state");
+    expect(cli).toContain("and its interrupt list if that version provides one");
+    expect(cli).toContain("gives an unreadable reply");
+    expect(cli).toContain("`pid` and `since` are in the full answer printed after the lead and in `--json`");
+    expect(cli).toContain("A home screen is asked even where Kiln can't check whether its process is running");
+    expect(cli).toContain("`null` for source material under `ready` or `not_ready`");
+  });
+
+  it("the changelog's Unreleased section has entries for these, with a highlight", () => {
+    const highlights = unreleased.slice(unreleased.indexOf("### Highlights"), unreleased.indexOf("\n### ", unreleased.indexOf("### Highlights") + 1));
+    expect(highlights).toContain("type to search the whole list");
+    expect(flat(highlights)).toContain("with their next step and the line's main button");
+    expect(flat(highlights)).toContain("Ctrl+C in the home screen's terminal on macOS and Linux asks before interrupting work or a run whose state Kiln can't read.");
+    expect(flat(highlights)).toContain("A second press within 10 seconds confirms the same set of runs");
+    for (const words of ["A search field on the home screen", "**Recently changed**", "One progress line", "names its terminal tab", "`kiln status` with no PRD named lists every home screen", "asks first", "A Finished line is one row", "`track` as `null`"]) expect(unreleased).toContain(words);
+    expect(flat(unreleased)).toContain("matches repository names in a folder of repositories when none is selected");
+    expect(flat(unreleased)).toContain("its main button when the line offers one");
+    expect(flat(unreleased)).toContain("its build or full cancellation landed");
+    expect(flat(unreleased)).toContain("reports unreadable replies alongside the other screens");
+    expect(flat(unreleased)).toContain("A second within 10 seconds stops them if it would interrupt the same runs");
+    // The facts on each line, More only where the summary is cut, and the header saying where the home runs from.
+    expect(flat(unreleased)).toContain("Every unfinished line on the home screen shows its branch, documents folder and last change without **More**");
+    expect(flat(unreleased)).toContain("**More** shows only where the summary is cut");
+    expect(flat(unreleased)).toContain("its page's header says which folder it runs from and since when");
+  });
+
+  // Read in full, in any wording: More followed in the same clause by the branch, folder or last change (the guides' own "without
+  // **More**" puts those before it, and the command-line guide's "(how it was built, which the page no longer shows" says it is gone).
+  it("none still says More shows a line's branch, folder and last change, or that a Finished line on the page says how it was built", () => {
+    for (const [name, text] of Object.entries({ readme: flat(readme), cli, unreleased: flat(unreleased) })) {
+      expect(text, name).not.toMatch(/\bMore\b(?:\*\*)?[^.()]*?\b(?:branch|folder|last chang)/);
+      expect(text, name).not.toMatch(/\b(?:says|shows|tells|with) how (?:it|the line|the work) was built/i);
+      expect(text, name).not.toMatch(/\bFinished line[^.]*?\b(?:built in \d|built in phases|built in one|phases built)/i);
     }
   });
 });

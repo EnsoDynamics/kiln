@@ -2,7 +2,7 @@
 
 **Plan it together. Then walk away.**
 
-Kiln builds a PRD you already planned with the [Enso Method](https://github.com/EnsoDynamics/enso-method), one phase after another, with nobody sitting in the loop. Every phase gets a fresh Claude Code, Codex or Cursor CLI session. Git confirms the phase landed before the next one starts. When the last phase closes, delivery and test audits check the whole PRD, and the work waits for you as pull requests.
+Kiln builds a PRD you already planned with the [Enso Method](https://github.com/EnsoDynamics/enso-method), one phase after another, with nobody sitting in the loop. Every phase gets a fresh Claude Code, Codex, Cursor CLI or Antigravity CLI session. Git confirms the phase landed before the next one starts. When the last phase closes, delivery and test audits check the whole PRD, and the work waits for you as pull requests.
 
 You come back when it's done, or when a phase genuinely needs you.
 
@@ -27,12 +27,12 @@ Kiln is optional. Everything it does, a person can do by hand with the same skil
 | Node.js | 22.15 or later |
 | Git | 2.29 or later |
 | [GitHub CLI](https://cli.github.com/) | Signed in to github.com (`gh auth login`). The repository's `origin` must be on GitHub. |
-| An agent | [Claude Code](https://docs.claude.com/en/docs/claude-code) 2.1.311 or later, signed in, Codex 0.162.1 or later, signed in through ChatGPT, or [Cursor CLI](https://cursor.com/docs/cli/overview) signed in (`agent login`), on macOS with `tmux` on the PATH; Kiln runs Cursor sessions on Cursor CLI 2.x (tested with CLI 2.0.15) and on Composer 2.5 only |
+| An agent | [Claude Code](https://docs.claude.com/en/docs/claude-code) 2.1.311 or later, signed in, Codex 0.162.1 or later, signed in through ChatGPT, or [Cursor CLI](https://cursor.com/docs/cli/overview) signed in (`agent login`), on macOS with `tmux` on the PATH; Kiln runs Cursor sessions on Cursor CLI 2.x (tested with CLI 2.0.15) and on Composer 2.5 only, or Antigravity CLI 1.5.32 or later, signed in (`agy login`); a personal Google account is used without asking |
 | PowerShell | 7.5.2 or later, for Codex on Windows only |
 | [Enso Method](https://github.com/EnsoDynamics/enso-method#get-started) skills | Installed in that agent |
 | Platform | macOS is validated. Linux and Windows are best effort; please [open an issue](https://github.com/EnsoDynamics/kiln/issues) if something breaks. |
 
-Kiln accepts every version at or above these minimums and checks them before it starts work. If a newer Claude Code or Codex changes what **Message Claude**, **Pause now** or Codex command evidence relies on, that feature turns off with a compatibility notice in the browser view and `kiln status`, and the rest of the run carries on. Billing details Kiln doesn't recognise show the neutral **Claude Code settings** summary instead ([Billing](#billing)). Codex details and limits are in [Codex prerequisites and validation limits](docs/release/kiln-codex-macos-validation.md). Cursor's prerequisites, the controls it supports and what has been proven for it are in [Cursor CLI prerequisites and validation](docs/release/kiln-cursor-macos-validation.md).
+Kiln accepts every version at or above these minimums and checks them before it starts work. If a newer Claude Code or Codex changes what **Message Claude**, **Pause now** or Codex command evidence relies on, that feature turns off with a compatibility notice in the browser view and `kiln status`, and the rest of the run carries on. Billing details Kiln doesn't recognise show the neutral **Claude Code settings** summary instead ([Billing](#billing)). Codex details and limits are in [Codex prerequisites and validation limits](docs/release/kiln-codex-macos-validation.md). Cursor's prerequisites, the controls it supports and what has been proven for it are in [Cursor CLI prerequisites and validation](docs/release/kiln-cursor-macos-validation.md), and Antigravity's in [Antigravity CLI prerequisites and validation](docs/release/kiln-antigravity-macos-validation.md).
 
 ## Install
 
@@ -56,9 +56,14 @@ claude plugin install enso-method@enso-method
 # Codex
 codex plugin marketplace add EnsoDynamics/enso-method
 codex plugin add enso-method@enso-method
+
+# Other agents, such as Cursor CLI and Antigravity CLI, with the skills CLI
+npx skills add EnsoDynamics/enso-method -g
 ```
 
 Cursor CLI reads skills from `~/.grok/skills`, `~/.agents/skills`, `~/.claude/skills` and `~/.cursor/skills`, and from the same folders in the workspace; it never reads `~/.codex/skills`. Kiln checks that every skill a run needs is there before Start.
+
+Antigravity CLI reads skills from `.agents/skills` in the repository, `~/.agents/skills` and `~/.gemini/config/skills`. Kiln checks Antigravity's own `/skills` list before Start, so a skill file Antigravity can't read is reported as missing. Open `agy` once in a terminal and finish its first-run screens before the first run.
 
 ## Quick start
 
@@ -77,15 +82,19 @@ Kiln opens its home screen in your browser. It lists every piece of work in the 
 | **Idle** | A PRD under way with nothing running: not started, paused, or not open in Kiln |
 | **Ready to start** | Source material Kiln can start from |
 | **Not ready yet** | Material one step from ready, with what it still needs |
-| **Finished** | A PRD built and merged: every phase built, or, for one built in a single session, a `**Closed:**` line on the PRD |
+| **Finished** | Work whose build reached the shared branch, or a plan cancelled in full before any phase was built whose cancellation reached that branch |
 | **Set aside** | Work you put out of the way |
 
-Each unfinished line leads with its next step: the skill the next session runs and the step in plain words, what a working run is on, or what you need to do, such as a merge. Under it a track runs from **Source material** to **Merge**, with **PRD**, **Technical design**, **Review & plan**, **Build** and **Audits** between, each cut into its steps: done steps are filled, the next one is outlined, and pointing at a piece, or moving to it with the keyboard, says what it is. While a phase is next, Build reads as in "Build · 4 of 7 phases". The line's Summary sits under its title, cut to one line; **More** shows the rest, with the line's branch, the folder its documents are in, and when it last changed. A Finished line instead says how it was built and links the pull request, or the merge or commit, that brought it to the shared branch. Kiln fetches `origin` in the background each time the home screen is shown, and **Fetch** at the top fetches again, so work that is only on origin shows too. The fetch never pulls, merges or changes a local branch, checkout or worktree.
+Each unfinished line leads with its next step: the skill the next session runs and the step in plain words, what a working run is on, or what you need to do, such as a merge. Under it a track runs from **Source material** to **Merge**, with **PRD**, **Technical design**, **Review & plan**, **Build** and **Audits** between, each cut into its steps: done steps are filled, the next one is outlined, and pointing at a piece, or moving to it with the keyboard, says what it is. While a phase is next, Build reads as in "Build · 4 of 7 phases". The line's Summary sits under its title, cut to one line; **More** shows only where it is cut, and shows the rest. Under the summary every line outside Finished shows its **Branch**, the folder its **Documents** are in, and when it **Last changed**, drawn brighter within the last 24 hours. Source material shows its kind, such as Brief, first among them, and has no track. Opened, Finished is one row a line. It shows the title, the repository in a folder of repositories, and the shared branch where the build or full cancellation landed, with the date when Kiln can find it. When a link is available, it points to the pull request, merge or commit that brought it there.
+
+A search field under the heading narrows the whole list as you type, Finished and Set aside included, to the lines whose title, branch or documents folder contains what you typed, or, in a folder of repositories with none chosen in the filters, whose repository does. With a repository chosen, search covers only that repository's lines. **Recently changed**, directly under Needs you or first when nothing needs you, shows up to three lines that changed last under Idle, Ready to start and Not ready yet. Each row shows the line's next step and includes its main button when the line offers one. Recently changed follows the repository filter and is hidden during a search. While Kiln is still reading the repositories, checking next steps or reading the requirements plan, one progress line at the top of the page says how far it has got, and stays in view until it has finished. Kiln fetches `origin` in the background each time the home screen is shown, and **Fetch** at the top fetches again, so work that is only on origin shows too. The fetch never pulls, merges or changes a local branch, checkout or worktree.
 
 - **Open**, or **Review and start** on source material, shows the run in the same tab. **All work** at the top of every page of the run returns to the home screen, and the header counts the runs that need you and the runs working.
-- **Why is this here?** is on each line under Idle, Ready to start and Not ready yet, where Kiln worked out the line's place from the repository. It opens a panel under the line that says why the line is in that group, lists the facts Kiln read for it, such as its branch, which phases have a Closed line and whether the branch is merged, and says what Kiln would need to find to show it elsewhere. If you think the work is already done or further along, **Copy a prompt for an agent** copies a prompt to paste into a new Claude Code, Codex or Cursor session in the repository's folder; **Show the prompt** lets you read it first. The prompt asks the agent to check the documents, the git history and every branch without changing anything, say where the work really stands and whether Kiln has it right, and, if not, what in the repository would make Kiln show it correctly, changing nothing until you agree. Opening the panel and copying the prompt change nothing.
+- **Why is this here?** is on each line under Idle, Ready to start and Not ready yet, where Kiln worked out the line's place from the repository. It opens a panel under the line that says why the line is in that group, lists the facts Kiln read for it, such as its branch, which phases have a Closed line and whether the branch is merged, and says what Kiln would need to find to show it elsewhere. If you think the work is already done or further along, **Copy a prompt for an agent** copies a prompt to paste into a new Claude Code, Codex, Cursor CLI or Antigravity CLI session in the repository's folder; **Show the prompt** lets you read it first. The prompt asks the agent to check the documents, the git history and every branch without changing anything, say where the work really stands and whether Kiln has it right, and, if not, what in the repository would make Kiln show it correctly, changing nothing until you agree. Opening the panel and copying the prompt change nothing.
 - **Set aside** moves a line under Needs you, Idle, Ready to start or Not ready yet to the Set aside group at the end, and **Put back** returns it. Use it for work you have already dealt with outside Kiln. It is remembered on this machine only: nothing in the repository changes, and work whose run starts or works again returns to its group.
 - **Exit Kiln** is in the header of every page. It opens a page that lists what exiting would interrupt. From the home screen it ends the runs the home screen started; a run started with `kiln run` in its own terminal exits alone. While a run is working, choose **Exit after the current step**, which lets it finish the step it is on, or **Exit now**, which interrupts it. **Keep Kiln open** cancels.
+- **Where Kiln is running.** The home screen names the tab of the terminal it runs in, as in `Kiln · acme · 2 working`, with the number of runs a Ctrl+C there would interrupt, and the tab no longer shows that title once the home screen ends. Beside **Exit Kiln**, its page's header says which folder it runs from and when it started. `kiln status`, run from any folder, lists every home screen you have running, with the runs a Ctrl+C in each would interrupt.
+- **Ctrl+C in the home screen's terminal** asks first on macOS and Linux while it would interrupt a run the home screen started. That includes runs that are working or whose state Kiln can't read. The first press stops nothing and lists those runs. Pressing Ctrl+C again within 10 seconds stops the home screen and every run it started if it would interrupt the same runs. If that list changes and any run would still be interrupted, Kiln asks again. With no run to interrupt, Ctrl+C stops at once. Closing the terminal, and Ctrl+C on Windows, stop everything at once.
 
 To go straight to one piece of work, name it:
 
@@ -114,11 +123,11 @@ A PRD path is the PRD's directory (`docs/prds/<name>/` or `docs/changes/<name>/`
 
 A folder under `source-material/` holding neither a brief nor an intake record by those names, and not feedback, is listed under **Not ready yet** with **See what to fix**: its panel lists the folder's files and gives the command and a complete prompt for your own agent session to finish bringing it in with the `requirements-intake` skill, after which it moves up to **Ready to start**. Feedback folders, such as `source-material/acme-feedback-2026-11-03/`, `source-material/discovery-findings-2026-12-04/` or a folder a document under `docs/` names, are not listed. Several paragraphs on what you want and why, with screens wherever there is something to look at, is enough: everything Kiln writes afterwards is only as good as this.
 
-**Bringing it in** is a conversation about what you have and what you meant, so it happens in your own agent session, not in Kiln. Open Claude Code or Codex in the repository, with the command the home screen gives you to copy when Kiln was run in one repository, and paste the prompt it offers, finishing its last line with what you have and where it is. The prompt asks the session to use the Enso Method's `requirements-intake` skill, bring what you have into `source-material/`, commit it on the shared branch and stop. The home screen picks it up by itself, under **Ready to start**. Sorting raw material and cutting something bigger into an initiative stay with you and your session; each planned PRD then appears on the home screen in its place.
+**Bringing it in** is a conversation about what you have and what you meant, so it happens in your own agent session, not in Kiln. Open Claude Code, Codex, Cursor CLI or Antigravity CLI in the repository, with the command the home screen gives you to copy when Kiln was run in one repository, and paste the prompt it offers, finishing its last line with what you have and where it is. The prompt asks the session to use the Enso Method's `requirements-intake` skill, bring what you have into `source-material/`, commit it on the shared branch and stop. The home screen picks it up by itself, under **Ready to start**. Sorting raw material and cutting something bigger into an initiative stay with you and your session; each planned PRD then appears on the home screen in its place.
 
 **Where Kiln waits and stops.** The plan before Start lists every requirements stage your installed copy of the method runs, read from it once and again whenever the method changes, then the build. Kiln makes two stops:
 
-- **The early review**, once the PRD is refined and before any design work, where a change costs least. Kiln has a stakeholder review made from the refined PRD, opens it and waits. Send feedback, continue to the technical design, or work in a session of your own and press **Resume**. **Wait for me at the early review** is on by default; turn it off before Start, or until the refinement finishes, for an overnight run, and Kiln still has the review made and carries on.
+- **The early review**, once the PRD is refined and before any design work, where a change costs least. Kiln has a stakeholder review made from the refined PRD, opens it and waits. Send feedback, continue to the technical design, or work in a session of your own and press **Recheck the documents**. **Wait for me at the early review** is on by default; turn it off before Start, or until the refinement finishes, for an overnight run, and Kiln still has the review made and carries on.
 - **The final review**, always, when the requirements are finished. One screen holds the refreshed review, the technical design overview beside it when the method made one, the phase plan with each phase's model, and **Start the build**. Feedback on either page comes back to the same screen. The build never starts by itself: only **Start the build** begins it, on the same feature branch, and it goes ahead on any assumption still unconfirmed.
 
 **Giving feedback.** Say it whenever it comes to mind, and nothing stops to hear it. While a stage runs, feedback goes to its session, which works it in; otherwise, or when it is too long to deliver live, a fresh session applies it to every requirements document already written before the next stage starts. Each message shows as waiting, sent, read or applied, with the commit that applied it. Use the feedback box, **Message Claude** or `kiln feedback`.
@@ -155,7 +164,7 @@ Stop any running Kiln first. Kiln reads its prompts and hooks from the installed
 kiln status
 ```
 
-then press Ctrl+C in each Kiln terminal. To avoid interrupting a phase, use **Pause after this phase** and stop Kiln once the phase finishes. Then update:
+then press Ctrl+C in each Kiln terminal. On macOS and Linux, a home screen asks first if any run it started is working or has a state Kiln can't read. Press Ctrl+C again within 10 seconds while it would interrupt the same runs. If Kiln asks again, check the new list before confirming. To avoid interrupting a phase, use **Pause after this phase** and stop Kiln once the phase finishes. Then update:
 
 ```sh
 npm install -g @ensodynamics/kiln@latest
@@ -181,6 +190,9 @@ claude plugin update enso-method@enso-method
 
 # Codex
 codex plugin marketplace upgrade enso-method
+
+# Other agents, such as Cursor CLI and Antigravity CLI
+npx skills update -g
 ```
 
 Release notes for each version are on the [GitHub Releases](https://github.com/EnsoDynamics/kiln/releases) page.
@@ -214,7 +226,7 @@ A few things worth knowing:
 - **Several repositories.** When a PRD spans repositories, each gets its own worktree, feature branch and pull request.
 - **Pause.** **Pause after this phase** lets the current phase finish, commit and push, then starts nothing new until you press Start.
 - **Watch live.** Follow each tool call and message as it happens, with the session's model, effort and commits, and your account's usage beside it.
-- **Message or pause now.** On macOS, use **Message Claude** with Claude Code 2.1.311 or later, or **Message Cursor** with Cursor CLI and `tmux` on your PATH. The agent reads your note at its next opportunity. Cursor accepts one message at a time. **Pause now** lets the running command finish before releasing the conversation. You can cancel before release. Once paused, press **Resume** or open the same conversation in your terminal. Kiln asks Claude Code to take each message as plain text but can't guarantee how every version handles it. If Kiln stops recognising what a newer Claude Code sends back, that control turns off with a compatibility notice and the phase carries on.
+- **Message or pause now.** On macOS, use **Message Claude** with Claude Code 2.1.311 or later, **Message Cursor** with Cursor CLI and `tmux` on your PATH, or **Message Antigravity** with Antigravity CLI. The agent reads your note at its next opportunity. Cursor accepts one message at a time, and Antigravity takes one at a time, holding the next until the one before reads Received. **Pause now** lets the running command finish before releasing the conversation. On Antigravity CLI, a command the agent left running in the background is stopped at the release, and the paused page names it. You can cancel before release. Once paused, press **Resume** or open the same conversation in your terminal. Kiln asks Claude Code to take each message as plain text but can't guarantee how every version handles it. If Kiln stops recognising what a newer Claude Code sends back, that control turns off with a compatibility notice and the phase carries on.
 
 ### Steps you can skip
 
@@ -233,7 +245,7 @@ Kiln picks the agent, model and effort for each phase from the phase document's 
 There are two ways to pick models:
 
 - **Model for each kind of work**, the default: each phase runs on its tier's row, and the audits and the preflight on theirs.
-- **One model for everything**: every phase, both audits, the preflight, and the pull request, merge and push sessions run on one agent, model and effort that you pick, Claude Code · Opus · high until you do (Codex · GPT Sol · high where Claude Code isn't installed). Each phase still shows its tier. One model has no fallback: at a usage limit the run waits and picks up again.
+- **One model for everything**: every phase, both audits, the preflight, and the pull request, merge and push sessions run on one agent, model and effort that you pick, Claude Code · Opus · high until you do (Codex · GPT Sol · high where Claude Code isn't installed, and Antigravity CLI · Gemini Neon · high where neither Claude Code nor Codex is). Each phase still shows its tier. One model has no fallback: at a usage limit the run waits and picks up again.
 
 **Model defaults** holds these settings for every PRD on this computer. Kiln ships with these rows, using the newest version of each model family the agent offers when an activity launches:
 
@@ -250,7 +262,9 @@ There are two ways to pick models:
 
 On a computer with only Codex installed, every activity whose first choice is on Claude Code runs on its row's Codex fallback, with no setup.
 
-- **See what a PRD runs on.** The Models card on Documents found, and on the run's pages while Kiln works, waits, is paused or needs you, says how models are picked (**Using**) and when fallbacks are used (**Fallbacks**), and whether this PRD has its own settings. It has one link, **Change in Model defaults**, and no controls of its own.
+Antigravity CLI can be any row's first choice or fallback, or the one model for everything. Its picker lists the models your Google account offers in two groups, **Gemini limits** and **Claude and GPT limits**, because each group draws on its own pair of limits (see [the Accounts card](#the-accounts-card)). A new Antigravity choice starts on Gemini Neon at high effort. Kiln always names the model and effort it starts Antigravity on, and never lets Antigravity pick. Gemini Pro Orchestrator isn't offered: it chooses between models itself.
+
+- **See what a PRD runs on.** The Models card on Documents found, and on the run's pages while Kiln works, waits, is paused or needs you, says how models are picked (**Using**) and when fallbacks are used (**Fallbacks**), and whether this PRD has its own settings. It has one button, **Change models**, and no controls of its own.
 - **Change the settings on Model defaults.** How models are picked is changed in one place: the **Model defaults** page, with both ways to pick models, each row's first choice and fallbacks, the fallback setting with each agent's threshold, and **Restore Kiln's defaults**. The switch at the top, **Show and save settings for**, chooses between **Every PRD on this computer** and **This PRD only**, the PRD you opened the page from. Each change is saved as you make it, to the settings in view, and the panel says where it was saved. A change under This PRD only gives that PRD its own settings and leaves every other PRD on your defaults; a change under Every PRD on this computer never reaches a PRD with its own settings. When a PRD's settings come to match your defaults it follows them again by itself, and **Use my defaults here** returns it at once. A change reaches every activity that hasn't started. A PRD's own settings are kept outside the repository, across restarts and upgrades of Kiln, until it goes back to the defaults or is reset.
 - **Change one phase.** On Documents found, or in the plan while Kiln works, waits, is paused or is stopped, press **Change** on a phase that hasn't started. It is marked **Changed by you** and keeps that choice, whatever its tier or Model defaults later say, until you press **Use the default**. Once the run has started, **Change** on a Delivery audit or Test audit row changes this PRD's Audits choice; before Start, change the Audits row on Model defaults with This PRD only in view. **Change** on the Preflight row changes its Preflight choice, and **Change** on the pull request row its Pull request choice.
 - **Change one requirements stage.** Every stage row in the requirements plan shows its model, with **Change** on a stage that hasn't started. Tick **Use this for {skill} on every PRD** to remember the choice against the skill the method names for that stage; a remembered choice that no stage runs any more falls back to its row's default, and the row says so.
@@ -269,17 +283,19 @@ It is decided only at launch, never partway through an activity. Kiln always say
 
 ### The Accounts card
 
-Every page of a run has one **Accounts** card, which lists each signed-in agent account, Cursor CLI's included with its two usage pools. Each entry is tagged with its place in the run: **In use now**, **First choice**, **Fallback 1** or **Fallback 2**, **Used later**, or **Not used by this run**. An account the run uses shows who is signed in and on which plan, each limit with its percent used and when it resets, and how the account is billed. A limit Kiln couldn't read says **Unknown**, never 0%. While fallbacks are used at a threshold, each limit's meter is marked at its account's threshold and the entry says so, as in "Falls back at 95%", and the first entry says what happens next, such as which agent the next phase starts on once the account is past its threshold.
+Every page of a run has one **Accounts** card, which lists each signed-in agent account, Cursor CLI's included with its two usage pools and Antigravity CLI's with its four limits. Each entry is tagged with its place in the run: **In use now**, **First choice**, **Fallback 1** or **Fallback 2**, **Used later**, or **Not used by this run**. An account the run uses shows who is signed in and on which plan, each limit with its percent used and when it resets, and how the account is billed. A limit Kiln couldn't read says **Unknown**, never 0%. While fallbacks are used at a threshold, each limit's meter is marked at its account's threshold and the entry says so, as in "Falls back at 95%", and the first entry says what happens next, such as which agent the next phase starts on once the account is past its threshold.
+
+Antigravity CLI has two pairs of limits. Its Gemini models share **5-hour · Gemini** and **Weekly · Gemini**; its Claude and GPT models share **5-hour · Claude and GPT** and **Weekly · Claude and GPT**. Using up one pair leaves the other untouched, and only the pair of the model an activity runs on decides whether it starts on its fallback or waits, so a full Claude and GPT limit never holds back a Gemini phase. A free account or Google AI Plus has only the weekly Gemini limit; the others read **Not reported**. Antigravity CLI has its own threshold beside the other agents', 95% until you change it.
 
 An account the run doesn't use is one line: its highest reading and when that limit resets, that its usage is unknown, or that it is charged separately from a subscription. **Show usage** opens it in full. Kiln reads these accounts too, and reading one never holds Start or changes where an activity launches. **Refresh** in the card's heading rereads every account's sign-in, usage and billing, and each agent's model list. Model defaults shows the same card above its table, with every account in full, so you can see each account's usage while you choose where work runs.
 
 ### What Kiln may do with your code
 
-By default Kiln commits and pushes only to feature branches and leaves pull requests for your review. It merges them only when you press **Merge with Claude Code** (or Codex) on the finished page, and pushes the PRD's documents to its base branch only when you press **Continue** there. Before Start or at Needs you, **Allow early merges** lets you approve a named repository and base branch for this run. Kiln may then merge there early when a PRD criterion needs deployment or verification, and the repository's existing CI/CD controls the deployment. Required checks and reviews still apply, and remaining work still ends in a review pull request. Other branches, separate release workflows and destructive actions stay unauthorized.
+By default Kiln commits and pushes only to feature branches and leaves pull requests for your review. It merges them only when you press **Merge with** the agent the Pull request row names, such as **Merge with Claude Code**, on the finished page, or, with **Auto merge when done** on, by itself once every phase is done, unless the final audits report a critical finding. Auto merge when done is off by default, offered beside **Start the build** and on Documents found, and can be changed in the run's settings until the pull request opens. Kiln pushes the PRD's documents to its base branch only when you press **Continue** there. **Allow early merges**, before Start, beside **Start the build** after the requirements stages, or in the run's settings at any point, approves each repository of the run at its base branch for this run; Needs you can approve one named repository and base branch. Switched on or off in the settings, it holds from the next session Kiln starts, and merges already made stay merged. Kiln may then merge there early when a PRD criterion needs deployment or verification, and the repository's existing CI/CD controls the deployment. Required checks and reviews still apply, and remaining work still ends in a review pull request. Other branches, separate release workflows and destructive actions stay unauthorized.
 
 ### Billing in brief
 
-Before every model run, Kiln shows how the next session will be billed, either your Claude subscription or ChatGPT account with its email and plan, or a detected API key or alternate provider. API billing needs your explicit approval for that PRD before any work starts. While the [usage fallback](#the-usage-fallback) can be used, an activity can be billed to your other agent's account; Claude Code on API billing is used as a fallback only once you approve it. Kiln never changes your provider settings or spending limits, and it is not a spending cap. [Billing](#billing) below has the details for Claude and Codex.
+Before every model run, Kiln shows how the next session will be billed, your Claude subscription, ChatGPT account, Cursor account or Google account with its email and plan, or a detected API key or alternate provider. API billing needs your explicit approval for that PRD before any work starts. While the [usage fallback](#the-usage-fallback) can be used, an activity can be billed to your other agent's account; Claude Code on API billing is used as a fallback only once you approve it. Kiln never changes your provider settings or spending limits, and it is not a spending cap. [Billing](#billing) below has the details for Claude, Codex and Antigravity CLI.
 
 ### Driving Kiln from the terminal or a bot
 
@@ -297,7 +313,7 @@ The PRD's own documents, the phase plan, and `Superseded by:` / `Replaces:` poin
 
 ## Billing
 
-Before every model run, Kiln shows how the next session will be billed and blocks separately charged access until you approve it. When a run can use both agents, Documents found shows the billing for each, and with the usage fallback on, either account may be billed for an activity. The details differ by agent.
+Before every model run, Kiln shows how the next session will be billed and blocks separately charged access until you approve it. When a run can use more than one agent, Documents found shows the billing for each, and with the usage fallback on, either account may be billed for an activity. The details differ by agent.
 
 ### Claude
 
@@ -321,6 +337,14 @@ Running screens retain the account and credit facts recorded at launch; a differ
 
 Codex requires ChatGPT sign-in and the OpenAI provider before every launch and resume, including after restart. API-key-only or missing authentication requires `codex login`, then Refresh in the Accounts card. A different provider requires changing the provider in Codex settings, then Refresh in the Accounts card; Kiln never rewrites it. Required authentication/configuration errors remain blockers. Claude billing approval never authorizes Codex API-key access.
 
+### Antigravity CLI
+
+A personal Google account, free or on a Google AI plan, is used without asking: its limits come with the plan. Its billing line names the plan and whether AI credits are on. With AI credits on, which is your own setting in Antigravity, a session that uses up a limit goes on spending the plan's prepaid credits; the threshold still decides where each activity starts. Kiln never changes that setting.
+
+A Gemini API key or a Google Cloud project has no plan behind it, and Google bills every request. Kiln shows the warning and asks, as for any separately billed account, and makes no request on it until you allow it for that run. A Google Workspace account, Gemini Enterprise, or an account Kiln can't identify as a personal one can't be used; the entry says why and what works instead. A conversation that started on an account Kiln uses carries on at resume and hand-back, unless Antigravity has since been signed in with an API key or a Cloud project, which asks first again.
+
+Kiln runs the installed `agy` program and never reads its sign-in credentials or changes your Antigravity settings.
+
 ## Troubleshooting
 
 `kiln run` prints every problem it finds before starting. The common ones:
@@ -334,7 +358,7 @@ Codex requires ChatGPT sign-in and the OpenAI provider before every launch and r
 | Port unavailable | Kiln uses ports 4700 to 4799, or the block `KILN_PORT_RANGE` sets. Free the reported port or stop a Kiln you no longer need. |
 | `KILN_PORT_RANGE is …` | Set it to a block such as `4800-4899`: two ports from 1024 to 65535, the first no greater than the last, or unset it |
 | Written by a newer Kiln | [Update Kiln](#update) |
-| Claude, Codex or Cursor sign-in fails | `claude auth login`, `codex login` or `agent login`, then press Refresh in the Accounts card |
+| Claude, Codex, Cursor or Antigravity sign-in fails | `claude auth login`, `codex login`, `agent login` or `agy login`, then press Refresh in the Accounts card |
 
 For anything else, `kiln status <PRD-path>` shows the full state of a run, and issues are welcome on [GitHub](https://github.com/EnsoDynamics/kiln/issues).
 

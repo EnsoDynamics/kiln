@@ -1,16 +1,168 @@
 # Changelog
 
 What changed in each Kiln release, newest first. Each release's GitHub Release shows its
-section, and the newer version notice in Kiln's top bar links here. Each section opens with its
-highlights, which [ensomethod.org/kiln/release-notes](https://ensomethod.org/kiln/release-notes/)
+section. Each section opens with its highlights, which Kiln's update notice shows under What's
+new and [ensomethod.org/kiln/release-notes](https://ensomethod.org/kiln/release-notes/)
 shows.
 
 Work merged since the last release goes under Unreleased. Preparing a release renames that
 section to the new version.
 
-<!-- Kiln 1.0.1, 1.1.5, 1.2.0, 1.2.1 and 1.5.0 were prepared but never published; their changes shipped in 1.0.2, 1.1.6, 1.2.2 and 1.5.1. -->
+<!-- Kiln 1.0.1, 1.1.5, 1.2.0, 1.2.1, 1.5.0 and 1.6.1 were prepared but never published; their changes shipped in 1.0.2, 1.1.6, 1.2.2, 1.5.1 and 1.7.0. -->
 
 ## [Unreleased]
+
+## [1.7.0] - 2026-12-21
+
+### Highlights
+
+- Kiln can run a build on Antigravity CLI, Google's coding agent, beside Claude Code, Codex and
+  Cursor CLI, and on macOS you can message, pause and take over its sessions.
+- When a newer Kiln is out, every screen says so under its top bar with what's new, and
+  **Update Kiln** installs it and starts the home screen again on it, without stopping a run.
+- **Auto merge when done** has Kiln merge the pull request itself once every phase is done,
+  unless the final audits report a critical finding, and agent merges now push first and run
+  local tests beside CI.
+- At the final review, choose when sending feedback whether Kiln shows the review again or starts
+  the build once it is worked in, and change your mind while the feedback session runs.
+- On Home, type to search the whole list. The lines you changed most recently sit near the top
+  with their next step and the line's main button, and Ctrl+C asks before interrupting work.
+- Allow early merges can be switched on or off in a run's settings at any point, and the
+  requirements' Start the build offers it beside the button.
+- A busy computer no longer makes Kiln freeze or refuse a valid Claude subscription; Kiln retries
+  a failed account check and carries on by itself once it passes.
+
+### Added
+
+- **Update Kiln**, on the home screen and on a run's page, when Kiln was installed with
+  `npm install -g`: it installs the newer release with npm and the home screen starts again on
+  it in the same terminal, while every build already going finishes on the version it started
+  with. A Kiln that can't start the home screen again yet says why and what to do; a failed
+  install shows npm's own error and the command to run by hand.
+- **Auto merge when done**, off by default, beside Start the build, on Documents found and in a
+  run's settings: with it on, Kiln starts the merge session itself when the build finishes, on
+  the merge model, instead of waiting for you to press **Merge with Claude Code** (or Codex).
+  Switching it on in the settings first names the base branch and that its CI/CD may deploy once
+  the merge lands. A critical finding in For you holds the merge, and the finished page says why
+  it didn't merge. It can be changed until the pull request opens.
+- At the final review, sending feedback offers a **Once it's worked in** choice: **Show me this
+  review again** (default) or **Start the build**, with the Send button naming the choice
+  (**Send feedback** or **Send feedback and start the build**). While the feedback session runs,
+  its card says what comes next and offers one button to switch (**Stop at the final review
+  instead** or **Start the build instead**) before it finishes. If the build cannot start, Kiln
+  stops at the final review and says why. `kiln feedback` accepts `--start-build` (and
+  `--refinement-confirmed`) at the final review.
+- **Allow early merges** in a run's settings can be switched at any point in the run. Switching
+  it on first names each repository's base branch it covers and that their CI/CD may deploy as
+  soon as a merge lands; switching it off asks nothing. Either change holds from the next
+  session, and merges already made stay merged. The requirements' final review offers the same
+  choice beside Start the build, as Documents found does.
+- A search field on the home screen narrows the whole list as you type, Finished and Set aside
+  included, by title, branch or documents folder. It also matches repository names in a folder
+  of repositories when none is selected. Selecting a repository searches only its lines.
+- **Recently changed**, under Needs you, shows up to three lines you changed last under Idle,
+  Ready to start and Not ready yet, each with its next step and its main button when the line
+  offers one.
+- One progress line at the top of the home screen says how far Kiln has got reading the
+  repositories, checking next steps and reading the requirements plan, and stays in view until
+  it has finished.
+- The home screen names its terminal tab, as in `Kiln · acme · 2 working`, and its page's header
+  says which folder it runs from and since when.
+- `kiln status` with no PRD named lists every home screen you have running, with the runs a
+  Ctrl+C there would interrupt, under `home_screens` in `--json`. It lists the facts older home
+  screens can provide and reports unreadable replies alongside the other screens.
+- Antigravity CLI is a fourth agent. Pick one of its models, with an effort, for any kind of
+  work in Model defaults or for one activity, and Kiln runs that work on it unattended: the
+  requirements stages, the preflight, phases, both audits and their fixes, the pull request,
+  the merge and the plan's push. The Accounts card shows its account and its four usage
+  limits, named for their window and the models they cover. It needs Antigravity CLI 1.5.32 or
+  later, signed in; the README covers the setup.
+- Kiln never switches an Antigravity session to another model. If Antigravity refuses the
+  model or effort you picked, the work stops and says so, or moves to your next fallback.
+- When an Antigravity session uses up a limit, Kiln waits and resumes the same conversation,
+  naming the limit as the Accounts card does, such as Weekly · Gemini. A limit on the Claude
+  and GPT models never holds up work on a Gemini model, and the other way round.
+- Kiln asks before work that Antigravity would bill separately, through an API key or a Google
+  Cloud project, and never uses such an account as a fallback you haven't allowed.
+- Nobody is there to approve an action in an unattended session, so Kiln refuses a request for
+  approval and tells the agent to carry on with the rest. Needs you lists what was refused in
+  a stopped session.
+- On macOS you can message a running Antigravity session, pause it now, open the same
+  conversation in your own terminal and hand it back, as with Claude Code. A second message
+  waits in Kiln until Antigravity has received the first. Pause now lets the command the agent
+  is waiting on finish, stops one it left running in the background, and the paused page names
+  what it stopped. Kiln won't resume a conversation that is still open in a terminal: exit
+  Antigravity CLI, then press Resume.
+
+### Changed
+
+- A newer Kiln is now announced in a strip under the top bar of every screen, with each
+  release's highlights under **What's new**, in place of the small `available` pill, which now
+  appears only after **Later**. `kiln` and `kiln run` print the newer version and the npm command
+  in the terminal when they start, and Kiln checks again every six hours while it stays open.
+- Merge with Claude Code, Codex or Cursor pushes the base branch merge straight away and runs
+  the local tests while the pull request's checks run, instead of one after the other. It waits
+  for the required checks for as long as they run, and stops only when one fails, when none has
+  started 15 minutes after its push, or after 3 hours. It used to stop after 30 minutes.
+- The requirements reviews' **Resume** button is now **Recheck the documents**, which is what it
+  does after your own session; the command beside it is what reopens the conversation.
+- At the final review, **Nothing to change**'s button now reads **Check the plan and start the
+  build** and takes you to the phase plan and **Start the build**.
+- The Models card's link is now a **Change models** button, and in a run's settings the line
+  that a started phase keeps its model sits under it.
+- A run's settings say less: where Kiln works is one group tagged Fixed for this PRD, and what
+  Kiln does in each repository is a collapsed list of what it does and never does.
+- Ctrl+C in the home screen's terminal on macOS and Linux asks first when a run it started is
+  working or its state can't be read. The first press lists those runs and stops nothing. A
+  second within 10 seconds stops them if it would interrupt the same runs. Ctrl+C stops at once
+  when no run would be interrupted, and closing the terminal still stops at once.
+- Every unfinished line on the home screen shows its branch, documents folder and last change
+  without **More**, a change in the last day stands out, and **More** shows only where the
+  summary is cut.
+- A Finished line is one row showing the shared branch where its build or full cancellation landed,
+  with the date and a link to the pull request, merge or commit when available. Source material
+  has no track and `kiln home list` gives its `track` as `null`.
+- The paragraph under the home screen's heading is gone, and repositories with nothing in them
+  are counted in one line, with **Show** to name them.
+
+### Fixed
+
+- Relative times of a day or more — such as **Last changed** and **Recently changed** on the home
+  screen — now show days, weeks, months or years instead of total hours.
+- `kiln model-defaults` on a computer where Kiln had saved nothing yet lists Claude Code's models
+  again, instead of saying it couldn't read the Claude Code account.
+- In a folder whose repositories hold well over a thousand branches, Finished lines no longer stay
+  on "Checking where it reached…" while Home rereads the repositories without end.
+- A Finished line keeps the date and link of the merge that delivered or cancelled the work when its
+  folder or a phase document is moved later, or an older branch is merged after a cancellation.
+- A line's branch, **On origin only**, **Not committed** and **Not merged** marks and last change
+  now describe the copy of the documents Home read. Source material's last change updates each time
+  you save a file you haven't committed.
+- In a folder of many repositories, the home screen's page appears as soon as Kiln prints its
+  address, instead of staying blank while Kiln starts reading every repository.
+- A line whose run is busy no longer flips between its state and "Kiln can't read its state" each
+  time that run is slow to answer. Home keeps showing the run's last answer, and shows "Kiln can't
+  read its state" once it has had no readable answer from that run for 30 seconds.
+- Home no longer shows a line such as "Read on Claude Code · Fable 5.2 · high." under the search
+  field. It names what read the requirements plan only when that read used a fallback or a stand-in,
+  or failed.
+- When Kiln can't check a Claude Code account, it now says so, with **Check again** beside
+  **Start the build**, instead of saying it couldn't establish a personal Claude subscription.
+  It also tries the check once more first.
+- A failed account check no longer hides the command that resumes a conversation in your own
+  terminal. A separately billed API or cloud route still does, until you accept it.
+- The Claude Code account check no longer times out when Kiln was briefly busy as the check
+  finished.
+- Kiln no longer freezes for up to five seconds while other Kiln runs read their model settings,
+  and uses much less CPU while a live session runs.
+- A run stopped only because Kiln couldn't check the Claude Code account now checks again by
+  itself and carries on, instead of waiting for you. The page says so in plain words, with what to
+  try if the check keeps failing.
+- The Accounts card shows usage percentages and workspace credits as whole numbers, not with a
+  long run of decimal places.
+- Pause now on Antigravity CLI no longer names the command that triggered the cancel among the
+  stopped background commands, and resuming right after closing a terminal session re-checks
+  ownership fresh instead of reusing an in-flight poll.
 
 ## [1.6.0] - 2026-12-13
 

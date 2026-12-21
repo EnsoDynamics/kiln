@@ -27,6 +27,10 @@ export const CURSOR_OTHER_LABEL = "Other models";
  * `normalModelSlug`, or, without one, to the listed model whose display name or ID equals its
  * `limitName`, ignoring case; a bucket naming no listed model counts. `limitId` never names a model.
  * Cursor's limit is scoped to Composer the same way, so it counts for Composer models only.
+ * Antigravity CLI scopes each limit to its group's models (Kiln Antigravity CLI AC-CHOOSE-02,
+ * AC-LIMIT-02), so a model in no group, under Limits unknown, has no counted limit.
+ *
+ *   countedFor({ scope: { by: "group", name: "gemini", models: ["gemini-4-neon"] } }, "claude-opus-5-5")  // false
  *
  *   countedFor({ scope: { by: "model", name: "Opus" } }, "claude-sonnet-5-5")  // false
  *   countedFor({ limitName: "GPT Astra" }, "gpt-6.2-sol", [{ value: "gpt-6.2-astra", displayName: "GPT Astra" }])  // false
@@ -34,6 +38,7 @@ export const CURSOR_OTHER_LABEL = "Other models";
 export function countedFor(limit: Pick<Limit, "scope" | "modelSlug" | "limitName">, model: string, models?: Pick<ModelEntry, "value" | "displayName">[]): boolean {
   const running = model.toLowerCase();
   if (limit.scope?.by === "model") return running.split("-").includes(limit.scope.name.toLowerCase());
+  if (limit.scope?.by === "group") return limit.scope.models.some(name => name.toLowerCase() === running);
   const scoped = limit.modelSlug ?? (limit.limitName ? models?.find(entry => [entry.value, entry.displayName].some(name => name.toLowerCase() === limit.limitName!.toLowerCase()))?.value : undefined);
   return scoped === undefined || scoped.toLowerCase() === running;
 }

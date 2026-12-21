@@ -233,7 +233,7 @@ describe.skipIf(process.platform !== "darwin").each(["phase", "delivery_audit", 
       expect(receipt.state, JSON.stringify(receipt)).toBe("refused"); expect(receipt.reason).toContain("history"); expect(receipt.effects.plan).toBe("not_advanced"); assertHeld();
       // Restart while unavailable must preserve the hold and original activity/round.
       await server!.close(); server = undefined;
-      h.engine = h.reopenFromDisk(); await h.engine.prepare(); await h.engine.reconcileTakeover(); assertHeld();
+      h.engine = h.reopenFromDisk(); await h.engine.prepare(); await h.engine.refreshBilling(); await h.engine.reconcileTakeover(); assertHeld();
       expect((await h.engine.decide()).kind).toBe("needs_you");
       if (auditIdentity) expect(h.engine.auditActivity(target.activityKey)).toMatchObject({ activityId: auditIdentity.activityId, kind: auditIdentity.kind, round: auditIdentity.round });
       server = await startLocalServer({ engine: h.engine, port: Number(new URL(origin).port), folderName: h.engine.paths.folderName, featureName: "History proof", token: h.engine.record.token });

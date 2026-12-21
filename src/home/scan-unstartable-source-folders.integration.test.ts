@@ -47,7 +47,9 @@ it("lists a folder holding none of the names Kiln starts from under Not ready ye
   const scan = await scanOf(repo);
   const line = (folder: string) => scan.items.find(one => one.path === `source-material/${folder}`);
   expect(line("only-ignored")).toBeUndefined();
-  expect(line("gift-wrap")).toMatchObject({ group: "ready", button: "review_and_start", track: expect.any(Array) });
+  expect(line("gift-wrap")).toMatchObject({ group: "ready", button: "review_and_start" });
+  // Source material carries no track (Kiln Home Find Your Work AC-TRACK-01).
+  expect(line("gift-wrap")).not.toHaveProperty("track");
 
   const old = line("store-hours-export")!;
   expect(old).toMatchObject({

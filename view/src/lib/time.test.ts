@@ -36,10 +36,29 @@ describe("a time on screen", () => {
     expect(elapsed(72 * 60_000)).toBe("1h 12m");
     expect(ago("2026-10-17T15:45:00Z", now)).toBe("2 min ago");
     expect(ago("2026-10-17T15:46:40Z", now)).toBe("just now");
+    expect(ago("2026-10-17T14:42:00Z", now)).toBe("1h 5m ago");
+    expect(ago("2026-10-16T15:48:00Z", now)).toBe("23h 59m ago");
     expect(earlier("2026-10-17T15:44:00Z", "2026-10-17T15:52:00Z")).toBe("8 min earlier");
+    expect(earlier("2026-10-15T15:44:00Z", "2026-10-17T15:52:00Z")).toBe("2 days earlier");
     expect(resetsIn("2026-10-17T16:59:00Z", now)).toBe("Resets in 1h 12m");
     expect(resetsIn("2026-10-21T16:00:00Z", now)).toBe("Resets in 4d");
     expect(resetsIn("2026-10-17T16:00:00Z", now)).toBe("Resets in 13m");
+  });
+
+  it("words relative times of a day or more in days, weeks, months and years instead of hours", () => {
+    const before = (minutes: number) => new Date(now.getTime() - minutes * 60_000).toISOString();
+    const day = 24 * 60;
+    expect(ago(before(day), now)).toBe("1 day ago");
+    expect(ago(before(2 * day - 1), now)).toBe("1 day ago");
+    expect(ago(before(4 * day + 4 * 60), now)).toBe("4 days ago");
+    expect(ago(before(13 * day), now)).toBe("13 days ago");
+    expect(ago(before(14 * day), now)).toBe("2 weeks ago");
+    expect(ago(before(29 * day), now)).toBe("4 weeks ago");
+    expect(ago(before(30 * day), now)).toBe("1 month ago");
+    expect(ago(before(1741 * 60 + 57), now)).toBe("2 months ago");
+    expect(ago(before(364 * day), now)).toBe("11 months ago");
+    expect(ago(before(365 * day), now)).toBe("1 year ago");
+    expect(ago(before(730 * day), now)).toBe("2 years ago");
   });
 });
 

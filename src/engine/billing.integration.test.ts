@@ -160,6 +160,8 @@ describe("Claude billing at the common dispatch boundary", () => {
     expect(await offlineHandoff(h)).toMatchObject({ resumable: false, resume_command: null });
 
     writeFileSync(authFile, "unreadable");
+    // A settings reading that fails, even taken again, doesn't hold Kiln's own Resume either (AC-SPEND-04).
+    h.env.KILN_STANDIN_VERSION_FAILS = "1";
     h.reopenFromDisk();
     await h.engine.resume(recoveryRequest(h.engine));
     await h.engine.settled();
@@ -180,6 +182,8 @@ describe("Claude billing at the common dispatch boundary", () => {
     expect(buildSnapshot(h.engine).needsYou?.resumeCommand).toContain(`--resume ${original.sessionId}`);
     const handoff = await handoffProjection(readWork(stateRoot(h.env), h.stateDirectory), original.sessionId, h.env, h.engine);
     expect(handoff.data).toMatchObject({ resumable: true, resume_command: expect.stringContaining(`--resume ${original.sessionId}`) });
+    expect(h.engine.billing.view.next?.diagnostics).toEqual(["inspection_read_failed"]);
+    delete h.env.KILN_STANDIN_VERSION_FAILS;
     // With Kiln not running, kiln handoff takes the stop's cached resume command as the controller's judgment,
     // and still refuses it when the terminal's environment carries an API key.
     cacheSnapshot(h.engine, inspectionSnapshot(h.engine));

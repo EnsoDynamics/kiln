@@ -58,6 +58,12 @@ describe("Start from the base branch (AC-SETUP-02, AC-SETUP-03, AC-SETUP-04)", (
     // Editing the panel writes nothing (AC-SAFE-01).
     expect((await h.engine.changeFolderPanel({ start: "base", fields: { keepAwake: false } })).ok).toBe(true);
     expect(readFileSync(join(h.stateDirectory, "prd.json"), "utf8")).toBe(recordBefore);
+    // With Auto merge when done on, the statement's merge line says so (Kiln After Delivery AC-MERGE-08, AC-MERGE-10).
+    h.engine.record.settings.autoMerge = true;
+    expect((await h.engine.changeFolderPanel({ start: "base", fields: { keepAwake: false } })).ok).toBe(true);
+    expect(text(panelOf(h).preview.lets[2]!.parts)).toBe("Merge the delivery’s pull requests as soon as they open, with the merge model; a critical finding holds them");
+    delete h.engine.record.settings.autoMerge;
+    expect((await h.engine.changeFolderPanel({ start: "base", fields: { keepAwake: false } })).ok).toBe(true);
 
     const calls = h.claudeCalls().length;
     expect(await start(h)).toEqual({ ok: true, status: 200 });

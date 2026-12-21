@@ -2,7 +2,7 @@
 // no engine, it reads the installed method's plan once on a subscription route and keeps it, and
 // never starts on a metered route. Stand-in Claude Code, a real method skill file, real plan file.
 
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { createHarness, type Harness } from "../test-support/engine-harness.js";
@@ -35,6 +35,18 @@ it("reads the plan once when the home screen opens, then keeps it (AC-PLAN-03)",
   expect(Object.values(file.plans.claude_code ?? {})[0]?.stages.map(stage => stage.skill)).toEqual(["prd-writing-standards", "phase-split"]);
   expect((await read(h)).outcome).toBe("known");
   expect(h.planReadCalls()).toHaveLength(1);
+});
+
+it("never waits on an installed Antigravity CLI that no choice names (Kiln Antigravity CLI AC-CHOOSE-07)", async () => {
+  h = await harness();
+  // A stand-in `agy` that marks being run and never answers.
+  const agy = join(h.sandbox.root, "agy");
+  const ran = join(h.sandbox.root, "agy-ran");
+  writeFileSync(agy, `#!/bin/sh\ntouch "${ran}"\nsleep 600\n`);
+  chmodSync(agy, 0o755);
+  const result = await readPlanForHome({ repository: h.repository, tools: { claude: h.tools.claude, antigravity: agy }, env: h.env, homeState: mkdtempSync(join(h.sandbox.root, "home-")), signal: new AbortController().signal });
+  expect(result.outcome).toBe("read");
+  expect(existsSync(ran)).toBe(false);
 });
 
 it("never starts the read on a metered route: it waits for a PRD's billing approval (AC-PLAN-03)", async () => {

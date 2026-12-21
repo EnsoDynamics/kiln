@@ -221,15 +221,15 @@ it("keeps a starting run's Needs you placing through the list build, with the re
   // The home's own answer, made as it makes it when a build begins, reads the runs it spawned as each probe is read: a run it spawns while a build is already under way is still starting in that build's list.
   type Spawned = Parameters<typeof startingRuns>[0] extends Iterable<infer Child> ? Child : never;
   const children = new Set<Spawned>();
-  const spawned: Spawned = { process: { exitCode: null, signalCode: null }, item: starting.needsYou[0]! };
-  const underWay = buildHomeList(scope, sandbox.env, "git", { status: "none" }, { starting: startingRuns(children, sandbox.env) });
+  const spawned: Spawned = { process: { exitCode: null, signalCode: null }, stateDirectory };
+  const underWay = buildHomeList(scope, sandbox.env, "git", { status: "none" }, { starting: startingRuns(children) });
   children.add(spawned);
   expect((await underWay).needsYou.map(item => [item.title, item.starting])).toEqual([["stopped", true]]);
   // One whose view answers just after its probe gave up was starting while it was probed, so that list still places it from its record.
-  const answeredAfter = await buildHomeList(scope, sandbox.env, "git", { status: "none" }, { starting: startingRuns(children, sandbox.env), onProbe: () => { spawned.readyAt = performance.now(); } });
+  const answeredAfter = await buildHomeList(scope, sandbox.env, "git", { status: "none" }, { starting: startingRuns(children), onProbe: () => { spawned.readyAt = performance.now(); } });
   expect(answeredAfter.needsYou.map(item => [item.title, item.starting])).toEqual([["stopped", true]]);
   // Once it no longer counts as starting, the same lock reads as a Kiln whose state can't be read: here its view answered before the probe began.
-  const answeredBefore = await buildHomeList(scope, sandbox.env, "git", { status: "none" }, { starting: startingRuns(children, sandbox.env) });
+  const answeredBefore = await buildHomeList(scope, sandbox.env, "git", { status: "none" }, { starting: startingRuns(children) });
   expect(answeredBefore.idle.map(item => [item.title, item.state?.kind])).toEqual([["stopped", "unreadable"]]);
   // One this home started, no longer starting, whose state can't be read: Exit Kiln lists it as such and counts it as working, so the one Exit Kiln isn't offered and both exit choices are (AC-EXIT-02).
   const startedUnread = await buildHomeList(scope, sandbox.env, "git", { status: "none" }, { startedHere: () => true });
