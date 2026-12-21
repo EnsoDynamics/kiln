@@ -85,7 +85,8 @@ describe("phases in parallel on one account", () => {
     expect(engine.forecastAgent("2", ["claude_code"])).toBe("codex");
     await engine.start({ refinementConfirmed: true });
     await gate.reached("1");
-    await waitFor(() => engine.startedSessionOf("2") !== undefined);
+    // A session counts as started at its first response, which can come after its stand-in reaches the gate.
+    await waitFor(() => engine.startedSessionOf("1") !== undefined && engine.startedSessionOf("2") !== undefined);
 
     // The first of the two was measured against 95% and stayed; the second counted it and met 90%, which Weekly at 92% is past (AC-THRESH-01).
     expect(engine.startedSessionOf("1")).toMatchObject({ agentId: "claude_code" });
