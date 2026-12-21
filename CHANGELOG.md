@@ -8,9 +8,11 @@ shows.
 Work merged since the last release goes under Unreleased. Preparing a release renames that
 section to the new version.
 
-<!-- Kiln 1.0.1, 1.1.5, 1.2.0, 1.2.1 and 1.5.0 were prepared but never published; their changes shipped in 1.0.2, 1.1.6, 1.2.2 and 1.5.1. -->
+<!-- Kiln 1.0.1, 1.1.5, 1.2.0, 1.2.1, 1.5.0 and 1.6.1 were prepared but never published; their changes shipped in 1.0.2, 1.1.6, 1.2.2, 1.5.1 and 1.7.0. -->
 
 ## [Unreleased]
+
+## [1.7.0] - 2026-12-21
 
 ### Highlights
 
@@ -19,16 +21,16 @@ section to the new version.
 - When a newer Kiln is out, every screen says so under its top bar with what's new, and
   **Update Kiln** installs it and starts the home screen again on it, without stopping a run.
 - **Auto merge when done** has Kiln merge the pull request itself once every phase is done,
-  unless the final audits report a critical finding.
+  unless the final audits report a critical finding, and agent merges now push first and run
+  local tests beside CI.
 - At the final review, choose when sending feedback whether Kiln shows the review again or starts
   the build once it is worked in, and change your mind while the feedback session runs.
-- On Home, type to search the whole list. The lines you changed
-  most recently sit near the top with their next step and the line's main button.
-- Ctrl+C in the home screen's terminal on macOS and Linux asks before interrupting work or a
-  run whose state Kiln can't read. A second press within 10 seconds confirms the same set of
-  runs. The terminal tab and `kiln status` say where each home screen runs.
+- On Home, type to search the whole list. The lines you changed most recently sit near the top
+  with their next step and the line's main button, and Ctrl+C asks before interrupting work.
 - Allow early merges can be switched on or off in a run's settings at any point, and the
   requirements' Start the build offers it beside the button.
+- A busy computer no longer makes Kiln freeze or refuse a valid Claude subscription; Kiln retries
+  a failed account check and carries on by itself once it passes.
 
 ### Added
 
@@ -98,7 +100,12 @@ section to the new version.
   release's highlights under **What's new**, in place of the small `available` pill, which now
   appears only after **Later**. `kiln` and `kiln run` print the newer version and the npm command
   in the terminal when they start, and Kiln checks again every six hours while it stays open.
-
+- Merge with Claude Code, Codex or Cursor pushes the base branch merge straight away and runs
+  the local tests while the pull request's checks run, instead of one after the other. It waits
+  for the required checks for as long as they run, and stops only when one fails, when none has
+  started 15 minutes after its push, or after 3 hours. It used to stop after 30 minutes.
+- The requirements reviews' **Resume** button is now **Recheck the documents**, which is what it
+  does after your own session; the command beside it is what reopens the conversation.
 - At the final review, **Nothing to change**'s button now reads **Check the plan and start the
   build** and takes you to the phase plan and **Start the build**.
 - The Models card's link is now a **Change models** button, and in a run's settings the line
@@ -139,28 +146,6 @@ section to the new version.
 - Home no longer shows a line such as "Read on Claude Code · Fable 5.2 · high." under the search
   field. It names what read the requirements plan only when that read used a fallback or a stand-in,
   or failed.
-
-## [1.6.1] - 2026-12-17
-
-### Highlights
-
-- A busy computer no longer makes Kiln refuse a valid Claude subscription. Kiln tries a failed
-  account check again, and a run it stopped carries on by itself once the check passes.
-- Merge with the agent finishes sooner, and no longer leaves a passing pull request unmerged
-  because its CI took longer than 30 minutes.
-- Kiln no longer freezes for seconds while other Kiln runs are open.
-
-### Changed
-
-- Merge with Claude Code, Codex or Cursor pushes the base branch merge straight away and runs
-  the local tests while the pull request's checks run, instead of one after the other. It waits
-  for the required checks for as long as they run, and stops only when one fails, when none has
-  started 15 minutes after its push, or after 3 hours. It used to stop after 30 minutes.
-- The requirements reviews' **Resume** button is now **Recheck the documents**, which is what it
-  does after your own session; the command beside it is what reopens the conversation.
-
-### Fixed
-
 - When Kiln can't check a Claude Code account, it now says so, with **Check again** beside
   **Start the build**, instead of saying it couldn't establish a personal Claude subscription.
   It also tries the check once more first.
@@ -175,6 +160,9 @@ section to the new version.
   try if the check keeps failing.
 - The Accounts card shows usage percentages and workspace credits as whole numbers, not with a
   long run of decimal places.
+- Pause now on Antigravity CLI no longer names the command that triggered the cancel among the
+  stopped background commands, and resuming right after closing a terminal session re-checks
+  ownership fresh instead of reusing an in-flight poll.
 
 ## [1.6.0] - 2026-12-13
 
