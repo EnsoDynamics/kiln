@@ -1935,7 +1935,10 @@ export class Engine {
     const hold = this.record.liveControl?.takeover;
     if (!hold) return;
     if (this.messageReceipts(hold.target).some(r => r.message?.delivery === "uncertain" && !r.message.reviewedAt)) throw new OwnershipError("message_review_required", "Review each uncertain message in the conversation before Resume or Verify.");
+    // If a background poll was already in flight and left the hold pending, take one fresh reading now so a terminal that just exited isn't misread.
+    const wasReading = this.takeoverReading !== undefined;
     await this.reconcileTakeover();
+    if (wasReading && hold.state !== "released") await this.reconcileTakeover();
     if (hold.state !== "released") throw new OwnershipError("takeover_pending", hold.reason);
     const session = this.sessionRecord(hold.target.activityKey, hold.target.sessionId);
     if (session?.agentId === "cursor") { await this.requireCursorReturn(session, session.runs.find(r => r.cursor?.attemptId === hold.target.attemptId), this.workingDirectoryOf(session)); return; }

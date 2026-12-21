@@ -201,7 +201,7 @@ export async function closeAntigravityGate(run: SessionRun, alive: ReadonlySet<s
         operation.settled = true;
         if (state.stop) { operation.cut = true; if (stoppedByCancel(state, operation)) operation.stopped = true; }
       }
-      if (state.held && alive.has(key)) operation.stopped = true;
+      if (state.held && alive.has(key) && (state.stop?.by !== "cancel" || operation.admittedAt < state.stop.at)) operation.stopped = true;
     }
   });
 }

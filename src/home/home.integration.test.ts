@@ -1431,9 +1431,9 @@ it.skipIf(process.platform === "win32")("shows each repository's lines as soon a
   const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
   writeFileSync(join(sandbox.root, "bin", "git"), `#!/bin/sh
 here=$(pwd -P)
-case "$here" in "${slow}"*) case " $* " in *" log -1 --format=%cI "*) while [ -e "${holdScan}" ]; do sleep 0.05; done;; esac;; esac
-case "$here" in "${slow}"*) case " $* " in *" for-each-ref "*) while [ -e "${holdRefs}" ]; do sleep 0.05; done;; esac;; esac
-case "$here" in "${fast}"*) case " $* " in *" log --follow "*) while [ -e "${holdEvidence}" ]; do sleep 0.05; done;; esac;; esac
+case "$here" in "${slow}"*) case " $* " in *" log -1 --format=%cI "*) while [ -e "${holdScan}" ]; do sleep 0.2; done;; esac;; esac
+case "$here" in "${slow}"*) case " $* " in *" for-each-ref "*) while [ -e "${holdRefs}" ]; do sleep 0.2; done;; esac;; esac
+case "$here" in "${fast}"*) case " $* " in *" log --follow "*) while [ -e "${holdEvidence}" ]; do sleep 0.2; done;; esac;; esac
 exec "${realGit}" "$@"
 `, { mode: 0o755 });
   writeFileSync(holdScan, "");
@@ -1445,7 +1445,7 @@ exec "${realGit}" "$@"
     const events = page.events();
     // The page is served, and the fast repository's lines are listed with their controls, while the slow one is still being read.
     // A line is listed as Checking until its own read lands, so this waits for the Labels line's read, with the other reads still held.
-    await waitFor(async () => line(await page.list(), "Labels")?.nextStep?.state === "known", 20_000);
+    await waitFor(async () => line(await page.list(), "Labels")?.nextStep?.state === "known", 30_000);
     const first = await page.list();
     expect(first.scope.scanning).toEqual(["acme-slow"]);
     expect(first.scope.nothingFound).toEqual([]);

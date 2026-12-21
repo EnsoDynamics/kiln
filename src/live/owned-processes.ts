@@ -84,5 +84,10 @@ export class LiveOwnedProcesses {
     };
     scan(); this.timer = setInterval(scan, 250); this.timer.unref();
   }
-  async close(): Promise<void> { clearInterval(this.timer); await this.reading; }
+  async close(): Promise<void> {
+    clearInterval(this.timer);
+    await this.reading;
+    // One final scan after exit clears short-lived children (such as hooks) that exited since the last tick.
+    await captureOwnedProcesses(this.directory, this.pid, this.startTime).catch(() => {});
+  }
 }
