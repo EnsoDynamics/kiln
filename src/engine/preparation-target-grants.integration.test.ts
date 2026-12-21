@@ -8,7 +8,7 @@ import { readPrdRecord } from "../state/records.js";
 import { COMET_DIRECTORY } from "../test-support/comet-continuation-fixture.js";
 import { git } from "../test-support/git-repositories.js";
 import { waitFor } from "../test-support/engine-harness.js";
-import { cleanUpPreparation, fixture, h, nativeIt } from "../test-support/preparation-execution-fixture.js";
+import { cleanUpPreparation, fixture, h, nativeIt, waitForPreparationLaunch } from "../test-support/preparation-execution-fixture.js";
 afterEach(cleanUpPreparation);
 
 nativeIt("records an exact pending target grant without setup, adopts it once and replays without dispatch", async () => {
@@ -26,8 +26,7 @@ nativeIt("records an exact pending target grant without setup, adopts it once an
   expect(await h.engine.authorizeContinuationTarget({ ...body, proposalId: ready.id, commandId: "grant-other-id", authorizationRevision: 1, statusToken: h.engine.controlView().token })).toMatchObject({ ok: true });
   expect(h.engine.record.completedPlanCheck!.result!.proposal!.authorization?.revision).toBe(1);
   expect(await h.engine.continuationCommand("accept", { proposalId: ready.id, executionId: oldId!, commandId: "accept-granted", statusToken: h.engine.controlView().token })).toMatchObject({ ok: true });
-  await reviewContinuationSpending(h.engine, false);
-    await waitFor(() => !!h.engine.latestSession("9")?.runs.at(-1)?.pid && h.claudeCalls().length === 1);
+  await waitForPreparationLaunch();
   expect(h.engine.record.executionId).toBe(reserved);
   expect(h.engine.record.developmentAuthorization?.grants).toEqual([{ target, confirmedAt: expect.any(String), source: "continuation" }]);
   expect(await h.engine.authorizeContinuationTarget(body)).toMatchObject({ ok: true }); expect(h.claudeCalls()).toHaveLength(1);

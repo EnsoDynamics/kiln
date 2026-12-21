@@ -1,3 +1,4 @@
+import { viewEventReader } from "../test-support/view-event-stream.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 // The local server against a real engine and the built view: reachable only from this machine
 // and closed to other web pages (PRD AC-VIEW-01, AC-VIEW-06), one address per PRD
@@ -214,12 +215,12 @@ describe("the local server", () => {
     const abort = new AbortController();
     const response = await fetch(`${origin}/api/events?token=${token}`, { signal: abort.signal });
     expect(response.headers.get("content-type")).toContain("text/event-stream");
-    const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+    const readEvent = viewEventReader(response);
     let text = "";
     const events = () => [...text.matchAll(/^event: (\w+)$/gm)].map((match) => match[1]);
     const snapshots = () => [...text.matchAll(/^event: snapshot\ndata: (.*)$/gm)].map((match) => JSON.parse(match[1]!));
     const readUntil = async (condition: () => boolean) => {
-      while (!condition()) text += (await reader.read()).value ?? "";
+      while (!condition()) text += await readEvent();
     };
     await readUntil(() => events().includes("heartbeat") && snapshots().some((snapshot) => snapshot.settings.baseCheck === "ok"));
     expect(events()[0]).toBe("snapshot");
@@ -238,13 +239,13 @@ describe("the local server", () => {
     const { h, origin, token } = await serve([session]);
     const abort = new AbortController();
     const response = await fetch(`${origin}/api/events?token=${token}`, { signal: abort.signal });
-    const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+    const readEvent = viewEventReader(response);
     let text = "";
     const data = (event: string) => [...text.matchAll(new RegExp(`^event: ${event}\\ndata: (.*)$`, "gm"))].map((match) => JSON.parse(match[1]!));
     // A connecting view runs the base check, which Start waits out.
     await waitFor(() => h.engine.baseCheck === "ok");
     expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
-    while (!data("output").some((event) => event.lines.some((line: { text: string }) => line.text === "Building the phase."))) text += (await reader.read()).value ?? "";
+    while (!data("output").some((event) => event.lines.some((line: { text: string }) => line.text === "Building the phase."))) text += await readEvent();
     const sessionId = h.engine.latestSession("1")!.sessionId;
     expect(data("partial")).toEqual([
       { sessionId, source: "claude", text: "Building " },

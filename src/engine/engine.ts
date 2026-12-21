@@ -33,7 +33,7 @@ import { syncBaseBranch, type BaseBranchEntry } from "./base-branch-sync.js";
 import { closedAtStopLine, closedOfferLine, MERGE_LIVE_REASON, PLAN_PUSH_LIVE_REASON, unreadableLine } from "./merge-wording.js";
 import { captureOwnedProcesses } from "../live/owned-processes.js";
 import { execFileSync } from "node:child_process";
-import { createGate, gateDirectory, readGate, withGate, unsettled, observeGate, type GateState } from "../live/gate.js";
+import { createGate, gateDirectory, readGate, withGate, unsettled, replayGate, replayTranscriptResults, type GateState } from "../live/gate.js";
 import { ALREADY_PAUSED, type PauseNowView, type RunPauseRow, type RunPauseView } from "../live/pause-now.js";
 import { aliveTrackedProcesses, backgroundedWork, lastCommandOf, lastSaidOf, runningOperations, stoppedCommandsOf } from "./pause-now-state.js";
 import { sameLiveTarget, validLiveTarget, consumedUuids, liveAgentName, messageContractProblem, messageProblem, type LiveAgent, type LiveTarget, type LiveView, type TakeoverHold } from "../live/target.js";
@@ -2395,17 +2395,15 @@ export class Engine {
         if (run.live.gateDirectory !== gateDirectory(this.stateDirectory, hold.target.attemptId)) throw new OwnershipError("ownership_unknown", "Attempt gate path does not match its saved identity.");
         if (resolve(run.live.configRoot) !== resolve(claudeConfigFolder(this.environment))) throw new OwnershipError("ownership_unknown", "The Claude configuration root changed; restore the attempt profile before hand-back.");
         // Rebuild the projection after a crash between event append and gate update.
-        for (const saved of eventsOfRun(this.stateDirectory, session, session.runs.indexOf(run))) await observeGate(run.live.gateDirectory, saved.event, saved.at);
+        await replayGate(run.live.gateDirectory, eventsOfRun(this.stateDirectory, session, session.runs.indexOf(run)));
         const transcript = findTranscripts(run.live.configRoot, session.sessionId).main;
         if (transcript) {
           const history = readTranscriptRecords<Record<string, unknown>>(transcript);
           if (history.problem) throw new OwnershipError("history_unavailable", `Saved conversation history is unreadable: ${history.problem}. Restore its history and retry release checks.`);
-          for (const row of history.records) {
-            if (row.type === "user") await observeGate(run.live.gateDirectory, { ...row, tool_use_result: row.toolUseResult ?? row.tool_use_result }, typeof row.timestamp === "string" ? row.timestamp : undefined);
-          }
           const read = readTranscript(transcript);
           if (read.problem) throw new Error(read.problem);
           await withGate(run.live.gateDirectory, state => {
+            replayTranscriptResults(state, history.records);
             for (const call of read.calls) {
               const operation = call.id ? state.operations[call.id] : undefined;
               if (operation?.hookSettled && operation.name !== "Agent" && operation.name !== "Task" && call.result) operation.settled = true;
@@ -11764,14 +11762,14 @@ export class Engine {
       await requireExited(run);
       const target = readGate(live.gateDirectory).target;
       if (target.executionId !== this.record.executionId || target.activityKey !== key || target.sessionId !== session.sessionId || target.providerSessionId !== session.sessionId || target.attemptId !== live.attemptId) throw new OwnershipError("ownership_unknown", "Preparation process evidence belongs to another attempt.");
-      for (const saved of eventsOfRun(this.stateDirectory, session, index)) await observeGate(live.gateDirectory, saved.event, saved.at);
+      await replayGate(live.gateDirectory, eventsOfRun(this.stateDirectory, session, index));
       const transcript = findTranscripts(live.configRoot, session.sessionId).main;
       if (transcript) {
         const history = readTranscriptRecords<Record<string, unknown>>(transcript);
         const read = readTranscript(transcript);
         if (history.problem || read.problem) throw new OwnershipError("history_unavailable", "Restore readable preparation history before retrying verification.");
-        for (const row of history.records) if (row.type === "user") await observeGate(live.gateDirectory, { ...row, tool_use_result: row.toolUseResult ?? row.tool_use_result }, typeof row.timestamp === "string" ? row.timestamp : undefined);
         await withGate(live.gateDirectory, state => {
+          replayTranscriptResults(state, history.records);
           for (const call of read.calls) {
             const operation = call.id ? state.operations[call.id] : undefined;
             if (operation?.hookSettled && operation.name !== "Agent" && operation.name !== "Task" && call.result) operation.settled = true;

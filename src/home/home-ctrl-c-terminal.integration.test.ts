@@ -195,6 +195,14 @@ it.runIf(unix)("names its terminal tab, asks before a Ctrl+C interrupts a workin
   const returns = await home.open("Customer returns");
   const gift = await home.open("Gift wrap");
   const exportRun = await home.open("Order export");
+  // All three open runs belong to acme-shop. Wait for acme-ops to publish its
+  // own line before holding scans and starting the timed Ctrl+C sequence.
+  const labels = async () => allLines(await home.list()).find(one => one.title === "Labels");
+  let labelsId: string | undefined;
+  await waitFor(async () => {
+    labelsId = (await labels())?.id;
+    return labelsId !== undefined;
+  }, 20_000);
   await returns.start();
   await home.interrupts(["Customer returns"]);
   // The number follows the runs a Ctrl+C would interrupt.
@@ -227,8 +235,8 @@ it.runIf(unix)("names its terminal tab, asks before a Ctrl+C interrupts a workin
   expect(after(home.out(), QUESTION)).toMatch(/would interrupt 2 runs[\s\S]*Customer returns[\s\S]*Order export[\s\S]*to stop them and exit\.\r?\nTo let each finish its current step first/);
   try {
     // A scan of the other repository publishes first, while acme-shop's lines are still the ones from before.
-    const labels = allLines(await home.list()).find(one => one.title === "Labels")!;
-    expect(await home.post("/api/home/set-aside", { item: labels.id })).toMatchObject({ status: 200 });
+    expect(await labels()).toMatchObject({ id: labelsId });
+    expect(await home.post("/api/home/set-aside", { item: labelsId })).toMatchObject({ status: 200 });
     expect((await home.list()).setAside.map(one => one.title)).toContain("Labels");
     // The exit list and the title follow the runs' own answers, not their lines (AC-WHERE-02).
     expect((await home.list()).idle.map(one => one.title)).toContain("Order export");
@@ -590,7 +598,8 @@ it.runIf(unix && process.getuid?.() !== 0)("keeps the title and both status form
 // Catches a home that takes the first fingerprint of every repository before it follows the runs it started, so one slow repository
 // at start-up leaves the title's count, and what `kiln status` says a Ctrl+C would interrupt, out of date (AC-WHERE-02, AC-WHERE-03).
 it.runIf(unix)("keeps the title and status current as a run it started begins and stops working, while another repository's first read is held (AC-WHERE-02, AC-WHERE-03)", async () => {
-  const s = await setUp(release => [{ actions: [{ waitForFile: release }, ...landingSession("src/returns.txt").actions] }], true);
+  // A turn stopping for a decision makes the title idle without building three phases.
+  const s = await setUp(release => [{ actions: [{ waitForFile: release }, { result: "I need a decision on returns." }] }], true);
   // The home's fingerprint read of acme-ops's refs waits, bounded, while `hold` exists: its first fingerprint never completes.
   const hold = join(s.sandbox.root, "hold-ops");
   const ops = join(s.sandbox.root, "shops", "acme-ops");

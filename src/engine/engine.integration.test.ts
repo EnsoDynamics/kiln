@@ -7,7 +7,7 @@ import { modelEntries } from "../account/model-list.js";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createHarness, landingSession, pullRequestSession, type Harness } from "../test-support/engine-harness.js";
+import { createHarness, expectScriptedCheckpoints, finalPhaseRun, landingSession, pullRequestSession, type Harness } from "../test-support/engine-harness.js";
 import { git } from "../test-support/git-repositories.js";
 import { writeSessionRecord } from "../state/records.js";
 import { displayPath } from "./worktree-setup.js";
@@ -72,6 +72,9 @@ describe("the engine from Start to the pull request", () => {
     // Not-rated phases default to Opus at medium; the pull request session runs on the Pull request row's default, Opus at high (Kiln Preflight and Pull Request Models AC-SPLIT-01).
     const calls = h.claudeCalls();
     expect(calls).toHaveLength(4);
+    for (const key of ["1", "2b", "3"]) {
+      expectScriptedCheckpoints(h, key, ["Skill", "Write", "Skill", "Edit", "Bash", "Skill", "Bash"]);
+    }
     const sessionIds = calls.map((call) => call.args[call.args.indexOf("--session-id") + 1]);
     expect(new Set(sessionIds).size).toBe(4);
     for (const [index, call] of calls.entries()) {
@@ -216,10 +219,10 @@ describe("the snapshot while a phase works", () => {
       { write: { path: "src/intake.txt", content: "intake\n" } },
       { skill: "enso-method:test-hardening" },
       { commit: "feat: intake, first part" },
+      { touch: reached },
       // Kiln reads the phase's commits from Git at most every 5 seconds while its session works.
       { sleepFor: 5_100 },
       { text: "Carrying on with the intake form." },
-      { touch: reached },
       // The full suite before the phase closes: a tool call with no result until release appears.
       { runUntil: { command: "npm run build && vitest run", file: release } },
       { close: true },
@@ -229,7 +232,11 @@ describe("the snapshot while a phase works", () => {
     ];
     writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: working }, { actions: [{ result: "Stop here." }] }] }));
     await h.engine.start({ refinementConfirmed: true });
-    await waitFor(() => existsSync(reached) && buildSnapshot(h.engine).current?.repositories[0]?.commits.length === 2 && buildSnapshot(h.engine).current?.runningToolCall !== undefined, 15_000);
+    await waitFor(() => existsSync(reached), 15_000);
+    await waitFor(() => {
+      const current = buildSnapshot(h.engine).current;
+      return current?.repositories[0]?.commits.length === 2 && current.runningToolCall?.text === "Bash npm run build && vitest run";
+    }, 15_000);
 
     const snapshot = buildSnapshot(h.engine);
     const session = h.engine.latestSession("1")!;
@@ -778,15 +785,25 @@ describe("a plan that breaks after Start", () => {
   });
 });
 
+/** Hold the last phase open so a pull request can appear before the delivery check. */
+async function editingExistingPullRequest(number: number) {
+  const run = finalPhaseRun({ actions: [{ result: `Edited #${number}'s description.` }, { exit: 0 }] });
+  harness = await createHarness(run);
+  const release = join(harness.sandbox.root, "release");
+  run.sessions[0]!.actions.unshift({ waitForFile: release });
+  writeFileSync(harness.scenarioPath, JSON.stringify({ sessions: run.sessions }));
+  return { h: harness, release };
+}
+
 describe("the pull request", () => {
   it("counts a draft as not open (WORK-001), and Check again completes once it is ready", async () => {
-    harness = await createHarness({ sessions: [landingSession("a"), landingSession("b"), landingSession("c"), pullRequestSession(31, true)] });
+    harness = await createHarness(finalPhaseRun(pullRequestSession(31, true)));
     const h = harness;
     await h.engine.start({ refinementConfirmed: true });
     await h.engine.settled();
     expect(h.engine.record.phases.pr!.stop).toMatchObject({ kind: "pull_request_check", checks: [{ name: "Pull request open", passed: false, facts: ["#31 is a draft"] }] });
     // AC-STOP-01: the pull-request session isn't rerun either.
-    expect(h.claudeCalls()).toHaveLength(4);
+    expect(h.claudeCalls()).toHaveLength(2);
     expect(buildSnapshot(h.engine).needsYou!.freshSessionPrompt).toMatch(/^Every phase of the `Customer returns` PRD/);
     expect(h.engine.pause()).toMatchObject({ ok: false });
 
@@ -800,32 +817,32 @@ describe("the pull request", () => {
 
   // A pull request already open no longer completes the run on its own: a pull request session writes this run's block into its description first (Kiln Deliver When Audit Loops Run Out AC-LEFT-01).
   it("runs a pull-request session for one already open, then completes on it, ignoring a fork's of the same branch name", async () => {
-    harness = await createHarness({ sessions: [landingSession("a"), landingSession("b"), landingSession("c")] });
-    const h = harness;
+    const { h, release } = await editingExistingPullRequest(6);
     const pull = { title: "x", url: "u", headRefName: "feature/customer-returns", baseRefName: "develop", additions: 1, deletions: 0, commits: [] };
     h.setPulls([{ ...pull, number: 5, isDraft: false, isCrossRepository: true }]);
-    const release = join(h.sandbox.root, "release");
     // Open our own pull request while the last phase is working.
-    writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [landingSession("a"), landingSession("b"), { actions: [{ waitForFile: release }, ...landingSession("c").actions] }, { actions: [{ result: "Edited #6's description." }, { exit: 0 }] }] }));
     await h.engine.start({ refinementConfirmed: true });
-    await waitFor(() => h.claudeCalls().length === 3, 60_000);
+    await waitFor(() => h.claudeCalls().length === 1, 60_000);
     h.setPulls([{ ...pull, number: 5, isDraft: false, isCrossRepository: true }, { ...pull, number: 6, isDraft: false, isCrossRepository: false }]);
     writeFileSync(release, "");
     await h.engine.settled();
-    expect(h.claudeCalls()).toHaveLength(4);
-    expect(h.claudeCalls()[3]!.prompt).toContain("Where a pull request is already open, edit its description (`gh pr edit`)");
+    expect(h.claudeCalls()).toHaveLength(2);
+    expect(h.claudeCalls()[1]!.prompt).toContain("Where a pull request is already open, edit its description (`gh pr edit`)");
     expect(h.engine.record.pullRequests?.map(pull => pull.number)).toEqual([6]);
     expect(phaseEvents(h)).toContain("PR started");
     expect(phaseEvents(h).at(-1)).toBe("PR opened #6");
   });
 
   it("offers no pause while the pull-request session works (AC-PR-05)", async () => {
-    harness = await createHarness({ sessions: [] });
+    const pull = pullRequestSession(40);
+    const run = finalPhaseRun(pull);
+    harness = await createHarness(run);
     const h = harness;
     const release = join(h.sandbox.root, "release");
-    writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [landingSession("a"), landingSession("b"), landingSession("c"), { actions: [{ waitForFile: release }, ...pullRequestSession(40).actions] }] }));
+    pull.actions.unshift({ waitForFile: release });
+    writeFileSync(h.scenarioPath, JSON.stringify({ sessions: run.sessions }));
     await h.engine.start({ refinementConfirmed: true });
-    await waitFor(() => h.claudeCalls().length === 4, 60_000);
+    await waitFor(() => h.claudeCalls().length === 2, 60_000);
     expect(buildSnapshot(h.engine).current?.phaseId).toBe("pr");
     expect(h.engine.pause()).toMatchObject({ ok: false, status: 409 });
     expect(buildSnapshot(h.engine).pause).toEqual({ pending: false, active: false });
@@ -835,7 +852,7 @@ describe("the pull request", () => {
   });
 
   it("stops at Needs you when the pull-request session opens nothing", async () => {
-    harness = await createHarness({ sessions: [landingSession("a"), landingSession("b"), landingSession("c"), { actions: [{ result: "Opened it." }] }] });
+    harness = await createHarness(finalPhaseRun({ actions: [{ result: "Opened it." }] }));
     const h = harness;
     await h.engine.start({ refinementConfirmed: true });
     await h.engine.settled();
@@ -845,12 +862,12 @@ describe("the pull request", () => {
   });
 
   it("starts the pull-request session when gh fails before it, and shows gh's error when its own check fails", async () => {
-    harness = await createHarness({ sessions: [landingSession("a"), landingSession("b"), landingSession("c"), { actions: [{ result: "Couldn't open it." }] }] });
+    harness = await createHarness(finalPhaseRun({ actions: [{ result: "Couldn't open it." }] }));
     const h = harness;
     h.setPulls({ fail: "HTTP 502: Bad Gateway" });
     await h.engine.start({ refinementConfirmed: true });
     await h.engine.settled();
-    expect(h.claudeCalls()).toHaveLength(4);
+    expect(h.claudeCalls()).toHaveLength(2);
     expect(h.engine.record.phases.pr!.stop!.checks[0]).toMatchObject({ name: "Pull request open", passed: false, facts: ["HTTP 502: Bad Gateway"], items: [{ kind: "other", subject: "acme-shop", text: "HTTP 502: Bad Gateway" }] });
   });
 });
@@ -1074,12 +1091,9 @@ describe("kiln run on a feature underway", () => {
 
   // A pull request opened meanwhile is no longer complete on its own: a pull request session writes this run's block into it (Kiln Deliver When Audit Loops Run Out AC-LEFT-01).
   it("re-runs the pull-request check after a pause kiln run made active, so a pull request opened meanwhile gets a session that completes the feature on it", async () => {
-    harness = await createHarness({ sessions: [] });
-    const h = harness;
-    const release = join(h.sandbox.root, "release");
-    writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [landingSession("a"), landingSession("b"), { actions: [{ waitForFile: release }, ...landingSession("c").actions] }, { actions: [{ result: "Edited #12's description." }, { exit: 0 }] }] }));
+    const { h, release } = await editingExistingPullRequest(12);
     await h.engine.start({ refinementConfirmed: true });
-    await waitFor(() => h.claudeCalls().length === 3);
+    await waitFor(() => h.claudeCalls().length === 1);
     h.engine.pause();
     writeFileSync(release, "");
     await h.engine.settled();
@@ -1093,8 +1107,8 @@ describe("kiln run on a feature underway", () => {
     expect(await engine.start()).toEqual({ ok: true });
     await engine.settled();
     expect(engine.record.pullRequests?.map(pull => pull.number)).toEqual([12]);
-    expect(h.claudeCalls()).toHaveLength(4);
-    expect(h.claudeCalls()[3]!.prompt).toContain("Where a pull request is already open, edit its description (`gh pr edit`)");
+    expect(h.claudeCalls()).toHaveLength(2);
+    expect(h.claudeCalls()[1]!.prompt).toContain("Where a pull request is already open, edit its description (`gh pr edit`)");
   });
 
   it("finishes an interrupted setup on the next kiln run from the recorded base commit", async () => {

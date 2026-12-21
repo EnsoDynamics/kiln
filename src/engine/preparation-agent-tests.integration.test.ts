@@ -5,6 +5,7 @@ import { findExecutable } from "../platform/helper-process.js";
 import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
 import { installCursorPicker } from "../test-support/cursor-picker-fixture.js";
 import { cleanUpPreparation, fixture, h } from "../test-support/preparation-execution-fixture.js";
+import { waitForActivation } from "../test-support/continuation-execution-fixture.js";
 import { waitFor } from "../test-support/engine-harness.js";
 import { writeSettings } from "../test-support/model-choices.js";
 import { git } from "../test-support/git-repositories.js";
@@ -46,6 +47,7 @@ it.skipIf(process.platform !== "darwin").each(["claude_code", "codex", "cursor"]
       const proposal = result.result!.proposal!;
       expect(proposal.readiness, JSON.stringify(proposal.problems)).toBe("ready");
       expect(await h.engine.continuationCommand("accept", { proposalId: proposal.id, executionId: h.engine.record.executionId!, commandId: "accepted-agent-tests", statusToken: h.engine.controlView().token })).toMatchObject({ ok: true });
+      await waitForActivation(h.engine);
       await waitFor(() => !!h.engine.latestSession("9")?.runs.at(-1)?.pid);
       const session = h.engine.latestSession("9")!;
       expect(session.agentId ?? "claude_code").toBe(agent);
@@ -91,12 +93,18 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
     const proposal = (await h.engine.checkCompletedPlan()).result!.proposal!;
     expect(proposal.readiness, JSON.stringify(proposal.problems)).toBe("ready");
     expect(await h.engine.continuationCommand("accept", { proposalId: proposal.id, executionId: h.engine.record.executionId!, commandId: "accepted-named-agent", statusToken: h.engine.controlView().token })).toMatchObject({ ok: true });
+    await waitForActivation(h.engine);
     await waitFor(() => !!h.engine.latestSession("9")?.runs.at(-1)?.pid);
     expect(h.engine.latestSession("9")!.agentId).toBe("cursor");
     writeFileSync(f.release, "ready");
-    await waitFor(() => existsSync(join(root, "cursor-turns.jsonl")) || h.engine.stoppedPhaseKey() !== undefined, 30_000);
-    const turns = existsSync(join(root, "cursor-turns.jsonl")) ? readFileSync(join(root, "cursor-turns.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line) as { model: string; prompt: string }) : [];
-    const turn = turns.find(row => row.prompt.includes("phase-9-catalog.md"));
+    // Creating the file precedes appending the turn. Read only complete JSONL rows.
+    const log = join(root, "cursor-turns.jsonl");
+    let turn: { model: string; prompt: string } | undefined;
+    await waitFor(() => {
+      const text = existsSync(log) ? readFileSync(log, "utf8") : "";
+      turn = text.split("\n").slice(0, -1).map(line => JSON.parse(line)).find(row => row.prompt.includes("phase-9-catalog.md"));
+      return !!turn || h.engine.stoppedPhaseKey() !== undefined;
+    }, 30_000);
     expect(turn?.model, JSON.stringify(h.engine.record.phases["9"]?.stop)).toBe("composer-2.5[fast=false]");
     expect(h.claudeCalls()).toEqual([]);
   } finally {

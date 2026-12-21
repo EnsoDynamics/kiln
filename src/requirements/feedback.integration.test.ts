@@ -10,7 +10,7 @@ import { writeJsonAtomically } from "../state/state-files.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, onTestFinished } from "vitest";
-import { createHarness, waitFor, type Harness } from "../test-support/engine-harness.js";
+import { createHarness, expectScriptedCheckpoints, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { ASSUMPTIONS, DESIGN, PHASES, PRD } from "../test-support/fixture-documents.js";
 import { launchChrome } from "../test-support/headless-chrome.js";
 import { buildSnapshot } from "../engine/snapshot.js";
@@ -161,6 +161,7 @@ it("applies feedback across every document at any moment without stopping the ru
     "id and outcome worked_in, or not_worked_in", "changes (short statements of what your changes did to the requirements)",
   ]) expect(calls[2]!.prompt).toContain(field);
   const refineSha = h.engine.record.requirements!.stages[1]!.pushedSha!;
+  expectScriptedCheckpoints(h, `req-${h.engine.record.requirements!.stages[1]!.activityId}`, ["Write", "Bash"]);
   expect(feedback()[0]).toMatchObject({ state: "applied", readAt: expect.any(String), appliedCommit: h.engine.record.requirements!.stages[2]!.pushedSha });
   // The overview is served only at the final review, even when one is on disk sooner.
   writeFileSync(join(h.engine.worktreePath, overview), "<h1>Too early</h1>");
@@ -704,6 +705,7 @@ it.skipIf(process.platform !== "darwin")("shows feedback as sent until receipt, 
 it("queues feedback during Codex and applies it before the next stage (AC-TALK-02)", async () => {
   const codex = codexWorkFixture();
   const release = join(codex.sandbox.root, "finish-codex");
+  const writing = join(codex.sandbox.root, "writing-draft");
   try {
     h = await createHarness({ sourceBrief: "# Count boxes\n", folder, sessions: [
       { actions: [{ write: { path: prd, content: PRD + "\nCount crates too.\n" } }, { commit: "feedback" },
@@ -717,6 +719,7 @@ it("queues feedback during Codex and applies it before the next stage (AC-TALK-0
     writeFileSync(script, `
       import { existsSync, mkdirSync, writeFileSync } from "node:fs";
       import { execFileSync } from "node:child_process";
+      writeFileSync(${JSON.stringify(writing)}, "");
       const deadline = Date.now() + 15_000;
       while (!existsSync(${JSON.stringify(release)})) {
         if (Date.now() > deadline) throw new Error("Test did not release the Codex stage.");
@@ -750,8 +753,12 @@ it("queues feedback during Codex and applies it before the next stage (AC-TALK-0
     expect(calls.find(call => call.method === "turn/start")?.params?.input).toEqual([
       expect.objectContaining({ type: "text", text: expect.stringContaining("Use the installed using-the-enso-method skill at " + codexSkill) }),
     ]);
+    // The peer logs turn/start before it acknowledges the turn. Send exactly once
+    // while the draft is in progress and Kiln offers feedback.
+    await waitFor(() => existsSync(writing) && engine.controlView().controls.some(control => control.name === "feedback" && control.available));
     expect(buildSnapshot(engine).requirements?.feedbackTo).toBe("next_session");
-    expect((await post("feedback", { text: "Count crates too." })).status).toBe(202);
+    const response = await post("feedback", { text: "Count crates too." });
+    expect(response.status, JSON.stringify(response.body)).toBe(202);
     expect(buildSnapshot(engine).requirements?.feedback[0]).toMatchObject({ id: "m-1", state: "waiting" });
     expect(h.claudeCalls()).toHaveLength(0);
     writeFileSync(release, "");
@@ -759,6 +766,7 @@ it("queues feedback during Codex and applies it before the next stage (AC-TALK-0
     expect(h.claudeCalls()[0]?.prompt).toContain("Message m-1:\nCount crates too.");
     expect(feedback()[0]).toMatchObject({ state: "applied", appliedCommit: engine.record.requirements?.stages[1]?.pushedSha });
     expect(engine.record.requirements?.stages.map(stage => stage.task)).toEqual(["stage", "feedback", "stage"]);
+    expectScriptedCheckpoints(h, `req-${engine.record.requirements!.stages[1]!.activityId}`, ["Write", "Bash"]);
   } finally {
     writeFileSync(release, "");
     await server?.close();

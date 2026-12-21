@@ -465,8 +465,12 @@ describe("a stop of the whole run", () => {
     expect(states(engine)).toEqual({ 2: "working", 3: "needs_you" });
 
     // A person's Resume on a phase in progress goes ahead under it, on a billing check of its own, which here finds a changed account.
+    // The stand-in can reach its gate before the automatic resume has released control.
+    await engine.commands.settled();
+    await waitFor(() => engine.controlView("3").controls.some(one => one.name === "resume" && one.available));
     h.env.ANTHROPIC_AUTH_TOKEN = "changed-credential-canary";
-    await submit(engine, "resume", "3");
+    const resume = await submit(engine, "resume", "3");
+    expect(resume, resume.reason ?? undefined).toMatchObject({ state: "failed", outcome: "dispatch_not_started" });
     await waitFor(() => engine.record.billing?.hold?.phaseKey === "3");
     expect(buildSnapshot(engine).runStops!.map(stop => [stop.phaseId, stop.kind])).toEqual([["run", "plan"], ["3", "billing"]]);
     expect(buildSnapshot(engine).needsYou!.phaseId).toBe("run");
@@ -570,11 +574,14 @@ describe("a plan that stops reading while a phase runs", () => {
     const { h, gate, script, done } = await parallelRun(["None", "None", "None", "None"], { atMost: 3 });
     const { engine } = h;
     const fourth = (dependencies: string) => `# Phase 4: Part 4\n\n## Acceptance criteria covered\nAC-RET-01\n\n## Phase dependencies\n${dependencies}\n`;
-    const breaks = parallelSession("src/1.txt");
-    breaks.actions.splice(2, 0, { write: { path: "docs/prds/customer-returns/phase-4-part.md", content: fourth("9") } });
+    const breaks = parallelSession("src/1.txt", { waits: gate.path("1") });
+    breaks.actions.splice(4, 0, { write: { path: "docs/prds/customer-returns/phase-4-part.md", content: fourth("9") } });
     script({ 1: [breaks], 2: [parallelSession("src/2.txt", { waits: gate.path("2") })], 3: [parallelSession("src/3.txt", { land: false }), landed], 4: [wholePhase("4")] });
-    await engine.start({ refinementConfirmed: true });
-    await gate.reached("2");
+    expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+    // Establish the two occupied places before Phase 1 lands the broken plan and blocks new starts.
+    await gate.reached("1", "2");
+    await waitFor(() => states(engine)["3"] === "needs_you");
+    gate.open("1");
     await done("1");
     await waitFor(() => engine.record.phases["run"]?.stop !== undefined && engine.record.phases["3"]?.stop !== undefined && states(engine)["3"] === "needs_you");
     expect(states(engine)).toEqual({ 2: "working", 3: "needs_you" });

@@ -34,9 +34,11 @@ it('spools complete large histories through actual CLI and HTTP text/JSON under 
   const email = 'large-provenance-'.padEnd(1024 * 1024, 'x');
   const skill = join(h.sandbox.root, 'fixture-SKILL.md'); writeFileSync(skill, '# Disposable recorded skill context\n');
   const profile = { version: '0.162.1' as const, cwd: h.repository, writableRoots: [h.repository], repositories: [], skills: [{ name: 'implement-from-requirements', path: skill }] };
+  // Keep a full MiB in each public account and the last activity. Duplicating it
+  // in earlier result text and unused legacy accounts only inflates the private spool.
   for (let i = 0; i < 40; i++) {
     const id = `large-${i}`; const createdAt = '2026-01-02T00:00:00Z';
-    const saved: SessionRecord = { schemaVersion: SCHEMA_VERSION, executionId: h.engine.record.executionId!, sessionId: id, phaseId: '1', kind: 'phase', agentId: i % 2 ? 'codex' : 'claude_code', createdAt, model: 'saved', modelDisplayName: 'Saved', workingDirectory: h.repository, ...(i % 2 ? { conversation: { threadId: `provider-${i}` } } : {}), runs: [{ startedAt: createdAt, endedAt: createdAt, cause: 'launch', account: { email }, result: { subtype: 'success', isError: false, text: email } }], sleeps: [], steps: [] };
+    const saved: SessionRecord = { schemaVersion: SCHEMA_VERSION, executionId: h.engine.record.executionId!, sessionId: id, phaseId: '1', kind: 'phase', agentId: i % 2 ? 'codex' : 'claude_code', createdAt, model: 'saved', modelDisplayName: 'Saved', workingDirectory: h.repository, ...(i % 2 ? { conversation: { threadId: `provider-${i}` } } : {}), runs: [{ startedAt: createdAt, endedAt: createdAt, cause: 'launch', ...(i % 2 ? {} : { account: { email } }), result: { subtype: 'success', isError: false, text: i === 39 ? email : 'Completed.' } }], sleeps: [], steps: [] };
     if (saved.agentId === 'codex') { saved.codex = { launchIntent: profile, originalAccount: { at: createdAt } }; saved.runs[0]!.codex = { intentAt: createdAt, requested: { model: 'saved' }, account: { at: createdAt, email }, profile, humanRequests: [], modelActivityAt: [] }; }
     h.engine.record.phases['1'] ??= { sessionIds: [], repositories: {}, finishedByPerson: false, outsideConfirmations: [] };
     h.engine.record.phases['1']!.sessionIds.push(id); writeSessionRecord(directory, saved);

@@ -25,18 +25,31 @@ export class CodexOwnedProcesses {
     }, 250);
     this.timer.unref();
   }
+  /** An exact child identity observed under this attempt, including by the pause watcher. */
+  remember(entry: { pid: number; startTime: string }): void {
+    const facts = ownerFacts(this.run);
+    if (!facts) throw new Error("Cannot record a process without its owning attempt.");
+    const owned = facts.ownedProcesses ??= [];
+    if (owned.some(process => process.pid === entry.pid && process.startTime === entry.startTime)) return;
+    owned.push(entry);
+    this.save();
+    if (owned.length > 4096) throw new Error(`${agentOf(this.run)} process tree exceeds the supported bound.`);
+  }
   private async capture(): Promise<void> {
     const facts = ownerFacts(this.run);
     if (!this.run.pid || !facts) return;
     // Windows kernel Job Object membership survives reparenting; repeated CIM processes
     // would add no ownership and can otherwise outlive the interruption grace.
     if (process.platform === "win32") return;
+    const owned = facts.ownedProcesses ??= [];
+    // A concurrent pause scan can append an identity after the inventory starts.
+    // The older inventory says nothing about that new process.
+    const before = owned.length;
     const inventory = await processInventory(this.run);
     const processes = inventory.processes;
-    const owned = facts.ownedProcesses ??= [];
     const livePids = new Set(processes.map(row => row[0]));
-    for (let i = owned.length - 1; i >= 0; i--) if (!livePids.has(owned[i]!.pid)) owned.splice(i, 1);
-    for (const entry of await markedProcesses(this.run, inventory.owned)) if (!owned.some(process => process.pid === entry.pid && process.startTime === entry.startTime)) { owned.push(entry); this.save(); }
+    for (let i = before - 1; i >= 0; i--) if (!livePids.has(owned[i]!.pid)) owned.splice(i, 1);
+    for (const entry of await markedProcesses(this.run, inventory.owned)) this.remember(entry);
     const parents = new Set<number>();
     if (await isProcessLive(this.run.pid, this.run.processStartTime)) parents.add(this.run.pid);
     for (const process of owned) if (await isProcessLive(process.pid, process.startTime)) parents.add(process.pid);
@@ -46,8 +59,7 @@ export class CodexOwnedProcesses {
         const startTime = await processStartTime(pid!);
         if (!startTime) continue;
         parents.add(pid!); changed = true;
-        if (!owned.some(process => process.pid === pid && process.startTime === startTime)) { owned.push({ pid: pid!, startTime }); this.save(); }
-        if (owned.length > 4096) throw new Error(`${agentOf(this.run)} process tree exceeds the supported bound.`);
+        this.remember({ pid: pid!, startTime });
       }
     }
   }

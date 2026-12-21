@@ -1,4 +1,5 @@
-import { vi } from "vitest";
+import { expect, vi } from "vitest";
+import { readGate } from "../live/gate.js";
 import * as auditWorkflow from "../audit/workflow.js";
 // A feature ready to run through the engine in a test: a real repository whose `origin` is a
 // local bare repository, the fixture PRD pushed to `develop`, the stand-in `claude` and `gh`,
@@ -16,7 +17,7 @@ import { featureNameFor } from "../prd-location.js";
 import { newPrdRecord } from "../state/new-record.js";
 import { readPrdRecord } from "../state/records.js";
 import { readJsonLines, prdStateDirectory, stateRoot } from "../state/state-files.js";
-import { FOLDER, prdDirectoryFiles } from "./fixture-documents.js";
+import { FOLDER, prdDirectoryFiles, prdWithClosedPhases } from "./fixture-documents.js";
 import { commitFiles, createBareOrigin, createRepository, createSandbox, git, installStandIns, type Sandbox } from "./git-repositories.js";
 
 export interface ScenarioSession {
@@ -259,6 +260,32 @@ export function landingSession(file = "src/change.txt", content = "work\n"): Sce
       { result: "Phase landed." },
       { exit: 0 },
     ],
+  };
+}
+
+/** A successful exit alone would also allow unrecognised input. Check the actual saved operations. */
+export function expectScriptedCheckpoints(h: Harness, key: string, tools: string[]) {
+  if (process.platform !== "darwin") return;
+  const live = h.engine.latestSession(key)!.runs.at(-1)!.live!;
+  const gate = readGate(live.gateDirectory);
+  expect(gate.contract).toBeUndefined();
+  expect(Object.values(gate.operations)).toMatchObject(tools.map(name => ({ name, hookSettled: true, settled: true })));
+
+  const hooks = readJsonLines<{
+    event: string; status: number; inProcess: boolean;
+    input: { session_id: string; tool_use_id?: string; tool_calls?: { tool_use_id: string }[] };
+  }>(`${h.scenarioPath}.hooks.jsonl`).filter(call => call.input.session_id === gate.target.providerSessionId);
+  expect(hooks.map(({ event, input, status, inProcess }) => [event, input.tool_use_id ?? input.tool_calls?.[0]?.tool_use_id, status, inProcess]))
+    .toEqual(Object.keys(gate.operations).flatMap(id => [
+      ["PreToolUse", id, 0, true], ["PostToolUse", id, 0, true], ["PostToolBatch", id, 0, true],
+    ]));
+}
+
+/** Reach delivery with one real build, commit and push when earlier phases are incidental. */
+export function finalPhaseRun(pullRequest = pullRequestSession(), ...after: ScenarioSession[]) {
+  return {
+    files: prdWithClosedPhases("phase-1-return-intake.md", "phase-2b-store-credit.md"),
+    sessions: [landingSession("src/dashboard.txt"), pullRequest, ...after],
   };
 }
 

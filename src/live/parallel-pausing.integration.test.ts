@@ -382,6 +382,8 @@ darwin("recovers each phase the run's Pause now was still pausing when Kiln stop
   expect(reopened.header?.state).toMatchObject({ kind: "pausing", phases: ["1", "2"] });
   expect(["1", "2"].map(id => holdOn(h.engine.record, id)?.instructionId)).toEqual(["run-6", "run-6"]);
   expect(h.engine.record.liveControl?.run).toMatchObject({ instructionId: "run-6", held: ["1", "2"] });
+  // Reopening starts a fresh agent check. Until it finishes Start reports that check first.
+  await waitFor(() => !h.engine.readers.claude_code.state.pending);
   // Nothing is taken up again or started: Phase 3 waits for no phase, but the run's pause holds it.
   expect(await h.engine.start()).toMatchObject({ ok: false, reason: expect.stringMatching(/^The run is paused\./) as string });
   await h.engine.settled();

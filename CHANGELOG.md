@@ -68,6 +68,13 @@ section to the new version.
 
 ### Fixed
 
+- Starting a phase in parallel no longer stalls if Kiln removes a finished phase's folder
+  while checking where the new phase belongs.
+- **Update Kiln** waits until the page can tell you which builds will keep running.
+- **Pause now** stops a background command that Antigravity CLI reported just before its
+  turn ended, even if the next process scan hadn't run yet.
+- Kiln stays responsive during handback by saving progress once when it replays a Claude Code
+  session's recorded events.
 - A run whose branch Kiln cut before the PRD was written and split into phases no longer stops
   with "No phase documents at …" on the home screen and in the terminal. Kiln now treats every
   phase on such a branch as closed during the run.

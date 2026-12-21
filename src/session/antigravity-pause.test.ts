@@ -37,7 +37,9 @@ describe("the program's child processes", () => {
   });
   it("reads only the program's direct children from one scan, each with its state and start time", () => {
     const scan = "  812   640 Ss+  Sat Oct 17 18:48:00 2026\n  640     1 S    Sat Oct 17 18:40:11 2026\n  813   812 S+   Sat Oct 17 18:48:01 2026\n  814   640 S    Sat Oct 17 18:48:02 2026\nnot a row\n";
-    expect(parseChildren(scan, 640)).toEqual([{ pid: 812, stat: "Ss+", startTime: "Sat Oct 17 18:48:00 2026" }, { pid: 814, stat: "S", startTime: "Sat Oct 17 18:48:02 2026" }]);
+    expect(parseChildren(scan, 640, undefined)).toBeUndefined();
+    expect(parseChildren(scan, 640, "Sat Oct 17 18:40:10 2026")).toBeUndefined();
+    expect(parseChildren(scan, 640, "Sat Oct 17 18:40:11 2026")).toEqual([{ pid: 812, stat: "Ss+", startTime: "Sat Oct 17 18:48:00 2026" }, { pid: 814, stat: "S", startTime: "Sat Oct 17 18:48:02 2026" }]);
   });
 });
 

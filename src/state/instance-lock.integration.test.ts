@@ -38,15 +38,14 @@ const closed = (server: Server) => new Promise<void>(resolve => server.close(() 
 /**
  * Two neighbouring ports, held by listeners until the test releases them: a port range is
  * contiguous, so this is the one place a test needs neighbours, against os-ports.ts's rule.
- * The first comes from the operating system; the second is retried until its neighbour is
- * free (AC-CI-01). Each is released only just before Kiln is to take it, a far smaller window
- * than a fixed range that any other test or program may already hold.
+ * Take the high port from the OS and bind the one below it (AC-CI-01). On macOS
+ * the one above is the next ephemeral port, so another process can take it
+ * between releasing the listener and checking the least-recently-used port.
  */
 async function heldNeighbours(): Promise<[Server, Server]> {
   for (let attempt = 0; attempt < 50; attempt++) {
-    const first = await listen(0);
-    const port = (first.address() as import("node:net").AddressInfo).port;
-    try { return [first, await listen(port + 1)]; } catch { await closed(first); }
+    const high = await listen(0);
+    try { return [await listen(portOf(high) - 1), high]; } catch { await closed(high); }
   }
   throw new Error("No two neighbouring loopback ports were free.");
 }

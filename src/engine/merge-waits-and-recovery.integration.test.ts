@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { existsSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createHarness, landingSession, pullRequestSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
+import { createHarness, finalPhaseRun, pullRequestSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
 import { git } from "../test-support/git-repositories.js";
 import { recordedPullRequest } from "../test-support/recorded-pull-requests.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
@@ -37,11 +37,11 @@ const refused = (): ScenarioSession => ({ actions: [{ text: "Bringing develop in
 /** A merge session that runs until the test interrupts it. */
 const hanging = (): ScenarioSession => ({ actions: [{ touch: "merge-started" }, { work: "npm test" }] });
 
-/** A finished run: three phases and pull request #218 opened, GitHub showing it open at the feature head. */
+/** A finished run: the last phase landed and pull request #218 opened, GitHub showing it open at the feature head. */
 async function finished(after: ScenarioSession[], heldReadingMs?: number): Promise<Harness> {
   claude = new ScriptedClaude(() => new Date());
   claude.queue(...Array.from({ length: 40 }, () => signedIn([usageRow("session", 40)])));
-  h = await createHarness({ sessions: [landingSession("src/intake.txt"), landingSession("src/credit.txt"), landingSession("src/dashboard.txt"), pullRequestSession(218), ...after], engineOptions: { claude, ...(heldReadingMs === undefined ? {} : { heldReadingMs }) } });
+  h = await createHarness({ ...finalPhaseRun(pullRequestSession(218), ...after), engineOptions: { claude, ...(heldReadingMs === undefined ? {} : { heldReadingMs }) } });
   h.useGithubOrigin();
   expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
   await h.engine.settled();
@@ -180,7 +180,7 @@ describe("Ctrl+C and the next kiln run (AC-MERGE-05)", () => {
     // Interrupted in the middle of a conflict: the merge of the base is still in progress, with a file half resolved.
     const gitDir = git(h!.sandbox, h!.engine.worktreePath, "rev-parse", "--absolute-git-dir").trim();
     writeFileSync(join(gitDir, "MERGE_HEAD"), `${featureHead()}\n`);
-    writeFileSync(join(h!.engine.worktreePath, "src", "intake.txt"), "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> develop\n");
+    writeFileSync(join(h!.engine.worktreePath, "src", "dashboard.txt"), "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> develop\n");
     expect(await kilnRun(true)).toMatchObject({ kind: "resume", phaseKey: MERGE_KEY });
     expect(h!.engine.restartReview).toBeUndefined();
     await waitFor(() => !!h!.engine.record.afterDelivery!.merge!.closedAt);
