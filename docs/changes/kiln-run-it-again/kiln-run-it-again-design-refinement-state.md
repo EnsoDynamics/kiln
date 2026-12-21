@@ -1,10 +1,10 @@
 # Design Refinement State — kiln-run-it-again
 
-Started: 2026-12-21   Current pass: 1   Status: In progress
+Started: 2026-12-21   Current pass: 2   Status: In progress
 Branch: feature/kiln-run-it-again
 Existing code posture: Preserve (source: TD)
 PRD words: at start 3950 · growth baseline 3950, blob f845c58052e0fb8477aaf32825c2f278865e6767
-Last updated: 2026-12-21 18:38 UTC
+Last updated: 2026-12-21 18:56 UTC
 
 ## Documents
 | Document | Path |
@@ -18,6 +18,7 @@ Last updated: 2026-12-21 18:38 UTC
 | Pass | Surfaced (new) | Taken | Resolved | Assumptions | Deferred | Blocked | Dropped |
 |---|---|---|---|---|---|---|---|
 | 1 | 11 | 12 | 11 | 1 | 0 | 0 | 0 |
+| 2 | 4 | 4 | 4 | 0 | 0 | 0 | 0 |
 
 ## Questions
 | ID | Pass | Question (one line) | Type | Impact | Conf. start → now | Status | Landed in |
@@ -34,6 +35,10 @@ Last updated: 2026-12-21 18:38 UTC
 | Q10 | 1 | What screen renders beneath the `heldInstruction` card when `feature.state` is `needs_you` with no `PhaseStop` (`snapshot.needsYou` absent)? | Technical | MEDIUM | 80 → 98 | Resolved | TD §What is held/§Interfaces (Snapshot) |
 | Q11 | 1 | Should a pre-send failure on a Claude Code reopen leave `claudeReopenCheck` `available` instead of permanently marking `reopen_failed`? | Technical | MEDIUM | 80 → 98 | Resolved | TD §Ended before it began/§Facts (Reopen) |
 | Q12 | 1 | How should the snapshot and UI represent a lane whose running claim is suspended during an inconclusive 5-second process-watch tick? | Technical | MEDIUM | 80 → 99 | Resolved | TD §One predicate/§The process watch/§Interfaces (Snapshot, Command line) |
+| Q13 | 2 | After `stop-waiting` persists the review barrier, what control retries a `check_unavailable` read, does `--resume` clear the barrier, and when does it clear for non-review outcomes or live parallel lanes? | Technical | HIGH | 75 → 99 | Resolved | TD §Stop waiting and check the run/§Interfaces/§Data Models |
+| Q14 | 2 | While `facts.stop`/`facts.wait` stays persisted until confirmed handoff, how do snapshot/status mask it during active tries/backoff (`AC-RETRY-02`) and how does try-3 exhaustion update it (`AC-RETRY-03`)? | Technical | HIGH | 85 → 99 | Resolved | TD §The series/§The last launch/§One predicate |
+| Q15 | 2 | When a stopped audit began a conversation before its first model response and the user changed the PRD Audits choice, does `mainCard` stay `"reply"` or flip to `"run_again"`? | Business | MEDIUM | 80 → 96 | Resolved | PRD AC-PAGE-02/03, TD §A Stopped Audit's Page/§Interfaces/§Changes |
+| Q16 | 2 | During a caller launch series' 5s/15s retry backoff, does `request-pause` cancel backoff, and what receipt outcome settles a deferred caller receipt cancelled by `exit`? | Technical | MEDIUM | 80 → 98 | Resolved | TD §The series/§Settling |
 
 ## Question notes
 
@@ -73,13 +78,25 @@ Proposed answer (98%, Resolved): Yes — a pre-send Claude Code reopen failure (
 ### Q12
 Proposed answer (99%, Resolved): Distinguish **confirmed working** (actively starting/backoff, or live process confirmed alive) from **occupied** (confirmed working or `livenessUnconfirmed`). Distinguish tri-state probe outcomes in `processStartTime` (`alive`, `dead`, `inconclusive`). On an inconclusive tick, record `livenessUnconfirmed: { since, reason, lastConfirmedAt }` on `CurrentPhase` (leaving `run.endedAt` unset) and republish: drops out of confirmed working (stops spinners, replaces working word with **Checking session**, freezes `Timing` at `lastConfirmedAt` with `advancing` omitted, drops from `working_sessions` and Home **Working now**) while staying **occupied** (blocking replacement launches, Reset, manual `kiln handoff`, Home Set aside, live input/Pause now, and premature Exit after current step; Exit now stays available). Next alive tick clears `livenessUnconfirmed` seamlessly; dead tick or child exit finalizes once; persistent failures stay suspended indefinitely, rechecking every 5s and showing **"Checking whether the session is still running…"** with `reason`. Keep `feature.state` unchanged; add `unconfirmed?: { since, reason }` on `current`, `PhaseView`, `RequirementsRow`, `MergeView`, `PlanPushView`, `RunLine`, `"unconfirmed"` state on `HeaderPhaseState`/`MergeView`/`PlanPushView`/`progress[]`/`activity`/`phases_in_progress[]`, and `unconfirmed_sessions` on `kiln status`. Evidence: `process-start-time.ts:16-24,59-71`, `engine.ts:508-517,4926-4947,6024-6122`, `timing.ts:4-25`, `run-words.ts:34-107`, `snapshot.ts:277-725,1400-1613`, `projection.ts:365-651`, `scan.ts:1016-1449`, `home.ts:309-316,890`. Checked: Full Q12 investigation; folding now.
 
+### Q13
+Proposed answer (99%, Resolved): Persist `PrdRecord.restartReviewBarrier?: { releasedReceiptId, releaseOperationId, state: "pending_check" | "check_failed" | "ready", error? }` before settling the held receipt. Step 2 runs `decide({ review: true })` skipping every live in-process lane (`driving`, `current.processRunning`, `control`, `checking`, `recoveredLive`, retry backoff, `livenessUnconfirmed`) across `adoptInLane`, `recoverLanes`, `runLane` `recoverActivity`, and `decideAfterDelivery` without calling `stopLiveProcess`, and includes `start_merge`/`start_plan_push` in single-lane `restartReview`. If step 2 succeeds with `restartReview` absent (non-review state or only live sibling lanes), clear `restartReviewBarrier` immediately; otherwise set `state = "ready"` until explicit `continue`/Resume Kiln (and force `review: true, resume: false` across restarts including `kiln run --resume`, omitting the `--resume` hint in `underway-output.ts`). If step 2 fails with `check_unavailable`, persist `state = "check_failed"` with `error`, expose `snapshot.restartReviewCheckFailed`, disable `continue`/Resume Kiln, and offer read-only run-scope `Check again` (`POST /api/check-again` / `kiln check-again`, ahead of `preflightStopKey`/`verify-and-advance`) on `<Paused>` and `<PhaseCards>` (extending `showsCards`) to rerun step 2 without launching. Evidence: `engine.ts:984-1039,1150-1248,4988-4997,7892-7928,8719-9039`, `kiln-command.ts:676-690`, `underway-output.ts:153`, `snapshot.ts:878,1056-1072,1155`, `Paused.svelte:26-64`, `PhaseCards.svelte:30,107-114`, `phases-in-progress.ts:10-13`. Checked: Full Q13 investigation; queued to fold after Q15.
+
+### Q14
+Proposed answer (99%, Resolved): Introduce lane-scoped `isStarting(key)` (with `waitWatch` paused via `unwatchWait()` while starting from a wait) and mask persisted `facts.stop`/`facts.wait` across all 13 direct reads (`stoppedPhaseKey`, `namedHere`, `waitingPhaseKey`, `phaseState`, `headerPhaseState`, `liveView`, `reconcileTakeover`, `primaryLane`, `automaticResumeHeldBy`; `snapshot.ts` `requirementsView`/`phaseViews`+`pr`/`planPushState`/`mergeState`/`activityViews`/`preflightRow`; `projection.ts` `statusProjection`/`locateFacts`; `waiver-facts.ts` `progressRows`), keeping `current` active with `session` cleared during fresh backoff. Clear `facts.stop`/`facts.wait`/takeover hold/preflight `items` and commit staged `audit.runOn`/skill in one save inside `observeControlDispatch` (and in startup reconciliation before `recoverActivity()` on crash-after-handoff). Enforce strict mutual exclusion (`recordStop` clears `facts.wait` + `unwatchWait()`; `recordWait` clears `facts.stop`). On try-3 exhaustion: update `launchFailure()` to check `!runBegan` on latest run, publish `needsYou.launchFailure` (`launches: 3`) for every step, preserve `earlierMessage`; overwrite `facts.stop` with normal failed-launch stop kind (never stale `selection`/`plan` or `not_resumable`) or convert `facts.wait` to `Needs you` stop without `stop.limit`; preflight calls `finishPreflight(..., no_report)`. On backoff cancellation/interruption, persisted `stop`/`wait` unmasks immediately (re-arming `watchWait()` or `waitToStop`). Evidence: `engine.ts:671,1099-1143,1943,2451,9184,11117,12720-12733,13925-13947,14289-14395,16314-16347`, `snapshot.ts:929-1076,1581-1914,2170-2772`, `stopped-phase.ts:116`, `projection.ts:349-453,880`, `waiver-facts.ts:168`, `NeedsYou.svelte:89,335`. Checked: Full Q14 investigation; queued to fold after Q15 and Q13.
+
+### Q15
+Proposed answer (96%, Resolved — Settled): Honor `reopenMatchesChoice` (`canReopen = conversationBegan(key) && reopenCheck(key).state === "available" && reopenMatchesChoice(key, recovery)`). Because `reopenMatchesChoice` already returns `true` for started audits and retained pre-response attempts (`AC-ROUTE-03`), only unretained pre-response conversations flip to `mainCard: "run_again"` on the new PRD Audits choice when the standing Audits choice moves off what `recovery` ran on (showing the `AC-PICK-07` reason under UI-001; changing the choice back restores `"reply"`). Keeps Resume, folded terminal steps, `kiln handoff`, and Doug's `PICK-001` ruling aligned. Update PRD `AC-PAGE-02`, `AC-PAGE-03`, and TD §A Stopped Audit's Page. Evidence: `start-line.ts:71-76`, `engine.ts:3040-3043,4310-4327,12170-12173`, `snapshot.ts:1789`, `projection.ts:775-785`, `both-agents.integration.test.ts:319-360`, `kiln-phase-model-tiers-assumptions.md:108`. Checked: Full Q15 investigation; folding now.
+
+### Q16
+Proposed answer (98%, Resolved): `request-pause` (Pause after current step) does NOT cancel backoff for automatic or caller-initiated series (records `pause.requestedAt`, lets the step launch and run, activates pause at next step boundary, ignoring `pause.requestedAt` alone on retry wakeup). Per-step `take-over` (Pause now) stays unavailable during backoff (no live process). `exit --now`, `exit --after-current-step`, `holdForHomeExit`, `stopForHome`, `stop()`, and parallel `pause-run` (admitted on a live sibling lane) cancel backoff immediately without launching the next try: automatic series records no stop (`holdsHere()` or rests under `pause-run`); caller-initiated series settles deferred receipt as `failed` / `dispatch_not_started` (`effects.session: "not_started"`, `effects.reply: "not_sent"` when applicable), deletes pending launch payload, leaves underlying stop/wait intact (never auto-replayed on `cancel-exit`/`liftExitHold`). `held_for_exit` remains exclusively for a usage-limit `resume` parked before a due preflight. Evidence: `engine.ts:1605-1641,1950-2244,4862-4898,5157-5187,6087-6147,9103-9121,9488-9490`, `exit-hold.integration.test.ts:409-515`, `kiln-command-contracts.json`. Checked: Full Q16 investigation; queued to fold after Q14.
+
 ## Exploration scripts
 | Script | Question | Finding |
 |---|---|---|
 
 ## Conflict check
 Pass 1: 2026-12-21 · 16 existing Replaces in part lines verified (13 distinct criteria) · 11 missing intended Replaces in part lines written · 3 raised as Business questions (Q2, Q3, Q4)
-Changed after pass 1: AC-HOLD-03, AC-PAGE-01, AC-PAGE-02, AC-RETRY-01, AC-RETRY-03, AC-HOLD-04
+Changed after pass 1: AC-HOLD-03, AC-PAGE-01, AC-PAGE-02, AC-RETRY-01, AC-RETRY-03, AC-HOLD-04, AC-PAGE-03
 Completion: pending
 
 ## Register re-sort
@@ -92,10 +109,12 @@ Pass 1: 2026-12-21 · 5 open entries · 0 moved to design · 0 written up · 0 s
 - Pre-existing: `src/engine/engine.ts:13477` (`codexSafetyProblems`) and `src/engine/reopen-check.ts:24` retain "Codex" naming despite already covering Cursor and Antigravity.
 - Noticed (Q10): `src/home/scan.ts:931-941` + `src/control/client.ts:473-478` fallback `needsWords` to `"The run stopped."` when a live run has a held instruction and no `recordedStop` unless `probeRun` forwards `held_instruction` from `kiln status`.
 - Noticed (Q10): `view/src/screens/ModelDefaults.svelte` `"Every PRD on this computer"` edits global `model-defaults.json` rather than this run's journal; only `"This PRD only"` writes are disabled/refused under a run's held instruction.
+- Noticed (Q13): `src/engine/engine.ts:8733-8738` currently omits `start_merge` and `start_plan_push` from `single` under `options.review` (covered in TD for `stop-waiting`/barrier; worth verifying for ordinary restart review).
+- Noticed (Q16): `src/server/local-server.ts:572` (`legacyControl`) maps `dispatch_not_started` on `POST /api/resume` to HTTP 200 `{ ok: true, outcome: "resume_requested" }` whereas `startingControl` returns 409; verify browser `/api/resume` handles a cancelled backoff cleanly when implementing.
 
 ## Blockers
 | Blocker | Questions affected | What unblocks it |
 |---|---|---|
 
 ## Next action
-Start Pass 2 discovery (`implementation-readiness-check`).
+Start Pass 3 discovery (`implementation-readiness-check`).

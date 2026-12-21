@@ -108,10 +108,10 @@ This theme changes one page, the Needs you page headed **The audit ended before 
   | Kiln finds | Main card |
   |---|---|
   | A provider safety problem (unresolved cleanup, unsettled work or ambiguous dispatch for Claude Code, Codex, Cursor CLI or Antigravity CLI), whatever else holds | None: neither **Resume** nor **Have Kiln run the audit again** is offered. Today's safety-problem warning stays, with **Check again** and the folded terminal steps. |
-  | The audit's conversation can be reopened | Today's reply card with **Resume**, and no run-again card |
-  | No conversation began, or the conversation can't be reopened for a reason in AC-CARRY-02's table in Kiln Run Restart | **Have Kiln run the audit again** (AC-PAGE-03) |
+  | The audit's conversation can be reopened (including an unstarted conversation whose model choice still matches, or whose attempt is retained for recovery) | Today's reply card with **Resume**, and no run-again card |
+  | No conversation began, the conversation can't be reopened for a reason in AC-CARRY-02's table in Kiln Run Restart, or the audit hasn't started and its model choice changed (AC-PICK-07 in Kiln Phase Model Tiers) | **Have Kiln run the audit again** (AC-PAGE-03) |
 
-  - Replaces in part: AC-PICK-07 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (on this stopped audit page, Resume reopens an available conversation even before the model's first response).
+  - Replaces in part: AC-PICK-07 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (on this stopped audit page, Resume reopens an available conversation before the model's first response while its model choice still matches or its attempt is retained; changing the choice before the first response still abandons an unretained conversation and switches to **Have Kiln run the audit again**).
 
 - [ ] **AC-PAGE-03 — The run-again card says what Kiln will do and what it starts from.** The card **Have Kiln run the audit again** shows, in this order:
 
@@ -120,7 +120,7 @@ This theme changes one page, the Needs you page headed **The audit ended before 
   - the agent, model and effort the new session will run on, with **Change** (AC-PAGE-04)
   - an optional note for the new session
   - the button, **Run the delivery audit again** or **Run the test audit again**
-  - when a conversation began and can't be reopened, why, in the words of AC-CARRY-02's table in Kiln Run Restart (UI-001)
+  - when a conversation began and can't be reopened, why—in the words of AC-CARRY-02's table in Kiln Run Restart (UI-001), or that the audit hasn't started and its model choice no longer matches the earlier conversation
 
   The audit's **work** is the commits the PRD's branches have gained since the audit's first session started, leaving out any that came from the base branch, the completion phases those commits add, the uncommitted files in the PRD's worktrees, and whether the audit's report exists. An audit with none of these shows **Nothing yet**.
 - [ ] **AC-PAGE-04 — Change picks what this audit runs on.** **Change** offers the agent, model and effort choices the PRD's Audits choice offers. The new session runs on the one picked, and so does every later session of this audit. The PRD's Audits choice, and audits that haven't started, stay as they are (MODEL-001).
