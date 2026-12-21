@@ -6,7 +6,7 @@
   import { failureAdvice, INSTALL_COMMAND, RELEASE_NOTES, staysText } from "../../../src/kiln-update-text.js";
   import { stripShows, type KilnUpdateState } from "../lib/kiln-update.svelte.js";
 
-  let { update, keeps, where }: { update: KilnUpdateState; keeps?: string | undefined; where: "home" | "run" } = $props();
+  let { update, workKnown, keeps, where }: { update: KilnUpdateState; workKnown: boolean; keeps?: string | undefined; where: "home" | "run" } = $props();
   let details = $state(false);
   const view = $derived(update.view);
   const shown = $derived(stripShows(view));
@@ -38,9 +38,10 @@
           </div>
           <div class="actions">
             <button type="button" class="link" onclick={() => { details = false; void update.act("later"); }} data-later>Later</button>
-            {#if view.canUpdate}<button type="button" class="button solid" onclick={() => { details = false; void update.act("update"); }} data-update-kiln>Update Kiln</button>{/if}
+            <!-- The release can arrive before the list or snapshot. Offer the update with its work notice (AC-UPD-04). -->
+            {#if view.canUpdate && workKnown}<button type="button" class="button solid" onclick={() => { details = false; void update.act("update"); }} data-update-kiln>Update Kiln</button>{/if}
           </div>
-          {#if !view.canUpdate}
+          {#if !view.canUpdate && workKnown}
             <div class="under command-line" data-install-yourself><span>Update Kiln the way you installed it. With npm:</span><div class="command"><code>{INSTALL_COMMAND}</code><CopyButton text={INSTALL_COMMAND} label="Copy" compact /></div></div>
           {/if}
           {#if keeps}<span class="under" data-keeps>{keeps}</span>{/if}

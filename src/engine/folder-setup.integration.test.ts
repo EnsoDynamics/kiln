@@ -234,6 +234,8 @@ describe("a run with several repositories (AC-SETUP-07)", () => {
 describe("a repository the base plan names that Kiln would ask about (find repositories anywhere AC-ASK-07)", () => {
   it("is left out of a base-branch start, neither listed nor a problem, for the stop before its phase to ask", async () => {
     const h = await twoRepositories();
+    // Limit the real repository search to this fixture, including the negative lookup.
+    Object.assign(h.env, { HOME: h.sandbox.root, USERPROFILE: h.sandbox.root });
     // The plan on the base branch names, for phase 3, a repository nothing on this computer has.
     const file = join(h.repository, "docs/prds/customer-returns/phase-3-returns-dashboard.md");
     git(h.sandbox, h.repository, "checkout", "-q", "develop");

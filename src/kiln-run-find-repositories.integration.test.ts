@@ -1,3 +1,4 @@
+import { nextViewSnapshot, viewEventReader } from "./test-support/view-event-stream.js";
 import { acceptFixtureWarning } from "./test-support/model-choices.js";
 // `kiln run` on a PRD whose phase documents name repositories by the path in their remote
 // address (find repositories anywhere, Phase 1): found by origin wherever the search reaches,
@@ -112,16 +113,9 @@ async function tokenOf(address: string): Promise<string> {
 async function connectOnce(address: string, token: string): Promise<Snapshot> {
   const abort = new AbortController();
   const response = await fetch(`${new URL(address).origin}/api/events?token=${token}`, { signal: abort.signal });
-  const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
-  let buffer = "";
+  const readEvent = viewEventReader(response);
   try {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) throw new Error("The event stream closed before a snapshot.");
-      buffer += value;
-      const block = buffer.split("\n\n").find((one) => /^event: snapshot$/m.test(one));
-      if (block) return JSON.parse(/^data: (.*)$/m.exec(block)![1]!) as Snapshot;
-    }
+    return await nextViewSnapshot(readEvent);
   } finally { abort.abort(); }
 }
 

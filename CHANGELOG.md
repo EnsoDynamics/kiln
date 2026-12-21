@@ -35,7 +35,8 @@ section to the new version.
 - **Update Kiln**, on the home screen and on a run's page, when Kiln was installed with
   `npm install -g`: it installs the newer release with npm and the home screen starts again on
   it in the same terminal, while every build already going finishes on the version it started
-  with. A Kiln that can't start the home screen again yet says why and what to do; a failed
+  with. Before you can press **Update Kiln**, the page tells you which builds will keep
+  running. A Kiln that can't start the home screen again yet says why and what to do. A failed
   install shows npm's own error and the command to run by hand.
 - **Auto merge when done**, off by default, beside Start the build, on Documents found and in a
   run's settings: with it on, Kiln starts the merge session itself when the build finishes, on
@@ -120,6 +121,10 @@ section to the new version.
 
 ### Fixed
 
+- **Pause now** stops a background command that Antigravity CLI reported just before its
+  turn ended, even if the next process scan hadn't run yet.
+- Kiln stays responsive during handback by saving progress once when it replays a Claude Code
+  session's recorded events.
 - Relative times of a day or more — such as **Last changed** and **Recently changed** on the home
   screen — now show days, weeks, months or years instead of total hours.
 - `kiln model-defaults` on a computer where Kiln had saved nothing yet lists Claude Code's models

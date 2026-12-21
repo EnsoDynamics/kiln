@@ -17,7 +17,7 @@ import { DESIGN, PHASES, PRD } from "../test-support/fixture-documents.js";
 import { buildSnapshot } from "../engine/snapshot.js";
 import { startLocalServer, type LocalServer } from "../server/local-server.js";
 import { boundPort } from "../test-support/os-ports.js";
-import { commitFiles, createGithubOrigin, git } from "../test-support/git-repositories.js";
+import { commitFiles, createGithubOrigin, fixtureAgentPath, git } from "../test-support/git-repositories.js";
 import { modelDefaultsPath } from "../models/model-defaults.js";
 import { stateRoot } from "../state/state-files.js";
 import { readPlanFile, updatePlanFile } from "./plan.js";
@@ -604,7 +604,9 @@ it("reads the plan on the requirements row and switches model at the design span
 });
 
 async function cli(args: string[]) {
-  const child = spawn(process.execPath, [fileURLToPath(new URL("../../dist/cli.js", import.meta.url)), ...args], { cwd: h.sandbox.root, env: h.env, stdio: ["ignore", "pipe", "pipe"] });
+  // model-defaults runs outside the controller and discovers Claude on PATH.
+  const env = { ...h.env, PATH: fixtureAgentPath(h.env, join(h.sandbox.root, "bin")) };
+  const child = spawn(process.execPath, [fileURLToPath(new URL("../../dist/cli.js", import.meta.url)), ...args], { cwd: h.sandbox.root, env, stdio: ["ignore", "pipe", "pipe"] });
   let stdout = ""; let stderr = ""; child.stdout.on("data", data => stdout += String(data)); child.stderr.on("data", data => stderr += String(data));
   const watchdog = setTimeout(() => child.kill("SIGKILL"), 30000);
   const code = await new Promise<number | null>((resolve, reject) => { child.once("error", reject); child.once("close", resolve); }).finally(() => clearTimeout(watchdog));

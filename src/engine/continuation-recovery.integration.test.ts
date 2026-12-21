@@ -7,7 +7,7 @@ import type { Harness } from "../test-support/engine-harness.js";
 import { landingSession, waitFor } from "../test-support/engine-harness.js";
 import { git } from "../test-support/git-repositories.js";
 import { readPrdRecord } from "../state/records.js";
-import { continuationFixture, reviewContinuationSpending } from "../test-support/continuation-execution-fixture.js";
+import { continuationFixture, reviewContinuationSpending, waitForActivation } from "../test-support/continuation-execution-fixture.js";
 let h: Harness;
 afterEach(async () => { vi.restoreAllMocks(); await h?.engine.stop("sigint"); await h?.cleanup(); });
 const { fixture, request } = continuationFixture(() => h, next => { h = next; });
@@ -80,6 +80,7 @@ it("keeps a requested pause across fresh-execution restart and resumes only the 
   const check = await h.engine.checkCompletedPlan();
   expect((await h.engine.continuationCommand("accept", request(check.result!.proposal!.id, "pause-continued-work"))).ok).toBe(true);
   await reviewContinuationSpending(h.engine, false);
+  await waitForActivation(h.engine);
   await waitFor(() => existsSync(marker)); expect(h.engine.pause()).toEqual({ ok: true }); writeFileSync(release, "finish phase nine\n");
   await h.engine.settled(); expect(h.engine.record.phases["9"]?.doneAt).toBeDefined(); expect(h.engine.record.phases["10"]).toBeUndefined();
   h.engine.close(); h.engine = f.make(); await h.engine.prepare();
@@ -104,7 +105,12 @@ it.skipIf(process.platform === "win32").each(["intent", "acceptance", "workspace
   const controller = spawn(process.execPath, [fileURLToPath(new URL("../../test/stand-ins/continuation-controller.mjs", import.meta.url)), optionsPath], { env: h.env, stdio: ["ignore", "pipe", "pipe"] });
   const exited = once(controller, "exit"); let diagnostic = ""; controller.stderr!.on("data", bytes => { diagnostic += String(bytes); });
   try {
-    await waitFor(() => { if (controller.exitCode !== null || controller.signalCode !== null) throw Error(diagnostic); return existsSync(marker); }, 30_000);
+    const reached = (file: string) => waitFor(() => {
+      if (controller.exitCode !== null || controller.signalCode !== null) throw Error(diagnostic);
+      return existsSync(file);
+    }, 30_000);
+    if (boundary === "provider") await reached(bodyPath); // The proposal check precedes acceptance and dispatch.
+    await reached(marker);
     const saved = readPrdRecord(h.stateDirectory)!; const allocated = saved.continuation?.acceptances.at(-1)?.newExecutionId;
     const body = JSON.parse(readFileSync(bodyPath, "utf8")) as ReturnType<typeof request>;
     controller.kill("SIGKILL"); await exited;

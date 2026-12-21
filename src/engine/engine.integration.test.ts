@@ -219,10 +219,10 @@ describe("the snapshot while a phase works", () => {
       { write: { path: "src/intake.txt", content: "intake\n" } },
       { skill: "enso-method:test-hardening" },
       { commit: "feat: intake, first part" },
+      { touch: reached },
       // Kiln reads the phase's commits from Git at most every 5 seconds while its session works.
       { sleepFor: 5_100 },
       { text: "Carrying on with the intake form." },
-      { touch: reached },
       // The full suite before the phase closes: a tool call with no result until release appears.
       { runUntil: { command: "npm run build && vitest run", file: release } },
       { close: true },
@@ -232,7 +232,11 @@ describe("the snapshot while a phase works", () => {
     ];
     writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: working }, { actions: [{ result: "Stop here." }] }] }));
     await h.engine.start({ refinementConfirmed: true });
-    await waitFor(() => existsSync(reached) && buildSnapshot(h.engine).current?.repositories[0]?.commits.length === 2 && buildSnapshot(h.engine).current?.runningToolCall !== undefined, 15_000);
+    await waitFor(() => existsSync(reached), 15_000);
+    await waitFor(() => {
+      const current = buildSnapshot(h.engine).current;
+      return current?.repositories[0]?.commits.length === 2 && current.runningToolCall?.text === "Bash npm run build && vitest run";
+    }, 15_000);
 
     const snapshot = buildSnapshot(h.engine);
     const session = h.engine.latestSession("1")!;

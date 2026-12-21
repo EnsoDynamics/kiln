@@ -671,6 +671,8 @@ it("counts a line that needs the person and a run that works, across a folder, w
 it("copies the intake prompt and shows a newly committed brief on the open Home page (AC-HOME-06, AC-HOME-07)", async () => {
   sandbox = createSandbox();
   const { path: repo } = repository("acme-shop");
+  // The empty page shows the intake panel once the plan read has settled.
+  knownTwoStageMethod();
   await home(repo, async homePage => {
     chrome = await launchChrome();
     const page = await chrome.open(homePage.address);
@@ -756,7 +758,7 @@ it("publishes a plan notice when a queued Read again can't clear the cache (AC-R
   const helpers = join(sandbox.root, "home-sessions.json.helpers.jsonl");
   sandbox.env.KILN_STANDIN_ACCOUNT = account;
   sandbox.env.KILN_STANDIN_AUTH_WAIT = release;
-  sandbox.env.PATH = fixtureAgentPath(process.env);
+  sandbox.env.PATH = fixtureAgentPath(sandbox.env);
   writeFileSync(account, JSON.stringify({ loggedIn: true, authMethod: "api_key", apiProvider: "firstParty", orgId: "fixture-api-org" }));
   await home(repo.path, async page => {
     try {
@@ -814,7 +816,7 @@ it("starts a read that couldn't launch once its choice changes and once its acco
   signIn("team");
   sandbox.env.KILN_STANDIN_ACCOUNT = account;
   // This computer's own Codex stays out of it.
-  sandbox.env.PATH = fixtureAgentPath(process.env);
+  sandbox.env.PATH = fixtureAgentPath(sandbox.env);
   const first = { agentId: "claude_code" as const, family: "fable", effort: "high" };
   writeSettings(env(), { rows: { requirements: { first, fallback: { agentId: "codex", family: "gpt-5.5", effort: "high" } } }, fallback: { use: "everything" } });
   await home(repo.path, async (page) => {
@@ -1232,7 +1234,7 @@ it("resumes a plan-only read after a billing wait and removes progress on succes
   updatePlanFile(root, file => { delete file.plans.claude_code; });
   const account = join(sandbox.root, "account.json");
   sandbox.env.KILN_STANDIN_ACCOUNT = account;
-  sandbox.env.PATH = fixtureAgentPath(process.env);
+  sandbox.env.PATH = fixtureAgentPath(sandbox.env);
   writeFileSync(account, JSON.stringify({ loggedIn: true, authMethod: "api_key", apiProvider: "firstParty", orgId: "fixture-api-org" }));
   const release = join(sandbox.root, "finish-plan");
   const plan = "```kiln-plan\n" + JSON.stringify({ kilnPlan: 1, evidence: 2, stages: [{ skill: "prd-writing-standards", title: "Write the PRD", reaches: [], done: [{ file: "{name}-prd.md" }] }, { skill: "phase-split", title: "Phase plan", reaches: ["requirements_finished"], done: [{ file: "{name}-technical-design.md" }] }], reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" } }) + "\n```";
@@ -1734,7 +1736,7 @@ it.runIf(process.platform !== "win32")("keeps the plan's wait for billing throug
   updatePlanFile(root, file => { delete file.plans.claude_code; });
   const account = join(sandbox.root, "account.json");
   sandbox.env.KILN_STANDIN_ACCOUNT = account;
-  sandbox.env.PATH = fixtureAgentPath(process.env);
+  sandbox.env.PATH = fixtureAgentPath(sandbox.env);
   writeFileSync(account, JSON.stringify({ loggedIn: true, authMethod: "api_key", apiProvider: "firstParty", orgId: "fixture-api-org" }));
   const runs = standInRuns(sandbox.root);
   const running = await homeWithPendingOpener(repo.path, { kilnCommand: runs.kilnCommand });

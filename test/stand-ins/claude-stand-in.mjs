@@ -205,7 +205,7 @@ const runHook = async (hook, eventName, fields) => {
     appendFileSync(`${scenarioPath}.hooks.jsonl`, `${JSON.stringify({ event: eventName, input, status: 2, stdout: "", stderr: "hook failed" })}\n`);
     return { status: 2, output: undefined };
   }
-  // Only plain scripted builds and audits can share the handler. Mutations, live interactions
+  // Only plain scripted workflows can share the handler. Mutations, live interactions
   // and any change to the command under test exercise the actual subprocess and timeout.
   const inProcess = scriptedWorkflow && !mutation && hook.type === "command" && hook.command === process.execPath
     && hookArgs.length === 2 && hookArgs[0] === checkpointPath && hook.timeout === 10 && hook.onFailure === "block";
@@ -312,14 +312,20 @@ if (session.noInit) {
 // A launch held before it reports init, as a slow `claude --resume` is: `{ "beforeInit": { "touch": path, "waitForFile": path } }`.
 if (session.beforeInit) {
   writeFileSync(session.beforeInit.touch, "");
-  while (!existsSync(session.beforeInit.waitForFile)) await new Promise(resolve => setTimeout(resolve, 25));
+  while (!existsSync(session.beforeInit.waitForFile)) {
+    if (abandoned()) process.exit(1);
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
 }
 
 // A resumed session's prompt names its phase doc as "Carry on with `…`" and no branch: the
 // session already knows its branch, so the stand-in reads the one checked out.
 const phaseDoc = /implement `([^`]+)`/.exec(prompt)?.[1] ?? /Carry on with `([^`]+)`/.exec(prompt)?.[1];
-const scriptedWorkflow = session.actions.some(action => (phaseDoc && action.commit) || (isAudit && action.auditReport))
+const reportsStage = session.actions.some(action => typeof action.result === "string" && action.result.startsWith("```kiln-report\n"));
+const scriptedWorkflow = session.actions.some(action => ((phaseDoc || reportsStage) && action.commit) || (isAudit && action.auditReport))
   && session.actions.every(action => action.skill || action.write || action.close || action.commit || action.push
+    // A requirements session may hold its document write while feedback arrives.
+    || (reportsStage && (action.touch || action.waitForFile))
     || (action.auditReport && !action.auditReport.beforeSubmitFile) || action.result !== undefined || action.exit !== undefined);
 const branch = /on branch `([^`]+)`/.exec(prompt)?.[1] ?? /from `([^`]+)` into/.exec(prompt)?.[1] ?? currentBranch();
 function currentBranch() {

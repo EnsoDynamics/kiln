@@ -405,7 +405,7 @@
 {/snippet}
 
 <TopBar {connected} {lastEventAt} {now} home="/home" {router} counts={list?.counts} countsHref="/home" exitHref={HOME_EXIT_PATH} exited={exited ? exitedLabel(exited) : undefined} runsFrom={movingTo ? undefined : list?.runsFrom} latest={exited ? undefined : pillVersion(update.view)} onShowUpdate={() => void update.act("show")} />
-{#if !exited}<KilnUpdateStrip {update} where="home" {keeps} />{/if}
+{#if !exited}<KilnUpdateStrip {update} where="home" workKnown={!!list && !list.scope.scanning?.length} {keeps} />{/if}
 {#if exited}
   <Exited exit={exited} {now} />
 {:else if movingTo && (!movingByUpdate || movingLost)}

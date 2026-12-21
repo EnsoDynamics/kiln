@@ -25,7 +25,7 @@ import type { OptionalStep } from "../state/optional-steps.js";
 import { writeSessionRecord, type AccountIdentity, type AntigravityRunFacts, type LiveRunFacts, type RefusedAction, type SessionRecord, type SessionRun } from "../state/records.js";
 import type { CommandEvidence } from "../state/development-delivery.js";
 import { appendJsonLine, readJsonLines } from "../state/state-files.js";
-import { parseChildren, PauseLedger, type ChildProcess } from "./antigravity-pause.js";
+import { isCommandProcess, parseChildren, PauseLedger, type ChildProcess } from "./antigravity-pause.js";
 import { sessionFiles, type SessionControl } from "./claude-session.js";
 import { CodexOwnedProcesses, stopCodexOwnedProcesses } from "./codex-owned-processes.js";
 import { antigravityPrompt, antigravityRefusedPrompt } from "./prompts.js";
@@ -212,10 +212,10 @@ function stoppedByCancel(state: GateState, operation: GateState["operations"][st
 }
 
 /** The program's direct children, or nothing when `ps` couldn't be read; the next scan tries again. */
-async function directChildren(parent: number): Promise<ChildProcess[] | undefined> {
+async function directChildren(parent: number, startedAt: string | undefined): Promise<ChildProcess[] | undefined> {
   // The start time is read as `processStartTime` reads it, so a claimed process keeps one identity.
   const result = await runHelper("/bin/ps", ["-axo", "pid=,ppid=,stat=,lstart="], { cwd: process.cwd(), env: { ...process.env, TZ: "UTC", LC_ALL: "C" }, timeoutMs: 5000 });
-  return result.exitCode === 0 && !result.failure ? parseChildren(result.stdout, parent) : undefined;
+  return result.exitCode === 0 && !result.failure ? parseChildren(result.stdout, parent, startedAt) : undefined;
 }
 
 /**
@@ -691,7 +691,12 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
     watch = setInterval(() => {
       if (watchBusy || inputClosed) return;
       watchBusy = true;
-      watching = directChildren(pid).then(children => {
+      watching = directChildren(pid, startTime).then(children => {
+        // The turn can end before the next inventory. Remember every verified
+        // command for cleanup, including subagent commands with no announcement.
+        for (const child of children ?? []) {
+          if (isCommandProcess(child.stat)) tracker.remember({ pid: child.pid, startTime: child.startTime });
+        }
         for (const action of children ? ledger.processes(children) : []) {
           const claimed = action.process!;
           void gateWrite(state => { const operation = state.operations[action.key]; if (operation) operation.process = claimed; });

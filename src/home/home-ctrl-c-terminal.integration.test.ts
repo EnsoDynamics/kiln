@@ -590,7 +590,8 @@ it.runIf(unix && process.getuid?.() !== 0)("keeps the title and both status form
 // Catches a home that takes the first fingerprint of every repository before it follows the runs it started, so one slow repository
 // at start-up leaves the title's count, and what `kiln status` says a Ctrl+C would interrupt, out of date (AC-WHERE-02, AC-WHERE-03).
 it.runIf(unix)("keeps the title and status current as a run it started begins and stops working, while another repository's first read is held (AC-WHERE-02, AC-WHERE-03)", async () => {
-  const s = await setUp(release => [{ actions: [{ waitForFile: release }, ...landingSession("src/returns.txt").actions] }], true);
+  // A turn stopping for a decision makes the title idle without building three phases.
+  const s = await setUp(release => [{ actions: [{ waitForFile: release }, { result: "I need a decision on returns." }] }], true);
   // The home's fingerprint read of acme-ops's refs waits, bounded, while `hold` exists: its first fingerprint never completes.
   const hold = join(s.sandbox.root, "hold-ops");
   const ops = join(s.sandbox.root, "shops", "acme-ops");

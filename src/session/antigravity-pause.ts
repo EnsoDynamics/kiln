@@ -77,16 +77,19 @@ export function isCommandProcess(stat: string): boolean {
  * The program's direct children from `ps -axo pid=,ppid=,stat=,lstart=`: one scan gives each
  * child's state and start time, so a command is told apart without a second call.
  *
- *   parseChildren("  812   640 Ss+  Sat Oct 17 18:48:00 2026\n  640     1 S    Sat Oct 17 18:40:11 2026\n", 640)
+ *   parseChildren("  812   640 Ss+  Sat Oct 17 18:48:00 2026\n  640     1 S    Sat Oct 17 18:40:11 2026\n", 640, "Sat Oct 17 18:40:11 2026")
  *   // [{ pid: 812, stat: "Ss+", startTime: "Sat Oct 17 18:48:00 2026" }]
  */
-export function parseChildren(stdout: string, parent: number): ChildProcess[] {
+export function parseChildren(stdout: string, parent: number, startedAt: string | undefined): ChildProcess[] | undefined {
+  // Only a scan identifying this attempt's parent can establish cleanup ownership.
+  let parentMatches = false;
   const children: ChildProcess[] = [];
   for (const line of stdout.split("\n")) {
     const match = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\S.*?)\s*$/.exec(line);
+    if (match && Number(match[1]) === parent && match[4] === startedAt) parentMatches = true;
     if (match && Number(match[2]) === parent) children.push({ pid: Number(match[1]), stat: match[3]!, startTime: match[4]! });
   }
-  return children;
+  return parentMatches ? children : undefined;
 }
 
 /**

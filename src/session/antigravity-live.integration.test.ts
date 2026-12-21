@@ -5,9 +5,9 @@
 // the real gate; the terminal check reads a real lock held by a real process.
 
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { ANTIGRAVITY_TERMINAL_IN_USE, antigravityPresenceLock } from "../agents/antigravity-conversation.js";
 import { lastCommandOf, runningOperations, stoppedCommandsOf } from "../engine/pause-now-state.js";
@@ -86,7 +86,9 @@ function fixture(sessions: AgySession[]): Fixture {
     },
     gate: () => readGate(f.gateDirectory),
     file: name => join(root, name),
-    until: file => `while [ ! -f ${file} ]; do sleep 0.05; done`,
+    // A failed test can tear down the fixture before a blocked command is
+    // released. Exit with the fixture instead of spawning sleep indefinitely.
+    until: file => `while [ ! -f "$KILN_AGY_STANDIN/${relative(agy.folder, file)}" ]; do [ -d "$KILN_AGY_STANDIN" ] || exit 1; sleep 0.2; done`,
     hold: () => withGate(f.gateDirectory, state => { state.held = { operationId: "pause-1", instructionId: "pause", requestedAt: new Date().toISOString(), inFlight: Object.entries(state.operations).filter(([, operation]) => !operation.settled).map(([id]) => id) }; }),
     cancelPause: () => withGate(f.gateDirectory, state => { if (!state.stop) delete state.held; }),
   };
@@ -313,6 +315,8 @@ describe.skipIf(!supported)("Pause now (AC-CTRL-01)", () => {
     const { ended: running } = await f.start();
     await waitFor(() => operation(f, background)?.process !== undefined);
     const left = operation(f, background)!.process!;
+    // Capture the cleanup list at the claim, before the next inventory can fill it.
+    const ownedAtClaim = [...(f.session.runs.at(-1)!.antigravity!.ownedProcesses ?? [])];
     await f.hold();
     touch(held);
     const run = await running;
@@ -325,21 +329,25 @@ describe.skipIf(!supported)("Pause now (AC-CTRL-01)", () => {
     // Named first if stopping failed, so a process left alive says why.
     expect(run.antigravity!.cleanupFailure).toBeUndefined();
     expect(await isProcessLive(left.pid, left.startTime)).toBe(false);
+    expect(ownedAtClaim).toContainEqual(left);
   });
 
   it("waits for a subagent's command, never for a daemon, and names the daemon it stopped", async () => {
     const f = fixture([]);
     const finish = f.file("finish"), never = f.file("never"), claimed = f.file("claimed"), started = f.file("started");
     const daemon = "sleep 300";
-    f.agy.setSessions([{ turns: [[{ command: daemon, asDaemon: true }, { waitForFile: claimed }, { subagentCommand: `touch ${started}; ${f.until(finish)}` }, { waitForFile: never }]] }]);
+    f.agy.setSessions([{ turns: [[{ command: daemon, asDaemon: true }, { waitForFile: claimed }, { subagentCommand: `echo $$ > ${started}; ${f.until(finish)}` }, { waitForFile: never }]] }]);
     const { ended: running } = await f.start();
     await waitFor(() => operation(f, daemon)?.process !== undefined);
     // The subagent's command starts once the daemon's process is claimed, so neither is taken for the other.
     touch(claimed);
     const [pid] = f.agy.daemons();
     expect(operation(f, daemon)).toMatchObject({ unwaited: true, process: { pid } });
-    // Long enough, once the subagent's command runs, for a scan to have seen it before the press.
-    await waitFor(() => existsSync(started));
+    // Wait for the actual command's identity in the cleanup inventory.
+    await waitFor(() => existsSync(started) && Number(readFileSync(started, "utf8")) > 0);
+    const subagentPid = Number(readFileSync(started, "utf8"));
+    await waitFor(() => !!f.session.runs.at(-1)!.antigravity!.ownedProcesses?.some(entry => entry.pid === subagentPid));
+    // The pause watcher must also have classified this unannounced command before the hold.
     await pause(900);
     await f.hold();
     await pause(700);
