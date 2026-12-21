@@ -68,6 +68,8 @@ section to the new version.
 
 ### Fixed
 
+- Starting two phases together no longer stops one because Git is still creating the
+  other phase's worktree.
 - Starting a phase in parallel no longer stalls if Kiln removes a finished phase's folder
   while checking where the new phase belongs.
 - **Update Kiln** waits until the page can tell you which builds will keep running.

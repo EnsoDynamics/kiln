@@ -19,25 +19,41 @@ export interface GitContext {
  */
 export const GIT_AT_ONCE = 16;
 let running = 0;
-const waiting: (() => void)[] = [];
+// Two simultaneous worktree adds can read each other's half-written commondir.
+// Phase setup and removal issue worktree commands from the same main checkout.
+// Reserve that checkout along with a process slot so blocked calls occupy neither.
+const busyCheckouts = new Set<string>();
+const waiting: { checkout: string | undefined; start: () => void }[] = [];
+const available = (checkout?: string) => checkout === undefined || !busyCheckouts.has(checkout);
 
 export async function runGit(context: GitContext, cwd: string, args: string[], timeoutMs?: number): Promise<HelperResult> {
   if (context.signal?.aborted) return { exitCode: null, stdout: "", stderr: "", failure: STOPPING_FAILURE };
-  if (running >= GIT_AT_ONCE) {
+  const checkout = args[0] === "worktree" ? cwd : undefined;
+  const reserve = () => {
+    running++;
+    if (checkout !== undefined) busyCheckouts.add(checkout);
+  };
+  if (running >= GIT_AT_ONCE || !available(checkout)) {
     const turn = await new Promise<boolean>(resolve => {
-      const onAbort = () => { waiting.splice(waiting.indexOf(go), 1); resolve(false); };
-      const go = () => { context.signal?.removeEventListener("abort", onAbort); resolve(true); };
-      waiting.push(go);
+      const onAbort = () => { waiting.splice(waiting.indexOf(call), 1); resolve(false); };
+      const call = { checkout, start: () => {
+        context.signal?.removeEventListener("abort", onAbort);
+        reserve();
+        resolve(true);
+      } };
+      waiting.push(call);
       context.signal?.addEventListener("abort", onAbort, { once: true });
     });
     if (!turn) return { exitCode: null, stdout: "", stderr: "", failure: STOPPING_FAILURE };
-  } else running++;
+  } else reserve();
   try {
     return await runHelper(context.git, args, { cwd, env: context.env, ...(timeoutMs === undefined ? {} : { timeoutMs }), ...(context.signal ? { signal: context.signal } : {}) });
   } finally {
-    // The slot passes straight to the next call waiting, or is given back.
-    const next = waiting.shift();
-    if (next) next(); else running--;
+    running--;
+    if (checkout !== undefined) busyCheckouts.delete(checkout);
+    // An occupied checkout must not block ready calls behind it.
+    const next = waiting.findIndex(call => available(call.checkout));
+    if (next !== -1) waiting.splice(next, 1)[0]!.start();
   }
 }
 
