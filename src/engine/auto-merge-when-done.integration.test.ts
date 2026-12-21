@@ -109,6 +109,14 @@ describe("Auto merge when done (Kiln After Delivery AC-MERGE-10, AC-MERGE-11)", 
     void h!.engine.checkCompletedPlan();
     await h!.engine.continue();
     await waitFor(() => h!.engine.record.afterDelivery?.autoMerge !== undefined);
-    expect(h!.engine.record.afterDelivery!.autoMerge).toMatchObject({ outcome: "refused", reason: decision.reason });
+    const reopened = h!.engine.record.afterDelivery!.autoMerge!;
+    expect(reopened.outcome).toBe("refused");
+    // The local and remote Git processes can write their diagnostics in either order.
+    // Compare the entire refusal, preserving Kiln's wording and every line from Git.
+    const parts = (reason: string) => {
+      const [message, ...diagnostics] = reason.split(/: (?=fatal: )|\n/);
+      return { message, diagnostics: diagnostics.sort() };
+    };
+    expect(parts(reopened.reason!)).toEqual(parts(decision.reason!));
   });
 });
