@@ -114,10 +114,9 @@ jobs:
           retention-days: 7
           compression-level: 0
 
-  # The integration suite is about 100 minutes of test time with two files at once, so each
-  # platform splits it across four runners; together the shards run every integration file.
+  # Vitest splits the combined file list across runners, including the run-alone files.
   integration:
-    name: Ubuntu integration tests (shard ${{ matrix.shard }} of 4)
+    name: Ubuntu integration tests (shard ${{ matrix.shard }} of 8)
     needs: preflight
     if: needs.preflight.outputs.full != 'true'
     runs-on: ubuntu-latest
@@ -125,7 +124,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -133,7 +132,7 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
-      - run: npm run test:integration -- --shard=${{ matrix.shard }}/4
+      - run: npm run test:integration -- --shard=${{ matrix.shard }}/8
 
   macos-integration:
     name: macOS integration tests (shard ${{ matrix.shard }} of 8)
