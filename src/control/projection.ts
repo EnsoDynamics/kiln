@@ -1,3 +1,4 @@
+import { allHolds } from "../live/holds.js";
 import { rowSkipsLine, stepsOn, type RowSkips } from "../state/optional-steps.js";
 /** Why a row's latest launch ran, or would have run, where it did, when its model already forecasts the next one (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04). */
 const launchDecisionFacts = (row: PhaseView) => {
@@ -10,8 +11,11 @@ const skipsFacts = (skips: RowSkips | undefined) => skips ? { when: skips.when, 
 /** The current phase's progress steps, as its card shows them (AC-SHOW-01, AC-SHOW-02). */
 const stepFacts = (steps: { name: string; state: string; startedAt?: string; askedToSkip?: true }[] | undefined) => steps?.map(step => ({ name: step.name, state: step.state, started_at: step.startedAt ?? null, asked_to_skip: step.askedToSkip === true }));
 import { startPath, writtenDirectory } from "../requirements/run-path.js";
-import { agentsInPlay, everyThreshold, LEGACY_THRESHOLD_AGENTS, sharedThreshold, type Thresholds } from "../models/thresholds.js";
+import { agentsInPlay, everyThreshold, fallsBackWords, LEGACY_THRESHOLD_AGENTS, sharedThreshold, type Thresholds } from "../models/thresholds.js";
 import { runLine } from "./run-line.js";
+import { phasesRunOf } from "../state/phases-run.js";
+import { headerLine } from "../engine/run-words.js";
+import { planWaitLine, runsAloneWhy } from "../engine/parallel-view.js";
 import { AGENT_NAMES, type AgentId } from "../state/records.js";
 import { reviewedCodexHome } from "../billing/provider-terms.js";
 import { environmentRoutesClaudeElsewhere } from "../billing/inspection.js";
@@ -21,7 +25,7 @@ import { notStartedChoice } from "../engine/activity-models.js";
 import { modelDefaultsPath, prdSettingsPath, settingsRevision } from "../models/model-defaults.js";
 import type { ActivityChoice, ModelList } from "../models/resolver.js";
 import type { Effort } from "../state/records.js";
-import { activityKeyKind } from "../state/activity-keys.js";
+import { activityKeyKind, RUN_KEY } from "../state/activity-keys.js";
 import { auditSentenceStart, recordedAuditName } from "../audit/audit-names.js";
 import { AuditStore, hashBytes } from "../audit/storage.js";
 import { pausingStatusText } from "../live/pause-now.js";
@@ -51,7 +55,7 @@ import { ownResult } from "./spool.js";
 import type { AgentAccount } from "../agents/metadata.js";
 import { privateJson, privateBytes, deadlineCheck, safeSelector, type SavedWork } from "./private-state.js";
 import { chooseSession, readHistory, readInspectionSession, newestSession, workingDirectoryAvailable, type Conversation, type History } from "./history.js";
-import { commandText, ControlFailure, errorFact, result, type Result } from "./result.js";
+import { commandText, ControlFailure, errorFact, result, type ControlError, type Result } from "./result.js";
 import { latestActivity, type ActivityObservation } from "./activity.js";
 import { markCompletePreview, NEW_COMMAND_ID, progressRows, projectCheck, projectPersonItem, type AuditWaiverReader, type ProgressRow } from "./waiver-facts.js";
 import { checkCounts, effectiveRecordedClosed, type AuditWaiverResult } from "../engine/waivers.js";
@@ -59,6 +63,7 @@ import type { CheckResult } from "../state/records.js";
 import { statusCompatibility } from "../engine/compatibility-notices.js";
 import { checkFoldersSync, type FolderCheck } from "../engine/folder-check.js";
 import { findExecutable } from "../platform/helper-process.js";
+import { commandContracts } from "./help.js";
 import { displayPath } from "../engine/worktree-setup.js";
 import { kindClosed, limitFloor, limitOf, limitsInForce, loopSettings, loopsUsed, ranByHand } from "../state/audit-loops.js";
 import type { AuditLoopsView } from "../engine/loop-view.js";
@@ -82,7 +87,7 @@ function instructionsFor(engine: Engine, selected: Conversation, view: Snapshot)
     : plan ? freshSessionPrompt(engine.phasePromptValues(plan.file, cwd, session.phaseId), true) : null;
   const providerFresh = fresh && session.agentId === "codex" && session.kind === "phase" && session.codex ? codexSessionPrompt(fresh, session.codex.launchIntent.skills) : fresh;
   return {
-    continuation_prompt: resumePrompt({ agentId: session.agentId ?? "claude_code", endedOnItsOwn: !!run?.endedAt, ...(run?.interruptedBy ? { cause: run.interruptedBy } : {}), time: run?.endedAt ?? run?.startedAt ?? session.createdAt, deliveryAuthority: engine.deliveryAuthority(), ...(session.kind === "requirements" ? { requirementsStage: true } : task ? { auditTask: task } : plan ? { phaseDoc: engine.pathFrom(cwd, `${writtenDirectory(engine.record)}/${plan.file}`), skipSteps: engine.skipStepsOf(selected.phase) } : {}) }),
+    continuation_prompt: resumePrompt({ agentId: session.agentId ?? "claude_code", endedOnItsOwn: !!run?.endedAt, ...(run?.interruptedBy ? { cause: run.interruptedBy } : {}), time: run?.endedAt ?? run?.startedAt ?? session.createdAt, deliveryAuthority: engine.deliveryAuthority(selected.phase), ...(session.kind === "requirements" ? { requirementsStage: true } : task ? { auditTask: task } : plan ? { phaseDoc: engine.pathFrom(cwd, `${writtenDirectory(engine.record)}/${plan.file}`, engine.placeOf(selected.phase).prdWorktree), skipSteps: engine.skipStepsOf(selected.phase), ...engine.parallelResume(selected.phase) } : {}) }),
     fresh_session_instructions: providerFresh ? { command: session.cursor ? cursorCommand(cwd, session.cursor.launchSpec) : session.agentId === "codex" ? codexCommand(cwd) : session.agentId === "antigravity" ? antigravityCommand(cwd) : claudeCommand(cwd), prompt: providerFresh } : null,
   };
 }
@@ -248,7 +253,7 @@ export function publicAccountEntry(entry: Snapshot["accounts"]["entries"][number
     agent: entry.agentId, agent_name: entry.agent, tag: entry.tag, slot: entry.slot ?? null,
     identity: entry.identity ?? null, plan: entry.plan ?? null, usage: entry.usage,
     limits: entry.limits.map(limit => ({ label: limit.label, state: limit.state, percent: limit.percent ?? null, resets_at: limit.resetsAt ?? null, resets_on: limit.resetsOn ?? null, near: limit.near, past_threshold: limit.past === true, ...(limit.scope?.by === "group" ? { group: limit.scope.name } : {}) })),
-    threshold: entry.threshold ?? null, billing: entry.billingLine ?? null,
+    threshold: entry.threshold ?? null, ...(entry.rule ? { falls_back: fallsBackWords(entry.rule.own, entry.rule) } : {}), ...(entry.phases !== undefined ? { phases: entry.phases } : {}), billing: entry.billingLine ?? null,
     read_at: entry.readAt ?? null, failed: entry.failed ? { at: entry.failed.at, last_good_at: entry.failed.lastGoodAt ?? null } : null, reading: entry.reading === true,
     problem: entry.problem ?? null, no_account: entry.noAccount ? { reason: entry.noAccount.reason, remedy: entry.noAccount.remedy } : null, usage_problem: entry.usageProblem ?? null,
     separate_charges: separate ? { terms: separate.terms, used_by: separate.usedBy, accepted_at: separate.accepted?.at ?? null } : null,
@@ -356,7 +361,7 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
   let control: ReturnType<Engine["controlView"]> | undefined;
   try { control = engine ? inspectionReader(engine, deadline).controlView() : undefined; }
   catch { statusErrors.push(errorFact("state_unavailable", "Current controls could not be read; no executable controls are returned.")); }
-  const controls: { name: string; available: boolean; reason: string | null; required_inputs: string[]; invocation: string[] | null }[] = control && engine ? [...control.controls.filter(c => c.name !== "message-review"), ...engine.newPhaseControls()].map(c => ({ ...c, required_inputs: requiredInputs(c.name), invocation: ["kiln", c.name, work.canonical] })) : PLANNED_CONTROLS.filter(name => name !== "handoff").map(name => ({ name, available: false, reason: reachable ? "Current controls could not be read." : "Controller is disconnected; no executable controls.", required_inputs: requiredInputs(name), invocation: null }));
+  const controls: { name: string; available: boolean; reason: string | null; required_inputs: string[]; invocation: string[] | null }[] = control && engine ? [...control.controls.filter(c => c.name !== "message-review"), ...engine.newPhaseControls()].map(c => ({ ...c, required_inputs: requiredInputs(c.name), invocation: ["kiln", c.name, work.canonical] })) : unavailableControls(reachable);
   const active = engine?.current?.processRunning ? engine.current.session?.sessionId : undefined;
   const history = readHistory(work, active, deadline);
   try {
@@ -367,7 +372,7 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
   const audit = record.completionAudits?.activities.find(a => `audit-${a.activityId}` === phase);
   const preflight = phase !== null && activityKeyKind(phase) === "preflight";
   const stage = record.requirements?.stages.find(s => `req-${s.activityId}` === phase);
-  const savedActivity = { phase_id: audit || preflight ? null : phase, kind: audit?.kind ?? record.activities?.find(a => a.key === phase)?.kind ?? (phase === null ? null : activityKeyKind(phase) === "phase" ? "implementation" : activityKeyKind(phase)), title: stage ? stage.ran[0]?.title ?? stage.expected?.title ?? (stage.task === "review" ? "Stakeholder review" : "Next requirements stage") : audit ? recordedAuditName(record, audit).title : preflight ? "Preflight" : record.plan?.find(p => p.id === phase)?.title ?? (phase === "pr" ? "Final delivery" : null), round: audit?.round ?? null, continuation_index: audit?.continuationIndex ?? null, activity_id: audit?.activityId ?? null };
+  const savedActivity = { phase_id: audit || preflight || phase === RUN_KEY ? null : phase, kind: audit?.kind ?? record.activities?.find(a => a.key === phase)?.kind ?? (phase === null ? null : activityKeyKind(phase) === "phase" ? "implementation" : activityKeyKind(phase)), title: stage ? stage.ran[0]?.title ?? stage.expected?.title ?? (stage.task === "review" ? "Stakeholder review" : "Next requirements stage") : audit ? recordedAuditName(record, audit).title : preflight ? "Preflight" : record.plan?.find(p => p.id === phase)?.title ?? (phase === "pr" ? "Final delivery" : phase === RUN_KEY ? "The run" : null), round: audit?.round ?? null, continuation_index: audit?.continuationIndex ?? null, activity_id: audit?.activityId ?? null };
   const completedKey = record.activities?.findLast(a => record.phases[a.key]?.doneAt)?.key;
   // A pending request carried through a Folder missing base-branch start names its phase (missing worktree recovery, "The Folder Check").
   const pauseKey = record.pause.activeSince ? completedKey : record.pause.requestedFor ?? view?.liveControl?.target.activityKey ?? phase;
@@ -431,9 +436,9 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
     optional_steps: Object.fromEntries(Object.entries(stepsOn(record.settings)).map(([step, on]) => [step, on ? "on" : "off"])),
     // The reported activity's agent and model: its session's recorded choice, else its row's choice (Kiln Phase Model Tiers, "Command line").
     agent: view?.current?.agentId ?? stop?.agentId ?? modelSession?.agentId ?? reportedChoice?.agentId ?? null, model: view?.current?.requested ?? view?.current?.model ?? stop?.requested ?? (reportedChoice ? { model: reportedChoice.model, ...(reportedChoice.effort ? { effort: reportedChoice.effort } : {}) } : null),
-    requested_model: modelSession ? { model: modelSession.cursor?.launchSpec ?? modelSession.model, effort: modelSession.effort ?? null } : reportedChoice ? { model: reportedChoice.model, effort: reportedChoice.effort ?? null } : null, effective_model: modelSession?.runs.at(-1)?.cursor?.confirmedModel ? { model: modelSession.runs.at(-1)!.cursor!.confirmedModel } : modelSession?.runs.at(-1)?.codex?.effective ?? (modelSession?.initModel ? { model: modelSession.initModel } : null),
-    started_at: record.startedAt ?? null, last_activity: { ...last.activity, state: last.errors.length ? "unavailable" : reachable ? "current" : "stale", ...(last.errors.length ? { reason: "Latest activity could not be read completely; dated known facts are retained." } : {}) },
-    live_control: view?.liveControl ? { ...view.liveControl, messages: view.liveControl.messages?.map(m => ({ ...m, receipt: messageReceiptLabel(m.delivery, view.liveControl!.agent) })), state: reachable ? "current" : "stale", ...(reachable ? {} : { available: false, reason: "Controller disconnected; reconnect before acting.", input: { ...view.liveControl.input, available: false, reason: "Controller disconnected; reconnect before sending." } }) } : null,
+    ...sessionModels(modelSession, reportedChoice),
+    started_at: record.startedAt ?? null, last_activity: lastActivityFacts(last, reachable),
+    live_control: liveControlFacts(view?.liveControl, reachable),
     compatibility: statusCompatibility(record),
     pause_status: pauseStatus,
     // The snapshot's loop limits, counts and position (AC-STOP-05); read from the record when no snapshot was saved.
@@ -453,6 +458,8 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
     // One card for each account the run can be billed on, as the snapshot has them (Kiln Home Status and Navigation, "Billing Cards"); null from a snapshot saved before the cards.
     billing_cards: view?.billingCards ?? null,
     completion: { completed_at: record.completedAt ?? null, pull_requests: record.pullRequests ?? [], merged_branches: record.mergedBranches ?? [] },
+    // Phases side by side (Kiln Parallel Phases AC-CLI-01): the choice, the header's state, each phase in progress with its own controls and token, what each unstarted phase waits for, and the whole run's stops.
+    ...parallelFacts(record, view, engine, work.canonical, { work: { ...work, record }, history, deadline, errors: statusErrors, waived, active }),
     status_token: control?.token ?? null, controls, unsent_replies: engine && control ? engine.commands.unsent(control.target).map(r => ({ command_id: r.command_id, text: r.reply_text, delivery: r.effects.reply })) : [],
     ...(full ? { plan: record.plan ?? [], activity_history: ((view?.activities ?? record.activities ?? []) as unknown as Record<string, unknown>[]).map(activityFacts), settings: settingsFacts(record), account: accountFacts(work, view, reachable && !!view, history), session_history: { complete: history!.complete, errors: history!.errors, phases: history!.phases } } : {}),
   }, [...statusErrors, ...last.errors]);
@@ -460,6 +467,118 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
   if (full) return ownResult(answer, history.dispose, deadline);
   history.dispose(); return answer;
   } catch (error) { history.dispose(); throw error; }
+}
+/**
+ * What status adds for phases run side by side (Kiln Parallel Phases, "Command line"): always the
+ * choice and its maximum; with a snapshot, the run's state as the page's header gives it, every
+ * phase that holds a place as one phase's report with its own controls and `status_token`, what
+ * each phase that hasn't started waits for, and the whole run's stops.
+ *
+ *   parallelFacts(record, view, engine, path).phases_run  // { choice: "in_parallel", at_most: 2 }
+ */
+export function parallelFacts(record: SavedWork["record"], view: Snapshot | undefined, engine: Engine | undefined, canonical: string, saved?: { work: SavedWork; history: History; deadline: number; errors: ControlError[]; waived: (key: string) => Record<string, unknown>; active: string | undefined }): Record<string, unknown> {
+  const choice = phasesRunOf(record.settings.phasesRun);
+  const phases_run = choice.choice === "in_parallel" ? { choice: "in_parallel", at_most: choice.atMost } : { choice: "one_at_a_time", at_most: null };
+  const line = view ? headerLine(view) : undefined;
+  const header = line ? { state: view!.header?.state?.kind ?? null, phases: view!.header?.state?.phases ?? [], label: line.label, subject: line.subject ?? null, stopped_at: line.stoppedAt ?? null, additions: line.additions } : null;
+  const billingStop = view?.runStops?.find(stop => stop.kind === "billing");
+  const phases_in_progress = (view?.inProgress ?? []).map(entry => {
+    let controls: { name: string; available: boolean; reason: string | null; required_inputs: string[]; invocation: string[] | null }[] = unavailableControls(false);
+    let token = entry.controlToken;
+    let own: ReturnType<Engine["controlView"]> | undefined;
+    if (engine) {
+      own = engine.controlView(entry.key);
+      token = own.token;
+      // Only a command whose contract takes --phase is given one; a run-level control's invocation is today's (AC-CLI-01).
+      controls = own.controls.filter(c => c.name !== "message-review").map(c => ({ ...c, reason: c.reason ?? null, required_inputs: requiredInputs(c.name), invocation: ["kiln", c.name, canonical, ...(takesPhase(c.name) ? ["--phase", entry.phaseId] : [])] }));
+    }
+    const stop = entry.needsYou;
+    const session = entry.current ?? stop ?? entry.waiting;
+    // Its latest session, read as today's report reads the one phase's: an interrupted phase has no live session in its view, so its facts come from here and its row's choice (AC-CLI-01).
+    const sessionId = session?.sessionId ?? record.phases[entry.key]?.sessionIds.at(-1);
+    let latest: SessionRecord | undefined;
+    if (sessionId) {
+      try { latest = saved ? readInspectionSession(saved.work, entry.key, sessionId, saved.deadline) : engine?.latestSession(entry.key); }
+      catch { saved?.errors.push(errorFact("state_unavailable", `Phase ${entry.phaseId}'s session model observation is unavailable.`)); }
+    }
+    const row = view!.activities?.find(one => one.id === entry.phaseId);
+    const choice = row?.model?.choice;
+    const requested = entry.current?.requested ?? stop?.requested ?? entry.waiting?.requested;
+    const model = requested?.model ?? entry.current?.model ?? stop?.model ?? entry.waiting?.model ?? choice?.model ?? null;
+    const effort = requested?.effort ?? entry.current?.effort ?? stop?.effort ?? entry.waiting?.effort ?? choice?.effort ?? null;
+    const title = view!.phases.find(row => row.id === entry.phaseId)?.title ?? null;
+    // Each phase's report is today's for one phase (AC-CLI-01): its activity, live control, pause status, unsent replies, stop with its checks, recovery, Mark complete and locate facts.
+    const last = saved ? latestActivity(saved.work, saved.history, { current: entry.current } as Snapshot, undefined, saved.deadline, entry.key) : { activity: lastSeen(entry), errors: [] };
+    saved?.errors.push(...last.errors.filter(error => !saved.errors.some(known => known.message === error.message)));
+    if (saved) controls = [...controls, handoffControl(saved.work, saved.history, engine, saved.active, { id: entry.phaseId, sessionId })];
+    // A disconnected report's limits are the cached ones, marked as such, as today's are.
+    const waiting = entry.waiting && !engine ? { ...entry.waiting, limit: retainedLimit(entry.waiting.limit) } : entry.waiting;
+    const stopLimit = stop?.limit && !engine ? retainedLimit(stop.limit) : stop?.limit;
+    const pauseNow = entry.liveControl?.pauseNow;
+    const takeover = entry.liveControl?.takeover;
+    const pause_status = takeover ? takeover.kind === "delivery_recovery" ? "Delivery uncertain. Review the conversation before explicit hand-back." : pauseNow ? pauseNow.phase === "paused" ? "Paused." : pausingStatusText(pauseNow) : "The new session is starting." : null;
+    const unsent_replies = engine && own ? engine.commands.unsent(own.target).map(r => ({ command_id: r.command_id, text: r.reply_text, delivery: r.effects.reply })) : (entry.unsentReplies ?? []).map(r => ({ command_id: null, text: r.text, delivery: null }));
+    const markComplete = engine && own ? engine.forPhase(entry.key, () => markCompletePreview(engine.markCompleteOffer(), canonical, own.token, engine.commands.unsent(own.target).length > 0, entry.phaseId)) : { offered: false, reason: "Controller is disconnected; no executable controls." };
+    const run = stop?.checkRun;
+    const stopFacts = stop ? { ...stop, ...publicIdentity(stop), ...(stopLimit ? { limit: publicLimit(stopLimit, !engine) } : {}), reason: stop.kind, stopped_at: stop.stoppedAt, final_message: stop.finalMessage ?? null, message_complete: true,
+      session_id: stop.sessionId ?? null, human_requests: stop.humanRequests ?? [], checked_at: stop.checkedAt ?? null, ...(stop.ownStep ? { own_step: stop.ownStep } : {}),
+      resume_command: stop.resumeCommand ?? null, fresh_session_instructions: stop.freshSessionPrompt, fresh_session_command: stop.freshSessionCommand, recovery: stop.phaseRecovery ?? null,
+      checks: stop.checks.map(projectCheck), failed_checks: stop.checks.filter(c => !c.passed).map(projectCheck),
+      check_run: run ? { id: run.id, at: run.at, origin: run.origin, finished: run.finished, counts: checkCounts(stop.checks) } : null,
+      mark_complete: markComplete, locate: locateFacts(record, canonical, own, { key: entry.key, id: entry.phaseId }) } : null;
+    return {
+      phase_id: entry.phaseId, key: entry.key, state: entry.state, header_state: entry.headerState, title,
+      activity: { phase_id: entry.phaseId, kind: "implementation", title, agent: session?.agentId ?? latest?.agentId ?? choice?.agentId ?? null, model, effort, session_id: sessionId ?? null,
+        started_at: entry.current?.startedAt ?? stop?.sessionStartedAt ?? entry.waiting?.sessionStartedAt ?? latest?.runs[0]?.startedAt ?? null, last_activity: lastActivityFacts(last, !!engine),
+        tier: row?.tier ?? null, ...(saved?.waived(entry.key) ?? {}) },
+      ...sessionModels(latest, choice),
+      steps: stepFacts(entry.current?.steps ?? stop?.steps ?? entry.waiting?.steps ?? entry.steps) ?? null,
+      live_control: liveControlFacts(entry.liveControl, !!engine),
+      pause_status, unsent_replies,
+      stop: stopFacts,
+      usage_wait: waiting ? { ...waiting, ...publicIdentity(waiting), limit: publicLimit(waiting.limit, !engine), session_id: waiting.sessionId, resume_held_by: entry.resumeHeldBy?.reason ?? null } : null,
+      // Its launch waits on the run's billing approval, and the phase that approval is pending on, as its card says (AC-CLI-01, AC-STOP-01).
+      // A waiting phase whose resume the approval holds says so in its usage wait instead, as its card does.
+      launch_held_by: entry.launchHeldByBilling && entry.resumeHeldBy?.reason !== "billing" ? { reason: "billing", pending_on: billingStop?.phaseId ?? null } : null,
+      bringing_in: entry.bringingIn ?? [],
+      workspace: entry.workspace,
+      status_token: token, controls,
+    };
+  });
+  const phases_waiting = (view?.phases ?? []).filter(row => row.waits).map(row => ({ phase_id: row.id, title: row.title, next: row.state === "next", waits: row.waits, line: planWaitLine(row.waits!), runs_alone: row.runsAlone ? runsAloneWhy(row.runsAlone) : null }));
+  const run_stops = (view?.runStops ?? []).map(stop => ({ reason: stop.kind, title: stop.title, phase_id: stop.phaseId ?? null, agent: stop.billingAgentId ?? null, stopped_at: stop.stoppedAt, checks: (stop.checks ?? []).map(projectCheck), failed_checks: (stop.checks ?? []).filter(c => !c.passed).map(projectCheck), checked_at: stop.checkedAt ?? null }));
+  return { phases_run, header, phases_in_progress, phases_waiting, run_stops };
+}
+/** Whether a command's contract takes --phase, so a phase's control names it only where it is accepted. */
+function takesPhase(name: string): boolean {
+  return commandContracts.some(contract => contract.path.length === 1 && contract.path[0] === name && contract.flags.phase !== undefined);
+}
+/** The controls a report lists when none can be read: each planned one, unavailable, with why. */
+function unavailableControls(reachable: boolean): { name: string; available: boolean; reason: string | null; required_inputs: string[]; invocation: string[] | null }[] {
+  return PLANNED_CONTROLS.filter(name => name !== "handoff").map(name => ({ name, available: false, reason: reachable ? "Current controls could not be read." : "Controller is disconnected; no executable controls.", required_inputs: requiredInputs(name), invocation: null }));
+}
+/** The model a session asked for and the one it reported running, else what its row's choice asks for (Kiln Phase Model Tiers, "Command line"). */
+function sessionModels(session: SessionRecord | undefined, choice: { model: string; effort?: Effort | null } | undefined): { requested_model: unknown; effective_model: unknown } {
+  const run = session?.runs.at(-1);
+  return {
+    requested_model: session ? { model: session.cursor?.launchSpec ?? session.model, effort: session.effort ?? null } : choice ? { model: choice.model, effort: choice.effort ?? null } : null,
+    effective_model: run?.cursor?.confirmedModel ? { model: run.cursor.confirmedModel } : run?.codex?.effective ?? (session?.initModel ? { model: session.initModel } : null),
+  };
+}
+/** The latest activity with whether it is current, stale (controller disconnected) or unavailable (not read completely). */
+function lastActivityFacts(last: { activity: ActivityObservation; errors: unknown[] }, reachable: boolean): Record<string, unknown> {
+  return { ...last.activity, state: last.errors.length ? "unavailable" : reachable ? "current" : "stale", ...(last.errors.length ? { reason: "Latest activity could not be read completely; dated known facts are retained." } : {}) };
+}
+/** Live control with its receipts; with the controller disconnected, it and its input are unavailable, saying why. */
+function liveControlFacts(live: Snapshot["liveControl"], reachable: boolean): Record<string, unknown> | null {
+  return live ? { ...live, messages: live.messages?.map(m => ({ ...m, receipt: messageReceiptLabel(m.delivery, live.agent) })), state: reachable ? "current" : "stale", ...(reachable ? {} : { available: false, reason: "Controller disconnected; reconnect before acting.", input: { ...live.input, available: false, reason: "Controller disconnected; reconnect before sending." } }) } : null;
+}
+/** A phase in progress's latest observed activity from its view alone, when no saved history is read: what its session last showed, or when it stopped or began to wait. */
+function lastSeen(entry: NonNullable<Snapshot["inProgress"]>[number]): ActivityObservation {
+  const seen = [entry.current?.seenInSession && { observed_at: entry.current.seenInSession.at, description: entry.current.seenInSession.text }, entry.current?.latestLine && { observed_at: entry.current.latestLine.at, description: entry.current.latestLine.text },
+    entry.needsYou && { observed_at: entry.needsYou.stoppedAt, description: "Activity needs you." }, entry.waiting && { observed_at: entry.waiting.since, description: "Waiting for usage." }]
+    .filter((one): one is { observed_at: string; description: string } => !!one && Number.isFinite(Date.parse(one.observed_at)));
+  return seen.sort((a, b) => Date.parse(b.observed_at) - Date.parse(a.observed_at))[0] ?? { observed_at: null, description: null };
 }
 /** The audit loop limits and counts from the saved record, for a run with no saved snapshot; no position without one. */
 function savedAuditLoops(record: SavedWork["record"]): AuditLoopsView {
@@ -514,16 +633,18 @@ function auditWaiverReader(root: string, stateDirectory: string, deadline: numbe
  * isn't running under Kiln or held by a takeover and its working directory is there. The provider
  * history read stays with `kiln handoff`, which reports it when it runs.
  */
-function handoffControl(work: SavedWork, history: History, engine: Engine | undefined, activeId: string | undefined) {
-  const control = (available: boolean, reason: string | null) => ({ name: "handoff", available, reason, required_inputs: requiredInputs("handoff"), invocation: ["kiln", "handoff", work.canonical] });
+function handoffControl(work: SavedWork, history: History, engine: Engine | undefined, activeId: string | undefined, phase?: { id: string; sessionId: string | undefined }) {
+  // `phase`: one of several phases in progress, its own latest conversation, which `kiln handoff --phase` names (Kiln Parallel Phases AC-CLI-01).
+  const control = (available: boolean, reason: string | null) => ({ name: "handoff", available, reason, required_inputs: requiredInputs("handoff"), invocation: ["kiln", "handoff", work.canonical, ...(phase ? ["--phase", phase.id] : [])] });
+  if (phase && !phase.sessionId) return control(false, "No saved session.");
   let selected: Conversation | null;
-  try { selected = chooseSession(work, history, undefined, activeId); } catch { return control(false, "Saved sessions could not be read."); }
+  try { selected = chooseSession(work, history, phase?.sessionId, activeId); } catch { return control(false, "Saved sessions could not be read."); }
   if (!selected) return control(false, "No saved session.");
   if (activeId === selected.id || engine?.ownsInspectionSession(selected.id)) return control(false, "This conversation is currently running under Kiln; a concurrent manual resume is unavailable.");
   if (!workingDirectoryAvailable(selected.record.workingDirectory ?? work.record.settings.worktreePath)) return control(false, "The recorded working directory is unavailable.");
   const provider = providerConversationId(selected.record);
   if (typeof provider !== "string" || !safeSelector(provider)) return control(false, "Provider conversation identity is unknown.");
-  const hold = engine?.record.liveControl?.takeover ?? work.record.liveControl?.takeover;
+  const hold = heldConversation(engine?.record ?? work.record, selected.record.sessionId);
   const liveRun = selected.record.runs.at(-1);
   if ((hold?.target.sessionId === selected.record.sessionId || !!liveRun?.live && !liveRun.endedAt) && (!engine || hold?.state !== "released")) return control(false, !engine ? "Controller disconnected; reconnect to establish safe terminal release." : hold?.reason ?? "This conversation is still running.");
   return control(true, null);
@@ -638,7 +759,7 @@ export async function handoffProjection(work: SavedWork, selector: string | unde
   if (owned) { available = false; reason = "This conversation is currently owned by Kiln; a concurrent manual resume is unavailable."; }
   const instructionsRecorded = !!(engine && view || saved?.handoffs && Object.hasOwn(saved.handoffs, session.sessionId) || currentStop?.freshSessionPrompt.trim());
   const instructionReason = !instructionsRecorded || !instructions.fresh_session_instructions ? "Some saved recovery instructions are unavailable; their inspection sidecar or activity context is missing." : null;
-  const hold = engine?.record.liveControl?.takeover ?? work.record.liveControl?.takeover;
+  const hold = heldConversation(engine?.record ?? work.record, session.sessionId);
   const heldSession = hold?.target.sessionId === session.sessionId;
   const liveRun = session.runs.at(-1);
   const requiresRelease = heldSession || !!liveRun?.live && !liveRun.endedAt;
@@ -754,13 +875,14 @@ export const recordRevision = (record: SavedWork["record"]) => createHash("sha25
  * A stop's questions about where a repository is, projected for `kiln status --json` from the
  * saved record (find repositories anywhere, "`kiln status --json`"), never the snapshot's field.
  */
-export function locateFacts(record: import("../state/records.js").PrdRecord, canonical: string, control: { token: string; controls: { name: string; available: boolean; reason: string | null }[] } | undefined): Record<string, unknown>[] {
-  const stopped = Object.entries(record.phases).find(([, facts]) => facts.stop)?.[0] ?? record.billing?.hold?.phaseKey;
+export function locateFacts(record: import("../state/records.js").PrdRecord, canonical: string, control: { token: string; controls: { name: string; available: boolean; reason: string | null }[] } | undefined, phase?: { key: string; id: string }): Record<string, unknown>[] {
+  // `phase`: one of several phases in progress, whose own questions these are and which the command names (Kiln Parallel Phases AC-CLI-01).
+  const stopped = phase ? record.phases[phase.key]?.stop || record.billing?.hold?.phaseKey === phase.key ? phase.key : undefined : Object.entries(record.phases).find(([, facts]) => facts.stop)?.[0] ?? record.billing?.hold?.phaseKey;
   if (stopped === undefined) return [];
   const questions = record.phases[stopped]?.stop?.locate ?? (record.billing?.hold?.phaseKey === stopped ? record.billing.hold.locate : undefined) ?? [];
   const set = recordLabelSet(record, record.plan ?? []);
   const command = control?.controls.find(one => one.name === "locate-repository");
-  const argv = (addressPath: string, folder: string) => control ? ["kiln", "locate-repository", canonical, addressPath, folder, "--only-if-status-matches", control.token, "--command-id", NEW_COMMAND_ID] : null;
+  const argv = (addressPath: string, folder: string) => control ? ["kiln", "locate-repository", canonical, addressPath, folder, ...(phase ? ["--phase", phase.id] : []), "--only-if-status-matches", control.token, "--command-id", NEW_COMMAND_ID] : null;
   return questions.map(question => {
     const available = !!command?.available;
     const next = available ? argv(question.repository, "<folder>") : null;
@@ -772,4 +894,10 @@ export function locateFacts(record: import("../state/records.js").PrdRecord, can
       next_argv: next, next_command: next ? commandText(next) : null,
     };
   });
+}
+
+/** The hold on a conversation, or the first hold when none is on it: a terminal resume waits for its release. */
+function heldConversation(record: { liveControl?: import("../live/holds.js").LiveControl | undefined }, sessionId: string) {
+  const holds = allHolds(record);
+  return holds.find(hold => hold.target.sessionId === sessionId) ?? holds[0];
 }

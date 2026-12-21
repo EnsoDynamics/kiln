@@ -10,7 +10,7 @@ import { writeDurableMetadata } from "../control/durable-file.js";
 import { markdownLines } from "../plan/markdown-sections.js";
 import { isAncestorOf, isPhaseFileName } from "../plan/phase-ids.js";
 import { readPhaseDocument } from "../plan/phase-document.js";
-import { dependencyIds, leavesOf, readPhasePlan, planStartProblems, structureOf, type PhasePlan } from "../plan/phase-plan.js";
+import { dependencyIds, leavesOf, lineageProblems, readPhasePlan, planStartProblems, structureOf, type PhaseFile, type PhasePlan } from "../plan/phase-plan.js";
 import type { RecordedPlanPhase } from "../state/records.js";
 
 export const PLAN_LIMIT = 8 * 1024 * 1024;
@@ -281,23 +281,51 @@ export function planSourceFromDocuments(path: string, prdDirectory: string, docu
   const plan = readPhasePlan(phases.map(fileName => ({ fileName, markdown: documents[`${prdDirectory}/${fileName}`]! })));
   const problems = [...plan.problems, ...(plan.problems.length ? [] : planStartProblems(plan, prdDirectory))];
   if (problems.length) throw new Error(problems.join(" "));
-  // Cancelled phases keep their identity for links and scope, so a cancellation never looks like a missing document.
-  const structure = structureOf(plan);
-  const phasePaths = new Set(structure.map(p => `${prdDirectory}/${p.fileName}`));
-  const links = new Map(structure.map(phase => [`${prdDirectory}/${phase.fileName}`, phase.id]));
-  const scopes = Object.fromEntries(structure.map(phase => {
-    const file = `${prdDirectory}/${phase.fileName}`;
-    return [phase.id, phaseScopeDigest(documents[file]!, phase.fileName, links, file)];
-  }));
+  const { links, scopes } = phaseScopes(plan, prdDirectory, documents);
   // File names may change without changing phase identity; requirements are compared separately.
-  const requirements = digest(Object.entries(documents).filter(([file]) => !phasePaths.has(file)).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([file, bytes]) => [file, normalizedScope(bytes, links, file)]));
+  const requirements = digest(Object.entries(documents).filter(([file]) => !links.has(file)).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([file, bytes]) => [file, normalizedScope(bytes, links, file)]));
   const prdPath = Object.keys(documents).find(file => file.startsWith(`${prdDirectory}/`) && file.endsWith("-prd.md"))!;
   const manifest = requirementManifest(path, prdPath, digest(documents[prdPath]), documents[prdPath]!);
   return { path, digest: digest(documents), documents: documents, plan, scopes, requirements, manifest };
 }
 
+/** Each phase's scope digest, and the phase documents' identities its links are compared by. */
+function phaseScopes(plan: PhasePlan, prdDirectory: string, documents: Record<string, string>): { links: Map<string, string>; scopes: Record<string, string> } {
+  // Cancelled phases keep their identity for links and scope, so a cancellation never looks like a missing document.
+  const structure = structureOf(plan);
+  const links = new Map(structure.map(phase => [`${prdDirectory}/${phase.fileName}`, phase.id]));
+  const scopes = Object.fromEntries(structure.map(phase => {
+    const file = `${prdDirectory}/${phase.fileName}`;
+    return [phase.id, phaseScopeDigest(documents[file]!, phase.fileName, links, file)];
+  }));
+  return { links, scopes };
+}
+
+/** What a completed phase's scope is compared by: the plan's phases and each one's scope digest. */
+export type CompletedScopeSource = Pick<PlanSource, "plan" | "scopes">;
+
+/**
+ * One completed phase's scope from the phase documents at the revision it completed at, whether
+ * or not they read as a plan there: its own merge back, or a problem a waiver covered, may have
+ * left another phase's document, a sibling part or the PRD's other documents broken at that
+ * revision, and none of those holds this phase's scope. Only its own line must read
+ * ({@link lineageProblems}); the caller still holds the phase to being Closed there and to
+ * {@link completedPhaseScopeUnchanged} (Kiln Parallel Phases, "A phase done at a commit where the
+ * plan doesn't read").
+ *
+ *   const original = completedScopeSource("docs/prds/customer-returns", await readPhaseFiles(git, path, directory, revision), "1");
+ *   completedPhaseScopeUnchanged(original, active, "1")  // true while phase 1's document, repositories and the splits above it are as it completed them
+ */
+export function completedScopeSource(prdDirectory: string, files: PhaseFile[], id: string): CompletedScopeSource {
+  if (files.length > PHASE_LIMIT) throw new PlanCapacityError(PHASE_LIMIT, "phase records");
+  const problems = lineageProblems(files, id);
+  if (problems.length) throw new Error(problems.join(" "));
+  const plan = readPhasePlan(files);
+  return { plan, scopes: phaseScopes(plan, prdDirectory, Object.fromEntries(files.map(file => [`${prdDirectory}/${file.fileName}`, file.markdown]))).scopes };
+}
+
 /** Parent additions cover remaining children; removals cannot erase a completed child's scope. */
-export function phaseRepositories(source: PlanSource, id: string): string[] {
+export function phaseRepositories(source: Pick<PlanSource, "plan">, id: string): string[] {
   return [...new Set(source.plan.phases.filter(phase => phase.id === id || isAncestorOf(phase.id, id)).flatMap(phase => phase.repositories))].sort();
 }
 /**
@@ -310,11 +338,11 @@ export function scopeKey(name: string): string {
   const read = readRepositoryName(name);
   return read.kind === "path" ? read.addressPath.toLowerCase() : name;
 }
-export function completedPhaseScopeUnchanged(previous: PlanSource, current: PlanSource, id: string, scopeRepositories = phaseRepositories(previous, id)): boolean {
+export function completedPhaseScopeUnchanged(previous: CompletedScopeSource, current: PlanSource, id: string, scopeRepositories = phaseRepositories(previous, id)): boolean {
   return !completedScopeDifference(previous, current, id, scopeRepositories);
 }
 
-function completedScopeDifference(previous: PlanSource, current: PlanSource, id: string, scopeRepositories = phaseRepositories(previous, id)): string | undefined {
+function completedScopeDifference(previous: CompletedScopeSource, current: PlanSource, id: string, scopeRepositories = phaseRepositories(previous, id)): string | undefined {
   // Ancestor prose is not leaf scope. Its ordered split identities are: in particular,
   // a parent's historical session must still judge the same first descendant.
   for (const parent of previous.plan.phases.filter(phase => isAncestorOf(phase.id, id) && phase.splitInto)) {

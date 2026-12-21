@@ -26,6 +26,7 @@
   import { viewContext } from "../lib/view-context.js";
   import { mergeAgent } from "../lib/agents.js";
   import AuditLoopSettings from "./AuditLoopSettings.svelte";
+  import PhasesRunSettings from "./PhasesRunSettings.svelte";
   import OptionalStepsSettings from "./OptionalStepsSettings.svelte";
   import { auditsCanRun } from "../lib/optional-steps.js";
   import ModelsCard from "./ModelsCard.svelte";
@@ -44,7 +45,7 @@
   const inRequirements = $derived(!!snapshot.requirements && snapshot.feature.phasesTotal === 0);
   const keepsModel = $derived(`A ${inRequirements ? "stage" : "phase"} that has started keeps the model it started with.`);
 
-  async function save(change: Partial<Settings>) {
+  async function save(change: Partial<Omit<Settings, "phasesRun">>) {
     const answer = await changeSettings(config, change);
     reason = answer.ok ? undefined : answer.reason;
   }
@@ -123,6 +124,7 @@
       {#if settings.startedFrom}<div class="more"><dt>Started from</dt><dd class="started-from">{settings.startedFrom}</dd></div>{/if}
     </div>
   </dl>
+  {#if !inRequirements && snapshot.estimates}<PhasesRunSettings {snapshot} {config} disabled={!connected} editInline />{/if}
   <!-- Each implementation phase runs, directly above the Audit loops settings and disabled as they are (Kiln Optional Implementation Steps AC-STEPS-01, AC-STEPS-05). -->
   <OptionalStepsSettings steps={settings.steps} canRun={auditsCanRun(snapshot)} {config} disabled={!connected} />
   <AuditLoopSettings settings={shownLoopSettings(snapshot)} {config} view={snapshot.auditLoops} disabled={!connected} short />

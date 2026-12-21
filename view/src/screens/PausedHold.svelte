@@ -31,8 +31,12 @@
   import { phasePath, routedClick } from "../lib/router.svelte.js";
   import { viewContext } from "../lib/view-context.js";
 
-  let { snapshot, now, page }: { snapshot: Snapshot; now: number; page: PhaseRecoveryPage } = $props();
+  // `embedded`: the screen's facts and actions alone, on a phase's card on the run's page while phases run in parallel (Kiln Parallel Phases AC-PAGE-01): no header or page-wide cards.
+  let { snapshot, now, page, embedded = false }: { snapshot: Snapshot; now: number; page: PhaseRecoveryPage; embedded?: boolean } = $props();
   const { config, router, connection } = viewContext();
+  // Ids stay unique with a card for each paused phase on one page.
+  const uid = $props.id();
+  const noteId = $derived(embedded ? `${uid}-paused-note` : "paused-note");
   const stop = $derived(snapshot.needsYou!);
   const recovery = $derived(stop.phaseRecovery!);
   const live = $derived(snapshot.liveControl!);
@@ -74,7 +78,7 @@
     state.pending = page.draft.trim() ? "reply" : "resume"; state.feedback = undefined;
     const answer = await resumePhase(config, target, page.draft.trim() ? page.draft : undefined);
     state.pending = undefined;
-    if (!sameRecoveryTarget(connection?.snapshot?.needsYou?.phaseRecovery?.target, target)) return;
+    if (!sameRecoveryTarget(snapshot.needsYou?.phaseRecovery?.target, target)) return;
     if (!answer.ok) { state.feedback = answer.reason; state.unsent = !!state.draft; return; }
     if (answer.outcome === "already_complete") { state.choice = true; state.unsent = !!state.draft; }
     else if (answer.outcome === "resume_requested") state.feedback = "Resume requested. Kiln is checking launch readiness; reply delivery is not yet confirmed.";
@@ -88,14 +92,14 @@
     state.pending = action; state.feedback = undefined;
     const answer = action === "carry" ? await carryOn(config, { ...(state.draft.trim() ? { note: state.draft } : {}), target: target.live ?? target }) : await reopenCheckAgain(config);
     state.pending = undefined;
-    if (!sameRecoveryTarget(connection?.snapshot?.needsYou?.phaseRecovery?.target, target)) return;
+    if (!sameRecoveryTarget(snapshot.needsYou?.phaseRecovery?.target, target)) return;
     if (!answer.ok) { state.feedback = answer.reason; state.unsent = !!state.draft; return; }
     if (answer.outcome === "already_complete") { state.choice = true; state.unsent = !!state.draft; }
   }
 </script>
 
-<main class="page-main roomy paused-hold">
-  <StateHeader {snapshot} {connected} {now} />
+<svelte:element this={embedded ? "div" : "main"} class={embedded ? "paused-hold embedded" : "page-main roomy paused-hold"}>
+  {#if !embedded}<StateHeader {snapshot} {connected} {now} />{/if}
   {#if stop.attended !== undefined}<AttendedCard text={stop.attended} />{/if}
   {#if shown === "review"}
     <section class="card" aria-label="Messages to review">
@@ -109,15 +113,18 @@
     <h2>How would you like to resolve this?</h2>
     <p>Exit {agent} first if it is open on this conversation. While it is, or while work the paused session started is still running, neither choice below is available, and Kiln says why.</p>
     <div class="peer-choices">
-      <CarryOnCard {agent} activity={cardName} work={stop.work} reopen={stop.reopen} control={stop.carryOn} bind:draft={page.draft} pending={page.pending === "carry"} checking={page.pending === "reopen"} disabled={!connected || !!page.pending} reason={page.feedback} onpress={() => restartAction("carry")} oncheck={() => restartAction("reopen")} />
+      <CarryOnCard unique={embedded} {agent} activity={cardName} work={stop.work} reopen={stop.reopen} control={stop.carryOn} bind:draft={page.draft} pending={page.pending === "carry"} checking={page.pending === "reopen"} disabled={!connected || !!page.pending} reason={page.feedback} onpress={() => restartAction("carry")} oncheck={() => restartAction("reopen")} />
       {#if stop.terminalSpendingReason}<p>{stop.terminalSpendingReason}</p>{:else}<FreshTerminalCard agent={nextAgent.agent} activity={cardName} command={stop.freshSessionCommand} prompt={stop.freshSessionPrompt} held blocked={live.takeover?.carryOnObstacle} />{/if}
     </div>
   {:else}
     <section class="card paused-card" aria-label="Paused partway">
+      <!-- On a card, the card's own heading names the phase. -->
+      {#if !embedded}
       <div class="name">
         <PhaseCircle id={circle} tone="next" />
         <div class="heading"><span class="eyebrow">{eyebrow}</span><h2>{row?.title ?? capitalized(name)}</h2></div>
       </div>
+      {/if}
       <p>{pausedSentence(pauseNow)}{#if pauseNow.lastSaid}{" "}Last thing {pauseNow.agent ?? "Claude"} said: <em>“{shortQuote(pauseNow.lastSaid)}”</em>{/if}</p>
       {#if pauseNow.obstacle && !terminalInUse}<p class="warning" role="status">{pauseNow.obstacle.reason}</p>{/if}
       {#if !asks}{@render ways(false)}{/if}
@@ -128,23 +135,25 @@
     {/if}
   {/if}
   {#if shown === "review" || shown === "pausing"}<RequestQuestions {snapshot} />{/if}
-  {#if shown !== "pausing"}<PausePanel {snapshot} {connected} />{/if}
+  {#if shown !== "pausing" && !embedded}<PausePanel {snapshot} {connected} />{/if}
   <!-- The phase plan marks the activity Paused (AC-PAUSE-05; mockup frame 3). -->
-  <PhasePlan {snapshot} {connected} {now} />
+  {#if !embedded}<PhasePlan {snapshot} {connected} {now} />{/if}
   {#if stop.sessionId}<a class="output" href={outputLink} onclick={event => routedClick(event, router, outputLink)}>Full session output{#if stop.outputLineCount !== undefined}{" "}· {stop.outputLineCount} lines{/if}</a>{/if}
+  {#if !embedded}
   <AccountsCard {snapshot} {connected} {now} />
   <DevelopmentDelivery {snapshot} {config} {connected} />
   <!-- Feedback is taken here too (Kiln Requirements Stages AC-TALK-02). -->
   {#if snapshot.requirements && !snapshot.requirements.beforePrd}<RequirementsFeedback {snapshot} connected={true} />{/if}
-</main>
+  {/if}
+</svelte:element>
 
 {#snippet ways(alone: boolean)}
   <div class="columns" class:alone>
     <section aria-label="Let Kiln carry on">
       <h3>Let Kiln carry on</h3>
       <p>{#if stop.newSession}Starts a new {nextAgent.agent} session on this activity’s model, since it never got a response.{:else}Picks up in the same conversation, where it stopped.{/if} Whenever you’re ready; nothing is waiting on you.</p>
-      <label for="paused-note">Note for {noteAgent} <span class="optional">(optional)</span></label>
-      <textarea id="paused-note" rows="3" maxlength="4000" placeholder={`Anything to tell ${noteAgent} before it carries on`} bind:value={page.draft}></textarea>
+      <label for={noteId}>Note for {noteAgent} <span class="optional">(optional)</span></label>
+      <textarea id={noteId} rows="3" maxlength="4000" placeholder={`Anything to tell ${noteAgent} before it carries on`} bind:value={page.draft}></textarea>
       {#if page.unsent && page.draft}<p class="warning">Your note has not been sent.</p>{/if}
       <div class="actions">
         <button type="button" class="button solid" class:busy={page.pending === "resume" || page.pending === "reply"} aria-busy={page.pending === "resume" || page.pending === "reply"} disabled={resumeBlocked} onclick={resume}>Resume {name}</button>
@@ -175,6 +184,7 @@
 {/snippet}
 
 <style>
+  .embedded { display: flex; flex-direction: column; gap: 20px; }
   .paused-hold { max-width: 1120px; margin: auto; display: flex; flex-direction: column; gap: 20px; }
   h2, h3 { margin: 0; line-height: 1.35; } h2 { font-size: 20px; } h3 { font-size: 16px; }
   p { margin: 0; color: var(--muted); line-height: 1.6; font-size: 14px; }
@@ -199,5 +209,8 @@
   .peer-choices { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; }
   .warning { color: var(--amber); }
   .output { align-self: flex-start; }
+  /* A card is narrow at any page width: its ways stack. */
+  .embedded .columns, .embedded .peer-choices { grid-template-columns: 1fr; }
+  .embedded .columns > section + section { border-left: 0; padding-left: 0; border-top: 1px solid var(--line); padding-top: 22px; }
   @media(max-width: 680px) { .columns, .peer-choices { grid-template-columns: 1fr; } .columns > section + section { border-left: 0; padding-left: 0; border-top: 1px solid var(--line); padding-top: 22px; } }
 </style>

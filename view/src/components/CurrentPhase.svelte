@@ -21,11 +21,15 @@
   import { inUseAgent } from "../lib/agents.js";
   import { stageOfTotal, stagePosition } from "../lib/requirements.js";
   import { activityKeyKind } from "../../../src/state/activity-keys.js";
+  import { bringingInHeading, bringingInLine } from "../../../src/engine/parallel-view.js";
 
-  let { snapshot, connected, now }: { snapshot: Snapshot; connected: boolean; now: number } = $props();
+  // `bringingIn`: at Merge back, the phases done since it started whose work it brings in (Kiln Parallel Phases AC-PAGE-02).
+  // `pausing`: a Pause now is finishing its current step, so its card reads Pausing (AC-PAGE-01, Kiln Pause Now AC-PAUSE-05).
+  let { snapshot, connected, now, bringingIn: given, pausing = false }: { snapshot: Snapshot; connected: boolean; now: number; bringingIn?: string[]; pausing?: boolean } = $props();
   const { config, router } = viewContext();
 
   const current = $derived(snapshot.current!);
+  const bringingIn = $derived(given ?? current.bringingIn);
   const row = $derived((snapshot.activities ?? snapshot.phases).find((phase) => phase.id === current.phaseId));
   const isPr = $derived(current.phaseId === PR_ID);
   const isPreflight = $derived(row?.kind === "preflight");
@@ -50,8 +54,8 @@
     }
     return [
       model,
-      { term: "Worktree", value: snapshot.settings.worktreePath, mono: true },
-      { term: "Branch", value: snapshot.settings.featureBranch, mono: true },
+      { term: "Worktree", value: current.worktreePath ?? snapshot.settings.worktreePath, mono: true },
+      { term: "Branch", value: current.branch ?? snapshot.settings.featureBranch, mono: true },
       ...(isPr ? [] : [{ term: "Commits", value: commitsLine(commits.length, commits[0]?.sha) }]),
       ...session,
     ];
@@ -60,15 +64,16 @@
   const story = $derived(fallbackStory(current.fallback, isPreflight ? "preflight" : row?.kind?.endsWith("audit") ? "audit" : isPr ? "session" : "phase", current.choice?.agent));
 </script>
 
-<section class="now" class:lost={!connected} aria-labelledby="now-h">
+<section class="now" class:lost={!connected} aria-labelledby="now-h-{current.phaseId}">
   <div class="top">
     <div class="name">
       <PhaseCircle id={isStage ? stage?.mark ?? "R" : row?.kind === "delivery_audit" ? "DA" : row?.kind === "test_audit" ? "TA" : isPreflight ? "PF" : current.phaseId} tone={connected ? "implementing" : "amber"} />
-      <div class="words"><span class="eyebrow">{isFinalFeedback ? (connected ? "Feedback from the final review" : "Last seen · feedback from the final review") : `${connected ? isStage ? "Now" : isPreflight ? "Now checking" : row?.kind?.endsWith("audit") ? "Now auditing" : "Now implementing" : "Last seen"}${isPreflight ? "" : ` · ${isStage ? stageOfTotal(stage).toLowerCase() : phaseOfTotal(snapshot, current.phaseId)}`}`}</span><h2 id="now-h">{isFinalFeedback ? "A fresh session is working in your feedback" : isStage ? stage?.row.title ?? "Requirements stage" : isPreflight ? PREFLIGHT_HEADING : row?.title ?? ""}</h2></div>
+      <div class="words"><span class="eyebrow">{isFinalFeedback ? (connected ? "Feedback from the final review" : "Last seen · feedback from the final review") : `${connected ? pausing ? "Pausing" : isStage ? "Now" : isPreflight ? "Now checking" : row?.kind?.endsWith("audit") ? "Now auditing" : "Now implementing" : "Last seen"}${isPreflight ? "" : ` · ${isStage ? stageOfTotal(stage).toLowerCase() : phaseOfTotal(snapshot, current.phaseId)}`}`}</span><h2 id="now-h-{current.phaseId}">{isFinalFeedback ? "A fresh session is working in your feedback" : isStage ? stage?.row.title ?? "Requirements stage" : isPreflight ? PREFLIGHT_HEADING : row?.title ?? ""}</h2></div>
     </div>
     <!-- The row's choice and, for a phase, its tier (Kiln Phase Model Tiers AC-PICK-02). -->
     <span class="meta">{current.choice?.agent ?? current.agent ?? inUseAgent(snapshot)?.agent} · {modelAndEffort(current.choice?.modelName ?? current.model, current.choice ? current.choice.effort : current.effort)}{#if current.tier || current.startedAt}<br />{#if current.tier}{TIER_LABELS[current.tier.value]} phase{#if current.startedAt}{" · "}{/if}{/if}{#if current.startedAt}{current.tier ? "started" : "Started"} {clockTime(current.startedAt, nowDate, { afterWord: true })} · {row?.timing ? timingText(row.timing, now) : elapsed(now - Date.parse(current.startedAt))}{/if}{/if}{#if stage?.row.skill}<br />running <span class="mono skill">{stage.row.skill}</span>{/if}</span>
   </div>
+  {#if bringingIn?.length}<div class="fallback" data-bringing-in><strong>{bringingInHeading(bringingIn)}</strong><p>{bringingInLine(bringingIn)}</p></div>{/if}
   {#if story}<div class="fallback" data-fallback-story><strong>{story.heading}</strong><p>{story.body}</p></div>{/if}
   {#if !isPr && !isPreflight && !isStage}<StepsRow steps={current.steps} live={connected} followUp={current.followUp} />{/if}
   {#if current.seenInSession || connected}

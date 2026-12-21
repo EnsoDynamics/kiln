@@ -15,7 +15,7 @@
 {#each lines as line, index (index)}
   <span class="fact" class:highlight={line.change !== undefined}>
     {#if line.item?.waiver}<span class="waived">Waived</span> {itemName(line.item)} · {waiverTag(snapshot, line.item.waiver)}
-    {:else}{#if line.change === "new"}<span class="new">New</span> {:else if line.change === "changed"}<span class="new">Changed</span> {/if}{line.text}{/if}
+    {:else}{#if line.change === "new"}<span class="new">New</span>{" "}{:else if line.change === "changed"}<span class="new">Changed</span>{" "}{/if}{line.text}{/if}
   </span>
 {/each}
 

@@ -95,6 +95,7 @@ The reset time is shown only; Cursor's reset never schedules a recovery or a wai
 
 ## The Accounts Card (AC-ACCT-01 to 06, AC-NEXT-01 to 03, AC-PAY-01)
 
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Thresholds, The Accounts Card (with In parallel chosen, the mark, the line beneath the limits and the figure where the next activity starts; while more than one phase holds a place, the tags, the order and the first entry's line).
 Superseded in part by: `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-technical-design.md`, §Account, Limits and Billing (a fourth agent, its limit names and its threshold; a limit scoped to a group of models).
 
 The snapshot gains `accounts` (§Interfaces, Snapshot). The run's pages render it in place of the account panels, Documents found's account lines and the billing panels. `billingCards[]` stays in the snapshot for the commands, and each entry carries its card.
@@ -125,6 +126,7 @@ The snapshot gains `accounts` (§Interfaces, Snapshot). The run's pages render i
 
 ## Thresholds (AC-THRESH-01 to 05)
 
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Thresholds, The figure (with In parallel chosen, the figure read at a launch and on the card counts the phases on each account).
 Superseded in part by: `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-technical-design.md`, §Account, Limits and Billing (a fourth agent, its limit names and its threshold; a limit scoped to a group of models).
 
 **In force.** One lookup gives an agent's threshold from the settings in force, and nothing while the threshold setting isn't in force. The route preview, the launch decision, the marks and the wording all read it.

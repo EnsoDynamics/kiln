@@ -2,6 +2,7 @@
 
 import { firstLink, headingText, linkedFileName, markdownLines, sectionLines, tableRows } from "./markdown-sections.js";
 import { idTextFromFileName, isPhaseFileName } from "./phase-ids.js";
+import { preparationNotes, preparationOpening, proseSpans } from "./preparation-prose.js";
 import { readRepositoryName } from "./repository-names.js";
 
 export interface SplitRow {
@@ -33,6 +34,7 @@ export interface PhaseDocument {
   attended: string | undefined;
   /** The text after an `**Early merge:**` line before the first `##` heading, trimmed, as `attended` (AC-ATTEND-05). */
   earlyMerge: string | undefined;
+  mergePrerequisites?: string[];
   /**
    * The first `**Model tier:**` line before the first `##` heading (Kiln Phase Model Tiers
    * AC-TIER-01): its tier and the reason after it. Undefined when there is no such line or its
@@ -97,7 +99,10 @@ export function readPhaseDocument(fileName: string, markdown: string): PhaseDocu
   const dependencyLines = sectionLines(markdown, "Phase dependencies");
   const dependenciesText = dependencyLines?.map((line) => line.text).join("\n");
 
-  return { fileName, idText, title, closed, cancelled, repositories, repositoriesProblem, attended, earlyMerge, modelTier, splitInto, citedCriteria, dependenciesText };
+  const mergePrerequisites = /first step:/i.test(markdown)
+    ? [...new Set(preparationNotes(proseSpans(fileName, markdown)).flatMap(span => preparationOpening(span.text)?.prerequisites ?? []))]
+    : [];
+  return { ...(mergePrerequisites.length ? { mergePrerequisites } : {}), fileName, idText, title, closed, cancelled, repositories, repositoriesProblem, attended, earlyMerge, modelTier, splitInto, citedCriteria, dependenciesText };
 }
 
 /**

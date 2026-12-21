@@ -1,0 +1,93 @@
+import type { SessionControl } from "../session/claude-session.js";
+import type { BillingSummary } from "../billing/inspection.js";
+import type { Receipt } from "../control/commands.js";
+import type { DoneCheckOutcome } from "./checks.js";
+import type { CurrentPhase, RepositoryCommits, ResumeRequest } from "./engine.js";
+import type { PhaseRecoveryTarget } from "./phase-recovery.js";
+import type { CatchUpOffer } from "./start-from.js";
+import type { WorkRead } from "./stopped-phase.js";
+
+/**
+ * What the engine holds for one activity in progress (Kiln Parallel Phases, "A lane"): its session,
+ * the checks and launch under way for it, and what was last read of its work. A run has one lane
+ * for everything that works in the PRD's worktree, and one more for each phase in a workspace of
+ * its own. The engine's fields of the same names read and write the lane its code is running in.
+ */
+export class Lane {
+  /** @param key the phase that works in its own workspace, or undefined for the run's one lane. */
+  constructor(readonly key?: string) {}
+
+  current: CurrentPhase | undefined;
+  /** The live session process's controls, while one runs. */
+  control: SessionControl | undefined;
+  /** The instruction whose launch this lane is about to make. */
+  controlDispatch: Receipt | undefined;
+  /** A drive asked for while an instruction was being applied; taken once it settles. */
+  kickPending = false;
+  /** A scheduler pass asked for during the one under way. */
+  passAsked = false;
+  /** True while Check again's check runs. */
+  checking = false;
+  driving: Promise<void> | undefined;
+  /** The phase whose check is running, for the line a stop prints. */
+  activeCheck: string | undefined;
+  /** An interrupted session `kiln run` decided to resume, once its ● line is printed. */
+  pendingResume: string | undefined;
+  /** An automatic launch or resume that reached another phase's pending billing approval. */
+  launchHeldByBilling = false;
+  /** Being picked up after a restart: nothing new starts until it runs again, waits again, is stopped or is done. */
+  recovering = false;
+  /** A Resume, Resume now or end of a wait whose check failed: the loop resumes that session next, with any note. */
+  requestedResume: ResumeRequest | undefined;
+  /** Carry on or Start again at a stopped phase: the loop launches a new session of the phase next (run restart "Starting a Session at a Stop"). */
+  requestedLaunch: { phaseKey: string; kind: "carry_on" | "start_again"; note?: string } | undefined;
+  /** An interrupted session between its verdict and its resumed process, for the line a stop prints. */
+  interruptedKey: string | undefined;
+  /** The wait being watched in this run of Kiln: how many readings it has judged, and its reset timer. */
+  waitWatch: { phaseKey: string; readings: number; resetTimer?: NodeJS.Timeout } | undefined;
+  /** The wait is over, but something holds its resume: the journal, or the run. The scheduler takes it up again. */
+  resumeDue = false;
+  /** The wait whose fallback choice is being worked out. */
+  fallbackWaitCheck: string | undefined;
+  /** The stopped phase's commits, as last read from Git (Full session output). */
+  stoppedCommits: { phaseKey: string; commits: RepositoryCommits[] } | undefined;
+  stoppedCommitsReading: Promise<void> | undefined;
+  lastCommitRefresh = 0;
+  /** A stopped or held phase's work, as last read from Git (run restart "Work"). */
+  stoppedWork: { phaseKey: string; read: WorkRead } | undefined;
+  /** What is left of a stopped parallel phase's workspace, read with its work (Kiln Parallel Phases AC-MERGE-03). */
+  stoppedWorkspace: { phaseKey: string; gone: string[]; closedOnOrigin?: boolean | undefined } | undefined;
+  /** A stopped phase's catch-up offer, read with its work; absent until the first read finishes (run restart "Catching a Branch Up"). */
+  stoppedCatchUp: { phaseKey: string; offer: CatchUpOffer | undefined } | undefined;
+  /** How the session-starting command being applied treats an untouched branch, and what it moved. */
+  catchUpRequest: { mode: "ticked" | "if_qualifies" | "leave"; moved: { repository: string; branch: string; from: string; to: string; commits: number }[] } | undefined;
+  /** The catch-up rows and session a launched prompt carried, told once its run reports init or a turn. */
+  pendingTell: { sessionId: string; rows: number[]; files: boolean } | undefined;
+  /** The billing facts the launch under way was allowed on. */
+  billingLaunch: BillingSummary | undefined;
+  /** Set while a process run that cleared its phase's stop has not yet returned, so a takeover reconciliation doesn't record the stop again (run restart AC-CARRY-06). */
+  launchClearedStop: string | undefined;
+  /** The latest completion check, for Mark complete's act after its rerun. */
+  lastDoneCheck: { key: string; outcome: DoneCheckOutcome } | undefined;
+  phaseCheckError: { target: PhaseRecoveryTarget; reason: string; attemptedAt: string } | undefined;
+  /** Read-only inspection ownership spans asynchronous resume preflight before current exists. */
+  inspectionResumingSession: string | undefined;
+  /** The hold whose carry-on found the phase already complete: its advance is offered on the carry-on ownership check (AC-CARRY-06). */
+  heldAdvance: string | undefined;
+  /** A left-over session process being stopped, which a stop waits for so none is left behind. */
+  orphanStop: Promise<void> | undefined;
+  /** A session a killed Kiln left running, which this one only observes. */
+  recoveredLive = false;
+  recoveredTimer: NodeJS.Timeout | undefined;
+  /** The reading of this lane's takeover hold under way. */
+  takeoverReading: Promise<void> | undefined;
+  /** A Resume or carry-on from this lane's hold is starting its session. */
+  returningTakeover = false;
+  /** The background-process lookup's last result, keyed by the hold it was read for; derived each second, never saved. */
+  pauseNowProcesses: { operationId: string; entries: { pid: number; command?: string }[] } | undefined;
+  /** The last thing the agent said before a Pause now stop, read once per hold from its saved events. */
+  pauseNowSaid: { operationId: string; text: string | undefined } | undefined;
+
+  /** Whether a phase's own controls wait on it: something is running, starting or being checked here. */
+  get busy(): boolean { return this.checking || this.driving !== undefined; }
+}

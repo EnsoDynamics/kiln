@@ -13,7 +13,10 @@
   import DisconnectedBanner from "../components/DisconnectedBanner.svelte";
   import KilnPanel from "../components/KilnPanel.svelte";
   import PausePanel from "../components/PausePanel.svelte";
+  import RunPausePanel from "../components/RunPausePanel.svelte";
   import PhasePlan from "../components/PhasePlan.svelte";
+  import PhaseCards from "../components/PhaseCards.svelte";
+  import { showsCards } from "../lib/phases-in-progress.js";
   import RequirementsFeedback from "../components/RequirementsFeedback.svelte";
   import SettingsPanel from "../components/SettingsPanel.svelte";
   import StateHeader from "../components/StateHeader.svelte";
@@ -28,6 +31,8 @@
   const kilnText = $derived(`Kiln is running in your terminal. Keep it open: Ctrl+C there interrupts ${isPr ? "the pull-request session" : snapshot.current?.phaseId.startsWith("req-") ? "the current stage" : "the current phase"}, and kiln run picks up where it left off.`);
   // While disconnected, times stop at the moment Kiln was last seen.
   const shownNow = $derived(connected ? now : (lastSeenAt ?? now));
+  // Phases side by side: a card per phase in progress, the whole run's stops and restart review above them (Kiln Parallel Phases AC-PAGE-01).
+  const cards = $derived(connected && showsCards(snapshot));
 </script>
 
 <main class="page-main">
@@ -35,9 +40,11 @@
   {#if !connected && lastSeenAt !== undefined}
     <DisconnectedBanner {lastSeenAt} phaseClause={phaseInView === undefined ? undefined : phaseName(phaseInView, snapshot)} {now} />
   {/if}
-  {#if snapshot.current}<CurrentPhase {snapshot} {connected} now={shownNow} />
+  {#if cards}<PhaseCards {snapshot} {connected} now={shownNow} />
+  {:else if snapshot.current}<CurrentPhase {snapshot} {connected} now={shownNow} />
   {:else if snapshot.requirements?.afterFinalFeedback}<section class="card" aria-label="After your feedback"><AfterFinalFeedbackBar after={snapshot.requirements.afterFinalFeedback} hasOverview={snapshot.requirements.afterFinalFeedbackHasOverview} needsConfirmation={snapshot.requirements.afterFinalFeedbackNeedsConfirmation} {connected} standalone /></section>{/if}
-  {#if snapshot.current && isPr}
+  {#if cards}<!-- Each card carries its own phase's controls. -->
+  {:else if snapshot.current && isPr}
     <section class="card"><p>Live messages and Pause now are unavailable during final delivery. Live controls support Claude, Cursor and Antigravity CLI phases and audits.</p></section>
   {:else if snapshot.current && isPreflight}
     <section class="card"><p>{PREFLIGHT_LIVE_REASON}</p></section>
@@ -47,7 +54,9 @@
     <div class="column-side">
       <AccountsCard {snapshot} {connected} now={shownNow} />
       <SettingsPanel {snapshot} {connected} />
-      {#if connected && snapshot.current && !isPr && !isPreflight}<PausePanel {snapshot} />{/if}
+      <!-- In a parallel run the run's Pause card acts on the whole run (Kiln Parallel Phases AC-STOP-02). -->
+      {#if connected && (snapshot.pause.run || snapshot.pause.runOffer)}<RunPausePanel {snapshot} />
+      {:else if connected && snapshot.current && !isPr && !isPreflight && !cards}<PausePanel {snapshot} />{/if}
       <KilnPanel {connected} text={kilnText} />
     </div>
   </div>

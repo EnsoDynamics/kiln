@@ -20,6 +20,7 @@ import { reservePortRange } from "./test-support/os-ports.js";
 import { displayPath } from "./engine/worktree-setup.js";
 import { readSessionRecord, writePrdRecord, writeSessionRecord } from "./state/records.js";
 import { processStartTime } from "./platform/process-start-time.js";
+import { holding } from "./test-support/holds.js";
 
 let harness: Harness | undefined;
 afterEach(() => harness?.cleanup());
@@ -474,7 +475,7 @@ describe("an unfinished run whose folder is missing", () => {
       // Pause now was pending on that session when the earlier Kiln ended.
       const at = new Date().toISOString();
       const record = h.engine.record;
-      record.liveControl = { version: 1, revision: 1, takeover: { target: { executionId: record.executionId!, activityId: "1", activityKey: "1", sessionId: session.sessionId, providerSessionId: session.sessionId, attemptId: "attempt-1" }, operationId: "hold", instructionId: "hold", requestedAt: at, state: "pending", observedAt: at, reason: "Pause now is pausing — finishing the current operation." } };
+      record.liveControl = holding({ target: { executionId: record.executionId!, activityId: "1", activityKey: "1", sessionId: session.sessionId, providerSessionId: session.sessionId, attemptId: "attempt-1" }, operationId: "hold", instructionId: "hold", requestedAt: at, state: "pending", observedAt: at, reason: "Pause now is pausing — finishing the current operation." });
       writePrdRecord(h.stateDirectory, record);
       rmSync(saved, { recursive: true, force: true });
       let busy: string | undefined;

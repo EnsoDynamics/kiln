@@ -107,6 +107,7 @@ it("shows the requirements run on Kiln's own screens from before Start to the fi
   expect(before).toContain("r3 early stakeholder review kiln waits for you here will run stakeholder-review-package");
   expect(before).toContain("starts with the prd. stops at the early review, and at the final review before the build.");
   expect(await page.evaluate<string>(`document.querySelector('[data-action="start"]').textContent.trim()`)).toBe("Start");
+  expect(await page.evaluate(`document.querySelector('[aria-label="Phases run"]')`)).toBeNull();
   // A phase's steps and the audit loop limits can be set before Start, and Start keeps them (Kiln Optional Implementation Steps AC-STEPS-01).
   expect(await page.evaluate<boolean>(`!!document.querySelector("section.settings fieldset.steps-settings + fieldset.loops")`)).toBe(true);
   await page.click("#step-refactorPass");

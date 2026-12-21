@@ -35,6 +35,7 @@ Pause now is the existing safe takeover, renamed and re-presented. The hold, its
 
 ## The Stop and Cancel
 
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Pausing, The run (in a parallel run, the run's Cancel withdraws each hold the run's Pause now wrote that hasn't reached its stop; a phase paused by its own Pause now keeps its hold).
 Superseded in part by: `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-technical-design.md`, §Live Controls, "Pause now" (for an Antigravity session, the gate's stop can be a cancelled turn, and the release stops the attempt's processes still running instead of showing them as what it waits on).
 
 Replaces in part: `docs/changes/kiln-live-session-control/kiln-live-session-control-technical-design.md`, §Safe Checkpoint and Release (a pending takeover hold can be withdrawn before its stop).
@@ -61,6 +62,7 @@ The take-over receipt stays `takeover_requested`; the cancel receipt records `ta
 
 ## The Pause Now State
 
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Pausing (in a parallel run, a hold per phase, and the run pause beside them; one phase's panel says the others carry on while another runs or can start).
 Superseded in part by: `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-technical-design.md`, §Live Controls, "Pause now" (for an Antigravity session, the gate's stop can be a cancelled turn, and the release stops the attempt's processes still running instead of showing them as what it waits on).
 
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Stage Sessions, pausing a requirements stage).
@@ -119,6 +121,10 @@ The session page takes its pill, back link, phase circle and pause panel from th
 `lastSaid` is the newest top-level Claude output line (source `claude`) whose arrival time is at or before the gate's `stop.at` for a `deny` or `yield` stop. A `seal` stop can come mid-turn (the drain seals once any earlier turn has produced a result and nothing is unsettled), and that turn goes on: for it, the cut is the first tool call the hook refused after `stop.at`, read from the attempt's saved events, or with none the newest such line in the run, since sealed input means no later turn can start. When the attempt ended without a gate stop, it is the newest such line in that attempt's run. It is omitted when the conversation has none. It is never the run's result text and never an earlier run's message: a turn the gate yields ends with an empty result, and after a deny or yield, text comes only from a later turn Claude starts on its own (a background task's completion notice), which is Claude answering the checkpoint. The card shows it as a quotation, shortened with an ellipsis. The eyebrow and the two columns follow AC-PAUSE-05 and AC-PAUSE-06 and the mockup.
 
 ## The Paused Page
+
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §The Run's Page (reached from a card while more than one phase holds a place).
+
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Pausing, The run (in a parallel run, Resume on any paused phase ends the run's Pause now; the other paused phases stay paused).
 
 Superseded in part by: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-technical-design.md`, §An activity that hasn't started goes on in a new session and §Snapshot (for an activity that hasn't started, **Resume {activity}** launches a new session on its current choice and gives it any note, instead of calling the takeover resume of the same conversation, and the terminal column's released command reopens the saved conversation only while its current choice is the one that session ran on, otherwise it is the fresh-session command for its current choice's agent).
 

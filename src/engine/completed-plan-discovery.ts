@@ -145,7 +145,8 @@ export function completionRecord(record: PrdRecord, baseline: Pick<PlanBaseline,
     const phase = judgedPhase(plan, key);
     if (!phase || phase.splitInto !== undefined || completions[phase.id]) continue;
     const prd = facts.repositories[record.repository.name];
-    const revision = prd?.pushedSha ?? prd?.waivedHead;
+    // A parallel phase marked complete records no pushed commit, and its waived branch may never have merged back (Kiln Parallel Phases AC-MERGE-03).
+    const revision = prd?.pushedSha ?? (facts.parallel?.startedAt === undefined ? prd?.waivedHead : undefined);
     const waiverId = facts.skippedByWaiver ?? facts.waiverId ?? closedWaiver(record.waivers, phase.id)?.waiverId;
     const scopeRepositories = [...new Set(plan.filter(one => one.id === phase.id || isAncestorOf(one.id, phase.id)).flatMap(one => one.repositories))].sort();
     completions[phase.id] = { kind: facts.sessionIds.length ? "kiln" : "external", ...(waiverId ? { waiverId } : {}), scopeRepositories, ...(facts.doneAt ? { doneAt: facts.doneAt } : {}), ...(revision ? { revision } : {}),

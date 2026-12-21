@@ -41,4 +41,10 @@ describe("the reset confirmation", () => {
       "The phases closed in the plan on the feature branch, which Kiln couldn't count",
     ]);
   });
+
+  it("names each workspace made for a phase that Kiln hasn't removed", () => {
+    expect(stayLines({ forgets: none, stays: [], workspaces: [{ phaseId: "2", folder: "~/w/returns-phase-2", branch: "wt/returns-phase-2" }] })).toEqual([
+      { code: "~/w/returns-phase-2", text: ", the workspace made for Phase 2, and its branch wt/returns-phase-2" },
+    ]);
+  });
 });

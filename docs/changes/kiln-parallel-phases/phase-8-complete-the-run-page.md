@@ -1,0 +1,31 @@
+# Phase 8: Complete the run page's phase cards, settings line, estimate, Accounts card and plan rows
+
+**Closed:** 2026-12-18
+**Added by delivery audit:** 2026-12-17, after every planned phase closed. It builds what earlier phases left out of the criteria below.
+**Parent PRD:** docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md
+**Technical design:** docs/changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md — relevant sections: "The Run's Page", "Phases in Progress", "Pausing", "Merging Back and the Done Check" (The check; Bringing in another's work), "Thresholds" (The Accounts card), "The Choice and the Estimate", "The Schedule", "Interfaces" (Snapshot)
+**Model tier:** standard
+
+## Summary
+Make each phase in progress's card on the run's page hold what today's page holds for one phase in that state, show a parallel phase's last step as Merge back from the start, name the phases a phase brings in whenever it is at Merge back, read the Settings line, estimate, Accounts card and plan rows as the criteria word them, and keep a run's parallel rule off Model defaults.
+
+## Acceptance criteria covered
+AC-PAGE-01 (completes it; owned by phase 7), AC-PAGE-02 (completes it; owned by phase 7), AC-PAGE-04 (completes it; owned by phase 7), AC-MERGE-01 (completes it; owned by phase 2), AC-MODE-04 (completes it; owned by phase 3), AC-EST-02 (completes it; owned by phase 1), AC-THRESH-01 (completes it; owned by phase 6), AC-CARD-01 (completes it; owned by phase 6)
+
+## What the audit found missing
+- **AC-PAGE-01, a pausing phase:** `src/engine/engine.ts` `phaseState` reads `needs_you` whenever `holdOn(record, key)` is set, so a phase a Pause now (its own or the run's) is still pausing has no stop yet and its card in `view/src/components/PhaseCards.svelte` (`cardState`) is a bare "Needs you" eyebrow and title: no steps, no Control live session link, no Cancel. Its card should be today's running card with the pausing panel (the `CurrentPhase ... pausing` branch is never reached).
+- **AC-PAGE-01, interrupted:** an interrupted phase's card shows no progress steps; `src/engine/snapshot.ts` `phasesInProgress` gives an interrupted entry no `current`, `needsYou` or `waiting`, so `PhaseCards.svelte` has no steps to draw. The design's "shows its steps as they stood" (mockup 17).
+- **AC-PAGE-01, waiting for usage:** the waiting card in `PhaseCards.svelte` lacks what `view/src/screens/Waiting.svelte` shows (AC-LIMIT-02, AC-LIMIT-04): the `automaticResumeStatus` lines ("Will resume automatically in …" with its accessible time bar, "Checking usage availability…", the no-reset explanation, automatic resume off), the go-sooner step with `SwitchAccountCommand` (`claude auth login` to copy and the `--email` form), and how the session ended.
+- **AC-PAGE-01, waiting under the run's pause:** the waiting card disables Resume now while `resumeHeldBy.reason === "pause"` and says "Resume the run to let it go on", a control that doesn't exist. Resume now is offered as today, and pressing it is the hand-back that ends the run's Pause now (STOP-002), as it already is from the phase's own page.
+- **AC-PAGE-01, Needs you:** the Needs you card lacks today's Needs you actions that `view/src/screens/NeedsYou.svelte` has: each check row with its facts, Check again, Mark complete, Start again with the fresh-session prompt, Carry on, the missing-repository question, how the session ended, and a usage-limit stop's facts and choices. It offers only the reply, Resume, the terminal command and an Open phase N link.
+- **AC-PAGE-01, paused:** the paused card lacks today's `view/src/screens/PausedHold.svelte` actions beside Resume: Carry on (`CarryOnCard`) and the terminal command (`FreshTerminalCard`).
+- **AC-MERGE-01:** before a parallel phase's session exists (workspace setup, a new-session relaunch), `src/engine/snapshot.ts` `currentView` calls `stepStates([], agentId)` without `mergesBack`, so its last step reads Push. Key it off the phase's facts (`worksIn === "own_workspace"` or `parallel` set), since `placeOf(key).own` is false until the workspace is made.
+- **AC-PAGE-02:** `src/engine/snapshot.ts` `withBringingIn` names the phases only when the "Merge back" step's state is `current`. A Codex phase's steps are only `observed`/`unobserved` (`src/session/session-output.ts` `stepStates`) and a session resumed with a note turns `current` into `observed`, so those phases at Merge back never name the phases they bring in.
+- **AC-PAGE-04:** `src/engine/snapshot.ts` `planWait` maps the run's `pause` hold to `pause_after` whenever `engine.runPause` is unset, so once a Pause after has taken effect (`pause.activeSince`, the run paused) a phase that can start reads "Waits: the run pauses after the phases in progress" instead of the pause in force ("Waits for the run's pause to end"). `pause_after` belongs only while `pause.requestedAt` is set and the pause hasn't taken effect.
+- **AC-MODE-04:** the run page's Settings line in `view/src/components/PhasesRunSettings.svelte` (the `editInline && !editing` summary) reads "In parallel, up to 2", not the quoted "In parallel, up to 2 at once".
+- **AC-EST-02:** `src/engine/engine.ts` `parallelEstimates` lays out `modelContext.plan` (the saved plan) instead of the plan as the scheduler runs it (`scheduledPlan`, with the waived-problem order of `waivedOrder` and the phases `carriedClosed` counts as done), so on a run's page the groups and figures can differ from what Kiln will start.
+- **AC-THRESH-01:** on Model defaults, `view/src/lib/accounts.ts` `defaultsEntries` keeps the run's `rule` and `phasesHandedOver`, so `view/src/components/AccountEntry.svelte` draws the run's parallel rule line ("Falls back at 90% while two phases…") and "…the N% it met" lines instead of each agent's own threshold.
+- **AC-CARD-01:** `src/engine/engine.ts` `nextBesidePlaces` takes the first phase waiting for a place (`no_place`) without the schedule's forecast, so when that phase would land on an account at its limit (Kiln would hold it back and start the next phase if a place were free), the Accounts card's first line names the held-back phase. Schedule it as if one more place were free, forecast and account hold-back applied.
+
+## Phase dependencies
+7 (the phase cards, the plan rows and the snapshot's phases in progress)

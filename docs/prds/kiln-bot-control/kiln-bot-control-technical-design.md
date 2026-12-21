@@ -102,6 +102,8 @@ Superseded in part by: `docs/changes/kiln-public-release-readiness/kiln-public-r
 
 ### Command grammar
 
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Interfaces, Command line (`--phase` on every command that acts on one phase, `phase_required` listing the phases with their tokens, and `kiln settings --phases-run` and `--at-most`).
+
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Interfaces, continue at early review and start-build at final review).
 
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Interfaces, Command line: `kiln feedback`, whose status token binds the run only, and `kiln settings --wait-at-early-review`).
@@ -180,6 +182,8 @@ Errors contain `{ code, message, retryable, next_command, next_argv }`; `next_*`
 
 ## Status, Conversations and Handoff
 
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Interfaces, Command line (status adds `phases_run`, the header's state, `phases_in_progress[]`, `phases_waiting[]` and `run_stops[]`; `kiln logs` and `kiln handoff` take `--phase`).
+
 Superseded in part by: `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-technical-design.md` (the new status fields).
 
 Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Interfaces, A run's control API (the status answer's `line`).
@@ -229,6 +233,8 @@ Superseded in part by: [Kiln Run Restart technical design](../../changes/kiln-ru
 Superseded in part by: [Kiln Run Restart technical design](../../changes/kiln-run-restart/kiln-run-restart-technical-design.md), §Reset, The receipt (a reset's receipt survives the discard of the journal it belongs to).
 
 ### Status-token semantics
+
+Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Design Decisions, Status tokens (while more than one phase holds a place, each has a token of its own beside the run's).
 
 Issue an opaque token binding execution, controller epoch and a persisted control revision. The revision changes for a new stop/attempt/activity, pause/setting/confirmation change, dispatch ownership or material eligibility/authority change. It includes the handoff recovery target and outside-evidence fingerprint where applicable. A later question in the same conversation is a new stop. New ordinary output, a clock tick or an identical observational refresh alone does not invalidate it. Restart changes controller epoch, so old unaccepted instructions must refresh.
 

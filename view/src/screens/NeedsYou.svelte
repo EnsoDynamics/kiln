@@ -43,7 +43,7 @@
   import RequestQuestions from "../components/RequestQuestions.svelte";
   import type { ItemChange, MarkCompleteOffer } from "../../../src/engine/waivers.js";
   import { verdict } from "../lib/waivers.js";
-  import CheckFacts from "../components/CheckFacts.svelte";
+  import CheckRows from "../components/CheckRows.svelte";
   import MarkComplete from "../components/MarkComplete.svelte";
   import { finalMessageHtml } from "../lib/markdown.js";
   import { activityInSentence, endingFact, needsYouCopy, phaseName, PR_ID } from "../lib/progress.js";
@@ -62,10 +62,12 @@
   import NothingToCheck from "../components/NothingToCheck.svelte";
   import PreflightStop from "../components/PreflightStop.svelte";
   import AttendedCard from "../components/AttendedCard.svelte";
+  import WorkspaceNote from "../components/WorkspaceNote.svelte";
   import { activityKeyKind } from "../../../src/state/activity-keys.js";
   import { LOOP_STOP_LINE } from "../lib/audit-loops.js";
 
-  let { snapshot, now }: { snapshot: Snapshot; now: number } = $props();
+  // `embedded`: the screen's facts and actions alone, on a phase's card on the run's page while phases run in parallel (Kiln Parallel Phases AC-PAGE-01): no header or page-wide cards.
+  let { snapshot, now, embedded = false }: { snapshot: Snapshot; now: number; embedded?: boolean } = $props();
   // Where a repository is (find repositories anywhere AC-ASK-07, AC-SEE-05; mockup state 8): the plan
   // stop's questions lead its card; a session's requests sit below the card for how the session ended.
   const { config, router, connection } = viewContext();
@@ -122,7 +124,6 @@
   // From a press of Resume, Check again or Mark complete until the session runs again or the
   // result is shown, none can be pressed (AC-RESUME-02, AC-WAIVE-06); a disconnected page submits nothing.
   const busy = $derived(pressing || resuming || marking || !!restartPending || stop.checking === true || !connected);
-  const VERDICT = { passed: "Yes", waived: "Waived", failed: "Not yet" } as const;
   // Until a check of the completion checks has run, the failing rows saved at the stop read Why Kiln stopped and any passing ones sit beneath (AC-STOPCHECK-01 to 03).
   const reasonRows = $derived(stop.rowsAreCompletionChecks ? stop.checks : stop.checks.filter(check => verdict(check) === "failed"));
   const alsoRows = $derived(stop.rowsAreCompletionChecks ? [] : stop.checks.filter(check => verdict(check) !== "failed"));
@@ -181,8 +182,8 @@
   }
 </script>
 
-<main class="page-main roomy">
-  <StateHeader {snapshot} connected {now} />
+<svelte:element this={embedded ? "div" : "main"} class={embedded ? "embedded" : "page-main roomy"}>
+  {#if !embedded}<StateHeader {snapshot} connected {now} />{/if}
   {#if stop.preflight}
   <PreflightStop {snapshot} />
   {:else if stop.kind === "loop_limit"}
@@ -201,6 +202,7 @@
       <p class="line">{stop.ownStep ? copy.line : restart?.line ?? copy.line}</p>
       {#if stop.choiceSource}<p class="line" data-choice-source>{choiceSourceLine(stop.choiceSource, stop)}</p>{/if}
     </div>
+    <WorkspaceNote {snapshot} />
     {#if stop.launchFailure}<LaunchFound failure={stop.launchFailure} now={nowDate} />{/if}
     <RefusedActions actions={stop.refusedActions} />
     {@render requests()}
@@ -209,7 +211,7 @@
       <StartAgainCard {activity} work={stop.work} control={stop.startAgain} pending={restartPending === "start"} disabled={busy || !!restartPending} reason={restartReason} onpress={() => restartAction("start")} />
     {:else if stop.carryOn && stop.reopen}
       <div class="peer-choices">
-        <CarryOnCard agent={agentName} {activity} work={stop.work} reopen={stop.reopen} control={stop.carryOn} bind:draft={carryDraft} pending={restartPending === "carry"} checking={restartPending === "reopen"} disabled={busy || !!restartPending} reason={restartReason} onpress={() => restartAction("carry")} oncheck={() => restartAction("reopen")} />
+        <CarryOnCard unique={embedded} agent={agentName} {activity} work={stop.work} reopen={stop.reopen} control={stop.carryOn} bind:draft={carryDraft} pending={restartPending === "carry"} checking={restartPending === "reopen"} disabled={busy || !!restartPending} reason={restartReason} onpress={() => restartAction("carry")} oncheck={() => restartAction("reopen")} />
         {#if stop.terminalSpendingReason}<p>{stop.terminalSpendingReason}</p>{:else}<FreshTerminalCard agent={next.agent} {activity} command={stop.freshSessionCommand} prompt={stop.freshSessionPrompt} held={false} />{/if}
       </div>
     {/if}
@@ -218,8 +220,8 @@
     {:else}
       <aside class="card side">
         <span class="eyebrow">{copy.sideHeading}</span>
-        {@render checkRows(reasonRows)}
-        {#if alsoRows.length}<span class="eyebrow">Also checked when Kiln stopped</span>{@render checkRows(alsoRows)}{/if}
+        <CheckRows {snapshot} checks={reasonRows} changes={markChanges} accountCheckFailed={!!stop.accountCheckFailed} />
+        {#if alsoRows.length}<span class="eyebrow">Also checked when Kiln stopped</span><CheckRows {snapshot} checks={alsoRows} changes={markChanges} accountCheckFailed={!!stop.accountCheckFailed} />{/if}
         <div class="again">
           <button type="button" class="button solid wide" class:busy={checkPressed} aria-busy={checkPressed} disabled={busy} onclick={pressCheckAgain}><Icon name="check-again" size={15} />Check {activity} again</button>
           <span class="checked">{checkedText}</span>
@@ -257,7 +259,7 @@
     <div class="column-side">
       <aside class="card side">
         <span class="eyebrow">{copy.sideHeading}</span>
-        {@render checkRows(reasonRows)}
+        <CheckRows {snapshot} checks={reasonRows} changes={markChanges} accountCheckFailed={!!stop.accountCheckFailed} />
         <div class="again">
           <button type="button" class="button solid wide" class:busy={checkPressed} aria-busy={checkPressed} disabled={busy} onclick={pressCheckAgain}><Icon name="check-again" size={15} />Check again</button>
           <span class="checked">{stop.checking ? "Checking…" : `Searches again. Checked ${stop.checkedAt ? clockTime(stop.checkedAt, nowDate) : clockTime(stop.stoppedAt, nowDate)}.`}</span>
@@ -288,7 +290,7 @@
           <!-- Where the stopped session's choice came from and where to change it (Kiln Phase Model Tiers AC-PICK-06). -->
           {#if stop.choiceSource}<p class="line" data-choice-source>{choiceSourceLine(stop.choiceSource, stop)}</p>{/if}
         </div>
-        {#if reasonsFirst}<div class="why" data-why-stopped><span class="eyebrow">{copy.sideHeading}</span>{@render checkRows(reasonRows)}</div>{/if}
+        {#if reasonsFirst}<div class="why" data-why-stopped><span class="eyebrow">{copy.sideHeading}</span><CheckRows {snapshot} checks={reasonRows} changes={markChanges} accountCheckFailed={!!stop.accountCheckFailed} /></div>{/if}
         <PersonItems {snapshot} />
         {#if failure}<p class="failure">{failure}</p>{/if}
         <RefusedActions actions={stop.refusedActions} />
@@ -311,6 +313,7 @@
         {/if}
       </section>
 
+      <WorkspaceNote {snapshot} />
       <CodexSessionFacts facts={stop} />
       {@render requests()}
       {#if stop.kind === "selection" && !itemCount}
@@ -457,8 +460,8 @@
 
     <div class="column-side">
       <aside class="card side">
-        {#if !reasonsFirst}<span class="eyebrow">{copy.sideHeading}</span>{@render checkRows(reasonRows)}{/if}
-        {#if alsoRows.length}<span class="eyebrow">Also checked when Kiln stopped</span>{@render checkRows(alsoRows)}{/if}
+        {#if !reasonsFirst}<span class="eyebrow">{copy.sideHeading}</span><CheckRows {snapshot} checks={reasonRows} changes={markChanges} accountCheckFailed={!!stop.accountCheckFailed} />{/if}
+        {#if alsoRows.length}<span class="eyebrow">Also checked when Kiln stopped</span><CheckRows {snapshot} checks={alsoRows} changes={markChanges} accountCheckFailed={!!stop.accountCheckFailed} />{/if}
         <div class="again">
           <button type="button" class="button solid wide" class:busy={checkPressed} aria-busy={checkPressed} disabled={busy} onclick={pressCheckAgain}><Icon name="check-again" size={15} />Check again</button>
           <span class="checked">{checkedText}</span>
@@ -471,33 +474,25 @@
     </div>
   </div>
   {/if}
+  {#if !embedded}
   <!-- Feedback is taken here too (Kiln Requirements Stages AC-TALK-02). -->
   {#if snapshot.requirements && !snapshot.requirements.beforePrd}<RequirementsFeedback {snapshot} connected={true} />{/if}
   <!-- Every stop, a preflight stop and one saved by Kiln 1.3.0 included: their own-controls rules cover session controls, and kiln model works there (Kiln Phase Model Tiers AC-PICK-03). -->
   <ModelChanges {snapshot} phaseId={snapshot.needsYou?.phaseId} {connected} />
   <DevelopmentDelivery {snapshot} {config} connected={connection?.connected ?? false} />
   <AccountsCard {snapshot} {connected} {now} />
-</main>
+  {/if}
+</svelte:element>
 
 {#snippet requests()}<RequestQuestions {snapshot} disabled={busy} />{/snippet}
 
-{#snippet checkRows(list: typeof stop.checks)}
-  <ul class="checks">
-    {#each list as check, index (index)}
-      {@const state = verdict(check)}
-      <li>
-        <span class="mark" class:passed={state === "passed"} class:waived={state === "waived"}>{#if state === "passed"}<Icon name="check" size={11} strokeWidth={2.4} />{/if}</span>
-        <span class="check"><span class="check-head">{stop.accountCheckFailed && check.name === "Billing approval" ? "Account check" : check.name}<span class="verdict" class:passed={state === "passed"} class:waived={state === "waived"}>{VERDICT[state]}</span></span><CheckFacts {snapshot} {check} changes={markChanges} /></span>
-      </li>
-    {/each}
-  </ul>
-{/snippet}
-
 <style>
+  .embedded { display: flex; flex-direction: column; gap: 20px; }
   .restart { display: flex; flex-direction: column; gap: 20px; max-width: 1120px; }
   /* Mark complete leads a bookkeeping stop in its own card, so it needs no rule above it. */
   .lead-mark :global(.mark-complete) { border-top: 0; padding-top: 0; }
   .peer-choices { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; }
+  .embedded .peer-choices { grid-template-columns: 1fr; }
   @media(max-width: 680px) { .peer-choices { grid-template-columns: 1fr; } }
   .ended { border-color: rgba(230, 180, 80, 0.5); gap: 18px; }
   .loop-stop { max-width: 720px; }
@@ -553,16 +548,6 @@
   .fresh-link span { color: var(--red); font-weight: 600; }
   .side { gap: 18px; }
   .why { display: flex; flex-direction: column; gap: 10px; }
-  .checks { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
-  .checks li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 0 12px; padding: 14px 0; border-bottom: 1px solid var(--line); }
-  .mark { width: 20px; height: 20px; border-radius: 999px; border: 1px dashed rgba(230, 180, 80, 0.5); box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; }
-  .mark.passed { background: rgba(156, 196, 154, 0.09); border: 1px solid rgba(156, 196, 154, 0.45); color: var(--green); }
-  .check { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-  .check-head { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; color: var(--text); }
-  .verdict { font-size: 12px; color: var(--amber); }
-  .verdict.passed { color: var(--green); }
-  .verdict.waived { font-weight: 600; }
-  .mark.waived { border: 1px solid var(--amber-border); }
   .again { display: flex; flex-direction: column; gap: 10px; }
   .checked { font-size: 12.5px; color: var(--dim); }
   .reason { font-size: 12.5px; color: var(--amber); }

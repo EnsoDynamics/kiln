@@ -1,11 +1,15 @@
 /** Read completed-feature candidates from immutable Git objects, without a checkout. */
+import { existsSync, realpathSync } from "node:fs";
 import { posix } from "node:path";
 import { isPhaseFileName } from "../plan/phase-ids.js";
+import { readPhasePlan, type PhaseFile } from "../plan/phase-plan.js";
 import { gitError, runGit, type GitContext } from "./git-reads.js";
 import { PHASE_LIMIT, PLAN_LIMIT, PlanCapacityError, planSourceFromDocuments, seedLinks, type PlanSource, type UnfollowedLink, type UnfollowedReason } from "./plan-reconciliation.js";
+/** Git couldn't be read, as against a document that read and is wrong. */
+export class GitReadError extends Error {}
 export async function gitRead(git: GitContext, path: string, args: string[]): Promise<string> {
   const result = await runGit(git, path, args);
-  if (result.exitCode !== 0) throw new Error(`${path}: ${gitError(result)}`);
+  if (result.exitCode !== 0) throw new GitReadError(`${path}: ${gitError(result)}`);
   return result.stdout;
 }
 export async function remoteBase(git: GitContext, path: string, branch: string, fetch = true, observe?: (revision: string) => void): Promise<string> {
@@ -16,8 +20,12 @@ export async function remoteBase(git: GitContext, path: string, branch: string, 
   if (fetch) await gitRead(git, path, ["fetch", "--no-tags", "--no-write-fetch-head", "origin", revision]);
   return revision;
 }
-/** A plan read from one immutable revision, with the links Kiln did not follow (Kiln Linked Documents AC-LINK-01). */
-export async function readGitPlan(git: GitContext, path: string, directory: string, revision: string): Promise<{ source: PlanSource; unfollowed: UnfollowedLink[] }> {
+/**
+ * A plan read from one immutable revision, with the links Kiln did not follow (Kiln Linked Documents AC-LINK-01).
+ * With `worktree`, the revision stands for that worktree's documents: each problem is worded as a read
+ * of its files words it, so a waiver of the problem holds while the revision moves (Kiln Parallel Phases, "The plan").
+ */
+export async function readGitPlan(git: GitContext, path: string, directory: string, revision: string, worktree?: string): Promise<{ source: PlanSource; unfollowed: UnfollowedLink[] }> {
   if (!/^[a-f0-9]{40,64}$/.test(revision)) throw new Error("Invalid immutable plan revision.");
   const tree = await gitRead(git, path, ["ls-tree", "-r", "-z", "-l", revision]);
   const files = new Map<string, { mode: string; size: number }>();
@@ -34,12 +42,13 @@ export async function readGitPlan(git: GitContext, path: string, directory: stri
   };
   const names = [...files.keys()].filter(file => posix.dirname(file) === directory).sort();
   const phases = names.filter(file => isPhaseFileName(posix.basename(file)));
-  if (!phases.length) throw new Error(`No phase documents at ${revision}:${directory}.`);
+  const at = worktree === undefined ? `at ${revision}:${directory}.` : `in ${worktree}/${directory}`;
+  if (!phases.length) throw new Error(`No phase documents ${at}`);
   if (phases.length > PHASE_LIMIT) throw new PlanCapacityError(PHASE_LIMIT, "phase records");
   const prds = names.filter(file => file.endsWith("-prd.md"));
-  if (prds.length !== 1) throw new Error(`Expected one governing PRD at ${revision}:${directory}.`);
+  if (prds.length !== 1) throw new Error(`Expected one governing PRD ${at}`);
   const seeds = new Set([...phases, ...prds, ...names.filter(file => /technical-design|assumptions|phase-plan/.test(posix.basename(file)) && file.endsWith(".md"))]);
-  if (![...seeds].some(file => file.includes("technical-design"))) throw new Error(`Missing technical design at ${revision}:${directory}.`);
+  if (![...seeds].some(file => file.includes("technical-design"))) throw new Error(`Missing technical design ${at}`);
   let size = 0;
   const documents: Record<string, string> = {};
   const unreadable = (file: string): UnfollowedReason | undefined => {
@@ -52,8 +61,17 @@ export async function readGitPlan(git: GitContext, path: string, directory: stri
     if (size > PLAN_LIMIT) throw new PlanCapacityError(PLAN_LIMIT, "document bytes");
     documents[file] = await gitRead(git, path, ["show", `${revision}:${file}`]);
   };
-  const required = (file: string) => new Error(`Missing or unsafe document at ${revision}:${file}. Restore the required document and check again.`);
-  for (const file of seeds) { if (unreadable(file)) throw required(file); await read(file); }
+  const required = (file: string) => {
+    if (worktree === undefined) return new Error(`Missing or unsafe document at ${revision}:${file}. Restore the required document and check again.`);
+    const reason = unreadable(file);
+    return new Error(reason === "a symbolic link" ? `Document symlink is not allowed: ${file}` : reason === "not a file" ? `Document is not a repository file: ${file}` : `Linked document is missing: ${file}`);
+  };
+  for (const file of seeds) {
+    // The phase documents come first, and a problem in their structure is the one a worktree read names.
+    if (worktree !== undefined && !phases.includes(file) && Object.keys(documents).length === phases.length) requireStructure(phases.map(phase => ({ fileName: posix.basename(phase), markdown: documents[phase]! })));
+    if (unreadable(file)) throw required(file);
+    await read(file);
+  }
   // The seeds' own links and no further (AC-LINK-06), in the order the worktree reader reads them.
   const links = seedLinks(documents);
   for (const file of links.targets) {
@@ -62,7 +80,18 @@ export async function readGitPlan(git: GitContext, path: string, directory: stri
     else if (links.required.has(file)) throw required(file);
     else links.unfollow(file, reason);
   }
-  return { source: planSourceFromDocuments(path, directory, documents), unfollowed: links.unfollowed };
+  return { source: planSourceFromDocuments(worktree !== undefined && existsSync(worktree) ? realpathSync(worktree) : worktree ?? path, directory, documents), unfollowed: links.unfollowed };
+}
+
+function requireStructure(files: PhaseFile[]): void {
+  const { problems } = readPhasePlan(files);
+  if (problems.length) throw new Error(problems.join(" "));
+}
+
+/** The phase documents at one revision, whether or not they read as a plan: what the order of a waived plan problem is taken from. */
+export async function readPhaseFiles(git: GitContext, path: string, directory: string, revision: string): Promise<PhaseFile[]> {
+  const names = (await gitRead(git, path, ["ls-tree", "-z", "--name-only", revision, "--", `${directory}/`])).split("\0").filter(file => isPhaseFileName(posix.basename(file)));
+  return Promise.all(names.map(async file => ({ fileName: posix.basename(file), markdown: await gitRead(git, path, ["show", `${revision}:${file}`]) })));
 }
 
 /** The plan alone at one immutable revision. */

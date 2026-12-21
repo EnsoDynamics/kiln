@@ -13,6 +13,7 @@ import { displayPath, expandHome } from "./worktree-setup.js";
 import { worktreeAt, type FolderCheck, type FolderClassification, type FolderState } from "./folder-check.js";
 import { effectiveRecordedClosed } from "./waivers.js";
 import type { PlannedPhase } from "../plan/phase-plan.js";
+import { parallelHasStarted } from "./phase-schedule.js";
 import type { PlanSource } from "./plan-reconciliation.js";
 import type { WorktreeEntry } from "./git-reads.js";
 
@@ -144,7 +145,7 @@ export async function gatherFolderFacts(input: { git: GitContext; record: PrdRec
   const sources: { basePlan?: PlanSource; featurePlan?: PlanSource } = {};
   const plans = await readPlans(git, record, reads, input.prdDirectoryFromRoot, sources);
   // The existing-branch start depends on the feature plan too (The Facts, "What can't be checked").
-  const existingBranch = plans.featurePlanFailed ? { available: "unknown" as const, reason: `Kiln couldn’t read the plan on ${branch}.` } : availability(reads);
+  const existingBranch = plans.featurePlanFailed ? { available: "unknown" as const, reason: `Kiln couldn’t read the plan on ${branch}.` } : availability(reads, parallelHasStarted(record));
   delete plans.featurePlanFailed;
   // A failed start's own worktree holds the branch, so putting the saved folder back by hand would fail.
   const restoreCommands = existingBranch.available === true && !reads.some(read => read.startFolderHoldsBranch)
@@ -240,6 +241,8 @@ async function readRepository(git: GitContext, record: PrdRecord, check: FolderC
       const [ahead, behind] = counts.exitCode === 0 ? counts.stdout.trim().split(/\s+/).map(Number) : [];
       if (ahead === undefined || behind === undefined || Number.isNaN(ahead) || Number.isNaN(behind)) facts.unknown.push(`how your checkout’s ${branch} compares with origin’s`);
       else facts.featureBranch.relation = ahead && behind ? "diverged" : ahead ? "ahead" : behind ? "behind" : "same";
+      // A parallel run's phases merge back on origin, and the first pass after Start moves the branch forward to it (Kiln Parallel Phases, "Removal").
+      if (facts.featureBranch.relation === "behind" && parallelHasStarted(record)) reads.tip = originSha;
     }
   }
 
@@ -345,8 +348,12 @@ export async function inBaseBranch(git: GitContext, cwd: string, record: PrdReco
   return false;
 }
 
-/** The run's existing feature branch as a starting point, read across repositories (AC-SETUP-02, AC-SETUP-07). */
-function availability(reads: RepositoryReads[]): Availability {
+/**
+ * The run's existing feature branch as a starting point, read across repositories (AC-SETUP-02,
+ * AC-SETUP-07). `broughtForward`: the run moves the branch forward itself, so one only behind
+ * origin's is a place to start from.
+ */
+function availability(reads: RepositoryReads[], broughtForward: boolean): Availability {
   const multi = reads.length > 1;
   for (const read of reads) {
     const label = read.facts.label ?? read.entry.name;
@@ -355,7 +362,7 @@ function availability(reads: RepositoryReads[]): Availability {
     if (read.facts.featureBranch.elsewhere) return { available: false, reason: named(`it’s checked out in ${read.facts.featureBranch.elsewhere}, and git allows a branch in one folder at a time.`) };
     if (read.facts.featureBranch.recordedAtMissing) return { available: false, reason: named(`git still records it at ${read.facts.featureBranch.recordedAtMissing}, a folder that no longer exists, and won’t add it elsewhere until that record is cleared.`) };
     const relation = read.facts.featureBranch.relation;
-    if (relation === "behind" || relation === "diverged") return { available: false, reason: named(`your checkout’s branch is ${relation === "behind" ? "behind" : "diverged from"} origin’s, so its first push would be rejected.`) };
+    if (relation === "behind" && !broughtForward || relation === "diverged") return { available: false, reason: named(`your checkout’s branch is ${relation === "behind" ? "behind" : "diverged from"} origin’s, so its first push would be rejected.`) };
     if (multi && read.check.state === "holds_something_else") return { available: false, reason: `${label}’s saved folder holds something else.` };
   }
   const unknown = reads.find(read => read.gone === "unknown" || !read.worktreesRead || read.facts.featureBranch.elsewhereUnknown || !read.originRead || !read.localRead || read.check.state === "unknown" || read.facts.featureBranch.local && read.facts.featureBranch.origin && !read.facts.featureBranch.relation);

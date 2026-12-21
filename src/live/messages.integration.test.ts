@@ -12,6 +12,7 @@ import { readReceipts, type Receipt } from "../control/commands.js";
 import { buildSnapshot } from "../engine/snapshot.js";
 import { formatDecisionLine, formatSummaryLine } from "../underway-output.js";
 import { terminalColors } from "../terminal-output.js";
+import { soleHold } from "../test-support/holds.js";
 let h: Harness; let server: LocalServer | undefined; let origin: string;
 afterEach(async () => { vi.restoreAllMocks(); await server?.close(); server = undefined; await h?.cleanup(); });
 async function setup(actions: object[]) {
@@ -82,14 +83,14 @@ it.skipIf(process.platform !== "darwin")("rejects invalid input before delivery 
   writeFileSync(join(h.sandbox.root, "release"), "done");
   await h.engine.settled();
   expect(receipt("m0").message).toMatchObject({ delivery: "uncertain", receivedAt: expect.any(String) });
-  expect(h.engine.record.liveControl?.takeover.kind).toBe("delivery_recovery");
+  expect(soleHold(h.engine.record)!.kind).toBe("delivery_recovery");
   expect(h.engine.record.phases["1"]!.doneAt).toBeUndefined();
 });
 it.skipIf(process.platform !== "darwin")("holds uncertain delivery through restart and human acknowledgement, and resumes only by explicit hand-back", async () => {
   const target = await setup([{ liveMessages: 1, uncorrelated: true, exitAfter: true }]);
   await post("live/message", { instructionId: "uncertain", target, text: "  inspect this exact instruction\n" });
   await h.engine.settled();
-  await waitFor(async () => { await h.engine.reconcileTakeover(); return h.engine.record.liveControl?.takeover.state === "released"; });
+  await waitFor(async () => { await h.engine.reconcileTakeover(); return soleHold(h.engine.record)?.state === "released"; });
   expect(receipt("uncertain").message?.delivery).toBe("uncertain");
   // A pause for an uncertain message keeps today's terminal lines, not Pause now's Paused ones (Kiln Pause Now AC-PAUSE-05).
   const colors = terminalColors({ isTTY: false }, {});
@@ -123,7 +124,7 @@ it.skipIf(process.platform !== "darwin")("asks a session's recorded request on t
   h.engine.record.phases["1"]!.repositoryRequests = [{ addressPath: "acme-labs/ledger", at: new Date().toISOString() }];
   await post("live/message", { instructionId: "uncertain", target, text: "inspect this exact instruction" });
   await h.engine.settled();
-  await waitFor(async () => { await h.engine.reconcileTakeover(); return h.engine.record.liveControl?.takeover.state === "released"; });
+  await waitFor(async () => { await h.engine.reconcileTakeover(); return soleHold(h.engine.record)?.state === "released"; });
   expect(h.engine.record.phases["1"]!.stop?.kind).toBe("done_check");
   await waitFor(() => h.engine.record.phases["1"]!.stop!.locate !== undefined);
   expect(h.engine.record.phases["1"]!.stop!.locate).toMatchObject([{ kind: "where", repository: "acme-labs/ledger" }]);
@@ -175,7 +176,7 @@ it.skipIf(process.platform !== "darwin").each(["intent", "write_started", "write
     if (boundary.endsWith("review")) {
       await request;
       if (boundary.includes("partial_review")) { await waitFor(() => readReceipts(h.stateDirectory).find(r => r.command_id === `crash-${boundary}`)?.state === "completed"); expect((await post("live/message", { instructionId: "crash-second", target: t, text: "second uncertain instruction" })).status).toBe(202); }
-      await waitFor(() => readPrdRecord(h.stateDirectory)?.liveControl?.takeover.state === "released", 15000);
+      await waitFor(() => soleHold(readPrdRecord(h.stateDirectory)!)?.state === "released", 15000);
       const reviewed = [`crash-${boundary}`, ...(boundary.includes("partial_review") ? ["crash-second"] : [])];
       request = boundary.startsWith("resume_") || boundary.startsWith("verify_")
         ? post("control/v1/commands", { command_id: "review-crash", execution_id: t.executionId, status_token: (await (await fetch(`${origin}/api/control/v1/status`, { headers: { "X-Kiln-Token": disk.token } })).json() as { status_token: string }).status_token, action: boundary.startsWith("resume_") ? "resume" : "verify-and-advance", inputs: { live_target: t, reviewed_receipt_ids: reviewed } }).catch(() => undefined)
@@ -270,7 +271,7 @@ it.skipIf(process.platform !== "darwin")("preserves newest-first history and cur
 it.skipIf(process.platform !== "darwin")("requires review before Verify, holds failed checks, and persists explicit successful advance without resending", async () => {
   const target = await setup([{ liveMessages: 1, uncorrelated: true, exitAfter: true }]);
   await post("live/message", { instructionId: "verify-uncertain", target, text: "Review before deciding whether to advance" }); await h.engine.settled();
-  await waitFor(async () => { await h.engine.reconcileTakeover(); return h.engine.record.liveControl?.takeover.state === "released"; });
+  await waitFor(async () => { await h.engine.reconcileTakeover(); return soleHold(h.engine.record)?.state === "released"; });
   const recovery = h.engine.phaseRecoveryTarget()!;
   expect(await h.engine.checkAgain({ target: recovery, intent: "verify" })).toMatchObject({ ok: false, code: "message_review_required", status: 409 });
   expect((await post("live/message-review", { instructionId: "verify-review", target, receiptIds: [receipt("verify-uncertain").id] })).status).toBe(200);
@@ -327,7 +328,7 @@ it.skipIf(process.platform !== "darwin").each(["reverseOrder", "wrongSession", "
     h.engine = h.reopenFromDisk(); await h.engine.prepare();
   }
   writeFileSync(join(h.sandbox.root, "release"), "exit naturally");
-  await waitFor(async () => { await h.engine.reconcileTakeover(); return h.engine.record.liveControl?.takeover.state === "released"; });
+  await waitFor(async () => { await h.engine.reconcileTakeover(); return soleHold(h.engine.record)?.state === "released"; });
   expect(await h.engine.resume({ target: h.engine.phaseRecoveryTarget()! })).toMatchObject({ ok: false, code: "message_review_required" });
   expect(inputs()).toHaveLength(2); expect(h.claudeCalls()).toHaveLength(1);
 });

@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 2,
+  "executionId": "132ce727-48ad-4f84-b7b7-206b70b42aa7",
+  "activityId": "6d3bea1e-5fc4-4471-8981-92ecd9716fc2",
+  "kind": "delivery_audit",
+  "outcome": "completion_phases",
+  "summary": "Repair delivery audit of Kiln Parallel Phases (whole PRD) after completion phases 10 and 11, code at 23178e2f. Every item phases 10 and 11 named is built; re-reading the 18 criteria those phases list or whose code they changed found 5 still not fully built. AC-PAGE-01 (the phase in the PRD's worktree shows no Needs you or Paused view while the run's stop stands; a Pause now reads Paused before its release), AC-PAGE-03 (that early Paused; Running now names every phase holding a place), AC-PAGE-04 (no reason when the awaited phase in the PRD's worktree was interrupted; the account wait loses to a phase that runs alone; no line while recovery after Resume Kiln holds the run), AC-STOP-02 (the run's pause reads paused before the release) and AC-CLI-01 (a billing-held phase reported as running, run-level controls given an invocation with --phase that is refused, and waive-and-advance's recheck listing no phases). Four rounds ran (new missing parts confirmed: 3, 1, 4, 1), so new gaps were still turning up at the fourth. Completion phases 12 (engine and run page) and 13 (kiln status) were added.",
+  "completionPhases": ["12", "13"],
+  "needsYou": [],
+  "settled": []
+}

@@ -23,6 +23,7 @@ import { startFixtureController } from "../test-support/controller-server.js";
 import { waitFor, type Harness } from "../test-support/engine-harness.js";
 import { PRD } from "../test-support/fixture-documents.js";
 import { git } from "../test-support/git-repositories.js";
+import { soleHold } from "../test-support/holds.js";
 import { writeSettings } from "../test-support/model-choices.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import { readGate } from "./gate.js";
@@ -78,7 +79,7 @@ const written = () => agy.prompts().filter(prompt => prompt.conversation === con
 const prompts = () => written().map(prompt => prompt.text);
 /** The sessions Kiln started: a plan reading is an `acp` run in a private folder of its own. */
 const acpRuns = () => agy.runs().filter(one => one.args[0] === "acp" && !one.args.includes("--gemini-dir")).length;
-const released = () => waitFor(async () => { await engine.reconcileTakeover(); return engine.record.liveControl?.takeover.state === "released"; });
+const released = () => waitFor(async () => { await engine.reconcileTakeover(); return soleHold(engine.record)?.state === "released"; });
 /** The person opens the conversation in their own terminal: Antigravity's lock on it is held open. */
 async function openInTerminal(): Promise<void> {
   const lock = antigravityPresenceLock(h!.env, conversation());
@@ -169,8 +170,8 @@ it.skipIf(!supported)("reports a message the session ended on as Delivery uncert
   expect(receipt("waiting")).toMatchObject({ state: "failed", outcome: "input_unavailable", message: { delivery: "not_sent", text: "and this one?" }, effects: { message: "not_sent" } });
   expect(receipt("waiting").message!.waiting).toBeUndefined();
   expect(prompts().slice(1)).toEqual(["did this arrive?"]);
-  await waitFor(async () => { await engine.reconcileTakeover(); return engine.record.liveControl?.takeover.state === "released"; });
-  expect(engine.record.liveControl?.takeover).toMatchObject({ kind: "delivery_recovery" });
+  await waitFor(async () => { await engine.reconcileTakeover(); return soleHold(engine.record)?.state === "released"; });
+  expect(soleHold(engine.record)).toMatchObject({ kind: "delivery_recovery" });
   // Resume waits for the review of that exact message, then reopens the same conversation without sending it again.
   expect(await engine.resume(recoveryRequest(engine))).toMatchObject({ ok: false, code: "message_review_required" });
   expect(acpRuns()).toBe(1);
@@ -246,7 +247,7 @@ it.skipIf(!supported)("Pause now stops the session, names the background command
   await waitFor(() => Object.values(gate().operations).some(operation => operation.process));
   const left = Object.values(gate().operations).find(operation => operation.process)!.process!;
   expect((await post("live/take-over", { instructionId: "pause", target })).status).toBe(202);
-  expect(engine.record.liveControl?.takeover).toMatchObject({ state: "pending" });
+  expect(soleHold(engine.record)).toMatchObject({ state: "pending" });
   expect(engine.liveView()?.pauseNow).toMatchObject({ phase: "pausing", agent: "Antigravity", running: [{ tool: "Bash", input: background }] });
   // The agent moves on to another command: the turn is cancelled there, and the conversation is released.
   touch(file("held"));
@@ -273,11 +274,11 @@ it.skipIf(!supported)("Pause now stops the session, names the background command
   expect(stopped.resumeCommand).toContain(engine.worktreePath);
   // Verify runs the existing checks and advances nothing while they fail; the hold stays.
   expect(await engine.checkAgain(recoveryRequest(engine, "verify"))).toMatchObject({ ok: true, outcome: "still_stopped" });
-  expect(engine.record.liveControl?.takeover.state).toBe("released");
+  expect(soleHold(engine.record)?.state).toBe("released");
   // The person has the conversation open in their own terminal: Kiln won't drive it too.
   await openInTerminal();
-  await waitFor(async () => { await engine.reconcileTakeover(); return engine.record.liveControl?.takeover.obstacle?.code === "terminal_in_use"; });
-  expect(engine.record.liveControl?.takeover).toMatchObject({ state: "pending", obstacle: { reason: ANTIGRAVITY_TERMINAL_IN_USE } });
+  await waitFor(async () => { await engine.reconcileTakeover(); return soleHold(engine.record)?.obstacle?.code === "terminal_in_use"; });
+  expect(soleHold(engine.record)).toMatchObject({ state: "pending", obstacle: { reason: ANTIGRAVITY_TERMINAL_IN_USE } });
   expect(await engine.resume({ ...recoveryRequest(engine), note: "Too early." })).toMatchObject({ ok: false, code: "recovery_unavailable" });
   expect(await engine.checkAgain(recoveryRequest(engine, "advance"))).toMatchObject({ ok: false, reason: expect.stringContaining(ANTIGRAVITY_TERMINAL_IN_USE) });
   await engine.settled();
@@ -315,17 +316,17 @@ it.skipIf(!supported)("Check again under a Pause now hold moves on once the pers
   // A saved conversation that has gone missing can't be handed back: the hold offers a carry-on, with Antigravity's own sentence, until it is back.
   const saved = agy.conversationPath(conversation());
   renameSync(saved, `${saved}.away`);
-  await waitFor(async () => { await engine.reconcileTakeover(); return engine.record.liveControl?.takeover.history?.state === "unavailable"; });
-  expect(engine.record.liveControl?.takeover).toMatchObject({ state: "pending", history: { reason: "antigravity", detail: "Antigravity CLI has no saved conversation for this session." } });
-  expect(engine.record.liveControl?.takeover.carryOnObstacle).toBeUndefined();
+  await waitFor(async () => { await engine.reconcileTakeover(); return soleHold(engine.record)?.history?.state === "unavailable"; });
+  expect(soleHold(engine.record)).toMatchObject({ state: "pending", history: { reason: "antigravity", detail: "Antigravity CLI has no saved conversation for this session." } });
+  expect(soleHold(engine.record)?.carryOnObstacle).toBeUndefined();
   // A carry-on from there is held too while the conversation is open in a terminal.
   await openInTerminal();
-  await waitFor(async () => { await engine.reconcileTakeover(); return engine.record.liveControl?.takeover.carryOnObstacle !== undefined; });
-  expect(engine.record.liveControl?.takeover.carryOnObstacle).toBe("Antigravity CLI is open on this conversation in a terminal. Exit it first.");
+  await waitFor(async () => { await engine.reconcileTakeover(); return soleHold(engine.record)?.carryOnObstacle !== undefined; });
+  expect(soleHold(engine.record)?.carryOnObstacle).toBe("Antigravity CLI is open on this conversation in a terminal. Exit it first.");
   await exitTerminal();
   renameSync(`${saved}.away`, saved);
   await released();
-  expect(engine.record.liveControl?.takeover.history).toBeUndefined();
+  expect(soleHold(engine.record)?.history).toBeUndefined();
   // The person finishes the phase in their own terminal.
   await openInTerminal();
   const path = join(engine.worktreePath, "docs/prds/customer-returns/phase-1-return-intake.md");
@@ -334,7 +335,7 @@ it.skipIf(!supported)("Check again under a Pause now hold moves on once the pers
   git(h!.sandbox, engine.worktreePath, "commit", "-qm", "test: finish the paused phase");
   git(h!.sandbox, engine.worktreePath, "push", "-qu", "origin", engine.record.settings.featureBranch);
   // While their terminal still has the conversation, Check again is refused as Resume is.
-  await waitFor(async () => { await engine.reconcileTakeover(); return engine.record.liveControl?.takeover.obstacle?.code === "terminal_in_use"; });
+  await waitFor(async () => { await engine.reconcileTakeover(); return soleHold(engine.record)?.obstacle?.code === "terminal_in_use"; });
   expect(await engine.checkAgain(recoveryRequest(engine, "advance"))).toMatchObject({ ok: false, reason: expect.stringContaining(ANTIGRAVITY_TERMINAL_IN_USE) });
   expect(engine.record.phases["1"]?.doneAt).toBeUndefined();
   await exitTerminal();
@@ -408,7 +409,7 @@ it.skipIf(!supported)("takes a message, Pause after and its cancellation, Pause 
   // Once the stop has taken effect, the pause can no longer be cancelled.
   const late = await post("live/cancel-take-over", { instructionId: "late-cancel", target, takeoverInstructionId: "pause-now" });
   expect(late).toMatchObject({ status: 409, body: { ok: false, code: "already_paused" } });
-  expect(engine.record.liveControl?.takeover.state).toBe("released");
+  expect(soleHold(engine.record)?.state).toBe("released");
   // Verify runs Kiln's checks: the phase is unfinished, so nothing advances and the hold stays.
   const verified = await kiln(["verify-and-advance", "--command-id", "verify", "--only-if-status-matches", String(paused.body.status_token)]);
   expect(verified.code, JSON.stringify(verified.body)).toBe(0);

@@ -2,8 +2,8 @@
 // (technical design, "Output and progress"). Everything here is derived from the saved events,
 // so it can be rebuilt from `events.jsonl`; nothing is interpreted beyond what the table gives.
 
-import { STEP_LABELS, STEP_NAMES, type StepName, type StepStart } from "../state/records.js";
-import { runsGitCommit, runsGitPush } from "./bash-command.js";
+import { STEP_NAMES, stepLabel, type StepName, type StepStart } from "../state/records.js";
+import { runsGitCommit, runsGitLanding, runsGitPush } from "./bash-command.js";
 import { toolMainInput } from "./tool-main-input.js";
 import { optionalStepOf, type OptionalStep } from "../state/optional-steps.js";
 
@@ -102,12 +102,12 @@ export function currentStep(steps: StepStart[]): StepName | undefined {
   return current;
 }
 
-/** Every step with its state, in order and by the name it is shown by: started steps below the current one are finished. */
-export function stepStates(steps: StepStart[], agentId?: string): { name: string; state: "finished" | "current" | "unreached" | "observed" | "unobserved"; startedAt?: string }[] {
+/** Every step with its state, in order and by the name it is shown by: started steps below the current one are finished. `mergesBack`: the phase works on a branch of its own. */
+export function stepStates(steps: StepStart[], agentId?: string, mergesBack = false): { name: string; state: "finished" | "current" | "unreached" | "observed" | "unobserved"; startedAt?: string }[] {
   const current = currentStep(steps);
   const currentIndex = current === undefined ? -1 : STEP_NAMES.indexOf(current);
   return STEP_NAMES.map((stored, index) => {
-    const name = STEP_LABELS[stored];
+    const name = stepLabel(stored, mergesBack);
     const start = steps.find((step) => step.name === stored);
     if (agentId === "codex") return { name, state: start ? "observed" as const : "unobserved" as const, ...(start ? { startedAt: start.startedAt } : {}) };
     if (!start) return { name, state: "unreached" as const };
@@ -147,8 +147,11 @@ export class SessionOutputReader {
    * `askedToSkip`: the optional steps the phase was asked to skip. A skipped review's skill opening
    * starts nothing; only its reviewer being sent to the skill's file does (Kiln Optional
    * Implementation Steps AC-SHOW-02, AC-SHOW-05).
+   *
+   * `mergesBack`: the phase works on a branch of its own, so its last step is its merge back, which
+   * starts at the first rebase, merge, pull or push after its Commit (Kiln Parallel Phases).
    */
-  constructor(startLine = 0, private readonly options: { phaseSteps?: boolean; askedToSkip?: readonly OptionalStep[] } = {}) {
+  constructor(startLine = 0, private readonly options: { phaseSteps?: boolean; askedToSkip?: readonly OptionalStep[]; mergesBack?: boolean } = {}) {
     this.lineCount = startLine;
   }
 
@@ -279,6 +282,7 @@ export class SessionOutputReader {
       const command = String(block.input?.command ?? "");
       if (runsGitCommit(command)) this.sawCommit(at);
       if (runsGitPush(command)) this.sawPush(at);
+      else if (this.options.mergesBack && this.started("Commit") && runsGitLanding(command)) this.startStep("Push", at);
     }
     const text = toolLineText(block);
     if (block.id) this.openToolCalls.set(block.id, { text, since: at });
