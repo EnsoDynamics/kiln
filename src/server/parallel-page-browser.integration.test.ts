@@ -14,6 +14,9 @@ const running = runningSnapshot;
 import { serveViewFixture } from "../test-support/view-fixture-server.js";
 import { launchChrome, type HeadlessChrome } from "../test-support/headless-chrome.js";
 
+// The page draws times in the reader's zone; the reset times below are read in this one.
+const TIME_ZONE = "America/New_York";
+
 let chrome: HeadlessChrome;
 beforeAll(async () => { chrome = await launchChrome(); });
 afterAll(async () => { await chrome?.close(); });
@@ -276,7 +279,7 @@ function restingCards(): Snapshot {
 it("gives a pausing, a paused and a waiting phase the card today's page gives one phase in that state, each acting on its own phase (AC-PAGE-01)", async () => {
   const sent: { command: string; headers: IncomingHttpHeaders }[] = [];
   const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: restingCards(), respond: async (command, _body, headers) => { sent.push({ command, headers }); return { status: 200, body: { ok: true } }; } });
-  const page = await chrome.open(server.address, { width: 1200, height: 1400, clock: USAGE_LIMIT_NOW + 10 * 60_000 });
+  const page = await chrome.open(server.address, { width: 1200, height: 1400, clock: USAGE_LIMIT_NOW + 10 * 60_000, timeZone: TIME_ZONE });
   try {
     await page.waitFor(`document.querySelectorAll('[data-phase-card]').length===5`);
     // Pausing: the running card, its steps and Control live session link, with the pausing panel and its Cancel.
@@ -343,7 +346,7 @@ it("puts the cards in plan order whatever order they arrive in, and a waiting ca
   snapshot.inProgress!.reverse();
   snapshot.inProgress!.find(entry => entry.phaseId === "4")!.resumeHeldBy = { reason: "billing", activityKey: "2b" };
   const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot, respond: async () => ({ status: 200, body: { ok: true } }) });
-  const page = await chrome.open(server.address, { width: 1200, height: 1400, clock: USAGE_LIMIT_NOW + 10 * 60_000 });
+  const page = await chrome.open(server.address, { width: 1200, height: 1400, clock: USAGE_LIMIT_NOW + 10 * 60_000, timeZone: TIME_ZONE });
   try {
     await page.waitFor(`document.querySelectorAll('[data-phase-card]').length===5`);
     expect(await page.evaluate<string[]>("Array.from(document.querySelectorAll('[data-phase-card]')).map(e=>e.dataset.phaseCard)")).toEqual(["1", "2b", "3", "4", "5"]);
@@ -472,7 +475,7 @@ it("gives a card stopped for a repository Kiln couldn't find its question, and o
   const card = (stop: NonNullable<Snapshot["needsYou"]>) => ({ phaseId: stop.phaseId, key: stop.phaseId, state: "needs_you", headerState: "needs_you", needsYou: stop, workspace: { folder: `~/devel/acme-shop-kiln/customer-returns-phase-${stop.phaseId}`, branch: `wt/customer-returns-phase-${stop.phaseId}` }, controlToken: `token-${stop.phaseId}` });
   const snapshot = { ...base, agents: needsYouUsageLimitSnapshot().agents, phases: base.phases.map(row => ["3", "4"].includes(row.id) ? { ...row, state: "needs_you" } : row), inProgress: [card(located), card(limited)], header: { state: { kind: "needs_you", phases: ["3", "4"], inProgress: 2 }, maximum: 2 } } as unknown as Snapshot;
   const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot, respond: async () => ({ status: 200, body: { ok: true } }) });
-  const page = await chrome.open(server.address, { width: 1200, height: 1600, clock: USAGE_LIMIT_NOW + 60_000 });
+  const page = await chrome.open(server.address, { width: 1200, height: 1600, clock: USAGE_LIMIT_NOW + 60_000, timeZone: TIME_ZONE });
   try {
     await page.waitFor(`document.querySelectorAll('[data-phase-card]').length===2`);
     // The repository question, with its folder field and Use this folder, as today's Needs you page asks it.
