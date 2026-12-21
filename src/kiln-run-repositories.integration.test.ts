@@ -15,6 +15,7 @@ import * as auditWorkflow from "./audit/workflow.js";
 // Audit workflow integration and installed-provider proofs exercise real gates separately.
 beforeEach(() => { vi.spyOn(auditWorkflow, "auditNext").mockResolvedValue("final_delivery"); });
 afterEach(() => { vi.restoreAllMocks(); });
+import { nextViewSnapshot, viewEventReader } from "./test-support/view-event-stream.js";
 import type { Snapshot } from "./engine/snapshot.js";
 import type { Receipt } from "./control/commands.js";
 import { displayPath } from "./engine/worktree-setup.js";
@@ -931,7 +932,13 @@ describe("one catch-up offer over several repositories at a stop (run restart AC
     expect(start.catchUp).toBeUndefined();
     expect(await api(address, token, "POST", "/api/start", { refinementConfirmed: true, previewId: start.previewId })).toEqual({ status: 200, body: { ok: true } });
     // Phase 1's session exits before beginning a conversation, so the phase stops with Start again offered.
-    await waitFor(async () => (await snapshotOf(address, token)).needsYou?.startAgain !== undefined, 60_000);
+    // Let the stop's own Git read finish before changing either base.
+    await waitFor(async () => {
+      const stop = (await snapshotOf(address, token)).needsYou;
+      if (stop?.work && "unknown" in stop.work) throw new Error(stop.work.unknown);
+      return stop?.startAgain !== undefined && stop.work !== undefined;
+    }, 60_000);
+    expect((await snapshotOf(address, token)).needsYou!.catchUp).toBeUndefined();
 
     // Both bases move on: develop gains a commit in product and two in returns-api.
     const productBare = git(f.sandbox, f.product, "remote", "get-url", "origin").trim();
@@ -940,10 +947,21 @@ describe("one catch-up offer over several repositories at a stop (run restart AC
     git(f.sandbox, apiCheckout, "push", "-q", "origin", "develop");
     const apiDevelop = git(f.sandbox, apiCheckout, "rev-parse", "develop").trim();
 
-    // A page open reads the stop afresh: the offer names returns-api alone, two behind.
-    await waitFor(async () => (await snapshotOf(address, token)).needsYou?.catchUp !== undefined, 30_000);
-    expect((await snapshotOf(address, token)).needsYou!.catchUp).toEqual({ repositories: [{ name: "returns-api", label: "returns-api", branch: BRANCH, base: "develop", behind: 2 }] });
+    // Opening the page's event stream refreshes stopped work. GET /api/snapshot
+    // alone only reads the last result, and the stream may send it during the refresh.
     const origin = new URL(address).origin;
+    const page = new AbortController();
+    try {
+      const events = await fetch(`${origin}/api/events?token=${token}`, { signal: AbortSignal.any([page.signal, AbortSignal.timeout(30_000)]) });
+      expect(events.status).toBe(200);
+      const read = viewEventReader(events);
+      let snapshot = await nextViewSnapshot(read);
+      while (!snapshot.needsYou?.catchUp) {
+        if (snapshot.needsYou?.work && "unknown" in snapshot.needsYou.work) throw new Error(snapshot.needsYou.work.unknown);
+        snapshot = await nextViewSnapshot(read);
+      }
+      expect(snapshot.needsYou.catchUp).toEqual({ repositories: [{ name: "returns-api", label: "returns-api", branch: BRANCH, base: "develop", behind: 2 }] });
+    } finally { page.abort(); }
     const pressed = await fetch(`${origin}/api/start-again`, { method: "POST", headers: { "X-Kiln-Token": token, Origin: origin, "Content-Type": "application/json", "X-Kiln-Status": (await snapshotOf(address, token)).controlToken!, "X-Kiln-Command-Id": "stop-catch-up" }, body: JSON.stringify({ bringUpToDate: true }) });
     const answer = await pressed.json() as { operation?: Receipt };
     expect(answer.operation?.branch_catch_up, JSON.stringify(answer)).toEqual([{ repository: "returns-api", branch: BRANCH, from: apiBefore, to: apiDevelop, commits: 2 }]);

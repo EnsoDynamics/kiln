@@ -50,7 +50,12 @@ async function open(harness: Harness) {
   return { h: harness, page, defaults: modelDefaultsPath(harness.env), own: prdSettingsPath(harness.stateDirectory), json };
 }
 
-const choose = (page: BrowserPage, value: string) => page.evaluate(`(() => { document.querySelector('input[name="fallback"][value="${value}"]').click(); return true; })()`);
+// The marks update optimistically. Until the preceding save returns, a click is ignored.
+async function choose(page: BrowserPage, value: string) {
+  const radio = `document.querySelector('input[name="fallback"][value="${value}"]')`;
+  await page.waitFor(`${radio}?.disabled === false`);
+  await page.evaluate(`${radio}.click()`);
+}
 const field = (agentId: string) => `document.querySelector('[data-threshold-agent="${agentId}"] input')`;
 const line = (page: BrowserPage, agentId: string) => page.evaluate<string>(`document.querySelector('[data-threshold-agent="${agentId}"] .tline').textContent.trim()`);
 /** Types into an agent's threshold field as a person does, then leaves it, presses Enter, or neither. */
@@ -229,7 +234,6 @@ it("puts the Accounts card above the table, in a fixed order with no tags or bil
 
   // Never and Always mark nothing, in the card or the picker.
   for (const use of ["never", "everything"]) {
-    await page.waitFor(`document.querySelector('input[name="fallback"][value="${use}"]').disabled === false`);
     await choose(page, use);
     await page.waitFor(`${card}.querySelectorAll(".tick").length === 0`);
     expect(await page.evaluate<number>(`${card}.querySelectorAll(".key").length`)).toBe(0);
@@ -251,7 +255,6 @@ it("puts the Accounts card above the table, in a fixed order with no tags or bil
   await page.waitFor(`window.__gate.held.length === 1`);
   expect(await page.evaluate<number>(`${card}.querySelectorAll(".tick").length + ${card}.querySelectorAll(".key").length`)).toBe(0);
   await page.evaluate(`window.__gate.held.splice(0).forEach(release => release())`);
-  await page.waitFor(`document.querySelector('input[name="fallback"][value="threshold"]').disabled === false`);
   await choose(page, "threshold");
   await page.waitFor(`window.__gate.held.length === 1`);
   expect(await page.evaluate<number>(`${card}.querySelectorAll(".tick").length`)).toBeGreaterThan(0);
