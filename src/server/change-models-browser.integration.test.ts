@@ -51,6 +51,7 @@ it("changes a phase on Documents found, then Model defaults on its own page", as
   expect(await page.evaluate<string>(`document.querySelector(${JSON.stringify(phase3)}).innerText`)).toMatch(/Claude Code · Haiku 5\.5 · low\s*Changed by you · Use the default/);
 
   // Use the default returns it to its tier's choice.
+  await page.waitFor(hasButton(phase3, "Use the default"));
   await press(page, phase3, "Use the default");
   await waitFor(() => h!.engine.record.settings.modelChoices.phases["3"] === "default");
   await page.waitFor(`!document.querySelector(${JSON.stringify(phase3)}).textContent.includes("Changed by you")`);

@@ -86,7 +86,8 @@ it("offers Never, the threshold setting and Always, and under the threshold each
   await waitFor(() => existsSync(defaults));
   // Antigravity CLI's threshold, which nothing set, is never written for it (Kiln Antigravity CLI, technical design "Limits").
   expect(json(defaults)).toEqual({ schemaVersion: 6, fallback: { use: "threshold", thresholds: { claude_code: 95, codex: 95, cursor: 95 } } });
-  await page.waitFor(`${field("claude_code")} !== null`);
+  // The field shows as soon as the setting is picked, disabled until that save returns.
+  await page.waitFor(`${field("claude_code")}?.disabled === false`);
   expect(await page.evaluate<string[]>(`[...document.querySelectorAll("[data-threshold-agent]")].map(row => row.dataset.thresholdAgent)`)).toEqual(["claude_code"]);
   expect(await page.evaluate<{ value: string; min: string; max: string; step: string }>(`(() => { const input = ${field("claude_code")}; return { value: input.value, min: input.min, max: input.max, step: input.step }; })()`)).toEqual({ value: "95", min: "1", max: "100", step: "1" });
   expect(await page.evaluate<string>(`document.querySelector('[data-threshold-agent="claude_code"] label').innerText.replace(/\\s+/g, " ").trim()`)).toBe("Claude Code % of a limit");

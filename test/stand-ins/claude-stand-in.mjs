@@ -61,6 +61,7 @@
 
 import { Buffer } from "node:buffer";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
@@ -301,8 +302,11 @@ const scenario = JSON.parse(readFileSync(scenarioPath, "utf8"));
 const launchedPhase = /-phase-([^/\\]+)(?:[/\\]|$)/.exec(process.cwd())?.[1] ?? /\/phase-([0-9a-z.]+)-[^/\s]*\.md/.exec(prompt)?.[1];
 const ownSessions = isAudit || isPreflight || isPlanRead || launchedPhase === undefined ? undefined : scenario.phaseSessions?.[launchedPhase];
 const counterPath = `${scenarioPath}.${isAudit ? "audit-" : isPreflight ? "preflight-" : isPlanRead ? "plan-" : ownSessions ? `phase-${launchedPhase}-` : ""}count`;
-const index = existsSync(counterPath) ? Number(readFileSync(counterPath, "utf8")) : 0;
-writeFileSync(counterPath, String(index + 1));
+// Launches can start together, so each appends a line of its own, which no other write can split or
+// replace, and takes the session at that line's place in the file.
+const claim = randomUUID();
+appendFileSync(counterPath, `${claim}\n`);
+const index = readFileSync(counterPath, "utf8").split("\n").indexOf(claim);
 appendFileSync(`${scenarioPath}.calls.jsonl`, `${JSON.stringify({ args, cwd: process.cwd(), prompt, path: process.env.PATH ?? process.env.Path })}\n`);
 session = (ownSessions ? ownSessions[index] : isPlanRead ? scenario.planSessions?.[index] ?? { actions: [{ result: "No plan in this scenario." }, { exit: 0 }] } : isAudit ? scenario.auditSessions?.[index] ?? { actions: [{ auditReport: {} }, { result: "Audit recorded." }, { exit: 0 }] } : isPreflight ? scenario.preflightSessions?.[index] ?? { actions: [{ skill: "enso-method:build-preflight" }, { result: "Preflight: ready\n\nThe build runs to the end without stopping." }, { exit: 0 }] } : scenario.sessions[index]) ?? { actions: [{ result: "No scenario for this launch." }, { exit: 1 }] };
 

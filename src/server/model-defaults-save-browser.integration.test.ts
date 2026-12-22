@@ -52,13 +52,22 @@ const press = async (page: BrowserPage, label: string, scope?: string) => {
   await page.waitFor(`!!${button(label, scope)}`);
   return page.evaluate(`(() => { ${button(label, scope)}.click(); return true; })()`);
 };
-const choose = (page: BrowserPage, name: string, value: string) => page.evaluate(`(() => { document.querySelector('input[name="${name}"][value="${value}"]').click(); return true; })()`);
+// Settings files change before the save that wrote them returns. Until it does, a click on a radio or the view switch is ignored.
+const choose = async (page: BrowserPage, name: string, value: string) => {
+  const radio = `document.querySelector('input[name="${name}"][value="${value}"]')`;
+  await page.waitFor(`${radio}?.disabled === false`);
+  await page.evaluate(`${radio}.click()`);
+};
 const chosen = (page: BrowserPage, name: string) => page.evaluate<string>(`document.querySelector('input[name="${name}"]:checked').value`);
 const pick = (page: BrowserPage, scope: string, index: number, value: string) => page.evaluate(`(() => { const select = document.querySelectorAll(${JSON.stringify(`${scope} select`)})[${index}]; select.value = ${JSON.stringify(value)}; select.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
 const words = (page: BrowserPage, selector: string) => page.evaluate<string>(`document.querySelector(${JSON.stringify(selector)})?.innerText.replace(/\\s+/g, " ").trim() ?? ""`);
 const status = (page: BrowserPage) => words(page, "[data-status]");
 const inView = (page: BrowserPage) => page.evaluate<string>(`document.querySelector('[data-view][aria-checked="true"]').dataset.view`);
-const switchTo = (page: BrowserPage, view: "every_prd" | "this_prd") => page.evaluate(`(() => { document.querySelector('[data-view="${view}"]').click(); return true; })()`);
+const switchTo = async (page: BrowserPage, view: "every_prd" | "this_prd") => {
+  const button = `document.querySelector('[data-view="${view}"]')`;
+  await page.waitFor(`${button}?.disabled === false`);
+  await page.evaluate(`${button}.click()`);
+};
 const statusIs = (text: string) => `document.querySelector("[data-status]")?.innerText.replace(/\\s+/g, " ").trim() === ${JSON.stringify(text)}`;
 const cell = (row: string, position: string) => `document.querySelector('button[aria-label="Change ${row} ${position}"]')`;
 const sides = (page: BrowserPage, row: string) => page.evaluate<string[]>(`[...document.querySelectorAll('[data-row="${row}"] .side .cellbtn:not(.add)')].map(cell => cell.querySelector(".cagent").textContent.trim() + " · " + cell.querySelector(".cmodel").textContent.trim())`);
@@ -461,6 +470,8 @@ it("gives way to a notice with the one write its view allows when a settings fil
   expect(await page.evaluate<boolean>(`document.querySelector("[data-scope]") !== null && document.querySelector('input[name="fallback"]') === null`)).toBe(true);
   await press(page, "Use my defaults here", "[data-unreadable]");
   await waitFor(() => !existsSync(own));
+  // The save's answer redraws the page, so it comes before the next file is broken.
+  await page.waitFor(statusIs("Saved. This PRD (Customer returns) follows your defaults again"));
   await page.waitFor(`document.querySelector('input[name="fallback"]:checked')?.value === "threshold"`);
   expect(await inView(page)).toBe("this_prd");
 
@@ -481,6 +492,8 @@ it("gives way to a notice with the one write its view allows when a settings fil
   await waitFor(() => { try { return (json(defaults) as { schemaVersion: number }).schemaVersion === 6; } catch { return false; } });
   expect(json(defaults)).toEqual({ schemaVersion: 6 });
   await page.waitFor(`document.querySelector('input[name="fallback"]:checked')?.value === "never"`);
+  // The settings show from the file; the notice comes with the save's own answer.
+  await page.waitFor(`document.querySelector("main .notice") !== null`);
   expect(await words(page, "main .notice")).toBe("Kiln's defaults are restored, and the fallback is now off.");
 
   // A file a newer Kiln wrote offers no write in either view.
