@@ -4,7 +4,7 @@ import { posix } from "node:path";
 import { isPhaseFileName } from "../plan/phase-ids.js";
 import { readPhasePlan, type PhaseFile } from "../plan/phase-plan.js";
 import { gitError, runGit, type GitContext } from "./git-reads.js";
-import { PHASE_LIMIT, PLAN_LIMIT, PlanCapacityError, planSourceFromDocuments, seedLinks, type PlanSource, type UnfollowedLink, type UnfollowedReason } from "./plan-reconciliation.js";
+import { namingAnotherRepository, PHASE_LIMIT, PLAN_LIMIT, PlanCapacityError, planSourceFromDocuments, pointedAtBy, seedLinks, type PlanSource, type UnfollowedLink, type UnfollowedReason } from "./plan-reconciliation.js";
 /** Git couldn't be read, as against a document that read and is wrong. */
 export class GitReadError extends Error {}
 export async function gitRead(git: GitContext, path: string, args: string[]): Promise<string> {
@@ -65,10 +65,12 @@ export async function readGitPlan(git: GitContext, path: string, directory: stri
     if (size > PLAN_LIMIT) throw new PlanCapacityError(PLAN_LIMIT, "document bytes");
     documents[file] = await gitRead(git, path, ["show", `${revision}:${file}`]);
   };
-  const required = (file: string) => {
-    if (worktree === undefined) return new Error(`Missing or unsafe document at ${revision}:${file}. Restore the required document and check again.`);
+  const required = (file: string, from?: string) => {
+    const by = from === undefined ? "" : pointedAtBy(from);
     const reason = unreadable(file);
-    return new Error(reason === "a symbolic link" ? `Document symlink is not allowed: ${file}` : reason === "not a file" ? `Document is not a repository file: ${file}` : `Linked document is missing: ${file}`);
+    const hint = from !== undefined && reason === "not in this repository" ? namingAnotherRepository(file) : "";
+    if (worktree === undefined) return new Error(`Missing or unsafe document at ${revision}:${file}${by}. Restore the required document and check again.${hint}`);
+    return new Error(reason === "a symbolic link" ? `Document symlink is not allowed: ${file}${by}` : reason === "not a file" ? `Document is not a repository file: ${file}${by}` : `Linked document is missing: ${file}${by}${hint && `.${hint}`}`);
   };
   for (const file of seeds) {
     // The phase documents come first, and a problem in their structure is the one a worktree read names.
@@ -81,7 +83,7 @@ export async function readGitPlan(git: GitContext, path: string, directory: stri
   for (const file of links.targets) {
     const reason = unreadable(file);
     if (!reason) await read(file);
-    else if (links.required.has(file)) throw required(file);
+    else if (links.required.has(file)) throw required(file, links.required.get(file));
     else links.unfollow(file, reason);
   }
   return { source: planSourceFromDocuments(worktree !== undefined && existsSync(worktree) ? realpathSync(worktree) : worktree ?? path, directory, documents), unfollowed: links.unfollowed };

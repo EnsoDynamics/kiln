@@ -279,7 +279,8 @@ describe("the snapshot while a phase works", () => {
       ["Push", "unreached"],
     ]);
     const startOf = (name: string) => Date.parse(snapshot.current!.steps.find((step) => step.name === name)!.startedAt!);
-    expect(startOf("Test & commit")).toBeGreaterThan(startOf("Test hardening"));
+    // Equal when Kiln read both lines in the same millisecond.
+    expect(startOf("Test & commit")).toBeGreaterThanOrEqual(startOf("Test hardening"));
 
     // A model choice changed mid-run reaches the next phase; the working phase keeps what it started with
     // (Kiln Phase Model Tiers AC-PICK-01; the PRD-wide setting of AC-WATCH-07 was replaced by AC-KEEP-01).

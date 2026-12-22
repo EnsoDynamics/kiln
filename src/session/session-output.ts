@@ -322,11 +322,14 @@ export class SessionOutputReader {
     return this.steps.some((step) => step.name === name);
   }
 
-  /** Steps stay in the order they started: Test & commit can start back at an earlier commit. */
+  /**
+   * Steps stay in the order they started: Test & commit can start back at an earlier commit. Steps
+   * whose lines were read in the same millisecond keep plan order.
+   */
   private startStep(name: StepName, at: string): void {
     if (this.started(name)) return;
     this.steps.push({ name, startedAt: at });
-    this.steps.sort((a, b) => (a.startedAt < b.startedAt ? -1 : a.startedAt > b.startedAt ? 1 : 0));
+    this.steps.sort((a, b) => (a.startedAt < b.startedAt ? -1 : a.startedAt > b.startedAt ? 1 : STEP_NAMES.indexOf(a.name) - STEP_NAMES.indexOf(b.name)));
   }
 }
 

@@ -119,8 +119,8 @@ it.skipIf(process.platform === "win32")("drops tracked processes that have exite
     createGate(directory, { executionId: "e", activityId: "a", activityKey: "1", sessionId: "s", providerSessionId: "s", attemptId: "t" });
     const exited = spawn(process.execPath, ["-e", ""], { stdio: "ignore" }); const exitedStart = await identities.processStartTime(exited.pid!); await once(exited, "exit");
     const liveStart = await identities.processStartTime(live.pid!); const rootStart = (await identities.processStartTime(process.pid))!;
-    // More exited entries than the bound allows: real PIDs no process holds any longer.
-    const stale = Array.from({ length: 4100 }, (_, i) => ({ pid: 4_000_000 + i, startTime: "gone" }));
+    // More exited entries than the bound allows, with PIDs no process can hold: Linux gives out none above 4,194,303, macOS none above 99,998.
+    const stale = Array.from({ length: 4100 }, (_, i) => ({ pid: 5_000_000 + i, startTime: "gone" }));
     await withGate(directory, state => { state.tracked.push({ pid: exited.pid!, startTime: exitedStart! }, { pid: live.pid!, startTime: liveStart! }, ...stale); });
     await captureOwnedProcesses(directory, process.pid, rootStart);
     const gate = readGate(directory);
