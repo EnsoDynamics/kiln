@@ -51,6 +51,13 @@ Claude's read, not confirmed: finding a problem before a long build starts matte
 
 After Kiln Follow Your Run (UI), which redraws the final review, so the page isn't built twice. The owner: "we can queue this one up right after it." Compare the prototype with the page as built before writing the PRD.
 
+### What That Change Already Decides
+
+Read on 2026-12-22 from its requirements, on its feature branch. It doesn't close this gap: a base branch for each repository is chosen before the run starts and fixed after that, and a start from source material knows only the PRD's own repository. Two of its decisions bear on this one.
+
+- **It draws the list.** Its mockup 3.4 shows a start with several repositories, a base branch for each and the workspace folder. Where that and this prototype arrange the list differently, follow the page as built, so there is one list and not two.
+- **Its merge questions name repositories and base branches.** At the final review, **Merge automatically** and **Allow early merges** list each repository the plan names, with the base branch Kiln would use by default, and an early merge permission covers exactly the branches named. Once a person can choose another base there, those questions have to name the chosen one, and changing a base after agreeing must not leave a permission for the old one standing as if it covered the new one.
+
 ## What It Is Not
 
 - A different feature branch name in each repository. One name is used everywhere, as today.
@@ -73,7 +80,7 @@ Claude's read, not confirmed: a person who started from source material and neve
 
 ## What the Prototype Settles (required)
 
-Approved as a whole, without a comment of the owner's on any one part: the repository list at the end of the Settings tab, the line on the start card, and the two stops drawn: a repository Kiln can't find, and a branch name already in use. The proposed default in O1 hasn't been raised with the owner. Two checkouts of one repository and an origin Kiln can't reach aren't drawn; the first keeps today's question.
+Approved as a whole, without a comment of the owner's on any one part: the repository list at the end of the Settings tab, the line on the start card, and the two stops drawn: a repository Kiln can't find, and a branch name already in use. The owner was told the proposed default in O1 on 2026-12-22 and raised no objection, but didn't rule on it. Two checkouts of one repository and an origin Kiln can't reach aren't drawn; the first keeps today's question.
 
 ## Placeholders in the Prototype
 
@@ -98,3 +105,33 @@ Every repository, folder, branch, commit count, date, time and usage figure is i
 ## People
 
 Kiln's product owner.
+
+## In the Owner's Words
+
+What the owner said about this, in order. Where this brief's wording and these words differ, these words stand. "..." marks a cut about something else.
+
+**2026-12-20, on the build preflight asking for repositories that Kiln adds itself:**
+
+> Okay, one thing here: maybe this is because we started from the requirements phase instead of doing a kiln run on requirements that were already finished. I think in the latter, it would have had, in the UI, where I would literally select: "Do I want a feature branch, and what is the shared branch, source branch, or target branch, whatever we call it?"
+>
+> I don't think I even got those options here because I don't think it even knew what all those branches were. By the time I clicked "Start the build," I don't think it even gave me that option.
+>
+> I want to make sure that our fixes consider that as well: that it's not just, "Okay, once it gets to preflight, if it didn't have that, yes, the preflight or whatever should be able to kind of resolve it after the fact, so that we're not stuck and just have to click 'Mark Complete' instead of 'Check Preflight' again." We should do that.
+>
+> Ideally, shouldn't it be smart enough that, if you start from the requirements process, it gives you those same options?
+
+The preflight half of this was fixed on 2026-12-22. The last paragraph is what this brief is for.
+
+**2026-12-22, asked whether the rest was worth doing:**
+
+> Well, I don't know. Normally, I personally have requirements committed and pushed to `develop` before I start, and then I let Kiln create a new feature branch from there. That's just my pattern.
+>
+> Kiln is an open-source app for other people to use, so I want everyone to have a good experience with it. Not everyone is necessarily all that advanced or great with branching, and people might be in some weird scenario. I just want to make sure that Kiln is prepared to properly honor whatever situation it finds itself in.
+>
+> I'm not 100% sure what the correct fix, if any, is here. ... if you are very highly confident of the proper way to solve this (if we did want to solve it properly), and you can kind of mock it up and just don't need hardly any direction from me, then I would probably say that it would be worthwhile to have that done.
+
+The rest of this brief and the prototype were written by Claude in answer to that.
+
+**2026-12-22, given the prototype and a summary of the design:**
+
+> Okay, I think we should do it. The Kiln "Follow Your Run" UI just started ... but we can queue this one up right after it.
