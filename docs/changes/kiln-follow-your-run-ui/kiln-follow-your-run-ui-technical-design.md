@@ -284,6 +284,8 @@ One control serves the Settings tab and the button over the cards, and both writ
 | Remaining | Phases are left to start | The phases that haven't started, with those already started counted as done |
 | Whole plan | None are left to start | Every phase of the plan |
 
+While a delivered PRD offers new phases, the offered ones are the phases left to start, read from the plan the offer keeps, as the settings rows are judged for the run it would start (§Rows and When They Can Change).
+
 All three go through the same function, so the at-best line can't promise what the estimate would not. For the phases themselves, the time is worded as the saving, in AC-EST-02's steps. At best, it is worded as the time that is left: the groups over the phases, which is a half for 2 and a third for 3. An estimate that finds no two phases together gives **No change**. The diagram draws the order the estimate produced.
 
 ## The Person's Defaults
@@ -467,7 +469,7 @@ For each piece of work, each stop of the run and each waiting review or pull req
 | Answer | When | It carries |
 |---|---|---|
 | Reopens | Kiln has let go, and the conversation can be reopened | The command |
-| Starts a new session | Kiln has let go, and there is no conversation to reopen: Kiln found the problem itself, the work never started, or the conversation is gone. Also, whatever conversation there is, when the method puts a step before the PRD | The command, and a line saying it is a new session and why |
+| Starts a new session | Kiln has let go, and there is no conversation to reopen: Kiln found the problem itself, the work never started, or the conversation is gone. Also, whatever conversation there is, when the method puts a step before the PRD, when items for the person hold the run, or when an audit couldn't be made ready | The command, and a line saying it is a new session and why |
 | Signs in | The work waits for usage | The command that signs in to another account |
 | Signs in | The agent the command would run is signed out | That agent's sign-in command, and a line saying to press **Check again** afterwards, or **Refresh** on the Accounts card when the stop has no **Check again** |
 | Later | Kiln runs a session on the work, or will go on with it by itself. Also finished work, while the run isn't at rest | When the command will show: once it is paused, for a session Kiln can't pause once it needs the person, or for finished work once the run is at rest |
@@ -499,10 +501,11 @@ The command runs the agent the work would use next, with one short sentence: wha
 The agent the work would use next is the one it started on, or else the one the launch would choose now. When none can launch, it is the first choice, or with **Always** the first fallback.
 
 - The file is Markdown, readable only by its owner, in the PRD's private state folder, and never in the repository. There is one for each piece of work or stop, and it is replaced each time that stop is recorded or checked again. It is written before the command is published. When it can't be written, the page says so in the command's place.
-- For a phase, a stage, an audit, the pull request, a merge and the push of new phases' plan it holds the instructions Kiln itself would give a fresh session, with where the work stands and what the last check found. It also carries the stop's saved question, since a Codex run stopped by its question tool may have no last message.
+- Unless the next bullet applies, for a phase, a stage, an audit, the pull request, a merge and the push of new phases' plan it holds the instructions Kiln itself would give a fresh session, with where the work stands and what the last check found. It also carries the stop's saved question, since a Codex run stopped by its question tool may have no last message.
+- When something must be settled before the work can go on, one new template takes the place of the work's own instructions. The check that failed chooses it, not the work the stop is recorded on: a phase plan that can't be read, a repository that can't be added, a feature branch that isn't current, an audit that couldn't be made ready, items that hold the run before the pull request, a phase whose own folder isn't there, or a preflight that never started. It gives what Kiln found and the documents, branch or folder it concerns. It says to settle only that with the person, not to start, redo or finish the work that waits, and that the person then presses **Check again**, or **Resume** where the card has only that.
+  - For items that hold the run, it lists each one still holding it, with its action and what waits on it, and says not to open or edit a pull request. If **Check again** still finds them, the person presses **Continue anyway** once they have done what the items ask.
 - For a preflight whose conversation is gone, it holds the items and the report. It says to help the person settle them, not to run the preflight or start the build, and that the person then presses **Check again**.
 - For a step before the PRD, it names the skill from the stage's report and what the run started from. It says to run that skill only, commit what it writes and not write the PRD, and that the person then resets Kiln for this PRD.
-- For the run's own stop, a new template gives what Kiln found, the documents and branch it concerns, that only this is to be fixed, and that the person then presses **Check again**.
 - For a waiting review or pull request whose conversation is gone, a second new template gives the documents or the pull request, and that the person decides what to change.
 - It holds no token, no account detail and nothing of the person's beyond what those instructions already hold.
 - Reset Kiln for this PRD removes the files with the rest of its state.
@@ -566,7 +569,7 @@ The line about closeness belongs to the next work, so it can stand on an account
 - **The first account it passes over for usage** says it is past its mark and where the work starts, and names any other account used up on the way. When no other choice can take the work, it says the work still starts there.
 - **The account the work would start on** says how many points are left and the agent new work then goes to, once the fullest limit that counts for that work reaches 80%, or 5 points below its mark if that is lower. Without a fallback, 80% stands.
 
-The mark is the figure the next work would meet on that account. All of this comes from the route choice the launch uses.
+For this line, the mark is the figure the next work would meet on that account. All of this comes from the route choice the launch uses.
 
 When the account's entry is one shown in a single line, the line about closeness stands under it with **Use another account**. Today's sentence that a phase started on a fallback stays on the first choice's entry, after this line when it has one. Every other entry only colors its limits. With no work next, no entry has the line.
 
@@ -576,7 +579,7 @@ When the account's entry is one shown in a single line, the line about closeness
 
 ### The Card (AC-MERGE-01, AC-MERGE-02)
 
-While the pull request waits, merges and is merged, one card stands in the same place, and its states follow the after-delivery activity as it is recorded today. The merge session reports the facts in §What the Agent Said and Is Doing like any other. Its final message is the summary shown once GitHub shows the merge. While Kiln is about to merge by itself, the card is in state merging, never waiting for the person. When Kiln holds back an automatic merge, the card gives the reason Kiln After Delivery records.
+While the pull request waits, merges and is merged, one card stands in the same place, and its states follow the after-delivery activity as it is recorded today. The merge session reports the facts in §What the Agent Said and Is Doing like any other. Its final message is the summary shown once GitHub shows the merge. While the pull request waits for the person, the card shows the agent and model the merge would run on, which follow the Models tab until the merge starts; the plan row keeps what the pull request's own session ran on. While Kiln is about to merge by itself, the card is in state merging, never waiting for the person. When Kiln holds back an automatic merge, the card gives the reason Kiln After Delivery records.
 
 A finished run always has this card. With no pull request it is in state merged and says that the work is already merged, with today's line for each branch.
 
@@ -731,12 +734,14 @@ Each gets its `Superseded in part by:` line under the named heading when the cha
 - Replaces in part: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Settings files (a PRD's own file gains a field and a schema number)
 - Replaces in part: `docs/changes/kiln-pause-now/kiln-pause-now-technical-design.md`, §The Paused Page (a card on the run page)
 - Replaces in part: `docs/changes/kiln-after-delivery/kiln-after-delivery-technical-design.md`, §The Delivery Reading (what is read and how often)
-- Replaces in part: `docs/changes/kiln-after-delivery/kiln-after-delivery-technical-design.md`, §Display Contract (the merge's card)
+- Replaces in part: `docs/changes/kiln-after-delivery/kiln-after-delivery-technical-design.md`, §Display Contract (the merge's card, and a header that reads **Needs you** while the pull request waits)
 - Replaces in part: `docs/changes/kiln-build-preflight/kiln-build-preflight-technical-design.md`, §The Preflight Stop (a card on the run page, the names of its two buttons, a question before going on, and a new session when its conversation is gone)
 - Replaces in part: `docs/changes/kiln-build-preflight/kiln-build-preflight-technical-design.md`, §Display Contract (one Preflight row, first in Phases, however often it runs)
 - Replaces in part: `docs/changes/kiln-development-deployments/kiln-development-deployments-technical-design.md`, §The Allow early merges switch after Start (at the final review, the targets also include the repositories the plan names that aren't set up yet)
 - Replaces in part: `docs/changes/kiln-development-deployments/kiln-development-deployments-technical-design.md`, §Display Contract (a run's early merges stand on the Settings tab, then under the pull request, and not on a session's page)
 - Replaces in part: `docs/changes/kiln-continue-added-phases/kiln-continue-added-phases-technical-design.md`, §Target grants before acceptance and §Durable proposal and one acceptance (of the settings, only the branch, the bases and the folders bind an offer and its early merges)
+- Replaces in part: `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-deliver-when-audit-loops-run-out-technical-design.md`, §What each kind does (the hold stop has a terminal command, which starts a new session; it still has no reply) and §The Status Line (the header names a phase an audit added like any other running phase)
+- Replaces in part: `docs/changes/kiln-planned-test-fix-batches/kiln-planned-test-fix-batches-technical-design.md`, §Names (at a stop that needs the person, the header reads **Needs you**, not the latest audit loop)
 - Replaces in part: `docs/changes/kiln-completion-waivers/kiln-completion-waivers-technical-design.md`, §Check Runs and When Mark Complete Is Offered (only after a check the person asked for) and §Display Contract (the choice's names, where it stands, and a question before anything is waived)
 - Replaces in part: `docs/changes/kiln-needs-you-handoff/kiln-needs-you-handoff-technical-design.md`, §Needs you Layout (a card on the run page)
 - Replaces in part: `docs/changes/kiln-usage-limit-recovery/technical-design.md`, §Screens (a card on the run page)

@@ -1,9 +1,9 @@
 # Design Refinement State — kiln-follow-your-run-ui
 
-Started: 2026-12-22   Current pass: 7   Status: In progress
+Started: 2026-12-22   Current pass: 8   Status: In progress
 Branch: feature/kiln-follow-your-run-ui
 Existing code posture: Preserve (source: TD, §Existing Code)
-PRD words: at start 10214 · growth baseline 10214, blob 40ed02f53246ec71800c928179f9ea2f17f1077c (reset by each growth check, and by a feedback amendment applied on a resume)
+PRD words: at start 10214 · growth baseline 12916, blob a80c4ed70f400ccbf17115c2c73cd5ebaac81735 after the growth check in pass 8, which took nothing out (reset by each growth check, and by a feedback amendment applied on a resume)
 Last updated: 2026-12-22 16:49 UTC
 
 ## Documents
@@ -25,6 +25,7 @@ Last updated: 2026-12-22 16:49 UTC
 | 5 | 3 | 4 (1 carried) | 4 | 0 | 0 | 0 | 0 |
 | 6 | 4 | 4 | 4 | 0 | 0 | 0 | 0 |
 | 7 | 2 | 2 | 2 | 0 | 0 | 0 | 0 |
+| 8 (from the final verification) | 3 | 3 | 3 | 0 | 0 | 0 | 0 |
 
 ## Questions
 | ID | Pass | Question (one line) | Type | Impact | Conf. start → now | Status | Landed in |
@@ -81,6 +82,9 @@ Last updated: 2026-12-22 16:49 UTC
 | Q50 | 6 | Where do earlier deliveries stand while a continued run has no pull request yet? | Technical | LOW | 88 → 95 | Resolved | AC-KEEP-01; TD §What Today's Pages Hold |
 | Q51 | 7 | Where does the finished page's Delivery history stand on the new pages? | Business | MEDIUM | 85 → 95 | Resolved | AC-KEEP-01; TD §What Today's Pages Hold |
 | Q52 | 7 | What do cards, the bar's marker and terminal commands show when the page loses its connection to Kiln? | Technical | MEDIUM | 88 → 94 | Resolved | TD §When the Connection Is Lost, §Command Line |
+| Q53 | 8 | What does the terminal command tell its session when the run is held before the pull request by items for the person? | Technical | MEDIUM | 87 → 95 | Resolved | TD §One Answer for Every Stop, §A New Session's Instructions |
+| Q54 | 8 | While a delivered PRD offers new phases, which phases are the time figures worked out from? | Technical | LOW | 91 → 91 | Resolved | TD §Phases at Once |
+| Q55 | 8 | While the pull request waits, whose agent and model does the card show? | Technical | LOW | 92 → 92 | Resolved | TD §The Card |
 
 Status values: Pending · Investigating · Answered, not folded · Resolved · Assumption · Deferred (carried to next pass) · Blocked · Dropped (failed the scope gate on closer look; reason in notes). A Reframed question is replaced by a new row marked Pending with "reframed from Qn" in its notes.
 
@@ -96,7 +100,7 @@ Dropped: Kiln Completion Checks (AC-CHECK-01, AC-CHECK-03) retired that stop and
 ## Conflict check
 Pass 1: 2026-12-22 · about 45 earlier criteria changed · Replaces lines written or corrected on 23 criteria · 6 clashes raised as questions (Q1, Q5, Q21 to Q24), and one that turned out already replaced (Q12)
 Changed after pass 1: AC-JOURNEY-02, AC-JOURNEY-04, AC-START-04, AC-SETTINGS-01, AC-DEFAULTS-01, AC-DEFAULTS-02, AC-DEFAULTS-03, AC-PLAN-01, AC-PLAN-02, AC-STOP-01, AC-STOP-02, AC-WAIVE-01, AC-MESSAGE-01, AC-MERGE-03, AC-KEEP-01, AC-MODELS-06, AC-MODELS-04 AC-ACCOUNTS-02, AC-START-07 AC-STOP-03 AC-SESSION-03, AC-STOP-04
-Completion:
+Completion: 2026-12-22 · 22 criteria re-checked · 9 more earlier criteria named on 5 criteria (AC-PLAN-01, AC-JOURNEY-04, AC-ACCOUNTS-02, AC-WAIVE-01, AC-KEEP-01) · 0 raised as questions
 
 ## Register re-sort
 Pass 1: 2026-12-22 · 7 open entries · 0 moved to design · 0 written up · 0 settled by lookup · 0 moved to technical · 0 raised · 7 stay business (a second reader doubted only part of SCREENS-001, which was corrected; DEFAULTS-005 moved above the line and to MEDIUM, DEFAULTS-003 to MEDIUM)
@@ -120,4 +124,4 @@ Pass 1: 2026-12-22 · 7 open entries · 0 moved to design · 0 written up · 0 s
 | Cursor CLI isn't installed on this machine | any that need its live behavior | its public documentation, or the recorded output in test/ |
 
 ## Next action
-Phase 7: conflict re-check of the criteria changed after pass 1, then the final verification.
+Phase 7: repeat the final verification on the documents as pass 8 left them, then the completion commit. No criterion text changed since the conflict re-check.
