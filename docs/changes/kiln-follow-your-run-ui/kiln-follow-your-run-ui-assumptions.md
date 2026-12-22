@@ -21,217 +21,170 @@
 **Last Updated**: 2026-12-22
 **Status**: DRAFT - Pending business validation
 
-**Document Purpose**: This document lists the assumptions we're making to proceed with [Kiln Follow Your Run UI](kiln-follow-your-run-ui-prd.md). We're not waiting for answers—we're proceeding with these assumptions and need stakeholders to validate or correct any that are wrong. Every numbered entry before the Technical Assumptions section is a business assumption.
-
----
-
-## Session Assumptions
-
-### SESSION-001. Does the command that takes a running session over show only once the session has stopped?
-
-**Assumption**: **Yes: while a session runs, the place of its command says to pause it first, and the command shows once the session has paused, stopped or ended.** Two sessions then never work on the same files at once.
-
-**Example**: Phase 3 is running. Its session page says **"Pause it first. The command shows here once the session has stopped, so two sessions never work on it at once."** The person presses **Pause now**, and seconds later the command is there to copy.
-
-**Why we think so**:
-- It is today's rule: Kiln shows the command only when a terminal can safely take over (AC-TAKE-02 in Kiln Live Session Control, AC-PAUSE-03 in Kiln Pause Now). A second session on the same conversation would write to the same files.
-- The owner asked for the command wherever Kiln stops: "if it's stopping you because it needs you, one of the key things that you might need to do is get the `--resume` command. I just want to make sure that that's doable everywhere" (December 2026). Every stop has it (AC-STOP-02).
-- Pausing takes seconds, and one press goes on from it.
-- **Against:** the design approved on 2026-12-22 draws the command beside a running session. The owner didn't comment on it there.
-
-**If they choose otherwise**: The command stands beside a running session too, with a warning to pause first. Someone who pastes it without pausing has two sessions writing the same files.
-
-**Confirm or Correct**:
-- [ ] Correct — only once the session has stopped
-- [ ] Wrong — show it beside a running session too, with a warning
-- [ ] Wrong — different approach: _______________
-
-**Confidence**: 90% | **Impact**: 🟡 MEDIUM
-
-**Researched**: 2026-12-22; the owner's brief, the approved design, the earlier criteria on taking a session over and on pausing; not tried: how often a session is taken over in a terminal while it runs.
+**Document Purpose**: This document lists the assumptions we're making to proceed with [Kiln Follow Your Run UI](kiln-follow-your-run-ui-prd.md). We're not waiting for answers—we're proceeding with these assumptions and need stakeholders to validate or correct any that are wrong. Every numbered entry is a business assumption.
 
 ---
 
 ## Saved Defaults Assumptions
 
-### DEFAULTS-002. Can a person's saved defaults let Kiln merge without asking on each PRD?
+### DEFAULTS-002. Can a person save Merge automatically, so that every new PRD starts with it on?
 
-**Assumption**: **Only the final pull request's merge: Merge automatically can be a saved default. Allow early merges can't, and is off on every new PRD.** The start card says on each PRD that Kiln will merge by itself.
+**Assumption**: **No: every new PRD starts on Wait for me, and Merge automatically is chosen on each PRD.** **This changes the design the owner approved on 2026-12-22**, which saves it with the rest. The owner was never told that it does.
 
-**Example**: A person saves settings with **Merge automatically** and **Up to 2 at once**. The next PRD's start card says **"Merges by itself, without waiting for you"**, and **Allow early merges** is off.
+**Save as my defaults** is a new button on the Settings tab. Every new PRD, in every project on that computer, then starts with the settings it saved. It leaves out this choice, an audit limit of 0 (DEFAULTS-005), the branch, and the two settings the owner has ruled are chosen on each PRD: **Extra steps in each phase** and **Allow early merges**.
+
+**If they choose otherwise**: Once it is saved, **every new PRD in every project on that computer merges its own pull request**, unless it is turned off on that PRD. Saved for each project by itself, it reaches only that project's new PRDs. Either way the start page says **Merges by itself** before anything runs, and an audit's critical finding still holds the merge.
+
+**Example**: A person saves the settings of a PRD that has **Up to 2 at once** and **Merge automatically**. The next PRD starts with **Up to 2 at once** and **Wait for me**.
 
 **Why we think so**:
-- The owner ruled on 2026-10-30 to "remove the remember/reuse feature and its preference storage … and keep early-merge permission scoped to the current PRD" (AUTH-001 in Kiln Development Deployments).
-- The two merges differ. An early merge puts one phase on the shared branch in the middle of a build, and may deploy it before anyone has looked. The final merge comes after every phase and audit, and a critical finding holds it back.
-- Saved settings exist so that a person doesn't choose the same things on each PRD, and where Kiln waits is one of them.
-- **Against:** in the approved design, **Save as my defaults** saved every row, early merges included. The 2026-10-30 ruling could also be read to cover **Merge automatically**, which Kiln got later.
-
-**If they choose otherwise**: Either both can be saved, so a new PRD may merge a phase early without the person choosing it there; or neither can, and **Merge automatically** is chosen on each PRD, as today.
+- One saved choice would reach projects that differ: some merge into develop and some into main, and a merge may start a deployment.
+- The owner described choosing it when a build starts: "Right when you start the build, you can select that you want it to be automatically merged to the target branch at the end" (2026-12-19).
+- Kiln once remembered, for each project, whether it may merge partway through a build. The owner had that removed, to "keep early-merge permission scoped to the current PRD" (2026-10-30).
+- The two mistakes aren't equal. Leaving it out costs a press and one confirmation on each PRD, whether before the start or later. Saving it by mistake merges work nobody chose to merge.
+- **Against:** the owner has said "I rarely ever merge anything myself anymore" (2026-11-21), and that Kiln "exists so that we can minimize stopping points as much as possible" (2026-11-15, about merges partway through a build).
 
 **Confirm or Correct**:
-- [ ] Correct — the final merge can be a saved default, early merges can't
-- [ ] Wrong — both can be saved
-- [ ] Wrong — neither can be saved
+- [ ] Correct — chosen on each PRD
+- [ ] Wrong — it can be saved, for every project at once
+- [ ] Wrong — it can be saved, for each project by itself
 - [ ] Wrong — different approach: _______________
 
-**Confidence**: 85% | **Impact**: 🟡 MEDIUM
+**Confidence**: 75% | **Impact**: 🔴 HIGH
 
-**Researched**: 2026-12-22; the owner's brief, the approved design, the 2026-10-30 ruling and the criteria on early and automatic merges; not tried: how often each has been turned on.
+**Researched**: 2026-12-22; the owner's words, the approved design, earlier rulings, run records, seven other tools. A second pass that day (other chats, branches, pull requests) found nothing new. Out of reach: the full October and December chats.
+
+---
+
+## Run Page Assumptions
+
+### VIEW-001. In a narrow pane, or with three phases running, does everything still have to fit without scrolling?
+
+**Assumption**: **No: in either, some of it may need a scroll.**
+
+| In a pane beside a terminal, of about | Before scrolling, with one or two phases running, a person sees |
+|---|---|
+| **1,100 by 1,120** pixels, half of a large screen | Everything: how far the PRD has got, each agent's last message, and the limits of the account in use |
+| **860 by 1,320** | How far the PRD has got and each agent's last message. The limits, under the cards, may need a scroll |
+| **560 by 860** | How far the PRD has got and the top of the first card: its phase, agent and model |
+
+With **three phases** running, the third card stands below the other two, in a full-width window too. At **1,280 by 900** none of it shows without a scroll. The limits of a second account in use may need one there too.
+
+**If they choose otherwise**: In a narrow pane the limits go above the cards, or the cards say less. Either one makes everything fit at about 860 wide, nearly always. At about 560 neither can, and with the limits on top no card shows until a person scrolls.
+
+For three phases the cards are redesigned: at 1,280 by 900 the third doesn't fit even with everything below each agent's message taken off.
+
+**Why we think so**:
+- The owner agreed that "without scrolling, you can see how far the PRD is, what each phase is doing and on which model, and how close you are to a fallback" (2026-12-22). No window size was named.
+- The owner on phases at once: "I do not want to over-optimize for parallelization because I don't know how many times we will actually choose parallelization" (December 2026).
+- **Against:** "each phase" covers three as well, and a person can choose **Up to 3 at once**.
+- **Against:** the owner does watch Kiln in a narrow pane. The owner's own pictures show one about 1,100 wide twice and 860 once (2026-12-21 and 22), and 560 once (2026-11-22). We don't know which is usual.
+
+**Confirm or Correct**:
+- [ ] Correct — either may need a scroll
+- [ ] Wrong — in a narrow pane, put the limits above the cards
+- [ ] Wrong — in a narrow pane, make the cards say less
+- [ ] Wrong — all three phases must show in a full-width window
+- [ ] Wrong — different approach: _______________
+
+**Confidence**: 80% | **Impact**: 🟡 MEDIUM
+
+**Researched**: 2026-12-22; the owner's words, the pages measured at these sizes and others, run records, public figures on window sizes. A second pass that day (the owner's other chats) found the pictures. Out of reach: how often each width is used.
 
 ---
 
 ## Decided by the Project Team
 
-> Business decisions, not technical ones, that the team made because each follows from what stakeholders have said, or is easy to change later. The stakeholder review shows them in an optional closing section.
+> Business decisions, not technical ones, that the team made because each follows from what stakeholders have said or from the entries above, or is easy to change later. The stakeholder review shows them in an optional closing section.
 
-### DEFAULTS-001. Do saved settings reach only the PRDs that haven't started?
+### DEFAULTS-005. Can a person save an audit limit of 0, so that every new PRD skips that audit?
 
-**Assumption**: **Yes: a PRD takes the person's saved settings until it starts, and keeps its own from then on.** A setting the person changed on that PRD stays as they set it. A PRD that was reset counts as not started.
+**Assumption**: **No: every new PRD starts with both audits on, and a 0 skips one on that PRD only.** **This changes the design the owner approved on 2026-12-22**, which saves a 0 with the rest. The owner was never told that it does. The next PRD gets the number of loops last saved, or **4** if none was.
+
+**Depends on**: DEFAULTS-002
+
+**If they choose otherwise**: Once a 0 is saved, every new PRD in every project on that computer skips that audit, until the limit is raised and saved again. The start page says so before anything runs.
 
 **Why we think so**:
-- It is how a PRD's settings work today: Kiln keeps them from the moment it starts (AC-START-06 in Kiln v1).
-- A saved change that reached a run under way could add audit loops, or more phases at once, to work nobody is looking at.
-- **Against:** saved models do reach a run under way, from the next thing it starts, so the two tabs differ.
+- The reasoning is DEFAULTS-002's. Leaving a 0 out costs a few presses on each PRD. Saving one by mistake leaves every later PRD without that check.
+- The audits find something nearly every time. Of the 20 PRDs whose audits are on record, the delivery audit found something not fully built in 18, and the test audit found tests to fix in all 20.
+- Nobody has set a 0 in any run on record.
+- **Against:** every other number of loops is saved. Of a 0 itself the owner has said that Kiln "should honor that and basically skip it if that's what you said" (2026-12-04), though nobody had asked about saving one.
 
-**If they choose otherwise**: Saving also changes every run under way that hasn't changed that setting itself, for what hasn't started.
+**Confirm or Correct**:
+- [ ] Correct — a 0 stays on its PRD
+- [ ] Wrong — a 0 can be a saved default too
+- [ ] Wrong — different approach: _______________
+
+**Confidence**: 80% | **Impact**: 🟢 LOW
+
+**Researched**: 2026-12-22; the owner's words, the approved design, earlier rulings, run records, the audits of 20 PRDs. A second pass that day (other chats, branches, pull requests) found nothing new. Out of reach: the full chat of 2026-12-04.
+
+---
+
+### STOP-001. Is a stopped audit's terminal command always in view on its card?
+
+**Assumption**: **Yes: the command shows on the card, as at every other stop.** This replaces a closed section, **Or run it yourself in a terminal**, in the design of Kiln Run It Again, a planned change to Kiln that isn't built yet. The owner suggested that section, approved it on 2026-12-19 and saw it again without comment on 2026-12-21.
+
+**If they choose otherwise**: The command is in that closed section on the card, one press away.
+
+**Why we think so**:
+- Before approving the redesign on 2026-12-22, the owner was told that "every screen that stops for you shows the terminal command on the card".
+- **Against:** the owner was also told that the redesign left out the stopped audit's own page.
+
+**Confirm or Correct**:
+- [ ] Correct — in view on the card
+- [ ] Wrong — in the closed section, one press away
+- [ ] Wrong — different approach: _______________
+
+**Confidence**: 80% | **Impact**: 🟢 LOW
+
+**Researched**: 2026-12-22; the owner's words, both approved designs, earlier rulings, run records, comparable tools. A second pass that day found what the owner saw on 2026-12-21 and was told on 2026-12-22. Out of reach: the full chat of 2026-12-19.
+
+---
+
+### DEFAULTS-001. Do saved settings reach runs already under way, as saved models do?
+
+**Assumption**: **No: a run under way keeps the settings it has, and only PRDs that haven't started get the saved ones.** A PRD that hasn't started keeps all its settings too, once a person has changed one there that can be saved. Settings work differently from models here: saved models also reach a run under way, from the next thing it starts. A run takes the saved settings only when a person presses **Go back to my defaults** on it.
+
+**If they choose otherwise**: Saving also changes the runs under way where nobody has changed a setting. Such a run could then build more phases at once, run more or fewer audit loops, or go past a review that a person meant to read.
+
+**Why we think so**:
+- Settings decide what work is done and where Kiln stops, in runs that nobody may be looking at.
+- The approved design says of the settings it saves: "Every new PRD starts with them."
+- **Against:** a person who saves both may expect them to work the same way.
 
 **Confirm or Correct**:
 - [ ] Correct — only PRDs that haven't started
 - [ ] Wrong — runs under way too, as with models
 - [ ] Wrong — different approach: _______________
 
-**Confidence**: 85% | **Impact**: 🟢 LOW
+**Confidence**: 87% | **Impact**: 🟡 MEDIUM
 
-**Researched**: 2026-12-22; the owner's brief, the approved design, how Kiln keeps a PRD's settings and its model choices today; not tried: nothing else found to check.
+**Researched**: 2026-12-22; the approved design, the owner's words, rulings on saved models, today's code, run records, comparable tools. A second pass that day (other chats, branches, pull requests) found nothing new. Out of reach: the owner's chats of October to December.
 
 ---
 
 ### DEFAULTS-003. Is there a page for saved settings, as Model defaults is for models?
 
-**Assumption**: **No: saved settings are seen and changed from any PRD's Settings tab.**
+**Assumption**: **No: a person sees them on the Settings tab of a new PRD, before it starts.** To change one, a person changes it on a PRD's Settings tab and presses **Save as my defaults**.
+
+When every open PRD is already running, that means changing it on a run that still allows it, saving, and changing it back there; the run uses the new setting in between. Otherwise it waits for the next new PRD.
+
+**If they choose otherwise**: Model defaults also gets the rows of the Settings tab that can be saved. They are easy to add after release.
 
 **Why we think so**:
-- The approved design has no such page, and the owner wants few: "a sane structure for reusable UI controls, rather than just have this ridiculous spaghetti mess of a million different HTML pages" (December 2026).
-- A new PRD's Settings tab shows the saved settings, with **Save as my defaults** there as soon as one is changed.
-- **Against:** with no PRD open there is nowhere to see them, and models do have a page.
-
-**If they choose otherwise**: Model defaults also gets the rows of the Settings tab that can be saved.
+- The approved design has no such page, and every new PRD shows the saved settings before anything runs on them.
+- **Against:** models have a page, and the owner hasn't said where saved settings should be found.
 
 **Confirm or Correct**:
-- [ ] Correct — from a PRD's Settings tab only
-- [ ] Wrong — put them on a page of their own, or on Model defaults
+- [ ] Correct — on a PRD's Settings tab only
+- [ ] Wrong — add them to Model defaults
 - [ ] Wrong — different approach: _______________
-
-**Confidence**: 85% | **Impact**: 🟢 LOW
-
-**Researched**: 2026-12-22; the owner's brief and the approved design; not tried: nothing else found to check.
-
----
-
-### REVIEW-001. Does the early review use the final review's page?
-
-**Assumption**: **Yes, without the technical design overview, which isn't written yet.** Its button is **Continue to the technical design**. Once feedback is worked in, Kiln goes on to the design by itself unless the person asked to see the review again, as today.
-
-**Why we think so**:
-- The owner wants the same choices wherever a run stands: "It should always be the same, and it should always be in the same spot" (December 2026).
-- The approved design doesn't draw the early review. Someone who has used one review page then knows the other.
-- **Against:** it puts the settings of a build that isn't planned yet beside a review the person came only to read.
-
-**If they choose otherwise**: The early review keeps today's page, with only the review and the ways to answer it.
-
-**Confirm or Correct**:
-- [ ] Correct — one page for both reviews
-- [ ] Wrong — keep the early review's page as it is
-- [ ] Wrong — different approach: _______________
-
-**Confidence**: 88% | **Impact**: 🟢 LOW
-
-**Researched**: 2026-12-22; the owner's brief, the approved design and the criteria on both reviews; not tried: nothing else found to check.
-
----
-
-### MODELS-001. Does Model defaults lose its switch between every PRD and this one?
-
-**Assumption**: **Yes: Model defaults sets the defaults only, and a PRD's own models are set on its Models tab.**
-
-**Why we think so**:
-- The Models tab holds everything the page sets for one PRD. Keeping both would leave two places for one choice, which is what the owner asked to end.
-- **Against:** the owner said of the page, "I actually don't mind the screen that we have right now. There's a lot to it, but it gives you pretty good flexibility" (December 2026).
-
-**If they choose otherwise**: The switch stays, and a PRD's models can be changed in two places that show the same choices.
-
-**Confirm or Correct**:
-- [ ] Correct — the page is for the defaults only
-- [ ] Wrong — keep the switch
-- [ ] Wrong — different approach: _______________
-
-**Confidence**: 88% | **Impact**: 🟢 LOW
-
-**Researched**: 2026-12-22; the owner's brief, the approved design and today's Model defaults page; not tried: nothing else found to check.
-
----
-
-### VIEW-001. What does "without scrolling" mean?
-
-**Assumption**: **A page area 1440 pixels wide and 900 high, with up to two phases in progress.** On screen then are the bar, each card down to the agent's last message, and every limit of the account in use.
-
-**Why we think so**:
-- The owner gave the aim and no size: what matters goes "either above the fold or at least towards the top of it" (December 2026).
-- The mockups fit it at that size, measured in a browser.
-- **Against:** a laptop's browser often leaves less height than that, and three phases at once need scrolling.
-
-**If they choose otherwise**: They name a smaller page area, and a card or the account's limits show less until the person asks for more.
-
-**Confirm or Correct**:
-- [ ] Correct — 1440 by 900, up to two phases
-- [ ] Wrong — it has to fit in: _______________
-
-**Confidence**: 85% | **Impact**: 🟢 LOW
-
-**Researched**: 2026-12-22; the owner's brief, and the mockups measured at 1440 by 900; not tried: the size of the owner's own browser window.
-
----
-
-### FIGURES-001. Which figures stand in before the phases are planned?
-
-**Assumption**: **The most each number can do. Up to 2 at once: as little as half the time, up to 10% more tokens. Up to 3 at once: as little as a third of the time, up to 15% more.** A line says that the PRD's own figures show once its phases are planned.
-
-**Why we think so**:
-- The approved design has these figures. The times are arithmetic: two at once can't take less than half the time.
-- The tokens rest on Kiln Parallel Phases' own estimate of up to about 2% for each phase that merges back after another (EST-002). A plan of eleven phases has five of those at 2 at once (**10%**) and seven at 3 (**14%**). Every plan in this repository has had fewer than ten phases, leaving out those an audit added.
-- **Against:** most plans save far less. Of 19 plans here with three or more phases, 2 would have saved any time (checked 2026-12-21). A plan of more than eleven phases can also use more tokens than this says.
-
-**If they choose otherwise**: No figures show until the phases are planned, only the line that says so.
-
-**Confirm or Correct**:
-- [ ] Correct — the most each number can do, said to be at best
-- [ ] Wrong — show no figures until the phases are planned
-- [ ] Wrong — different approach: _______________
-
-**Confidence**: 90% | **Impact**: 🟢 LOW
-
-**Researched**: 2026-12-22; the owner's brief, the approved design, Kiln Parallel Phases' estimate and this repository's phase plans; not tried: measuring what merging phases back has cost since Kiln Parallel Phases was built.
-
----
-
-### SCOPE-001. If the build has to be cut short, what goes first?
-
-**Assumption**: **What the merge page reads from GitHub (AC-MERGE-03), so it is built last.** The settings, and the same choices in the same places, are never what goes.
-
-**Why we think so**:
-- The owner calls the settings "some of the most important UI/UX parts of the whole thing" (December 2026).
-- It is the only part that needs a new regular reading from outside Kiln, and nothing else rests on it. Without it the card still shows what the agent is doing.
-- **Against:** a merge that seems to do nothing is one of the problems the owner named: "Can you tell if this is actually merging or if it is just spinning here?" (December 2026).
-
-**If they choose otherwise**: The part they name goes first, and the order in which the parts are built changes with it.
-
-**Confirm or Correct**:
-- [ ] Correct — what the merge page reads from GitHub goes first
-- [ ] Wrong — this goes first: _______________
 
 **Confidence**: 80% | **Impact**: 🟢 LOW
 
-**Researched**: 2026-12-22; the owner's brief, which leaves this open and proposes the same answer; not tried: nothing else found to check.
+**Researched**: 2026-12-22; the approved design, what the owner was told and said, rulings on models, today's pages, run records, comparable tools. A second pass that day (other chats, branches, pull requests) found nothing new. Out of reach: the owner's chats of October to December.
 
 ---
 
@@ -239,3 +192,10 @@
 
 | ID | Assumption | Validated | Notes |
 |----|------------|-----------|-------|
+| SESSION-001 | A command that reopens a conversation shows only once Kiln has let go of the work | Written up 2026-12-22 | AC-SESSION-03. The approved design draws it beside a running session. There, a second Claude Code session would work on the same files unseen, and Codex refuses to open one |
+| REVIEW-001 | The early review uses the final review's page, without the technical design overview | Written up 2026-12-22 | AC-START-01 and AC-REVIEW-01. How feedback is answered there stays as today: AC-REVIEW-02 |
+| MODELS-001 | Model defaults sets the defaults only, and loses its switch to one PRD | Written up 2026-12-22 | AC-MODELS-06. The page had the switch because it was the only place to change one PRD's models. The Models tab is now that place |
+| FIGURES-001 | Before the phases are planned, each number of phases at once shows the most it can do | Answered 2026-12-22 | AC-SETTINGS-03. The owner, 2026-12-22: "you have to specify here the stuff about how many more tokens and how much time you're going to save". Told that only at-best figures are possible before planning, the owner approved the design that shows them. The token figures are Kiln Parallel Phases' own rule for six phases |
+| SCOPE-001 | Every part is built, and none is marked to go first | Written up 2026-12-22 | Nothing is cut, and the phase plan sets the order |
+| DEFAULTS-002 (early merges) | Allow early merges is off on every new PRD, and saved defaults never hold it | Answered 2026-12-22 | AC-DEFAULTS-04. The owner, 2026-10-30: "remove the remember/reuse feature and its preference storage, update the requirements, and keep early-merge permission scoped to the current PRD." |
+| DEFAULTS-004 | Deliverable review, test hardening and the refactor pass are on for every new PRD, and saved defaults never hold them | Answered 2026-12-22 | AC-DEFAULTS-04. The owner, 2026-12-04: "It's just always on a per-PRD basis … I don't think we should have any global way to set this. Anytime you start a new PRD, these are all checked off by default, and you should have to come in here and explicitly uncheck it if you want that" ("checked off" meant ticked) |
