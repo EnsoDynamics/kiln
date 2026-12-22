@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as auditAdmission from "../audit/admission.js";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createHarness, landingSession, pullRequestSession, waitFor, type Harness } from "../test-support/engine-harness.js";
+import { createHarness, expectScriptedCheckpoints, landingSession, pullRequestSession, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { git } from "../test-support/git-repositories.js";
 import { startLocalServer, type LocalServer } from "../server/local-server.js";
 import { startFixtureController } from "../test-support/controller-server.js";
@@ -27,6 +27,7 @@ import { auditKey } from "../audit/workflow.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
 import type { EngineOptions } from "./engine.js";
 import { reviewSwitchedClaudeAccount, runPrdOn } from "../test-support/model-choices.js";
+import { soleHold } from "../test-support/holds.js";
 
 let h: Harness | undefined; let server: LocalServer | undefined; let release: (() => void) | undefined;
 afterEach(async () => { await server?.close(); server = undefined; release?.(); release = undefined; await h?.cleanup(); h = undefined; });
@@ -105,7 +106,7 @@ describe("automatic completion activities", () => {
     expect(engine.liveView()?.pauseNow).toMatchObject({ phase: "pausing", agent: "Cursor", activityKey: auditKey(audit()), running: [{ tool: "Shell", input: "first" }] });
     writeFileSync(held, "go");
     await engine.settled();
-    await waitFor(async () => { await engine.reconcileTakeover(); return engine.record.liveControl?.takeover.state === "released"; });
+    await waitFor(async () => { await engine.reconcileTakeover(); return soleHold(engine.record)?.state === "released"; });
     const tools = () => readFileSync(join(root, "cursor-tools.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line) as { command: string; outcome: string; notice?: string });
     expect(tools().map(tool => [tool.command, tool.outcome])).toEqual([["first", "ran"], ["second", "denied"]]);
     expect(tools()[1]!.notice).toMatch(/^Kiln paused this activity\./);
@@ -135,7 +136,7 @@ describe("automatic completion activities", () => {
     await engine.commands.settled();
     writeFileSync(held, "go");
     await engine.settled();
-    await waitFor(async () => { await engine.reconcileTakeover(); return engine.record.liveControl?.takeover.state === "released"; });
+    await waitFor(async () => { await engine.reconcileTakeover(); return soleHold(engine.record)?.state === "released"; });
     const tools = readFileSync(join(root, "cursor-tools.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line) as { command: string; outcome: string });
     expect(tools.map(tool => [tool.command, tool.outcome])).toEqual([["first", "ran"], ["second", "denied"]]);
     // The report reached the branch, yet nothing accepted it and no later activity started.
@@ -496,6 +497,10 @@ describe("automatic completion activities", () => {
     expect(h.engine.record.completionAudits!.activities.map(a => a.kind)).toEqual(["delivery_audit", "test_audit"]);
     expect(h.engine.record.completionAudits!.activities.every(a => a.acceptedResult && h.engine.record.phases[auditKey(a)]?.doneAt)).toBe(true);
     expect(h.claudeCalls().map(c => /^Run (Delivery audit|Test audit)/.exec(c.prompt)?.[1] ?? "Final delivery")).toEqual(["Delivery audit", "Test audit", "Final delivery"]);
+    for (const audit of h.engine.record.completionAudits!.activities) {
+      // Load the skill, add, commit, push and submit the report.
+      expectScriptedCheckpoints(h, auditKey(audit), ["Skill", "Bash", "Bash", "Bash", "Bash"]);
+    }
     for (const key of [...h.engine.record.completionAudits!.activities.map(auditKey), "pr"]) {
       expect(h.engine.latestSession(key)!.runs[0]!.billing).toMatchObject({ route: "metered", approved: true });
     }

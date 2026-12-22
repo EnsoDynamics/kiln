@@ -28,6 +28,8 @@ An extension of the local TypeScript engine, browser view and CLI. No new servic
 
 ## Failing Items (AC-WAIVE-11)
 
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Merging Back and the Done Check, What a waived item is checked against (a parallel phase's `repository_work` item is checked against its own worktree and branch tip).
+
 A check result gains a list of its failing items. `facts` stays the display list; for a failing check each failing item is one fact line, in the same order.
 
 ```
@@ -131,6 +133,8 @@ An activity can complete normally on a carried waiver, with no waiver of its own
 
 ## Mark Complete (AC-WAIVE-03, AC-WAIVE-04)
 
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Merging Back and the Done Check, What a waived item is checked against (a parallel phase's waived head is its branch tip, and its waived development assessment is the one read in its own worktree).
+
 Superseded in part by: [Kiln Build Preflight technical design](../kiln-build-preflight/kiln-build-preflight-technical-design.md), §The Preflight Stop (no rerun at a preflight stop; the waiver is saved from the stop's items).
 
 Superseded in part by: `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-deliver-when-audit-loops-run-out-technical-design.md`, §What a Delivered Run Says (at a pull request check stop whose only failing row is **Pull request description**, Mark final delivery complete's rerun keeps the stop rather than starting the session, and its waiver marks the row **Waived** only in the rows it completes the run with).
@@ -199,6 +203,8 @@ An audit Kiln completes at once under a waived readiness problem (§Normal Order
 One accessor, `effectiveAudit(activity)`, returns the accepted result or the waiver result, and every reader of an audit's accepted result reads it instead: scheduling (`auditNext`, `untouchedBetweenAudits`, `requireCurrentAudits`), currentness, admission of a test continuation's predecessor (so a waived `continue_test` can be continued rather than refused at allocation), the audit's completion and its assignment of development obligations to appended completion phases, the next audit's prompt history, and the display. With no usable report, the appended phases are those the current plan holds beyond the audit's initial snapshot. Currentness for a waived audit is measured from `snapshotRef`, as an accepted audit's is from its accepted snapshot; this is what makes a waived **Audit evidence is current** count as current, and what keeps Kiln from sending the person back to the same audit. Completion phases the audit already appended are open leaves, so they run first; once they change the work, the waived audit is no longer current and the next delivery audit is a fresh round, as after any audit that appended phases.
 
 ## Normal Order Under a Waived Problem (AC-WAIVE-04)
+
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §The Schedule, The plan and The run's stop (once the plan is read at a commit, the order is read at that commit, and the run's stop offers Continue in normal order only while every failing row is Phase plan reads).
 
 A waived `known_problem` carries forward while its text is unchanged, whichever of the two checks raises it again, so a plan problem that resurfaces at audit allocation is covered too. Where Kiln would otherwise stop on a covered problem, it marks the activity it reaches or skips with `waiverWarning: { kind: plan | audit, waiverId }` on that activity's phase facts and goes on. A problem text no waiver covers stops Kiln as today, once, and can then be waived.
 

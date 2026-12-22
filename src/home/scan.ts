@@ -1,3 +1,5 @@
+import { homeNeedsLine } from "../engine/parallel-view.js";
+import { allHolds } from "../live/holds.js";
 // What the home screen lists (Kiln Home Status and Navigation AC-TRACK-01 to 04, AC-GROUP-01 to 05,
 // AC-DONE-01, AC-DONE-02, AC-BRANCH-02, AC-ASIDE-01 to 04; Kiln Requirements Stages AC-HOME-02,
 // 03, 10, 13 for source material). One scan per repository reads Kiln's own records, the checkout
@@ -10,6 +12,7 @@ import { basename, join, posix, resolve } from "node:path";
 import { listWorktrees, runGit, type GitContext } from "../engine/git-reads.js";
 import { expandHome } from "../engine/worktree-setup.js";
 import { featureNameFor } from "../prd-location.js";
+import { prdTitle, sourceTitle } from "../requirements/source-title.js";
 import { readPhasePlan, leavesOf, cancelledLeavesOf, structureOf, type PlannedPhase } from "../plan/phase-plan.js";
 import { recordedName } from "../engine/plan-repositories.js";
 import { prdDeliveries } from "../engine/prd-deliveries.js";
@@ -252,12 +255,15 @@ function activityName(record: PrdRecord, key: string): string {
   if (kind === "final_delivery") return deliveryEnabled(record) ? DELIVERY_TITLE : PR_TITLE;
   if (kind === "merge") return MERGE_TITLE;
   if (kind === "plan_push") return PLAN_PUSH_TITLE;
+  if (kind === "run") return "The run";
   const named = record.plan?.find(phase => phase.id === key);
   return named ? `Phase ${key}` : phaseName(key).charAt(0).toUpperCase() + phaseName(key).slice(1);
 }
 
+/** A run's header in one line of words, as its page's state row and line read: "Waiting for usage · Phases 3 and 4 · up to 2 at once · nothing else can start yet". */
+const headerWords = (header: { label: string; subject?: string; additions: readonly string[] }) => [header.label, ...header.subject ? [header.subject] : [], ...header.additions].join(" · ");
 /** A Pause now hold, read as the run's own header reads it: a takeover hold of any kind except delivery recovery (technical design, "Placing"). */
-const pauseNowHold = (record: PrdRecord | undefined) => record?.liveControl?.takeover && record.liveControl.takeover.kind !== "delivery_recovery" ? record.liveControl.takeover : undefined;
+const pauseNowHold = (record: PrdRecord | undefined) => record ? allHolds(record).find(hold => hold.kind !== "delivery_recovery") : undefined;
 
 /**
  * The path in a line's id: the source folder a started run began from, else the folder the line reads. A run started from source
@@ -292,7 +298,9 @@ export function runActivity(record: PrdRecord | undefined, probe: RunProbe | und
   if (!working) return { ownLine, state: "neither" };
   const limit = live?.line?.limit;
   const since = live?.line?.doing?.since;
-  return { ownLine, state: "working", doing: limit ? { kind: "usage_limit", words: `Waiting for ${limitSentence(limit.label)}`, ...(since ? { since } : {}), ...(limit.resets_at ? { resetsAt: limit.resets_at } : {}) }
+  // While phases run side by side the line says what the run's header says, naming the phases waiting; with In parallel it adds the line's additions (Kiln Parallel Phases AC-PAGE-03).
+  const header = live?.line?.header;
+  return { ownLine, state: "working", doing: limit ? { kind: "usage_limit", words: header?.subject ? headerWords(header) : [`Waiting for ${limitSentence(limit.label)}`, ...header?.additions ?? []].join(" · "), ...(since ? { since } : {}), ...(limit.resets_at ? { resetsAt: limit.resets_at } : {}) }
     : { kind: "working", words: live?.line?.doing?.text ?? "Working", ...(since ? { since } : {}) } };
 }
 
@@ -615,7 +623,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
         continue;
       }
       const markdown = await showAt(git, cwd, sharedLocal, `${path}/${local}`);
-      await addSource("ready", item(path, { title: titleOf(markdown, /^(?:brief|requirements intake):\s*/i) ?? words, where: `${path}/`, kind, sourceName: local, sentence: "",
+      await addSource("ready", item(path, { title: sourceTitle(markdown) ?? words, where: `${path}/`, kind, sourceName: local, sentence: "",
         why: readySourceWhy({ kind, where: `${path}/`, folder, shared }) }));
       continue;
     }
@@ -807,7 +815,9 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     if (!names.includes(`${folder}-prd.md`) && !running) continue;
     const read = (fileName: string) => fromWorktree ? (existsSync(join(worktree!, directory, fileName)) ? readFileSync(join(worktree!, directory, fileName), "utf8") : "") : commit ? showAt(git, cwd, commit, `${directory}/${fileName}`) : "";
     const prd = await read(`${folder}-prd.md`);
-    const title = titleOf(prd, /^PRD:\s*/i) ?? featureNameFor(folder);
+    // A run from source material goes by its PRD's title once the PRD is written, whatever name its record still holds.
+    const written = running?.origin && running.origin.kind !== "prd" ? prdTitle(prd) : undefined;
+    const title = written ?? running?.featureName ?? prdTitle(prd) ?? featureNameFor(folder);
     const summary = summaryOf(prd);
     const phaseNames = names.filter(isPhaseFileName);
     let leaves: PlannedPhase[] = [];
@@ -928,7 +938,9 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
         // During the build every stop gives the count: a phase, the preflight, an audit, the pull request, the merge or a billing hold (AC-TRACK-03).
         const count = building && !builtWhole ? `, with ${builtCount}` : "";
         const where = building && stop && activityKeyKind(stop.key) === "phase" ? `Build stopped in phase ${stop.key}${count}.` : stop?.ownStep ? `${which} is committed${count}.` : `${which} stopped${count}.`;
-        needsWords = `${where}${stopWords(stop)}`;
+        // While phases run side by side the line names the phases stopped, or the stop of the whole run, as the run's header does (Kiln Parallel Phases AC-PAGE-03).
+        const header = probe?.line?.header;
+        needsWords = homeNeedsLine(`${where}${stopWords(stop)}`, header);
       } else state = { kind: row, words: "Ready to merge" };
     } else if (group !== "finished" && placed.state) state = placed.state;
 
@@ -1002,7 +1014,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
 
     const finished = group === "finished" ? { build: builtWhole ? "whole" as const : "phased" as const, phases: leaves.length, ...(cancelled ? { cancelled } : {}), sharedBranch: base!,
       ...(await landingSettled({ tip: commit!, base: base!, directory, prd, phaseNames, leaves, builtWhole, record: work?.record })) } : undefined;
-    const item: HomeItem = { id: homeLineId(cwd, path), repository: name, checkout: cwd, title: running?.featureName ?? title, path, where: `${directory}/`, group, ...(summary ? { summary } : {}), ...(nextStep ? { nextStep } : {}), ...(track ? { track } : {}),
+    const item: HomeItem = { id: homeLineId(cwd, path), repository: name, checkout: cwd, title, path, where: `${directory}/`, group, ...(summary ? { summary } : {}), ...(nextStep ? { nextStep } : {}), ...(track ? { track } : {}),
       ...(state ? { state } : {}), ...(lineBranch ? { branch: lineBranch } : {}), ...(evidenceBranch && !begun ? { startBranch: evidenceBranch.name } : holdingBranch && !begun ? { startBranch: holdingBranch.name } : {}), ...(lastChanged ? { lastChanged } : {}),
       ...(state?.kind === "working" && placed.moving ? { moving: true as const } : {}), ...(placed.starting ? { starting: true as const } : {}),
       ...(group === "finished" || group === "setAside" ? {} : { button: "open" as const }),
@@ -1365,6 +1377,9 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
   }
   function liveStepAt(step: { title: string; skill?: string }, context: { leaves: PlannedPhase[]; done: number | undefined }): TrackAt | undefined {
     if (step.skill === BUILD_SKILL) {
+      // "Phases 3 and 4": each phase in progress (Kiln Parallel Phases AC-PAGE-03).
+      const several = step.title.match(/^Phases\s+(.+)$/i)?.[1]?.split(/,\s*|\s+and\s+/).filter(id => context.leaves.some(leaf => leaf.id === id));
+      if (several?.length) return { phases: several };
       const id = step.title.match(/^Phase\s+([^\s:]+)/i)?.[1];
       return id && context.leaves.some(leaf => leaf.id === id) ? { phase: id } : step.title === "Build" ? "build" : undefined;
     }
@@ -1426,6 +1441,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     let state: HomeItem["state"];
     if (unreadable) state = { kind: "unreadable", words: "Kiln can't read its state", ...(probe?.address ? { address: probe.address } : {}) };
     else if (activity.state === "working") state = activity.doing;
+    else if (paused && live?.line?.header) state = { kind: "paused", words: headerWords(live.line.header) };
     else if (paused) state = { kind: "paused", words: hold?.releasedAt ? `Paused in ${record ? activityName(record, hold.target.activityKey).replace(/^Phase /, "phase ") : "the activity"}` : "Paused" };
     else if (live && feature === "not_started") state = { kind: "not_started", words: "Open, not started" };
     // A run that finished its current step and holds until the waiting home exits (technical design, "What a line says", A held line).

@@ -97,6 +97,8 @@ export function withoutLiveArguments(args: string[]): string[] {
 export interface SessionProcessOptions {
   /** The optional steps the phase was asked to skip, for its progress steps (Kiln Optional Implementation Steps AC-SHOW-02). */
   askedToSkip?: readonly OptionalStep[];
+  /** The phase works on a branch of its own, so its last step is its merge back. */
+  mergesBack?: boolean;
   live?: SessionRun["live"];
   /** Claude Code exited before its first event naming this live argument; the attempt relaunches without live control. */
   onLiveArgumentRejected?: (argument: string) => void;
@@ -219,7 +221,7 @@ export async function runSessionProcess(options: SessionProcessOptions): Promise
   mkdirSync(files.directory, { recursive: true, mode: 0o700 });
 
   const savedLines = readJsonLines<OutputLine>(files.output);
-  const reader = new SessionOutputReader(savedLines.length, { phaseSteps: record.kind === "phase", ...(options.askedToSkip ? { askedToSkip: options.askedToSkip } : {}) });
+  const reader = new SessionOutputReader(savedLines.length, { phaseSteps: record.kind === "phase", ...(options.askedToSkip ? { askedToSkip: options.askedToSkip } : {}), ...(options.mergesBack ? { mergesBack: true } : {}) });
   reader.restoreCommits(savedLines);
   reader.steps = [...record.steps];
   reader.lastSkill = record.lastSkill;

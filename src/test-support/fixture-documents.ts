@@ -113,3 +113,13 @@ export function prdDirectoryFiles(): Record<string, string> {
     ...PHASES,
   };
 }
+
+/** The fixture documents with the named phase documents marked closed. */
+export function prdWithClosedPhases(...names: string[]): Record<string, string> {
+  const files = prdDirectoryFiles();
+  for (const file of names) {
+    const lines = files[file]!.split("\n");
+    files[file] = [lines[0], "**Closed:** 2026-11-01", ...lines.slice(1)].join("\n");
+  }
+  return files;
+}

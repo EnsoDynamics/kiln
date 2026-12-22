@@ -81,8 +81,15 @@ const hook = (name, event) => {
  * How the turn ends: a completion's Stop, an API error's StopFailure, or an interrupt's StopCancelled.
  * `errorInMessage`: a refusal, whose explanation rides only on the last assistant message.
  */
-const endTurn = (promptId, scenario) => scenario.status === "error" ? hook("StopFailure", { promptId, error: "rate_limit", ...(scenario.errorInMessage ? { last_assistant_message: scenario.error } : { error_details: scenario.error ?? "error" }) })
-  : scenario.status === "cancelled" ? hook("StopCancelled", { promptId }) : hook("Stop", { promptId, reason: "end_turn", last_assistant_message: scenario.finalText ?? "" });
+const endTurn = (promptId, scenario) => {
+  if (scenario.status === "error") {
+    // Start the reset window at the refusal, after processing the prompt and tools.
+    const reset = scenario.resetInSeconds ? " Resets at " + new Date(Date.now() + 1000 * scenario.resetInSeconds).toISOString() : "";
+    const reason = (scenario.error ?? "error") + reset;
+    return hook("StopFailure", { promptId, error: "rate_limit", ...(scenario.errorInMessage ? { last_assistant_message: reason } : { error_details: reason }) });
+  }
+  return scenario.status === "cancelled" ? hook("StopCancelled", { promptId }) : hook("Stop", { promptId, reason: "end_turn", last_assistant_message: scenario.finalText ?? "" });
+};
 const shell = command => {
   const result = spawnSync("sh", ["-c", command], { encoding: "utf8" });
   return { type: "Bash", exit_code: result.status, output_for_prompt: JSON.stringify({ output: result.stdout + result.stderr, exitCode: result.status }), current_dir: process.cwd() };
@@ -104,10 +111,6 @@ function landPhase(prompt) {
 const publish = async prompt => {
   const previous = existsSync(transcript) ? readFileSync(transcript, "utf8").trim().split("\n").map(JSON.parse) : [];
   const scenario = scenarioNow();
-  if (scenario.resetInSeconds) {
-    scenario.error += " Resets at " + new Date(Date.now() + 1000 * scenario.resetInSeconds).toISOString();
-    delete scenario.resetInSeconds;
-  }
   if (!resume && scenario.preparationRelease && !existsSync(scenario.preparationRelease)) {
     setTimeout(() => publish(prompt), 50);
     return;

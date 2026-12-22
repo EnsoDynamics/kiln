@@ -305,6 +305,10 @@ describe("kiln run on a feature not started", () => {
 
     const started = await api(address, token, "POST", "/api/start", { refinementConfirmed: true });
     expect(started).toEqual({ status: 200, body: { ok: true } });
+    // Observe progress through the three real builds before waiting for the pull request.
+    for (const title of ["Return intake", "Store credit", "Returns dashboard"]) {
+      await waitFor(() => kiln.lines().some(line => line.includes(title) && line.includes("done · pushed")), 40_000);
+    }
     await waitFor(() => kiln.lines().some((line) => line.includes("opened #218")), 40_000);
 
     // AC-START-09: one line when the PRD starts and one each time a phase starts or is done.

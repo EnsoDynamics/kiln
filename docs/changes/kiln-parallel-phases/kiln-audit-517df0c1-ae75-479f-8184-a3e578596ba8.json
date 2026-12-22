@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 2,
+  "executionId": "132ce727-48ad-4f84-b7b7-206b70b42aa7",
+  "activityId": "517df0c1-ae75-479f-8184-a3e578596ba8",
+  "kind": "test_audit",
+  "outcome": "continue_test",
+  "summary": "Test fixes for batch 5 of 7 of the Kiln Parallel Phases test audit (whole PRD), tests committed at b579ccf8. All three rows of the batch rose from Weak to Adequate, re-graded by fresh reviewers: AC-STOP-02 (22 of 22 stated parts; the re-grade named the message part still weak, which this session then covered with two live phases), AC-STOP-03 (16 of 16) and AC-AUDIT-01 (11 of 11). Every new test was seen red twice against its break. The full integration suite ran with 3102 passed, 2 skipped and 1 failed in 94 minutes; the failure is a timing race in an AC-STOP-01 pause test this batch didn't change, which passes run alone, and the whole pause test file passed after the batch's last changes. The unit suite passed (2265). 11 criteria remain Weak in 2 batches.",
+  "completionPhases": [],
+  "needsYou": [],
+  "settled": [],
+  "changedImplementation": false,
+  "raised": ["AC-STOP-02", "AC-STOP-03", "AC-AUDIT-01"],
+  "fixBatches": [
+    { "criteria": ["AC-THRESH-01", "AC-CARD-01", "AC-THRESH-03", "AC-TREE-03"] },
+    { "criteria": ["AC-EST-01", "AC-EST-02", "AC-EST-04", "AC-MODE-01", "AC-MODE-02", "AC-MODE-04", "AC-MODE-05"] }
+  ]
+}

@@ -2,6 +2,7 @@
 // on, says a PRD is already running, and shows a completed feature from its record, staying in
 // the foreground with its browser view served until Ctrl+C (AC-KEEP-01).
 
+import { nextViewSnapshot, viewEventReader } from "./test-support/view-event-stream.js";
 import { spawn, spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -14,6 +15,7 @@ import { runPrdOn } from "./test-support/model-choices.js";
 import { buildSnapshot } from "./engine/snapshot.js";
 import { Engine, type UnderwayDecision } from "./engine/engine.js";
 import { runKilnCommand } from "./kiln-command.js";
+import { isCloudServer } from "./platform/cloud-server.js";
 import { endProcessTree } from "./platform/helper-process.js";
 import type { BrowserOpening } from "./platform/open-browser.js";
 import { isProcessLive } from "./platform/process-start-time.js";
@@ -142,11 +144,10 @@ describe("kiln run on a feature underway", () => {
         const page = (await fetch(address)).status;
         const abort = new AbortController();
         const events = await fetch(`${new URL(address).origin}/api/events?token=${h.engine.record.token}`, { signal: abort.signal });
-        const reader = events.body!.pipeThrough(new TextDecoderStream()).getReader();
-        let text = "";
-        while (!/^event: snapshot\ndata: .*$/m.test(text)) text += (await reader.read()).value ?? "";
+        const readEvent = viewEventReader(events);
+        const snapshot = await nextViewSnapshot(readEvent);
         abort.abort();
-        servedAtNeedsYou = { page, state: JSON.parse(/^event: snapshot\ndata: (.*)$/m.exec(text)![1]!).feature.state };
+        servedAtNeedsYou = { page, state: snapshot.feature.state };
       },
     );
     expect(servedAtNeedsYou).toEqual({ page: 200, state: "needs_you" });
@@ -236,15 +237,14 @@ describe("kiln run on a feature underway", () => {
         const page = (await fetch(address)).status;
         const abort = new AbortController();
         const events = await fetch(`${origin}/api/events?token=${h.engine.record.token}`, { signal: AbortSignal.any([abort.signal, AbortSignal.timeout(20_000)]) });
-        const reader = events.body!.pipeThrough(new TextDecoderStream()).getReader();
-        let text = "";
-        let current: { feature: { state: string }; settings: { metadataPending?: boolean }; billing?: { canLaunch: boolean } } | undefined;
-        // The real button is disabled during the new passive billing/readiness check.
-        // Wait for the same readiness state, rather than clicking after a fixed delay.
-        while (!current || current.settings.metadataPending || current.billing?.canLaunch === false) {
-          text += (await reader.read()).value ?? "";
-          const latest = [...text.matchAll(/^event: snapshot\ndata: (.*)$/gm)].at(-1);
-          if (latest) current = JSON.parse(latest[1]!);
+        const readEvent = viewEventReader(events);
+        // Phase 2b uses Claude Code. Let its passive billing and model checks
+        // finish before pressing Start on the paused page.
+        let current;
+        for (;;) {
+          current = await nextViewSnapshot(readEvent);
+          const agent = current.agents.find(entry => entry.agentId === "claude_code");
+          if (agent && !agent.pending && agent.billing?.canLaunch !== false && !current.exit?.holds) break;
         }
         abort.abort();
         const state = current.feature.state;
@@ -357,7 +357,9 @@ describe("Ctrl+C and a closed terminal", () => {
         whileWorking = { held: held(), saidItCant: stdout().includes("✗ Can’t keep this computer awake") };
       },
     );
-    expect(whileWorking!.held || whileWorking!.saidItCant).toBe(true);
+    // A recognized cloud server never sleeps when idle, so Kiln neither holds it awake nor says it can't.
+    if (isCloudServer(process.platform, kilnEnv(h))) expect(whileWorking).toEqual({ held: false, saidItCant: false });
+    else expect(whileWorking!.held || whileWorking!.saidItCant).toBe(true);
     if (process.platform === "darwin") expect(whileWorking!.held).toBe(true);
     await waitFor(() => !held(), 10_000);
   });

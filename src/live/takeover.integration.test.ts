@@ -15,6 +15,7 @@ import { boundPort, reservePort } from "../test-support/os-ports.js";
 import { startLocalServer, type LocalServer } from "../server/local-server.js";
 import { readGate, createGate, withGate, unsettled, observeGate } from "./gate.js";
 import type { LiveTarget } from "./target.js";
+import { soleHold } from "../test-support/holds.js";
 let h: Harness; let server: LocalServer | undefined; let origin: string;
 afterEach(async () => { vi.restoreAllMocks(); await server?.close(); server = undefined; await h?.cleanup(); });
 async function setup(version = "2.1.311") {
@@ -30,8 +31,8 @@ async function setup(version = "2.1.311") {
   return { release, target: h.engine.liveTarget()! };
 }
 async function waitForRelease(): Promise<void> {
-  try { await waitFor(async () => { await h.engine.reconcileTakeover(); return h.engine.record.liveControl?.takeover.state === "released"; }, 10000); }
-  catch (error) { throw new Error(`Release obstacle: ${JSON.stringify(h.engine.record.liveControl?.takeover)}`, { cause: error }); }
+  try { await waitFor(async () => { await h.engine.reconcileTakeover(); return soleHold(h.engine.record)?.state === "released"; }, 10000); }
+  catch (error) { throw new Error(`Release obstacle: ${JSON.stringify(soleHold(h.engine.record))}`, { cause: error }); }
 }
 async function post(path: string, body: unknown, token = h.engine.record.token) {
   const response = await fetch(`${origin}/api/${path}`, { method: "POST", headers: { Origin: origin, "X-Kiln-Token": token, "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -43,12 +44,12 @@ it.skipIf(process.platform !== "darwin")("holds before completion, deduplicates 
   expect((await post("live/take-over", { instructionId: "bad/id", target })).status).toBe(400);
   expect(h.engine.pause().ok).toBe(true);
   const accepted = await post("live/take-over", { instructionId: "same.id-1", target }); expect(accepted.status).toBe(202);
-  expect(h.engine.record.liveControl?.takeover.state).toBe("pending");
+  expect(soleHold(h.engine.record)!.state).toBe("pending");
   expect(buildSnapshot(h.engine).needsYou?.resumeCommand).toBeUndefined();
   expect((await post("live/take-over", { instructionId: "same.id-1", target })).status).toBe(202);
   expect((await post("live/take-over", { instructionId: "late", target: { ...target, attemptId: "stale" } })).status).toBe(409);
   writeFileSync(release, "done"); await h.engine.settled(); await waitForRelease();
-  expect(h.engine.record.liveControl?.takeover).toMatchObject({ state: "released", target });
+  expect(soleHold(h.engine.record)).toMatchObject({ state: "released", target });
   expect(h.engine.record.phases["1"]!.doneAt).toBeUndefined(); expect(h.claudeCalls()).toHaveLength(1);
   const view = buildSnapshot(h.engine); expect(view.feature.state).toBe("needs_you"); expect(view.needsYou?.resumeCommand).toContain(target.sessionId);
   // Pin the assembled snapshot and bot handoff, not just their quoting helper.
@@ -181,7 +182,7 @@ it.skipIf(process.platform !== "darwin")("replays durable completion evidence af
   appendJsonLine(sessionFiles(h.stateDirectory, session).events, { at: run.endedAt, event: { type: "user", session_id: session.sessionId, message: { content: [{ type: "tool_result", tool_use_id: "saved", content: "read finished" }] } } });
   await h.engine.reconcileTakeover();
   expect(unsettled(readGate(run.live!.gateDirectory))).toEqual([]);
-  expect(h.engine.record.liveControl!.takeover.state).toBe("released");
+  expect(soleHold(h.engine.record)!.state).toBe("released");
   const phase = join(h.engine.worktreePath, "docs/prds/customer-returns/phase-1-return-intake.md");
   writeFileSync(phase, readFileSync(phase, "utf8").replace("\n", "\n\n**Closed:** 2026-10-27\n"));
   git(h.sandbox, h.engine.worktreePath, "add", "docs/prds/customer-returns/phase-1-return-intake.md"); git(h.sandbox, h.engine.worktreePath, "commit", "-qm", "test: finish phase"); git(h.sandbox, h.engine.worktreePath, "push", "-qu", "origin", h.engine.record.settings.featureBranch);
@@ -207,7 +208,7 @@ it.skipIf(process.platform !== "darwin")("refuses unreadable registry ownership 
   writeFileSync(release, "done"); await h.engine.settled(); await waitForRelease();
   const registry = join(h.env.CLAUDE_CONFIG_DIR!, "sessions", "broken.json");
   writeFileSync(registry, "{"); await h.engine.reconcileTakeover();
-  const hold = h.engine.record.liveControl!.takeover;
+  const hold = soleHold(h.engine.record)!;
   expect(hold.state).toBe("pending");
   // Unreadable ownership after the release is an obstacle on the paused page; the Pause now stays paused and keeps its command (Kiln Pause Now, "When Paused begins").
   expect(hold.obstacle).toMatchObject({ code: "ownership_unknown" });
@@ -216,7 +217,7 @@ it.skipIf(process.platform !== "darwin")("refuses unreadable registry ownership 
   expect(h.engine.liveView()?.pauseNow).toMatchObject({ phase: "paused", obstacle: { code: "ownership_unknown" } });
   expect(h.claudeCalls()).toHaveLength(1);
   const { unlinkSync } = await import("node:fs"); unlinkSync(registry);
-  await waitForRelease(); expect(h.engine.record.liveControl!.takeover.state).toBe("released");
+  await waitForRelease(); expect(soleHold(h.engine.record)?.state).toBe("released");
 });
 
 it.skipIf(process.platform !== "darwin")("returns an explicit already-complete choice when work finishes during billing preparation", async () => {
@@ -245,16 +246,16 @@ it.skipIf(process.platform !== "darwin")("withholds terminal readiness for a rea
   await withGate(directory, state => { state.tracked.push({ pid: child.pid!, startTime: startTime! }); });
   try {
     writeFileSync(release, "done"); await h.engine.settled(); await h.engine.reconcileTakeover();
-    expect(h.engine.record.liveControl!.takeover.state).toBe("pending"); expect(buildSnapshot(h.engine).needsYou!.resumeCommand).toBeUndefined();
+    expect(soleHold(h.engine.record)!.state).toBe("pending"); expect(buildSnapshot(h.engine).needsYou!.resumeCommand).toBeUndefined();
     expect(await processStartTime(child.pid!)).toBe(startTime); // no signal was used to speed release
     child.stdin!.end(); expect((await exit)[0]).toBe(0);
-    await waitForRelease(); expect(h.engine.record.liveControl!.takeover.state).toBe("released");
+    await waitForRelease(); expect(soleHold(h.engine.record)?.state).toBe("released");
     const { findTranscripts } = await import("../session/transcripts.js"); const { renameSync } = await import("node:fs");
     const history = findTranscripts(h.env.CLAUDE_CONFIG_DIR!, target.sessionId).main!;
     renameSync(history, `${history}.unavailable`);
-    try { await h.engine.reconcileTakeover(); expect(h.engine.record.liveControl!.takeover.state).toBe("pending"); expect(h.engine.record.liveControl!.takeover).toMatchObject({ history: { state: "unavailable", reason: "missing" }, reason: expect.stringContaining("can't reopen the saved conversation history") }); expect(buildSnapshot(h.engine).needsYou!.resumeCommand).toBeUndefined(); }
+    try { await h.engine.reconcileTakeover(); expect(soleHold(h.engine.record)!.state).toBe("pending"); expect(soleHold(h.engine.record)).toMatchObject({ history: { state: "unavailable", reason: "missing" }, reason: expect.stringContaining("can't reopen the saved conversation history") }); expect(buildSnapshot(h.engine).needsYou!.resumeCommand).toBeUndefined(); }
     finally { renameSync(`${history}.unavailable`, history); }
-    await waitForRelease(); expect(h.engine.record.liveControl!.takeover.state).toBe("released");
+    await waitForRelease(); expect(soleHold(h.engine.record)?.state).toBe("released");
   } finally { child.stdin!.end(); await exit; }
 });
 
@@ -350,9 +351,9 @@ it.skipIf(process.platform !== "darwin")("keeps an accepted takeover through act
     h.engine = h.reopenFromDisk(); await h.engine.prepare();
     expect((await h.engine.decide()).kind).toBe("needs_you"); await h.engine.continue();
     expect(await isProcessLive(run.pid!, run.processStartTime)).toBe(true);
-    expect(h.engine.record.liveControl!.takeover.state).toBe("pending"); expect(h.claudeCalls()).toHaveLength(1);
+    expect(soleHold(h.engine.record)!.state).toBe("pending"); expect(h.claudeCalls()).toHaveLength(1);
     writeFileSync(release, "finish naturally"); await waitFor(async () => !await isProcessLive(run.pid!, run.processStartTime));
-    await waitForRelease(); expect(h.engine.record.liveControl!.takeover.state, h.engine.record.liveControl!.takeover.reason).toBe("released");
+    await waitForRelease(); expect(soleHold(h.engine.record)?.state, soleHold(h.engine.record)!.reason).toBe("released");
     expect(h.engine.record.phases[key]!.doneAt).toBeUndefined(); expect(h.claudeCalls()).toHaveLength(1);
   } finally { if (controller.exitCode === null && controller.signalCode === null) controller.kill("SIGKILL"); await exited; }
 });

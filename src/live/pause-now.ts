@@ -43,6 +43,32 @@ export interface PauseNowView {
   cancel: { available: boolean; reason?: string };
   /** An attempt recovered from an earlier Kiln with no gate: the card says the session ended on its own. */
   gateless?: boolean;
+  /** A phase paused on its own while another phase is running or can start: the panel says the others carry on in place of the lid line (Kiln Parallel Phases AC-STOP-03). */
+  othersCarryOn?: true;
+}
+
+/** The line that takes the lid sentence's place while the other phases carry on beside a phase paused on its own. */
+export const OTHERS_CARRY_ON = "The other phases carry on. Only the phases that wait for this one are held.";
+
+/** The run's Pause now (Kiln Parallel Phases AC-STOP-02): a row per running phase, and its Cancel until the stop. */
+export interface RunPauseView {
+  instructionId: string;
+  requestedAt: string;
+  /** Paused once every phase it acts on has come to rest or is done. */
+  phase: "pausing" | "paused";
+  rows: RunPauseRow[];
+  /** A phase that will finish first, and why: said in place of the lid line. */
+  finishingFirst?: string;
+  cancel: { available: boolean; reason?: string };
+  /** The live targets of the phases the run held, which its Cancel carries. */
+  targets: import("./target.js").LiveTarget[];
+}
+
+export interface RunPauseRow {
+  /** The phase as the running header names it. */
+  activityKey: string;
+  kind: "pausing" | "paused" | "at_rest" | "finishing" | "finished" | "on_its_own" | "starts_after";
+  text: string;
 }
 
 export const LID_SENTENCE = "You can close the lid now: if the computer sleeps first, the pause completes when it wakes, and nothing new starts.";

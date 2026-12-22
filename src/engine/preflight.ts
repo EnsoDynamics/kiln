@@ -62,6 +62,7 @@ export const PREFLIGHT_TITLE = "Preflight";
 /** The preflight's full name, where a page has room for it: the running card's and its session page's heading. */
 export const PREFLIGHT_HEADING = "Preflight check";
 export const PREFLIGHT_STOP_REASON = "At a preflight stop, use Check Preflight again or Mark complete.";
+export const PREFLIGHT_FIRST_REASON = "The preflight comes first. Wait for its result, or settle its stop.";
 export const PREFLIGHT_PAUSE_REASON = "Pause after this activity isn't offered during the preflight.";
 export const PREFLIGHT_LIVE_REASON = "Live messages, Pause now and a pause after the activity are unavailable during the preflight. Wait for its result; if it reports items, reopen its session in a terminal from the preflight stop.";
 

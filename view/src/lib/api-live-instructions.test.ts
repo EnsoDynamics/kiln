@@ -1,8 +1,9 @@
 // Pause now and Cancel keep one instruction ID only while the answer is uncertain, so a Pause now
 // pressed again after a Cancel is a new instruction (Kiln Pause Now, "Design Decisions").
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { LiveTarget } from "../../../src/live/target.js";
-import { cancelTakeOver, checkForNewPhases, takeOver, type PageConfig } from "./api.js";
+import { cancelTakeOver, checkAgain, checkForNewPhases, chooseStartFrom, pause, takeOver, type PageConfig } from "./api.js";
+import { Connection } from "./connection.svelte.js";
 
 const target: LiveTarget = { executionId: "e", activityId: "a", activityKey: "2b", sessionId: "s", providerSessionId: "s", attemptId: "t" };
 const config: PageConfig = { token: "token", base: "/customer-returns" };
@@ -54,5 +55,108 @@ describe("the check for new phases", () => {
     const page: PageConfig = { token: "token", base: "/customer-returns", controlToken: "e:before-check" };
     expect((await checkForNewPhases(page, false)).check).toMatchObject({ status: "unchanged" });
     expect(page.controlToken).toBe("e:after-check");
+  });
+});
+
+describe("the phase an action is for (Kiln Parallel Phases, \"HTTP\")", () => {
+  it("names the phase the page shows, with that phase's token, on an action on one phase, and sends the run's on the rest", async () => {
+    const sent: { path: string; headers: Record<string, string> }[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (path: string, init: RequestInit) => {
+      sent.push({ path, headers: init.headers as Record<string, string> });
+      return new Response(JSON.stringify({ ok: true, controlToken: `after ${path}` }));
+    }));
+    const shared: PageConfig = { token: "token", base: "/customer-returns", controlToken: "run", phase: { key: "2", token: "phase 2" } };
+    await checkAgain(shared); await pause(shared); await checkAgain(shared); await pause(shared);
+    expect(sent.map(({ path, headers }) => [path, headers["X-Kiln-Phase"], headers["X-Kiln-Status"]])).toEqual([
+      ["/api/check-again", "2", "phase 2"], ["/api/pause", undefined, "run"],
+      // Each answer's token replaces only its own.
+      ["/api/check-again", "2", "after /api/check-again"], ["/api/pause", undefined, "after /api/pause"],
+    ]);
+  });
+});
+
+// Snapshots and answers travel on separate connections, so either can arrive first. Kiln numbers both as it writes them.
+describe("an answer and a snapshot that cross", () => {
+  /** A page on Kiln's event stream. Each request waits until the test answers it. */
+  function openPage() {
+    let receive!: (event: { lastEventId: string; data: string }) => void;
+    vi.stubGlobal("EventSource", class { addEventListener(name: string, listener: typeof receive) { if (name === "snapshot") receive = listener; } close() {} });
+    const sent: { status: string | undefined; answer: (order: number, controlToken: string) => void }[] = [];
+    vi.stubGlobal("fetch", vi.fn((_path: string, init: RequestInit) => new Promise<Response>(resolve => {
+      sent.push({ status: (init.headers as Record<string, string>)["X-Kiln-Status"], answer: (order, controlToken) => resolve(new Response(JSON.stringify({ ok: true, controlToken }), { headers: { "X-Kiln-Order": String(order) } })) });
+    })));
+    const page: PageConfig = { token: "token", base: "/customer-returns" };
+    const connection = new Connection(page);
+    connection.open();
+    onTestFinished(() => connection.close());
+    const snapshot = (order: number, controlToken: string, phaseTokens: Record<string, string> = {}) => receive({ lastEventId: String(order), data: JSON.stringify({ controlToken, inProgress: Object.entries(phaseTokens).map(([key, token], index) => ({ key, controlToken: token, shown: index === 0 })) }) });
+    const requests = (count: number) => vi.waitFor(() => expect(sent).toHaveLength(count), { interval: 1 });
+    return { page, sent, snapshot, requests };
+  }
+
+  it.each<[string, (page: PageConfig) => Promise<unknown>]>([
+    ["a command", page => pause(page)],
+    ["the check for new phases", page => checkForNewPhases(page, false)],
+    ["a choice under Start from", page => chooseStartFrom(page, { newFromBase: true })],
+  ])("keeps a newer snapshot's token when the answer to %s arrives after it", async (_name, act) => {
+    const { page, sent, snapshot, requests } = openPage();
+    snapshot(1, "opened");
+    const acted = act(page);
+    await requests(1);
+    snapshot(3, "changed since");
+    sent[0]!.answer(2, "answered");
+    await acted;
+    void pause(page);
+    await requests(2);
+    expect(sent[1]!.status).toBe("changed since");
+  });
+
+  // The check for new phases and a choice under Start from don't wait for one another, so their answers can cross too.
+  it("keeps a later answer's token when an earlier answer arrives after it", async () => {
+    const { page, sent, snapshot, requests } = openPage();
+    snapshot(1, "opened");
+    const checked = checkForNewPhases(page, false);
+    const chosen = chooseStartFrom(page, { newFromBase: true });
+    await requests(2);
+    sent[1]!.answer(3, "later"); await chosen;
+    sent[0]!.answer(2, "earlier"); await checked;
+    expect(page.controlToken).toBe("later");
+  });
+
+  it("sends a second press with the first one's answer, whatever snapshot came while the first was working", async () => {
+    const { page, sent, snapshot, requests } = openPage();
+    snapshot(1, "opened");
+    void pause(page); void pause(page);
+    await requests(1);
+    snapshot(2, "working");
+    sent[0]!.answer(3, "answered");
+    await requests(2);
+    expect(sent.map(one => one.status)).toEqual(["opened", "answered"]);
+  });
+
+  it("takes a snapshot's token however low its number, since a restarted Kiln counts from the start again", async () => {
+    const { page, sent, snapshot, requests } = openPage();
+    snapshot(40, "before the restart");
+    snapshot(1, "after the restart");
+    void pause(page); void pause(page);
+    await requests(1);
+    sent[0]!.answer(2, "answered");
+    await requests(2);
+    expect(sent.map(one => one.status)).toEqual(["after the restart", "answered"]);
+  });
+
+  it("does both for a phase's own token", async () => {
+    const { page, sent, snapshot, requests } = openPage();
+    snapshot(1, "run", { 2: "opened", 3: "phase 3" });
+    void checkAgain(page); void checkAgain(page); void checkAgain(page);
+    await requests(1);
+    snapshot(2, "run", { 2: "working", 3: "phase 3" });
+    sent[0]!.answer(3, "answered");
+    await requests(2);
+    snapshot(5, "run", { 2: "changed since", 3: "phase 3" });
+    sent[1]!.answer(4, "answered again");
+    await requests(3);
+    expect(sent.map(one => one.status)).toEqual(["opened", "answered", "changed since"]);
+    expect(page.phases).toEqual({ 2: "changed since", 3: "phase 3" });
   });
 });

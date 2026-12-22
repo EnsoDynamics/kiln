@@ -47,6 +47,7 @@ Kiln stays an optional add-on to the method: to credit work done by hand it read
 - [ ] **AC-PICKUP-03 — Kiln builds only what is left, in order.** On that branch, a phase closed there before Continue counts as done before the run, on the checks AC-DEV-03 in `docs/changes/kiln-development-deployments/kiln-development-deployments-prd.md` applies, and is never rebuilt, as on Documents found (AC-FROM-02 in Kiln Run Restart). Kiln builds the phases left in plan order, runs the audits not counted (AC-HAND-01), then opens the branch's pull request into the base branch. The earlier run stays on record as a continuation keeps it (AC-CONTINUE-01 in `docs/changes/kiln-continue-added-phases/kiln-continue-added-phases-prd.md`).
   - Replaces in part: AC-CONTINUE-06 in `docs/changes/kiln-continue-added-phases/kiln-continue-added-phases-prd.md` (the continuation works on the branch holding the later work, not a fresh branch from the current base)
   - Replaces in part: AC-CONTINUE-01 in `docs/changes/kiln-continue-added-phases/kiln-continue-added-phases-prd.md` (on a branch holding later work, a Closed line there is enough to count a phase completed elsewhere as done)
+  - Superseded in part by: AC-START-01 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (with In parallel chosen, the phases left start by their dependencies, not one at a time in order; the rest remains).
 
 AC-PICKUP-04 and AC-PICKUP-05 are retired: AC-PICKUP-03 and AC-PICKUP-06 name the existing rules that replace them.
 

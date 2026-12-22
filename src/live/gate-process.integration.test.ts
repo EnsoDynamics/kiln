@@ -99,7 +99,14 @@ it("never wedges when real helpers are killed at any point while taking, holding
     await withGate(root, state => { state.held = { instructionId: "held", operationId: "hold", requestedAt: new Date().toISOString() }; });
     const code = `import {withGate} from ${JSON.stringify(module)}; process.stdout.write('go\\n'); for (let i = 0; ; i++) await withGate(${JSON.stringify(root)}, s => { s.operations['op-' + process.pid + '-' + i] = { name: 'Bash', admittedAt: new Date().toISOString(), settled: true }; });`;
     const once1 = `import {withGate} from ${JSON.stringify(module)}; await withGate(${JSON.stringify(root)}, s => { s.operations['one-' + process.pid] = { name: 'Bash', admittedAt: new Date().toISOString(), settled: true }; });`;
-    let lockLeft = 0; const admittedOnce: string[] = [];
+    // Start the races with a known dead owner. On a busy host the random kills can
+    // all land before acquisition, or a contender can recover before we observe it.
+    const dieHolding = `import {withGate} from ${JSON.stringify(module)}; await withGate(${JSON.stringify(root)}, () => process.kill(process.pid, "SIGKILL"));`;
+    const owner = spawn(process.execPath, ["--input-type=module", "-e", dieHolding], { stdio: "ignore" });
+    const [, signal] = await once(owner, "exit");
+    expect(signal).toBe("SIGKILL");
+    expect(lstatExists(lock)).toBe(true);
+    const admittedOnce: string[] = [];
     for (let round = 0; round < 25; round++) {
       // Helpers recover from each other's deaths and are themselves killed, mid-recovery included.
       const helpers = [0, 1, 2].map(() => spawn(process.execPath, ["--input-type=module", "-e", code], { stdio: ["ignore", "pipe", "ignore"] }));
@@ -113,15 +120,12 @@ it("never wedges when real helpers are killed at any point while taking, holding
       });
       await new Promise(resolve => setTimeout(resolve, Math.random() * 40));
       await Promise.all(helpers.map(async helper => { const exited = once(helper, "exit"); helper.kill("SIGKILL"); await exited; }));
-      if (lstatExists(lock)) lockLeft++;
       const finished = await Promise.all(contenders);
       expect(finished.map(({ exitCode, stderr }) => ({ exitCode, stderr }))).toEqual([0, 1, 2].map(() => ({ exitCode: 0, stderr: "" })));
       admittedOnce.push(...finished.map(({ id }) => id));
       expect(await withGate(root, state => state.held?.instructionId)).toBe("held");
       expect(lstatExists(lock)).toBe(false);
     }
-    // Some kills landed while a helper held the lock, so recovery was exercised, not only a free lock.
-    expect(lockLeft).toBeGreaterThan(0);
     expect(admittedOnce.filter(id => !readGate(root).operations[id])).toEqual([]);
     expect(readdirSync(root).filter(name => name.startsWith("admission.") && !/^admission\.owner\.[0-9a-f-]+$/.test(name))).toEqual([]);
   } finally { rmSync(root, { recursive: true, force: true }); }

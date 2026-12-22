@@ -361,7 +361,7 @@ it("kiln run checks completed work before printing a conclusion and starts no se
   git(h.sandbox, h.repository, "remote", "set-url", "origin", url);
   let stdout = ""; let stderr = "";
   const signals = new EventEmitter();
-  const result = runKilnCommand(["run", directory], { cwd: h.repository, env: { ...h.env, PATH: `${join(h.sandbox.root, "bin")}${delimiter}${process.env.PATH}`, KILN_NO_BROWSER: "1", KILN_PORT_RANGE: await reservePortRange() }, stdout: { write: (text: string) => { stdout += text; } }, stderr: { write: (text: string) => { stderr += text; } }, signals });
+  const result = runKilnCommand(["run", directory], { cwd: h.repository, env: { ...h.env, PATH: `${join(h.sandbox.root, "bin")}${delimiter}${h.env.PATH}`, KILN_NO_BROWSER: "1", KILN_PORT_RANGE: await reservePortRange() }, stdout: { write: (text: string) => { stdout += text; } }, stderr: { write: (text: string) => { stderr += text; } }, signals });
   try {
     await waitFor(() => stdout.includes("http://127.0.0.1:") || !!stderr);
     expect(stderr).toBe(""); expect(stdout).toContain("1 phase was added to this PRD after Kiln finished it: 9, in commit");

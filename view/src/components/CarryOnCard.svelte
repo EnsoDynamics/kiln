@@ -9,10 +9,14 @@
   import { workLine } from "../lib/restart.js";
 
   type NeedsYou = NonNullable<Snapshot["needsYou"]>;
-  let { agent, activity, work, reopen, control, draft = $bindable(""), pending, checking, disabled, reason, onpress, oncheck }: {
+  let { agent, activity, work, reopen, control, draft = $bindable(""), pending, checking, disabled, reason, onpress, oncheck, unique = false }: {
     agent: string; activity: string; work: NeedsYou["work"]; reopen: ReopenCheck; control: NonNullable<NeedsYou["carryOn"]>;
     draft?: string; pending: boolean; checking: boolean; disabled: boolean; reason?: string | undefined; onpress: () => void; oncheck: () => void;
+    /** On a phase card, where several cards may show it at once, its ids are the card's own. */
+    unique?: boolean;
   } = $props();
+  const uid = $props.id();
+  const replyId = $derived(unique ? `${uid}-carry-reply` : "carry-reply");
   const ends = $derived(control.endsHold === "takeover" ? " Starting it ends the pause." : control.endsHold === "message" ? " Starting it ends the hold on that message." : "");
 </script>
 
@@ -20,8 +24,8 @@
   <h2>Reply here and let Kiln carry on</h2>
   <p>Kiln can't reopen the earlier conversation, so it starts a new {agent} session for {activity}. The new session gets your reply, {agent}'s last message and {activity}'s work so far, and picks up from there.{ends}</p>
   <ul class="work"><li><span>{activity}'s work so far</span><span>{workLine(work)}</span></li></ul>
-  <label class="note-field" for="carry-reply"><span>Your reply to {agent} <span class="optional">Optional</span></span></label>
-  <textarea id="carry-reply" rows="3" maxlength="4000" bind:value={draft}></textarea>
+  <label class="note-field" for={replyId}><span>Your reply to {agent} <span class="optional">Optional</span></span></label>
+  <textarea id={replyId} rows="3" maxlength="4000" bind:value={draft}></textarea>
   <button type="button" class="button solid" class:busy={pending} aria-busy={pending} disabled={disabled || !control.available} onclick={onpress}>{pending ? "Starting…" : `Send reply & continue ${activity}`}</button>
   {#if pending}<BusyStatus text={`Launching a new ${agent} session for ${activity}.`} />{/if}
   {#if !control.available && control.reason}<p class="reason">{control.reason}</p>{/if}

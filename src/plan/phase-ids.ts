@@ -1,6 +1,7 @@
 // Phase ids as phase-split writes them: alternating digit and letter runs, `2`, `2a`, `2a1`.
 
-const PHASE_ID = /^\d+(?:[a-z]+\d+)*[a-z]*$/;
+export const PHASE_ID_SOURCE = String.raw`\d+(?:[a-z]+\d+)*[a-z]*`;
+const PHASE_ID = new RegExp(`^${PHASE_ID_SOURCE}$`);
 
 /** True when the text is a phase id such as `2`, `2a` or `2a1`. */
 export function isPhaseId(text: string): boolean {

@@ -2,15 +2,16 @@
 // the phase documents and GitHub say, never what the session said or how it exited
 // (technical design, "The Done Check").
 
+import { existsSync } from "node:fs";
 import { runHelper } from "../platform/helper-process.js";
 import type { CheckResult, MergedBranchFacts, PullRequestFacts } from "../state/records.js";
-import { gitError, isAncestor, localBranchCommit, runGit, shortSha, type GitContext } from "./git-reads.js";
+import { ensureObjects, gitError, isAncestor, localBranchCommit, runGit, shortSha, type GitContext } from "./git-reads.js";
 import { judgedLeaf, judgedPhase, readPlanAt, type PlanRead } from "./plan-reading.js";
 import type { PlannedPhase } from "../plan/phase-plan.js";
 import type { CheckItem } from "./waivers.js";
 import { joinNames } from "./worktree-setup.js";
 
-export const CHECK_NAMES = { closed: "Phase doc closed", committed: "Everything committed", pushed: "Pushed", pullRequest: "Pull request open", plan: "Phase plan reads" } as const;
+export const CHECK_NAMES = { closed: "Phase doc closed", committed: "Everything committed", pushed: "Pushed", pullRequest: "Pull request open", plan: "Phase plan reads", featureBranch: "Feature branch current", workspace: "Phase workspace ready", mergedBack: "Merged back" } as const;
 
 /** Two minutes: how long a read of origin that fails is retried, since the network is often not back right after a wake. */
 export const ORIGIN_RETRY_MS = 2 * 60 * 1000;
@@ -101,18 +102,112 @@ export async function runDoneCheck(input: DoneCheckInput): Promise<DoneCheckOutc
   };
 }
 
+export interface ParallelRepository extends CheckedRepository {
+  /** The feature tip the phase's branch was cut from. */
+  startCommit: string;
+}
+
+export interface ParallelDoneCheckInput extends Pick<DoneCheckInput, "git" | "launchedLeafId" | "orderSource" | "originRetryMs" | "lastWakeAt"> {
+  /** The plan this check's own turn read and recorded (Kiln Parallel Phases, "One read at a time"). */
+  plan: PlanRead;
+  /** Origin's feature tip in the PRD's repository when the phase is closed there too; the plan may have been read at a local commit ahead of it. */
+  closedOnOrigin: () => Promise<string | undefined>;
+  /** The repositories of the phase's workspace, each with the phase's own worktree, the PRD's first. */
+  repositories: ParallelRepository[];
+  /** Labels of the PRD's repositories this phase's workspace doesn't have: added by another phase since. */
+  notInWorkspace: string[];
+  /** The phase's own branch. */
+  phaseBranch: string;
+  /** The PRD's feature branch, which the work merges back into. */
+  featureBranch: string;
+  /** Origin's feature tips the same turn already read, by repository. */
+  knownOrigins: Record<string, string | undefined>;
+}
+
+/**
+ * A parallel phase's done check (Kiln Parallel Phases AC-MERGE-01): closed in the plan on the
+ * feature branch, nothing uncommitted in its own worktrees, and each branch's work in the feature
+ * branch on origin. The third row is shown as Merged back.
+ *
+ *   const outcome = await runParallelDoneCheck({ git, plan, launchedLeafId: "2", repositories, notInWorkspace: [], phaseBranch: "wt/gift-cards-phase-2", featureBranch: "feature/gift-cards", knownOrigins: {} });
+ *   outcome.checks[2]  // { name: "Merged back", passed: true, facts: ["4c1a9e0 is in feature/gift-cards on origin"] }
+ */
+export async function runParallelDoneCheck(input: ParallelDoneCheckInput): Promise<DoneCheckOutcome> {
+  const { repositories, plan } = input;
+  // The plan is read in the feature branch, where a Closed line the session hasn't landed isn't yet.
+  const closed = closedCheck(plan, input.launchedLeafId, input.orderSource?.(), ` on ${input.featureBranch} yet`);
+  const closedAt = closed.check.passed ? await input.closedOnOrigin() : undefined;
+  if (closed.check.passed && closedAt === undefined && (plan.ok || !plan.unavailable)) {
+    const fact = `${closed.check.facts.join(" ")} isn't in ${input.featureBranch} on origin yet`;
+    closed.check = { name: CHECK_NAMES.closed, passed: false, facts: [fact], items: [closedItem(closed.judgedLeafId, fact)] };
+  }
+  const multi = repositories.length > 1;
+  const present = repositories.filter(repository => existsSync(repository.worktreePath));
+  const [committed, merged] = await Promise.all([
+    Promise.all(present.map(repository => committedCheck(input, repository))),
+    Promise.all(repositories.map(repository => mergedBackCheck(input, repository))),
+  ]);
+  const committedRow: CheckResult = present.length > 0 ? combineCommitted(committed, present, multi) : { name: CHECK_NAMES.committed, passed: true, facts: ["This phase's worktree is gone, so nothing in it is uncommitted"] };
+  // Work put straight on the feature branch leaves the phase's own branch where it started: what it finished at is where its Closed line is.
+  const prd = merged[0]!;
+  if (closedAt !== undefined && prd.passed && prd.sha === repositories[0]!.startCommit) prd.sha = closedAt;
+  const passed = merged.every(one => one.passed);
+  const named = (one: RepositoryPushed) => multi ? `${labelOf(repositories.find(repository => repository.name === one.name)!)}: ${one.fact}` : one.fact;
+  const mergedRow: CheckResult = {
+    name: CHECK_NAMES.mergedBack,
+    passed,
+    facts: [...merged.filter(one => one.passed === passed).map(named), ...(passed ? input.notInWorkspace.map(label => `${label}: not in this phase's workspace`) : [])],
+    ...(passed ? {} : { items: merged.filter(one => !one.passed).map(one => workItem(one.name, named(one))) }),
+  };
+  const checks = [closed.check, committedRow, mergedRow];
+  const unread = [...committed, ...merged].filter(one => one.unavailable);
+  return {
+    ...(!plan.ok && plan.unavailable ? { unavailable: plan.problem } : unread.length ? { unavailable: unread.map(one => one.fact).join(" ") } : {}),
+    passed: checks.every(check => check.passed),
+    checks,
+    plan,
+    judgedLeafId: closed.judgedLeafId,
+    ...(merged.some(one => one.passed) ? { pushedShas: Object.fromEntries(merged.filter(one => one.passed).map(one => [one.name, one.sha!])) } : {}),
+  };
+}
+
+async function mergedBackCheck(input: ParallelDoneCheckInput, repository: ParallelRepository): Promise<RepositoryPushed> {
+  const { name, mainCheckoutPath } = repository;
+  const fail = (fact: string): RepositoryPushed => ({ name, passed: false, fact });
+  const tip = await localBranchCommit(input.git, mainCheckoutPath, input.phaseBranch);
+  if (tip === undefined) return fail(`${input.phaseBranch} is gone, so Kiln can't tell whether its work merged back`);
+  if (existsSync(repository.worktreePath)) {
+    // Work on another branch, or in a rebase left unfinished, is not on the branch judged here.
+    const head = await worktreeGit(input, repository, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
+    if (head.exitCode !== 0 && head.exitCode !== 1) return { ...fail(gitError(head)), unavailable: true };
+    const on = head.stdout.trim();
+    if (on !== input.phaseBranch) return fail(`The worktree is on ${on || "a detached HEAD"}, not ${input.phaseBranch}`);
+  }
+  if (tip === repository.startCommit) return { name, passed: true, fact: "no changes to merge back", sha: tip };
+  const origin = name in input.knownOrigins ? { ok: true as const, commit: input.knownOrigins[name] }
+    : await readOriginWithRetry({ ...input, branch: input.featureBranch }, { mainCheckoutPath, worktreePath: mainCheckoutPath });
+  if (!origin.ok) return { ...fail(`Couldn't reach origin: ${origin.error}`), unavailable: true };
+  if (origin.commit === undefined) return fail(`${shortSha(tip)} hasn't merged back: ${input.featureBranch} isn't on origin yet`);
+  const failed = await ensureObjects(input.git, mainCheckoutPath, origin.commit);
+  if (failed) return { ...fail(`Couldn't reach origin: ${gitError(failed)}`), unavailable: true };
+  return await isAncestor(input.git, mainCheckoutPath, tip, origin.commit)
+    ? { name, passed: true, fact: `${shortSha(tip)} is in ${input.featureBranch} on origin`, sha: tip }
+    : fail(`${shortSha(tip)} isn't in ${input.featureBranch} on origin`);
+}
+
 /** A Closed-line item matches by its phase whatever its text (waivers AC-WAIVE-09). */
 const closedItem = (phaseId: string, text: string): CheckItem => ({ kind: "phase_closed", subject: phaseId, text, against: phaseId });
 
-function closedCheck(plan: PlanRead, launchedLeafId: string, orderSource?: PlannedPhase[]): { check: CheckResult; judgedLeafId: string } {
+function closedCheck(plan: PlanRead, launchedLeafId: string, orderSource?: PlannedPhase[], where = ""): { check: CheckResult; judgedLeafId: string } {
   const name = CHECK_NAMES.closed;
   if (!plan.ok) {
     // Judged against the order source Normal Order uses: the leaf's own document, when it reads (waivers "Failing Items").
-    const leaf = orderSource && judgedPhase(orderSource, launchedLeafId);
+    // A feature branch apart from origin's has no one document to judge, so its own problem is the fact.
+    const leaf = !plan.featureBranch && orderSource && judgedPhase(orderSource, launchedLeafId);
     if (leaf) {
       return leaf.closed
         ? { check: { name, passed: true, facts: [`Closed line in ${leaf.fileName}`] }, judgedLeafId: leaf.id }
-        : { check: { name, passed: false, facts: [`No Closed line in ${leaf.fileName}`], items: [closedItem(leaf.id, `No Closed line in ${leaf.fileName}`)] }, judgedLeafId: leaf.id };
+        : { check: { name, passed: false, facts: [`No Closed line in ${leaf.fileName}${where}`], items: [closedItem(leaf.id, `No Closed line in ${leaf.fileName}${where}`)] }, judgedLeafId: leaf.id };
     }
     return { check: { name, passed: false, facts: [plan.problem], items: [closedItem(launchedLeafId, plan.problem)] }, judgedLeafId: launchedLeafId };
   }
@@ -122,12 +217,12 @@ function closedCheck(plan: PlanRead, launchedLeafId: string, orderSource?: Plann
     return { check: { name, passed: false, facts: [fact], items: [closedItem(launchedLeafId, fact)] }, judgedLeafId: launchedLeafId };
   }
   return {
-    check: leaf.closed ? { name, passed: true, facts: [`Closed line in ${leaf.fileName}`] } : { name, passed: false, facts: [`No Closed line in ${leaf.fileName}`], items: [closedItem(leaf.id, `No Closed line in ${leaf.fileName}`)] },
+    check: leaf.closed ? { name, passed: true, facts: [`Closed line in ${leaf.fileName}`] } : { name, passed: false, facts: [`No Closed line in ${leaf.fileName}${where}`], items: [closedItem(leaf.id, `No Closed line in ${leaf.fileName}${where}`)] },
     judgedLeafId: leaf.id,
   };
 }
 
-function worktreeGit(input: { git: GitContext }, repository: CheckedRepository, args: string[]) {
+function worktreeGit(input: { git: GitContext }, repository: Pick<CheckedRepository, "mainCheckoutPath" | "worktreePath">, args: string[]) {
   return runGit(input.git, repository.mainCheckoutPath, ["-C", repository.worktreePath, ...args]);
 }
 
@@ -137,7 +232,7 @@ interface RepositoryCommitted {
   fact: string;
 }
 
-async function committedCheck(input: DoneCheckInput, repository: CheckedRepository): Promise<RepositoryCommitted> {
+async function committedCheck(input: { git: GitContext }, repository: CheckedRepository): Promise<RepositoryCommitted> {
   const status = await worktreeGit(input, repository, ["status", "--porcelain", "--untracked-files=all"]);
   if (status.exitCode !== 0) return { passed: false, unavailable: true, fact: gitError(status) };
   const count = status.stdout.split(/\r?\n/).filter((line) => line.trim() !== "").length;
@@ -192,7 +287,21 @@ async function pushedCheck(input: DoneCheckInput, repository: CheckedRepository)
   return fail(`origin is at ${shortSha(origin.commit)}, not ${shortSha(local)}`);
 }
 
-async function readOriginWithRetry(input: DoneCheckInput, repository: CheckedRepository): Promise<{ ok: true; commit: string | undefined } | { ok: false; error: string }> {
+/** What a read of origin's feature tip needs: the branch, and how long a failed read is tried again. */
+export interface OriginTipInput {
+  git: GitContext;
+  branch: string;
+  originRetryMs?: number;
+  lastWakeAt?: () => number | undefined;
+}
+
+/**
+ * Origin's tip of the branch in one repository; `commit` is undefined when origin has no such
+ * branch. A read that fails is tried again every 5 seconds for 2 minutes.
+ *
+ *   await readOriginWithRetry({ git, branch: "feature/gift-cards" }, repository)  // { ok: true, commit: "9c3e01b…" }
+ */
+export async function readOriginWithRetry(input: OriginTipInput, repository: Pick<CheckedRepository, "mainCheckoutPath" | "worktreePath">): Promise<{ ok: true; commit: string | undefined } | { ok: false; error: string }> {
   const retryMs = input.originRetryMs ?? ORIGIN_RETRY_MS;
   const startedAt = Date.now();
   let deadline = startedAt + retryMs;
@@ -213,8 +322,12 @@ async function readOriginWithRetry(input: DoneCheckInput, repository: CheckedRep
 
 /** The plan check a `plan` stop shows: whether the plan reads (technical design, "A plan that breaks after Start"). */
 export function planCheck(plan: PlanRead): CheckResult {
+  if (!plan.ok && plan.featureBranch) return { name: CHECK_NAMES.featureBranch, passed: false, facts: [plan.problem] };
   return plan.ok ? { name: CHECK_NAMES.plan, passed: true, facts: ["The phase plan reads"] } : { name: CHECK_NAMES.plan, passed: false, facts: [plan.problem], items: [{ kind: "known_problem", subject: plan.problem, text: plan.problem, against: plan.problem }] };
 }
+
+/** Kiln couldn't make or restore a parallel phase's workspace (Kiln Parallel Phases, "Made by Kiln"). */
+export const workspaceCheck = (facts: string[]): CheckResult => ({ name: CHECK_NAMES.workspace, passed: false, facts });
 
 export interface PullRequestCheckInput {
   gh: string;

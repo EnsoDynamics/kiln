@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 2,
+  "executionId": "132ce727-48ad-4f84-b7b7-206b70b42aa7",
+  "activityId": "321a2c63-4e9c-4206-9170-2340a910229a",
+  "kind": "test_audit",
+  "outcome": "completion_phases",
+  "summary": "Fixing session for batch 1 of the Kiln Parallel Phases test audit, tests only (b398dfb1). A fresh re-grade raised AC-MERGE-02, AC-ALONE-01 and AC-START-02 to Adequate. AC-STOP-01 (21 of 22 parts) and AC-CLI-01 (10 of 14) stay Weak, and their remaining parts are batch 2 of 6 in test-audit.md. A new test found that once a parallel phase merges back work that leaves the plan unreadable, fixing the documents and pressing Check again never clears the run's stop, because every plan read re-reads that phase's completion commit. That is build work, so completion phase 14 was added. The unit suite passed. The integration suite was cut off at two hours under heavy machine load. Of the tests that had failed before the cut-off, the ones this session's files hold pass when run again; four in untouched files still time out.",
+  "completionPhases": ["14"],
+  "needsYou": [
+    {
+      "kind": "other",
+      "problem": "The full integration suite was cut off at its two-hour limit with 10 of 286 files reported, under a machine load average of 15 to 25 from other sessions. Four tests in files this session didn't change still fail on deadlines when run again: engine.integration \"re-runs the pull-request check after a pause…\", home.integration \"starts a planned PRD and its first build phase…\", and continuation-execution's two \"finishes revised-scope audits…\" cases.",
+      "action": "Before the pull request, let one full `npm run test:integration` finish on the branch on a quieter machine. If those four still fail there, they are the branch's to fix."
+    }
+  ],
+  "settled": [],
+  "changedImplementation": false
+}

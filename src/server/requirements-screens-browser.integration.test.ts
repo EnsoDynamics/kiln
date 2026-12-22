@@ -107,6 +107,7 @@ it("shows the requirements run on Kiln's own screens from before Start to the fi
   expect(before).toContain("r3 early stakeholder review kiln waits for you here will run stakeholder-review-package");
   expect(before).toContain("starts with the prd. stops at the early review, and at the final review before the build.");
   expect(await page.evaluate<string>(`document.querySelector('[data-action="start"]').textContent.trim()`)).toBe("Start");
+  expect(await page.evaluate(`document.querySelector('[aria-label="Phases run"]')`)).toBeNull();
   // A phase's steps and the audit loop limits can be set before Start, and Start keeps them (Kiln Optional Implementation Steps AC-STEPS-01).
   expect(await page.evaluate<boolean>(`!!document.querySelector("section.settings fieldset.steps-settings + fieldset.loops")`)).toBe(true);
   await page.click("#step-refactorPass");
@@ -160,10 +161,36 @@ it("shows the requirements run on Kiln's own screens from before Start to the fi
   // The final review shows the choices made before Start and changes them before the build (AC-STEPS-01).
   expect(await page.evaluate<boolean>(`!!document.querySelector("section.settings fieldset.steps-settings + fieldset.loops")`)).toBe(true);
   expect(await page.evaluate<boolean>(`!document.querySelector("#step-refactorPass").checked && document.querySelector("#loops-testLimit").value === "2" && document.querySelector("#loops-deliveryLimit").value === "0"`)).toBe(true);
+  // The review can show while Kiln is still finishing the last stage, and a change pressed then can be refused as stale. The reset line opens once Kiln has finished.
+  await page.waitFor(`document.querySelector(".open-reset").disabled === false`);
   await page.click("#step-testHardening");
   await setLimit(page, "testLimit", "0");
   await waitFor(() => ["refactor_pass", "test_hardening"].every(step => h!.engine.record.settings.stepsOff?.includes(step as "refactor_pass")) && h!.engine.record.settings.auditLoops?.testLimit === 0 && h!.engine.record.settings.auditLoops?.deliveryLimit === 0, 10_000);
 }, 240_000);
+
+it("explains a taken branch name beside its field, offers the next free one in a click, and names the branch above the title (AC-BEGIN-06, AC-BEGIN-07)", async () => {
+  h = await createHarness({ sourceBrief: "# Count boxes\n", folder, planSessions: [planSession], sessions: [] });
+  hosted(h);
+  const taken = h.engine.record.settings.featureBranch;
+  const side = git(h.sandbox, h.repository, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "Side work").trim();
+  git(h.sandbox, h.repository, "branch", taken, side);
+  await h.engine.refreshAgents();
+  await waitFor(() => h!.engine.planView().status === "read", 20_000);
+  const page = await open();
+  await page.waitFor(`document.querySelector('[data-action="use-free-branch"]')`);
+  await shot(page, "branch-name-taken");
+  const base = h.engine.record.settings.baseBranch;
+  const field = await text(page, "#feature-branch + .help ~ .message");
+  expect(field).toContain(`${taken} already exists in this checkout, with 1 commit ${base} doesn’t have; the last, “Side work”`);
+  expect(await text(page, '[data-action="use-free-branch"]')).toBe(`Use ${taken}-2`);
+  expect(await page.evaluate<boolean>(`document.querySelector('[data-action="start"]').disabled`)).toBe(true);
+  expect(await text(page, ".cant-start")).toBe("Can't start The feature branch name is taken. Choose a free one above.");
+  expect(await text(page, ".where")).toContain(`Source material source-material/${folder}/ on ${base}`);
+  await page.click('[data-action="use-free-branch"]');
+  await waitFor(() => h!.engine.record.settings.featureBranch === `${taken}-2`, 10_000);
+  await page.waitFor(`document.querySelector("#feature-branch").value === ${JSON.stringify(`${taken}-2`)} && !document.querySelector('[data-action="use-free-branch"]')`);
+  await waitFor(() => buildSnapshot(h!.engine).settings.fieldErrors.featureBranch === undefined, 20_000);
+});
 
 it("shows Needs you for a requirements stage that ended without its report", async () => {
   h = await createHarness({ sourceBrief: "# Count boxes\n", folder, planSessions: [planSession], sessions: [

@@ -8,6 +8,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { KeepAwake } from "../platform/keep-awake.js";
 import { isProcessLive, processStartTime } from "../platform/process-start-time.js";
 import { sessionFiles } from "../session/claude-session.js";
 import { readPrdRecord, writeSessionRecord, type SessionRecord } from "../state/records.js";
@@ -547,6 +548,11 @@ describe("keep-awake", () => {
     return { states, holder: { error: undefined, set: (on: boolean) => void (states.at(-1) === on ? undefined : states.push(on)) } };
   };
 
+  it("tells the screens when this computer never sleeps when idle, and keeps the PRD's saved setting (AC-KEEP-06)", async () => {
+    harness = await createHarness({ sessions: [], engineOptions: { keepAwake: new KeepAwake({ featureName: "Customer returns", env: {}, notNeeded: true }) } });
+    expect(buildSnapshot(harness.engine).settings).toMatchObject({ keepAwake: true, keepAwakeNotNeeded: true });
+  });
+
   it("is held only while a session's process runs and the setting is on, applies a change at once, and is released at Needs you", async () => {
     const { states, holder } = recorder();
     harness = await createHarness({ sessions: [], engineOptions: { keepAwake: holder } });
@@ -554,6 +560,7 @@ describe("keep-awake", () => {
     const working = flagIn(h, "working");
     const gate = flagIn(h, "gate");
     writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: [{ touch: working }, { waitForFile: gate }, ...landingSession().actions] }, { actions: [{ result: "I need a decision." }] }] }));
+    expect(buildSnapshot(h.engine).settings).not.toHaveProperty("keepAwakeNotNeeded");
     await h.engine.start({ refinementConfirmed: true });
     await waitFor(() => existsSync(working));
     expect(states).toEqual([true]);

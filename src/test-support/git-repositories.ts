@@ -2,11 +2,12 @@
 // configuration, with a local bare repository available as `origin`.
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { findExecutable } from "../platform/helper-process.js";
 import { fileURLToPath } from "node:url";
+import { expect } from "vitest";
 
 export interface Sandbox {
   root: string;
@@ -22,10 +23,17 @@ export function posixShellPath(path: string): string {
   return "'" + native.replaceAll("'", "'\\''") + "'";
 }
 
+/**
+ * Matches the same moment however Git wrote it: some versions print a UTC commit date with `Z`, others with `+00:00`.
+ *
+ *   expect(line.lastChanged).toEqual(sameInstant("2026-10-04T12:00:00Z"));
+ */
+export const sameInstant = (iso: string) => expect.toSatisfy((shown: string) => Date.parse(shown) === Date.parse(iso), `the instant ${iso}`);
+
 /** A test CLI sees its fixture agents without discovering the developer's signed-in providers. */
 export function fixtureAgentPath(env: NodeJS.ProcessEnv, ...fixtureBins: string[]): string {
   const directories = (env.PATH ?? env.Path ?? "").split(delimiter);
-  const system = directories.filter(path => !["claude", "codex", "agent", "agy"].some(name => findExecutable(name, { ...env, PATH: path })));
+  const system = directories.filter(path => !["claude", "codex", "agent", "agy"].some(name => findExecutable(name, { PATH: path, PATHEXT: env.PATHEXT })));
   return [...fixtureBins, ...system].join(delimiter);
 }
 
@@ -52,6 +60,20 @@ export function createSandbox(): Sandbox {
     // So does Cursor CLI's home: Kiln reads its model cache from there.
     GROK_HOME: join(root, "grok-home"),
   };
+  // Keep CLI scenarios from probing signed-in providers on every refresh. Homebrew
+  // can install tmux beside agy, so preserve each tool's original PATH selection.
+  // Windows fixtures opt in individually as before, since symlinks may be restricted.
+  if (process.platform !== "win32") {
+    env.PATH = fixtureAgentPath(process.env);
+    const tools = join(root, "system-tools");
+    for (const name of ["tmux", "pwsh", "sh", "git", "node", "npm"]) {
+      const executable = findExecutable(name, process.env);
+      if (!executable || executable === findExecutable(name, env)) continue;
+      mkdirSync(tools, { recursive: true });
+      symlinkSync(executable, join(tools, name));
+    }
+    if (existsSync(tools)) env.PATH = tools + delimiter + env.PATH;
+  }
   const skills = ["delivery-audit", "test-audit", "implement-from-requirements", "deliverable-review", "test-hardening", "refactor-pass", "implementation-lifecycle", "engineering-principles", "pre-commit-validation", "continuation-prompt", "phase-split"];
   for (const name of skills) {
     const directory = join(root, "claude-config", "skills", name);
@@ -187,7 +209,14 @@ export function installStandIns(directory: string): { claude: string; gh: string
       return path;
     }
     const path = join(directory, name);
-    writeFileSync(path, `#!/bin/sh\nexec "${process.execPath}" "${target}" "$@"\n`);
+    // A literal version probe needs only the wrapper. Keep delayed and failing
+    // probes, and the stand-in's default version, in the full script.
+    const version = name === "claude" ? `if [ "$1" = "--version" ] && [ -n "$KILN_STANDIN_VERSION" ] && [ -z "$KILN_STANDIN_VERSION_WAIT$KILN_STANDIN_VERSION_FAILS" ]; then
+  printf '%s\\n' "$KILN_STANDIN_VERSION"
+  exit 0
+fi
+` : "";
+    writeFileSync(path, `#!/bin/sh\n${version}exec "${process.execPath}" "${target}" "$@"\n`);
     chmodSync(path, 0o755);
     return path;
   };

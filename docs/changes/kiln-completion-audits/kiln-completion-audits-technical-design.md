@@ -23,6 +23,8 @@ Extend Kiln's foreground execution loop with delivery-audit and test-audit activ
 
 ## Architecture and Scheduling
 
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §The Schedule, Which phases start (with In parallel chosen, phases an audit adds start by the schedule; an audit still starts only when every phase is done).
+
 This is an extension of the local TypeScript application; no new service, database, queue, timer or external credential is needed. Store scheduling facts beside existing private execution state. Store portable audit reports with the governing PRD, and retain immutable copies in private state when accepted. Single-engine serialization owns scheduling, result acceptance, repository additions and recovery; do not add a second lock protocol.
 
 ### One completion decision

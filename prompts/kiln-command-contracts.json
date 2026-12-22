@@ -159,6 +159,10 @@
         "older-output-cursor": {
           "value": "cursor",
           "source": "Copy next_before unchanged from the previous output page; fixes execution/session/snapshot."
+        },
+        "phase": {
+          "value": "id",
+          "source": "The phase whose latest saved conversation to read, as kiln status lists it; instead of --session-id."
         }
       },
       "required_exclusive_groups": [],
@@ -281,6 +285,10 @@
         "session-id": {
           "value": "selector",
           "source": "Kiln session_id copied from full status; defaults current recovery session, otherwise latest saved session."
+        },
+        "phase": {
+          "value": "id",
+          "source": "The phase whose latest saved conversation to read, as kiln status lists it; instead of --session-id."
         }
       },
       "required_exclusive_groups": [],
@@ -449,7 +457,7 @@
         "settings"
       ],
       "group": "inspect",
-      "purpose": "Read runtime settings, or explicitly change keep-awake, automatic usage-limit recovery, the three optional implementation steps, the two audit loop limits and, for a PRD Kiln writes, Wait for me at the early review.",
+      "purpose": "Read runtime settings, or explicitly change Phases run, keep-awake, automatic usage-limit recovery, the three optional implementation steps, the two audit loop limits and, for a PRD Kiln writes, Wait for me at the early review.",
       "side_effect": "read",
       "implemented": true,
       "availability": "executable",
@@ -469,6 +477,14 @@
         "help": {
           "value": null,
           "source": "--help or -h; complete reference; no controller, Git, sign-in or TTY required."
+        },
+        "phases-run": {
+          "value": "one-at-a-time|in-parallel",
+          "source": "Phases run: whether the build's phases run one at a time or several at once. in-parallel alone chooses In parallel with at most 2, or keeps the number already chosen; one-at-a-time removes the choice, so a later In parallel starts again at 2, and takes no --at-most. Set it at a requirements run's final review too, so kiln start-build runs the build as chosen. Changing it requires command ID and current status token."
+        },
+        "at-most": {
+          "value": "2|3",
+          "source": "How many phases run at once with In parallel. Alone it changes the number while In parallel is chosen; while One at a time is chosen it is refused: add --phases-run in-parallel. Changing it requires command ID and current status token."
         },
         "keep-awake": {
           "value": "on|off",
@@ -612,7 +628,7 @@
       "side_effect": "change",
       "implemented": true,
       "availability": "Available on a compatible live controller; status reports current eligibility.",
-      "usage": "kiln message <PRD-path> (--message-file <path> | --message-from-stdin) --only-if-status-matches <status_token> --command-id <id> [--json]",
+      "usage": "kiln message <PRD-path> (--message-file <path> | --message-from-stdin) --only-if-status-matches <status_token> --command-id <id> [--phase <id>] [--json]",
       "arguments": [
         {
           "name": "PRD-path",
@@ -644,6 +660,10 @@
         "message-from-stdin": {
           "value": null,
           "source": "Command runner supplies literal UTF-8 message bytes on standard input; no shell interpolation."
+        },
+        "phase": {
+          "value": "id",
+          "source": "The phase this command is for, as kiln status lists it in phases_in_progress. May be left out while one phase holds a place; while more than one does, a command without it changes nothing and fails with phase_required, listing each phase it can act on now with its status token. Then --only-if-status-matches takes that phase's own status_token. While the whole run is stopped, check-again and waive-and-advance without it act on the run's stops."
         }
       },
       "required_exclusive_groups": [
@@ -805,6 +825,10 @@
         "message-from-stdin": {
           "value": null,
           "source": "Command runner supplies literal UTF-8 message bytes on standard input; no shell interpolation."
+        },
+        "phase": {
+          "value": "id",
+          "source": "The phase this command is for, as kiln status lists it in phases_in_progress. May be left out while one phase holds a place; while more than one does, a command without it changes nothing and fails with phase_required, listing each phase it can act on now with its status token. Then --only-if-status-matches takes that phase's own status_token. While the whole run is stopped, check-again and waive-and-advance without it act on the run's stops."
         }
       },
       "required_exclusive_groups": [
@@ -960,6 +984,10 @@
           "value": "receipt-id",
           "source": "Repeat for each uncertain message reviewed in the exact conversation. Copy receipt IDs from status.live_control.reviewRequired or command-status. Acknowledgement never resends or upgrades provider confirmation; only successful explicit Resume/Verify releases the hold.",
           "repeatable": true
+        },
+        "phase": {
+          "value": "id",
+          "source": "The phase this command is for, as kiln status lists it in phases_in_progress. May be left out while one phase holds a place; while more than one does, a command without it changes nothing and fails with phase_required, listing each phase it can act on now with its status token. Then --only-if-status-matches takes that phase's own status_token. While the whole run is stopped, check-again and waive-and-advance without it act on the run's stops."
         }
       },
       "required_exclusive_groups": [],
@@ -1111,6 +1139,10 @@
         "message-from-stdin": {
           "value": null,
           "source": "Command runner supplies literal UTF-8 message bytes on standard input; no shell interpolation."
+        },
+        "phase": {
+          "value": "id",
+          "source": "The phase this command is for, as kiln status lists it in phases_in_progress. May be left out while one phase holds a place; while more than one does, a command without it changes nothing and fails with phase_required, listing each phase it can act on now with its status token. Then --only-if-status-matches takes that phase's own status_token. While the whole run is stopped, check-again and waive-and-advance without it act on the run's stops."
         }
       },
       "required_exclusive_groups": [
@@ -1255,6 +1287,10 @@
         "leave-branch-as-is": {
           "value": null,
           "source": "Leave the feature branch as it is. Without it, a branch with no commits of its own and nothing uncommitted that is behind its base is first moved forward to the base's latest commit and pushed; the receipt's branch_catch_up lists what moved. Never applies to a held phase."
+        },
+        "phase": {
+          "value": "id",
+          "source": "The phase this command is for, as kiln status lists it in phases_in_progress. May be left out while one phase holds a place; while more than one does, a command without it changes nothing and fails with phase_required, listing each phase it can act on now with its status token. Then --only-if-status-matches takes that phase's own status_token. While the whole run is stopped, check-again and waive-and-advance without it act on the run's stops."
         }
       },
       "required_exclusive_groups": [],
@@ -1499,6 +1535,10 @@
           "value": "receipt-id",
           "source": "Repeat for each uncertain message reviewed in the exact conversation. Copy receipt IDs from status.live_control.reviewRequired or command-status. Acknowledgement never resends or upgrades provider confirmation; only successful explicit Resume/Verify releases the hold.",
           "repeatable": true
+        },
+        "phase": {
+          "value": "id",
+          "source": "The phase this command is for, as kiln status lists it in phases_in_progress. May be left out while one phase holds a place; while more than one does, a command without it changes nothing and fails with phase_required, listing each phase it can act on now with its status token. Then --only-if-status-matches takes that phase's own status_token. While the whole run is stopped, check-again and waive-and-advance without it act on the run's stops."
         }
       },
       "required_exclusive_groups": [],
@@ -1626,7 +1666,7 @@
       "side_effect": "change",
       "implemented": true,
       "availability": "Available on a compatible live controller; status reports current eligibility.",
-      "usage": "kiln take-over <PRD-path> --only-if-status-matches <status_token> --command-id <id> [--json]",
+      "usage": "kiln take-over <PRD-path> --only-if-status-matches <status_token> --command-id <id> [--phase <id>] [--json]",
       "arguments": [
         {
           "name": "PRD-path",
@@ -1650,6 +1690,10 @@
         "command-id": {
           "value": "id",
           "source": "Caller generates a new unique ASCII identifier of 1–128 characters [A-Za-z0-9_.-], preferably a UUID, for one instruction. Reuse only for identical retries."
+        },
+        "phase": {
+          "value": "id",
+          "source": "The phase this command is for, as kiln status lists it in phases_in_progress. May be left out while one phase holds a place; while more than one does, a command without it changes nothing and fails with phase_required, listing each phase it can act on now with its status token. Then --only-if-status-matches takes that phase's own status_token. While the whole run is stopped, check-again and waive-and-advance without it act on the run's stops."
         }
       },
       "required_exclusive_groups": [],
@@ -3531,6 +3575,10 @@
         "command-id": {
           "value": "id",
           "source": "Caller generates a new unique ASCII identifier of 1–128 characters [A-Za-z0-9_.-], preferably a UUID, for one instruction. Reuse only for identical retries."
+        },
+        "phase": {
+          "value": "id",
+          "source": "The phase this command is for, as kiln status lists it in phases_in_progress. May be left out while one phase holds a place; while more than one does, a command without it changes nothing and fails with phase_required, listing each phase it can act on now with its status token. Then --only-if-status-matches takes that phase's own status_token. While the whole run is stopped, check-again and waive-and-advance without it act on the run's stops."
         }
       },
       "required_exclusive_groups": [],
@@ -3621,7 +3669,7 @@
       "side_effect": "change",
       "implemented": true,
       "availability": "Available on a compatible live controller; status reports current eligibility.",
-      "usage": "kiln waive-and-advance <PRD-path> [--confirm] [--by <name>] --only-if-status-matches <status_token> --command-id <id> [options]",
+      "usage": "kiln waive-and-advance <PRD-path> [--confirm] [--by <name>] --only-if-status-matches <status_token> --command-id <id> [--phase <id>] [options]",
       "arguments": [
         {
           "name": "PRD-path",
@@ -3662,6 +3710,10 @@
         "by": {
           "value": "name",
           "source": "With --confirm only: who asked, such as a bot's name; 1 to 64 printable characters, recorded verbatim with the waiver beside the command-line source and the local account name. No reason is asked or recorded."
+        },
+        "phase": {
+          "value": "id",
+          "source": "The phase this command is for, as kiln status lists it in phases_in_progress. May be left out while one phase holds a place; while more than one does, a command without it changes nothing and fails with phase_required, listing each phase it can act on now with its status token. Then --only-if-status-matches takes that phase's own status_token. While the whole run is stopped, check-again and waive-and-advance without it act on the run's stops."
         }
       },
       "required_exclusive_groups": [],
@@ -3800,7 +3852,7 @@
       "side_effect": "change",
       "implemented": true,
       "availability": "Available on a compatible live controller; status reports current eligibility.",
-      "usage": "kiln locate-repository <PRD-path> <address-path> <folder> --only-if-status-matches <status_token> --command-id <id> [options]",
+      "usage": "kiln locate-repository <PRD-path> <address-path> <folder> --only-if-status-matches <status_token> --command-id <id> [--phase <id>] [options]",
       "arguments": [
         {
           "name": "PRD-path",
@@ -3834,6 +3886,10 @@
         "command-id": {
           "value": "id",
           "source": "Caller generates a new unique ASCII identifier of 1–128 characters [A-Za-z0-9_.-], preferably a UUID, for one instruction. Reuse only for identical retries."
+        },
+        "phase": {
+          "value": "id",
+          "source": "The phase this command is for, as kiln status lists it in phases_in_progress. May be left out while one phase holds a place; while more than one does, a command without it changes nothing and fails with phase_required, listing each phase it can act on now with its status token. Then --only-if-status-matches takes that phase's own status_token. While the whole run is stopped, check-again and waive-and-advance without it act on the run's stops."
         }
       },
       "required_exclusive_groups": [],

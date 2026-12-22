@@ -50,7 +50,12 @@ async function open(harness: Harness) {
   return { h: harness, page, defaults: modelDefaultsPath(harness.env), own: prdSettingsPath(harness.stateDirectory), json };
 }
 
-const choose = (page: BrowserPage, value: string) => page.evaluate(`(() => { document.querySelector('input[name="fallback"][value="${value}"]').click(); return true; })()`);
+// The marks update optimistically. Until the preceding save returns, a click is ignored.
+async function choose(page: BrowserPage, value: string) {
+  const radio = `document.querySelector('input[name="fallback"][value="${value}"]')`;
+  await page.waitFor(`${radio}?.disabled === false`);
+  await page.evaluate(`${radio}.click()`);
+}
 const field = (agentId: string) => `document.querySelector('[data-threshold-agent="${agentId}"] input')`;
 const line = (page: BrowserPage, agentId: string) => page.evaluate<string>(`document.querySelector('[data-threshold-agent="${agentId}"] .tline').textContent.trim()`);
 /** Types into an agent's threshold field as a person does, then leaves it, presses Enter, or neither. */
@@ -81,7 +86,8 @@ it("offers Never, the threshold setting and Always, and under the threshold each
   await waitFor(() => existsSync(defaults));
   // Antigravity CLI's threshold, which nothing set, is never written for it (Kiln Antigravity CLI, technical design "Limits").
   expect(json(defaults)).toEqual({ schemaVersion: 6, fallback: { use: "threshold", thresholds: { claude_code: 95, codex: 95, cursor: 95 } } });
-  await page.waitFor(`${field("claude_code")} !== null`);
+  // The field shows as soon as the setting is picked, disabled until that save returns.
+  await page.waitFor(`${field("claude_code")}?.disabled === false`);
   expect(await page.evaluate<string[]>(`[...document.querySelectorAll("[data-threshold-agent]")].map(row => row.dataset.thresholdAgent)`)).toEqual(["claude_code"]);
   expect(await page.evaluate<{ value: string; min: string; max: string; step: string }>(`(() => { const input = ${field("claude_code")}; return { value: input.value, min: input.min, max: input.max, step: input.step }; })()`)).toEqual({ value: "95", min: "1", max: "100", step: "1" });
   expect(await page.evaluate<string>(`document.querySelector('[data-threshold-agent="claude_code"] label').innerText.replace(/\\s+/g, " ").trim()`)).toBe("Claude Code % of a limit");
@@ -229,10 +235,11 @@ it("puts the Accounts card above the table, in a fixed order with no tags or bil
 
   // Never and Always mark nothing, in the card or the picker.
   for (const use of ["never", "everything"]) {
-    await page.waitFor(`document.querySelector('input[name="fallback"][value="${use}"]').disabled === false`);
     await choose(page, use);
     await page.waitFor(`${card}.querySelectorAll(".tick").length === 0`);
     expect(await page.evaluate<number>(`${card}.querySelectorAll(".key").length`)).toBe(0);
+    // The marks disappear immediately, but saving the fallback locks the picker.
+    await page.waitFor(`document.querySelector('input[name="fallback"][value="${use}"]').checked && document.querySelector('button[aria-label="Change Standard First choice"]')?.disabled === false`);
     await page.evaluate(`document.querySelector('button[aria-label="Change Standard First choice"]').click()`);
     await page.waitFor(`document.querySelector("[data-editor]") !== null`);
     expect(await page.evaluate<number>(`document.querySelectorAll("[data-editor] .tick").length`)).toBe(0);
@@ -249,7 +256,6 @@ it("puts the Accounts card above the table, in a fixed order with no tags or bil
   await page.waitFor(`window.__gate.held.length === 1`);
   expect(await page.evaluate<number>(`${card}.querySelectorAll(".tick").length + ${card}.querySelectorAll(".key").length`)).toBe(0);
   await page.evaluate(`window.__gate.held.splice(0).forEach(release => release())`);
-  await page.waitFor(`document.querySelector('input[name="fallback"][value="threshold"]').disabled === false`);
   await choose(page, "threshold");
   await page.waitFor(`window.__gate.held.length === 1`);
   expect(await page.evaluate<number>(`${card}.querySelectorAll(".tick").length`)).toBeGreaterThan(0);

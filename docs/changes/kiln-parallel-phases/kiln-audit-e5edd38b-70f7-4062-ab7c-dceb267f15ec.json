@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 2,
+  "executionId": "132ce727-48ad-4f84-b7b7-206b70b42aa7",
+  "activityId": "e5edd38b-70f7-4062-ab7c-dceb267f15ec",
+  "kind": "test_audit",
+  "outcome": "continue_test",
+  "summary": "Test fixes for batch 2 of 7 of the Kiln Parallel Phases test audit (whole PRD), tests committed at 98d4a2d6. AC-MERGE-01 rose from Weak to Adequate (13 of 13 stated parts) and AC-STOP-01 from Weak to Adequate (33 of 33), each re-graded by a fresh reviewer, including parts the re-grade newly named: every repository's uncommitted files, Merge back from the first rebase, and a recovered phase found done. AC-PAGE-01's seven listed parts are covered, but the re-grade named five more (a waiting card's own facts and steps, a paused card's steps, a Needs you card's other actions), so it stays Weak at 25 of 30 and leads batch 3. Every new test was seen red, apart from the billing hold on a waiting phase's automatic resume, which three independent guards hold. The full integration suite ran 3088 passed, 2 skipped and 2 failed under load in 87 minutes; both failures are home-screen tests outside these criteria and pass run alone. 19 criteria remain Weak in 5 batches.",
+  "completionPhases": [],
+  "needsYou": [],
+  "settled": [],
+  "changedImplementation": false,
+  "raised": ["AC-MERGE-01", "AC-STOP-01"],
+  "fixBatches": [
+    { "criteria": ["AC-PAGE-01", "AC-PAGE-03", "AC-PAGE-05"] },
+    { "criteria": ["AC-PAGE-04", "AC-PAGE-02"] },
+    { "criteria": ["AC-STOP-02", "AC-STOP-03", "AC-AUDIT-01"] },
+    { "criteria": ["AC-THRESH-01", "AC-CARD-01", "AC-THRESH-03", "AC-TREE-03"] },
+    { "criteria": ["AC-EST-01", "AC-EST-02", "AC-EST-04", "AC-MODE-01", "AC-MODE-02", "AC-MODE-04", "AC-MODE-05"] }
+  ]
+}

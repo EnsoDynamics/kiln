@@ -1,3 +1,4 @@
+import { availableParallelism } from 'node:os';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig } from 'vitest/config';
 
@@ -12,5 +13,9 @@ export default defineConfig({
     include: ['src/**/*.test.ts', 'view/src/**/*.test.ts'],
     exclude: ['src/**/*.integration.test.ts', 'src/**/*.package.test.ts'],
     environment: 'node',
+    // Build stamps, source scans and terminal checks use real processes and files.
+    // Even six workers exceeded five seconds on a busy Mac. Keep small runners
+    // on Vitest's default.
+    ...(availableParallelism() > 4 ? { maxWorkers: 4 } : {}),
   },
 });

@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 2,
+  "executionId": "132ce727-48ad-4f84-b7b7-206b70b42aa7",
+  "activityId": "9628c435-6a27-4b80-90ec-9ebbaa2165f1",
+  "kind": "test_audit",
+  "outcome": "continue_test",
+  "summary": "Test audit of Kiln Parallel Phases (whole PRD) at ce5ce433: all 35 criteria are built and graded, none Missing and no mapped test failing. 10 are Adequate (9 seen red by a red check; AC-TREE-01 not yet seen to fail) and 25 are Weak, 5 of them high risk (AC-STOP-01, AC-MERGE-02, AC-CLI-01, AC-ALONE-01, AC-START-02). AC-MODE-02's red check stayed green: a maximum of 4 is accepted without any test failing. The fixing is planned in 5 batches in test-audit.md; this session changed no code or tests. No clean whole-PRD delivery audit has run since phases 12 and 13 were built.",
+  "completionPhases": [],
+  "needsYou": [],
+  "settled": [],
+  "changedImplementation": false,
+  "fixBatches": [
+    { "criteria": ["AC-STOP-01", "AC-MERGE-02", "AC-CLI-01", "AC-ALONE-01", "AC-START-02"] },
+    { "criteria": ["AC-PAGE-03", "AC-PAGE-04"] },
+    { "criteria": ["AC-PAGE-01", "AC-STOP-02", "AC-STOP-03"] },
+    { "criteria": ["AC-AUDIT-01", "AC-THRESH-01", "AC-CARD-01", "AC-THRESH-03", "AC-TREE-03"] },
+    { "criteria": ["AC-EST-02", "AC-EST-01", "AC-MODE-01", "AC-MODE-04", "AC-PAGE-02", "AC-MODE-02", "AC-MODE-05", "AC-EST-03", "AC-EST-04", "AC-PAGE-05"] }
+  ]
+}

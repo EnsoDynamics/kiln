@@ -4,7 +4,7 @@
 // hold shows on the phase's row and is what the phase later launches on; a change covers that
 // phase of that PRD only; and a changed phase keeps its choice when its tier line changes later.
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { readPrdRecord } from "../state/records.js";
@@ -208,7 +208,9 @@ describe("a changed phase keeps its choice when its tier line changes (AC-PICK-0
     // Phase 1's session rates 2b demanding instead of mechanical, and rates phase 3 mechanical.
     const twoB = files["phase-2b-store-credit.md"]!.replace("**Model tier:** mechanical - repeats the card refund flow.", "**Model tier:** demanding — store credit moves money.");
     const three = files["phase-3-returns-dashboard.md"]!.replace(/\n\n/, "\n\n**Model tier:** mechanical - one read-only screen.\n\n");
-    const first = heldLanding(release);
+    // Hold the launch before the first tool, leaving the build itself fully scripted.
+    const launched = join(h.sandbox.root, "phase-1-launched");
+    const first = { ...landingSession("src/one.txt"), beforeInit: { touch: launched, waitForFile: release } };
     first.actions.splice(first.actions.findIndex(action => "commit" in action), 0, { write: { path: `${DIRECTORY}/phase-2b-store-credit.md`, content: twoB } }, { write: { path: `${DIRECTORY}/phase-3-returns-dashboard.md`, content: three } });
     writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [first, ...rest()] }));
 
@@ -217,7 +219,7 @@ describe("a changed phase keeps its choice when its tier line changes (AC-PICK-0
     expect(shown(row(h.engine, "2b"))).toEqual(["Haiku 5.5", "low", "changed"]);
 
     await h.engine.start({ refinementConfirmed: true });
-    await waitFor(() => h.claudeCalls().length === 1);
+    await waitFor(() => existsSync(launched));
     // Pause after phase 1, to read the rows as Kiln re-read the plan.
     expect(h.engine.pause()).toEqual({ ok: true });
     writeFileSync(release, "");

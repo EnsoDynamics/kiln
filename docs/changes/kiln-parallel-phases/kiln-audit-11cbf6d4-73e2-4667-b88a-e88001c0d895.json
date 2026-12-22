@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 2,
+  "executionId": "132ce727-48ad-4f84-b7b7-206b70b42aa7",
+  "activityId": "11cbf6d4-73e2-4667-b88a-e88001c0d895",
+  "kind": "delivery_audit",
+  "outcome": "completion_phases",
+  "summary": "Delivery audit of Kiln Parallel Phases (whole PRD, 35 criteria, code at 4a12a797): 10 criteria are not fully built. AC-PAGE-01 (phase cards lack parts of today's page for pausing, interrupted, waiting, Needs you and paused phases), AC-PAGE-02 (bringing-in line missing for Codex and resumed sessions at Merge back), AC-PAGE-03 (home line while interrupted or waiting, terminal line after a restart, Pausing rank under the run's Pause now), AC-PAGE-04 (row reads 'pauses after' once a Pause after has taken effect), AC-MERGE-01 (Push instead of Merge back before a session exists), AC-MODE-04 ('at once' missing from the Settings line), AC-EST-02 (estimate ignores a waived plan problem's order), AC-THRESH-01 (Model defaults shows the run's parallel rule), AC-CARD-01 (next-activity line can name a phase held back for an account at its limit) and AC-CLI-01 (each phase's status report incomplete; --phase on a split part acts on the run lane). Four assessment rounds ran (new gaps confirmed: 6 criteria, 4, 2, 0). Completion phases 8 (run page) and 9 (home, terminal and kiln status) were added.",
+  "completionPhases": ["8", "9"],
+  "needsYou": [],
+  "settled": []
+}

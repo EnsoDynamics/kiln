@@ -58,19 +58,27 @@ export async function readRepositoryRefs(git: GitContext, mainCheckoutPath: stri
   return refs;
 }
 
-/** Another started PRD's feature branches in one main checkout (AC-FROM-03 row 2). */
-export interface OtherPrdBranch { mainCheckoutPath: string; branch: string; featureName: string }
+/** Another started PRD's branches in one main checkout (AC-FROM-03 row 2); `phaseId`: the branch Kiln made for that phase's own workspace. */
+export interface OtherPrdBranch { mainCheckoutPath: string; branch: string; featureName: string; phaseId?: string }
 
-/** A started record's branches, no candidate for another PRD: its feature branch, its branch stem and each earlier execution's branch. Empty for a record never started. */
-export function startedBranches(record: { startedAt?: string; branchStem?: string; settings?: { featureBranch?: string }; continuation?: { executions?: { branch?: unknown }[] } }): string[] {
+interface StartedRecord { startedAt?: string; branchStem?: string; settings?: { featureBranch?: string }; phases?: Record<string, { parallel?: { branch?: unknown; removedAt?: unknown } }>; continuation?: { executions?: { branch?: unknown; workspaces?: { phaseId: string; branch: string }[] }[] } }
+
+/** The branches of phases' own workspaces not removed yet, prepared ones and earlier executions' included (Kiln Parallel Phases, "Removal"). */
+const phaseBranches = (record: StartedRecord): { phaseId: string; branch: string }[] => [
+  ...(record.continuation?.executions ?? []).flatMap(row => row.workspaces ?? []),
+  ...Object.entries(record.phases ?? {}).flatMap(([phaseId, facts]) => typeof facts?.parallel?.branch === "string" && facts.parallel.removedAt === undefined ? [{ phaseId, branch: facts.parallel.branch }] : []),
+];
+
+/** A started record's branches, no candidate for another PRD: its feature branch, its branch stem, each earlier execution's branch and each phase's own. Empty for a record never started. */
+export function startedBranches(record: StartedRecord): string[] {
   if (!record?.startedAt || typeof record.settings?.featureBranch !== "string") return [];
   const executionBranches = (record.continuation?.executions ?? []).map(row => row.branch).filter((branch): branch is string => typeof branch === "string");
-  return [...new Set([record.settings.featureBranch, ...(record.branchStem ? [record.branchStem] : []), ...executionBranches])];
+  return [...new Set([record.settings.featureBranch, ...(record.branchStem ? [record.branchStem] : []), ...executionBranches, ...phaseBranches(record).map(one => one.branch)])];
 }
 
 /**
  * Every saved record under the state root, other than this PRD's, that is started: each repository
- * entry's main checkout with its feature branch, its branch stem, and each earlier execution's branch.
+ * entry's main checkout with its feature branch, its branch stem, each earlier execution's branch and each phase's own.
  */
 export function otherStartedBranches(stateDirectory: string): OtherPrdBranch[] {
   const root = dirname(dirname(stateDirectory));
@@ -83,12 +91,13 @@ export function otherStartedBranches(stateDirectory: string): OtherPrdBranch[] {
     for (const prd of prds) {
       const directory = join(root, repository, prd);
       if (comparable(directory) === comparable(stateDirectory)) continue;
-      let record: { startedAt?: string; featureName?: string; branchStem?: string; settings?: { featureBranch?: string }; repositories?: { mainCheckoutPath?: string }[]; continuation?: { executions?: { branch?: unknown }[] } };
+      let record: StartedRecord & { featureName?: string; repositories?: { mainCheckoutPath?: string }[] };
       try { record = JSON.parse(readFileSync(join(directory, "prd.json"), "utf8")); } catch { continue; }
       const branches = startedBranches(record);
+      const phaseOf = new Map(phaseBranches(record).map(one => [one.branch, one.phaseId] as const));
       for (const entry of record.repositories ?? []) {
         if (typeof entry.mainCheckoutPath !== "string") continue;
-        for (const branch of branches) found.push({ mainCheckoutPath: entry.mainCheckoutPath, branch, featureName: record.featureName ?? prd });
+        for (const branch of branches) found.push({ mainCheckoutPath: entry.mainCheckoutPath, branch, featureName: record.featureName ?? prd, ...(phaseOf.has(branch) ? { phaseId: phaseOf.get(branch)! } : {}) });
       }
     }
   }
@@ -110,6 +119,7 @@ export async function classifyBranch(git: GitContext, repository: StartRepositor
   if (branch === repository.baseBranch) return say("That's the base branch. Choose A new feature branch to start from it.");
   const main = comparable(realPathOfNearestAncestor(expandHome(repository.mainCheckoutPath)));
   const other = others.find(one => one.branch === branch && comparable(realPathOfNearestAncestor(expandHome(one.mainCheckoutPath))) === main);
+  if (other?.phaseId !== undefined) return say(`That is Kiln's branch for Phase ${other.phaseId} of ${other.featureName}. Choose another branch.`);
   if (other) return say(`That branch is the feature branch of ${other.featureName}, which Kiln has started. Choose another branch.`);
   if (refs.localError) return say(`Kiln couldn't read the local branches: ${refs.localError}`);
   if (refs.originError) return say(`Kiln couldn't read origin's branches: ${refs.originError}`);

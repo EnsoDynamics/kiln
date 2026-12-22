@@ -14,11 +14,104 @@ section to the new version.
 
 ### Highlights
 
+- A PRD can build its phases in parallel, two or three at a time, each in a folder and branch of
+  its own, with a card for each on the run's page, and **Pause now** there pauses them all at once.
+- A run whose requirements were written on the branch Kiln cut for it no longer crashes the home
+  screen with "No phase documents" once its plan is split into phases.
+- A branch name left over from merged work no longer blocks Start: Kiln picks the next free name,
+  and a name taken by unmerged work says what that branch holds.
 - The preflight no longer asks you to add repositories that Kiln adds itself before the phases
   that name them.
 
+### Added
+
+- A PRD's settings have a **Phases run** choice: **One at a time**, as before, or **In parallel**.
+  With **In parallel** chosen, each phase builds in a folder and branch of its own, cut from the
+  PRD's feature branch, with every repository the PRD uses. Its session brings its own work into
+  the feature branch, and the phase's sixth step reads **Merge back**. Kiln counts the phase done
+  once that work is in the feature branch on origin, then removes the folder and branch. One that
+  still holds work is kept, and the plan and Needs you say where it is.
+- With **In parallel** chosen, Kiln starts each phase as soon as the phases it depends on are done,
+  up to two or three at a time, including phases an audit adds and the parts of a phase that splits
+  itself. A phase that needs you, merges early or first merges in earlier work runs by itself.
+  Changing the choice during a build applies to phases that haven't started.
+- With **In parallel** chosen, a phase that needs you or waits for usage holds up only the phases
+  that depend on it. One that would start on an account at its usage limit waits for that account
+  too. A pending billing approval or a plan that can't be read starts nothing new, while the phases
+  already running finish. After a restart, one **Resume Kiln** carries on every phase that was in
+  progress.
+- With **In parallel** chosen, **Pause now** on the run's page pauses every running phase after
+  the command it is running. A Codex phase, which can't be paused part way, finishes its phase and
+  merges back first, and the pausing panel says so. **Resume** on any paused phase carries the run
+  on, and the others stay paused until you resume them; **Cancel** before the stop lets them all
+  carry on. The After choice reads **Pause after these phases** and pauses once every phase in
+  progress is done. Pausing one phase from its own page, or taking it over in a terminal, holds up
+  only the phases that depend on it.
+- Choosing **In parallel** shows an estimate for the plan: how many phases can run beside another,
+  how much less time the planned phases take, about how many more tokens the build uses, and which
+  phases run together.
+- While phases run in parallel, the run's page has a card for each phase in progress, side by side,
+  with a card above them for a stop of the whole run or the review after a restart. The header says
+  how many phases are running and what starts next, the plan says what each phase that hasn't
+  started waits for and tags the phases that run alone, and a phase merging back says whose work
+  it is bringing in. Each card holds what the page shows for one phase in that state: a stopped or
+  paused phase's reply, resume and terminal steps, a waiting phase's time bar and **Go sooner**,
+  and a pausing phase's live session with its **Cancel**. A phase waiting under the run's pause
+  offers **Resume now**. The home screen and the terminal say the same.
+- `kiln settings --phases-run in-parallel --at-most 2|3` sets the choice from a terminal, at a
+  requirements run's final review too, before `kiln start-build`. While more than one phase is in
+  progress, `kiln status` reports each as it reports one phase, with its own controls and status
+  token, and a command that acts on one phase names it with `--phase`, by the part it is on when
+  the phase split itself. Restart any Kiln still running an earlier version
+  before using these options.
+
+### Changed
+
+- Starting from source material no longer stops at "That branch already exists" when the branch
+  name is left over from work already merged: Kiln proposes the next free name (`-2`, `-3`) and says
+  why. A name held by a branch with unmerged work now says where that branch is, how many commits
+  it has that the base lacks and its last commit, with one button for the next free name.
+- Above the title, a run's page says which shared branch its source material is on before Start,
+  and names the feature branch once it has started.
+- With **In parallel** chosen and fallbacks used at a threshold, an account's threshold comes down
+  5 points for each other phase of the PRD on it, so phases hand over to the fallback earlier.
+- On an Amazon EC2, Azure or Google Compute Engine server with no desktop installed, Kiln no longer
+  shows **Keep this computer awake** or prints "Can’t keep this computer awake", because those
+  servers don't go to sleep when idle. Older EC2 types such as T2, and every other computer, are
+  unchanged.
+
 ### Fixed
 
+- Starting two phases together no longer stops one because Git is still creating the
+  other phase's worktree.
+- Starting a phase in parallel no longer stalls if Kiln removes a finished phase's folder
+  while checking where the new phase belongs.
+- **Update Kiln** waits until the page can tell you which builds will keep running.
+- **Pause now** stops a background command that Antigravity CLI reported just before its
+  turn ended, even if the next process scan hadn't run yet.
+- Kiln stays responsive during handback by saving progress once when it replays a Claude Code
+  session's recorded events.
+- A run whose branch Kiln cut before the PRD was written and split into phases no longer stops
+  with "No phase documents at …" on the home screen and in the terminal. Kiln now treats every
+  phase on such a branch as closed during the run.
+- Work started from a brief or an intake record goes by its PRD's title once the PRD is written.
+  Until then its name leaves out a "Brief", "Business Intent" or "Requirements Intake" label
+  before or after it, set off by a colon or dash. Runs already started change too.
+- `kiln delivery status` answers on a long run instead of timing out, so a phase can still record
+  its delivery assessment. If reading every session's commands takes more than 90 seconds, it reads
+  the current phase's first and says the list is incomplete.
+- A change made on a run's page is no longer refused with "The observed execution or control state
+  changed" because Kiln's answer to an earlier change reached the page late.
+- **Model defaults** no longer saves a threshold you were still typing when you reload or close the
+  page, when Kiln exits, or when the page loses its connection to Kiln.
+- On Linux, a Ctrl+C in the home screen's terminal that only asks before interrupting work no longer
+  makes a repository's lines disappear from the list. It could end a Git command that Kiln was just
+  starting.
+- A PRD whose `Replaces:` or `Superseded by:` line names a document in another repository starts
+  instead of stopping with "Linked document is missing". Write it as
+  ``in the `billing` repository's `docs/refunds.md` ``; Kiln lists the document on Documents found
+  and tells the agent. A path missing from the PRD's own repository still stops Kiln, and the
+  message now names the document that points at it and says how to name another repository.
 - On a build whose plan names repositories that aren't set up yet, as when the run began at a
   requirements stage or the plan gained a repository after Start, the preflight reported adding
   them as an item to settle, and **Check Preflight again** reported it again. The preflight is now

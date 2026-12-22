@@ -1,6 +1,7 @@
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 /** Real Git/atomic state plus the live loopback API; provider activation is also proved by the kept live runner. */
 import { afterEach, describe, expect, it } from "vitest";
+import { holding } from "../test-support/holds.js";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createHarness, landingSession, waitFor, type Harness } from "../test-support/engine-harness.js";
@@ -283,7 +284,7 @@ describe("Allow early merges in the run's settings (Kiln Development Deployments
     expect(h.engine.record.developmentAuthorization!.revision).toBe(revision + 2);
     // A session a person has taken over counts as working: the change waits until it is handed back.
     const at = new Date().toISOString();
-    h.engine.record.liveControl = { version: 1, revision: 1, takeover: { target: { executionId: h.engine.record.executionId!, activityId: "1", activityKey: "1", sessionId: "s", providerSessionId: "s", attemptId: "attempt-1" }, operationId: "hold", instructionId: "hold", requestedAt: at, state: "pending", observedAt: at, reason: "Taken over." } };
+    h.engine.record.liveControl = holding({ target: { executionId: h.engine.record.executionId!, activityId: "1", activityKey: "1", sessionId: "s", providerSessionId: "s", attemptId: "attempt-1" }, operationId: "hold", instructionId: "hold", requestedAt: at, state: "pending", observedAt: at, reason: "Taken over." });
     expect(await h.engine.changeSettings({ earlyMerges: true })).toEqual({ ok: true });
     expect(h.engine.record.developmentAuthorization).toMatchObject({ enabled: false, grants: [], requested: { enabled: true } });
     delete h.engine.record.liveControl;

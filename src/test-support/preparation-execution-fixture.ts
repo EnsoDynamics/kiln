@@ -1,4 +1,4 @@
-import { reviewContinuationSpending } from "./continuation-execution-fixture.js";
+import { reviewContinuationSpending, waitForActivation } from "./continuation-execution-fixture.js";
 /**
  * The prepared Comet Library continuation the preparation-execution integration files share:
  * Phase 9 must merge Phase 8's pinned work and pass the project's own `./validate` before it is
@@ -21,6 +21,15 @@ export const codexDefaults = (env: NodeJS.ProcessEnv) => { const row = { first: 
 export const nativeIt = it.skipIf(process.platform !== "darwin");
 export let h: Harness;
 export async function cleanUpPreparation() { vi.restoreAllMocks(); if (h) writeFileSync(join(h.sandbox.root, "release-preparation"), "release for cleanup"); await h?.engine.stop("sigint"); await h?.cleanup(); }
+// Acceptance first prepares and activates the new Git workspace. Only then
+// can the preparation session launch. Check each boundary independently.
+export async function waitForPreparationLaunch(): Promise<void> {
+  await reviewContinuationSpending(h.engine, false);
+  await waitForActivation(h.engine);
+  await waitFor(() => !!h.engine.latestSession("9")?.runs.at(-1)?.pid && h.claudeCalls().length > 0);
+  expect(h.claudeCalls()).toHaveLength(1);
+}
+
 export async function fixture(command = "exit 0", destination = "this phase's branch", timeout = 10, secondRepositoryCheck?: string, splitPrerequisite = false, carried = false, distinctRepositoryScope = false) {
   const f = await createCometContinuation(); h = f.h;
   let api: { path: string; sha: string } | undefined;
@@ -76,8 +85,7 @@ export async function fixture(command = "exit 0", destination = "this phase's br
     const check = await h.engine.checkCompletedPlan();
     const body = { proposalId: check.result!.proposal!.id, executionId: h.engine.record.executionId!, commandId: "accept-preparation", statusToken: h.engine.controlView().token };
     const answer = await h.engine.continuationCommand("accept", body); expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
-    await reviewContinuationSpending(h.engine, false);
-    await waitFor(() => !!h.engine.latestSession("9")?.runs.at(-1)?.pid && h.claudeCalls().length === 1);
+    await waitForPreparationLaunch();
     return body;
   };
   const submit = async (merge = true) => {

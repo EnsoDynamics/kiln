@@ -15,6 +15,7 @@
   import DisconnectedBanner from "../components/DisconnectedBanner.svelte";
   import FeatureHeader from "../components/FeatureHeader.svelte";
   import ModelsCard from "../components/ModelsCard.svelte";
+  import PhasesRunSettings from "../components/PhasesRunSettings.svelte";
   import OptionalStepsSettings from "../components/OptionalStepsSettings.svelte";
   import PhaseCircle from "../components/PhaseCircle.svelte";
   import RequirementsFeedback from "../components/RequirementsFeedback.svelte";
@@ -39,6 +40,7 @@
   const requirements = $derived(snapshot.requirements!);
   const review = $derived(requirements.review);
   const settings = $derived(snapshot.settings);
+  let savingPhasesRun = $state(false);
   const origin = $derived(requirements.origin);
   const final = $derived(review?.kind === "final");
   const nowDate = $derived(new Date(now));
@@ -62,7 +64,9 @@
 
   // What holds Start, in the words Documents found uses for the same holds.
   const hold = $derived(!connected ? "Not connected to Kiln."
-    : agentsHoldStart(snapshot) ?? settings.startBlockedBy ?? Object.values(settings.fieldErrors)[0]
+    : agentsHoldStart(snapshot) ?? settings.startBlockedBy
+    // A taken branch name is explained beside its field, with its button; Start points there (AC-BEGIN-06).
+    ?? (settings.fieldErrors.featureBranch && settings.branchSuggestion ? "The feature branch name is taken. Choose a free one above." : Object.values(settings.fieldErrors)[0])
     ?? (settings.baseCheck === "ok" ? undefined : `Checking ${settings.baseBranch || "the base branch"} on origin…`));
   const buildHold = $derived(!connected ? "Not connected to Kiln."
     : noPhasePlan ? "The requirements finished without a phase plan. Kiln builds only from phase documents."
@@ -230,12 +234,13 @@
           </div>
           {@render phaseSettings()}
           <AccountsCard {snapshot} {connected} {now} />
+          <PhasesRunSettings {snapshot} {config} disabled={!connected || busy} bind:saving={savingPhasesRun} />
           <!-- Allow early merges, as on Documents found, beside Start the build (Kiln Development Deployments AC-PERMIT-01). -->
           <EarlyMergesSetting {snapshot} {connected} choice />
           <!-- Auto merge when done, a plain checkbox beneath it (Kiln After Delivery AC-MERGE-10). -->
           <AutoMergeSetting {snapshot} {connected} choice />
           <div class="go">
-            <button type="button" class="start" class:ready={!buildHold} class:busy={pressing === "build"} aria-busy={pressing === "build"} data-action="start-build" disabled={!!buildHold || busy} onclick={() => act(() => startBuild(config, confirmed), "build")}>Start the build</button>
+            <button type="button" class="start" class:ready={!buildHold} class:busy={pressing === "build"} aria-busy={pressing === "build"} data-action="start-build" disabled={!!buildHold || busy || savingPhasesRun} onclick={() => act(() => startBuild(config, confirmed), "build")}>Start the build</button>
             {#if pressing === "build"}<BusyStatus text={`Starting the build and launching ${inUseAgent(snapshot)?.agent ?? "Claude Code"}.`} />{/if}
             {#if (reason && lastPress === "build") || requirements.build?.startRefusal}<div class="cant-start" role="alert" data-build-refusal><strong>Kiln didn't start the build</strong><span>{reason && lastPress === "build" ? reason : requirements.build!.startRefusal}</span></div>{/if}
             {#if buildHold && connected && (noPhasePlan || requirements.build?.checksFailed?.length)}<div class="cant-start" role="status"><strong>Can't start the build</strong>{#if noPhasePlan}<span>{buildHold}</span>{:else}{#each requirements.build?.checksFailed ?? [] as failure}<span>{failure}</span>{/each}{/if}</div>
@@ -252,7 +257,7 @@
       </div>
     {/if}
   {:else}
-    <FeatureHeader repositoryName={snapshot.feature.repositoryLabel} prdFolder={snapshot.feature.prdFolder} location={snapshot.feature.location} name={snapshot.feature.name}>
+    <FeatureHeader repositoryName={snapshot.feature.repositoryLabel} prdFolder={snapshot.feature.prdFolder} location={snapshot.feature.location} branch={snapshot.feature.branch} name={snapshot.feature.name}>
       <span class="pill">Not started</span><span class="lead-line">{lead}</span>
     </FeatureHeader>
     {#if !connected && lastSeenAt !== undefined}<DisconnectedBanner {lastSeenAt} {now} />{/if}
@@ -308,11 +313,15 @@
             <input id="feature-branch" type="text" class="mono" value={settings.featureBranch} disabled={!connected || busy} onchange={e => act(() => changeSettings(config, { featureBranch: e.currentTarget.value }))} />
             <span class="help">Cut from <span class="mono">{settings.baseBranch}</span> when the first stage starts, and kept whatever the PRD's folder is named. Every stage and phase lands on it, with one PR into <span class="mono">{settings.baseBranch}</span> at the end of the build.</span>
           {/if}
+          {#if settings.branchNote}<span class="help branch-note">{settings.branchNote}</span>{/if}
           {#if settings.fieldErrors.featureBranch}<span class="message">{settings.fieldErrors.featureBranch}</span>{/if}
+          {#if settings.fieldErrors.featureBranch && settings.branchSuggestion && requirements.start?.from !== "existing"}<button type="button" class="use-name" data-action="use-free-branch" disabled={!connected || busy} onclick={() => act(() => changeSettings(config, { featureBranch: settings.branchSuggestion! }))}>Use <span class="mono">{settings.branchSuggestion}</span></button>{/if}
         </div>
 
+        {#if !settings.keepAwakeNotNeeded}
         <label class="check"><input type="checkbox" checked={settings.keepAwake} disabled={!connected} onchange={e => act(() => changeSettings(config, { keepAwake: e.currentTarget.checked }))} />
           <span class="check-text"><span class="check-label">Keep this computer awake while a session works or Kiln waits</span><span class="help">Stops idle sleep only. Closing a laptop's lid can still put it to sleep; Kiln picks up where it left off afterwards.</span>{#if settings.keepAwakeError}<span class="message">{settings.keepAwakeError}</span>{/if}</span></label>
+        {/if}
 
         {@render phaseSettings()}
 
@@ -360,6 +369,8 @@
   select { padding: 0 10px; }
   input:disabled, select:disabled { opacity: 0.6; }
   .help { font-size: 12.5px; font-weight: 400; color: var(--dim); line-height: 1.55; }
+  .use-name { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 18px; border-radius: 999px; border: 1px solid var(--amber-border); background: rgba(230, 180, 80, 0.08); color: var(--text); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+  .use-name:disabled { cursor: not-allowed; opacity: 0.6; }
   .message { font-size: 12.5px; font-weight: 400; color: var(--amber); line-height: 1.55; overflow-wrap: anywhere; }
   .check, .option, .refined { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 0 12px; align-items: start; cursor: pointer; }
   .check input, .option input, .refined input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--red); }

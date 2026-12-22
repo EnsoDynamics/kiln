@@ -47,7 +47,11 @@ function asSchemaOne(record: PrdRecord): Record<string, unknown> {
     copy.pullRequest = pullRequest;
     delete copy.pullRequests;
   }
-  for (const phase of copy.plan ?? []) delete phase.repositories;
+  for (const phase of copy.plan ?? []) {
+    delete phase.repositories;
+    delete phase.waits;
+    delete phase.runsAlone;
+  }
   return copy;
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
@@ -125,6 +129,7 @@ describe("a schema 1 record read by this Kiln", () => {
     expect(after.developmentDelivery?.authorization).toEqual({ revision: 0, enabled: false, grants: [] });
     expect(after.developmentDelivery?.executionId).toBe(before.developmentDelivery?.executionId);
     expect(after.feature.multiRepository).toBe(false);
+    expect(after.settings.phasesRun).toEqual({ choice: "one_at_a_time" });
   });
 
   it("renders a complete PRD as it does under schema 2, its pull request and each phase's pushed commit included", async () => {

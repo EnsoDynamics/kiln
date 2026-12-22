@@ -25,7 +25,7 @@ const at = (location: Snapshot["feature"]["location"]): Snapshot => {
 };
 const now = RUNNING_NOW;
 // Each screen with a header, on its own fixture, given the same location: the headers above every screen of a run.
-const placed = (base: Snapshot, snapshot: Snapshot): Snapshot => ({ ...base, feature: { ...base.feature, prdFolder: snapshot.feature.prdFolder, ...(snapshot.feature.location ? { location: snapshot.feature.location } : {}) } });
+const placed = (base: Snapshot, snapshot: Snapshot): Snapshot => ({ ...base, feature: { ...base.feature, prdFolder: snapshot.feature.prdFolder, ...(snapshot.feature.location ? { location: snapshot.feature.location } : {}), ...(snapshot.feature.branch ? { branch: snapshot.feature.branch } : {}) } });
 const screens = (snapshot: Snapshot) => [
   text(render(Requirements, { props: { snapshot, config: { token: "t", base: "" }, connected: true, now } }).body),
   text(render(StateHeader, { props: { snapshot, connected: true, now } }).body),
@@ -42,6 +42,14 @@ it("names the source material folder before the PRD's folder exists", () => {
     expect(one).toContain("Source material source-material/count-boxes/");
     expect(one).not.toContain("PRD folder");
   }
+});
+
+it("says which shared branch the source material is on before Start, and names the feature branch once Start has run", () => {
+  for (const shown of screens(at({ kind: "source_material", folder: "source-material/count-boxes/", on: "develop" }))) expect(shown).toContain("Source material source-material/count-boxes/ on develop");
+  const started = at(undefined);
+  started.feature.prdFolder = "docs/prds/count-boxes/";
+  started.feature.branch = "feature/count-boxes";
+  for (const shown of screens(started)) expect(shown).toContain("PRD folder docs/prds/count-boxes/ Branch feature/count-boxes");
 });
 
 it("names the initiative and planned PRD for a planned PRD", () => {

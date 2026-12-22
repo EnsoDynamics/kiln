@@ -92,3 +92,50 @@ it("keeps another seed's pointer required in the Git reader too, whatever order 
   await expect(readGitPlan(context(), repository, directory, head())).rejects.toThrow("Missing or unsafe document");
   expect(() => readLinkedDocuments(repository, directory)).toThrow("Linked document is missing: docs/prds/customer-returns/old-rules.md");
 });
+
+it("records a pointer whose line names another repository instead of stopping on it, in both readers (AC-LINK-01, AC-LINK-02)", async () => {
+  const files = prdDirectoryFiles(); const design = `${directory}/technical-design.md`;
+  const original = files["technical-design.md"]!;
+  const lines: [line: string, href: string, target: string, repository: string][] = [
+    ["Replaces in part: AC-OLD-05 in the `billing-service` repository's `docs/event-history.md` (retention only)", "docs/event-history.md", "docs/event-history.md", "billing-service"],
+    ["Replaces in part: `ledger` repository, `docs/changes/exports/technical-design.md`, §Retries", "docs/changes/exports/technical-design.md", "docs/changes/exports/technical-design.md", "ledger"],
+    // The same path in a second repository is a second document.
+    ["Superseded in part by: AC-NEW-01 in `docs/event-history.md` in the `acme/reports` repository (the export)", "docs/event-history.md", "docs/event-history.md", "acme/reports"],
+    ["Superseded by: [Exports](../../../../ledger/docs/exports.md) in the `ledger` repository", "../../../../ledger/docs/exports.md", "../../../../ledger/docs/exports.md", "ledger"],
+    // A path that is also a link is one pointer, read by where the link leads.
+    ["Replaces: AC-OLD-07 in the `ledger` repository's design, [`docs/refunds.md`](../../../../ledger/docs/refunds.md)", "../../../../ledger/docs/refunds.md", "../../../../ledger/docs/refunds.md", "ledger"],
+  ];
+  // A pointer to a full address is not a local link, whatever its text.
+  files["technical-design.md"] = `${original}\n${lines.map(([line]) => `- ${line}`).join("\n")}\n- Replaces: AC-OLD-08 in [\`docs/taxes.md\`](https://github.com/acme/ledger/blob/main/docs/taxes.md)\n`;
+  commitFiles(sandbox, repository, directory, files);
+  const worktree = observeActivePlan(repository, directory);
+  const fromGit = await readGitPlan(context(), repository, directory, head());
+  const expected = lines.map(([, href, target, name]) => ({ from: design, href, target, reason: `in the ${name} repository` }));
+  expect(worktree.unfollowed).toHaveLength(expected.length);
+  expect(worktree.unfollowed).toEqual(expect.arrayContaining(expected));
+  expect(fromGit.unfollowed).toEqual(worktree.unfollowed);
+  expect(fromGit.source.digest).toBe(worktree.source.digest);
+
+  // The line may name the PRD's own repository, so a file that is there is read as before.
+  commitFiles(sandbox, repository, "docs", { "event-history.md": "# Event history\n" });
+  expect(Object.keys(observeActivePlan(repository, directory).source.documents)).toContain("docs/event-history.md");
+  expect(Object.keys((await readGitPlan(context(), repository, directory, head())).source.documents)).toContain("docs/event-history.md");
+});
+
+it.each([
+  ["the line names no repository", "Replaces in part: AC-OLD-05 in `docs/gone.md` (retention only)"],
+  ["a repository is named only in the note", "Replaces in part: AC-OLD-05 (the `ledger` repository only) in `docs/gone.md`"],
+  ["a repository is named for another document on the line", "Replaces: AC-OLD-05 in `docs/gone.md` and AC-OLD-06 in the `ledger` repository's `docs/exports.md`"],
+  ["a repository's own document comes earlier on the line", "Replaces: the `ledger` repository's retry rule and AC-OLD-06 in `docs/gone.md`"],
+  ["an earlier repository's document ends at a comma", "Replaces: AC-OLD-05 in the `ledger` repository's exports rules, AC-OLD-06 in `docs/gone.md`"],
+  ["the next line names a repository", "Replaces: AC-OLD-05 in `docs/gone.md`\nin the `ledger` repository, retries change"],
+  ["the next line names a repository after a link", "Replaces: AC-OLD-05 in [rules](../../gone.md)\nin the `ledger` repository, retries change"],
+])("still stops on a missing pointer target when %s, naming the document that points at it (AC-LINK-02)", async (_, line) => {
+  const files = prdDirectoryFiles(); files["technical-design.md"] += `\n${line}\n`;
+  commitFiles(sandbox, repository, directory, files);
+  const by = `(named on a "Replaces:" or "Superseded by:" line in ${directory}/technical-design.md).`;
+  const hint = "If it is in another repository, name that repository on the line: in the `<repository>` repository's `docs/gone.md`.";
+  expect(() => readLinkedDocuments(repository, directory)).toThrow(`Linked document is missing: docs/gone.md ${by} ${hint}`);
+  await expect(readGitPlan(context(), repository, directory, head())).rejects.toThrow(`:docs/gone.md ${by} Restore the required document and check again. ${hint}`);
+  await expect(readGitPlan(context(), repository, directory, head(), repository)).rejects.toThrow(`Linked document is missing: docs/gone.md ${by} ${hint}`);
+});

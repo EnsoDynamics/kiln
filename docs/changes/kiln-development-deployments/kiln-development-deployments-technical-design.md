@@ -93,6 +93,8 @@ Replaces in part: `docs/prds/kiln-codex-support/kiln-codex-support-technical-des
 
 ## Session Contract and Delivery Interface
 
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Phases in Progress, Helper commands a session runs and §Merging Back and the Done Check, Development delivery (a checkpoint only from a phase in the PRD's worktree; the helper finds its phase from its folder and sends it as `phaseId`; a parallel phase's status, assessment and split validation read its own worktree, and its assessment is recorded after its landing push).
+
 ### One authority statement everywhere
 
 Superseded in part by: `docs/changes/kiln-completion-audits/kiln-completion-audits-technical-design.md`, §Provider Sessions and Development Delivery (audit task identity and owner scope accompany current authority in resumed and manual recovery; note/workspace-repair precedence remains).
@@ -126,7 +128,7 @@ Add `kiln delivery` as a client of the running execution's engine, using the sam
 | `POST /api/delivery/assessment` | `{ executionId, revision, phaseId, documentsDigest, required, criteria, reason, checkpoints, split?: { phaseId, documentsDigest, assignments } }`; atomically records assessment and any split assignments against the current ledger revision and split documents; missing authorization can be recorded as a named blocker |
 | `POST /api/delivery/prepare` | `{ executionId, revision, checkpointId, operation }`; reconcile first, check grant/identity/dependencies and the operation's required evidence, then persist intent before returning `{ operationId, disposition: proceed \| already_observed \| unresolved, facts }` |
 | `POST /api/delivery/evidence` | `{ executionId, revision, checkpointId, operationId, references[] }`; references are candidate evidence, never trusted success booleans; returns reconciled facts |
-| `GET /api/delivery` | Effective authorization, ledger revision, assessments, checkpoint facts and unresolved work |
+| `GET /api/delivery` | Effective authorization, ledger revision, assessments, checkpoint facts and unresolved work, always answered. It also lists the commands the execution's sessions ran (`availableCommandEvidence`), which command references take their IDs from. That list is read from provider history for at most 90 seconds, inside the CLI's 125-second request limit, the activity's own sessions first and newest first; the answer never waits for an unfinished read to clean up. A session whose history can't be read doesn't hide the others, and `commandEvidenceError` says the list is incomplete |
 
 Assessment validation checks plan/target references and, for a split, complete inherited-obligation coverage, actual descendant leaves, original criteria accounting and prerequisite order. Missing, stale or inconsistent assignments block progression rather than assigning everything to the first child.
 
@@ -163,6 +165,8 @@ Store candidate references and independently resolved facts separately. Normaliz
 A deployment is historical evidence, not a claim that a shared environment stays unchanged forever. Before unfinished dependent verification, reread the environment's current artifact; if it has changed, obtain evidence for the intended work on that artifact or carry out the documented deployment again under a newly prepared operation. An unknown current artifact cannot satisfy the dependency. Already completed verification retains its original time and artifact.
 
 ### One evaluator at every transition
+
+Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Merging Back and the Done Check, Development delivery (the delivery check over closed phases passes over a phase holding a place and, while the plan is read at a commit, uses the documents of the plan Kiln last recorded).
 
 Superseded in part by: `docs/changes/kiln-continue-added-phases/kiln-continue-added-phases-technical-design.md`, §Implemented source reconciliation and feedback (Phase 7) (positively absent historical execution artifacts may be skipped for completed-feature discovery when available artifacts are provably unchanged; changed or indeterminate available work retains current recovery/audit checks).
 

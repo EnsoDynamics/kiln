@@ -1,7 +1,8 @@
 import { writtenDirectory } from "../requirements/run-path.js";
+import { withoutDocumentLabel } from "../requirements/source-title.js";
 import { assertPreparationState } from "../engine/preparation-state.js";
 import { assertContinuationState } from "../engine/continuation-state.js";
-import { validLiveTarget } from "../live/target.js";
+import { liveControlProblem, migrateLiveControl } from "../live/holds.js";
 import { assertBillingState, newBillingState, type BillingState } from "../billing/authority.js";
 import type { BillingSummary } from "../billing/inspection.js";
 import { randomUUID } from "node:crypto";
@@ -27,11 +28,15 @@ import { migrateModelChoices, migratePreflightPrChoice, splitPreflightPrChoice, 
 import { assertPhaseSteps, assertStepsOff, type OptionalStep, type PhaseSteps } from "./optional-steps.js";
 import { assertAuditLoopSettings, assertLedger, defaultLoopSettings, rebuiltLedger, type AuditLoopLedger, type AuditLoopSettings } from "./audit-loops.js";
 
+import { isParallelMaximum, type PhasesRunChoice, type PhasesRunSetting, type ParallelMaximum } from "./phases-run.js";
+import type { PhaseWaits } from "../plan/parallel-dependencies.js";
+import type { RunsAlone } from "../engine/phase-schedule.js";
 import type { RequirementsOrigin, RequirementsState } from "../requirements/stages.js";
 
 // Schema 29 had two meanings on two branches, Cursor CLI's agent and Kiln Requirements Stages' records; schema 30 reads both.
 // Schema 34: a PRD's model choices can name Antigravity CLI, which an older Kiln can't read (Kiln Antigravity CLI, "Data Models").
-export const SCHEMA_VERSION = 34;
+// Schema 35: a PRD's Phases run setting and a run's holds per phase, which an older Kiln can't read (Kiln Parallel Phases, "Data Models").
+export const SCHEMA_VERSION = 35;
 
 export type Effort = string;
 import { AGENT_IDS, type AgentId } from "./agent-ids.js";
@@ -41,6 +46,8 @@ export type { ModelChoice } from "../models/model-defaults.js";
 export const EFFORT_LEVELS: Effort[] = ["low", "medium", "high", "xhigh", "max"];
 
 export interface Settings {
+  /** Absent means One at a time, including records saved before schema 35. */
+  phasesRun?: PhasesRunSetting;
   developmentDeployments?: DevelopmentSettings;
   /** The folder every worktree of a multi-repository PRD is made in, `<workspace folder>/<name>`. */
   workspaceFolder: string;
@@ -112,7 +119,7 @@ export interface CheckResult {
  * The rows that report why an activity stopped rather than what its work satisfies (run restart
  * "Nothing to check yet"): set where each row is made, and by name on a stop saved before schema 21.
  */
-export const REASON_CHECK_NAMES = ["Claude recovery", "Codex recovery", "Recovered conversation", "Codex process cleanup and dispatch", "Billing approval", "Agent selection and readiness", "Codex launch settings", "Preparation permissions", "Completion audit readiness", "Phase plan reads", "Prerequisite preparation", "Preparation recovery", "Prepared checkpoint"];
+export const REASON_CHECK_NAMES = ["Claude recovery", "Codex recovery", "Recovered conversation", "Codex process cleanup and dispatch", "Billing approval", "Agent selection and readiness", "Codex launch settings", "Preparation permissions", "Completion audit readiness", "Phase plan reads", "Feature branch current", "Phase workspace ready", "Prerequisite preparation", "Preparation recovery", "Prepared checkpoint"];
 
 /** Marks each row a stop's reason by its name (run restart AC-CASE-03). */
 export function markReasonRows(checks: CheckResult[]): CheckResult[] {
@@ -161,6 +168,11 @@ export interface PhaseStop {
    * AC-WHY-01, "Why Kiln Stopped"). Absent on every stop written before it, which keeps today's heading.
    */
   ownStep?: OwnStep;
+  /**
+   * A plan stop recorded because the plan didn't read (Kiln Parallel Phases, "Data Models"), so a
+   * change to In parallel can make it the run's stop. Absent on a setup stop and on older records.
+   */
+  planRead?: true;
 }
 
 /** Kiln's own step that stopped a requirements stage. */
@@ -230,6 +242,26 @@ export interface RepositoryPhaseFacts {
   /** The feature head when this repository's uncommitted or unpushed work was waived, in place of `pushedSha` (AC-WAIVE-09). */
   waivedHead?: string;
   commitCount?: number;
+  /** A parallel phase's own worktree of this repository (Kiln Parallel Phases, "Data Models"); absent when it works in the PRD's. */
+  worktreePath?: string;
+}
+
+/**
+ * A workspace Kiln made for one phase (Kiln Parallel Phases, "Data Models"). Without `startedAt` it
+ * is a prepared workspace no session has run in.
+ *
+ *   { workspaceFolder: "/work/.worktrees/gift-cards-phase-2", branch: "wt/gift-cards-phase-2", startedAt: "2026-12-16T14:00:00.000Z", executionId: "…" }
+ */
+export interface ParallelWorkspace {
+  workspaceFolder: string;
+  branch: string;
+  /** Its first dispatch, which makes the phase a parallel phase for the life of the record. */
+  startedAt?: string;
+  /** The execution that dispatched it: only the current execution's phases make the run a parallel one. */
+  executionId?: string;
+  removedAt?: string;
+  /** A removal Git or Kiln refused; `repository` is absent when what was left is the folder. */
+  removalRefused?: { at: string; repository?: string; message: string };
 }
 
 export interface PhaseFacts {
@@ -254,6 +286,10 @@ export interface PhaseFacts {
   wait?: PhaseWait;
   /** By repository name. */
   repositories: Record<string, RepositoryPhaseFacts>;
+  /** The workspace Kiln made for this phase (Kiln Parallel Phases AC-TREE-01). */
+  parallel?: ParallelWorkspace;
+  /** Where the schedule decided this phase works, while it holds its place; absent reads as the PRD's worktree. */
+  worksIn?: "prd_worktree" | "own_workspace";
   /** The waiver this activity was marked complete on (AC-WAIVE-08). */
   waiverId?: string;
   /**
@@ -326,7 +362,10 @@ export interface RecordedPlanPhase {
   closed: boolean;
   /** The names on the document's `**Repositories:**` line; empty when it has none. */
   repositories: string[];
-  /** The `**Attended:**` line's text (build preflight, schema 23). Display only: nothing that orders, starts or stops work reads it. */
+  /** Strict dependency reading for parallel scheduling. Older records are read in sequential order until the plan is read again. */
+  waits?: PhaseWaits;
+  runsAlone?: RunsAlone;
+  /** The `**Attended:**` line's text (build preflight, schema 23). */
   attended?: string;
   /** The `**Early merge:**` line's text (build preflight, schema 23). Display only. */
   earlyMerge?: string;
@@ -406,7 +445,7 @@ export interface CompatibilityNotice {
 
 /** The `settings` receipt's echo; the loop fields are absent on a receipt saved before them. */
 /** The settings a `settings` receipt echoes; the three optional steps true for on (Kiln Optional Implementation Steps, "Interfaces"). */
-export interface ControlSettingsEcho { keep_awake: boolean; resume_after_usage_limit: boolean; delivery_audit_loops?: number; test_audit_loops?: number; deliverable_review?: boolean; test_hardening?: boolean; refactor_pass?: boolean }
+export interface ControlSettingsEcho { phases_run?: PhasesRunChoice; at_most?: ParallelMaximum; keep_awake: boolean; resume_after_usage_limit: boolean; delivery_audit_loops?: number; test_audit_loops?: number; deliverable_review?: boolean; test_hardening?: boolean; refactor_pass?: boolean }
 
 export interface PrdRecord {
   /** The audit loop ledger, append-only (Kiln Deliver When Audit Loops Run Out, "Loops and the Ledger"); absent before Start. */
@@ -429,7 +468,8 @@ export interface PrdRecord {
    * "The Plan Check", step 3): its completions with no waiver are this execution's carried-finished set.
    */
   continuationBaselineId?: string;
-  liveControl?: { version: 1; revision: number; takeover: import("../live/target.js").TakeoverHold };
+  /** The takeover record: a hold per activity and the run's Pause now (Kiln Parallel Phases, "Data Models"). */
+  liveControl?: import("../live/holds.js").LiveControl;
   planReconciliation?: import("../engine/plan-reconciliation.js").PlanReconciliationState;
   controlEpoch?: string;
   controlRevision?: number;
@@ -707,6 +747,9 @@ export const STEP_LABELS: Record<StepName, string> = {
   Push: "Push",
 };
 
+/** The name a step is shown by; the last step of a phase on a branch of its own is its merge back (Kiln Parallel Phases AC-MERGE-01). */
+export const stepLabel = (step: StepName, mergesBack: boolean): string => step === "Push" && mergesBack ? "Merge back" : STEP_LABELS[step];
+
 export interface SessionRecord {
   /**
    * An Antigravity CLI session (Kiln Antigravity CLI, "Data Models"): the saved family and the base
@@ -841,7 +884,10 @@ interface SchemaOnePhase {
 export function migrateRecord(record: PrdRecord, stateDirectory?: string): PrdRecord {
   assertContinuationState(record.continuation);
   assertPreparationState(record.preparation);
-  if (record.liveControl && (record.liveControl.version !== 1 || !Number.isSafeInteger(record.liveControl.revision) || !validLiveTarget(record.liveControl.takeover?.target) || record.liveControl.takeover.target.executionId !== record.executionId || !record.liveControl.takeover.operationId || !record.liveControl.takeover.instructionId || !Number.isFinite(Date.parse(record.liveControl.takeover.requestedAt)) || !["pending", "released"].includes(record.liveControl.takeover.state))) throw new Error("Malformed takeover authority; no effects authorized.");
+  // Schema 35 reads version 1's one hold as the one entry of version 2's holds; a run paused or taken over before the upgrade carries on as it was.
+  const liveControl = migrateLiveControl(record.liveControl);
+  if (!liveControl) delete record.liveControl;
+  else { const problem = liveControlProblem(liveControl, record.executionId); if (problem) throw new Error(problem); record.liveControl = liveControl; }
   if (record.controlEpoch !== undefined && typeof record.controlEpoch !== "string" || record.controlRevision !== undefined && (!Number.isSafeInteger(record.controlRevision) || record.controlRevision < 0) || record.controlFingerprint !== undefined && !/^[a-f0-9]{64}$/.test(record.controlFingerprint) || record.controlApplied !== undefined && (typeof record.controlApplied.operationId !== "string" || typeof record.controlApplied.outcome !== "string")) throw new Error("Malformed durable control metadata.");
   if (record.controlApplied?.settings && (typeof record.controlApplied.settings.keep_awake !== "boolean" || typeof record.controlApplied.settings.resume_after_usage_limit !== "boolean")) throw new Error("Malformed durable control settings.");
   for (const phase of Object.values(record.phases ?? {})) if (phase.completedByOperation !== undefined && typeof phase.completedByOperation !== "string") throw new Error("Malformed completion operation reference.");
@@ -858,6 +904,12 @@ export function migrateRecord(record: PrdRecord, stateDirectory?: string): PrdRe
     // A missing legacy environment is corruption, never a new branch-wide grant.
     for (const grant of record.developmentAuthorization?.grants ?? []) normalizeTarget(grant.target);
     for (const candidate of record.settings.developmentDeployments?.targets ?? []) normalizeTarget(candidate.target);
+  }
+  // A run from a brief or intake saved with a document label in its name, such as ": Business Intent", carries on under the name alone.
+  if (record.origin?.kind === "brief" || record.origin?.kind === "intake") {
+    // The run's name is its PRD's title once that is written, and is then left whole.
+    if (record.featureName === record.origin.title) record.featureName = withoutDocumentLabel(record.featureName);
+    record.origin.title = withoutDocumentLabel(record.origin.title);
   }
   // Retired cross-PRD preference metadata is not execution authority. Keep the
   // effective choices and grants so reopening this PRD preserves its scope.
@@ -923,6 +975,9 @@ export function migrateRecord(record: PrdRecord, stateDirectory?: string): PrdRe
   assertLedger(record.auditLoops);
   // Schema 32 adds the optional steps (Kiln Optional Implementation Steps, "Data Models"); nothing migrates.
   assertStepsOff(record.settings.stepsOff);
+  // Schema 35 adds the optional parallel setting. Older PRDs continue one at a time.
+  const phasesRun = record.settings.phasesRun;
+  if (phasesRun !== undefined && (!phasesRun || !isParallelMaximum(phasesRun.max))) throw new Error("Malformed Phases run setting.");
   // Auto merge when done and its decision are optional, so older records need nothing (Kiln After Delivery, "Auto Merge When Done").
   if (record.settings.autoMerge !== undefined && typeof record.settings.autoMerge !== "boolean") throw new Error("Malformed Auto merge when done setting.");
   const auto = record.afterDelivery?.autoMerge;

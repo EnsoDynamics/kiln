@@ -13,7 +13,7 @@ import { startFromChoice } from "../engine/finished-start-from.js";
 import { readHistory, chooseOutputSession } from "./history.js";
 import { outputPage } from "./logs.js";
 import { ControlFailure, failed, exitFor, result, errorFact, type Result } from "./result.js";
-import { NO_CHECK_RUN } from "./commands.js";
+import { instructionPhase, NO_CHECK_RUN } from "./commands.js";
 import { markCompletePreview } from "./waiver-facts.js";
 import { ResponseSpool } from "./spool.js";
 import { requirementsStatus, progressHeading, progressText, statusLabels, statusPause, type ProgressRow } from "./waiver-facts.js";
@@ -49,7 +49,7 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
     app.get(`/api/control/v1/${path}`, async c => { try { query(c, allowed); return send(c, await handler(c)); } catch (e) { return send(c, { ...failed(e), prd_path: resolve(current().record.repository.mainCheckoutPath, startPath(current().record)), execution_id: current().record.executionId! }); } });
   };
   app.get("/api/control/v1/capabilities", c => c.json({ protocol_major: 1, protocol_minor: 3, kiln_version: "1.0.0", execution_id: current().record.executionId,
-    prd_path: resolve(current().record.repository.mainCheckoutPath, startPath(current().record)), instance: { pid: process.pid, process_start_time: processTime ?? null, epoch }, features: ["start-build", "feedback", "final_review_after_feedback", "status", "logs", "handoff", "account", "account_refresh", "settings", "commands", "command_status", "message", "take_over", "message_review", "waive_and_advance", "carry_on", "start_again", "reset", "loop_limits_move_on", "locate_repository", "after_delivery", "model", "home", "optional_steps", ...(saveModelDefaults ? ["model_defaults"] : [])] }));
+    prd_path: resolve(current().record.repository.mainCheckoutPath, startPath(current().record)), instance: { pid: process.pid, process_start_time: processTime ?? null, epoch }, features: ["start-build", "feedback", "final_review_after_feedback", "status", "logs", "handoff", "account", "account_refresh", "settings", "commands", "command_status", "message", "take_over", "message_review", "waive_and_advance", "carry_on", "start_again", "reset", "loop_limits_move_on", "locate_repository", "after_delivery", "model", "home", "optional_steps", "parallel_phases", ...(saveModelDefaults ? ["model_defaults"] : [])] }));
   route("status", ["detail", "format"], c => {
     const format = c.req.query("format"); if (format && !["text", "json"].includes(format)) throw new ControlFailure("invalid_input", "Format must be text or json.", 2);
     const detail = c.req.query("detail"); if (detail && detail !== "full") throw new ControlFailure("invalid_input", "Detail must be full.", 2);
@@ -144,8 +144,19 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
       return send(c, result({ ...facts, ...(source === undefined ? {} : { source, path, can_restore: canRestore }) }, [errorFact(error, String(reason ?? "The save was refused."))]));
     } catch (e) { return send(c, { ...failed(e), ...facts }); }
   });
+  /** A `phase_required` refusal lists each phase the action can act on now, with its own status token (Kiln Parallel Phases, "Command line"). */
+  const withPhases = <T extends Result>(answer: T, action: unknown, inputs?: Record<string, unknown>): T => {
+    for (const error of answer.errors) if (error.code === "phase_required" && typeof action === "string") {
+      const engine = current();
+      Object.assign(error, { phases: engine.phasesTakingAction(action, inputs).map(key => ({ phase: engine.judgedId(key), status_token: engine.controlView(key).token })) });
+    }
+    return answer;
+  };
   app.post("/api/control/v1/commands", async c => {
     let commandId: string | null = null;
+    let action: unknown;
+    // The inputs as given, before waive-and-advance becomes its recheck, so a refusal lists the phases the command as given acts on.
+    let given: Record<string, unknown> | undefined;
     try {
       const reader = c.req.raw.body?.getReader(); if (!reader) throw new ControlFailure("invalid_input", "A command body is required.", 2);
       const chunks: Uint8Array[] = []; let size = 0; let expired = false;
@@ -158,6 +169,8 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
       if (body && typeof body === "object" && "command_id" in body && typeof body.command_id === "string") commandId = body.command_id;
       if (body && typeof body === "object" && !Array.isArray(body)) {
         const command = body as Record<string, unknown>;
+        action = command.action === "take_over" ? "take-over" : command.action;
+        if (command.inputs && typeof command.inputs === "object" && !Array.isArray(command.inputs)) given = { ...command.inputs as Record<string, unknown> };
         // Public spelling; the browser and journal retain their existing action identity.
         if (command.action === "take_over") command.action = "take-over";
         // `kiln message` aimed at a requirements session is feedback, tracked in the feedback list (Kiln Requirements Stages, "Feedback").
@@ -166,10 +179,18 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
           command.inputs = { text: (command.inputs as Record<string, unknown>).text };
         }
         if (command.action === "message-review") throw new ControlFailure("invalid_input", "Use resume, verify-and-advance or carry-on with reviewed receipt IDs.", 2);
-        if (command.action === "waive-and-advance" && waiveAndAdvance(current(), command) === "offer_only") {
+        // A command for one phase is read and admitted as that phase's (Kiln Parallel Phases, "Instructions name their phase").
+        const scope = { inputs: (command.inputs && typeof command.inputs === "object" && !Array.isArray(command.inputs) ? command.inputs : {}) as Record<string, unknown>, ...(typeof command.phase === "string" ? { phase: command.phase } : {}) };
+        const known = current().commands.has(String(command.command_id));
+        const required = known ? undefined : current().phaseRequired({ action: command.action as import("./commands.js").JournalAction, ...scope });
+        if (required && command.action === "waive-and-advance") throw new ControlFailure("phase_required", required, 3);
+        if (command.action === "waive-and-advance" && current().forPhase(instructionPhase(scope), () => waiveAndAdvance(current(), command, instructionPhase(scope))) === "offer_only") {
           // At a preflight stop Mark complete is offered at once, so without --confirm it returns the offer and runs nothing (The Preflight Stop).
           const engine = current(); const canonical = resolve(engine.record.repository.mainCheckoutPath, startPath(engine.record));
-          return c.json(result({ prd_path: canonical, execution_id: engine.record.executionId!, command_id: command.command_id, mark_complete: markCompletePreview(engine.markCompleteOffer(), canonical, engine.controlView().token), run_state: engine.controlRunState() }), 200);
+          // A named phase's offer, with its own token and the phase the repeated command names (Kiln Parallel Phases AC-CLI-01).
+          const phase = instructionPhase(scope);
+          const preview = engine.forPhase(phase, () => markCompletePreview(engine.markCompleteOffer(), canonical, engine.controlView(phase).token, false, phase));
+          return c.json(result({ prd_path: canonical, execution_id: engine.record.executionId!, command_id: command.command_id, mark_complete: preview, run_state: engine.controlRunState() }), 200);
         }
         // The removed loop stop controls and third loop setting, from an older script (AC-STOP-04).
         if (command.action === "allow-more-loops" || command.action === "accept-and-deliver") throw new ControlFailure("removed_command", REMOVED_LOOP_COMMAND, 2);
@@ -222,9 +243,10 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
         // Deduplication precedes current eligibility. Never reconstruct an old target from a successor.
         if (command.inputs && typeof command.inputs === "object" && !Array.isArray(command.inputs)) {
           const inputs = command.inputs as Record<string, unknown>;
-          const target = old ? old.instruction.inputs.target ?? old.instruction.inputs.live_target : current().liveTarget();
+          const target = old ? old.instruction.inputs.target ?? old.instruction.inputs.live_target : required ? undefined : current().forPhase(scope.phase, () => current().liveTarget());
           if (command.action === "message" || command.action === "take-over") {
             if (inputs.target === undefined) inputs.target = target;
+            if (!inputs.target && required) throw new ControlFailure("phase_required", required, 3);
             if (!inputs.target) throw new ControlFailure("control_unavailable", "No active supported Claude, Cursor or Antigravity CLI attempt is available. Refresh status.", 3);
           } else if (["resume", "verify-and-advance", "reply", "waive-and-advance", "carry-on"].includes(String(command.action)) && target) {
             if (inputs.live_target === undefined) inputs.live_target = target;
@@ -233,9 +255,9 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
       }
       // The bot guard runs inside journal admission, after deduplication and
       // before exact-target admission; valid refusals are durable receipts too.
-      const answer = current().commands.submit(body, "caller", true);
+      const answer = withPhases(current().commands.submit(body, "caller", true), action, given);
       return c.json(answer, answer.ok ? 202 : exitFor(answer) === 4 ? 503 : exitFor(answer) === 3 ? 409 : 400);
-    } catch (error) { return send(c, { ...failed(error), prd_path: resolve(current().record.repository.mainCheckoutPath, startPath(current().record)), execution_id: current().record.executionId!, command_id: commandId }); }
+    } catch (error) { return send(c, withPhases({ ...failed(error), prd_path: resolve(current().record.repository.mainCheckoutPath, startPath(current().record)), execution_id: current().record.executionId!, command_id: commandId }, action, given)); }
   });
   app.all("/api/control/*", c => send(c, result({}, [{ code: "control_unavailable", message: "Unknown command API route or unsupported protocol.", retryable: false, next_command: null, next_argv: null }])));
 }
@@ -259,7 +281,7 @@ async function continueWithPhases(engine: Engine, command: Record<string, unknow
  * the offered check run filled in from the guarded status (or the original receipt, so an identical
  * retry replays it) and `via: command_line`; the caller never supplies either.
  */
-function waiveAndAdvance(engine: Engine, command: Record<string, unknown>): "offer_only" | undefined {
+function waiveAndAdvance(engine: Engine, command: Record<string, unknown>, phase: string | undefined): "offer_only" | undefined {
   const inputs = command.inputs;
   if (!inputs || typeof inputs !== "object" || Array.isArray(inputs)) throw new ControlFailure("invalid_input", "Invalid command identity, action or inputs.", 2);
   const fields = inputs as Record<string, unknown>;
@@ -271,7 +293,9 @@ function waiveAndAdvance(engine: Engine, command: Record<string, unknown>): "off
     if (fields.by !== undefined) throw new ControlFailure("invalid_input", "--by records who marked an activity complete; it needs --confirm.", 2);
     if (old && old.instruction.action !== "check-again" && old.instruction.action !== "verify-and-advance") throw new ControlFailure("command_id_conflict", "Command ID already belongs to a different action. Use a new ID for a new instruction.", 2);
     if (!old && engine.preflightStopKey() !== undefined) return "offer_only";
-    command.action = old?.instruction.action ?? (engine.phaseRecoveryTarget() ? "verify-and-advance" : "check-again");
+    // Given no phase while phases hold places, the recheck is of the whole run's stops, a pending billing approval included, as Check again on the run card is (Kiln Parallel Phases AC-CLI-01).
+    const wholeRun = phase === undefined && engine.wholeRunStops.length > 0 && engine.phaseRequired({ action: "verify-and-advance", inputs: {} }) !== undefined;
+    command.action = old?.instruction.action ?? (!wholeRun && engine.phaseRecoveryTarget() ? "verify-and-advance" : "check-again");
     if (command.action === "check-again" && Object.keys(fields).length) throw new ControlFailure("invalid_input", "This stop's recheck is check-again, which takes no --without-sending-reply or --message-reviewed; those apply at a hand-back stop.", 2);
     return undefined;
   }

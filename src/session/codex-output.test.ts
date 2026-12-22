@@ -105,3 +105,15 @@ it("in a phase asked to skip test hardening and the refactor pass, starts test h
   read("parent", "p2", "cat /skills/refactor-pass/SKILL.md");
   expect(record.steps.map(step => step.name)).toEqual(["Test hardening", "Refactor pass"]);
 });
+
+it("starts a merge back at the first landing command after the commit, only for a phase on a branch of its own (Kiln Parallel Phases AC-MERGE-01)", () => {
+  const run = (mergesBack: boolean, ...commands: string[]) => {
+    const record = session(); const reader = new CodexOutputReader(record, 0, [], [], mergesBack);
+    for (const command of commands) reader.read({ method: "item/started", params: { threadId: "parent", turnId: "t", item: { id: command, type: "commandExecution", cwd: "/tmp", command } } }, at);
+    return record.steps.map(step => step.name);
+  };
+  expect(run(true, "git commit -m one", "git fetch origin")).toEqual(["Commit"]);
+  expect(run(true, "git rebase origin/feature/x", "git commit -m one")).toEqual(["Commit"]);
+  expect(run(true, "git commit -m one", "git rebase origin/feature/x")).toEqual(["Commit", "Push"]);
+  expect(run(false, "git commit -m one", "git rebase origin/feature/x")).toEqual(["Commit"]);
+});

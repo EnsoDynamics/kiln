@@ -32,6 +32,7 @@ import { originBranches } from "./engine/git-reads.js";
 import { documentsFound, PR_TITLE } from "./engine/snapshot.js";
 import { defaultBaseBranch, defaultSettings, prdTreeAtHead } from "./engine/worktree-setup.js";
 import { findExecutable, WINDOWS_CTRL_C_GRACE_MS } from "./platform/helper-process.js";
+import { isCloudServer } from "./platform/cloud-server.js";
 import { KeepAwake } from "./platform/keep-awake.js";
 import { openBrowser, type BrowserOpening } from "./platform/open-browser.js";
 import { structureOf, type PhasePlan } from "./plan/phase-plan.js";
@@ -384,7 +385,7 @@ function makeEngine(
   const colors = terminalColors(context.stdout, context.env);
   // Known from the instance lock, so a stop raised before the view is served still says where (AC-START-09).
   const address = viewAddress(run.port, location.folderName);
-  const keepAwake = new KeepAwake({ featureName: location.featureName, env: context.env, onError: (message) => write(`${colors.amber("✗")} ${message}`) });
+  const keepAwake = new KeepAwake({ featureName: location.featureName, env: context.env, notNeeded: isCloudServer(process.platform, context.env), onError: (message) => write(`${colors.amber("✗")} ${message}`) });
   const engine: Engine = new Engine({
     openStakeholderReview: async () => {
       const url = `${address}/stakeholder-review`;
@@ -804,6 +805,8 @@ function formatEventLine(event: TerminalEvent, record: PrdRecord, colors: Termin
         columns,
         colors,
       );
+    case "run":
+      return formatPhaseLine(event.at, "R", "The run", { kind: event.event, ...where }, columns, colors);
     case "message":
       return `${colors.amber("✗")} ${event.text}`;
     case "repository_line":

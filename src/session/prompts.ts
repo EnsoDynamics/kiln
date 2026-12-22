@@ -98,6 +98,8 @@ export interface PromptRepository {
   worktreePath: string;
   baseBranch: string;
   isPrd: boolean;
+  /** For a phase in its own workspace: the PRD's worktree of this repository, which landing fast-forwards. Absolute. */
+  prdWorktreePath?: string;
 }
 
 export interface PhasePromptValues {
@@ -114,6 +116,11 @@ export interface PhasePromptValues {
   parentFolder: string;
   /** Present for a multi-repository PRD: its workspace folder, absolute, and its repositories in list order. */
   workspace?: { folder: string; repositories: PromptRepository[] };
+  /**
+   * Present for a phase in its own workspace (Kiln Parallel Phases AC-TREE-03), whose `branch` and
+   * `worktreePath` are then its own: the PRD's branch it lands on, the PRD's worktree, and its workspace folder.
+   */
+  parallel?: { featureBranch: string; prdWorktreePath: string; workspaceFolder: string };
   /** Links in the requirements Kiln did not follow, from its latest plan read (Kiln Linked Documents AC-LINK-03). */
   unfollowedLinks?: UnfollowedLink[];
   /** The optional steps the phase is asked to skip (Kiln Optional Implementation Steps AC-PASS-01); none, or absent, asks nothing. */
@@ -134,18 +141,29 @@ export interface PullRequestPromptValues {
 /**
  * The phase session's launch prompt (AC-RUN-03, AC-RUN-05): v1's for a one-repository PRD, with
  * the paragraph on adding a repository; for a multi-repository PRD, the workspace and its
- * repositories in place of the one worktree (multi-repo AC-SPACE-02).
+ * repositories in place of the one worktree (multi-repo AC-SPACE-02). A phase in its own workspace
+ * gets the two forms that say other phases are built beside it and how it lands.
  */
 export function phaseSessionPrompt(values: PhasePromptValues): string {
-  const { workspace } = values;
-  const common = { phaseDoc: values.phaseDoc, featureName: values.featureName, prdFile: values.prdFile, branch: values.branch, parentFolder: values.parentFolder };
-  if (!workspace) return authorizedPhase(withUnfollowedLinks(withSkipRequest(fill(template("phase-session.txt"), { ...common, worktreePath: values.worktreePath }), values.skipSteps), values.unfollowedLinks), values.deliveryAuthority);
+  const { workspace, parallel } = values;
+  const common = { phaseDoc: values.phaseDoc, featureName: values.featureName, prdFile: values.prdFile, branch: values.branch, parentFolder: values.parentFolder, ...(parallel ? { featureBranch: parallel.featureBranch, landing: landingSteps(values, parallel), prdWorktreePath: parallel.prdWorktreePath } : {}) };
+  if (!workspace) return authorizedPhase(withUnfollowedLinks(withSkipRequest(fill(template(parallel ? "phase-session-parallel.txt" : "phase-session.txt"), { ...(parallel ? { workspaceFolder: parallel.workspaceFolder } : {}), ...common, worktreePath: values.worktreePath }), values.skipSteps), values.unfollowedLinks), values.deliveryAuthority, parallel !== undefined);
   // Each repository by label and address path, with its worktree; the example of an own checkout is a listed repository's real one (find repositories anywhere, "A session's request").
   const list = workspace.repositories
-    .map((repository) => `- \`${repository.label ?? repository.name}\` (\`${repository.github}\`): \`${repository.worktreePath}\`, base \`${repository.baseBranch}\`${repository.isPrd ? " (the PRD's repository)" : ""}`)
+    .map((repository) => `- \`${repository.label ?? repository.name}\` (\`${repository.github}\`): \`${repository.worktreePath}\`, base \`${repository.baseBranch}\`${repository.isPrd ? " (the PRD's repository)" : ""}${repository.prdWorktreePath === undefined ? "" : `; the PRD's worktree is \`${repository.prdWorktreePath}\``}`)
     .join("\n");
   const example = workspace.repositories.find((repository) => !repository.isPrd) ?? workspace.repositories[0]!;
-  return authorizedPhase(withUnfollowedLinks(withSkipRequest(fill(template("phase-session-workspace.txt"), { ...common, workspaceFolder: workspace.folder, exampleCheckout: example.checkout ?? `${values.parentFolder}/${example.name}`, repositoryList: list }), values.skipSteps), values.unfollowedLinks), values.deliveryAuthority);
+  return authorizedPhase(withUnfollowedLinks(withSkipRequest(fill(template(parallel ? "phase-session-parallel-workspace.txt" : "phase-session-workspace.txt"), { ...common, workspaceFolder: workspace.folder, exampleCheckout: example.checkout ?? `${values.parentFolder}/${example.name}`, repositoryList: list }), values.skipSteps), values.unfollowedLinks), values.deliveryAuthority, parallel !== undefined);
+}
+
+/** How a phase in its own workspace brings its work into the PRD's branch: by the method's landing steps, named rather than restated. */
+function landingSteps(values: PhasePromptValues, parallel: NonNullable<PhasePromptValues["parallel"]>): string {
+  return fill(template("phase-session-parallel-landing.txt"), {
+    branch: values.branch,
+    featureBranch: parallel.featureBranch,
+    prdWorktree: values.workspace ? "the PRD's worktree of that repository, listed above" : `the PRD's worktree, \`${parallel.prdWorktreePath}\``,
+    delivery: values.deliveryAuthority ? "Record this phase's development-delivery assessment after the landing push succeeds, from what `kiln delivery status` says then. Kiln takes a checkpoint only from a phase that runs alone, so it records none and this phase merges nothing early. " : "",
+  });
 }
 
 /**
@@ -323,6 +341,8 @@ export interface ResumePromptValues {
   time: string;
   /** The launched leaf's document, from the folder the session started in; absent for the pull-request session. */
   phaseDoc?: string;
+  /** For a phase in its own workspace: its branch, and the PRD's branch it lands on (Kiln Parallel Phases AC-TREE-03). */
+  parallel?: { branch: string; featureBranch: string };
   /** The session works across a workspace, not one worktree; for the pull-request session, opens several pull requests. */
   multiRepository?: boolean;
   /** The person's note with Resume, trimmed: its own paragraph, first (AC-RESUME-03). */
@@ -370,7 +390,7 @@ export function resumePrompt(values: ResumePromptValues): string {
       ? values.deliveryAuthority
         ? template("resume-carry-on-development-finalization.txt")
         : fill(template("resume-carry-on-pull-request.txt"), { pullRequests: values.multiRepository ? "the pull requests" : "the pull request" })
-      : fill(template("resume-carry-on-phase.txt"), { phaseDoc: values.phaseDoc, place: values.multiRepository ? "workspace" : "worktree" });
+      : fill(template(values.parallel ? "resume-carry-on-parallel-phase.txt" : "resume-carry-on-phase.txt"), { ...values.parallel, phaseDoc: values.phaseDoc, place: values.multiRepository ? "workspace" : "worktree" });
   const before = [...(values.note === undefined ? [] : [fill(template("resume-note.txt"), { note: values.note })]), ...(values.outside === undefined ? [] : [values.outside])];
   // An audit task's instructions already carry the authority block.
   // A pull-request session's resume carries the block Kiln would give now, in place of the first message's (AC-LEFT-01).
@@ -462,8 +482,10 @@ function withUnfollowedLinks(prompt: string, links: UnfollowedLink[] | undefined
   })}`;
 }
 
-function authorizedPhase(prompt: string, authority?: string): string {
+function authorizedPhase(prompt: string, authority?: string, parallel = false): string {
   if (!authority) return prompt;
+  // A phase in its own workspace can record no checkpoint, so it keeps the sentence that says what it may not do.
+  if (parallel) return `${prompt}\n\n${authorityBlock(authority)}`;
   return prompt.replace("You are not authorized to open a pull request, merge, deploy, or touch any other branch.", "Development delivery is governed by the saved authority below.")
     .replace("or land work on any other branch", "or change another checkout")
     .replace(/(You're finished when[^\n]+)(\n|$)/, "$1 Required development-delivery assessment, merge, deployment, verification and source synchronization must also pass Kiln’s current evidence checks.$2") + "\n\n" + authorityBlock(authority);

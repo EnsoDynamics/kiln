@@ -80,10 +80,15 @@ export function closedPhasesLine(phases: NonNullable<Documents["plan"]>["phases"
   return closed.length === 1 ? `Phase ${named} is closed on ${where} and won't run.` : `Phases ${named} are closed on ${where} and won't run.`;
 }
 
+/** What is fixed at Start, and that keep-awake isn't, where it is offered (AC-KEEP-06): "These are set once, before the first phase; keep-awake can be changed later." */
+export function setOnce(what: string, settings: Snapshot["settings"]): string {
+  return `${what} set once, before the first phase${settings.keepAwakeNotNeeded ? "" : "; keep-awake can be changed later"}.`;
+}
+
 /** The help under an adopted worktree (AC-FROM-03 row 6): Kiln works there, with its count of uncommitted files. */
-export function adoptedWorktreeHelp(uncommittedFiles: number | undefined): string {
+export function adoptedWorktreeHelp(uncommittedFiles: number | undefined, settings: Snapshot["settings"]): string {
   const files = uncommittedFiles === undefined ? "" : uncommittedFiles === 0 ? " It has no uncommitted files." : ` It has ${uncommittedFiles} uncommitted ${uncommittedFiles === 1 ? "file" : "files"}; the first session is told about them.`;
-  return `The branch is checked out in this folder, so Kiln works here.${files} The branch and PR into are set once, before the first phase; keep-awake can be changed later.`;
+  return `The branch is checked out in this folder, so Kiln works here.${files} ${setOnce("The branch and PR into are", settings)}`;
 }
 
 export interface PlanRow {

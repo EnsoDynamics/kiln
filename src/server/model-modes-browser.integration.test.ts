@@ -111,6 +111,7 @@ it("changes this PRD's Preflight choice from the Preflight row's Change, reachin
   // It never reaches the pull request session, which keeps the Pull request row's choice, or the audits.
   expect(h.engine.notStartedChoice("pr")).toMatchObject({ model: "opus", effort: "high", from: "model_defaults", row: "pull_request" });
   expect(h.engine.notStartedChoice("audit-planned")).toMatchObject({ model: "opus", effort: "high", from: "model_defaults" });
+  await page.waitFor(`[...document.querySelectorAll(${JSON.stringify(`${row} button`)})].some(b => b.textContent.trim() === "Use the default" && !b.disabled)`);
   await page.evaluate(`[...document.querySelectorAll(${JSON.stringify(`${row} button`)})].find(b => b.textContent.trim() === "Use the default").click()`);
   await waitFor(() => h.engine.record.settings.modelChoices.preflight === "default");
   await page.waitFor(`!document.querySelector(${JSON.stringify(row)}).textContent.includes("Changed by you")`);

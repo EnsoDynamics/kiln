@@ -91,6 +91,8 @@ it("ticking Allow early merges removes the warning, and unticking it brings it b
   await page.evaluate(`document.querySelector('${box}').click()`);
   await page.waitFor(`!document.body.innerText.includes("The run will stop at Phase 3.")`);
   expect(await page.evaluate<boolean>(`document.querySelector('${box}').checked`)).toBe(true);
+  // The page shows the choice before its save is sent, and the box is disabled until that save returns.
+  await page.waitFor(`document.querySelector('${box}').disabled === false`);
   expect(server.commands.filter(command => command.startsWith("POST /api/settings"))).toHaveLength(1);
   await page.evaluate(`document.querySelector('${box}').click()`);
   await page.waitFor(`document.body.innerText.includes(${JSON.stringify(warning)})`);

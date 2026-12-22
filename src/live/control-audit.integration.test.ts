@@ -12,6 +12,7 @@ import { buildSnapshot } from "../engine/snapshot.js";
 import { processStartTime } from "../platform/process-start-time.js";
 import { git } from "../test-support/git-repositories.js";
 import { writeJsonAtomically } from "../state/state-files.js";
+import { soleHold } from "../test-support/holds.js";
 
 let h: Harness; let server: LocalServer | undefined; let origin: string;
 afterEach(async () => { await server?.close(); server = undefined; await h?.cleanup(); });
@@ -32,7 +33,10 @@ async function request(path: string, method: string, body?: unknown) {
 }
 async function released(release: string) {
   writeFileSync(release, "finish naturally"); await h.engine.settled();
-  await waitFor(async () => { await h.engine.reconcileTakeover(); return h.engine.record.liveControl?.takeover.state === "released"; });
+  await waitForRelease();
+}
+async function waitForRelease() {
+  await waitFor(async () => { await h.engine.reconcileTakeover(); return soleHold(h.engine.record)?.state === "released"; });
 }
 
 it.skipIf(process.platform !== "darwin").each(["pending", "released"] as const)("cancels only the independent deferred pause while takeover is %s", async state => {
@@ -40,15 +44,15 @@ it.skipIf(process.platform !== "darwin").each(["pending", "released"] as const)(
   expect(h.engine.pause().ok).toBe(true);
   expect((await request("live/take-over", "POST", { instructionId: "cancel-independent", target })).status).toBe(202);
   if (state === "released") await released(release);
-  const hold = h.engine.record.liveControl!.takeover;
+  const hold = soleHold(h.engine.record)!;
   expect(hold.state).toBe(state); expect(h.engine.record.pause.requestedAt).toBeDefined();
   expect((await request("pause", "DELETE")).status).toBe(200);
   expect(h.engine.record.pause.requestedAt).toBeUndefined();
-  expect(h.engine.record.liveControl?.takeover).toMatchObject({ instructionId: hold.instructionId, operationId: hold.operationId, target, state });
+  expect(soleHold(h.engine.record)).toMatchObject({ instructionId: hold.instructionId, operationId: hold.operationId, target, state });
   expect(h.claudeCalls()).toHaveLength(1); expect(h.engine.record.phases["1"]!.doneAt).toBeUndefined();
   if (state === "pending") await released(release);
   expect((await h.engine.decide()).kind).toBe("needs_you");
-  expect(h.engine.record.liveControl?.takeover.state).toBe("released"); expect(h.claudeCalls()).toHaveLength(1);
+  expect(soleHold(h.engine.record)!.state).toBe("released"); expect(h.claudeCalls()).toHaveLength(1);
 });
 
 it.skipIf(process.platform !== "darwin")("names the finished phase in text and JSON bot status after the independent pause is reached", async () => {
@@ -88,7 +92,8 @@ it.skipIf(process.platform !== "darwin").each(["resume", "verify"] as const)("re
     expect(answer.body.outcome).not.toBe("advanced"); expect(answer.body.outcome).not.toBe("resume_requested");
     expect(h.engine.record.liveControl).toBeDefined(); expect(h.engine.record.phases["1"]!.doneAt).toBeUndefined(); expect(h.claudeCalls()).toHaveLength(1);
   } finally { rmSync(entry, { force: true }); owner.stdin!.end(); await closed; }
-  await h.engine.reconcileTakeover();
+  // A reconciliation already in flight may still see the terminal that just exited.
+  await waitForRelease();
   const afterExit = await request("resume", "POST", { target: h.engine.phaseRecoveryTarget() });
   expect(afterExit.body.outcome, JSON.stringify(afterExit)).toBe("already_complete");
   expect(h.engine.record.phases["1"]!.doneAt).toBeUndefined(); expect(h.claudeCalls()).toHaveLength(1);
