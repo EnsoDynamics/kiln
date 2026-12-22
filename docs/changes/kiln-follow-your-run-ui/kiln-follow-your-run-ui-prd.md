@@ -340,8 +340,11 @@ A stop says what is missing, in the place where the work was, and gives every wa
   - Replaces in part: AC-PAGE-01 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` and AC-MERGE-01 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (a stop of the whole run and a pull request waiting for the person have a command; the rest remains).
   - Replaces in part: AC-PREFLIGHT-03 in `docs/changes/kiln-build-preflight/kiln-build-preflight-prd.md` (when its conversation can't be reopened, a command starts a new session to settle the items; the rest remains).
 
-- [ ] **AC-STOP-03 — A stop of the whole run has one card above the others.** It says what Kiln found, that nothing new starts, which phases carry on, the command, and **Check again** (mockup 5.3). After Kiln is reopened, a card in the same place says how each session goes on, with one **Resume Kiln** for all of them (mockup 5.4).
-  - Replaces in part: AC-PAGE-01 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (the same card shows when no phase is in progress; the rest remains).
+- [ ] **AC-STOP-03 — A stop of the whole run has one card above the others.** It says what Kiln found, that nothing new starts, which phases carry on, the command, and **Check again** (mockup 5.3). The stops of the whole run are a phase plan Kiln can't read, a feature branch that isn't current and, when phases can run at once, a billing decision while a phase is in progress. When more than one stands, the card shows each. Any other stopped work keeps its own card (AC-STOP-01).
+
+  After Kiln is reopened, a card in the same place says how each session goes on, with one **Resume Kiln** for all of them (mockup 5.4).
+
+  - Replaces in part: AC-PAGE-01 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (for a phase plan or a feature branch, the same card shows when no phase is in progress; the rest remains).
 
 - [ ] **AC-STOP-04 — A wait for usage says when it ends.** The card of the waiting work says which limit is used up, when it resets, and that the work then goes on by itself. It has **Resume now**, and the command that signs in to another account of that agent (mockup 4.11). While the run is paused or waits for **Resume Kiln**, it says instead that resuming starts the wait again, and has no **Resume now** (mockup 5.4).
   - Replaces in part: AC-LIMIT-02, AC-LIMIT-03 and AC-LIMIT-04 in `docs/changes/kiln-usage-limit-recovery/kiln-usage-limit-recovery-prd.md` (a card on the run page in place of a screen of its own, without the time bar, billing details or settings, and with the account on the Accounts card; the rest remains).
@@ -352,7 +355,7 @@ A stop says what is missing, in the place where the work was, and gives every wa
   - Replaces in part: AC-RETRY-03, AC-PAGE-01, AC-PAGE-02 and AC-PAGE-05 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (a card on the run page in place of a page of its own, with the terminal command in view, and marking the audit done offered as AC-WAIVE-01 says; the rest remains).
   - Replaces in part: AC-HOLD-03 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (the card for an instruction whose result Kiln doesn't know stands directly under the bar, not above everything else; the rest remains).
 
-- [ ] **AC-WAIVE-01 — Going on without a fix is offered once Check again still finds something missing.** The choice then appears beside it: **Mark phase 3 done anyway** for a phase, in the same words for other work, or **Carry on without fixing it** for a problem with the phase plan (mockups 5.6 and 5.7). At a preflight that found something, it is offered at once. What can be passed over is what can be today, so a feature branch that isn't current and a stopped merge have no such choice.
+- [ ] **AC-WAIVE-01 — Going on without a fix is offered once Check again still finds something missing.** The choice then appears beside it: **Mark phase 3 done anyway** for a phase, in the same words for other work, or **Carry on without fixing it** for a problem with the phase plan or with getting an audit ready (mockups 5.6 and 5.7). At a preflight that found something, it is offered at once. What can be passed over is what can be today, so a feature branch that isn't current and a stopped merge have no such choice.
   - Replaces in part: AC-WAIVE-02 and AC-WAIVE-04 in `docs/changes/kiln-completion-waivers/kiln-completion-waivers-prd.md` (the choice's name, and that it isn't shown until then. Their exceptions remain, for the preflight, a stop that is only Kiln's record and a final pull request stopped only by its description, and so does the rest).
   - Replaces in part: AC-PREFLIGHT-03 in `docs/changes/kiln-build-preflight/kiln-build-preflight-prd.md` (the choice's name; the rest remains).
 
@@ -423,21 +426,23 @@ A person who has learned one page of a PRD knows the others.
   | Why a branch can't be used, which checkout is used, linked documents Kiln didn't follow, bringing a branch up to date | In the Settings tab's Branch section |
   | What a setting does | Under its name, or behind the icon beside it |
   | The warning that names the phases at which the run would stop because early merges aren't allowed | Under **Allow early merges** on the Settings tab |
+  | Early merges: the branches they are allowed into, how many are made or waiting, which have a problem and why, and **Merge details** | Under **Allow early merges** on the Settings tab until the pull request is open, then under the pull request |
   | What skipping a step or an audit costs | In view under it on the Settings tab, while it is skipped |
   | The refinement tick at a final review, when Kiln didn't run every refinement | On the start card |
   | **Start anyway**, with what changed since the page was drawn | In the start button's place |
   | A phase's file, repositories, skipped steps, commit, waiting time and why it has its kind of work, **Changed by you**, and that a phase needs the person there | On its row in the plan |
   | **Use this for {skill} on every PRD**, that a stage's model is **Saved for every PRD**, and that a saved choice no longer applies | On that stage's row in the plan, the tick in the editor **Change** opens |
   | That a stopped phase was planned as needing the person, and for what | On that phase's card |
-  | Items for the person, refused actions, messages not delivered, checks that couldn't finish, work that is already complete, starting again, permission for an early merge asked for late, and any other choice a stop offers | On the card of that work |
+  | What an early merge is doing now (merging, deploying or verifying) and in which repository, items for the person, refused actions, messages not delivered, checks that couldn't finish, work that is already complete, starting again, permission for an early merge asked for late, and any other choice a stop offers | On the card of that work |
   | An account's name, plan, billing, credits, problems and unknown limits, and separate charges | In that agent's entry on the Accounts card |
   | That Kiln's terminal has to stay open | Under the run page's Accounts card |
   | An audit's results, the session's ID, how and when it ended, why it ran on a fallback, and what was waived | On the session page |
   | **For you** | Under the pull request, or directly under the merge's card when it lists a critical finding (mockup 7.7) |
-  | Early deliveries, closing audits, bringing the local base branch up to date, checking for new phases, the offer to go on with them and its **Start from**, and earlier deliveries | Under the pull request |
+  | Closing audits, bringing the local base branch up to date, checking for new phases, the offer to go on with them and its **Start from**, and earlier deliveries | Under the pull request |
   | The Folder missing page, the notices across the top, **Reset Kiln for this PRD** and **Exit Kiln** | Where they are, with this change's models table and Accounts card on the Folder missing page |
 
   - Replaces in part: AC-OFFER-01 in `docs/changes/kiln-continue-added-phases/kiln-continue-added-phases-prd.md` (the offer stands under the pull request; the rest remains).
+  - Replaces in part: AC-DISPLAY-02 in `docs/changes/kiln-development-deployments/kiln-development-deployments-prd.md` (a session's page no longer repeats the whole run's early merges; the rest remains).
   - Replaces in part: AC-ATTEND-03 and AC-ATTEND-05 in `docs/changes/kiln-build-preflight/kiln-build-preflight-prd.md` (where the page says that a phase was planned as needing the person, and where the warning about phases that would stop the run stands; the rest remains).
   - Replaces in part: AC-ITEM-03 in `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-deliver-when-audit-loops-run-out-prd.md` (with a critical finding, **For you** stands directly under the merge's card, not first; the rest remains).
   - Replaces in part: AC-LINK-04 in `docs/changes/kiln-linked-documents/kiln-linked-documents-prd.md` (the links stand in the Settings tab's Branch section; the rest remains).
@@ -460,8 +465,8 @@ The mockups start from the design the owner approved on 2026-12-22, after going 
 - The Settings tab: on the start and run pages. Its choice of how many phases to build at once: also over the run page's cards.
 - The plan: on the start and run pages.
 - The Review tab: on the start page at a review.
-- The card of work in progress in each of its states, with Pause and its two choices: on the run page, and in the Review tab while feedback is worked in. Pause is also on the session page.
-- The card for a stop of the whole run and the card after a restart: on the run page.
+- The card of work in progress in each of its states, with Pause and its two choices: on the run page, and in the Review tab while feedback is worked in or a review is refreshed. Pause is also on the session page.
+- The card for a stop of the whole run and the card after a restart: where the cards of work in progress stand.
 - A terminal command with its copy icon: on the run page, in the Review tab, on the session page and in the Accounts card.
 - The Accounts card: on the start and run pages.
 - The merge's card with GitHub's three facts, and the pull request beneath it: on the run page.

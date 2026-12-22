@@ -1,6 +1,6 @@
 # Design Refinement State — kiln-follow-your-run-ui
 
-Started: 2026-12-22   Current pass: 4   Status: In progress
+Started: 2026-12-22   Current pass: 5   Status: In progress
 Branch: feature/kiln-follow-your-run-ui
 Existing code posture: Preserve (source: TD, §Existing Code)
 PRD words: at start 10214 · growth baseline 10214, blob 40ed02f53246ec71800c928179f9ea2f17f1077c (reset by each growth check, and by a feedback amendment applied on a resume)
@@ -21,6 +21,7 @@ Last updated: 2026-12-22 16:49 UTC
 | 1 | 26 | 12 | 11 | 0 | 13 (9 of them already settled and folded as pass 2's backlog, 4 clashes settled in the conflict fold) | 0 | 1 |
 | 2 | 4 | 18 (13 carried, 1 raised by conformance, 4 new) | 18 | 0 | 0 | 0 | 0 |
 | 3 | 5 | 5 | 5 | 0 | 0 | 0 | 0 |
+| 4 | 6 | 7 (2 carried) | 7 | 0 | 1 | 0 | 0 |
 
 ## Questions
 | ID | Pass | Question (one line) | Type | Impact | Conf. start → now | Status | Landed in |
@@ -60,8 +61,14 @@ Last updated: 2026-12-22 16:49 UTC
 | Q33 | 3 | Starting from source material on another base or branch: must the start commit hold the same material the page shows, or only the files? | Technical | MEDIUM | 80 → 92 | Resolved | TD §Every Choice Before Anything Runs |
 | Q34 | 3 | Where can feedback be sent while a requirements stage isn't running? | Technical | MEDIUM | 82 → 94 | Resolved | AC-MESSAGE-01; TD §Messages; mockup 5.5 |
 | Q35 | 3 | Can earlier entries be loaded while a session runs (today only the latest 100 are held)? | Technical | LOW | 96 → 96 | Resolved | TD §The Session Page |
-| Q36 | 3 | What does the next work's card say when Kiln was reopened with nothing in progress and waits for Resume Kiln? | Technical | LOW | 90 → 95 | Answered, not folded | |
-| Q37 | 3 | How tall is a stage's feedback field on its own card? | Technical | LOW | 90 → 95 | Answered, not folded | |
+| Q36 | 3 | What does the next work's card say when Kiln was reopened with nothing in progress and waits for Resume Kiln? | Technical | LOW | 90 → 95 | Resolved | TD §One Card, §Stops of the Whole Run |
+| Q37 | 3 | How tall is a stage's feedback field on its own card? | Technical | LOW | 90 → 95 | Resolved | TD §Messages |
+| Q38 | 4 | When phases run one at a time, which stops count as a stop of the whole run? | Technical | HIGH | 82 → 94 | Resolved | AC-STOP-03, AC-WAIVE-01; TD §Stops of the Whole Run |
+| Q39 | 4 | What shows when two whole-run stops stand, or one beside the restart card? | Technical | MEDIUM | 82 → 95 | Resolved | AC-STOP-03; TD §Stops of the Whole Run, §Snapshot |
+| Q40 | 4 | Where do early merges and their problems show during the build, before there is a pull request? | Business | MEDIUM | 75 → 92 | Resolved | AC-KEEP-01; TD §What Today's Pages Hold |
+| Q41 | 4 | What shows while a session refreshes the review after Recheck the documents? | Technical | MEDIUM | 82 → 93 | Resolved | TD §The Review Tab, §Which Page |
+| Q42 | 4 | When the merge starts, do the Models tab's mode, one model, fallback rule and marks close too? | Technical | LOW | 88 → 95 | Resolved | TD §Rows That Are Over, §Data Models |
+| Q43 | 4 | Does the stop when preparing accepted new phases have a terminal command? | Technical | LOW | 90 → 95 | Answered, not folded | |
 
 Status values: Pending · Investigating · Answered, not folded · Resolved · Assumption · Deferred (carried to next pass) · Blocked · Dropped (failed the scope gate on closer look; reason in notes). A Reframed question is replaced by a new row marked Pending with "reframed from Qn" in its notes.
 
@@ -70,11 +77,8 @@ Status values: Pending · Investigating · Answered, not folded · Resolved · A
 ### Q12
 Dropped: Kiln Completion Checks (AC-CHECK-01, AC-CHECK-03) retired that stop and its prompt on 2026-10-31.
 
-### Q36
-It starts once the person presses Resume Kiln; no Resume of its own; the restart card lists it as starting.
-
-### Q37
-One line high when empty; it grows as the person types or pastes.
+### Q43
+None: today's reason and Retry preparation, no session is part of it.
 
 ## Exploration scripts
 | Script | Question | Finding |
@@ -82,7 +86,7 @@ One line high when empty; it grows as the person types or pastes.
 
 ## Conflict check
 Pass 1: 2026-12-22 · about 45 earlier criteria changed · Replaces lines written or corrected on 23 criteria · 6 clashes raised as questions (Q1, Q5, Q21 to Q24), and one that turned out already replaced (Q12)
-Changed after pass 1: AC-JOURNEY-02, AC-JOURNEY-04, AC-START-04, AC-SETTINGS-01, AC-DEFAULTS-01, AC-DEFAULTS-02, AC-DEFAULTS-03, AC-PLAN-01, AC-PLAN-02, AC-STOP-01, AC-STOP-02, AC-WAIVE-01, AC-MESSAGE-01, AC-MERGE-03, AC-KEEP-01, AC-MODELS-06, AC-MODELS-04 AC-ACCOUNTS-02, AC-START-07
+Changed after pass 1: AC-JOURNEY-02, AC-JOURNEY-04, AC-START-04, AC-SETTINGS-01, AC-DEFAULTS-01, AC-DEFAULTS-02, AC-DEFAULTS-03, AC-PLAN-01, AC-PLAN-02, AC-STOP-01, AC-STOP-02, AC-WAIVE-01, AC-MESSAGE-01, AC-MERGE-03, AC-KEEP-01, AC-MODELS-06, AC-MODELS-04 AC-ACCOUNTS-02, AC-START-07 AC-STOP-03
 Completion:
 
 ## Register re-sort
@@ -103,4 +107,4 @@ Pass 1: 2026-12-22 · 7 open entries · 0 moved to design · 0 written up · 0 s
 | Cursor CLI isn't installed on this machine | any that need its live behavior | its public documentation, or the recorded output in test/ |
 
 ## Next action
-Fold Q36 and Q37, then pass 4 discovery.
+Fold Q43, then pass 5 discovery.
