@@ -412,7 +412,7 @@ The engine holds them, so a reload loses nothing. After Kiln is reopened, the la
 
 Kiln's instructions to a stage, a phase, an audit, the pull request session, the merge and the push of new phases' plan gain one paragraph from a shared template. It says: when you stop because you need an answer from the person, put the question, and nothing else, in a block fenced as `kiln-question` in your final message. It takes the place of the lines in today's instructions that send such a question to the final message as plain text. The instructions for resuming and for a reply carry it too. A stage and a feedback session still end with their `kiln-report` block, so the question goes before it.
 
-When a session's run ends on its own and Kiln records a stop from that end, Kiln reads that run's own final message, never an earlier run's. If it holds exactly one such block and that block isn't empty, its text is saved with the stop as the question. The card shows a saved question in place of the list of what is missing, and the message without the block. A recheck keeps the question: once the stop's latest check was asked for by the person, finished, and still found something missing, the list stands below it.
+When a session's run ends on its own and Kiln records a stop from that end, Kiln reads that run's own final message, never an earlier run's. If it holds exactly one such block and that block isn't empty, its text is saved with the stop as the question. The card shows a saved question in place of the list of what is missing, and the message without the block. A recheck keeps the question: once the stop's latest check was asked for by the person and either still found something missing or couldn't finish, the list stands below it, with the reason above the list when it couldn't finish.
 
 A question asked through the agent's own question tool counts too, when it is what ended the run. On Codex and Cursor CLI it is Kiln that ends the run at the question, and on Codex the run is then recorded as interrupted. Both still count as ending on their own.
 
@@ -532,17 +532,29 @@ A new instruction hands back every phase that the run's one pause stopped, found
 
 ## Going On Without a Fix (AC-WAIVE-01, AC-WAIVE-02)
 
-What can be waived, and what is recorded when it is, stay as they are. Three things change.
+What can be waived stays as it is, and so does what is recorded, apart from a check that couldn't finish. Four things change.
 
 **What it is called.** The choice reads **Carry on without fixing it** where today's reads **Continue in normal order**, and **Mark … done anyway** where it reads **Mark … complete**. **Continue anyway**, for items that wait for the person before delivery, stays.
 
-**When it is offered.** A stop now records who asked for its latest check: the person, by **Check again** or its command, or Kiln itself, as after a restart. The choice is offered when the latest check was asked for by the person, finished, and still found something missing. The exceptions Kiln Completion Waivers makes, for the preflight, a stop that is only Kiln's record and a pull request stopped only by its description, stay.
+**When it is offered.** A stop now records who asked for its latest check: the person, by **Check again** or its command, or Kiln itself, as after a restart. The choice is offered when the latest check was asked for by the person and either found something still missing or couldn't finish. The exceptions Kiln Completion Waivers makes, for the preflight, a stop that is only Kiln's record and a pull request stopped only by its description, stay.
+
+**A check that couldn't finish.** Today such a check is kept as unfinished with the earlier rows, and nothing can be waived on it. Now:
+
+- The check keeps its reason. The card gives it above the list, as "Kiln couldn't finish checking" and why, with the earlier rows below it and when they were read.
+- An unexpected error in a check a person asked for counts as one that couldn't finish, with the error as its reason. A check cut short because Kiln is exiting doesn't count, and neither does one that never got to look because another stop now stands ahead of it.
+- A refusal that isn't the check's, such as a conversation still open in a terminal, a message to review or a failed save, still refuses, as today.
+- The choice isn't offered for the work today's rules exclude: a feature branch that isn't current, a merge, the push of new phases' plan or a step before the PRD. Nor is it when Kiln couldn't read any of the phase plan, because there is then no order to go on in. Otherwise it is offered even when the earlier rows hold nothing unmet.
+- Pressing it checks once more, as today. If that check finishes, today's rules apply: work that passes goes on, and a result that differs from the question's draws the question again. If the question came from a check that couldn't finish and this one can't either, Kiln goes on. If the question came from a check that finished and this one can't, the question is drawn again, now saying so, and the next press goes on.
+- The waiver then records one item, that Kiln couldn't finish checking, with the reason, beside the unmet items of the earlier rows. For a phase whose document doesn't read as closed, it also records the missing Closed line, so that Kiln never starts the phase again, and the question lists it. The waiver covers only this work's own check. Anything a later check finds missing, the final pull request's included, is reported there as new.
+- The completion is written without a check result. A repository Kiln couldn't confirm records its branch's head as waived, never as pushed, or nothing when the head can't be read. An audit counts by its report when that can be read, otherwise as passed with today's no-report warning, and is measured from its last saved snapshot when a new one can't be taken. A requirements stage moves on without its committed check, but a push that fails still refuses, as today.
+- For the final pull request, the question says that Kiln couldn't confirm the pull request, and the run then completes without one confirmed.
+- `kiln waive-and-advance` follows the same rules.
 
 **What the question says.** The engine gives it as facts, and the page and `kiln waive-and-advance` word them alike:
 
 | Work | Facts |
 |---|---|
-| Any | The checks passed over, by name with what each found, and what Kiln does next |
+| Any | The checks passed over, by name with what each found, that Kiln couldn't finish checking and why, and what Kiln does next |
 | A phase | The phases that start without its work, from the schedule's dependencies. What the pull request will lack: commits not in the feature branch, uncommitted files, a document not closed. The folder or branch where that work stays, and that resuming would finish it |
 | The preflight | The items as the session wrote them, and the work that starts or resumes |
 | A problem with the phase plan | For each phase in question, the document Kiln builds from and the ones it leaves out, from the order Kiln would use |
@@ -683,7 +695,7 @@ Each takes `--json` and exits as the commands beside it do. `kiln model-defaults
 | `requirementsBefore` | The key, title and skill of each Requirements row done before Kiln: every row at a start from finished documents, or those the first report passed when requirements were begun by hand. Absent at a start from finished documents when no plan was known, which gives the one row. A run that goes on after an earlier one has none of its own and reads that run's |
 | `modelRowsOver` | For each row that is over, its choices at that moment, and the time. Once every row is over, the same for how models are picked, the one model, the fallback setting and the marks. A run that goes on after an earlier one starts with the entries of the two Requirements rows |
 | A stop: `question` | The question's text, when the run whose end the stop records asked one, in a block or through its question tool. Older stops have none and show the list |
-| A stop's check run: `askedBy` | `person` or `kiln` |
+| A stop's check run: `askedBy`, `unfinishedReason` | `person` or `kiln`; why the check couldn't finish, when it couldn't |
 | A pull request's reading: `github` | The facts in §What GitHub Says and the last failure. For a merged pull request, of the checks, commits behind and conflicts, only the checks and their time; for one closed without merging, none of them |
 
 An output line gains `actionId`, and a line that starts an action gains its verb and target.
@@ -743,7 +755,7 @@ Each gets its `Superseded in part by:` line under the named heading when the cha
 - Replaces in part: `docs/changes/kiln-continue-added-phases/kiln-continue-added-phases-technical-design.md`, §Target grants before acceptance and §Durable proposal and one acceptance (of the settings, only the branch, the bases and the folders bind an offer and its early merges)
 - Replaces in part: `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-deliver-when-audit-loops-run-out-technical-design.md`, §What each kind does (the hold stop has a terminal command, which starts a new session; it still has no reply) and §The Status Line (the header names a phase an audit added like any other running phase)
 - Replaces in part: `docs/changes/kiln-planned-test-fix-batches/kiln-planned-test-fix-batches-technical-design.md`, §Names (at a stop that needs the person, the header reads **Needs you**, not the latest audit loop)
-- Replaces in part: `docs/changes/kiln-completion-waivers/kiln-completion-waivers-technical-design.md`, §Check Runs and When Mark Complete Is Offered (only after a check the person asked for) and §Display Contract (the choice's names, where it stands, and a question before anything is waived)
+- Replaces in part: `docs/changes/kiln-completion-waivers/kiln-completion-waivers-technical-design.md`, §Check Runs and When Mark Complete Is Offered (only after a check the person asked for, and also after one that couldn't finish), §Mark Complete (a check that can't finish no longer refuses the press) and §Display Contract (the choice's names, where it stands, and a question before anything is waived)
 - Replaces in part: `docs/changes/kiln-needs-you-handoff/kiln-needs-you-handoff-technical-design.md`, §Needs you Layout (a card on the run page)
 - Replaces in part: `docs/changes/kiln-usage-limit-recovery/technical-design.md`, §Screens (a card on the run page)
 - Replaces in part: `docs/changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md`, §The estimate (its basis, and its use before the plan)
@@ -754,6 +766,7 @@ Each gets its `Superseded in part by:` line under the named heading when the cha
 
 - **The run view** is proved by tables of cases over real records: the bar's fill and marker through a whole run, requirements begun by hand, a split, an audit that adds phases and a continuation; the header's text in each order of precedence; every settings row before and after its moment; every terminal answer.
 - **The engine and its routes** are proved with scripted sessions, as the suites do today: a run from source material with every choice made first, defaults saved on one PRD and followed by another, a crash between the two writes of a save, Resume them all with one phase that can't, and a question block that is absent, empty, doubled, well formed, before a stage's report, or followed by a **Resume** that couldn't start. So is a question asked through each agent's own tool, with and without a block.
+- **A check that can't finish** is proved for a phase, an audit and the final pull request: the choice is offered, the press goes on when the check fails again, stops to ask again when it finishes with a different result, and isn't offered for an unreadable plan or a check cut short by an exit.
 - **The readers** are proved on recorded output from each of the four agents: a running command shows before it ends, and its output never reaches a card.
 - **GitHub** is proved with a stand-in `gh`: both shapes of check, two workflows with a check of the same name, no checks, checks refused while the state reads, several pull requests, a timed failure that leaves the merge offered, a merge session that ends during a timed reading, one that merges between two readings with a new head and a check still running, one that last read as conflicting and then merges, one closed and reopened, and the timing under a controlled clock.
 - **The pages** are proved in a headless browser against the 52 mockup states: what each shows and which controls it has. Measurements at 1,280 by 900 and 1,050 by 1,120 cover AC-NOW-03. At 390 wide, every page is checked for sideways scrolling.
