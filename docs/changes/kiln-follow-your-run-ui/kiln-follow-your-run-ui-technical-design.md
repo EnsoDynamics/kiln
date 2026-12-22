@@ -63,12 +63,12 @@ The four parts are equal quarters. Each part has pieces:
 | Part | Its pieces |
 |---|---|
 | Requirements | The stages in the requirements plan, the reviews among them |
-| Phases | The recorded plan's phases that are built, so a split phase counts as its sub-phases. Phases an audit added are not pieces here. |
+| Phases | The recorded plan's phases that are built, so a split phase counts as its sub-phases. Phases that stand under an audit in the plan (§The Plan) are not pieces here. |
 | Audits | The delivery audit and the test audit, each only if it isn't skipped |
 | Merge | Opening the pull request, and merging it |
 
 - A piece that is done counts whole. A piece in progress, in any state, counts half. An audit stays in progress while what it found is built or fixed.
-- The preflight and the push of new phases' plan are not pieces. While the preflight runs, the marker stands at the start of Phases.
+- The preflight and the push of new phases' plan are not pieces. They add nothing to the fill, so the marker stands at its end, which before the first phase is the start of Phases. A part that is over stays over while a preflight runs.
 - With no requirements plan, Requirements fills by a third at each of `prd_refined`, `design_ready` and `requirements_finished`, and work in progress adds nothing.
 - A part with no pieces counts as full once the part before it is full. Phases has none until the plan is written, and stays empty until then.
 - What was finished before Kiln counts as done. So do both pieces of Merge when a run finishes with no pull request.
@@ -84,7 +84,7 @@ The marker and the header show the same state, worked out once. It is the first 
 4. **Pausing.**
 5. **Paused.**
 6. **Waiting for usage.**
-7. **Nothing in progress:** "Paused · before phase 4" while the run is paused, otherwise the next work, as in "Next · phase 4". That work adds nothing to the fill. Once the run's work is merged, the marker reads "Merged".
+7. **Nothing in progress:** the next work (§One Card), as in "Next · phase 4", or "Paused · before phase 4" while the run is paused. That work adds nothing to the fill. Once the run's work is merged, the marker reads "Merged".
 
 A later pause that is only set changes nothing until it takes hold.
 
@@ -112,7 +112,7 @@ The state is the one §The Bar works out. Work under way reads **Running** and w
 | Work waits for **Resume Kiln**, one piece or several | Interrupted |
 | Between pieces of work | Starting phase 4; Starting the next requirements stage. While Kiln is exiting after the current step, today's words |
 
-**Pausing** and **Paused in** keep naming the phases, or the stage by its number. For feedback they stand alone. An audit keeps its loop, as in "Delivery audit loop 2 · max 4". Making accepted new phases ready keeps **Pushing the plan**, **Checking for new phases**, **Preparing additional work** and **Preparation needs attention**.
+**Pausing** and **Paused in** keep naming the phases, or the stage by its number. For feedback they stand alone. An audit keeps its loop, as in "Delivery audit loop 2 · max 4". Making accepted new phases ready keeps **Pushing the plan**, **Checking for new phases** and **Preparing additional work**. When the preparation has stopped, the header reads **Needs you** with "Retry preparation" beside it.
 
 The text beside the state is the first of these that applies:
 
@@ -233,7 +233,14 @@ A change to a fixed row is refused with `setting_fixed` and the row's reason, wh
 
 Both switches ask in place, under their row, and nothing is saved until the person agrees. The question's repositories and base branches come from the engine.
 
-Before the phases are planned, Kiln knows only the PRD's own repository. **Allow early merges** agreed to then covers that repository. When the plan adds repositories, the row at the final review names them as not covered and offers the same question for them. A repository added after the build starts gets no permission, as today. **Merge automatically** is one permission for the run's pull requests, and its row names each base branch once the repositories are known.
+Before the phases are planned, Kiln knows only the PRD's own repository, and **Allow early merges** agreed to then covers that one. At the final review, both questions also list each repository the plan names that isn't set up yet, found as the start checks find it, with the base branch Kiln would use when it adds it: `develop`, or the default branch where there is none.
+
+- With **Allow early merges** already on, its row names each listed repository that isn't covered and offers the same question for those. Agreeing saves a permission for exactly the repositories and base branches the question named, and keeps those already given.
+- A repository whose checkout or base branch Kiln can't read is named as not covered, without a branch, and isn't in what the person agrees to.
+- A repository that is later added on a base branch other than the one named isn't covered.
+- Once the build starts, the question covers the repositories set up by then. A phase that needs a merge into one that isn't covered stops and asks, as today.
+
+**Merge automatically** is one permission for the run's pull requests, whichever repositories they are in. Its question names the same list, with a repository Kiln can't read shown without a branch, and its row names each base branch once the repositories are known.
 
 ### Phases at Once (AC-SETTINGS-02, AC-SETTINGS-03, AC-PARALLEL-01)
 
@@ -265,7 +272,7 @@ Saved settings are the early review, phases at once, each audit limit of 1 or mo
 
 **When a PRD follows again.** Once nothing on the tab is different, the PRD's own model file is removed, or its settings mark and list are cleared. Kiln checks after each change, save or going back on that PRD, and when a Models row becomes over. A change to the saved defaults made elsewhere doesn't set off the check. So a row that is over and wasn't changed here never keeps a PRD from following, and still shows what it ran with. `kiln model-defaults … --prd` uses the same test.
 
-**Save as my defaults** writes every different row, including one that differs only because the defaults changed since, so the defaults become what the tab shows. It leaves the saved values of rows that are over and weren't changed here. The PRD follows again afterwards. **Go back to my defaults** sets every row that can still change to its saved value, and sets an audit limit of 0 to the saved number, or 4. Both need the revision the page was drawn from and answer a conflict with the current values, as saving models does today. For settings, the file is written first and the PRD's record second. If Kiln closes between the two, nothing on the PRD differs from the file any more, so the mark and the list are cleared when the record next loads. For models, both files are written in today's one transaction.
+**Save as my defaults** writes every different row, including one that differs only because the defaults changed since, so the defaults become what the tab shows. It leaves the saved values of rows that are over and weren't changed here. The PRD follows again afterwards. **Go back to my defaults** sets every row that can still change to its saved value, and sets an audit limit of 0 to the saved number, or 4. An audit limit whose saved value is below the loops already run goes to that number of loops, the lowest allowed, so that row still counts as different. Both need the revision the page was drawn from and answer a conflict with the current values, as saving models does today. For settings, the file is written first and the PRD's record second. If Kiln closes between the two, nothing on the PRD differs from the file any more, so the mark and the list are cleared when the record next loads. For models, both files are written in today's one transaction.
 
 **An audit limit of 0** is kept on its PRD. It neither sets the mark nor is written to the file, and **Save as my defaults** doesn't appear for it alone. **Go back to my defaults** doesn't either, since nothing that can be saved differs. When it appears for another row, it turns the audit back on.
 
@@ -296,9 +303,9 @@ The table, the mode, the fallback rule and the marks are today's per-PRD models,
 
 ### Rows That Are Over (AC-MODELS-04)
 
-A row is over when no work that can still run would use it. That includes work the person can still ask for: feedback at a review keeps the two Requirements rows open until the build starts. Those two are kinds of work and never depend on the requirements plan. For finished documents both are over from the first page, and Start saves their choices. The three kinds of phase and Audits are over when the build is, Preflight once it has reported ready or was marked done, and the Final pull request row once the merge starts. That row says **Running now** until the pull requests are merged, also while the merge is stopped or waiting, and then **Done**.
+A row is over when no work that can still run would use it. That includes work the person can still ask for: feedback at a review keeps the two Requirements rows open until the build starts. Those two are kinds of work and never depend on the requirements plan. For finished documents both are over from the first page, and Start saves their choices. The three kinds of phase and Audits are over when the build is, and the Final pull request row once the merge starts. Preflight is over once the latest one has reported ready or was marked done, or the build is over, and opens again while its plan row is one that hasn't started (§The Plan). The Final pull request row says **Running now** until the pull requests are merged, also while the merge is stopped or waiting, and then **Done**.
 
-When a row becomes over, the engine saves the choices in force at that moment, and the row shows those from then on. They are the tab's own; the plan row shows what the work ran on. Later changes to the saved models don't rewrite what a PRD ran with. While a delivered PRD offers new phases, a row that opens again shows the choices now in force. The ones saved when it was over stay until the new run starts, and show again if the offer goes.
+When a row becomes over, the engine saves the choices in force at that moment, and the row shows those from then on. They are the tab's own; the plan row shows what the work ran on. Later changes to the saved models don't rewrite what a PRD ran with. A row that opens again shows the choices now in force. While a delivered PRD offers new phases, the ones saved when it was over stay until the new run starts, and show again if the offer goes.
 
 ### Model Defaults (AC-MODELS-06)
 
@@ -318,8 +325,9 @@ Where the Requirements rows come from depends on the run. Their count is the sec
 
 - **What it runs on** is the started session's route, or for a row that hasn't started the route the launch would choose now. For the next phase the schedule's forecast already takes usage into account, so a fallback shows there and only there.
 - **What it waits for** is the schedule's reason for that phase. The schedule is asked as soon as the phases are planned, with nothing in progress.
-- **Next** goes to the row Kiln starts next, in any section. Among the phases that is only one the schedule would start when a place frees. No row has it while anything holds the run.
-- **An audit's phases** are rows of the audit that added them, found by the origin the plan already records.
+- **Next** goes to the row Kiln starts next, in any section. Among the phases that is only one the schedule would start when a place frees. No row has it while anything holds the run, or while everything in progress needs the person.
+- **Preflight** is one row, always first in Phases, however often it runs in a run. It shows the latest preflight, and its session page lists the sessions of them all. While another is due, or going on from a pause or a restart would run one, the row is one that hasn't started: it shows the model the next one would use, with **Change**, and while the run is held it says that it waits for the person to resume.
+- **An audit's phases** are rows below the audit that added them, a split one as its sub-phases. The recorded plan doesn't say who added a phase, so the engine takes it from this execution's audits and hands it to the run view: the phases named in the audit's result, whether Kiln accepted that result or the audit was marked done. Until an audit has a result, they are the phases the plan holds beyond the audit's first snapshot, so they never show under Phases first. Every other phase is a row of Phases, whatever its document says: one from an earlier run, from an audit done by hand, or from feedback.
 - **Push the plan** is a row of Phases when accepted new phases need it. It stands last until the new run starts, then before the first added phase.
 - **The merge row** covers the pull request's session and the merge's. Its session link opens the latest of them, and the session page links to the other.
 
@@ -331,13 +339,13 @@ The page opens a section that isn't done, except Requirements at the final revie
 
 Every piece of work in progress has one card, whatever kind it is. Work is in progress from the moment Kiln chooses it until its check has passed. In place of what the agent is doing, the card says **Kiln is getting this ready** before the session starts and **Kiln is checking the work** after it ends.
 
-When nothing is in progress and nothing waits for the person, the next work has the card, in state next. The next work is the first plan row that isn't done, as the home screen names it. While the run is paused, the card says why nothing is running and has **Resume**. Otherwise it has no controls and says **Kiln starts this next**, or that Kiln is reading the plan again or is exiting after the current step. While other work is in progress, only the heading over the cards names what is next.
+When nothing is in progress and nothing waits for the person, the next work has the card, in state next. The next work is the first plan row that isn't done, as the home screen names it. While the run is paused or waits for **Resume Kiln**, a preflight that would run first is passed over, and the work after it is the next work. While the run is paused, the card says why nothing is running and has **Resume**. Otherwise it has no controls and says **Kiln starts this next**, or that Kiln is reading the plan again or is exiting after the current step. While other work is in progress, only the heading over the cards names what is next.
 
 When a person accepts new phases whose plan must be pushed first, the push is work in progress like the merge. Its card stands above the merge's, which stays, and goes once the plan is pushed. Checking for new phases and preparing the workspace run no session and have no card. They show in the offer's place, with today's words and **Retry preparation**.
 
 A card's state is one of next, running, pausing, paused, needs you, waiting for usage, interrupted, waiting for the merge, merging and merged. The state picks what stands in the card's middle and which controls it has. The strip, the last message and the steps stand in the same place in all of them. A phase's steps are today's. A stage names its skill in their place.
 
-The page draws the large form for one card and the compact form for two or three. The heading over the cards comes from the schedule: how many are in progress, whether they are all paused or to be resumed, and what starts next or what it waits for.
+A preflight that runs again while phases keep their places has its own card, before theirs. The page draws the large form for one card and the compact form when there are more. The heading over the cards comes from the schedule: how many are in progress, whether they are all paused or to be resumed, and what starts next or what it waits for.
 
 ### What the Agent Said and Is Doing
 
@@ -625,6 +633,8 @@ Each gets its `Superseded in part by:` line under the named heading when the cha
 - Replaces in part: `docs/changes/kiln-after-delivery/kiln-after-delivery-technical-design.md`, §The Delivery Reading (what is read and how often)
 - Replaces in part: `docs/changes/kiln-after-delivery/kiln-after-delivery-technical-design.md`, §Display Contract (the merge's card)
 - Replaces in part: `docs/changes/kiln-build-preflight/kiln-build-preflight-technical-design.md`, §The Preflight Stop (a card on the run page, the names of its two buttons, a question before going on, and a new session when its conversation is gone)
+- Replaces in part: `docs/changes/kiln-build-preflight/kiln-build-preflight-technical-design.md`, §Display Contract (one Preflight row, first in Phases, however often it runs)
+- Replaces in part: `docs/changes/kiln-development-deployments/kiln-development-deployments-technical-design.md`, §The Allow early merges switch after Start (at the final review, the targets also include the repositories the plan names that aren't set up yet)
 - Replaces in part: `docs/changes/kiln-continue-added-phases/kiln-continue-added-phases-technical-design.md`, §Target grants before acceptance and §Durable proposal and one acceptance (of the settings, only the branch, the bases and the folders bind an offer and its early merges)
 - Replaces in part: `docs/changes/kiln-completion-waivers/kiln-completion-waivers-technical-design.md`, §Check Runs and When Mark Complete Is Offered (only after a check the person asked for)
 - Replaces in part: `docs/changes/kiln-needs-you-handoff/kiln-needs-you-handoff-technical-design.md`, §Needs you Layout (a card on the run page)
@@ -678,7 +688,7 @@ Each gets its `Superseded in part by:` line under the named heading when the cha
 | AC-PARALLEL-01 | Phases at Once |
 | AC-PARALLEL-02 | One Card |
 | AC-PAUSE-01, 02 | Pausing |
-| AC-PAUSE-03 | Resume Them All |
+| AC-PAUSE-03 | Resume Them All; One Card |
 | AC-STOP-01 | One Card; A Session's Question; What a Stop Lacks |
 | AC-STOP-02 | Terminal Commands |
 | AC-STOP-03, 04 | Stops of the Whole Run, and After a Restart |
