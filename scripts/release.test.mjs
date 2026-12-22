@@ -33,14 +33,13 @@ test('workflow policy keeps development cheap and gates release jobs and the exa
     const runners = Object.entries(ci.jobs).filter(([name, job]) => name !== 'preflight' && (!job.if || evaluate(job.if, context))).map(([, job]) => job['runs-on']).sort();
     assert.deepEqual(runners, expected ? ['macos-latest', 'macos-latest', 'ubuntu-latest', 'windows-latest'] : ['ubuntu-latest', 'ubuntu-latest']);
   }
-  // npm run verify is verify:development plus the integration suite, split across eight shards on either platform.
+  // npm run verify is verify:development plus the integration suite, split across shards on either platform.
   const scripts = JSON.parse(readFileSync(join(sourceRoot, 'package.json'), 'utf8')).scripts;
   assert.equal(scripts.verify, `${scripts['verify:development']} && npm run test:integration`);
   const developmentPackage = ci.jobs.build.steps.find(step => step.run === 'npm run test:package');
   assert.ok(ci.jobs.build.steps.some(step => step.run === 'npm run verify:development' && !step.if), 'every build runs everything but the integration suite');
   assert.ok(developmentPackage);
-  const count = 8;
-  for (const [name, runner, full] of [['integration', 'ubuntu-latest', 'false'], ['macos-integration', 'macos-latest', 'true']]) {
+  for (const [name, runner, full, count] of [['integration', 'ubuntu-latest', 'false', 12], ['macos-integration', 'macos-latest', 'true', 8]]) {
     const job = ci.jobs[name];
     assert.equal(job['runs-on'], runner);
     assert.equal(evaluate(job.if, { needs: { preflight: { outputs: { full } } } }), true, 'development runs the integration suite on Ubuntu; main keeps it on macOS');
