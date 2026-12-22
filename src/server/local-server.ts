@@ -118,6 +118,8 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
   const { port, folderName } = options;
   // The holder: every route, stream and projection reads the engine through this one binding.
   let engine = options.engine;
+  // A run from source material changes its name once its PRD is written.
+  const name = () => engine.record.origin ? engine.paths.featureName : options.featureName;
   let documents = options.documents;
   // The package's dist/view, from the compiled server in dist/ or its source in src/.
   const viewDirectory = options.viewDirectory ?? fileURLToPath(new URL("../../dist/view/", import.meta.url));
@@ -611,7 +613,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
   });
 
   // What one view of Model defaults shows, and a save of one change for every PRD or for this one (Kiln Accounts and Usage AC-VIEW-01 to AC-VIEW-08; "Interfaces", HTTP).
-  const defaultsBody = (view?: SettingsViewName) => settingsView(engine.settingsPaths, { prd: options.featureName, ...(view ? { view } : {}), lists: engine.modelContext.lists, agents: engine.modelDefaultsAgents(), claudeCodeInstalled: engine.claudeCodeInstalled });
+  const defaultsBody = (view?: SettingsViewName) => settingsView(engine.settingsPaths, { prd: name(), ...(view ? { view } : {}), lists: engine.modelContext.lists, agents: engine.modelDefaultsAgents(), claudeCodeInstalled: engine.claudeCodeInstalled });
   const unread = (refusal: Refusal) => ({ source: refusal.source, reason: refusal.reason, path: refusal.path, canRestore: refusal.canRestore, revision: refusal.revision });
   app.get("/api/cursor-presets", async c => {
     const group = c.req.query("model");
@@ -1089,7 +1091,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     if (!existsSync(index)) return c.text("Kiln's browser view isn't built.", 500);
     // Replaced with functions, so a `$` in a feature name is never read as a replacement pattern.
     const html = readFileSync(index, "utf8")
-      .replace("__KILN_TITLE__", () => escapeHtml(`${options.featureName} · Kiln`))
+      .replace("__KILN_TITLE__", () => escapeHtml(`${name()} · Kiln`))
       .replace("__KILN_TOKEN__", () => options.token)
       .replace("__KILN_BASE__", () => escapeHtml(root));
     return c.html(html);

@@ -67,7 +67,7 @@ it("says which PRD was written from a row the method marked written, and matches
 it("opens a committed brief through kiln run and reports its identity through kiln status before Start", async () => {
   const repo = repository();
   const source = "source-material/boxes";
-  commitFiles(sandbox, repo, source, { "boxes-brief.md": "# Brief: Shift counter\n", "prototype.html": "<h1>Count</h1>" });
+  commitFiles(sandbox, repo, source, { "boxes-brief.md": "# Shift counter: Business Intent\n", "prototype.html": "<h1>Count</h1>" });
   const bin = join(sandbox.root, "bin");
   installStandIns(bin);
   const env = { ...sandbox.env, PATH: bin + delimiter + (sandbox.env.PATH ?? ""), KILN_PORT_RANGE: await reservePortRange() };
@@ -79,6 +79,7 @@ it("opens a committed brief through kiln run and reports its identity through ki
     await waitFor(() => !!address || code !== undefined);
     expect(address, output).toMatch(/\/boxes\/?$/);
     const [work] = enumerateWork(env).work;
+    expect(work?.record.featureName).toBe("Shift counter");
     expect(work?.record.origin).toMatchObject({ title: "Shift counter", files: [source + "/boxes-brief.md", source + "/prototype.html"], commit: git(sandbox, repo, "rev-parse", "develop").trim() });
     const chrome = await launchChrome();
     try {

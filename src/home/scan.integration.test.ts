@@ -33,6 +33,21 @@ function record(repo: string, path: string, change: (one: PrdRecord) => void): S
   return { root: "/state", directory: `/state/${path}`, record: one, canonical: path, observedAt: new Date().toISOString() };
 }
 
+it("lists a run from source material by its PRD's title once the PRD is written, even when its record still holds the brief's name", async () => {
+  sandbox = createSandbox();
+  const repo = createRepository(sandbox, "shop", createBareOrigin(sandbox, "shop"));
+  commitFiles(sandbox, repo, "source-material/boxes", { "boxes-brief.md": "# What we want for boxes\n" });
+  commitFiles(sandbox, repo, "docs/prds/box-totals", { "box-totals-prd.md": "# PRD: Box Totals\n" });
+  const run = record(repo, "docs/prds/box-totals", one => {
+    one.origin = { kind: "brief", path: "source-material/boxes", title: "What we want for boxes", files: [], commit: "a".repeat(40), committedAt: "2026-11-27T00:00:00Z" };
+    one.featureName = "What we want for boxes";
+    one.startedAt = "2026-11-27T01:00:00Z";
+    one.requirements = newRequirements();
+  });
+  const scan = await scanRepository({ git: { git: "git", env: sandbox.env }, repository: { name: "shop", path: repo }, works: [run], probe: async () => ({ state: "not_running" }) });
+  expect(scan.items.map(item => [item.path, item.title])).toEqual([["source-material/boxes", "Box Totals"]]);
+});
+
 it("places recorded runs, material Kiln or a PRD was started from, origin-only material, files in progress and quiet lines newest first (AC-HOME-13, AC-GROUP-01)", async () => {
   sandbox = createSandbox();
   const origin = createBareOrigin(sandbox, "shop");

@@ -9,6 +9,7 @@ import { partWayProblems, type HoldingBranch } from "./branches.js";
 import { lineAtOrigin } from "./line-at-origin.js";
 import type { RecordedDelivery } from "./line-copy.js";
 import type { RequirementsOrigin } from "./stages.js";
+import { prdTitle, sourceTitle } from "./source-title.js";
 
 export const briefName = (name: string) => `${name}-brief.md`;
 export function sourcePath(path: string): boolean {
@@ -131,7 +132,7 @@ export async function inspectStartedPrd(git: GitContext, cwd: string, mainChecko
     if (dirty && !partWay.length) return { problem: `Commit the changes under ${directory} on ${where}:\n${dirty}` };
   }
   const text = await gitText(git, cwd, ["show", `${commit}:${prd}`]);
-  const title = text.match(/^#\s+(.+?)\s*$/m)?.[1]?.replace(/^PRD:\s*/i, "") ?? basename(directory).replaceAll("-", " ");
+  const title = prdTitle(text) ?? basename(directory).replaceAll("-", " ");
   const committedAt = await gitText(git, cwd, ["show", "-s", "--format=%cI", commit]);
   return { origin: { kind: "prd", path: directory, title, files, commit, committedAt }, base, ...(branch ? { branch } : {}), holding, partWay };
 }
@@ -204,7 +205,7 @@ export async function inspectSource(git: GitContext, cwd: string, path: string):
     const differs = await gitText(git, cwd, ["--literal-pathspecs", "diff", "--name-only", commit, "--", folder]);
     if (differs) return { problem: `Commit the source material on ${base}:\n${differs}` };
     const input = await gitText(git, cwd, ["show", `${commit}:${file}`]);
-    const title = input.match(/^#\s+(.+?)\s*$/m)?.[1]?.replace(/^(?:brief|requirements intake):\s*/i, "") ?? name.replaceAll("-", " ");
+    const title = sourceTitle(input) ?? name.replaceAll("-", " ");
     const committedAt = await gitText(git, cwd, ["show", "-s", "--format=%cI", commit]);
     return { origin: { kind: file === brief ? "brief" : "intake", path, title, files, commit, committedAt }, base };
   }

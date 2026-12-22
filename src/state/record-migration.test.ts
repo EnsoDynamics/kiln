@@ -439,3 +439,23 @@ describe("schema 26: names that work everywhere (find repositories anywhere \"Da
     expect(migrated.repositories.some((entry) => entry.shortName !== undefined)).toBe(false);
   });
 });
+
+describe("a name saved with its document's label (Kiln Requirements Stages design, \"The title before the draft\")", () => {
+  const saved = (kind: string) => {
+    const record = migrateRecord(schemaOne({}));
+    record.origin = { kind, path: "source-material/order-changes", title: "Order Changes: Business Intent", files: [], commit: "c", committedAt: "2026-12-21T10:00:00Z" } as unknown as NonNullable<PrdRecord["origin"]>;
+    record.featureName = "Order Changes: Business Intent";
+    return migrateRecord(record);
+  };
+  it.each(["brief", "intake"])("is read as the name alone for a run from source material (%s)", (kind) => {
+    expect(saved(kind)).toMatchObject({ featureName: "Order Changes", origin: { title: "Order Changes" } });
+  });
+  it("leaves a name taken from the PRD whole, whatever its title ends in", () => {
+    const record = saved("brief");
+    record.featureName = "Board Report: Brief";
+    expect(migrateRecord(record).featureName).toBe("Board Report: Brief");
+  });
+  it("is left as it is for a run from a PRD, whose heading is its own title", () => {
+    expect(saved("prd")).toMatchObject({ featureName: "Order Changes: Business Intent", origin: { title: "Order Changes: Business Intent" } });
+  });
+});

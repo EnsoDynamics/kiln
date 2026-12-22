@@ -12,6 +12,7 @@ import { resolvePrdPath } from "../prd-location.js";
 import { inspectSource } from "../requirements/source.js";
 import { dropUnmetFinish, expectedStage, feedbackProblem, FEEDBACK_LIMIT_BYTES, LIVE_LIMIT_CHARACTERS, nextStageKey, readStageReport, reviewDue, type FeedbackMessage, type RequirementsStage, type RequirementsState, type StageReport } from "../requirements/stages.js";
 import { gitText, locateWrittenPrd, prdFile, reviewPagesState } from "../requirements/git.js";
+import { prdTitle } from "../requirements/source-title.js";
 import { startPath, writtenDirectory } from "../requirements/run-path.js";
 import { claudeReopenCheck, conversationBegan as sessionBegan, lastRecordedRun, readPhaseWork, type WorkRead } from "./stopped-phase.js";
 import { reopenSentence, type ReopenCheck } from "./reopen-check.js";
@@ -838,6 +839,7 @@ export class Engine {
     this.now = options.now ?? (() => new Date());
     this.git = { git: options.tools.git, env: options.env, signal: this.abort.signal };
     this.sleepReader = options.sleepReader ?? platformSleepReader();
+    this.takePrdTitle();
     ensurePrivateDirectory(options.stateDirectory);
     const migratingActivities = !this.record.activities;
     activityHistory(this.record, options.stateDirectory);
@@ -4504,7 +4506,17 @@ export class Engine {
 
   get paths() {
     const dir = this.record.origin && this.record.prdDirectory;
-    return dir ? { ...this.options.paths, prdDirectoryFromRoot: dir, folderName: basename(dir) } : this.options.paths;
+    return dir ? { ...this.options.paths, prdDirectoryFromRoot: dir, folderName: basename(dir), featureName: this.record.featureName } : this.options.paths;
+  }
+
+  /** A run from source material takes its PRD's title once the PRD is written; until then it goes by the material's. */
+  private takePrdTitle(): void {
+    const { origin, prdDirectory, repositories } = this.record;
+    const worktree = repositories.find(entry => entry.kind === "prd")?.worktreePath;
+    if (!origin || origin.kind === "prd" || !prdDirectory || !worktree) return;
+    const file = join(expandHome(worktree), prdFile(prdDirectory));
+    const title = existsSync(file) ? prdTitle(readFileSync(file, "utf8")) : undefined;
+    if (title) this.record.featureName = title;
   }
 
   /** Provider metadata reads use the controller's original environment. */
@@ -10966,6 +10978,7 @@ export class Engine {
     }
     const at = this.now().toISOString();
     if (found.directory) this.record.prdDirectory = found.directory;
+    this.takePrdTitle();
     const plan = this.requirementsPlan;
     const cursorBefore = state.cursor;
     if (stage.task !== "review") {

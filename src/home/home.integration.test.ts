@@ -231,7 +231,7 @@ it("lists each item in one place by file names and Git, keeps the list current, 
   const shop = repository("acme-shop");
   const repo = shop.path;
   // Ready to start: a brief, an intake record and two planned PRDs, one of which waits for the other's build.
-  commitFiles(sandbox, repo, "source-material/gift-card-balance", { "gift-card-balance-brief.md": "# Brief: Gift card balance lookup\n\nText.\n" });
+  commitFiles(sandbox, repo, "source-material/gift-card-balance", { "gift-card-balance-brief.md": "# Gift card balance lookup: Business Intent\n\nText.\n" });
   commitFiles(sandbox, repo, "source-material/wholesale-price-lists", { "wholesale-price-lists-requirements-intake.md": "# Requirements intake: Wholesale price lists\n" });
   commitFiles(sandbox, repo, "docs/initiatives/loyalty-program", {
     "loyalty-program-initiative-prds.md": "# Loyalty program Initiative PRDs\n\n| # | PRD | Depends on | Status |\n|---|---|---|---|\n| 1 | [Points earning](loyalty-program-prd-contracts.md#points-earning) | None | planned |\n| 2 | [Redemption](loyalty-program-prd-contracts.md#redemption) | Points earning | planned |\n",
