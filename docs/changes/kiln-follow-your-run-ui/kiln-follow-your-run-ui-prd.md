@@ -90,6 +90,8 @@ A new PRD, a stakeholder review and documents that are already finished all star
   | The final review | Happy with it? | Start the build |
   | Finished documents | Ready to build? | Start the build |
 
+  - Replaces in part: AC-FROM-02 in `docs/changes/kiln-run-restart/kiln-run-restart-prd.md` (with some phases already built, the button reads **Start the build**, not **Start at Phase N**; the rest remains).
+
 - [ ] **AC-START-05 — The pages no longer list what starting lets Kiln do.** The list leaves the start page, the settings, the page of a stop and the offer to go on with new phases. The README keeps it (AC-GUIDE-01), and each choice that lets Kiln merge says what it allows where it is made (AC-SETTINGS-04).
   - Replaces in part: AC-START-08 in `docs/prds/kiln-v1/kiln-v1-prd.md`, AC-PRS-04 in `docs/changes/kiln-multi-repo-delivery/kiln-multi-repo-delivery-prd.md`, AC-FROM-04 in `docs/changes/kiln-run-restart/kiln-run-restart-prd.md`, AC-DISPLAY-01 in `docs/changes/kiln-development-deployments/kiln-development-deployments-prd.md` and AC-MERGE-08 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (where a person reads what Kiln may do; what Kiln may do is unchanged).
 
@@ -279,6 +281,7 @@ A stop says what is missing, in the place where the work was, and gives every wa
 
 - [ ] **AC-STOP-01 — Stopped work keeps its card, which says what is missing and offers two ways on.** The card is marked **Needs you**. It lists each thing the work still lacks and gives the agent's last message. When the session itself said it was asking something, the question stands in place of the list; Kiln never guesses that one was asked. Below them are **Resume**, with or without a reply, and a terminal command with **Check again** (mockups 5.1, 5.2 and 5.5). A requirements stage, a phase, an audit, the final pull request and a merge all use this card, and so does the preflight, without the reply. The rest of the page stays as it was.
   - Replaces in part: AC-STOP-02 in `docs/prds/kiln-v1/kiln-v1-prd.md`, AC-PAGE-02 in `docs/changes/kiln-needs-you-handoff/kiln-needs-you-handoff-prd.md`, AC-NEXT-01 and AC-NEXT-02 in `docs/changes/kiln-completion-waivers/kiln-completion-waivers-prd.md`, and AC-CASE-01 in `docs/changes/kiln-run-restart/kiln-run-restart-prd.md` (a card on the run page, with these headings and this order, in place of a page of its own; the rest remains).
+  - Replaces in part: AC-PREFLIGHT-03 in `docs/changes/kiln-build-preflight/kiln-build-preflight-prd.md` (the report's first line heads the preflight's card, not the page; the rest remains).
 
 - [ ] **AC-STOP-02 — Every stop, pause and review has a terminal command that goes on from it.** It is on the card or, at a review, in the Review tab, never behind a link. Every command looks the same, with an icon that copies all of it.
 

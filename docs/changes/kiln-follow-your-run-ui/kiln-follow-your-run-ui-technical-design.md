@@ -75,7 +75,7 @@ The four parts are equal quarters. Each part has pieces:
 
 A part is over when every piece in it is done, and Requirements also when the build starts. It then says **Done** with the running time of its own sessions, counted as the PRD's total counts it, or **Done before Kiln** when no session of Kiln's ran in it.
 
-The marker names one state. When work in progress is in several, it takes the first of: needs the person, running, waiting for usage, paused, interrupted. It names every piece of work in that state. A pause with nothing in progress names what is next, as in "Paused · before phase 4". Pressing the marker leads to that work's card, and pressing a part to its section of the Plan tab.
+The marker names one state. When work in progress is in several, it takes the first of: needs the person, running, waiting for usage, paused, interrupted. It names every piece of work in that state. A pause with nothing in progress names what is next, as in "Paused · before phase 4". Before Start it says what is ready to start, or, while something holds the start, that it isn't ready and why, and leads to the start card. Pressing the marker leads to that work's card, and pressing a part to its section of the Plan tab.
 
 ### The Header Line (AC-JOURNEY-04)
 
@@ -130,7 +130,7 @@ The snapshot gives the card everything it says:
 - **What it starts from**, which selects the heading and the button from AC-START-04's table.
 - **A summary**: how the models stand and how many changes this PRD has, then the settings lines in the order the PRD lists them. A change is a row of the Models tab that differs from the defaults, or a plan row with a model of its own. The words for phases at once are the ones the button over the run's cards uses.
 - **What was checked**, for finished documents: the counts and the list of documents. When some phases are already built on the branch, a line says how many and which phase is first.
-- **What holds it**: a list, each with its text and what settles it, which is a control on the card or a link to the tab that has it. The engine builds the list from the checks that refuse a start today, and Start is refused with the same list. An empty list is the only thing that enables the button.
+- **What holds it**: a list, each with its text and what settles it, which is a control on the card or a link to the tab that has it. The engine builds the list from the checks that refuse a start today and a saved-settings file it can't read, and Start is refused with the same list. An empty list is the only thing that enables the button.
 - **Start anyway** takes the button's place when what the page drew has changed, as today.
 
 The list of what Kiln may do leaves the pages and the snapshot. The README's copy becomes the only one (AC-GUIDE-01). What is recorded as authorized at Start doesn't change.
@@ -197,11 +197,11 @@ Saved settings are the early review, phases at once, each audit limit of 1 or mo
 
 **What counts as different.** A row that can still change is different when its value isn't the saved one. A row that can't is different only if it is also in the list of rows the person changed on this PRD. That list is kept with the PRD's settings, and with its own models. Saving or going back empties it.
 
-**Save as my defaults** writes the different rows and leaves the other saved values alone. **Go back to my defaults** sets every row that can still change to its saved value, and sets an audit limit of 0 to the saved number, or 4. Both need the revision the page was drawn from and answer a conflict with the current values, as saving models does today.
+**Save as my defaults** writes the different rows and leaves the other saved values alone. **Go back to my defaults** sets every row that can still change to its saved value, and sets an audit limit of 0 to the saved number, or 4. Both need the revision the page was drawn from and answer a conflict with the current values, as saving models does today. For settings, the file is written first and the PRD's record second. If Kiln closes between the two, nothing on the PRD differs from the file any more, so the mark and the list are cleared when the record next loads. For models, both files are written in today's one transaction.
 
 **An audit limit of 0** is kept on its PRD. It neither sets the mark nor is written to the file, and **Save as my defaults** doesn't appear for it alone. **Go back to my defaults** doesn't either, since nothing that can be saved differs. When it appears for another row, it turns the audit back on.
 
-**A saved-settings file that can't be read** is said on the Settings tab and the start card, with its path. The PRD then shows and uses the values Kiln ships, and saving replaces the file.
+**A saved-settings file that can't be read** is said on the Settings tab and the start card, with its path. It holds the start of a PRD that follows it, because a run must not start on settings the person didn't choose. The hold goes when the file is fixed, when the person presses the card's control that replaces it with the values Kiln ships, or when the PRD gets settings of its own. The tab shows the values Kiln ships until then. A file written by a newer Kiln is never replaced; the line says to update Kiln, as Model defaults does today. A run under way isn't affected.
 
 ### The Line at the Top of a Tab
 
@@ -243,7 +243,7 @@ The page opens a section that isn't done, except Requirements at the final revie
 
 ### One Card (AC-NOW-01, AC-NOW-02, AC-STOP-01, AC-STOP-05, AC-PARALLEL-02)
 
-Every piece of work in progress has one card, whatever kind it is. Its state is one of running, pausing, paused, needs you, waiting for usage, interrupted, waiting for the merge, merging and merged. The state picks what stands in the card's middle and which controls it has. The strip, the last message and the steps stand in the same place in all of them. A phase's steps are today's. A stage names its skill in their place.
+Every piece of work in progress has one card, whatever kind it is. When the run is paused with nothing in progress, the work that starts next has the card, with why nothing is running and **Resume**. A card's state is one of next, running, pausing, paused, needs you, waiting for usage, interrupted, waiting for the merge, merging and merged. The state picks what stands in the card's middle and which controls it has. The strip, the last message and the steps stand in the same place in all of them. A phase's steps are today's. A stage names its skill in their place.
 
 The page draws the large form for one card and the compact form for two or three. The heading over the cards comes from the schedule: how many are in progress, whether they are all paused or to be resumed, and what starts next or what it waits for.
 
@@ -261,9 +261,9 @@ The engine holds them, so a reload loses nothing. After Kiln is reopened, the la
 
 ### A Session's Question (AC-STOP-01)
 
-Kiln's instructions to a stage, a phase, an audit, the pull request session and the merge gain one paragraph from a shared template. It says: when you stop because you need an answer from the person, end your final message with a block fenced as `kiln-question`, holding the question and nothing else. The instructions for resuming and for a reply carry it too.
+Kiln's instructions to a stage, a phase, an audit, the pull request session and the merge gain one paragraph from a shared template. It says: when you stop because you need an answer from the person, put the question, and nothing else, in a block fenced as `kiln-question` in your final message. It takes the place of the lines in today's instructions that send such a question to the final message as plain text. The instructions for resuming and for a reply carry it too. A stage and a feedback session still end with their `kiln-report` block, so the question goes before it.
 
-At a stop, Kiln reads the final message. If it ends with exactly one such block that isn't empty, the card shows the block in place of the list of what is missing, and the message is shown without it. In every other case the card shows the list. The block changes nothing else: whether the work is done is decided by the same checks, and work that passes them carries on. The preflight reports its items in its own form and doesn't get the paragraph.
+At a stop, Kiln reads the final message. If it holds exactly one such block and that block isn't empty, the card shows the block in place of the list of what is missing, and the message is shown without it. In every other case the card shows the list. The block changes nothing else: whether the work is done is decided by the same checks, and work that passes them carries on. The preflight reports its items in its own form and doesn't get the paragraph.
 
 ### What a Stop Lacks
 
@@ -300,7 +300,7 @@ Every command is one line that starts by changing to the work's folder. One comp
 
 ### A New Session's Instructions
 
-The command runs the agent the work would use next, with one short sentence: what Kiln found or where the work stands, then "Read `<file>` first and follow it." The sentence is quoted by the rules Kiln's commands use today for each platform.
+The command runs the agent the work would use next, with one short sentence: what Kiln found or where the work stands, then "Read `<file>` first and follow it." The sentence is in Kiln's own words, on one line and without quotation marks. It may name a file, a phase or a branch, and never repeats text from a session or a tool; that goes in the file. It is quoted by the rules Kiln's commands use today for each platform.
 
 - The file is Markdown, readable only by its owner, in the PRD's private state folder, and never in the repository. There is one for each piece of work or stop, and it is replaced each time that stop is recorded or checked again. It is written before the command is published. When it can't be written, the page says so in the command's place.
 - For a phase, a stage, an audit, the pull request and a merge it holds the instructions Kiln itself would give a fresh session, with where the work stands and what the last check found.
@@ -324,6 +324,7 @@ A new instruction hands back every phase that the run's one pause stopped, found
 - It is offered once the pause has taken hold, while two or more of those phases are still held. With one left, that card's own **Resume** is enough.
 - Each phase resumes as its own **Resume** would, without a note. A phase that can't stays stopped on its card with the reason, and doesn't stop the others.
 - It settles when every hold has been released or refused, and its receipt lists both. Sent again with the same id, it answers with the same receipt.
+- If Kiln closes part way, the receipt is settled from the holds when it opens again: a phase whose hold is gone was resumed, and the others stay paused. Nothing is resumed a second time.
 - A phase that was paused by itself, before or after, stays paused.
 - A run pause ends with the first phase resumed, as today. New phases then start as places allow.
 
@@ -373,8 +374,8 @@ While the pull request waits, merges and is merged, one card stands in the same 
 The delivery reading gains, for each pull request:
 
 - **Commits behind and conflicts.** The commits its head is behind its base branch, from GitHub's comparison, and whether GitHub calls it conflicting. While GitHub is still working that out, the last answer for the same commit stands.
-- **Checks on its head commit**, one for each name, the newest run of each. Each is passed, failed or running, with its link when it is an `https` address. Neutral and skipped count as passed. A cancelled, timed out or blocked one counts as failed. No checks means no line.
-- **Merged**, as read today.
+- **Checks on its head commit**, one for each workflow and name, the newest run of each. Each is passed, failed or running, with its link when it is an `https` address. Neutral and skipped count as passed. A cancelled, timed out or blocked one counts as failed. No checks means no line.
+- **Merged**, as read today, and when the pull request was opened, for its line under the card.
 
 | While | It is read |
 |---|---|
@@ -383,7 +384,14 @@ The delivery reading gains, for each pull request:
 | At today's occasions | As today |
 | It is merged or closed | No more |
 
-One reading runs at a time for a PRD, and an occasion that falls during one uses its result. A reading that fails keeps the last good one, with its time and when it failed, and the next is due at the usual time. The page takes nothing here from the agent's words.
+One reading runs at a time for a PRD. A page that connects, or a timed reading that falls due, during one uses its result. The press that starts a merge, the end of a merge session and the controls at its stop wait for it and then take a fresh one, as today, since a reading begun before the merge would still show the pull request open.
+
+The new facts are read apart from the pull request's state, in calls of their own, because GitHub can refuse checks to a sign-in that may read and merge the pull request. A failure is kept with the facts it concerns:
+
+- When checks or commits behind can't be read, the card says so and keeps the last ones, with their time. The state, the merge and its proof don't depend on them.
+- When a timed reading can't read the state, the card says so and keeps the last good reading. The merge button stays, since the press reads GitHub afresh and refuses if it can't. A failure at one of today's occasions still withdraws it, as today.
+
+The next reading is due at the usual time after either. The page takes nothing here from the agent's words.
 
 While a merge session runs, a reading only informs the card. The session's own end and the merge's proof decide the outcome, as today. While the pull request waits, a reading that finds every pull request merged is treated as today's **Check now** finding the same.
 
@@ -412,10 +420,10 @@ Fields the page's three pages are drawn from. Fields only the removed screens re
 | `settingsRows`, `modelsTab` | Rows as §Settings and §Models give them, the tab's standing, whether each button applies, and the revision |
 | `plan` | Four sections with rows |
 | `runStop` | The card above the others, for a stop of the whole run or a restart |
-| `work` | One card for each piece of work in progress, with its state, strip, last message, running action, last three actions, steps, question or missing list, usage wait, terminal answer, message availability, going-on facts and controls |
+| `work` | One card for each piece of work in progress, or for what is next while the run is paused with none, with its state, strip, last message, running action, last three actions, steps, question or missing list, usage wait, terminal answer, message availability, going-on facts and controls |
 | `workHeading` | The heading over the cards and what comes next |
 | `accounts` | Today's entries, each with in use, named or other, and its closeness line |
-| `delivery.pullRequests[].github` | Behind, conflicts, checks, merged, read at, last failure |
+| `afterDelivery.pullRequests[].github` | Behind, checks, when it was opened, read at, last failure, beside today's state, conflicts and merge |
 
 A last message over 8,000 characters is cut there, and pressing it opens the session page at that message.
 
@@ -462,7 +470,7 @@ An output line gains `actionId`, and a line that starts an action gains its verb
 
 Every setting is optional, and an absent one is the value Kiln ships. Audit limits are 1 or more. Its revision is a digest of its content. It is written under the settings lock, whole and in one step.
 
-**A PRD's `model-settings.json`** gains `changedHere`, the rows the person changed there.
+**A PRD's `model-settings.json`** gains `changedHere`, the rows the person changed there, and is written as schema 7, since today's reader refuses a field it doesn't know. In a file without it, every row that differs from the saved models counts as changed there. `model-defaults.json` gains nothing and stays at schema 6, so an older Kiln left open on another PRD can still read it.
 
 **Migration** runs when a record loads, as today's does:
 
@@ -488,6 +496,7 @@ Each gets its `Superseded in part by:` line under the named heading when the cha
 - Replaces in part: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md`, §The Two Reviews (the page's arrangement and its start button)
 - Replaces in part: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §The Accounts Card (what an entry shows at first, and when it is close)
 - Replaces in part: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Model Defaults (the page has no switch to one PRD)
+- Replaces in part: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Settings files (a PRD's own file gains a field and a schema number)
 - Replaces in part: `docs/changes/kiln-pause-now/kiln-pause-now-technical-design.md`, §The Paused Page (a card on the run page)
 - Replaces in part: `docs/changes/kiln-after-delivery/kiln-after-delivery-technical-design.md`, §The Delivery Reading (what is read and how often)
 - Replaces in part: `docs/changes/kiln-after-delivery/kiln-after-delivery-technical-design.md`, §Display Contract (the merge's card)
@@ -500,9 +509,9 @@ Each gets its `Superseded in part by:` line under the named heading when the cha
 ## Verification
 
 - **The run view** is proved by tables of cases over real records: the bar's fill and marker through a whole run, a split, an audit that adds phases and a continuation; the header's text in each order of precedence; every settings row before and after its moment; every terminal answer.
-- **The engine and its routes** are proved with scripted sessions, as the suites do today: a run from source material with every choice made first, defaults saved on one PRD and followed by another, a crash between the two writes of a save, Resume them all with one phase that can't, and a question block that is absent, empty, doubled or well formed.
+- **The engine and its routes** are proved with scripted sessions, as the suites do today: a run from source material with every choice made first, defaults saved on one PRD and followed by another, a crash between the two writes of a save, Resume them all with one phase that can't, and a question block that is absent, empty, doubled, well formed, or before a stage's report.
 - **The readers** are proved on recorded output from each of the four agents: a running command shows before it ends, and its output never reaches a card.
-- **GitHub** is proved with a stand-in `gh`: both shapes of check, no checks, several pull requests, a failure after a good reading, and the timing under a controlled clock.
+- **GitHub** is proved with a stand-in `gh`: both shapes of check, two workflows with a check of the same name, no checks, checks refused while the state reads, several pull requests, a timed failure that leaves the merge offered, a merge session that ends during a timed reading, and the timing under a controlled clock.
 - **The pages** are proved in a headless browser against the 52 mockup states: what each shows and which controls it has. Measurements at 1,280 by 900 and 1,050 by 1,120 cover AC-NOW-03. At 390 wide, every page is checked for sideways scrolling.
 - **The same choices everywhere** (AC-SAME-01): one test reads the Models and Settings rows at each kind of start, at both reviews, during a run and at the merge, and compares keys, order and names.
 - **The guides** are proved by today's guide tests, extended to the new commands and to the list of what Kiln may do.
@@ -563,7 +572,4 @@ Each gets its `Superseded in part by:` line under the named heading when the cha
 
 ## Open Questions
 
-Neither holds the build. Both are lines the PRD should carry about an earlier criterion it changes:
-
-- **AC-FROM-02** in Kiln Run Restart has the button read **Start at Phase N** when some phases are already built. AC-START-04 gives that start **Start the build**. This design follows AC-START-04 and says which phase is first on the card.
-- **AC-PREFLIGHT-03** in Kiln Build Preflight makes the preflight's first line the page's headline. AC-STOP-01 gives the preflight a card, so here it is the card's headline.
+None.
