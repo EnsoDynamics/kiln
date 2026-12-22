@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { findExecutable } from "../platform/helper-process.js";
 import { fileURLToPath } from "node:url";
+import { expect } from "vitest";
 
 export interface Sandbox {
   root: string;
@@ -21,6 +22,13 @@ export function posixShellPath(path: string): string {
   const native = process.platform === "win32" ? path.replaceAll("\\", "/") : path;
   return "'" + native.replaceAll("'", "'\\''") + "'";
 }
+
+/**
+ * Matches the same moment however Git wrote it: some versions print a UTC commit date with `Z`, others with `+00:00`.
+ *
+ *   expect(line.lastChanged).toEqual(sameInstant("2026-10-04T12:00:00Z"));
+ */
+export const sameInstant = (iso: string) => expect.toSatisfy((shown: string) => Date.parse(shown) === Date.parse(iso), `the instant ${iso}`);
 
 /** A test CLI sees its fixture agents without discovering the developer's signed-in providers. */
 export function fixtureAgentPath(env: NodeJS.ProcessEnv, ...fixtureBins: string[]): string {

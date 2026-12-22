@@ -252,6 +252,8 @@ describe("several phases in progress at once", () => {
     // Phase 4 waits for 2b and 3, which will never be built.
     expect(doing()).toEqual(["2a", "4"]);
     expect(engine.record.phases["2b"]).toMatchObject({ skippedByWaiver: expect.any(String) as string, sessionIds: [] });
+    // A phase can reach its gate while the instruction that launched it is still settling, and Kiln takes one instruction at a time.
+    await waitFor(() => !engine.commands.busy);
     engine.commands.submit({ command_id: "three", execution_id: engine.record.executionId!, status_token: engine.controlView().token, action: "settings", inputs: { phases_run: "in_parallel", at_most: 3 } }, "caller");
     await gate.reached("5");
     expect(doing()).toEqual(["2a", "4", "5"]);

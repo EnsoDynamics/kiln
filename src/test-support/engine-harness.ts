@@ -116,6 +116,9 @@ function kilnGitCalls(gitLog: string): string[] {
 
 const PLAN_READ_PROMPT = /^Read the installed Enso Method's requirements plan/;
 
+/** What a stand-in has logged so far. A line counts once it has ended, since a test can read the log while the stand-in is still writing one. */
+const loggedCalls = <T>(path: string): T[] => (existsSync(path) ? readFileSync(path, "utf8") : "").split("\n").slice(0, -1).map((line) => JSON.parse(line) as T);
+
 export async function createHarness(options: HarnessOptions): Promise<Harness> {
   const auditGate = options.auditCycles ? undefined : vi.spyOn(auditWorkflow, "auditNext").mockResolvedValue("final_delivery");
   const sandbox = createSandbox();
@@ -219,9 +222,9 @@ export async function createHarness(options: HarnessOptions): Promise<Harness> {
     ghStatePath,
     stateDirectory,
     tools,
-    claudeCalls: () => readJsonLines<{ args: string[]; cwd: string; prompt: string }>(`${scenarioPath}.calls.jsonl`).filter(call => !PLAN_READ_PROMPT.test(call.prompt)),
-    planReadCalls: () => readJsonLines<{ args: string[]; cwd: string; prompt: string }>(`${scenarioPath}.calls.jsonl`).filter(call => PLAN_READ_PROMPT.test(call.prompt)),
-    ghCalls: () => readJsonLines(`${ghStatePath}.calls.jsonl`),
+    claudeCalls: () => loggedCalls<{ args: string[]; cwd: string; prompt: string }>(`${scenarioPath}.calls.jsonl`).filter(call => !PLAN_READ_PROMPT.test(call.prompt)),
+    planReadCalls: () => loggedCalls<{ args: string[]; cwd: string; prompt: string }>(`${scenarioPath}.calls.jsonl`).filter(call => PLAN_READ_PROMPT.test(call.prompt)),
+    ghCalls: () => loggedCalls(`${ghStatePath}.calls.jsonl`),
     setPulls: (pulls) => writeFileSync(ghStatePath, JSON.stringify(Array.isArray(pulls) ? { pulls } : pulls)),
     useGithubOrigin: () => {
       git(sandbox, repository, "config", `url.${origin}.insteadOf`, "https://github.com/acme/acme-shop.git");

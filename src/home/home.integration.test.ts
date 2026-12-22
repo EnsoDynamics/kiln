@@ -14,7 +14,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { runKilnCommand } from "../kiln-command.js";
 import { waitFor } from "../test-support/engine-harness.js";
 import { PRD, PHASES, DESIGN } from "../test-support/fixture-documents.js";
-import { commitFiles, commitWholePrdAudits, createBareOrigin, createGithubOrigin, createRepository, createSandbox, fixtureAgentPath, git, installStandIns, type Sandbox } from "../test-support/git-repositories.js";
+import { commitFiles, commitWholePrdAudits, createBareOrigin, createGithubOrigin, createRepository, createSandbox, fixtureAgentPath, git, installStandIns, sameInstant, type Sandbox } from "../test-support/git-repositories.js";
 import { reservePortRange } from "../test-support/os-ports.js";
 import { runHome, TITLE_PUT_BACK, titleSaveAndSet, type HomeList } from "./home.js";
 import { sessionCommand } from "./session-command.js";
@@ -451,7 +451,7 @@ it("opens a quiet PRD from Idle in its own Kiln (AC-GROUP-01, AC-GROUP-04)", asy
   const childEnv = { KILN_NO_BROWSER: "", PATH: [openers, env().PATH].join(delimiter) };
   await home(repo, async page => {
     const [saved] = (await page.list()).idle;
-    expect(saved).toMatchObject({ title: "Saved addresses", lastChanged: "2026-11-18T12:00:00Z" });
+    expect(saved).toMatchObject({ title: "Saved addresses", lastChanged: sameInstant("2026-11-18T12:00:00Z") });
     const address = await openFromHome(page.address, saved!.id, "Open", { details: ["PRD written, no technical design yet"], absent: ["Not running"] });
     expect(new URL(address).pathname).toBe("/saved-addresses");
     expect((await (await openedRun(address)).snapshot()).feature.state).toBe("not_started");
@@ -865,8 +865,8 @@ it("sets a line aside and puts it back from the page, keeps the choice in the st
     const brief = first.ready.find(item => item.title === "Gift card balance lookup")!;
     const viewer = first.needsYou.find(item => item.title === "Data viewer")!;
     expect(first.finished.map(item => [item.title, item.finished])).toMatchObject([
-      ["newer-merge", { build: "phased", phases: 2, sharedBranch: "develop", landedAt: "2026-11-20T12:00:00Z", landing: { kind: "commit" } }],
-      ["earlier-merge", { build: "phased", phases: 2, sharedBranch: "develop", landedAt: "2026-11-10T12:00:00Z", landing: { kind: "commit" } }],
+      ["newer-merge", { build: "phased", phases: 2, sharedBranch: "develop", landedAt: sameInstant("2026-11-20T12:00:00Z"), landing: { kind: "commit" } }],
+      ["earlier-merge", { build: "phased", phases: 2, sharedBranch: "develop", landedAt: sameInstant("2026-11-10T12:00:00Z"), landing: { kind: "commit" } }],
     ]);
     expect(brief.canSetAside).toBe(true);
     expect(viewer.canSetAside).toBe(true);
