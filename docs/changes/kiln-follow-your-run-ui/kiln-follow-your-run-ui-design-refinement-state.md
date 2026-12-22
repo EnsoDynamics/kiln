@@ -24,6 +24,7 @@ Last updated: 2026-12-22 16:49 UTC
 | 4 | 6 | 7 (2 carried) | 7 | 0 | 1 | 0 | 0 |
 | 5 | 3 | 4 (1 carried) | 4 | 0 | 0 | 0 | 0 |
 | 6 | 4 | 4 | 4 | 0 | 0 | 0 | 0 |
+| 7 | 2 | 2 | 2 | 0 | 0 | 0 | 0 |
 
 ## Questions
 | ID | Pass | Question (one line) | Type | Impact | Conf. start → now | Status | Landed in |
@@ -78,6 +79,8 @@ Last updated: 2026-12-22 16:49 UTC
 | Q48 | 6 | What does the card show when work is stopped at Needs you by a usage limit it isn't waiting out? | Technical | MEDIUM | 80 → 94 | Resolved | AC-STOP-04; TD §What a Stop Lacks, §One Answer for Every Stop, §Snapshot |
 | Q49 | 6 | Does a question asked through the agent's own question tool count as the session's question? | Technical | MEDIUM | 82 → 94 | Resolved | TD §A Session's Question, §Data Models, §A New Session's Instructions |
 | Q50 | 6 | Where do earlier deliveries stand while a continued run has no pull request yet? | Technical | LOW | 88 → 95 | Resolved | AC-KEEP-01; TD §What Today's Pages Hold |
+| Q51 | 7 | Where does the finished page's Delivery history stand on the new pages? | Business | MEDIUM | 85 → 95 | Resolved | AC-KEEP-01; TD §What Today's Pages Hold |
+| Q52 | 7 | What do cards, the bar's marker and terminal commands show when the page loses its connection to Kiln? | Technical | MEDIUM | 88 → 94 | Resolved | TD §When the Connection Is Lost, §Command Line |
 
 Status values: Pending · Investigating · Answered, not folded · Resolved · Assumption · Deferred (carried to next pass) · Blocked · Dropped (failed the scope gate on closer look; reason in notes). A Reframed question is replaced by a new row marked Pending with "reframed from Qn" in its notes.
 
@@ -109,6 +112,7 @@ Pass 1: 2026-12-22 · 7 open entries · 0 moved to design · 0 written up · 0 s
 - Turning Resume after a usage limit off seems to stop only one of several waiting phases at once; the others stop when their waits end (src/engine/engine.ts:6438, 14337).
 - Mockup 4.11 gives Codex a reset time that today's Codex stop message never carries.
 - A Codex question seen at both start and completion calls interrupt() twice, and the second call fails the connection (src/session/codex-session.ts:119, 187; read, not run).
+- Kiln reads Delivery history once per process (src/kiln-command.ts:428-435), so a merge made after that reading shows there only once Kiln is reopened.
 
 ## Blockers
 | Blocker | Questions affected | What unblocks it |
@@ -116,4 +120,4 @@ Pass 1: 2026-12-22 · 7 open entries · 0 moved to design · 0 written up · 0 s
 | Cursor CLI isn't installed on this machine | any that need its live behavior | its public documentation, or the recorded output in test/ |
 
 ## Next action
-Pass 7 discovery.
+Phase 7: conflict re-check of the criteria changed after pass 1, then the final verification.

@@ -427,29 +427,41 @@ A person who has learned one page of a PRD knows the others.
 
 - [ ] **AC-SAME-03 — The pages work on a phone.** At 390 pixels wide, the start page, the run page, the session page and Model defaults show everything in one column, with no sideways scrolling (any mockup, narrowed). At any width, only four things are shortened to fit, each with its full text a press away: a label in the bar, a terminal command, a line about what an agent is running or did, and, except on a phone, a long last message.
 
-- [ ] **AC-KEEP-01 — The parts of today's pages listed here keep a place.** Each keeps today's words and controls and stands where the table says.
+- [ ] **AC-KEEP-01 — The parts of today's pages listed here keep a place.** Each stands where the table says and keeps today's controls and words, except that words naming a control or place this change renames or removes name what takes its place.
 
   | Today's | Stands |
   |---|---|
   | Source files, the commit they are at, a plan being read, unreadable or changed | In the Plan tab's Requirements section |
   | A draft's key statements, and feedback waiting, read or applied, with what it changed | Under the stage's card |
   | That a PRD's own model choices can't be read, and the way back to the defaults | On its Models tab |
-  | Why a branch can't be used, which checkout is used, linked documents Kiln didn't follow, bringing a branch up to date | In the Settings tab's Branch section |
+  | Why a branch can't be used, which checkout is used, and bringing a branch up to date | In the Settings tab's Branch section |
+  | Linked documents Kiln didn't follow, the commit Kiln started from, and what had changed by then | In the Settings tab's Branch section |
   | What a setting does | Under its name, or behind the icon beside it |
   | The warning that names the phases at which the run would stop because early merges aren't allowed | Under **Allow early merges** on the Settings tab |
   | Early merges: the branches they are allowed into, how many are made or waiting, which have a problem and why, and **Merge details** | Under **Allow early merges** on the Settings tab until the pull request is open, then under the pull request |
   | What skipping a step or an audit costs | In view under it on the Settings tab, while it is skipped |
   | The refinement tick at a final review, when Kiln didn't run every refinement | On the start card |
   | **Start anyway**, with what changed since the page was drawn | In the start button's place |
-  | A phase's file, repositories, skipped steps, commit, waiting time and why it has its kind of work, **Changed by you**, and that a phase needs the person there | On its row in the plan |
+  | A phase's file, repositories, skipped steps, commit and waiting time, and why it has its kind of work | On its row in the plan |
+  | **Changed by you**, that a phase needs the person there, and that an audit was done by hand | On its row in the plan |
+  | What a preflight found, or why none ran | On its row in the plan |
+  | A finished phase's folder that Kiln couldn't remove, and why | On that phase's row in the plan |
+  | That an older run has no audit history | In the Plan tab's Audits section |
   | **Use this for {skill} on every PRD**, that a stage's model is **Saved for every PRD**, and that a saved choice no longer applies | On that stage's row in the plan, the tick in the editor **Change** opens |
   | That a stopped phase was planned as needing the person, and for what | On that phase's card |
-  | What an early merge is doing now (merging, deploying or verifying) and in which repository, items for the person, refused actions, messages not delivered, checks that couldn't finish, work that is already complete, starting again, permission for an early merge asked for late, and any other choice a stop offers | On the card of that work |
+  | Where a stopped phase's work is, and what marking it done does with it | On that phase's card |
+  | What an early merge is doing now (merging, deploying or verifying) and in which repository, and the request for permission when work stops to ask for one | On the card of that work |
+  | Items for the person, refused actions, messages not delivered, and checks that couldn't finish | On the card of that work |
+  | Where a stopped session's model choice came from, and where to change it | On the card of that work |
+  | Work that is already complete, starting again, and any other choice a stop offers | On the card of that work |
   | An account's name, plan, billing, credits, problems and unknown limits, and separate charges | In that agent's entry on the Accounts card |
   | That Kiln's terminal has to stay open | Under the run page's Accounts card |
   | An audit's results, the session's ID, how and when it ended, why it ran on a fallback, and what was waived | On the session page |
+  | That nothing is left for Kiln to do, and that the worktree stays until the person removes it | On the merge's card, once everything is merged |
+  | Repositories whose work is already merged while others still have a pull request | Under the pull requests, before **Closing audits** |
   | **For you** | Under the pull request, or directly under the merge's card when it lists a critical finding (mockup 7.7) |
   | Closing audits, bringing the local base branch up to date, checking for new phases, and the offer to go on with them and its **Start from** | Under the pull request |
+  | Delivery history | Under the pull request, after **For you** and before Earlier deliveries |
   | Earlier deliveries | Below the tabs on the run page until the pull request is open, then under the pull request |
   | The Folder missing page, the notices across the top, **Reset Kiln for this PRD** and **Exit Kiln** | Where they are, with this change's models table and Accounts card on the Folder missing page |
 

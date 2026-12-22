@@ -156,11 +156,27 @@ The shared parts named in AC-SAME-02 are one component each. A part takes its da
 - On the run page the order in one column is the bar, the cards, the accounts, the tabs.
 - A shortened text carries its full text in the same control: pressing it opens the rest in place. The four kinds in AC-SAME-03 are the only uses of that control.
 
+### When the Connection Is Lost
+
+The page keeps its arrangement, its open tab and the last snapshot, with today's banner directly under the header. It can't tell whether Kiln closed or went on without it, so it claims neither:
+
+- **Time.** Clocks and countdowns stop at the last update, and nothing spins.
+- **States.** In the header, the marker, the cards and the plan, a state that can move on by itself (running, pausing, waiting for usage, starting or next, merging) reads "Last known: " and its name, never **Now**. A stop, a review, a pause, interrupted work and finished work keep their words.
+- **Controls.** Every control that needs Kiln stays in place and can't be pressed. Tabs, sections and ways back still work.
+- **Text.** Unsent messages, replies and feedback stay in their fields. A usage threshold not yet saved goes back to the saved one, as today.
+- **Terminal commands.** Where a card, the Review tab or the session page had a command, it says "Reconnect to see this command.", since a second session on the same conversation could collide with Kiln's. Only where `kiln status` gives that command (§Command Line: a stop, a pause, a waiting review or pull request) does it go on: "If Kiln is closed, `kiln status <PRD-path>` gives it." The PRD's real path is filled in, as in the other commands the page shows.
+
+The first snapshot after reconnecting restores everything.
+
 ### What Today's Pages Hold (AC-KEEP-01)
 
-The PRD's table is the contract for where each thing goes. Each moves with its component and its words. Where a component exists on a page this change doesn't rebuild, it is shared and not copied.
+The PRD's table is the contract for where each thing goes. Each moves with its component and its words, with the new names AC-KEEP-01 asks for. Where a component exists on a page this change doesn't rebuild, it is shared and not copied.
+
+**A stopped phase's note** on where its work is shows as today, except that its part about marking the phase done shows only once that choice is offered (AC-WAIVE-01).
 
 **Early merges** are one part. From Start on it shows whenever today's rule shows it, so merges already made stay in view after **Allow early merges** is switched off. It stands under that row until the moment the pull request is open (§Rows and When They Can Change), then under the pull request, or under the merge's card when the run completed without one. In the run that builds accepted new phases it stands under the row again. A problem that stops work is also in the list on that work's card.
+
+**Delivery history** shows once the run is complete, as today, also while its pull request waits, merges or its merge has stopped. It stands after **Closing audits** and **For you**, wherever **For you** is, and before **Earlier deliveries**. When the run completed without a pull request, it stands under the merge's card. When accepted new phases start their run it goes, and its links are in **Earlier deliveries**, as today.
 
 **Earlier deliveries** show whenever the PRD has an earlier run, as today, including one set up again from the Folder missing page. While new phases are only offered, the finished run's pull request is open or merged, so they stand under it, after the offer. Once the new run starts they stand below the tabs, whichever tab is open, until its pull request is open. Then they stand under the pull request, or under the merge's card when the run completed without one. **Reset Kiln for this PRD** stays below them. The Folder missing page keeps them where they are. The session page doesn't show them.
 
@@ -649,7 +665,7 @@ A last message over 8,000 characters is cut there, and pressing it opens the ses
 
 Each takes `--json` and exits as the commands beside it do. `kiln model-defaults save-as-defaults` works as its siblings do, with no command ID, status token or receipt, and no running Kiln except where they need one. The other three are each one instruction with a receipt, and take the command ID and status token of the commands beside them. The two settings flags can't be combined with each other or with a value. `--all` can't be combined with a phase or a note. A controller lists `settings_defaults` and `resume_all` among its features, and the client refuses with today's wording when one doesn't.
 
-`kiln status --json` gains, for each stop, pause and waiting review or pull request, `terminal_command` with `kind` (`reopens`, `starts_new`, `signs_in`) and `command`, or `null` with `terminal_command_reason`. A stop at a usage limit gives its conversation's answer, `reopens` or `starts_new`, not the command that signs in to another account. For each pull request it gains `github` with the snapshot's facts. The text form prints both. The header's new words change only text there (`line.doing.text`, `line.header.label` and `header.label`). The codes stay as they are (`state`, `header.state` and `line.paused`), and a script reads those. `kiln waive-and-advance` without `--confirm` prints the same facts as the page's question.
+`kiln status --json` gains, for each stop, pause and waiting review or pull request, `terminal_command` with `kind` (`reopens`, `starts_new`, `signs_in`) and `command`, or `null` with `terminal_command_reason`. A stop at a usage limit gives its conversation's answer, `reopens` or `starts_new`, not the command that signs in to another account. For each pull request it gains `github` with the snapshot's facts. The text form prints both. With Kiln closed, `terminal_command` comes from the last saved state and is marked as last known, as `kiln status` marks saved recovery instructions today. The header's new words change only text there (`line.doing.text`, `line.header.label` and `header.label`). The codes stay as they are (`state`, `header.state` and `line.paused`), and a script reads those. `kiln waive-and-advance` without `--confirm` prints the same facts as the page's question.
 
 ## Data Models
 
@@ -705,6 +721,7 @@ Every setting is optional, and an absent one is the value Kiln ships. Audit limi
 Each gets its `Superseded in part by:` line under the named heading when the change is built.
 
 - Replaces in part: `docs/prds/kiln-v1/technical-design.md`, §Snapshot (the fields the per-state screens were drawn from)
+- Replaces in part: `docs/prds/kiln-v1/technical-design.md`, §HTTP API (while disconnected, a stop keeps its card and the page its arrangement, and controls are disabled, not hidden)
 - Replaces in part: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md`, §Starting (a start from source material takes a base branch, a worktree and an existing branch)
 - Replaces in part: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md`, §Rows (when requirements were begun by hand, the entries the first report passes keep their rows)
 - Replaces in part: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md`, §The Two Reviews (the page's arrangement and its start button)
@@ -734,6 +751,7 @@ Each gets its `Superseded in part by:` line under the named heading when the cha
 - **The readers** are proved on recorded output from each of the four agents: a running command shows before it ends, and its output never reaches a card.
 - **GitHub** is proved with a stand-in `gh`: both shapes of check, two workflows with a check of the same name, no checks, checks refused while the state reads, several pull requests, a timed failure that leaves the merge offered, a merge session that ends during a timed reading, one that merges between two readings with a new head and a check still running, one that last read as conflicting and then merges, one closed and reopened, and the timing under a controlled clock.
 - **The pages** are proved in a headless browser against the 52 mockup states: what each shows and which controls it has. Measurements at 1,280 by 900 and 1,050 by 1,120 cover AC-NOW-03. At 390 wide, every page is checked for sideways scrolling.
+- **A lost connection** is proved in the same browser on a running card, a stop, a review and a finished session: their words, the disabled controls, the line in the command's place with and without `kiln status`, and unsent text still there after reconnecting.
 - **The same choices everywhere** (AC-SAME-01): one test reads the Models and Settings rows at each kind of start, at both reviews, during a run and at the merge, and compares keys, order and names.
 - **The guides** are proved by today's guide tests, extended to the new commands and to the list of what Kiln may do.
 - **Existing suites** for behavior stay as they are. Tests of removed screens go with them, and each criterion they proved is proved on the page that now holds it.
