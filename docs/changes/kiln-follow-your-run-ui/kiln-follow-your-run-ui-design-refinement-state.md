@@ -1,6 +1,6 @@
 # Design Refinement State — kiln-follow-your-run-ui
 
-Started: 2026-12-22   Current pass: 6   Status: In progress
+Started: 2026-12-22   Current pass: 7   Status: In progress
 Branch: feature/kiln-follow-your-run-ui
 Existing code posture: Preserve (source: TD, §Existing Code)
 PRD words: at start 10214 · growth baseline 10214, blob 40ed02f53246ec71800c928179f9ea2f17f1077c (reset by each growth check, and by a feedback amendment applied on a resume)
@@ -23,6 +23,7 @@ Last updated: 2026-12-22 16:49 UTC
 | 3 | 5 | 5 | 5 | 0 | 0 | 0 | 0 |
 | 4 | 6 | 7 (2 carried) | 7 | 0 | 1 | 0 | 0 |
 | 5 | 3 | 4 (1 carried) | 4 | 0 | 0 | 0 | 0 |
+| 6 | 4 | 4 | 4 | 0 | 0 | 0 | 0 |
 
 ## Questions
 | ID | Pass | Question (one line) | Type | Impact | Conf. start → now | Status | Landed in |
@@ -73,6 +74,10 @@ Last updated: 2026-12-22 16:49 UTC
 | Q44 | 5 | What do Requirements, its part of the bar and the over rows show in the new run when a delivered PRD goes on? | Technical | HIGH | 82 → 94 | Resolved | TD §The Plan, §The Bar, §Data Models |
 | Q45 | 5 | When requirements were begun by hand, do passed-over stages keep rows, and what do the count, the stage number and the fill use? | Technical | MEDIUM | 76 → 93 | Resolved | AC-JOURNEY-02, AC-PLAN-01; TD §The Plan |
 | Q46 | 5 | Does a session's question replace the list when the stop came from something later, as a Resume that couldn't launch? | Technical | MEDIUM | 88 → 94 | Resolved | AC-STOP-01; TD §A Session's Question, §Data Models |
+| Q47 | 6 | What does a session page's terminal section show for finished work, when another Kiln session runs in that folder or the folder is gone? | Technical | HIGH | 78 → 93 | Resolved | AC-SESSION-03; TD §One Answer for Every Stop; mockups |
+| Q48 | 6 | What does the card show when work is stopped at Needs you by a usage limit it isn't waiting out? | Technical | MEDIUM | 80 → 94 | Resolved | AC-STOP-04; TD §What a Stop Lacks, §One Answer for Every Stop, §Snapshot |
+| Q49 | 6 | Does a question asked through the agent's own question tool count as the session's question? | Technical | MEDIUM | 82 → 94 | Resolved | TD §A Session's Question, §Data Models, §A New Session's Instructions |
+| Q50 | 6 | Where do earlier deliveries stand while a continued run has no pull request yet? | Technical | LOW | 88 → 95 | Resolved | AC-KEEP-01; TD §What Today's Pages Hold |
 
 Status values: Pending · Investigating · Answered, not folded · Resolved · Assumption · Deferred (carried to next pass) · Blocked · Dropped (failed the scope gate on closer look; reason in notes). A Reframed question is replaced by a new row marked Pending with "reframed from Qn" in its notes.
 
@@ -87,7 +92,7 @@ Dropped: Kiln Completion Checks (AC-CHECK-01, AC-CHECK-03) retired that stop and
 
 ## Conflict check
 Pass 1: 2026-12-22 · about 45 earlier criteria changed · Replaces lines written or corrected on 23 criteria · 6 clashes raised as questions (Q1, Q5, Q21 to Q24), and one that turned out already replaced (Q12)
-Changed after pass 1: AC-JOURNEY-02, AC-JOURNEY-04, AC-START-04, AC-SETTINGS-01, AC-DEFAULTS-01, AC-DEFAULTS-02, AC-DEFAULTS-03, AC-PLAN-01, AC-PLAN-02, AC-STOP-01, AC-STOP-02, AC-WAIVE-01, AC-MESSAGE-01, AC-MERGE-03, AC-KEEP-01, AC-MODELS-06, AC-MODELS-04 AC-ACCOUNTS-02, AC-START-07 AC-STOP-03
+Changed after pass 1: AC-JOURNEY-02, AC-JOURNEY-04, AC-START-04, AC-SETTINGS-01, AC-DEFAULTS-01, AC-DEFAULTS-02, AC-DEFAULTS-03, AC-PLAN-01, AC-PLAN-02, AC-STOP-01, AC-STOP-02, AC-WAIVE-01, AC-MESSAGE-01, AC-MERGE-03, AC-KEEP-01, AC-MODELS-06, AC-MODELS-04 AC-ACCOUNTS-02, AC-START-07 AC-STOP-03 AC-SESSION-03, AC-STOP-04
 Completion:
 
 ## Register re-sort
@@ -101,6 +106,9 @@ Pass 1: 2026-12-22 · 7 open entries · 0 moved to design · 0 written up · 0 s
 - The plan row pills still say Implementing, Auditing and Checking (view/src/lib/progress.ts) where the mockups say Running.
 - Exit Kiln looks refused at the step-before-the-PRD stop today (src/engine/engine.ts:1203).
 - A subagent command result is never saved as output lines (src/session/session-output.ts), so the session page cannot show it.
+- Turning Resume after a usage limit off seems to stop only one of several waiting phases at once; the others stop when their waits end (src/engine/engine.ts:6438, 14337).
+- Mockup 4.11 gives Codex a reset time that today's Codex stop message never carries.
+- A Codex question seen at both start and completion calls interrupt() twice, and the second call fails the connection (src/session/codex-session.ts:119, 187; read, not run).
 
 ## Blockers
 | Blocker | Questions affected | What unblocks it |
@@ -108,4 +116,4 @@ Pass 1: 2026-12-22 · 7 open entries · 0 moved to design · 0 written up · 0 s
 | Cursor CLI isn't installed on this machine | any that need its live behavior | its public documentation, or the recorded output in test/ |
 
 ## Next action
-Pass 6 discovery.
+Pass 7 discovery.

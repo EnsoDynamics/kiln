@@ -348,6 +348,9 @@ A stop says what is missing, in the place where the work was, and gives every wa
   - Replaces in part: AC-PAGE-01 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (for a phase plan or a feature branch, the same card shows when no phase is in progress; the rest remains).
 
 - [ ] **AC-STOP-04 — A wait for usage says when it ends.** The card of the waiting work says which limit is used up, when it resets, and that the work then goes on by itself. It has **Resume now**, and the command that signs in to another account of that agent (mockup 4.11). While the run is paused or waits for **Resume Kiln**, it says instead that resuming starts the wait again, and has no **Resume now** (mockup 5.4).
+
+  When Kiln isn't waiting the limit out, as when **Resume after a usage limit** is off, the work needs the person and has the card in AC-STOP-01. Above the list, that card says which limit stopped the work and, if the agent said, when it resets. Below its own command it also has the one that signs in to another account (mockup 4.11, with the setting turned off).
+
   - Replaces in part: AC-LIMIT-02, AC-LIMIT-03 and AC-LIMIT-04 in `docs/changes/kiln-usage-limit-recovery/kiln-usage-limit-recovery-prd.md` (a card on the run page in place of a screen of its own, without the time bar, billing details or settings, and with the account on the Accounts card; the rest remains).
 
 - [ ] **AC-STOP-05 — A stopped audit has the same card as other stopped work.** It has no page of its own, and its terminal command is in view on the card (STOP-001).
@@ -373,7 +376,14 @@ One press leads to everything a session said and did, and the way back is easy t
 
 - [ ] **AC-SESSION-02 — Phases in progress have a tab each on the session page.** Its **Pause now** pauses that phase alone, and says which phases carry on and which wait for it (mockup 6.3).
 
-- [ ] **AC-SESSION-03 — A command that reopens a conversation shows only once Kiln has let go of the work.** Kiln has let go when it runs no session on the work and won't go on with it by itself, so two sessions never work on the same files. Until then, every page says in the command's place when it will show: once the session is paused or, where Kiln can't pause it, as on Codex, once the work is done or needs the person (mockups 2.4, 6.3 and 6.4).
+- [ ] **AC-SESSION-03 — A command that reopens a conversation shows only once Kiln has let go of the work.** Kiln has let go when it runs no session on the work and won't go on with it by itself, so two sessions never work on the same files. Finished work often shares a folder with the rest of the run, and then Kiln must have let go of all of that too. Until then, every page says in the command's place when it will show (mockups 2.4, 6.3 and 6.4).
+
+  | The work | When its command shows |
+  |---|---|
+  | Running, and Kiln can pause it | Once it is paused or needs the person |
+  | Running, and Kiln can't pause it, as on Codex | Once it needs the person |
+  | Finished, in a folder it shares with the rest of the run | Once nothing in the run is working or will start by itself, as when the run is paused, has finished or waits for the person |
+  | A finished phase whose own folder Kiln removes once the phase is merged back | Never, and a line says so |
 
 - [ ] **AC-MESSAGE-01 — A message field stands where Kiln can deliver a message, and a line says so where it can't.** Phases and audits running on Claude Code, Cursor CLI or Antigravity CLI can be sent a message wherever they can today, and the page shows whether the agent received it. A phase on Codex says it can't be messaged (mockup 4.7). A requirements stage takes feedback whichever agent it runs on, and also while it isn't running, as today (mockup 5.5). The preflight, the session that opens the final pull request, the merge and the session that pushes the plan of new phases can be neither messaged nor paused, and one line says so (mockup 7.3).
 
@@ -439,7 +449,8 @@ A person who has learned one page of a PRD knows the others.
   | That Kiln's terminal has to stay open | Under the run page's Accounts card |
   | An audit's results, the session's ID, how and when it ended, why it ran on a fallback, and what was waived | On the session page |
   | **For you** | Under the pull request, or directly under the merge's card when it lists a critical finding (mockup 7.7) |
-  | Closing audits, bringing the local base branch up to date, checking for new phases, the offer to go on with them and its **Start from**, and earlier deliveries | Under the pull request |
+  | Closing audits, bringing the local base branch up to date, checking for new phases, and the offer to go on with them and its **Start from** | Under the pull request |
+  | Earlier deliveries | Below the tabs on the run page until the pull request is open, then under the pull request |
   | The Folder missing page, the notices across the top, **Reset Kiln for this PRD** and **Exit Kiln** | Where they are, with this change's models table and Accounts card on the Folder missing page |
 
   - Replaces in part: AC-OFFER-01 in `docs/changes/kiln-continue-added-phases/kiln-continue-added-phases-prd.md` (the offer stands under the pull request; the rest remains).
