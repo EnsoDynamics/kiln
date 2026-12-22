@@ -88,7 +88,8 @@ it("keeps replacement pointers in the PRD's own documents required, and follows 
   expect(observeActivePlan(root, "plan").unfollowed).toEqual([{ from: "plan/comet-technical-design.md", href: "missing.md", target: "plan/missing.md", reason: "not in this repository" }]);
   // A seed's optional link to a file does not make another seed's pointer to it optional.
   writeFileSync(file, '# Design\n[Requirement](missing.md)\n'); writeFileSync(join(root, "plan/comet-assumptions.md"), "Replaces: AC-OLD-01 in `plan/missing.md`\n");
-  expect(() => observePlan(root, "plan")).toThrow("Linked document is missing: plan/missing.md");
+  // The stop names the document with the pointer, not the one that only links to the file.
+  expect(() => observePlan(root, "plan")).toThrow('Linked document is missing: plan/missing.md (named on a "Replaces:" or "Superseded by:" line in plan/comet-assumptions.md)');
   rmSync(join(root, "plan/comet-assumptions.md"));
   // A pointer inside a document Kiln reached by a link is not followed or recorded (AC-LINK-06).
   writeFileSync(file, '# Design\n[Earlier](earlier.md)\n[Requirement](missing.md)\n'); writeFileSync(join(root, "plan/earlier.md"), "Replaces: AC-OLD-01 in `plan/gone.md`\n");

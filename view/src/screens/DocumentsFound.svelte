@@ -269,7 +269,7 @@
               <div class="item-head"><span class="item-name">Linked documents</span></div>
               <span class="item-line">{linkedDocumentsLine(documents.unfollowedLinks.length)}</span>
               <ul class="links">
-                {#each documents.unfollowedLinks as link (`${link.from} ${link.target}`)}
+                {#each documents.unfollowedLinks as link (`${link.from} ${link.target} ${link.reason}`)}
                   <li><span class="mono link-target">{link.target}</span><span class="link-from">linked from <span class="mono">{link.from}</span> · {link.reason}</span></li>
                 {/each}
               </ul>
