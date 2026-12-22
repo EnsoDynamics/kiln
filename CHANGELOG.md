@@ -90,6 +90,8 @@ section to the new version.
 - `kiln delivery status` answers on a long run instead of timing out, so a phase can still record
   its delivery assessment. If reading every session's commands takes more than 90 seconds, it reads
   the current phase's first and says the list is incomplete.
+- A change made on a run's page is no longer refused with "The observed execution or control state
+  changed" because Kiln's answer to an earlier change reached the page late.
 
 ## [1.7.1] - 2026-12-21
 

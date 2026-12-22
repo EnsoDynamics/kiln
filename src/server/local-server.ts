@@ -179,6 +179,8 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
   let offExitWatch = watchExit(engine);
   /** Each open event stream's subscriptions, moved to a new engine by a reset. */
   const subscriptions = new Map<SSEStreamingApi, { bind: () => () => void; off: () => void; send: () => void }>();
+  /** Counts up with each snapshot and each answer, so a page can tell that an answer arrived after a snapshot written later. */
+  let statusOrder = 0;
 
   const app = new Hono();
   app.onError((error, c) => c.json({ ok: false, reason: error instanceof NewerSchemaError ? error.message : "Kiln could not read the requested state." }, error instanceof NewerSchemaError ? 409 : 500));
@@ -195,6 +197,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     }
     await next();
     for (const [name, value] of Object.entries(SECURITY_HEADERS)) c.res.headers.set(name, value);
+    if (c.req.method !== "GET") c.res.headers.set("X-Kiln-Order", String(++statusOrder));
     if (c.req.path === `/${folderName}/stakeholder-review` || c.req.path === `/${folderName}/technical-design-overview`) c.res.headers.set("Content-Security-Policy", "sandbox allow-scripts allow-downloads allow-modals allow-popups allow-popups-to-escape-sandbox; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
   });
 
@@ -371,7 +374,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
         pending = undefined;
         if (closing || !streams.has(stream)) return;
         lastSent = Date.now();
-        void stream.writeSSE({ event: "snapshot", data: JSON.stringify(snapshot()) });
+        void stream.writeSSE({ event: "snapshot", id: String(++statusOrder), data: JSON.stringify(snapshot()) });
       };
       const onChange = () => {
         if (closing || pending) return;
