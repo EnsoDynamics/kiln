@@ -20,6 +20,8 @@ section to the new version.
   screen with "No phase documents" once its plan is split into phases.
 - A branch name left over from merged work no longer blocks Start: Kiln picks the next free name,
   and a name taken by unmerged work says what that branch holds.
+- The preflight no longer asks you to add repositories that Kiln adds itself before the phases
+  that name them.
 
 ### Added
 
@@ -110,6 +112,11 @@ section to the new version.
   ``in the `billing` repository's `docs/refunds.md` ``; Kiln lists the document on Documents found
   and tells the agent. A path missing from the PRD's own repository still stops Kiln, and the
   message now names the document that points at it and says how to name another repository.
+- On a build whose plan names repositories that aren't set up yet, as when the run began at a
+  requirements stage or the plan gained a repository after Start, the preflight reported adding
+  them as an item to settle, and **Check Preflight again** reported it again. The preflight is now
+  told which repositories Kiln sets up before which phase, and which phase will stop on one Kiln
+  can't find.
 
 ## [1.7.1] - 2026-12-21
 

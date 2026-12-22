@@ -4,7 +4,7 @@ Codex must read the entire pinned source with the exact command `cat {{skillPath
 Follow that skill exactly as it is written; it decides what is checked and how its report reads.
 
 Assigned feature branch: {{branch}}. Repositories:
-{{repositories}}
+{{repositories}}{{pending}}
 This preflight changes nothing in those worktrees. Change, stage, commit and push nothing, and
 leave any uncommitted changes in them exactly as they are: never stash, reset or clean them. Work
 from an earlier phase may be uncommitted there and must stay untouched. Refreshing a sign-in or
