@@ -12,6 +12,7 @@ import { basename, join, posix, resolve } from "node:path";
 import { listWorktrees, runGit, type GitContext } from "../engine/git-reads.js";
 import { expandHome } from "../engine/worktree-setup.js";
 import { featureNameFor } from "../prd-location.js";
+import { prdTitle, sourceTitle } from "../requirements/source-title.js";
 import { readPhasePlan, leavesOf, cancelledLeavesOf, structureOf, type PlannedPhase } from "../plan/phase-plan.js";
 import { recordedName } from "../engine/plan-repositories.js";
 import { prdDeliveries } from "../engine/prd-deliveries.js";
@@ -622,7 +623,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
         continue;
       }
       const markdown = await showAt(git, cwd, sharedLocal, `${path}/${local}`);
-      await addSource("ready", item(path, { title: titleOf(markdown, /^(?:brief|requirements intake):\s*/i) ?? words, where: `${path}/`, kind, sourceName: local, sentence: "",
+      await addSource("ready", item(path, { title: sourceTitle(markdown) ?? words, where: `${path}/`, kind, sourceName: local, sentence: "",
         why: readySourceWhy({ kind, where: `${path}/`, folder, shared }) }));
       continue;
     }
@@ -814,7 +815,9 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     if (!names.includes(`${folder}-prd.md`) && !running) continue;
     const read = (fileName: string) => fromWorktree ? (existsSync(join(worktree!, directory, fileName)) ? readFileSync(join(worktree!, directory, fileName), "utf8") : "") : commit ? showAt(git, cwd, commit, `${directory}/${fileName}`) : "";
     const prd = await read(`${folder}-prd.md`);
-    const title = titleOf(prd, /^PRD:\s*/i) ?? featureNameFor(folder);
+    // A run from source material goes by its PRD's title once the PRD is written, whatever name its record still holds.
+    const written = running?.origin && running.origin.kind !== "prd" ? prdTitle(prd) : undefined;
+    const title = written ?? running?.featureName ?? prdTitle(prd) ?? featureNameFor(folder);
     const summary = summaryOf(prd);
     const phaseNames = names.filter(isPhaseFileName);
     let leaves: PlannedPhase[] = [];
@@ -1011,7 +1014,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
 
     const finished = group === "finished" ? { build: builtWhole ? "whole" as const : "phased" as const, phases: leaves.length, ...(cancelled ? { cancelled } : {}), sharedBranch: base!,
       ...(await landingSettled({ tip: commit!, base: base!, directory, prd, phaseNames, leaves, builtWhole, record: work?.record })) } : undefined;
-    const item: HomeItem = { id: homeLineId(cwd, path), repository: name, checkout: cwd, title: running?.featureName ?? title, path, where: `${directory}/`, group, ...(summary ? { summary } : {}), ...(nextStep ? { nextStep } : {}), ...(track ? { track } : {}),
+    const item: HomeItem = { id: homeLineId(cwd, path), repository: name, checkout: cwd, title, path, where: `${directory}/`, group, ...(summary ? { summary } : {}), ...(nextStep ? { nextStep } : {}), ...(track ? { track } : {}),
       ...(state ? { state } : {}), ...(lineBranch ? { branch: lineBranch } : {}), ...(evidenceBranch && !begun ? { startBranch: evidenceBranch.name } : holdingBranch && !begun ? { startBranch: holdingBranch.name } : {}), ...(lastChanged ? { lastChanged } : {}),
       ...(state?.kind === "working" && placed.moving ? { moving: true as const } : {}), ...(placed.starting ? { starting: true as const } : {}),
       ...(group === "finished" || group === "setAside" ? {} : { button: "open" as const }),

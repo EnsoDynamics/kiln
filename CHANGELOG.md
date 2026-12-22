@@ -84,6 +84,9 @@ section to the new version.
 - A run whose branch Kiln cut before the PRD was written and split into phases no longer stops
   with "No phase documents at …" on the home screen and in the terminal. Kiln now treats every
   phase on such a branch as closed during the run.
+- Work started from a brief or an intake record goes by its PRD's title once the PRD is written.
+  Until then its name leaves out a "Brief", "Business Intent" or "Requirements Intake" label
+  before or after it, set off by a colon or dash. Runs already started change too.
 
 ## [1.7.1] - 2026-12-21
 
