@@ -144,6 +144,7 @@ The shared parts named in AC-SAME-02 are one component each. A part takes its da
 ### Tabs, Addresses and Going Back (AC-START-02, AC-BACK-01)
 
 - `?tab=plan|models|settings|review` names the open tab. Without it the page opens the tab AC-START-02 gives. A tab the state doesn't have opens the default one.
+- When the PRD's state moves it from the start page to the run page or back, as at Start or when a review arrives, the page drops `?tab=` without a step in the browser's history and opens the new page's default tab. The address still decides on a reload, a link, and Back or Forward. A snapshot that doesn't change which page shows never moves the person's tab.
 - `/<PRD>/phase/<key>` stays the session page's address, for a stage, a phase, an audit, the preflight, the pull request, a merge, or the push of new phases' plan.
 - `/<PRD>/model-defaults` is Model defaults.
 - Each page and each tab pressed is one step in the browser's history. A section opened, an editor opened or a card expanded is not.
