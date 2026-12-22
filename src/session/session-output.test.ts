@@ -110,6 +110,17 @@ describe("SessionOutputReader", () => {
     expect(stepStates(reader.steps).find((step) => step.state === "current")?.name).toBe("Push");
   });
 
+  it("keeps plan order for steps read in the same millisecond, when Test & commit starts back at a commit", () => {
+    const reader = new SessionOutputReader();
+    const call = (id: string, name: string, input: Record<string, unknown>) => reader.readEvent(assistant([{ type: "tool_use", id, name, input }]), at);
+    call("b", "Skill", { skill: "implement-from-requirements" });
+    call("d", "Skill", { skill: "deliverable-review" });
+    call("c", "Bash", { command: "git commit -m done" });
+    call("r", "Skill", { skill: "refactor-pass" });
+    call("p", "Bash", { command: "git push" });
+    expect(reader.steps.map((step) => step.name)).toEqual(["Build", "Deliverable review", "Commit", "Refactor pass", "Push"]);
+  });
+
   it("names a phase's last step Merge back on a branch of its own, from the first rebase, merge, pull or push after its commit (Kiln Parallel Phases AC-MERGE-01)", () => {
     const started = (mergesBack: boolean, landing: string) => {
       const reader = new SessionOutputReader(0, { mergesBack });
