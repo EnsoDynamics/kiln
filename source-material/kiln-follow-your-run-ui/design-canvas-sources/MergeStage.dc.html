@@ -1,0 +1,531 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Prototype: Kiln run page while merging</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&amp;family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#12110e;color:#ede8dd;font-family:Inter,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased}
+a{color:#bdb6a8}a:hover{color:#ede8dd}
+button{font:inherit;color:inherit}
+.mono{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace}
+.serif{font-family:"Instrument Serif",Georgia,serif;font-weight:400}
+.ic{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:0 0 auto}
+.eyebrow{margin:0;font-size:11.5px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:#8c8577}
+.card{background:#1b1a16;border:1px solid rgba(237,232,221,.12);border-radius:18px;padding:22px 24px;box-sizing:border-box;display:flex;flex-direction:column;min-width:0}
+.tag{display:inline-flex;align-items:center;gap:6px;padding:1px 9px;border-radius:999px;border:1px solid rgba(237,232,221,.24);font-size:12px;color:#bdb6a8;white-space:nowrap}
+.tag.on{border-color:#ede8dd;background:#ede8dd;color:#12110e;font-weight:600}
+.tag.warn{border-color:rgba(224,180,92,.6);color:#e0b45c}
+.pill{display:inline-flex;align-items:center;gap:7px;padding:5px 13px;border-radius:999px;font-size:13px;font-weight:600;line-height:1.2;white-space:nowrap;border:1px solid rgba(237,232,221,.5);color:#ede8dd}
+.pill.done{background:rgba(156,196,154,.09);color:#9cc49a;border-color:rgba(156,196,154,.45)}
+.pill.now{background:#e2694f;color:#12110e;border-color:#e2694f}
+.pill.next{border-color:rgba(237,232,221,.4)}
+.pill.planned{border-style:dashed;border-color:rgba(237,232,221,.24);color:#8c8577}
+.pill.amber{border-color:rgba(224,180,92,.6);color:#e0b45c}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;border-radius:999px;border:1px solid rgba(237,232,221,.24);background:transparent;color:#ede8dd;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap;box-sizing:border-box}
+.btn:hover{border-color:rgba(237,232,221,.6)}
+.btn.primary{border-color:#ede8dd;background:#ede8dd;color:#12110e}
+.btn.red{border-color:#e2694f;background:#e2694f;color:#12110e}
+.btn:disabled{opacity:.45;cursor:default}
+.linkbtn{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0;border:0;background:transparent;color:#bdb6a8;font-size:13px;font-weight:500;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.linkbtn:hover{color:#ede8dd}
+.back{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0;border:0;background:transparent;color:#ede8dd;cursor:pointer;font-size:15px}
+.circle{flex:0 0 auto;width:34px;height:34px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;font-size:12px;box-sizing:border-box;border:1px dashed rgba(237,232,221,.24);color:#8c8577}
+.circle.done{border:1px solid rgba(156,196,154,.45);background:rgba(156,196,154,.09);color:#9cc49a;font-weight:600}
+.circle.now{border:1px solid #e2694f;background:#e2694f;color:#12110e;font-weight:600}
+.circle.next{border:1px solid rgba(237,232,221,.4);color:#ede8dd}
+.lbl .nm{display:inline-flex;align-items:center;gap:7px;font-size:15px;font-weight:500;color:#8c8577;white-space:nowrap}
+.lbl.done .nm{color:#bdb6a8}.lbl.now .nm{color:#ede8dd;font-weight:600}
+.lbl .sub{max-width:100%;font-size:13px;color:#8c8577;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lbl.now .sub{color:#e2694f;font-weight:600}
+.lbl{display:flex;flex-direction:column;gap:1px;min-width:0;min-height:44px;padding:0 12px 0 0;border:0;background:none;text-align:left;cursor:pointer}
+.lbl:hover .nm{text-decoration:underline;text-underline-offset:3px}
+.nowcard{padding:22px 24px;border-radius:18px;background:#0d0c0a;border:1px solid rgba(226,105,79,.45);display:flex;flex-direction:column;gap:16px;min-width:0;box-sizing:border-box}
+.spec{display:flex;flex-wrap:wrap;gap:0;margin:0;border:1px solid rgba(237,232,221,.16);border-radius:12px}
+.spec div{display:flex;flex-direction:column;gap:1px;padding:8px 16px;border-left:1px solid rgba(237,232,221,.12)}
+.spec div:first-child{border-left:0}
+
+.spec.tight div{flex:1 1 auto;padding:6px 10px}.spec.tight dd{font-size:13.5px}.spec.tight dt{font-size:11px}
+.pill.stop{background:rgba(224,180,92,.12);color:#e0b45c;border-color:rgba(224,180,92,.55)}.pill.int{color:#e0b45c;border-color:rgba(224,180,92,.55)}
+.circle.stop{border:1px solid rgba(224,180,92,.55);background:rgba(224,180,92,.12);color:#e0b45c;font-weight:600}.circle.held,.circle.int{border:1px solid rgba(237,232,221,.5);color:#ede8dd;font-weight:600}
+.nowcard.stop{border-color:rgba(224,180,92,.55)}.nowcard.rest{border-color:rgba(237,232,221,.24)}
+.st.halted{font-weight:600;color:#e0b45c}
+.box{display:flex;flex-direction:column;gap:4px;padding:12px 14px;border-radius:12px;border:1px solid rgba(237,232,221,.2);font-size:14px}
+.box p{margin:0;font-size:13.5px;line-height:1.5;color:#bdb6a8}.box.amber{border-color:rgba(224,180,92,.4)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+.stat{display:flex;flex-direction:column;gap:4px;padding:12px 16px;border-radius:12px;border:1px solid rgba(237,232,221,.12);background:#12110e;min-width:0}
+.stat .v{font-size:22px;font-weight:600;line-height:1.25}.stat .v.less{color:#9cc49a}.stat .v.more{color:#e0b45c}.stat .d{font-size:13px;line-height:1.45;color:#bdb6a8}
+.modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+.mode{display:flex;flex-direction:column;gap:3px;padding:14px 16px;border-radius:14px;border:1px solid rgba(237,232,221,.24);background:#12110e;color:#ede8dd;text-align:left;cursor:pointer;min-width:0}
+.mode:hover{border-color:rgba(237,232,221,.6)}.mode.on{border-color:#ede8dd;box-shadow:inset 0 0 0 1px #ede8dd}
+.mode .mh{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:15.5px;font-weight:600;min-height:24px}.mode .mt{font-size:14px;font-weight:600;padding-top:4px}.mode .mt.less{color:#9cc49a}.mode .mk{font-size:13px;color:#bdb6a8}
+.miss{display:flex;justify-content:space-between;gap:12px;font-size:14px}.miss b{font-weight:500}.miss i{font-style:normal;color:#8c8577;font-size:13px;text-align:right}
+.rounds{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
+.round{display:inline-flex;gap:6px;padding:5px;border-radius:999px;border:1px solid transparent}.round.together{border-color:rgba(226,105,79,.5);background:rgba(226,105,79,.1)}.round.together .circle{border:1px solid rgba(237,232,221,.5);color:#ede8dd}
+.lanebody{container-type:inline-size}.say.lanesay{font-size:15px;min-height:4.65em;-webkit-line-clamp:5}@container (min-width:600px){.lanesay{min-height:1.55em}}
+.psub.wait{color:#bdb6a8}
+.spec dt{font-size:11.5px;color:#8c8577}
+.spec dd{margin:0;font-size:15px;font-weight:600;white-space:nowrap}
+.steps{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-size:13.5px}
+.st{display:inline-flex;align-items:center;gap:6px}
+.st.finished{color:#bdb6a8}.st.current{font-weight:600;color:#e2694f}.st.unreached{color:#8c8577}.st.skipped{color:#8c8577;text-decoration:line-through}
+.rule{width:12px;height:1px;background:rgba(237,232,221,.3)}
+.say{margin:0;font-size:16px;line-height:1.55;color:#ede8dd;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;min-height:3.1em}
+.act{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:0 12px;align-items:baseline;font-size:13px;color:#bdb6a8;padding:3px 0}
+.act .v{color:#8c8577}.act .tg{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.act .w{font-size:12px;color:#8c8577;white-space:nowrap}
+.inp{height:44px;padding:0 16px;border-radius:999px;border:1px solid rgba(237,232,221,.24);background:#12110e;color:#ede8dd;font:inherit;font-size:14px;box-sizing:border-box;width:100%;min-width:0}
+.inp::placeholder{color:#8c8577}
+.num{height:40px;width:72px;padding:0 10px;border-radius:10px;border:1px solid rgba(237,232,221,.3);background:#12110e;color:#ede8dd;font:inherit;font-size:14px;box-sizing:border-box}
+.menu{position:absolute;right:0;bottom:52px;z-index:3;width:320px;padding:8px;border-radius:14px;background:#24221d;border:1px solid rgba(237,232,221,.24);display:flex;flex-direction:column;gap:2px;box-shadow:0 12px 32px rgba(0,0,0,.5)}
+.mi{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border:0;border-radius:10px;background:none;text-align:left;cursor:pointer}
+.mi:hover{background:rgba(237,232,221,.08)}
+.mi strong{font-size:14px;font-weight:600}.mi span{font-size:13px;color:#bdb6a8;line-height:1.45}
+.meter{position:relative;display:block;height:6px;border-radius:999px;background:rgba(237,232,221,.16)}
+.fill{display:block;height:100%;border-radius:999px}
+.tick{position:absolute;top:-3px;width:2px;height:12px;border-radius:1px;background:#ede8dd}
+.lhead{display:flex;align-items:baseline;justify-content:space-between;gap:12px;font-size:13.5px}
+.tabs{display:flex;gap:4px;border-bottom:1px solid rgba(237,232,221,.12)}
+.tab{min-height:44px;padding:0 16px;border:0;border-bottom:2px solid transparent;background:none;color:#8c8577;font-size:15px;font-weight:500;cursor:pointer;margin-bottom:-1px}
+.tab:hover{color:#ede8dd}.tab.on{color:#ede8dd;font-weight:600;border-bottom-color:#e2694f}
+.ghead{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;width:100%;min-height:52px;padding:0;border:0;background:none;text-align:left;cursor:pointer}
+.ghead:hover .gn{text-decoration:underline;text-underline-offset:3px}
+.gn{font-size:16px;font-weight:600}
+.prow{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:13px 0;border-top:1px solid rgba(237,232,221,.1)}
+.names{flex:1 1 240px;min-width:0;display:flex;flex-direction:column;gap:2px}
+.ptitle{font-size:15.5px;font-weight:500}.ptitle.quiet{color:#8c8577}
+.psub{font-size:13px;color:#8c8577}
+.pstate{flex:0 0 auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px 12px}
+.quiet{margin:0;font-size:13px;line-height:1.5;color:#8c8577}
+.check{display:flex;align-items:flex-start;gap:12px;min-height:44px;cursor:pointer}
+input[type="checkbox"]{width:18px;height:18px;margin:3px 0 0;accent-color:#e2694f;flex:0 0 auto}
+.check b{display:block;font-size:14.5px;font-weight:500}.check i{display:block;font-style:normal;font-size:13px;color:#8c8577;line-height:1.45}
+.kv{display:grid;grid-template-columns:110px minmax(0,1fr);gap:2px 12px;align-items:baseline;font-size:14px}
+.kv .k{font-size:12.5px;color:#8c8577}
+.segs{display:inline-flex;padding:3px;border-radius:999px;border:1px solid rgba(237,232,221,.24);gap:2px}
+.sg{min-height:34px;padding:0 14px;border-radius:999px;border:0;background:transparent;color:#bdb6a8;font-size:13px;font-weight:500;cursor:pointer}
+.sg.on{background:#ede8dd;color:#12110e;font-weight:600}
+.entry{padding:10px 0}
+.tool{display:grid;grid-template-columns:16px 52px minmax(0,1fr) auto;gap:0 10px;align-items:center;font-size:13px;color:#bdb6a8;padding:5px 0}
+.out{margin:6px 0 4px 26px;padding:10px 12px;border-radius:10px;background:#12110e;border:1px solid rgba(237,232,221,.1);font-size:12px;line-height:1.6;color:#bdb6a8;white-space:pre-wrap;overflow-wrap:anywhere}
+.you{margin:6px 0;padding:12px 14px;border-radius:12px;background:#1b1a16;border:1px solid rgba(237,232,221,.16)}
+@media (max-width:560px){.here{left:0 !important;transform:none !important;max-width:100%;overflow:hidden;text-overflow:ellipsis}}
+@keyframes spin{to{transform:rotate(360deg)}}
+.spin{stroke-width:2;transform-origin:center;animation:spin 1s linear infinite}
+.sheet{padding:6px 20px 14px;gap:0}
+.sec{padding:20px 0 12px;border-top:1px solid rgba(237,232,221,.12)}.sheet>.sec:first-child{border-top:0}
+.sec h3{margin:0 0 4px;font-size:16px;font-weight:600}
+.sr{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 24px;min-height:52px;padding:6px 0}
+.sl{flex:1 1 260px;min-width:0;display:flex;flex-direction:column;gap:2px;font-size:14.5px;font-weight:500}.sl i{font-style:normal;font-weight:400;font-size:13px;line-height:1.45;color:#a39c8e}
+.sr.tg{flex-wrap:nowrap}.fixed{display:inline-flex;align-items:center;gap:8px;font-size:14px;color:#bdb6a8}
+.sx{display:inline-flex;max-width:100%;box-sizing:border-box;padding:3px;gap:2px;border-radius:13px;border:1px solid rgba(237,232,221,.24);background:#12110e}
+.sx button{display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1 1 auto;min-height:36px;min-width:0;padding:4px 14px;border:0;border-radius:10px;background:none;color:#bdb6a8;font-size:14px;font-weight:500;line-height:1.3;cursor:pointer}
+.sx button:hover{color:#ede8dd}.sx button.on{background:#ede8dd;color:#12110e;font-weight:600}
+.runs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;padding:3px;border-radius:14px;border:1px solid rgba(237,232,221,.24);background:#12110e}
+.runs button{display:flex;flex-direction:column;gap:1px;align-items:flex-start;padding:9px 14px 10px;border:0;border-radius:11px;background:none;color:#ede8dd;text-align:left;cursor:pointer;min-width:0}
+.runs button:hover{background:rgba(237,232,221,.06)}.runs b{font-size:14.5px;font-weight:600;padding-bottom:2px}.runs .rf{font-size:13px;line-height:1.45;color:#bdb6a8}.runs .rf.less{color:#9cc49a}
+.runs .on,.runs .on:hover{background:#ede8dd;color:#12110e}.runs .on .rf{color:#4c483f}.runs .on .rf.less{color:#2f5a2e;font-weight:600}
+.flds{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;padding:6px 0}
+.fld{display:flex;flex-direction:column;gap:5px;font-size:13px;color:#a39c8e;min-width:0}.fld .inp{border-radius:10px;font-size:13px;height:40px;padding:0 12px}.fld .inp:disabled,.fld .sel:disabled{height:22px;padding:0;border:0;appearance:none;-webkit-appearance:none;text-overflow:ellipsis;opacity:1;color:#bdb6a8}
+.sel{height:40px;width:100%;max-width:100%;padding:0 10px;border-radius:10px;border:1px solid rgba(237,232,221,.24);background:#12110e;color:#ede8dd;font:inherit;font-size:14px;box-sizing:border-box}
+.flow{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.chip{display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 13px;border-radius:999px;border:1px solid rgba(237,232,221,.5);background:rgba(237,232,221,.07);color:#ede8dd;font-size:14px;font-weight:500;cursor:pointer}.chip:hover{border-color:#ede8dd}.chip.off{border-style:dashed;border-color:rgba(237,232,221,.3);background:none;color:#8c8577;text-decoration:line-through}
+.stp{display:inline-flex;align-items:center;border:1px solid rgba(237,232,221,.24);border-radius:11px;background:#12110e}.stp button{width:40px;height:38px;border:0;background:none;color:#bdb6a8;font-size:18px;cursor:pointer}.stp button:hover{color:#ede8dd}.stp button:disabled{opacity:.35;cursor:default}.stp b{min-width:24px;text-align:center;font-size:15px;font-weight:600}
+.sw{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:40px;padding:0;border:0;background:none;cursor:pointer}.sw i{flex:0 0 auto;width:36px;height:21px;border-radius:999px;background:rgba(237,232,221,.2);position:relative}.sw i::after{content:"";position:absolute;top:3px;left:3px;width:15px;height:15px;border-radius:999px;background:#bdb6a8}.sw[aria-checked="true"] i{background:#ede8dd}.sw[aria-checked="true"] i::after{left:18px;background:#12110e}
+.ib{width:32px;height:32px;margin:-6px 0;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:999px;background:none;color:#8c8577;cursor:pointer}.ib:hover,.ib[aria-expanded="true"]{color:#ede8dd}
+.rline{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;min-height:48px;padding:8px 0 6px}
+.inp:disabled,.sel:disabled{opacity:1;color:#bdb6a8;border-color:rgba(237,232,221,.12);background:none;cursor:default;-webkit-text-fill-color:#bdb6a8}.cell:disabled{opacity:.5;cursor:default;border-color:rgba(237,232,221,.18)}.cell:disabled .ic{visibility:hidden}.pstate .pill{min-width:80px;box-sizing:border-box;justify-content:center}.lbl.wait .sub{color:#e0b45c}
+.ranwith{border:0;margin:0;padding:0;min-width:0}.ranwith .sx button,.ranwith .runs button,.ranwith .chip,.ranwith .stp,.ranwith .sw{cursor:default}.ranwith .sx,.ranwith .runs,.ranwith .chip,.ranwith .stp,.ranwith .sw,.ranwith .num{opacity:.6}
+.more{display:grid;grid-template-columns:minmax(110px,max-content) minmax(0,1fr);gap:6px 16px;padding:4px 0 10px;font-size:13.5px;line-height:1.5;color:#bdb6a8}.more b{font-weight:500;color:#ede8dd}
+.models{padding:20px 20px 18px;gap:12px}
+.models{container:models/inline-size}
+.mr{display:grid;grid-template-columns:minmax(0,176px) repeat(3,minmax(0,1fr));gap:8px;align-items:stretch}
+.mhead{padding:0 13px}.hc{display:flex;align-items:center;gap:12px;font-size:13.5px;font-weight:500;color:#bdb6a8;min-width:0}
+.scope{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:2px 20px;min-height:44px;border-bottom:1px solid rgba(237,232,221,.12);font-size:14px;color:#bdb6a8}.scl{display:inline-flex;align-items:center;gap:8px}.models .scope{margin-top:-14px}.sheet>.scope+.sec{border-top:0}
+.cmd{display:flex;align-items:flex-start;gap:4px;padding:9px 6px 9px 12px;border-radius:10px;background:#12110e;border:1px solid rgba(237,232,221,.14)}.cmd .mono{flex:1 1 auto;min-width:0;contain:inline-size;font-size:12.5px;line-height:1.55;color:#ede8dd}.cmd .ln{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cmd .ib{flex:0 0 auto;margin:-5px 0;color:#bdb6a8}
+.mg{border:1px solid rgba(237,232,221,.14);border-radius:14px;padding:10px 12px 12px;display:flex;flex-direction:column;gap:8px}
+.mg h3{margin:0;font-size:15px;font-weight:600;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px}.mg h3 .gh{font-size:13px;font-weight:400;color:#a39c8e}
+.mn{display:flex;flex-direction:column;justify-content:center;font-size:14px;font-weight:500;min-width:0}.mn i{font-style:normal;font-weight:400;font-size:12.5px;line-height:1.35;color:#8c8577}
+.cell{display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;min-height:40px;box-sizing:border-box;padding:3px 10px;border-radius:10px;border:1px solid rgba(237,232,221,.18);background:#12110e;color:#ede8dd;font-size:13.5px;text-align:left;cursor:pointer;min-width:0}
+.cell:hover{border-color:rgba(237,232,221,.6)}.cell.on{border-color:#ede8dd;box-shadow:inset 0 0 0 1px #ede8dd}.cell.add{border-style:dashed;color:#8c8577;background:none}.cell.dim{opacity:.5}
+.cell .cb{display:flex;flex-direction:column;flex:1 1 auto;min-width:0;line-height:1.35}.cell small{font-size:11.5px;color:#a39c8e}.cell .lab{display:none}.cm{display:flex;flex-wrap:wrap;gap:0 7px;min-width:0}.cm .ce{color:#a39c8e}.cell .ic{flex:0 0 auto}
+/* The table changes shape by its own width, so a row's three choices always match: names beside them, then above them, then one choice to a line. */
+@container models (max-width:779px){.mr{grid-template-columns:repeat(3,minmax(0,1fr))}.mr>.mn{grid-column:1/-1;flex-direction:row;flex-wrap:wrap;justify-content:flex-start;align-items:baseline;gap:0 10px}.mhead>span:first-child{display:none}.mg .rowwrap+.rowwrap{padding-top:6px}}
+@container models (max-width:579px){.mhead{display:none}.mr{grid-template-columns:minmax(0,1fr);gap:6px}.cell{min-height:44px}.cell .lab{display:block;flex:0 0 72px;font-size:12.5px}.cm{gap:0 7px}}
+.ed{display:flex;flex-direction:column;gap:10px;padding:14px 16px;border-radius:12px;background:#24221d;border:1px solid rgba(237,232,221,.24)}
+.edl{display:grid;grid-template-columns:72px minmax(0,1fr);gap:4px 12px;align-items:center;font-size:13px;color:#a39c8e}.edl .sx{justify-self:start;flex-wrap:wrap}.edl .sx button{font-size:13.5px;min-height:34px;padding:3px 12px}
+.uses{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:4px 0 0;font-size:14px}
+.ths{display:flex;flex-wrap:wrap;gap:8px 22px;font-size:13.5px;color:#bdb6a8}.ths label{display:inline-flex;align-items:center;gap:8px}.ths .num{width:62px;height:36px}
+.pm{display:flex;align-items:center;gap:14px;flex:0 0 auto}.pm>span{display:flex;flex-direction:column;text-align:right;font-size:14px;line-height:1.35}.pm small{font-size:12.5px;color:#8c8577}.pstate>.psub:first-child{min-width:50px;text-align:right}.pstate>.psub:empty{display:none}.pm.ran+.pstate>.psub:empty{display:block}.prh{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;height:26px}
+@media (min-width:641px){.pstate .pill{min-width:100px}}
+@media (max-width:640px){.lbl{padding-right:5px}.lbl .nm{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;font-size:13px}.lbl .nm .ic{display:none}}
+@media (max-width:560px){.lbl{padding-right:4px}.lbl .nm{font-size:11px;letter-spacing:-.03em}.lbl .sub{font-size:11.5px}.segs{border-radius:20px}.tabn{display:none}.tab{padding:0 12px}}
+@media (max-width:640px){.names{flex:1 1 120px}.pstate{order:1;margin-left:auto;flex-direction:column;align-items:flex-end;gap:3px}.pm{order:2}}
+@media (max-width:480px){.spec{display:grid;width:100%;box-sizing:border-box;grid-template-columns:repeat(2,minmax(0,1fr))}.spec div{padding:8px 10px}.spec div:nth-child(odd){border-left:0}.spec div:nth-child(n+3){border-top:1px solid rgba(237,232,221,.12)}}
+@media (max-width:360px){section[aria-labelledby="ov-h"]{padding:16px 12px 10px !important}.lbl{padding-right:2px}.lbl .nm{font-size:10px}.sx button{padding:4px 6px !important;font-size:12.5px !important}}
+@media (max-width:640px){.sheet{padding:4px 14px 12px}.sx button{padding:4px 9px;font-size:13.5px}.more{grid-template-columns:minmax(0,1fr);gap:2px}.runs{grid-template-columns:minmax(0,1fr)}.models{padding:16px 14px}.models .scope{margin-top:-12px}.edl{grid-template-columns:minmax(0,1fr)}.pm{width:100%;justify-content:space-between;padding-left:50px;box-sizing:border-box}.pm>span{text-align:left}}
+@media (prefers-reduced-motion: reduce){.spin{animation:none}}
+.gate{display:flex;align-items:flex-start;gap:12px;padding:12px 0;border-top:1px solid rgba(237,232,221,.1)}
+.mark{flex:0 0 auto;width:22px;height:22px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;margin-top:1px}
+.mark.ok{background:rgba(156,196,154,.14);color:#9cc49a}.mark.now{border:1.5px solid #e2694f;color:#e2694f}.mark.todo{border:1px dashed rgba(237,232,221,.3)}.mark.bad{background:rgba(224,180,92,.14);color:#e0b45c}
+.say{margin:0;font-size:16.5px;line-height:1.55;color:#ede8dd}
+.say{display:block;min-height:0}a.btn{color:#ede8dd;text-decoration:none}a.btn.red{color:#12110e}
+.nowcard.over{border-color:rgba(156,196,154,.45)}
+</style>
+</helmet>
+<div style="min-height: 100vh">
+<header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 12px clamp(16px, 4vw, 32px); border-bottom: 1px solid rgba(237,232,221,.12)">
+<div style="display: flex; align-items: center; gap: 14px"><span style="display: inline-flex; align-items: center; gap: 9px"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 20.5V11a7 7 0 0 1 14 0v9.5" stroke="#ede8dd" stroke-width="1.6"></path><path d="M2.5 20.5h19" stroke="#ede8dd" stroke-width="1.6" stroke-linecap="round"></path><path d="M12 18c-1.8 0-2.8-1.2-2.8-2.6 0-1.7 1.5-2.5 1.9-4.1 1 .7 3.6 2.1 3.6 4.2 0 1.4-1 2.5-2.7 2.5z" fill="#e2694f"></path></svg><span class="serif" style="font-size: 28px; line-height: 1">kiln</span></span><span class="mono" style="font-size: 12px; color: #8c8577">v1.7.1</span></div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; font-size: 14.5px"><span>{{ workingWord }}</span><span style="display: inline-flex; align-items: center; gap: 8px; color: #bdb6a8"><span style="width: 8px; height: 8px; border-radius: 50%; background: #9cc49a"></span>Connected to Kiln <span style="color: #8c8577">· updated 3s ago</span></span><button type="button" class="btn">Exit Kiln</button></div>
+</header>
+
+<main style="max-width: 1240px; margin: 0 auto; padding: 20px clamp(16px, 4vw, 32px) 96px; box-sizing: border-box; display: flex; flex-direction: column; gap: 22px">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<button type="button" class="btn" style="align-self: flex-start; margin: 4px 0 10px"><svg class="ic" aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" style="stroke-width: 1.9"><path d="M13 8H3M7 4L3 8l4 4"></path></svg>All work</button>
+<div style="display: flex; flex-wrap: wrap; gap: 2px 20px; font-size: 13px; color: #8c8577"><span>Repository <span class="mono" style="color: #ede8dd">acme-shop</span></span><span>Branch <span class="mono" style="color: #ede8dd">prd/customer-returns</span></span></div>
+<h1 class="serif" style="margin: 0; font-size: 46px; line-height: 1.08">Customer returns</h1>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding-top: 8px; font-size: 14px">
+<sc-if value="{{ merged }}" hint-placeholder-val="{{ false }}"><span class="pill done" style="padding: 8px 16px; font-size: 14px">Merged</span></sc-if><sc-if value="{{ waiting }}" hint-placeholder-val="{{ false }}"><span class="pill stop" style="padding: 8px 16px; font-size: 14px">Needs you</span></sc-if><sc-if value="{{ open }}" hint-placeholder-val="{{ true }}"><span class="pill now" style="padding: 8px 16px; font-size: 14px"><svg class="ic spin" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 1-6 6"></path></svg>Merging</span></sc-if>
+<span><span style="color: #8c8577">{{ nextWord }}</span> <span style="font-weight: 600">{{ nextStop }}</span></span>
+</div>
+</div>
+
+<section aria-labelledby="ov-h" style="display: flex; flex-direction: column; gap: 10px; padding: 18px 24px 12px; border-radius: 18px; background: #1b1a16; border: 1px solid rgba(237,232,221,.12)">
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 24px"><h2 id="ov-h" class="eyebrow">Overall progress for this PRD</h2><span style="font-size: 13.5px; color: #8c8577"><span style="color: #ede8dd; font-weight: 600">{{ totalRun }}</span> running · <span style="color: #ede8dd; font-weight: 600">{{ totalWait }}</span> waiting · started {{ startedAt }}</span></div>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr))">
+<sc-for list="{{ track }}" as="s" hint-placeholder-count="4"><button type="button" class="lbl {{ s.cls }}" onClick="{{ s.go }}" aria-label="{{ s.aria }}"><span class="nm"><sc-if value="{{ s.done }}" hint-placeholder-val="{{ false }}"><svg class="ic" aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" style="stroke-width: 2; color: #9cc49a"><path d="M3 8.5l3.2 3.2L13 5"></path></svg></sc-if>{{ s.name }}</span><span class="sub">{{ s.sub }}</span></button></sc-for>
+</div>
+<div role="img" aria-label="{{ lineAria }}" style="position: relative; height: 10px; border-radius: 999px; background: rgba(237,232,221,.16)">
+<span style="position: absolute; left: 0; top: 0; bottom: 0; width: {{ linePct }}; border-radius: 999px; background: #9cc49a"></span>
+<span style="position: absolute; top: 0; bottom: 0; left: 25%; width: 3px; margin-left: -1px; background: #1b1a16"></span><span style="position: absolute; top: 0; bottom: 0; left: 50%; width: 3px; margin-left: -1px; background: #1b1a16"></span><span style="position: absolute; top: 0; bottom: 0; left: 75%; width: 3px; margin-left: -1px; background: #1b1a16"></span>
+<span style="position: absolute; top: 50%; left: {{ linePct }}; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 999px; background: {{ markColor }}; box-shadow: 0 0 0 4px #1b1a16"></span>
+</div>
+<div style="position: relative; height: 26px">
+<span class="here" style="position: absolute; top: 2px; left: {{ linePct }}; transform: translateX({{ nowShift }}); display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 600; color: {{ markColor }}; white-space: nowrap"><span>{{ barWord }} · {{ barTitle }}</span><svg class="ic" aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" style="stroke-width: 2"><path d="M8 3v10M4 9l4 4 4-4"></path></svg></span>
+</div>
+</section>
+
+<div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 20px">
+<div style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+<section class="nowcard {{ cardCls }}" aria-labelledby="now-h">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px">
+<div style="display: flex; align-items: center; gap: 14px; min-width: 0"><span class="circle mono {{ circleCls }}">PR</span><div style="display: flex; flex-direction: column; gap: 1px"><span class="eyebrow">{{ eyebrow }}</span><h2 id="now-h" style="margin: 0; font-size: 21px; font-weight: 600">{{ title }}</h2></div></div>
+<dl class="spec"><div><dt>Agent</dt><dd>Claude Code</dd></div><div><dt>Model</dt><dd>Opus 5.5</dd></div><div><dt>Effort</dt><dd>High</dd></div><div><dt>{{ timeWord }}</dt><dd>{{ runFor }}</dd></div></dl>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; gap: 20px 32px">
+<div style="flex: 3 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 12px">
+<sc-if value="{{ open }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<span style="display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: #8c8577"><span>Claude said · {{ sayAgo }}</span></span>
+<p class="say">{{ say }}</p>
+</div>
+<div style="display: flex; flex-direction: column; padding: 10px 14px; border-radius: 12px; background: #12110e">
+<div class="act" style="color: #ede8dd"><span style="display: inline-flex; align-items: center; gap: 7px; font-weight: 600; color: #e2694f"><svg class="ic spin" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" style="stroke-width: 2"><path d="M8 2a6 6 0 1 1-6 6"></path></svg>Now</span><span class="tg"><span style="color: #bdb6a8">{{ doingVerb }}</span> <span class="mono" style="font-size: 12.5px">{{ doing }}</span></span><span class="w">{{ doingFor }}</span></div>
+<sc-for list="{{ recent }}" as="a" hint-placeholder-count="3"><div class="act"><span class="v">{{ a.verb }}</span><span class="tg mono" style="font-size: 12.5px">{{ a.target }}</span><span class="w">{{ a.ago }}</span></div></sc-for>
+</div>
+</sc-if>
+<sc-if value="{{ merged }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 6px"><span class="eyebrow">The merge session’s summary</span><p class="say">Brought develop in twice and resolved three conflicts on the order page. The full suite passed locally, and every check passed on GitHub before the merge. Merged #118 into develop as a1b2c3d.</p></div>
+</sc-if>
+<sc-if value="{{ waiting }}" hint-placeholder-val="{{ false }}"><p class="say">Every phase and audit is done. Claude brings develop in, runs the tests, waits for the checks on GitHub, then merges.</p></sc-if>
+<div style="display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px">
+<sc-if value="{{ waiting }}" hint-placeholder-val="{{ false }}"><button type="button" class="btn red" onClick="{{ press }}">Merge with Claude</button></sc-if><sc-if value="{{ begun }}" hint-placeholder-val="{{ true }}"><a href="#" onClick="{{ noGo }}" class="btn {{ watchCls }}">{{ watchWord }}<svg class="ic" aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" style="stroke-width: 1.9"><path d="M3 8h10M9 4l4 4-4 4"></path></svg></a></sc-if>
+<a href="#" onClick="{{ noGo }}" class="btn"><svg class="ic" aria-hidden="true" width="14" height="14" viewBox="0 0 16 16"><path d="M9 3h4v4M13 3 7 9M11 9.5V13H3V5h3.5"></path></svg>#118 on GitHub</a>
+</div><sc-if value="{{ waiting }}" hint-placeholder-val="{{ false }}"><div style="display: flex; flex-direction: column; gap: 10px; margin-top: 4px; padding-top: 14px; border-top: 1px solid rgba(237,232,221,.12)"><span style="font-size: 13.5px; font-weight: 500">Or talk it through in a terminal first</span><div class="cmd"><span class="mono" title="{{ talkCmd.text }}"><sc-for list="{{ talkCmd.lines }}" as="ln" hint-placeholder-count="2"><span class="ln">{{ ln.x }}</span></sc-for></span><button type="button" class="ib" aria-label="{{ talkCmd.aria }}" title="{{ talkCmd.aria }}" onClick="{{ talkCmd.copy }}"><sc-if value="{{ talkCmd.done }}" hint-placeholder-val="{{ false }}"><svg class="ic" aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" style="stroke-width: 2.2; color: #9cc49a"><path d="M3 8.5l3.2 3.2L13 5"></path></svg></sc-if><sc-if value="{{ talkCmd.idle }}" hint-placeholder-val="{{ true }}"><svg class="ic" aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" style="stroke-width: 1.6"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"></rect><path d="M3 10.5V3.8A1.3 1.3 0 0 1 4.3 2.5H11"></path></svg></sc-if></button></div></div></sc-if>
+<sc-if value="{{ open }}" hint-placeholder-val="{{ true }}"><p class="quiet">The merge can’t be messaged or paused while it runs.</p></sc-if>
+</div>
+
+<div style="flex: 2 1 300px; min-width: 0; display: flex; flex-direction: column">
+<div style="display: flex; flex-direction: column; gap: 2px; padding-bottom: 8px"><span class="eyebrow">{{ beforeWord }}</span><span style="font-size: 12px; color: #8c8577">{{ readAt }}</span></div>
+<sc-for list="{{ gates }}" as="g" hint-placeholder-count="3">
+<div class="gate">
+<span class="mark {{ g.cls }}" aria-hidden="true"><sc-if value="{{ g.ok }}" hint-placeholder-val="{{ false }}"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" style="stroke-width: 2.2"><path d="m3.5 8.5 3 3 6-7"></path></svg></sc-if><sc-if value="{{ g.bad }}" hint-placeholder-val="{{ false }}"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" style="stroke-width: 2.2"><path d="M8 4v5M8 12v.01"></path></svg></sc-if></span>
+<div style="display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1">
+<span style="font-size: 14.5px; font-weight: 600; color: {{ g.color }}">{{ g.name }}</span>
+<span style="font-size: 13px; color: #bdb6a8">{{ g.line }}</span>
+<sc-if value="{{ g.hasChecks }}" hint-placeholder-val="{{ false }}">
+<button type="button" onClick="{{ toggleChecks }}" aria-expanded="{{ checksOpen }}" style="align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0; border: 0; background: none; color: #bdb6a8; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer">{{ checksWord }}</button>
+<sc-if value="{{ checksOpen }}" hint-placeholder-val="{{ false }}"><div style="display: flex; flex-direction: column; gap: 4px; padding: 6px 0 2px"><sc-for list="{{ checks }}" as="c" hint-placeholder-count="6"><div style="display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px"><span style="color: #bdb6a8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{ c.name }}</span><span style="color: {{ c.color }}; white-space: nowrap">{{ c.state }}</span></div></sc-for></div></sc-if>
+</sc-if>
+</div>
+</div>
+</sc-for>
+</div>
+</div>
+</section>
+
+<section style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 18px 24px; border-radius: 18px; border: 1px solid rgba(237,232,221,.12); background: #1b1a16">
+<div style="display: flex; flex-direction: column; gap: 4px; min-width: 0">
+<span class="mono" style="font-size: 13px; color: #9cc49a">Pull request #118 · prd/customer-returns → develop</span>
+<span style="font-size: 17px; font-weight: 600">Customer returns: start a return from the order page</span>
+<span style="font-size: 13.5px; color: #bdb6a8">{{ size }} · opened Dec 15 at 5:13 AM</span>
+</div>
+</section>
+</div>
+<section class="card" aria-labelledby="acct-h" style="flex: 1 1 320px; gap: 14px; padding: 20px 22px">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 12px"><h2 id="acct-h" class="eyebrow">Accounts</h2><span style="display: inline-flex; align-items: center; gap: 12px; font-size: 12.5px; color: #8c8577">Read 3 min ago<button type="button" class="linkbtn">Refresh</button></span></div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px"><span style="font-size: 16px; font-weight: 600">{{ leadAgent }}</span><span class="tag on">{{ claudeRole }}</span></div>
+<sc-for list="{{ claudeLimits }}" as="l" hint-placeholder-count="2"><div style="display: flex; flex-direction: column; gap: 6px"><div class="lhead"><span>{{ l.label }}<span style="font-size: 12.5px; color: #8c8577; margin-left: 6px">{{ l.reset }}</span></span><span style="font-weight: 600; color: {{ l.pctColor }}">{{ l.pct }}</span></div><span class="meter" role="meter" aria-label="{{ l.label }} used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ l.now }}"><span class="fill" style="width: {{ l.pct }}; background: {{ l.color }}"></span><span class="tick" style="left: {{ l.tickLeft }}"></span></span></div></sc-for>
+<span style="display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: #bdb6a8"><sc-if value="{{ hasTick }}" hint-placeholder-val="{{ true }}"><span style="flex: 0 0 auto; width: 2px; height: 12px; border-radius: 1px; background: #ede8dd" aria-hidden="true"></span></sc-if>{{ fallLine }}</span>
+<sc-if value="{{ near }}" hint-placeholder-val="{{ false }}"><div style="display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(224,180,92,.5)"><span style="font-size: 14px; font-weight: 600; color: #e0b45c">{{ nearHead }}</span><sc-if value="{{ hasNearLine }}" hint-placeholder-val="{{ false }}"><span style="font-size: 13px; line-height: 1.5; color: #bdb6a8">{{ nearLine }}</span></sc-if><button type="button" class="btn" style="align-self: flex-start; min-height: 40px" aria-expanded="{{ switchOpen }}" onClick="{{ toggleSwitch }}">Use another Claude account</button><sc-if value="{{ switchOpen }}" hint-placeholder-val="{{ false }}"><div style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #bdb6a8"><span>In a terminal</span><div class="cmd"><span class="mono" title="{{ login.text }}"><sc-for list="{{ login.lines }}" as="ln" hint-placeholder-count="2"><span class="ln">{{ ln.x }}</span></sc-for></span><button type="button" class="ib" aria-label="{{ login.aria }}" title="{{ login.aria }}" onClick="{{ login.copy }}"><sc-if value="{{ login.done }}" hint-placeholder-val="{{ false }}"><svg class="ic" aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" style="stroke-width: 2.2; color: #9cc49a"><path d="M3 8.5l3.2 3.2L13 5"></path></svg></sc-if><sc-if value="{{ login.idle }}" hint-placeholder-val="{{ true }}"><svg class="ic" aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" style="stroke-width: 1.6"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"></rect><path d="M3 10.5V3.8A1.3 1.3 0 0 1 4.3 2.5H11"></path></svg></sc-if></button></div></div></sc-if></div></sc-if>
+</div>
+<sc-for list="{{ others }}" as="a" hint-placeholder-count="2"><div style="display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid rgba(237,232,221,.12)"><div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px"><span style="font-size: 14.5px; font-weight: 600">{{ a.agent }}</span><span class="tag {{ a.roleCls }}">{{ a.role }}</span></div><sc-if value="{{ a.closed }}" hint-placeholder-val="{{ true }}"><span style="font-size: 13px; color: #bdb6a8">{{ a.line }}</span></sc-if><sc-if value="{{ a.open }}" hint-placeholder-val="{{ false }}"><sc-for list="{{ a.limits }}" as="l" hint-placeholder-count="2"><div style="display: flex; flex-direction: column; gap: 6px"><div class="lhead"><span>{{ l.label }}<span style="font-size: 12.5px; color: #8c8577; margin-left: 6px">{{ l.reset }}</span></span><span style="font-weight: 600; color: {{ l.pctColor }}">{{ l.pct }}</span></div><span class="meter" role="meter" aria-label="{{ l.label }} used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ l.now }}"><span class="fill" style="width: {{ l.pct }}; background: {{ l.color }}"></span><span class="tick" style="left: {{ l.tickLeft }}"></span></span></div></sc-for></sc-if></div></sc-for>
+<sc-if value="{{ canAcct }}" hint-placeholder-val="{{ true }}"><button type="button" class="linkbtn" style="align-self: flex-start" aria-expanded="{{ acctOpen }}" onClick="{{ toggleAcct }}">{{ acctWord }}</button></sc-if>
+</section>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 18px">
+<div class="tabs" role="tablist" aria-label="This PRD"><button type="button" role="tab" class="tab {{ planTabCls }}" aria-selected="{{ isPlan }}" onClick="{{ pickPlan }}">Plan <span class="tabn" style="font-size: 13px; color: #8c8577; font-weight: 400">{{ planCount }}</span></button><button type="button" role="tab" class="tab {{ modTabCls }}" aria-selected="{{ isModels }}" onClick="{{ pickModels }}">Models</button><button type="button" role="tab" class="tab {{ setTabCls }}" aria-selected="{{ isSettings }}" onClick="{{ pickSettings }}">Settings</button></div>
+<sc-if value="{{ isPlan }}" hint-placeholder-val="{{ true }}"><div style="display: flex; flex-direction: column; gap: 6px">
+<sc-for list="{{ groups }}" as="g" hint-placeholder-count="4">
+<section id="{{ g.id }}" style="border-bottom: 1px solid rgba(237,232,221,.12); padding-bottom: 4px">
+<button type="button" class="ghead" aria-expanded="{{ g.open }}" onClick="{{ g.toggle }}"><svg class="ic" aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" style="color: #8c8577; transform: rotate({{ g.turn }})"><path d="M6 3l5 5-5 5"></path></svg><span class="gn">{{ g.name }}</span><span style="font-size: 13.5px; color: #8c8577">{{ g.count }}</span><span style="flex: 1 1 auto"></span><span style="font-size: 13px; color: {{ g.factColor }}">{{ g.fact }}</span></button>
+<sc-if value="{{ g.open }}" hint-placeholder-val="{{ true }}">
+<sc-for list="{{ g.rows }}" as="p" hint-placeholder-count="6">
+<div class="prow"><span class="circle mono {{ p.circleCls }}">{{ p.mark }}</span><span class="names"><span style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px"><span class="ptitle {{ p.titleCls }}">{{ p.name }}</span><sc-if value="{{ p.hasTag }}" hint-placeholder-val="{{ false }}"><span class="tag"><sc-if value="{{ p.youTag }}" hint-placeholder-val="{{ false }}"><svg class="ic" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16"><circle cx="8" cy="5" r="2.6"></circle><path d="M2.8 14c.5-2.8 2.6-4.3 5.2-4.3s4.7 1.5 5.2 4.3"></path></svg></sc-if>{{ p.tag }}</span></sc-if></span><sc-if value="{{ p.hasWait }}" hint-placeholder-val="{{ false }}"><span class="psub wait">{{ p.wait }}</span></sc-if><span class="psub">{{ p.sub }}</span></span><sc-if value="{{ p.hasModel }}" hint-placeholder-val="{{ false }}"><span class="pm {{ p.ranCls }}"><span>{{ p.model }}<small>{{ p.agent }}</small></span><sc-if value="{{ p.canChange }}" hint-placeholder-val="{{ true }}"><button type="button" class="linkbtn" aria-label="Change the model for {{ p.name }}" aria-expanded="{{ p.editing }}" onClick="{{ p.change }}">Change</button></sc-if></span></sc-if><span class="pstate"><span class="psub">{{ p.facts }}</span><span class="pill {{ p.pillCls }}"><sc-if value="{{ p.done }}" hint-placeholder-val="{{ false }}"><svg class="ic" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" style="stroke-width: 2"><path d="M3 8.5l3.2 3.2L13 5"></path></svg></sc-if><sc-if value="{{ p.running }}" hint-placeholder-val="{{ false }}"><svg class="ic spin" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 1-6 6"></path></svg></sc-if>{{ p.word }}</span></span></div>
+</sc-for>
+<sc-if value="{{ g.empty }}" hint-placeholder-val="{{ false }}"><p class="quiet" style="padding: 4px 0 16px 26px">{{ g.emptyLine }}</p></sc-if>
+</sc-if>
+</section>
+</sc-for>
+</div></sc-if>
+<sc-if value="{{ isModels }}" hint-placeholder-val="{{ false }}"><fieldset class="ranwith" disabled><section class="card models" id="models-sheet" aria-label="Models for this PRD">
+<div class="scope"><span class="scl" role="status"><sc-if value="{{ x.scM.done }}" hint-placeholder-val="{{ false }}"><svg class="ic" aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" style="stroke-width: 2.2; color: #9cc49a"><path d="M3 8.5l3.2 3.2L13 5"></path></svg></sc-if>{{ x.scM.line }}</span><sc-if value="{{ x.scM.changed }}" hint-placeholder-val="{{ false }}"><span class="flow" style="gap: 4px 18px"><button type="button" class="linkbtn" onClick="{{ x.scM.keep }}">Save as my defaults</button><button type="button" class="linkbtn" onClick="{{ x.scM.undo }}">Go back to my defaults</button></span></sc-if></div>
+<div class="uses" style="padding-top: 0"><div class="sx " role="group" aria-label="How models are picked"><sc-for list="{{ x.modelMode }}" as="m" hint-placeholder-count="2"><button type="button" class="{{ m.cls }}" aria-pressed="{{ m.on }}" onClick="{{ m.pick }}">{{ m.name }}</button></sc-for></div></div>
+<sc-if value="{{ x.one }}" hint-placeholder-val="{{ false }}"><div style="display: flex; flex-direction: column; gap: 10px"><div class="ed" role="group" aria-label="{{ x.ed.title }}"><div class="edl"><span>Provider</span><div class="sx " role="group" aria-label="Provider"><sc-for list="{{ x.ed.provs }}" as="m" hint-placeholder-count="2"><button type="button" class="{{ m.cls }}" aria-pressed="{{ m.on }}" onClick="{{ m.pick }}">{{ m.name }}</button></sc-for></div></div><div class="edl"><span>Model</span><div class="sx " role="group" aria-label="Model"><sc-for list="{{ x.ed.models }}" as="m" hint-placeholder-count="2"><button type="button" class="{{ m.cls }}" aria-pressed="{{ m.on }}" onClick="{{ m.pick }}">{{ m.name }}</button></sc-for></div></div><sc-if value="{{ x.ed.hasEffort }}" hint-placeholder-val="{{ true }}"><div class="edl"><span>Effort</span><div class="sx " role="group" aria-label="Effort"><sc-for list="{{ x.ed.efforts }}" as="m" hint-placeholder-count="2"><button type="button" class="{{ m.cls }}" aria-pressed="{{ m.on }}" onClick="{{ m.pick }}">{{ m.name }}</button></sc-for></div></div></sc-if><sc-if value="{{ x.ed.closes }}" hint-placeholder-val="{{ true }}"><div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px"><button type="button" class="btn primary" style="min-height: 38px" onClick="{{ x.ed.close }}">Done</button><sc-if value="{{ x.ed.canReset }}" hint-placeholder-val="{{ false }}"><button type="button" class="linkbtn" onClick="{{ x.ed.reset }}">{{ x.ed.resetWord }}</button></sc-if><sc-if value="{{ x.ed.canRemove }}" hint-placeholder-val="{{ false }}"><button type="button" class="linkbtn" onClick="{{ x.ed.remove }}">Remove this fallback</button></sc-if></div></sc-if></div><p class="quiet" style="color: #a39c8e">Every stage, phase and check runs on it. At a usage limit Kiln waits for the reset, then carries on.</p></div></sc-if><sc-if value="{{ x.many }}" hint-placeholder-val="{{ true }}"><div class="mr mhead"><span></span><span class="hc">First choice<sc-if value="{{ x.skip0 }}" hint-placeholder-val="{{ false }}"> <span class="tag">Skipped for now</span></sc-if></span><span class="hc">Fallback 1<sc-if value="{{ x.skip1 }}" hint-placeholder-val="{{ false }}"> <span class="tag">Skipped for now</span></sc-if></span><span class="hc">Fallback 2<sc-if value="{{ x.skip2 }}" hint-placeholder-val="{{ false }}"> <span class="tag">Skipped for now</span></sc-if></span></div>
+<sc-for list="{{ x.work }}" as="g" hint-placeholder-count="3"><div class="mg"><h3>{{ g.name }}<span class="gh">{{ g.help }}</span></h3><sc-for list="{{ g.rows }}" as="r" hint-placeholder-count="3"><div class="rowwrap" style="display: flex; flex-direction: column; gap: 8px"><div class="mr"><span class="mn">{{ r.name }}<i>{{ r.help }}</i></span><sc-for list="{{ r.cells }}" as="q" hint-placeholder-count="3"><button type="button" class="cell {{ q.cls }}" aria-label="{{ q.aria }}" aria-expanded="{{ q.on }}" disabled="{{ q.off }}" onClick="{{ q.open }}"><small class="lab">{{ q.lab }}</small><span class="cb"><sc-if value="{{ q.tagged }}" hint-placeholder-val="{{ false }}"><small>{{ q.prov }}</small></sc-if><span class="cm"><span>{{ q.text }}</span><sc-if value="{{ q.tagged }}" hint-placeholder-val="{{ false }}"><span class="ce">{{ q.eff }}</span></sc-if></span></span><svg class="ic" aria-hidden="true" width="11" height="11" viewBox="0 0 16 16" style="stroke-width: 2; color: #8c8577"><path d="M3.5 6l4.5 4.5L12.5 6"></path></svg></button></sc-for></div><sc-if value="{{ r.open }}" hint-placeholder-val="{{ false }}"><div class="ed" role="group" aria-label="{{ x.ed.title }}"><div class="edl"><span>Provider</span><div class="sx " role="group" aria-label="Provider"><sc-for list="{{ x.ed.provs }}" as="m" hint-placeholder-count="2"><button type="button" class="{{ m.cls }}" aria-pressed="{{ m.on }}" onClick="{{ m.pick }}">{{ m.name }}</button></sc-for></div></div><div class="edl"><span>Model</span><div class="sx " role="group" aria-label="Model"><sc-for list="{{ x.ed.models }}" as="m" hint-placeholder-count="2"><button type="button" class="{{ m.cls }}" aria-pressed="{{ m.on }}" onClick="{{ m.pick }}">{{ m.name }}</button></sc-for></div></div><sc-if value="{{ x.ed.hasEffort }}" hint-placeholder-val="{{ true }}"><div class="edl"><span>Effort</span><div class="sx " role="group" aria-label="Effort"><sc-for list="{{ x.ed.efforts }}" as="m" hint-placeholder-count="2"><button type="button" class="{{ m.cls }}" aria-pressed="{{ m.on }}" onClick="{{ m.pick }}">{{ m.name }}</button></sc-for></div></div></sc-if><sc-if value="{{ x.ed.closes }}" hint-placeholder-val="{{ true }}"><div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px"><button type="button" class="btn primary" style="min-height: 38px" onClick="{{ x.ed.close }}">Done</button><sc-if value="{{ x.ed.canReset }}" hint-placeholder-val="{{ false }}"><button type="button" class="linkbtn" onClick="{{ x.ed.reset }}">{{ x.ed.resetWord }}</button></sc-if><sc-if value="{{ x.ed.canRemove }}" hint-placeholder-val="{{ false }}"><button type="button" class="linkbtn" onClick="{{ x.ed.remove }}">Remove this fallback</button></sc-if></div></sc-if></div></sc-if></div></sc-for></div></sc-for>
+<div class="uses"><span>Use a fallback</span><div class="sx " role="group" aria-label="Use a fallback"><sc-for list="{{ x.useSeg }}" as="m" hint-placeholder-count="2"><button type="button" class="{{ m.cls }}" aria-pressed="{{ m.on }}" onClick="{{ m.pick }}">{{ m.name }}</button></sc-for></div></div><sc-if value="{{ x.near }}" hint-placeholder-val="{{ true }}"><div class="ths"><sc-for list="{{ x.ths }}" as="t" hint-placeholder-count="3"><label>{{ t.name }} at<input class="num" type="number" min="1" max="100" value="{{ t.v }}" onChange="{{ t.type }}">%</label></sc-for></div></sc-if></sc-if>
+</section></fieldset></sc-if>
+<sc-if value="{{ isSettings }}" hint-placeholder-val="{{ false }}"><fieldset class="ranwith" disabled><section class="card sheet" id="settings-sheet" aria-label="Settings for this PRD">
+<div class="scope"><span class="scl" role="status"><sc-if value="{{ x.scS.done }}" hint-placeholder-val="{{ false }}"><svg class="ic" aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" style="stroke-width: 2.2; color: #9cc49a"><path d="M3 8.5l3.2 3.2L13 5"></path></svg></sc-if>{{ x.scS.line }}</span><sc-if value="{{ x.scS.changed }}" hint-placeholder-val="{{ false }}"><span class="flow" style="gap: 4px 18px"><button type="button" class="linkbtn" onClick="{{ x.scS.keep }}">Save as my defaults</button><button type="button" class="linkbtn" onClick="{{ x.scS.undo }}">Go back to my defaults</button></span></sc-if></div>
+<div class="sec" id="set-stops"><h3>Where Kiln stops for you</h3><div class="sr"><span class="sl">Early stakeholder review<i>Once the PRD is refined, before the technical design</i></span><sc-if value="{{ x.earlyOpen }}" hint-placeholder-val="{{ false }}"><div class="sx " role="group" aria-label="At the early stakeholder review"><sc-for list="{{ x.earlySeg }}" as="m" hint-placeholder-count="2"><button type="button" class="{{ m.cls }}" aria-pressed="{{ m.on }}" onClick="{{ m.pick }}">{{ m.name }}</button></sc-for></div></sc-if><sc-if value="{{ x.earlyShut }}" hint-placeholder-val="{{ false }}"><span class="fixed"><svg class="ic" aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" style="stroke-width: 2.2; color: #9cc49a"><path d="M3 8.5l3.2 3.2L13 5"></path></svg>{{ x.earlyWord }}</span></sc-if></div><div class="sr"><span class="sl">Final stakeholder review<i>Once the phases are planned, before anything is built</i></span><sc-if value="{{ x.finalOpen }}" hint-placeholder-val="{{ false }}"><span class="fixed"><svg class="ic" aria-hidden="true" width="15" height="15" viewBox="0 0 16 16"><circle cx="8" cy="5" r="2.6"></circle><path d="M2.8 14c.5-2.8 2.6-4.3 5.2-4.3s4.7 1.5 5.2 4.3"></path></svg>{{ x.finalWord }}</span></sc-if><sc-if value="{{ x.finalShut }}" hint-placeholder-val="{{ false }}"><span class="fixed"><svg class="ic" aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" style="stroke-width: 2.2; color: #9cc49a"><path d="M3 8.5l3.2 3.2L13 5"></path></svg>{{ x.finalWord }}</span></sc-if></div><div class="sr"><span class="sl">Final pull request<i>{{ x.prLine }}</i></span><sc-if value="{{ x.prOpen }}" hint-placeholder-val="{{ true }}"><div class="sx " role="group" aria-label="At the final pull request"><sc-for list="{{ x.mergeSeg }}" as="m" hint-placeholder-count="2"><button type="button" class="{{ m.cls }}" aria-pressed="{{ m.on }}" onClick="{{ m.pick }}">{{ m.name }}</button></sc-for></div></sc-if><sc-if value="{{ x.prWaits }}" hint-placeholder-val="{{ false }}"><span class="fixed"><svg class="ic" aria-hidden="true" width="15" height="15" viewBox="0 0 16 16"><circle cx="8" cy="5" r="2.6"></circle><path d="M2.8 14c.5-2.8 2.6-4.3 5.2-4.3s4.7 1.5 5.2 4.3"></path></svg>Waiting for you now</span></sc-if><sc-if value="{{ x.prDone }}" hint-placeholder-val="{{ false }}"><span class="fixed"><svg class="ic" aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" style="stroke-width: 2.2; color: #9cc49a"><path d="M3 8.5l3.2 3.2L13 5"></path></svg>Done</span></sc-if></div><sc-if value="{{ x.askAuto }}" hint-placeholder-val="{{ false }}"><div role="alertdialog" aria-label="Merge into {{ x.base }} without waiting for you?" class="box amber" style="gap: 8px; margin: 4px 0 8px"><strong style="font-weight: 600">Merge into {{ x.base }} without waiting for you?</strong><p>Kiln brings {{ x.base }} in, resolves conflicts, waits for the checks on GitHub and merges. CI/CD on {{ x.base }} may deploy once it lands.</p><span style="display: flex; flex-wrap: wrap; gap: 8px"><button type="button" class="btn" style="min-height: 40px; border-color: rgba(224,180,92,.6); color: #e0b45c" onClick="{{ x.yesAsk }}">Yes, merge automatically</button><button type="button" class="btn" style="min-height: 40px" onClick="{{ x.noAsk }}">Cancel</button></span></div></sc-if></div>
+<div class="sec" id="set-phases"><h3>Phases</h3><div style="display: flex; flex-direction: column; gap: 8px; padding: 6px 0 0"><span style="font-size: 14.5px; font-weight: 500">How many phases to build at once</span><div class="runs" role="group" aria-label="How many phases run at once"><sc-for list="{{ x.runs }}" as="m" hint-placeholder-count="3"><button type="button" class="{{ m.cls }}" aria-pressed="{{ m.on }}" onClick="{{ m.pick }}"><b>{{ m.name }}</b><span class="rf {{ m.timeCls }}">{{ m.time }}</span><span class="rf">{{ m.tokens }}</span></button></sc-for></div></div><div class="rline"><sc-if value="{{ x.hasRounds }}" hint-placeholder-val="{{ false }}"><div class="rounds" role="img" aria-label="{{ x.roundsAria }}"><sc-for list="{{ x.rounds }}" as="g" hint-placeholder-count="3"><sc-if value="{{ g.rule }}" hint-placeholder-val="{{ true }}"><span class="rule" aria-hidden="true"></span></sc-if><span class="round {{ g.cls }}"><sc-for list="{{ g.ids }}" as="i" hint-placeholder-count="2"><span class="circle mono">{{ i.id }}</span></sc-for></span></sc-for></div></sc-if><p class="quiet" style="flex: 1 1 260px; color: #a39c8e">{{ x.runNote }}</p></div><div class="sr"><span class="sl"><span style="display: inline-flex; align-items: center; gap: 4px">Extra steps in each phase<button type="button" class="ib" aria-label="What each step does" aria-expanded="{{ x.is_steps }}" onClick="{{ x.see_steps }}"><svg class="ic" aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" style="stroke-width: 1.4"><circle cx="8" cy="8" r="6.2"></circle><path d="M8 7.4v3.6M8 5v.1"></path></svg></button></span></span><div class="flow" role="group" aria-label="Extra steps in each phase"><sc-for list="{{ x.steps }}" as="p" hint-placeholder-count="3"><button type="button" class="chip {{ p.cls }}" aria-pressed="{{ p.on }}" onClick="{{ p.toggle }}"><sc-if value="{{ p.on }}" hint-placeholder-val="{{ true }}"><svg class="ic" aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" style="stroke-width: 2.2; color: currentColor"><path d="M3 8.5l3.2 3.2L13 5"></path></svg></sc-if>{{ p.name }}</button></sc-for></div></div><sc-if value="{{ x.is_steps }}" hint-placeholder-val="{{ false }}"><div class="more"><sc-for list="{{ x.txt_steps }}" as="i" hint-placeholder-count="2"><b>{{ i.k }}</b><span>{{ i.v }}</span></sc-for></div></sc-if><sc-if value="{{ askReview }}" hint-placeholder-val="{{ false }}"><div role="alertdialog" aria-label="Skip the deliverable review?" class="box amber" style="gap: 8px; margin: 4px 0 8px"><strong style="font-weight: 600">Skip the deliverable review?</strong><p>It is the check that each phase built what its criteria ask for. The delivery audit at the end still runs.</p><span style="display: flex; flex-wrap: wrap; gap: 8px"><button type="button" class="btn" style="min-height: 40px; border-color: rgba(224,180,92,.6); color: #e0b45c" onClick="{{ skipReview }}">Skip it</button><button type="button" class="btn" style="min-height: 40px" onClick="{{ keepReview }}">Keep it on</button></span></div></sc-if><div class="sr tg"><span class="sl">Allow early merges<i>Merge into {{ x.base }} during the build, when a phase needs a deployment to check its work</i></span><button type="button" class="sw" role="switch" aria-label="Allow early merges" aria-checked="{{ x.on_merges }}" onClick="{{ x.flip_merges }}"><i aria-hidden="true"></i></button></div><sc-if value="{{ x.askEarly }}" hint-placeholder-val="{{ false }}"><div role="alertdialog" aria-label="Allow Kiln to merge into {{ x.base }} during the build?" class="box amber" style="gap: 8px; margin: 4px 0 8px"><strong style="font-weight: 600">Allow Kiln to merge into {{ x.base }} during the build?</strong><p>CI/CD on {{ x.base }} may deploy as soon as a merge lands.</p><span style="display: flex; flex-wrap: wrap; gap: 8px"><button type="button" class="btn" style="min-height: 40px; border-color: rgba(224,180,92,.6); color: #e0b45c" onClick="{{ x.yesAsk }}">Yes, allow early merges</button><button type="button" class="btn" style="min-height: 40px" onClick="{{ x.noAsk }}">Cancel</button></span></div></sc-if></div>
+<div class="sec" id="set-audits"><h3>Audits, after the last phase</h3><sc-for list="{{ x.loops }}" as="l" hint-placeholder-count="2"><div class="sr"><span class="sl">{{ l.name }}<i>{{ l.help }}</i></span><span class="stp"><button type="button" aria-label="{{ l.lessAria }}" disabled="{{ l.none }}" onClick="{{ l.less }}">−</button><b>{{ l.n }}</b><button type="button" aria-label="{{ l.moreAria }}" onClick="{{ l.more }}">+</button></span></div></sc-for></div>
+<div class="sec" id="set-runs"><h3>While it runs</h3><div class="sr tg"><span class="sl">Resume after a usage limit<i>{{ x.resumeLine }}</i></span><button type="button" class="sw" role="switch" aria-label="Resume after a usage limit" aria-checked="{{ x.on_resume }}" onClick="{{ x.flip_resume }}"><i aria-hidden="true"></i></button></div><div class="sr tg"><span class="sl">Keep this computer awake<i>Closing the lid can still put it to sleep</i></span><button type="button" class="sw" role="switch" aria-label="Keep this computer awake" aria-checked="{{ x.on_awake }}" onClick="{{ x.flip_awake }}"><i aria-hidden="true"></i></button></div></div>
+<div class="sec" id="set-branch"><h3>Branch</h3><div class="sr"><span class="sl">Work on</span><sc-if value="{{ x.branchOpen }}" hint-placeholder-val="{{ true }}"><div class="sx " role="group" aria-label="Work on"><sc-for list="{{ x.branchSeg }}" as="m" hint-placeholder-count="2"><button type="button" class="{{ m.cls }}" aria-pressed="{{ m.on }}" onClick="{{ m.pick }}">{{ m.name }}</button></sc-for></div></sc-if><sc-if value="{{ x.branchFixed }}" hint-placeholder-val="{{ false }}"><span class="fixed">Set when the run started</span></sc-if></div><div class="flds"><sc-if value="{{ x.branchNew }}" hint-placeholder-val="{{ true }}"><label class="fld">Feature branch<input class="inp mono" type="text" value="{{ x.branch }}" disabled="{{ x.branchFixed }}" onChange="{{ x.type_branch }}"></label></sc-if><sc-if value="{{ x.branchOld }}" hint-placeholder-val="{{ false }}"><label class="fld">Feature branch<select class="sel mono" style="font-size: 13px" value="{{ x.branch }}" onChange="{{ x.type_branch }}"><option>feature/returns-spike</option><option>prd/customer-returns-old</option></select></label></sc-if><label class="fld">{{ x.baseLabel }}<select class="sel mono" style="font-size: 13px" value="{{ x.base }}" disabled="{{ x.branchFixed }}" onChange="{{ x.type_base }}"><option>develop</option><option>main</option></select></label></div><div style="padding: 2px 0 6px"><label class="fld">Worktree<input class="inp mono" type="text" value="{{ x.worktree }}" disabled="{{ x.branchFixed }}" onChange="{{ x.type_worktree }}"></label></div></div>
+</section></fieldset></sc-if>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"moment":{"editor":"enum","options":["Waiting for you","Waiting on GitHub&#39;s limit","Bringing in develop","Waiting for checks","Merged"],"default":"Waiting on GitHub&#39;s limit"},"$preview":{"width":1280,"height":1500}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { pressed: false, checksOpen: false, open: {}, tab: 'plan', acctOpen: false, on: { review: true, harden: true, refactor: true, awake: true, resume: true, early: true, merges: false, auto: false }, loopD: '4', loopT: '4', one: false, oneModel: { a: 'Claude Code', m: 'Opus 5.5', e: 'High' }, cols: ['Claude Code', 'Codex', 'Antigravity CLI'], grid: {}, picks: {}, use: 'near', th: {}, edit: '', defM: null, defS: null, info: '', worktree: '~/devel/acme/.worktrees/customer-returns/acme-shop', branch: 'prd/customer-returns', base: 'develop' }; }
+  cur() { return this.state; }
+  put(o) { this.setState(Object.assign({}, this.state, o)); }
+phases(sc) {
+const P = (id, name, needs, tier, model, facts) => ({ id: id, name: name, needs: needs, tier: tier, model: model, facts: facts });
+const list = [
+P('1', 'Return request form', [], 'Standard', 'Opus 5.5', '1h 12m'),
+P('2', 'Return eligibility rules', ['1'], 'Standard', 'Opus 5.5', '58m'),
+P('3', 'Refund to the original payment', ['2'], 'Demanding', 'Fable 5.2', '1h 24m'),
+P('4', 'Return shipping labels', ['2'], 'Standard', 'Opus 5.5', '1h 8m'),
+P('5', 'Store credit instead of a refund', ['3'], 'Standard', 'Opus 5.5', '52m'),
+P('6', 'Returns list for store staff', ['2'], 'Mechanical', 'Sonnet 5.5', '31m'),
+P('7', 'Customer emails for each return step', ['3', '4'], 'Standard', 'Opus 5.5', '41m'),
+P('8', 'Monthly returns report', ['6'], 'Mechanical', 'Sonnet 5.5', '44m')
+];
+if (sc === 'Phases an audit added') [P('9', 'Complete returns of several items', [], 'Standard', 'Opus 5.5', ''), P('10', 'Complete the refund method on the confirm screen', [], 'Mechanical', 'Sonnet 5.5', ''), P('11', 'Complete partial refunds', ['9'], 'Standard', 'Opus 5.5', '')].forEach((p) => list.push(Object.assign(p, { added: true })));
+return list;
+}
+ph(ids) { return (ids.length > 1 ? 'phases ' : 'phase ') + this.names(ids); }
+names(ids) { return ids.length < 2 ? ids.join('') : ids.slice(0, -1).join(', ') + ' and ' + ids[ids.length - 1]; }
+estimate(r, max) {
+const got = {}, left = r.all.filter((p) => r.done.indexOf(p.id) < 0 && !r.lanes.some((l) => l.id === p.id)), rounds = [];
+r.all.forEach((p) => { if (left.indexOf(p) < 0) got[p.id] = true; });
+while (left.some((p) => !got[p.id])) { const ready = left.filter((p) => !got[p.id] && p.needs.every((n) => got[n])), go = (ready.length && ready[0].solo ? ready.slice(0, 1) : ready.filter((p) => !p.solo).slice(0, max)).map((p) => p.id); if (!go.length) break; go.forEach((id) => { got[id] = true; }); rounds.push(go); }
+const together = rounds.filter((g) => g.length > 1), fit = together.reduce((t, g) => t + g.length, 0), later = together.reduce((t, g) => t + g.length - 1, 0), saved = left.length ? 1 - rounds.length / left.length : 0;
+const F = [[1 / 2, 'Half the time'], [1 / 3, 'A third less time'], [1 / 4, 'A quarter less time'], [1 / 5, 'A fifth less time'], [1 / 10, 'A tenth less time']];
+return { fitValue: fit + ' of ' + left.length, timeValue: !fit ? 'No change' : (F.find((f) => saved + 1e-9 >= f[0]) || [0, 'Under a tenth less time'])[1], timeCls: fit ? 'less' : '', timeNote: fit ? left.length + ' phases in the time of ' + rounds.length + '. Audits and delivery not counted' : 'One after another', tokenValue: fit ? 'Up to about ' + 2 * later + '% more' : 'No change', tokenCls: fit ? 'more' : '', tokenNote: fit ? 'Merging phases back and re-running tests' : 'Nothing to merge back', roundsNote: fit ? 'Phases drawn together run at the same time. Phases the audits add are counted when they are added.' : 'None of the phases left can run beside another. Phases the audits add may still run together.', rounds: rounds.map((g, i) => ({ rule: i > 0, cls: g.length > 1 ? 'together' : '', ids: g.map((id) => ({ id: id })) })), roundsAria: rounds.map((g) => this.ph(g) + (g.length > 1 ? ' together' : '')).join(', then ') };
+}
+// Every agent Kiln runs, its models and the efforts each takes.
+cat() { const e = ['Low', 'Medium', 'High'], x = e.concat(['Extra high']), m = e.concat(['Max']); return { 'Claude Code': [['Fable 5.2', m], ['Opus 5.5', m], ['Sonnet 5.5', m]], 'Codex': [['GPT Astra', x], ['GPT Sol', x]], 'Antigravity CLI': [['Gemini Neon', e], ['Gemini Hydrogen', e]], 'Cursor CLI': [['Composer 2.5', []]] }; }
+// What a provider starts each kind of work on when it is picked for a cell.
+fill(prov, row) {
+const C = { req: ['Fable 5.2', 'High'], refine: ['Opus 5.5', 'High'], Demanding: ['Fable 5.2', 'High'], Standard: ['Opus 5.5', 'Medium'], Mechanical: ['Sonnet 5.5', 'High'], preflight: ['Opus 5.5', 'Medium'], audits: ['Opus 5.5', 'High'], pull: ['Opus 5.5', 'High'] };
+const X = { req: ['GPT Astra', 'High'], refine: ['GPT Sol', 'Extra high'], Demanding: ['GPT Astra', 'High'], Standard: ['GPT Sol', 'High'], Mechanical: ['GPT Sol', 'High'], preflight: ['GPT Sol', 'Medium'], audits: ['GPT Sol', 'Extra high'], pull: ['GPT Sol', 'High'] };
+const A = { Standard: ['Gemini Neon', 'Medium'], Mechanical: ['Gemini Hydrogen', 'High'], preflight: ['Gemini Neon', 'Medium'], pull: ['Gemini Neon', 'Medium'] };
+const b = prov === 'Claude Code' ? C[row] : prov === 'Codex' ? X[row] : prov === 'Antigravity CLI' ? A[row] || ['Gemini Neon', 'High'] : ['Composer 2.5', ''];
+return { a: prov, m: b[0], e: b[1] };
+}
+choice(s, row, slot) { const k = row + '.' + slot; return s.grid[k] !== undefined ? s.grid[k] : s.cols[slot] ? this.fill(s.cols[slot], row) : null; }
+// The model a row of the plan starts on: its own if changed there, else its kind of work's.
+runsOn(s, id, row) { return s.picks[id] || (s.one ? s.oneModel : s.use === 'always' && this.choice(s, row, 1) || this.choice(s, row, 0)); }
+words(c) { return c ? c.m + (c.e ? ' · ' + c.e.toLowerCase() : '') : ''; }
+kinds() { return ['req', 'refine', 'Demanding', 'Standard', 'Mechanical', 'preflight', 'audits', 'pull']; }
+column(s, slot) { const seen = {}; this.kinds().forEach((k) => { const c = this.choice(s, k, slot); seen[c ? c.a : 'None'] = true; }); const n = Object.keys(seen); return n.length > 1 ? 'Mixed' : n[0]; }
+role(s, agent) { if (s.one) return s.oneModel.a === agent ? 'Used for everything' : 'Not used'; const n = [0, 1, 2].map((i) => this.kinds().filter((k) => { const c = this.choice(s, k, i); return c && c.a === agent; }).length), i = n[0] ? 0 : n[1] && n[1] >= n[2] ? 1 : n[2] ? 2 : -1; return i < 0 || s.use === 'never' && i > 0 ? 'Not used' : s.use === 'always' && i === 0 ? 'Skipped for now' : ['First choice', 'Fallback 1', 'Fallback 2'][i]; }
+// The providers one column of the Models tab holds, in words.
+provs(s, slot) { const seen = []; this.kinds().forEach((k) => { const c = this.choice(s, k, slot); if (c && seen.indexOf(c.a) < 0) seen.push(c.a); }); return seen.join(' or '); }
+// The provider new work starts on.
+front(s) { if (s.one) return s.oneModel.a; const c = this.column(s, s.use === 'always' ? 1 : 0); return c === 'Mixed' || c === 'None' ? this.provs(s, 0).split(' or ')[0] : c; }
+// What a person's defaults hold, and how far this PRD's choices are from them.
+baseM(s) { return s.defM || { one: false, oneModel: { a: 'Claude Code', m: 'Opus 5.5', e: 'High' }, cols: ['Claude Code', 'Codex', 'Antigravity CLI'], grid: {}, use: 'near', th: {} }; }
+baseS(s) { return s.defS || { on: { review: true, harden: true, refactor: true, awake: true, resume: true, early: true, auto: false, merges: false }, loopD: '4', loopT: '4', max: 1 }; }
+diffM(s) { const b = this.baseM(s), id = (c) => c ? [c.a, c.m, c.e].join() : ''; if (s.one || b.one) return s.one === b.one && id(s.oneModel) === id(b.oneModel) ? 0 : 1; let n = s.use === b.use ? 0 : 1; this.kinds().forEach((k) => [0, 1, 2].forEach((i) => { if (id(this.choice(s, k, i)) !== id(this.choice(b, k, i))) n++; })); Object.keys(this.cat()).forEach((a) => { if ((s.th[a] || 95) !== (b.th[a] || 95)) n++; }); return n; }
+diffS(s, max) { const b = this.baseS(s); return Object.keys(b.on).filter((k) => !!s.on[k] !== !!b.on[k]).length + (s.loopD === b.loopD ? 0 : 1) + (s.loopT === b.loopT ? 0 : 1) + (max === b.max ? 0 : 1); }
+// A command, copied with its clipboard icon.
+cmd(text, key) { const done = this.cur().copied === key; return { text: text, lines: text.split(/(?<=&& )/).map((x) => ({ x: x })), done: done, idle: !done, aria: done ? 'Copied' : 'Copy the command', copy: () => { try { navigator.clipboard.writeText(text).catch(() => {}); } catch (e) {} this.put({ copied: key }); } }; }
+// The model a finished or running row ran on, in the same place as the ones to come.
+ranOn(model, kind, agent) { const c = this.fill('Claude Code', kind); return { hasModel: true, canChange: false, ranCls: 'ran', model: model + ' · ' + c.e.toLowerCase(), agent: agent || 'Claude Code' }; }
+// One row of the plan's model and its Change.
+planModel(s, id, row) { const c = this.runsOn(s, id, row), key = 'p:' + id + ':' + row; return { hasModel: true, canChange: true, model: this.words(c), agent: c.a, editing: this.cur().edit === key, change: () => this.put({ edit: this.cur().edit === key ? '' : key }) }; }
+// The Models and Settings tabs: the same before the requirements, at the final review, before the build and during the run.
+sheet(c) {
+const s = c.s, on = s.on, B = (name, is, pick) => ({ name: name, on: !!is, cls: is ? 'on' : '', pick: pick }), put = (o) => this.put(o);
+const see = (k) => () => this.put({ info: this.cur().info === k ? '' : k }), flip = (k) => () => c.set(k, !on[k]);
+const POS = ['First choice', 'Fallback 1', 'Fallback 2'], CAT = this.cat();
+const editor = (title, now, set, extra) => { const list = CAT[now.a], m = list.find((q) => q[0] === now.m) || list[0]; return Object.assign({ title: title, provs: Object.keys(CAT).map((a) => B(a, a === now.a, () => set(extra.start(a)))), models: list.map((q) => B(q[0], q[0] === m[0], () => set({ a: now.a, m: q[0], e: !q[1].length ? '' : q[1].indexOf(now.e) >= 0 ? now.e : 'High' }))), hasEffort: m[1].length > 0, efforts: m[1].map((e) => B(e, e === now.e, () => set({ a: now.a, m: now.m, e: e }))), closes: true, close: () => this.put({ edit: '' }), canReset: false, reset: () => {}, resetWord: '', canRemove: false, remove: () => {} }, extra); };
+const NAMES = { req: ['Requirements stages', 'PRD, design and both reviews'], refine: ['Refining the design', 'Until it is ready to build'], Demanding: ['Demanding', 'Hard, or costly if wrong'], Standard: ['Standard', 'Most phases'], Mechanical: ['Mechanical', 'Repeats what is already built'], preflight: ['Preflight', 'Access check before phase 1'], audits: ['Audits', 'Delivery audit and test audit'], pull: ['Final pull request', 'Opening and merging it'] };
+const setCell = (k, v) => { const g = Object.assign({}, this.cur().grid); g[k] = v; put({ grid: g }); };
+let ed = { title: '', provs: [], models: [], efforts: [], hasEffort: false, closes: false, canReset: false, canRemove: false };
+const E = s.edit.split(':');
+if (E[0] === 'p') { const mine = !!s.picks[E[1]]; ed = editor('Model', this.runsOn(s, E[1], E[2]), (v) => { const p = Object.assign({}, this.cur().picks); p[E[1]] = v; put({ picks: p }); }, { start: (a) => this.fill(a, E[2]), canReset: mine, resetWord: 'Use the model from the Models tab', reset: () => { const p = Object.assign({}, this.cur().picks); delete p[E[1]]; put({ picks: p, edit: '' }); } }); }
+else if (s.one) ed = editor('One model for everything', s.oneModel, (v) => put({ oneModel: v }), { start: (a) => this.fill(a, 'audits'), closes: false });
+else if (E[0] === 'm') { const k = E[1] + '.' + E[2], slot = Number(E[2]), now = this.choice(s, E[1], slot) || this.fill('Codex', E[1]); ed = editor(NAMES[E[1]][0] + ', ' + POS[slot].toLowerCase(), now, (v) => setCell(k, v), { start: (a) => this.fill(a, E[1]), canRemove: slot > 0 && !!this.choice(s, E[1], slot), remove: () => { const g = Object.assign({}, this.cur().grid); g[k] = null; if (slot === 1) { g[E[1] + '.1'] = this.choice(s, E[1], 2); g[E[1] + '.2'] = null; } put({ grid: g, edit: '' }); } }); }
+const always = s.use === 'always';
+const scoped = (n, own, note, keep, undo) => (c.over ? { changed: false, done: false, line: 'What this PRD ran with.', keep: keep, undo: undo } : { changed: n > 0, done: n > 0 || own, line: n > 0 ? 'Saved for this PRD only.' + (note ? ' ' + note : '') : own ? 'Saved as your defaults. Every new PRD starts with them.' : 'These are your defaults. A change saves right away, for this PRD only.', keep: keep, undo: undo } );
+const scM = scoped(this.diffM(s), !!s.defM, c.applies, () => this.put({ defM: { one: s.one, oneModel: s.oneModel, cols: s.cols, grid: s.grid, use: s.use, th: s.th }, edit: '' }), () => this.put(Object.assign({ edit: '' }, this.baseM(s))));
+const scS = scoped(this.diffS(s, c.max), !!s.defS, '', () => this.put({ defS: { on: s.on, loopD: s.loopD, loopT: s.loopT, max: c.max } }), () => { const b = this.baseS(s); this.put({ on: b.on, loopD: b.loopD, loopT: b.loopT, askReview: false }); c.pickMax(b.max); });
+const past = c.past || {};
+const line = (k) => { const has1 = !!this.choice(s, k, 1); return { name: NAMES[k][0], help: past[k] || NAMES[k][1], open: s.edit.indexOf('m:' + k + ':') === 0, cells: [0, 1, 2].filter((i) => i < 2 || has1).map((i) => { const q = this.choice(s, k, i), key = 'm:' + k + ':' + i; return { off: !!past[k], lab: POS[i], aria: 'Change ' + NAMES[k][0] + ', ' + POS[i].toLowerCase(), on: s.edit === key, cls: (s.edit === key ? 'on ' : '') + (!q ? 'add ' : '') + (s.use === 'never' && i > 0 || always && i === 0 ? 'dim' : ''), tagged: !!q, prov: q ? q.a : '', text: q ? q.m : 'Add a fallback', eff: q ? q.e.toLowerCase() : '', open: () => { if (!q) setCell(k + '.' + i, this.fill(i === 1 ? 'Codex' : 'Antigravity CLI', k)); this.put({ edit: this.cur().edit === key ? '' : key }); } }; }) }; };
+const agents = Object.keys(CAT).filter((a) => this.kinds().some((k) => [0, 1, 2].some((i) => { const q = this.choice(s, k, i); return q && q.a === a; })));
+const top = { 1: ['One after another', '', 'No extra tokens'], 2: ['As little as half the time', 'less', 'Up to 10% more tokens'], 3: ['As little as a third of the time', 'less', 'Up to 15% more tokens'] };
+const runs = [1, 2, 3].map((n) => { const e = c.est && c.est(n), t = !c.est ? top[n] : n === 1 ? ['One after another', '', 'No extra tokens'] : [e.timeValue, e.timeCls, e.tokenCls ? e.tokenValue.replace('Up to about', 'About') + ' tokens' : 'No extra tokens']; return Object.assign(B(n === 1 ? 'One at a time' : 'Up to ' + n + ' at once', n === c.max, () => c.pickMax(n)), { time: t[0], timeCls: t[1], tokens: t[2] }); });
+const plan = c.est ? c.est(c.max) : null;
+const loop = (name, k, what) => { const n = Number(s[k]) || 0, to = (v) => { const o = {}; o[k] = String(v); put(o); }; return { name: 'Max ' + name + ' loops', n: n, none: n === 0, help: n === 0 ? 'Skipped' : what, less: () => to(Math.max(0, n - 1)), more: () => to(n + 1), lessAria: 'Fewer ' + name + ' loops', moreAria: 'More ' + name + ' loops' }; };
+return {
+ed: ed, one: s.one, many: !s.one, modelMode: [B('By kind of work', !s.one, () => put({ one: false, edit: '' })), B('One for everything', s.one, () => put({ one: true, edit: '' }))],
+scM: scM, scS: scS, skip0: always, skip1: false, skip2: false,
+work: [{ name: 'Requirements', help: '', rows: ['req', 'refine'].map(line) }, { name: 'Building the phases', help: 'Each phase is planned as one of these three', rows: ['Demanding', 'Standard', 'Mechanical'].map(line) }, { name: 'Checks and delivery', help: '', rows: ['preflight', 'audits', 'pull'].map(line) }],
+useSeg: [B('Never', s.use === 'never', () => put({ use: 'never' })), B('Near a usage limit', s.use === 'near', () => put({ use: 'near' })), B('Always', always, () => put({ use: 'always' }))], near: s.use === 'near', ths: agents.map((a) => ({ name: a, v: s.th[a] || 95, type: (ev) => { const o = Object.assign({}, this.cur().th); o[a] = Number(ev.target.value) || 95; put({ th: o }); } })),
+docs: c.docs || [], docLine: c.docLine || '', docsOpen: !!c.docs && s.info === 'docs', docsWord: s.info === 'docs' ? 'Hide the documents' : 'Show the documents', seeDocs: see('docs'),
+earlyOpen: c.req === 'ahead', earlyShut: c.req !== 'ahead', earlyWord: c.req === 'before' ? 'Done before Kiln' : on.early ? 'Done' : 'Carried on without you', finalOpen: c.req === 'ahead' || c.req === 'review' || c.req === 'working', prOpen: !c.pull, prWaits: c.pull === 'waiting', prDone: c.pull === 'done', baseLabel: s.oldBranch ? 'Merge into' : 'Branch from, and merge into', finalShut: c.req === 'before' || c.req === 'done', finalWord: { ahead: 'Always waits for you', review: 'Waiting for you now', working: 'Working your feedback in', before: 'Done before Kiln', done: 'Done' }[c.req], earlySeg: [B('Wait for me', on.early, () => c.set('early', true)), B('Carry on without me', !on.early, () => c.set('early', false))],
+prLine: on.auto ? 'Kiln merges it into ' + s.base + ' once its checks pass' : 'Opened into ' + s.base + ' once every phase' + (this.auditPlan(s).none ? '' : ' and audit') + ' is done. Kiln merges it when you press Merge', mergeSeg: [B('Wait for me', !on.auto, () => { this.put({ askMerge: '' }); if (on.auto) c.set('auto', false); }), B('Merge automatically', on.auto, () => { if (!on.auto) this.put({ askMerge: 'auto' }); })],
+runs: runs, hasRounds: !!plan && c.max > 1 && plan.rounds.length > 0, rounds: plan ? plan.rounds : [], roundsAria: plan ? plan.roundsAria : '', runNote: c.est ? c.estNote || 'Worked out from this plan. More at once also reaches a usage limit sooner.' : 'At best. Some plans can’t run any phases together. The figures for this PRD show here once its phases are planned.',
+steps: [['Deliverable review', 'review'], ['Test hardening', 'harden'], ['Refactor pass', 'refactor']].map((n) => ({ name: n[0], on: on[n[1]], cls: on[n[1]] ? '' : 'off', toggle: () => { if (n[1] === 'review' && on.review) this.put({ askReview: true }); else c.set(n[1], !on[n[1]]); } })),
+is_steps: s.info === 'steps', see_steps: see('steps'), txt_steps: [{ k: 'Deliverable review', v: 'A fresh reviewer checks the phase built what its criteria ask for.' }, { k: 'Test hardening', v: 'Strengthens the tests until each criterion has credible evidence.' }, { k: 'Refactor pass', v: 'Tidies the structure after the commit. Most phases need none.' }, { k: 'Without them', v: 'Kiln still builds, tests and commits every phase.' }],
+on_merges: !!on.merges, flip_merges: () => { if (on.merges) c.set('merges', false); else this.put({ askMerge: s.askMerge === 'merges' ? '' : 'merges' }); },
+askAuto: s.askMerge === 'auto', askEarly: s.askMerge === 'merges', yesAsk: () => { const k = s.askMerge; this.put({ askMerge: '' }); setTimeout(() => c.set(k, true), 0); }, noAsk: () => this.put({ askMerge: '' }),
+loops: [loop('delivery audit', 'loopD', 'Each loop finds anything not fully built, then builds it'), loop('test audit', 'loopT', 'Each loop finds weak or missing tests, then fixes them')],
+on_resume: !!on.resume, flip_resume: flip('resume'), resumeLine: on.resume ? 'Carries on by itself when the limit resets' : 'Stops and shows you how to finish by hand', on_awake: !!on.awake, flip_awake: flip('awake'),
+branchOpen: !!c.branchOpen, branchFixed: !c.branchOpen, branchNew: !s.oldBranch || !c.branchOpen, branchOld: !!s.oldBranch && !!c.branchOpen, branchSeg: [B('A new branch', !s.oldBranch, () => this.put({ oldBranch: false, branch: 'prd/customer-returns' })), B('A branch that exists', s.oldBranch, () => this.put({ oldBranch: true, branch: 'feature/returns-spike' }))],
+branch: s.branch, base: s.base, worktree: s.worktree, type_branch: (ev) => this.put({ branch: ev.target.value }), type_base: (ev) => this.put({ base: ev.target.value }), type_worktree: (ev) => this.put({ worktree: ev.target.value })
+};
+}
+// The audits a PRD will have, in the words the bar and the plan use.
+auditPlan(s) { const d = Number(s.loopD) > 0, t = Number(s.loopT) > 0; return { none: !d && !t, sub: d && t ? 'Delivery audit, then test audit' : d ? 'Delivery audit' : t ? 'Test audit' : 'Skipped', count: !d && !t ? '' : (d && t ? 2 : 1) + ' planned', fact: !d && !t ? 'Skipped' : 'After the last phase', after: !d && !t ? 'after the last phase' : 'after the audits' }; }
+runWord(n) { return n > 1 ? 'Up to ' + n + ' phases at once' : 'One phase at a time'; }
+// The Accounts card, the same on every page: the account in front, then the others in use.
+accounts(s, c) {
+const USE = { 'Claude Code': [['5-hour', 44, 'resets in 1h 50m'], ['Weekly', 59, 'resets in 4d'], ['Weekly · Fable', 35, 'resets in 4d']], 'Codex': [['5-hour', 12, 'resets in 2h 10m'], ['Weekly', 31, 'resets in 5d']], 'Antigravity CLI': [['5-hour', 8, 'resets in 3h'], ['Weekly', 22, 'resets in 6d']], 'Cursor CLI': [['Monthly', 44, 'resets in 16d']] };
+const W = ['', 'one', 'two', 'three'], at = (a) => s.th[a] || 95, fig = (k) => at(c.lead) - 5 * (Math.max(k, 1) - 1), top = Math.max(c.max, c.on || 1), pct = c.pct || {}, warn = c.warn || {}, used = c.used || {};
+const skipped = this.role(s, c.lead) === 'Skipped for now', next = s.one || s.use === 'never' ? '' : this.provs(s, s.use === 'always' ? 2 : 1);
+const lims = (a) => USE[a].map((l, i) => { const n = pct[a + '.' + i] || l[1], hot = !!warn[a + '.' + i]; return { label: l[0], reset: l[2], pct: n + '%', now: n, color: hot ? '#e0b45c' : '#bdb6a8', pctColor: hot ? '#e0b45c' : '#ede8dd', tickLeft: !next || skipped ? '-9999px' : 'calc(' + (a === c.lead ? fig(c.on || c.max) : at(a)) + '% - 1px)' }; });
+return { hasTick: !!next && !skipped, leadAgent: c.lead, claudeRole: c.role, claudeLimits: lims(c.lead),
+fallLine: skipped ? 'Nothing new starts here. Fallbacks are used for everything' : !next ? 'Waits for the reset at a usage limit' : 'Falls back to ' + next + ' at ' + (top > 1 ? fig(top) + '% with ' + W[top] + ' phases on it' + Array.from({ length: top - 1 }, (_, i) => ', ' + fig(top - 1 - i) + '% with ' + W[top - 1 - i]).join('') : at(c.lead) + '%'),
+others: Object.keys(USE).filter((a) => a !== c.lead && (used[a] || this.role(s, a) !== 'Not used')).map((a) => ({ agent: a, role: used[a] === true ? 'In use now' : used[a] || this.role(s, a), roleCls: used[a] === true ? 'on' : '', line: lims(a).map((l) => l.label + ' ' + l.pct).join(' · '), limits: lims(a), open: !!s.acctOpen || !!used[a], closed: !s.acctOpen && !used[a] })),
+canAcct: Object.keys(USE).some((a) => a !== c.lead && !used[a] && this.role(s, a) !== 'Not used'), acctOpen: !!s.acctOpen, toggleAcct: () => this.put({ acctOpen: !this.cur().acctOpen }), acctWord: s.acctOpen ? 'Show less' : 'Show every limit' };
+}
+// What was chosen, as the card beside the page says it: the settings in full, the models only as far as they differ.
+chosen(s, max, est, off, waits) { const d = Number(s.loopD), t = Number(s.loopT), e = est && max > 1 ? est(max) : null, n = this.diffM(s), cap = (w) => w.charAt(0).toUpperCase() + w.slice(1);
+return { models: s.one ? this.words(s.oneModel) + ', for everything' : n ? 'Your defaults, with ' + (n === 1 ? '1 change' : n + ' changes') + ' for this PRD' : 'Your defaults for each kind of work', settings: [this.runWord(max) + (e && e.timeCls ? ', ' + e.timeValue.toLowerCase() : ''), d && t ? 'Max ' + d + ' delivery and ' + t + ' test audit loops' : d ? 'Max ' + d + ' delivery audit loops, no test audit' : t ? 'Max ' + t + ' test audit loops, no delivery audit' : 'No audits', off.length ? 'No ' + off.join(' or ') : '', waits.length ? 'Waits for you at ' + waits.map((w) => (w.indexOf('both') === 0 ? '' : 'the ') + w).join(' and ') : 'Merges by itself, without waiting for you'].filter(Boolean).map((x) => ({ x: x })) }; }
+  renderVals() {
+    const m = this.state.pressed ? "Just started" : this.props.moment ?? "Waiting on GitHub's limit";
+    const ok = (name, line) => ({ name, line, cls: 'ok', ok: true, bad: false, color: '#ede8dd', hasChecks: false });
+    const now = (name, line, hasChecks) => ({ name, line, cls: 'now', ok: false, bad: false, color: '#e2694f', hasChecks: !!hasChecks });
+    const bad = (name, line, hasChecks) => ({ name, line, cls: 'bad', ok: false, bad: true, color: '#e0b45c', hasChecks: !!hasChecks });
+    const todo = (name, line) => ({ name, line, cls: 'todo', ok: false, bad: false, color: '#8c8577', hasChecks: false });
+    const passed = (n) => ({ name: n, state: 'Passed', color: '#9cc49a' });
+    const base = ['Lint and types', 'Unit tests', 'Integration tests 1 of 4', 'Integration tests 2 of 4'].map(passed);
+    const six = base.concat(['Integration tests 3 of 4', 'Integration tests 4 of 4'].map(passed));
+    const M = {
+      'Waiting for you': {
+        size: '35 commits · +7,102 −671', readAt: 'From GitHub at 7:58 PM',
+        gates: [todo('Up to date with develop', '3 commits behind. The merge brings them in first.'), Object.assign(ok('Checks on GitHub', 'All 6 passed'), { hasChecks: true }), todo('Merged', 'Not yet')],
+        checks: six
+      },
+      'Just started': {
+        say: 'Reading #118, its checks and what is new on develop before I merge.', sayAgo: 'just now', doingVerb: 'Run', doing: 'gh pr view 118', doingFor: '3s', recent: [],
+        size: '35 commits · +7,102 −671', readAt: 'From GitHub at 8:02 PM',
+        gates: [now('Up to date with develop', '3 commits behind. Bringing them in first.'), Object.assign(ok('Checks on GitHub', 'All 6 passed'), { hasChecks: true }), todo('Merged', 'Not yet')],
+        checks: six
+      },
+      "Waiting on GitHub's limit": {
+        say: 'GitHub’s API limit is used up until 9:41 PM, so I can’t rerun the two failed CI jobs yet. The full test suite is running locally in the meantime; once the limit resets I’ll rerun the failed jobs and merge when they pass.',
+        sayAgo: '4 min ago', doingVerb: 'Run', doing: 'npm test', doingFor: '26m',
+        recent: [{ verb: 'Run', target: 'gh api rate_limit', ago: '4 min ago' }, { verb: 'Run', target: 'gh api -X POST …/rerun-failed-jobs → limit exceeded', ago: '5 min ago' }, { verb: 'Read', target: 'src/returns/refund.ts', ago: '7 min ago' }],
+        readAt: 'Last read at 9:14 PM. GitHub didn’t answer at 9:31 PM.',
+        gates: [ok('Up to date with develop', 'No conflicts'), bad('Checks on GitHub', '4 passed, 2 failed', true), todo('Merged', 'Not yet')],
+        checks: base.concat([{ name: 'Integration tests 3 of 4', state: 'Failed', color: '#e0b45c' }, { name: 'Integration tests 4 of 4', state: 'Failed', color: '#e0b45c' }]),
+        checksWord: 'See all 6'
+      },
+      'Bringing in develop': {
+        say: 'Develop moved ahead while the checks ran. Bringing it in now: three files conflict, all on the order page. I’ll resolve them, run the full suite again and push.',
+        sayAgo: '1 min ago', doingVerb: 'Edit', doing: 'src/orders/order-page.tsx', doingFor: '40s',
+        recent: [{ verb: 'Run', target: 'git merge origin/develop', ago: '1 min ago' }, { verb: 'Read', target: 'src/orders/order-page.tsx', ago: '1 min ago' }, { verb: 'Run', target: 'git fetch origin', ago: '2 min ago' }],
+        readAt: 'From GitHub at 9:58 PM',
+        gates: [now('Up to date with develop', 'Not yet. Three files conflict, and the merge session is resolving them.'), todo('Checks on GitHub', 'Run again after the push'), todo('Merged', 'Not yet')],
+        checks: [], checksWord: ''
+      },
+      'Waiting for checks': {
+        say: 'Pushed the merge of develop. The full suite passed locally (412 tests). Waiting for the checks on GitHub before I merge.',
+        sayAgo: '6 min ago', doingVerb: 'Run', doing: 'gh pr checks 118 --watch', doingFor: '6m',
+        recent: [{ verb: 'Run', target: 'git push origin prd/customer-returns', ago: '6 min ago' }, { verb: 'Run', target: 'npm test → 412 passed', ago: '7 min ago' }, { verb: 'Edit', target: 'src/orders/order-page.tsx', ago: '31 min ago' }],
+        readAt: 'From GitHub at 10:24 PM',
+        gates: [ok('Up to date with develop', 'No conflicts'), now('Checks on GitHub', '4 passed, 2 running', true), todo('Merged', 'Not yet')],
+        checks: base.concat([{ name: 'Integration tests 3 of 4', state: 'Running', color: '#e2694f' }, { name: 'Integration tests 4 of 4', state: 'Running', color: '#e2694f' }]),
+        checksWord: 'See all 6'
+      },
+      'Merged': {
+        readAt: 'From GitHub at 10:34 PM',
+        gates: [ok('Up to date with develop', 'No conflicts'), ok('Checks on GitHub', 'All 6 passed'), ok('Merged', 'Merged into develop at 10:34 PM · a1b2c3d')],
+        checks: [], checksWord: ''
+      }
+    };
+    const d = M[m] ?? M["Waiting on GitHub's limit"];
+    const merged = m === 'Merged', waiting = m === 'Waiting for you', size = d.size || (m === 'Merged' || m === 'Waiting for checks' ? '37 commits · +7,164 −683' : '36 commits · +7,110 −671');
+    // How long the merge and the whole run have taken by each moment
+    const T = { 'Waiting for you': ['14h 47m', '17h 54m', '17h 1m'], 'Just started': ['1m', '17h 55m'], 'Bringing in develop': ['2h', '19h 54m'], 'Waiting for checks': ['2h 26m', '20h 20m'], 'Merged': ['2h 33m', '20h 27m'] }[m] ?? ['1h 33m', '19h 27m'];
+    const row = (mark, name, sub, facts, model, kind) => ({ mark, name, sub, facts, ...this.ranOn(model, kind), editing: false, hasTag: false, tag: '', youTag: false, hasWait: false, wait: '', done: true, running: false, circleCls: 'done', titleCls: '', pillCls: 'done', word: 'Done' });
+    const rows = (list) => list.map((q) => row(...q));
+    const s = this.state, RQ = [['Write the PRD', 'prd-writing-standards', 'Fable 5.2', '52m'], ['Refine the PRD', 'autonomous-prd-refinement', 'Fable 5.2', '1h 13m'], ['Early stakeholder review', 'stakeholder-review-package', 'Fable 5.2', '18m', 'Waits for you'], ['Write the technical design', 'technical-design-writing-standards', 'Fable 5.2', '1h 4m'], ['Review the technical design', 'review-technical-design', 'Fable 5.2', '49m'], ['Technical design overview', 'technical-design-overview', 'Fable 5.2', '16m'], ['Refine the design', 'autonomous-design-refinement', 'Opus 5.5', '2h 21m'], ['Split into phases', 'phase-split', 'Fable 5.2', '28m'], ['Final stakeholder review', 'stakeholder-review-package', 'Fable 5.2', '19m', 'Waits for you']];
+    const PR = Object.assign(row('PR', 'Final pull request', 'Into develop · #118', merged ? '2h 33m' : '', 'Opus 5.5', 'pull'), merged ? { word: 'Merged' } : waiting ? { done: false, circleCls: 'stop', pillCls: 'stop', word: 'Needs you' } : { done: false, running: true, circleCls: 'now', pillCls: 'now', word: 'Merging' });
+    Object.assign(PR, { hasTag: true, tag: 'Waits for you', youTag: true });
+    const G = [
+      ['requirements', 'Requirements', '9 of 9 stages done', '7h 40m', rows(RQ.map((q, i) => ['R' + (i + 1), q[0], q[1], q[3], q[2], i === 6 ? 'refine' : 'req'])).map((q, i) => i === 2 || i === 8 ? Object.assign(q, { hasTag: true, tag: 'Waits for you', youTag: true }) : q)],
+      ['phases', 'Phases', '8 of 8 done', '5h 12m', rows([['PF', 'Preflight', 'Checks access before phase 1', '2m', 'Opus 5.5', 'preflight']].concat(this.phases('').map((p) => [p.id, p.name, p.tier + ' phase', p.facts, p.model, p.tier])))],
+      ['audits', 'Audits', '2 of 2 done', '5h 2m', rows([['DA', 'Delivery audit', 'Every criterion is built and reachable', '2h 48m', 'Opus 5.5', 'audits'], ['TA', 'Test audit', 'Every criterion has a test that would notice it breaking', '2h 14m', 'Opus 5.5', 'audits']])],
+      ['merge', 'Merge', '', merged ? '2h 33m' : waiting ? 'Waiting for you' : 'Merging', [PR]]
+    ];
+    const over = 'Done', x = this.sheet({ s: s, max: 2, over: true, est: (n) => this.estimate({ all: this.phases(''), done: [], lanes: [] }, n), pickMax: () => {}, set: () => {}, req: 'done', past: { req: over, refine: over, Demanding: over, Standard: over, Mechanical: over, preflight: over, audits: over, pull: merged ? over : '' }, branchOpen: false, pull: waiting ? 'waiting' : 'done' });
+    const accounts = this.accounts(s, { lead: 'Claude Code', role: merged || waiting ? 'First choice' : 'In use now', max: 1 }), tab = (k) => () => this.put({ tab: k });
+    const isOpen = (id) => this.state.open[id] ?? (id === 'merge' && !merged), flip = (id, on) => this.setState({ open: Object.assign({}, this.state.open, { [id]: on }) });
+    const groups = G.map((g) => ({ id: g[0], name: g[1], count: g[2], fact: g[3], factColor: g[0] === 'merge' ? (merged ? '#8c8577' : waiting ? '#e0b45c' : '#e2694f') : '#8c8577', open: isOpen(g[0]), turn: isOpen(g[0]) ? '90deg' : '0deg', toggle: () => flip(g[0], !isOpen(g[0])), empty: false, emptyLine: '', rows: g[4] }));
+    const step = (id, name, sub, cls, done) => ({ name, sub, cls, done, aria: name + ', ' + sub, go: () => { this.setState({ tab: 'plan' }); flip(id, true); const e = document.getElementById(id); if (e) e.scrollIntoView({ behavior: 'smooth', block: 'start' }); } });
+    const track = [step('requirements', 'Requirements', 'Done · 7h 40m', 'done', true), step('phases', 'Phases', 'Done · 5h 12m', 'done', true), step('audits', 'Audits', 'Done · 5h 2m', 'done', true), merged ? step('merge', 'Merge', 'Done · 2h 33m', 'done', true) : step('merge', 'Merge', 'Final pull request', waiting ? 'now wait' : 'now', false)];
+    return {
+      ...d, size, merged, waiting, open: !merged && !waiting, begun: !waiting, press: () => this.put({ pressed: true }), noGo: (e) => e.preventDefault(), say: d.say || '', sayAgo: d.sayAgo || '', doing: d.doing || '', doingVerb: d.doingVerb || '', doingFor: d.doingFor || '', checksWord: this.state.checksOpen ? 'Hide the checks' : 'See all 6', recent: d.recent ?? [],
+      cardCls: merged ? 'over' : waiting ? 'stop' : '', circleCls: merged ? 'done' : waiting ? 'stop' : 'now', title: merged ? '#118 is merged into develop' : waiting ? '#118 is ready to merge' : 'Merge #118 into develop',
+      eyebrow: merged ? 'Merge · finished' : waiting ? 'Needs you · Final pull request' : 'Now · Merge',
+      timeWord: merged ? 'Ran for' : waiting ? 'Waiting' : 'Running', runFor: T[0],
+      watchWord: merged ? 'Read the session' : 'Watch the session', watchCls: merged ? '' : 'red',
+      workingWord: merged || waiting ? '1 working' : '2 working', nextWord: merged ? 'Into develop' : waiting ? 'Waiting for you' : 'Nothing needed from you', nextStop: merged ? 'at 10:34 PM' : waiting ? 'Merge #118' : '',
+      x, ...accounts, beforeWord: merged ? 'Before #118 merged' : 'Before #118 merges', near: false, nearHead: '', hasNearLine: false, nearLine: '', switchOpen: false, toggleSwitch: () => {}, login: this.cmd('claude /login', 'login'), talkCmd: this.cmd('cd ~/devel/acme/.worktrees/customer-returns/acme-shop && claude --resume c83d10f6-2b7a-4c55-9e0d-71a4be9f2c18', 'talk'), askReview: false, skipReview: () => {}, keepReview: () => {},
+      isPlan: s.tab === 'plan', isModels: s.tab === 'models', isSettings: s.tab === 'settings', planTabCls: s.tab === 'plan' ? 'on' : '', modTabCls: s.tab === 'models' ? 'on' : '', setTabCls: s.tab === 'settings' ? 'on' : '', pickPlan: tab('plan'), pickModels: tab('models'), pickSettings: tab('settings'),
+      track, groups, planCount: '8 of 8 phases', lineAria: track.map((s) => s.aria).join('; '), linePct: merged ? '100%' : waiting ? '77%' : m === 'Just started' ? '78%' : '84%', nowShift: 'calc(-100% + 8px)', markColor: merged ? '#9cc49a' : waiting ? '#e0b45c' : '#e2694f',
+      barWord: merged ? 'Merged' : waiting ? 'Needs you' : 'Now', barTitle: merged ? '#118 is in develop' : waiting ? 'merge #118' : 'merging #118', totalRun: T[1], totalWait: T[2] || '17h 3m', startedAt: 'Dec 14 at 9:05 AM',
+      checksOpen: this.state.checksOpen,
+      toggleChecks: () => this.setState({ checksOpen: !this.state.checksOpen })
+    };
+  }
+}
+</script>
+</body>
+</html>
