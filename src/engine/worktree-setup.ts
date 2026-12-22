@@ -408,9 +408,19 @@ export async function checkWorktreePath(git: GitContext, mainCheckoutPath: strin
 /** The path with its nearest existing ancestor replaced by that ancestor's real path. */
 export function realPathOfNearestAncestor(path: string): string {
   let existing = path;
-  while (!existsSync(existing) && dirname(existing) !== existing) existing = dirname(existing);
-  const rest = relative(existing, path);
-  return rest === "" ? realpathSync.native(existing) : join(realpathSync.native(existing), rest);
+  // A finished phase can remove its worktree after Git lists it. Resolve in one call
+  // per level so the directory cannot disappear between an existence check and realpath.
+  for (;;) {
+    try {
+      const ancestor = realpathSync.native(existing);
+      return join(ancestor, relative(existing, path));
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      const parent = dirname(existing);
+      if (parent === existing || (code !== "ENOENT" && code !== "ENOTDIR")) throw error;
+      existing = parent;
+    }
+  }
 }
 
 export function comparable(path: string): string {

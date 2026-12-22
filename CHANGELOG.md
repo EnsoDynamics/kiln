@@ -73,12 +73,43 @@ section to the new version.
   and names the feature branch once it has started.
 - With **In parallel** chosen and fallbacks used at a threshold, an account's threshold comes down
   5 points for each other phase of the PRD on it, so phases hand over to the fallback earlier.
+- On an Amazon EC2, Azure or Google Compute Engine server with no desktop installed, Kiln no longer
+  shows **Keep this computer awake** or prints "Can’t keep this computer awake", because those
+  servers don't go to sleep when idle. Older EC2 types such as T2, and every other computer, are
+  unchanged.
 
 ### Fixed
 
+- Starting two phases together no longer stops one because Git is still creating the
+  other phase's worktree.
+- Starting a phase in parallel no longer stalls if Kiln removes a finished phase's folder
+  while checking where the new phase belongs.
+- **Update Kiln** waits until the page can tell you which builds will keep running.
+- **Pause now** stops a background command that Antigravity CLI reported just before its
+  turn ended, even if the next process scan hadn't run yet.
+- Kiln stays responsive during handback by saving progress once when it replays a Claude Code
+  session's recorded events.
 - A run whose branch Kiln cut before the PRD was written and split into phases no longer stops
   with "No phase documents at …" on the home screen and in the terminal. Kiln now treats every
   phase on such a branch as closed during the run.
+- Work started from a brief or an intake record goes by its PRD's title once the PRD is written.
+  Until then its name leaves out a "Brief", "Business Intent" or "Requirements Intake" label
+  before or after it, set off by a colon or dash. Runs already started change too.
+- `kiln delivery status` answers on a long run instead of timing out, so a phase can still record
+  its delivery assessment. If reading every session's commands takes more than 90 seconds, it reads
+  the current phase's first and says the list is incomplete.
+- A change made on a run's page is no longer refused with "The observed execution or control state
+  changed" because Kiln's answer to an earlier change reached the page late.
+- **Model defaults** no longer saves a threshold you were still typing when you reload or close the
+  page, when Kiln exits, or when the page loses its connection to Kiln.
+- On Linux, a Ctrl+C in the home screen's terminal that only asks before interrupting work no longer
+  makes a repository's lines disappear from the list. It could end a Git command that Kiln was just
+  starting.
+- A PRD whose `Replaces:` or `Superseded by:` line names a document in another repository starts
+  instead of stopping with "Linked document is missing". Write it as
+  ``in the `billing` repository's `docs/refunds.md` ``; Kiln lists the document on Documents found
+  and tells the agent. A path missing from the PRD's own repository still stops Kiln, and the
+  message now names the document that points at it and says how to name another repository.
 
 ## [1.7.1] - 2026-12-21
 

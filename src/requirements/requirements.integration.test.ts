@@ -19,6 +19,7 @@ import { inspectSource } from "./source.js";
 import { findExecutable } from "../platform/helper-process.js";
 import { processStartTime } from "../platform/process-start-time.js";
 import { writeJsonAtomically } from "../state/state-files.js";
+import { writePrdRecord } from "../state/records.js";
 
 let h: Harness;
 afterEach(async () => { await h?.cleanup(); });
@@ -552,4 +553,19 @@ it("names the source material folder, or the initiative and planned PRD, in the 
   const snapshot = buildSnapshot(h.engine);
   expect(snapshot.feature.location).toBeUndefined();
   expect(snapshot.feature.prdFolder).toBe(dir + "/");
+  // The run goes by the PRD's title from then on, and one saved under its brief's name takes it when Kiln opens it.
+  expect(snapshot.feature.name).toBe("Customer returns");
+  expect(h.engine.record.featureName).toBe("Customer returns");
+  h.engine.record.featureName = "Count boxes, in our words";
+  writePrdRecord(h.stateDirectory, h.engine.record);
+  const reopened = h.reopenFromDisk();
+  expect(buildSnapshot(reopened).feature.name).toBe("Customer returns");
+  const server = await startLocalServer({ engine: reopened, folderName: folder, featureName: "Count boxes", port: 0, token: reopened.record.token });
+  try { expect(await (await fetch(server.address)).text()).toContain("<title>Customer returns · Kiln</title>"); }
+  finally { await server.close(); }
+  // A PRD whose heading is gone leaves the run the name it had.
+  writeFileSync(join(reopened.worktreePath, dir, `${folder}-prd.md`), "No heading.\n");
+  reopened.record.featureName = "Count boxes, in our words";
+  writePrdRecord(h.stateDirectory, reopened.record);
+  expect(buildSnapshot(h.reopenFromDisk()).feature.name).toBe("Count boxes, in our words");
 });

@@ -1,4 +1,5 @@
 import { writtenDirectory } from "../requirements/run-path.js";
+import { withoutDocumentLabel } from "../requirements/source-title.js";
 import { assertPreparationState } from "../engine/preparation-state.js";
 import { assertContinuationState } from "../engine/continuation-state.js";
 import { liveControlProblem, migrateLiveControl } from "../live/holds.js";
@@ -903,6 +904,12 @@ export function migrateRecord(record: PrdRecord, stateDirectory?: string): PrdRe
     // A missing legacy environment is corruption, never a new branch-wide grant.
     for (const grant of record.developmentAuthorization?.grants ?? []) normalizeTarget(grant.target);
     for (const candidate of record.settings.developmentDeployments?.targets ?? []) normalizeTarget(candidate.target);
+  }
+  // A run from a brief or intake saved with a document label in its name, such as ": Business Intent", carries on under the name alone.
+  if (record.origin?.kind === "brief" || record.origin?.kind === "intake") {
+    // The run's name is its PRD's title once that is written, and is then left whole.
+    if (record.featureName === record.origin.title) record.featureName = withoutDocumentLabel(record.featureName);
+    record.origin.title = withoutDocumentLabel(record.origin.title);
   }
   // Retired cross-PRD preference metadata is not execution authority. Keep the
   // effective choices and grants so reopening this PRD preserves its scope.

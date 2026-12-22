@@ -6,6 +6,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
+import type { HomeList } from "../home/home.js";
 import type { KilnUpdateView } from "../kiln-update.js";
 import { launchChrome, type BrowserPage, type HeadlessChrome } from "../test-support/headless-chrome.js";
 import { pausedSnapshot, runningSnapshot } from "../test-support/sample-snapshots.js";
@@ -23,7 +24,9 @@ const OUT: KilnUpdateView = { running: "1.6.1", latest: "1.7.0", canUpdate: true
 async function runPage(kilnUpdate: KilnUpdateView, width = 1280, respond?: Parameters<typeof serveViewFixture>[0]["respond"], snapshot: Snapshot = runningSnapshot()): Promise<BrowserPage> {
   server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot, kilnUpdate, ...(respond ? { respond } : {}) });
   const page = await chrome.open(server.address, { width, height: 900 });
-  await page.waitFor(`document.querySelector("[data-kiln-update]")`, 15_000);
+  // Check the notice as soon as the page offers the action or the install command.
+  const ready = kilnUpdate.stage === "idle" ? "[data-update-kiln], [data-install-yourself]" : "[data-kiln-update]";
+  await page.waitFor(`document.querySelector("${ready}")`, 15_000);
   return page;
 }
 const stripText = (page: BrowserPage) => page.evaluate<string>(`document.querySelector("[data-kiln-update]").innerText.replace(/\\s+/g, " ").trim()`);
@@ -45,6 +48,25 @@ it("shows a newer release under the top bar, with what's new, Later and Update K
     expect(await page.evaluate<string>(`document.querySelector("[data-details] a").href`)).toBe("https://ensomethod.org/kiln/release-notes/");
     await shoot(page, "run-whats-new");
     expect(page.problems).toEqual([]);
+  } finally { await page.close(); }
+});
+
+it("shows the release while Home scans, and offers Update Kiln with the working builds once known (AC-UPD-04)", async () => {
+  const home: HomeList = {
+    scope: { kind: "folder", name: "acme", repositories: ["shop", "warehouse"], nothingFound: ["shop"], scanning: ["warehouse"] },
+    plan: { status: "read" }, counts: { needsYou: 0, working: 0 }, fetch: { state: "idle", unreachable: [] },
+    needsYou: [], workingNow: [], idle: [], ready: [], notReady: [], finished: [], setAside: [],
+    exit: { state: "open", token: "t1", stops: [], keepsRunning: [] },
+  };
+  server = await serveViewFixture({ port: 0, folder: "home", snapshot: runningSnapshot(), home, kilnUpdate: OUT });
+  const page = await chrome.open(server.address, { width: 1280, height: 900 });
+  try {
+    await page.waitFor(`document.querySelector("[data-reading]") && document.querySelector("[data-whats-new]")`);
+    expect(await page.evaluate<boolean>(`!!document.querySelector("[data-update-kiln]")`)).toBe(false);
+    delete home.scope.scanning;
+    server.send("home", { ...home, exit: { ...home.exit, stops: [{ id: "returns", title: "Customer returns" }] } });
+    await page.waitFor(`document.querySelector("[data-update-kiln]")`);
+    expect(await stripText(page)).toContain("Customer returns keeps building on 1.6.1 until it finishes.");
   } finally { await page.close(); }
 });
 

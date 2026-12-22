@@ -5,12 +5,12 @@ import { reviewContinuationSpending } from "../test-support/continuation-executi
 
 import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { git } from "../test-support/git-repositories.js";
-import { prdDirectoryFiles } from "../test-support/fixture-documents.js";
+import { prdWithClosedPhases } from "../test-support/fixture-documents.js";
 import { startFixtureController } from "../test-support/controller-server.js";
 import { resolveSkill } from "../audit/workflow.js";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createHarness, installPreflightSkill, landingSession, pullRequestSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
+import { createHarness, finalPhaseRun, installPreflightSkill, landingSession, pullRequestSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
 import { formatTerminalEvent } from "../kiln-command.js";
 import { readPrdRecord, SCHEMA_VERSION } from "../state/records.js";
 import { isPreflightKey } from "../state/activity-keys.js";
@@ -34,6 +34,7 @@ const ready: ScenarioSession = { actions: [{ skill: "enso-method:build-preflight
 const ITEMS_REPORT = "Preflight: 2 items need you\n\n1. The cloud sign-in expires in 8 hours. Run `aws sso login --profile app-dev`.\n2. Phase 3 needs the vendor's API key,\n   which the account owner provides.\n\n**The build will stop** at phase 3, which needs you at the console.";
 const items: ScenarioSession = { actions: [{ skill: "enso-method:build-preflight" }, { result: ITEMS_REPORT }, { exit: 0 }] };
 const noReport: ScenarioSession = { actions: [{ result: "I ran out of time before writing the report." }, { exit: 0 }] };
+const ALL_OPEN = ["phase-1-return-intake.md", "phase-2b-store-credit.md", "phase-3-returns-dashboard.md"];
 // The fixture plan's open leaves are 1, 2b and 3 (2a is closed), then final delivery.
 const allPhases = [landingSession("src/one.txt"), landingSession("src/two-b.txt"), landingSession("src/three.txt"), pullRequestSession()];
 
@@ -63,6 +64,14 @@ async function fixture(preflightSessions: ScenarioSession[], sessions: ScenarioS
   if (read.ok) harness.engine.record.plan = recordedPlan(read.plan);
   return harness;
 }
+
+/** When only the preflight and its outcome matter, leave one real phase before delivery. */
+async function finalPhaseFixture(preflightSessions: ScenarioSession[]) {
+  const run = finalPhaseRun();
+  harness = await createHarness({ ...run, preflight: true });
+  return fixture(preflightSessions, run.sessions);
+}
+
 const prompts = (h: Harness) => h.claudeCalls().map(call => String((call as { prompt: string }).prompt));
 const isPreflightPrompt = (prompt: string) => prompt.startsWith("Run the Enso Method's build preflight");
 const preflightRows = (engine: Engine) => (buildSnapshot(engine).activities ?? []).filter(row => row.kind === "preflight");
@@ -109,9 +118,10 @@ describe("the preflight comes before anything else the run does (AC-PREFLIGHT-01
   });
 
   it("refuses a pause while the preflight runs, and offers it no live control", async () => {
-    harness = await createHarness({ sessions: [], preflight: true });
+    const run = finalPhaseRun();
+    harness = await createHarness({ ...run, preflight: true });
     const releasePath = join(harness.sandbox.root, "preflight-release");
-    const h = await fixture([{ actions: [{ waitForFile: releasePath }, ...ready.actions] }]);
+    const h = await fixture([{ actions: [{ waitForFile: releasePath }, ...ready.actions] }], run.sessions);
     h.engine.start({ refinementConfirmed: true }).catch(() => {});
     await waitFor(() => h.engine.current?.processRunning === true && isPreflightKey(h.engine.current.phaseKey));
     expect(h.engine.pause()).toMatchObject({ ok: false, reason: PREFLIGHT_PAUSE_REASON });
@@ -229,7 +239,7 @@ describe("items stop the run at Needs you (AC-PREFLIGHT-03)", () => {
   });
 
   it("Check Preflight again starts a fresh session under the same activity and reads its report as it read the first", async () => {
-    const h = await fixture([items, ready]);
+    const h = await finalPhaseFixture([items, ready]);
     await h.engine.start({ refinementConfirmed: true });
     await h.engine.settled();
     const key = h.engine.preflightStopKey()!;
@@ -245,7 +255,7 @@ describe("items stop the run at Needs you (AC-PREFLIGHT-03)", () => {
   });
 
   it("a Check Preflight again whose skill no longer resolves ends the preflight as No report with the resolution message", async () => {
-    const h = await fixture([items]);
+    const h = await finalPhaseFixture([items]);
     await h.engine.start({ refinementConfirmed: true });
     await h.engine.settled();
     const key = h.engine.preflightStopKey()!;
@@ -266,9 +276,12 @@ describe("items stop the run at Needs you (AC-PREFLIGHT-03)", () => {
 
 describe("a preflight with no report does not hold up the run (AC-PREFLIGHT-06)", () => {
   it("goes on with a No report row that says the session ended without a report", async () => {
-    const h = await fixture([noReport]);
+    const h = await finalPhaseFixture([noReport]);
+    // A single real phase still has to run between the preflight and the pull request.
     await h.engine.start({ refinementConfirmed: true });
     await h.engine.settled();
+    expect(prompts(h)).toHaveLength(3);
+    expect(prompts(h)[1]).toContain("phase-3-returns-dashboard.md");
     expect(h.engine.record.completedAt).toBeDefined();
     expect(preflightRows(h.engine)[0]).toMatchObject({ state: "done", preflight: { outcome: "no_report", found: "Ended without a report" } });
     expect(preflightRows(h.engine)[0]!.preflight!.reason).toBeUndefined();
@@ -277,7 +290,7 @@ describe("a preflight with no report does not hold up the run (AC-PREFLIGHT-06)"
   });
 
   it("a preflight that cannot be resolved launches nothing and shows why, with no session to open", async () => {
-    const h = await fixture([]);
+    const h = await finalPhaseFixture([]);
     installPreflightSkill(h.sandbox.root);
     const both = join(h.sandbox.root, "claude-config", "skills", "enso-method:build-preflight");
     mkdirSync(both, { recursive: true });
@@ -376,11 +389,7 @@ describe("Resume runs a preflight only while none has settled (AC-PREFLIGHT-01, 
 
 describe("more entry points and the preflight stop across a restart (AC-PREFLIGHT-01, AC-PREFLIGHT-03)", () => {
   it("a Start with every phase closed runs the preflight before the next activity", async () => {
-    const files = prdDirectoryFiles();
-    for (const file of ["phase-1-return-intake.md", "phase-2b-store-credit.md", "phase-3-returns-dashboard.md"]) {
-      const lines = files[file]!.split("\n");
-      files[file] = [lines[0], "**Closed:** 2026-11-01", ...lines.slice(1)].join("\n");
-    }
+    const files = prdWithClosedPhases(...ALL_OPEN);
     harness = await createHarness({ sessions: [], preflight: true, files });
     const h = await fixture([ready], [pullRequestSession()]);
     await h.engine.start({ refinementConfirmed: true });
@@ -408,7 +417,7 @@ describe("more entry points and the preflight stop across a restart (AC-PREFLIGH
   });
 
   it("a preflight stopped at Needs you stays stopped across a restart, and Check Preflight again then runs one fresh session", async () => {
-    const h = await fixture([items, ready]);
+    const h = await finalPhaseFixture([items, ready]);
     await h.engine.start({ refinementConfirmed: true });
     await h.engine.settled();
     const key = h.engine.preflightStopKey()!;
@@ -467,9 +476,10 @@ describe("resolving the installed skill (When the Preflight Is Due, step 1)", ()
 
 describe("hardening: a preflight's session across interruptions, limits and Continue (AC-PREFLIGHT-01, AC-PREFLIGHT-06)", () => {
   async function interruptedPreflight(first: ScenarioSession, second: ScenarioSession) {
-    harness = await createHarness({ sessions: [], preflight: true, engineOptions: STOPPED_IN_A_FILE_WAIT });
+    const run = finalPhaseRun();
+    harness = await createHarness({ ...run, preflight: true, engineOptions: STOPPED_IN_A_FILE_WAIT });
     const release = join(harness.sandbox.root, "preflight-release");
-    const h = await fixture([{ ...first, actions: [{ text: "Reading the plan." }, { waitForFile: release }, ...first.actions] }, second]);
+    const h = await fixture([{ ...first, actions: [{ text: "Reading the plan." }, { waitForFile: release }, ...first.actions] }, second], run.sessions);
     await h.engine.start({ refinementConfirmed: true });
     // The session has its prompt and is working when Kiln is stopped.
     await waitFor(() => h.claudeCalls().length === 1 && h.engine.current?.processRunning === true && isPreflightKey(h.engine.current.phaseKey));
@@ -505,7 +515,7 @@ describe("hardening: a preflight's session across interruptions, limits and Cont
   });
 
   it("a session ending with no final message reads as No report and the run goes on", async () => {
-    const h = await fixture([{ actions: [{ exit: 1 }] }]);
+    const h = await finalPhaseFixture([{ actions: [{ exit: 1 }] }]);
     await h.engine.start({ refinementConfirmed: true });
     await h.engine.settled();
     expect(h.engine.record.preflight!.activities[0]!.result).toMatchObject({ outcome: "no_report" });
@@ -513,9 +523,8 @@ describe("hardening: a preflight's session across interruptions, limits and Cont
   });
 
   it("a preflight refused by a usage limit with Resume after a usage limit off has ended: No report, and the run goes on", async () => {
-    harness = await createHarness({ sessions: [], preflight: true });
-    harness.engine.record.settings.resumeAfterUsageLimit = false;
-    const h = await fixture([{ actions: [{ refuse: { rateLimitType: "five_hour", resetsAt: Math.floor(Date.now() / 1000) + 3600 } }, { exit: 1 }] }]);
+    const h = await finalPhaseFixture([{ actions: [{ refuse: { rateLimitType: "five_hour", resetsAt: Math.floor(Date.now() / 1000) + 3600 } }, { exit: 1 }] }]);
+    h.engine.record.settings.resumeAfterUsageLimit = false;
     await h.engine.start({ refinementConfirmed: true });
     await h.engine.settled();
     const key = `preflight-${h.engine.record.preflight!.activities[0]!.activityId}`;
@@ -612,16 +621,6 @@ describe("test audit: where the row sits and what opening it shows (AC-PREFLIGHT
   const readyWithStop: ScenarioSession = { actions: [{ skill: "enso-method:build-preflight" }, { text: READY_WITH_STOP }, { result: READY_WITH_STOP }, { exit: 0 }] };
   const ENDED = "I ran out of time before writing the report.";
   const noReportStreamed: ScenarioSession = { actions: [{ text: ENDED }, { result: ENDED }, { exit: 0 }] };
-  /** The fixture documents with the named phase documents marked closed. */
-  function closing(...names: string[]): Record<string, string> {
-    const files = prdDirectoryFiles();
-    for (const file of names) {
-      const lines = files[file]!.split("\n");
-      files[file] = [lines[0], "**Closed:** 2026-11-01", ...lines.slice(1)].join("\n");
-    }
-    return files;
-  }
-  const ALL_OPEN = ["phase-1-return-intake.md", "phase-2b-store-credit.md", "phase-3-returns-dashboard.md"];
   /** Documents found as `kiln run` builds it from the committed documents, which the snapshot reads `before` from. */
   function found(h: Harness) {
     const read = readPlanAt(h.repository, DIRECTORY);
@@ -643,14 +642,14 @@ describe("test audit: where the row sits and what opening it shows (AC-PREFLIGHT
     ["the first open phase on a branch with closed phases", ["phase-1-return-intake.md"], "2b"],
     ["the first audit not counted, after the closed phases, when every phase is closed", ALL_OPEN, "planned-delivery-audit"],
   ])("Documents found plans the row above %s", async (_name, closed, before) => {
-    harness = await createHarness({ sessions: [], preflight: true, files: closing(...closed) });
+    harness = await createHarness({ sessions: [], preflight: true, files: prdWithClosedPhases(...closed) });
     const h = await fixture([]);
     await h.engine.refreshAgents();
     expect(buildSnapshot(h.engine, found(h)).preflight).toEqual({ planned: { before, model: PREFLIGHT_PLANNED } });
   });
 
   it("the run's plan draws the row directly above the first open phase, below the closed one, on a branch with closed phases", async () => {
-    harness = await createHarness({ sessions: [], preflight: true, files: closing("phase-1-return-intake.md") });
+    harness = await createHarness({ sessions: [], preflight: true, files: prdWithClosedPhases("phase-1-return-intake.md") });
     const h = await fixture([ready], allPhases.slice(1));
     await h.engine.start({ refinementConfirmed: true });
     await h.engine.settled();
@@ -662,7 +661,7 @@ describe("test audit: where the row sits and what opening it shows (AC-PREFLIGHT
   });
 
   it("with every phase closed and completion audits on, the row sits directly above the delivery audit", async () => {
-    harness = await createHarness({ sessions: [], preflight: true, auditCycles: true, files: closing(...ALL_OPEN) });
+    harness = await createHarness({ sessions: [], preflight: true, auditCycles: true, files: prdWithClosedPhases(...ALL_OPEN) });
     const h = await fixture([ready], [{ actions: [{ result: "The audit ended early." }, { exit: 0 }] }]);
     await h.engine.start({ refinementConfirmed: true });
     await h.engine.settled();
@@ -676,7 +675,7 @@ describe("test audit: where the row sits and what opening it shows (AC-PREFLIGHT
   });
 
   it("a clean row shows how long it took and leaves out the report's stops, which opening it shows in the full report", async () => {
-    const h = await fixture([readyWithStop]);
+    const h = await finalPhaseFixture([readyWithStop]);
     await h.engine.start({ refinementConfirmed: true });
     await h.engine.settled();
     const [row] = preflightRows(h.engine);
@@ -694,7 +693,7 @@ describe("test audit: where the row sits and what opening it shows (AC-PREFLIGHT
   });
 
   it("opening a No report row shows how its session ended", async () => {
-    const h = await fixture([noReportStreamed]);
+    const h = await finalPhaseFixture([noReportStreamed]);
     await h.engine.start({ refinementConfirmed: true });
     await h.engine.settled();
     const [row] = preflightRows(h.engine);
@@ -867,7 +866,7 @@ describe("test audit, second fixing chat: Folder missing Starts, Resume after Ma
   });
 
   it("no setting turns the preflight off: neither the saved settings nor the settings route know one", async () => {
-    const h = await fixture([ready]);
+    const h = await finalPhaseFixture([ready]);
     const hosted = await startFixtureController({ engine: h.engine, folderName: "customer-returns", featureName: "Customer returns", token: h.engine.record.token });
     try {
       const address = new URL(hosted.server.address).origin;

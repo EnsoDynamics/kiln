@@ -161,6 +161,8 @@ it("shows the requirements run on Kiln's own screens from before Start to the fi
   // The final review shows the choices made before Start and changes them before the build (AC-STEPS-01).
   expect(await page.evaluate<boolean>(`!!document.querySelector("section.settings fieldset.steps-settings + fieldset.loops")`)).toBe(true);
   expect(await page.evaluate<boolean>(`!document.querySelector("#step-refactorPass").checked && document.querySelector("#loops-testLimit").value === "2" && document.querySelector("#loops-deliveryLimit").value === "0"`)).toBe(true);
+  // The review can show while Kiln is still finishing the last stage, and a change pressed then can be refused as stale. The reset line opens once Kiln has finished.
+  await page.waitFor(`document.querySelector(".open-reset").disabled === false`);
   await page.click("#step-testHardening");
   await setLimit(page, "testLimit", "0");
   await waitFor(() => ["refactor_pass", "test_hardening"].every(step => h!.engine.record.settings.stepsOff?.includes(step as "refactor_pass")) && h!.engine.record.settings.auditLoops?.testLimit === 0 && h!.engine.record.settings.auditLoops?.deliveryLimit === 0, 10_000);

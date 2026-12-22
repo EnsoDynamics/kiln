@@ -252,6 +252,8 @@ describe("several phases in progress at once", () => {
     // Phase 4 waits for 2b and 3, which will never be built.
     expect(doing()).toEqual(["2a", "4"]);
     expect(engine.record.phases["2b"]).toMatchObject({ skippedByWaiver: expect.any(String) as string, sessionIds: [] });
+    // A phase can reach its gate while the instruction that launched it is still settling, and Kiln takes one instruction at a time.
+    await waitFor(() => !engine.commands.busy);
     engine.commands.submit({ command_id: "three", execution_id: engine.record.executionId!, status_token: engine.controlView().token, action: "settings", inputs: { phases_run: "in_parallel", at_most: 3 } }, "caller");
     await gate.reached("5");
     expect(doing()).toEqual(["2a", "4", "5"]);
@@ -652,10 +654,20 @@ describe("several phases in progress at once", () => {
     });
     const entry = (key: string) => buildSnapshot(engine).inProgress!.find(one => one.key === key)!;
     const step = (key: string) => entry(key).current!.steps.find(one => one.state === "current")?.name;
+    // Git can finish before Kiln processes the landing command. Wait for the recorded
+    // Push step, then check its label and the other phases on the card independently.
+    const waitForLanding = async (key: string) => {
+      await gate.reached(`${key}-merging`);
+      await waitFor(() => {
+        const phase = engine.record.phases[key]!;
+        if (phase.stop || phase.wait || phase.doneAt) throw new Error(`Phase ${key} left the landing gate: ${JSON.stringify(phase)}`);
+        return engine.latestSession(key)?.steps.some(step => step.name === "Push") === true;
+      });
+    };
     await engine.start({ refinementConfirmed: true });
     await gate.reached("1", "2", "3");
     // Phase 2 merges back; Phase 4 starts in its place, after it.
-    gate.open("2"); await done("2"); await gate.reached("4-merging");
+    gate.open("2"); await done("2"); await waitForLanding("4");
     // Phase 1 hasn't reached Merge back, so it names nothing yet.
     expect(step("1")).not.toBe("Merge back");
     expect(entry("1").bringingIn).toBeUndefined();
@@ -663,7 +675,7 @@ describe("several phases in progress at once", () => {
     expect(step("4")).toBe("Merge back");
     expect(entry("4").bringingIn).toBeUndefined();
     // At Merge back beside Phases 3 and 4, Phase 1 names Phase 2.
-    gate.open("1"); await gate.reached("1-merging");
+    gate.open("1"); await waitForLanding("1");
     expect(step("1")).toBe("Merge back");
     expect(engine.phasesInProgress()).toEqual(["1", "3", "4"]);
     expect(entry("1").bringingIn).toEqual(["2"]);

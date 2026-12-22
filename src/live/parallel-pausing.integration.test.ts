@@ -21,7 +21,7 @@ import type { CheckResult } from "../state/records.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
 import type { Receipt } from "../control/commands.js";
 import { holdOn } from "./holds.js";
-import { recordStop, withGate } from "./gate.js";
+import { readGate, recordStop, withGate } from "./gate.js";
 import { OTHERS_CARRY_ON } from "./pause-now.js";
 import { lines, panelOf } from "../test-support/folder-setup-fixture.js";
 import { git } from "../test-support/git-repositories.js";
@@ -59,8 +59,18 @@ async function post(path: string, body: unknown, phase?: string) {
   const response = await fetch(`${origin}/api/${path}`, { method: "POST", headers: { Origin: origin, "X-Kiln-Token": h!.engine.record.token, "Content-Type": "application/json", ...(phase ? { "X-Kiln-Phase": phase } : {}) }, body: JSON.stringify(body) });
   return { status: response.status, body: await response.json() as Record<string, unknown> };
 }
-/** A phase's session is running the command its gate holds, under live control. */
-const running = (engine: Engine, id: string) => { const run = engine.latestSession(id)?.runs.at(-1); return !!run?.live && !engine.commands.busy && engine.forPhase(id, () => engine.liveView()?.available === true); };
+// Live control opens before the first command. A listening session stays between
+// commands, while a working session must have its Bash command in flight at Pause.
+function pausableRun(engine: Engine, id: string) {
+  const live = engine.latestSession(id)?.runs.at(-1)?.live;
+  return live && !engine.commands.busy && engine.forPhase(id, () => engine.liveView()?.available === true) ? live : undefined;
+}
+function running(engine: Engine, id: string): boolean {
+  const phase = engine.record.phases[id];
+  if (phase?.stop || phase?.wait || phase?.doneAt) throw new Error(`Phase ${id} stopped before its command: ${JSON.stringify(phase)}`);
+  const live = pausableRun(engine, id);
+  return !!live && Object.values(readGate(live.gateDirectory).operations).some(op => op.name === "Bash" && !op.settled);
+}
 let commands = 0;
 async function submit(engine: Engine, action: string, phase?: string, inputs: Record<string, unknown> = {}): Promise<Pick<Receipt, "state" | "outcome" | "reason">> {
   const id = `pausing-${++commands}`;
@@ -208,7 +218,7 @@ darwin("a phase with no live control finishes its phase and merges back first, a
   await engine.start({ refinementConfirmed: true });
   await host(engine);
   await gate.reached("1");
-  await waitFor(() => running(engine, "1") && running(engine, "2"));
+  await waitFor(() => !!pausableRun(engine, "1") && running(engine, "2"));
   // Phase 2 stands in for a Codex session: Kiln reads its agent from the session it is running, and has no live control over Codex.
   engine.forPhase("2", () => { (engine as unknown as { current: { session: { agentId: string } } }).current.session.agentId = "codex"; });
   expect(engine.forPhase("2", () => engine.liveTarget())).toBeUndefined();
@@ -382,6 +392,8 @@ darwin("recovers each phase the run's Pause now was still pausing when Kiln stop
   expect(reopened.header?.state).toMatchObject({ kind: "pausing", phases: ["1", "2"] });
   expect(["1", "2"].map(id => holdOn(h.engine.record, id)?.instructionId)).toEqual(["run-6", "run-6"]);
   expect(h.engine.record.liveControl?.run).toMatchObject({ instructionId: "run-6", held: ["1", "2"] });
+  // Reopening starts a fresh agent check. Until it finishes Start reports that check first.
+  await waitFor(() => !h.engine.readers.claude_code.state.pending);
   // Nothing is taken up again or started: Phase 3 waits for no phase, but the run's pause holds it.
   expect(await h.engine.start()).toMatchObject({ ok: false, reason: expect.stringMatching(/^The run is paused\./) as string });
   await h.engine.settled();
@@ -563,7 +575,7 @@ darwin("Cancel of the run's Pause now lets the schedule start a phase waiting fo
   await engine.start({ refinementConfirmed: true });
   await host(engine);
   await gate.reached("1", "2");
-  await waitFor(() => running(engine, "1") && running(engine, "2"));
+  await waitFor(() => !!pausableRun(engine, "1") && !!pausableRun(engine, "2"));
   expect((await post("live/pause-run", { instructionId: "run-9", targets: buildSnapshot(engine).pause.runOffer!.targets })).status).toBe(202);
   const cancelled = await post("live/cancel-pause-run", { instructionId: "cancel-9", runInstructionId: "run-9", targets: buildSnapshot(engine).pause.run!.targets });
   expect(cancelled.status, JSON.stringify(cancelled.body)).toBe(202);

@@ -318,8 +318,10 @@
           {#if settings.fieldErrors.featureBranch && settings.branchSuggestion && requirements.start?.from !== "existing"}<button type="button" class="use-name" data-action="use-free-branch" disabled={!connected || busy} onclick={() => act(() => changeSettings(config, { featureBranch: settings.branchSuggestion! }))}>Use <span class="mono">{settings.branchSuggestion}</span></button>{/if}
         </div>
 
+        {#if !settings.keepAwakeNotNeeded}
         <label class="check"><input type="checkbox" checked={settings.keepAwake} disabled={!connected} onchange={e => act(() => changeSettings(config, { keepAwake: e.currentTarget.checked }))} />
           <span class="check-text"><span class="check-label">Keep this computer awake while a session works or Kiln waits</span><span class="help">Stops idle sleep only. Closing a laptop's lid can still put it to sleep; Kiln picks up where it left off afterwards.</span>{#if settings.keepAwakeError}<span class="message">{settings.keepAwakeError}</span>{/if}</span></label>
+        {/if}
 
         {@render phaseSettings()}
 

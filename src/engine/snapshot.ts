@@ -680,6 +680,8 @@ export interface Snapshot {
     steps: { deliverableReview: boolean; testHardening: boolean; refactorPass: boolean; underWay?: { id: string; title: string } };
     keepAwake: boolean;
     keepAwakeError?: string;
+    /** On a recognized cloud server, which never sleeps when idle: no screen shows the setting (AC-KEEP-06). */
+    keepAwakeNotNeeded?: true;
     /** Usage-limit recovery AC-AUTO-04. */
     resumeAfterUsageLimit: boolean;
     /** Wait for me at the early review (AC-EARLY-05), for a run with a requirements side. */
@@ -1145,6 +1147,7 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
       steps: { ...stepsView(settings), ...optional("underWay", engine.phaseUnderWay()) },
       keepAwake: settings.keepAwake,
       ...optional("keepAwakeError", engine.keepAwakeError),
+      ...optional("keepAwakeNotNeeded", engine.keepAwakeNotNeeded),
       resumeAfterUsageLimit: settings.resumeAfterUsageLimit,
       ...optional("waitAtEarlyReview", engine.waitAtEarlyReviewSetting()),
       workspaceFolder: displayPath(expandHome(settings.workspaceFolder)),
@@ -2426,8 +2429,8 @@ export function documentsFound(
       closedCount: leaves.filter((leaf) => leaf.closed).length,
       phases: plan.phases.map(documentsPhase),
     },
-    // One row per document and target: two links from one document to one file (a section link) are one row.
-    ...(found.unfollowedLinks?.length ? { unfollowedLinks: found.unfollowedLinks.filter((link, index, all) => all.findIndex(other => other.from === link.from && other.target === link.target) === index).map(link => ({ target: link.target, from: link.from, reason: link.reason })) } : {}),
+    // One row per document and target: two links from one document to one file (a section link) are one row, and one path in two other repositories is two.
+    ...(found.unfollowedLinks?.length ? { unfollowedLinks: found.unfollowedLinks.filter((link, index, all) => all.findIndex(other => other.from === link.from && other.target === link.target && other.reason === link.reason) === index).map(link => ({ target: link.target, from: link.from, reason: link.reason })) } : {}),
     checks: [
       { name: "Every phase cites its criteria", passed: true },
       { name: "Dependencies point backward", passed: true },
@@ -2468,7 +2471,7 @@ export function startCheckDocuments(prdDirectory: string, folderName: string, re
     ...(design !== undefined ? { design: { file: report.found.designFile!, criteriaCited: countDesignCitations(design, criteria.labels) } } : {}),
     assumptions: assumptions !== undefined ? { file: report.found.assumptionsFile!, ...countAssumptions(assumptions) } : null,
     ...(plan ? { plan: { phaseDocCount: report.found.phaseDocCount, leafCount: leaves.length, closedCount: leaves.filter(leaf => leaf.closed).length, phases: plan.phases.map(documentsPhase) } } : {}),
-    ...(report.found.unfollowedLinks?.length ? { unfollowedLinks: report.found.unfollowedLinks.filter((link, index, all) => all.findIndex(other => other.from === link.from && other.target === link.target) === index).map(link => ({ target: link.target, from: link.from, reason: link.reason })) } : {}),
+    ...(report.found.unfollowedLinks?.length ? { unfollowedLinks: report.found.unfollowedLinks.filter((link, index, all) => all.findIndex(other => other.from === link.from && other.target === link.target && other.reason === link.reason) === index).map(link => ({ target: link.target, from: link.from, reason: link.reason })) } : {}),
     checks: [
       ...(plan ? [{ name: "Every phase cites its criteria", passed: true }, { name: "Dependencies point backward", passed: true }] : []),
       ...(report.named.length > 0 && !report.problems.some(problem => problem.includes("repositor")) ? [{ name: REPOSITORIES_FOUND, passed: true }] : []),

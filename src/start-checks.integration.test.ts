@@ -75,8 +75,22 @@ describe("runStartChecks", () => {
     const files = prdDirectoryFiles(); files["technical-design.md"] += "\nReplaces: AC-OLD-01 in `docs/changes/gone/gone-prd.md`\n";
     commitFiles(sandbox, repository, prdDirectory, files);
     const report = await check();
-    expect(report.problems).toEqual(["Linked document is missing: docs/changes/gone/gone-prd.md"]);
+    expect(report.problems).toEqual([`Linked document is missing: docs/changes/gone/gone-prd.md (named on a "Replaces:" or "Superseded by:" line in ${prdDirectory}/technical-design.md). If it is in another repository, name that repository on the line: in the \`<repository>\` repository's \`docs/changes/gone/gone-prd.md\`.`]);
     expect(startChecksPassed(report)).toBe(false);
+  });
+
+  it("starts when a replacement target is in another repository the line names, and lists it once for each repository (AC-LINK-02, AC-LINK-04)", async () => {
+    const files = prdDirectoryFiles(); files["technical-design.md"] += "\nReplaces in part: AC-OLD-05 in the `billing-service` repository's `docs/event-history.md`\n\nReplaces in part: `ledger` repository, `docs/event-history.md`, §Retries\n";
+    commitFiles(sandbox, repository, prdDirectory, files);
+    const report = await check();
+    expect(report.problems).toEqual([]);
+    expect(startChecksPassed(report)).toBe(true);
+    const location = await locate();
+    const documents = documentsFound(location.prdDirectory, location.folderName, report.plan!, { ...report.found, repositories: report.repositories }, location.repositoryName);
+    const row = { target: "docs/event-history.md", from: `${prdDirectory}/technical-design.md` };
+    const rows = [{ ...row, reason: "in the billing-service repository" }, { ...row, reason: "in the ledger repository" }];
+    expect(documents.unfollowedLinks).toEqual(rows);
+    expect(startCheckDocuments(location.prdDirectory, location.folderName, report, location.repositoryName, prdDirectory, false).unfollowedLinks).toEqual(rows);
   });
 
   it("names each missing document; assumptions are optional", async () => {

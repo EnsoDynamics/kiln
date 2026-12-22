@@ -1433,6 +1433,8 @@ describe("live output and the phase route", () => {
       expect(await words(page)).toContain(flat("Will pause after Phase 2b finishes. Current work continues. Cancel end-of-phase pause"));
       // The header doesn't change until the pause takes effect (UI-002).
       expect(await words(page)).toContain(flat("Implementing phase 2b"));
+      // The button is disabled until the pause's own request returns.
+      await page.waitFor(`[...document.querySelectorAll("button")].some((b) => b.textContent.includes("Cancel end-of-phase pause") && !b.disabled)`);
       await page.evaluate(`[...document.querySelectorAll("button")].find((b) => b.textContent.includes("Cancel end-of-phase pause")).click()`);
       await waitUntil(() => server.commands.length === 2);
       expect(server.commands).toEqual(["POST /api/pause", "DELETE /api/pause"]);

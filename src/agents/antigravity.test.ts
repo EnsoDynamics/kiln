@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ANTIGRAVITY_NOT_SIGNED_IN, missingSkillProblem, readAntigravity, readPlan, readSkills, SETTINGS_UNREAD, STRICT_TOOL_PERMISSION, tooOldProblem } from "./antigravity.js";
 import { METHOD_SKILLS } from "./codex-metadata.js";
 import { AgentInfo } from "./metadata.js";
@@ -14,6 +14,7 @@ import { AgentInfo } from "./metadata.js";
 const folders: string[] = [];
 const infos: AgentInfo[] = [];
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const info of infos.splice(0)) info.close();
   for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
 });
@@ -91,7 +92,15 @@ else if (args[0] === "acp") {
 
 const signal = () => new AbortController().signal;
 const promptedCalls = (agy: ReturnType<typeof standIn>) => agy.runs().filter(run => run.args[0] === "-p").map(run => run.args[1]);
-const leftovers = () => new Set(readdirSync(tmpdir()).filter(name => name.startsWith("kiln-agy-")));
+// A second Kiln reading can legitimately have an active folder in the OS temp
+// directory. Check every file left in this reading's private temporary directory.
+function readingTempDirectory(): string {
+  const root = mkdtempSync(join(tmpdir(), "agy-reading-"));
+  folders.push(root);
+  vi.stubEnv(process.platform === "win32" ? "TEMP" : "TMPDIR", root);
+  expect(tmpdir()).toBe(root);
+  return root;
+}
 
 it("names none of Antigravity's sign-in credential files or keychain entries anywhere in Kiln's program, so it can't open them (AC-RUN-04)", () => {
   const root = fileURLToPath(new URL("../", import.meta.url));
@@ -106,7 +115,7 @@ it("names none of Antigravity's sign-in credential files or keychain entries any
 describe("one reading", () => {
   it("reads a Google AI plan's four limits, its plan from a private ACP session, and leaves no folder behind (AC-LIMIT-01, AC-BILL-03, AC-RUN-04)", async () => {
     const agy = standIn({ signIn: { email: "sam@example.com", authMethod: "consumer" }, tier: { name: "Google AI Ultra", id: "g1-ultra-lite-tier" } });
-    const before = leftovers();
+    const directory = readingTempDirectory();
     const reading = await readAntigravity(agy.executable, tmpdir(), process.env, signal());
     expect(reading).toMatchObject({ installed: true, version: "1.5.32", email: "sam@example.com", authMethod: "consumer", plan: "Google AI Ultra", tier: "g1-ultra-lite-tier", accountKind: "personal", config: { aiCredits: "off" } });
     expect(reading.limits?.map(limit => [limit.label, limit.percent, limit.resetsAt])).toEqual([
@@ -116,7 +125,7 @@ describe("one reading", () => {
     const acp = agy.runs().find(run => run.args[0] === "acp")!;
     expect(acp.args[1]).toBe("--gemini-dir");
     expect(acp.args[2]!.startsWith(join(tmpdir(), "kiln-agy-plan-"))).toBe(true);
-    expect([...leftovers()].filter(name => !before.has(name))).toEqual([]);
+    expect(readdirSync(directory)).toEqual([]);
   });
 
   it("doesn't identify a Google sign-in whose usage report has no metered limit, as a Workspace seat's shared pool reports (AC-BILL-01, ACCT-001)", async () => {
@@ -210,13 +219,25 @@ describe("Antigravity CLI's readiness (AC-READY-02, AC-RUN-04)", () => {
     expect(await blockers({})).toMatchObject({ blockers: [], hooks: ["1"] });
   });
 
-  it("names each failed check with its fix", async () => {
+  it("explains how to fix strict tool permissions", async () => {
     expect((await blockers({ config: command("config", { config: { toolPermission: "strict" } }) })).blockers).toEqual([STRICT_TOOL_PERMISSION]);
+  });
+
+  it("names the missing skill and the folder where it is needed", async () => {
     const one = METHOD_SKILLS[0]!;
     const missing = await blockers({ skills: command("skills", { skills: METHOD_SKILLS.slice(1).map(name => ({ name, path: `/skills/${name}/SKILL.md` })) }) });
     expect(missing.blockers).toEqual([missingSkillProblem(one, missing.cwd)]);
+  });
+
+  it("explains how to retry an unreadable skills list", async () => {
     expect((await blockers({ skills: "{}" })).blockers).toEqual([expect.stringMatching(/^Kiln couldn't read the skills Antigravity CLI loads in .*Press Refresh in the Accounts card\.$/)]);
+  });
+
+  it("names the required upgrade for an old CLI", async () => {
     expect((await blockers({ version: "1.4.0" })).blockers).toEqual([tooOldProblem("1.4.0")]);
+  });
+
+  it("gives the sign-in command when signed out", async () => {
     expect((await blockers({ signedOut: true })).blockers).toEqual([ANTIGRAVITY_NOT_SIGNED_IN]);
     // The sentence the requirements give (AC-READY-01, AC-READY-02), not only the code's own constant.
     expect(ANTIGRAVITY_NOT_SIGNED_IN).toBe("Not signed in. Run agy login in a terminal, then press Refresh in the Accounts card.");
@@ -254,10 +275,10 @@ it("keeps an identified account's plan when a later plan read fails, for the sam
 
 it("reads the plan, and leaves no folder behind, when `agy acp` writes into its folder while it shuts down (AC-LIMIT-01, AC-BILL-01)", async () => {
   const agy = standIn({ writesWhileClosing: true, signIn: { email: "sam@example.com", authMethod: "consumer" }, tier: { name: "Google AI Ultra", id: "g1-ultra-lite-tier" } });
-  const before = leftovers();
+  const directory = readingTempDirectory();
   const reading = await readAntigravity(agy.executable, tmpdir(), process.env, signal());
   expect(reading).toMatchObject({ plan: "Google AI Ultra", accountKind: "personal" });
-  expect([...leftovers()].filter(name => !before.has(name))).toEqual([]);
+  expect(readdirSync(directory)).toEqual([]);
 });
 
 it("reads no plan, and doesn't fail, when `agy acp` exits before it is asked anything", async () => {

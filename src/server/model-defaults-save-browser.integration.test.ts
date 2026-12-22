@@ -52,13 +52,22 @@ const press = async (page: BrowserPage, label: string, scope?: string) => {
   await page.waitFor(`!!${button(label, scope)}`);
   return page.evaluate(`(() => { ${button(label, scope)}.click(); return true; })()`);
 };
-const choose = (page: BrowserPage, name: string, value: string) => page.evaluate(`(() => { document.querySelector('input[name="${name}"][value="${value}"]').click(); return true; })()`);
+// Settings files change before the save that wrote them returns. Until it does, a click on a radio or the view switch is ignored.
+const choose = async (page: BrowserPage, name: string, value: string) => {
+  const radio = `document.querySelector('input[name="${name}"][value="${value}"]')`;
+  await page.waitFor(`${radio}?.disabled === false`);
+  await page.evaluate(`${radio}.click()`);
+};
 const chosen = (page: BrowserPage, name: string) => page.evaluate<string>(`document.querySelector('input[name="${name}"]:checked').value`);
 const pick = (page: BrowserPage, scope: string, index: number, value: string) => page.evaluate(`(() => { const select = document.querySelectorAll(${JSON.stringify(`${scope} select`)})[${index}]; select.value = ${JSON.stringify(value)}; select.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
 const words = (page: BrowserPage, selector: string) => page.evaluate<string>(`document.querySelector(${JSON.stringify(selector)})?.innerText.replace(/\\s+/g, " ").trim() ?? ""`);
 const status = (page: BrowserPage) => words(page, "[data-status]");
 const inView = (page: BrowserPage) => page.evaluate<string>(`document.querySelector('[data-view][aria-checked="true"]').dataset.view`);
-const switchTo = (page: BrowserPage, view: "every_prd" | "this_prd") => page.evaluate(`(() => { document.querySelector('[data-view="${view}"]').click(); return true; })()`);
+const switchTo = async (page: BrowserPage, view: "every_prd" | "this_prd") => {
+  const button = `document.querySelector('[data-view="${view}"]')`;
+  await page.waitFor(`${button}?.disabled === false`);
+  await page.evaluate(`${button}.click()`);
+};
 const statusIs = (text: string) => `document.querySelector("[data-status]")?.innerText.replace(/\\s+/g, " ").trim() === ${JSON.stringify(text)}`;
 const cell = (row: string, position: string) => `document.querySelector('button[aria-label="Change ${row} ${position}"]')`;
 const sides = (page: BrowserPage, row: string) => page.evaluate<string[]>(`[...document.querySelectorAll('[data-row="${row}"] .side .cellbtn:not(.add)')].map(cell => cell.querySelector(".cagent").textContent.trim() + " · " + cell.querySelector(".cmodel").textContent.trim())`);
@@ -295,7 +304,7 @@ it("saves the one model's effort, model and agent each as it is picked, to the f
   expect(page.problems).toEqual([]);
 });
 
-it("keeps no threshold typed and never left through a reload, saves one being typed through the button at the foot, and drops a cell's changed pick at the switch, the Kiln mark and both buttons back (AC-VIEW-03)", async () => {
+it("keeps no threshold typed and never left through a reload, as the page closes or when Kiln exits, saves one being typed through the button at the foot, and drops a cell's changed pick at the switch, the Kiln mark and both buttons back (AC-VIEW-03)", async () => {
   const { page, defaults, own, json } = await opened(h => writeSettings(h.env, { fallback: { use: "threshold" } }));
   const threshold = () => (json(defaults) as { fallback: { thresholds?: Record<string, number> } }).fallback.thresholds?.claude_code;
   const field = `document.querySelector('[data-threshold-agent="claude_code"] input')`;
@@ -308,6 +317,14 @@ it("keeps no threshold typed and never left through a reload, saves one being ty
   await page.waitFor(`${field}?.value === "95" && document.activeElement !== ${field}`);
   expect(readFileSync(defaults, "utf8")).toBe(before);
 
+  // Some browsers take the field's focus once the page says it is closing: that sends nothing. A closed page brought back saves again.
+  await page.evaluate(GATE);
+  await typeThreshold(page, "claude_code", "70");
+  await page.evaluate(`(() => { window.dispatchEvent(new PageTransitionEvent("pagehide")); ${field}.blur(); return true; })()`);
+  expect(await page.evaluate<unknown[]>(`window.__gate.sent`)).toEqual([]);
+  await page.evaluate(`(() => { window.dispatchEvent(new PageTransitionEvent("pageshow")); ${field}.focus(); ${field}.blur(); return true; })()`);
+  await waitFor(() => threshold() === 70);
+
   // The button at the foot saves a threshold being typed first, then goes back.
   await typeThreshold(page, "claude_code", "75");
   await press(page, "Back to Customer returns");
@@ -318,7 +335,7 @@ it("keeps no threshold typed and never left through a reload, saves one being ty
   const link = `[...document.querySelectorAll("a")].find(a => a.textContent.trim() === "Change models")`;
   await page.evaluate(`${link}.click()`);
   await page.waitFor(`${cell("Standard", "First choice")}?.disabled === false`);
-  await page.evaluate(GATE);
+  await page.evaluate(`window.__gate.sent.length = 0`);
   const changePick = async () => {
     await page.evaluate(`${cell("Standard", "First choice")}.click()`);
     await page.waitFor(`document.querySelectorAll('[data-editor="standard:first"] select').length === 2`);
@@ -344,10 +361,16 @@ it("keeps no threshold typed and never left through a reload, saves one being ty
   expect(await page.evaluate<boolean>(`[...document.querySelectorAll("main [data-scope], main [data-accounts], main section.card")].every(part => !!(part.compareDocumentPosition(${button("Back to Customer returns")}) & Node.DOCUMENT_POSITION_FOLLOWING))`)).toBe(true);
   expect((json(defaults) as { rows?: unknown }).rows).toBeUndefined();
   expect(existsSync(own)).toBe(false);
+
+  // An exit replaces the page while a threshold is being typed: nothing is sent.
+  await typeThreshold(page, "claude_code", "60");
+  h!.engine.stopForHome({ at: new Date().toISOString(), via: "browser", command: "kiln", what: "home" });
+  await page.waitFor(`document.querySelector("main.exited") !== null`);
+  expect(await page.evaluate<unknown[]>(`window.__gate.sent`)).toEqual([]);
   expect(page.problems).toEqual([]);
 });
 
-it("saves a threshold being typed and drops a cell's changed pick before Use my defaults here, and keeps no threshold typed when the tab is closed (AC-VIEW-03)", async () => {
+it("saves a threshold being typed and drops a cell's changed pick before Use my defaults here, and keeps no threshold typed when the tab is closed or the connection is lost (AC-VIEW-03)", async () => {
   const { page, defaults, own, json } = await opened(h => {
     writeSettings(h.env, { fallback: { use: "threshold" } });
     writePrdSettings(h.stateDirectory, { fallback: { use: "threshold", thresholds: { claude_code: 80 } } });
@@ -384,6 +407,14 @@ it("saves a threshold being typed and drops a cell's changed pick before Use my 
   await new Promise(resolve => setTimeout(resolve, 500));
   expect(readFileSync(defaults, "utf8")).toBe(before);
   expect(page.problems).toEqual([]);
+
+  // Losing the connection disables the field, which takes its focus too: nothing is sent, and the field shows the saved threshold.
+  const field = `document.querySelector('[data-threshold-agent="claude_code"] input')`;
+  await typeThreshold(page, "claude_code", "60");
+  await page.evaluate(`window.__gate.sent.length = 0`);
+  await server!.close();
+  await page.waitFor(`${field}.disabled && document.activeElement !== ${field} && ${field}.value === "95"`);
+  expect(await page.evaluate<unknown[]>(`window.__gate.sent`)).toEqual([]);
 });
 
 it("shows the thresholds and the Accounts card's marks of the view in front, and keeps where a change was saved through a redraw until the view is switched (AC-VIEW-05, AC-VIEW-08)", async () => {
@@ -461,6 +492,8 @@ it("gives way to a notice with the one write its view allows when a settings fil
   expect(await page.evaluate<boolean>(`document.querySelector("[data-scope]") !== null && document.querySelector('input[name="fallback"]') === null`)).toBe(true);
   await press(page, "Use my defaults here", "[data-unreadable]");
   await waitFor(() => !existsSync(own));
+  // The save's answer redraws the page, so it comes before the next file is broken.
+  await page.waitFor(statusIs("Saved. This PRD (Customer returns) follows your defaults again"));
   await page.waitFor(`document.querySelector('input[name="fallback"]:checked')?.value === "threshold"`);
   expect(await inView(page)).toBe("this_prd");
 
@@ -481,6 +514,8 @@ it("gives way to a notice with the one write its view allows when a settings fil
   await waitFor(() => { try { return (json(defaults) as { schemaVersion: number }).schemaVersion === 6; } catch { return false; } });
   expect(json(defaults)).toEqual({ schemaVersion: 6 });
   await page.waitFor(`document.querySelector('input[name="fallback"]:checked')?.value === "never"`);
+  // The settings show from the file; the notice comes with the save's own answer.
+  await page.waitFor(`document.querySelector("main .notice") !== null`);
   expect(await words(page, "main .notice")).toBe("Kiln's defaults are restored, and the fallback is now off.");
 
   // A file a newer Kiln wrote offers no write in either view.

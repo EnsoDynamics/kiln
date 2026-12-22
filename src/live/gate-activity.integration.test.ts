@@ -3,7 +3,52 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { createGate, observeGate, readGate, withGate, unsettled } from "./gate.js";
+import { createGate, observeGate, replayGate, replayTranscriptResults, readGate, withGate, unsettled } from "./gate.js";
+
+it("replays a saved turn in order with the same durable result as individual observations", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "kiln-gate-replay-"));
+  try {
+    createGate(directory, { executionId: "e", activityId: "a", activityKey: "1", sessionId: "s", providerSessionId: "s", attemptId: "t" });
+    const at = "2026-10-27T10:00:00.000Z";
+    await withGate(directory, state => {
+      state.observedAt = at;
+      state.operations.saved = { name: "Read", admittedAt: at, hookSettled: true };
+    });
+    const original = readGate(directory);
+    const saved = [
+      { at, event: { type: "result", session_id: "s" } },
+      { at: "2026-10-27T10:00:05.000Z", event: { type: "assistant" } },
+      { at, event: { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "saved" }] } } },
+    ];
+    for (const row of saved) await observeGate(directory, row.event, row.at);
+    const expected = readGate(directory);
+    expect(expected.turnEndedAt).toBeUndefined();
+    expect(expected.observedAt).toBe(saved[1]!.at);
+    expect(unsettled(expected)).toEqual([]);
+    await withGate(directory, state => Object.assign(state, original));
+    expect(unsettled(readGate(directory))).toEqual(["Read saved"]);
+    await replayGate(directory, saved);
+    expect(readGate(directory)).toEqual(expected);
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+it("settles a replayed Agent result only for the admitted agent", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "kiln-gate-agent-"));
+  try {
+    createGate(directory, { executionId: "e", activityId: "a", activityKey: "1", sessionId: "s", providerSessionId: "s", attemptId: "t" });
+    const completed = (agentId: string) => ({
+      type: "user", message: { content: [{ type: "tool_result", tool_use_id: "saved" }] },
+      toolUseResult: { status: "completed", agentId },
+    });
+    await withGate(directory, state => {
+      state.operations.saved = { name: "Agent", admittedAt: state.observedAt, hookSettled: true, response: { agentId: "assigned" } };
+      replayTranscriptResults(state, [completed("different")]);
+    });
+    expect(unsettled(readGate(directory))).toEqual(["Agent saved"]);
+    await withGate(directory, state => replayTranscriptResults(state, [completed("assigned")]));
+    expect(unsettled(readGate(directory))).toEqual([]);
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
 
 it("retains original activity time through repeated, older and undated evidence while repairing settlement", async () => {
   const directory = mkdtempSync(join(tmpdir(), "kiln-gate-activity-"));

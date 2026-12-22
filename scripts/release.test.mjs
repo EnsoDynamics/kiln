@@ -33,20 +33,20 @@ test('workflow policy keeps development cheap and gates release jobs and the exa
     const runners = Object.entries(ci.jobs).filter(([name, job]) => name !== 'preflight' && (!job.if || evaluate(job.if, context))).map(([, job]) => job['runs-on']).sort();
     assert.deepEqual(runners, expected ? ['macos-latest', 'macos-latest', 'ubuntu-latest', 'windows-latest'] : ['ubuntu-latest', 'ubuntu-latest']);
   }
-  // npm run verify is verify:development plus the integration suite, which four shards split on each platform.
+  // npm run verify is verify:development plus the integration suite, split across shards on either platform.
   const scripts = JSON.parse(readFileSync(join(sourceRoot, 'package.json'), 'utf8')).scripts;
   assert.equal(scripts.verify, `${scripts['verify:development']} && npm run test:integration`);
   const developmentPackage = ci.jobs.build.steps.find(step => step.run === 'npm run test:package');
   assert.ok(ci.jobs.build.steps.some(step => step.run === 'npm run verify:development' && !step.if), 'every build runs everything but the integration suite');
   assert.ok(developmentPackage);
-  // Ubuntu cuts the suite in four; macOS, slower and the only runner for the Cursor tests that need tmux, in eight.
-  for (const [name, runner, full, count] of [['integration', 'ubuntu-latest', 'false', 4], ['macos-integration', 'macos-latest', 'true', 8]]) {
+  for (const [name, runner, full, count] of [['integration', 'ubuntu-latest', 'false', 12], ['macos-integration', 'macos-latest', 'true', 8]]) {
     const job = ci.jobs[name];
     assert.equal(job['runs-on'], runner);
     assert.equal(evaluate(job.if, { needs: { preflight: { outputs: { full } } } }), true, 'development runs the integration suite on Ubuntu; main keeps it on macOS');
+    assert.ok(job.name.endsWith(`(shard \${{ matrix.shard }} of ${count})`));
     assert.deepEqual(job.strategy.matrix.shard, Array.from({ length: count }, (_, i) => i + 1));
     assert.equal(job.strategy['fail-fast'], false);
-    assert.ok(job.steps.some(step => step.run === `npm run test:integration -- --shard=\${{ matrix.shard }}/${count}`), 'the shards together run every integration file');
+    assert.ok(job.steps.some(step => step.if === undefined && step.run === `npm run test:integration -- --shard=\${{ matrix.shard }}/${count}`), 'the shards together run every integration file');
   }
   for (const full of ['false', 'true']) {
     const context = { needs: { preflight: { outputs: { full } } } };
@@ -114,10 +114,10 @@ test('publishing over failed checks needs a failed Release run of this commit wh
   const sha = 'a'.repeat(40);
   const run = { id: 7, path: '.github/workflows/release.yml', head_branch: 'main', head_sha: sha, status: 'completed', conclusion: 'failure' };
   const passed = ['Release version and publishing preflight', 'verify / Package and version preflight', 'verify / Ubuntu checks and package'].map(name => ({ name, conclusion: 'success' }));
-  const jobs = [...passed, { name: 'verify / macOS integration tests (shard 2 of 4)', conclusion: 'failure' }, { name: 'publish', conclusion: 'skipped' }];
+  const jobs = [...passed, { name: 'verify / macOS integration tests (shard 2 of 8)', conclusion: 'failure' }, { name: 'publish', conclusion: 'skipped' }];
   const artifacts = [{ name: 'kiln-npm-package', expired: false }];
   const valid = { run, jobs, artifacts, sha, version: '1.2.2', reason: 'A macOS timing test.' };
-  assert.deepEqual(overrideDecision(valid), { filename: 'ensodynamics-kiln-1.2.2.tgz', failedJobs: ['verify / macOS integration tests (shard 2 of 4)'] });
+  assert.deepEqual(overrideDecision(valid), { filename: 'ensodynamics-kiln-1.2.2.tgz', failedJobs: ['verify / macOS integration tests (shard 2 of 8)'] });
   for (const [change, message] of [
     [{ reason: ' ' }, /Say why/],
     [{ run: { ...run, path: '.github/workflows/ci.yml' } }, /not a Release run on main/],
@@ -128,7 +128,7 @@ test('publishing over failed checks needs a failed Release run of this commit wh
     [{ jobs: jobs.map(job => job.name === 'verify / Ubuntu checks and package' ? { ...job, conclusion: 'failure' } : job) }, /"verify \/ Ubuntu checks and package" did not pass/],
     [{ jobs: jobs.filter(job => job.name !== 'Release version and publishing preflight') }, /"Release version and publishing preflight" did not pass/],
     [{ artifacts: [{ name: 'kiln-npm-package', expired: true }] }, /no unexpired kiln-npm-package/],
-    [{ jobs: [...passed, { name: 'verify / macOS integration tests (shard 2 of 4)', conclusion: 'cancelled' }] }, /no failed job/],
+    [{ jobs: [...passed, { name: 'verify / macOS integration tests (shard 2 of 8)', conclusion: 'cancelled' }] }, /no failed job/],
   ]) assert.throws(() => overrideDecision({ ...valid, ...change }), message);
   assert.equal(overrideNote('7', ' A macOS timing test. '), '\n---\n\nPublished over failed checks in run 7: A macOS timing test.\n');
 });

@@ -12,6 +12,7 @@ import { resolvePrdPath } from "../prd-location.js";
 import { inspectSource } from "../requirements/source.js";
 import { dropUnmetFinish, expectedStage, feedbackProblem, FEEDBACK_LIMIT_BYTES, LIVE_LIMIT_CHARACTERS, nextStageKey, readStageReport, reviewDue, type FeedbackMessage, type RequirementsStage, type RequirementsState, type StageReport } from "../requirements/stages.js";
 import { gitText, locateWrittenPrd, prdFile, reviewPagesState } from "../requirements/git.js";
+import { prdTitle } from "../requirements/source-title.js";
 import { startPath, writtenDirectory } from "../requirements/run-path.js";
 import { claudeReopenCheck, conversationBegan as sessionBegan, lastRecordedRun, readPhaseWork, type WorkRead } from "./stopped-phase.js";
 import { reopenSentence, type ReopenCheck } from "./reopen-check.js";
@@ -33,7 +34,7 @@ import { syncBaseBranch, type BaseBranchEntry } from "./base-branch-sync.js";
 import { closedAtStopLine, closedOfferLine, MERGE_LIVE_REASON, PLAN_PUSH_LIVE_REASON, unreadableLine } from "./merge-wording.js";
 import { captureOwnedProcesses } from "../live/owned-processes.js";
 import { execFileSync } from "node:child_process";
-import { createGate, gateDirectory, readGate, withGate, unsettled, observeGate, type GateState } from "../live/gate.js";
+import { createGate, gateDirectory, readGate, withGate, unsettled, replayGate, replayTranscriptResults, type GateState } from "../live/gate.js";
 import { ALREADY_PAUSED, type PauseNowView, type RunPauseRow, type RunPauseView } from "../live/pause-now.js";
 import { aliveTrackedProcesses, backgroundedWork, lastCommandOf, lastSaidOf, runningOperations, stoppedCommandsOf } from "./pause-now-state.js";
 import { sameLiveTarget, validLiveTarget, consumedUuids, liveAgentName, messageContractProblem, messageProblem, type LiveAgent, type LiveTarget, type LiveView, type TakeoverHold } from "../live/target.js";
@@ -94,7 +95,7 @@ import { AuditRefusal } from "../audit/contracts.js";
 import { normalizeMergeTarget, authorizationTargetKey, type MergeTarget } from "../state/development-delivery.js";
 import { fileURLToPath } from "node:url";
 import { DeliveryRefusal, deliveryEnabled, finishedWhileOff, finishedBy, ledger, validateStartTargets, recordAssessment, prepareOperation, submitEvidence, reconcileDelivery, phaseDeliveryCheck, phaseDocumentDigest, acceptPhaseDocuments, acceptAuditDocuments, bindAtFinish, owesDevelopmentEvidence, leavesClosedAtRunBase, evaluateRepositories, finishedReviewMerged, type DeliveryContext } from "./development-delivery.js";
-import { emptyDevelopmentLedger, restrictedAuthorization, developmentDeliverySummary, assertDevelopmentState, type CommandEvidence } from "../state/development-delivery.js";
+import { DELIVERY_REQUEST_LIMIT_MS, emptyDevelopmentLedger, restrictedAuthorization, developmentDeliverySummary, assertDevelopmentState, type CommandEvidence } from "../state/development-delivery.js";
 import { readTranscript } from "../session/transcripts.js";
 import { readDeliveryHistory } from "./delivery-history.js";
 import { appendJsonLine, readJson, readJsonLines } from "../state/state-files.js";
@@ -389,6 +390,8 @@ export interface EngineOptions {
   stopWaitMs?: number;
   /** How long after SIGTERM to the session's group a stop sends SIGKILL: 5 seconds. */
   killGraceMs?: number;
+  /** How long a delivery status reads command evidence before it answers without the rest: 90 seconds. */
+  deliveryEvidenceWaitMs?: number;
   /** The wait before a session's end is handled; on Windows a Ctrl+C reaches the session too ([Windows]). */
   exitGraceMs?: number;
   /** The account and the model list, which arrive after startup (technical design, "Startup order"). */
@@ -473,6 +476,8 @@ export const EXIT_HOLD_SELF_REASON = "Kiln is exiting this run after the current
 /** Why a run a live home screen started can't be exited on its own (AC-EXIT-01). */
 export const EXIT_STARTED_BY_HOME_REASON = "The home screen started this run. Exit Kiln there: it stops the home screen and every run it started.";
 const KILL_GRACE_MS = 5_000;
+/** Well inside the command's own limit, so a long run's status still reaches the session that asked. */
+const DELIVERY_EVIDENCE_WAIT_MS = DELIVERY_REQUEST_LIMIT_MS - 35_000;
 const SLEEP_CHECK_MS = 10_000;
 /** The first and the longest wait between rechecks of a launch held by a failed account reading. */
 const HELD_READING_MS = 60_000;
@@ -844,6 +849,7 @@ export class Engine {
     this.now = options.now ?? (() => new Date());
     this.git = { git: options.tools.git, env: options.env, signal: this.abort.signal };
     this.sleepReader = options.sleepReader ?? platformSleepReader();
+    this.takePrdTitle();
     ensurePrivateDirectory(options.stateDirectory);
     const migratingActivities = !this.record.activities;
     activityHistory(this.record, options.stateDirectory);
@@ -2401,17 +2407,15 @@ export class Engine {
         if (run.live.gateDirectory !== gateDirectory(this.stateDirectory, hold.target.attemptId)) throw new OwnershipError("ownership_unknown", "Attempt gate path does not match its saved identity.");
         if (resolve(run.live.configRoot) !== resolve(claudeConfigFolder(this.environment))) throw new OwnershipError("ownership_unknown", "The Claude configuration root changed; restore the attempt profile before hand-back.");
         // Rebuild the projection after a crash between event append and gate update.
-        for (const saved of eventsOfRun(this.stateDirectory, session, session.runs.indexOf(run))) await observeGate(run.live.gateDirectory, saved.event, saved.at);
+        await replayGate(run.live.gateDirectory, eventsOfRun(this.stateDirectory, session, session.runs.indexOf(run)));
         const transcript = findTranscripts(run.live.configRoot, session.sessionId).main;
         if (transcript) {
           const history = readTranscriptRecords<Record<string, unknown>>(transcript);
           if (history.problem) throw new OwnershipError("history_unavailable", `Saved conversation history is unreadable: ${history.problem}. Restore its history and retry release checks.`);
-          for (const row of history.records) {
-            if (row.type === "user") await observeGate(run.live.gateDirectory, { ...row, tool_use_result: row.toolUseResult ?? row.tool_use_result }, typeof row.timestamp === "string" ? row.timestamp : undefined);
-          }
           const read = readTranscript(transcript);
           if (read.problem) throw new Error(read.problem);
           await withGate(run.live.gateDirectory, state => {
+            replayTranscriptResults(state, history.records);
             for (const call of read.calls) {
               const operation = call.id ? state.operations[call.id] : undefined;
               if (operation?.hookSettled && operation.name !== "Agent" && operation.name !== "Task" && call.result) operation.settled = true;
@@ -4512,7 +4516,17 @@ export class Engine {
 
   get paths() {
     const dir = this.record.origin && this.record.prdDirectory;
-    return dir ? { ...this.options.paths, prdDirectoryFromRoot: dir, folderName: basename(dir) } : this.options.paths;
+    return dir ? { ...this.options.paths, prdDirectoryFromRoot: dir, folderName: basename(dir), featureName: this.record.featureName } : this.options.paths;
+  }
+
+  /** A run from source material takes its PRD's title once the PRD is written; until then it goes by the material's. */
+  private takePrdTitle(): void {
+    const { origin, prdDirectory, repositories } = this.record;
+    const worktree = repositories.find(entry => entry.kind === "prd")?.worktreePath;
+    if (!origin || origin.kind === "prd" || !prdDirectory || !worktree) return;
+    const file = join(expandHome(worktree), prdFile(prdDirectory));
+    const title = existsSync(file) ? prdTitle(readFileSync(file, "utf8")) : undefined;
+    if (title) this.record.featureName = title;
   }
 
   /** Provider metadata reads use the controller's original environment. */
@@ -4831,6 +4845,11 @@ export class Engine {
   /** Why keep-awake can't work, shown with the setting. */
   get keepAwakeError(): string | undefined {
     return this.options.keepAwake?.error;
+  }
+
+  /** This computer never sleeps when idle, so no screen offers keep-awake (AC-KEEP-06). */
+  get keepAwakeNotNeeded(): true | undefined {
+    return this.options.keepAwake?.notNeeded ? true : undefined;
   }
 
   /** Called on every change, so a server can push a fresh snapshot. */
@@ -6624,19 +6643,45 @@ export class Engine {
     }) } : {}), executionId: this.record.executionId, authorization: this.record.developmentAuthorization ?? restrictedAuthorization(), ...state, repositoryResults: state.repositoryResults.map((result): typeof result & { label?: string } => ({ ...result, label: this.labelOf(result.repository) })), ...(binding ? { documentsDigest: binding.documentsDigest, ...(binding.requirementManifestDigest ? { requirementManifestDigest: binding.requirementManifestDigest } : {}) } : {}), ...(owner ? ownerFields(owner) : {}) };
   }
 
+  /**
+   * The delivery status with the commands its sessions ran. Reading those can outlast any deadline on a
+   * long run, and a stopped read still has its scratch files to remove, so the answer waits for neither.
+   */
   async deliveryReadStatus(named?: string) {
     const status = this.deliveryStatus(named);
-    const ids = [...new Set([...Object.values(this.record.phases).flatMap(one => one.sessionIds), ...(this.record.completionAudits?.activities ?? []).flatMap(one => one.sessionIds)])];
-    const availableCommandEvidence: { sessionId: string; id: string; command: string; cwd: string; calledAt: string; resultAt?: string }[] = [];
-    const signal = AbortSignal.any([this.abort.signal, AbortSignal.timeout(120_000)]);
-    const readings: CodexHistoryReading[] = [];
-    try {
-      if (deliveryEnabled(this.record)) for (const id of ids) {
-        try { for (const command of await this.deliveryCommands(id, signal, readings)) availableCommandEvidence.push({ sessionId: id, id: command.callId, command: command.command, cwd: command.cwd, calledAt: command.calledAt, ...(command.resultAt ? { resultAt: command.resultAt } : {}) }); }
-        catch (error) { return { ...status, availableCommandEvidence, commandEvidenceError: (error as Error).message }; }
+    if (!deliveryEnabled(this.record)) return { ...status, availableCommandEvidence: [] };
+    const activities = [...Object.entries(this.record.phases).map(([key, facts]) => ({ key, ids: facts.sessionIds })), ...(this.record.completionAudits?.activities ?? []).map(one => ({ key: `audit-${one.activityId}`, ids: one.sessionIds }))];
+    const listed = [...new Set(activities.flatMap(one => one.ids))];
+    // The asking activity's sessions, newest first, are read before the others: theirs are the commands it submits.
+    const asking = this.inLane(this.helperLane(named), () => this.activityOfRequest(named));
+    const toRead = [...new Set([...activities.filter(one => one.key === asking).flatMap(one => one.ids.toReversed()), ...listed])];
+    const waitMs = this.options.deliveryEvidenceWaitMs ?? DELIVERY_EVIDENCE_WAIT_MS;
+    const signal = AbortSignal.any([this.abort.signal, AbortSignal.timeout(waitMs)]);
+    const readingsOf = new Map<string, CodexHistoryReading[]>();
+    const problems: string[] = [];
+    const commandsOf = new Map<string, CommandEvidence[]>();
+    let done = 0;
+    const readAll = async (): Promise<void> => {
+      for (const id of toRead) {
+        const readings: CodexHistoryReading[] = []; readingsOf.set(id, readings);
+        try {
+          const commands = await this.deliveryCommands(id, signal, readings);
+          if (signal.aborted) return;
+          commandsOf.set(id, commands);
+        } catch (error) {
+          if (signal.aborted) return;
+          problems.push(`${id}: ${(error as Error).message}`);
+        }
+        done++;
       }
-      return { ...status, availableCommandEvidence };
-    } finally { this.recordCodexHistoryCompatibility(readings); }
+    };
+    const stopped = new Promise<void>(resolve => { if (signal.aborted) resolve(); else signal.addEventListener("abort", () => resolve(), { once: true }); });
+    await Promise.race([readAll(), stopped]);
+    // Listed and noted in launch order, whatever order they were read in.
+    this.recordCodexHistoryCompatibility(listed.flatMap(id => readingsOf.get(id) ?? []));
+    if (done < toRead.length) problems.push(`Kiln stopped reading command history ${this.abort.signal.aborted ? "because the run is stopping" : `after ${Math.round(waitMs / 1000)} seconds`}, at session ${toRead[done]}, ${done + 1} of ${toRead.length}.`);
+    const availableCommandEvidence = listed.flatMap(sessionId => (commandsOf.get(sessionId) ?? []).map(command => ({ sessionId, id: command.callId, command: command.command, cwd: command.cwd, calledAt: command.calledAt, ...(command.resultAt ? { resultAt: command.resultAt } : {}) })));
+    return { ...status, availableCommandEvidence, ...(problems.length ? { commandEvidenceError: problems.join(" ") } : {}) };
   }
 
   /** Uses the same serialization boundary as development mutations and done checks. */
@@ -6732,6 +6777,8 @@ export class Engine {
     if (!files.main) throw new DeliveryRefusal("Claude command transcript is unavailable.");
     const calls: CommandEvidence[] = [];
     for (const file of [files.main, ...files.subagents]) {
+      // Each file is read in one go; a turn of the event loop between files lets a deadline or a stop arrive.
+      await new Promise(resolve => setImmediate(resolve));
       signal.throwIfAborted(); const transcript = readTranscript(file); signal.throwIfAborted(); if (transcript.problem) throw new DeliveryRefusal(`Unreadable Claude command history: ${file}: ${transcript.problem}`);
       for (const call of transcript.calls) if (call.name === "Bash" && call.id && typeof call.input.command === "string" && call.at && call.cwd) calls.push({ source: file, callId: call.id, command: call.input.command, cwd: call.cwd, calledAt: call.at, ...(call.result?.at ? { resultAt: call.result.at, outcome: call.result.isError ? "error" : "success", output: call.result.text } : {}) });
     }
@@ -10969,6 +11016,7 @@ export class Engine {
     }
     const at = this.now().toISOString();
     if (found.directory) this.record.prdDirectory = found.directory;
+    this.takePrdTitle();
     const plan = this.requirementsPlan;
     const cursorBefore = state.cursor;
     if (stage.task !== "review") {
@@ -11770,14 +11818,14 @@ export class Engine {
       await requireExited(run);
       const target = readGate(live.gateDirectory).target;
       if (target.executionId !== this.record.executionId || target.activityKey !== key || target.sessionId !== session.sessionId || target.providerSessionId !== session.sessionId || target.attemptId !== live.attemptId) throw new OwnershipError("ownership_unknown", "Preparation process evidence belongs to another attempt.");
-      for (const saved of eventsOfRun(this.stateDirectory, session, index)) await observeGate(live.gateDirectory, saved.event, saved.at);
+      await replayGate(live.gateDirectory, eventsOfRun(this.stateDirectory, session, index));
       const transcript = findTranscripts(live.configRoot, session.sessionId).main;
       if (transcript) {
         const history = readTranscriptRecords<Record<string, unknown>>(transcript);
         const read = readTranscript(transcript);
         if (history.problem || read.problem) throw new OwnershipError("history_unavailable", "Restore readable preparation history before retrying verification.");
-        for (const row of history.records) if (row.type === "user") await observeGate(live.gateDirectory, { ...row, tool_use_result: row.toolUseResult ?? row.tool_use_result }, typeof row.timestamp === "string" ? row.timestamp : undefined);
         await withGate(live.gateDirectory, state => {
+          replayTranscriptResults(state, history.records);
           for (const call of read.calls) {
             const operation = call.id ? state.operations[call.id] : undefined;
             if (operation?.hookSettled && operation.name !== "Agent" && operation.name !== "Task" && call.result) operation.settled = true;

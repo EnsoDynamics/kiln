@@ -33,6 +33,9 @@ async function request(path: string, method: string, body?: unknown) {
 }
 async function released(release: string) {
   writeFileSync(release, "finish naturally"); await h.engine.settled();
+  await waitForRelease();
+}
+async function waitForRelease() {
   await waitFor(async () => { await h.engine.reconcileTakeover(); return soleHold(h.engine.record)?.state === "released"; });
 }
 
@@ -89,7 +92,8 @@ it.skipIf(process.platform !== "darwin").each(["resume", "verify"] as const)("re
     expect(answer.body.outcome).not.toBe("advanced"); expect(answer.body.outcome).not.toBe("resume_requested");
     expect(h.engine.record.liveControl).toBeDefined(); expect(h.engine.record.phases["1"]!.doneAt).toBeUndefined(); expect(h.claudeCalls()).toHaveLength(1);
   } finally { rmSync(entry, { force: true }); owner.stdin!.end(); await closed; }
-  await h.engine.reconcileTakeover();
+  // A reconciliation already in flight may still see the terminal that just exited.
+  await waitForRelease();
   const afterExit = await request("resume", "POST", { target: h.engine.phaseRecoveryTarget() });
   expect(afterExit.body.outcome, JSON.stringify(afterExit)).toBe("already_complete");
   expect(h.engine.record.phases["1"]!.doneAt).toBeUndefined(); expect(h.claudeCalls()).toHaveLength(1);

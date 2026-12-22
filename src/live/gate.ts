@@ -253,57 +253,74 @@ export function unsettled(state: GateState): string[] {
 /** Provider evidence complements hooks: result echo alone never proves process release.
  * Replay supplies the original time; undated evidence repairs accounting without inventing activity. */
 export async function observeGate(directory: string, event: Record<string, unknown>, observedAt: string | undefined): Promise<void> {
+  await withGate(directory, state => applyObservation(state, event, observedAt));
+}
+
+// Replay recorded events in order under one admission lock. If the process dies
+// before publishing the gate, the next reconciliation reads the same log again.
+export async function replayGate(directory: string, saved: readonly { event: Record<string, unknown>; at: string }[]): Promise<void> {
+  if (!saved.length) return;
   await withGate(directory, state => {
-    if (observedAt && Date.parse(observedAt) > Date.parse(state.observedAt)) state.observedAt = observedAt;
-    if (event.type === "result" && event.session_id === state.target.providerSessionId) {
-      for (const uuid of consumedUuids(event)) if (state.inputs?.[uuid]) state.inputs[uuid].terminal = true;
-      state.turnEndedAt = observedAt ?? state.observedAt;
-    }
-    // Any later assistant event, including a turn Claude starts on its own (a background task's completion notice), clears it.
-    if (event.type === "assistant") delete state.turnEndedAt;
-    // Ambient housekeeping/live-update watchers are explicitly not activity.
-    // Preserve terminal settlement and use snapshots to track ambient changes;
-    // snapshots and task-start bookends may arrive in either order.
-    if (event.type === "system" && event.subtype === "background_tasks_changed" && Array.isArray(event.tasks)) {
-      for (const task of event.tasks as { task_id?: string; run_id?: string; ambient?: boolean }[]) {
-        if (!task || typeof task.task_id !== "string" || typeof task.run_id !== "string") continue;
-        const key = `${task.task_id}:${task.run_id}`;
-        state.tasks[key] = { ...state.tasks[key], settled: state.tasks[key]?.settled ?? false, ambient: task.ambient === true };
-      }
-    }
-    if (event.type === "system" && typeof event.task_id === "string" && typeof event.run_id === "string") {
-      const key = `${event.task_id}:${event.run_id}`;
-      if (event.subtype === "task_started") {
-        state.tasks[key] ??= { settled: false, ...(event.ambient === true ? { ambient: true } : {}) };
-        if (typeof event.tool_use_id === "string") state.tasks[key].toolId = event.tool_use_id;
-      }
-      if (event.subtype === "task_notification" && ["completed", "failed", "stopped"].includes(String(event.status))) {
-        state.tasks[key] = { ...state.tasks[key], settled: true };
-        const id = typeof event.tool_use_id === "string" ? event.tool_use_id : state.tasks[key].toolId;
-        const operation = id ? state.operations[id] : undefined;
-        const response = operation?.response as { status?: string; agentId?: string } | undefined;
-        if ((operation?.hookSettled || operation && state.contract?.state === "unrecognised") && response?.status === "async_launched" && response.agentId === event.task_id) operation.settled = true;
-      }
-    }
-    const message = event.message as { content?: { type?: string; tool_use_id?: string; non_execution_kind?: string }[] } | undefined;
-    if (event.type === "user" && Array.isArray(message?.content)) for (const block of message.content) {
-      if (block.type !== "tool_result" || !block.tool_use_id) continue;
-      const operation = state.operations[block.tool_use_id];
-      if (operation) {
-        const response = settlementFacts(event.tool_use_result);
-        // A tool result that arrives while a non-ambient task the call started is unsettled: the
-        // "running in background" result of a background Bash. Agent and Task wait for their subagent.
-        if (!operation.backgrounded && operation.name !== "Agent" && operation.name !== "Task" && Object.values(state.tasks).some(t => t.toolId === block.tool_use_id && !t.settled && !t.ambient)) operation.backgrounded = true;
-        // Kept for the case where the hook contract turns out unrecognised after this result arrived.
-        if (!operation.hookSettled) { operation.resultSeen = true; if (response) operation.response ??= response; }
-        // Once the hook contract is unrecognised, the hook may never settle an operation it
-        // admitted; its tool result in the stream settles it, so it never keeps input open.
-        if (operation.hookSettled || state.contract) settleByResult(state, block.tool_use_id, response);
-      }
-      // A rejected tool never ran and never gets PostToolUse: a hook's denial, or any decision
-      // `reject`, such as the auto-mode classifier's (`automode-blocked`).
-      const denied = event.tool_result_meta as { id?: string; non_execution_kind?: string; permission_decision?: { source?: string; decision?: string } }[] | undefined;
-      if (operation && denied?.some(m => m.id === block.tool_use_id && (m.permission_decision?.decision === "reject" || m.non_execution_kind === "permission-rule" && m.permission_decision?.source === "hook"))) operation.settled = true;
-    }
+    for (const { event, at } of saved) applyObservation(state, event, at);
   });
+}
+
+export function replayTranscriptResults(state: GateState, records: readonly Record<string, unknown>[]): void {
+  for (const row of records) {
+    if (row.type === "user") applyObservation(state, { ...row, tool_use_result: row.toolUseResult ?? row.tool_use_result }, typeof row.timestamp === "string" ? row.timestamp : undefined);
+  }
+}
+
+function applyObservation(state: GateState, event: Record<string, unknown>, observedAt: string | undefined): void {
+  if (observedAt && Date.parse(observedAt) > Date.parse(state.observedAt)) state.observedAt = observedAt;
+  if (event.type === "result" && event.session_id === state.target.providerSessionId) {
+    for (const uuid of consumedUuids(event)) if (state.inputs?.[uuid]) state.inputs[uuid].terminal = true;
+    state.turnEndedAt = observedAt ?? state.observedAt;
+  }
+  // Any later assistant event, including a turn Claude starts on its own (a background task's completion notice), clears it.
+  if (event.type === "assistant") delete state.turnEndedAt;
+  // Ambient housekeeping/live-update watchers are explicitly not activity.
+  // Preserve terminal settlement and use snapshots to track ambient changes;
+  // snapshots and task-start bookends may arrive in either order.
+  if (event.type === "system" && event.subtype === "background_tasks_changed" && Array.isArray(event.tasks)) {
+    for (const task of event.tasks as { task_id?: string; run_id?: string; ambient?: boolean }[]) {
+      if (!task || typeof task.task_id !== "string" || typeof task.run_id !== "string") continue;
+      const key = `${task.task_id}:${task.run_id}`;
+      state.tasks[key] = { ...state.tasks[key], settled: state.tasks[key]?.settled ?? false, ambient: task.ambient === true };
+    }
+  }
+  if (event.type === "system" && typeof event.task_id === "string" && typeof event.run_id === "string") {
+    const key = `${event.task_id}:${event.run_id}`;
+    if (event.subtype === "task_started") {
+      state.tasks[key] ??= { settled: false, ...(event.ambient === true ? { ambient: true } : {}) };
+      if (typeof event.tool_use_id === "string") state.tasks[key].toolId = event.tool_use_id;
+    }
+    if (event.subtype === "task_notification" && ["completed", "failed", "stopped"].includes(String(event.status))) {
+      state.tasks[key] = { ...state.tasks[key], settled: true };
+      const id = typeof event.tool_use_id === "string" ? event.tool_use_id : state.tasks[key].toolId;
+      const operation = id ? state.operations[id] : undefined;
+      const response = operation?.response as { status?: string; agentId?: string } | undefined;
+      if ((operation?.hookSettled || operation && state.contract?.state === "unrecognised") && response?.status === "async_launched" && response.agentId === event.task_id) operation.settled = true;
+    }
+  }
+  const message = event.message as { content?: { type?: string; tool_use_id?: string; non_execution_kind?: string }[] } | undefined;
+  if (event.type === "user" && Array.isArray(message?.content)) for (const block of message.content) {
+    if (block.type !== "tool_result" || !block.tool_use_id) continue;
+    const operation = state.operations[block.tool_use_id];
+    if (operation) {
+      const response = settlementFacts(event.tool_use_result);
+      // A tool result that arrives while a non-ambient task the call started is unsettled: the
+      // "running in background" result of a background Bash. Agent and Task wait for their subagent.
+      if (!operation.backgrounded && operation.name !== "Agent" && operation.name !== "Task" && Object.values(state.tasks).some(t => t.toolId === block.tool_use_id && !t.settled && !t.ambient)) operation.backgrounded = true;
+      // Kept for the case where the hook contract turns out unrecognised after this result arrived.
+      if (!operation.hookSettled) { operation.resultSeen = true; if (response) operation.response ??= response; }
+      // Once the hook contract is unrecognised, the hook may never settle an operation it
+      // admitted; its tool result in the stream settles it, so it never keeps input open.
+      if (operation.hookSettled || state.contract) settleByResult(state, block.tool_use_id, response);
+    }
+    // A rejected tool never ran and never gets PostToolUse: a hook's denial, or any decision
+    // `reject`, such as the auto-mode classifier's (`automode-blocked`).
+    const denied = event.tool_result_meta as { id?: string; non_execution_kind?: string; permission_decision?: { source?: string; decision?: string } }[] | undefined;
+    if (operation && denied?.some(m => m.id === block.tool_use_id && (m.permission_decision?.decision === "reject" || m.non_execution_kind === "permission-rule" && m.permission_decision?.source === "hook"))) operation.settled = true;
+  }
 }

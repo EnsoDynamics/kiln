@@ -21,7 +21,7 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   h = await createHarness({ sessions: [] });
   const root = h.sandbox.root;
   const scenario = join(root, "cursor-scenario.json");
-  writeFileSync(scenario, JSON.stringify({ status: "error", error: "Usage limit reached. Check your plan.", ...(mode === "automatic" ? { resetInSeconds: 2 } : {}) }));
+  writeFileSync(scenario, JSON.stringify({ status: "error", error: "Usage limit reached. Check your plan.", ...(mode === "automatic" ? { resetInSeconds: 5 } : {}) }));
   const engine = await configureCursorOnly(h);
   engine.record.settings.resumeAfterUsageLimit = true;
   const start = await engine.start({ refinementConfirmed: true });
@@ -79,9 +79,9 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
 // AC-USAGE-03: a reset instant schedules nothing when automatic recovery is off, and a
 // billing-cycle date alone schedules nothing when it is on; both stop with the limit and keep the chat.
 it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env)).each([
-  ["automatic recovery is off", false, { resetInSeconds: 1 }],
+  ["automatic recovery is off", false, { resetInSeconds: 5 }],
   ["only a billing-cycle date is given", true, { error: "You've reached your monthly usage limit. Your usage resets at 2026-12-15 with your billing cycle." }],
-  ["the refusal's text comes only as Cursor's last message", false, { errorInMessage: true, resetInSeconds: 1 }],
+  ["the refusal's text comes only as Cursor's last message", false, { errorInMessage: true, resetInSeconds: 5 }],
 ] as const)("makes no automatic Cursor retry when %s", async (_case, automatic, refusal) => {
   h = await createHarness({ sessions: [] });
   const root = h.sandbox.root;
@@ -94,9 +94,11 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   expect(engine.latestSession("1")!.runs[0]?.limitRefusal).toMatchObject({ agentId: "cursor" });
   expect(engine.record.phases["1"]?.wait).toBeUndefined();
   expect(engine.record.phases["1"]?.stop).toMatchObject({ kind: "done_check", limit: { label: "Cursor usage" } });
-  expect(engine.record.phases["1"]?.stop?.limit?.resetsAt === undefined).toBe(automatic);
-  // Past any reset instant, still the one turn.
-  await new Promise(resolve => setTimeout(resolve, 2500));
+  const reset = engine.record.phases["1"]?.stop?.limit?.resetsAt;
+  expect(reset === undefined).toBe(automatic);
+  // Cross the reset Cursor actually reported, with time for an unwanted dispatch.
+  const remaining = reset ? Math.max(0, Date.parse(reset) - Date.now()) : 0;
+  await new Promise(resolve => setTimeout(resolve, remaining + 1500));
   await engine.settled();
   expect(cursorTurns(root)).toHaveLength(1);
   expect(engine.latestSession("1")!.runs).toHaveLength(1);
@@ -111,7 +113,7 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
 it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("holds the automatic Cursor retry when Cursor is signed out at the reset, keeping the chat", async () => {
   h = await createHarness({ sessions: [] });
   const root = h.sandbox.root, scenario = join(root, "cursor-scenario.json");
-  writeFileSync(scenario, JSON.stringify({ status: "error", error: "Usage limit reached. Check your plan.", resetInSeconds: 3 }));
+  writeFileSync(scenario, JSON.stringify({ status: "error", error: "Usage limit reached. Check your plan.", resetInSeconds: 10 }));
   usagePanel(root, "disabled");
   h.env.KILN_CURSOR_USAGE_REPORT = join(root, "cursor-usage.json");
   const engine = await configureCursorOnly(h);
@@ -123,6 +125,7 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   // AC-RUN-02: the wait shows Cursor's limit, its reset as the moment of the resume, and Cursor's account.
   const resetsAt = engine.latestSession("1")!.runs[0]!.limitRefusal!.resetsAt!;
   await waitFor(() => buildSnapshot(engine).waiting?.limit.account !== undefined, 2500);
+  expect(Date.now()).toBeLessThan(Date.parse(resetsAt));
   expect(buildSnapshot(engine).waiting!.limit).toMatchObject({ agentId: "cursor", label: "Cursor usage", resetsAt, automaticResume: { label: "Cursor usage", at: resetsAt }, account: { email: engine.readers.cursor.state.account!.email }, allowancesObservation: { state: "current" } });
   h.env.KILN_CURSOR_FIXTURE = "signed-out";
   writeFileSync(scenario, JSON.stringify({ status: "success" }));

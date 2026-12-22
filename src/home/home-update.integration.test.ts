@@ -15,8 +15,9 @@ import { afterEach, expect, it } from "vitest";
 import { landingSession, waitFor } from "../test-support/engine-harness.js";
 import { prdDirectoryFiles } from "../test-support/fixture-documents.js";
 import { commitFiles, createGithubOrigin, createRepository, createSandbox, git, installStandIns, type Sandbox } from "../test-support/git-repositories.js";
-import { reservePortRange } from "../test-support/os-ports.js";
-import { prdStateDirectory, readJsonLines, stateRoot } from "../state/state-files.js";
+import { reservePort, reservePortRange } from "../test-support/os-ports.js";
+import { prdStateDirectory, readJsonLines, stateRoot, writeJsonAtomically } from "../state/state-files.js";
+import { homeStateDirectory } from "./home-link.js";
 import { allLines } from "./place.js";
 import type { HomeList } from "./home.js";
 import { launchChrome } from "../test-support/headless-chrome.js";
@@ -110,8 +111,15 @@ async function olderHomeWithRun() {
   const release = join(sandbox.root, "release");
   const scenario = join(sandbox.root, "sessions.json");
   writeFileSync(scenario, JSON.stringify({ sessions: [{ actions: [{ waitForFile: release }, ...landingSession("src/intake.txt").actions] }, { actions: [{ waitForFile: join(sandbox.root, "never") }] }] }));
-  const first = Number((await reservePortRange()).split("-")[0]);
-  const env = { ...sandbox.env, GIT_OPTIONAL_LOCKS: "0", KILN_STANDIN_SCENARIO: scenario, KILN_NO_BROWSER: "1", KILN_NPM_REGISTRY: registryAddress, KILN_CHANGELOG_URL: `${registryAddress}/changelog`, PATH: [bin, sandbox.env.PATH ?? process.env.PATH ?? ""].join(delimiter), KILN_PORT_RANGE: `${first}-${Math.min(first + 40, 65535)}` };
+  // Give each process its own OS-assigned port. On macOS the next port can go to a client of Home.
+  const [homePort, runPort] = await Promise.all([reservePort(), reservePort()]);
+  const root = stateRoot(sandbox.env);
+  const lastServedAt = new Date().toISOString();
+  writeJsonAtomically(join(root, "ports.json"), {
+    [homeStateDirectory(sandbox.env, repo)]: { port: homePort, lastServedAt },
+    [prdStateDirectory(root, repo, "acme-shop", FOLDER)]: { port: runPort, lastServedAt },
+  });
+  const env = { ...sandbox.env, GIT_OPTIONAL_LOCKS: "0", KILN_STANDIN_SCENARIO: scenario, KILN_NO_BROWSER: "1", KILN_NPM_REGISTRY: registryAddress, KILN_CHANGELOG_URL: `${registryAddress}/changelog`, PATH: [bin, sandbox.env.PATH ?? process.env.PATH ?? ""].join(delimiter), KILN_PORT_RANGE: `${Math.min(homePort, runPort)}-${Math.max(homePort, runPort)}` };
   const calls = () => readJsonLines<{ prompt: string }>(`${scenario}.calls.jsonl`).length;
 
   // The older home screen runs `kiln` from npm's global folder, as an installed Kiln does; standard output is its terminal.
@@ -159,7 +167,7 @@ it("installs the newer Kiln from the home screen's page and starts the home scre
   try {
     const page = await chrome.open(address, { width: 1280, height: 900 });
     // The strip under the top bar: the release, what's new, and that updating stops nothing (AC-UPD-03, AC-UPD-04, AC-UPD-05).
-    await page.waitFor(`document.querySelector("[data-kiln-update='idle'] [data-update-kiln]") && document.querySelector("[data-keeps]")`, 20_000);
+    await page.waitFor(`document.querySelector("[data-kiln-update='idle'] [data-update-kiln]")`, 20_000);
     expect(await page.evaluate<string>(`document.querySelector("[data-kiln-update]").innerText`)).toMatch(new RegExp(`Kiln ${NEWER.replaceAll(".", "\\.")} is out[\\s\\S]*You're on 0\\.0\\.1[\\s\\S]*Updating stops nothing\\. Customer returns keeps building on 0\\.0\\.1 until it finishes\\.`));
     await page.click("[data-whats-new]");
     await page.waitFor(`document.querySelector("[data-details]")?.innerText.includes("Kiln can update itself.")`);
@@ -265,7 +273,7 @@ it("installs from a run's page while the home screen waits to exit: the build fi
     const page = await chrome.open(opened.address, { width: 1280, height: 900 });
     // A run's strip says the build keeps going (AC-UPD-04); Update Kiln there installs (AC-UPD-07).
     await page.waitFor(`document.querySelector("[data-kiln-update='idle'] [data-update-kiln]")`, 20_000);
-    expect(await page.evaluate<string>(`document.querySelector("[data-keeps]").innerText`)).toBe("Updating stops nothing. This build keeps going on 0.0.1 until it finishes.");
+    expect(await page.evaluate<string>(`document.querySelector("[data-kiln-update='idle'] [data-keeps]").innerText`)).toBe("Updating stops nothing. This build keeps going on 0.0.1 until it finishes.");
     await page.click("[data-update-kiln]");
     await page.waitFor(`document.querySelector("[data-kiln-update='installed']")?.innerText.includes("stays on")`, 30_000).catch(error => { throw new Error(terminal().slice(-3000), { cause: error }); });
     expect(await page.evaluate<string>(`document.querySelector("[data-done-line]").innerText`)).toBe(`This build finishes on 0.0.1. Everything you start from now on uses ${NEWER}. The home screen is waiting to exit after the current step, so it stays on 0.0.1. Run kiln again once it has exited.`);
