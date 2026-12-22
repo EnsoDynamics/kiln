@@ -304,7 +304,7 @@ it("saves the one model's effort, model and agent each as it is picked, to the f
   expect(page.problems).toEqual([]);
 });
 
-it("keeps no threshold typed and never left through a reload, saves one being typed through the button at the foot, and drops a cell's changed pick at the switch, the Kiln mark and both buttons back (AC-VIEW-03)", async () => {
+it("keeps no threshold typed and never left through a reload, as the page closes or when Kiln exits, saves one being typed through the button at the foot, and drops a cell's changed pick at the switch, the Kiln mark and both buttons back (AC-VIEW-03)", async () => {
   const { page, defaults, own, json } = await opened(h => writeSettings(h.env, { fallback: { use: "threshold" } }));
   const threshold = () => (json(defaults) as { fallback: { thresholds?: Record<string, number> } }).fallback.thresholds?.claude_code;
   const field = `document.querySelector('[data-threshold-agent="claude_code"] input')`;
@@ -317,6 +317,14 @@ it("keeps no threshold typed and never left through a reload, saves one being ty
   await page.waitFor(`${field}?.value === "95" && document.activeElement !== ${field}`);
   expect(readFileSync(defaults, "utf8")).toBe(before);
 
+  // Some browsers take the field's focus once the page says it is closing: that sends nothing. A closed page brought back saves again.
+  await page.evaluate(GATE);
+  await typeThreshold(page, "claude_code", "70");
+  await page.evaluate(`(() => { window.dispatchEvent(new PageTransitionEvent("pagehide")); ${field}.blur(); return true; })()`);
+  expect(await page.evaluate<unknown[]>(`window.__gate.sent`)).toEqual([]);
+  await page.evaluate(`(() => { window.dispatchEvent(new PageTransitionEvent("pageshow")); ${field}.focus(); ${field}.blur(); return true; })()`);
+  await waitFor(() => threshold() === 70);
+
   // The button at the foot saves a threshold being typed first, then goes back.
   await typeThreshold(page, "claude_code", "75");
   await press(page, "Back to Customer returns");
@@ -327,7 +335,7 @@ it("keeps no threshold typed and never left through a reload, saves one being ty
   const link = `[...document.querySelectorAll("a")].find(a => a.textContent.trim() === "Change models")`;
   await page.evaluate(`${link}.click()`);
   await page.waitFor(`${cell("Standard", "First choice")}?.disabled === false`);
-  await page.evaluate(GATE);
+  await page.evaluate(`window.__gate.sent.length = 0`);
   const changePick = async () => {
     await page.evaluate(`${cell("Standard", "First choice")}.click()`);
     await page.waitFor(`document.querySelectorAll('[data-editor="standard:first"] select').length === 2`);
@@ -353,10 +361,16 @@ it("keeps no threshold typed and never left through a reload, saves one being ty
   expect(await page.evaluate<boolean>(`[...document.querySelectorAll("main [data-scope], main [data-accounts], main section.card")].every(part => !!(part.compareDocumentPosition(${button("Back to Customer returns")}) & Node.DOCUMENT_POSITION_FOLLOWING))`)).toBe(true);
   expect((json(defaults) as { rows?: unknown }).rows).toBeUndefined();
   expect(existsSync(own)).toBe(false);
+
+  // An exit replaces the page while a threshold is being typed: nothing is sent.
+  await typeThreshold(page, "claude_code", "60");
+  h!.engine.stopForHome({ at: new Date().toISOString(), via: "browser", command: "kiln", what: "home" });
+  await page.waitFor(`document.querySelector("main.exited") !== null`);
+  expect(await page.evaluate<unknown[]>(`window.__gate.sent`)).toEqual([]);
   expect(page.problems).toEqual([]);
 });
 
-it("saves a threshold being typed and drops a cell's changed pick before Use my defaults here, and keeps no threshold typed when the tab is closed (AC-VIEW-03)", async () => {
+it("saves a threshold being typed and drops a cell's changed pick before Use my defaults here, and keeps no threshold typed when the tab is closed or the connection is lost (AC-VIEW-03)", async () => {
   const { page, defaults, own, json } = await opened(h => {
     writeSettings(h.env, { fallback: { use: "threshold" } });
     writePrdSettings(h.stateDirectory, { fallback: { use: "threshold", thresholds: { claude_code: 80 } } });
@@ -393,6 +407,14 @@ it("saves a threshold being typed and drops a cell's changed pick before Use my 
   await new Promise(resolve => setTimeout(resolve, 500));
   expect(readFileSync(defaults, "utf8")).toBe(before);
   expect(page.problems).toEqual([]);
+
+  // Losing the connection disables the field, which takes its focus too: nothing is sent, and the field shows the saved threshold.
+  const field = `document.querySelector('[data-threshold-agent="claude_code"] input')`;
+  await typeThreshold(page, "claude_code", "60");
+  await page.evaluate(`window.__gate.sent.length = 0`);
+  await server!.close();
+  await page.waitFor(`${field}.disabled && document.activeElement !== ${field} && ${field}.value === "95"`);
+  expect(await page.evaluate<unknown[]>(`window.__gate.sent`)).toEqual([]);
 });
 
 it("shows the thresholds and the Accounts card's marks of the view in front, and keeps where a change was saved through a redraw until the view is switched (AC-VIEW-05, AC-VIEW-08)", async () => {

@@ -26,7 +26,7 @@
   import { viewContext } from "../lib/view-context.js";
 
   let { snapshot, connected, now }: { snapshot: Snapshot; connected: boolean; now: number } = $props();
-  const { config, router } = viewContext();
+  const { config, router, connection } = viewContext();
 
   type Side = "first" | "fallback" | "fallback2";
   type Picked = { agentId: string; value: string; effort?: string };
@@ -161,18 +161,18 @@
   async function settle(): Promise<boolean> {
     editing = undefined; held = undefined; rowReason = undefined;
     for (const agentId of Object.keys(typed) as AgentId[]) {
-      if (!validText(typed[agentId]!)) { delete typed[agentId]; delete invalid[agentId]; unsent[agentId] = false; }
+      if (!validText(typed[agentId]!)) dropThreshold(agentId);
       else if (unsent[agentId]) leaveThreshold(agentId);
     }
     return (await Promise.all([...thresholdSaves])).every(Boolean);
   }
   if (router) router.beforeLeaving = settle;
-  // Leaving by the browser's Back or Forward can't be held: a valid threshold being typed is sent without waiting, and the queue outlives the screen.
+  // Leaving by the browser's Back or Forward can't be held: a valid threshold being typed is sent without waiting, and the queue outlives the screen. An exit removes the screen too, but nobody has left the field then.
   onDestroy(() => {
     if (router?.beforeLeaving === settle) router.beforeLeaving = undefined;
     for (const agentId of Object.keys(typed) as AgentId[]) {
       const text = typed[agentId]!;
-      if (!unsent[agentId] || !validText(text)) continue;
+      if (!unsent[agentId] || !validText(text) || connection?.ended) continue;
       unsent[agentId] = false;
       const target = viewName;
       void modelDefaultsSaves.queue(() => saveModelDefaults(config, target, { fallback: { thresholds: { [agentId]: Number(text) } } }));
@@ -230,6 +230,7 @@
 
   // A threshold is saved when its field is left or Enter is pressed, carrying only its own agent; one that isn't valid isn't saved (AC-THRESH-05).
   function typeThreshold(agentId: AgentId, text: string) { typed[agentId] = text; unsent[agentId] = true; delete invalid[agentId]; }
+  function dropThreshold(agentId: AgentId): void { delete typed[agentId]; delete invalid[agentId]; unsent[agentId] = false; }
   function leaveThreshold(agentId: AgentId): void {
     const text = typed[agentId];
     if (text === undefined || !unsent[agentId]) return;
@@ -243,6 +244,11 @@
     thresholdSaves.add(run);
     void run.finally(() => thresholdSaves.delete(run));
   }
+  // The browser also takes the field's focus as the page closes, when a lost connection disables the field, and when an exit removes it. Nobody has left the field then, so nothing is saved (AC-VIEW-03).
+  let closing = false;
+  function thresholdBlurred(agentId: AgentId): void { if (connected && !closing && !connection?.ended) leaveThreshold(agentId); }
+  // After a lost connection the field shows the saved threshold, never one that looks saved and isn't.
+  $effect(() => { if (!connected) for (const agentId of THRESHOLD_AGENTS) if (unsent[agentId]) dropThreshold(agentId); });
 
   // ── The table's cells (AC-DEFAULTS-02, AC-DEFAULTS-03) ──
   function sideOf(row: DefaultsRow, side: Side): DefaultsSideView | undefined {
@@ -298,6 +304,8 @@
     : own ? `This PRD (${prd}) has its own settings. Every other PRD keeps your defaults.` : `This PRD (${prd}) follows your defaults. A change made here gives it its own settings, and every other PRD keeps your defaults.`);
   const cellText = (side: DefaultsSideView) => [side.familyName, side.effort ? effortWord(side.effort) : undefined].filter(Boolean).join(" · ");
 </script>
+
+<svelte:window onpagehide={() => { closing = true; }} onpageshow={() => { closing = false; }} />
 
 <main class="screen">
   <a class="back" href={config.base} onclick={(event) => routedClick(event, router, config.base)}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 3.5L5 8l4.5 4.5"></path></svg>{snapshot.feature.name}</a>
@@ -394,7 +402,7 @@
                   {#each installed as agentId (agentId)}
                     {@const text = typed[agentId] ?? String(percents[agentId])}
                     <div class="threshold" data-threshold-agent={agentId}>
-                      <label><span class="tname">{agentName(agentId)}</span><input type="number" min="1" max="100" step="1" inputmode="numeric" value={text} disabled={locked} oninput={(event) => typeThreshold(agentId, event.currentTarget.value)} onblur={() => leaveThreshold(agentId)} onkeydown={(event) => { if (event.key === "Enter") { event.preventDefault(); leaveThreshold(agentId); } }} /><span class="unit">% of a limit</span></label>
+                      <label><span class="tname">{agentName(agentId)}</span><input type="number" min="1" max="100" step="1" inputmode="numeric" value={text} disabled={locked} oninput={(event) => typeThreshold(agentId, event.currentTarget.value)} onblur={() => thresholdBlurred(agentId)} onkeydown={(event) => { if (event.key === "Enter") { event.preventDefault(); leaveThreshold(agentId); } }} /><span class="unit">% of a limit</span></label>
                       {#if invalid[agentId]}<span class="tline invalid" data-invalid>A whole-number percent from 1 to 100.</span>{:else}<span class="tline">{thresholdLine(entryOf(agentId), validText(text) ? Number(text) : percents[agentId])}</span>{/if}
                     </div>
                   {/each}

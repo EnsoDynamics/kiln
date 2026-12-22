@@ -21,6 +21,8 @@ export class Connection {
   notice = $state<string | undefined>(undefined);
   /** Set once Kiln was exited (Kiln After Delivery AC-EXIT-02): the page says so and stops reconnecting. */
   exited = $state<ExitNotice | undefined>(undefined);
+  /** True from then on. A plain field: a screen the exit removes still reads `exited` as it was before. */
+  ended = false;
   /** When the last event arrived, for "updated <n>s ago" and, once disconnected, "last seen". */
   lastEventAt = $state<number | undefined>(undefined);
   private source: EventSource | undefined;
@@ -55,6 +57,7 @@ export class Connection {
       this.alive();
     });
     source.addEventListener("exited", (event) => {
+      this.ended = true;
       this.exited = JSON.parse((event as MessageEvent<string>).data) as ExitNotice;
       // Kiln is ending: no reconnecting, so the page never shows the disconnected banner.
       this.close();

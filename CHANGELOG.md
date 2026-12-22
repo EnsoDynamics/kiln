@@ -92,6 +92,8 @@ section to the new version.
   the current phase's first and says the list is incomplete.
 - A change made on a run's page is no longer refused with "The observed execution or control state
   changed" because Kiln's answer to an earlier change reached the page late.
+- **Model defaults** no longer saves a threshold you were still typing when you reload or close the
+  page, when Kiln exits, or when the page loses its connection to Kiln.
 
 ## [1.7.1] - 2026-12-21
 
