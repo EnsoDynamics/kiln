@@ -16,7 +16,7 @@ import { defaultSettings } from "../engine/worktree-setup.js";
 import { newPrdRecord } from "../state/new-record.js";
 import { newRequirements } from "../requirements/stages.js";
 import { BINDINGS_VERSION, type RequirementsPlan } from "../requirements/plan.js";
-import { commitWholePrdAudits, createBareOrigin, createRepository, createSandbox, git, type Sandbox } from "../test-support/git-repositories.js";
+import { commitWholePrdAudits, createBareOrigin, createRepository, createSandbox, git, sameInstant, type Sandbox } from "../test-support/git-repositories.js";
 import { scanRepository, type HomeItem, type MethodForHome } from "./scan.js";
 
 let sandbox: Sandbox | undefined;
@@ -180,7 +180,7 @@ it("dates and marks a line by the copy its next step comes from, origin's furthe
   const line = lineIn((await scanOf(repo, { status: "read", plan: methodPlan() })).items, "returns");
   expect(line.nextStep).toMatchObject({ skill: "review-technical-design" });
   expect(line.branch).toEqual({ name: "prd/returns", marks: ["not_merged", "origin_only"] });
-  expect(line.lastChanged).toBe("2026-10-04T12:00:00Z");
+  expect(line.lastChanged).toEqual(sameInstant("2026-10-04T12:00:00Z"));
   expect(line.why).toMatchObject({ changed: line.lastChanged });
 });
 

@@ -16,6 +16,8 @@ export interface PageConfig {
   phases?: Record<string, string>;
   /** The phase whose card or page was last acted on; the shown phase when none. */
   focus?: string;
+  /** The number of the last snapshot or answer the tokens came from: Kiln counts both up as it writes them. */
+  statusOrder?: number;
   /** The view's path, `/<PRD folder name>`. */
   base: string;
 }
@@ -44,6 +46,18 @@ export function focusPhase(config: PageConfig, key: string | undefined): void {
   const token = config.phases?.[key];
   if (token !== undefined) config.phase = { key, token };
 }
+/**
+ * Takes the status token an answer carries, so a second press can follow it before the next snapshot.
+ * An answer can arrive after a snapshot Kiln wrote later. Its token is then an old one, which Kiln would refuse as stale.
+ */
+function takeStatusToken(config: PageConfig, response: Response, token: unknown, phase?: string): void {
+  const order = Number(response.headers.get("X-Kiln-Order"));
+  if (typeof token !== "string" || order < (config.statusOrder ?? 0)) return;
+  config.statusOrder = order;
+  if (phase === undefined) { config.controlToken = token; return; }
+  if (config.phase?.key === phase) config.phase.token = token;
+  if (config.phases && phase in config.phases) config.phases[phase] = token;
+}
 const pendingInstructions = new WeakMap<PageConfig, Map<string, { id: string; token: string; phase?: string }>>();
 const actionQueues = new WeakMap<PageConfig, Promise<void>>();
 /** `whole` sends a one-phase path for the whole run, naming no phase: Check again on a stop of the whole run. */
@@ -70,13 +84,7 @@ async function sendInstruction(config: PageConfig, method: "POST" | "DELETE", pa
     });
     const answer = (await response.json()) as Record<string, unknown>;
     const uncertain = answer.code === "operation_indeterminate" || (response.status >= 500 && answer.retryWithNewCommand !== true);
-    if ((response.ok || answer.retryWithNewCommand === true) && typeof answer.controlToken === "string") {
-      if (instruction?.phase === undefined) config.controlToken = answer.controlToken;
-      else {
-        if (config.phase?.key === instruction.phase) config.phase.token = answer.controlToken;
-        if (config.phases && instruction.phase in config.phases) config.phases[instruction.phase] = answer.controlToken;
-      }
-    }
+    if (response.ok || answer.retryWithNewCommand === true) takeStatusToken(config, response, answer.controlToken, instruction?.phase);
     if (!uncertain) instructions.delete(key);
     return response.ok ? { ...answer, ok: true } : { ok: false, reason: String(answer.reason ?? response.statusText), ...(uncertain ? { uncertain: true } : {}), ...(answer.fieldErrors ? { fieldErrors: answer.fieldErrors as Record<string, string> } : {}), ...(typeof answer.code === "string" ? { code: answer.code } : {}), ...(answer.paused ? { paused: answer.paused as StartPause } : {}) };
   } catch (error) {
@@ -241,7 +249,7 @@ export async function checkForNewPhases(config: PageConfig, press: boolean): Pro
   const response = await fetch("/api/continuation/check", { method: "POST", headers: { "Content-Type": "application/json", "X-Kiln-Token": config.token }, body: press ? JSON.stringify({ press: true }) : "{}" });
   const answer = await response.json() as { check?: import("../../../src/engine/completed-plan-discovery.js").CompletedPlanCheck; reason?: string; controlToken?: string };
   // The answer is shown before the next snapshot arrives, so it brings the status token that goes with it.
-  if (typeof answer.controlToken === "string") config.controlToken = answer.controlToken;
+  takeStatusToken(config, response, answer.controlToken);
   return answer;
 }
 
@@ -249,7 +257,7 @@ export async function checkForNewPhases(config: PageConfig, press: boolean): Pro
 export async function chooseStartFrom(config: PageConfig, choice: import("../../../src/engine/finished-start-from.js").StartFromChoice): Promise<{ check?: import("../../../src/engine/completed-plan-discovery.js").CompletedPlanCheck; reason?: string }> {
   const response = await fetch("/api/continuation/start-from", { method: "POST", headers: { "Content-Type": "application/json", "X-Kiln-Token": config.token }, body: JSON.stringify(choice) });
   const answer = await response.json() as { check?: import("../../../src/engine/completed-plan-discovery.js").CompletedPlanCheck; reason?: string; controlToken?: string };
-  if (typeof answer.controlToken === "string") config.controlToken = answer.controlToken;
+  takeStatusToken(config, response, answer.controlToken);
   return answer;
 }
 

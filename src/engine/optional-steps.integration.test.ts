@@ -124,6 +124,8 @@ describe("a phase's request is fixed when Kiln starts it", () => {
     expect(buildSnapshot(h.engine).current!.steps.find(step => step.name === "Test hardening")).toEqual({ name: "Test hardening", state: "skipped" });
     writeFileSync(pushedGo, "go");
     await waitFor(() => existsSync(refactorPath));
+    // The session can touch the file before Kiln has read the skill's opening from its output.
+    await waitFor(() => buildSnapshot(h.engine).current?.steps.some(step => step.name === "Refactor pass" && step.state !== "skipped") === true);
     // Phase 2b opened the refactor pass it was asked to skip: it shows started and marked asked to skip (AC-SHOW-02).
     const refactoring = buildSnapshot(h.engine).current!;
     expect(refactoring.phaseId).toBe("2b");

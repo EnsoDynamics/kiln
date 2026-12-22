@@ -85,6 +85,8 @@ describe("a run with phases in parallel", () => {
     writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [parallelSession("src/one.txt", { hold }), pullRequestSession()] }));
     await h.engine.start({ refinementConfirmed: true });
     await waitFor(() => existsSync(`${hold}.here`));
+    // The session can touch the file before Kiln has read the rebase from its output.
+    await waitFor(() => buildSnapshot(h.engine).current?.steps.at(-1)?.state === "current");
     const current = buildSnapshot(h.engine).current!;
     expect(current.branch).toBe(branchOf("1"));
     expect(current.worktreePath).toContain("customer-returns-phase-1/acme-shop");
@@ -112,6 +114,8 @@ describe("a run with phases in parallel", () => {
     writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [session, pullRequestSession()] }));
     await h.engine.start({ refinementConfirmed: true });
     await waitFor(() => existsSync(`${hold}.here`));
+    // The session can touch the file before Kiln has read the rebase from its output.
+    await waitFor(() => buildSnapshot(h.engine).current?.steps.at(-1)?.state === "current");
     expect(git(h.sandbox, h.origin, "branch", "--list", FEATURE).trim()).toBe("");
     const steps = buildSnapshot(h.engine).current!.steps;
     expect(steps.at(-1)).toMatchObject({ name: "Merge back", state: "current" });

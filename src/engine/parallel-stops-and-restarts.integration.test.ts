@@ -994,6 +994,8 @@ describe("after an interruption", () => {
     await h.engine.start({ refinementConfirmed: true });
     await gate.reached("1");
     await waitFor(() => h.engine.record.phases["2"]?.stop !== undefined);
+    // Phase 2 can stop while the instruction that launches phase 1 is still settling, and Kiln takes one instruction at a time.
+    await waitFor(() => !h.engine.commands.busy);
     // Phase 2's Resume meets a changed account, which the person then approves.
     h.env.KILN_STANDIN_API_ORG = "test-api-organization"; h.env.ANTHROPIC_AUTH_TOKEN = "changed-credential-canary";
     await submit(h.engine, "resume", "2");
@@ -1007,6 +1009,8 @@ describe("after an interruption", () => {
     const launched = h.claudeCalls().length;
     expect(await engine.start()).toMatchObject({ ok: true });
     await gate.reached("check");
+    // The preflight can reach its gate before the start that launched it has settled.
+    await waitFor(() => !engine.commands.busy);
     // Phase 1 keeps its place and its conversation to pick up; nothing but the preflight runs.
     expect(h.claudeCalls()).toHaveLength(launched + 1);
     expect(states(engine)).toEqual({ 1: "interrupted", 2: "needs_you" });
