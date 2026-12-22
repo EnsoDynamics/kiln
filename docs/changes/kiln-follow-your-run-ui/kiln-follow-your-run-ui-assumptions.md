@@ -188,6 +188,31 @@ When every open PRD is already running, that means changing it on a run that sti
 
 ---
 
+### SCREENS-001. Do the pages this change doesn't redraw keep today's look?
+
+**Assumption**: **Yes: a part that also stands on another page changes only on the pages the design names.** These keep the look they have today:
+- The commands to copy on the home screen, on the page shown once Kiln has exited, and in the notice of a new version.
+- The state line at the top of the exit pages and of the Folder missing page.
+- The settings a person sees on the Folder missing page. Its models table and Accounts card do change.
+
+**If they choose otherwise**: Those pages get the new command box, state line and settings rows too, so a command or a setting looks the same everywhere in Kiln.
+
+**Why we think so**:
+- The approved design draws the start page, the run page, the session page and Model defaults, and none of these others.
+- The home screen beyond its wording, and the notice of a new version, are left out of this change on purpose.
+- **Against:** a command to copy will look one way on a run's page and another on the home screen.
+
+**Confirm or Correct**:
+- [ ] Correct — those pages stay as they are
+- [ ] Wrong — give them the new look too
+- [ ] Wrong — different approach: _______________
+
+**Confidence**: 88% | **Impact**: 🟢 LOW
+
+**Researched**: 2026-12-22; the approved design, what it leaves out, and which of today's pages share a part with it.
+
+---
+
 ## Validated Assumptions
 
 | ID | Assumption | Validated | Notes |
