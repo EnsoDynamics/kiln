@@ -1,6 +1,6 @@
 # Design Refinement State — kiln-follow-your-run-ui
 
-Started: 2026-12-22   Current pass: 5   Status: In progress
+Started: 2026-12-22   Current pass: 6   Status: In progress
 Branch: feature/kiln-follow-your-run-ui
 Existing code posture: Preserve (source: TD, §Existing Code)
 PRD words: at start 10214 · growth baseline 10214, blob 40ed02f53246ec71800c928179f9ea2f17f1077c (reset by each growth check, and by a feedback amendment applied on a resume)
@@ -22,6 +22,7 @@ Last updated: 2026-12-22 16:49 UTC
 | 2 | 4 | 18 (13 carried, 1 raised by conformance, 4 new) | 18 | 0 | 0 | 0 | 0 |
 | 3 | 5 | 5 | 5 | 0 | 0 | 0 | 0 |
 | 4 | 6 | 7 (2 carried) | 7 | 0 | 1 | 0 | 0 |
+| 5 | 3 | 4 (1 carried) | 4 | 0 | 0 | 0 | 0 |
 
 ## Questions
 | ID | Pass | Question (one line) | Type | Impact | Conf. start → now | Status | Landed in |
@@ -68,7 +69,10 @@ Last updated: 2026-12-22 16:49 UTC
 | Q40 | 4 | Where do early merges and their problems show during the build, before there is a pull request? | Business | MEDIUM | 75 → 92 | Resolved | AC-KEEP-01; TD §What Today's Pages Hold |
 | Q41 | 4 | What shows while a session refreshes the review after Recheck the documents? | Technical | MEDIUM | 82 → 93 | Resolved | TD §The Review Tab, §Which Page |
 | Q42 | 4 | When the merge starts, do the Models tab's mode, one model, fallback rule and marks close too? | Technical | LOW | 88 → 95 | Resolved | TD §Rows That Are Over, §Data Models |
-| Q43 | 4 | Does the stop when preparing accepted new phases have a terminal command? | Technical | LOW | 90 → 95 | Answered, not folded | |
+| Q43 | 4 | Does the stop when preparing accepted new phases have a terminal command? | Technical | LOW | 90 → 95 | Resolved | AC-STOP-02; TD §One Answer for Every Stop |
+| Q44 | 5 | What do Requirements, its part of the bar and the over rows show in the new run when a delivered PRD goes on? | Technical | HIGH | 82 → 94 | Resolved | TD §The Plan, §The Bar, §Data Models |
+| Q45 | 5 | When requirements were begun by hand, do passed-over stages keep rows, and what do the count, the stage number and the fill use? | Technical | MEDIUM | 76 → 93 | Resolved | AC-JOURNEY-02, AC-PLAN-01; TD §The Plan |
+| Q46 | 5 | Does a session's question replace the list when the stop came from something later, as a Resume that couldn't launch? | Technical | MEDIUM | 88 → 94 | Resolved | AC-STOP-01; TD §A Session's Question, §Data Models |
 
 Status values: Pending · Investigating · Answered, not folded · Resolved · Assumption · Deferred (carried to next pass) · Blocked · Dropped (failed the scope gate on closer look; reason in notes). A Reframed question is replaced by a new row marked Pending with "reframed from Qn" in its notes.
 
@@ -76,9 +80,6 @@ Status values: Pending · Investigating · Answered, not folded · Resolved · A
 
 ### Q12
 Dropped: Kiln Completion Checks (AC-CHECK-01, AC-CHECK-03) retired that stop and its prompt on 2026-10-31.
-
-### Q43
-None: today's reason and Retry preparation, no session is part of it.
 
 ## Exploration scripts
 | Script | Question | Finding |
@@ -107,4 +108,4 @@ Pass 1: 2026-12-22 · 7 open entries · 0 moved to design · 0 written up · 0 s
 | Cursor CLI isn't installed on this machine | any that need its live behavior | its public documentation, or the recorded output in test/ |
 
 ## Next action
-Fold Q43, then pass 5 discovery.
+Pass 6 discovery.

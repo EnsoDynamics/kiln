@@ -37,7 +37,7 @@ Terms used below:
 - **The build is over** once the session that opens the final pull request starts. Until then an audit can still run and add phases.
 - A **kind of work** is a row of the Models tab. Its **first choice** and **fallbacks** are the agents Kiln runs it on, in that order. A **fallback mark** is how much of a limit can be used before new work goes to the next fallback, as [Kiln Accounts and Usage](../kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md) and [Kiln Parallel Phases](../kiln-parallel-phases/kiln-parallel-phases-prd.md) work it out.
 - **The person's defaults** are the models and settings a new PRD starts with. Until a person saves their own, they are the ones Kiln comes with.
-- **Done before Kiln** marks what was finished, or passed over, before Kiln's run began.
+- **Done before Kiln** marks what was finished, or passed over, before Kiln's run began. What an earlier run of Kiln's did on the same PRD reads **Done**.
 - The **base branch** is the branch a pull request merges into; in the mockups it is develop.
 
 ## Acceptance Criteria
@@ -59,7 +59,7 @@ One bar across the top shows the whole way from the requirements to the merge: w
   | Audits | Which will run, as in "Delivery audit, then test audit", or **Skipped** | The audit that is running, or what is being built or fixed because of one, as in "Building 3 phases the audit added" |
   | Merge | "Merges by itself" while Kiln will merge it without the person, otherwise "Final pull request" (mockup 7.7) | The same |
 
-  Until Kiln has the list of stages, Requirements says **Reading the plan** while Kiln reads it and **Plan not read yet** otherwise. Once stages have run, it gives how many are done instead, as in "2 done".
+  Until Kiln has the list of stages, Requirements says **Reading the plan** while Kiln reads it and **Plan not read yet** otherwise. Once stages have run, it gives how many are done instead, as in "2 done". When the requirements were begun by hand, it keeps saying how many stages there are until Kiln's first session has found where the PRD stands.
 
   A part that is over says **Done** and how long it took, or **Done before Kiln** (mockups 3.1, 4.10 and 7.1).
 
@@ -225,7 +225,7 @@ A choice belongs to the PRD it is made on until the person makes it one of their
 
 The plan has the same four sections before a run, during it and at the merge.
 
-- [ ] **AC-PLAN-01 — Requirements, Phases, Audits and Merge are the plan's four sections, and they never move.** Preflight is the first row of Phases and stays one row if it runs again, and Merge has one row for opening the final pull request and merging it. For finished documents, Requirements lists the method's stages when Kiln has already read them, and otherwise has one row, **Requirements**. Either way they are marked **Done before Kiln**. A section is open until everything in it is done; Requirements is also closed at the final review. A person can open or close any of them (mockups 1.4, 2.3, 4.5, 5.9 and 7.1).
+- [ ] **AC-PLAN-01 — Requirements, Phases, Audits and Merge are the plan's four sections, and they never move.** Preflight is the first row of Phases and stays one row if it runs again, and Merge has one row for opening the final pull request and merging it. For finished documents, Requirements lists the method's stages when Kiln has already read them, and otherwise has one row, **Requirements**. Either way they are marked **Done before Kiln**. When the requirements were begun by hand, the stages already behind the PRD when Kiln's first session finds where it stands keep their rows, marked the same way. A section is open until everything in it is done; Requirements is also closed at the final review. A person can open or close any of them (mockups 1.4, 2.3, 4.5, 5.9 and 7.1).
   - Replaces in part: AC-WATCH-01 in `docs/prds/kiln-v1/kiln-v1-prd.md`, AC-PREFLIGHT-08 in `docs/changes/kiln-build-preflight/kiln-build-preflight-prd.md` and AC-RUN-01 in `docs/changes/kiln-completion-audits/kiln-completion-audits-prd.md` (where a row stands, and that Preflight stays one row; the rest remains).
   - Replaces in part: AC-PLAN-01 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (the stages stand in a section, and the build has sections of its own in place of one row; the rest remains).
   - Replaces in part: AC-MERGE-05 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (the merge shares one row with the final pull request; the rest remains).
@@ -310,7 +310,7 @@ A stop says what is missing, in the place where the work was, and gives every wa
 
 - [ ] **AC-STOP-01 — Stopped work keeps its card, which says what is missing and offers two ways on.** The card is marked **Needs you**. It lists each thing the work still lacks and gives the agent's last message. Below them are **Resume**, with or without a reply, and a terminal command with **Check again** (mockups 5.1, 5.2 and 5.5). A requirements stage, a phase, an audit, the final pull request, a merge and the session that pushes the plan of new phases all use this card. The rest of the page stays as it was.
 
-  When the session itself said it was asking something, the question stands in place of the list. Once **Check again** still finds something missing, the list stands below the question. Kiln never guesses that a question was asked.
+  When the session itself said it was asking something, the question stands in place of the list. Once **Check again** still finds something missing, the list stands below the question. If the person presses **Resume** and Kiln can't start the session, the list takes the question's place again. Kiln never guesses that a question was asked.
 
   A preflight that found something uses the card with three differences: its report's first line and numbered items stand in place of the list and the last message, it has no **Resume** and no reply, and **Check again** runs a new preflight.
 
@@ -333,6 +333,7 @@ A stop says what is missing, in the place where the work was, and gives every wa
   | The agent is signed out | Signs in to it, and a line says what to press next |
   | Kiln's billing rules don't allow a terminal session, or the agent can't be used, as when it isn't installed | None; the reason stands in its place, as today |
   | The run was paused with nothing in progress | None; **Resume** starts what is next (mockup 5.9) |
+  | Kiln stopped while preparing new phases the person accepted, which it does without a session | None; the reason and **Retry preparation** stand in the offer's place, as today |
   | Nothing is left for a session to do, as when only Kiln's record is out of date | None |
 
   - Replaces in part: AC-STOP-05, AC-STOP-06 and AC-KEEP-05 in `docs/prds/kiln-v1/kiln-v1-prd.md`, AC-CARRY-01 and AC-CARRY-06 in `docs/changes/kiln-run-restart/kiln-run-restart-prd.md`, AC-RESUME-04 in `docs/changes/kiln-usage-limit-recovery/kiln-usage-limit-recovery-prd.md`, AC-PAUSE-06 in `docs/changes/kiln-pause-now/kiln-pause-now-prd.md`, AC-TERMINAL-01 in `docs/changes/kiln-needs-you-handoff/kiln-needs-you-handoff-prd.md` and AC-SPACE-04 in `docs/changes/kiln-multi-repo-delivery/kiln-multi-repo-delivery-prd.md` (a command that starts the new session takes the place of a prompt to copy; the rest remains).

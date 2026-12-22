@@ -63,18 +63,19 @@ The four parts are equal quarters. Each part has pieces:
 | Part | Its pieces |
 |---|---|
 | Requirements | The stages in the requirements plan, the reviews among them |
-| Phases | The recorded plan's phases that are built, so a split phase counts as its sub-phases. Phases that stand under an audit in the plan (§The Plan) are not pieces here. |
+| Phases | The phases the recorded plan has Kiln build, so a split phase counts as its sub-phases. Phases that stand under an audit in the plan (§The Plan) are not pieces here. |
 | Audits | The delivery audit and the test audit, each only if it isn't skipped |
 | Merge | Opening the pull request, and merging it |
 
 - A piece that is done counts whole. A piece in progress, in any state, counts half. An audit stays in progress while what it found is built or fixed.
 - The preflight and the push of new phases' plan are not pieces. They add nothing to the fill, so the marker stands at its end, which before the first phase is the start of Phases. A part that is over stays over while a preflight runs.
+- A **Next stage** row is not a piece and adds nothing.
 - With no requirements plan, Requirements fills by a third at each of `prd_refined`, `design_ready` and `requirements_finished`, and work in progress adds nothing.
 - A part with no pieces counts as full once the part before it is full. Phases has none until the plan is written, and stays empty until then.
 - What was finished before Kiln counts as done. So do both pieces of Merge when a run finishes with no pull request.
 - The bar fills to the sum, or to the furthest position saved for this execution, whichever is further. The engine saves a further one with the change that caused it.
 
-A part is over when every piece in it is done, and Requirements also when the build starts. It then says **Done** with the running time of its own sessions, counted as the PRD's total counts it, or **Done before Kiln** when no session of Kiln's ran in it.
+A part is over when every piece in it is done, and Requirements also when the build starts. It then says **Done** with the running time of its own sessions, counted as the PRD's total counts it, or **Done before Kiln** when no session of Kiln's ran in it. Sessions of the PRD's earlier runs are Kiln's too: Requirements and Phases count them, so work an earlier run did reads **Done** with its time. Audits and Merge count this run's alone.
 
 The marker and the header show the same state, worked out once. It is the first of these that applies, with one piece of work in progress or several:
 
@@ -95,6 +96,8 @@ The marker says **Now** for running and **Ready to resume** for interrupted. It 
 - While the whole run is pausing or paused, it names all the work in progress, including work that has already stopped or waits for usage.
 
 When a person accepts new phases, the bar and the plan stay the delivered run's until the new run starts, apart from the row for the push (§The Plan), and the fill doesn't move. The marker reads "Now · pushing the plan", "Now · checking for new phases" or "Now · preparing the new phases", and at a stop "Needs you · pushing the plan" or "Needs you · preparing the new phases". It leads to the push's card, otherwise to the offer's place.
+
+The bar of a run that goes on after an earlier one starts with Requirements over and the phases already built counted as done. Audits and Merge start again, since the earlier audits and pull request don't cover the new work. An audit run by hand that Kiln counted when the person accepted is done.
 
 Before Start the marker says what is ready to start, or, while something holds the start, that it isn't ready and why, and leads to the start card. After that, pressing it leads to the first named work's card, or to the card above the others for a stop of the whole run or **Resume Kiln**, the stops' card when both stand. Pressing a part leads to its section of the Plan tab.
 
@@ -212,7 +215,7 @@ The settings function returns the rows in the PRD's order. Each has a key, a val
 
 | Moment | Is reached when |
 |---|---|
-| The PRD's refinement is done | A stage's report gives `prd_refined`, the early review has been held, or the run starts from finished documents |
+| The PRD's refinement is done | A stage's report gives `prd_refined`, the early review has been held, or the run starts from finished documents or goes on after an earlier one |
 | The run starts | Start is recorded |
 | The build is over | The session that opens the final pull request has started, or the run completed without one |
 | The pull request is open | Its session's done check has passed, or the run completed without one |
@@ -314,7 +317,7 @@ The table, the mode, the fallback rule and the marks are today's per-PRD models,
 
 ### Rows That Are Over (AC-MODELS-04)
 
-A row is over when no work that can still run would use it. That includes work the person can still ask for: feedback at a review keeps the two Requirements rows open until the build starts. Those two are kinds of work and never depend on the requirements plan. For finished documents both are over from the first page, and Start saves their choices. The three kinds of phase and Audits are over when the build is, and the Final pull request row once the merge starts. Preflight is over once the latest one has reported ready or was marked done, or the build is over, and opens again while its plan row is one that hasn't started (§The Plan). The Final pull request row says **Running now** until the pull requests are merged, also while the merge is stopped or waiting, and then **Done**.
+A row is over when no work that can still run would use it. That includes work the person can still ask for: feedback at a review keeps the two Requirements rows open until the build starts. Those two are kinds of work and never depend on the requirements plan. For finished documents both are over from the first page, and Start saves their choices. In a run that goes on after an earlier one, both are over from its start with the choices already saved for them, and every other row is open. The three kinds of phase and Audits are over when the build is, and the Final pull request row once the merge starts. Preflight is over once the latest one has reported ready or was marked done, or the build is over, and opens again while its plan row is one that hasn't started (§The Plan). The Final pull request row says **Running now** until the pull requests are merged, also while the merge is stopped or waiting, and then **Done**.
 
 When a row becomes over, the engine saves the choices in force at that moment, and the row shows those from then on. They are the tab's own; the plan row shows what the work ran on. Later changes to the saved models don't rewrite what a PRD ran with. A row that opens again shows the choices now in force. While a delivered PRD offers new phases, the ones saved when it was over stay until the new run starts, and show again if the offer goes.
 
@@ -332,10 +335,15 @@ Where the Requirements rows come from depends on the run. Their count is the sec
 
 | The run | Its Requirements rows |
 |---|---|
-| Has requirements stages | The stages that ran and the plan's entries ahead. With no plan, the stages that ran and **Next stage**, with today's words for a plan being read, unread or unreadable. Once the build starts, only the stages that ran, from the record |
+| Has requirements stages | The stages that ran and the plan's entries ahead. With no plan, the stages that ran and **Next stage**, with today's words for a plan being read, unread or unreadable. Once the build starts, only the stages that ran and those marked **Done before Kiln**, from the record |
 | Starts from finished documents | Until Start, the plan already saved for the installed method, found by the home screen's lookup, with Kiln's review rows. With none saved, one row, **Requirements**. Start saves the rows, and the page draws the saved ones from then on. No session is started to read a plan, and no plan notice or way to read it again shows |
+| Goes on after an earlier run, with new phases or from the base branch on the Folder missing page | The rows of the latest earlier run that has any, read from the record Kiln keeps of that run, with what each ran on, its time and its session. When none has any, or that record can't be read, the one row |
 | Was started from finished documents by an earlier Kiln | The one row, with no lookup |
 
+- **Requirements begun by hand.** Kiln can't tell from the files which stages are behind the PRD, so until the first report nothing is marked done, and the running row is **Next stage**, which has no number and isn't counted.
+  - The entries that report passes without running stay as rows marked **Done before Kiln**, in the plan's order around the stage that ran, with no **Change** and no session. The early review is one of them when the PRD already has a technical design, since Kiln then doesn't stop there.
+  - If the plan is read only after that report, the entries before the first stage Kiln ran are saved then.
+  - The count and a stage's number use all these rows. Entries passed later in the run drop out, as today.
 - **A review** is one row, however often it is refreshed. A refresh puts that row in progress again, and it opens the latest session.
 - **What it runs on** is the started session's route, or for a row that hasn't started the route the launch would choose now. For the next phase the schedule's forecast already takes usage into account, so a fallback shows there and only there.
 - **What it waits for** is the schedule's reason for that phase. The schedule is asked as soon as the phases are planned, with nothing in progress.
@@ -383,11 +391,15 @@ The engine holds them, so a reload loses nothing. After Kiln is reopened, the la
 
 Kiln's instructions to a stage, a phase, an audit, the pull request session, the merge and the push of new phases' plan gain one paragraph from a shared template. It says: when you stop because you need an answer from the person, put the question, and nothing else, in a block fenced as `kiln-question` in your final message. It takes the place of the lines in today's instructions that send such a question to the final message as plain text. The instructions for resuming and for a reply carry it too. A stage and a feedback session still end with their `kiln-report` block, so the question goes before it.
 
-At a stop, Kiln reads the final message. If it holds exactly one such block and that block isn't empty, the card shows the block in place of the list of what is missing, and the message is shown without it. Once the stop's latest check was asked for by the person, finished, and still found something missing, the list stands below the question. In every other case the card shows the list. The block changes nothing else: whether the work is done is decided by the same checks, and work that passes them carries on. The preflight reports its items in its own form and doesn't get the paragraph.
+When a session's run ends on its own and Kiln records a stop from that end, Kiln reads that run's own final message, never an earlier run's. If it holds exactly one such block and that block isn't empty, its text is saved with the stop as the question. The card shows a saved question in place of the list of what is missing, and the message without the block. A recheck keeps the question: once the stop's latest check was asked for by the person, finished, and still found something missing, the list stands below it.
+
+Any other stop saves no question and shows the list, as does a billing hold. A **Resume** that couldn't start is one: the earlier message, with its question, is then still the agent's last message.
+
+The block changes nothing else: whether the work is done is decided by the same checks, and work that passes them carries on. The preflight reports its items in its own form and doesn't get the paragraph.
 
 ### What a Stop Lacks
 
-The list is the failed rows of the stop's latest check, each worded as what is missing with today's facts beneath it. **Check again** runs today's recheck and says when it ran and whether anything changed. **Resume** with an empty field resumes, and with text sends a reply, as today. The card draws **Resume**, the reply and **Check again** only where today's page offers them at that stop. Any other choice a stop offers, such as today's **Start again** or the reply that goes to a new session, stands below these two ways on.
+The list is the failed rows of the stop's latest check, each worded as what is missing with today's facts beneath it. When a session couldn't be started, the reason stands above the list, as today. **Check again** runs today's recheck and says when it ran and whether anything changed. **Resume** with an empty field resumes, and with text sends a reply, as today. The card draws **Resume**, the reply and **Check again** only where today's page offers them at that stop. Any other choice a stop offers, such as today's **Start again** or the reply that goes to a new session, stands below these two ways on.
 
 **A preflight that found something** shows its report's first line and its items in the session's order. The last message is left out: it is the report itself, which also lists the run's planned stops, and those don't go on the card. The session page has it in full. **Check again** launches a new session, so the card goes back to running and has no line about whether anything changed. The other stop actions stay refused, and the refusal names the card's two buttons as the card does.
 
@@ -432,7 +444,7 @@ For each piece of work, each stop of the run and each waiting review or pull req
 | Signs in | The agent the command would run is signed out | That agent's sign-in command, and a line saying to press **Check again** afterwards, or **Refresh** on the Accounts card when the stop has no **Check again** |
 | Later | Kiln runs a session on the work, or will go on with it by itself | When the command will show: once it is paused, or for a session Kiln can't pause, once it is done or needs the person |
 | Withheld | The billing rules refuse a terminal session, or Kiln finds that agent not ready: not installed, too old, without a method skill, or set up in a way Kiln refuses | The reason, with today's remedy |
-| None | The run was paused with nothing in progress, only Kiln's record is out of date, or the stop is one an older Kiln saved that **Check again** clears | |
+| None | The run was paused with nothing in progress, only Kiln's record is out of date, the stop is one an older Kiln saved that **Check again** clears, or preparing accepted new phases has stopped, which Kiln does without a session | For that preparation, today's reason and **Retry preparation**, in the offer's place |
 
 Kiln has let go when no process of its own is on the work, no resume or wait is set to start one, and the takeover gate has released it. The test for reopening is today's reopen check.
 
@@ -626,9 +638,10 @@ Each takes `--json` and exits as the commands beside it do. `kiln model-defaults
 |---|---|
 | `journey.furthest` | The furthest fill, for the current execution |
 | `ownSettings` | Present when this PRD has settings of its own |
-| `settingsChangedHere` | The keys of the settings rows the person changed on this PRD |
-| `requirementsBefore` | The key, title and skill of each Requirements row at a start from finished documents. Absent when no plan was known, which gives the one row |
-| `modelRowsOver` | For each row that is over, its choices at that moment, and the time. Once every row is over, the same for how models are picked, the one model, the fallback setting and the marks |
+| `settingsChangedHere` | The keys of the settings rows the person changed on this PRD. A run that goes on after an earlier one takes the list with it |
+| `requirementsBefore` | The key, title and skill of each Requirements row done before Kiln: every row at a start from finished documents, or those the first report passed when requirements were begun by hand. Absent at a start from finished documents when no plan was known, which gives the one row. A run that goes on after an earlier one has none of its own and reads that run's |
+| `modelRowsOver` | For each row that is over, its choices at that moment, and the time. Once every row is over, the same for how models are picked, the one model, the fallback setting and the marks. A run that goes on after an earlier one starts with the entries of the two Requirements rows |
+| A stop: `question` | The question's text, when the run whose end the stop records asked one. Older stops have none and show the list |
 | A stop's check run: `askedBy` | `person` or `kiln` |
 | A pull request's reading: `github` | The facts in §What GitHub Says and the last failure. For a merged pull request, of the checks, commits behind and conflicts, only the checks and their time; for one closed without merging, none of them |
 
@@ -672,6 +685,7 @@ Each gets its `Superseded in part by:` line under the named heading when the cha
 
 - Replaces in part: `docs/prds/kiln-v1/technical-design.md`, §Snapshot (the fields the per-state screens were drawn from)
 - Replaces in part: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md`, §Starting (a start from source material takes a base branch, a worktree and an existing branch)
+- Replaces in part: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md`, §Rows (when requirements were begun by hand, the entries the first report passes keep their rows)
 - Replaces in part: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md`, §The Two Reviews (the page's arrangement and its start button)
 - Replaces in part: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md`, §How a stage ends (a stop for a step before the PRD has a terminal command)
 - Replaces in part: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §The Accounts Card (what an entry shows at first, when it is close, and which entry says so)
@@ -694,8 +708,8 @@ Each gets its `Superseded in part by:` line under the named heading when the cha
 
 ## Verification
 
-- **The run view** is proved by tables of cases over real records: the bar's fill and marker through a whole run, a split, an audit that adds phases and a continuation; the header's text in each order of precedence; every settings row before and after its moment; every terminal answer.
-- **The engine and its routes** are proved with scripted sessions, as the suites do today: a run from source material with every choice made first, defaults saved on one PRD and followed by another, a crash between the two writes of a save, Resume them all with one phase that can't, and a question block that is absent, empty, doubled, well formed, or before a stage's report.
+- **The run view** is proved by tables of cases over real records: the bar's fill and marker through a whole run, requirements begun by hand, a split, an audit that adds phases and a continuation; the header's text in each order of precedence; every settings row before and after its moment; every terminal answer.
+- **The engine and its routes** are proved with scripted sessions, as the suites do today: a run from source material with every choice made first, defaults saved on one PRD and followed by another, a crash between the two writes of a save, Resume them all with one phase that can't, and a question block that is absent, empty, doubled, well formed, before a stage's report, or followed by a **Resume** that couldn't start.
 - **The readers** are proved on recorded output from each of the four agents: a running command shows before it ends, and its output never reaches a card.
 - **GitHub** is proved with a stand-in `gh`: both shapes of check, two workflows with a check of the same name, no checks, checks refused while the state reads, several pull requests, a timed failure that leaves the merge offered, a merge session that ends during a timed reading, one that merges between two readings with a new head and a check still running, one that last read as conflicting and then merges, one closed and reopened, and the timing under a controlled clock.
 - **The pages** are proved in a headless browser against the 52 mockup states: what each shows and which controls it has. Measurements at 1,280 by 900 and 1,050 by 1,120 cover AC-NOW-03. At 390 wide, every page is checked for sideways scrolling.
