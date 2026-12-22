@@ -23,7 +23,7 @@ Nothing about which work runs, in what order, or when it counts as done changes.
   - The header's words are shared by the page, the home screen and the terminal, so they stay free of Node imports.
   - A reading of GitHub never settles, opens or refuses an instruction by itself, except where §What GitHub Says names it.
   - A published run token covers settings and stops. The new facts about messages, running commands and GitHub's checks stay out of it, or a person's press would be refused because an agent spoke.
-- **Design to Build:** the listed parts change on the start, run and session pages and on Model defaults, and nowhere else. The home screen, the page shown once Kiln has exited and the update strip keep today's copy control. The Folder missing page keeps today's header line and settings parts, and takes only the new models table and Accounts card (SCREENS-001).
+- **Design to Build:** the listed parts change on the start, run and session pages and on Model defaults, and nowhere else. What the home screen, the page shown once Kiln has exited, the update strip and the Folder missing page keep, and what changes there, is in SCREENS-001.
 
 ## Design Decisions
 
@@ -126,7 +126,7 @@ The text beside the state is the first of these that applies:
 4. What starts next, from the schedule.
 5. That nothing is needed from them.
 
-The home screen and `kiln status` name the state from the same function. The home screen keeps its two phrases, **Waiting for your review** and **Ready to merge**, through its own small map.
+The home screen and `kiln status` name the state from the same function. The home screen keeps its two phrases (AC-JOURNEY-04) through its own small map.
 
 ## Pages and Addresses
 
@@ -193,7 +193,7 @@ The snapshot gives the card everything it says:
 - **What holds it**: a list, each with its text and what settles it, which is a control on the card or a link to the tab that has it. The engine builds the list from the checks that refuse a start today and a saved-settings file it can't read, and Start is refused with the same list. Except while feedback is worked in or the review is refreshed (§The Review Tab), an empty list is the only thing that enables the button.
 - **Start anyway** takes the button's place when what the page drew has changed, as today.
 
-The list of what Kiln may do leaves the start page, the settings, a stop's page and the offer to go on with new phases. The Folder missing page keeps its own (AC-KEEP-01), and the README keeps one (AC-GUIDE-01). What is recorded as authorized at Start doesn't change.
+The list of what Kiln may do leaves the pages AC-START-05 names. The Folder missing page keeps its own (AC-KEEP-01), and the README keeps one (AC-GUIDE-01). What is recorded as authorized at Start doesn't change.
 
 ### Every Choice Before Anything Runs (AC-START-03)
 
@@ -315,15 +315,15 @@ Saved settings are the early review, phases at once, each audit limit of 1 or mo
 
 ### The Line at the Top of a Tab
 
-The snapshot gives each tab's standing as one of `defaults`, `own` or `closed`, with whether the merge has started, and whether each of the two buttons applies. While new phases are offered it is `defaults` or `own`, never `closed`. It is `own` when a row counts as different, or when a setting AC-DEFAULTS-04 lists isn't as every new PRD starts: **Merge automatically**, an extra step off, early merges or an audit limit of 0. Branch doesn't count. The two buttons follow only what can be saved, so the line can read "Saved for this PRD only." with neither button. "Saved as your defaults." is the page's answer to its own press and lasts until the next change or reload.
+The snapshot gives each tab's standing as one of `defaults`, `own` or `closed`, with whether the merge has started, and whether each of the two buttons applies. While new phases are offered it is `defaults` or `own`, never `closed`. It is `own` when a row counts as different, or when a setting AC-DEFAULTS-04 lists isn't as every new PRD starts. Branch doesn't count. The two buttons follow only what can be saved, so the line can read "Saved for this PRD only." with neither button. "Saved as your defaults." is the page's answer to its own press and lasts until the next change or reload.
 
 ## Models
 
 ### The Tab and Its Editor (AC-MODELS-01, AC-MODELS-02, AC-MODELS-03, AC-MODELS-05, AC-PLAN-02)
 
-The table, the mode, the fallback rule and the marks are today's per-PRD models, drawn in one component that the Models tab, Model defaults and Folder missing share. It shows a mark for each provider the table names, and for no other. Groups and names change in the wording only: saved files and command-line names for the rows stay the same.
+The table, the mode, the fallback rule and the marks are today's per-PRD models, drawn in one component that the Models tab, Model defaults and Folder missing share. The marks it shows are the ones AC-MODELS-01 gives. Groups and names change in the wording only: saved files and command-line names for the rows stay the same.
 
-- The editor is one component for a table cell and a plan row. It saves at each pick. A Cursor CLI choice saves once its model is picked.
+- The editor is one component for a table cell and a plan row. It saves when AC-DEFAULTS-01 says.
 - On a requirements stage's row the editor also has the tick **Use this for {skill} on every PRD**, under the effort. **Next stage** and every other row have none.
   - It is ticked when the model shown is the one saved for that skill, and can't be pressed until a Cursor CLI model is picked.
   - Ticking it saves that model for the skill at once, and the row follows it, as today. Unticking it removes the skill's saved choice, as `kiln model-defaults forget` does, and keeps the model on this PRD.
@@ -333,7 +333,7 @@ The table, the mode, the fallback rule and the marks are today's per-PRD models,
   - A save for one PRD that names the row's first choice, even the one shown, also sets that entry to `"default"`. The entry isn't deleted, because a choice kept from an older Kiln would then apply again.
   - It keeps the order of writes and the refusals of today's Audits rule. `kiln model-defaults set --row … --prd` and `restore --prd` follow it.
   - Fallbacks, the mode, the one model and the two default buttons leave the entry alone.
-- A provider the row already uses shows its position and can't be picked. The engine refuses a row that names one provider twice.
+- A provider the row already uses is shown as AC-MODELS-02 says. The engine refuses a row that names one provider twice.
 - For each row and provider, the snapshot gives the model and effort to start on. For Claude Code and Codex this is read from the defaults Kiln ships for that row, so a change to those defaults changes both. For the other two it gives what they start on today.
 
 ### Rows That Are Over (AC-MODELS-04)
@@ -346,7 +346,7 @@ How models are picked, the one model, the fallback setting and the marks can be 
 
 ### Model Defaults (AC-MODELS-06)
 
-The page always shows and saves the person's defaults. The switch to one PRD goes: a PRD's own models are read and saved through the same route from its Models tab. Links that led there to change one PRD's models lead to its Models tab.
+What the page shows and saves, and where links to change one PRD's models lead, are in AC-MODELS-06. The switch to one PRD goes: a PRD's own models are read and saved through the same route from its Models tab.
 
 ## The Plan (AC-PLAN-01, AC-PLAN-02, AC-PLAN-03, AC-PLAN-04)
 
@@ -369,12 +369,12 @@ Where the Requirements rows come from depends on the run. Their count is the sec
 - **What it runs on** is the started session's route, or for a row that hasn't started the route the launch would choose now. For the next phase the schedule's forecast already takes usage into account, so a fallback shows there and only there.
 - **What it waits for** is the schedule's reason for that phase. The schedule is asked as soon as the phases are planned, with nothing in progress.
 - **Next** goes to the row Kiln starts next, in any section. Among the phases that is only one the schedule would start when a place frees. No row has it while anything holds the run, or while everything in progress needs the person.
-- **Preflight** is one row, always first in Phases, however often it runs in a run. It shows the latest preflight, and its session page lists the sessions of them all. While another is due, or going on from a pause or a restart would run one, the row is one that hasn't started: it shows the model the next one would use, with **Change**, and while the run is held it says that it waits for the person to resume.
+- **Preflight** has the one row AC-PLAN-01 gives it. It shows the latest preflight, and its session page lists the sessions of them all. While another is due, or going on from a pause or a restart would run one, the row is one that hasn't started: it shows the model the next one would use, with **Change**, and while the run is held it says that it waits for the person to resume.
 - **An audit's phases** are rows below the audit that added them, a split one as its sub-phases. The recorded plan doesn't say who added a phase, so the engine takes it from this execution's audits and hands it to the run view: the phases named in the audit's result, whether Kiln accepted that result or the audit was marked done. Until an audit has a result, they are the phases the plan holds beyond the audit's first snapshot, so they never show under Phases first. Every other phase is a row of Phases, whatever its document says: one from an earlier run, from an audit done by hand, or from feedback.
 - **Push the plan** is a row of Phases when accepted new phases need it. It stands last until the new run starts, then before the first added phase.
 - **The merge row** covers the pull request's session and the merge's. Its session link opens the latest of them, and the session page links to the other.
 
-The page opens a section that isn't done, except Requirements at the final review, and keeps a person's own opening or closing for as long as the page is open.
+The page opens the sections AC-PLAN-01 says, and keeps a person's own opening or closing for as long as the page is open.
 
 ## Work in Progress
 
@@ -394,7 +394,7 @@ When a person accepts new phases whose plan must be pushed first, the push is wo
 
 A card's state is one of next, running, pausing, paused, needs you, waiting for usage, interrupted, waiting for the merge, merging and merged. The state picks what stands in the card's middle and which controls it has. The strip, the last message and the steps stand in the same place in all of them. A phase's steps are today's. A stage names its skill in their place.
 
-A preflight that runs again while phases keep their places has its own card, before theirs. The page draws the large form for one card and the compact form when there are more. The heading over the cards comes from the schedule: how many are in progress, whether they are all paused or to be resumed, and what starts next or what it waits for.
+A preflight that runs again while phases keep their places has its own card, before theirs. The page draws the large form for one card and the compact form when there are more. The heading over the cards (AC-PARALLEL-02) comes from the schedule.
 
 ### What the Agent Said and Is Doing
 
@@ -428,7 +428,7 @@ A question changes nothing else: whether the work is done is decided by the same
 
 ### What a Stop Lacks
 
-The list is the failed rows of the stop's latest check, each worded as what is missing with today's facts beneath it. When a session couldn't be started, the reason stands above the list, as today. **Check again** runs today's recheck and says when it ran and whether anything changed. **Resume** with an empty field resumes, and with text sends a reply, as today. The card draws **Resume**, the reply and **Check again** only where today's page offers them at that stop. Any other choice a stop offers, such as today's **Start again** or the reply that goes to a new session, stands below these two ways on.
+The list is the failed rows of the stop's latest check, each worded as what is missing with today's facts beneath it. When a session couldn't be started, the reason stands above the list, as today. **Check again** runs today's recheck and says when it ran and whether anything changed. **Resume** with an empty field resumes, and with text sends a reply, as today. The card draws **Resume**, the reply and **Check again** only where AC-STOP-01 says. Any other choice a stop offers, such as today's **Start again** or the reply that goes to a new session, stands below these two ways on.
 
 **A stop at a usage limit** has today's sentence, reset line and "refused it again" line above the list, whenever the stop carries a limit. The list stays: it is what is left for someone finishing by hand. With no reset time there is no reset line. The line beside **Resume** when the account is still at its limit stays. Each phase stopped on one account has its own card and its own **Resume**.
 
@@ -563,12 +563,12 @@ The page is one session's saved output, read as today, with the card's strip abo
 
 ## Accounts (AC-ACCOUNTS-01, AC-ACCOUNTS-02)
 
-One card serves both pages, from today's account entries. An entry is **in use** when work in progress runs on it, or when nothing is in progress and the next work would. Before a start, that is the account of the first work to run. When nothing is in progress or next, the account the last work ran on is shown in full. An account is **named** when any row of the Models tab names it, including a row that is over, and otherwise it is **other**. The card shows those in use in full, the named ones in a line each, and the rest under **Show every limit**.
+One card serves both pages, from today's account entries. An entry is **in use** when work in progress runs on it, or when nothing is in progress and the next work would. Before a start, that is the account of the first work to run. When nothing is in progress or next, the account the last work ran on is shown in full. An account is **named** when any row of the Models tab names it, including a row that is over, and otherwise it is **other**. What the card shows of each is in AC-ACCOUNTS-01.
 
 The line about closeness belongs to the next work, so it can stand on an account no work is on. Kiln takes that work's choices in order, up to the one it would start on now:
 
 - **The first account it passes over for usage** says it is past its mark and where the work starts, and names any other account used up on the way. When no other choice can take the work, it says the work still starts there.
-- **The account the work would start on** says how many points are left and the agent new work then goes to, once the fullest limit that counts for that work reaches 80%, or 5 points below its mark if that is lower. Without a fallback, 80% stands.
+- **The account the work would start on** has the line AC-ACCOUNTS-02 gives an account close to its fallback, from the point given there. Without a fallback, 80% stands.
 
 For this line, the mark is the figure the next work would meet on that account. All of this comes from the route choice the launch uses.
 
@@ -718,7 +718,7 @@ Every setting is optional, and an absent one is the value Kiln ships. Audit limi
 |---|---|
 | The four agent CLIs | Each announces a tool call and its result with an id, which the readers already pair. Each takes an opening prompt as an argument: Claude Code, Codex and Cursor CLI as the first argument, Antigravity CLI with `-i`. |
 | GitHub, through `gh` as signed in today | `gh pr view` for state, conflicts and checks, where check runs and commit statuses come in two shapes. The comparison for commits behind. No new scope. |
-| Kiln Run It Again | Unmerged. Whichever is built second takes the next schema number and puts the other's additions in place, as the PRD's Out of Scope says. Its run-again control takes the reply's place on the audit's card, and its held-instruction card goes directly under the bar, above the cards of `runStops` and `restart`. |
+| Kiln Run It Again | Unmerged. Whichever is built second takes the next schema number and puts the other's additions in place, as the PRD's Out of Scope says. Its held-instruction card goes directly under the bar, above the cards of `runStops` and `restart`. |
 
 ## Changes to Earlier Designs
 

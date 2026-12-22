@@ -1,6 +1,6 @@
 # PRD: Kiln Follow Your Run UI
 
-**Source:** The product owner's requests from 2026-12-15 to 2026-12-22, and the design the owner approved on 2026-12-22. An earlier version of that design, approved on 2026-12-16, was held until Kiln Parallel Phases was built, because both change the same pages.
+**Source:** The product owner's requests from 2026-12-15 to 2026-12-22, and the design the owner approved on 2026-12-22.
 
 **Changes:** how a run is started, shown, paused, stopped and merged ([Kiln v1](../../prds/kiln-v1/kiln-v1-prd.md), [Kiln Requirements Stages](../../prds/kiln-requirements-stages/kiln-requirements-stages-prd.md), [Kiln Run Restart](../kiln-run-restart/kiln-run-restart-prd.md), [Kiln Pause Now](../kiln-pause-now/kiln-pause-now-prd.md), [Kiln After Delivery](../kiln-after-delivery/kiln-after-delivery-prd.md)); where models are chosen and how accounts show ([Kiln Accounts and Usage](../kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md)); how phases at once are chosen and shown ([Kiln Parallel Phases](../kiln-parallel-phases/kiln-parallel-phases-prd.md)); and what a PRD's settings start from ([Kiln Deliver When Audit Loops Run Out](../kiln-deliver-when-audit-loops-run-out/kiln-deliver-when-audit-loops-run-out-prd.md)). Each criterion names every earlier one it changes, in these PRDs and others.
 
@@ -486,7 +486,7 @@ A person who has learned one page of a PRD knows the others.
 
 ## Design to Build
 
-The mockups start from the design the owner approved on 2026-12-22, after going through the start page, the three tabs, the start card, the run page, a phase that needs the person and the merge over several rounds.
+The mockups start from the design the owner approved on 2026-12-22.
 
 **Design.** These are built in the mockups' arrangement, on the pages named:
 
