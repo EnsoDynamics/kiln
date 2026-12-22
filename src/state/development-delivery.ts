@@ -1,4 +1,6 @@
 /** Execution-scoped authority and retained delivery obligations. */
+/** How long a `kiln delivery` command waits for its answer. */
+export const DELIVERY_REQUEST_LIMIT_MS = 125_000;
 export type DeliveryOwner = { kind: "phase"; phaseId: string } | { kind: "audit"; activityId: string };
 /** phaseId remains only on legacy/phase-owned records. Audit origins never fabricate one. */
 export interface DeliveryOwnership { owner?: DeliveryOwner | undefined; phaseId?: string | undefined }

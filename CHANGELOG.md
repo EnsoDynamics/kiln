@@ -87,6 +87,9 @@ section to the new version.
 - Work started from a brief or an intake record goes by its PRD's title once the PRD is written.
   Until then its name leaves out a "Brief", "Business Intent" or "Requirements Intake" label
   before or after it, set off by a colon or dash. Runs already started change too.
+- `kiln delivery status` answers on a long run instead of timing out, so a phase can still record
+  its delivery assessment. If reading every session's commands takes more than 90 seconds, it reads
+  the current phase's first and says the list is incomplete.
 
 ## [1.7.1] - 2026-12-21
 
