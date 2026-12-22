@@ -65,6 +65,10 @@ section to the new version.
 
 - With **In parallel** chosen and fallbacks used at a threshold, an account's threshold comes down
   5 points for each other phase of the PRD on it, so phases hand over to the fallback earlier.
+- On an Amazon EC2, Azure or Google Compute Engine server with no desktop installed, Kiln no longer
+  shows **Keep this computer awake** or prints "Can’t keep this computer awake", because those
+  servers don't go to sleep when idle. Older EC2 types such as T2, and every other computer, are
+  unchanged.
 
 ### Fixed
 

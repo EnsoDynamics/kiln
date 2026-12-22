@@ -675,6 +675,8 @@ export interface Snapshot {
     steps: { deliverableReview: boolean; testHardening: boolean; refactorPass: boolean; underWay?: { id: string; title: string } };
     keepAwake: boolean;
     keepAwakeError?: string;
+    /** On a recognized cloud server, which never sleeps when idle: no screen shows the setting (AC-KEEP-06). */
+    keepAwakeNotNeeded?: true;
     /** Usage-limit recovery AC-AUTO-04. */
     resumeAfterUsageLimit: boolean;
     /** Wait for me at the early review (AC-EARLY-05), for a run with a requirements side. */
@@ -1135,6 +1137,7 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
       steps: { ...stepsView(settings), ...optional("underWay", engine.phaseUnderWay()) },
       keepAwake: settings.keepAwake,
       ...optional("keepAwakeError", engine.keepAwakeError),
+      ...optional("keepAwakeNotNeeded", engine.keepAwakeNotNeeded),
       resumeAfterUsageLimit: settings.resumeAfterUsageLimit,
       ...optional("waitAtEarlyReview", engine.waitAtEarlyReviewSetting()),
       workspaceFolder: displayPath(expandHome(settings.workspaceFolder)),

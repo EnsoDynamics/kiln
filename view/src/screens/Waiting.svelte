@@ -146,6 +146,7 @@
     <div class="column-side">
       <aside class="card settings">
         <span class="eyebrow">Settings for this PRD</span>
+        {#if !settings.keepAwakeNotNeeded}
         <div class="setting">
           <div class="words">
             <span class="term">Keep awake</span><span class="value">While a session works or Kiln waits</span><span class="help">Closing the lid can still put the computer to sleep.</span>
@@ -153,7 +154,8 @@
           </div>
           <label class="toggle"><input type="checkbox" checked={settings.keepAwake} aria-label="Keep this computer awake" onchange={(event) => save({ keepAwake: event.currentTarget.checked })} />{settings.keepAwake ? "On" : "Off"}</label>
         </div>
-        <div class="setting next">
+        {/if}
+        <div class="setting" class:next={!settings.keepAwakeNotNeeded}>
           <div class="words"><span class="term">Resume after a usage limit</span><span class="help wide">Switch off to finish the {snapshot.waiting?.phaseId.startsWith("req-") ? "stage" : "phase"} yourself; Needs you then shows how.</span></div>
           <label class="toggle"><input type="checkbox" checked={settings.resumeAfterUsageLimit} aria-label="Resume after a usage limit" onchange={(event) => save({ resumeAfterUsageLimit: event.currentTarget.checked })} />{settings.resumeAfterUsageLimit ? "On" : "Off"}</label>
         </div>

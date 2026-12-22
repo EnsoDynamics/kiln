@@ -52,6 +52,7 @@
     planCountLine,
     planRows,
     prdLine,
+    setOnce,
     startState,
   } from "../lib/documents-found.js";
   import { addedLabel, countWord, repositoryLabel } from "../lib/progress.js";
@@ -324,9 +325,9 @@
           {/if}
           {#if settings.fieldErrors.workspaceFolder}<span class="message">{settings.fieldErrors.workspaceFolder}</span>{/if}
           {#if existing && startFrom?.workspaceFolder}
-            <span class="help">The branch's worktrees are in this folder, so Kiln works here: {startFrom.repositories.filter((repository) => repository.worktree).map((repository) => `${repositoryLabel(snapshot, repository.name)} with ${repository.worktree!.uncommittedFiles === undefined ? "an unknown number of" : repository.worktree!.uncommittedFiles === 0 ? "no" : repository.worktree!.uncommittedFiles} uncommitted ${repository.worktree!.uncommittedFiles === 1 ? "file" : "files"}`).join(", ")}. These are set once, before the first phase; keep-awake can be changed later.</span>
+            <span class="help">The branch's worktrees are in this folder, so Kiln works here: {startFrom.repositories.filter((repository) => repository.worktree).map((repository) => `${repositoryLabel(snapshot, repository.name)} with ${repository.worktree!.uncommittedFiles === undefined ? "an unknown number of" : repository.worktree!.uncommittedFiles === 0 ? "no" : repository.worktree!.uncommittedFiles} uncommitted ${repository.worktree!.uncommittedFiles === 1 ? "file" : "files"}`).join(", ")}. {setOnce("These are", settings)}</span>
           {:else}
-            <span class="help">Holds a worktree of each repository below, all on the feature branch.{inParallel ? "" : " Every phase works here in turn."} These are set once, before the first phase; keep-awake can be changed later.</span>
+            <span class="help">Holds a worktree of each repository below, all on the feature branch.{inParallel ? "" : " Every phase works here in turn."} {setOnce("These are", settings)}</span>
           {/if}
         </div>
 
@@ -375,7 +376,7 @@
             <input id="worktree" type="text" class="mono" class:changed={paused?.changed.includes("worktree")} value={drafts.worktreePath ?? settings.worktreePath} disabled={fixedLocked || settings.fixed.worktreePath} oninput={(event) => typed("worktreePath", event.currentTarget.value)} onblur={() => committed("worktreePath")} />
           {/if}
           {#if settings.fieldErrors.worktreePath}<span class="message">{settings.fieldErrors.worktreePath}</span>{/if}
-          <span class="help">{adopted ? adoptedWorktreeHelp(adopted.uncommittedFiles) : `${inParallel ? "The PRD has its own worktree and feature branch." : "One worktree and one branch for the whole PRD. Every phase works here in turn."} These three are set once, before the first phase; keep-awake can be changed later.`}</span>
+          <span class="help">{adopted ? adoptedWorktreeHelp(adopted.uncommittedFiles, settings) : `${inParallel ? "The PRD has its own worktree and feature branch." : "One worktree and one branch for the whole PRD. Every phase works here in turn."} ${setOnce("These three are", settings)}`}</span>
         </div>
 
         <div class="field">
@@ -412,6 +413,7 @@
       {#each readiness as agent (agent.agentId)}<p class="message">{agent.readinessErrors!.join(" ")}</p>{/each}
 
 
+      {#if !settings.keepAwakeNotNeeded}
       <label for="awake" class="awake">
         <input id="awake" type="checkbox" checked={settings.keepAwake} disabled={!connected} onchange={(event) => save({ keepAwake: event.currentTarget.checked })} />
         <span class="awake-text"
@@ -419,6 +421,7 @@
           >{#if settings.keepAwakeError}<span class="message">{settings.keepAwakeError}</span>{/if}</span
         >
       </label>
+      {/if}
 
       <label for="resume-after-limit" class="awake">
         <input id="resume-after-limit" type="checkbox" checked={settings.resumeAfterUsageLimit} disabled={!connected} onchange={(event) => save({ resumeAfterUsageLimit: event.currentTarget.checked })} />

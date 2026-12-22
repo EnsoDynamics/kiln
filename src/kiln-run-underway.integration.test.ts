@@ -15,6 +15,7 @@ import { runPrdOn } from "./test-support/model-choices.js";
 import { buildSnapshot } from "./engine/snapshot.js";
 import { Engine, type UnderwayDecision } from "./engine/engine.js";
 import { runKilnCommand } from "./kiln-command.js";
+import { isCloudServer } from "./platform/cloud-server.js";
 import { endProcessTree } from "./platform/helper-process.js";
 import type { BrowserOpening } from "./platform/open-browser.js";
 import { isProcessLive } from "./platform/process-start-time.js";
@@ -356,7 +357,9 @@ describe("Ctrl+C and a closed terminal", () => {
         whileWorking = { held: held(), saidItCant: stdout().includes("✗ Can’t keep this computer awake") };
       },
     );
-    expect(whileWorking!.held || whileWorking!.saidItCant).toBe(true);
+    // A recognized cloud server never sleeps when idle, so Kiln neither holds it awake nor says it can't.
+    if (isCloudServer(process.platform, kilnEnv(h))) expect(whileWorking).toEqual({ held: false, saidItCant: false });
+    else expect(whileWorking!.held || whileWorking!.saidItCant).toBe(true);
     if (process.platform === "darwin") expect(whileWorking!.held).toBe(true);
     await waitFor(() => !held(), 10_000);
   });

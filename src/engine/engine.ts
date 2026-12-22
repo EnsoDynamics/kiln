@@ -4825,6 +4825,11 @@ export class Engine {
     return this.options.keepAwake?.error;
   }
 
+  /** This computer never sleeps when idle, so no screen offers keep-awake (AC-KEEP-06). */
+  get keepAwakeNotNeeded(): true | undefined {
+    return this.options.keepAwake?.notNeeded ? true : undefined;
+  }
+
   /** Called on every change, so a server can push a fresh snapshot. */
   onChange(listener: () => void): () => void {
     this.listeners.add(listener);

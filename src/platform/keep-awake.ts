@@ -54,6 +54,8 @@ export interface KeepAwakeHolder {
   set(on: boolean): void;
   /** Why keep-awake can't work, in words for the terminal and the setting. */
   readonly error: string | undefined;
+  /** This computer never sleeps when idle, so nothing is held and no screen offers the setting. */
+  readonly notNeeded?: boolean;
 }
 
 export interface KeepAwakeOptions {
@@ -62,6 +64,8 @@ export interface KeepAwakeOptions {
   platform?: NodeJS.Platform;
   /** Kiln's own PID, which the hold watches. */
   pid?: number;
+  /** True on a computer that never sleeps when idle (isCloudServer): nothing is held or reported. */
+  notNeeded?: boolean;
   /** Called once when keep-awake turns out not to work. */
   onError?: (message: string) => void;
 }
@@ -82,13 +86,17 @@ export class KeepAwake implements KeepAwakeHolder {
     this.options = options;
   }
 
+  get notNeeded(): boolean {
+    return this.options.notNeeded === true;
+  }
+
   /** The holding process's PID while held. */
   get holderPid(): number | undefined {
     return this.child?.pid;
   }
 
   set(on: boolean): void {
-    if (on) this.hold();
+    if (on && !this.notNeeded) this.hold();
     else this.release();
   }
 
