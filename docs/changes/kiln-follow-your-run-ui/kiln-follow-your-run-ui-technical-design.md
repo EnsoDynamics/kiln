@@ -174,7 +174,8 @@ The list of what Kiln may do leaves the start page, the settings, a stop's page 
 
 A start from source material now takes the same settings as a start from finished documents. They are saved in the PRD's draft and fixed at Start:
 
-- **Base branch, worktree and branch.** A new branch is cut from the local tip of the chosen base branch. An existing branch is used as a finished-documents start uses one. The start commit must hold the source material, and an existing branch must not already hold a PRD written from it. Otherwise the branch field says which is wrong, and that holds the start.
+- **Base branch, worktree and branch.** A new branch is cut from the local tip of the chosen base branch. An existing branch is used as a finished-documents start uses one, with the source folder in the PRD folder's place. For a planned PRD the source folder is its initiative's folder. An existing branch that already holds a PRD written from the material can't be used: the branch field says so, and that holds the start.
+- **The same source material.** Kiln reads the source material at the shared branch's local tip, and the page shows that commit. The source folder at the start commit must be identical to it, compared by Git tree. If it differs or is missing, the base field for a new branch, or the branch field for an existing one, says so, names the shared branch to bring it up to date with, and holds the start. Start compares again, then records the start commit as the run's origin. Only the PRD's repository holds the material, so only its start commit is compared.
 - **Merge automatically** and **Allow early merges**, asked for as §Letting Kiln Merge says.
 - **Phases at once, extra steps and audit limits**, used when the build starts. The final review shows them again and they can be changed there.
 
@@ -339,7 +340,7 @@ The page opens a section that isn't done, except Requirements at the final revie
 
 Every piece of work in progress has one card, whatever kind it is. Work is in progress from the moment Kiln chooses it until its check has passed. In place of what the agent is doing, the card says **Kiln is getting this ready** before the session starts and **Kiln is checking the work** after it ends.
 
-When nothing is in progress and nothing waits for the person, the next work has the card, in state next. The next work is the first plan row that isn't done, as the home screen names it. While the run is paused or waits for **Resume Kiln**, a preflight that would run first is passed over, and the work after it is the next work. While the run is paused, the card says why nothing is running and has **Resume**. Otherwise it has no controls and says **Kiln starts this next**, or that Kiln is reading the plan again or is exiting after the current step. While other work is in progress, only the heading over the cards names what is next.
+When nothing is in progress and nothing waits for the person, the next work has the card, in state next. The next work is the first plan row that isn't done, as the home screen names it. While the run is paused or waits for **Resume Kiln**, a preflight that would run first is passed over, and the work after it is the next work. While the run is paused, the card says why nothing is running and has **Resume**. Otherwise it says **Kiln starts this next**, or that Kiln is reading the plan again or is exiting after the current step, and has no controls apart from a stage's feedback field. While other work is in progress, only the heading over the cards names what is next.
 
 When a person accepts new phases whose plan must be pushed first, the push is work in progress like the merge. Its card stands above the merge's, which stays, and goes once the plan is pushed. Checking for new phases and preparing the workspace run no session and have no card. They show in the offer's place, with today's words and **Retry preparation**.
 
@@ -367,11 +368,15 @@ At a stop, Kiln reads the final message. If it holds exactly one such block and 
 
 ### What a Stop Lacks
 
-The list is the failed rows of the stop's latest check, each worded as what is missing with today's facts beneath it. **Check again** runs today's recheck and says when it ran and whether anything changed. **Resume** with an empty field resumes, and with text sends a reply, as today. Any other choice a stop offers stands below these two ways on.
+The list is the failed rows of the stop's latest check, each worded as what is missing with today's facts beneath it. **Check again** runs today's recheck and says when it ran and whether anything changed. **Resume** with an empty field resumes, and with text sends a reply, as today. The card draws **Resume**, the reply and **Check again** only where today's page offers them at that stop. Any other choice a stop offers, such as today's **Start again** or the reply that goes to a new session, stands below these two ways on.
 
 **A preflight that found something** shows its report's first line and its items in the session's order. The last message is left out: it is the report itself, which also lists the run's planned stops, and those don't go on the card. The session page has it in full. **Check again** launches a new session, so the card goes back to running and has no line about whether anything changed. The other stop actions stay refused, and the refusal names the card's two buttons as the card does.
 
 **A preflight stopped by a launch or safety check** lists that check like any other stop. It has no **Resume** either, and today's **Start the preflight again** stands below.
+
+**A step before the PRD** shows today's sentence in place of the list. Every stop action stays refused, going on without a fix included. The Settings and Models tabs follow their own rules.
+
+**A stop that is only Kiln's record** keeps today's heading and sentence, with **Check again**. Marking the phase done stands first.
 
 ### Stops of the Whole Run, and After a Restart (AC-STOP-03, AC-STOP-04)
 
@@ -381,7 +386,11 @@ A usage wait gives its limit, its reset time and the sign-in command for that ag
 
 ### Messages (AC-MESSAGE-01)
 
-Whether work can be sent a message is the gate's answer today. The snapshot adds the sentence for when it can't, chosen by the kind of work and the agent. A stage's field sends feedback. Unsent text stays in the page when a card moves, changes size or changes state.
+Whether work can be sent a message is the gate's answer today. The snapshot adds the sentence for when it can't, chosen by the kind of work and the agent. Unsent text stays in the page when a card moves, changes size or changes state.
+
+A stage's field sends feedback, and takes several lines, as today. It is there whenever the engine takes feedback today, not only when the gate would deliver a message. So it stays while the stage is next, pausing, waiting for usage or interrupted, with today's line saying whether the running session or a fresh one will read it.
+
+When the stage is paused or needs the person, the card's own field is the note or reply that goes with **Resume**. The feedback field then stands under the card, with the feedback already sent, and sending from it resumes nothing. Text typed as feedback moves with that field and never becomes the reply. A stop for a step before the PRD has no feedback field.
 
 ## Terminal Commands
 
@@ -392,12 +401,12 @@ For each piece of work, each stop of the run and each waiting review or pull req
 | Answer | When | It carries |
 |---|---|---|
 | Reopens | Kiln has let go, and the conversation can be reopened | The command |
-| Starts a new session | Kiln has let go, and there is no conversation to reopen: Kiln found the problem itself, the work never started, or the conversation is gone | The command, and a line saying it is a new session and why |
+| Starts a new session | Kiln has let go, and there is no conversation to reopen: Kiln found the problem itself, the work never started, or the conversation is gone. Also, whatever conversation there is, when the method puts a step before the PRD | The command, and a line saying it is a new session and why |
 | Signs in | The work waits for usage | The command that signs in to another account |
 | Signs in | The agent the command would run is signed out | That agent's sign-in command, and a line saying to press **Check again** afterwards, or **Refresh** on the Accounts card when the stop has no **Check again** |
 | Later | Kiln runs a session on the work, or will go on with it by itself | When the command will show: once it is paused, or for a session Kiln can't pause, once it is done or needs the person |
 | Withheld | The billing rules refuse a terminal session, or Kiln finds that agent not ready: not installed, too old, without a method skill, or set up in a way Kiln refuses | The reason, with today's remedy |
-| None | The run was paused with nothing in progress | |
+| None | The run was paused with nothing in progress, only Kiln's record is out of date, or the stop is one an older Kiln saved that **Check again** clears | |
 
 Kiln has let go when no process of its own is on the work, no resume or wait is set to start one, and the takeover gate has released it. The test for reopening is today's reopen check.
 
@@ -417,6 +426,7 @@ The agent the work would use next is the one it started on, or else the one the 
 - The file is Markdown, readable only by its owner, in the PRD's private state folder, and never in the repository. There is one for each piece of work or stop, and it is replaced each time that stop is recorded or checked again. It is written before the command is published. When it can't be written, the page says so in the command's place.
 - For a phase, a stage, an audit, the pull request, a merge and the push of new phases' plan it holds the instructions Kiln itself would give a fresh session, with where the work stands and what the last check found.
 - For a preflight whose conversation is gone, it holds the items and the report. It says to help the person settle them, not to run the preflight or start the build, and that the person then presses **Check again**.
+- For a step before the PRD, it names the skill from the stage's report and what the run started from. It says to run that skill only, commit what it writes and not write the PRD, and that the person then resets Kiln for this PRD.
 - For a stop of the whole run, a new template gives what Kiln found, the documents and branch it concerns, that only this is to be fixed, and that the person then presses **Check again**.
 - For a waiting review or pull request whose conversation is gone, a second new template gives the documents or the pull request, and that the person decides what to change.
 - It holds no token, no account detail and nothing of the person's beyond what those instructions already hold.
@@ -464,6 +474,7 @@ The page is one session's saved output, read as today, with the card's strip abo
 
 - Each action is one entry, with its verb, its target and its output folded under it. An output line now carries the id of the action it belongs to. In a session saved before this change, an output line belongs to the action before it.
 - A subagent's messages and actions fold under the action that started it.
+- Earlier entries can be loaded while a session runs, as they can once it has ended.
 - Times are shown at first. The page keeps the person's choice of times and output while it is open.
 - Work with several sessions lists them, and opens the latest.
 - Tabs are the phases in progress, from the same list as the run page's cards. A phase that ends keeps its tab until the person leaves the page.
@@ -471,9 +482,16 @@ The page is one session's saved output, read as today, with the card's strip abo
 
 ## Accounts (AC-ACCOUNTS-01, AC-ACCOUNTS-02)
 
-One card serves both pages, from today's account entries. An entry is **in use** when work in progress runs on it, or when nothing is in progress and the next work would. Before a start, that is the account of the first work to run. The others are **named** by the PRD's choices, or **other**. The card shows the first in full, the second in a line each, and the rest under **Show every limit**.
+One card serves both pages, from today's account entries. An entry is **in use** when work in progress runs on it, or when nothing is in progress and the next work would. Before a start, that is the account of the first work to run. When nothing is in progress or next, the account the last work ran on is shown in full. An account is **named** when any row of the Models tab names it, including a row that is over, and otherwise it is **other**. The card shows those in use in full, the named ones in a line each, and the rest under **Show every limit**.
 
-An account is close when the fullest limit that counts for the next work reaches 80%, or 5 points below its fallback mark if that is lower. Without a fallback, 80% stands. The entry gives the points left and the agent that new work goes to, or, past the mark, where the next work starts. These come from the same route choice the launch uses.
+The line about closeness belongs to the next work, so it can stand on an account no work is on. Kiln takes that work's choices in order, up to the one it would start on now:
+
+- **The first account it passes over for usage** says it is past its mark and where the work starts, and names any other account used up on the way. When no other choice can take the work, it says the work still starts there.
+- **The account the work would start on** says how many points are left and the agent new work then goes to, once the fullest limit that counts for that work reaches 80%, or 5 points below its mark if that is lower. Without a fallback, 80% stands.
+
+The mark is the figure the next work would meet on that account. All of this comes from the route choice the launch uses.
+
+When the account's entry is one shown in a single line, the line about closeness stands under it with **Use another account**. Today's sentence that a phase started on a fallback stays on the first choice's entry, after this line when it has one. Every other entry only colors its limits. With no work next, no entry has the line.
 
 **Use another account** shows the sign-in command. No other page gives a different one.
 
@@ -553,7 +571,7 @@ Fields the page's three pages are drawn from. Fields only the removed screens re
 | `runStop` | The card above the others, for a stop of the whole run or a restart |
 | `work` | One card for each piece of work in progress, or for what is next when none is, with its state, strip, last message, running action, last three actions, steps, question, missing list, usage wait, terminal answer, message availability, going-on facts and controls |
 | `workHeading` | The heading over the cards and what comes next |
-| `accounts` | Today's entries, each with in use, named or other, and its closeness line |
+| `accounts` | Today's entries, each with in use, named or other, and its closeness line if it has one |
 | `afterDelivery.pullRequests[].github` | Behind, checks, when it was opened, read at, last failure, beside today's state, conflicts and merge |
 
 A last message over 8,000 characters is cut there, and pressing it opens the session page at that message.
@@ -626,7 +644,8 @@ Each gets its `Superseded in part by:` line under the named heading when the cha
 - Replaces in part: `docs/prds/kiln-v1/technical-design.md`, §Snapshot (the fields the per-state screens were drawn from)
 - Replaces in part: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md`, §Starting (a start from source material takes a base branch, a worktree and an existing branch)
 - Replaces in part: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md`, §The Two Reviews (the page's arrangement and its start button)
-- Replaces in part: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §The Accounts Card (what an entry shows at first, and when it is close)
+- Replaces in part: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md`, §How a stage ends (a stop for a step before the PRD has a terminal command)
+- Replaces in part: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §The Accounts Card (what an entry shows at first, when it is close, and which entry says so)
 - Replaces in part: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Model Defaults (the page has no switch to one PRD, and a provider already in a row can't be picked again, so no two trade places; for the preflight and the pull request, as for the audits, a first choice saved for one PRD also gives up the one made on the plan)
 - Replaces in part: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-technical-design.md`, §Settings files (a PRD's own file gains a field and a schema number)
 - Replaces in part: `docs/changes/kiln-pause-now/kiln-pause-now-technical-design.md`, §The Paused Page (a card on the run page)
@@ -640,6 +659,7 @@ Each gets its `Superseded in part by:` line under the named heading when the cha
 - Replaces in part: `docs/changes/kiln-needs-you-handoff/kiln-needs-you-handoff-technical-design.md`, §Needs you Layout (a card on the run page)
 - Replaces in part: `docs/changes/kiln-usage-limit-recovery/technical-design.md`, §Screens (a card on the run page)
 - Replaces in part: `docs/changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md`, §The estimate (its basis, and its use before the plan)
+- Replaces in part: `docs/changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md`, §The Accounts card (which entry has the line about the next work)
 - Replaces in part: `docs/changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md`, §The Run's Page (the page's arrangement)
 
 ## Verification

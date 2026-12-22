@@ -337,6 +337,7 @@ input[type="checkbox"]{width:18px;height:18px;margin:3px 0 0;accent-color:#e2694
 @media (max-width:360px){section[aria-labelledby="ov-h"]{padding:16px 12px 10px !important}.lbl{padding-right:2px}.lbl .nm{font-size:10px}.sx button{padding:4px 6px !important;font-size:12.5px !important}}
 @media (max-width:640px){.sheet{padding:4px 14px 12px}.sx button{padding:4px 9px;font-size:13.5px}.more{grid-template-columns:minmax(0,1fr);gap:2px}.runs{grid-template-columns:minmax(0,1fr)}.models{padding:16px 14px}.models .scope{margin-top:-12px}.edl{grid-template-columns:minmax(0,1fr)}.pm{width:100%;justify-content:space-between;padding-left:50px;box-sizing:border-box}.pm>span{text-align:left}}
 @media (prefers-reduced-motion: reduce){.spin{animation:none}}
+.area{width:100%;box-sizing:border-box;min-height:84px;padding:12px 14px;border-radius:12px;border:1px solid rgba(237,232,221,.24);background:#12110e;color:#ede8dd;font:inherit;font-size:14.5px;resize:vertical}
 </style>
 <style data-page="MergeStage">
 body{margin:0;background:#12110e;color:#ede8dd;font-family:Inter,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased}
@@ -822,6 +823,14 @@ fieldset{border:0;margin:0;padding:0;min-width:0}
 <sc-if value="{{ handover }}" hint-placeholder-val="{{ false }}"><div style="flex: 1 1 100%; display: flex; flex-direction: column; gap: 10px; margin-top: 4px; padding-top: 14px; border-top: 1px solid rgba(237,232,221,.12)"><span style="font-size: 13.5px; font-weight: 500">Or carry it on in a terminal, then resume</span><div class="cmd"><span class="mono" title="{{ take.text }}"><sc-for list="{{ take.lines }}" as="ln" hint-placeholder-count="2"><span class="ln">{{ ln.x }}</span></sc-for></span><button type="button" class="ib" aria-label="{{ take.aria }}" title="{{ take.aria }}" onClick="{{ take.copy }}"><sc-if value="{{ take.done }}" hint-placeholder-val="{{ false }}"><svg class="ic" aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" style="stroke-width: 2.2; color: #9cc49a"><path d="M3 8.5l3.2 3.2L13 5"></path></svg></sc-if><sc-if value="{{ take.idle }}" hint-placeholder-val="{{ true }}"><svg class="ic" aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" style="stroke-width: 1.6"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"></rect><path d="M3 10.5V3.8A1.3 1.3 0 0 1 4.3 2.5H11"></path></svg></sc-if></button></div></div></sc-if>
 </section>
 </sc-if>
+
+<sc-if value="{{ hasFeedback }}" hint-placeholder-val="{{ false }}">
+<section class="card" aria-labelledby="sfb-h" style="gap: 10px; padding: 16px 20px"><h2 id="sfb-h" style="margin: 0; font-size: 15px; font-weight: 600">Feedback on the requirements</h2>
+<sc-for list="{{ feedbackSent }}" as="m" hint-placeholder-count="0"><div class="you" style="margin: 0"><span class="quiet">You · Waiting: a fresh session applies it before the next stage</span><div style="font-size: 14.5px">{{ m.text }}</div></div></sc-for>
+<sc-if value="{{ takesFeedback }}" hint-placeholder-val="{{ true }}"><textarea class="area" rows="2" aria-label="Your feedback" style="min-height: 60px" value="{{ feedback }}" onChange="{{ typeFeedback }}"></textarea>
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px"><span class="quiet" style="flex: 1 1 260px">No session can take it now, so Kiln applies it in a fresh session before the next stage. Nothing stops.</span><button type="button" class="btn" style="min-height: 40px" disabled="{{ noFeedback }}" onClick="{{ sendFeedback }}">Send feedback</button></div></sc-if>
+</section>
+</sc-if>
 </div>
 
 <section class="card" aria-labelledby="acct-h" style="flex: 1 1 320px; gap: 14px; padding: 20px 22px">
@@ -1264,7 +1273,7 @@ const STATES = [
   ["5.2", "one-phase-ended-early", "One phase ended early", "The session ended early: what is missing, and what it last said. AC-STOP-01, AC-STOP-02"],
   ["5.3", "the-whole-run-is-stopped", "The whole run is stopped", "Kiln found a problem itself, so the command starts a new session. AC-PLAN-03, AC-STOP-02, AC-STOP-03"],
   ["5.4", "reopened-after-a-restart", "Reopened after a restart", "Kiln was closed and opened again. AC-PLAN-03, AC-PARALLEL-02, AC-STOP-02 to AC-STOP-04"],
-  ["5.5", "a-stage-needs-you", "A requirements stage needs you", "A requirements stage that stopped has the same card, and no row says Next. AC-PLAN-03, AC-STOP-01"],
+  ["5.5", "a-stage-needs-you", "A requirements stage needs you", "A requirements stage that stopped has the same card, and no row says Next. Feedback has its own field under the card. AC-PLAN-03, AC-STOP-01, AC-MESSAGE-01"],
   ["5.6", "one-phase-needs-you-checked-again", "Checked again, and going on anyway", "Check again found nothing changed, and going on anyway was pressed. AC-WAIVE-01, AC-WAIVE-02"],
   ["5.7", "the-whole-run-is-stopped-checked-again", "The whole run, checked again", "The same for a problem with the phase plan. AC-WAIVE-01, AC-WAIVE-02"],
   ["5.8", "the-run-paused-now", "The run paused now", "The whole run, paused at once. AC-PLAN-03, AC-PARALLEL-02, AC-PAUSE-03, AC-STOP-02"],
@@ -1900,8 +1909,8 @@ if (e[0] !== 'tool') entries.push({ isSay: true, isTool: false, isYou: false, te
 else { const k = l.id + '-' + i, running = i === last && moving, has = !!e[3] && !running, open = has && (s.filter === 'all' ? s.outOpen[k] !== false : !!s.outOpen[k]); entries.push({ isSay: false, isTool: true, isYou: false, verb: e[1], target: e[2], running: running, finished: !running, iconColor: running ? '#e2694f' : '#8c8577', canOpen: has, outOpen: open, out: e[3] || '', outWord: open ? 'Hide output' : 'Show output', time: clock(i), toggle: () => { const o = Object.assign({}, s.outOpen); o[k] = !open; this.put({ outOpen: o }); } }); }
 mine.forEach((m) => { if (m.at === i + 1) entries.push({ isSay: false, isTool: false, isYou: true, text: m.text, read: got(m) ? 'Received by ' + l.who : 'Sent · ' + l.who + ' reads it at its next opportunity', readColor: got(m) ? '#9cc49a' : '#8c8577' }); });
 });
-const draft = s.drafts[l.id] || '', lastSent = mine[mine.length - 1];
-const setDraft = (v, more) => { const d = Object.assign({}, this.cur().drafts); d[l.id] = v; this.put(Object.assign({ drafts: d }, more || {})); };
+const key = this.field(l, s), draft = s.drafts[key] || '', lastSent = mine[mine.length - 1];
+const setDraft = (v, more) => { const d = Object.assign({}, this.cur().drafts); d[key] = v; this.put(Object.assign({ drafts: d }, more || {})); };
 const limited = needs && !!l.limited, ended = needs && !!l.short || limited;
 const send = () => { if (!draft.trim() && !needs) return; this.put(Object.assign(this.notes([l.id]), needs ? Object.assign({ askMerge: '' }, limited ? { waited: true } : { replied: true }) : {})); };
 const stepNames = [['Build', ''], ['Deliverable review', 'review'], ['Test hardening', 'harden'], ['Test & commit', ''], ['Refactor pass', 'refactor'], [l.own ? 'Merge back' : 'Push', '']];
@@ -1944,7 +1953,9 @@ commits: commits.map((c) => ({ sha: c[0], subject: c[1] })), noCommits: !commits
 };
 }
 // What the person has typed to these sessions, sent.
-notes(ids) { const s = this.cur(), r = this.run(s), d = Object.assign({}, s.drafts), sent = s.sent.slice(); ids.forEach((id) => { const t = (d[id] || '').trim(), l = r.lanes.find((x) => x.id === id); if (t && l) { const scr = this.script(l), at = Math.min(scr.ev.length, scr.base + (l.status === 'run' ? s.ticks[id] || 0 : 0)); sent.push({ lane: id, text: t, at: at, beat: s.beat }); } delete d[id]; }); return { sent: sent, drafts: d }; }
+// Which draft a card's field holds. A running stage's field is its feedback, which moves under the card once the card has a note or a reply of its own.
+field(l, s) { return l.stage && l.status === 'run' && !s.held[l.id] ? 'feedback' : l.id; }
+notes(ids) { const s = this.cur(), r = this.run(s), d = Object.assign({}, s.drafts), sent = s.sent.slice(); ids.forEach((id) => { const l = r.lanes.find((x) => x.id === id), k = l ? this.field(l, s) : id, t = (d[k] || '').trim(); if (t && l) { const scr = this.script(l), at = Math.min(scr.ev.length, scr.base + (l.status === 'run' ? s.ticks[id] || 0 : 0)); sent.push({ lane: id, text: t, at: at, beat: s.beat }); } delete d[k]; }); return { sent: sent, drafts: d }; }
 
 // The plan laid out as Kiln would run it: which phases would run together, at most this many at once.
 estimate(r, max) {
@@ -2044,7 +2055,7 @@ barWord: { needs: 'Needs you', int: 'Ready to resume', now: 'Now', stopping: 'Pa
 nextWord: state === 'needs' || state === 'int' || state === 'paused' || stoppedIds.length && !r.stopping ? 'Waiting for you' : 'Next stop for you',
 nextStop: r.stopped ? 'Fix the phase plan' : asking.length ? (!S.needs ? cap(of(asking)) + ', which stopped at a usage limit' : S.short ? cap(of(asking)) + ', which ended early' : 'A question from phase ' + asking[0]) : r.review ? 'Resume Kiln' : r.paused || idle ? 'Resume the run' : r.stopping ? 'Your pause, once ' + of(codexOn) + are(codexOn) + ' done' : stoppedIds.length ? 'Resume ' + of(stoppedIds) : pausing ? 'Your pause, after ' + of(inP) : stage ? (s.on.early && at < 4 ? 'The early stakeholder review, at stage 3' : 'The final stakeholder review, at stage 9') : s.on.auto ? 'None. Kiln merges it by itself, ' + AP.after : 'The final pull request, ' + AP.after,
 totalRun: this.span(T.run), totalWait: this.span(T.wait), startedAt: 'Dec 14 at 9:05 AM',
-skill: RQ[at - 1][1], cards: multi || f.needs || f.rest, unit: unit,
+skill: RQ[at - 1][1], hasFeedback: stage && (f.needs || f.laneHeld || s.sent.some((m) => m.lane === 'feedback')), takesFeedback: f.needs || f.laneHeld, feedback: s.drafts.feedback || '', typeFeedback: (e) => { const d = Object.assign({}, this.cur().drafts); d.feedback = e.target.value; this.put({ drafts: d }); }, noFeedback: !(s.drafts.feedback || '').trim(), sendFeedback: () => { const c = this.cur(), d = Object.assign({}, c.drafts), t = (d.feedback || '').trim(); if (!t) return; delete d.feedback; this.put({ drafts: d, sent: c.sent.concat([{ lane: 'feedback', text: t, at: 0, beat: c.beat }]) }); }, feedbackSent: s.sent.filter((m) => m.lane === 'feedback').map((m) => ({ text: m.text })), cards: multi || f.needs || f.rest, unit: unit,
 nowHead: idle ? 'Nothing is running' : (stage ? 'Requirements' : ids.length === 1 ? 'One phase' : cap(ids.length === 2 ? 'two' : 'three') + ' phases') + (state === 'paused' ? ' paused' : r.review ? ' to resume' : ' in progress'), nowRule: nowRule,
 modeOpen: s.modeOpen, leaves: ['The PRD, its assumptions and mockups', 'The PRD, its assumptions and mockups, with no Medium or High finding left', 'The stakeholder review, as one page to open in a browser', 'The technical design'][at - 1], after: ['Refine the PRD', s.on.early ? 'The stakeholder review, where Kiln waits for you' : 'The stakeholder review, without waiting for you', s.on.early ? 'Your review, where Kiln waits for you' : 'Write the technical design', 'Review the technical design'][at - 1], toggleMode: () => this.put({ modeOpen: !s.modeOpen, pauseMenu: false }), modeTurn: s.modeOpen ? '180deg' : '0deg', modeWord: this.runWord(max),
 canPauseRun: canPause && multi,

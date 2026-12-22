@@ -1,6 +1,6 @@
 # Design Refinement State — kiln-follow-your-run-ui
 
-Started: 2026-12-22   Current pass: 3   Status: In progress
+Started: 2026-12-22   Current pass: 4   Status: In progress
 Branch: feature/kiln-follow-your-run-ui
 Existing code posture: Preserve (source: TD, §Existing Code)
 PRD words: at start 10214 · growth baseline 10214, blob 40ed02f53246ec71800c928179f9ea2f17f1077c (reset by each growth check, and by a feedback amendment applied on a resume)
@@ -20,6 +20,7 @@ Last updated: 2026-12-22 16:49 UTC
 |---|---|---|---|---|---|---|---|
 | 1 | 26 | 12 | 11 | 0 | 13 (9 of them already settled and folded as pass 2's backlog, 4 clashes settled in the conflict fold) | 0 | 1 |
 | 2 | 4 | 18 (13 carried, 1 raised by conformance, 4 new) | 18 | 0 | 0 | 0 | 0 |
+| 3 | 5 | 5 | 5 | 0 | 0 | 0 | 0 |
 
 ## Questions
 | ID | Pass | Question (one line) | Type | Impact | Conf. start → now | Status | Landed in |
@@ -54,6 +55,13 @@ Last updated: 2026-12-22 16:49 UTC
 | Q28 | 2 | Which added phases stand under Audits, when the recorded plan holds no origin for a phase? | Technical | MEDIUM | 88 → 96 | Resolved | TD §The Plan, §The Bar |
 | Q29 | 2 | How does the final review ask for early merges on repositories the plan adds, before Kiln sets them up? | Technical | MEDIUM | 83 → 93 | Resolved | TD §Letting Kiln Merge |
 | Q30 | 2 | What does Go back to my defaults do when the saved audit limit is below the loops already run? | Technical | LOW | 80 → 92 | Resolved | TD §What Is Saved and Who Follows It |
+| Q31 | 3 | What does the card offer when a requirements stage reports that the method puts a step before the PRD? | Technical | MEDIUM | 80 → 93 | Resolved | AC-STOP-01, 02; TD §What a Stop Lacks |
+| Q32 | 3 | Which account entries carry the closeness line, and which show in full with no work next? | Technical | MEDIUM | 78 → 92 | Resolved | AC-ACCOUNTS-02; TD §Accounts |
+| Q33 | 3 | Starting from source material on another base or branch: must the start commit hold the same material the page shows, or only the files? | Technical | MEDIUM | 80 → 92 | Resolved | TD §Every Choice Before Anything Runs |
+| Q34 | 3 | Where can feedback be sent while a requirements stage isn't running? | Technical | MEDIUM | 82 → 94 | Resolved | AC-MESSAGE-01; TD §Messages; mockup 5.5 |
+| Q35 | 3 | Can earlier entries be loaded while a session runs (today only the latest 100 are held)? | Technical | LOW | 96 → 96 | Resolved | TD §The Session Page |
+| Q36 | 3 | What does the next work's card say when Kiln was reopened with nothing in progress and waits for Resume Kiln? | Technical | LOW | 90 → 95 | Answered, not folded | |
+| Q37 | 3 | How tall is a stage's feedback field on its own card? | Technical | LOW | 90 → 95 | Answered, not folded | |
 
 Status values: Pending · Investigating · Answered, not folded · Resolved · Assumption · Deferred (carried to next pass) · Blocked · Dropped (failed the scope gate on closer look; reason in notes). A Reframed question is replaced by a new row marked Pending with "reframed from Qn" in its notes.
 
@@ -62,13 +70,19 @@ Status values: Pending · Investigating · Answered, not folded · Resolved · A
 ### Q12
 Dropped: Kiln Completion Checks (AC-CHECK-01, AC-CHECK-03) retired that stop and its prompt on 2026-10-31.
 
+### Q36
+It starts once the person presses Resume Kiln; no Resume of its own; the restart card lists it as starting.
+
+### Q37
+One line high when empty; it grows as the person types or pastes.
+
 ## Exploration scripts
 | Script | Question | Finding |
 |---|---|---|
 
 ## Conflict check
 Pass 1: 2026-12-22 · about 45 earlier criteria changed · Replaces lines written or corrected on 23 criteria · 6 clashes raised as questions (Q1, Q5, Q21 to Q24), and one that turned out already replaced (Q12)
-Changed after pass 1: AC-JOURNEY-02, AC-JOURNEY-04, AC-START-04, AC-SETTINGS-01, AC-DEFAULTS-01, AC-DEFAULTS-02, AC-DEFAULTS-03, AC-PLAN-01, AC-PLAN-02, AC-STOP-01, AC-STOP-02, AC-WAIVE-01, AC-MESSAGE-01, AC-MERGE-03, AC-KEEP-01, AC-MODELS-06, AC-MODELS-04
+Changed after pass 1: AC-JOURNEY-02, AC-JOURNEY-04, AC-START-04, AC-SETTINGS-01, AC-DEFAULTS-01, AC-DEFAULTS-02, AC-DEFAULTS-03, AC-PLAN-01, AC-PLAN-02, AC-STOP-01, AC-STOP-02, AC-WAIVE-01, AC-MESSAGE-01, AC-MERGE-03, AC-KEEP-01, AC-MODELS-06, AC-MODELS-04 AC-ACCOUNTS-02, AC-START-07
 Completion:
 
 ## Register re-sort
@@ -80,6 +94,8 @@ Pass 1: 2026-12-22 · 7 open entries · 0 moved to design · 0 written up · 0 s
 - With fallbacks set to Always, a row changed on the plan runs on its fallback when that uses another provider (src/models/resolver.ts:220).
 - outsideWorkspacePrompt (src/session/prompts.ts) and its templates are left over from a removed check.
 - The plan row pills still say Implementing, Auditing and Checking (view/src/lib/progress.ts) where the mockups say Running.
+- Exit Kiln looks refused at the step-before-the-PRD stop today (src/engine/engine.ts:1203).
+- A subagent command result is never saved as output lines (src/session/session-output.ts), so the session page cannot show it.
 
 ## Blockers
 | Blocker | Questions affected | What unblocks it |
@@ -87,4 +103,4 @@ Pass 1: 2026-12-22 · 7 open entries · 0 moved to design · 0 written up · 0 s
 | Cursor CLI isn't installed on this machine | any that need its live behavior | its public documentation, or the recorded output in test/ |
 
 ## Next action
-Pass 3 discovery (one reader).
+Fold Q36 and Q37, then pass 4 discovery.
