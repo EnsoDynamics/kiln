@@ -56,6 +56,8 @@ const EDITOR = `(() => { const editor = document.querySelector("[data-editor] .e
 }; })()`;
 const cell = (row: string, position: string) => `document.querySelector('button[aria-label="Change ${row} ${position}"]')`;
 const press = (page: BrowserPage, label: string, scope = "[data-editor]") => page.evaluate(`(() => { [...document.querySelectorAll(${JSON.stringify(`${scope} button`)})].find(b => b.textContent.trim() === ${JSON.stringify(label)} && !b.disabled).click(); return true; })()`);
+/** Whether the button with this text is there and takes a press: every control is disabled while a save is in flight. */
+const enabled = (label: string, scope: string) => `[...document.querySelectorAll(${JSON.stringify(`${scope} button`)})].some(b => b.textContent.trim() === ${JSON.stringify(label)} && !b.disabled)`;
 const sides = (page: BrowserPage, row: string) => page.evaluate<string[]>(`[...document.querySelectorAll('[data-row="${row}"] .side .cellbtn:not(.add)')].map(cell => cell.querySelector(".cagent").textContent.trim() + " · " + cell.querySelector(".cmodel").textContent.trim())`);
 const saved = () => { try { return JSON.parse(readFileSync(modelDefaultsPath(h!.env), "utf8")) as { rows?: Record<string, { first?: unknown; fallbacks?: unknown[] }> }; } catch { return undefined; } };
 
@@ -138,7 +140,8 @@ it("saves a cell's Done at once, swapping with the position that holds the agent
   await page.waitFor(`document.querySelector('[data-editor="mechanical:fallback"]') !== null`);
   await press(page, "Remove Fallback 1");
   await waitFor(() => saved()?.rows?.mechanical?.fallbacks?.length === 0);
-  await page.waitFor(`document.querySelector('[data-row="mechanical"] .cellbtn.add') !== null`);
+  // Until the removal's save returns, the row's one add button is disabled, and at first still reads "+ Add Fallback 2".
+  await page.waitFor(enabled("+ Add Fallback 1", '[data-row="mechanical"]'));
 
   // An empty position being added can't take the agent the row holds: refused inside the editor, which stays open.
   await press(page, "+ Add Fallback 1", '[data-row="mechanical"]');
