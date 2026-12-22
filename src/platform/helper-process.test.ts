@@ -56,18 +56,34 @@ describe("runHelper", () => {
     expect(result.exitCode).toBeNull();
     expect(result.failure).toMatch(/ENOENT/);
   });
+
+  // A real Ctrl+C can't be timed to land before a call has left Kiln's process group, so the tool ends its own first starts
+  // with the signal the call would die of. Windows has no such signal.
+  it.skipIf(process.platform === "win32")("starts a call once more when a Ctrl+C ended it as it started, and reports one ended twice", async () => {
+    const tool = join(root, "caught");
+    writeFileSync(tool, `#!/bin/sh\necho started >> "$1"\n[ "$(wc -l < "$1")" -gt "$2" ] || kill -INT $$\necho answered\n`);
+    chmodSync(tool, 0o755);
+    const call = async (endedStarts: number) => {
+      const starts = join(root, `starts-${endedStarts}`);
+      const result = await runHelper(tool, [starts, String(endedStarts)], { cwd: root });
+      return { result, starts: readFileSync(starts, "utf8").trim().split("\n").length };
+    };
+    expect(await call(1)).toEqual({ result: { exitCode: 0, stdout: "answered\n", stderr: "" }, starts: 2 });
+    expect(await call(2)).toEqual({ result: { exitCode: null, stdout: "", stderr: "", failure: "ended by SIGINT" }, starts: 2 });
+  });
 });
 
 describe("a helper call when Kiln stops", () => {
   const node = process.execPath;
 
   // POSIX signals permit a real child to delay shutdown. Windows uses taskkill instead.
+  // Each start adds to the finished file, so a call Kiln ended and then started again shows there.
   it.skipIf(process.platform === "win32").each(["abort", "timeout"] as const)("waits for actual child closure after %s before releasing its files", async cause => {
     const ready = join(root, `${cause}-ready`);
     const finished = join(root, `${cause}-finished`);
     const stopping = new AbortController();
     const script = `const fs=require('node:fs');
-      const finish=()=>setTimeout(()=>{ fs.writeFileSync(${JSON.stringify(finished)},'closed'); process.exit(0); },100);
+      const finish=()=>setTimeout(()=>{ fs.appendFileSync(${JSON.stringify(finished)},'closed'); process.exit(0); },100);
       process.on('SIGINT',finish); process.on('SIGTERM',finish);
       fs.writeFileSync(${JSON.stringify(ready)},String(process.pid)); setInterval(()=>{},1000);`;
     const running = runHelper(node, ["-e", script], { cwd: root, signal: stopping.signal, timeoutMs: cause === "timeout" ? 1000 : 10_000 });
@@ -109,7 +125,7 @@ describe("a helper call when Kiln stops", () => {
     const result = runHelper(node, ["-e", "process.exit(130)"], { cwd: root, signal: stopping.signal });
     setTimeout(() => stopping.abort(), 400);
     if (process.platform === "win32") expect(await result).toMatchObject({ exitCode: null, failure: STOPPING_FAILURE });
-    // On macOS and Linux the call is in its own process group, so a Ctrl+C never reaches it: an exit is its own.
+    // On macOS and Linux a running call is in its own process group, so a Ctrl+C doesn't reach it: an exit is its own.
     else expect(await result).toMatchObject({ exitCode: 130 });
   });
 });

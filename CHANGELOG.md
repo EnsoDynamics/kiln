@@ -94,6 +94,9 @@ section to the new version.
   changed" because Kiln's answer to an earlier change reached the page late.
 - **Model defaults** no longer saves a threshold you were still typing when you reload or close the
   page, when Kiln exits, or when the page loses its connection to Kiln.
+- On Linux, a Ctrl+C in the home screen's terminal that only asks before interrupting work no longer
+  makes a repository's lines disappear from the list. It could end a Git command that Kiln was just
+  starting.
 
 ## [1.7.1] - 2026-12-21
 
