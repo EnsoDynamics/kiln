@@ -1,0 +1,88 @@
+# Design Refinement State — kiln-follow-your-run-ui
+
+Started: 2026-12-22   Current pass: 2   Status: In progress
+Branch: feature/kiln-follow-your-run-ui
+Existing code posture: Preserve (source: TD, §Existing Code)
+PRD words: at start 10214 · growth baseline 10214, blob 40ed02f53246ec71800c928179f9ea2f17f1077c (reset by each growth check, and by a feedback amendment applied on a resume)
+Last updated: 2026-12-22 16:49 UTC
+
+## Documents
+| Document | Path |
+|---|---|
+| PRD | docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md |
+| Technical Design | docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md |
+| Assumptions | docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-assumptions.md |
+| Mockups | docs/changes/kiln-follow-your-run-ui/mockups/kiln-follow-your-run-ui.html |
+| Derived, not edited here | kiln-follow-your-run-ui-stakeholder-review.html, kiln-follow-your-run-ui-technical-design-overview.html |
+
+## Passes
+| Pass | Surfaced (new) | Taken | Resolved | Assumptions | Deferred | Blocked | Dropped |
+|---|---|---|---|---|---|---|---|
+| 1 | 26 | 12 | 11 | 0 | 13 (9 of them already settled and folded as pass 2's backlog, 4 clashes settled in the conflict fold) | 0 | 1 |
+
+## Questions
+| ID | Pass | Question (one line) | Type | Impact | Conf. start → now | Status | Landed in |
+|---|---|---|---|---|---|---|---|
+| Q1 | 1 | What controls does a stopped preflight's card offer (Resume, Check again, a new session)? AC-STOP-01 vs AC-PREFLIGHT-03 | Business | HIGH | 65 → 95 | Resolved | AC-STOP-01, 02, AC-WAIVE-01; TD §What a Stop Lacks |
+| Q2 | 1 | Which rows does the plan's Requirements section show when no requirements plan was read for this PRD (finished documents; a plan still being read or unreadable)? | Technical | HIGH | 60 → 92 | Resolved | AC-JOURNEY-02, AC-PLAN-01; TD §The Plan, §The Bar |
+| Q3 | 1 | Which settings can change while a delivered PRD offers to go on with new phases, before it is accepted? | Business | MEDIUM | 60 → 95 | Resolved | AC-SETTINGS-01, AC-DEFAULTS-01, 02; TD §Rows and When They Can Change |
+| Q4 | 1 | What terminal command shows when the agent the work would use next is itself the problem (signed out, not installed)? | Technical | MEDIUM | 70 → 92 | Resolved | AC-STOP-02; TD §One Answer for Every Stop |
+| Q5 | 1 | Where does today's 'Use this for {skill} on every PRD' tick on a stage row go? | Business | MEDIUM | 65 → 95 | Resolved | AC-KEEP-01; TD §The Tab and Its Editor; mockups |
+| Q6 | 1 | How do models chosen on a plan row relate to Save as my defaults, Go back, the tab's line and the start card's count? | Business | MEDIUM | 70 → 95 | Resolved | AC-PLAN-02, AC-START-04; TD §The Start Card; mockups |
+| Q7 | 1 | A plan row and a Models tab row name the same single activity (Audits, Preflight, Final pull request): which wins, and how do they stay in step? | Technical | MEDIUM | 70 → 92 | Resolved | AC-PLAN-02; TD §The Tab and Its Editor; mockups |
+| Q8 | 1 | Does the Final pull request models row close when the merge is launched, or once its session has started? | Technical | MEDIUM | 75 → 95 | Resolved | TD §Rows and When They Can Change, §Rows That Are Over |
+| Q9 | 1 | What do the GitHub lines say once the pull request is merged, when the last timed reading may be stale? | Technical | MEDIUM | 75 → 93 | Resolved | AC-MERGE-03; TD §What GitHub Says; mockups 7.5, 7.6 |
+| Q10 | 1 | After Check again, does a session's question still stand in place of the list of what is missing? | Business | MEDIUM | 75 → 95 | Resolved | AC-STOP-01; TD §A Session's Question; mockup 5.1 |
+| Q11 | 1 | What shows between pieces of work, while Kiln sets up, reads the plan or launches the next? | Technical | MEDIUM | 78 → 91 | Resolved | TD §One Card, §The Card, §The Bar |
+| Q12 | 1 | Does the copyable prompt for a reopened session (AC-OUTSIDE-02, Kiln Multi-Repo Delivery) stay on the card? | Business | MEDIUM | 75 → 98 | Dropped |  |
+| Q13 | 1 | Does the session that pushes the plan (Go on with new phases) get a card, an address, a message field? | Technical | MEDIUM | 80 → 93 | Resolved | AC-MESSAGE-01, AC-STOP-01; TD §One Card, §The Bar, §The Plan |
+| Q14 | 1 | What order decides the bar's marker, and does the header share it (pausing, a whole-run stop, interrupted)? | Technical | MEDIUM | 80 → 95 | Resolved | TD §The Bar; mockups 4.7, 5.8 |
+| Q15 | 1 | Does the header keep today's words or take the mockups' ('Running phases 3 and 4')? | Technical | MEDIUM | 85 → 92 | Resolved | AC-JOURNEY-04; TD §The Header Line, §Command Line |
+| Q16 | 1 | When does a PRD's own model file go away, given rows that are over? | Technical | LOW | 85 → 94 | Resolved | AC-DEFAULTS-03; TD §What Is Saved and Who Follows It |
+| Q17 | 1 | Does kiln model-defaults save-as-defaults have a receipt, unlike its siblings? | Technical | LOW | 85 → 97 | Resolved | TD §Command Line |
+| Q18 | 1 | How does the start button look while early-review feedback is worked in? | Technical | LOW | 85 → 96 | Resolved | TD §The Review Tab |
+| Q19 | 1 | When does the Settings tab say 'Saved for this PRD only': any difference, or only ones that can be saved? | Technical | LOW | 88 → 96 | Resolved | TD §The Line at the Top of a Tab |
+| Q20 | 1 | Does the time estimate count phases already started as done, or beside those left? | Technical | LOW | 88 → 97 | Resolved | TD §Phases at Once |
+| Q21 | 1 | Conflict: does Pause now replace a later pause that is set, or keep it (AC-LIVE-04, AC-PAUSE-04 and 06 of Kiln Pause Now)? | Business | LOW | 97 → 97 | Resolved | TD §Pausing, §Resume Them All |
+| Q22 | 1 | Conflict: does Folder missing keep its list of what starting lets Kiln do (AC-SETUP-01, Kiln Missing Worktree Recovery)? | Business | MEDIUM | 95 → 95 | Resolved | TD §The Start Card |
+| Q23 | 1 | Conflict: does a stopped phase's card still say the phase was planned as needing the person (AC-ATTEND-03, Kiln Build Preflight)? | Business | LOW | 95 → 95 | Resolved | AC-KEEP-01 |
+| Q24 | 1 | Conflict: does the warning under Allow early merges that names phases that would stop the run stay (AC-ATTEND-05, Kiln Build Preflight)? | Business | MEDIUM | 95 → 95 | Resolved | AC-KEEP-01 |
+| Q25 | 1 | What do the header, bar and card say when a pull request was closed without merging (today the header keeps PR ready for review)? | Technical | LOW | 80 → 94 | Resolved | TD §The Card |
+| Q26 | 1 | When preparing accepted new phases stops, does the header read Needs you like the marker, or today's 'Preparation needs attention'? | Technical | LOW | 80 → 80 | Pending | |
+
+Status values: Pending · Investigating · Answered, not folded · Resolved · Assumption · Deferred (carried to next pass) · Blocked · Dropped (failed the scope gate on closer look; reason in notes). A Reframed question is replaced by a new row marked Pending with "reframed from Qn" in its notes.
+
+## Question notes
+
+### Q12
+Dropped: Kiln Completion Checks (AC-CHECK-01, AC-CHECK-03) retired that stop and its prompt on 2026-10-31.
+
+### Q26
+Proposed: Needs you, with "Retry preparation" beside it, since whatever waits for the person reads Needs you (TD §The Header Line). Status codes unchanged.
+
+## Exploration scripts
+| Script | Question | Finding |
+|---|---|---|
+
+## Conflict check
+Pass 1: 2026-12-22 · about 45 earlier criteria changed · Replaces lines written or corrected on 23 criteria · 6 clashes raised as questions (Q1, Q5, Q21 to Q24), and one that turned out already replaced (Q12)
+Changed after pass 1: AC-JOURNEY-02, AC-JOURNEY-04, AC-START-04, AC-SETTINGS-01, AC-DEFAULTS-01, AC-DEFAULTS-02, AC-DEFAULTS-03, AC-PLAN-01, AC-PLAN-02, AC-STOP-01, AC-STOP-02, AC-WAIVE-01, AC-MESSAGE-01, AC-MERGE-03, AC-KEEP-01, AC-MODELS-06,
+Completion:
+
+## Register re-sort
+Pass 1: 2026-12-22 · 7 open entries · 0 moved to design · 0 written up · 0 settled by lookup · 0 moved to technical · 0 raised · 7 stay business (a second reader doubted only part of SCREENS-001, which was corrected; DEFAULTS-005 moved above the line and to MEDIUM, DEFAULTS-003 to MEDIUM)
+
+## Noticed, out of scope
+- Terminal ownership is validated only on macOS (src/live/ownership.ts).
+- The estimate's fallbackThresholds output has no reader once AC-THRESH-03 is replaced.
+- With fallbacks set to Always, a row changed on the plan runs on its fallback when that uses another provider (src/models/resolver.ts:220).
+- outsideWorkspacePrompt (src/session/prompts.ts) and its templates are left over from a removed check.
+- The plan row pills still say Implementing, Auditing and Checking (view/src/lib/progress.ts) where the mockups say Running.
+
+## Blockers
+| Blocker | Questions affected | What unblocks it |
+|---|---|---|
+| Cursor CLI isn't installed on this machine | any that need its live behavior | its public documentation, or the recorded output in test/ |
+
+## Next action
+Pass 2 discovery (one reader); then Q26 and what it finds.

@@ -59,13 +59,16 @@ One bar across the top shows the whole way from the requirements to the merge: w
   | Audits | Which will run, as in "Delivery audit, then test audit", or **Skipped** | The audit that is running, or what is being built or fixed because of one, as in "Building 3 phases the audit added" |
   | Merge | "Merges by itself" while Kiln will merge it without the person, otherwise "Final pull request" (mockup 7.7) | The same |
 
+  Until Kiln has the list of stages, Requirements says **Reading the plan** while Kiln reads it and **Plan not read yet** otherwise. Once stages have run, it gives how many are done instead, as in "2 done".
+
   A part that is over says **Done** and how long it took, or **Done before Kiln** (mockups 3.1, 4.10 and 7.1).
 
 - [ ] **AC-JOURNEY-03 — A marker names what is happening now.** The bar fills as the PRD's work is done, not with time. A marker at the end of the fill names what is in progress or waited for, and its state, as in "Now · phases 3 and 4", "Needs you · phase 3" or "Paused · before phase 4"; pressing it goes to that work's card (mockups 4.5, 5.1 and 5.9). During a run the fill never gets shorter, even when a phase is split or an audit adds phases (mockup 4.10). When a delivered PRD goes on with new phases, the bar, the plan and the tabs show a run under way again.
 
-- [ ] **AC-JOURNEY-04 — The header says the state and what comes next.** Beside the state, as in "Running phases 3 and 4", it says what Kiln is waiting for the person to do. When that is nothing, it says where the run next stops for them, what starts next, or that nothing is needed from them (mockups 2.4, 4.5, 7.1 and 7.3). Before the start it says what the run starts from, and after the merge, into which branch and when (mockups 1.1 and 7.5). A run whose pull request waits for the person reads **Needs you**. The run's line on the home screen and in the terminal names a state as the header does, except that the home screen keeps **Waiting for your review** and **Ready to merge**.
-  - Replaces in part: AC-WATCH-02 in `docs/prds/kiln-v1/kiln-v1-prd.md` (how a state is named, and what stands beside it in place of the count of phases done, when a phase stopped, and Complete's times, which the bar and the cards give; the rest remains).
-  - Replaces in part: AC-WAIT-02 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` and AC-GROUP-02 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md` (the header of a run whose pull request waits for the person reads **Needs you**, not **PR ready for review**; the rest remains).
+- [ ] **AC-JOURNEY-04 — The header says the state and what comes next.** Beside the state, as in "Running phases 3 and 4", it says what Kiln is waiting for the person to do. When that is nothing, it says where the run next stops for them, what starts next, or that nothing is needed from them (mockups 2.4, 4.5, 7.1 and 7.3). Before the start it says what the run starts from. After the merge it names the branch the work went into and, for a pull request, says when (mockups 1.1 and 7.5). A requirements stage is named by its number (mockup 4.2), and a run that waits for the person at a review or its pull request reads **Needs you**. The run's line on the home screen and in the terminal names a state as the header does, except that the home screen keeps **Waiting for your review** and **Ready to merge**.
+  - Replaces in part: AC-WATCH-02 in `docs/prds/kiln-v1/kiln-v1-prd.md` (how a state is named, and what stands beside it: the bar and the cards give the count of phases done, when a phase stopped and Complete's times instead; the rest remains).
+  - Replaces in part: AC-STAGE-03 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (in the header, a running stage is named by its number, and a review the run waits at reads **Needs you** and is named beside the state; the rest remains).
+  - Replaces in part: AC-WAIT-02, AC-MERGE-07 and AC-MERGE-11 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` and AC-GROUP-02 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md` (a run whose pull request waits for the person, or was closed without merging, reads **Needs you** in the header, not **PR ready for review**; the rest remains).
 
 ### Start Every Run From One Page
 
@@ -80,7 +83,7 @@ A new PRD, a stakeholder review and documents that are already finished all star
   - Replaces in part: AC-MODE-01 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md`, AC-MERGE-10 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md`, AC-PERMIT-01 in `docs/changes/kiln-development-deployments/kiln-development-deployments-prd.md` and AC-AUTO-04 in `docs/changes/kiln-usage-limit-recovery/kiln-usage-limit-recovery-prd.md` (each is also offered before a run from source material starts; the rest remains).
   - Replaces in part: AC-BEGIN-06 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (before Start, the person can also choose the base branch, the worktree and a feature branch that already exists; the rest remains).
 
-- [ ] **AC-START-04 — The start card sums up what the run will use.** It asks the person to look over the models and settings first. For models it says that they are the person's defaults, how many changes this PRD has, or the one model it uses for everything. For settings it says how many phases at once, with the time that saves once the phases are planned; the most audit loops; any step that is turned off; where Kiln waits for the person; and, when early merges are allowed, that Kiln may merge during the build. **Change models** and **Change settings** open those tabs; the link for the open tab isn't shown, and nothing else on the card moves (mockups 1.1 to 1.3).
+- [ ] **AC-START-04 — The start card sums up what the run will use.** It asks the person to look over the models and settings first. For models it says that they are the person's defaults, how many changes this PRD's Models tab has, or the one model it uses for everything. For settings it says how many phases at once, with the time that saves once the phases are planned; the most audit loops; any step that is turned off; where Kiln waits for the person; and, when early merges are allowed, that Kiln may merge during the build. **Change models** and **Change settings** open those tabs; the link for the open tab isn't shown, and nothing else on the card moves (mockups 1.1 to 1.3).
 
   | Starting from | The card's heading | Its button |
   |---|---|---|
@@ -97,6 +100,7 @@ A new PRD, a stakeholder review and documents that are already finished all star
 
 - [ ] **AC-START-06 — For finished documents, the start card says what Kiln checked.** It says that every check passed, counts the criteria, phases and open assumptions, and lists the documents on request. It holds the tick that they have been through requirements refinement, and the start button waits for it (mockup 3.1).
   - Replaces in part: AC-START-04 and AC-START-05 in `docs/prds/kiln-v1/kiln-v1-prd.md` (the start card's counts, list and tick, with the phases in the Plan tab, take the place of What Kiln found and its explanation of the tick; the rest remains).
+  - Replaces in part: AC-DIRTY-03 in `docs/changes/kiln-start-uncommitted-files/kiln-start-uncommitted-files-prd.md` and AC-REPO-03 in `docs/changes/kiln-multi-repo-delivery/kiln-multi-repo-delivery-prd.md` (one line says that every check passed, in place of a row for each; the rest remains).
 
 - [ ] **AC-START-07 — Whatever holds a start back is said on the start card.** A check that fails, requirements that finished without a phase plan, a repository or checkout to choose, an agent that isn't ready and that the run can't start without, separate charges to accept, or a branch field that can't be used is shown there with what settles it. The button can't be pressed until nothing is left (mockup 3.3).
 
@@ -131,7 +135,7 @@ One tab holds every model a PRD uses, before the run and during it.
 
   Below them the tab says when to use a fallback: **Never**, **Near a usage limit**, with one percentage for each provider the table names, or **Always**.
   - Replaces: AC-MODELS-01 and AC-MODELS-02 in `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md`.
-  - Replaces in part: AC-DEFAULTS-02, AC-THRESH-01 and AC-NAME-01 in `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md`, and AC-MODE-01 in `docs/changes/kiln-model-modes/kiln-model-modes-prd.md` (the groups and the names of the choices; the rest remains).
+  - Replaces in part: AC-DEFAULTS-02, AC-THRESH-01 and AC-NAME-01 in `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md`, and AC-MODE-01 in `docs/changes/kiln-model-modes/kiln-model-modes-prd.md` (the groups, the names of the choices, and one percentage for each provider the table names, not for each agent installed; the rest remains).
   - Replaces in part: AC-DEFAULT-02 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (the table is also on each PRD's Models tab; the rest remains).
 
 - [ ] **AC-MODELS-02 — A choice is changed where it stands.** Pressing one opens its provider, model and effort beneath its row. Each provider shows how much of its limit is used. One the row already uses says which position it holds and can't be picked again. A fallback can be removed, and an empty one filled (mockup 1.2).
@@ -139,12 +143,17 @@ One tab holds every model a PRD uses, before the run and during it.
 - [ ] **AC-MODELS-03 — Picking a provider starts on the model Kiln recommends from it.** Picking Claude Code or Codex for a kind of work starts on the model and effort Kiln's own defaults give that provider for that work, not on the first model in its list. Antigravity CLI and Cursor CLI start as they do today.
 
 - [ ] **AC-MODELS-04 — A kind of work that is over keeps its row.** Once nothing left can run on it, its row is marked **Done**, or **Done before Kiln**, and can't be changed (mockups 3.1 and 6.5). The row stays in view when **One for everything** is chosen. The three kinds of phase and Audits are over only when the build is over. The Final pull request row can be changed until the merge starts, and then says **Running now** (mockup 7.9).
+  - Replaces in part: AC-MODE-01 in `docs/changes/kiln-model-modes/kiln-model-modes-prd.md` and AC-DEFAULTS-05 in `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md` (rows for work that is over stay in view beside the one model; the rest remains).
+  - Replaces in part: AC-ROW-01 in `docs/changes/kiln-model-modes/kiln-model-modes-prd.md` and AC-SPLIT-01 in `docs/changes/kiln-preflight-and-pull-request-models/kiln-preflight-and-pull-request-models-prd.md` (the pull request's row is named **Final pull request**, and can be changed until the merge starts; the rest remains).
 
 - [ ] **AC-MODELS-05 — The table keeps its shape at every width.** Each choice shows its provider on one line and its model with the effort on the next, and the three choices in a row are the same height. As the tab narrows, the name of the work moves from beside its choices to above them before any name has to wrap; narrower still, each choice takes a full line of its own, labeled First choice, Fallback 1 or Fallback 2. The change follows the tab's own width, not the window's (mockup 1.1, narrowed).
 
 - [ ] **AC-MODELS-06 — Model defaults sets the person's defaults, and nothing about one PRD.** It has the Models tab's groups, rows and names, every account in full, and **Restore Kiln's defaults**. **Open Model defaults** on the Models tab leads to it, and its way back leads to that tab. The page says in one line whether that PRD follows the defaults or has choices of its own, as today (mockup 6.9). Everything that sent a person to this page to change one PRD's models sends them to its Models tab instead.
   - Replaces: AC-VIEW-05 and AC-VIEW-06 in `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md` (the page always shows the person's defaults).
-  - Replaces in part: AC-VIEW-01, AC-VIEW-02, AC-VIEW-03, AC-VIEW-04, AC-VIEW-07 and AC-VIEW-08 in `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md`, and AC-SAVE-05 in `docs/changes/kiln-model-modes/kiln-model-modes-prd.md` (the page has no switch to one PRD: a PRD's own choices are made, shown and given up on its Models tab; the rest remains).
+  - Replaces in part: AC-VIEW-01, AC-VIEW-02, AC-VIEW-03, AC-VIEW-04 and AC-VIEW-08 in `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md`, and AC-SAVE-05 in `docs/changes/kiln-model-modes/kiln-model-modes-prd.md` (the page has no switch to one PRD: a PRD's own choices are made, shown and given up on its Models tab; the rest remains).
+  - Replaces in part: AC-VIEW-07 in `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md` (a PRD comes to follow the defaults again on its Models tab, where a row that is over counts only if the person changed it on that PRD; the rest remains).
+  - Replaces in part: AC-DEFAULTS-01 in `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md` (no panel stands above the Accounts card, and each entry says its place among the choices; the rest remains).
+  - Replaces in part: AC-MODELS-03 in `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md` (one PRD's audit models are changed on its Models tab, not on Model defaults; the rest remains).
 
 ### Change Any Setting in One Place
 
@@ -164,18 +173,21 @@ Every setting of a PRD stands in a row of its own on one tab.
   | Resume after a usage limit, Keep this computer awake | On or off, which applies at once. Keep this computer awake isn't shown on a cloud server, as today | The merge starts |
   | Branch | A new branch or one that exists, its base branch and its worktree. With several repositories, a base branch for each and the workspace folder (mockup 3.4) | The run starts |
 
+  When a delivered PRD offers to go on with new phases, the rows those phases use can be changed before the person accepts, here and on the Models tab. Early stakeholder review and Branch stay fixed. **Allow early merges** is off until the new phases have started, and can be changed from then on; the offer itself asks for any early merge it needs, as today.
+
   - Replaces in part: AC-WATCH-07, AC-VIEW-08 and AC-KEEP-06 in `docs/prds/kiln-v1/kiln-v1-prd.md`, and AC-AUTO-04 in `docs/changes/kiln-usage-limit-recovery/kiln-usage-limit-recovery-prd.md` (the settings are shown and changed in this tab, and none can be changed once the merge starts; the rest remains).
   - Replaces in part: AC-STEPS-05 in `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-prd.md`, AC-PERMIT-04 in `docs/changes/kiln-development-deployments/kiln-development-deployments-prd.md` and AC-CHOICE-02 in `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-deliver-when-audit-loops-run-out-prd.md` (none of these can be changed once the build is over; the rest remains).
   - Replaces in part: AC-STEPS-01 in `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-prd.md` (the optional steps are one row, without the steps that always run; the rest remains).
-  - Replaces in part: AC-EARLY-05 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` and AC-MERGE-10 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (**Wait for me at the early review** and **Auto merge when done** become the two rows above with those choices, the line under each is worded as the mockups draw it, and no line names the model a merge would run on; the rest remains).
+  - Replaces in part: AC-EARLY-05 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (**Wait for me at the early review** becomes the row **Early stakeholder review**, with its two choices and the line under it as the mockups draw them; the rest remains).
+  - Replaces in part: AC-MERGE-10 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (**Auto merge when done** becomes the row **Final pull request**, with its two choices and the line under it as the mockups draw them. No line names the model a merge would run on, and the choice can change again while new phases are offered; the rest remains).
+  - Replaces in part: AC-START-06 in `docs/prds/kiln-v1/kiln-v1-prd.md` (when pushes happen is no longer shown; the rest remains).
 
 - [ ] **AC-SETTINGS-02 — Each number of phases at once says what it saves and what it costs.** Beside each choice stand the time it saves and the tokens it adds, worked out for the phases that haven't started as AC-EST-02 in [Kiln Parallel Phases](../kiln-parallel-phases/kiln-parallel-phases-prd.md) does, or for the whole plan once none are left. With 2 or 3 chosen, a diagram shows which phases would run together. One line says that the audits and the merge aren't counted and that more at once reaches a usage limit sooner. Where no two of the phases can run together, a choice says **No change** (mockups 2.2, 6.2 and 7.8).
   - Replaces: AC-THRESH-03 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (the Accounts card gives the figures, AC-ACCOUNTS-01).
   - Replaces in part: AC-MODE-01, AC-MODE-02 and AC-MODE-03 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (one row of three choices, with no line about worktrees; the rest remains).
-  - Replaces in part: AC-EST-01, AC-EST-02 and AC-EST-04 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (time and tokens beside each choice, with no count of phases; the rest remains).
+  - Replaces in part: AC-EST-01, AC-EST-02 and AC-EST-04 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (time and tokens beside each choice, with no count of phases, and worked out for the whole plan once no phase is left to start; the rest remains).
 
 - [ ] **AC-SETTINGS-03 — Before the phases are planned, the row says the most each number can do.** Up to 2 reads as little as half the time and up to 6% more tokens; Up to 3 reads as little as a third of the time and up to 8% more tokens. They are worked out for a plan of six phases that can all run together, and a line says so. It adds that many plans can't run any phases together, that the audits and the merge aren't counted, and that the PRD's own figures show once its phases are planned (mockups 1.3 and 6.1).
-  - Replaces in part: MODE-002 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-assumptions.md` (the choice is also offered before the phases are planned; the rest remains).
 
 - [ ] **AC-SETTINGS-04 — Letting Kiln merge asks once, under its own row.** Choosing **Merge automatically** or turning on **Allow early merges** asks first, naming the base branch in each repository and saying that a merge may start a deployment. It asks the same way before a run and during it. Turning either off asks nothing (mockup 1.3, once either is pressed).
   - Replaces in part: AC-PERMIT-02 and AC-DISPLAY-01 in `docs/changes/kiln-development-deployments/kiln-development-deployments-prd.md`, and AC-MERGE-10 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (before a run starts, the question names the branches in place of a summary that is always shown; the rest remains).
@@ -191,14 +203,14 @@ A choice belongs to the PRD it is made on until the person makes it one of their
   | Nothing on the tab differs from how every new PRD starts | "These are your defaults. A change saves right away, for this PRD only." |
   | Something does | "Saved for this PRD only." |
   | The tab was just saved as the defaults | "Saved as your defaults.", and which PRDs they reach |
-  | The pull request is open | "What this PRD ran with.", and until the merge starts "What the merge uses can still change." |
+  | The pull request is open or merged, and no new phases are offered | "What this PRD ran with.", and until the merge starts "What the merge uses can still change." |
 
   - Replaces in part: AC-VIEW-02 in `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md` (a choice in the table is saved at each pick, not when **Done** is pressed; the rest remains).
 
-- [ ] **AC-DEFAULTS-02 — A PRD's choices can become the person's defaults, or go back to them.** **Save as my defaults** and **Go back to my defaults** stand beside that line, each for its own tab, once something that can be saved differs and until the pull request is open (mockup 1.2). Going back changes only the rows that can still be changed. A row that can no longer be changed counts as different, and is saved, only if the person changed it on this PRD and hasn't saved or gone back since. Saved settings have no page of their own: a new PRD's Settings tab shows them, and saving from a PRD's tab changes them (DEFAULTS-003).
-  - Replaces in part: AC-CHOICE-01 in `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-deliver-when-audit-loops-run-out-prd.md`, AC-MODE-01 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md`, AC-EARLY-05 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md`, AC-KEEP-06 in `docs/prds/kiln-v1/kiln-v1-prd.md` and AC-AUTO-04 in `docs/changes/kiln-usage-limit-recovery/kiln-usage-limit-recovery-prd.md` (a PRD starts with the person's saved value, and with the value the criterion gives until there is one; the rest remains).
+- [ ] **AC-DEFAULTS-02 — A PRD's choices can become the person's defaults, or go back to them.** **Save as my defaults** and **Go back to my defaults** stand beside that line, each for its own tab, once something that can be saved differs, until the pull request is open and again while new phases are offered (mockup 1.2). Going back changes only the rows that can still be changed. A row that can no longer be changed counts as different, and is saved, only if the person changed it on this PRD and hasn't saved or gone back since. Saved settings have no page of their own: a new PRD's Settings tab shows them, and saving from a PRD's tab changes them (DEFAULTS-003).
+  - Replaces in part: AC-CHOICE-01 in `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-deliver-when-audit-loops-run-out-prd.md`, AC-ZERO-01 in `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-prd.md`, AC-MODE-01 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md`, AC-EARLY-05 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md`, AC-KEEP-06 in `docs/prds/kiln-v1/kiln-v1-prd.md` and AC-AUTO-04 in `docs/changes/kiln-usage-limit-recovery/kiln-usage-limit-recovery-prd.md` (a PRD starts with the person's saved value, and with the value the criterion gives until there is one; the rest remains).
 
-- [ ] **AC-DEFAULTS-03 — Saved defaults reach PRDs without choices of their own.** On each tab, a PRD follows the person's defaults until they change something there that can be saved. It then keeps that whole tab as it is until no such change is left, as after **Go back to my defaults**. Saved models reach every PRD that follows them, from the next thing it starts, as today. Saved settings reach only the ones that haven't started (DEFAULTS-001).
+- [ ] **AC-DEFAULTS-03 — Saved defaults reach PRDs without choices of their own.** On each tab, a PRD follows the person's defaults until they change something there that can be saved. It then keeps that whole tab as it is until nothing there that can be saved counts as different (AC-DEFAULTS-02), as after **Go back to my defaults**. Saved models reach every PRD that follows them, from the next thing it starts, as today. Saved settings reach only the ones that haven't started (DEFAULTS-001).
 
 - [ ] **AC-DEFAULTS-04 — Some settings are chosen on each PRD, and no default holds them.** Saving leaves out Branch and what the table lists. Going back leaves them alone too, but turns an audit set to 0 back on. On the Settings tab, each one in the table says how every new PRD starts (mockup 1.3, and 1.5 with that tab open).
 
@@ -213,15 +225,30 @@ A choice belongs to the PRD it is made on until the person makes it one of their
 
 The plan has the same four sections before a run, during it and at the merge.
 
-- [ ] **AC-PLAN-01 — Requirements, Phases, Audits and Merge are the plan's four sections, and they never move.** Preflight is the first row of Phases, and Merge has one row for opening the final pull request and merging it. A section is open until everything in it is done; Requirements is also closed at the final review. A person can open or close any of them (mockups 1.4, 2.3, 4.5 and 7.1).
-  - Replaces in part: AC-WATCH-01 in `docs/prds/kiln-v1/kiln-v1-prd.md`, AC-PLAN-01 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md`, AC-PREFLIGHT-08 in `docs/changes/kiln-build-preflight/kiln-build-preflight-prd.md`, AC-RUN-01 in `docs/changes/kiln-completion-audits/kiln-completion-audits-prd.md` and AC-MERGE-05 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (where a row stands, and one row in place of the final pull request's and the merge's; the rest remains).
+- [ ] **AC-PLAN-01 — Requirements, Phases, Audits and Merge are the plan's four sections, and they never move.** Preflight is the first row of Phases, and Merge has one row for opening the final pull request and merging it. For finished documents, Requirements lists the method's stages when Kiln has already read them, and otherwise has one row, **Requirements**. Either way they are marked **Done before Kiln**. A section is open until everything in it is done; Requirements is also closed at the final review. A person can open or close any of them (mockups 1.4, 2.3, 4.5 and 7.1).
+  - Replaces in part: AC-WATCH-01 in `docs/prds/kiln-v1/kiln-v1-prd.md`, AC-PREFLIGHT-08 in `docs/changes/kiln-build-preflight/kiln-build-preflight-prd.md` and AC-RUN-01 in `docs/changes/kiln-completion-audits/kiln-completion-audits-prd.md` (where a row stands; the rest remains).
+  - Replaces in part: AC-PLAN-01 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (the stages stand in a section, and the build has sections of its own in place of one row; the rest remains).
+  - Replaces in part: AC-MERGE-05 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (the merge shares one row with the final pull request; the rest remains).
+  - Replaces in part: AC-PR-04 and AC-PR-05 in `docs/prds/kiln-v1/kiln-v1-prd.md`, and AC-PRS-03 in `docs/changes/kiln-multi-repo-delivery/kiln-multi-repo-delivery-prd.md` (one Merge row, there from the start, in place of a row for the pull-request session; the rest remains).
 
-- [ ] **AC-PLAN-02 — Every row says what it runs on.** A row that hasn't started shows its provider, model and effort with **Change**, which opens the Models tab's editor beneath it. Once it has started, what it runs on stays in the same place, without **Change**. When usage would send the next phase to a fallback, its row shows that fallback (mockups 2.3 and 4.11).
-  - Replaces in part: AC-MODELS-03 in `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md` (an audit's row has **Change** before a run starts too; the rest remains).
+- [ ] **AC-PLAN-02 — Every row says what it runs on.** A row that hasn't started shows its provider, model and effort with **Change**, which opens the Models tab's editor beneath it. When usage would send the next phase to a fallback, its row shows that fallback. Once a row has started, what it runs on stays in the same place, without **Change** (mockups 1.4, 2.3 and 4.11).
+
+  A model chosen on a row of the plan is kept apart from the Models tab's choices:
+
+  - The row is marked **Changed by you**, until **Use the model from the Models tab**, in the same editor, gives the choice up.
+  - A change on either audit's row reaches every audit that hasn't started.
+  - Preflight, the audits and the final pull request each have a row on the Models tab for the same work. Picking a first choice there gives up the one made on the plan, so the later choice wins.
+  - **Save as my defaults** and **Go back to my defaults** leave it alone, and neither the line at the top of the Models tab nor the start card counts it.
+
+  - Replaces in part: AC-MODELS-03 in `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md` (an audit's row has **Change** before a run starts too, and its editor can give the choice up; the rest remains).
+  - Replaces in part: AC-SPLIT-01 in `docs/changes/kiln-preflight-and-pull-request-models/kiln-preflight-and-pull-request-models-prd.md` (picking the row's first choice on the PRD's Models tab also undoes a choice made on the plan; the rest remains).
   - Replaces in part: AC-FALLBACK-04 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` and AC-ROUTE-04 in `docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-prd.md` (the next row shows the fallback in place of the first choice; the rest remains).
+  - Replaces in part: AC-BILL-05 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md` and AC-PICK-02 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (a row shows the one choice it runs on, without its fallbacks or the words **Will run on**, **Running on** and **Ran on**; the rest remains).
+  - Replaces in part: AC-PICK-03 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` and AC-MODE-02 in `docs/changes/kiln-model-modes/kiln-model-modes-prd.md` (**Use the default** reads **Use the model from the Models tab** and stands in the row's editor; the rest remains).
 
 - [ ] **AC-PLAN-03 — A phase that hasn't started says what it waits for.** With 2 or 3 at once chosen, its row says so from the moment the phases are planned, before the build as well as during it (mockup 2.3). No row says **Next** while the run is paused, stopped or waiting to be resumed, or while everything in progress needs the person (mockups 5.3 to 5.5 and 5.8).
   - Replaces in part: AC-PAGE-04 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (also before the build, and which rows say **Next**; the rest remains).
+  - Replaces in part: AC-WATCH-01 in `docs/prds/kiln-v1/kiln-v1-prd.md` (no row says **Next** while the run is paused; the rest remains).
 
 - [ ] **AC-PLAN-04 — What is different about a row is said on it.**
 
@@ -259,7 +286,7 @@ How many phases run at once is chosen and read where the phases are.
   - Replaces in part: AC-MODE-04 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (where the choice is shown and changed during a run, and until when; the rest remains).
 
 - [ ] **AC-PARALLEL-02 — A heading over the cards says how many phases are in progress and what comes next.** It says when all of them are paused or to be resumed. Beside it is what starts next and when, or what is held up and by what, as in "Phase 6 starts when one finishes" or "Phases 5 and 7 wait for phase 3" (mockups 4.5, 4.9, 5.1, 5.4 and 5.8).
-  - Replaces in part: AC-PAGE-03 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (what comes next stands over the cards, not beside the state, and the maximum on the button there; the rest remains).
+  - Replaces in part: AC-PAGE-03 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (what comes next stands over the cards, not beside the state, with the maximum on the button there, and the state names the phases running, not how many; the rest remains).
 
 ### Pause and Go On
 
@@ -270,61 +297,77 @@ Pausing says what it does before it is chosen, and one press goes on from it.
 
 - [ ] **AC-PAUSE-02 — A pause can be taken back until it takes hold.** It takes hold once everything it acts on has stopped or is done. While it waits for what is in progress to finish, the page says what that is, with **Pause now** and **Keep going instead** (mockup 6.8, once it is set). While Kiln is stopping what runs, the page says what has stopped and what is still finishing, as on Codex, with **Cancel** (mockup 4.7, once **Pause now** is pressed).
   - Replaces in part: AC-PAUSE-03 and AC-PAUSE-04 in `docs/changes/kiln-pause-now/kiln-pause-now-prd.md` (how the page words a pause that hasn't taken hold; the rest remains).
+  - Replaces in part: AC-LIVE-04 in `docs/changes/kiln-live-session-control/kiln-live-session-control-prd.md` (how a pause that waits for work to finish is worded, and **Keep going instead** as its cancel; the rest remains).
 
 - [ ] **AC-PAUSE-03 — One press goes on with everything a pause stopped.** Once a pause has taken hold, the page says that nothing is running and that the conversations are kept. **Resume them all**, over the cards, goes on with every phase it stopped. Each card can resume its own phase alone as soon as that phase has stopped, with a note to the agent if the person wants (mockup 5.8). When the run was paused with nothing in progress, the next phase's card says why nothing is running and has **Resume** (mockup 5.9).
   - Replaces in part: AC-STOP-03 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (one press also resumes every phase the run's pause stopped; the rest remains).
   - Replaces in part: AC-PAUSE-05 and AC-PAUSE-06 in `docs/changes/kiln-pause-now/kiln-pause-now-prd.md` (how a paused card is arranged and worded; the rest remains).
+  - Replaces in part: AC-VIEW-03 in `docs/prds/kiln-v1/kiln-v1-prd.md` and AC-LIVE-04 in `docs/changes/kiln-live-session-control/kiln-live-session-control-prd.md` (after a pause, **Resume** on the next work's card starts it; the rest remains).
 
 ### Know What Kiln Needs and How to Go On
 
 A stop says what is missing, in the place where the work was, and gives every way on.
 
-- [ ] **AC-STOP-01 — Stopped work keeps its card, which says what is missing and offers two ways on.** The card is marked **Needs you**. It lists each thing the work still lacks and gives the agent's last message. When the session itself said it was asking something, the question stands in place of the list; Kiln never guesses that one was asked. Below them are **Resume**, with or without a reply, and a terminal command with **Check again** (mockups 5.1, 5.2 and 5.5). A requirements stage, a phase, an audit, the final pull request and a merge all use this card, and so does the preflight, without the reply. The rest of the page stays as it was.
-  - Replaces in part: AC-STOP-02 in `docs/prds/kiln-v1/kiln-v1-prd.md`, AC-PAGE-02 in `docs/changes/kiln-needs-you-handoff/kiln-needs-you-handoff-prd.md`, AC-NEXT-01 and AC-NEXT-02 in `docs/changes/kiln-completion-waivers/kiln-completion-waivers-prd.md`, and AC-CASE-01 in `docs/changes/kiln-run-restart/kiln-run-restart-prd.md` (a card on the run page, with these headings and this order, in place of a page of its own; the rest remains).
-  - Replaces in part: AC-PREFLIGHT-03 in `docs/changes/kiln-build-preflight/kiln-build-preflight-prd.md` (the report's first line heads the preflight's card, not the page; the rest remains).
+- [ ] **AC-STOP-01 — Stopped work keeps its card, which says what is missing and offers two ways on.** The card is marked **Needs you**. It lists each thing the work still lacks and gives the agent's last message. Below them are **Resume**, with or without a reply, and a terminal command with **Check again** (mockups 5.1, 5.2 and 5.5). A requirements stage, a phase, an audit, the final pull request, a merge and the session that pushes the plan of new phases all use this card. The rest of the page stays as it was.
 
-- [ ] **AC-STOP-02 — Every stop, pause and review has a terminal command that goes on from it.** It is on the card or, at a review, in the Review tab, never behind a link. Every command looks the same, with an icon that copies all of it.
+  When the session itself said it was asking something, the question stands in place of the list. Once **Check again** still finds something missing, the list stands below the question. Kiln never guesses that a question was asked.
+
+  A preflight that found something uses the card with three differences: its report's first line and numbered items stand in place of the list and the last message, it has no **Resume** and no reply, and **Check again** runs a new preflight.
+
+  - Replaces in part: AC-STOP-02 in `docs/prds/kiln-v1/kiln-v1-prd.md`, AC-PAGE-02 in `docs/changes/kiln-needs-you-handoff/kiln-needs-you-handoff-prd.md`, AC-NEXT-01 and AC-NEXT-02 in `docs/changes/kiln-completion-waivers/kiln-completion-waivers-prd.md`, and AC-CASE-01 in `docs/changes/kiln-run-restart/kiln-run-restart-prd.md` (a card on the run page, with these headings and this order, in place of a page of its own; the rest remains).
+  - Replaces in part: AC-STOP-03 in `docs/prds/kiln-v1/kiln-v1-prd.md`, AC-VERIFY-02 in `docs/changes/kiln-needs-you-handoff/kiln-needs-you-handoff-prd.md`, AC-STOPCHECK-01 and AC-STOPCHECK-03 in `docs/changes/kiln-checks-at-a-stop/kiln-checks-at-a-stop-prd.md`, AC-WHY-02 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md` and AC-CASE-03 in `docs/changes/kiln-run-restart/kiln-run-restart-prd.md` (the card lists only what is missing, without the checks that passed, a count or the headings those criteria give; the rest remains).
+  - Replaces in part: AC-REPLY-01 in `docs/changes/kiln-needs-you-handoff/kiln-needs-you-handoff-prd.md` and AC-MERGE-06 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (one **Resume**, with or without a reply, on the work's own card; the rest remains).
+  - Replaces in part: AC-PREFLIGHT-03 in `docs/changes/kiln-build-preflight/kiln-build-preflight-prd.md` (a card on the run page, headed by the report's first line, in place of a page of its own, and **Check again** as the button's name; the rest remains).
+
+- [ ] **AC-STOP-02 — Every stop, pause and review has a terminal command that goes on from it.** It is on the card or, at a review, in the Review tab, never behind a link. Every command looks the same, with an icon that copies all of it. When the agent itself is signed out or can't be used, that decides the row.
 
   | Kiln waits because | The command |
   |---|---|
-  | A session asked something, ended early, was paused or was interrupted | Reopens that conversation in the agent it ran on (mockups 5.1, 5.2, 5.4 and 5.8) |
+  | A session asked something, ended early, was paused or was interrupted, or the preflight found something for the person | Reopens that conversation in the agent it ran on (mockups 5.1, 5.2, 5.4 and 5.8) |
   | A stakeholder review or the final pull request is waiting for the person | Reopens the conversation that wrote it (mockups 2.1 and 7.1) |
-  | Kiln itself found a problem, such as a phase plan it can't read, a feature branch that isn't current or a session it couldn't start | Starts a new session that is told what Kiln found, and a line says so (mockup 5.3) |
+  | Kiln itself found a problem, such as a phase plan it can't read, a feature branch that isn't current or a model that isn't offered | Starts a new session that is told what Kiln found, and a line says so (mockup 5.3) |
   | The conversation can't be reopened | Starts a new session that is told where the work stands, and a line says so |
-  | Kiln's billing rules don't allow a terminal session | None; the reason stands in its place, as today |
+  | The agent is signed out | Signs in to it, and a line says what to press next |
+  | Kiln's billing rules don't allow a terminal session, or the agent can't be used, as when it isn't installed | None; the reason stands in its place, as today |
   | The run was paused with nothing in progress | None; **Resume** starts what is next (mockup 5.9) |
 
-  - Replaces in part: AC-STOP-05 and AC-STOP-06 in `docs/prds/kiln-v1/kiln-v1-prd.md`, and AC-CASE-02 and AC-CARRY-01 in `docs/changes/kiln-run-restart/kiln-run-restart-prd.md` (a command that starts the new session takes the place of a prompt to copy, and a phase Kiln couldn't start has one too; the rest remains).
+  - Replaces in part: AC-STOP-05, AC-STOP-06 and AC-KEEP-05 in `docs/prds/kiln-v1/kiln-v1-prd.md`, AC-CARRY-01 and AC-CARRY-06 in `docs/changes/kiln-run-restart/kiln-run-restart-prd.md`, AC-RESUME-04 in `docs/changes/kiln-usage-limit-recovery/kiln-usage-limit-recovery-prd.md`, AC-PAUSE-06 in `docs/changes/kiln-pause-now/kiln-pause-now-prd.md`, AC-TERMINAL-01 in `docs/changes/kiln-needs-you-handoff/kiln-needs-you-handoff-prd.md` and AC-SPACE-04 in `docs/changes/kiln-multi-repo-delivery/kiln-multi-repo-delivery-prd.md` (a command that starts the new session takes the place of a prompt to copy; the rest remains).
+  - Replaces in part: AC-CASE-02 in `docs/changes/kiln-run-restart/kiln-run-restart-prd.md` (a phase Kiln couldn't start has a command too, except where the table gives none; the rest remains).
   - Replaces in part: AC-PAGE-01 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` and AC-MERGE-01 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (a stop of the whole run and a pull request waiting for the person have a command; the rest remains).
+  - Replaces in part: AC-PREFLIGHT-03 in `docs/changes/kiln-build-preflight/kiln-build-preflight-prd.md` (when its conversation can't be reopened, a command starts a new session to settle the items; the rest remains).
 
 - [ ] **AC-STOP-03 — A stop of the whole run has one card above the others.** It says what Kiln found, that nothing new starts, which phases carry on, the command, and **Check again** (mockup 5.3). After Kiln is reopened, a card in the same place says how each session goes on, with one **Resume Kiln** for all of them (mockup 5.4).
   - Replaces in part: AC-PAGE-01 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (the same card shows when no phase is in progress; the rest remains).
 
 - [ ] **AC-STOP-04 — A wait for usage says when it ends.** The card of the waiting work says which limit is used up, when it resets, and that the work then goes on by itself. It has **Resume now**, and the command that signs in to another account of that agent (mockup 4.11). While the run is paused or waits for **Resume Kiln**, it says instead that resuming starts the wait again, and has no **Resume now** (mockup 5.4).
+  - Replaces in part: AC-LIMIT-02, AC-LIMIT-03 and AC-LIMIT-04 in `docs/changes/kiln-usage-limit-recovery/kiln-usage-limit-recovery-prd.md` (a card on the run page in place of a screen of its own, without the time bar, billing details or settings, and with the account on the Accounts card; the rest remains).
 
 - [ ] **AC-STOP-05 — A stopped audit has the same card as other stopped work.** It has no page of its own, and its terminal command is in view on the card (STOP-001).
   - Added in refinement.
   - Replaces: AC-PAGE-06 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md`.
   - Replaces in part: AC-RETRY-03, AC-PAGE-01, AC-PAGE-02 and AC-PAGE-05 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (a card on the run page in place of a page of its own, with the terminal command in view, and marking the audit done offered as AC-WAIVE-01 says; the rest remains).
+  - Replaces in part: AC-HOLD-03 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (the card for an instruction whose result Kiln doesn't know stands directly under the bar, not above everything else; the rest remains).
 
-- [ ] **AC-WAIVE-01 — Going on without a fix is offered once Check again still finds something missing.** The choice then appears beside it: **Mark phase 3 done anyway** for a phase, in the same words for other work, or **Carry on without fixing it** for a problem with the phase plan (mockups 5.6 and 5.7). What can be passed over is what can be today, so a feature branch that isn't current and a stopped merge have no such choice.
-  - Replaces in part: AC-WAIVE-02 and AC-WAIVE-04 in `docs/changes/kiln-completion-waivers/kiln-completion-waivers-prd.md` (the choice isn't shown until then, and its name; what they say of the preflight, of a stop that is only Kiln's record and of a final pull request stopped only by its description remains, with the rest).
+- [ ] **AC-WAIVE-01 — Going on without a fix is offered once Check again still finds something missing.** The choice then appears beside it: **Mark phase 3 done anyway** for a phase, in the same words for other work, or **Carry on without fixing it** for a problem with the phase plan (mockups 5.6 and 5.7). At a preflight that found something, it is offered at once. What can be passed over is what can be today, so a feature branch that isn't current and a stopped merge have no such choice.
+  - Replaces in part: AC-WAIVE-02 and AC-WAIVE-04 in `docs/changes/kiln-completion-waivers/kiln-completion-waivers-prd.md` (the choice's name, and that it isn't shown until then. Their exceptions remain, for the preflight, a stop that is only Kiln's record and a final pull request stopped only by its description, and so does the rest).
+  - Replaces in part: AC-PREFLIGHT-03 in `docs/changes/kiln-build-preflight/kiln-build-preflight-prd.md` (the choice's name; the rest remains).
 
 - [ ] **AC-WAIVE-02 — Going on without a fix says exactly what will happen, and asks once.** The question names the checks being passed over and what Kiln does next. For a phase, that includes which phases start without its work, what the final pull request will lack, where that work stays, and that resuming would finish it instead (mockup 5.6). For a problem with the phase plan, it includes which phase document Kiln builds from and which it leaves out (mockup 5.7). It asks for no reason.
   - Replaces in part: AC-WAIVE-03 in `docs/changes/kiln-completion-waivers/kiln-completion-waivers-prd.md` (it asks once before anything is waived; the rest remains).
+  - Replaces in part: AC-PREFLIGHT-03 in `docs/changes/kiln-build-preflight/kiln-build-preflight-prd.md` (it asks once before going on; the rest remains).
 
 ### Look Closer at One Session
 
 One press leads to everything a session said and did, and the way back is easy to see.
 
 - [ ] **AC-SESSION-01 — The session page shows what the agent said and did, in order.** **Watch the session** opens it while a session runs; **Read the session**, or the finished row in the plan, once it has ended. It repeats the card's strip, with the start time added. Times are on at first, and command output is a press away, or all shown. The message field is under it. Beside it are the steps, Pause, the commits and **Take it over in a terminal** (mockups 6.3 and 6.4).
-  - Replaces in part: AC-WATCH-05, AC-WATCH-06 and AC-LOOK-02 in `docs/prds/kiln-v1/kiln-v1-prd.md`, and AC-LIVE-01 and AC-LIVE-03 in `docs/changes/kiln-live-session-control/kiln-live-session-control-prd.md` (the page's header, what is shown at first, and where the message field and the pause choices stand; the rest remains).
+  - Replaces in part: AC-WATCH-05, AC-WATCH-06 and AC-LOOK-02 in `docs/prds/kiln-v1/kiln-v1-prd.md`, and AC-LIVE-01 and AC-LIVE-03 in `docs/changes/kiln-live-session-control/kiln-live-session-control-prd.md` (the page's header, what is shown at first, where the pause choices and the message field stand, the field also on the run page's card, and **Watch the session** in place of **Control live session**; the rest remains).
 
 - [ ] **AC-SESSION-02 — Phases in progress have a tab each on the session page.** Its **Pause now** pauses that phase alone, and says which phases carry on and which wait for it (mockup 6.3).
 
 - [ ] **AC-SESSION-03 — A command that reopens a conversation shows only once Kiln has let go of the work.** Kiln has let go when it runs no session on the work and won't go on with it by itself, so two sessions never work on the same files. Until then, every page says in the command's place when it will show: once the session is paused or, where Kiln can't pause it, as on Codex, once the work is done or needs the person (mockups 2.4, 6.3 and 6.4).
 
-- [ ] **AC-MESSAGE-01 — A message field stands where Kiln can deliver a message, and a line says so where it can't.** Phases and audits running on Claude Code, Cursor CLI or Antigravity CLI can be sent a message wherever they can today, and the page shows whether the agent received it. A phase on Codex says it can't be messaged (mockup 4.7). A requirements stage takes feedback whichever agent it runs on, as today. The preflight, the session that opens the final pull request and the merge can be neither messaged nor paused, and one line says so (mockup 7.3).
+- [ ] **AC-MESSAGE-01 — A message field stands where Kiln can deliver a message, and a line says so where it can't.** Phases and audits running on Claude Code, Cursor CLI or Antigravity CLI can be sent a message wherever they can today, and the page shows whether the agent received it. A phase on Codex says it can't be messaged (mockup 4.7). A requirements stage takes feedback whichever agent it runs on, as today. The preflight, the session that opens the final pull request, the merge and the session that pushes the plan of new phases can be neither messaged nor paused, and one line says so (mockup 7.3).
 
 - [ ] **AC-BACK-01 — Every way back looks the same, and the browser's back button works.** **All work** above a PRD's pages, **Back to the run** on the session page and the way back from Model defaults are the same button at the top left. The browser's back button returns to the page and tab the person came from.
   - Replaces in part: AC-LOOK-02 in `docs/prds/kiln-v1/kiln-v1-prd.md`, AC-VIEW-03 in `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md` and AC-NAV-02 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md` (how the way back looks and where it stands; the rest remains).
@@ -350,6 +393,9 @@ The pull request waits, merges and finishes on the same page as everything befor
   - Replaces in part: AC-MERGE-05 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (where a merge's work shows, in place of today's paragraph about how the merge session works; the rest remains).
 
 - [ ] **AC-MERGE-03 — What GitHub says stands beside what the agent says.** While the pull request waits and while it merges, the card shows three facts that Kiln reads from GitHub itself, never from the agent's words: whether the pull request is up to date with its base branch or conflicts with it; how the checks on its last push stand, each listed on request; and whether it is merged. Kiln reads them again every few minutes while the merge runs, and shows when it last did; when GitHub can't be read, the card says so and keeps the last reading (mockups 7.2 and 7.3). A repository without checks has no line for them. With several pull requests, each has its own facts, in the order they merge (mockup 7.6).
+
+  Once the pull request is merged, the card keeps what GitHub said then: that it had no conflicts, how the checks on its last push stood, and when and into which branch it merged (mockup 7.5).
+
   - Replaces in part: AC-MERGE-07 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (Kiln also reads the checks, and reads each pull request while it waits and while it merges; the rest remains).
 
 ### The Same Thing Is Always in the Same Place
@@ -357,7 +403,7 @@ The pull request waits, merges and finishes on the same page as everything befor
 A person who has learned one page of a PRD knows the others.
 
 - [ ] **AC-SAME-01 — The choices don't depend on how a run started or how far it has got.** From before the start until the pull request is merged, the tabs, their rows, and the order, names and controls of those rows are the same whichever way the run started. What no longer applies stays in its place, says so and can't be changed.
-  - Replaces in part: AC-LOOK-01 in `docs/prds/kiln-v1/kiln-v1-prd.md` and AC-LOOK-01 in `docs/changes/kiln-run-restart/kiln-run-restart-prd.md` (the pages this change draws follow its mockups; the rest remains).
+  - Replaces in part: AC-LOOK-01 in `docs/prds/kiln-v1/kiln-v1-prd.md`, AC-LOOK-01 in `docs/changes/kiln-run-restart/kiln-run-restart-prd.md`, AC-SHOW-01 in `docs/changes/kiln-multi-repo-delivery/kiln-multi-repo-delivery-prd.md`, and AC-SEE-04 and AC-SEE-05 in `docs/changes/kiln-find-repositories-anywhere/kiln-find-repositories-anywhere-prd.md` (the pages this change draws follow its mockups; the rest remains).
 
 - [ ] **AC-SAME-02 — Each shared part is built once and used wherever it appears.** The bar, the plan, the Models tab, the Settings tab, the model editor, the choice of how many phases run at once, the card of work in progress, the Accounts card, and a command with its copy icon are one control each. A PRD has three pages, the start page, the run page and the session page, in different states.
 
@@ -372,10 +418,13 @@ A person who has learned one page of a PRD knows the others.
   | That a PRD's own model choices can't be read, and the way back to the defaults | On its Models tab |
   | Why a branch can't be used, which checkout is used, linked documents Kiln didn't follow, bringing a branch up to date | In the Settings tab's Branch section |
   | What a setting does | Under its name, or behind the icon beside it |
+  | The warning that names the phases at which the run would stop because early merges aren't allowed | Under **Allow early merges** on the Settings tab |
   | What skipping a step or an audit costs | In view under it on the Settings tab, while it is skipped |
   | The refinement tick at a final review, when Kiln didn't run every refinement | On the start card |
   | **Start anyway**, with what changed since the page was drawn | In the start button's place |
   | A phase's file, repositories, skipped steps, commit, waiting time and why it has its kind of work, **Changed by you**, and that a phase needs the person there | On its row in the plan |
+  | **Use this for {skill} on every PRD**, that a stage's model is **Saved for every PRD**, and that a saved choice no longer applies | On that stage's row in the plan, the tick in the editor **Change** opens |
+  | That a stopped phase was planned as needing the person, and for what | On that phase's card |
   | Items for the person, refused actions, messages not delivered, checks that couldn't finish, work that is already complete, starting again, permission for an early merge asked for late, and any other choice a stop offers | On the card of that work |
   | An account's name, plan, billing, credits, problems and unknown limits, and separate charges | In that agent's entry on the Accounts card |
   | That Kiln's terminal has to stay open | Under the run page's Accounts card |
@@ -384,9 +433,16 @@ A person who has learned one page of a PRD knows the others.
   | Early deliveries, closing audits, bringing the local base branch up to date, checking for new phases, the offer to go on with them and its **Start from**, and earlier deliveries | Under the pull request |
   | The Folder missing page, the notices across the top, **Reset Kiln for this PRD** and **Exit Kiln** | Where they are, with this change's models table and Accounts card on the Folder missing page |
 
+  - Replaces in part: AC-OFFER-01 in `docs/changes/kiln-continue-added-phases/kiln-continue-added-phases-prd.md` (the offer stands under the pull request; the rest remains).
+  - Replaces in part: AC-ATTEND-03 and AC-ATTEND-05 in `docs/changes/kiln-build-preflight/kiln-build-preflight-prd.md` (where the page says that a phase was planned as needing the person, and where the warning about phases that would stop the run stands; the rest remains).
+  - Replaces in part: AC-ITEM-03 in `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-deliver-when-audit-loops-run-out-prd.md` (with a critical finding, **For you** stands directly under the merge's card, not first; the rest remains).
+  - Replaces in part: AC-LINK-04 in `docs/changes/kiln-linked-documents/kiln-linked-documents-prd.md` (the links stand in the Settings tab's Branch section; the rest remains).
+  - Replaces in part: AC-SETUP-01 in `docs/changes/kiln-missing-worktree-recovery/kiln-missing-worktree-recovery-prd.md` (the page has the new models table and Accounts card, and its other settings no longer follow the start page; the rest remains).
+
 - [ ] **AC-CLI-01 — What is new during a run also works from a terminal.** With a run under way, the `kiln` command can save its settings as the person's defaults, go back to them, and resume every phase a pause stopped. `kiln status` gives each stop's command and what GitHub last said of each pull request. Choosing settings before a run starts stays in the browser.
 
 - [ ] **AC-GUIDE-01 — The guides describe the new pages.** The README and `docs/kiln-command-line-and-bot-control.md` name things as the pages do, and cover saving settings as defaults and AC-CLI-01's commands. The README keeps the list of what Kiln may do with a person's code, and its picture shows the new run page.
+  - Replaces in part: AC-GUIDE-01 in `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md` (one PRD's models are changed on its Models tab, with no switch on Model defaults; the rest remains).
 
 ## Design to Build
 
@@ -419,6 +475,7 @@ The mockups depart from the approved design in these places:
 - While feedback is worked in, the Review tab also holds the card of the session doing it (AC-REVIEW-02).
 - **Save as my defaults** leaves out **Merge automatically** (DEFAULTS-002) and an audit limit of 0 (DEFAULTS-005). It also leaves out the extra steps and **Allow early merges**, which the owner ruled are chosen on each PRD (2026-12-04 and 2026-10-30). The start card says when early merges are allowed.
 - A line under a skipped step or audit says what skipping it costs, and the question before deliverable review is skipped has today's words (AC-KEEP-01).
+- A stage's model editor on the plan has the tick that saves its model for every PRD, and a plan row whose model was changed there says so (AC-KEEP-01 and AC-PLAN-02).
 - The token figures shown before the phases are planned are lower, and every time figure says that the audits and the merge aren't counted (AC-SETTINGS-02 and AC-SETTINGS-03).
 - The pages are set a little closer, the cards of phases at once can be narrower, and the note about a phase being brought in stands below the agent's message, so that more shows without scrolling (AC-NOW-03).
 - A paused run says that nothing is running and the conversations are kept, not that the sessions are still open (AC-PAUSE-03). It isn't called paused while a phase on Codex is still finishing, and **Pause now** stays while a later pause is set (AC-PAUSE-02).
