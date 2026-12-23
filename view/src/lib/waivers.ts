@@ -5,22 +5,13 @@
 
 import { activityKeyKind } from "../../../src/state/activity-keys.js";
 import type { CheckCounts, Snapshot, WaiverView } from "../../../src/engine/snapshot.js";
-import { checkCounts, checksWord, countsText, HOLD_CHECK, UNFINISHED_CHECK, type CheckItem, type ItemChange, type WaiverRef, type WaiverSource } from "../../../src/engine/waivers.js";
+import { checksWord, countsText, HOLD_CHECK, UNFINISHED_CHECK, type CheckItem, type ItemChange, type WaiverRef, type WaiverSource } from "../../../src/engine/waivers.js";
 import type { CheckResult } from "../../../src/state/records.js";
 import { checkpointAgainst, type DeliveryCheckpoint } from "../../../src/state/development-delivery.js";
 
 export { checksWord };
 /** "3 passed · 1 waived", with failing checks counted when there are any. */
 export const countsLine: (counts: CheckCounts) => string = countsText;
-export const countsOf: (checks: readonly CheckResult[]) => CheckCounts = checkCounts;
-
-/**
- * A check count where the hand-back page shows one: "3 of 4 passed" with nothing waived,
- * otherwise "3 passed · 1 waived" (AC-WAIVE-10).
- */
-export function passedOf(counts: CheckCounts): string {
-  return counts.waived ? countsLine(counts) : `${counts.passed} of ${counts.passed + counts.failed} passed`;
-}
 
 export type Verdict = "passed" | "waived" | "failed";
 export function verdict(check: CheckResult): Verdict {
@@ -35,11 +26,6 @@ export function sourceText(source: WaiverSource): string {
 /** "11/1/2026, 7:16 PM". */
 export function shortDateTime(iso: string): string {
   return new Date(iso).toLocaleString(undefined, { year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" });
-}
-
-/** "7:16:20 PM". */
-export function secondsTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit" });
 }
 
 /** A development requirement's subject reads "checkpoint / requirement"; any other item, its failure text. */
