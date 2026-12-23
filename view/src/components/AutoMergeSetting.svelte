@@ -7,10 +7,11 @@
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import type { ChoiceView } from "../../../src/engine/activity-models.js";
   import { changeSettings } from "../lib/api.js";
-  import { viewContext } from "../lib/view-context.js";
+  import { instructionLock, viewContext } from "../lib/view-context.js";
   import { choiceLine } from "../lib/models.js";
 
   let { snapshot, connected, choice = false }: { snapshot: Snapshot; connected: boolean; choice?: boolean } = $props();
+  const lock = instructionLock();
   const { config } = viewContext();
   const uid = $props.id();
   const view = $derived(snapshot.settings.autoMerge);
@@ -53,7 +54,7 @@
         {#if on && modelLine}<span class="model" data-merge-model-line>{modelLine}</span>{/if}
         {#if !view.canChange && view.reason}<span class="help">{view.reason}</span>{/if}
       </div>
-      <label class="switch"><input type="checkbox" checked={on} disabled={!connected || saving || confirming || !view.canChange} aria-label="Auto merge when done" onchange={toggle} />{on ? "On" : "Off"}</label>
+      <label class="switch"><input type="checkbox" checked={on} disabled={lock.on || !connected || saving || confirming || !view.canChange} aria-label="Auto merge when done" onchange={toggle} />{on ? "On" : "Off"}</label>
     </div>
     {#if confirming}
       <div class="confirm" role="alertdialog" aria-labelledby="{uid}-confirm">
@@ -65,7 +66,7 @@
           <span class="ask" id="{uid}-confirm">Merge into {base} as soon as every phase is done?</span>
           <span class="say">When the pull request opens, Kiln starts the merge session without waiting for you. It brings <span class="mono">{base}</span> in, resolves conflicts, waits for the required checks and merges. CI/CD on <span class="mono">{base}</span> may deploy once it lands.</span>
         {/if}
-        <div class="actions"><button type="button" class="button solid small" disabled={!connected || saving} onclick={() => save(true)}>Auto merge when done</button><button type="button" class="button small quiet" disabled={saving} onclick={() => (confirming = false)}>Cancel</button></div>
+        <div class="actions"><button type="button" class="button solid small" disabled={lock.on || !connected || saving} onclick={() => save(true)}>Auto merge when done</button><button type="button" class="button small quiet" disabled={saving} onclick={() => (confirming = false)}>Cancel</button></div>
       </div>
     {/if}
     {#if reason}<span class="message" role="alert">{reason}</span>{/if}

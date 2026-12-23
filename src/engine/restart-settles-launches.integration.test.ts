@@ -341,6 +341,13 @@ describe("killed while a session it won't watch worked, when it can't look at th
     const handoff = (await handoffProjection(readWork(dirname(dirname(h.stateDirectory)), h.stateDirectory), undefined, h.env, engine)).data as Record<string, unknown>;
     expect(handoff).toMatchObject({ resumable: false, resume_command: null, fresh_session_instructions: null, reason: expect.stringContaining(`process ${pid}`) });
     expect(launches.pids).toHaveLength(2);
+    // An instruction in doubt behind that process, which may still be carrying it out, is named and can't be let go. It settles by itself once Kiln can look (Kiln Run It Again AC-HOLD-03).
+    const doubted = h.engine.commands.all().at(-1)!;
+    Object.assign(doubted, { state: "indeterminate", stage: "dispatching", outcome: null, reason: "The session may have started." });
+    h.engine.commands.checkpoint(doubted);
+    const reason = expect.stringContaining(`process ${pid}`);
+    expect(view().heldInstruction).toMatchObject({ receiptId: doubted.id, origin: "kiln", stopWaiting: { available: false, reason } });
+    expect(h.engine.controlView().controls.find(control => control.name === "stop-waiting")).toMatchObject({ available: false, reason });
     blind = 0;
     await waitFor(() => h.engine.record.completedAt !== undefined, 30_000);
     await h.engine.settled();

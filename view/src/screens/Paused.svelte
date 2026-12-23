@@ -14,13 +14,14 @@
   import PhasePlan from "../components/PhasePlan.svelte";
   import SettingsPanel from "../components/SettingsPanel.svelte";
   import StateHeader from "../components/StateHeader.svelte";
-  import { start } from "../lib/api.js";
+  import { checkAgainRun, start } from "../lib/api.js";
   import { capitalized, nextPhase, pausedAfter, pausedStages, phaseName, PR_ID, rowAuditName } from "../lib/progress.js";
   import { stagePosition } from "../lib/requirements.js";
   import { clockTime } from "../lib/time.js";
-  import { viewContext } from "../lib/view-context.js";
+  import { instructionLock, viewContext } from "../lib/view-context.js";
 
   let { snapshot, connected, now, lastSeenAt }: { snapshot: Snapshot; connected: boolean; now: number; lastSeenAt: number | undefined } = $props();
+  const lock = instructionLock();
   const { config } = viewContext();
   const after = $derived(pausedAfter(snapshot));
   const next = $derived(snapshot.restartReview ? (snapshot.activities ?? snapshot.phases).find(row => row.id === snapshot.restartReview!.activityKey) : nextPhase(snapshot));
@@ -34,6 +35,15 @@
   let pressing = $state(false);
   let reason = $state<string | undefined>(undefined);
 
+  // The run couldn't be read again after Kiln stopped waiting for an instruction: where it stood before is not said, and nothing starts until Check again reads it (Kiln Run It Again, "Snapshot").
+  const failed = $derived(snapshot.restartReviewCheckFailed);
+  async function pressCheck() {
+    pressing = true;
+    const answer = await checkAgainRun(config);
+    pressing = false;
+    reason = answer.ok ? undefined : answer.reason;
+  }
+
   async function pressStart() {
     pressing = true;
     const answer = await start(config, false);
@@ -45,6 +55,19 @@
 <main class="page-main">
   <StateHeader {snapshot} {connected} now={connected ? now : (lastSeenAt ?? now)} />
   {#if !connected && lastSeenAt !== undefined}<DisconnectedBanner {lastSeenAt} {now} />{/if}
+  {#if failed}
+  <section class="held" aria-labelledby="now-h" data-check-failed>
+    <div class="words">
+      <span class="eyebrow">Could not check the run</span>
+      <h2 id="now-h">Kiln could not read the run again</h2>
+      <p>{failed.error}</p>
+      <p>Kiln stopped waiting for the instruction and recorded it as not finished. Check again reads the run’s documents, git and processes. Nothing starts until that succeeds.</p>
+      {#if reason && reason !== failed.error}<span class="message">{reason}</span>{/if}
+    </div>
+    <button type="button" class="button solid start" class:busy={pressing} aria-busy={pressing} disabled={lock.held || !connected || pressing} onclick={pressCheck}><Icon name="check-again" size={15} />Check again</button>
+    {#if pressing}<div class="busy-row"><BusyStatus text="Reading the run again." /></div>{/if}
+  </section>
+  {:else}
   <section class="held" aria-labelledby="now-h">
     <div class="words">
       <span class="eyebrow">{snapshot.restartReview ? "Ready to resume" : stages?.after ? `Paused after ${stages.after.title}` : after ? `Paused after ${phaseName(after.id, snapshot)}` : "Paused"}</span>
@@ -59,9 +82,10 @@
       </p>
       {#if reason}<span class="message">{reason}</span>{/if}
     </div>
-    <button type="button" class="button solid start" class:busy={pressing} aria-busy={pressing} disabled={!connected || pressing || !!snapshot.exit?.holds || billingHolds(snapshot, nextAgent.agentId, next?.id)} onclick={pressStart}><Icon name="arrow" size={15} strokeWidth={1.8} />{snapshot.restartReview ? "Resume Kiln" : nextIsPr ? "Start the pull request" : `Start ${nextName}`}</button>
+    <button type="button" class="button solid start" class:busy={pressing} aria-busy={pressing} disabled={lock.on || !connected || pressing || !!snapshot.exit?.holds || billingHolds(snapshot, nextAgent.agentId, next?.id)} onclick={pressStart}><Icon name="arrow" size={15} strokeWidth={1.8} />{snapshot.restartReview ? "Resume Kiln" : nextIsPr ? "Start the pull request" : `Start ${nextName}`}</button>
     {#if pressing}<div class="busy-row"><BusyStatus text={`Launching ${nextAgent.agent} for ${snapshot.restartReview || !nextName ? "the next session" : nextIsPr ? "the pull request" : nextName}.`} /></div>{/if}
   </section>
+  {/if}
   <div class="columns-main">
     <div class="column-wide"><PhasePlan {snapshot} {connected} {now} /></div>
     <div class="column-side">

@@ -10,8 +10,9 @@
   import { cancelTakeOver, keepGoing, pause, takeOver } from "../lib/api.js";
   import { capitalized, nextActivity, phaseName, rowAuditName } from "../lib/progress.js";
   import { liveDraft } from "../lib/live-drafts.svelte.js";
-  import { viewContext } from "../lib/view-context.js";
+  import { instructionLock, viewContext } from "../lib/view-context.js";
   let { snapshot, connected = true }: { snapshot: Snapshot; connected?: boolean } = $props();
+  const lock = instructionLock();
   const { config } = viewContext();
   const pauseNow = $derived(snapshot.liveControl?.pauseNow);
   // The leaf the running header names, not the launched key a split phase started as (AC-PAUSE-01, AC-PAUSE-03).
@@ -69,7 +70,7 @@
       {#if row.waiting}<p>{row.waiting}</p>{/if}
     </div>
     {#if !pauseNow.stopped || pauseNow.cancel.available}
-      <div class="actions"><button type="button" class="button" disabled={!connected || pressing || !pauseNow.cancel.available} onclick={() => press("cancel")}>Cancel pause and keep going</button></div>
+      <div class="actions"><button type="button" class="button" disabled={lock.held || !connected || pressing || !pauseNow.cancel.available} onclick={() => press("cancel")}>Cancel pause and keep going</button></div>
       {#if connected && !pauseNow.cancel.available && pauseNow.cancel.reason}<p>{pauseNow.cancel.reason}</p>{/if}
     {/if}
     {#if snapshot.pause.pending}<div class="also">{@render pending()}</div>{/if}
@@ -79,7 +80,7 @@
         <h3>Now</h3>
         <p><strong>Stops after the command it is running</strong>, usually within seconds. {capitalized(name)} stays open.</p>
         <p>Then either press Resume when you’re ready, or take the conversation over in your terminal. The paused page gives you the command.</p>
-        <button type="button" class="button solid wide" disabled={!connected || pressing || submitting || !snapshot.liveControl?.available} onclick={() => press("now")}>Pause now</button>
+        <button type="button" class="button solid wide" disabled={lock.held || !connected || pressing || submitting || !snapshot.liveControl?.available} onclick={() => press("now")}>Pause now</button>
         {#if submitting}<p>Wait for this message submission’s outcome before pausing.</p>{/if}
         {#if !snapshot.liveControl?.available}<p>{snapshot.liveControl?.reason ?? "Pause now is available for running Claude, Cursor and Antigravity CLI phases and audits."}</p>{/if}
       </section>
@@ -87,7 +88,7 @@
         <h3>After {name}</h3>
         <p><strong>Lets the {stage ? "stage" : audit ? "audit" : "phase"} finish.</strong> {#if stage}Kiln checks and pushes its work, then waits before the next session.{:else}Kiln commits, pushes and runs the completion checks, then waits before starting {nextActivity(snapshot, id)}.{/if}</p>
         {#if snapshot.pause.pending}<p>Will pause after {activity} finishes. Current work continues.</p>{/if}
-        <button type="button" class="button wide" disabled={!connected || pressing || held?.state === "released" && !snapshot.pause.pending && !snapshot.pause.afterLabel} onclick={() => press("after")}>{snapshot.pause.pending ? cancelLabel : snapshot.pause.afterLabel ?? `Pause after ${name}`}</button>
+        <button type="button" class="button wide" disabled={lock.on || !connected || pressing || held?.state === "released" && !snapshot.pause.pending && !snapshot.pause.afterLabel} onclick={() => press("after")}>{snapshot.pause.pending ? cancelLabel : snapshot.pause.afterLabel ?? `Pause after ${name}`}</button>
         {#if held?.state === "released" && !snapshot.pause.pending && !snapshot.pause.afterLabel}<p>This session is already stopped. Hand it back to Kiln before requesting an end-of-{stage ? "stage" : audit ? "audit" : "phase"} pause.</p>{/if}
       </section>
     </div>
@@ -98,7 +99,7 @@
 
 {#snippet pending()}
   <p>Will pause after {activity} finishes.</p>
-  <button type="button" class="button" disabled={!connected || pressing} onclick={() => press("after")}>{cancelLabel}</button>
+  <button type="button" class="button" disabled={lock.on || !connected || pressing} onclick={() => press("after")}>{cancelLabel}</button>
 {/snippet}
 
 {#snippet footer()}

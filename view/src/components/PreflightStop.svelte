@@ -7,12 +7,13 @@
   import BusyStatus from "./BusyStatus.svelte";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import { checkAgain, markComplete } from "../lib/api.js";
-  import { viewContext } from "../lib/view-context.js";
+  import { instructionLock, viewContext } from "../lib/view-context.js";
   import CodeText from "./CodeText.svelte";
   import CopyButton from "./CopyButton.svelte";
   import Icon from "./Icon.svelte";
 
   let { snapshot }: { snapshot: Snapshot } = $props();
+  const lock = instructionLock();
   const { config, connection } = viewContext();
   const stop = $derived(snapshot.needsYou!);
   const preflight = $derived(stop.preflight!);
@@ -59,8 +60,8 @@
     </div>
   {/if}
   <div class="controls">
-    <button type="button" class="button solid" class:busy={pressing === "check"} aria-busy={pressing === "check"} disabled={busy || !!snapshot.exit?.holds} onclick={pressCheck}><Icon name="check-again" size={15} />{pressing === "check" ? "Checking…" : "Check Preflight again"}</button>
-    <button type="button" class="button" class:busy={pressing === "mark"} aria-busy={pressing === "mark"} disabled={busy || !offer} onclick={pressMark}>{pressing === "mark" ? "Marking…" : "Mark complete"}</button>
+    <button type="button" class="button solid" class:busy={pressing === "check"} aria-busy={pressing === "check"} disabled={lock.on || busy || !!snapshot.exit?.holds} onclick={pressCheck}><Icon name="check-again" size={15} />{pressing === "check" ? "Checking…" : "Check Preflight again"}</button>
+    <button type="button" class="button" class:busy={pressing === "mark"} aria-busy={pressing === "mark"} disabled={lock.on || busy || !offer} onclick={pressMark}>{pressing === "mark" ? "Marking…" : "Mark complete"}</button>
   </div>
   {#if pressing === "check"}<BusyStatus text="Launching a fresh preflight session." />{/if}
   {#if offer}{#each offer.sentence as text, index (index)}<p class="hint">{text}</p>{/each}{/if}

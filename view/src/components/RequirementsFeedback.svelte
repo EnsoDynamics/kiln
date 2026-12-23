@@ -7,10 +7,11 @@
   // feedback on either page (AC-FINAL-03).
   import type { FeedbackView, Snapshot } from "../../../src/engine/snapshot.js";
   import { sendFeedback } from "../lib/api.js";
-  import { viewContext } from "../lib/view-context.js";
+  import { instructionLock, viewContext } from "../lib/view-context.js";
   import AfterFinalFeedbackBar from "./AfterFinalFeedbackBar.svelte";
 
   let { snapshot, connected, refinementConfirmed = false, showAfterCard = true }: { snapshot: Snapshot; connected: boolean; refinementConfirmed?: boolean; showAfterCard?: boolean } = $props();
+  const lock = instructionLock();
   const { config } = viewContext();
   const requirements = $derived(snapshot.requirements!);
   const review = $derived(requirements.review);
@@ -84,7 +85,7 @@
       {/if}
     </fieldset>
   {/if}
-  <div class="send"><span class="help">{help}</span><button type="button" class="button solid" disabled={!connected || busy || !text.trim()} onclick={send}>{sendLabel}</button></div>
+  <div class="send"><span class="help">{help}</span><button type="button" class="button solid" disabled={lock.on || !connected || busy || !text.trim()} onclick={send}>{sendLabel}</button></div>
   {#if review?.kind === "early"}
     <label class="again"><input type="checkbox" bind:checked={stopAgain} disabled={!connected || busy} /><span>Stop here again once my feedback is in. Otherwise Kiln carries on to the technical design, and you see it again as the final review.</span></label>
   {/if}

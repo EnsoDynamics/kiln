@@ -26,13 +26,14 @@
   import { phasePath, routedClick } from "../lib/router.svelte.js";
   import { earlier, limitTime } from "../lib/time.js";
   import { atLimitLine, automaticResumeStatus, waitingCopy } from "../lib/usage-limit.js";
-  import { viewContext } from "../lib/view-context.js";
+  import { instructionLock, viewContext } from "../lib/view-context.js";
   import { activityAgent, billingHolds, shortAgentName } from "../lib/agents.js";
 
   import type { PhaseInProgressView } from "../../../src/engine/snapshot.js";
   // `embedded`: the screen's facts and actions alone, on a phase's card on the run's page while phases run in parallel (Kiln Parallel Phases AC-PAGE-01): no header, settings or page-wide cards.
   // `heldBy`: what holds its automatic resume there, which makes the card say action is required (AC-LIMIT-02); under the restart review it has no Resume now of its own.
   let { snapshot, now, embedded = false, heldBy }: { snapshot: Snapshot; now: number; embedded?: boolean; heldBy?: PhaseInProgressView["resumeHeldBy"] } = $props();
+  const lock = instructionLock();
   const { config, router, connection } = viewContext();
   const waiting = $derived(snapshot.waiting!);
   const settings = $derived(snapshot.settings);
@@ -130,7 +131,7 @@
               <LimitAccount limit={waiting.limit} footnote={copy.footnote} />
               <div class="actions">
                 <!-- The amber line never holds Resume now (AC-LIMIT-03); a resume or check under way does. -->
-                <button type="button" class="button solid" class:busy={pressing} aria-busy={pressing} disabled={pressing || waiting.checking === true || billingHolds(snapshot, next.agentId, waiting.phaseId)} onclick={pressResumeNow}><Icon name="play" size={15} />Resume now</button>
+                <button type="button" class="button solid" class:busy={pressing} aria-busy={pressing} disabled={lock.on || pressing || waiting.checking === true || billingHolds(snapshot, next.agentId, waiting.phaseId)} onclick={pressResumeNow}><Icon name="play" size={15} />Resume now</button>
                 {#if atLimit}<span class="at-limit">{atLimit}</span>{/if}
               </div>
               {#if pressing}<BusyStatus text={waiting.newSession ? `Checking ${reads}, then starting a new ${next.agent} session.` : `Checking ${reads}, then resuming the same ${next.agent} session.`} />{/if}
@@ -151,11 +152,11 @@
             <span class="term">Keep awake</span><span class="value">While a session works or Kiln waits</span><span class="help">Closing the lid can still put the computer to sleep.</span>
             {#if settings.keepAwakeError}<span class="reason">{settings.keepAwakeError}</span>{/if}
           </div>
-          <label class="toggle"><input type="checkbox" checked={settings.keepAwake} aria-label="Keep this computer awake" onchange={(event) => save({ keepAwake: event.currentTarget.checked })} />{settings.keepAwake ? "On" : "Off"}</label>
+          <label class="toggle"><input disabled={lock.on} type="checkbox" checked={settings.keepAwake} aria-label="Keep this computer awake" onchange={(event) => save({ keepAwake: event.currentTarget.checked })} />{settings.keepAwake ? "On" : "Off"}</label>
         </div>
         <div class="setting next">
           <div class="words"><span class="term">Resume after a usage limit</span><span class="help wide">Switch off to finish the {snapshot.waiting?.phaseId.startsWith("req-") ? "stage" : "phase"} yourself; Needs you then shows how.</span></div>
-          <label class="toggle"><input type="checkbox" checked={settings.resumeAfterUsageLimit} aria-label="Resume after a usage limit" onchange={(event) => save({ resumeAfterUsageLimit: event.currentTarget.checked })} />{settings.resumeAfterUsageLimit ? "On" : "Off"}</label>
+          <label class="toggle"><input disabled={lock.on} type="checkbox" checked={settings.resumeAfterUsageLimit} aria-label="Resume after a usage limit" onchange={(event) => save({ resumeAfterUsageLimit: event.currentTarget.checked })} />{settings.resumeAfterUsageLimit ? "On" : "Off"}</label>
         </div>
         {#if snapshot.estimates}<PhasesRunSettings {snapshot} {config} disabled={!connection?.connected} editInline />{/if}
         {#if settingReason}<span class="reason">{settingReason}</span>{/if}

@@ -452,6 +452,9 @@ export interface CompatibilityNotice {
 /** The settings a `settings` receipt echoes; the three optional steps true for on (Kiln Optional Implementation Steps, "Interfaces"). */
 export interface ControlSettingsEcho { phases_run?: PhasesRunChoice; at_most?: ParallelMaximum; keep_awake: boolean; resume_after_usage_limit: boolean; delivery_audit_loops?: number; test_audit_loops?: number; deliverable_review?: boolean; test_hardening?: boolean; refactor_pass?: boolean }
 
+/** `pending_check`: the run is still to be read again. `check_failed`: it couldn't be, and why. `ready`: it was, and waits for Resume Kiln. */
+export interface RestartReviewBarrier { releasedReceiptId: string; releaseOperationId: string; state: "pending_check" | "check_failed" | "ready"; error?: string }
+
 export interface PrdRecord {
   /** The audit loop ledger, append-only (Kiln Deliver When Audit Loops Run Out, "Loops and the Ledger"); absent before Start. */
   auditLoops?: AuditLoopLedger;
@@ -480,6 +483,12 @@ export interface PrdRecord {
   controlRevision?: number;
   controlFingerprint?: string;
   controlApplied?: { operationId: string; outcome: string; settings?: ControlSettingsEcho };
+  /**
+   * Stop waiting for a held instruction leaves the run in a restart review until a person lets it go
+   * on (Kiln Run It Again, "Stop waiting and check the run"). Saved before that instruction is
+   * settled, so a Kiln that stops part-way finishes the check at its next start.
+   */
+  restartReviewBarrier?: RestartReviewBarrier;
   billing?: BillingState;
   nextActivityKey?: string;
   activities?: import("../audit/workflow.js").ExecutionActivity[];
@@ -930,6 +939,8 @@ export function migrateRecord(record: PrdRecord, stateDirectory?: string): PrdRe
   else { const problem = liveControlProblem(liveControl, record.executionId); if (problem) throw new Error(problem); record.liveControl = liveControl; }
   if (record.controlEpoch !== undefined && typeof record.controlEpoch !== "string" || record.controlRevision !== undefined && (!Number.isSafeInteger(record.controlRevision) || record.controlRevision < 0) || record.controlFingerprint !== undefined && !/^[a-f0-9]{64}$/.test(record.controlFingerprint) || record.controlApplied !== undefined && (typeof record.controlApplied.operationId !== "string" || typeof record.controlApplied.outcome !== "string")) throw new Error("Malformed durable control metadata.");
   if (record.controlApplied?.settings && (typeof record.controlApplied.settings.keep_awake !== "boolean" || typeof record.controlApplied.settings.resume_after_usage_limit !== "boolean")) throw new Error("Malformed durable control settings.");
+  const barrier = record.restartReviewBarrier;
+  if (barrier !== undefined && (typeof barrier.releasedReceiptId !== "string" || typeof barrier.releaseOperationId !== "string" || !["pending_check", "check_failed", "ready"].includes(barrier.state) || (barrier.state === "check_failed") !== (typeof barrier.error === "string"))) throw new Error("Malformed restart review.");
   for (const phase of Object.values(record.phases ?? {})) if (phase.completedByOperation !== undefined && typeof phase.completedByOperation !== "string") throw new Error("Malformed completion operation reference.");
   const reconciliation = record.planReconciliation;
   if (reconciliation) {

@@ -3,8 +3,9 @@
   import type { Receipt } from "../../../src/control/commands.js";
   import { messageInputProblem } from "../../../src/live/target.js";
   import { liveDraft } from "../lib/live-drafts.svelte.js";
-  import { viewContext } from "../lib/view-context.js";
+  import { instructionLock, viewContext } from "../lib/view-context.js";
   let { view, connected }: { view: LiveView; connected: boolean } = $props();
+  const lock = instructionLock();
   const { config } = viewContext();
   const draft = $derived(liveDraft(view.target));
   const agent = $derived(view.agent ?? "Claude");
@@ -53,7 +54,7 @@
   {:else}<p id="live-message-limit" class="hint" aria-live="polite">{draft.text.length.toLocaleString()} / 4,000 UTF-16 code units · {draft.text.length > 4000 ? "Over the message limit — shorten before sending" : "Message limit"}</p>{/if}
   <!-- During the requirements the reason says the message goes in as feedback (Kiln Requirements Stages AC-STAGE-04). -->
   <p id="live-message-timing">{view.input?.feedback && view.input.available ? view.input.reason : `${agent} reads this at its next opportunity. The current tool may finish first.`}</p>
-  <button class="button solid" disabled={!connected || !view.input?.available || draft.submitting || !!draft.instructionId || !!messageProblem(draft.text)} onclick={() => submit()}>Send message</button>
+  <button class="button solid" disabled={lock.held || !connected || !view.input?.available || draft.submitting || !!draft.instructionId || !!messageProblem(draft.text)} onclick={() => submit()}>Send message</button>
   {#if draft.instructionId && !draft.submitting}<button class="button" disabled={!connected} onclick={() => submit(true)}>Check submission</button>{/if}
   {#if !connected}<p>Disconnected. Reconnect before acting. Last observed {new Date(view.observedAt).toLocaleString()}. Your draft is retained.</p>{:else if !view.input?.available}<p>{view.input?.reason ?? "Live input is unavailable for this attempt."}</p>{/if}
   {#if draft.text && messageProblem(draft.text)}<p role="alert">{messageProblem(draft.text)}</p>{/if}

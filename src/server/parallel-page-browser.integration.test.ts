@@ -494,3 +494,21 @@ it("gives a card stopped for a repository Kiln couldn't find its question, and o
     expect(await page.evaluate<boolean>(`!!${cardButton("4", "Resume")}`)).toBe(true);
   } finally { await page.close(); await server.close(); }
 });
+
+it("leaves nothing but copying and reading usable on the phases' cards while an instruction is held, and its card beside the failed check once the run couldn't be read (Kiln Run It Again AC-HOLD-03)", async () => {
+  const run = sideBySide();
+  const heldInstruction: NonNullable<Snapshot["heldInstruction"]> = { receiptId: "receipt-1", command: "model", label: "Change the Audits model", whether: "the Audits model changed", origin: "browser", at: "2026-10-17T16:04:00.000Z", stopWaiting: { available: true } };
+  const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: { ...run, heldInstruction, feature: { ...run.feature, state: "needs_you", underlyingState: "implementing" } } });
+  const page = await chrome.open(server.address, { width: 1200, height: 1100 });
+  const usable = () => page.evaluate<string[]>("Array.from(document.querySelectorAll('main button, main input, main select')).filter(e=>!e.disabled&&e.offsetParent!==null).map(e=>e.textContent.trim()||e.name||e.type)");
+  try {
+    await page.waitFor("document.querySelector('[data-held-instruction]') && document.querySelectorAll('[data-phase-card]').length===2");
+    expect((await usable()).filter(label => !/^(Refresh|Details)$|Copy /.test(label))).toEqual([]);
+    // The whole run's stops went with the read that found them; only the phase that works on keeps its place.
+    const { runStops: _stops, ...unread } = run; void _stops;
+    server.send("snapshot", { ...unread, inProgress: [run.inProgress![0]!], restartReviewCheckFailed: { error: "The plan could not be listed.", releasedReceiptId: "receipt-1" } });
+    await page.waitFor("document.body.innerText.includes('The plan could not be listed.')");
+    expect(await page.evaluate<number>("document.querySelectorAll('[data-phase-card]').length")).toBe(1);
+    expect(await usable()).toContain("Check again");
+  } finally { await page.close(); await server.close(); }
+});

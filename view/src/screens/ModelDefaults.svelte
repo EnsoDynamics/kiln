@@ -23,9 +23,10 @@
   import { modelDefaultsSaves } from "../lib/model-defaults-saves.js";
   import { cursorCatalogKey, effortWord, familyEditorAgents, type EditorAgent } from "../lib/models.js";
   import { routedClick } from "../lib/router.svelte.js";
-  import { viewContext } from "../lib/view-context.js";
+  import { instructionLock, viewContext } from "../lib/view-context.js";
 
   let { snapshot, connected, now }: { snapshot: Snapshot; connected: boolean; now: number } = $props();
+  const lock = instructionLock();
   const { config, router } = viewContext();
 
   type Side = "first" | "fallback" | "fallback2";
@@ -78,7 +79,8 @@
   const thresholdSaves = new Set<Promise<boolean>>();
   let mounted = true;
 
-  const locked = $derived(!connected || saving > 0);
+  // While an instruction holds the run back, this PRD's settings can't be changed; every PRD's are no part of this run (Kiln Run It Again AC-HOLD-03).
+  const locked = $derived(!connected || saving > 0 || viewName === "this_prd" && lock.on);
   const prd = $derived(view?.prd ?? snapshot.feature.name);
   const own = $derived(view ? !view.follows : viewName === "this_prd" ? unreadable?.source === "prd" : snapshot.settings.models.source === "prd");
 
@@ -308,7 +310,7 @@
       <span id="show-l" class="show-l">Show and save settings for</span>
       <div class="segs" role="radiogroup" aria-labelledby="show-l">
         {#each VIEWS as one (one.name)}
-          <button type="button" class="seg" class:on={viewName === one.name} role="radio" aria-checked={viewName === one.name} data-view={one.name} disabled={locked} onclick={() => switchTo(one.name)}>{one.label}</button>
+          <button type="button" class="seg" class:on={viewName === one.name} role="radio" aria-checked={viewName === one.name} data-view={one.name} disabled={!connected || saving > 0} onclick={() => switchTo(one.name)}>{one.label}</button>
         {/each}
       </div>
       <span class="status" class:saved={status?.saved} class:refused={status && !status.saved} role="status" data-status>{#if status?.saved}<svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3.2L13 4.5"></path></svg>{/if}{status?.text ?? "Changes are saved as you make them"}</span>

@@ -20,7 +20,7 @@
   import { checksWord, countsOf, factLines, passedOf, secondsTime, verdict } from "../lib/waivers.js";
   import CheckFacts from "../components/CheckFacts.svelte";
   import MarkComplete from "../components/MarkComplete.svelte";
-  import { viewContext } from "../lib/view-context.js";
+  import { instructionLock, viewContext } from "../lib/view-context.js";
   import { phasePath, routedClick } from "../lib/router.svelte.js";
   import { endingFact } from "../lib/progress.js";
   import { clockTime, earlier } from "../lib/time.js";
@@ -42,6 +42,7 @@
 
   // `embedded`: the screen's facts and actions alone, on a phase's card on the run's page while phases run in parallel (Kiln Parallel Phases AC-PAGE-01): no header or page-wide cards.
   let { snapshot, now, page, embedded = false }: { snapshot: Snapshot; now: number; page: PhaseRecoveryPage; embedded?: boolean } = $props();
+  const lock = instructionLock();
   const { config, router, connection } = viewContext();
   // Ids stay unique with a card for each stopped phase on one page.
   const uid = $props.id();
@@ -62,7 +63,7 @@
   const connected = $derived(connection?.connected ?? false);
   // A held page whose conversation can't be reopened stays pending with its history, yet carries on
   // and advances from the carry-on's already-complete choice (run restart AC-CARRY-06).
-  const busy = $derived(!!page.pending || !!stop.checking || !connected || pendingTakeover && !heldCarryOn || !!snapshot.liveControl?.reviewRequired?.length);
+  const busy = $derived(lock.on || !!page.pending || !!stop.checking || !connected || pendingTakeover && !heldCarryOn || !!snapshot.liveControl?.reviewRequired?.length);
   const resumeBlocked = $derived(busy || billingHolds(snapshot, nextAgent.agentId, stop.phaseId));
   const nowDate = $derived(new Date(now));
   const outputLink = $derived(phasePath(config.base, stop.phaseId));

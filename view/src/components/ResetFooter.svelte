@@ -8,8 +8,10 @@
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import { reset, resetPreview, type PageConfig } from "../lib/api.js";
   import { forgetLines, RESET_LINE, stayLines } from "../lib/reset.js";
+  import { instructionLock } from "../lib/view-context.js";
 
   let { control, config, connected }: { control: NonNullable<Snapshot["reset"]>; config: PageConfig; connected: boolean } = $props();
+  const lock = instructionLock();
   let open = $state(false);
   let preview = $state<ResetPreview | undefined>();
   let problem = $state<string | undefined>();
@@ -37,7 +39,7 @@
 <footer class="reset" aria-label="Reset Kiln for this PRD">
   <div class="line">
     <span class="text">{control.available ? RESET_LINE : control.reason}</span>
-    <button type="button" class="button small open-reset" class:open aria-expanded={open} disabled={!control.available || !connected} onclick={toggle}>Reset Kiln for this PRD</button>
+    <button type="button" class="button small open-reset" class:open aria-expanded={open} disabled={lock.held || !control.available || !connected} onclick={toggle}>Reset Kiln for this PRD</button>
   </div>
   {#if open}
     <section class="confirm" aria-labelledby="reset-h">
@@ -64,7 +66,7 @@
         <span class="undo">This can't be undone.</span>
         <div class="buttons">
           <button type="button" class="button solid" onclick={close}>Cancel</button>
-          <button type="button" class="button confirm-reset" class:busy={pressing} aria-busy={pressing} disabled={!preview || pressing || !connected || !control.available} onclick={confirm}>{pressing ? "Resetting…" : "Reset Kiln for this PRD"}</button>
+          <button type="button" class="button confirm-reset" class:busy={pressing} aria-busy={pressing} disabled={lock.held || !preview || pressing || !connected || !control.available} onclick={confirm}>{pressing ? "Resetting…" : "Reset Kiln for this PRD"}</button>
         </div>
       </div>
       {#if pressing}<BusyStatus text="Stopping Kiln and clearing this PRD's run." />{/if}

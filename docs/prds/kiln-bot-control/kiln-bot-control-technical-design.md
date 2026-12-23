@@ -102,6 +102,8 @@ Superseded in part by: `docs/changes/kiln-public-release-readiness/kiln-public-r
 
 ### Command grammar
 
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Command line (`kiln stop-waiting`, and `kiln check-again` for a run that couldn’t be read after it; `kiln status` adds `held_instruction` and `check_failed`; `exit` and `cancel-exit` are never refused for another instruction).
+
 Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Command line (`kiln status` counts in `working_sessions` only the sessions whose process it has confirmed, and adds `unconfirmed_sessions` and the state `unconfirmed`).
 
 Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Command line (`kiln status --detail full` adds `earlier_launches`, the launches that ended before a session began).
@@ -303,6 +305,8 @@ Superseded in part by: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tie
 `account` and full status separate `last_attempt`/`original_attempt` provenance from `next_attempt` current authentication. Each account, plan, billing route, usage bucket and permission observation retains its own timestamp/state/reason. Codex preserves provider window IDs, duration and account identity; five-hour and weekly names are only assigned when provider data supports them. Claude preserves provider-specific weekly scoped rows. Missing usage is not 0%, and credit balance is not ordinary usage permission. Refresh uses provider metadata, never an inference request. Concurrency joins identical display refreshes; a required prelaunch check starts freshly after older reads settle.
 
 ## Durable Data and Evolution
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Data Models (a receipt records its `origin`, a refusal keeps the `held_by` it was given, a released receipt fails with `not_finished`, and the run’s record can hold a `restartReviewBarrier`).
 
 Superseded in part by: [Kiln Run Restart technical design](../../changes/kiln-run-restart/kiln-run-restart-technical-design.md), §Reset, The receipt (a reset's receipt survives the discard of the journal it belongs to).
 

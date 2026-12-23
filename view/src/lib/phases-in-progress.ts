@@ -6,10 +6,10 @@ import type { PhaseInProgressView, Snapshot } from "../../../src/engine/snapshot
 
 export const BILLING_LAUNCH_HOLD = "This phase’s launch waits for the run’s billing approval.";
 
-/** Whether the run's page shows a card per phase: more than one phase holds a place, or one does while the whole run is stopped. */
+/** Whether the run's page shows a card per phase: more than one phase holds a place, or one does while the whole run is stopped or couldn't be read again. */
 export function showsCards(snapshot: Snapshot): boolean {
   const count = snapshot.inProgress?.length ?? 0;
-  return count > 1 || count > 0 && !!snapshot.runStops?.length;
+  return count > 1 || count > 0 && (!!snapshot.runStops?.length || !!snapshot.restartReviewCheckFailed);
 }
 
 /** The phase in progress a phase page is about, by its id or its key. */

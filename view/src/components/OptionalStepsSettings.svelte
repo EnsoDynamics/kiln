@@ -10,10 +10,12 @@
   import { changeSettings, type PageConfig } from "../lib/api.js";
   import { answered, ALWAYS_RUNS, offLine, PHASE_STEPS, skipQuestion, toggled, underWayLine, type StepKey, type StepsChange } from "../lib/optional-steps.js";
   import Icon from "./Icon.svelte";
+  import { instructionLock } from "../lib/view-context.js";
 
   let { steps, canRun, config, disabled = false, asking = $bindable(false) }: {
     steps: Snapshot["settings"]["steps"]; canRun: { delivery: boolean; test: boolean }; config: PageConfig; disabled?: boolean; asking?: boolean;
   } = $props();
+  const lock = instructionLock();
   let reason = $state<string | undefined>(undefined);
   const question = $derived(skipQuestion(canRun.delivery));
 
@@ -49,7 +51,7 @@
           <span class="fixed"><span>{step.name}</span><span class="help">{ALWAYS_RUNS}</span></span>
         {:else}
           {@const on = steps[step.key]}
-          <input id={`step-${step.key}`} type="checkbox" checked={on} {disabled} onchange={(event) => changed(step.key, event.currentTarget)} />
+          <input id={`step-${step.key}`} type="checkbox" checked={on} disabled={disabled || lock.on} onchange={(event) => changed(step.key, event.currentTarget)} />
           <span class="body">
             <label class="name" class:off={!on} for={`step-${step.key}`}>{step.name}</label>
             <span class="what">{step.what}</span>
@@ -57,7 +59,7 @@
               <span class="ask" role="alertdialog" aria-label={question.title}>
                 <span class="ask-title">{question.title}</span>
                 <span class="what">{question.body}</span>
-                <span class="actions"><button type="button" class="button small amber" {disabled} onclick={() => answer("skip")}>Skip it</button><button type="button" class="button small" onclick={() => answer("keep")}>Keep it on</button></span>
+                <span class="actions"><button type="button" class="button small amber" disabled={disabled || lock.on} onclick={() => answer("skip")}>Skip it</button><button type="button" class="button small" onclick={() => answer("keep")}>Keep it on</button></span>
               </span>
             {/if}
             {#if !on}<span class="note">{offLine(step.key, canRun)}</span>{/if}

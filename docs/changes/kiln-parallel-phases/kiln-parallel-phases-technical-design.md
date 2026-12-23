@@ -316,6 +316,8 @@ The snapshot carries the estimate for 2 and for 3, so the block changes at once.
 
 ### HTTP
 
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §HTTP (while the run couldn’t be read after Kiln stopped waiting for an instruction, `POST /api/check-again` without `X-Kiln-Phase` reads it again).
+
 | Route | Change |
 |---|---|
 | `POST /api/settings` | Accepts `phasesRun: { choice?: "one_at_a_time" \| "in_parallel", atMost?: 2 \| 3 }`, before and after Start, by `kiln settings`' rules: at least one field; any other key or value, or `atMost` with `one_at_a_time`, is a 400; `in_parallel` alone sets 2 or keeps a saved maximum; `atMost` alone is refused while One at a time is chosen. After Start it goes through the settings instruction as `phases_run` and `at_most`, whose input check refuses the same combinations, and the receipt's settings echo carries both. The check that needs the saved choice is made where the setting is applied, so the page, the command and a script meet the same refusal |
@@ -325,6 +327,8 @@ The snapshot carries the estimate for 2 and for 3, so the block changes at once.
 | `/<PRD folder>/phase/<phaseId>` | While more than one phase holds a place, this page shows that phase's screen for its state, built from its `inProgress` entry, with the actions that screen has today; the page of the phase the billing hold is on says its launch waits on the billing approval. A stop of the whole run is shown on the run's page, never on a phase's. Otherwise unchanged |
 
 ### Snapshot
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Snapshot (while `restartReviewCheckFailed` is present the phase cards show a card for the whole run’s failed check, even beside one phase).
 
 Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Snapshot (an `inProgress` entry and a header phase add the state `unconfirmed`, which comes last in the header's order).
 
@@ -343,6 +347,8 @@ Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technic
 With one phase holding a place and the whole run not stopped, the existing single fields are filled as today and `inProgress` and `runStops` are absent. While `runStops` is present, the existing single fields carry the first of them.
 
 ### Command line (AC-CLI-01)
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Command line (while the run couldn’t be read after Kiln stopped waiting for an instruction, `kiln check-again` takes no `--phase` and reads it again).
 
 Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Command line (an entry of `phases_in_progress` can have the state `unconfirmed`, with since when and why).
 

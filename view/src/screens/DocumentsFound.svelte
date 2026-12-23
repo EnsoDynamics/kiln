@@ -63,11 +63,13 @@
   import { shownLoopSettings } from "../lib/audit-loops.js";
   import { rowSkipsLine, type RowSkips } from "../../../src/state/optional-steps.js";
   import { SKIPPED_FOR_PRD } from "../lib/optional-steps.js";
+  import { instructionLock } from "../lib/view-context.js";
 
   /** What sessions may do in a repository they add (multi-repo AC-ADD-01, AC-PRS-04), on both Documents found screens. */
   const SESSIONS_ADD = "Sessions can add a repository they find they need. There Kiln may commit and push to the feature branch, started from develop or its default branch, and open one pull request into that base.";
 
   let { snapshot, config, connected, lastSeenAt, now = Date.now() }: { snapshot: Snapshot; config: PageConfig; connected: boolean; lastSeenAt?: number | undefined; now?: number } = $props();
+  const lock = instructionLock();
 
   const documents = $derived(snapshot.documents!);
   const settings = $derived(snapshot.settings);
@@ -87,7 +89,7 @@
   // The audits' and the pull request session's planned rows the server puts in `activities` before Start, in its order (AC-MODELS-03; Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-05).
   const auditRows = $derived((snapshot.activities ?? []).filter((row) => row.plannedActivity && (row.kind === "delivery_audit" || row.kind === "test_audit" || row.kind === "final_delivery")));
   const baseChoices = $derived(settings.baseBranches && settings.baseBranches.length > 0 ? settings.baseBranches : settings.baseBranch ? [settings.baseBranch] : []);
-  const fixedLocked = $derived(!connected || documents.starting === true);
+  const fixedLocked = $derived(lock.on || !connected || documents.starting === true);
   const multi = $derived(snapshot.feature.multiRepository);
   const repositoryName = $derived(snapshot.feature.repositoryName);
   const prdLabel = $derived(snapshot.feature.repositoryLabel);
@@ -413,7 +415,7 @@
 
 
       <label for="awake" class="awake">
-        <input id="awake" type="checkbox" checked={settings.keepAwake} disabled={!connected} onchange={(event) => save({ keepAwake: event.currentTarget.checked })} />
+        <input id="awake" type="checkbox" checked={settings.keepAwake} disabled={lock.on || !connected} onchange={(event) => save({ keepAwake: event.currentTarget.checked })} />
         <span class="awake-text"
           ><span class="awake-label">Keep this computer awake while a session works or Kiln waits</span><span class="help">Stops idle sleep only. Closing a laptop’s lid can still put it to sleep; Kiln picks up where it left off afterwards.</span
           >{#if settings.keepAwakeError}<span class="message">{settings.keepAwakeError}</span>{/if}</span
@@ -421,13 +423,13 @@
       </label>
 
       <label for="resume-after-limit" class="awake">
-        <input id="resume-after-limit" type="checkbox" checked={settings.resumeAfterUsageLimit} disabled={!connected} onchange={(event) => save({ resumeAfterUsageLimit: event.currentTarget.checked })} />
+        <input id="resume-after-limit" type="checkbox" checked={settings.resumeAfterUsageLimit} disabled={lock.on || !connected} onchange={(event) => save({ resumeAfterUsageLimit: event.currentTarget.checked })} />
         <span class="awake-text"><span class="awake-label">Resume after a usage limit</span><span class="help">Switch off to finish the phase yourself; Needs you then shows how.</span></span>
       </label>
 
       <!-- Each implementation phase runs, directly above the Audit loops settings and disabled as they are (Kiln Optional Implementation Steps AC-STEPS-01). -->
-      <OptionalStepsSettings steps={settings.steps} canRun={auditsCanRun(snapshot)} {config} disabled={!connected || documents.starting === true} />
-      <AuditLoopSettings settings={shownLoopSettings(snapshot)} {config} disabled={!connected || documents.starting === true} />
+      <OptionalStepsSettings steps={settings.steps} canRun={auditsCanRun(snapshot)} {config} disabled={lock.on || !connected || documents.starting === true} />
+      <AuditLoopSettings settings={shownLoopSettings(snapshot)} {config} disabled={lock.on || !connected || documents.starting === true} />
 
       <dl class="fixed">
         <dt>Pushes</dt><dd>After every phase</dd>
@@ -446,7 +448,7 @@
     <div class="column">
       <span class="explain">Kiln can’t tell from the files whether these documents went through requirements refinement; that workflow deletes its working file when it finishes.</span>
       <label for="refined" class="refined">
-        <input id="refined" type="checkbox" bind:checked={refined} disabled={!connected || documents.starting === true} />
+        <input id="refined" type="checkbox" bind:checked={refined} disabled={lock.on || !connected || documents.starting === true} />
         <span>These documents have been through requirements refinement</span>
       </label>
     </div>
@@ -478,11 +480,11 @@
           <span class="paused-tag">Paused · nothing has started</span>
           <strong class="paused-head">{paused.headline}</strong>
           <span class="paused-detail">{paused.detail}</span>
-          <button type="button" class="start anyway" class:ready={startNow.enabled} class:busy={pressing} aria-busy={pressing} disabled={!startNow.enabled || pressing || savingPhasesRun} onclick={pressStart}>Start anyway</button>
+          <button type="button" class="start anyway" class:ready={startNow.enabled} class:busy={pressing} aria-busy={pressing} disabled={lock.on || !startNow.enabled || pressing || savingPhasesRun} onclick={pressStart}>Start anyway</button>
           <span class="help">{paused.caution}</span>
         </div>
       {:else}
-        <button type="button" class="start" class:ready={startNow.enabled} class:busy={pressing} aria-busy={pressing} disabled={!startNow.enabled || pressing || savingPhasesRun} onclick={pressStart}>{startLabel}</button>
+        <button type="button" class="start" class:ready={startNow.enabled} class:busy={pressing} aria-busy={pressing} disabled={lock.on || !startNow.enabled || pressing || savingPhasesRun} onclick={pressStart}>{startLabel}</button>
       {/if}
       {#if pressing}<BusyStatus text={`Setting up the run and launching ${inUseAgent(snapshot)?.agent ?? "Claude Code"}.`} />{/if}
       {#if startNow.asks && closedLine}<span class="help">{closedLine} <span class="asks">{startNote}</span></span>

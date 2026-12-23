@@ -115,6 +115,9 @@ export function headerTotals(feature: Snapshot["feature"], now: Date, checking =
   return { running: shortDuration(running), waiting: shortDuration(waiting), since };
 }
 
+/** Beside the count while the run couldn't be read again after Kiln stopped waiting for an instruction. */
+const CHECK_FAILED = "Could not check the run";
+
 const PARALLEL_KINDS = { needs_you: "needs_you", interrupted: "interrupted", running: "implementing", pausing: "pausing", paused: "paused", waiting: "waiting", unconfirmed: "unconfirmed" } as const;
 
 /**
@@ -126,7 +129,8 @@ function headerStateOnly(snapshot: Snapshot, connected: boolean, now: Date): Hea
   const state = headerStateToday(snapshot, connected, now);
   const line = connected && !["complete", "folder_missing"].includes(snapshot.feature.state) && !snapshot.home?.held ? headerLine(snapshot) : undefined;
   if (!line) return state;
-  const ranked = snapshot.header?.state;
+  // Held back by an instruction, the run reads Needs you, with what is under way in the additions (Kiln Run It Again, "What is held").
+  const ranked = snapshot.heldInstruction ? undefined : snapshot.header?.state;
   if (!ranked) return { ...state, facts: [...state.facts, ...line.additions] };
   const done = `${snapshot.feature.phasesDone} of ${snapshot.feature.phasesTotal} phases done`;
   // What the state row names, and when it stopped, stand in place of the count (mockup's header).
@@ -141,6 +145,8 @@ function headerStateToday(snapshot: Snapshot, connected: boolean, now: Date): He
   const current = feature.currentPhaseId ?? snapshot.current?.phaseId;
   // The pill's words for a connected run are the run's own, which its status answer also gives the home screen (Kiln Home Status and Navigation AC-GROUP-03).
   const { kind, label: words } = runWords(snapshot);
+  // An instruction Kiln can't tell the result of holds the run back, whatever it is at: no stop is named, since there may be none (Kiln Run It Again AC-HOLD-03).
+  if (snapshot.heldInstruction && connected && feature.state !== "folder_missing") return { kind: "needs_you", label: "Needs you", facts: [done] };
   // A run held by its home screen's Exit after the current step says so in place of the step it would start next (Kiln Home Status and Navigation, "Its header").
   if (snapshot.home?.held && connected) return { kind: "held", label: "Home screen exiting", facts: [done, "The home screen is exiting after the current step; Keep Kiln open there carries on"] };
   // Its one session can't be checked: nothing is said to work, whatever the session was doing (Kiln Run It Again AC-LIVE-01).
@@ -196,7 +202,7 @@ function headerStateToday(snapshot: Snapshot, connected: boolean, now: Date): He
       return { kind: "waiting", label: "Waiting for usage", facts: [`${which} · ${row?.title ?? ""}`, `Waiting since ${limitTime(waiting.since, now)}`] };
     }
     case "paused":
-      return { kind: "paused", label: "Paused", facts: [done] };
+      return { kind: "paused", label: "Paused", facts: [done, ...(snapshot.restartReviewCheckFailed ? [CHECK_FAILED] : [])] };
     case "folder_missing":
       return { kind: "needs_you", label: "Folder missing", facts: ["Nothing is running"] };
     case "complete": {
@@ -216,7 +222,7 @@ function headerStateToday(snapshot: Snapshot, connected: boolean, now: Date): He
       // A review that was on screen when the connection dropped is named as the review, not as a phase.
       if (!connected && (feature.state === "early_review" || feature.state === "final_review")) return { kind: "interrupted", label: `Last known: waiting for your ${feature.state === "final_review" ? "final " : ""}review`, facts: [done] };
       if (!connected) return { kind: "interrupted", label: `Last known: ${current ? phaseName(current, snapshot) : snapshot.requirements ? "requirements" : phaseName("")}`, facts: [done] };
-      return { kind: "implementing", label: words, facts: [done] };
+      return { kind: "implementing", label: words, facts: [done, ...(snapshot.restartReviewCheckFailed ? [CHECK_FAILED] : [])] };
   }
 }
 

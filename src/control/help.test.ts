@@ -60,7 +60,7 @@ describe("the command contracts", () => {
   it("put each command in the group its task belongs to", () => {
     const expected: Record<string, string> = {
       run: "start", new: "start", status: "start",
-      reply: "answer", resume: "answer", "carry-on": "answer", "start-again": "answer", "verify-and-advance": "answer", "check-again": "answer", "waive-and-advance": "answer", "locate-repository": "answer", "check-for-new-phases": "answer", "continue-with-phases": "answer", merge: "answer", exit: "answer", "cancel-exit": "answer",
+      reply: "answer", resume: "answer", "carry-on": "answer", "start-again": "answer", "verify-and-advance": "answer", "check-again": "answer", "stop-waiting": "answer", "waive-and-advance": "answer", "locate-repository": "answer", "check-for-new-phases": "answer", "continue-with-phases": "answer", merge: "answer", exit: "answer", "cancel-exit": "answer",
       // The home screen's commands (Kiln Home Status and Navigation AC-CLI-01).
       home: "home", "home list": "home", "home set-aside": "home", "home put-back": "home", "home fetch": "home", "home exit": "home", "home keep-open": "home",
       message: "live", "take-over": "live", "request-pause": "live", "cancel-pause": "live", continue: "live", "start-build": "live", feedback: "live",
@@ -97,7 +97,7 @@ describe("the commands that start a stopped phase's session (run restart AC-CARR
   it("lists carry-on and start-again after resume under Answer a stopped phase, wrapping the group onto a second line", () => {
     const answer = commandContracts.filter(c => c.group === "answer").map(c => c.path.join(" "));
     expect(answer.slice(0, 4)).toEqual(["reply", "resume", "carry-on", "start-again"]);
-    expect(text).toContain("Answer a stopped phase\n  reply, resume, carry-on, start-again, verify-and-advance, check-again,\n  waive-and-advance, locate-repository, check-for-new-phases,\n  continue-with-phases, merge, exit, cancel-exit\n");
+    expect(text).toContain("Answer a stopped phase\n  reply, resume, carry-on, start-again, verify-and-advance, check-again,\n  stop-waiting, waive-and-advance, locate-repository, check-for-new-phases,\n  continue-with-phases, merge, exit, cancel-exit\n");
   });
 
   it("wraps names after the last comma that fits, with the two-space indent", () => {

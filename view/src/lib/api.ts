@@ -49,10 +49,10 @@ const actionQueues = new WeakMap<PageConfig, Map<string, Promise<void>>>();
 /**
  * What an action waits its turn behind: the others for its phase, else for the run. A launch is
  * answered only once its session has begun or Kiln has stopped trying (Kiln Run It Again,
- * "Settling"), so Exit Kiln waits for nothing and a pause only for another pause.
+ * "Settling"), so Exit Kiln and Stop waiting wait for nothing and a pause only for another pause.
  */
 function queueOf(path: string, phase: string | undefined): string | undefined {
-  if (path === "/api/exit" || path === "/api/exit/cancel") return undefined;
+  if (path === "/api/exit" || path === "/api/exit/cancel" || path === "/api/stop-waiting") return undefined;
   if (path === "/api/pause" || path === "/api/live/pause-run" || path === "/api/live/cancel-pause-run") return "pause";
   return phase === undefined ? "run" : `phase ${phase}`;
 }
@@ -84,8 +84,10 @@ async function sendInstruction(config: PageConfig, method: "POST" | "DELETE", pa
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     const answer = (await response.json()) as Record<string, unknown>;
-    const uncertain = answer.code === "operation_indeterminate" || (response.status >= 500 && answer.retryWithNewCommand !== true);
-    if ((response.ok || answer.retryWithNewCommand === true) && typeof answer.controlToken === "string") {
+    // An instruction whose saved receipt says it failed is settled, whatever the status: pressing again is a new one.
+    const settled = answer.retryWithNewCommand === true || (answer.operation as { state?: string } | undefined)?.state === "failed";
+    const uncertain = answer.code === "operation_indeterminate" || (response.status >= 500 && !settled);
+    if ((response.ok || settled) && typeof answer.controlToken === "string") {
       if (instruction?.phase === undefined) config.controlToken = answer.controlToken;
       else {
         if (config.phase?.key === instruction.phase) config.phase.token = answer.controlToken;
@@ -111,6 +113,8 @@ export const keepGoing = (config: PageConfig) => send(config, "DELETE", "/api/pa
 export const checkAgain = (config: PageConfig) => send(config, "POST", "/api/check-again");
 /** Check again on a stop of the whole run, which names no phase (Kiln Parallel Phases AC-PAGE-01). */
 export const checkAgainRun = (config: PageConfig) => send(config, "POST", "/api/check-again", undefined, true);
+/** Stop waiting and check the run (Kiln Run It Again AC-HOLD-03): releases the instruction Kiln can't tell the result of, starting nothing. */
+export const stopWaiting = (config: PageConfig) => send(config, "POST", "/api/stop-waiting");
 /** Check again on the Folder missing page (missing worktree recovery AC-SETUP-06). */
 export const checkFolders = (config: PageConfig) => send(config, "POST", "/api/folder-setup/check");
 /** A Folder missing setup request: its answer as sent, uncertain only when no answer arrived. */

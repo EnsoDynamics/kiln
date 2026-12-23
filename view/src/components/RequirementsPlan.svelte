@@ -11,12 +11,13 @@
   import { reviewRow, rowFacts, rowLook, skillVerb, stageCount, stageMark, stageRows, stopTag } from "../lib/requirements.js";
   import { clockTime } from "../lib/time.js";
   import { planReadRouteText } from "../lib/models.js";
-  import { viewContext } from "../lib/view-context.js";
+  import { instructionLock, viewContext } from "../lib/view-context.js";
   import PhaseCircle from "./PhaseCircle.svelte";
   import Pill from "./Pill.svelte";
   import RowModel from "./RowModel.svelte";
 
   let { snapshot, connected, now: given, heading = "Requirements plan" }: { snapshot: Snapshot; connected: boolean; now?: number; heading?: string } = $props();
+  const lock = instructionLock();
   // The screen before Start passes no clock: the reading time and the running stage's minutes tick here.
   let ticking = $state(Date.now());
   $effect(() => { if (given !== undefined) return; const timer = setInterval(() => (ticking = Date.now()), 1000); return () => clearInterval(timer); });
@@ -52,7 +53,7 @@
 
   <!-- Where the plan shown came from, kept while it is read again or after a read fails (AC-PLAN-03). -->
   {#snippet shownSource()}Read from the Enso Method installed on this computer{#if plan.methodUpdatedAt}, last updated {day(plan.methodUpdatedAt)}{/if}. Kiln keeps no list of its own, so this is whatever your copy of the method does.{/snippet}
-  {#snippet readButton(label: string)}{#if plan.canReadAgain}<button type="button" class="button small" disabled={!connected || busy} onclick={again}>{label}</button>{/if}{/snippet}
+  {#snippet readButton(label: string)}{#if plan.canReadAgain}<button type="button" class="button small" disabled={lock.on || !connected || busy} onclick={again}>{label}</button>{/if}{/snippet}
   {#if plan.status === "read"}
     <div class="source" data-plan="read"><p>{@render shownSource()}</p>{@render readButton("Read again")}</div>
   {:else if plan.status === "reading"}

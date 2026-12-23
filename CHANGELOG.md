@@ -22,6 +22,8 @@ section to the new version.
   Kiln starts it again by itself instead of stopping the run.
 - A step shows as working only while its session is running, and a Kiln started again after a crash
   no longer gets stuck on a session that is gone.
+- When Kiln can't tell whether an instruction finished, the run's page says which one it is waiting
+  for and lets you stop waiting. **Exit Kiln** works meanwhile.
 
 ### Added
 
@@ -74,6 +76,12 @@ section to the new version.
   timer, and says why. Kiln checks again every five seconds and starts nothing in its place
   meanwhile. `kiln status --json` lists these under `unconfirmed_sessions`, and `working_sessions`
   counts only the sessions Kiln has confirmed.
+- When Kiln can't tell whether an instruction finished, such as a settings change it was killed in
+  the middle of, a card at the top of the run's page names it, says where it came from and when, and
+  offers **Stop waiting and check the run**. That records the instruction as not finished, reads the
+  run again and shows where it stands, starting nothing. `kiln stop-waiting` does the same,
+  `kiln status` reports `held_instruction`, and every button or command refused meanwhile says which
+  instruction holds it back.
 
 ### Changed
 
@@ -99,6 +107,8 @@ section to the new version.
 - A Kiln started again after a crash no longer shows a session that is gone as working, or refuses
   every button and command because of it. It records the session as ended and goes on from there,
   including starting a session again that ended before the agent had its instructions.
+- **Exit Kiln** and `kiln exit` are no longer refused, or left waiting, because Kiln can't tell
+  whether another instruction finished.
 
 ## [1.7.1] - 2026-12-21
 

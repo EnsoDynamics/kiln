@@ -11,7 +11,7 @@
   import { phaseOfTotal } from "../lib/progress.js";
   import { phasePath, routedClick } from "../lib/router.svelte.js";
   import { clockTime } from "../lib/time.js";
-  import { viewContext } from "../lib/view-context.js";
+  import { instructionLock, viewContext } from "../lib/view-context.js";
   import CheckRows from "./CheckRows.svelte";
   import CurrentPhase from "./CurrentPhase.svelte";
   import Icon from "./Icon.svelte";
@@ -23,6 +23,7 @@
   import StepsRow from "./StepsRow.svelte";
 
   let { snapshot, connected, now }: { snapshot: Snapshot; connected: boolean; now: number } = $props();
+  const lock = instructionLock();
   const { config, router } = viewContext();
   const nowDate = $derived(new Date(now));
   const rows = $derived(snapshot.activities ?? snapshot.phases);
@@ -98,7 +99,7 @@
       </div>
     {/each}
     <div class="actions">
-      <button type="button" class="button solid" disabled={!connected || pressing || marking} onclick={() => { markChanges = []; markError = undefined; void act(() => checkAgainRun(config)); }}><Icon name="check-again" size={15} />Check again</button>
+      <button type="button" class="button solid" disabled={lock.held || !connected || pressing || marking} onclick={() => { markChanges = []; markError = undefined; void act(() => checkAgainRun(config)); }}><Icon name="check-again" size={15} />Check again</button>
       {#each stops.filter(stop => stop.checkedAt) as stop (stop.phaseId)}<span class="dim">Checked {clockTime(stop.checkedAt!, nowDate, { afterWord: true })}</span>{/each}
     </div>
     {#if waiverOffer}<div class="waiver"><MarkComplete offer={waiverOffer} pending={marking} disabled={!connected || pressing} changes={markChanges} error={markError} onmark={pressWaiver} /></div>
@@ -106,12 +107,20 @@
   </section>
 {/if}
 
-{#if reviewed}
+{#if snapshot.restartReviewCheckFailed}
+  <!-- The run couldn't be read again after Kiln stopped waiting for an instruction: this stands where the restart review would (Kiln Run It Again, "Snapshot"). -->
+  <section class="card-now stop" aria-label="The whole run, could not be checked" data-check-failed>
+    <div class="name"><span class="circle stop mono">!</span><div class="words"><span class="eyebrow">Could not check the run</span><h2>Kiln could not read the run again</h2></div></div>
+    <p class="line">{snapshot.restartReviewCheckFailed.error}</p>
+    <p class="line">Kiln stopped waiting for the instruction and recorded it as not finished. A session still working carries on; nothing else starts until Check again reads the run.</p>
+    <div class="actions"><button type="button" class="button solid" disabled={lock.held || !connected || pressing} onclick={() => act(() => checkAgainRun(config))}><Icon name="check-again" size={15} />Check again</button></div>
+  </section>
+{:else if reviewed}
   <section class="card-now rest" aria-label="The whole run, ready to resume" data-restart-review>
     <div class="name"><span class="circle held mono">↻</span><div class="words"><span class="eyebrow">Ready to resume · the whole run</span><h2>{reviewed.length === 1 ? `Kiln was stopped while phase ${reviewed[0]!.activityKey} was in progress` : `Kiln was stopped while ${reviewed.length} phases were in progress`}</h2></div></div>
     <p class="line">Resume Kiln picks {reviewed.length === 1 ? "it" : "each one"} up where it stood{reviewed.length === 1 ? "" : ", in this order"}.</p>
     <div>{#each reviewed as one (one.activityKey)}<div class="review-row"><span class="circle held mono">{one.activityKey}</span><span>{REVIEW_WORDS[one.action]}</span></div>{/each}</div>
-    <div class="actions"><button type="button" class="button solid" disabled={!connected || pressing} onclick={() => act(() => start(config, false))}><Icon name="arrow" size={15} strokeWidth={1.8} />Resume Kiln</button></div>
+    <div class="actions"><button type="button" class="button solid" disabled={lock.on || !connected || pressing} onclick={() => act(() => start(config, false))}><Icon name="arrow" size={15} strokeWidth={1.8} />Resume Kiln</button></div>
   </section>
 {/if}
 

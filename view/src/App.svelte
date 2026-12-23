@@ -33,6 +33,7 @@
   import Waiting from "./screens/Waiting.svelte";
   import ModelDefaults from "./screens/ModelDefaults.svelte";
   import RunExit from "./screens/RunExit.svelte";
+  import HeldInstruction from "./components/HeldInstruction.svelte";
   import ExitWaitingBanner from "./components/ExitWaitingBanner.svelte";
   import { exitedLabel, runExitHref } from "./lib/exit.js";
   import { focusPhase } from "./lib/api.js";
@@ -45,13 +46,17 @@
   // svelte-ignore state_referenced_locally
   const router = new Router(config.base);
   // svelte-ignore state_referenced_locally
-  setViewContext({ config, router, connection });
+  setViewContext({ config, router, connection, shown: () => connection.snapshot });
   let now = $state(Date.now());
   let ticker: ReturnType<typeof setInterval> | undefined;
   let stopRouting: (() => void) | undefined;
 
   let recoveryPage = $state<PhaseRecoveryPage>({ key: "", draft: "", choice: false, unsent: false });
-  const snapshot = $derived(connection.snapshot);
+  // A held instruction has the run read Needs you, and its card says why: every screen beneath shows what the run is at (Kiln Run It Again, "What is held").
+  const snapshot = $derived.by(() => {
+    const now = connection.snapshot;
+    return now?.feature.underlyingState ? { ...now, feature: { ...now.feature, state: now.feature.underlyingState } } : now;
+  });
   $effect(() => {
     const next = recoveryPageFor(recoveryPage, (pageSnapshot ?? snapshot)?.needsYou?.phaseRecovery);
     if (next !== recoveryPage) recoveryPage = next;
@@ -124,6 +129,10 @@
     <!-- After an exit (Kiln Home Status and Navigation AC-EXIT-07): the exited state replaces every screen, All work above stays as it was, and the page stops updating. -->
     <Exited exit={connection.exited} runName={snapshot?.feature.name} {now} />
   {:else}
+  {#if snapshot?.heldInstruction && router.route.screen !== "exit"}
+    <!-- Above everything else on every page of the run, apart from the exit page (Kiln Run It Again AC-HOLD-03). -->
+    <div class="notices">{#key snapshot.heldInstruction.receiptId}<HeldInstruction held={snapshot.heldInstruction} {connected} {now} />{/key}</div>
+  {/if}
   {#if connection.notice || snapshot?.compatibility?.length || preparation || snapshot?.continuation?.planCheck || handback || exitWaiting || billingLaunchNotice}
     <!-- Notices sit in the page's column, one line each where they can be: a dismiss only on what merely happened. -->
     <div class="notices">
@@ -170,7 +179,7 @@
       <Requirements {snapshot} {config} {connected} {now} {lastSeenAt} />
     {:else if snapshot.feature.state === "not_started" && snapshot.documents}
       <DocumentsFound {snapshot} {config} {connected} {lastSeenAt} {now} />
-    {:else if snapshot.requirements?.beforePrd}
+    {:else if snapshot.requirements?.beforePrd && !snapshot.restartReviewCheckFailed}
       <!-- The method puts a step before the PRD next, which Kiln doesn't run (Kiln Requirements Stages AC-PLAN-08). -->
       <main class="page-main">
         <FeatureHeader repositoryName={snapshot.feature.repositoryLabel} prdFolder={snapshot.feature.prdFolder} location={snapshot.feature.location} name={snapshot.feature.name} layout="progress"><Pill tone="amber" icon="warning" large>Needs you</Pill><span class="before-prd-fact">{snapshot.requirements.beforePrd.title} comes first</span></FeatureHeader>
@@ -179,7 +188,7 @@
       </main>
     {:else if connected && showsCards(snapshot)}
       <Running {snapshot} {connected} {now} {lastSeenAt} />
-    {:else if snapshot.feature.state === "needs_you" && connected}
+    {:else if snapshot.feature.state === "needs_you" && snapshot.needsYou && connected}
       <!-- A held Pause now gets its own screen until Resume finds the work complete, when the recovery page's advance flow takes over (Kiln Pause Now, "The Paused Page"). -->
       {#if snapshot.needsYou?.phaseRecovery && snapshot.liveControl?.pauseNow && !recoveryPage.choice && !recoveryPage.rechecked}<PausedHold {snapshot} {now} page={recoveryPage} />
       {:else if snapshot.needsYou?.phaseRecovery}<PhaseHandoff {snapshot} {now} page={recoveryPage} />{:else}<NeedsYou {snapshot} {now} />{/if}

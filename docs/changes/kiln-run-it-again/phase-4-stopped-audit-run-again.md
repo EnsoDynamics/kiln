@@ -26,3 +26,9 @@ Nothing later; this is the last planned phase. A stopped batch of test fixes, wh
 ## Carried forward from Phase 2
 - No launch saves a staged audit choice yet, so nothing commits one after a crash. At startup `carrySeriesOn` (`src/engine/engine.ts`) removes the pending launch of any run it doesn't carry on, a confirmed one included. A choice this phase keeps in `pending-launch.json` has to be applied there before the file is removed when the run's `handoff` is `confirmed`, and dropped when the launch never began.
 - The card and the page read a stop whose failing check is **Agent process cleanup and dispatch** when Kiln leaves an earlier audit session's process alone. No new session may start for the audit until that check clears, which it does by itself.
+
+## Carried forward from Phase 3
+- `run-audit-again` needs its words on the held-instruction card: a case in `instructionWords` (`src/control/held-instruction.ts`), whose label is the button's and whose `whether` says what a person looks for, that a session started.
+- Every button and field this phase adds that changes the run takes `instructionLock()` (`view/src/lib/view-context.ts`): `lock.on` in its `disabled`, so it is off both while an instruction is held and while the check after Stop waiting has failed.
+- The engine refuses every command after that failed check except the ones in `AFTER_A_FAILED_CHECK` (`src/engine/engine.ts`), so `run-audit-again` is refused there without being listed, and stays off that list.
+- The integration tests that already failed before this PRD's code, and still do, are listed under "Carried forward from Phase 1" in [Phase 2](phase-2-working-only-while-alive.md).

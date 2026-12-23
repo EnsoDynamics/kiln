@@ -7,8 +7,9 @@
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import { LID_SENTENCE } from "../../../src/live/pause-now.js";
   import { cancelPauseRun, keepGoing, pause, pauseRun } from "../lib/api.js";
-  import { viewContext } from "../lib/view-context.js";
+  import { instructionLock, viewContext } from "../lib/view-context.js";
   let { snapshot, connected = true }: { snapshot: Snapshot; connected?: boolean } = $props();
+  const lock = instructionLock();
   const { config } = viewContext();
   const run = $derived(snapshot.pause.run);
   const offer = $derived(snapshot.pause.runOffer);
@@ -33,7 +34,7 @@
       {#if run.phase === "pausing"}<p>{run.finishingFirst ?? LID_SENTENCE}</p>{:else}<p>Press Resume on a paused phase to carry on.</p>{/if}
     </div>
     {#if run.phase === "pausing"}
-      <div class="actions"><button type="button" class="button" disabled={!connected || pressing || !run.cancel.available} onclick={() => press("cancel")}>Cancel pause and keep going</button></div>
+      <div class="actions"><button type="button" class="button" disabled={lock.held || !connected || pressing || !run.cancel.available} onclick={() => press("cancel")}>Cancel pause and keep going</button></div>
       {#if connected && !run.cancel.available && run.cancel.reason}<p>{run.cancel.reason}</p>{/if}
     {/if}
     {#if snapshot.pause.pending}<div class="also">{@render pending()}</div>{/if}
@@ -43,14 +44,14 @@
         <h3>Now</h3>
         <p><strong>Every running phase stops after the command it is running</strong>, usually within seconds. A phase that can’t be paused part way, as on Codex, finishes its phase and merges back first.</p>
         <p>Then press Resume on a paused phase when you’re ready, or take one over in your terminal.</p>
-        <button type="button" class="button solid wide" disabled={!connected || pressing || !offer?.available} onclick={() => press("now")}>Pause now</button>
+        <button type="button" class="button solid wide" disabled={lock.held || !connected || pressing || !offer?.available} onclick={() => press("now")}>Pause now</button>
         {#if offer && !offer.available && offer.reason}<p>{offer.reason}</p>{/if}
       </section>
       <section>
         <h3>After</h3>
         <p><strong>Lets the phases in progress finish.</strong> Kiln starts no new phase, and pauses once every phase holding a place is done.</p>
         {#if snapshot.pause.pending}<p>Will pause once the phases in progress are done. Current work continues.</p>{/if}
-        <button type="button" class="button wide" disabled={!connected || pressing || snapshot.pause.after?.available === false} onclick={() => press("after")}>{snapshot.pause.pending ? "Cancel end-of-phase pause" : afterLabel}</button>
+        <button type="button" class="button wide" disabled={lock.on || !connected || pressing || snapshot.pause.after?.available === false} onclick={() => press("after")}>{snapshot.pause.pending ? "Cancel end-of-phase pause" : afterLabel}</button>
         {#if connected && snapshot.pause.after?.available === false && snapshot.pause.after.reason}<p>{snapshot.pause.after.reason}</p>{/if}
       </section>
     </div>
@@ -61,7 +62,7 @@
 
 {#snippet pending()}
   <p>Will pause once the phases in progress are done.</p>
-  <button type="button" class="button" disabled={!connected || pressing || snapshot.pause.after?.available === false} onclick={() => press("after")}>Cancel end-of-phase pause</button>
+  <button type="button" class="button" disabled={lock.on || !connected || pressing || snapshot.pause.after?.available === false} onclick={() => press("after")}>Cancel end-of-phase pause</button>
 {/snippet}
 
 <style>

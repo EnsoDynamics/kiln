@@ -35,8 +35,10 @@
   import { rowSkipsLine } from "../../../src/state/optional-steps.js";
   import { stageRows } from "../lib/requirements.js";
   import { clockTime, shortDuration } from "../lib/time.js";
+  import { instructionLock } from "../lib/view-context.js";
 
   let { snapshot, config, connected, now = Date.now(), lastSeenAt }: { snapshot: Snapshot; config: PageConfig; connected: boolean; now?: number; lastSeenAt?: number | undefined } = $props();
+  const lock = instructionLock();
   const requirements = $derived(snapshot.requirements!);
   const review = $derived(requirements.review);
   const settings = $derived(snapshot.settings);
@@ -113,7 +115,7 @@
     <span class="what">{text}</span>
     <!-- With no command its billing allows, the page says why instead of offering one (AC-SPEND-04). -->
     {#if !review!.resumeCommand && review!.terminalSpendingReason}<p class="what" data-terminal-reason>{review!.terminalSpendingReason}</p>{/if}
-    <div class="command">{#if review!.resumeCommand || review!.freshSessionCommand}<span class="mono">{review!.resumeCommand ?? review!.freshSessionCommand}</span><CopyButton text={review!.resumeCommand ?? review!.freshSessionCommand} label="Copy" compact />{/if}<button type="button" class="button small" data-resume disabled={!connected || busy || review!.resumeAvailable === false} onclick={() => act(() => resumeNow(config))}>Recheck the documents</button></div>
+    <div class="command">{#if review!.resumeCommand || review!.freshSessionCommand}<span class="mono">{review!.resumeCommand ?? review!.freshSessionCommand}</span><CopyButton text={review!.resumeCommand ?? review!.freshSessionCommand} label="Copy" compact />{/if}<button type="button" class="button small" data-resume disabled={lock.on || !connected || busy || review!.resumeAvailable === false} onclick={() => act(() => resumeNow(config))}>Recheck the documents</button></div>
   </div>
 {/snippet}
 
@@ -166,7 +168,7 @@
       <div class="choice">
         {#if !final}
           <div class="lead"><h3>Nothing to change</h3><span class="what">Or no time to read it now. Kiln carries on, and the review comes back at the end as the final review, showing only what is still open.</span></div>
-          <button type="button" class="button start-left" data-action="continue" disabled={!connected || busy} onclick={() => act(() => continueReview(config))}>Continue to the technical design</button>
+          <button type="button" class="button start-left" data-action="continue" disabled={lock.on || !connected || busy} onclick={() => act(() => continueReview(config))}>Continue to the technical design</button>
           {@render ownSession("Open a session of your own on these documents. When you're done, commit your changes, exit it and press Recheck the documents. If your session changed the requirements, Kiln refreshes the review, then carries on to the technical design.")}
         {:else if noPhasePlan}
           {@render ownSession("The requirements finished without a phase plan, and Kiln builds only from phase documents. Open a session of your own on these documents and write the phase plan there. One phase document is enough for work that fits one session. When you're done, commit the phase plan, exit the session and press Recheck the documents. Kiln then shows this screen again with the phase plan, ready to start the build.")}
@@ -238,11 +240,11 @@
           <!-- Auto merge when done, a plain checkbox beneath it (Kiln After Delivery AC-MERGE-10). -->
           <AutoMergeSetting {snapshot} {connected} choice />
           <div class="go">
-            <button type="button" class="start" class:ready={!buildHold} class:busy={pressing === "build"} aria-busy={pressing === "build"} data-action="start-build" disabled={!!buildHold || busy || savingPhasesRun} onclick={() => act(() => startBuild(config, confirmed), "build")}>Start the build</button>
+            <button type="button" class="start" class:ready={!buildHold} class:busy={pressing === "build"} aria-busy={pressing === "build"} data-action="start-build" disabled={lock.on || !!buildHold || busy || savingPhasesRun} onclick={() => act(() => startBuild(config, confirmed), "build")}>Start the build</button>
             {#if pressing === "build"}<BusyStatus text={`Starting the build and launching ${inUseAgent(snapshot)?.agent ?? "Claude Code"}.`} />{/if}
             {#if (reason && lastPress === "build") || requirements.build?.startRefusal}<div class="cant-start" role="alert" data-build-refusal><strong>Kiln didn't start the build</strong><span>{reason && lastPress === "build" ? reason : requirements.build!.startRefusal}</span></div>{/if}
             {#if buildHold && connected && (noPhasePlan || requirements.build?.checksFailed?.length)}<div class="cant-start" role="status"><strong>Can't start the build</strong>{#if noPhasePlan}<span>{buildHold}</span>{:else}{#each requirements.build?.checksFailed ?? [] as failure}<span>{failure}</span>{/each}{/if}</div>
-            {:else if buildHold && requirements.build?.routeRecheck}<span class="caption recheck" data-build-recheck>{buildHold}<button type="button" class="linkbtn" data-action="check-account-again" disabled={!connected || busy || checking} onclick={checkAgain}>{checking ? "Checking…" : "Check again"}</button>{#if recheckFailed}<span role="alert">{recheckFailed}</span>{/if}</span>
+            {:else if buildHold && requirements.build?.routeRecheck}<span class="caption recheck" data-build-recheck>{buildHold}<button type="button" class="linkbtn" data-action="check-account-again" disabled={lock.on || !connected || busy || checking} onclick={checkAgain}>{checking ? "Checking…" : "Check again"}</button>{#if recheckFailed}<span role="alert">{recheckFailed}</span>{/if}</span>
             {:else if buildHold}<span class="caption">{buildHold}</span>
             {:else}<span class="caption">Starting the build is how you say the review is done. From here on, Kiln comes back to you only if a phase needs you.</span>{/if}
           </div>
@@ -283,7 +285,7 @@
         {#if settings.waitAtEarlyReview}
           <div class="field">
             <span class="label">Your review</span>
-            <label class="check"><input type="checkbox" checked={settings.waitAtEarlyReview.value} disabled={!connected || busy || !settings.waitAtEarlyReview.canChange} onchange={e => act(() => changeSettings(config, { waitAtEarlyReview: e.currentTarget.checked }))} />
+            <label class="check"><input type="checkbox" checked={settings.waitAtEarlyReview.value} disabled={lock.on || !connected || busy || !settings.waitAtEarlyReview.canChange} onchange={e => act(() => changeSettings(config, { waitAtEarlyReview: e.currentTarget.checked }))} />
               <span class="check-text"><span class="check-label">Wait for me at the early review</span><span class="help">Turn it off for an overnight run. Kiln always stops at the final review. You can change this until the refinement finishes.</span></span></label>
           </div>
         {/if}
@@ -293,9 +295,9 @@
           <fieldset class="start-from">
             <legend>Start from</legend>
             <div class="options">
-              <label class="option" class:selected={requirements.start.from === "new"}><input type="radio" name="start-from" checked={requirements.start.from === "new"} disabled={!connected || busy} onchange={() => act(() => changeSettings(config, { start: { from: "new", bringUpToDate: true } }))} />
+              <label class="option" class:selected={requirements.start.from === "new"}><input type="radio" name="start-from" checked={requirements.start.from === "new"} disabled={lock.on || !connected || busy} onchange={() => act(() => changeSettings(config, { start: { from: "new", bringUpToDate: true } }))} />
                 <span class="check-text"><span class="option-name">A new feature branch</span><span class="help">Kiln cuts it from the base branch.</span></span></label>
-              <label class="option" class:selected={requirements.start.from === "existing"}><input type="radio" name="start-from" checked={requirements.start.from === "existing"} disabled={!connected || busy} onchange={() => act(() => changeSettings(config, { start: { from: "existing", bringUpToDate: true } }))} />
+              <label class="option" class:selected={requirements.start.from === "existing"}><input type="radio" name="start-from" checked={requirements.start.from === "existing"} disabled={lock.on || !connected || busy} onchange={() => act(() => changeSettings(config, { start: { from: "existing", bringUpToDate: true } }))} />
                 <span class="check-text"><span class="option-name">A branch that already exists</span><span class="help">Work already begun on this PRD, by you or by Kiln before a reset. Kiln carries on from it.</span></span></label>
             </div>
           </fieldset>
@@ -304,17 +306,17 @@
         <div class="field">
           <label for="feature-branch">Feature branch</label>
           {#if requirements.start?.from === "existing"}
-            <select id="feature-branch" class="mono" value={settings.featureBranch} disabled={!connected || busy} onchange={e => act(() => changeSettings(config, { featureBranch: e.currentTarget.value }))}>{#each requirements.start.branches as branch}<option value={branch.name} disabled={!branch.available}>{branch.name}</option>{/each}</select>
+            <select id="feature-branch" class="mono" value={settings.featureBranch} disabled={lock.on || !connected || busy} onchange={e => act(() => changeSettings(config, { featureBranch: e.currentTarget.value }))}>{#each requirements.start.branches as branch}<option value={branch.name} disabled={!branch.available}>{branch.name}</option>{/each}</select>
             {#if requirements.start.holds === settings.featureBranch}<span class="help">The branch that holds this PRD's documents and hasn't merged. Every stage and phase lands on it, and Kiln adds its commits and pushes them. It never rewrites, resets or force-pushes it.</span>{/if}
             {#if requirements.start.problem}<span class="message" role="alert">{requirements.start.problem}</span>{/if}
           {:else}
-            <input id="feature-branch" type="text" class="mono" value={settings.featureBranch} disabled={!connected || busy} onchange={e => act(() => changeSettings(config, { featureBranch: e.currentTarget.value }))} />
+            <input id="feature-branch" type="text" class="mono" value={settings.featureBranch} disabled={lock.on || !connected || busy} onchange={e => act(() => changeSettings(config, { featureBranch: e.currentTarget.value }))} />
             <span class="help">Cut from <span class="mono">{settings.baseBranch}</span> when the first stage starts, and kept whatever the PRD's folder is named. Every stage and phase lands on it, with one PR into <span class="mono">{settings.baseBranch}</span> at the end of the build.</span>
           {/if}
           {#if settings.fieldErrors.featureBranch}<span class="message">{settings.fieldErrors.featureBranch}</span>{/if}
         </div>
 
-        <label class="check"><input type="checkbox" checked={settings.keepAwake} disabled={!connected} onchange={e => act(() => changeSettings(config, { keepAwake: e.currentTarget.checked }))} />
+        <label class="check"><input type="checkbox" checked={settings.keepAwake} disabled={lock.on || !connected} onchange={e => act(() => changeSettings(config, { keepAwake: e.currentTarget.checked }))} />
           <span class="check-text"><span class="check-label">Keep this computer awake while a session works or Kiln waits</span><span class="help">Stops idle sleep only. Closing a laptop's lid can still put it to sleep; Kiln picks up where it left off afterwards.</span>{#if settings.keepAwakeError}<span class="message">{settings.keepAwakeError}</span>{/if}</span></label>
 
         {@render phaseSettings()}
@@ -322,7 +324,7 @@
         <AccountsCard {snapshot} {connected} {now} />
 
         <div class="go">
-          <button type="button" class="start" class:ready={!hold} class:busy={pressing === "start"} aria-busy={pressing === "start"} data-action="start" disabled={!!hold || busy} onclick={() => act(() => start(config, false, requirements.start?.previewId), "start")}>Start</button>
+          <button type="button" class="start" class:ready={!hold} class:busy={pressing === "start"} aria-busy={pressing === "start"} data-action="start" disabled={lock.on || !!hold || busy} onclick={() => act(() => start(config, false, requirements.start?.previewId), "start")}>Start</button>
           {#if pressing === "start"}<BusyStatus text={`Setting up the run and launching ${inUseAgent(snapshot)?.agent ?? "Claude Code"}.`} />{/if}
           {#if hold && connected && !hold.endsWith("…")}<div class="cant-start" role="alert"><strong>Can't start</strong><span>{hold}</span></div>
           {:else if hold}<span class="caption">{hold}</span>{/if}

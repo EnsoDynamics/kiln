@@ -4,10 +4,12 @@
   import type { DevelopmentSettings, MergeTarget } from "../../../src/state/development-delivery.js";
   import { authorizeDevelopmentTarget, changeSettings, type PageConfig } from "../lib/api.js";
   let { snapshot, config, connected, editable = false }: { snapshot: Snapshot; config?: PageConfig | undefined; connected: boolean; editable?: boolean } = $props();
+  const lock = instructionLock();
   import EarlyMergeTarget from "./EarlyMergeTarget.svelte";
   import Icon from "./Icon.svelte";
   import { shortDateTime, waivedRequirements } from "../lib/waivers.js";
   import { earlyMergeStops, joinAnd } from "../lib/documents-found.js";
+  import { instructionLock } from "../lib/view-context.js";
   let error = $state("");
   let granting = $state(false);
   let inspected = $state<Record<string, string>>({});
@@ -76,7 +78,7 @@
 {#if (editable && snapshot.settings.developmentDeployments !== undefined) || delivery?.authorization.enabled || snapshot.needsYou}
 <section class="delivery" aria-label="Early merges">
   {#if editable}
-    <label><input type="checkbox" checked={saved.enabled} disabled={!connected || saving || snapshot.documents?.starting} onchange={event => save({ enabled: event.currentTarget.checked, targets: [] })} /> <span>Allow early merges</span></label>
+    <label><input type="checkbox" checked={saved.enabled} disabled={lock.on || !connected || saving || snapshot.documents?.starting} onchange={event => save({ enabled: event.currentTarget.checked, targets: [] })} /> <span>Allow early merges</span></label>
     {#if earlyStops.length}
       <div class="early-stop" role="note">
         <span class="early-mark" aria-hidden="true">⚠</span>
@@ -94,7 +96,7 @@
         {#each snapshot.repositories.filter((one) => !one.question) as row (row.name)}
           {@const candidate = saved.targets.find(one => one.target.repository === row.github && one.target.baseBranch === row.baseBranch)}
           {#if !legacyChoices || candidate}
-            <EarlyMergeTarget name={row.label} repository={row.github} branch={row.baseBranch} mode="summary" disabled={!connected || saving || !!snapshot.documents?.starting} legacyEnvironment={saved.targets.filter(one => one.target.repository === row.github && one.target.baseBranch === row.baseBranch).map(one => one.target.environment).filter(Boolean).join(", ") || undefined} />
+            <EarlyMergeTarget name={row.label} repository={row.github} branch={row.baseBranch} mode="summary" disabled={lock.on || !connected || saving || !!snapshot.documents?.starting} legacyEnvironment={saved.targets.filter(one => one.target.repository === row.github && one.target.baseBranch === row.baseBranch).map(one => one.target.environment).filter(Boolean).join(", ") || undefined} />
           {/if}
         {/each}
       </div>
@@ -141,7 +143,7 @@
       {#each snapshot.repositories as row (row.name)}
         {@const grants = delivery.authorization.grants.filter(one => one.target.repository === row.github && one.target.baseBranch === row.baseBranch)}
         {@const authorized = grants.some(one => one.target.environment === undefined)}
-        <EarlyMergeTarget name={row.label} repository={row.github} branch={row.baseBranch} mode="grant" disabled={!connected || !!snapshot.needsYou.checking || granting} {authorized} legacyEnvironment={authorized ? undefined : grants.map(one => one.target.environment).join(", ") || undefined} onauthorize={() => grant(row)} />
+        <EarlyMergeTarget name={row.label} repository={row.github} branch={row.baseBranch} mode="grant" disabled={lock.on || !connected || !!snapshot.needsYou.checking || granting} {authorized} legacyEnvironment={authorized ? undefined : grants.map(one => one.target.environment).join(", ") || undefined} onauthorize={() => grant(row)} />
       {/each}
     </div>
     {#if delivery.activationRecovery?.some(one => !one.passed)}<p>Recovery assessments required for earlier/stopped work: {delivery.activationRecovery.filter(one => !one.passed).map(one => one.owner?.kind === "audit" ? `audit ${one.owner.activityId}` : one.phaseId).join(", ")}. Resume or manual recovery can supply them; Check again only checks evidence.</p>{/if}

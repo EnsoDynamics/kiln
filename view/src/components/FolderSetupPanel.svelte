@@ -14,11 +14,13 @@
   import { neededAgents } from "../lib/agents.js";
   import { day } from "../lib/folder-missing.js";
   import { addedLabel } from "../lib/progress.js";
+  import { instructionLock } from "../lib/view-context.js";
 
   /** What sessions may do in a repository they add, as on Documents found (multi-repo AC-ADD-01, AC-PRS-04). */
   const SESSIONS_ADD = "Sessions can add a repository they find they need. There Kiln may commit and push to the feature branch, started from develop or its default branch, and open one pull request into that base.";
 
   let { snapshot, config, connected, now = Date.now() }: { snapshot: Snapshot; config: PageConfig; connected: boolean; now?: number } = $props();
+  const lock = instructionLock();
   const view = $derived(snapshot.folderMissing!);
   const panel = $derived(view.panel && !("blocked" in view.panel) ? view.panel as SetupPanel : undefined);
   const blocked = $derived(view.panel && "blocked" in view.panel ? view.panel.blocked : undefined);
@@ -198,7 +200,7 @@
           <ul class="allowed">{#each panel.preview.lets as row, index (index)}<li class:muted={!row.allowed}>{row.allowed ? "✓" : "✕"} {@render parts(row.parts)}</li>{/each}</ul>
         </div>
         <div class="go">
-          <button type="button" class="primary" class:busy={starting} aria-busy={starting} disabled={!connected || pressing || settling || !!snapshot.exit?.holds || !!panel.busy || !!agentsHold || Object.keys(panel.fieldErrors).length > 0} onclick={pressStart}>{panel.preview.startLabel}</button>
+          <button type="button" class="primary" class:busy={starting} aria-busy={starting} disabled={lock.on || !connected || pressing || settling || !!snapshot.exit?.holds || !!panel.busy || !!agentsHold || Object.keys(panel.fieldErrors).length > 0} onclick={pressStart}>{panel.preview.startLabel}</button>
           {#if starting}<BusyStatus text="Setting up the worktree and starting the run." />{/if}
           {#if panel.busy}<p class="help">{panel.busy}</p>{:else if agentsHold}<p class="help">{agentsHold}</p>{:else}<p class="help">Earlier phases, sessions and delivery links stay in this run’s history.</p>{/if}
         </div>

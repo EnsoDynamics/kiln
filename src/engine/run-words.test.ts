@@ -135,3 +135,19 @@ it("says Checking session, which isn't working, while the run's one session can'
   for (const after of [{ merge: { state: "unconfirmed" } }, { planPush: { state: "unconfirmed" } }]) expect(runWords({ ...running, feature: { ...running.feature, state: "complete" }, afterDelivery: { pullRequests: [], ...after } } as unknown as Snapshot).label).toBe("Checking session");
   expect(wordsAreWorking("unconfirmed")).toBe(false);
 });
+
+// Catches a header or home line naming a phase, or counting as working, a run an instruction holds back; and one saying what comes next from a plan it couldn't read (Kiln Run It Again AC-HOLD-03).
+it("says Needs you while an instruction is held whatever the run is at, except a missing folder, and nothing of what comes next while the run is unread", () => {
+  const running = runningSnapshot();
+  const heldInstruction = { receiptId: "r", command: "model", label: "Change the Audits model", whether: "the Audits model changed", origin: "browser", at: "2026-12-22T17:04:00.000Z", stopWaiting: { available: true } } as const;
+  const held: Snapshot = { ...running, heldInstruction, feature: { ...running.feature, state: "needs_you", underlyingState: "implementing" } };
+  expect(runWords(held)).toEqual({ kind: "needs_you", label: "Needs you" });
+  const missing: Snapshot = { ...running, feature: { ...running.feature, state: "folder_missing" } };
+  expect(runWords({ ...missing, heldInstruction })).toEqual(runWords(missing));
+  const unread: Snapshot = { ...running, restartReviewCheckFailed: { error: "unreadable", releasedReceiptId: "r" }, feature: { ...running.feature, state: "paused" } };
+  expect(runWords(unread).kind).toBe("paused");
+  expect(nextWords(unread)).toBeUndefined();
+  expect(runSteps(unread)).toEqual({});
+  // Beside a phase that is confirmed working, what comes next is still said.
+  expect(nextWords({ ...unread, feature: running.feature })).toBe("phase 3");
+});

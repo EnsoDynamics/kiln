@@ -51,7 +51,7 @@
   import { outputTail } from "../lib/session-view.js";
   import { clockTime, earlier } from "../lib/time.js";
   import { atLimitLine, limitStopCopy } from "../lib/usage-limit.js";
-  import { viewContext } from "../lib/view-context.js";
+  import { instructionLock, viewContext } from "../lib/view-context.js";
   import { carryOn, reopenCheckAgain, startAgain } from "../lib/api.js";
   import { caseHeadline } from "../lib/restart.js";
   import LaunchFound from "../components/LaunchFound.svelte";
@@ -68,6 +68,7 @@
 
   // `embedded`: the screen's facts and actions alone, on a phase's card on the run's page while phases run in parallel (Kiln Parallel Phases AC-PAGE-01): no header or page-wide cards.
   let { snapshot, now, embedded = false }: { snapshot: Snapshot; now: number; embedded?: boolean } = $props();
+  const lock = instructionLock();
   // Where a repository is (find repositories anywhere AC-ASK-07, AC-SEE-05; mockup state 8): the plan
   // stop's questions lead its card; a session's requests sit below the card for how the session ended.
   const { config, router, connection } = viewContext();
@@ -123,7 +124,7 @@
   let restartPending = $state<"carry" | "start" | "reopen" | undefined>(undefined);
   // From a press of Resume, Check again or Mark complete until the session runs again or the
   // result is shown, none can be pressed (AC-RESUME-02, AC-WAIVE-06); a disconnected page submits nothing.
-  const busy = $derived(pressing || resuming || marking || !!restartPending || stop.checking === true || !connected);
+  const busy = $derived(lock.on || pressing || resuming || marking || !!restartPending || stop.checking === true || !connected);
   // Until a check of the completion checks has run, the failing rows saved at the stop read Why Kiln stopped and any passing ones sit beneath (AC-STOPCHECK-01 to 03).
   const reasonRows = $derived(stop.rowsAreCompletionChecks ? stop.checks : stop.checks.filter(check => verdict(check) === "failed"));
   const alsoRows = $derived(stop.rowsAreCompletionChecks ? [] : stop.checks.filter(check => verdict(check) !== "failed"));

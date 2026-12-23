@@ -1,5 +1,7 @@
 # Phase 3: Name a held instruction, keep Exit free of it, and let Kiln stop waiting for it
 
+**Closed:** 2026-12-23
+
 **Parent PRD:** [Kiln Run It Again](kiln-run-it-again-prd.md)
 **Technical design:** [Kiln Run It Again technical design](kiln-run-it-again-technical-design.md) — relevant sections: "Design Decisions" (Exit against another instruction, what the run shows after Stop waiting, where an instruction came from), "What is held", "Stop waiting and check the run", "HTTP" (`/api/stop-waiting`, run-scope `/api/check-again`, `held_by`, `/api/exit`), "Snapshot" (`heldInstruction`, `restartReviewCheckFailed`, `feature.underlyingState`, and the paragraph on a failed check), "Command line" (`stop-waiting`, `held_instruction`, run-scope `check-again`), "Data Models" (Command journal: `stop-waiting`, `origin`, the release's binding, `restartReviewBarrier`)
 **Model tier:** standard

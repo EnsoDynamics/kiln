@@ -751,6 +751,8 @@ it("queues feedback during Codex and applies it before the next stage (AC-TALK-0
       expect.objectContaining({ type: "text", text: expect.stringContaining("Use the installed using-the-enso-method skill at " + codexSkill) }),
     ]);
     expect(buildSnapshot(engine).requirements?.feedbackTo).toBe("next_session");
+    // Codex has the turn before Kiln has its answer, and the start owns the journal until then.
+    await waitFor(() => !engine.commands.busy);
     expect((await post("feedback", { text: "Count crates too." })).status).toBe(202);
     expect(buildSnapshot(engine).requirements?.feedback[0]).toMatchObject({ id: "m-1", state: "waiting" });
     expect(h.claudeCalls()).toHaveLength(0);

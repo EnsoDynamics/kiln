@@ -413,6 +413,8 @@ Kiln never touches the worktree on the way out (AC-KEEP-03). If Kiln itself is k
 
 ### Interruptions, sleep and resume
 
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Stop waiting and check the run (a saved `restartReviewBarrier` has a Kiln started again read the run again and hold its next step for **Resume Kiln**, even with `--resume`).
+
 Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §A Kiln that is started again (a Kiln started again checks each saved session's process before it serves a page, records the ones with no process as ended, settles the instructions that launched them, and carries on a launch series cut off between tries once the restart review is released, or at once with `--resume`; while it runs, a check every five seconds finds a session that ended without Kiln seeing it).
 
 Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §A Parallel Phase's Workspace (a parallel phase is resumed in its own workspace, made again from its branch when it has gone).
@@ -597,6 +599,8 @@ Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-sta
 
 ### HTTP API
 
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §HTTP (`POST /api/stop-waiting`; `POST /api/check-again` with an empty body reads the run again after that read failed; a refusal caused by a held instruction carries `held_by`).
+
 Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Interfaces, HTTP (a route that acts on one phase takes the phase, and needs it while more than one phase holds a place).
 
 Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Interfaces (the settings route also accepts the Phases run choice and maximum).
@@ -650,6 +654,8 @@ While disconnected, every screen renders from that last snapshot by the rules th
 - **Dimmed.** Only the current-phase panel, relabelled "Last seen · phase <n> of <total>".
 
 ### Snapshot
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Snapshot (adds `heldInstruction`, `feature.underlyingState` and `restartReviewCheckFailed`).
 
 Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Snapshot (`current` and the rows of the steps add `unconfirmed`, since when and why Kiln can't tell whether a session is still running; its clock stops at the last time Kiln confirmed the process).
 

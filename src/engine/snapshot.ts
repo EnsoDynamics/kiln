@@ -67,7 +67,7 @@ import { applyWaivers, AUDIT_WARNING, checkCounts, effectiveRecordedClosed, KNOW
 import { activityLoops, auditLoopsView } from "./loop-view.js";
 import { closedKinds, closingAudits, limitOf, limitsInForce, LOOP_STOP_LINE } from "../state/audit-loops.js";
 import { PR_PHASE_KEY, type CheckRun, type CheckResult, type PrdRecord, type Effort, type PullRequestFacts, type MergedBranchFacts, type DeliveryHistory, type RecordedPlanPhase, type RepositoryKind, type SessionRecord, type StopKind, type StopLimit } from "../state/records.js";
-import type { Engine, RepositoryCommits } from "./engine.js";
+import type { Engine, HeldInstruction, RepositoryCommits } from "./engine.js";
 import { processConfirmed } from "./lane.js";
 import type { ExecutionSummary } from "./continuation-state.js";
 import { judgedPhase, recordedLeaves } from "./plan-reading.js";
@@ -556,6 +556,10 @@ export interface Snapshot {
   /** The home screen this run follows: its address and name, and how many lines it has under Needs you and Working now (Kiln Home Status and Navigation AC-NAV-02, AC-NAV-03). Set by the local server. */
   home?: HomeView;
   requirements?: RequirementsView;
+  /** The instruction Kiln can't tell the result of, while its card shows (Kiln Run It Again AC-HOLD-03). */
+  heldInstruction?: HeldInstruction;
+  /** Set while the run couldn't be read again after Kiln stopped waiting for an instruction, in place of the restart review. */
+  restartReviewCheckFailed?: { error: string; releasedReceiptId: string };
   /** Set exactly when `feature.state` is `folder_missing` (AC-GONE-02). */
   folderMissing?: FolderMissingSnapshot;
   /** The record's compatibility notices, one line each, shown on every screen (AC-AGENT-04). */
@@ -635,6 +639,8 @@ export interface Snapshot {
      */
     location?: { kind: "source_material"; folder: string } | { kind: "planned_prd"; initiative: string; prd: string };
     state: FeatureState;
+    /** What the run itself is at while a held instruction has `state` read Needs you: the screen shown beneath its card (Kiln Run It Again, "Snapshot"). */
+    underlyingState?: Exclude<FeatureState, "needs_you" | "folder_missing">;
     currentPhaseId?: string;
     phasesDone: number;
     phasesTotal: number;
@@ -1073,13 +1079,17 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
   const { record } = engine;
   const plan = engine.reviewStop === "final" ? engine.shownPlan : record.plan ?? [];
   const leaves = recordedLeaves(plan);
-  const stoppedKey = engine.stoppedPhaseKey();
-  const waitingKey = engine.waitingPhaseKey();
   const folderMissing = engine.isUnderway && !engine.currentlyComplete ? engine.folderMissing : undefined;
+  // While the run couldn't be read again, what it was stopped on is as old as the failed reading: only a live session is shown (Kiln Run It Again, "Stop waiting and check the run").
+  const checkFailed = engine.isUnderway && !folderMissing ? engine.reviewCheckFailed : undefined;
+  const stoppedKey = checkFailed ? undefined : engine.stoppedPhaseKey();
+  const waitingKey = checkFailed ? undefined : engine.waitingPhaseKey();
   const state: FeatureState = !engine.isUnderway
     ? "not_started"
     : folderMissing
       ? "folder_missing"
+      : checkFailed
+      ? engine.workingSessions ? "implementing" : "paused"
       // A merge activity held at the restart review shows the finished page, waiting or not (Kiln After Delivery, "Ctrl+C and restart").
       : engine.currentlyComplete || engine.finished && openAfterDeliveryKey(record) !== undefined && stoppedKey === undefined && (waitingKey === undefined || engine.restartReview?.activityKey === openAfterDeliveryKey(record)) && !record.billing?.hold
       ? "complete"
@@ -1176,6 +1186,8 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
     phases: views,
     ...(record.waivers?.length ? { waivers: record.waivers.map(waiver => waiverView(engine, waiver)) } : {}),
     ...optional("restartReview", engine.restartReview),
+    ...optional("restartReviewCheckFailed", checkFailed),
+    ...optional("heldInstruction", engine.heldInstruction),
     ...optional("resumes", resumesView(engine, [stoppedKey, waitingKey, engine.restartReview?.activityKey, ...(engine.restartReview?.phases ?? []).map(one => one.activityKey), ...Object.keys(record.liveControl?.holds ?? {})])),
     pause: pauseView(engine),
     agents: agentViews(engine, needsYou?.phaseId ?? waiting?.phaseId ?? current?.phaseId),
@@ -1218,6 +1230,11 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
   }
   if (state !== "complete" && state !== "folder_missing") placeHeadsUp(engine, snapshot);
   addFallbackDetails(engine, snapshot);
+  // Last, so everything above is the run's own whatever holds its instructions (Kiln Run It Again, "What is held").
+  if (snapshot.heldInstruction && state !== "folder_missing") {
+    snapshot.feature.state = "needs_you";
+    if (state !== "needs_you") snapshot.feature.underlyingState = state;
+  }
   return snapshot;
 }
 

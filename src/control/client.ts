@@ -15,6 +15,7 @@ import { readHistory, chooseOutputSession } from "./history.js";
 import { outputPage, LOG_BYTES } from "./logs.js";
 import { commandHelp, parseCommand } from "./help.js";
 import { commandText, ControlFailure, errorFact, failed, exitFor, result, serialize, type Result } from "./result.js";
+import { heldText } from "./held-instruction.js";
 import type { CommandContext } from "../kiln-command.js";
 import { loopSettings, REMOVED_LOOP_COMMAND, REMOVED_LOOP_SETTING } from "../state/audit-loops.js";
 import { stepsOn } from "../state/optional-steps.js";
@@ -233,7 +234,7 @@ export async function runInspectionCommand(args: string[], context: CommandConte
     const offer = current ? continuationText(answer.continuation as Parameters<typeof continuationText>[0]) : undefined;
     const merge = current ? afterDeliveryText(answer.after_delivery as Parameters<typeof afterDeliveryText>[0], (answer.repositories as unknown[] | undefined ?? []).length > 1) : undefined;
     const steps = current ? optionalStepsText(answer as Parameters<typeof optionalStepsText>[0]) : undefined;
-    const lead = [parallelStatusText(answer), requirementsStatus(answer), rows?.length ? progressText(progressHeading(answer), rows, statusPause(answer.live_control), statusStopLines(answer, terminalColors(context.stdout, context.env)), statusLabels(answer)).trimEnd() : undefined, steps, loops, items, delivered, merge, offer].filter(Boolean).join("\n");
+    const lead = [heldText(answer), parallelStatusText(answer), requirementsStatus(answer), rows?.length ? progressText(progressHeading(answer), rows, statusPause(answer.live_control), statusStopLines(answer, terminalColors(context.stdout, context.env)), statusLabels(answer)).trimEnd() : undefined, steps, loops, items, delivered, merge, offer].filter(Boolean).join("\n");
     return lead ? `${lead}\n` : undefined;
   };
   const receiptLead = (answer: Result, record: SavedWork["record"] | undefined, waive = false) => receiptLines(answer, record, waive)?.join("\n");
@@ -312,6 +313,7 @@ export async function runInspectionCommand(args: string[], context: CommandConte
       if (!owner.features?.includes("commands")) throw new ControlFailure("instance_incompatible", "This controller does not support durable controls. Restart it with updated Kiln.");
       const feature = name === "message" ? "message" : name === "take-over" ? "take_over" : flags["message-reviewed"] ? "message_review" : undefined;
       if (feature && !owner.features?.includes(feature)) throw new ControlFailure("instance_incompatible", "This controller does not support the requested live control. Restart it with updated Kiln.");
+      if (name === "stop-waiting" && !owner.features?.includes("stop_waiting")) throw new ControlFailure("instance_incompatible", "This controller does not support kiln stop-waiting. Restart it with updated Kiln.");
       const waive = name === "waive-and-advance";
       if (waive && !owner.features?.includes("waive_and_advance")) throw new ControlFailure("instance_incompatible", "This controller does not support waive-and-advance. Restart it with updated Kiln.");
       if ((name === "carry-on" || name === "start-again" || name === "reset" || name === "locate-repository" || name === "feedback") && !owner.features?.includes(name.replace("-", "_"))) throw new ControlFailure("instance_incompatible", `This controller does not support ${name}. Restart it with updated Kiln.`);

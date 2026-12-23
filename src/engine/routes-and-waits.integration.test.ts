@@ -303,7 +303,14 @@ it.skipIf(process.platform === "win32")("goes on to the merge's next fallback wh
   const reopened = h!.reopenFromDisk();
   await reopened.refreshAgents(); await reopened.refreshBilling();
   await reopened.prepare();
-  expect(await reopened.decide()).toEqual({ kind: "start_merge" });
+  // After Kiln stopped waiting for an instruction, the merge waits for Resume Kiln (Kiln Run It Again AC-HOLD-03).
+  reopened.record.restartReviewBarrier = { releasedReceiptId: "a", releaseOperationId: "b", state: "ready" };
+  await reopened.decide();
+  expect(reopened.restartReview).toMatchObject({ activityKey: MERGE_KEY, action: "start" });
+  expect(ran(reopened, MERGE_KEY)).toHaveLength(1);
+  delete reopened.record.restartReviewBarrier;
+  expect(await reopened.decide({ review: true })).toEqual({ kind: "start_merge" });
+  expect(reopened.restartReview).toBeUndefined();
   await reopened.continue();
   await waitFor(() => !!reopened.record.afterDelivery?.merge?.closedAt, 30_000);
   expect(ran(reopened, MERGE_KEY)).toMatchObject([{ agentId: "codex" }, { agentId: "claude_code", launch: { decisionId: refused.launch!.decisionId, attemptedSlots: [1, 2], fallback: { slot: 2 } } }]);

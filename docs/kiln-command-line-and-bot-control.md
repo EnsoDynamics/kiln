@@ -108,6 +108,20 @@ A Kiln started again picks up watching only a Claude Code session, and not a pul
 
 With no Kiln running for the PRD, `working_sessions` is 0, the times are the last ones known, and work the last Kiln was in the middle of when it ended reads as interrupted: `activity` and its row in `progress[]` have `state` `next` with `interrupted` true, as in a Kiln started again before it picks the work up, and its entry in `phases_in_progress[]` has `state` `interrupted`. That doesn't say whether the session's process is still running.
 
+## When Kiln can't tell whether an instruction finished
+
+Kiln takes one instruction at a time. Sometimes it can't tell whether one finished, for example when Kiln was killed while it was saving a settings change. It then holds every other instruction that changes the run, and the run's page shows a card naming the one it is waiting for. `kiln status <PRD-path> --json` shows it:
+
+- `state` is `needs_you`, and `held_instruction` holds `receipt_id`, `command`, `origin` (`browser`, `command_line`, `kiln`, or `unknown` for one an older Kiln saved), `by` where a Mark complete was given with a name, and `accepted_at`. It is `null` when nothing is held. The text output opens with the same facts.
+- A command refused because of it fails with `busy` (exit 3), and the result carries the same facts as `held_by`. Sending the same command ID again returns that refusal; use a new ID once the held one is settled.
+- `kiln exit` and `kiln cancel-exit` work as usual. An exit leaves the held instruction for the next start, which settles it if it can.
+
+`kiln stop-waiting <PRD-path>`, with the command ID and status-token flags above, is the page's **Stop waiting and check the run**. Kiln records the held instruction as not finished (`not_finished` on its receipt), then reads the run again from its documents, git and processes. It starts no session, undoes nothing and doesn't carry the instruction out again; a session already working is left alone. The receipt completes with `stopped_waiting`, and `released` lists the receipt it let go. Read `kiln status` to see where the run stands. Work that is ready to start waits for `kiln continue`, also after a restart with `--resume`.
+
+`stop-waiting` is unavailable while a process may still be carrying the instruction out; its reason in `controls` says which. Kiln settles that instruction by itself once the process has ended. A live message Kiln isn't sure was delivered isn't held this way: see [Live messages and takeover](#live-messages-and-takeover).
+
+If the run can't be read, `stop-waiting` fails with `check_unavailable` (exit 4), and the instruction stays released. `kiln status` then has `check_failed`, with `reason` and `released_receipt_id`, and reads `paused` unless a phase running in parallel is still working. Nothing starts and nothing else is taken until `kiln check-again <PRD-path>`, without `--phase`, has read the run; `exit` and `reset` still work.
+
 ## Bringing an untouched branch up to date
 
 `kiln reply`, `kiln resume`, `kiln carry-on` and `kiln start-again` on a stopped phase first move a branch with no commits of its own and nothing uncommitted, that is behind its base, forward to the base's latest commit and push it, as the browser's ticked **Bring the branch up to date** box does. `--leave-branch-as-is` leaves the branch as it stands. A branch that doesn't qualify is left alone and the command goes on. Each receipt's `branch_catch_up` lists what moved, empty when nothing did; a catch-up that fails starts nothing and the command fails `branch_catch_up_failed`. A phase paused for takeover is never caught up.

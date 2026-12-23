@@ -9,7 +9,7 @@ import { parseCommand } from "./help.js";
 import type { SavedWork } from "./private-state.js";
 
 const ONE_PHASE = ["message", "reply", "resume", "carry-on", "start-again", "verify-and-advance", "waive-and-advance", "check-again", "take-over", "locate-repository", "logs", "handoff"];
-const RUN_WIDE = ["request-pause", "cancel-pause", "continue", "exit", "cancel-exit", "merge", "reset", "start-build", "feedback", "check-for-new-phases", "continue-with-phases", "account", "command-status"];
+const RUN_WIDE = ["request-pause", "cancel-pause", "continue", "exit", "cancel-exit", "stop-waiting", "merge", "reset", "start-build", "feedback", "check-for-new-phases", "continue-with-phases", "account", "command-status"];
 
 describe("--phase", () => {
   it.each(ONE_PHASE)("%s takes --phase", (name) => {

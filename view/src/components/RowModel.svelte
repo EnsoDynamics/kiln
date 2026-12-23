@@ -21,7 +21,7 @@
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import { changeModel } from "../lib/api.js";
   import { choiceLine, choicePosition, choicesShown, choiceStanding, codexStandInNote, fallbackNotUsedNote, forecastLine, launchDecisionNote, noFallbackNote, rowEditorAgents, rowModelLine, thresholdInForce, type ModelTarget } from "../lib/models.js";
-  import { viewContext } from "../lib/view-context.js";
+  import { instructionLock, viewContext } from "../lib/view-context.js";
   import ModelEditor from "./ModelEditor.svelte";
 
   // `rememberSkill`: a requirements stage's skill, for Use this for {skill} on every PRD (Kiln Requirements Stages AC-MODEL-03).
@@ -33,6 +33,7 @@
     unnamed?: boolean;
     accounts?: Snapshot["accounts"] | undefined; settings?: Pick<Snapshot["settings"]["models"], "mode" | "fallback"> | undefined;
   } = $props();
+  const lock = instructionLock();
   let remember = $state(false);
   const { config, connection } = viewContext();
   const shownAccounts = $derived(accounts ?? connection?.snapshot?.accounts);
@@ -85,9 +86,9 @@
     {#if line}<span class="model" data-model-state={model.state}>{line}</span>{/if}
     {#if model.fallback?.used}<span class="tag" data-fallback>{model.forecastAt ? "Forecast · " : ""}Fallback{model.fallback.slot ? ` ${model.fallback.slot}` : ""}</span>{/if}
     {#if model.claudeCodeMissing && !noFallback}<span class="note">{codexStandInNote(model, model.state === "running_on" || model.state === "ran_on")}</span>{/if}
-    {#if model.from === "saved"}<span class="changed">Saved for every PRD{#if offered && model.useDefault}{" · "}<button type="button" class="link" disabled={!connected || busy} onclick={() => save("default")}>Use the default</button>{/if}</span>{/if}
-    {#if model.from === "changed"}<span class="changed">Changed by you{#if offered && model.useDefault}{" · "}<button type="button" class="link" disabled={!connected || busy} onclick={() => save("default")}>Use the default</button>{/if}</span>{/if}
-    {#if offered && !open}<button type="button" class="link" disabled={!connected || busy || !model.change!.available} onclick={start}>Change</button>{/if}
+    {#if model.from === "saved"}<span class="changed">Saved for every PRD{#if offered && model.useDefault}{" · "}<button type="button" class="link" disabled={lock.on || !connected || busy} onclick={() => save("default")}>Use the default</button>{/if}</span>{/if}
+    {#if model.from === "changed"}<span class="changed">Changed by you{#if offered && model.useDefault}{" · "}<button type="button" class="link" disabled={lock.on || !connected || busy} onclick={() => save("default")}>Use the default</button>{/if}</span>{/if}
+    {#if offered && !open}<button type="button" class="link" disabled={lock.on || !connected || busy || !model.change!.available} onclick={start}>Change</button>{/if}
     {#if offered && model.change && !model.change.available && model.change.reason}<span class="note">{model.change.reason}</span>{/if}
     {#if model.problem}<span class="problem">{model.problem}</span>{/if}
     {#if choicesShown(model)}
@@ -106,11 +107,11 @@
     {/if}
     {#if headsUp}<span class="full note" data-forecast>{headsUp}</span>{/if}
     {#if open}
-      <span class="full"><ModelEditor agents={editorAgents} agentId={draft.agentId} value={draft.value} effort={draft.effort} {label} title={label.replace(/ model$/, "")} {usage} disabled={!connected || busy} onchange={(choice) => (draft = choice)}>
+      <span class="full"><ModelEditor agents={editorAgents} agentId={draft.agentId} value={draft.value} effort={draft.effort} {label} title={label.replace(/ model$/, "")} {usage} disabled={lock.on || !connected || busy} onchange={(choice) => (draft = choice)}>
         {#snippet actions()}
           {#if rememberSkill}<label class="note remember"><input type="checkbox" bind:checked={remember} disabled={!connected || busy} /> Use this for <code>{rememberSkill}</code> on every PRD</label>{/if}
           <!-- Antigravity CLI with no models to offer, as when it isn't signed in, can't be saved, even as the choice the row already has (Kiln Antigravity CLI AC-READY-01). -->
-          <button type="button" class="button small solid" disabled={!connected || busy || !draft.value || draft.agentId === "antigravity" && !!editorAgents.find(agent => agent.agentId === "antigravity")?.problem} onclick={() => save(draft.agentId === "cursor" ? parseCursorSpec(draft.value)! : { agentId: draft.agentId, model: draft.value, ...(draft.effort ? { effort: draft.effort } : {}) })}>Done</button>
+          <button type="button" class="button small solid" disabled={lock.on || !connected || busy || !draft.value || draft.agentId === "antigravity" && !!editorAgents.find(agent => agent.agentId === "antigravity")?.problem} onclick={() => save(draft.agentId === "cursor" ? parseCursorSpec(draft.value)! : { agentId: draft.agentId, model: draft.value, ...(draft.effort ? { effort: draft.effort } : {}) })}>Done</button>
           <button type="button" class="button small" disabled={busy} onclick={() => { open = false; reason = undefined; }}>Cancel</button>
           {#if reason}<span class="problem">{reason}</span>{/if}
         {/snippet}

@@ -46,6 +46,7 @@ export function runLine(engine: Engine, view: Snapshot): RunLine {
   const words = runWords(view);
   const folderMissing = view.feature.state === "folder_missing";
   // Setting up after Start, and Kiln's own checks between sessions, are working too; a run stopped at an exit hold is not.
+  // One held back by an instruction waits for the person, whatever step goes on behind it, as one stopped beside a working phase does (Kiln Run It Again AC-HOLD-03).
   const working = !folderMissing && !engine.heldForExit && (engine.settingUp || wordsAreWorking(words.kind));
   const header = folderMissing ? undefined : headerLine(view);
   // Phases interrupted by a restart wait for the one Resume Kiln, as the run's restart review is saved: paused (AC-PAGE-03).

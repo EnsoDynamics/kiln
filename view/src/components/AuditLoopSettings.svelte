@@ -10,8 +10,10 @@
   import type { AuditLoopSettings } from "../../../src/state/audit-loops.js";
   import { changeSettings, type PageConfig } from "../lib/api.js";
   import { FROZEN_LINE, LIMIT_ERROR, loopSettingsHelp, parsedLimit, refusalShown } from "../lib/audit-loops.js";
+  import { instructionLock } from "../lib/view-context.js";
 
   let { settings, config, view, disabled = false, short = false }: { settings: AuditLoopSettings; config: PageConfig; view?: AuditLoopsView; disabled?: boolean; short?: boolean } = $props();
+  const lock = instructionLock();
 
   type Limit = "deliveryLimit" | "testLimit";
   // A typed limit stays as typed until it is saved or found out of range.
@@ -63,7 +65,7 @@
 {#snippet limit(field: Limit, label: string, text: string)}
   <div class="field">
     <label for={`loops-${field}`}>{label}</label>
-    <input id={`loops-${field}`} type="number" min={floor(field)} step="1" inputmode="numeric" value={shown(field)} {disabled} aria-invalid={fieldErrors[field] ? "true" : undefined}
+    <input id={`loops-${field}`} type="number" min={floor(field)} step="1" inputmode="numeric" value={shown(field)} disabled={disabled || lock.on} aria-invalid={fieldErrors[field] ? "true" : undefined}
       oninput={(event) => typed(field, event.currentTarget.value)} onchange={() => committed(field)} />
     {#if fieldErrors[field]}<span class="message">{fieldErrors[field]}</span>{/if}
     <span class="help">{text}</span>

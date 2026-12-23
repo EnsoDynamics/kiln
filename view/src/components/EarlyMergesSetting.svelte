@@ -10,12 +10,13 @@
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import { repositoryLines } from "../../../src/engine/authority-statement.js";
   import { changeSettings } from "../lib/api.js";
-  import { viewContext } from "../lib/view-context.js";
+  import { instructionLock, viewContext } from "../lib/view-context.js";
   import { mergeAgent } from "../lib/agents.js";
   import Icon from "./Icon.svelte";
   import type { Snippet } from "svelte";
 
   let { snapshot, connected, working = false, choice = false, children }: { snapshot: Snapshot; connected: boolean; working?: boolean; choice?: boolean; children?: Snippet } = $props();
+  const lock = instructionLock();
   const { config } = viewContext();
   const uid = $props.id();
   const view = $derived(snapshot.settings.earlyMerges);
@@ -54,7 +55,7 @@
     <div class="early choice" data-early-merges>
       <div class="row">
         <div class="words"><span class="name" id="{uid}-h">Allow early merges</span><span class="help">{help}</span></div>
-        <label class="switch"><input type="checkbox" checked={on} disabled={!connected || saving} aria-labelledby="{uid}-h" onchange={toggle} />{on ? "On" : "Off"}</label>
+        <label class="switch"><input type="checkbox" checked={on} disabled={lock.on || !connected || saving} aria-labelledby="{uid}-h" onchange={toggle} />{on ? "On" : "Off"}</label>
       </div>
       {#if on}<div class="covers"><span>Covers each repository’s base branch:</span>{@render branches()}<span class="dim">Their CI/CD may deploy as soon as a merge lands.</span></div>{/if}
       {#if reason}<span class="message" role="alert">{reason}</span>{/if}
@@ -67,14 +68,14 @@
           {#if pendingLine}<span class="pending">{pendingLine}</span>{/if}
           {#each uncovered as row (`${row.repository} ${row.baseBranch}`)}<span class="pending">{row.label} into {row.baseBranch} isn’t covered. Switch off and on again to cover it.</span>{/each}
         </div>
-        <label class="switch"><input type="checkbox" checked={on} disabled={!connected || saving || confirming} aria-label="Allow early merges" onchange={toggle} />{on ? "On" : "Off"}</label>
+        <label class="switch"><input type="checkbox" checked={on} disabled={lock.on || !connected || saving || confirming} aria-label="Allow early merges" onchange={toggle} />{on ? "On" : "Off"}</label>
       </div>
       {#if confirming}
         <div class="confirm" role="alertdialog" aria-labelledby="{uid}-confirm">
           <span class="ask" id="{uid}-confirm">Let Kiln merge into {view.targets.length === 1 ? "this branch" : "these branches"} before the PRD finishes?</span>
           <div class="list">{@render branches()}</div>
           <span class="say">Their CI/CD may deploy as soon as a merge lands. Required checks and reviews still apply.{working ? " The session working now carries on without it; the next one can merge." : ""}</span>
-          <div class="actions"><button type="button" class="button solid small" disabled={!connected || saving} onclick={() => save(true)}>Allow early merges</button><button type="button" class="button small quiet" disabled={saving} onclick={() => (confirming = false)}>Cancel</button></div>
+          <div class="actions"><button type="button" class="button solid small" disabled={lock.on || !connected || saving} onclick={() => save(true)}>Allow early merges</button><button type="button" class="button small quiet" disabled={saving} onclick={() => (confirming = false)}>Cancel</button></div>
         </div>
       {/if}
       {#if reason}<span class="message" role="alert">{reason}</span>{/if}

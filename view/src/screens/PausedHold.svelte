@@ -29,10 +29,11 @@
   import { capitalized, phaseName, rowAuditName, shortQuote } from "../lib/progress.js";
   import { stageOfTotal, stagePosition } from "../lib/requirements.js";
   import { phasePath, routedClick } from "../lib/router.svelte.js";
-  import { viewContext } from "../lib/view-context.js";
+  import { instructionLock, viewContext } from "../lib/view-context.js";
 
   // `embedded`: the screen's facts and actions alone, on a phase's card on the run's page while phases run in parallel (Kiln Parallel Phases AC-PAGE-01): no header or page-wide cards.
   let { snapshot, now, page, embedded = false }: { snapshot: Snapshot; now: number; page: PhaseRecoveryPage; embedded?: boolean } = $props();
+  const lock = instructionLock();
   const { config, router, connection } = viewContext();
   // Ids stay unique with a card for each paused phase on one page.
   const uid = $props.id();
@@ -61,7 +62,7 @@
   const heldCarryOn = $derived(!!live.takeover?.history && !!stop.carryOn && !!stop.reopen);
   // Which of the precedence list applies (technical design "The Paused Page"), each replacing what follows it.
   const shown = $derived(reviewing ? "review" : pauseNow.phase === "pausing" ? "pausing" : heldCarryOn ? "carry" : "card");
-  const busy = $derived(!!page.pending || !!stop.checking || !connected || !!live.reviewRequired?.length);
+  const busy = $derived(lock.on || !!page.pending || !!stop.checking || !connected || !!live.reviewRequired?.length);
   const resumeBlocked = $derived(busy || billingHolds(snapshot, nextAgent.agentId, stop.phaseId));
   const eyebrow = $derived(isStage ? `Paused partway · ${stageOfTotal(stage).toLowerCase()}` : isAudit ? `Paused partway · ${row && (row.kind === "delivery_audit" || row.kind === "test_audit") ? rowAuditName(row).sentence : name}` : `Paused partway · phase ${id} of ${snapshot.feature.phasesTotal}`);
   const circle = $derived(isStage ? stage?.mark ?? "R" : row?.kind === "delivery_audit" ? "DA" : row?.kind === "test_audit" ? "TA" : id);

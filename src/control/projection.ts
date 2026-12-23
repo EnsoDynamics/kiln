@@ -44,7 +44,8 @@ import type { SessionRecord } from "../state/records.js";
 import { antigravityConversationExists } from "../agents/antigravity-conversation.js";
 import type { OutputLine } from "../session/session-output.js";
 import type { Timing } from "../session/timing.js";
-import type { Engine } from "../engine/engine.js";
+import type { Engine, HeldInstruction } from "../engine/engine.js";
+import type { HeldBy } from "./held-instruction.js";
 import { buildSnapshot, cursorCommand, codexResumeCommand, resumeCommand, codexCommand, claudeCommand, antigravityCommand, antigravityResumeArguments, antigravityResumeCommand, refusedActionsOf, type AgentView, type PhaseView, type Snapshot, type LimitView } from "../engine/snapshot.js";
 import { freshSessionPrompt, resumePrompt, auditRecoveryPrompt, pullRequestSessionPrompt, codexSessionPrompt } from "../session/prompts.js";
 import { claudeHistoryAvailability } from "../session/transcripts.js";
@@ -72,7 +73,7 @@ import type { AuditLoopsView } from "../engine/loop-view.js";
 import { afterDeliveryFacts, continuationFacts, deliveredFacts } from "./delivered-facts.js";
 import { questionLabel, recordLabelSet, repositoryDetails } from "../engine/plan-repositories.js";
 
-export const PLANNED_CONTROLS = ["reply", "resume", "carry-on", "start-again", "verify-and-advance", "request-pause", "cancel-pause", "continue", "start-build", "feedback", "check-again", "waive-and-advance", "settings", "message", "take-over", "reset", "locate-repository", "merge", "exit", "cancel-exit", "check-for-new-phases", "continue-with-phases", "handoff", "model"];
+export const PLANNED_CONTROLS = ["reply", "resume", "carry-on", "start-again", "verify-and-advance", "request-pause", "cancel-pause", "continue", "start-build", "feedback", "check-again", "waive-and-advance", "settings", "message", "take-over", "reset", "locate-repository", "merge", "exit", "cancel-exit", "stop-waiting", "check-for-new-phases", "continue-with-phases", "handoff", "model"];
 /** What each control needs on the command line: most change work under a status token and command ID; checking for new phases takes neither (AC-BOT-01); exit takes at most one of its two modes (Kiln Home Status and Navigation AC-CLI-01). */
 const requiredInputs = (name: string) => name === "model" ? ["PRD-path", "--phase | --stage | --audits | --preflight | --pull-request", "--agent --model [--effort] | --use-default", "--only-if-status-matches", "--command-id"] : name === "check-for-new-phases" || name === "handoff" ? ["PRD-path"] : name === "locate-repository" ? ["PRD-path", "address-path", "folder", "--only-if-status-matches", "--command-id"] : name === "continue-with-phases" ? ["PRD-path", "--proposal | --branch | --new-branch", "--only-if-status-matches", "--command-id"] : name === "exit" ? ["PRD-path", "[--after-current-step | --now]", "--only-if-status-matches", "--command-id"] : ["PRD-path", "--only-if-status-matches", "--command-id"];
 interface Instructions { continuation_prompt: string | null; fresh_session_instructions: { command: string; prompt: string } | null }
@@ -334,6 +335,8 @@ function folderFacts(check: FolderCheck, canonical: string, record: SavedWork["r
   return { checked_at: check.checkedAt, repositories: check.repositories.map(r => ({ name: r.name, ...labelled(r.name), saved_folder: displayPath(r.savedFolder), state: r.state, holds: r.holds ?? null, unknown: r.unknown ?? null })),
     set_up_again: { description: "Open the run with kiln run to see what Kiln still knows and set it up again.", argv: ["kiln", "run", canonical] } };
 }
+const heldFacts = (held: HeldInstruction | undefined): HeldBy | null => held ? { receipt_id: held.receiptId, command: held.command, origin: held.origin, ...(held.by === undefined ? {} : { by: held.by }), accepted_at: held.at } : null;
+
 export function statusProjection(work: SavedWork, engine?: Engine, full = false, deadline = Date.now() + 5000): Result {
   const folders = failingFolders(engine?.record ?? work.record, engine, deadline);
   if (folders) return folderMissingStatus(work, engine, folders, full, deadline);
@@ -350,8 +353,10 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
     ...(view.needsYou?.limit ? { needsYou: { ...view.needsYou, limit: retainedLimit(view.needsYou.limit) } } : {}),
   };
   const stop = view?.needsYou;
-  const savedStop = Object.entries(record.phases).find(([, f]) => f.stop);
-  const wait = Object.entries(record.phases).find(([, f]) => f.wait);
+  // A stop or wait saved before the run couldn't be read again isn't reported as where it stands (Kiln Run It Again, "Command line").
+  const checkFailed = record.restartReviewBarrier?.state === "check_failed" ? record.restartReviewBarrier : undefined;
+  const savedStop = checkFailed ? undefined : Object.entries(record.phases).find(([, f]) => f.stop);
+  const wait = checkFailed ? undefined : Object.entries(record.phases).find(([, f]) => f.wait);
   const phase = view?.feature.currentPhaseId ?? savedStop?.[0] ?? wait?.[0] ?? record.nextActivityKey ?? null;
   const sessionKey = engine?.current?.phaseKey ?? savedStop?.[0] ?? wait?.[0];
   const sessionId = engine?.current?.session?.sessionId ?? (sessionKey ? record.phases[sessionKey]?.sessionIds.at(-1) : undefined);
@@ -360,7 +365,7 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
     try { modelSession = readInspectionSession(work, sessionKey, sessionId, deadline); }
     catch { statusErrors.push(errorFact("state_unavailable", "The current session model observation is unavailable.")); }
   }
-  const state = view?.feature.state ?? (!record.startedAt ? "not_started" : record.completedAt ? "complete" : savedStop ? "needs_you" : wait ? "waiting" : record.pause.activeSince ? "paused" : record.requirements?.phase === "early_review" || record.requirements?.phase === "final_review" ? record.requirements.phase : "implementing");
+  const state = view?.feature.state ?? (!record.startedAt ? "not_started" : checkFailed ? "paused" : record.completedAt ? "complete" : savedStop ? "needs_you" : wait ? "waiting" : record.pause.activeSince ? "paused" : record.requirements?.phase === "early_review" || record.requirements?.phase === "final_review" ? record.requirements.phase : "implementing");
   const leaves = (record.plan ?? []).filter(p => !p.splitInto?.length);
   let control: ReturnType<Engine["controlView"]> | undefined;
   try { control = engine ? inspectionReader(engine, deadline).controlView() : undefined; }
@@ -446,6 +451,9 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
     live_control: liveControlFacts(view?.liveControl, reachable),
     compatibility: statusCompatibility(record),
     pause_status: pauseStatus,
+    // The instruction Kiln can't tell the result of, which holds back every other (Kiln Run It Again AC-HOLD-03), and why the run couldn't be read again after one was released.
+    held_instruction: heldFacts(view?.heldInstruction),
+    check_failed: checkFailed ? { reason: checkFailed.error!, released_receipt_id: checkFailed.releasedReceiptId } : null,
     // The snapshot's loop limits, counts and position (AC-STOP-05); read from the record when no snapshot was saved.
     audit_loops: view?.auditLoops ?? savedAuditLoops(record),
     // The items for a person at a Needs you stop on an audit, or at the hold stop (AC-ITEM-02).

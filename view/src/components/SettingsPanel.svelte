@@ -23,7 +23,7 @@
   import type { Settings } from "../../../src/state/records.js";
   import { changeSettings } from "../lib/api.js";
   import { addedLabel, folderShown, repositoriesLine } from "../lib/progress.js";
-  import { viewContext } from "../lib/view-context.js";
+  import { instructionLock, viewContext } from "../lib/view-context.js";
   import { mergeAgent } from "../lib/agents.js";
   import AuditLoopSettings from "./AuditLoopSettings.svelte";
   import PhasesRunSettings from "./PhasesRunSettings.svelte";
@@ -36,6 +36,7 @@
   import { shownLoopSettings } from "../lib/audit-loops.js";
 
   let { snapshot, connected }: { snapshot: Snapshot; connected: boolean } = $props();
+  const lock = instructionLock();
   const { config } = viewContext();
   const settings = $derived(snapshot.settings);
   const folder = $derived(folderShown(settings.workspaceFolder));
@@ -62,16 +63,16 @@
         <dt>Keep awake</dt><dd class="value">While a session works or Kiln waits</dd><dd class="help">Closing the lid can still put the computer to sleep.</dd>
         {#if settings.keepAwakeError}<dd class="message">{settings.keepAwakeError}</dd>{/if}
       </div>
-      <label class="awake"><input type="checkbox" checked={settings.keepAwake} disabled={!connected} aria-label="Keep this computer awake" onchange={(event) => save({ keepAwake: event.currentTarget.checked })} />{settings.keepAwake ? "On" : "Off"}</label>
+      <label class="awake"><input type="checkbox" checked={settings.keepAwake} disabled={lock.on || !connected} aria-label="Keep this computer awake" onchange={(event) => save({ keepAwake: event.currentTarget.checked })} />{settings.keepAwake ? "On" : "Off"}</label>
     </div>
     <div class="setting">
       <div class="words"><dt>Resume after a usage limit</dt><dd class="help limit-help">Switch off to finish the {inRequirements ? "stage" : "phase"} yourself; Needs you then shows how.</dd></div>
-      <label class="awake"><input type="checkbox" checked={settings.resumeAfterUsageLimit} disabled={!connected} aria-label="Resume after a usage limit" onchange={(event) => save({ resumeAfterUsageLimit: event.currentTarget.checked })} />{settings.resumeAfterUsageLimit ? "On" : "Off"}</label>
+      <label class="awake"><input type="checkbox" checked={settings.resumeAfterUsageLimit} disabled={lock.on || !connected} aria-label="Resume after a usage limit" onchange={(event) => save({ resumeAfterUsageLimit: event.currentTarget.checked })} />{settings.resumeAfterUsageLimit ? "On" : "Off"}</label>
     </div>
     {#if settings.waitAtEarlyReview}
       <div class="setting">
         <div class="words"><dt>Wait for me at the early review</dt><dd class="help limit-help">{settings.waitAtEarlyReview.canChange ? "You can change this until the refinement finishes." : "The PRD's refinement has finished, so this is fixed."}</dd></div>
-        <label class="awake"><input type="checkbox" checked={settings.waitAtEarlyReview.value} disabled={!connected || !settings.waitAtEarlyReview.canChange} aria-label="Wait for me at the early review" onchange={(event) => save({ waitAtEarlyReview: event.currentTarget.checked })} />{settings.waitAtEarlyReview.value ? "On" : "Off"}</label>
+        <label class="awake"><input type="checkbox" checked={settings.waitAtEarlyReview.value} disabled={lock.on || !connected || !settings.waitAtEarlyReview.canChange} aria-label="Wait for me at the early review" onchange={(event) => save({ waitAtEarlyReview: event.currentTarget.checked })} />{settings.waitAtEarlyReview.value ? "On" : "Off"}</label>
       </div>
     {/if}
     {#if reason}<span class="message">{reason}</span>{/if}

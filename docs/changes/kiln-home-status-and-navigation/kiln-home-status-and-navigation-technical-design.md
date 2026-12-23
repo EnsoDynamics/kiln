@@ -230,6 +230,8 @@ The home's last terminal line says it was exited from the page or the command li
 
 ### A run's own Exit Kiln (AC-EXIT-08)
 
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §What is held (an instruction whose result Kiln can’t tell holds back neither an exit nor its cancellation).
+
 Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §One predicate and §Command line (a run whose session Kiln can't check stays among the runs an exit stops; **Exit after the current step** waits for the check to settle, and **Exit now** stays available).
 
 On a run a live home started, the run's `exit` control is unavailable, with a reason that says to exit the home screen. Its header's Exit Kiln leads to that home's exit page, and `kiln exit` for that run is refused with the same reason and the home command as its next step.

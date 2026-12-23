@@ -43,6 +43,8 @@ export function runWords(snapshot: Snapshot): { kind: RunWordsKind; label: strin
   const { feature } = snapshot;
   // Preparing an accepted continuation: its page's words (Kiln After Delivery, "Display Contract").
   if (snapshot.continuation?.acceptance?.state === "preparing") return { kind: "setting_up", label: "Preparing additional work" };
+  // An instruction Kiln can't tell the result of holds the run back, whatever its phases do (Kiln Run It Again AC-HOLD-03).
+  if (snapshot.heldInstruction && feature.state !== "folder_missing") return NEEDS_YOU;
   if (feature.state === "not_started" && snapshot.documents?.starting) return { kind: "setting_up", label: feature.multiRepository ? "Setting up the worktrees…" : "Setting up the worktree…" };
   // Open with Start not yet pressed carries out nothing.
   if (feature.state === "not_started") return { kind: "not_started", label: "Not started" };
@@ -68,7 +70,7 @@ export function runWords(snapshot: Snapshot): { kind: RunWordsKind; label: strin
     return { kind: "implementing", label: running ? `Running ${running.title}` : "Starting the next requirements stage" };
   }
   switch (feature.state) {
-    case "needs_you": return { kind: "needs_you", label: "Needs you" };
+    case "needs_you": return NEEDS_YOU;
     case "waiting": return { kind: "waiting", label: "Waiting for usage" };
     case "paused": return { kind: "paused", label: "Paused" };
     case "folder_missing": return { kind: "needs_you", label: "Folder missing" };
@@ -88,6 +90,7 @@ export function runWords(snapshot: Snapshot): { kind: RunWordsKind; label: strin
   }
 }
 
+const NEEDS_YOU = { kind: "needs_you", label: "Needs you" } as const;
 const CHECKING = { kind: "unconfirmed", label: CHECKING_SESSION } as const;
 const HEADER_KINDS: Record<HeaderPhaseState, RunWordsKind> = { needs_you: "needs_you", interrupted: "interrupted", running: "implementing", pausing: "pausing", paused: "paused", waiting: "waiting", unconfirmed: "unconfirmed" };
 
@@ -102,7 +105,8 @@ const HEADER_KINDS: Record<HeaderPhaseState, RunWordsKind> = { needs_you: "needs
 export function headerLine(snapshot: Snapshot): { label: string; subject?: string; stoppedAt?: string; additions: string[] } | undefined {
   const header = snapshot.header;
   if (!header) return undefined;
-  const state = header.state;
+  // Held back by an instruction, the whole run needs the person: no phase is named for it, and what is under way stays in the additions.
+  const state = snapshot.heldInstruction ? undefined : header.state;
   const subject = state ? headerSubject(state) : undefined;
   const stoppedAt = state?.runStop?.stoppedAt ?? state?.stoppedAt;
   return { label: state ? headerLabel(state) : runWords(snapshot).label, ...(subject ? { subject } : {}), ...(stoppedAt ? { stoppedAt } : {}), additions: headerAdditions(header) };
@@ -110,6 +114,9 @@ export function headerLine(snapshot: Snapshot): { label: string; subject?: strin
 
 /** Whether these words are a run carrying out a step (technical design, "What working means"). */
 export const wordsAreWorking = (kind: RunWordsKind) => kind === "implementing" || kind === "pausing" || kind === "waiting" || kind === "setting_up";
+
+/** Whether the run couldn't be read again and nothing of it is running: what comes next was read before, so it isn't said. */
+const unread = ({ feature, restartReviewCheckFailed }: Snapshot) => !!restartReviewCheckFailed && (feature.underlyingState ?? feature.state) === "paused";
 
 /**
  * The run's name for what comes after the activity it is on (technical design, "What comes next
@@ -120,6 +127,7 @@ export const wordsAreWorking = (kind: RunWordsKind) => kind === "implementing" |
  *   nextWords(building)  // "phase 4"
  */
 export function nextWords(snapshot: Snapshot): string | undefined {
+  if (unread(snapshot)) return undefined;
   const { feature } = snapshot;
   const requirements = snapshot.requirements;
   if (requirements?.afterFinalFeedback) return requirements.afterFinalFeedback === "build" ? "build" : "final stakeholder review";
@@ -142,7 +150,7 @@ export function nextWords(snapshot: Snapshot): string | undefined {
   const at = current ? rows.findIndex(row => row.id === current) : -1;
   // While paused between activities, the row the Paused page names next: the first not yet done.
   // Before Start the plan lists the audits' rows too (Kiln Accounts and Usage AC-MODELS-03); they are never what a run not yet started does next.
-  const beforeStart = feature.state === "not_started";
+  const beforeStart = (feature.underlyingState ?? feature.state) === "not_started";
   const next = rows.slice(at + 1).find(row => row.state !== "done" && row.state !== "split" && row.id !== current && !(beforeStart && row.plannedActivity));
   return next ? phaseName(next.id, snapshot) : undefined;
 }
@@ -171,6 +179,7 @@ const requirementsStep = (row: RequirementsRow): NamedStep => row.key === "build
  *   runSteps(building)  // { current: { title: "Phase 3", skill: "implement-from-requirements" }, following: { title: "Phase 4", skill: "implement-from-requirements" } }
  */
 export function runSteps(snapshot: Snapshot): { current?: NamedStep; following?: NamedStep } {
+  if (unread(snapshot)) return {};
   const requirements = snapshot.requirements;
   if (requirements?.afterFinalFeedback) {
     return {
@@ -202,7 +211,7 @@ export function runSteps(snapshot: Snapshot): { current?: NamedStep; following?:
   const pauseNow = snapshot.liveControl?.pauseNow;
   const current = pauseNow?.activityKey ?? snapshot.feature.currentPhaseId ?? snapshot.current?.phaseId ?? snapshot.waiting?.phaseId;
   const at = current ? rows.findIndex(row => row.id === current) : -1;
-  const beforeStart = snapshot.feature.state === "not_started";
+  const beforeStart = (snapshot.feature.underlyingState ?? snapshot.feature.state) === "not_started";
   const named = (row: PhaseView): NamedStep => { const skill = activitySkill(row); return { title: capital(phaseName(row.id, snapshot)), ...(skill ? { skill } : {}) }; };
   const row = at >= 0 ? rows[at] : undefined;
   // Stopped by Pause now, the run takes the interrupted step up again: that step is what follows, not the row after it.

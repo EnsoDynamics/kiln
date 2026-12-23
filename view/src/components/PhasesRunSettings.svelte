@@ -3,6 +3,7 @@
   import type { ParallelEstimate, EstimateFallback } from "../../../src/engine/parallel-estimate.js";
   import { phasesRunOf, type ParallelMaximum, type PhasesRunView } from "../../../src/state/phases-run.js";
   import { changeSettings, type PageConfig } from "../lib/api.js";
+  import { instructionLock } from "../lib/view-context.js";
 
   let { snapshot, config, disabled = false, editInline = false, saving = $bindable(false), inParallel = $bindable(false) }: {
     snapshot: Snapshot;
@@ -12,6 +13,7 @@
     saving?: boolean;
     inParallel?: boolean;
   } = $props();
+  const lock = instructionLock();
 
   const saved = $derived(snapshot.settings.phasesRun ?? phasesRunOf(undefined));
   let pending = $state<PhasesRunView>();
@@ -73,14 +75,14 @@
   {#if editInline && !editing}
     <div class="choice-row summary">
       <div class="line-value"><span class="small-label">Phases run</span><span>{shown.choice === "one_at_a_time" ? "One at a time" : `In parallel, up to ${shown.atMost} at once`}</span></div>
-      <button type="button" class="change" aria-label="Change how phases run" aria-expanded="false" disabled={disabled || saving} onclick={() => { editing = true; }}>Change</button>
+      <button type="button" class="change" aria-label="Change how phases run" aria-expanded="false" disabled={lock.on || disabled || saving} onclick={() => { editing = true; }}>Change</button>
     </div>
   {:else}
     <div class="choice-row">
       <span class="choice-label">Phases run</span>
       <div class="segments" role="group" aria-label="Phases run">
         {#each choices as option (option.choice)}
-          <button type="button" aria-pressed={shown.choice === option.choice} disabled={disabled || saving} onclick={() => choose(option.choice)}>{option.label}</button>
+          <button type="button" aria-pressed={shown.choice === option.choice} disabled={lock.on || disabled || saving} onclick={() => choose(option.choice)}>{option.label}</button>
         {/each}
       </div>
     </div>
@@ -92,7 +94,7 @@
           <span class="maximum-label">At most, at once</span>
           <div class="segments" role="group" aria-label="At most, at once">
             {#each maximums as maximum (maximum)}
-              <button type="button" aria-pressed={max === maximum} disabled={disabled || saving} onclick={() => choose("in_parallel", maximum)}>{maximum}</button>
+              <button type="button" aria-pressed={max === maximum} disabled={lock.on || disabled || saving} onclick={() => choose("in_parallel", maximum)}>{maximum}</button>
             {/each}
           </div>
         </div>
