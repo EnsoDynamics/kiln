@@ -410,7 +410,7 @@ describe("a Mark complete whose act fails after admission (design §Interfaces, 
 });
 
 describe("a readiness stop raised by audit allocation (AC-WAIVE-02, AC-WAIVE-04)", () => {
-  it("keeps the stop at its recheck while no work snapshot can be read, and offers Mark complete on that run", { timeout: 120_000 }, async () => {
+  it("keeps the stop at its recheck while no work snapshot can be read, offers Mark complete on that run, and starts the audit at Check again once one can", { timeout: 120_000 }, async () => {
     harness = await createHarness({ folder: "proof", files: proofFiles, auditCycles: true, sessions: [pullRequestSession()] });
     const h = harness;
     // A simulated failure: the work snapshot audit allocation needs cannot be read.
@@ -431,6 +431,14 @@ describe("a readiness stop raised by audit allocation (AC-WAIVE-02, AC-WAIVE-04)
     expect(h.claudeCalls()).toHaveLength(0);
     const offer = h.engine.markCompleteOffer();
     expect(offer).toMatchObject({ offered: true, checkRunId: stop.run!.id, items: [{ check: "Completion audit readiness", kind: "known_problem", text: unreadable }] });
+    expect(h.engine.record.waivers ?? []).toEqual([]);
+
+    // Once the snapshot can be read, as after an update to a Kiln that reads it, Check again starts the delivery audit and waives nothing.
+    vi.restoreAllMocks();
+    expect(await h.engine.checkAgain()).toMatchObject({ ok: true });
+    await h.engine.settled();
+    expect(h.engine.record.completionAudits!.activities[0]).toMatchObject({ kind: "delivery_audit" });
+    expect(h.claudeCalls().length).toBeGreaterThan(0);
     expect(h.engine.record.waivers ?? []).toEqual([]);
   });
 });
