@@ -18,3 +18,8 @@ A stop, or the card after a restart, shown in the Review tab, and a new session'
 
 ## Phase-specific notes
 - From AC-KEEP-01's table, this phase places the refinement tick and **Start anyway**.
+
+## What Phase 2 hands this phase
+- The Models and Settings tabs already show every row before a start from source material, and save a change to the PRD's draft. Phase 2 proved what a start does with those choices only for a start from finished documents.
+- In `view/src/components/BranchSettings.svelte`, the base branch and the worktree of a start from source material are still plain text (`placeOpen`), and the branch list is the one for the PRD's own documents.
+- The Settings tab no longer lists what Kiln may do in each repository. AC-START-05's other places are this phase's.

@@ -5,12 +5,12 @@
   // Refresh started is in flight, the heading says Reading usage in place of both.
   //
   // On Model defaults (`defaults`; AC-DEFAULTS-01, mockups 5 to 8) every entry is in full, in the
-  // fixed agent order, with no tag, billing line or Details, marked against the thresholds in view
+  // fixed agent order, tagged with its place among the choices, with no billing line or Details, marked against the thresholds in view
   // (none while the view reads Never, Always or one model). Its Refresh is the page's only one:
   // it also rereads the models each account offers, after which the page reads its view again
   // (`onrefreshed`), and it is unavailable while a save other than a threshold's is in flight.
   //
-  //   <AccountsCard {snapshot} {connected} {now} defaults={{ thresholds: { claude_code: 95, codex: 95, cursor: 80 }, disabled: saving, onrefreshed: reread }} />
+  //   <AccountsCard {snapshot} {connected} {now} defaults={{ thresholds: { claude_code: 95, codex: 95, cursor: 80 }, roles: { claude_code: "First choice" }, disabled: saving, onrefreshed: reread }} />
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import type { AgentId } from "../../../src/state/agent-ids.js";
   import { refreshMetadata } from "../lib/api.js";
@@ -19,7 +19,7 @@
   import { viewContext } from "../lib/view-context.js";
   import AccountEntry from "./AccountEntry.svelte";
 
-  let { snapshot, connected, now, defaults }: { snapshot: Snapshot; connected: boolean; now: number; defaults?: { thresholds?: Partial<Record<AgentId, number>> | undefined; disabled?: boolean; onrefreshed?: () => void } } = $props();
+  let { snapshot, connected, now, defaults }: { snapshot: Snapshot; connected: boolean; now: number; defaults?: { thresholds?: Partial<Record<AgentId, number>> | undefined; /** Each provider's place among the choices; one with none isn't used. */ roles: Partial<Record<AgentId, string>>; disabled?: boolean; onrefreshed?: () => void } } = $props();
   const { config } = viewContext();
   const uid = $props.id();
   const accounts = $derived(snapshot.accounts);
@@ -53,7 +53,7 @@
   {#if reason}<p class="error" role="status">{reason}</p>{/if}
   {#if defaults}
     <div class="grid">
-      {#each entries as entry (entry.id)}<AccountEntry {entry} {now} {connected} {closeToLimit} {launched} plain />{/each}
+      {#each entries as entry (entry.id)}<AccountEntry {entry} {now} {connected} {closeToLimit} {launched} plain role={defaults.roles[entry.agentId] ?? "Not used"} />{/each}
     </div>
   {:else}
     {#each entries as entry (entry.id)}

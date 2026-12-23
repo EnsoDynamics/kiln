@@ -155,7 +155,7 @@
       <!-- A run's own exit page (Kiln Home Status and Navigation AC-EXIT-08). -->
       <RunExit {snapshot} {config} {router} {connected} {now} />
     {:else if router.route.screen === "model-defaults"}
-      <!-- Model defaults, a page of its own: every PRD's settings or this PRD's, each change saved as it is made, so the browser never asks before the page is left (Kiln Accounts and Usage AC-VIEW-01 to AC-VIEW-08). -->
+      <!-- Model defaults, a page of its own for every PRD's models, each change saved as it is made (Kiln Follow Your Run UI AC-MODELS-06). A PRD's own are on its Models tab. -->
       <ModelDefaults {snapshot} {connected} now={shownNow} />
     {:else if phaseScreen !== undefined}
       <SessionPage {snapshot} phaseId={phaseScreen} execution={router.route.screen === "phase" ? router.route.execution : undefined} progress={pagePhase} {connected} now={shownNow} {lastSeenAt} />

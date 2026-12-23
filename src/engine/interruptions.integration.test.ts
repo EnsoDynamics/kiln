@@ -551,6 +551,8 @@ describe("keep-awake", () => {
   it("tells the screens when this computer never sleeps when idle, and keeps the PRD's saved setting (AC-KEEP-06)", async () => {
     harness = await createHarness({ sessions: [], engineOptions: { keepAwake: new KeepAwake({ featureName: "Customer returns", env: {}, notNeeded: true }) } });
     expect(buildSnapshot(harness.engine).settings).toMatchObject({ keepAwake: true, keepAwakeNotNeeded: true });
+    // So the Settings tab has no row for it (Kiln Follow Your Run UI AC-SETTINGS-01).
+    expect(harness.engine.settingsTab.rows().map(row => row.key)).not.toContain("keep_awake");
   });
 
   it("is held only while a session's process runs and the setting is on, applies a change at once, and is released at Needs you", async () => {
@@ -561,6 +563,7 @@ describe("keep-awake", () => {
     const gate = flagIn(h, "gate");
     writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: [{ touch: working }, { waitForFile: gate }, ...landingSession().actions] }, { actions: [{ result: "I need a decision." }] }] }));
     expect(buildSnapshot(h.engine).settings).not.toHaveProperty("keepAwakeNotNeeded");
+    expect(h.engine.settingsTab.rows().map(row => row.key)).toContain("keep_awake");
     await h.engine.start({ refinementConfirmed: true });
     await waitFor(() => existsSync(working));
     expect(states).toEqual([true]);

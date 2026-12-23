@@ -429,7 +429,7 @@ it("reads and saves one PRD's own settings with --prd on the same commands, and 
   expect(everything.code, everything.stdout).toBe(0);
   expect(everything.json()).toMatchObject({ path: own, source: "prd", prd_path: target() });
   expect(everything.json().data).toMatchObject({ source: "prd", prd: "Customer returns", fallback: { use: "everything", enabled: true, threshold: 95 }, rows: { standard: { first: { familyName: "Sonnet", set: true } } } });
-  expect(json(own)).toEqual({ schemaVersion: 6, rows: { standard: { first: sonnet } }, fallback: { use: "everything" } });
+  expect(json(own)).toEqual({ schemaVersion: 7, rows: { standard: { first: sonnet } }, fallback: { use: "everything" }, changedHere: ["fallback"] });
   expect(json(defaults)).toEqual({ schemaVersion: 6, rows: { standard: { first: sonnet } } });
   // The running Kiln reads the PRD's own settings within a second: its phases that haven't started move to their fallbacks.
   await waitFor(() => h.engine.notStartedChoice("3").agentId === "codex");
@@ -441,13 +441,13 @@ it("reads and saves one PRD's own settings with --prd on the same commands, and 
   // The threshold setting named alone is saved with the threshold the command would print, as the page saves it with the one it shows.
   expect((await cli(["model-defaults", "fallback", "--at-threshold", "--json"])).json().data).toMatchObject({ source: "defaults", fallback: { use: "threshold", threshold: 95 } });
   expect(json(defaults)).toEqual({ schemaVersion: 6, rows: { standard: { first: sonnet } }, fallback: { use: "threshold", thresholds: { claude_code: 95, codex: 95, cursor: 95 } } });
-  expect(json(own)).toEqual({ schemaVersion: 6, rows: { standard: { first: sonnet } }, fallback: { use: "everything" } });
+  expect(json(own)).toEqual({ schemaVersion: 7, rows: { standard: { first: sonnet } }, fallback: { use: "everything" }, changedHere: ["fallback"] });
 
   // Every saving command takes --prd, and each changes only this PRD's settings.
   expect((await cli(["model-defaults", "set", "--row", "mechanical", "--first-agent", "claude_code", "--first-model", "haiku", "--first-effort", "medium", "--prd", target(), "--json"])).code).toBe(0);
   const one = await cli(["model-defaults", "mode", "--one-model", "--prd", target(), "--json"]);
   expect(one.code, one.stdout).toBe(0);
-  expect(json(own)).toEqual({ schemaVersion: 6, mode: "one_model", oneModel: { agentId: "claude_code", family: "opus", effort: "high" }, rows: { standard: { first: sonnet }, mechanical: { first: { agentId: "claude_code", family: "haiku", effort: "medium" } } }, fallback: { use: "everything" } });
+  expect(json(own)).toEqual({ schemaVersion: 7, mode: "one_model", oneModel: { agentId: "claude_code", family: "opus", effort: "high" }, rows: { standard: { first: sonnet }, mechanical: { first: { agentId: "claude_code", family: "haiku", effort: "medium" } } }, fallback: { use: "everything" }, changedHere: ["mechanical", "mode", "fallback"] });
   await waitFor(() => h.engine.notStartedChoice("3").from === "one_model");
   expect(json(defaults)).toEqual({ schemaVersion: 6, rows: { standard: { first: sonnet } }, fallback: { use: "threshold", thresholds: { claude_code: 95, codex: 95, cursor: 95 } } });
   // A save the PRD's own settings refuse names that file, and changes nothing.
@@ -457,13 +457,14 @@ it("reads and saves one PRD's own settings with --prd on the same commands, and 
   // Restore with --prd empties the PRD's own settings, which remain its own.
   const restored = await cli(["model-defaults", "restore", "--prd", target(), "--json"]);
   expect(restored.code, restored.stdout).toBe(0);
+  // The rows whose work was done before Kiln can't change, so Restore leaves them out, and what now differs from the defaults is noted (Kiln Follow Your Run UI AC-MODELS-04, AC-DEFAULTS-03).
   expect(restored.json().data).toMatchObject({ source: "prd", mode: "recommended", fallback: { use: "never", threshold: 95 }, rows: { standard: { first: { familyName: "Opus", set: false } } } });
-  expect(json(own)).toEqual({ schemaVersion: 6 });
+  expect(json(own)).toEqual({ schemaVersion: 7, rows: { requirements: {}, refining_design: {} }, changedHere: ["standard", "fallback"] });
   // The one model for this PRD alone, leaving it on the model for each kind of work (AC-CLI-01).
   const ownOneModel = await cli(["model-defaults", "one-model", "--agent", "claude_code", "--model", "sonnet", "--effort", "low", "--prd", target(), "--json"]);
   expect(ownOneModel.code, ownOneModel.stdout).toBe(0);
   expect(ownOneModel.json().data).toMatchObject({ source: "prd", mode: "recommended", oneModel: { familyName: "Sonnet", effort: "low", set: true } });
-  expect(json(own)).toEqual({ schemaVersion: 6, oneModel: sonnet });
+  expect(json(own)).toEqual({ schemaVersion: 7, oneModel: sonnet, changedHere: ["standard", "one_model", "fallback"] });
   expect(json(defaults)).toEqual({ schemaVersion: 6, rows: { standard: { first: sonnet } }, fallback: { use: "threshold", thresholds: { claude_code: 95, codex: 95, cursor: 95 } } });
   // Phase 3 keeps its Standard row's choice from the PRD's own copy, Kiln's Opus at medium, not the one model.
   expect(h.engine.notStartedChoice("3")).toMatchObject({ ownSettings: true, model: "opus", effort: "medium" });
@@ -472,7 +473,7 @@ it("reads and saves one PRD's own settings with --prd on the same commands, and 
   h.env.PATH = `${standInAgy(join(h.sandbox.root, "agy-bin"))}${delimiter}${h.env.PATH}`;
   const ownAntigravity = await cli(["model-defaults", "set", "--row", "mechanical", "--first-agent", "antigravity", "--first-model", "gemini-neon", "--first-effort", "high", "--prd", target(), "--json"]);
   expect(ownAntigravity.code, ownAntigravity.stdout).toBe(0);
-  expect(json(own)).toEqual({ schemaVersion: 6, oneModel: sonnet, rows: { mechanical: { first: { agentId: "antigravity", family: "gemini-neon", effort: "high" } } } });
+  expect(json(own)).toEqual({ schemaVersion: 7, oneModel: sonnet, changedHere: ["standard", "mechanical", "one_model", "fallback"], rows: { mechanical: { first: { agentId: "antigravity", family: "gemini-neon", effort: "high" } } } });
   expect(json(defaults)).toEqual({ schemaVersion: 6, rows: { standard: { first: sonnet } }, fallback: { use: "threshold", thresholds: { claude_code: 95, codex: 95, cursor: 95 } } });
 
   // Own settings that can't be read fail every --prd command but use-defaults, which the error names as the next step.

@@ -9,7 +9,8 @@ process.env.TZ = "America/New_York";
 import { describe, expect, it } from "vitest";
 import type { LimitView, Snapshot } from "../../../src/engine/snapshot.js";
 import { documentsFoundSnapshot, needsYouUsageLimitSnapshot, pausedSnapshot, runningSnapshot, USAGE_LIMIT_NOW, waitingSnapshot } from "../../../src/test-support/sample-snapshots.js";
-import { cardsOf } from "../test-support/page-parts.js";
+import { sampleSettingsRows } from "../../../src/test-support/sample-tabs.js";
+import { cardsOf, settingRow, tabOf } from "../test-support/page-parts.js";
 import { renderPage, renderSession } from "../test-support/render-page.js";
 
 const strip = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
@@ -248,38 +249,25 @@ describe("a wait on the other screens", () => {
   });
 });
 
-describe("Resume after a usage limit, beside keep-awake (AC-AUTO-04, AC-AUTO-03)", () => {
-  const ROW = "Resume after a usage limit Switch off to finish the phase yourself; Needs you then shows how.";
+describe("Resume after a usage limit, above keep-awake on the Settings tab (AC-AUTO-04, AC-AUTO-03; Kiln Follow Your Run UI AC-SETTINGS-01)", () => {
+  const at = { config: { token: "t", base: "/customer-returns" }, now: USAGE_LIMIT_NOW, lastSeenAt: USAGE_LIMIT_NOW };
+  const resume = (snapshot: Snapshot, connected = true) => strip(renderPage({ snapshot, connected, ...at }).body);
 
-  it("sits under keep-awake on Running and Paused, which now covers a wait too", () => {
-    for (const page of [
-      strip(renderPage({ snapshot: runningSnapshot(), connected: true, now: USAGE_LIMIT_NOW, lastSeenAt: USAGE_LIMIT_NOW }).body),
-      strip(renderPage({ snapshot: pausedSnapshot(), connected: true, now: USAGE_LIMIT_NOW, lastSeenAt: USAGE_LIMIT_NOW }).body),
-    ]) {
-      expect(text(page)).toContain(`Keep awake While a session works or Kiln waits Closing the lid can still put the computer to sleep. On ${ROW} On`);
-      expect(page).toMatch(/<input type="checkbox" checked=""[^>]*aria-label="Resume after a usage limit"/);
+  it("sits above keep-awake on Documents found, Running, Paused and the waiting screen", () => {
+    for (const snapshot of [documentsFoundSnapshot(), runningSnapshot(), pausedSnapshot(), waitingSnapshot()]) {
+      const page = resume(snapshot);
+      expect(text(settingRow(page, "resume_after_usage_limit"))).toBe("Resume after a usage limit Carries on by itself when the limit resets");
+      expect(settingRow(page, "resume_after_usage_limit")).toMatch(/role="switch" aria-label="Resume after a usage limit" aria-checked="true"/);
+      expect(text(tabOf(page, "settings"))).toContain("While it runs Resume after a usage limit Carries on by itself when the limit resets Keep this computer awake Closing the lid can still put it to sleep");
     }
   });
 
-  it("shows it off when it is off, and disabled in place while disconnected", () => {
+  it("shows it off when it is off, saying what happens then, and disabled in place while disconnected", () => {
     const snapshot = runningSnapshot();
-    snapshot.settings.resumeAfterUsageLimit = false;
-    const page = strip(renderPage({ snapshot, connected: false, now: USAGE_LIMIT_NOW, lastSeenAt: USAGE_LIMIT_NOW }).body);
-    expect(text(page)).toContain(`${ROW} Off`);
-    expect(page).toMatch(/<input type="checkbox"[^>]*disabled=""[^>]*aria-label="Resume after a usage limit"/);
-    expect(page).not.toMatch(/<input type="checkbox" checked=""[^>]*aria-label="Resume after a usage limit"/);
-  });
-
-  it("sits under keep-awake on Documents found", () => {
-    const words = text(strip(renderPage({ snapshot: documentsFoundSnapshot(), config: { token: "t", base: "/customer-returns" }, connected: true, now: USAGE_LIMIT_NOW }).body));
-    // Each implementation phase runs and the Audit loops section follow it, before the fixed facts (Kiln Deliver When Audit
-    // Loops Run Out mockup screen 1; Kiln Optional Implementation Steps AC-STEPS-01).
-    expect(words).toContain(`Kiln picks up where it left off afterwards. ${ROW} Each implementation phase runs`);
-    expect(words).toContain("Push Always runs Audit loops");
-    expect(words).toMatch(/ from the page or the command line\. Pushes After every phase/);
-  });
-
-  it("sits under keep-awake on the waiting screen", () => {
-    expect(text(waitingPage(waitingSnapshot()))).toContain(`Settings for this PRD Keep awake While a session works or Kiln waits Closing the lid can still put the computer to sleep. On ${ROW} On`);
+    snapshot.settingsRows = sampleSettingsRows({ runStarted: true }, { resumeAfterUsageLimit: false });
+    const page = resume(snapshot, false);
+    expect(text(settingRow(page, "resume_after_usage_limit"))).toBe("Resume after a usage limit Stops and shows you how to finish by hand");
+    expect(settingRow(page, "resume_after_usage_limit")).toMatch(/role="switch" aria-label="Resume after a usage limit" aria-checked="false"/);
+    expect(tabOf(page, "settings")).toMatch(/data-settings-tab=""><fieldset disabled/);
   });
 });

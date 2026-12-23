@@ -12,7 +12,7 @@ import { terminalColors } from "../terminal-output.js";
 import { readContinuationProposal } from "./continuation-readiness.js";
 let h: Harness;
 afterEach(async () => { await h?.cleanup(); });
-it("binds a stable integrated offer and changes identity when relevant base/settings move", async () => {
+it("binds a stable integrated offer, and changes identity when a base or the branch it is for moves, but not when another setting does", async () => {
   const f = await createCometContinuation(); h = f.h; f.integrate();
   const first = await h.engine.checkCompletedPlan();
   expect(first.status).toBe("available"); expect(first.result?.proposal).toMatchObject({ readiness: "ready", firstEligiblePhase: "9", added: Array.from({ length: 7 }, (_, i) => expect.objectContaining({ id: String(i + 9) })) });
@@ -23,7 +23,10 @@ it("binds a stable integrated offer and changes identity when relevant base/sett
   git(h.sandbox, h.repository, "add", "base-movement.txt"); git(h.sandbox, h.repository, "commit", "-qm", "test: move delivery base"); f.publish();
   const beforeSettings = (await h.engine.checkCompletedPlan()).result!.proposal!;
   expect(beforeSettings.id).not.toBe(proposal.id);
-  h.engine.record.settings.keepAwake = !h.engine.record.settings.keepAwake;
+  // Every other setting can change while the offer is open (Kiln Follow Your Run UI AC-SETTINGS-01).
+  h.engine.record.settings.keepAwake = !h.engine.record.settings.keepAwake; h.engine.record.settings.phasesRun = { max: 3 };
+  expect((await h.engine.checkCompletedPlan()).result!.proposal!.id).toBe(beforeSettings.id);
+  h.engine.record.settings.workspaceFolder = `${h.engine.record.settings.workspaceFolder}-moved`;
   const stale = await h.engine.continuationCommand("accept", { proposalId: beforeSettings.id, commandId: "stale-settings", executionId: h.engine.record.executionId, statusToken: h.engine.controlView().token });
   expect(stale).toMatchObject({ ok: false, status: 409, code: "proposal_changed" });
   expect(h.engine.record.completedPlanCheck!.result!.proposal!.id).not.toBe(beforeSettings.id);

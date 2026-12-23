@@ -7,15 +7,17 @@
 // it atomically, and no save writes two settings files.
 
 import { cursorKey, editorKey, type CursorChoice } from "./cursor-choice.js";
-import { olderSettingsWriter, SettingsRecoveryPending, withSettingsLock } from "./settings-transaction.js";
+import { commitDefaultsAndFollow, olderSettingsWriter, SettingsRecoveryPending, withSettingsLock } from "./settings-transaction.js";
 import { rmSync } from "node:fs";
 import { autoModeError, type ModelEntry } from "../account/model-list.js";
 import { AGENT_NAMES, type AgentId } from "../state/records.js";
 import { writeJsonAtomically } from "../state/state-files.js";
-import { agentThreshold, namesAntigravity, DEFAULTS_ROWS, MODEL_DEFAULTS_SCHEMA, readModelDefaults, modelModeOf, oneModelOf, ROW_NAMES, settingsRevision, settingsInForce, shippedDefaults, type DefaultsRow, type FallbackUse, type FamilyChoice, type ModelChoice, type ModelDefaults, type ModelDefaultsRead, type ModelMode, type SettingsPaths } from "./model-defaults.js";
+import { agentThreshold, namesAntigravity, DEFAULTS_ROWS, MODEL_DEFAULTS_SCHEMA, MODEL_SETTINGS_SCHEMA, readModelDefaults, SHIPPED_DEFAULTS, modelModeOf, oneModelOf, ROW_NAMES, settingsOf, settingsRevision, settingsInForce, shippedDefaults, type DefaultsRow, type FallbackUse, type FamilyChoice, type ModelChoice, type ModelDefaults, type ModelDefaultsRead, type ModelMode, type SettingsPaths } from "./model-defaults.js";
 import { cursorOnlyInstallation, codexFamilyOf, familyName, installedIn, newestOfFamily, startChoice, type ModelList } from "./resolver.js";
+import { differentModels, fixedReason, fixedRefusal, keyDiffers, namedKeys, namedProviders, type FixedRows } from "./model-differences.js";
+import { MODELS_KEYS, type ModelsKey } from "./model-rows.js";
 import { carried, sameChoice, sameFallbacks, type SaveTarget, type SettingsChange } from "./settings-change.js";
-import { isOrchestrator, ORCHESTRATOR_REFUSED } from "../agents/antigravity-models.js";
+import { antigravityStart, isOrchestrator, ORCHESTRATOR_REFUSED } from "../agents/antigravity-models.js";
 import { agentsInPlay, everyThreshold, sharedThreshold, THRESHOLD_AGENTS, validThreshold, type HeldThresholds, type Thresholds } from "./thresholds.js";
 
 /**
@@ -24,7 +26,7 @@ import { agentsInPlay, everyThreshold, sharedThreshold, THRESHOLD_AGENTS, validT
  * here over a PRD's own settings), 422 a choice or value Kiln won't save, 500 a settings save an
  * earlier Kiln left half written that couldn't be finished.
  */
-export interface Refusal { ok: false; status: 400 | 409 | 422 | 500; reason: string; path?: string; canRestore?: boolean; source?: "defaults" | "prd"; transactionId?: string; committed?: true; revision?: string }
+export interface Refusal { ok: false; status: 400 | 409 | 422 | 500; /** On a 409: a row that can't change now, a page drawn before the last change, or nothing that differs (Kiln Follow Your Run UI, "HTTP"). */ code?: "setting_fixed" | "stale_revision" | "nothing_to_save"; reason: string; path?: string; canRestore?: boolean; source?: "defaults" | "prd"; transactionId?: string; committed?: true; revision?: string }
 
 export { ROW_NAMES };
 
@@ -126,8 +128,8 @@ export function rememberedForm(choice: ModelChoice): FamilyChoice | ModelChoice 
   return family ? { agentId: "claude_code", family, ...effort } : choice;
 }
 
-/** A settings file as written: schema 5, holding only what the person set. */
-type RawFile = { schemaVersion: number; skills?: ModelDefaults["skills"]; mode?: ModelMode; oneModel?: FamilyChoice; rows?: Partial<Record<DefaultsRow, { first?: FamilyChoice; fallbacks?: FamilyChoice[] }>>; fallback?: { use?: FallbackUse; thresholds?: HeldThresholds } };
+/** A settings file as written, holding only what the person set; a PRD's own also says what was changed there. */
+type RawFile = { schemaVersion: number; changedHere?: ModelsKey[]; skills?: ModelDefaults["skills"]; mode?: ModelMode; oneModel?: FamilyChoice; rows?: Partial<Record<DefaultsRow, { first?: FamilyChoice; fallbacks?: FamilyChoice[] }>>; fallback?: { use?: FallbackUse; thresholds?: HeldThresholds } };
 
 type Lists = Partial<Record<AgentId, ModelList>>;
 
@@ -236,7 +238,7 @@ function changeSettings<T>(paths: SettingsPaths, revision: string | undefined, w
       const older = writing && olderSettingsWriter(paths.defaultsPath);
       if (older) return { ok: false, status: 409, reason: older } as Refusal;
       if (revision !== undefined && revision !== settingsRevision(paths)) {
-        return { ok: false, status: 409, reason: "Model settings changed. Refresh and reapply your edits." } as Refusal;
+        return { ok: false, status: 409, code: "stale_revision", reason: "Model settings changed. Refresh and reapply your edits." } as Refusal;
       }
       const answer = work();
       if (answer && typeof answer === "object" && "canRestore" in answer) return { ...answer, revision: settingsRevision(paths) };
@@ -256,21 +258,23 @@ export type Followed = "again" | "still";
  * AC-VIEW-02, AC-VIEW-04, AC-VIEW-07; "Model Defaults", Saving). A save for one PRD is for the PRD
  * `paths.settingsPath` belongs to; a save with no such path is for Model defaults alone.
  *
- *   Every PRD                                   → Model defaults, and nothing else
- *   This PRD only, the PRD follows the defaults → new own settings: what Model defaults holds as read then, with the change
- *   This PRD only, the PRD has its own settings → its own settings
+ *   `every_prd`                              → Model defaults, and nothing else
+ *   `this_prd`, the PRD follows the defaults → new own settings: what Model defaults holds as read then, with the change
+ *   `this_prd`, the PRD has its own settings → its own settings
  *
  * A save for every PRD is checked against Model defaults alone, so a PRD's own settings that can't
  * be read don't refuse it, and Restore is the one write allowed over Model defaults that don't
- * parse. After a save for one PRD, own settings that show the same on the page as Model defaults
- * (`sameShown`) are removed, so the PRD follows the defaults again, and `follows` says so.
+ * parse. A save for one PRD keeps the list of what was changed there. Once nothing on its Models
+ * tab counts as different (`differentModels`), its own settings are removed, so the PRD follows the
+ * defaults again, and `follows` says so. `fixed` are the PRD's rows that can't change now, which a
+ * save for it can't name (Kiln Follow Your Run UI AC-MODELS-04, AC-DEFAULTS-03).
  * `includeShown` is a command's save, which carries what the page shows under a choice it changes.
  *
  *   saveSettings({ defaultsPath }, "every_prd", { fallback: { use: "everything" } }, lists)  // { ok: true }
  *   saveSettings(paths, "this_prd", { fallback: { use: "never" } }, lists)                   // { ok: true, follows: "again" } when that matches the defaults
  */
-export function saveSettings(paths: SettingsPaths, target: SaveTarget, change: SettingsChange, lists: Lists, revision?: string, includeShown = false): { ok: true; notice?: string; follows?: Followed } | Refusal {
-  return changeSettings(paths, revision, () => target === "every_prd" ? saveDefaultsLocked(paths.defaultsPath, change, lists, includeShown) : savePrdLocked(paths, change, lists, includeShown));
+export function saveSettings(paths: SettingsPaths, target: SaveTarget, change: SettingsChange, lists: Lists, revision?: string, includeShown = false, fixed: FixedRows = {}): { ok: true; notice?: string; follows?: Followed } | Refusal {
+  return changeSettings(paths, revision, () => target === "every_prd" ? saveDefaultsLocked(paths.defaultsPath, change, lists, includeShown) : savePrdLocked(paths, change, lists, includeShown, fixed));
 }
 
 /** What the page shows under a choice a change makes, for a command's save (`carried`). */
@@ -291,25 +295,98 @@ function saveDefaultsLocked(defaultsPath: string, change: SettingsChange, lists:
   return { ok: true, ...(defaults.ok ? {} : { notice: RESTORED_NOTICE }) };
 }
 
-function savePrdLocked(paths: SettingsPaths, change: SettingsChange, lists: Lists, includeShown: boolean): { ok: true; follows?: Followed } | Refusal {
+function savePrdLocked(paths: SettingsPaths, change: SettingsChange, lists: Lists, includeShown: boolean, fixed: FixedRows): { ok: true; follows?: Followed } | Refusal {
   if (paths.settingsPath === undefined) throw new Error("A save for one PRD needs that PRD's state directory.");
+  const over = fixedRefusal(change, fixed);
+  if (over) return { ok: false, status: 409, code: "setting_fixed", reason: over };
   const inForce = settingsInForce(paths);
   const own = inForce.source === "prd";
   if (!inForce.read.ok) return unreadable(inForce.source, inForce.read);
   if (includeShown) change = carried(change, shownUnder(inForce.read.defaults, lists));
-  const next = withChange(inForce.read.defaults, change, lists);
+  const before = inForce.read.defaults;
+  const next = withChange(before, change, lists);
   if (!next.ok) return next;
-  writeJsonAtomically(paths.settingsPath, next.raw);
-  // AC-VIEW-07: own settings that now show the same as Model defaults end, hidden settings with them. Model defaults that can't be read equal nothing.
-  const written = settingsInForce(paths).read;
+  if (change.restore) {
+    // Kiln's defaults reach only the rows that can still change.
+    const held = heldFields(before).rows ?? {};
+    for (const row of DEFAULTS_ROWS) if (fixed[row]) next.raw.rows = { ...next.raw.rows, [row]: held[row] ?? {} };
+  }
+  const raw = { ...next.raw, schemaVersion: MODEL_SETTINGS_SCHEMA };
+  const written = settingsOf(raw, paths.settingsPath, "prd");
+  if (!written.ok) return unreadable("prd", written);
   const defaults = own ? readModelDefaults(paths.defaultsPath) : inForce.read;
-  if (!written.ok || !defaults.ok || !sameShown(written.defaults, defaults.defaults, lists)) return { ok: true };
-  rmSync(paths.settingsPath, { force: true });
-  return { ok: true, follows: own ? "again" : "still" };
+  // Model defaults that can't be read equal nothing.
+  const differs = (key: ModelsKey, of: ModelDefaults) => !defaults.ok || keyDiffers(key, of, defaults.defaults, lists, fixed);
+  const list = new Set(!own ? [] : before.changedHere ?? MODELS_KEYS.filter(key => differs(key, before)));
+  for (const key of change.restore ? MODELS_KEYS.filter(one => fixedReason(one, fixed) === undefined) : namedKeys(change)) if (differs(key, written.defaults)) list.add(key); else list.delete(key);
+  const changedHere = MODELS_KEYS.filter(key => list.has(key));
+  if (defaults.ok && !differentModels({ ...written.defaults, changedHere }, defaults.defaults, lists, fixed).length) {
+    rmSync(paths.settingsPath, { force: true });
+    return { ok: true, follows: own ? "again" : "still" };
+  }
+  writeJsonAtomically(paths.settingsPath, { ...raw, changedHere });
+  return { ok: true };
 }
 
 /**
- * Use my defaults here (AC-SAVE-05): removes the PRD's own settings, so it follows Model defaults
+ * Has a PRD follow the defaults again once nothing on its Models tab counts as different, as when
+ * a row that was never changed there becomes over (Kiln Follow Your Run UI AC-DEFAULTS-03).
+ *
+ *   followAgain(paths, lists, { preflight: { reason: "Done" } })  // true when its own settings were removed
+ */
+export function followAgain(paths: Required<SettingsPaths>, lists: Lists, fixed: FixedRows): boolean {
+  if (settingsInForce(paths).source !== "prd") return false;
+  const answer = changeSettings(paths, undefined, () => {
+    const own = settingsInForce(paths);
+    const defaults = readModelDefaults(paths.defaultsPath);
+    if (own.source !== "prd" || !own.read.ok || !defaults.ok || differentModels(own.read.defaults, defaults.defaults, lists, fixed).length) return false;
+    rmSync(paths.settingsPath!, { force: true });
+    return true;
+  });
+  return answer === true;
+}
+
+/**
+ * Save as my defaults (Kiln Follow Your Run UI AC-DEFAULTS-02): everything on the PRD's Models tab
+ * that counts as different becomes the person's saved choice, and the PRD follows them. Rows that
+ * are over and weren't changed here leave the saved ones as they are. Both files change in one
+ * transaction.
+ *
+ *   saveAsDefaults(paths, lists, fixed, revision)  // { ok: true, follows: "again" }
+ */
+export function saveAsDefaults(paths: SettingsPaths, lists: Lists, fixed: FixedRows, revision?: string): { ok: true; follows: Followed } | Refusal {
+  return changeSettings(paths, revision, (): { ok: true; follows: Followed } | Refusal => {
+    if (paths.settingsPath === undefined) throw new Error("Saving a PRD's models as the defaults needs its state directory.");
+    const inForce = settingsInForce(paths);
+    if (!inForce.read.ok) return unreadable(inForce.source, inForce.read);
+    const defaults = readModelDefaults(paths.defaultsPath);
+    if (!defaults.ok) return unreadable("defaults", defaults);
+    const own = inForce.read.defaults; const saved = defaults.defaults;
+    const different = inForce.source === "prd" ? differentModels(own, saved, lists, fixed) : [];
+    if (!different.length) return { ok: false, status: 409, code: "nothing_to_save", reason: "Nothing here differs from your defaults." };
+    const raw = heldFields(saved);
+    const start = startChoice(lists);
+    const oneModel = oneModelOf(own, installedIn(lists, "claude_code"), start);
+    if (different.includes("mode")) raw.mode = modelModeOf(own, start);
+    if (different.includes("one_model") || raw.mode === "one_model" && different.includes("mode")) raw.oneModel = oneModel;
+    for (const row of DEFAULTS_ROWS) if (different.includes(row)) {
+      const mine = own.rows[row]; const theirs = saved.rows[row];
+      // Only the side that differs is written, so the other goes on following what Kiln ships.
+      raw.rows = { ...raw.rows, [row]: { ...raw.rows?.[row], ...(sameChoice(mine.first, theirs.first) ? {} : { first: mine.first }), ...(sameFallbacks(mine.fallbacks, theirs.fallbacks) ? {} : { fallbacks: mine.fallbacks }) } };
+    }
+    if (different.includes("fallback")) raw.fallback = { ...raw.fallback, use: own.fallback.use };
+    if (different.includes("thresholds")) {
+      const marks = Object.fromEntries(namedProviders(own, fixed).filter(agentId => agentThreshold(own.fallback, agentId) !== agentThreshold(saved.fallback, agentId)).map(agentId => [agentId, agentThreshold(own.fallback, agentId)]));
+      raw.fallback = { ...raw.fallback, thresholds: { ...raw.fallback?.thresholds, ...marks } };
+    }
+    if (Object.keys(saved.skills).length) raw.skills = saved.skills;
+    commitDefaultsAndFollow(paths.defaultsPath, raw, paths.settingsPath);
+    return { ok: true, follows: "again" };
+  });
+}
+
+/**
+ * Go back to my defaults (AC-SAVE-05; Kiln Follow Your Run UI AC-DEFAULTS-02): removes the PRD's own settings, so it follows Model defaults
  * again, whether or not Model defaults can be read. It is the one write allowed over own settings
  * that don't parse, and is refused over a file a newer Kiln wrote. A PRD with none is left as it is.
  *
@@ -320,38 +397,12 @@ export function useDefaults(paths: SettingsPaths, revision?: string): { ok: true
 }
 
 function useDefaultsLocked(paths: SettingsPaths): { ok: true; follows?: Followed } | Refusal {
-  if (paths.settingsPath === undefined) throw new Error("Use my defaults here needs the PRD's state directory.");
+  if (paths.settingsPath === undefined) throw new Error("Going back to the defaults needs the PRD's state directory.");
   const inForce = settingsInForce(paths);
   if (inForce.source !== "prd") return { ok: true };
   if (!inForce.read.ok && !inForce.read.canRestore) return unreadable("prd", inForce.read);
   rmSync(paths.settingsPath, { force: true });
   return { ok: true, follows: "again" };
-}
-
-/**
- * Whether two settings files show the same on Model defaults (Kiln Accounts and Usage AC-VIEW-07,
- * VIEW-005; "Model Defaults", Saving), each filled in with Kiln's choices where it holds nothing.
- * Only what the page shows counts, and only values, not whether a file holds a field:
- *
- *   the way models are picked                 always
- *   One model for everything                  the one model alone
- *   Model for each kind of work               every row's first choice and fallbacks, whatever the fallback
- *                                             setting, and the fallback setting
- *   … and the setting is the threshold one    each installed agent's threshold
- *
- * An agent is installed as the save's model lists say, by the test a Cursor-only install uses; the
- * page has no field for one that isn't, so its threshold never counts.
- *
- *   sameShown(own, defaults, lists)  // true when own differs from the defaults only in a threshold under Never
- */
-export function sameShown(one: ModelDefaults, other: ModelDefaults, lists: Lists): boolean {
-  const start = startChoice(lists);
-  const mode = modelModeOf(one, start);
-  if (mode !== modelModeOf(other, start)) return false;
-  if (mode === "one_model") { const claude = installedIn(lists, "claude_code"); return sameChoice(oneModelOf(one, claude, start), oneModelOf(other, claude, start)); }
-  if (DEFAULTS_ROWS.some(row => !sameChoice(one.rows[row].first, other.rows[row].first) || !sameFallbacks(one.rows[row].fallbacks, other.rows[row].fallbacks))) return false;
-  if (one.fallback.use !== other.fallback.use) return false;
-  return one.fallback.use !== "threshold" || THRESHOLD_AGENTS.every(agentId => !installedIn(lists, agentId) || agentThreshold(one.fallback, agentId) === agentThreshold(other.fallback, agentId));
 }
 
 /**
@@ -405,8 +456,8 @@ export type SettingsViewName = SaveTarget;
 
 /**
  * `GET /api/model-defaults` and `kiln model-defaults` (Kiln Accounts and Usage, "HTTP"): the
- * settings one view shows. This PRD only shows the settings in force for the PRD, its own when
- * `source` is `prd`; Every PRD shows Model defaults whatever the PRD has, as a command given no PRD
+ * settings one view shows. `this_prd` shows the settings in force for the PRD, its own when
+ * `source` is `prd`; `every_prd` shows Model defaults whatever the PRD has, as a command given no PRD
  * reads them. Each choice's `set` says whether the file shown holds it.
  */
 export interface ModelDefaultsView extends SettingsValuesView {
@@ -462,6 +513,48 @@ function holdsAny(settings: ModelDefaults): boolean {
   return Object.keys(heldFields(settings)).length > 1;
 }
 
+/** A choice as the page shows it. */
+export function choiceSide(choice: FamilyChoice, set: boolean, lists: Lists): DefaultsSideView {
+  const list = lists[choice.agentId];
+  const found = list?.models ? newestOfFamily(choice, list.models) : undefined;
+  return { ...(choice.agentId === "cursor" ? choice : {}), agentId: choice.agentId, agent: AGENT_NAMES[choice.agentId], family: editorKey(choice), familyName: familyName(choice), ...(choice.effort ? { effort: choice.effort } : {}), ...(found?.entry ? { modelName: found.entry.displayName } : {}), ...(found?.problem ? { problem: found.problem } : !list?.models ? { problem: listRefusal(choice.agentId, list)! } : {}), set };
+}
+
+/** A settings file's values as a page shows them; `start` is what a computer with neither Claude Code nor Codex starts with. */
+export function settingsValuesView(settings: ModelDefaults, lists: Lists, claudeCodeInstalled: boolean, start: FamilyChoice | undefined): SettingsValuesView {
+  const rows = Object.fromEntries(DEFAULTS_ROWS.map(row => { const one = settings.rows[row]; const fallbacks = one.fallbacks.map(item => choiceSide(item, one.fallbackSet, lists)); return [row, { first: choiceSide(one.first, one.firstSet, lists), fallback: fallbacks[0], fallbacks }]; })) as SettingsValuesView["rows"];
+  return { mode: modelModeOf(settings, start), oneModel: choiceSide(oneModelOf(settings, claudeCodeInstalled, start), settings.oneModel !== undefined, lists), rows, fallback: fallbackView(settings.fallback, namesAntigravity(settings)) };
+}
+
+/** One agent and the families an editor offers of it. */
+export function agentFamilies(agent: SettingsViewContext["agents"][number], lists: Lists): ModelDefaultsView["agents"][number] {
+  const list = lists[agent.agentId];
+  return { agentId: agent.agentId, agent: AGENT_NAMES[agent.agentId], installed: agent.installed, readinessKnown: agent.readinessKnown ?? true, families: list?.models ? familyOptions(agent.agentId, list.models) : [], ...(list?.error ? { modelListError: list.error } : {}), ...(agent.readinessErrors?.length ? { readinessErrors: agent.readinessErrors } : {}) };
+}
+
+/** What a provider picked for a kind of work starts on: the family, its newest model's ID as a plan row saves it, and the effort. */
+export interface RowStart { family: string; model: string; effort?: string }
+export type RowStarts = Record<DefaultsRow, Partial<Record<AgentId, RowStart>>>;
+
+/**
+ * The model and effort each provider starts on for each kind of work (Kiln Follow Your Run UI
+ * AC-MODELS-03): for Claude Code and Codex what Kiln ships for that row, for Antigravity CLI its
+ * one start, and none for Cursor CLI, whose model is searched for. One an account doesn't offer
+ * has none, and the editor starts on what the provider offers.
+ *
+ *   rowStarts(lists).mechanical  // { claude_code: { family: "sonnet", model: "claude-sonnet-5-6", effort: "high" }, codex: { … } }
+ */
+export function rowStarts(lists: Lists): RowStarts {
+  const startOf = (choice: FamilyChoice): Partial<Record<AgentId, RowStart>> => {
+    const models = lists[choice.agentId]?.models;
+    const entry = choice.agentId === "cursor" || !models ? undefined : newestOfFamily(choice, models).entry;
+    return entry && choice.agentId !== "cursor" ? { [choice.agentId]: { family: choice.family, model: entry.value, ...(choice.effort && entry.supportedEffortLevels.includes(choice.effort) ? { effort: choice.effort } : {}) } } : {};
+  };
+  const antigravity = antigravityStart(lists.antigravity?.models ?? []);
+  const shared = antigravity ? startOf({ agentId: "antigravity", ...antigravity }) : {};
+  return Object.fromEntries(DEFAULTS_ROWS.map(row => [row, { ...startOf(SHIPPED_DEFAULTS[row].first), ...startOf(SHIPPED_DEFAULTS[row].fallback), ...shared }])) as RowStarts;
+}
+
 /** What a settings view is read with: the PRD it is for, the view asked for, and the agents and model lists its choices resolve against. */
 export interface SettingsViewContext { prd?: string; view?: SettingsViewName; lists: Lists; agents: { agentId: AgentId; installed: boolean; readinessKnown?: boolean; readinessErrors?: string[] }[]; claudeCodeInstalled?: boolean }
 
@@ -497,15 +590,7 @@ function settingsViewLocked(paths: SettingsPaths, context: SettingsViewContext):
   const claudeCodeInstalled = context.claudeCodeInstalled ?? agents.some(agent => agent.agentId === "claude_code" && agent.installed);
   // What this computer starts with while no model choice is saved, by the agents the caller found installed (Kiln Antigravity CLI AC-CHOOSE-06).
   const start = startChoice(Object.fromEntries(agents.map(agent => [agent.agentId, agent.installed ? lists[agent.agentId] ?? {} : { installed: false }])));
-  const side = (choice: FamilyChoice, set: boolean): DefaultsSideView => {
-    const list = lists[choice.agentId];
-    const found = list?.models ? newestOfFamily(choice, list.models) : undefined;
-    return { ...(choice.agentId === "cursor" ? choice : {}), agentId: choice.agentId, agent: AGENT_NAMES[choice.agentId], family: editorKey(choice), familyName: familyName(choice), ...(choice.effort ? { effort: choice.effort } : {}), ...(found?.entry ? { modelName: found.entry.displayName } : {}), ...(found?.problem ? { problem: found.problem } : !list?.models ? { problem: listRefusal(choice.agentId, list)! } : {}), set };
-  };
-  const values = (settings: ModelDefaults): SettingsValuesView => {
-    const rows = Object.fromEntries(DEFAULTS_ROWS.map(row => { const one = settings.rows[row]; const fallbacks = one.fallbacks.map(item => side(item, one.fallbackSet)); return [row, { first: side(one.first, one.firstSet), fallback: fallbacks[0], fallbacks }]; })) as SettingsValuesView["rows"];
-    return { mode: modelModeOf(settings, start), oneModel: side(oneModelOf(settings, claudeCodeInstalled, start), settings.oneModel !== undefined), rows, fallback: fallbackView(settings.fallback, namesAntigravity(settings)) };
-  };
+  const values = (settings: ModelDefaults) => settingsValuesView(settings, lists, claudeCodeInstalled, start);
   const defaults = inForce.source === "prd" ? readModelDefaults(paths.defaultsPath) : inForce.read;
   // A remembered Cursor choice is returned whole and named by its configuration, so two configurations of one model read apart (AC-MODEL-01, AC-CHOICE-03).
   const skills = Object.entries(defaults.ok ? defaults.defaults.skills : {}).map(([skill, choice]) => choice.agentId === "cursor"
@@ -513,7 +598,7 @@ function settingsViewLocked(paths: SettingsPaths, context: SettingsViewContext):
     : { skill, agentId: choice.agentId, agent: AGENT_NAMES[choice.agentId], name: "family" in choice ? familyName(choice) : choice.model, ...(choice.effort ? { effort: choice.effort } : {}), ...("family" in choice ? { family: choice.family } : { model: choice.model }) });
   return { ok: true, view: { skills,
     revision: settingsRevision(paths), view: context.view ?? (inForce.source === "prd" ? "this_prd" : "every_prd"), source: inForce.source, follows, ...(context.prd === undefined ? {} : { prd: context.prd }), ...values(inForce.read.defaults),
-    agents: agents.map(agent => ({ agentId: agent.agentId, agent: AGENT_NAMES[agent.agentId], installed: agent.installed, readinessKnown: agent.readinessKnown ?? true, families: lists[agent.agentId]?.models ? familyOptions(agent.agentId, lists[agent.agentId]!.models!) : [], ...(lists[agent.agentId]?.error ? { modelListError: lists[agent.agentId]!.error! } : {}), ...(agent.readinessErrors?.length ? { readinessErrors: agent.readinessErrors } : {}) })),
+    agents: agents.map(agent => agentFamilies(agent, lists)),
     kilnChoices: values(shippedDefaults()),
     holdsSettings: holdsAny(inForce.read.defaults) || !defaults.ok || holdsAny(defaults.defaults),
   } };

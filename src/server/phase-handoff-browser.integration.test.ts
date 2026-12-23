@@ -113,7 +113,7 @@ it.each(["Claude Code", "Codex"] as const)("preserves %s drafts, separates paylo
     server.send("snapshot", snapshot); await page.waitFor("document.querySelector('textarea').value === ''");
     release(); gate = undefined;
     await page.evaluate("new Promise(resolve => setTimeout(resolve, 200))");
-    expect(await page.evaluate("document.querySelector('.choice') === null")).toBe(true);
+    expect(await page.evaluate("document.querySelector('section.choice') === null")).toBe(true);
     expect(await page.evaluate("document.querySelector('textarea').value")).toBe("");
     stop.resumeOffered = false; delete stop.resumeCommand; delete stop.finalMessage;
     stop.resumeError = "Saved history is unavailable."; stop.lastLines = PHASE_DETAIL_LINES.slice(-3);

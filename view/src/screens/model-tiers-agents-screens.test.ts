@@ -10,6 +10,7 @@ import { billingHeading, cardReading } from "../../../src/billing/cards.js";
 import type { AgentView, Snapshot } from "../../../src/engine/snapshot.js";
 import { accountsSample, API_CARD, claudeAgent, documentsFoundSnapshot, needsYouMessageSnapshot, RUNNING_NOW, runningSnapshot, waitingSnapshot } from "../../../src/test-support/sample-snapshots.js";
 import { startState } from "../lib/documents-found.js";
+import { modelNotes, planRow, runsOn } from "../test-support/page-parts.js";
 import { renderPage } from "../test-support/render-page.js";
 
 const strip = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
@@ -204,15 +205,15 @@ describe("a stop on an activity that hasn't started (AC-AGENTS-04, AC-PICK-07)",
   });
 });
 
-// Kiln Home Status and Navigation AC-BILL-05 and AC-BILL-06, as a plan row shows them: the
-// engine's `model.choices` (`src/engine/both-agents.integration.test.ts`,
-// `src/engine/cursor-build.integration.test.ts`) read from the page before Start.
-describe("each activity's choices on its own row (AC-BILL-05, AC-BILL-06)", () => {
+// What a plan row says about its choices (Kiln Follow Your Run UI AC-PLAN-02): the one it runs on, and
+// Kiln Home Status and Navigation AC-BILL-05 and AC-BILL-06's reasons, read from the engine's
+// `model.choices` (`src/engine/both-agents.integration.test.ts`,
+// `src/engine/cursor-build.integration.test.ts`). The Models tab lists the fallbacks.
+describe("what an activity runs on, and why, on its own row (AC-PLAN-02, AC-BILL-05, AC-BILL-06)", () => {
   const claude = { agentId: "claude_code" as const, agent: "Claude Code", model: "claude-fable-5-2", modelName: "Fable 5.2", effort: "high" };
   const codex = { agentId: "codex" as const, agent: "Codex", model: "gpt-6-astra", modelName: "GPT-6-Astra", effort: "high" };
   const cursor = { agentId: "cursor" as const, agent: "Cursor CLI", model: "other-model", modelName: "Other Model" };
   const modelReason = "Cursor has not established every payer for other-model.";
-  const rowOf = (body: string) => /<span class="full choices[^"]*" data-choices[^>]*>[\s\S]*?<\/span>\s*<\/span>\s*(?=<|$)/.exec(body)?.[0] ?? "";
   const withRow = (model: Snapshot["phases"][number]["model"]) => {
     const snapshot = twoAgents();
     const plan = snapshot.documents!.plan!;
@@ -220,45 +221,36 @@ describe("each activity's choices on its own row (AC-BILL-05, AC-BILL-06)", () =
     return documentsFound(snapshot);
   };
 
-  it("lists the first choice and each fallback in order, with whether it is used, an alternative or skipped, and why", () => {
+  it("shows the one choice the row runs on, without its fallbacks, and says when it runs on a separate charge", () => {
     const body = withRow({ state: "will_run_on", choice: claude, choices: [
       { slot: 0, choice: claude, standing: "used", why: "once separate charges are allowed in the Anthropic API card" },
       { slot: 1, choice: codex, standing: "alternative", why: "used if Claude Code reaches 95% of its limit" },
       { slot: 2, choice: cursor, standing: "skipped", why: modelReason },
     ] });
-    expect(body.match(/data-choices/g)).toHaveLength(1);
-    expect(body.match(/data-standing="(\w+)"/g)).toEqual(['data-standing="used"', 'data-standing="alternative"', 'data-standing="skipped"']);
-    expect(text(rowOf(body))).toBe([
-      "First choice Claude Code · Fable 5.2 · high · Used, once separate charges are allowed in the Anthropic API card.",
-      "Fallback 1 Codex · GPT-6-Astra · high · Alternative, used if Claude Code reaches 95% of its limit.",
-      `Fallback 2 Cursor CLI · Other Model · Skipped. ${modelReason}`,
-    ].join(" "));
+    expect(runsOn(body, "2b")).toBe("Fable 5.2 · high Claude Code");
+    expect(modelNotes(body, "2b")).toEqual({ billing: "It runs once separate charges are allowed in the Anthropic API card." });
+    expect(text(planRow(body, "2b"))).not.toMatch(/GPT-6-Astra|Other Model|Fallback|First choice/);
   });
 
-  it("says why a choice is skipped once on the row: the heads-up beside the list doesn't repeat it, and no account card states it", () => {
+  it("shows the fallback in place of the first choice while usage would send the phase to it, with what was skipped said once (Kiln Phase Model Tiers AC-FALLBACK-04)", () => {
     const forecast = { choice: codex, slot: 2, limit: { agent: "Claude Code", label: "weekly limit", percent: 96 }, threshold: 95, skipped: [modelReason] };
     const choices = [{ slot: 0, choice: claude, standing: "used" as const }, { slot: 1, choice: cursor, standing: "skipped" as const, why: modelReason }, { slot: 2, choice: codex, standing: "alternative" as const, why: "used if Claude Code reaches 95% of its limit" }];
-    const body = withRow({ state: "will_run_on", choice: claude, choices, forecast });
-    expect(text(body)).toContain("Or on Codex · GPT-6-Astra · high (forecast: Fallback 2), if Claude Code is still at or above 95% when it launches.");
-    expect(text(body).split(modelReason)).toHaveLength(2);
-    // A row that lists no choices keeps the heads-up's own account of what was skipped.
-    const unlisted = withRow({ state: "will_run_on", choice: claude, forecast });
-    expect(unlisted).not.toContain("data-choices");
-    expect(text(unlisted).split(modelReason)).toHaveLength(2);
+    for (const body of [withRow({ state: "will_run_on", choice: claude, choices, forecast }), withRow({ state: "will_run_on", choice: claude, forecast })]) {
+      expect(runsOn(body, "2b")).toBe("GPT-6-Astra · high Codex Fallback 2");
+      expect(modelNotes(body, "2b")).toEqual({ forecast: `It starts on this fallback only if Claude Code is still at or above 95% when it launches. Its first choice is Claude Code · Fable 5.2 · high. ${modelReason}` });
+      expect(text(body).split(modelReason)).toHaveLength(2);
+    }
   });
 
-  it("names a Cursor configuration's distinguishing settings on the row and in its choices (Kiln Cursor CLI and Ordered Fallbacks AC-MODEL-01)", () => {
+  it("names a Cursor configuration's distinguishing settings on the row (Kiln Cursor CLI and Ordered Fallbacks AC-MODEL-01)", () => {
     const composer = { agentId: "cursor" as const, agent: "Cursor CLI", model: "composer-2.5", modelName: "Composer 2.5 · fast=false", parameters: { fast: false }, launchSpec: "composer-2.5[fast=false]" };
-    const opus = { agentId: "cursor" as const, agent: "Cursor CLI", model: "claude-opus-4-8", modelName: "Opus 4.8 · context=1m, fast=false", parameters: { context: "1m", fast: false }, launchSpec: "claude-opus-4-8[context=1m,fast=false]" };
-    const alone = withRow({ state: "will_run_on", choice: composer, choices: [{ slot: 0, choice: composer, standing: "used" }] });
-    expect(text(alone)).toContain("Cursor CLI · Composer 2.5 · fast=false");
-    const listed = withRow({ state: "will_run_on", choice: composer, choices: [{ slot: 0, choice: composer, standing: "used" }, { slot: 1, choice: opus, standing: "alternative", why: "used if Cursor CLI reaches 95% of its limit" }] });
-    expect(text(rowOf(listed))).toBe("First choice Cursor CLI · Composer 2.5 · fast=false · Used. Fallback 1 Cursor CLI · Opus 4.8 · context=1m, fast=false · Alternative, used if Cursor CLI reaches 95% of its limit.");
+    expect(runsOn(withRow({ state: "will_run_on", choice: composer, choices: [{ slot: 0, choice: composer, standing: "used" }] }), "2b")).toBe("Composer 2.5 · fast=false Cursor CLI");
   });
 
-  it("lists nothing more for a row whose one choice is simply used, and lists a single choice that isn't", () => {
-    expect(withRow({ state: "will_run_on", choice: claude, choices: [{ slot: 0, choice: claude, standing: "used" }] })).not.toContain("data-choices");
-    const skipped = withRow({ state: "will_run_on", choice: cursor, choices: [{ slot: 0, choice: cursor, standing: "skipped", why: modelReason }] });
-    expect(text(rowOf(skipped))).toBe(`First choice Cursor CLI · Other Model · Skipped. ${modelReason}`);
+  it("says nothing about a row whose choice is simply used, and why where none of its choices can be", () => {
+    expect(modelNotes(withRow({ state: "will_run_on", choice: claude, choices: [{ slot: 0, choice: claude, standing: "used" }] }), "2b")).toEqual({});
+    const skipped = withRow({ state: "will_run_on", choice: cursor, choices: [{ slot: 0, choice: cursor, standing: "skipped", why: modelReason }, { slot: 1, choice: codex, standing: "skipped", why: "Codex isn't signed in." }] });
+    expect(runsOn(skipped, "2b")).toBe("Other Model Cursor CLI");
+    expect(modelNotes(skipped, "2b")).toEqual({ "choice-0": modelReason, "choice-1": "Fallback 1: Codex isn't signed in." });
   });
 });

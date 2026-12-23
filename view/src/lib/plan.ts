@@ -18,7 +18,7 @@ export function rowSource(snapshot: Snapshot, row: PlanRowView): { stage?: Requi
   }
   if (list === "documents") return {};
   // A phase's own row in the plan, with what its activity adds.
-  const planned = snapshot.phases.find(one => one.id === id);
+  const planned = [...snapshot.phases, ...(snapshot.plan?.plannedPhases ?? [])].find(one => one.id === id);
   const activity = snapshot.activities?.find(one => one.id === id);
   return planned || activity ? { phase: { ...planned, ...activity } as PhaseView } : {};
 }

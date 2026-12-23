@@ -61,6 +61,8 @@ async function serve() {
 }
 const rows = () => buildSnapshot(h.engine).requirements!.rows;
 const feedback = () => h.engine.record.requirements!.feedback;
+/** Early stakeholder review on the Settings tab (Kiln Follow Your Run UI AC-SETTINGS-01). */
+const earlyReview = () => h.engine.settingsTab.rows().find(row => row.key === "early_review");
 
 it("applies feedback across every document at any moment without stopping the run, at both reviews and between them", async () => {
   const signals = mkdtempSync(join(tmpdir(), "kiln-feedback-"));
@@ -181,6 +183,7 @@ it("applies feedback across every document at any moment without stopping the ru
   // AC-EARLY-05: the refinement has finished, so the wait is fixed.
   expect(buildSnapshot(h.engine).settings.waitAtEarlyReview).toEqual({ value: true, canChange: false });
   expect((await post("settings", { waitAtEarlyReview: false })).status).toBe(409);
+  expect(earlyReview()).toMatchObject({ value: true, canChange: false, reason: "Waiting for you now" });
 
   // AC-EARLY-03, AC-EARLY-04: Send feedback with Stop here again: one round, then this stop again with what changed.
   // Requirements sessions run one at a time. Their observed process intervals account for
@@ -353,6 +356,12 @@ it("stops a feedback session that leaves a message unworked, and with the wait o
   await h.engine.settled();
   expect(buildSnapshot(h.engine).settings.waitAtEarlyReview).toEqual({ value: false, canChange: false });
   expect((await post("settings", { waitAtEarlyReview: true })).status).toBe(409);
+  // Going back to the defaults puts back only what can still change; the finished review keeps what it ran with (Kiln Follow Your Run UI AC-DEFAULTS-02).
+  expect(h.engine.settingsTab.view()).toMatchObject({ standing: "own", canGoBack: true });
+  expect((await post("settings-defaults", { action: "go_back", revision: h.engine.settingsTab.view().revision })).status).toBe(200);
+  expect(h.engine.settingsTab.view().standing).toBe("defaults");
+  expect(h.engine.record).not.toHaveProperty("settingsChangedHere");
+  expect(earlyReview()).toMatchObject({ value: false, canChange: false, reason: "Carried on without you" });
   expect(feedback()[0]).toMatchObject({ state: "applied" });
   // AC-EARLY-05: with the wait off, the early review is made and Kiln goes on to the design without stopping, then stops at the final review.
   expect(h.claudeCalls()).toHaveLength(5);

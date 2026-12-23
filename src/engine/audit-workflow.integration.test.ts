@@ -860,7 +860,7 @@ describe("automatic completion activities", () => {
 
   it("resumes usage-limited audit work in its original activity and conversation with current task and user note", async () => {
     const h = await fixture([{ actions: [{ skill: "delivery-audit" }, { refuse: { rateLimitType: "five_hour" } }] }, auditSession()]);
-    h.engine.record.settings.resumeAfterUsageLimit = false;
+    expect(await h.engine.changeSettings({ resumeAfterUsageLimit: false })).toEqual({ ok: true });
     await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
     const original = h.engine.record.completionAudits!.activities[0]!; const key = auditKey(original);
     expect(h.engine.record.phases[key]!.stop?.limit).toBeTruthy();

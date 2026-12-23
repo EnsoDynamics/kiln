@@ -9,23 +9,18 @@ import { documentsFoundSnapshot, RUNNING_NOW, runningSnapshot } from "../../../s
 import CatchUpOffer from "../components/CatchUpOffer.svelte";
 import CompletedPlanCheck from "../components/CompletedPlanCheck.svelte";
 import ExecutionHistory from "../components/ExecutionHistory.svelte";
+import { sampleSettingsRows } from "../../../src/test-support/sample-tabs.js";
+import { settingRow } from "../test-support/page-parts.js";
 import { renderPage, renderSession } from "../test-support/render-page.js";
 
 const text = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").replace(/ ([.,])/g, "$1").trim();
 
 it("names each early-merge target by its label", () => {
   const snapshot = documentsFoundSnapshot();
-  const row = snapshot.repositories[0]!;
-  snapshot.repositories = [
-    { ...row, name: "admin", label: "acme/admin", github: "github.com/acme/admin", baseBranch: "develop" },
-    { ...row, name: "acme-labs+admin", label: "acme-labs/admin", github: "github.com/acme-labs/admin", baseBranch: "develop" },
-  ];
-  snapshot.settings.developmentDeployments = { enabled: true, targets: [] };
-  const html = renderPage({ snapshot, config: { token: "fixture-token", base: "/customer-returns" }, connected: true, now: Date.now() }).body;
-  const section = text(html.split('aria-label="Early merges"')[1]!.split("</section>")[0]!);
-  expect(section).toContain("acme/admin");
-  expect(section).toContain("acme-labs/admin");
-  expect(section).not.toContain("acme-labs+admin");
+  const target = (label: string) => ({ label, target: { repository: `github.com/${label}`, baseBranch: "develop" }, covered: false, setUp: false });
+  snapshot.settingsRows = sampleSettingsRows({}, {}, { mergeBranches: [target("acme/admin"), target("acme-labs/admin")] });
+  const page = renderPage({ snapshot, config: { token: "fixture-token", base: "/customer-returns" }, connected: true, now: Date.now() }).body;
+  expect(text(settingRow(page, "early_merges"))).toContain("Merge into develop in acme/admin and develop in acme-labs/admin during the build");
 });
 
 it("names each repository of the catch-up offer by its label", () => {

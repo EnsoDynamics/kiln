@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { installCodexMetadataFixture } from "../test-support/codex-metadata-fixture.js";
 import { createHarness, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
 import { startLocalServer, type LocalServer } from "../server/local-server.js";
-import { modelDefaultsPath } from "../models/model-defaults.js";
+import { modelDefaultsPath, type FamilyChoice } from "../models/model-defaults.js";
 import { readPrdRecord } from "../state/records.js";
 import type { Engine } from "./engine.js";
 import { readPlanAt, recordedPlan } from "./plan-reading.js";
@@ -129,7 +129,7 @@ describe("one save writes one file, and its answer says where it was saved (AC-V
 });
 
 describe("the audits' and the pull request's rows before Start (AC-MODELS-03, MODELS-004; Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-05)", () => {
-  it("lists the Delivery audit, Test audit and Pull request rows with what each will run on and no Change", async () => {
+  it("lists the Delivery audit, Test audit and Pull request rows with what each will run on and Change (Kiln Follow Your Run UI AC-PLAN-02)", async () => {
     const h = await fixture();
     const planned = rows(h.engine).filter(one => one.plannedActivity);
     expect(planned.map(one => [one.id, one.kind, one.title, one.state])).toEqual([["planned-delivery-audit", "delivery_audit", "Delivery audit", "planned"], ["planned-test-audit", "test_audit", "Test audit", "planned"], ["planned-pull-request", "final_delivery", "Pull request", "planned"]]);
@@ -137,7 +137,7 @@ describe("the audits' and the pull request's rows before Start (AC-MODELS-03, MO
       expect(one.model).toMatchObject({ state: "will_run_on", from: "model_defaults", choice: { agent: "Claude Code", modelName: "Opus 5.5", effort: "high" } });
       // Each row's choices with their standings (Kiln Home Status and Navigation AC-BILL-05).
       expect(one.model!.choices).toEqual([{ slot: 0, standing: "used", choice: { agent: "Claude Code", agentId: "claude_code", model: "opus", modelName: "Opus 5.5", effort: "high" } }]);
-      expect(one.model).not.toHaveProperty("change");
+      expect(one.model).toMatchObject({ change: { available: true } });
       expect(one.model).not.toHaveProperty("useDefault");
     }
     // The rows follow the Audits row as it is saved for this PRD.
@@ -176,12 +176,20 @@ describe("a save of the Audits row for this PRD returns the audits to the row (A
     expect(auditsEntry(h)).toBe("default");
     for (const id of ["planned-delivery-audit", "planned-test-audit"]) expect(row(h.engine, id)!.model).toMatchObject({ from: "model_defaults", choice: { modelName: "Opus 5.5", effort: "high" } });
     expect(buildSnapshot(h.engine).settings.models.audits.changedByYou).toBe(false);
+    // The preflight and the final pull request return to their rows the same way (Kiln Follow Your Run UI AC-PLAN-02).
+    for (const [entry, kept] of [["preflight", "preflight"], ["pull_request", "pullRequest"]] as const) {
+      expect(await h.engine.changeModel(entry, ownAudits)).toEqual({ ok: true });
+      expect(readPrdRecord(h.stateDirectory)!.settings.modelChoices[kept]).toEqual(ownAudits);
+      expect((await save("this_prd", { rows: { [entry]: { first: opus("high") } } })).status).toBe(200);
+      expect(readPrdRecord(h.stateDirectory)!.settings.modelChoices[kept]).toBe("default");
+    }
+    expect(row(h.engine, "planned-pull-request")!.model).toMatchObject({ from: "model_defaults", choice: { modelName: "Opus 5.5" } });
   });
 
   it("clears a choice kept for the whole PRD on a record with no audits entry, on Restore for this PRD", async () => {
     const h = await fixture();
     h.engine.record.settings.modelChoices.kept = ownAudits;
-    expect(h.engine.auditsChoiceHeld).toBe(true);
+    expect(h.engine.planEntriesGivenUp({ rows: { audits: { first: opus("high") as FamilyChoice } } })).toEqual(["audits"]);
     expect(row(h.engine, "planned-test-audit")!.model).toMatchObject({ choice: { modelName: "Sonnet 5.5", effort: "low" } });
     expect((await save("this_prd", { restore: true })).status).toBe(200);
     // The entry is set to the row's own choice, not removed, so the kept choice can't apply to the audits again.
@@ -190,7 +198,7 @@ describe("a save of the Audits row for this PRD returns the audits to the row (A
     expect(row(h.engine, "planned-test-audit")!.model).toMatchObject({ from: "model_defaults", choice: { modelName: "Opus 5.5" } });
   });
 
-  it("leaves the record's choice alone for every other save: a fallback position, how models are picked, the one model, a save for every PRD, and Use my defaults here", async () => {
+  it("leaves the record's choice alone for every other save: a fallback position, how models are picked, the one model, a save for every PRD, Save as my defaults, and Use my defaults here", async () => {
     const h = await fixture();
     expect(await h.engine.changeModel("audits", ownAudits)).toEqual({ ok: true });
     const kept = () => expect(auditsEntry(h)).toEqual(ownAudits);
@@ -202,6 +210,8 @@ describe("a save of the Audits row for this PRD returns the audits to the row (A
     expect((await save("this_prd", { mode: "one_model", oneModel: sonnet("high") })).status).toBe(200); kept();
     // Under One model for everything the record's choice still outranks the one model for the audits.
     expect(row(h.engine, "planned-test-audit")!.model).toMatchObject({ from: "changed", choice: { modelName: "Sonnet 5.5", effort: "low" } });
+    expect((await post("/api/model-defaults", { saveAsDefaults: true, revision: h.engine.modelsTab.view().revision })).status).toBe(200); kept();
+    expect((await save("this_prd", { rows: { standard: { first: opus("low") } } })).status).toBe(200); kept();
     expect((await post("/api/model-defaults", { useDefaults: true })).status).toBe(200); kept();
   });
 
@@ -209,9 +219,9 @@ describe("a save of the Audits row for this PRD returns the audits to the row (A
     const h = await fixture();
     expect(await h.engine.changeModel("audits", ownAudits)).toEqual({ ok: true });
     const attempt = () => save("this_prd", { rows: { audits: { first: sonnet("high") } } });
-    const refusedWith = async (reason: string) => {
+    const refusedWith = async (reason: string, code = "control_unavailable") => {
       const answer = await attempt();
-      expect(answer).toEqual({ status: 409, exit: null, body: { ok: false, code: "control_unavailable", reason } });
+      expect(answer).toMatchObject({ status: 409, body: { ok: false, code, reason } });
       // No `source`: this is not a file that can't be read. Neither the settings file nor the record changed.
       expect(existsSync(ownFile(h))).toBe(false);
       expect(auditsEntry(h)).toEqual(ownAudits);
@@ -230,10 +240,14 @@ describe("a save of the Audits row for this PRD returns the audits to the row (A
     record.startedAt = record.setupCompletedAt = record.completedAt = new Date().toISOString();
     for (const state of ["preparing", "blocked"] as const) {
       record.continuation = { currentAcceptanceId: "acceptance-1", acceptances: [{ id: "acceptance-1", completedExecutionId: record.executionId!, state }], executions: [] } as unknown as NonNullable<typeof record.continuation>;
-      await refusedWith("Kiln is preparing the continuation, and the Audits row can be changed once it has started.");
+      // Every model row is fixed until the new run starts (Kiln Follow Your Run UI AC-MODELS-04).
+      await refusedWith("Audits can’t be changed now: Set until the new phases start.", "setting_fixed");
     }
-    // With no continuation in preparation a complete run's record is written directly, since a continuation copies its choices.
+    // A finished run's Audits row is over; once its new phases are offered the row is open again, and
+    // the record is written directly, since a continuation copies its choices.
     delete record.continuation;
+    await refusedWith("Audits can’t be changed now: Done.", "setting_fixed");
+    record.completedPlanCheck = { status: "available", attemptedAt: record.completedAt, errors: [], result: { added: [{ id: "4", title: "Exchanges" }] } } as unknown as NonNullable<typeof record.completedPlanCheck>;
     expect((await attempt()).status).toBe(200);
     expect(h.engine.record.settings.modelChoices.audits).toBe("default");
     expect(json(ownFile(h))).toMatchObject({ rows: { audits: { first: sonnet("high") } } });
@@ -248,7 +262,7 @@ describe("a save of the Audits row for this PRD returns the audits to the row (A
     expect(auditsEntry(h)).toEqual(ownAudits);
     // The running Kiln keeps the earlier choice too, as its message says, and not only the record on disk.
     expect(h.engine.record.settings.modelChoices.audits).toEqual(ownAudits);
-    expect(h.engine.auditsChoiceHeld).toBe(true);
+    expect(h.engine.planEntriesGivenUp({ rows: { audits: { first: opus("high") as FamilyChoice } } })).toEqual(["audits"]);
   });
 
   it("goes through the instruction journal in a run underway, and is refused while the model control is unavailable", async () => {

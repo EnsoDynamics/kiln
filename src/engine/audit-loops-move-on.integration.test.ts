@@ -129,14 +129,14 @@ describe("after a kind's last loop, no audit of that kind runs again (AC-LAST-03
     expect(loops(current)).toEqual(["delivery 1", "test 1", "delivery 2"]);
     // The delivery audit after the closed test kind forecasts the pull request.
     expect(auditPrompts(current).at(-1)).toContain("- passed: Kiln goes on to the pull request.");
-    // The pull request session has started: a later change is saved but runs nothing, and the floor is 0 (AC-CHOICE-02; Kiln Optional Implementation Steps AC-ZERO-01).
+    // The pull request session has run: the limits are done, so a later change is refused and changes nothing (Kiln Follow Your Run UI AC-SETTINGS-01).
     const frozen = structuredClone(current.engine.record.auditLoops!.atPullRequest);
     expect(frozen).toMatchObject({ deliveryLimit: 4, testLimit: 1 });
-    expect(await current.engine.changeSettings({ auditLoops: { deliveryLimit: 1, testLimit: 9 } })).toEqual({ ok: true });
+    expect(await current.engine.changeSettings({ auditLoops: { deliveryLimit: 1, testLimit: 9 } })).toMatchObject({ ok: false, status: 409, code: "setting_fixed", reason: "Max delivery audit loops can’t be changed now: Done." });
     await current.engine.settled();
     expect(kinds(current)).toEqual(["delivery", "test", "delivery"]);
     expect(current.engine.record.auditLoops!.atPullRequest).toEqual(frozen);
-    expect(buildSnapshot(current.engine).auditLoops).toMatchObject({ settings: { deliveryLimit: 1, testLimit: 9 }, delivery: { used: 2, limit: 4, floor: 0 }, test: { used: 1, limit: 1, closed: true, floor: 0 } });
+    expect(buildSnapshot(current.engine).auditLoops).toMatchObject({ settings: { deliveryLimit: 4, testLimit: 1 }, delivery: { used: 2, limit: 4, floor: 0 }, test: { used: 1, limit: 1, closed: true, floor: 0 } });
   });
 
   it("a test audit's phases get no delivery audit once delivery is closed: the test audit runs again while one is left", { timeout: 240_000 }, async () => {

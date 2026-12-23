@@ -15,7 +15,7 @@ import { afterEach, expect, it } from "vitest";
 import { createHarness, landingSession, pullRequestSession, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { buildSnapshot } from "../engine/snapshot.js";
 import { cacheSnapshot, inspectionSnapshot } from "../control/projection.js";
-import { commitFiles, createGithubOrigin, git } from "../test-support/git-repositories.js";
+import { commitFiles, createGithubOrigin, createRepository, git } from "../test-support/git-repositories.js";
 import { inspectSource } from "./source.js";
 import { findExecutable } from "../platform/helper-process.js";
 import { processStartTime } from "../platform/process-start-time.js";
@@ -291,34 +291,15 @@ it("holds at both reviews and refuses a build without phase documents, including
     const startButton = 'main.prd [data-action="start-build"]';
     await page.waitFor('document.querySelector(\'[data-action="start-build"]\')?.textContent.trim() === "Start the build"');
     await page.waitFor('document.querySelector(\'[data-action="start-build"]\')?.disabled === false');
-    // The final review saves Phases run through the active settings journal before Start the build.
-    writeSettings(h.env, { fallback: { use: "threshold", threshold: 95 } });
-    reopened.modelChoicesChanged();
-    const phaseChoice = 'main.prd [aria-label="Phases run"] button';
+    // The final review saves how many phases to build at once through the active settings journal before Start the build.
+    const AT_ONCE = "[data-setting=phases_at_once]";
     await openTab(page, "settings");
-    expect(await page.evaluate(`(() => {
-      const settings = document.querySelector('#panel-settings');
-      const choice = settings.querySelector('.phases-setting');
-      return {
-        heading: choice.closest('section').getAttribute('aria-label'),
-        label: choice.querySelector('.choice-label').textContent,
-        buttons: [...choice.querySelectorAll('button')].map(button => [button.textContent, button.getAttribute('aria-pressed')]),
-      };
-    })()`)).toEqual({ heading: "Settings for this PRD", label: "Phases run", buttons: [["One at a time", "true"], ["In parallel", "false"]] });
-    await page.click(phaseChoice + ":last-child");
-    await page.waitFor('document.body.innerText.includes("ESTIMATE FOR THIS PLAN") && !document.querySelector(\'main.prd [aria-label="At most, at once"] button:last-child\').disabled');
-    const estimate = await page.evaluate<string>('document.querySelector("main.prd .phases-setting .estimate").innerText');
-    expect(estimate).toContain("0 of 1");
-    expect(estimate.match(/No change/g)).toHaveLength(2);
-    expect(estimate).toContain("Phases the audits add may still run together");
-    expect(await page.evaluate<string[]>('[...document.querySelectorAll("main.prd .phases-setting .fallback > span")].map(span => span.textContent)'))
-      .toEqual(["Fallback", "At 90% of a limit while two phases are in progress on an account, 95% with one."]);
-    expect(await page.evaluate<string>('document.querySelector("main.prd .groups").getAttribute("aria-label")')).toBe("Phase 1");
-    await page.click('main.prd [aria-label="At most, at once"] button:last-child');
+    expect(await page.evaluate<string[][]>(`[...document.querySelectorAll("${AT_ONCE} button")].map(button => [...[...button.children].map(line => line.textContent), button.getAttribute("aria-pressed")])`))
+      .toEqual([["One at a time", "One after another", "No extra tokens", "true"], ["Up to 2 at once", "No change", "No extra tokens", "false"], ["Up to 3 at once", "No change", "No extra tokens", "false"]]);
+    expect(await page.evaluate<string>(`document.querySelector("${AT_ONCE}").innerText`)).toContain("Worked out from this plan.");
+    await page.click(`${AT_ONCE} button[data-value="3"]`);
     await waitFor(() => reopened.record.settings.phasesRun?.max === 3);
     expect(reopened.record.controlApplied?.settings).toMatchObject({ phases_run: "in_parallel", at_most: 3 });
-    if (savedDefaults === undefined) rmSync(defaultsFile); else writeFileSync(defaultsFile, savedDefaults);
-    reopened.modelChoicesChanged();
     if (process.env.KILN_SCREENSHOTS) writeFileSync(join(process.env.KILN_SCREENSHOTS, "parallel-final-review.png"), await page.screenshot());
     await page.waitFor('!document.querySelector(\'[data-action="start-build"]\').disabled');
     await page.click(startButton);
@@ -447,12 +428,12 @@ it("takes Phases run from kiln settings at the final review, so kiln start-build
     milestones: milestones.map(name => ({ name, by: "this_session" })), prdDirectory: dir }) + "\n```" });
   const phaseDoc = (id: number, after = "None") => `# Phase ${id}: Part ${id}\n\n## Acceptance criteria covered\nAC-RET-01\n\n## Phase dependencies\n${after}\n`;
   const holds = mkdtempSync(join(tmpdir(), "kiln-final-parallel-"));
-  const go = (id: number) => join(holds, `go-${id}`);
+  const go = (id: number | "review") => join(holds, `go-${id}`);
   h = await createHarness({ sourceBrief: "# Count boxes\n", folder, sessions: [
     { actions: [{ write: { path: `${dir}/${folder}-prd.md`, content: PRD } }, { write: { path: `${dir}/technical-design.md`, content: DESIGN } },
-      { write: { path: `${dir}/phase-1-part.md`, content: phaseDoc(1) } }, { write: { path: `${dir}/phase-2-part.md`, content: phaseDoc(2) } }, { write: { path: `${dir}/phase-3-part.md`, content: phaseDoc(3, "1") } }, { commit: "requirements" },
+      { write: { path: `${dir}/phase-1-part.md`, content: phaseDoc(1) } }, { write: { path: `${dir}/phase-2-part.md`, content: phaseDoc(2) } }, { write: { path: `${dir}/phase-3-part.md`, content: phaseDoc(3, "1").replace("\n\n", "\n\n**Repositories:** acme/returns-extra\n\n") } }, { commit: "requirements" },
       report("phase-split", "stakeholder-review-package", ["prd_refined", "design_ready", "requirements_finished"]), { exit: 0 }] },
-    { actions: [{ write: { path: `${dir}/${folder}-stakeholder-review.html`, content: "<h1>Final</h1>" } }, { commit: "review" }, report("stakeholder-review-package", "build", []), { exit: 0 }] },
+    { actions: [{ waitForFile: go("review") }, { write: { path: `${dir}/${folder}-stakeholder-review.html`, content: "<h1>Final</h1>" } }, { commit: "review" }, report("stakeholder-review-package", "build", []), { exit: 0 }] },
     { actions: [{ waitForFile: go(1) }, { result: "Held." }, { exit: 0 }] },
     { actions: [{ waitForFile: go(2) }, { result: "Held." }, { exit: 0 }] },
   ] });
@@ -460,10 +441,27 @@ it("takes Phases run from kiln settings at the final review, so kiln start-build
   git(h.sandbox, h.origin, "push", "-q", "--mirror", hosted.bare);
   git(h.sandbox, h.repository, "remote", "set-url", "origin", hosted.url);
   h.env.GIT_SSH_COMMAND = h.sandbox.env.GIT_SSH_COMMAND;
+  // Phase 3 also changes a second repository, checked out beside the first.
+  const extra = createRepository(h.sandbox, "returns-extra", createGithubOrigin(h.sandbox, "acme", "returns-extra").url);
+  git(h.sandbox, extra, "push", "-q", "origin", "develop");
   const engine = h.engine;
+  // What the tabs' rows say as the run goes on (Kiln Follow Your Run UI AC-SETTINGS-01, AC-MODELS-04).
+  const saysNow = () => { const { rows } = engine.modelsTab.view().table!; return { final: engine.settingsTab.rows().find(row => row.key === "final_review")!.reason ?? "open", requirements: rows.requirements.reason ?? "open", refining: rows.refining_design.reason ?? "open" }; };
+  const merges = () => engine.mergeBranches().map(one => [one.label, one.target?.baseBranch, one.setUp]);
   expect(await engine.start()).toMatchObject({ ok: true });
+  // While the review is still being made, the phases already planned carry their models, and Change takes (Kiln Follow Your Run UI AC-PLAN-02).
+  await waitFor(() => h!.claudeCalls().length === 2);
+  const third = () => buildSnapshot(engine).plan!.plannedPhases?.find(phase => phase.id === "3")?.model;
+  expect(third()).toMatchObject({ state: "will_run_on", from: "model_defaults", change: { available: true } });
+  expect(await engine.changeModel({ phase: "3" }, { agentId: "claude_code", model: "sonnet", effort: "high" })).toEqual({ ok: true });
+  expect(third()).toMatchObject({ from: "changed", choice: { model: "sonnet", effort: "high" } });
+  expect(saysNow()).toEqual({ final: "Always waits for you", requirements: "open", refining: "open" });
+  writeFileSync(go("review"), "");
   await engine.settled();
   expect(engine.reviewStop).toBe("final");
+  // The requirements' rows stay open here, since feedback runs on them.
+  expect(saysNow()).toEqual({ final: "Waiting for you now", requirements: "open", refining: "open" });
+  expect(buildSnapshot(engine).phases.find(phase => phase.id === "3")?.model).toMatchObject({ from: "changed", choice: { model: "sonnet" } });
   expect(engine.record.settings.phasesRun).toBeUndefined();
   let log = "";
   const context = { cwd: h.repository, env: h.env, stdout: { write: (text: string) => log += text }, stderr: { write: (text: string) => log += text } };
@@ -478,6 +476,8 @@ it("takes Phases run from kiln settings at the final review, so kiln start-build
     await waitFor(() => engine.buildRouteHold() === undefined);
     // Before the build, the plan lists the phases it will run and what each waits for (Kiln Follow Your Run UI AC-PLAN-03).
     expect(buildSnapshot(engine).plan!.sections[1]!.rows.filter(row => row.kind === "phase").map(row => [row.title, row.waits])).toEqual([["Part 1", undefined], ["Part 2", undefined], ["Part 3", "After phase 1"]]);
+    // The question that lets Kiln merge names the repository the plan names and the build hasn't set up yet, too (AC-SETTINGS-04).
+    expect(merges()).toEqual([["acme-shop", "develop", true], ["returns-extra", "develop", false]]);
     log = "";
     expect(await runKilnCommand(["start-build", dir, "--only-if-status-matches", await token(), "--command-id", "final-start-build"], context), log).toBe(0);
     // Neither of the first two depends on the other, so both start, each in its own workspace, before either finishes.
@@ -485,6 +485,9 @@ it("takes Phases run from kiln settings at the final review, so kiln start-build
     expect(h.claudeCalls().slice(2).map(call => /phase-(\d)-part\.md/.exec(call.prompt)?.[1]).sort()).toEqual(["1", "2"]);
     expect(engine.record.phases["1"]?.parallel).toBeDefined();
     expect(engine.record.phases["2"]?.parallel).toBeDefined();
+    expect(saysNow()).toEqual({ final: "Done", requirements: "Done", refining: "Done" });
+    // Once the build starts it names the ones set up by then; phase 3 adds the other when it starts.
+    expect(merges()).toEqual([["acme-shop", "develop", true]]);
   } finally {
     writeFileSync(go(1), ""); writeFileSync(go(2), "");
     rmSync(instance, { force: true }); await server.close();

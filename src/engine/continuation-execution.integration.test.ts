@@ -5,6 +5,7 @@ import { Engine } from "./engine.js";
 import { buildSnapshot } from "./snapshot.js";
 import { createCometContinuation } from "../test-support/comet-continuation-fixture.js";
 import { effectiveAudit } from "../audit/workflow.js";
+import { saveSettings } from "../models/model-defaults-edit.js";
 import type { Harness } from "../test-support/engine-harness.js";
 import { landingSession, pullRequestSession, waitFor } from "../test-support/engine-harness.js";
 import { git } from "../test-support/git-repositories.js";
@@ -49,6 +50,54 @@ it("accepts once from current bases, archives earlier completion and starts a fr
   expect((await h.engine.continuationCommand("accept", body)).ok).toBe(true);
   expect((await h.engine.continuationCommand("accept", { ...body, commandId: "same-proposal-second-id" })).ok).toBe(true);
   expect(h.engine.record.continuation?.executions).toHaveLength(1); expect(h.claudeCalls()).toHaveLength(1);
+});
+
+it("opens the rows the new phases use while they are offered, starts them on what the rows then say, and fixes every row once accepted (Kiln Follow Your Run UI AC-SETTINGS-01, AC-MODELS-04, AC-DEFAULTS-01)", async () => {
+  await fixture();
+  const { engine } = h;
+  const reasons = (at = h.engine) => Object.fromEntries(at.settingsTab.rows().map(row => [row.key, row.reason ?? "open"]));
+  const models = (at = h.engine) => Object.fromEntries(Object.entries(at.modelsTab.view().table!.rows).map(([key, row]) => [key, row.reason ?? "open"]));
+  // Finished: nothing can change, and the line says what the PRD ran with.
+  expect(reasons()).toMatchObject({ phases_at_once: "Done", extra_steps: "Done", delivery_audit_loops: "Done", test_audit_loops: "Done" });
+  expect(engine.settingsTab.view()).toMatchObject({ standing: "closed", canSave: false });
+  expect(engine.modelsTab.view().standing).toBe("closed");
+  expect(await engine.changeSettings({ phasesRun: { choice: "in_parallel", atMost: 2 } })).toMatchObject({ ok: false, code: "setting_fixed" });
+
+  const check = await engine.checkCompletedPlan();
+  const { id } = check.result!.proposal!;
+  expect(reasons()).toMatchObject({ early_review: "Done before Kiln", phases_at_once: "open", extra_steps: "open", delivery_audit_loops: "open", test_audit_loops: "open", pull_request: "open", resume_after_usage_limit: "open", early_merges: "Off until the new phases have started", branch: "Start from, beside the new phases, decides it" });
+  expect(models()).toEqual({ requirements: "Done before Kiln", refining_design: "Done before Kiln", demanding: "open", standard: "open", mechanical: "open", preflight: "open", audits: "open", pull_request: "open" });
+  expect(engine.modelsTab.view().standing).toBe("defaults");
+  // The figures are for the offered phases, which are the ones left to start.
+  expect(engine.phasesAtOnce()).toMatchObject({ basis: "remaining", carryingOn: [] });
+  expect(engine.phasesAtOnce()[2].groups.flat().sort()).toEqual(check.result!.added.map(phase => phase.id).sort());
+  expect(await engine.changeSettings({ phasesRun: { choice: "in_parallel", atMost: 2 } }, { deliveryLimit: 0 })).toEqual({ ok: true });
+  expect(engine.settingsTab.view()).toMatchObject({ standing: "own", canSave: true, canGoBack: true });
+  // Merging automatically, turned on now, is for the new phases' pull request, never the finished one.
+  expect(await engine.changeSettings({ autoMerge: true })).toEqual({ ok: true });
+  expect(engine.settingsTab.rows().find(row => row.key === "pull_request")).toMatchObject({ value: true });
+  expect(engine.record.autoMergeNextRun).toBe(true);
+  const sonnet = { agentId: "claude_code" as const, family: "sonnet", effort: "low" };
+  expect(saveSettings(engine.settingsPaths, "this_prd", { rows: Object.fromEntries((["demanding", "standard", "mechanical"] as const).map(row => [row, { first: sonnet }])) }, engine.modelContext.lists)).toMatchObject({ ok: true });
+  engine.modelChoicesChanged();
+
+  // Neither change makes the acceptance refuse the offer as a changed plan; every row is fixed until the new run starts.
+  let accepted: { settings: Record<string, string>; models: Record<string, string>; answer: ReturnType<Engine["changeSettings"]> } | undefined;
+  const off = engine.onChange(() => { if (engine.settingUp && !accepted) accepted = { settings: reasons(), models: models(), answer: engine.changeSettings({ keepAwake: false }) }; });
+  const answer = await engine.continuationCommand("accept", request(id, "continue-with-changes"));
+  expect(answer.ok, JSON.stringify(answer)).toBe(true);
+  await engine.settled(); off();
+  expect(accepted!.settings).toMatchObject({ phases_at_once: "Set until the new phases start", pull_request: "Set until the new phases start" });
+  expect(accepted!.models).toMatchObject({ standard: "Set until the new phases start", requirements: "Done before Kiln" });
+  expect(await accepted!.answer).toMatchObject({ ok: false });
+
+  // The new run has them, and its own rows to change; what the requirements ran with stays.
+  expect(engine.record.settings).toMatchObject({ phasesRun: { max: 2 }, auditLoops: { deliveryLimit: 0 }, autoMerge: true });
+  expect(engine.record).not.toHaveProperty("autoMergeNextRun");
+  const { args } = h.claudeCalls()[0]!;
+  expect(args.slice(args.indexOf("--model"), args.indexOf("--model") + 2)[1]).toContain("sonnet");
+  expect(reasons()).toMatchObject({ phases_at_once: "open", early_merges: "open", branch: "Set when the run started" });
+  expect(models()).toMatchObject({ requirements: "Done before Kiln", standard: "open", audits: "open" });
 });
 
 it("while Continue sets up its build, offers only the two exits of a working run and refuses the one Exit Kiln pressed anyway (Kiln Home Status and Navigation AC-EXIT-08, replacing Kiln After Delivery AC-EXIT-01)", async () => {
@@ -380,9 +429,9 @@ it("starts both loop counts at zero on Continue with N phases, keeping the two l
   writePrdRecord(h.stateDirectory, saved);
   h.engine = new Engine({ paths: { ...h.engine.paths, repositoryName: "comet-library" }, tools: h.tools, env: h.env, stateDirectory: h.stateDirectory, record: readPrdRecord(h.stateDirectory)!, sleepReader: { next: async () => [] }, originRetryMs: 0 });
   await waitFor(() => !h.engine.readers.claude_code.state.pending && !h.engine.billing.pending && !h.engine.billing.busy);
-  // A raise once the pull request session has started is saved for a continuation, below the old counts too (floor 1).
-  expect(await h.engine.changeSettings({ auditLoops: { deliveryLimit: 1, testLimit: 2 } })).toEqual({ ok: true });
+  // The limits can be changed for the new phases once they are offered, below the old counts too (Kiln Follow Your Run UI AC-SETTINGS-01).
   const check = await h.engine.checkCompletedPlan();
+  expect(await h.engine.changeSettings({ auditLoops: { deliveryLimit: 1, testLimit: 2 } })).toEqual({ ok: true });
   const answer = await h.engine.continuationCommand("accept", request(check.result!.proposal!.id, "continue-loops"));
   expect(answer.ok, JSON.stringify(answer)).toBe(true);
   await h.engine.settled();

@@ -1,6 +1,5 @@
-// The Folder missing setup panel rendered to HTML: Documents found's fields, with its model line
-// in place of Agent, Model and Effort (missing worktree recovery AC-SETUP-01; Kiln Phase Model
-// Tiers AC-KEEP-01).
+// The Folder missing setup panel rendered to HTML: its own fields (missing worktree recovery
+// AC-SETUP-01) with the Models tab's table and the Accounts card (Kiln Follow Your Run UI AC-KEEP-01).
 
 import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
@@ -19,20 +18,18 @@ const withPanel = (change: Partial<SetupPanel>, snapshot = folderMissingSnapshot
 /** The sample's one agent, Claude Code. */
 const claude = (snapshot: Snapshot): AgentView => snapshot.agents[0]!;
 
-describe("the setup panel's model line (AC-SETUP-01; Kiln Phase Model Tiers AC-KEEP-01)", () => {
-  it("says models are chosen for each phase, with no Agent, Model or Effort to set", () => {
+describe("the setup panel's models (Kiln Follow Your Run UI AC-KEEP-01)", () => {
+  it("has the Models tab's own table, by kind of work, with the way to Model defaults", () => {
     const page = html(withPanel({}));
-    expect(text(page)).toContain("Models Using Model for each kind of work");
-    expect(page).not.toMatch(/id="fm-agent"|id="fm-model"|aria-pressed=/);
-    expect(text(page)).not.toMatch(/Agent fixed for this PRD|Effort/);
+    expect(text(page)).toContain("Models These are your defaults. A change saves right away, for this PRD only. Open Model defaults By kind of work One for everything First choice Fallback 1 Fallback 2");
+    expect([...page.matchAll(/data-row="([^"]+)"/g)].map(match => match[1])).toEqual(["requirements", "refining_design", "demanding", "standard", "mechanical", "preflight", "audits", "pull_request"]);
+    expect(text(page)).not.toContain("Agent fixed for this PRD");
   });
 
-  it("shows the model list's error under the model line", () => {
+  it("shows the model list's error under the table", () => {
     const snapshot = withPanel({});
     claude(snapshot).modelListError = "Claude Code couldn’t list its models.";
-    // The panel shows the Models card, which has no control of its own (Kiln Accounts and Usage AC-MODELS-01, AC-MODELS-02).
-    expect(text(html(snapshot))).toContain("Models Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change models Claude Code couldn’t list its models.");
-    expect(text(html(snapshot))).toContain("Claude Code couldn’t list its models.");
+    expect(text(html(snapshot))).toMatch(/Use a fallback Never Near a usage limit Always [^]*Claude Code couldn’t list its models\./);
   });
 
   it("draws the account in the Accounts card, each limit marked at its agent's threshold only while one is in force (Kiln Accounts and Usage AC-ACCT-01, AC-NEXT-01)", () => {
@@ -60,13 +57,13 @@ describe("the setup panel's model line (AC-SETUP-01; Kiln Phase Model Tiers AC-K
 });
 
 describe("the rest of Documents found's fields (Phase 5 of missing worktree recovery: AC-SETUP-01)", () => {
-  it("shows keep-awake's error under its switch, and the readiness errors after the model line", () => {
+  it("shows keep-awake's error under its switch, and the readiness errors after the models table", () => {
     const snapshot = withPanel({});
     snapshot.settings.keepAwakeError = "Kiln couldn’t keep this computer awake.";
     claude(snapshot).readinessErrors = ["Codex needs a newer CLI."];
     const words = text(html(snapshot));
     expect(words).toMatch(/Kiln picks up where it left off afterwards\. Kiln couldn’t keep this computer awake\. Resume after a usage limit/);
-    expect(words).toMatch(/Model for each kind of work[^]*Codex needs a newer CLI\. Keep this computer awake/);
+    expect(words).toMatch(/Use a fallback Never[^]*Codex needs a newer CLI\. Keep this computer awake/);
     expect(text(html(withPanel({})))).not.toMatch(/Kiln couldn’t keep/);
   });
 
@@ -120,7 +117,7 @@ describe("the panel's sections and first-Start words (AC-SETUP-01)", () => {
 
   it("lays out How Kiln will deliver it in Documents found's order, for one repository", () => {
     const words = text(html(withPanel({})));
-    const order = ["Worktree", "Feature branch", "Branch from, and PR into", "Sessions can add a repository they find they need.", "Models", "Model for each kind of work", "Keep this computer awake while a session works or Kiln waits", "Resume after a usage limit", "Pushes", "Ends at", "Accounts"];
+    const order = ["Worktree", "Feature branch", "Branch from, and PR into", "Sessions can add a repository they find they need.", "Models These are your defaults", "Use a fallback", "Keep this computer awake while a session works or Kiln waits", "Resume after a usage limit", "Pushes", "Ends at", "Accounts"];
     const deliver = words.slice(words.indexOf("How Kiln will deliver it"), words.indexOf("Before you start"));
     const at = order.map((label) => deliver.indexOf(label));
     expect(at.every((position) => position >= 0), JSON.stringify(at)).toBe(true);

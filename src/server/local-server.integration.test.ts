@@ -15,7 +15,7 @@ import { createHarness, landingSession, waitFor, type Harness } from "../test-su
 import { git } from "../test-support/git-repositories.js";
 import { startLocalServer, type LocalServer } from "./local-server.js";
 import { KilnUpdate } from "../kiln-update.js";
-import type { Snapshot } from "../engine/snapshot.js";
+import { buildSnapshot, type Snapshot } from "../engine/snapshot.js";
 
 let harness: Harness | undefined;
 let server: LocalServer | undefined;
@@ -80,10 +80,10 @@ describe("the local server", () => {
     expect(css).toMatch(/h1\.svelte-[a-z0-9]+\{[^}]*font-size:clamp\(48px,6\.4vw,76px\)/);
     const sizes = [...css.matchAll(/font-size:([\d.]+)px/g)].map((match) => Number(match[1]));
     expect(Math.max(...sizes)).toBeLessThan(48);
-    // Each color has one role (AC-LOOK-04): amber for messages that need the person, green for done, red for the keep-awake box.
+    // Each color has one role (AC-LOOK-04): amber for messages that need the person, green for done, red for the phase in progress.
     expect(css).toMatch(/\.message\.svelte-[a-z0-9]+\{[^}]*color:var\(--amber\)/);
     expect(css).toMatch(/\.complete\.svelte-[a-z0-9]+\{[^}]*color:var\(--green\)/);
-    expect(css).toMatch(/\.awake\.svelte-[a-z0-9]+ input:where\(\.svelte-[a-z0-9]+\)\{accent-color:var\(--red\)\}/);
+    expect(css).toMatch(/\.red\.svelte-[a-z0-9]+\{background:var\(--red\)/);
     expect(css).toMatch(/--red:#e2694f;--red-hover:#f0866e;--amber:#e6b450/);
     // A path outside the view's folder isn't served.
     expect((await raw(port, "/assets/../../package.json", { Host: `127.0.0.1:${port}` })).status).toBe(404);
@@ -280,9 +280,9 @@ describe("the local server", () => {
     expect(await post("/api/settings", { effort: "extreme" })).toMatchObject({ status: 400, body: { reason: "effort is no longer a setting: Kiln chooses each phase's model from its tier and Model defaults." } });
     expect(await post("/api/settings", { colour: "red" })).toMatchObject({ status: 400, body: { reason: "Unknown setting: colour." } });
     expect(await post("/api/settings", { keepAwake: "yes" })).toMatchObject({ status: 400 });
-    // Allow early merges reaches the engine through this route, which refuses it before Start (Kiln Development Deployments AC-PERMIT-01, AC-PERMIT-04).
+    // Allow early merges reaches the engine through this route, which takes only the branches the question named (Kiln Follow Your Run UI AC-SETTINGS-04).
     expect(await post("/api/settings", { earlyMerges: "yes" })).toMatchObject({ status: 400, body: { reason: "earlyMerges must be true or false." } });
-    expect(await post("/api/settings", { earlyMerges: true })).toMatchObject({ status: 409, body: { reason: "Before Start, choose Allow early merges on Documents found." } });
+    expect(await post("/api/settings", { earlyMerges: true, earlyMergeTargets: [{ repository: "github.com/acme/acme-shop", baseBranch: "elsewhere" }] })).toMatchObject({ status: 409, body: { reason: expect.stringContaining("branches") } });
     // Auto merge when done reaches the engine through this route and is saved before the pull request opens (Kiln After Delivery AC-MERGE-10).
     expect(await post("/api/settings", { autoMerge: "yes" })).toMatchObject({ status: 400, body: { reason: "autoMerge must be true or false." } });
     expect(await post("/api/settings", { autoMerge: true })).toMatchObject({ status: 200 });
@@ -381,7 +381,7 @@ describe("the local server", () => {
 
     expect(await send("/api/start", { refinementConfirmed: true })).toBe(200);
     await waitFor(() => existsSync(reached));
-    expect(h.engine.phaseUnderWay()).toEqual({ id: "1", title: "Return intake" });
+    expect(buildSnapshot(h.engine).estimates.carryingOn).toEqual(["1"]);
     expect(await send("/api/settings", { steps: { refactorPass: false } })).toBe(200);
     expect(h.engine.record.settings.stepsOff).toEqual(["refactor_pass"]);
     expect(await send("/api/settings", { steps: { deliverableReview: false } })).toBe(200);

@@ -141,6 +141,8 @@ Superseded in part by: `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-t
 
 ## Model Defaults (AC-VIEW-01 to 08, AC-DEFAULTS-01 to 05, AC-MODELS-01 to 03)
 
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §Model Defaults (the page has no switch to one PRD, and a provider already in a row can't be picked again, so no two trade places; for the preflight and the pull request, as for the audits, a first choice saved for one PRD also gives up the one made on the plan).
+
 **Two views of two files.** What each view shows: AC-VIEW-02. The page opens on the view the snapshot's `settings.models.source` gives (AC-VIEW-06) and reads the view it shows.
 
 **Saving.** A change goes to the view's target:
@@ -194,6 +196,8 @@ Superseded in part by: `docs/changes/kiln-optional-implementation-steps/kiln-opt
 Superseded in part by: `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-technical-design.md`, §Account, Limits and Billing (a fourth agent, its limit names and its threshold; a limit scoped to a group of models).
 
 ### Settings files
+
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §Data Models (a PRD's own file gains a field and a schema number).
 
 `<state root>/model-defaults.json` and `<PRD state directory>/model-settings.json`, schema 5:
 

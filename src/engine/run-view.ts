@@ -109,6 +109,8 @@ export interface PlanView {
   count?: string;
   /** Requirements rows of a run whose own requirements side is not published, which the page reads details from. */
   requirementRows?: RequirementsRow[];
+  /** The phases drawn while the snapshot lists none yet, read the same way: each with its file, its tier and its model's Change. */
+  plannedPhases?: PhaseView[];
 }
 
 const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
@@ -144,7 +146,7 @@ export function withRunView(snapshot: Snapshot, facts: RunFacts = {}): Snapshot 
     held: heldRun(snapshot, run),
   };
   const sections = planSections(reading);
-  const plan: PlanView = { sections, ...countOf(reading, sections), ...(!snapshot.requirements && facts.requirementRows ? { requirementRows: facts.requirementRows } : {}) };
+  const plan: PlanView = { sections, ...countOf(reading, sections), ...(!snapshot.requirements && facts.requirementRows ? { requirementRows: facts.requirementRows } : {}), ...(facts.plannedPhases && planPhases(reading).rows === facts.plannedPhases ? { plannedPhases: facts.plannedPhases } : {}) };
   snapshot.plan = plan;
   snapshot.header = headerLine(reading, sections);
   snapshot.journey = journeyOf(reading, sections);

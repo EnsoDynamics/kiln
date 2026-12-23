@@ -299,7 +299,7 @@ it("a reset run from Kiln's own worktree adopts it: its uncommitted files are co
     try {
       // The branch that exists is chosen, its worktree is the checkout kiln run was run from: counted, and Start isn't held.
       await openTab(page, "settings");
-      await page.waitFor(`${text}.includes("Not started") && ${text}.includes("A branch that already exists")`, 30_000);
+      await page.waitFor(`${text}.includes("Not started") && document.querySelector('[aria-label="Work on"] [aria-pressed=true]')?.textContent.trim() === "A branch that exists"`, 30_000);
       await page.waitFor(`!${text}.includes("has uncommitted changes") && !document.querySelector(".cant-start")`, 30_000);
       // Counted on the page, never reported as a clean tree; the PRD's own documents are committed (AC-DIRTY-03).
       expect(await page.evaluate<string>(text)).not.toContain("Working tree is clean");
@@ -307,7 +307,7 @@ it("a reset run from Kiln's own worktree adopts it: its uncommitted files are co
       // A new branch doesn't adopt it, and a file outside the PRD's folder fails no check and goes unmentioned (AC-DIRTY-02).
       const changed = await fetch(`${base}/api/settings`, { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ start: { from: "new", bringUpToDate: true } }) });
       expect(changed.status).toBe(200);
-      await page.waitFor(`[...document.querySelectorAll("label.choice.selected")].some(l => l.innerText.includes("A new feature branch")) && !document.querySelector(".cant-start")`, 30_000);
+      await page.waitFor(`document.querySelector('[aria-label="Work on"] [aria-pressed=true]')?.textContent.trim() === "A new branch" && !document.querySelector(".cant-start")`, 30_000);
       expect(await page.evaluate<string>(text)).not.toContain("notes.txt");
       // A file in the PRD's folder fails the check for a new branch, as kiln run names it (AC-DIRTY-01); a reload reruns the checks.
       writeFileSync(join(worktree, PRD, "draft.md"), "not committed\n");

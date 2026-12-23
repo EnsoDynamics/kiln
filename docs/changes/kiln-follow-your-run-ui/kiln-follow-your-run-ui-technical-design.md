@@ -271,6 +271,7 @@ Before the phases are planned, Kiln knows only the PRD's own repository, and **A
 - With **Allow early merges** already on, its row names each listed repository that isn't covered and offers the same question for those. Agreeing saves a permission for exactly the repositories and base branches the question named, and keeps those already given.
 - A repository whose checkout or base branch Kiln can't read is named as not covered, without a branch, and isn't in what the person agrees to.
 - A repository that is later added on a base branch other than the one named isn't covered.
+- A permission from an older save that is limited to one environment counts as covering its branch, so the row never offers to widen it.
 - Once the build starts, the question covers the repositories set up by then. A phase that needs a merge into one that isn't covered stops and asks, as today.
 
 **Merge automatically** is one permission for the run's pull requests, whichever repositories they are in. Its question names the same list, with a repository Kiln can't read shown without a branch, and its row names each base branch once the repositories are known.

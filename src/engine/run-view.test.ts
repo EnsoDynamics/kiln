@@ -62,6 +62,14 @@ describe("the requirements", () => {
     expect(final.sections.phases.rows.map(row => row.pill)).toEqual(Array(8).fill("Planned"));
   });
 
+  it("once the phases are planned ahead of the final review, carries each one's row for its model and Change, which the snapshot lists only at that review (AC-PLAN-02)", () => {
+    const working = requirements(stages(8, "running"), "implementing");
+    expect(drawn(working, { plannedPhases: phases(0) }).plan.plannedPhases).toEqual(phases(0));
+    expect(drawn(working).plan.plannedPhases).toBeUndefined();
+    // Listed by the snapshot itself, they aren't said twice.
+    expect(drawn({ ...working, phases: phases(0) }, { plannedPhases: phases(0) }).plan.plannedPhases).toBeUndefined();
+  });
+
   it("while feedback is worked in, stays on the start page and says the review comes next", () => {
     const rows = [...stages(9), { key: "fb", title: "Feedback", state: "running" as const, activityId: "f1", task: "feedback" as const }];
     const view = drawn(requirements(rows, "implementing", { atReview: "final", returnsToReview: true } as Partial<RequirementsView>), { plannedPhases: phases(0) });

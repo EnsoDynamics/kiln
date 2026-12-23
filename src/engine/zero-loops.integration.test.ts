@@ -133,12 +133,12 @@ describe("a limit of 0 skips that audit (AC-ZERO-01, AC-ZERO-02, AC-ZERO-03)", (
     expect(current.engine.deliveryBlockNow()).toContain("Delivery audit: 1 loop (max 4). Test audit: skipped (max 0).");
   });
 
-  it("accepts any limit of 0 or more once the pull request session has started, refusing only a negative one", { timeout: 180_000 }, async () => {
+  it("accepts no other limit once the pull request session has started (Kiln Follow Your Run UI AC-SETTINGS-01)", { timeout: 180_000 }, async () => {
     const current = await fixture([audit(), audit()]);
     await current.engine.start({ refinementConfirmed: true }); await current.engine.settled();
     expect(kinds(current)).toEqual(["delivery", "test"]);
-    // The pull request session has started: the floor is 0, and the change is saved but runs nothing.
-    expect(await current.engine.changeSettings({ auditLoops: { deliveryLimit: 0, testLimit: 4 } })).toEqual({ ok: true });
-    expect(current.engine.loopLimitErrors({ deliveryLimit: -1 })).toEqual({ deliveryLimit: "Enter a whole number of 0 or more." });
+    // Neither audit can run again, so both limits stay what the run had.
+    for (const auditLoops of [{ deliveryLimit: 0 }, { testLimit: 9 }]) expect(await current.engine.changeSettings({}, auditLoops)).toMatchObject({ ok: false, code: "setting_fixed" });
+    expect(current.engine.settingsTab.view().rows.filter(row => row.key.endsWith("audit_loops"))).toMatchObject([{ value: 4, canChange: false, reason: "Done" }, { value: 4, canChange: false, reason: "Done" }]);
   });
 });

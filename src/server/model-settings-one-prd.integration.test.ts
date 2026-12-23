@@ -53,7 +53,7 @@ describe("a change saved for this PRD only (AC-SAVE-04)", () => {
     // Saved for this PRD only: the copy starts from what Model defaults holds, with the change.
     const saved = await post({ save: { target: "this_prd", changes: { fallback: { use: "everything" } } } });
     expect(saved).toMatchObject({ status: 200, body: { source: "prd", prd: "Customer returns", fallback: { use: "everything", enabled: true, threshold: 95 }, rows: { standard: { first: { familyName: "Sonnet", set: true }, fallback: { set: false } } } } });
-    expect(json(own)).toEqual({ schemaVersion: 6, rows: { standard: { first: sonnet } }, fallback: { use: "everything" } });
+    expect(json(own)).toEqual({ schemaVersion: 7, rows: { standard: { first: sonnet } }, fallback: { use: "everything" }, changedHere: ["fallback"] });
     expect(json(defaults)).toEqual({ schemaVersion: 6, rows: { standard: { first: sonnet } } });
     // Its activities that haven't started take their choices and fallbacks from the copy, at once.
     expect(h.engine.notStartedChoice("3")).toMatchObject({ agentId: "codex", ownSettings: true });
@@ -71,7 +71,7 @@ describe("a change saved for this PRD only (AC-SAVE-04)", () => {
       expect(other.notStartedChoice("3")).toMatchObject({ model: "sonnet", effort: "high", from: "model_defaults" });
       expect(other.settingsInForce.source).toBe("defaults");
     } finally { await second.close(); other.close(); }
-    expect(json(own)).toEqual({ schemaVersion: 6, rows: { standard: { first: sonnet } }, fallback: { use: "everything" } });
+    expect(json(own)).toEqual({ schemaVersion: 7, rows: { standard: { first: sonnet } }, fallback: { use: "everything" }, changedHere: ["fallback"] });
 
     // Kiln stopped and started again: the PRD still has its own settings.
     const again = await withPlan(h, h.reopen(), "customer-returns");
@@ -156,7 +156,7 @@ describe("how models are picked, saved for this PRD only (Kiln Accounts and Usag
 
       // One model for everything: own settings created from Model defaults, carrying the one model.
       expect(await pick({ mode: "one_model", oneModel: opus })).toMatchObject({ status: 200, body: { source: "prd", mode: "one_model", oneModel: opus, fallback: { use: "threshold", threshold: 80 }, saved: { target: "this_prd" } } });
-      expect(json(own)).toEqual({ schemaVersion: 6, mode: "one_model", oneModel: opus, fallback: { use: "threshold", thresholds: { claude_code: 80, codex: 80, cursor: 80, antigravity: 80 } } });
+      expect(json(own)).toEqual({ schemaVersion: 7, changedHere: ["mode"], mode: "one_model", oneModel: opus, fallback: { use: "threshold", thresholds: { claude_code: 80, codex: 80, cursor: 80, antigravity: 80 } } });
       expect(h.engine.notStartedChoice("3")).toMatchObject({ agentId: "claude_code", model: "opus", effort: "high", from: "one_model", ownSettings: true });
       // Nothing changes for another PRD or the defaults.
       expect(readFileSync(defaults, "utf8")).toBe(defaultsBefore);

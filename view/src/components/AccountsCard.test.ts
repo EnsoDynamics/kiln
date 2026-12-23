@@ -178,7 +178,7 @@ describe("the Accounts card on Model defaults (AC-VIEW-05)", () => {
   const onDefaults = (accounts: AccountsView, thresholds?: Record<string, number>, disabled = false) => {
     const snapshot = runningSnapshot();
     snapshot.accounts = accounts;
-    return render(AccountsCard, { props: { snapshot, connected: true, now: RUNNING_NOW, defaults: { thresholds, disabled } } }).body.replace(/<!--[\s\S]*?-->/g, "");
+    return render(AccountsCard, { props: { snapshot, connected: true, now: RUNNING_NOW, defaults: { thresholds, roles: { claude_code: "First choice", codex: "Fallback" }, disabled } } }).body.replace(/<!--[\s\S]*?-->/g, "");
   };
 
   it("lists every agent in a fixed order, Claude Code then Codex then Cursor CLI, whatever the run's order", () => {
@@ -186,11 +186,13 @@ describe("the Accounts card on Model defaults (AC-VIEW-05)", () => {
     expect(order(onDefaults(accountsSample("fallback_in_use"), { claude_code: 95, codex: 95, cursor: 80 }))).toEqual(["Claude Code", "Codex", "Cursor CLI"]);
   });
 
-  it("draws every entry in full with no tag, no next-step line, no billing line and no Details", () => {
+  it("draws every entry in full with its place among the choices, and no tag, next-step line, billing line or Details", () => {
     const body = onDefaults(accountsSample("near_limit"), { claude_code: 95, codex: 95, cursor: 80 });
     expect(body).not.toContain("data-tag");
-    expect(words(body)).not.toMatch(/In use now|Fallback 1|Not used by this run|Show usage|Details|Claude subscription|ChatGPT plan|Cursor plan|close to|next phase/);
-    expect(words(entry(body, "Claude Code"))).toMatch(/^Claude Code sam@acme\.example · Max plan Weekly resets in 3d 84%/);
+    expect(words(body)).not.toMatch(/In use now|Fallback 1|Show usage|Details|Claude subscription|ChatGPT plan|Cursor plan|close to|next phase/);
+    expect(words(entry(body, "Claude Code"))).toMatch(/^Claude Code First choice sam@acme\.example · Max plan Weekly resets in 3d 84%/);
+    expect(words(entry(body, "Codex"))).toMatch(/^Codex Fallback /);
+    expect(words(entry(body, "Cursor CLI"))).toMatch(/^Cursor CLI Always-approve Not used /);
     expect(body).toMatch(/<div class="grid[ "]/);
   });
 
@@ -211,7 +213,7 @@ describe("the Accounts card on Model defaults (AC-VIEW-05)", () => {
 
   it("says an account charged separately has no limit to read, without the separate-charges warning", () => {
     const body = onDefaults(accountsSample("separate_charges"), { claude_code: 95, codex: 95, cursor: 80 });
-    expect(words(entry(body, "Claude Code"))).toBe("Claude Code Organization acme-engineering · Anthropic API key Charged separately from a subscription, so there is no usage limit to read.");
+    expect(words(entry(body, "Claude Code"))).toBe("Claude Code First choice Organization acme-engineering · Anthropic API key Charged separately from a subscription, so there is no usage limit to read.");
   });
 
   it("says when a failed reading failed and when the last one was", () => {
@@ -220,9 +222,9 @@ describe("the Accounts card on Model defaults (AC-VIEW-05)", () => {
 
   it("pins every limit of every agent, each with its reset and percent, and its threshold line (AC-DEFAULTS-01)", () => {
     const body = onDefaults(accountsSample("near_limit"), { claude_code: 95, codex: 95, cursor: 80 });
-    expect(words(entry(body, "Claude Code"))).toBe("Claude Code sam@acme.example · Max plan Weekly resets in 3d 84% Weekly · Fable resets in 3d 13% 5-hour Not reported Falls back at 95%");
-    expect(words(entry(body, "Codex"))).toBe("Codex sam@acme.example · Pro plan 5-hour resets in 2h 10m 12% Weekly resets in 5d 31% Falls back at 95%");
-    expect(words(entry(body, "Cursor CLI"))).toBe("Cursor CLI Always-approve sam@acme.example · Pro plan Cursor models resets in 14d 64% Other models Not reported Falls back at 80%");
+    expect(words(entry(body, "Claude Code"))).toBe("Claude Code First choice sam@acme.example · Max plan Weekly resets in 3d 84% Weekly · Fable resets in 3d 13% 5-hour Not reported Falls back at 95%");
+    expect(words(entry(body, "Codex"))).toBe("Codex Fallback sam@acme.example · Pro plan 5-hour resets in 2h 10m 12% Weekly resets in 5d 31% Falls back at 95%");
+    expect(words(entry(body, "Cursor CLI"))).toBe("Cursor CLI Always-approve Not used sam@acme.example · Pro plan Cursor models resets in 14d 64% Other models Not reported Falls back at 80%");
     expect(entry(body, "Codex").match(/role="meter"/g)).toHaveLength(2);
     expect(entry(body, "Cursor CLI").match(/role="meter"/g)).toHaveLength(1);
   });
@@ -267,16 +269,16 @@ describe("the Accounts card on Model defaults (AC-VIEW-05)", () => {
 describe("the picker's headline and the threshold line (AC-DEFAULTS-04, AC-THRESH-05)", () => {
   const [claude, codex, cursor] = accountsSample("near_limit").entries;
   it("is the account's highest reading for an agent not chosen", () => {
-    expect(pickerHeadline(claude)).toEqual({ text: "Weekly 84% used", percent: 84, near: true });
-    expect(pickerHeadline(codex)).toEqual({ text: "Weekly 31% used", percent: 31, near: false });
+    expect(pickerHeadline(claude)).toEqual({ text: "Weekly 84% used", near: true });
+    expect(pickerHeadline(codex)).toEqual({ text: "Weekly 31% used", near: false });
     expect(pickerHeadline(undefined)).toEqual({ text: "Usage is unknown" });
     expect(pickerHeadline({ usage: "separate", limits: [] })).toEqual({ text: "Charged separately" });
   });
 
   it("follows the chosen model on Antigravity CLI: a Gemini model shows the Gemini pair, a Claude model the Claude and GPT pair (Kiln Antigravity CLI AC-LIMIT-02)", () => {
     const antigravity = antigravityEntry(40, 100);
-    expect(pickerHeadline(antigravity, "gemini-neon")).toEqual({ text: "5-hour · Gemini 40% used", percent: 40, near: false });
-    expect(pickerHeadline(antigravity, "claude-opus")).toEqual({ text: "5-hour · Claude and GPT 100% used", percent: 100, near: true });
+    expect(pickerHeadline(antigravity, "gemini-neon")).toEqual({ text: "5-hour · Gemini 40% used", near: false });
+    expect(pickerHeadline(antigravity, "claude-opus")).toEqual({ text: "5-hour · Claude and GPT 100% used", near: true });
     expect(pickerHeadline(antigravityEntry(97, 12), "claude-opus").text).toBe("5-hour · Claude and GPT 12% used");
   });
 
@@ -552,7 +554,7 @@ describe("Cursor CLI's Always-approve tag (Kiln Cursor CLI and Ordered Fallbacks
     for (const state of ["near_limit", "fallback_in_use"] as const) expect(tagged(sample(state))).toEqual(["Cursor CLI"]);
     const snapshot = runningSnapshot();
     snapshot.accounts = accountsSample("near_limit");
-    const defaults = render(AccountsCard, { props: { snapshot, connected: true, now: RUNNING_NOW, defaults: { thresholds: {} } } }).body.replace(/<!--[\s\S]*?-->/g, "");
+    const defaults = render(AccountsCard, { props: { snapshot, connected: true, now: RUNNING_NOW, defaults: { thresholds: {}, roles: {} } } }).body.replace(/<!--[\s\S]*?-->/g, "");
     expect(tagged(defaults)).toEqual(["Cursor CLI"]);
   });
 
@@ -565,7 +567,7 @@ describe("Cursor CLI's Always-approve tag (Kiln Cursor CLI and Ordered Fallbacks
     expect(entry(card, "Antigravity CLI")).not.toMatch(/data-always-approve|Always-approve/);
     const snapshot = runningSnapshot();
     snapshot.accounts = accounts;
-    const defaults = render(AccountsCard, { props: { snapshot, connected: true, now: RUNNING_NOW, defaults: { thresholds: {} } } }).body.replace(/<!--[\s\S]*?-->/g, "");
+    const defaults = render(AccountsCard, { props: { snapshot, connected: true, now: RUNNING_NOW, defaults: { thresholds: {}, roles: {} } } }).body.replace(/<!--[\s\S]*?-->/g, "");
     expect(order(defaults)).toContain("Antigravity CLI");
     expect(tagged(defaults)).toEqual(["Cursor CLI"]);
   });

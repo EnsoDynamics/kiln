@@ -337,3 +337,32 @@ describe("a delivery of several pull requests and the merge's other faces (AC-ME
     expect(header(snapshot)).toContain("Merged");
   });
 });
+
+describe("Merge automatically on the finished page (AC-MERGE-11)", () => {
+  const PRESS = "Merge with Claude Code starts one more session in this PRD’s worktree.";
+  function built(after: Partial<AfterDeliveryView>, merged = false): Snapshot {
+    const snapshot = completeSnapshot();
+    snapshot.afterDelivery = { pullRequests: [merged ? { repository: "acme-shop", number: 218, state: "merged", mergedAt: "2026-10-17T19:19:00Z", mergeCommit: "8e41c0d9aa", readAt: "2026-10-17T19:20:00Z" } : { repository: "acme-shop", number: 218, state: "open", readAt: "2026-10-17T19:00:00Z" }], waiting: !merged, offer: merged ? { kind: "all_merged", available: false } : { kind: "offered", available: true, note: PRESS }, ...after };
+    return snapshot;
+  }
+  const merging = (via: "auto" | "browser") => built({ ...(via === "auto" ? { autoMerge: { at: "2026-10-17T19:02:00Z", outcome: "started" as const } } : {}), merge: { state: "running", via, startedAt: "2026-10-17T19:02:00Z", pullRequests: [{ repository: "acme-shop", number: 218 }], folder: "~/w" } });
+
+  it("says Kiln started the merge session itself, and when, and says nothing of the kind of a pressed one", () => {
+    expect(page(merging("auto"))).toMatch(/Merge automatically is on, so Kiln started the merge session at \d{1,2}:02 [AP]M\. Merge session Claude Code/);
+    expect(page(merging("browser"))).not.toContain("so Kiln started the merge session");
+  });
+
+  it("says Kiln merged it because the setting was on, with the model it ran on", () => {
+    const snapshot = built({ autoMerge: { at: "2026-10-17T19:02:00Z", outcome: "started" }, merge: { state: "done", via: "auto", summary: "Merged #218.", pullRequests: [{ repository: "acme-shop", number: 218 }], folder: "~/w" } }, true);
+    snapshot.phases.push({ id: "merge", kind: "merge", title: "Merge", state: "done", model: { state: "ran_on", choice: OPUS_CHOICE } } as Snapshot["phases"][number]);
+    expect(page(snapshot)).toContain("Kiln merged it when the build finished, because Merge automatically was on. It ran on Claude Code · Opus 5.5 · high.");
+  });
+
+  it("holds for a critical finding, and keeps a refusal's reason, above Merge with {agent}", () => {
+    const held = page(built({ autoMerge: { at: "2026-10-17T19:02:00Z", outcome: "held" } }));
+    expect(held).toContain("Not merged automatically. Merge automatically is on, but Kiln holds the merge when the final audits report a critical finding. Read it in For you ; merge when you’re satisfied. Merge with Claude Code");
+    const refused = page(built({ autoMerge: { at: "2026-10-17T19:02:00Z", outcome: "refused", reason: "GitHub couldn't be read." } }));
+    expect(refused).toContain("Not merged automatically. Kiln couldn’t start the merge session: GitHub couldn't be read. Merge with Claude Code");
+    expect(page(built({}))).not.toContain("Not merged automatically");
+  });
+});

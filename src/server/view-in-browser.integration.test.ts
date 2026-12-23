@@ -41,10 +41,11 @@ import {
 } from "../test-support/sample-snapshots.js";
 
 /** "Resume after a usage limit" in the waiting mockup's words (usage-limit recovery AC-AUTO-04). */
-const LIMIT_SETTING = { label: "Resume after a usage limit", help: "Switch off to finish the phase yourself; Needs you then shows how." };
+/** Each tab's own line while the PRD follows the person's defaults (Kiln Follow Your Run UI AC-DEFAULTS-01). */
+const DEFAULTS_LINE = "These are your defaults. A change saves right away, for this PRD only.";
+const WHILE_IT_RUNS = "While it runs Resume after a usage limit Carries on by itself when the limit resets Keep this computer awake Closing the lid can still put it to sleep";
 /** Documents found's line on what sessions may do in a repository they add (multi-repo AC-SPACE-03, AC-PRS-04). */
 const SESSIONS_ADD = "Sessions can add a repository they find they need. There Kiln may commit and push to the feature branch, started from develop or its default branch, and open one pull request into that base.";
-const PHASES_RUN = "Phases run One at a time In parallel";
 const AMBER = "rgb(230, 180, 80)";
 const GREEN = "rgb(156, 196, 154)";
 const TIME_ZONE = "America/New_York";
@@ -181,7 +182,7 @@ const SCREENS: {
       "Repository acme-shop PRD folder docs/prds/customer-returns/ Branch feature/customer-returns Customer returns Not started Starting from Finished documents, 5 phases planned Overall progress for this PRD Not started yet Requirements Done before Kiln Phases 5 planned Audits Delivery audit, then test audit Merge Final pull request Ready to build · 5 phases",
       "PRD customer-returns-prd.md 14 acceptance criteria, AC-RET-01 to AC-RET-14 Technical design technical-design.md Cites all 14 criteria",
       "Every phase cites its criteria Dependencies point backward This PRD’s documents are committed",
-      "Plan 0 of 5 phases Models Settings Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change models",
+      `Plan 0 of 5 phases Models Settings ${DEFAULTS_LINE} Open Model defaults By kind of work One for everything`,
       // The Accounts card in place of the account lines (Kiln Accounts and Usage AC-ACCT-01).
       "Accounts Read 2h 32m ago Refresh Claude Code First choice alex@acme-shop.dev · Max plan 5-hour 13% Weekly 22% Weekly · Fable 0% Claude subscription. Details",
       "Starting lets Kiln Commit and push to feature/customer-returns Open one pull request into develop once every phase closes Merge the delivery’s pull requests only when you press Merge with Claude Code on the finished page Push this PRD’s documents to develop only when you press Continue on the finished page Never deploy or touch other branches",
@@ -192,9 +193,11 @@ const SCREENS: {
         "Audits 2 planned After the last phase DA Delivery audit Checks every criterion is built and reachable Planned TA Test audit Checks the tests would notice each criterion breaking Planned Merge After the audits PR Final pull request Waits for you Into develop · Kiln opens it, then waits for you to press Merge Planned",
       ],
       settings: [
-        `${SESSIONS_ADD} ${PHASES_RUN}`,
-        `Keep this computer awake while a session works or Kiln waits Stops idle sleep only. Closing a laptop’s lid can still put it to sleep; Kiln picks up where it left off afterwards. ${LIMIT_SETTING.label} ${LIMIT_SETTING.help}`,
-        "Pushes After every phase Ends at One PR, ready for review. Kiln won’t merge.",
+        `${DEFAULTS_LINE} Where Kiln stops for you Early stakeholder review Once the PRD is refined, before the technical design Done before Kiln Final stakeholder review Once the phases are planned, before anything is built Done before Kiln Final pull request Opened into develop once every phase and audit is done. Kiln merges it when you press Merge. Every new PRD starts with Wait for me Wait for me Merge automatically`,
+        "Phases How many phases to build at once One at a time One after another No extra tokens Up to 2 at once A fifth less time",
+        "Extra steps in each phase Every new PRD starts with all three on Deliverable review Test hardening Refactor pass Allow early merges",
+        `Audits, after the last phase Max delivery audit loops Each loop finds anything not fully built, then builds it − 4 + Max test audit loops Each loop finds weak or missing tests, then fixes them − 4 + ${WHILE_IT_RUNS}`,
+        `Branch Feature branch Branch from, and merge into develop main Worktree ${SESSIONS_ADD}`,
       ],
     },
   },
@@ -210,10 +213,8 @@ const SCREENS: {
     tabs: {
       plan: ["1 Return intake In returns-api Next 2 Refund routing Split into 2a, 2b Split 2a Card refunds In returns-api Planned 2b Store credit In returns-api, storefront Planned 3 Returns dashboard In storefront Planned 4 Restock check-in In returns-api Planned"],
       settings: [
-        "Holds a worktree of each repository below, all on the feature branch. Every phase works here in turn.",
-        "Used in every repository. Repositories Branch from, and PR into product PRD’s repository",
-        `${SESSIONS_ADD} Sessions follow each repository’s CLAUDE.md, but not its .claude/settings.json or hooks. ${PHASES_RUN}`,
-        "Pushes After every phase Ends at One PR in each repository that changed, ready for review. Kiln won’t merge.",
+        "Used in every repository. Branch from, and merge into, in each repository product Holds the PRD main acme/product · ~/devel/acme/product returns-api Phases 1, 2a, 2b and 4 develop main acme/returns-api · ~/devel/acme/returns-api storefront Phases 2b and 3 develop main acme/storefront · ~/devel/acme/storefront",
+        `Workspace folder, with a worktree of each repository ${SESSIONS_ADD} Sessions follow each repository’s CLAUDE.md, but not its .claude/settings.json or hooks.`,
       ],
     },
   },
@@ -233,10 +234,11 @@ const SCREENS: {
       "After phase 2b Lets the phase finish. Kiln commits, pushes and runs the completion checks, then waits before starting phase 3. Pause after phase 2b",
     ],
     tabs: {
-      models: ["Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change models A phase that has started keeps the model it started with."],
+      models: [`${DEFAULTS_LINE} Open Model defaults`, "Checks and delivery Preflight Done Claude Code Opus 5.5 medium Codex GPT-6.1 Sol medium Audits Delivery audit and test audit", "Use a fallback Never Near a usage limit Always"],
       settings: [
-        "Settings for this PRD Keep awake While a session works or Kiln waits Closing the lid can still put the computer to sleep. On Resume after a usage limit Switch off to finish the phase yourself; Needs you then shows how. On",
-        "Allow early merges Kiln keeps all work on the feature branch for review. Off What Kiln does in this repository Where Kiln works Fixed for this PRD Worktree",
+        "For the phases that haven’t started; phase 2b carries on. The audits and the merge aren’t counted.",
+        "Extra steps in each phase Every new PRD starts with all three on Deliverable review Test hardening Refactor pass A change applies from the next phase to start. Phase 2b keeps the steps it started with.",
+        `${WHILE_IT_RUNS} Branch Work on Set when the run started Feature branch feature/customer-returns Branch from, and merge into develop Worktree ~/devel/acme-shop-kiln/customer-returns`,
       ],
     },
   },
@@ -253,7 +255,7 @@ const SCREENS: {
       "To switch accounts, run this in another terminal, then press Start. The next phase uses whichever account is signed in. claude auth login Copy command",
       "Kiln is waiting in your terminal. Keep it open; Ctrl+C there closes Kiln, and kiln run picks up where it left off.",
     ],
-    tabs: { settings: ["Settings for this PRD Keep awake"], models: ["Change models A phase that has started keeps the model it started with."] },
+    tabs: { settings: [`${DEFAULTS_LINE} Where Kiln stops for you`, "For the phases that haven’t started. The audits and the merge aren’t counted."], models: [`${DEFAULTS_LINE} Open Model defaults`] },
   },
   {
     // v1's ended-with-message stop, with Resume (usage-limit recovery AC-RESUME-01 to 03).
@@ -262,7 +264,7 @@ const SCREENS: {
     clock: Date.parse("2026-10-17T15:53:00Z"),
     copy: [
       "Customer returns Needs you Waiting for you Phase 2b, which ended early",
-      "Needs you · phase 2b 2b Needs you · phase 2b of 5 Store credit",
+      "Needs you · phase 2b One phase at a time 2b Needs you · phase 2b of 5 Store credit",
       "Phase 2b ended before it was done. Kiln doesn’t try to interpret why. This is how the session ended.",
       // The failing rows sit between these since Kiln Home Status and Navigation AC-WHY-02.
       "exit 0 11:52 AM last skill seen: deliverable-review, 8 min earlier",
@@ -304,7 +306,7 @@ const SCREENS: {
     clock: USAGE_LIMIT_NOW,
     copy: [
       "Customer returns Waiting for usage Next stop for you The final pull request, after the audits",
-      "Waiting for usage · phase 2b 2b Waiting for usage · phase 2b of 5 Store credit",
+      "Waiting for usage · phase 2b One phase at a time 2b Waiting for usage · phase 2b of 5 Store credit",
       "Will resume automatically in 1h 13m No action needed. Kiln checks the 5-hour usage limit at 3:41 PM, including a 1-minute reset buffer.",
       "Phase 2b is waiting for the 5-hour usage limit to reset. Claude Code reported that the account’s 5-hour usage limit was used up. Resets at 3:40 PM, in 1h 12m. Kiln resumes this session by itself at the first reading that shows usage left: after the reset, or sooner if you sign in to another account.",
       "exit 1 2:28 PM last skill seen: implement-from-requirements, 3 min earlier Last message from Claude Code 5-hour limit reached · resets 3:40pm Full session output · 248 lines",
@@ -312,7 +314,7 @@ const SCREENS: {
       "2 Then press Resume now It resumes on whichever account is signed in, without waiting for Kiln’s next reading. Kiln checks Git first, then picks up the same session. If you don’t, Kiln resumes by itself at the first reading that shows usage left.",
       "Signed in now alex@acme-shop.dev · Max plan 5-hour window 100% As of Kiln’s latest reading, 2:28 PM. Kiln reads again every 5 minutes and after the reset buffer. Resume now This account’s 5-hour usage limit is at 100% until 3:40 PM.",
     ],
-    tabs: { settings: [`Settings for this PRD Keep awake While a session works or Kiln waits Closing the lid can still put the computer to sleep. On ${LIMIT_SETTING.label} ${LIMIT_SETTING.help} On`] },
+    tabs: { settings: [WHILE_IT_RUNS] },
   },
   {
     name: "needs-you-crashed",
@@ -320,7 +322,7 @@ const SCREENS: {
     clock: Date.parse("2026-10-17T17:22:00Z"),
     copy: [
       "Needs you Waiting for you Phase 3, which ended early",
-      "Needs you · phase 3 3 Needs you · phase 3 of 5 Returns dashboard",
+      "Needs you · phase 3 One phase at a time 3 Needs you · phase 3 of 5 Returns dashboard",
       "Phase 3 ended before it was done. The session exited with an error and no final message. These are the last lines it wrote.",
       // The failing rows sit between these since Kiln Home Status and Navigation AC-WHY-02.
       "exit 1 1:21 PM last skill seen: test-hardening, 6 min earlier",
@@ -344,7 +346,7 @@ const SCREENS: {
       "Merge Waiting for you PR Final pull request Into develop · #218 Needs you",
       "Every phase is done. Ctrl+C in the terminal closes Kiln; the pull request and worktree stay.",
     ],
-    tabs: { settings: ["Settings for this PRD Set before the first phase. Agent Claude Code Each phase’s Details show the model and effort it ran with. Worktree ~/devel/acme-shop-kiln/customer-returns Kiln keeps it until you remove it."] },
+    tabs: { settings: ["What this PRD ran with. What the merge uses can still change.", "Refactor pass Done", "Worktree ~/devel/acme-shop-kiln/customer-returns Kiln keeps it until you remove it."] },
   },
   {
     name: "complete-repositories",
@@ -361,7 +363,7 @@ const SCREENS: {
       "PR Final pull requests #12 into main in product, then #57 into develop in returns-api, then #218 into develop in storefront, then #9 into main in notifications Needs you",
       "Every phase is done. Ctrl+C in the terminal closes Kiln; the pull requests and workspace stay.",
     ],
-    tabs: { settings: ["Settings for this PRD Set before the first phase. Agent Claude Code Each phase’s Details show the model and effort it ran with. Workspace folder ~/devel/acme/.worktrees/customer-returns/ 4 repositories, one added in phase 2b Kiln keeps the folder and its worktrees until you remove them."] },
+    tabs: { settings: ["What this PRD ran with. What the merge uses can still change.", "notifications Added in phase 2b main", "Workspace folder, with a worktree of each repository ~/devel/acme/.worktrees/customer-returns/ 4 repositories, one added in phase 2b. Kiln keeps the folder and its worktrees until you remove them."] },
   },
 ];
 
@@ -494,13 +496,10 @@ describe("a Kiln that stops and comes back (AC-VIEW-04, AC-VIEW-07)", () => {
       // The Accounts card informs, so it stays with its Refresh disabled in place (Kiln Accounts and Usage technical design, Refresh).
       expect(await page.evaluate<boolean>(`document.querySelector("[data-accounts] button[data-refresh]").disabled`)).toBe(true);
       expect(lost).not.toContain(flat("Control live session"));
-      // The settings have no Change button since models are chosen for each phase (Kiln Phase Model Tiers AC-KEEP-01), and the
-      // Models card has no Audits line or other control of its own (Kiln Accounts and Usage AC-MODELS-01).
-      expect(await page.evaluate<boolean[]>(`[...document.querySelectorAll("button")].filter((b) => ["Change"].includes(b.textContent.trim())).map((b) => b.disabled)`)).toEqual([]);
       // The tabs still open.
       await openTab(page, "settings");
-      expect(await words(page)).toContain(flat("Settings for this PRD Reconnect to Kiln before changing settings."));
-      expect(await page.evaluate<boolean>(`document.querySelector('input[type="checkbox"]').disabled`)).toBe(true);
+      expect(await words(page)).toContain(flat(WHILE_IT_RUNS));
+      expect(await page.evaluate<boolean>(`[...document.querySelectorAll("#panel-settings button")].every(one => one.matches(":disabled"))`)).toBe(true);
 
       server = await serveViewFixture({ port: thePort, folder: "customer-returns", snapshot: runningSnapshot(), heartbeatMs: 500 });
       await page.waitFor(`document.body.innerText.includes("Connected to Kiln")`, 20_000);
@@ -919,6 +918,13 @@ describe("live output and the phase route", () => {
   });
 });
 
+const RESUME_SWITCH = "[data-setting=resume_after_usage_limit] [role=switch]";
+const AWAKE_SWITCH = "[data-setting=keep_awake] [role=switch]";
+/** One of the Settings tab's branch fields, by the end of its ID: "branch", "base", "base-returns-api", "worktree", "folder". */
+const branchField = (name: string) => `[data-setting=branch] [id$="-${name}"]`;
+/** Types into a field, or picks from a list, and leaves it. */
+const fill = (page: BrowserPage, name: string, value: string) => page.evaluate(`(() => { const field = document.querySelector(${JSON.stringify(branchField(name))}); field.focus(); field.value = ${JSON.stringify(value)}; field.dispatchEvent(new Event(field.tagName === "SELECT" ? "change" : "input", { bubbles: true })); field.blur(); return true; })()`);
+
 describe("the controls, in a real browser", () => {
   it("copies the resume command, and reveals and copies the fresh-session prompt (AC-STOP-05, AC-STOP-06)", async () => {
     const snapshot = needsYouMessageSnapshot();
@@ -978,7 +984,8 @@ describe("the controls, in a real browser", () => {
       await page.waitFor(`document.body.innerText.includes("Resume now")`);
       await click(page, "Resume now");
       await page.waitFor(`document.body.innerText.includes("Kiln is already resuming this session.")`);
-      await page.evaluate(`document.querySelector('input[aria-label="Resume after a usage limit"]').click()`);
+      await openTab(page, "settings");
+      await page.click(RESUME_SWITCH);
       await waitUntil(() => server.commands.length === 2);
       expect(server.commands).toEqual(["POST /api/resume", 'POST /api/settings {"resumeAfterUsageLimit":false}']);
       // While Kiln holds the wait for a resume or its check, Resume now can't be pressed.
@@ -1018,8 +1025,8 @@ describe("the controls, in a real browser", () => {
   it("saves Resume after a usage limit from the settings while Kiln works (usage-limit recovery AC-AUTO-04)", async () => {
     const { server, page } = await openScreen(runningSnapshot());
     try {
-      await page.waitFor(`document.querySelector('input[aria-label="Resume after a usage limit"]')`);
-      await page.evaluate(`document.querySelector('input[aria-label="Resume after a usage limit"]').click()`);
+      await openTab(page, "settings");
+      await page.click(RESUME_SWITCH);
       await waitUntil(() => server.commands.length === 1);
       expect(server.commands).toEqual(['POST /api/settings {"resumeAfterUsageLimit":false}']);
     } finally {
@@ -1046,16 +1053,10 @@ describe("the controls, in a real browser", () => {
     try {
       await page.waitFor(`document.querySelector("#refined")`);
       await openTab(page, "settings");
-      const type = (id: string, value: string) =>
-        page.evaluate(`(() => { const input = document.querySelector("#${id}"); input.focus(); input.value = ${JSON.stringify(value)}; input.dispatchEvent(new Event("input", { bubbles: true })); input.blur(); return true; })()`);
-      const choose = (id: string, value: string) =>
-        page.evaluate(`(() => { const select = document.querySelector("#${id}"); select.value = ${JSON.stringify(value)}; select.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
-      await type("worktree", "~/elsewhere/returns");
-      await type("branch", "feature/returns-v2");
-      await choose("base", "main");
-      // The PRD-wide Model and Effort controls are gone: models are chosen for each phase (Kiln Phase Model Tiers AC-KEEP-01).
-      expect(await page.evaluate(`document.querySelector("#model") === null && document.querySelector("#agent") === null`)).toBe(true);
-      await page.evaluate(`document.querySelector("#awake").click()`);
+      await fill(page, "worktree", "~/elsewhere/returns");
+      await fill(page, "branch", "feature/returns-v2");
+      await fill(page, "base", "main");
+      await page.click(AWAKE_SWITCH);
       await waitUntil(() => server.commands.length >= 4);
       expect(server.commands).toEqual([
         'POST /api/settings {"worktreePath":"~/elsewhere/returns"}',
@@ -1081,12 +1082,9 @@ describe("the controls, in a real browser", () => {
     const { server, page } = await openScreen(documentsFoundRepositoriesSnapshot());
     try {
       await openTab(page, "settings");
-      await page.waitFor(`document.querySelector("#workspace")`);
-      await page.evaluate(`(() => { const input = document.querySelector("#workspace"); input.focus(); input.value = "~/devel/acme/returns-work"; input.dispatchEvent(new Event("input", { bubbles: true })); input.blur(); return true; })()`);
-      const choose = (id: string, value: string) =>
-        page.evaluate(`(() => { const select = document.getElementById(${JSON.stringify(id)}); select.value = ${JSON.stringify(value)}; select.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
-      await choose("base-returns-api", "main");
-      await choose("base-product", "main");
+      await fill(page, "folder", "~/devel/acme/returns-work");
+      await fill(page, "base-returns-api", "main");
+      await fill(page, "base-product", "main");
       await waitUntil(() => server.commands.length >= 3);
       expect(server.commands).toEqual([
         'POST /api/settings {"workspaceFolder":"~/devel/acme/returns-work"}',
@@ -1094,7 +1092,7 @@ describe("the controls, in a real browser", () => {
         'POST /api/settings {"baseBranch":"main"}',
       ]);
       // There is no worktree field: each worktree is <workspace folder>/<name>.
-      expect(await page.evaluate<boolean>(`document.querySelector("#worktree") === null`)).toBe(true);
+      expect(await page.evaluate<boolean>(`document.querySelector(${JSON.stringify(branchField("worktree"))}) === null`)).toBe(true);
     } finally {
       await page.close();
       await server.close();
@@ -1108,9 +1106,10 @@ describe("the controls, in a real browser", () => {
     snapshot.documents!.startError = "Couldn’t set up storefront’s worktree: fatal: could not create work tree dir";
     const { server, page } = await openScreen(snapshot);
     try {
-      await page.waitFor(`document.querySelector("#workspace")`);
-      const disabled = await page.evaluate<boolean[]>(`["workspace", "branch", "base-product", "base-returns-api", "base-storefront"].map((id) => document.getElementById(id).disabled)`);
-      expect(disabled).toEqual([true, true, true, true, false]);
+      await openTab(page, "settings");
+      // What is set up already reads as text; what isn't is still a field.
+      const fields = await page.evaluate<string[]>(`${JSON.stringify(["folder", "branch", "base-product", "base-returns-api", "base-storefront"].map(branchField))}.map(one => document.querySelector(one).tagName)`);
+      expect(fields).toEqual(["SPAN", "SPAN", "SPAN", "SPAN", "SELECT"]);
       expect(await words(page)).toContain(flat("Couldn’t set up storefront’s worktree: fatal: could not create work tree dir"));
     } finally {
       await page.close();
@@ -1131,17 +1130,11 @@ describe("the controls, in a real browser", () => {
     }
   });
 
-  // The Change editor for the run's model and effort is gone (Kiln Phase Model Tiers AC-KEEP-01 replaces AC-VIEW-08's model and effort), and
-  // the Models card has no Audits line or other control (Kiln Accounts and Usage AC-MODELS-01): no Change is left in the settings; keep-awake
-  // still saves at once.
-  it("shows how models are picked with no Change in the settings, and saves keep-awake with its checkbox at once (AC-VIEW-08, UI-009)", async () => {
+  it("saves keep-awake with its switch at once while Kiln works (UI-009)", async () => {
     const { server, page } = await openScreen(runningSnapshot());
     try {
-      await openTab(page, "models");
-      expect(await words(page)).toContain(flat("Settings Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change models"));
-      expect(await page.evaluate(`[...document.querySelectorAll("button")].filter(button => button.textContent.trim() === "Change").length`)).toBe(0);
       await openTab(page, "settings");
-      await page.evaluate(`document.querySelector('input[type="checkbox"]').click()`);
+      await page.click(AWAKE_SWITCH);
       await waitUntil(() => server.commands.length === 1);
       expect(server.commands).toEqual(['POST /api/settings {"keepAwake":false}']);
     } finally {
@@ -1279,7 +1272,6 @@ describe("the look (AC-LOOK-04)", () => {
       await running.page.waitFor(`document.querySelector(".watch")`);
       const style = (selector: string, property: string) => running.page.evaluate<string>(`getComputedStyle(document.querySelector(${JSON.stringify(selector)}))[${JSON.stringify(property)}]`);
       expect(await style(".watch", "color")).toBe("rgb(226, 105, 79)");
-      expect(await style('input[type="checkbox"]', "accentColor")).toBe("rgb(226, 105, 79)");
       // Green: done and connected.
       expect(await style("[data-phase='1'] .pill", "color")).toBe("rgb(156, 196, 154)");
       expect(await style(".dot.connected", "backgroundColor")).toBe("rgb(156, 196, 154)");
@@ -1407,12 +1399,12 @@ describe("the view against Kiln's own server and engine (AC-VIEW-04, AC-VIEW-06)
       await page.waitFor(`document.body.innerText.includes("Running phase 1")`);
       await openTab(page, "settings");
       // The person's click reaches the engine through the real API, with the page's own token and Origin.
-      await page.evaluate(`document.querySelector('input[type="checkbox"]').click()`);
+      await page.click(AWAKE_SWITCH);
       await waitFor(() => harness.engine.record.settings.keepAwake === false);
-      await page.waitFor(`document.body.innerText.includes("to sleep.\\nOff")`);
+      await page.waitFor(`document.querySelector("${AWAKE_SWITCH}").getAttribute("aria-checked") === "false"`);
       // A change the engine makes reaches the open page.
       await harness.engine.changeSettings({ keepAwake: true });
-      await page.waitFor(`document.querySelector('input[type="checkbox"]').checked === true`);
+      await page.waitFor(`document.querySelector("${AWAKE_SWITCH}").getAttribute("aria-checked") === "true"`);
       expect(page.problems).toEqual([]);
       // Closing the browser mid-phase has no effect on Kiln: the phase still lands (AC-KEEP-01).
       await page.close();
@@ -1430,50 +1422,51 @@ describe("the view against Kiln's own server and engine (AC-VIEW-04, AC-VIEW-06)
 });
 
 describe("the question before deliverable review is skipped, in a real browser against Kiln's engine (Kiln Optional Implementation Steps AC-STEPS-04)", () => {
-  it("asks on unticking Deliverable review and saves only on Skip it; Keep it on or another step closes it; ticking it again saves at once", async () => {
+  it("asks on turning Deliverable review off and saves only on Skip it; Keep it on or another step closes it; turning it on again saves at once", async () => {
     const harness = await createHarness({ sessions: [] });
     const server = await startLocalServer({ engine: harness.engine, documents: documentsFoundSnapshot().documents!, port: 0, folderName: "customer-returns", featureName: "Customer returns", token: harness.engine.record.token });
     const page = await chrome.open(server.address, { timeZone: TIME_ZONE });
-    const box = (key: string) => `document.querySelector("#step-${key}")`;
-    const asking = `document.querySelector('fieldset.steps-settings [role="alertdialog"]') !== null`;
+    const step = (id: string) => `document.querySelector("[data-step=${id}]")`;
+    const on = (id: string) => page.evaluate<boolean>(`${step(id)}.getAttribute("aria-pressed") === "true"`);
+    const asking = `document.querySelector('[data-settings-tab] [role="alertdialog"]') !== null`;
     const off = () => harness.engine.record.settings.stepsOff ?? [];
     try {
       await openTab(page, "settings");
-      await page.waitFor(`document.body.innerText.includes("Connected to Kiln") && ${box("deliverableReview")} && !${box("deliverableReview")}.disabled`);
+      await page.waitFor(`document.body.innerText.includes("Connected to Kiln") && ${step("deliverable_review")} && !${step("deliverable_review")}.matches(":disabled")`);
       expect(await page.evaluate<boolean>(asking)).toBe(false);
 
-      // Unticking asks in place, the box stays ticked, and nothing is saved.
-      await page.evaluate(`${box("deliverableReview")}.click()`);
+      // Turning it off asks in place, the step stays on, and nothing is saved.
+      await page.evaluate(`${step("deliverable_review")}.click()`);
       await page.waitFor(asking);
-      expect(flat(await page.evaluate<string>(`document.querySelector('fieldset.steps-settings [role="alertdialog"]').innerText`))).toBe(flat("Skip deliverable review?\nIt is the only check inside a phase that the build does what the requirements ask. Without it, a missed criterion is first caught by the delivery audit after the last phase, and repairing it then takes another phase.\nSkip it\nKeep it on"));
-      expect(await page.evaluate<boolean>(`${box("deliverableReview")}.checked`)).toBe(true);
+      expect(flat(await page.evaluate<string>(`document.querySelector('[data-settings-tab] [role="alertdialog"]').innerText`))).toBe(flat("Skip deliverable review?\nIt is the only check inside a phase that the build does what the requirements ask. Without it, a missed criterion is first caught by the delivery audit after the last phase, and repairing it then takes another phase.\nSkip it\nKeep it on"));
+      expect(await on("deliverable_review")).toBe(true);
       expect(off()).toEqual([]);
 
       // Keep it on closes the question and leaves deliverable review on.
       await click(page, "Keep it on");
       await page.waitFor(`!(${asking})`);
-      expect(await page.evaluate<boolean>(`${box("deliverableReview")}.checked`)).toBe(true);
+      expect(await on("deliverable_review")).toBe(true);
       expect(off()).toEqual([]);
 
       // Changing another step while it asks closes it, saving only that step.
-      await page.evaluate(`${box("deliverableReview")}.click()`);
+      await page.evaluate(`${step("deliverable_review")}.click()`);
       await page.waitFor(asking);
-      await page.evaluate(`${box("testHardening")}.click()`);
+      await page.evaluate(`${step("test_hardening")}.click()`);
       await waitFor(() => off().includes("test_hardening"));
-      await page.waitFor(`!(${asking}) && ${box("testHardening")}.checked === false`);
+      await page.waitFor(`!(${asking}) && ${step("test_hardening")}.getAttribute("aria-pressed") === "false"`);
       expect(off()).toEqual(["test_hardening"]);
-      expect(await page.evaluate<boolean>(`${box("deliverableReview")}.checked`)).toBe(true);
+      expect(await on("deliverable_review")).toBe(true);
 
       // Skip it turns deliverable review off.
-      await page.evaluate(`${box("deliverableReview")}.click()`);
+      await page.evaluate(`${step("deliverable_review")}.click()`);
       await page.waitFor(asking);
       await click(page, "Skip it");
       await waitFor(() => off().includes("deliverable_review"));
-      await page.waitFor(`!(${asking}) && ${box("deliverableReview")}.checked === false`);
+      await page.waitFor(`!(${asking}) && ${step("deliverable_review")}.getAttribute("aria-pressed") === "false"`);
       expect([...off()].sort()).toEqual(["deliverable_review", "test_hardening"]);
 
-      // Ticking it again takes effect at once, with no question.
-      await page.evaluate(`${box("deliverableReview")}.click()`);
+      // Turning it on again takes effect at once, with no question.
+      await page.evaluate(`${step("deliverable_review")}.click()`);
       await waitFor(() => !off().includes("deliverable_review"));
       expect(await page.evaluate<boolean>(asking)).toBe(false);
       expect(off()).toEqual(["test_hardening"]);
@@ -1487,23 +1480,31 @@ describe("the question before deliverable review is skipped, in a real browser a
 });
 
 describe("a loop limit of 0 set on the page, in a real browser against Kiln's engine (Kiln Optional Implementation Steps AC-ZERO-01, AC-ZERO-03)", () => {
-  it("saves 0 typed on Documents found and in a run's settings at once, asking nothing, and says the audit is skipped", async () => {
+  it("steps a limit down to 0 before Start and in a run's settings, asking nothing, and says the audit is skipped", async () => {
     const harness = await createHarness({ sessions: [] });
     const release = join(harness.sandbox.root, "release");
     writeFileSync(harness.scenarioPath, JSON.stringify({ sessions: [{ actions: [{ waitForFile: release }, ...landingSession().actions] }] }));
     const server = await startLocalServer({ engine: harness.engine, documents: documentsFoundSnapshot().documents!, port: 0, folderName: "customer-returns", featureName: "Customer returns", token: harness.engine.record.token });
     const page = await chrome.open(server.address, { timeZone: TIME_ZONE });
-    const type = (field: string, value: string) => page.evaluate(`(() => { const box = document.querySelector("#loops-${field}"); box.value = ${JSON.stringify(value)}; box.dispatchEvent(new Event("input", { bubbles: true })); box.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
+    const row = (audit: "delivery" | "test") => `document.querySelector("[data-setting=${audit}_audit_loops]")`;
+    /** Presses Fewer until the row reads 0, each press saved before the next. */
+    const toZero = async (audit: "delivery" | "test") => {
+      for (let left = Number(await page.evaluate<string>(`${row(audit)}.querySelector("[data-loops]").textContent`)); left > 0; left -= 1) {
+        await page.waitFor(`!${row(audit)}.querySelector("button[aria-label^=Fewer]").matches(":disabled")`);
+        await page.evaluate(`${row(audit)}.querySelector("button[aria-label^=Fewer]").click()`);
+        await page.waitFor(`${row(audit)}.querySelector("[data-loops]").textContent === "${left - 1}"`);
+      }
+    };
     const questions = `document.querySelectorAll('dialog[open], [role="dialog"], [role="alertdialog"]').length`;
     const loops = () => harness.engine.record.settings.auditLoops;
     try {
       // Documents found, before Start.
       await openTab(page, "settings");
-      await page.waitFor(`document.body.innerText.includes("Connected to Kiln") && document.querySelector("#loops-deliveryLimit") && !document.querySelector("#loops-deliveryLimit").disabled`);
-      await type("deliveryLimit", "0");
+      await page.waitFor(`document.body.innerText.includes("Connected to Kiln") && ${row("delivery")}`);
+      await toZero("delivery");
       await waitFor(() => loops()?.deliveryLimit === 0);
       expect(await page.evaluate<number>(questions)).toBe(0);
-      await page.waitFor(`document.querySelector("fieldset.loops").innerText.includes("At 0 the delivery audit is skipped")`);
+      await page.waitFor(`${row("delivery")}.innerText.includes("At 0 the delivery audit is skipped")`);
       expect(loops()).toEqual({ deliveryLimit: 0, testLimit: 4 });
 
       // The run's settings, while phase 1 works and no test audit has run.
@@ -1521,12 +1522,12 @@ describe("a loop limit of 0 set on the page, in a real browser against Kiln's en
         return view.controls.find(control => control.name === "settings")?.available === true && Date.now() - since >= 1000;
       });
       await openTab(page, "settings");
-      await page.waitFor(`document.body.innerText.includes("Running phase 1") && document.querySelector("#loops-testLimit") && !document.querySelector("#loops-testLimit").disabled`);
-      await type("testLimit", "0");
+      await page.waitFor(`document.body.innerText.includes("Running phase 1") && ${row("test")}?.dataset.canChange === "true"`);
+      await toZero("test");
       await waitFor(() => loops()?.testLimit === 0);
       expect(await page.evaluate<number>(questions)).toBe(0);
       expect(loops()).toEqual({ deliveryLimit: 0, testLimit: 0 });
-      await page.waitFor(`document.querySelector("fieldset.loops").innerText.includes("the test audit is skipped")`);
+      await page.waitFor(`${row("test")}.innerText.includes("At 0 the test audit is skipped")`);
       expect(page.problems).toEqual([]);
     } finally {
       await page.close();

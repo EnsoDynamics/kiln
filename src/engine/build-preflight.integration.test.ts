@@ -23,7 +23,7 @@ import { rowModelTarget } from "../../view/src/lib/models.js";
 
 /** The planned Preflight row shows the Audits choice, as an activity with no start (Kiln Phase Model Tiers, "The planned Preflight row"). */
 /** The planned Preflight row on a finished run's Continue offer: the Preflight row's choice, with no Change once the run is complete (Kiln Preflight and Pull Request Models AC-SPLIT-01). */
-const CONTINUE_PLANNED = { state: "will_run_on", from: "model_defaults", fallbacks: [{ slot: 1, choice: { agentId: "codex", agent: "Codex", model: "", modelName: "GPT Sol", effort: "medium" } }], choice: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "medium" } };
+const CONTINUE_PLANNED = { state: "will_run_on", row: "preflight", from: "model_defaults", choice: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "medium" } };
 /** The planned Preflight row before and during a run: the same choice, with Change on the row and where its choices stand (Kiln Home Status and Navigation AC-BILL-05). */
 const PREFLIGHT_PLANNED = { ...CONTINUE_PLANNED, change: { available: true }, choices: [{ slot: 0, choice: CONTINUE_PLANNED.choice, standing: "used" }] };
 const plain = { green: (s: string) => s, amber: (s: string) => s, red: (s: string) => s, grey: (s: string) => s, bold: (s: string) => s } as unknown as Parameters<typeof formatTerminalEvent>[2];
@@ -146,13 +146,18 @@ describe("the preflight comes before anything else the run does (AC-PREFLIGHT-01
     const h = await fixture([ready, ready], sessions);
     await h.engine.start({ refinementConfirmed: true });
     await waitFor(() => h.claudeCalls().length === 2);
+    // Its row on the Models tab is over while no other preflight is ahead, and can be changed again while going on would run one (Kiln Follow Your Run UI AC-MODELS-04).
+    const row = () => { const { canChange, reason } = h.engine.modelsTab.view().table!.rows.preflight; return { canChange, reason }; };
+    expect(row()).toEqual({ canChange: false, reason: "Done" });
     expect(h.engine.pause()).toMatchObject({ ok: true });
     writeFileSync(release, "");
     await waitFor(() => h.engine.record.pause.activeSince !== undefined);
     await h.engine.settled();
+    expect(row()).toEqual({ canChange: true, reason: undefined });
     expect(buildSnapshot(h.engine).preflight).toEqual({ planned: { before: "2b", model: PREFLIGHT_PLANNED } });
     expect(await h.engine.start()).toMatchObject({ ok: true });
     await h.engine.settled();
+    expect(row()).toEqual({ canChange: false, reason: "Done" });
     const all = prompts(h);
     expect(all.map(isPreflightPrompt)).toEqual([true, false, true, false, false, false]);
     expect(h.engine.record.preflight!.activities.map(one => one.trigger)).toEqual(["start", "unpause"]);
@@ -524,7 +529,7 @@ describe("hardening: a preflight's session across interruptions, limits and Cont
 
   it("a preflight refused by a usage limit with Resume after a usage limit off has ended: No report, and the run goes on", async () => {
     const h = await finalPhaseFixture([{ actions: [{ refuse: { rateLimitType: "five_hour", resetsAt: Math.floor(Date.now() / 1000) + 3600 } }, { exit: 1 }] }]);
-    h.engine.record.settings.resumeAfterUsageLimit = false;
+    expect(await h.engine.changeSettings({ resumeAfterUsageLimit: false })).toEqual({ ok: true });
     await h.engine.start({ refinementConfirmed: true });
     await h.engine.settled();
     const key = `preflight-${h.engine.record.preflight!.activities[0]!.activityId}`;

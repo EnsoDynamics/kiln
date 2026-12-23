@@ -101,6 +101,10 @@ it("reads and changes the two limits during a run, refusing a limit below the ru
   expect((await cli(["settings", target(), "--delivery-audit-loops", "2", "--only-if-status-matches", await token(), "--command-id", "at-floor", "--json"])).code).toBe(0);
   await h.engine.commands.settled();
   expect(h.engine.record.settings.auditLoops).toEqual({ deliveryLimit: 2, testLimit: 5 });
+  // A setting whose row can't change now is refused with the row's reason, as on the page (Kiln Follow Your Run UI AC-SETTINGS-01).
+  const fixed = await cli(["settings", target(), "--wait-at-early-review", "off", "--only-if-status-matches", await token(), "--command-id", "fixed-row", "--json"]);
+  expect(fixed.code, fixed.stdout).not.toBe(0);
+  expect(fixed.json().errors).toEqual([expect.objectContaining({ code: "setting_fixed", message: "Early stakeholder review can’t be changed now: Done before Kiln." })]);
 
   // kiln status: the counts, closure and floors in JSON and on one line of text, and no stop page.
   const status = await cli(["status", target(), "--json"]);

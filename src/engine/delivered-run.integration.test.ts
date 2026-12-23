@@ -253,8 +253,9 @@ describe("the finished page and kiln status say the same (AC-LEFT-02, AC-BOT-02)
     expect(text.split("\n").slice(0, 3)).toEqual(["Closing audits: Delivery audit: 1 loop (max 4). Test audit: 1 loop (max 4).", `Pull request: https://github.com/${github}/pull/218`, "For you:"]);
     // The block the pull request was given carries the same line.
     expect(pullRequestPrompts(current)[0]).toContain(`- ${(answer.delivered as { forYou: { items: { line: string }[] } }).forYou.items[0]!.line}`);
-    // A later settings change does not rewrite what the run had at delivery.
-    expect((await current.engine.changeSettings({ auditLoops: { deliveryLimit: 9, testLimit: 9 } })).ok).toBe(true);
+    // A later settings change, which a person can make only for new phases (Kiln Follow Your Run UI AC-SETTINGS-01), does not rewrite what the run had at delivery.
+    expect(await current.engine.changeSettings({ auditLoops: { deliveryLimit: 9, testLimit: 9 } })).toMatchObject({ ok: false, code: "setting_fixed" });
+    current.engine.record.settings.auditLoops = { ...current.engine.record.settings.auditLoops, deliveryLimit: 9, testLimit: 9 };
     expect(buildSnapshot(current.engine).delivered!.loops).toEqual(expected.loops);
     expect((status(current).delivered as { loops: unknown }).loops).toEqual(expected.loops);
     // With the controller stopped, kiln status reads the same facts from the saved view.

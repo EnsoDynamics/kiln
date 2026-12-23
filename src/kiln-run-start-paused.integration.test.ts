@@ -11,11 +11,15 @@ import { runKilnCommand } from "./kiln-command.js";
 import { readPrdRecord } from "./state/records.js";
 import { createHarness, waitFor, type Harness } from "./test-support/engine-harness.js";
 import { launchChrome, type HeadlessChrome } from "./test-support/headless-chrome.js";
+import { openTab } from "./test-support/prd-page.js";
 import { reservePortRange } from "./test-support/os-ports.js";
 import { createGithubOrigin } from "./test-support/git-repositories.js";
 
 const PRD = "docs/prds/customer-returns";
 const BRANCH = "feature/customer-returns";
+/** The two fields of the Settings tab's Branch section the test reads. */
+const CHOSEN = "[data-setting=branch] select[id$='-branch']";
+const WORKTREE = "[data-setting=branch] [id$='-worktree']";
 let harness: Harness | undefined;
 let chrome: HeadlessChrome;
 let ports = "";
@@ -60,7 +64,8 @@ it("takes the Start button's place when the chosen branch moved, starts nothing,
     const page = await chrome.open(address!, { width: 1200, height: 1100 });
     try {
       // The branch that exists is chosen, and Start is ready once refinement is confirmed.
-      await page.waitFor(`${text}.includes("Not started") && document.querySelector("select#branch") && document.querySelector("select#branch").value === "${BRANCH}"`, 30_000);
+      await openTab(page, "settings");
+      await page.waitFor(`${text}.includes("Not started") && document.querySelector("${CHOSEN}") && document.querySelector("${CHOSEN}").value === "${BRANCH}"`, 30_000);
       await page.evaluate(`document.querySelector("#refined").click()`);
       await page.waitFor(`document.querySelector("button.start") && !document.querySelector("button.start").disabled`, 30_000);
       expect(await page.evaluate<boolean>(`!!document.querySelector(".paused")`)).toBe(false);
@@ -88,9 +93,9 @@ it("takes the Start button's place when the chosen branch moved, starts nothing,
       await page.waitFor(`!document.querySelector("button.start.anyway").disabled`, 30_000);
       expect(box).toContain("which wasn’t this branch’s worktree when this page loaded.");
       // Both fields that changed are marked.
-      expect(await page.evaluate<boolean>(`document.querySelector("select#branch").classList.contains("changed")`)).toBe(true);
-      expect(await page.evaluate<boolean>(`document.querySelector("#worktree").classList.contains("changed")`)).toBe(true);
-      expect(await page.evaluate<string>(`document.querySelector("#worktree").value`)).toContain("elsewhere/acme-shop");
+      expect(await page.evaluate<boolean>(`document.querySelector("${CHOSEN}").classList.contains("changed")`)).toBe(true);
+      expect(await page.evaluate<boolean>(`document.querySelector("${WORKTREE}").classList.contains("changed")`)).toBe(true);
+      expect(await page.evaluate<string>(`document.querySelector("${WORKTREE}").innerText`)).toContain("elsewhere/acme-shop");
       expect(await page.evaluate<boolean>(`!!document.querySelector(".cant-start")`)).toBe(false);
       expect(readPrdRecord(h.stateDirectory)?.startedAt).toBeUndefined();
 

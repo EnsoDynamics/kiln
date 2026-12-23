@@ -40,10 +40,10 @@ it("shows every stage from the installed method with its skill, model and Change
   expect(shown).toContain("0 of 6 stages");
   expect(shown).toContain("Read from the Enso Method installed on this computer, last updated Nov 19. Kiln keeps no list of its own");
   expect(shown).toContain("Read again");
-  expect(shown).toContain("R1 Write the PRD Will run prd-writing-standards Claude Code · Fable · high Change Next");
+  expect(shown).toContain("R1 Write the PRD Will run prd-writing-standards Fable · high Claude Code Change Next");
   // Each stop is marked on its review row, never on the stage before it.
-  expect(shown).toContain("R2 Refine the PRD Will run autonomous-prd-refinement Claude Code · Fable · high Change Planned R3 Early stakeholder review Waits for you Will run stakeholder-review-package Claude Code · Fable · high Change Added by Kiln: the method makes a review here only when asked");
-  expect(shown).toContain("R4 Design review Will run review-technical-design Claude Code · Sonnet · medium Saved for every PRD Change");
+  expect(shown).toContain("R2 Refine the PRD Will run autonomous-prd-refinement Fable · high Claude Code Change Planned R3 Early stakeholder review Waits for you Will run stakeholder-review-package Added by Kiln: the method makes a review here only when asked Fable · high Claude Code Change");
+  expect(shown).toContain("R4 Design review Will run review-technical-design Sonnet · medium Claude Code Saved for every PRD Change");
   expect(shown).toMatch(/R5 Phase plan Will run phase-split .* Planned R6 Final stakeholder review Waits for you Will run stakeholder-review-package .*Added by Kiln: refreshed first only if the phase plan changed what the review is made from/);
   expect(shown).not.toContain("What Kiln already knows");
 });
@@ -77,8 +77,8 @@ it("shows what a method update changed, done stages with their time and commit, 
   }), "implementing", Date.parse("2026-11-27T19:28:00Z"));
   expect(shown).toContain("The plan changed at 2:10 PM The Enso Method was updated on this computer Nov 27, 2:08 PM. No longer in the plan: Design review, Refine the design. New in the plan: Review and refine the design. The plan has 5 stages where it had 6. Nothing already done is affected");
   expect(shown).toContain("1 of 3 stages done");
-  expect(shown).toContain("R1 Write the PRD Ran prd-writing-standards Ran on Claude Code · Fable · high pushed 7c2e4f1 12m Done");
-  expect(shown).toContain("R2 Technical design Running technical-design-writing-standards Running on Claude Code · Fable · high 18m Running");
+  expect(shown).toContain("R1 Write the PRD Ran prd-writing-standards pushed 7c2e4f1 Fable · high Claude Code 12m Done");
+  expect(shown).toContain("R2 Technical design Running technical-design-writing-standards Fable · high Claude Code 18m Running");
   expect(shown).toContain("A choice saved for review-technical-design no longer applies, since the plan no longer runs it. This stage runs on its default.");
 });
 
@@ -88,7 +88,7 @@ it("shows the Fallback tag on the requirements stage that used it (AC-MODEL-06)"
       state: "ran_on", choice: choice("fable"), fallback: { used: true, limit: { agent: "Codex", label: "Weekly", percent: 97 }, threshold: 95 },
     } }),
   ] }), "implementing");
-  expect(shown).toContain("Ran on Claude Code · Fable · high Fallback");
+  expect(shown).toContain("Fable · high Claude Code Fallback");
 });
 
 it.each([false, true])("offers Start again for the named requirements stage that got no first response (Resume offered: %s; AC-MODEL-06)", resumeOffered => {

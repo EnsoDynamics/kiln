@@ -10,6 +10,15 @@ export const headerOf = (page: string): string => text(/<div class="state[^"]*" 
 /** One row of the plan, by its key: a phase's id, or "delivery_audit", "merge" and so on. */
 export const planRow = (page: string, key: string): string => new RegExp(`<li [^>]*data-plan-row="${key}"[\\s\\S]*?</li>`).exec(page)?.[0] ?? "";
 
+/** What one row of the plan runs on: "Opus 5.5 · medium Claude Code Changed by you Change", or nothing where it says none. */
+export const runsOn = (page: string, key: string): string => text(/<div class="runs-on[^"]*"[\s\S]*?<\/div>/.exec(planRow(page, key))?.[0] ?? "");
+
+/** What a row of the plan says about its model beneath its title, one line each, by what the line is about. */
+export const modelNotes = (page: string, key: string): Record<string, string> => Object.fromEntries([...planRow(page, key).matchAll(/data-model-note="([^"]+)"[^>]*>([^<]*)</g)].map(match => [match[1]!, text(match[2]!)]));
+
+/** One row of the Settings tab, by its key: "early_merges", "branch" and so on. */
+export const settingRow = (page: string, key: string): string => new RegExp(`<(div|section) [^>]*data-setting="${key}"[\\s\\S]*?(?=<(?:div|section) [^>]*data-setting="|<section class="part|</fieldset>)`).exec(tabOf(page, "settings"))?.[0] ?? "";
+
 /** The keys of the plan's rows, in order. */
 export const planKeys = (page: string): string[] => [...page.matchAll(/data-plan-row="([^"]+)"/g)].map(match => match[1]!);
 

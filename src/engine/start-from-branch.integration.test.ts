@@ -90,6 +90,15 @@ describe("starting on a branch someone built phases on (AC-FROM-01, AC-FROM-02, 
     await h.engine.refreshStartPreview();
     expect(h.engine.record.start).toBeUndefined();
     expect(h.engine.startChoice.from).toBe("existing");
+    // Early merges agreed to for one base branch go when the base becomes another, which nobody agreed to (Kiln Follow Your Run UI AC-SETTINGS-04).
+    git(h.sandbox, h.repository, "push", "-q", "origin", "develop:release");
+    expect(h.engine.mergeBranches().map(one => one.target?.baseBranch)).toEqual(["develop"]);
+    expect(await h.engine.changeSettings({ earlyMerges: true, earlyMergeTargets: h.engine.mergeBranches().map(one => one.target!) })).toEqual({ ok: true });
+    expect(h.engine.mergeBranches()).toMatchObject([{ covered: true }]);
+    expect(await h.engine.changeSettings({ baseBranch: "release" })).toEqual({ ok: true });
+    expect(h.engine.mergeBranches()).toMatchObject([{ target: { baseBranch: "release" }, covered: false }]);
+    expect(h.engine.record.settings.developmentDeployments).toEqual({ enabled: false, targets: [] });
+    expect(await h.engine.changeSettings({ baseBranch: "develop" })).toEqual({ ok: true });
     expect(await h.engine.changeStart({ from: "existing", bringUpToDate: true })).toEqual({ ok: true });
     let snapshot = buildSnapshot(h.engine, documents);
     expect(snapshot.documents!.start).toMatchObject({

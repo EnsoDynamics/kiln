@@ -5,7 +5,6 @@ import type { AccountEntry } from "../engine/accounts-view.js";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import type { Snapshot } from "../engine/snapshot.js";
 import { launchChrome, type HeadlessChrome } from "../test-support/headless-chrome.js";
-import { openTab } from "../test-support/prd-page.js";
 import { serveViewFixture } from "../test-support/view-fixture-server.js";
 import { completeRepositoriesSnapshot, completeSnapshot, documentsFoundSnapshot, runningSnapshot, pausedSnapshot, needsYouUsageLimitSnapshot, USAGE_LIMIT_NOW, waitingSnapshot } from "../test-support/sample-snapshots.js";
 
@@ -18,28 +17,27 @@ const codex = (snapshot: Snapshot): Snapshot => {
 /** The Accounts card's one entry, for a Codex account with what its reading held. */
 const codexEntry = (change: Partial<AccountEntry> & Pick<AccountEntry, "tag">): AccountEntry => ({ id: `codex:${change.identity ?? ""}`, agentId: "codex", agent: "Codex", usage: "unknown", limits: [], ...change });
 
-it("Complete shows the selected agent in single and multiple repositories, including when disconnected", async () => {
+it("Complete keeps the provider the PRD ran on in its Accounts card, in single and multiple repositories, including when disconnected", async () => {
+  const NAMED = `[...document.querySelectorAll("[data-accounts] [data-account] .aname")].map(e => e.textContent.trim()).join()`;
   for (const width of [360, 1280]) {
     const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: codex(completeSnapshot()) });
     const page = await chrome.open(server.address, { width, clock: USAGE_LIMIT_NOW });
     try {
-      await openTab(page, "settings");
       for (const make of [completeSnapshot, completeRepositoriesSnapshot]) {
-        for (const agent of ["Codex", "Claude Code"]) {
-          const snapshot = make(); useAgent(snapshot, agent === "Codex" ? "codex" : "claude_code");
+        const claude = make();
+        const ranOnCodex = codex(make());
+        ranOnCodex.accounts.entries = [codexEntry({ tag: "in_use", identity: "display@example.test" })];
+        for (const [snapshot, agent] of [[claude, "Claude Code"], [ranOnCodex, "Codex"]] as const) {
           server.send("snapshot", snapshot);
-          await page.waitFor(`document.querySelector('.pr') && [...document.querySelectorAll('dl > div')].some(row => row.querySelector('dt')?.textContent === 'Agent' && row.querySelector('.value')?.textContent === ${JSON.stringify(agent)})`);
-          // Scope the layout assertion to the changed settings card, not the existing phase rows.
-          expect(await page.evaluate(`(() => { const card = document.querySelector('#panel-settings .card, #panel-settings dl'); return card.scrollWidth <= card.clientWidth && card.getBoundingClientRect().right <= innerWidth; })()`)).toBe(true);
+          await page.waitFor(`document.querySelector(".pr") && ${NAMED} === ${JSON.stringify(agent)}`);
+          expect(await page.evaluate(`(() => { const card = document.querySelector("[data-accounts]"); return card.scrollWidth <= card.clientWidth && card.getBoundingClientRect().right <= innerWidth; })()`)).toBe(true);
         }
       }
-      // A stopped server retains the completed PRD's recorded agent.
-      server.send("snapshot", codex(completeSnapshot()));
-      await page.waitFor(`document.querySelector('dd.value')?.textContent === 'Codex'`);
       expect(page.problems).toEqual([]);
+      // A stopped server retains the completed PRD's recorded provider.
       await server.close();
       await page.waitFor(`document.body.textContent.includes('Disconnected from Kiln')`);
-      expect(await page.evaluate(`document.querySelector('dd.value')?.textContent`)).toBe("Codex");
+      expect(await page.evaluate(NAMED)).toBe("Codex");
     } finally { await page.close(); await server.close(); }
   }
 });
@@ -58,7 +56,7 @@ it("Documents found's Accounts card shows only the Codex fields read, and both r
     const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: codex(documentsFoundSnapshot()) });
     const page = await chrome.open(server.address, { width, clock: USAGE_LIMIT_NOW, timeZone: "America/New_York" });
     try {
-      await page.waitFor(`document.querySelector('[data-models-card]')`);
+      await page.waitFor(`document.querySelector('[data-accounts]')`);
       for (const make of [documentsFoundSnapshot, waitingSnapshot, needsYouUsageLimitSnapshot]) {
         for (const { email, plan, expected, card } of identities) {
           const snapshot = codex(make());

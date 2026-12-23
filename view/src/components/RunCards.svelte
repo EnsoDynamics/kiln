@@ -1,10 +1,11 @@
 <script lang="ts">
   // What a run is doing, in cards (Kiln Follow Your Run UI AC-START-02, AC-SAME-02): the work in
   // progress, stopped, paused or waiting, a stop of the whole run, the hold after a restart, or what
-  // was delivered, with the permission stopped work asks for and, during the requirements, the
-  // feedback form. The run page has them above its tabs, and the start page on its Review tab while a
+  // was delivered, under the button for how many phases build at once until the build is over, with
+  // the permission stopped work asks for and, during the requirements, the feedback form. The run page has them above its tabs, and the start page on its Review tab while a
   // review's feedback is worked in or its pages are refreshed.
   import type { Snapshot } from "../../../src/engine/snapshot.js";
+  import AtOnceOverCards from "./AtOnceOverCards.svelte";
   import Delivered from "./Delivered.svelte";
   import DevelopmentDelivery from "./DevelopmentDelivery.svelte";
   import HeldCard from "./HeldCard.svelte";
@@ -25,9 +26,11 @@
   const cards = $derived(showsCards(snapshot));
   const stop = $derived(cards || beforePrd ? undefined : onlyStop(shown));
   // A stop of the whole run is where the bar's marker leads as "the stop", one of a piece of work as that work.
+  const buildAhead = $derived(!complete && !beforePrd && snapshot.settingsRows.rows.some(row => row.key === "phases_at_once" && row.canChange));
   const stopId = $derived(stop && snapshot.journey?.marker.target.place === "stop" ? "run-stops" : `work-${stop?.phaseId}`);
 </script>
 
+{#if buildAhead}<AtOnceOverCards {snapshot} {connected} />{/if}
 {#if beforePrd}
   <!-- The method puts a step before the PRD next, which Kiln doesn't run (Kiln Requirements Stages AC-PLAN-08). -->
   <section class="card before-prd" id="run-stops"><h2>{beforePrd.title} comes before the PRD.</h2>

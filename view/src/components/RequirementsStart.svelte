@@ -7,32 +7,27 @@
   // and its start card.
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import AccountsCard from "./AccountsCard.svelte";
-  import AuditLoopSettings from "./AuditLoopSettings.svelte";
   import BusyStatus from "./BusyStatus.svelte";
   import CopyButton from "./CopyButton.svelte";
-  import PhasesRunSettings from "./PhasesRunSettings.svelte";
-  import OptionalStepsSettings from "./OptionalStepsSettings.svelte";
   import RequirementsFeedback from "./RequirementsFeedback.svelte";
   import RunCards from "./RunCards.svelte";
-  import SettingsPanel from "./SettingsPanel.svelte";
+  import SettingsTab from "./SettingsTab.svelte";
+  import UnreadableSettings from "./UnreadableSettings.svelte";
   import AfterFinalFeedbackBar from "./AfterFinalFeedbackBar.svelte";
   import ExecutionHistory from "./ExecutionHistory.svelte";
   import ModelsTab from "./ModelsTab.svelte";
   import PrdPage from "./PrdPage.svelte";
-  import EarlyMergesSetting from "./EarlyMergesSetting.svelte";
-  import AutoMergeSetting from "./AutoMergeSetting.svelte";
   import { inUseAgent } from "../lib/agents.js";
-  import { changeSettings, continueReview, refreshMetadata, resumeNow, start, startBuild, type CommandAnswer, type PageConfig } from "../lib/api.js";
-  import { shownLoopSettings } from "../lib/audit-loops.js";
+  import { continueReview, refreshMetadata, resumeNow, start, startBuild, type CommandAnswer, type PageConfig } from "../lib/api.js";
   import { agentsHoldStart, plural } from "../lib/documents-found.js";
-  import { auditsCanRun } from "../lib/optional-steps.js";
   import { clockTime } from "../lib/time.js";
 
   let { snapshot, config, connected, now = Date.now(), lastSeenAt }: { snapshot: Snapshot; config: PageConfig; connected: boolean; now?: number; lastSeenAt?: number | undefined } = $props();
   const requirements = $derived(snapshot.requirements!);
   const review = $derived(requirements.review);
   const settings = $derived(snapshot.settings);
-  let savingPhasesRun = $state(false);
+  /** A setting on its way: Start waits, so the run never begins on another than the page shows. */
+  let savingSettings = $state(false);
   const origin = $derived(requirements.origin);
   const final = $derived(review?.kind === "final");
   const nowDate = $derived(new Date(now));
@@ -44,9 +39,9 @@
   let confirmed = $state(false);
   let reason = $state("");
   // Which button the reason answers, so a refused Start the build says why beside that button.
-  let lastPress = $state<"start" | "build" | "continue" | "settings" | undefined>(undefined);
+  let lastPress = $state<"start" | "build" | "continue" | undefined>(undefined);
   let busy = $state(false);
-  let pressing = $state<"start" | "build" | "continue" | "settings" | undefined>(undefined);
+  let pressing = $state<"start" | "build" | "continue" | undefined>(undefined);
 
   // What holds Start, in the words Documents found uses for the same holds.
   const hold = $derived(!connected ? "Not connected to Kiln."
@@ -80,7 +75,7 @@
     finally { checking = false; }
   }
 
-  async function act(action: () => Promise<CommandAnswer>, press?: "start" | "build" | "continue" | "settings") {
+  async function act(action: () => Promise<CommandAnswer>, press?: "start" | "build" | "continue") {
     if (busy) return;
     busy = true;
     pressing = press;
@@ -98,11 +93,6 @@
     {#if !review!.resumeCommand && review!.terminalSpendingReason}<p class="what" data-terminal-reason>{review!.terminalSpendingReason}</p>{/if}
     <div class="command">{#if review!.resumeCommand || review!.freshSessionCommand}<span class="mono">{review!.resumeCommand ?? review!.freshSessionCommand}</span><CopyButton text={review!.resumeCommand ?? review!.freshSessionCommand} label="Copy" compact />{/if}<button type="button" class="button small" data-resume disabled={!connected || busy || review!.resumeAvailable === false} onclick={() => act(() => resumeNow(config))}>Recheck the documents</button></div>
   </div>
-{/snippet}
-
-{#snippet phaseSettings()}
-  <OptionalStepsSettings steps={settings.steps} canRun={auditsCanRun(snapshot)} {config} disabled={!connected || busy} />
-  <AuditLoopSettings settings={shownLoopSettings(snapshot)} {config} view={snapshot.auditLoops} disabled={!connected || busy} />
 {/snippet}
 
 {#snippet opensTab()}<svg class="opens-tab" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h4v4"></path><path d="M13 3 7 9"></path><path d="M11 9.5V13H3V5h3.5"></path></svg>{/snippet}
@@ -167,66 +157,9 @@
   {:else}<RunCards {snapshot} {config} {connected} {now} />{/if}
 {/snippet}
 
-{#snippet modelsTab()}<ModelsTab {snapshot} />{/snippet}
+{#snippet modelsTab()}<ModelsTab {snapshot} {connected} />{/snippet}
 
-{#snippet settingsTab()}
-  {#if review && !final || working}<SettingsPanel {snapshot} {connected} />
-  {:else}
-    <section class="panel settings" aria-label="Settings for this PRD">
-      {#if final}
-        <div class="set first"><span class="lab">Feature branch</span><span class="mono value">{settings.featureBranch}</span><span class="help">Already holds the requirements. The build carries on from it and {settings.earlyMerges?.on ? "merges early where a phase needs a deployment, then opens a PR for the rest into" : "opens one PR into"} <span class="mono">{settings.baseBranch}</span>{settings.autoMerge?.on ? ", merged by Kiln once every phase is done" : ""}.</span></div>
-        {@render phaseSettings()}
-        <PhasesRunSettings {snapshot} {config} disabled={!connected || busy} bind:saving={savingPhasesRun} />
-        <!-- Allow early merges, as before a start from finished documents (Kiln Development Deployments AC-PERMIT-01). -->
-        <EarlyMergesSetting {snapshot} {connected} choice />
-        <!-- Auto merge when done, a plain checkbox beneath it (Kiln After Delivery AC-MERGE-10). -->
-        <AutoMergeSetting {snapshot} {connected} choice />
-      {:else}
-        {#if settings.waitAtEarlyReview}
-          <div class="field">
-            <span class="label">Your review</span>
-            <label class="check"><input type="checkbox" checked={settings.waitAtEarlyReview.value} disabled={!connected || busy || !settings.waitAtEarlyReview.canChange} onchange={e => act(() => changeSettings(config, { waitAtEarlyReview: e.currentTarget.checked }), "settings")} />
-              <span class="check-text"><span class="check-label">Wait for me at the early review</span><span class="help">Turn it off for an overnight run. Kiln always stops at the final review. You can change this until the refinement finishes.</span></span></label>
-          </div>
-        {/if}
-
-        {#if requirements.start}
-          <!-- Start from (AC-BEGIN-08): the branch that holds the PRD's documents is selected first. -->
-          <fieldset class="start-from">
-            <legend>Start from</legend>
-            <div class="options">
-              <label class="option" class:selected={requirements.start.from === "new"}><input type="radio" name="start-from" checked={requirements.start.from === "new"} disabled={!connected || busy} onchange={() => act(() => changeSettings(config, { start: { from: "new", bringUpToDate: true } }), "settings")} />
-                <span class="check-text"><span class="option-name">A new feature branch</span><span class="help">Kiln cuts it from the base branch.</span></span></label>
-              <label class="option" class:selected={requirements.start.from === "existing"}><input type="radio" name="start-from" checked={requirements.start.from === "existing"} disabled={!connected || busy} onchange={() => act(() => changeSettings(config, { start: { from: "existing", bringUpToDate: true } }), "settings")} />
-                <span class="check-text"><span class="option-name">A branch that already exists</span><span class="help">Work already begun on this PRD, by you or by Kiln before a reset. Kiln carries on from it.</span></span></label>
-            </div>
-          </fieldset>
-        {/if}
-
-        <div class="field">
-          <label for="feature-branch">Feature branch</label>
-          {#if requirements.start?.from === "existing"}
-            <select id="feature-branch" class="mono" value={settings.featureBranch} disabled={!connected || busy} onchange={e => act(() => changeSettings(config, { featureBranch: e.currentTarget.value }), "settings")}>{#each requirements.start.branches as branch}<option value={branch.name} disabled={!branch.available}>{branch.name}</option>{/each}</select>
-            {#if requirements.start.holds === settings.featureBranch}<span class="help">The branch that holds this PRD's documents and hasn't merged. Every stage and phase lands on it, and Kiln adds its commits and pushes them. It never rewrites, resets or force-pushes it.</span>{/if}
-            {#if requirements.start.problem}<span class="message" role="alert">{requirements.start.problem}</span>{/if}
-          {:else}
-            <input id="feature-branch" type="text" class="mono" value={settings.featureBranch} disabled={!connected || busy} onchange={e => act(() => changeSettings(config, { featureBranch: e.currentTarget.value }), "settings")} />
-            <span class="help">Cut from <span class="mono">{settings.baseBranch}</span> when the first stage starts, and kept whatever the PRD's folder is named. Every stage and phase lands on it, with one PR into <span class="mono">{settings.baseBranch}</span> at the end of the build.</span>
-          {/if}
-          {#if settings.fieldErrors.featureBranch}<span class="message">{settings.fieldErrors.featureBranch}</span>{/if}
-        </div>
-
-        {#if !settings.keepAwakeNotNeeded}
-        <label class="check"><input type="checkbox" checked={settings.keepAwake} disabled={!connected} onchange={e => act(() => changeSettings(config, { keepAwake: e.currentTarget.checked }), "settings")} />
-          <span class="check-text"><span class="check-label">Keep this computer awake while a session works or Kiln waits</span><span class="help">Stops idle sleep only. Closing a laptop's lid can still put it to sleep; Kiln picks up where it left off afterwards.</span>{#if settings.keepAwakeError}<span class="message">{settings.keepAwakeError}</span>{/if}</span></label>
-        {/if}
-
-        {@render phaseSettings()}
-      {/if}
-      {#if reason && lastPress === "settings"}<p class="problem" role="alert">{reason}</p>{/if}
-    </section>
-  {/if}
-{/snippet}
+{#snippet settingsTab()}<SettingsTab {snapshot} {connected} bind:saving={savingSettings} />{/snippet}
 
 {#snippet startCard()}
   <section class="panel go-card" aria-labelledby="go-h">
@@ -240,7 +173,7 @@
         <label class="refined"><input type="checkbox" bind:checked={confirmed} disabled={!connected || busy} /><span>I confirm the documents have been through requirements refinement.</span></label>
       {:else}<p class="what">Kiln ran the refinements, so it doesn't ask you to confirm the PRD has been refined.</p>{/if}
       <div class="go">
-        <button type="button" class="start" class:ready={!buildHold} class:busy={pressing === "build"} aria-busy={pressing === "build"} data-action="start-build" disabled={!!buildHold || busy || savingPhasesRun} onclick={() => act(() => startBuild(config, confirmed), "build")}>Start the build</button>
+        <button type="button" class="start" class:ready={!buildHold} class:busy={pressing === "build"} aria-busy={pressing === "build"} data-action="start-build" disabled={!!buildHold || busy || savingSettings} onclick={() => act(() => startBuild(config, confirmed), "build")}>Start the build</button>
         {#if pressing === "build"}<BusyStatus text={`Starting the build and launching ${inUseAgent(snapshot)?.agent ?? "Claude Code"}.`} />{/if}
         {#if (reason && lastPress === "build") || requirements.build?.startRefusal}<div class="cant-start" role="alert" data-build-refusal><strong>Kiln didn't start the build</strong><span>{reason && lastPress === "build" ? reason : requirements.build!.startRefusal}</span></div>{/if}
         {#if buildHold && connected && (noPhasePlan || requirements.build?.checksFailed?.length)}<div class="cant-start" role="status"><strong>Can't start the build</strong>{#if noPhasePlan}<span>{buildHold}</span>{:else}{#each requirements.build?.checksFailed ?? [] as failure}<span>{failure}</span>{/each}{/if}</div>
@@ -258,8 +191,9 @@
     {:else}
       <h2 id="go-h">Ready to start?</h2>
       <p class="what">{lead}</p>
+      {#if snapshot.settingsRows.unreadable}<UnreadableSettings unreadable={snapshot.settingsRows.unreadable} />{/if}
       <div class="go">
-        <button type="button" class="start" class:ready={!hold} class:busy={pressing === "start"} aria-busy={pressing === "start"} data-action="start" disabled={!!hold || busy} onclick={() => act(() => start(config, false, requirements.start?.previewId), "start")}>Start</button>
+        <button type="button" class="start" class:ready={!hold} class:busy={pressing === "start"} aria-busy={pressing === "start"} data-action="start" disabled={!!hold || busy || savingSettings} onclick={() => act(() => start(config, false, requirements.start?.previewId), "start")}>Start</button>
         {#if pressing === "start"}<BusyStatus text={`Setting up the run and launching ${inUseAgent(snapshot)?.agent ?? "Claude Code"}.`} />{/if}
         {#if hold && connected && !hold.endsWith("…")}<div class="cant-start" role="alert"><strong>Can't start</strong><span>{hold}</span></div>
         {:else if hold}<span class="caption">{hold}</span>{/if}
@@ -283,31 +217,13 @@
   .linkbtn:disabled { opacity: 0.4; cursor: not-allowed; }
   .panel { min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: clamp(20px, 3vw, 28px); box-sizing: border-box; display: flex; flex-direction: column; gap: 20px; }
   .file { font-size: 12.5px; color: var(--dim); overflow-wrap: anywhere; }
-  .settings { gap: 22px; }
-  .set.first { padding-top: 0; border-top: 0; }
   .go-card { gap: 14px; padding: 20px 22px; }
   .go-card h2 { margin: 0; font-size: 18px; font-weight: 600; color: var(--text); }
   .go-card .what { margin: 0; }
-  .field, .set { display: flex; flex-direction: column; gap: 6px; }
-  .set { gap: 3px; padding-top: 18px; border-top: 1px solid var(--line); }
-  label, .label, legend { font-size: 13px; font-weight: 500; color: var(--muted); }
-  .lab { font-size: 12.5px; color: var(--dim); }
-  .value.mono { font-size: 13px; }
-  input[type="text"], select { height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--field); color: var(--text); font-size: 13px; box-sizing: border-box; width: 100%; }
-  select { padding: 0 10px; }
-  input:disabled, select:disabled { opacity: 0.6; }
-  .help { font-size: 12.5px; font-weight: 400; color: var(--dim); line-height: 1.55; }
-  .message { font-size: 12.5px; font-weight: 400; color: var(--amber); line-height: 1.55; overflow-wrap: anywhere; }
-  .check, .option, .refined { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 0 12px; align-items: start; cursor: pointer; }
-  .check input, .option input, .refined input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--red); }
-  .check-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-  .check-label { font-size: 14.5px; font-weight: 400; color: var(--text); }
-  .start-from { margin: 0; padding: 0; border: 0; min-width: 0; }
-  .start-from legend { padding: 0; margin-bottom: 8px; }
-  .options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px; }
-  .option { padding: 14px; border-radius: 12px; border: 1px solid var(--line-strong); }
-  .option.selected { padding: 13px; border: 2px solid var(--text); }
-  .option-name { font-size: 14.5px; font-weight: 600; color: var(--text); }
+  label { font-size: 13px; font-weight: 500; color: var(--muted); }
+  input:disabled { opacity: 0.6; }
+  .refined { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 0 12px; align-items: start; cursor: pointer; }
+  .refined input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--red); }
   .refined { margin-top: 4px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--amber-border); }
   .refined input { accent-color: var(--amber); }
   .refined span { font-size: 14.5px; font-weight: 400; color: var(--text); }

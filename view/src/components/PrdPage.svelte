@@ -99,12 +99,12 @@
 <style>
   .prd { max-width: 1240px; margin: 0 auto; padding: 12px clamp(16px, 4vw, 32px) 64px; box-sizing: border-box; display: flex; flex-direction: column; gap: 16px; }
   fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
-  .columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px 24px; align-items: start; padding-top: 4px; }
+  .columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; padding-top: 4px; }
   .cards, .side, .tabbed, .session { min-width: 0; display: flex; flex-direction: column; gap: 18px; }
   .cards, .start-card { scroll-margin-top: 16px; }
   .start-card { display: flex; flex-direction: column; gap: 18px; }
   @media (min-width: 960px) {
-    .columns { grid-template-columns: minmax(0, 1fr) 340px; }
+    .columns { grid-template-columns: minmax(0, 1fr) 320px; }
     .columns.run { grid-template-areas: "cards side" "tabs tabs"; }
     .columns.start { grid-template-areas: "tabs side"; }
     .cards { grid-area: cards; }

@@ -129,7 +129,7 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
       return send(c, result({ ...facts, data: continuationFacts(answer.check, startPath(engine.record)) }, answer.check.status === "failed" ? [errorFact("check_unavailable", answer.check.errors.join(" ") || "The check for new phases could not read the plan.")] : []));
     } catch (e) { return send(c, { ...failed(e), ...facts }); }
   });
-  // `kiln model-defaults … --prd` naming the Audits row's first position while the PRD's record holds a choice for the audits (Kiln Accounts and Usage AC-MODELS-03, "Command line"): the page's save for this PRD only, with no command ID or status token, since only a running Kiln changes a PRD's record.
+  // `kiln model-defaults … --prd` naming the first choice of Preflight, Audits or Final pull request while the PRD's record holds one made on the plan (Kiln Accounts and Usage AC-MODELS-03, "Command line"; Kiln Follow Your Run UI AC-PLAN-02): the page's save for this PRD only, with no command ID or status token, since only a running Kiln changes a PRD's record.
   if (saveModelDefaults) app.post("/api/control/v1/model-defaults", async c => {
     const engine = current(); const facts = { prd_path: resolve(engine.record.repository.mainCheckoutPath, startPath(engine.record)), execution_id: engine.record.executionId! };
     try {
@@ -139,6 +139,7 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
       const answer = await saveModelDefaults(body as Record<string, unknown>);
       if (answer.status === 200) return send(c, result({ ...facts, data: answer.body }));
       const { reason, code, source, path, canRestore } = answer.body;
+      if (code === "setting_fixed") return send(c, result(facts, [errorFact("setting_fixed", String(reason))]));
       // A refused record write is the control's refusal (exit 3); a file that can't be read, or a record write that didn't succeed after the file was written, is state (exit 4); anything else is the save's own check.
       const error = answer.status === 409 ? code === "control_unavailable" ? "control_unavailable" : "state_unavailable" : answer.status === 500 ? "state_unavailable" : "invalid_input";
       return send(c, result({ ...facts, ...(source === undefined ? {} : { source, path, can_restore: canRestore }) }, [errorFact(error, String(reason ?? "The save was refused."))]));
@@ -198,6 +199,9 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
         // A limit below its floor is refused at admission, with the floor in the message (AC-CHOICE-02).
         if (command.action === "settings" && command.inputs && typeof command.inputs === "object" && !Array.isArray(command.inputs)) {
           const inputs = command.inputs as Record<string, unknown>;
+          // So is a setting whose row can't change now, with the row's reason (Kiln Follow Your Run UI AC-SETTINGS-01). A repeated command is answered with what it did.
+          const fixed = known ? undefined : current().settingsInstructionRefusal(inputs);
+          if (fixed) throw new ControlFailure("setting_fixed", fixed, 3);
           const errors = current().loopLimitErrors({ ...(typeof inputs.delivery_audit_loops === "number" ? { deliveryLimit: inputs.delivery_audit_loops } : {}), ...(typeof inputs.test_audit_loops === "number" ? { testLimit: inputs.test_audit_loops } : {}) });
           if (Object.keys(errors).length) throw new ControlFailure("invalid_input", Object.values(errors).join(" "), 2);
         }

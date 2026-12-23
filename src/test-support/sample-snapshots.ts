@@ -10,6 +10,8 @@ import { outsideWorkspacePrompt } from "../session/prompts.js";
 import type { LiveTarget, TakeoverHold } from "../live/target.js";
 import type { PauseNowView } from "../live/pause-now.js";
 import type { AccountEntry, AccountsView } from "../engine/accounts-view.js";
+import { phasesAtOnceEstimate } from "../engine/parallel-estimate.js";
+import { sampleModelsTab, sampleSettingsRows } from "./sample-tabs.js";
 
 /**
  * Each agent's billing as one account card, headed from its next reading (or its last launch) as the snapshot heads it:
@@ -27,10 +29,14 @@ export function withBillingCards<T extends Pick<Snapshot, "agents" | "billingCar
   return snapshot;
 }
 
+/** The sample PRD's plan: phases 1, 2 (split into 2a and 2b), 3 and 4, each waiting for the ones before it but the last. */
+const SAMPLE_PLAN = [["1", []], ["2a", ["1"]], ["2b", ["2a"]], ["3", ["2b"]], ["4", ["2b"]]].map(([id, waits]) => ({ id: id as string, title: "", file: "", closed: false, repositories: [], waits: waits as string[] }));
+
 export function documentsFoundSnapshot(overrides: { settings?: Partial<Snapshot["settings"]>; documents?: Partial<NonNullable<Snapshot["documents"]>> } & Partial<Omit<Snapshot, "settings" | "documents">> = {}): Snapshot {
   const { settings, documents, ...rest } = overrides;
   return {
     mergeAgent: "Claude Code",
+    settingsRows: sampleSettingsRows(), modelsTab: sampleModelsTab({ over: { requirements: "Done before Kiln", refining_design: "Done before Kiln" } }), estimates: phasesAtOnceEstimate(SAMPLE_PLAN, new Set()),
     billingCards: [],
     accounts: { readAt: "2026-10-17T13:15:00Z", reading: false, entries: [{
       id: "claude_code:alex@acme-shop.dev", agentId: "claude_code", agent: "Claude Code", tag: "first_choice", subject: "1", identity: "alex@acme-shop.dev", plan: "Max plan", usage: "read", readAt: "2026-10-17T13:15:00Z",
@@ -67,8 +73,7 @@ export function documentsFoundSnapshot(overrides: { settings?: Partial<Snapshot[
       ...documents,
     },
     settings: {
-      models: { tiers: { demanding: 0, standard: 0, mechanical: 0, notRated: 4 }, source: "defaults", mode: "recommended", oneModel: { agentId: "claude_code", agent: "Claude Code", family: "opus", familyName: "Opus", modelName: "Opus 5.5", effort: "high" }, fallback: { use: "never", thresholds: { claude_code: 95, codex: 95, cursor: 95, antigravity: 95 }, enabled: false }, audits: { choice: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "high" }, changedByYou: false, change: { available: true } }, revision: "missing" },
-      steps: { deliverableReview: true, testHardening: true, refactorPass: true },
+      models: { tiers: { demanding: 0, standard: 0, mechanical: 0, notRated: 4 }, source: "defaults", mode: "recommended", fallback: { use: "never", thresholds: { claude_code: 95, codex: 95, cursor: 95, antigravity: 95 }, enabled: false }, audits: { choice: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "high" }, changedByYou: false, change: { available: true } }, revision: "missing" },
       keepAwake: true,
       resumeAfterUsageLimit: true,
       workspaceFolder: "~/devel/.worktrees/customer-returns",
@@ -228,14 +233,13 @@ function accountEntry(tag: AccountEntry["tag"]): AccountEntry {
 
 function underway(rest: Partial<Snapshot> & Pick<Snapshot, "feature" | "phases">): Snapshot {
   const repositories = rest.repositories ?? UNDERWAY_REPOSITORIES;
-  return { mergeAgent: "Claude Code", repositories, pause: { pending: false, active: false }, agents: [claudeAgent(ACCOUNT)], billingCards: [],
+  const over = rest.feature.state === "complete";
+  const paused = rest.feature.state === "paused";
+  return { mergeAgent: "Claude Code", repositories, estimates: phasesAtOnceEstimate(SAMPLE_PLAN, new Set(over ? SAMPLE_PLAN.map(phase => phase.id) : paused ? ["1", "2a"] : ["1", "2a", "2b"]), over || paused ? [] : ["2b"]),
+    settingsRows: sampleSettingsRows({ runStarted: true, buildOver: over, pullRequestOpen: over }), modelsTab: sampleModelsTab({ over: { requirements: "Done before Kiln", refining_design: "Done before Kiln", preflight: "Done", ...(over ? { demanding: "Done", standard: "Done", mechanical: "Done", audits: "Done" } : {}) } }),
+    pause: { pending: false, active: false }, agents: [claudeAgent(ACCOUNT)], billingCards: [],
     accounts: { readAt: "2026-10-17T15:45:00Z", reading: false, entries: [accountEntry("in_use")] }, ...rest,
-    settings: { earlyMerges: earlyMergesOff(repositories), ...(rest.settings ?? underwaySettings()) } };
-}
-
-/** A started run's Allow early merges, off: switching it on would cover each repository at its base (Kiln Development Deployments AC-PERMIT-04). */
-export function earlyMergesOff(repositories: RepositoryRow[]): NonNullable<Snapshot["settings"]["earlyMerges"]> {
-  return { on: false, pending: false, covered: [], targets: repositories.map(row => ({ label: row.label, repository: `github.com/${row.addressPath}`, baseBranch: row.baseBranch })) };
+    settings: { earlyMerges: { on: false, pending: false }, ...(rest.settings ?? underwaySettings()) } };
 }
 
 const FEATURE = { name: "Customer returns", repositoryName: "acme-shop", repositoryLabel: "acme-shop", multiRepository: false, prdFolder: "docs/prds/customer-returns/", phasesTotal: 5, startedAt: "2026-10-17T13:17:00Z" };
@@ -405,7 +409,7 @@ export function completeSnapshot(): Snapshot {
       done(PHASE_2B, "2026-10-17T14:58:00Z", "2026-10-17T16:17:00Z", "7f3a91c5e2aa", 2, SESSION_2B, true),
       done(PHASE_3, "2026-10-17T16:17:00Z", "2026-10-17T17:48:00Z", "b29e6f0c7d31", 5, SESSION_3, true),
       done({ id: "4", title: "Restock check-in", file: "phase-4-restock-check-in.md" }, "2026-10-17T17:48:00Z", "2026-10-17T18:46:00Z", "0c4d8a2e9f10", 3, "2d6c8f40-5e1b-4a9d-8c73-0f4e9b1a6d28", false),
-      { id: "pr", title: "Final pull request", file: "pull request session", state: "done", sessionStartedAt: "2026-10-17T18:46:00Z", doneAt: "2026-10-17T18:55:00Z", finishedByPerson: false },
+      { id: "pr", kind: "final_delivery", title: "Final pull request", file: "pull request session", state: "done", sessionStartedAt: "2026-10-17T18:46:00Z", doneAt: "2026-10-17T18:55:00Z", finishedByPerson: false },
     ],
     pullRequests: [{ repository: "acme-shop", number: 218, title: "Customer returns: intake, refund routing, dashboard and restock", url: "https://github.com/acme/acme-shop/pull/218", head: BRANCH, base: "develop", commits: 17, additions: 2184, deletions: 312 }],
   });
@@ -538,7 +542,7 @@ export function completeRepositoriesSnapshot(): Snapshot {
         inRepository("product", 1, "61d2f0c8b3a4"),
         inRepository("returns-api", 2, "0b9e3a7d5f16"),
       ]),
-      { id: "pr", title: "Final pull request", file: "pull request session", state: "done", sessionStartedAt: "2026-10-17T18:46:00Z", doneAt: "2026-10-17T18:55:00Z", finishedByPerson: false },
+      { id: "pr", kind: "final_delivery", title: "Final pull request", file: "pull request session", state: "done", sessionStartedAt: "2026-10-17T18:46:00Z", doneAt: "2026-10-17T18:55:00Z", finishedByPerson: false },
     ],
     pullRequests: [
       { repository: "product", number: 12, title: "Customer returns: phase documents", url: github("product", 12), head: BRANCH, base: "main", commits: 5, additions: 5, deletions: 0 },

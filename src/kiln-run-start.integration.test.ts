@@ -236,7 +236,7 @@ describe("kiln run on a feature not started", () => {
     // The billing read runs beside the base check, so either can finish first.
     const row = snapshot.documents!.plan!.phases[0]!.model;
     const billingRead = row?.state === "will_run_on" && row.choices?.[0]?.standing === "used";
-    const opus = { state: "will_run_on", from: "model_defaults", fallbacks: [{ slot: 1, choice: { agentId: "codex", agent: "Codex", model: "", modelName: "GPT Sol", effort: "high" } }], choice: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "medium" }, change: { available: true },
+    const opus = { state: "will_run_on", row: "standard", from: "model_defaults", choice: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "medium" }, change: { available: true },
       // Kiln prints what it found before it has read how Claude Code is billed, and the row says so (Kiln Home Status and Navigation AC-BILL-05).
       choices: [{ slot: 0, choice: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "medium" }, ...(billingRead ? { standing: "used" } : { standing: "skipped", why: "Claude Code's billing setup hasn't been read yet." }) }] };
     const notRated = { value: "not_rated" };
@@ -288,13 +288,13 @@ describe("kiln run on a feature not started", () => {
     expect(git(f.sandbox, f.repository, "branch", "--list", "feature/*")).toBe("");
 
     // Settings change before Start, and are saved as they are made (AC-START-06).
-    expect((await api(address, token, "POST", "/api/settings", { keepAwake: false })).status).toBe(200);
+    expect((await api(address, token, "POST", "/api/settings", { keepAwake: false, resumeAfterUsageLimit: false })).status).toBe(200);
     // One model for the whole PRD is no longer a setting (Kiln Phase Model Tiers AC-KEEP-01).
     expect((await api(address, token, "POST", "/api/settings", { effort: "max" })).status).toBe(400);
     const badBranch = await api(address, token, "POST", "/api/settings", { featureBranch: "no..dots" });
     expect((badBranch.body.settings as { fieldErrors: unknown }).fieldErrors).toEqual({ featureBranch: "That isn’t a valid branch name." });
     await api(address, token, "POST", "/api/settings", { featureBranch: "feature/returns" });
-    expect(readPrdRecord(stateDirectoryOf(f))!.settings).toMatchObject({ modelChoices: { phases: {} }, keepAwake: false, featureBranch: "feature/returns" });
+    expect(readPrdRecord(stateDirectoryOf(f))!.settings).toMatchObject({ modelChoices: { phases: {} }, keepAwake: false, resumeAfterUsageLimit: false, featureBranch: "feature/returns" });
 
     // Start stays unavailable until the person confirms refinement (AC-START-05).
     expect(await api(address, token, "POST", "/api/start", {})).toEqual({ status: 400, body: { ok: false, reason: "Confirm the documents have been through requirements refinement first." } });
@@ -527,7 +527,7 @@ describe("kiln run on a feature not started", () => {
     const first = startKiln(f);
     const address = await first.address;
     const { token } = await tokenFromPage(address);
-    await api(address, token, "POST", "/api/settings", { keepAwake: false });
+    await api(address, token, "POST", "/api/settings", { resumeAfterUsageLimit: false });
     first.signals.emit("SIGINT");
     await first.done;
 
@@ -535,8 +535,8 @@ describe("kiln run on a feature not started", () => {
     const reopened = await second.address;
     expect(reopened).toBe(address);
     // The token is kept per PRD, so a tab left open keeps working after kiln run restarts.
-    const snapshot = (await api(reopened, token, "GET", "/api/snapshot")).body as { settings: { keepAwake: boolean } };
-    expect(snapshot.settings.keepAwake).toBe(false);
+    const snapshot = (await api(reopened, token, "GET", "/api/snapshot")).body as { settings: { resumeAfterUsageLimit: boolean } };
+    expect(snapshot.settings.resumeAfterUsageLimit).toBe(false);
     second.signals.emit("SIGINT");
     await second.done;
   });

@@ -6,13 +6,11 @@
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import AccountsCard from "../components/AccountsCard.svelte";
   import ExecutionHistory from "../components/ExecutionHistory.svelte";
-  import FinishedSettings from "../components/FinishedSettings.svelte";
   import ModelsTab from "../components/ModelsTab.svelte";
   import PrdPage from "../components/PrdPage.svelte";
   import RunCards from "../components/RunCards.svelte";
-  import SettingsPanel from "../components/SettingsPanel.svelte";
+  import SettingsTab from "../components/SettingsTab.svelte";
   import type { PageConfig } from "../lib/api.js";
-  import { keepsModelNote } from "../lib/models.js";
   import { terminalLine } from "../lib/progress.js";
 
   let { snapshot, config, connected, now, lastSeenAt }: { snapshot: Snapshot; config: PageConfig; connected: boolean; now: number; lastSeenAt?: number | undefined } = $props();
@@ -21,9 +19,9 @@
 
 {#snippet runCards()}<RunCards {snapshot} {config} {connected} {now} />{/snippet}
 
-{#snippet modelsTab()}<ModelsTab {snapshot} note={complete ? undefined : keepsModelNote(snapshot)} />{/snippet}
+{#snippet modelsTab()}<ModelsTab {snapshot} {connected} />{/snippet}
 
-{#snippet settingsTab()}{#if complete}<FinishedSettings {snapshot} />{:else}<SettingsPanel {snapshot} {connected} />{/if}{/snippet}
+{#snippet settingsTab()}<SettingsTab {snapshot} {connected} />{/snippet}
 
 {#snippet accountsCard()}
   <AccountsCard {snapshot} {connected} {now} />

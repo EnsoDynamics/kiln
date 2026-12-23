@@ -26,9 +26,12 @@ import { MERGE_KEY, preflightKey } from "./activity-keys.js";
 import type { ModelChoice } from "../models/model-defaults.js";
 import { migrateModelChoices, migratePreflightPrChoice, splitPreflightPrChoice, assertModelChoices } from "../models/keep.js";
 import { assertPhaseSteps, assertStepsOff, type OptionalStep, type PhaseSteps } from "./optional-steps.js";
-import { assertAuditLoopSettings, assertLedger, defaultLoopSettings, rebuiltLedger, type AuditLoopLedger, type AuditLoopSettings } from "./audit-loops.js";
+import { assertAuditLoopSettings, assertLedger, defaultLoopSettings, loopSettings, rebuiltLedger, type AuditLoopLedger, type AuditLoopSettings } from "./audit-loops.js";
+import { SAVABLE_ROWS, savableValue, type SavableRowKey } from "../engine/setting-rows.js";
+import { assertRowsOver, type ModelRowsOver } from "../models/rows-over.js";
+import { SHIPPED_SETTINGS } from "./settings-defaults.js";
 
-import { isParallelMaximum, type PhasesRunChoice, type PhasesRunSetting, type ParallelMaximum } from "./phases-run.js";
+import { isParallelMaximum, phasesRunOf, type PhasesRunChoice, type PhasesRunSetting, type ParallelMaximum } from "./phases-run.js";
 import type { PhaseWaits } from "../plan/parallel-dependencies.js";
 import type { RunsAlone } from "../engine/phase-schedule.js";
 import type { RequirementsOrigin, RequirementsState } from "../requirements/stages.js";
@@ -36,7 +39,7 @@ import type { RequirementsOrigin, RequirementsState } from "../requirements/stag
 // Schema 29 had two meanings on two branches, Cursor CLI's agent and Kiln Requirements Stages' records; schema 30 reads both.
 // Schema 34: a PRD's model choices can name Antigravity CLI, which an older Kiln can't read (Kiln Antigravity CLI, "Data Models").
 // Schema 35: a PRD's Phases run setting and a run's holds per phase, which an older Kiln can't read (Kiln Parallel Phases, "Data Models").
-// Schema 36: the bar's furthest position and the requirements rows done before Kiln (Kiln Follow Your Run UI, "Data Models").
+// Schema 36: the bar's furthest position, the requirements rows done before Kiln, and a PRD's own settings and the models of work that is over (Kiln Follow Your Run UI, "Data Models").
 export const SCHEMA_VERSION = 36;
 
 export type Effort = string;
@@ -528,6 +531,14 @@ export interface PrdRecord {
   journey?: { furthest: number };
   /** The Requirements rows done before Kiln's run began (schema 36; Kiln Follow Your Run UI AC-PLAN-01). */
   requirementsBefore?: import("../requirements/rows.js").RequirementBefore[];
+  /** This PRD has settings of its own, so the person's saved ones don't reach it; it decides nothing after Start (schema 36; Kiln Follow Your Run UI AC-DEFAULTS-03). */
+  ownSettings?: true;
+  /** The settings rows the person changed on this PRD and hasn't saved or gone back from (schema 36; Kiln Follow Your Run UI AC-DEFAULTS-02). */
+  settingsChangedHere?: SavableRowKey[];
+  /** Merge automatically was turned on while this finished run offered new phases: it is for the run they start, never for this one's pull requests (schema 36; Kiln Follow Your Run UI AC-SETTINGS-01). */
+  autoMergeNextRun?: true;
+  /** The Models tab's rows that are over, each with its choices at that moment (schema 36; Kiln Follow Your Run UI AC-MODELS-04). */
+  modelRowsOver?: ModelRowsOver;
 }
 
 export type InterruptCause = "sigint" | "sighup" | "sigterm" | "sleep";
@@ -998,6 +1009,14 @@ export function migrateRecord(record: PrdRecord, stateDirectory?: string): PrdRe
   // Schema 36 adds the bar's furthest position, which the first snapshot works out for an older record, and the rows done before Kiln.
   if (record.journey !== undefined && !(Number.isFinite(record.journey?.furthest) && record.journey.furthest >= 0 && record.journey.furthest <= 1)) throw new Error("Malformed furthest position.");
   if (record.requirementsBefore !== undefined && !(Array.isArray(record.requirementsBefore) && record.requirementsBefore.every(row => typeof row?.key === "string" && typeof row.title === "string" && typeof row.skill === "string"))) throw new Error("Malformed requirements rows done before Kiln.");
+  // Until schema 36 a new PRD started with what Kiln ships, so a person changed every setting that differs from it.
+  // The models of work already over are filled in by the engine, which reads the settings files.
+  if (record.schemaVersion < 36) {
+    const changed = differsFromShipped(record.settings);
+    if (changed.length) { record.settingsChangedHere = changed; if (!record.startedAt) record.ownSettings = true; }
+  }
+  if (record.ownSettings !== undefined && record.ownSettings !== true || record.settingsChangedHere !== undefined && !(Array.isArray(record.settingsChangedHere) && record.settingsChangedHere.every(key => SAVABLE_ROWS.includes(key)))) throw new Error("Malformed settings of this PRD.");
+  assertRowsOver(record.modelRowsOver);
   // Schema 20 adds `planReadAt`, written with the next plan read; the migration leaves it unset.
   if (record.planReadAt !== undefined && !Number.isFinite(Date.parse(record.planReadAt))) throw new Error("Malformed plan read time.");
   if (record.schemaVersion >= 2) {
@@ -1048,6 +1067,12 @@ export function migrateRecord(record: PrdRecord, stateDirectory?: string): PrdRe
   for (const phase of record.plan ?? []) phase.repositories ??= [];
   record.schemaVersion = SCHEMA_VERSION;
   return record;
+}
+
+/** The rows a default can hold whose value isn't the one Kiln ships; an audit limit of 0 is kept on its PRD and never counts. */
+function differsFromShipped(settings: Settings): SavableRowKey[] {
+  const values = { waitAtEarlyReview: settings.waitAtEarlyReview !== false, phasesRun: phasesRunOf(settings.phasesRun), auditLoops: loopSettings(settings), resumeAfterUsageLimit: settings.resumeAfterUsageLimit, keepAwake: settings.keepAwake };
+  return SAVABLE_ROWS.filter(key => { const value = savableValue(values, key); return value !== savableValue(SHIPPED_SETTINGS, key) && !(value === 0 && key.endsWith("_loops")); });
 }
 
 /** Schema 23 to 24: the loop settings and ledger as this design counts them (technical design, "Upgrade"). */

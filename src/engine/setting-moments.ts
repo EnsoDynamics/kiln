@@ -1,0 +1,94 @@
+// The moments the Settings tab's rows and the Models tab's rows turn on (Kiln Follow Your Run UI
+// AC-SETTINGS-01, AC-MODELS-04; technical design "Rows and When They Can Change" and "Rows That Are
+// Over"), read from the PRD's record and the few facts only the engine holds.
+
+import { limitFloor } from "../state/audit-loops.js";
+import { planPushKey } from "../state/activity-keys.js";
+import type { PrdRecord } from "../state/records.js";
+import { mergeOffer, openAfterDeliveryKey, openPlanPush } from "./delivery-reading.js";
+import { deliveryEnabled } from "./development-delivery.js";
+import { offersContinue } from "./new-phases-wording.js";
+import type { RequirementsStanding, SettingMoments } from "./setting-rows.js";
+
+export interface MomentFacts {
+  /** A process of the session that opens the final pull request has run, and one of the merge session. */
+  pullRequestRan: boolean;
+  mergeRan: boolean;
+  /** The launch of one of the two under way, its process not started yet. */
+  launching?: "pull_request" | "merge";
+  /** The review the person is at, as the page says it. */
+  atReview?: { kind: "early" | "final"; refreshing?: "feedback" | "recheck" };
+  newPhases?: "offered" | "accepted";
+  settingUp: boolean;
+  cloud: boolean;
+  /** An earlier run of Kiln's on this PRD ran requirements stages. */
+  requirementsByKiln?: boolean;
+}
+
+/** Whether a stage's report, or where the requirements stand, says the PRD is refined. */
+export function prdRefined(record: Pick<PrdRecord, "requirements">): boolean {
+  const state = record.requirements;
+  return !!state && (!!state.standing && "milestones" in state.standing && state.standing.milestones.some(m => m.name === "prd_refined")
+    || state.stages.some(stage => stage.report?.milestones?.some(m => m.name === "prd_refined")));
+}
+
+/** Where the PRD's requirements stand: done before this run, by hand or by an earlier run of Kiln's, or where this one is with its two reviews. */
+export function requirementsStanding(record: PrdRecord, atReview: MomentFacts["atReview"], byKiln = false): RequirementsStanding {
+  const state = record.requirements;
+  if (!state) return { before: true, ...(byKiln ? { byKiln: true as const } : {}) };
+  const refined = prdRefined(record);
+  const past = state.phase === "final_review" || state.phase === "closed" || atReview?.kind === "final";
+  const early = atReview?.kind === "early" ? atReview.refreshing ? "working" : "here"
+    : record.requirementsBefore?.some(row => row.key === "kiln:early") ? "before"
+    : state.earlyReviewHeld || past ? "passed" : "ahead";
+  const final = state.phase === "closed" ? "done" : atReview?.kind === "final" ? atReview.refreshing ? "working" : "here" : "ahead";
+  return { refined: refined || state.earlyReviewHeld || past, early, final };
+}
+
+/**
+ * Whether a finished run offers new phases, or was told to go on with them, for its settings and
+ * models: an accepted offer fixes them until the new run starts or a new offer replaces it. A push
+ * of the plan whose agent never ran leaves them open, as any launch does.
+ */
+export function newPhasesStanding(record: PrdRecord, processRan: (key: string) => boolean): MomentFacts["newPhases"] {
+  if (!record.completedAt) return undefined;
+  const check = record.completedPlanCheck;
+  const result = check?.status === "checking" ? check.result ?? check.earlierResult : check?.result;
+  const continuation = record.continuation;
+  const accepted = continuation?.acceptances.find(row => row.id === continuation.currentAcceptanceId && row.completedExecutionId === record.executionId);
+  if (accepted?.state === "preparing" || accepted?.state === "blocked" && !(result?.proposal && result.proposal.id !== accepted.proposalId && offersContinue(result))) return "accepted";
+  const push = openPlanPush(record);
+  if (push) {
+    const key = planPushKey(push.operationId);
+    return !processRan(key) && (record.phases[key]?.stop || record.billing?.hold?.phaseKey === key) ? "offered" : "accepted";
+  }
+  const complete = (!deliveryEnabled(record) || record.developmentDelivery?.currentComplete === true) && !openAfterDeliveryKey(record);
+  return complete && offersContinue(result) ? "offered" : undefined;
+}
+
+/**
+ * Where the run stands for its settings and models. Once reached a moment stays reached: each is
+ * read from what the record keeps, never from what is working now.
+ *
+ *   settingMoments(record, facts).buildOver  // true once the session opening the final pull request has run
+ */
+export function settingMoments(record: PrdRecord, facts: MomentFacts): SettingMoments {
+  const complete = record.completedAt !== undefined;
+  const offer = complete ? mergeOffer(record).kind : undefined;
+  const nothing = offer === "nothing"; const merged = offer === "all_merged" || nothing;
+  const auto = record.afterDelivery?.autoMerge;
+  return {
+    requirements: requirementsStanding(record, facts.atReview, facts.requirementsByKiln),
+    runStarted: record.startedAt !== undefined,
+    buildOver: complete || facts.pullRequestRan,
+    pullRequestOpen: complete,
+    mergeStarted: complete && (facts.mergeRan || merged),
+    merged,
+    ...(auto?.outcome === "held" || auto?.outcome === "refused" ? { mergeHeld: true as const } : {}),
+    ...(facts.launching ? { launching: facts.launching } : {}),
+    ...(facts.newPhases ? { newPhases: facts.newPhases } : {}),
+    ...(facts.settingUp ? { settingUp: true as const } : {}),
+    ...(facts.cloud ? { cloud: true as const } : {}),
+    loopFloor: { delivery: limitFloor(record, "delivery"), test: limitFloor(record, "test") },
+  };
+}

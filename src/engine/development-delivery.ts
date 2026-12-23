@@ -45,7 +45,7 @@ export function validateStartTargets(record: PrdRecord, repositories: { github: 
   for (const candidate of settings.targets) {
     const target = normalizeMergeTarget(candidate.target);
     if (target.environment !== undefined) need(candidate.confirmedNonProduction === true && candidate.confirmedTarget && authorizationTargetKey(normalizeMergeTarget(candidate.confirmedTarget)) === authorizationTargetKey(target), "Reselect the repository branch to replace this unconfirmed legacy target.", 422);
-    need(repositories.some(repo => target.repository === `github.com/${repo.github}`.toLowerCase() && repo.baseBranch === target.baseBranch), `Early merges are set to merge into ${target.baseBranch} in ${target.repository}, which is no longer one of this PRD’s repository branches. Untick it under Allow early merges.`, 422);
+    need(repositories.some(repo => target.repository === `github.com/${repo.github}`.toLowerCase() && repo.baseBranch === target.baseBranch), `Early merges are set to merge into ${target.baseBranch} in ${target.repository}, which is no longer one of this PRD’s repository branches. Turn Allow early merges off, then on again to cover the branches it has now.`, 422);
     need(!seen.has(authorizationTargetKey(target)), `Early merges list ${target.baseBranch} in ${target.repository} twice. Remove one under Allow early merges.`, 422); seen.add(authorizationTargetKey(target));
   }
 }

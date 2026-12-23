@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readPhasePlan, planStartProblems, type PhaseFile } from "../plan/phase-plan.js";
-import { estimateParallelPhases } from "./parallel-estimate.js";
+import { estimateParallelPhases, phasesAtOnceEstimate } from "./parallel-estimate.js";
 import { planStructure, recordedPlan } from "./plan-reading.js";
 import { phasesToStart, startedLeafIds } from "./phase-schedule.js";
 
@@ -72,22 +72,31 @@ describe("parallel estimates", () => {
   ]));
 
   it("matches the mockups' figures and diagram, subtracts started phases and includes new phases", () => {
-    const fallback = new Set([95]);
-    expect(estimateParallelPhases(mockupPlan, new Set(), 2, fallback)).toEqual({
-      groups: [["1"], ["2"], ["3", "4"], ["5", "6"], ["7", "8"]], phases: { together: 6, total: 8 },
-      time: "A third less", tokenIncrease: 6, fallback: { thresholds: [90, 95] },
+    expect(estimateParallelPhases(mockupPlan, new Set(), 2)).toEqual({
+      groups: [["1"], ["2"], ["3", "4"], ["5", "6"], ["7", "8"]], time: "A third less", tokenIncrease: 6,
     });
-    expect(estimateParallelPhases(mockupPlan, new Set(), 3, fallback)).toEqual({
-      groups: [["1"], ["2"], ["3", "4", "6"], ["5", "7", "8"]], phases: { together: 6, total: 8 },
-      time: "Half the time", tokenIncrease: 8, fallback: { thresholds: [85, 90, 95] },
+    expect(estimateParallelPhases(mockupPlan, new Set(), 3)).toEqual({
+      groups: [["1"], ["2"], ["3", "4", "6"], ["5", "7", "8"]], time: "Half the time", tokenIncrease: 8,
     });
     expect(estimateParallelPhases(mockupPlan, new Set(["1", "2", "3", "4"]), 2)).toEqual({
-      groups: [["5", "6"], ["7", "8"]], phases: { together: 4, total: 4 }, time: "Half the time", tokenIncrease: 4,
+      groups: [["5", "6"], ["7", "8"]], time: "Half the time", tokenIncrease: 4,
     });
     const added = [...mockupPlan, ...recordedPlan(readPhasePlan([phase("9", "None", "**Added by delivery audit:** 2026-12-15")]))];
     expect(estimateParallelPhases(added, new Set(["1", "2", "3", "4", "5", "6", "7", "8"]), 2)).toMatchObject({
-      groups: [["9"]], phases: { together: 0, total: 1 }, time: "No change", tokenIncrease: 0,
+      groups: [["9"]], time: "No change", tokenIncrease: 0,
     });
+  });
+
+  it("is worked out from six phases that can all run together until the phases are planned, then from those left to start, then from the whole plan (Kiln Follow Your Run UI AC-SETTINGS-02, AC-SETTINGS-03)", () => {
+    expect(phasesAtOnceEstimate([], new Set())).toMatchObject({
+      basis: "at_best", carryingOn: [], 2: { groups: [["1", "2"], ["3", "4"], ["5", "6"]], tokenIncrease: 6 }, 3: { groups: [["1", "2", "3"], ["4", "5", "6"]], tokenIncrease: 8 },
+    });
+    expect(phasesAtOnceEstimate(mockupPlan, new Set(["1", "2", "3", "4"]), ["3", "4"])).toMatchObject({ basis: "remaining", carryingOn: ["3", "4"], 2: { groups: [["5", "6"], ["7", "8"]], time: "Half the time" } });
+    // Every phase has started or closed, so there is nothing left to work out but what the plan as a whole allows.
+    const built = mockupPlan.map(one => ({ ...one, closed: true }));
+    const whole = { basis: "whole_plan", 2: { groups: [["1"], ["2"], ["3", "4"], ["5", "6"], ["7", "8"]], time: "A third less" } };
+    expect(phasesAtOnceEstimate(built, new Set())).toMatchObject(whole);
+    expect(phasesAtOnceEstimate(mockupPlan, new Set(mockupPlan.map(one => one.id)), ["8"])).toMatchObject({ ...whole, carryingOn: ["8"] });
   });
 
   it("gives phases the same length even when their model tiers differ (AC-EST-02)", () => {
@@ -108,8 +117,8 @@ describe("parallel estimates", () => {
     ]));
     expect(plan[2]!.runsAlone).toEqual({ reason: "early_merge", branch: "develop" });
     expect(plan[3]!.runsAlone).toEqual({ reason: "merge_in", phases: ["1", "2"] });
-    expect(estimateParallelPhases(plan, new Set(), 3, new Set([95, 85]))).toEqual({
-      groups: [["1"], ["2"], ["3"], ["4"], ["5"]], phases: { together: 0, total: 5 }, time: "No change", tokenIncrease: 0, fallback: {},
+    expect(estimateParallelPhases(plan, new Set(), 3)).toEqual({
+      groups: [["1"], ["2"], ["3"], ["4"], ["5"]], time: "No change", tokenIncrease: 0,
     });
     expect(phasesToStart(plan, { maximum: 3, done: new Set(), holding: new Set(["1"]) })).toEqual([]);
     expect(phasesToStart(plan, { maximum: 1, done: new Set(["1"]), holding: new Set() })).toEqual(["2"]);
@@ -131,15 +140,14 @@ describe("parallel estimates", () => {
     expect(estimateParallelPhases(plan, new Set(), 3).groups).toEqual([["1", "4"], ["2"], ["3"]]);
   });
 
-  it("never rounds time saved up, floors the threshold, and uses the first leaf of a started split", () => {
+  it("never rounds time saved up, and uses the first leaf of a started split", () => {
     const plan = recordedPlan(readPhasePlan(Array.from({ length: 11 }, (_, index) => {
       const id = String(index + 1);
       return phase(id, index < 2 ? "None" : `Phase ${index}`);
     })));
-    expect(estimateParallelPhases(plan, new Set(), 2, new Set([6]))).toMatchObject({
-      phases: { together: 2, total: 11 }, time: "Under a tenth less", tokenIncrease: 2, fallback: { thresholds: [1, 6] },
+    expect(estimateParallelPhases(plan, new Set(), 2)).toMatchObject({
+      time: "Under a tenth less", tokenIncrease: 2,
     });
-    expect(estimateParallelPhases(plan, new Set(), 2, new Set([5])).fallback).toEqual({ thresholds: [1, 5] });
     expect([...startedLeafIds([{ id: "2a" }, { id: "2b" }, { id: "3" }], ["2"])]).toEqual(["2a"]);
   });
 

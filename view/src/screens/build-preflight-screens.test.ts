@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import type { PhaseView, Snapshot } from "../../../src/engine/snapshot.js";
 import { PREFLIGHT_LIVE_REASON } from "../../../src/engine/preflight.js";
 import { documentsFoundSnapshot, needsYouMessageSnapshot, RUNNING_NOW, runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
-import { headerOf, planKeys, planRow } from "../test-support/page-parts.js";
+import { cardsOf, headerOf, planKeys, planRow, tabOf } from "../test-support/page-parts.js";
 import { renderPage, renderSession } from "../test-support/render-page.js";
 
 const strip = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
@@ -85,8 +85,8 @@ describe("a running preflight (AC-PREFLIGHT-08)", () => {
     expect(text(running(snapshot))).not.toContain("Now implementing");
     expect(page).not.toContain(KEY);
     expect(page).toContain("PF");
-    // The settings' Each implementation phase runs section names the steps; the card and the rest of the page do not.
-    expect(text(running(snapshot).replace(/<fieldset class="steps-settings[\s\S]*?<\/fieldset>/, ""))).not.toMatch(/Deliverable review|Test hardening|Refactor pass/);
+    // The settings' Extra steps in each phase name the steps; the cards and the plan do not.
+    expect(text(cardsOf(running(snapshot)) + tabOf(running(snapshot), "plan"))).not.toMatch(/Deliverable review|Test hardening|Refactor pass/);
     expect(page).toContain(PREFLIGHT_LIVE_REASON);
     expect(page).not.toContain("When should Kiln pause?");
     expect(page).not.toContain("Stops after the command");
@@ -150,15 +150,14 @@ describe("the preflight stop (AC-PREFLIGHT-03, mockup state 2)", () => {
     const phase = snapshot.phases.find(row => row.state === "planned" && !row.splitInto)!;
     const opus = { agentId: "claude_code" as const, agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "high" };
     phase.model = { state: "will_run_on", choice: opus, from: "model_defaults", change: { available: true } };
-    // The audits' choice is changed with Change on an audit's row, not on an Audits line in the Models card.
+    // The audits' choice is changed with Change on an audit's row.
     snapshot.activities!.push({ id: "planned-delivery-audit", kind: "delivery_audit", title: "Delivery audit", file: "", state: "planned", plannedActivity: true, finishedByPerson: false, model: { state: "will_run_on", choice: opus, from: "model_defaults", change: { available: true } } });
     const page = strip(renderPage({ snapshot, now: RUNNING_NOW }).body);
     expect(text(planRow(page, phase.id))).toContain("Change");
-    expect(text(planRow(page, "planned-delivery-audit"))).toContain("Will run on Claude Code · Opus 5.5 · high Change");
-    expect(text(page)).not.toMatch(/Audits Claude Code|Not a tier: they check the whole PRD\./);
+    expect(text(planRow(page, "planned-delivery-audit"))).toContain("Opus 5.5 · high Claude Code Change");
     // The Merge row offers the Pull request choice's Change at the preflight stop (Kiln Preflight and Pull Request Models AC-SPLIT-01).
     const prRow = text(planRow(page, "merge"));
-    expect(prRow).toContain("Will run on Claude Code · Sonnet 5.5 · low");
+    expect(prRow).toContain("Sonnet 5.5 · low Claude Code");
     expect(prRow).toContain("Change");
     // The preflight's own controls are unchanged: no reply field, no session controls.
     expect(page).not.toContain("<textarea");

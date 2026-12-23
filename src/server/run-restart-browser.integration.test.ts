@@ -317,42 +317,37 @@ function startingFromBranch(closed: boolean): Snapshot {
 }
 
 describe("Documents found's plan-source box and Start from choices (AC-LOOK-01)", () => {
-  /** The box's border colour and lines, and each Start from choice's position and border width. */
-  const layout = (page: BrowserPage) => page.evaluate<{ box: { border: string; lines: string[] } | null; choices: { top: number; left: number; border: string }[] }>(`(() => {
+  /** The box's border colour and lines. */
+  const box = (page: BrowserPage) => page.evaluate<{ border: string; lines: string[] } | null>(`(() => {
     const box = document.querySelector('.source-box');
-    return {
-      box: box && { border: getComputedStyle(box).borderTopColor, lines: [...box.children].map(e => e.textContent.trim()) },
-      choices: [...document.querySelectorAll('.start-from .choice')].map(e => ({ top: e.getBoundingClientRect().top, left: e.getBoundingClientRect().left, border: getComputedStyle(e).borderTopWidth })),
-    };
+    return box && { border: getComputedStyle(box).borderTopColor, lines: [...box.children].map(e => e.textContent.trim()) };
   })()`);
+  /** The two places a run can start from, on the Settings tab, the one in force after a star (Kiln Follow Your Run UI AC-SETTINGS-01). */
+  const choices = (page: BrowserPage) => page.evaluate<string[]>(`[...document.querySelectorAll('[data-setting=branch] [aria-label="Work on"] button')].map(e => (e.getAttribute("aria-pressed") === "true" ? "*" : "") + e.textContent.trim())`);
 
-  it("draws where the plan was read and the count in an amber box when phases are closed there, and the choices side by side, the selected one heavier", async () => {
+  it("draws where the plan was read and the count in an amber box when phases are closed there, and which branch the run starts from", async () => {
     const { server, page } = await open(startingFromBranch(true));
     try {
       await page.waitFor(`document.querySelector("details.found summary")`);
       await page.click("details.found summary");
       await words(page, "Kiln starts at Phase 3.");
+      expect(await box(page)).toEqual({ border: "rgba(230, 180, 80, 0.55)", lines: ["Read from feature/receipts-by-hand", "3 of 5 phases are already closed on that branch. Kiln starts at Phase 3."] });
       await openTab(page, "settings");
-      const drawn = await layout(page);
-      expect(drawn.box).toEqual({ border: "rgba(230, 180, 80, 0.55)", lines: ["Read from feature/receipts-by-hand", "3 of 5 phases are already closed on that branch. Kiln starts at Phase 3."] });
-      expect(drawn.choices).toHaveLength(2);
-      expect(drawn.choices[0]!.top).toBe(drawn.choices[1]!.top);
-      expect(drawn.choices[0]!.left).toBeLessThan(drawn.choices[1]!.left);
-      expect(drawn.choices.map(choice => choice.border)).toEqual(["1px", "2px"]);
+      expect(await choices(page)).toEqual(["A new branch", "*A branch that exists"]);
       expect(page.problems).toEqual([]);
     } finally { await page.close(); await server.close(); }
   });
 
-  it("draws the box neutral when no phase is closed where the plan was read, and stacks the choices on a phone", async () => {
+  it("draws the box neutral when no phase is closed where the plan was read, and fits both on a phone", async () => {
     const { server, page } = await open(startingFromBranch(false), 390);
     try {
       await page.waitFor(`document.querySelector("details.found summary")`);
       await page.click("details.found summary");
       await words(page, "Read from feature/receipts-by-hand");
+      expect((await box(page))!.border).toBe("rgba(237, 232, 221, 0.18)");
+      expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
       await openTab(page, "settings");
-      const drawn = await layout(page);
-      expect(drawn.box!.border).toBe("rgba(237, 232, 221, 0.18)");
-      expect(drawn.choices[0]!.top).toBeLessThan(drawn.choices[1]!.top);
+      expect(await choices(page)).toEqual(["A new branch", "*A branch that exists"]);
       expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
       expect(page.problems).toEqual([]);
     } finally { await page.close(); await server.close(); }

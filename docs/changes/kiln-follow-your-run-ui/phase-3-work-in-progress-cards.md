@@ -19,3 +19,8 @@ The same card in the Review tab while feedback is worked in (Phase 4). The card'
 ## Phase-specific notes
 - A paused card and **Take it over in a terminal** keep today's command until Phase 5 gives every one its answer.
 - From AC-KEEP-01's table, this phase places what stands under a stage's card, on the card of running work, in an account's entry and on the session page, and the Accounts card on the Folder missing page.
+
+## What Phase 2 hands this phase
+- The button that names how many phases build at once stands alone above the cards, in `view/src/components/AtOnceOverCards.svelte`, drawn by `RunCards.svelte`. AC-PARALLEL-02's heading takes it onto its own line.
+- Which of the PRD's model rows are over, with the choice each one kept, comes from the engine in the snapshot's `modelsTab`; the accounts a PRD names are read from it.
+- The full suite passes with `umask 022` and without the `KILN_HOME_PID` and `KILN_HOME_PROCESS_START_TIME` variables that a session Kiln's home screen started inherits (checked 2026-12-23). With those variables set, the two tests of `src/kiln-run-exit.integration.test.ts` fail; with umask 0002, eleven others do.

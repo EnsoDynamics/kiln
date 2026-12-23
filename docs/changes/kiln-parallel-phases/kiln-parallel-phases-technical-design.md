@@ -291,6 +291,8 @@ While In parallel is chosen, the block ends with the worktree line, and on Docum
 
 ### The estimate (AC-EST-01 to AC-EST-04, AC-THRESH-03)
 
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §Phases at Once (its basis, and its use before the plan).
+
 The engine lays the phases that haven't started out by running the schedule in steps: each step takes the phases the schedule would start together at the chosen number, counts them done, and repeats, with phases in progress taken as done. From the groups:
 
 | Figure | Worked out as |

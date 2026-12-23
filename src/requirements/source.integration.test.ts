@@ -91,7 +91,7 @@ it("opens a committed brief through kiln run and reports its identity through ki
       expect(documents).toEqual([source + "/boxes-brief.md", source + "/prototype.html"]);
       const sha = git(sandbox, repo, "rev-parse", "develop").trim();
       expect(await page.evaluate<string>('document.querySelector("[data-source-files]").innerText.replace(/\\s+/g, " ")')).toContain("Committed " + sha.slice(0, 8) + " on develop");
-      expect(await page.evaluate<string>('document.querySelector("#feature-branch")?.value')).toBe("feature/boxes");
+      expect(await page.evaluate<string>('document.querySelector("[data-setting=branch] input[id$=-branch]")?.value')).toBe("feature/boxes");
     } finally { await chrome.close(); }
     expect(work?.record.prdDirectory).toBeUndefined();
     expect(git(sandbox, repo, "branch", "--list", "feature/boxes")).toBe("");
@@ -240,7 +240,7 @@ it.each([
       await page.waitFor('document.querySelector("main.prd [data-source-files]")');
       await openTab(page, "plan");
       expect(await page.evaluate<string>("document.body.innerText")).toContain(kind === "intake" ? "incoming-requirements-intake.md" : "shifts-initiative-prds.md");
-      expect(await page.evaluate<string>('document.querySelector("#feature-branch")?.value')).toBe("feature/" + name);
+      expect(await page.evaluate<string>('document.querySelector("[data-setting=branch] input[id$=-branch]")?.value')).toBe("feature/" + name);
       await page.waitFor('document.querySelector(\'[data-action="start"]\')?.disabled === false');
       await page.click('[data-action="start"]');
       await waitFor(() => !!git(sandbox, repo, "branch", "--list", "feature/" + name));

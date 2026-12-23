@@ -10,6 +10,7 @@ import type { HomeList } from "../../../src/home/home.js";
 import type { HomeItem } from "../../../src/home/scan.js";
 import type { RequirementsView, Snapshot } from "../../../src/engine/snapshot.js";
 import { runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
+import { sampleSettingsRows } from "../../../src/test-support/sample-tabs.js";
 import { buildTrack, type TrackInput } from "../../../src/home/track.js";
 import { METHOD_STAGES, phases } from "../../../src/test-support/home-track.js";
 import Home from "./Home.svelte";
@@ -187,7 +188,7 @@ it("shows the lines of the repositories read so far with their controls, and one
   expect(first).not.toContain("Nothing found");
 });
 
-it("before Start, a PRD started by hand shows where it stands, the branch holding it selected under Start from, and the Next stage first (AC-BEGIN-04, AC-BEGIN-08)", () => {
+it("before Start, a PRD started by hand shows where it stands, the branch holding it selected in the Settings tab's Branch section, and the Next stage first (AC-BEGIN-04, AC-BEGIN-08)", () => {
   const base = runningSnapshot();
   const requirements: RequirementsView = {
     origin: { kind: "prd", path: "docs/changes/return-labels", title: "Return labels", files: ["docs/changes/return-labels/return-labels-prd.md"], commit: "b83d1f6".padEnd(40, "0"), committedAt: "2026-11-27T14:05:00Z" },
@@ -197,13 +198,13 @@ it("before Start, a PRD started by hand shows where it stands, the branch holdin
     rows: [{ key: "kiln:next", title: "Next stage", state: "next" }, { key: "build", title: "Build", state: "planned" }],
     feedback: [],
   };
-  const snapshot: Snapshot = { ...base, feature: { ...base.feature, state: "not_started" }, requirements, settings: { ...base.settings, featureBranch: "prd/return-labels" } };
+  const snapshot: Snapshot = { ...base, feature: { ...base.feature, state: "not_started" }, requirements, settings: { ...base.settings, featureBranch: "prd/return-labels", fixed: { ...base.settings.fixed, featureBranch: false } }, settingsRows: sampleSettingsRows({ requirements: { refined: false, early: "ahead", final: "ahead" } }) };
   const shown = text(renderPage({ snapshot, config: { token: "t", base: "/return-labels" }, connected: true }).body);
   expect(shown).toContain("Not started Starting from Requirements already begun");
   expect(shown).toContain("Started by hand PRD written, no technical design yet. Kiln continues from there, with the early review once the PRD is refined.");
   expect(shown).toContain("PRD return-labels-prd.md Committed b83d1f60 on prd/return-labels, not merged yet");
-  expect(shown).toContain("Start from");
-  expect(shown).toContain("The branch that holds this PRD's documents and hasn't merged. Every stage and phase lands on it");
+  expect(shown).toContain("Branch Work on A new branch A branch that exists Feature branch prd/return-labels");
+  expect(shown).toContain("The branch that holds this PRD’s documents and hasn’t merged. Every stage and phase lands on it");
   expect(shown).toContain("The first session finds where the PRD stands and runs its next stage.");
   expect(shown).toContain("Continues from where the PRD stands, on prd/return-labels. Stops at the early review, and at the final review before the build.");
 });

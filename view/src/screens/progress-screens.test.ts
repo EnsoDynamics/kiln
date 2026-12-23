@@ -8,7 +8,7 @@ process.env.TZ = "America/New_York";
 import { describe, expect, it } from "vitest";
 import type { PhaseView, Snapshot } from "../../../src/engine/snapshot.js";
 import { stepStates } from "../../../src/session/session-output.js";
-import { planRow } from "../test-support/page-parts.js";
+import { cardsOf, planRow, settingRow, tabOf } from "../test-support/page-parts.js";
 import { renderPage, renderSession } from "../test-support/render-page.js";
 import {
   completeRepositoriesSnapshot,
@@ -193,15 +193,14 @@ describe("Running during the pull-request session (AC-PR-05)", () => {
     const words = text(running(snapshot));
     expect(words).toContain("Opening the pull request");
     expect(words).toContain("Now implementing · the pull request Final pull request");
-    expect(words).toContain("A phase that has started keeps the model it started with.");
     // The Accounts card keeps a close limit's line for the pull request, with no pause to suggest (Kiln Accounts and Usage AC-NEXT-02).
     expect(words).toContain("5-hour resets in 1h 12m 82% Weekly resets in 4d 41% Weekly · Fable resets in 4d 6% Close to the limit. Claude subscription.");
     expect(words).toContain("Ctrl+C there interrupts the pull-request session");
     // The final-delivery note names Pause now (Kiln Pause Now AC-PAUSE-02); no pause panel is offered.
     expect(words).toContain("Live messages and Pause now are unavailable during final delivery.");
     for (const absent of ["Pause after", "Stops after the command"]) expect(words).not.toContain(absent);
-    // The settings' Each implementation phase runs section names the steps; the card and the rest of the page do not.
-    expect(text(running(snapshot).replace(/<fieldset class="steps-settings[\s\S]*?<\/fieldset>/, ""))).not.toContain("Deliverable review");
+    // The settings' Extra steps in each phase name the steps; the cards and the plan do not.
+    expect(text(cardsOf(running(snapshot)) + tabOf(running(snapshot), "plan"))).not.toContain("Deliverable review");
   });
 });
 
@@ -222,7 +221,8 @@ describe("a Needs you stop seen while disconnected (UI-006)", () => {
     expect(words).toContain("Customer returns Needs you Waiting for you Phase 2b, which ended early Connection to Kiln lost");
     expect(words).toContain("Last-known state, observed at 11:47 AM, in phase 2b. Work may still be running. Reconnecting automatically; reconnect before acting or opening the conversation in your terminal.");
     expect(words).toContain("2b Store credit phase-2b-store-credit.md Needs you");
-    expect(words).toContain("Reconnect to Kiln before changing settings.");
+    // Both tabs of settings stay in view, their controls off (Kiln Follow Your Run UI, "When the Connection Is Lost").
+    for (const tab of ["models", "settings"]) expect(tabOf(running(needsYouMessageSnapshot(), false), tab)).toMatch(/<fieldset disabled/);
     for (const absent of ["Now implementing", "Last seen ·", "Pause Kiln"]) expect(words).not.toContain(absent);
     // The stop keeps its words and its controls, which can't be pressed (Kiln Follow Your Run UI, "When the Connection Is Lost").
     expect(running(needsYouMessageSnapshot(), false)).toMatch(/id="run-cards"[^>]*disabled/);
@@ -351,7 +351,7 @@ describe("the progress screens across repositories (multi-repo AC-PRS-03, AC-PRS
     expect(words).toContain("returns-api #57 Customer returns: intake, refunds, store credit and restock feature/customer-returns → develop · 9 commits · +1,402 −201 Open on GitHub");
     expect(words).toContain("notifications #9 added in phase 2b Customer returns: store credit emails");
     expect(words).toContain("PR Final pull requests #12 into main in product, then #57 into develop in returns-api, then #218 into develop in storefront, then #9 into main in notifications Needs you");
-    expect(words).toContain("Workspace folder ~/devel/acme/.worktrees/ customer-returns/ 4 repositories, one added in phase 2b Kiln keeps the folder and its worktrees until you remove them.");
+    expect(words).toContain("Workspace folder, with a worktree of each repository ~/devel/acme/.worktrees/ customer-returns/ 4 repositories, one added in phase 2b. Kiln keeps the folder and its worktrees until you remove them.");
     expect(words).toContain("Every phase is done. Ctrl+C in the terminal closes Kiln; the pull requests and workspace stay.");
     expect(page).toMatch(/href="https:\/\/github\.com\/acme\/storefront\/pull\/218"/);
     for (const absent of ["Worktree", "Pull request #"]) expect(words).not.toContain(absent);
@@ -363,22 +363,11 @@ describe("the progress screens across repositories (multi-repo AC-PRS-03, AC-PRS
     expect(words).toContain("notifications added in phase 2b ~/devel/acme/.worktrees/customer-returns/notifications feature/customer-returns · 2 commits · latest 2b6f1d3 Session 7c1e9f2a");
   });
 
-  it("lists the workspace folder and each repository's base, fixed, in Running's settings, and groups the current phase's commits by repository", () => {
+  it("lists the workspace folder and each repository's base, fixed, in the running PRD's settings, and groups the current phase's commits by repository", () => {
     const page = running(runningRepositoriesSnapshot());
     const words = text(page);
-    expect(words).toContain(
-      "Where Kiln works Fixed for this PRD Workspace folder ~/devel/acme/.worktrees/ customer-returns/ 4 repositories, one added in phase 2b Feature branch feature/customer-returns Repositories Branch from, and PR into product PRD’s repository acme/product · ~/devel/acme/product main returns-api acme/returns-api · ~/devel/acme/returns-api develop storefront acme/storefront · ~/devel/acme/storefront develop notifications added in phase 2b acme/notifications · ~/devel/acme/notifications main",
-    );
-    // The brief removes The same for every phase; Where Kiln works says it once, tagged.
-    expect(words).not.toContain("The same for every");
-    // What Kiln may do in each repository, those added later included (multi-repo AC-PRS-04).
-    expect(words).toContain(
-      "What Kiln does in each repository Commits and pushes to the feature branch after every phase Opens one pull request into the base branch once every phase closes, added repositories included Merges those pull requests only when you press Merge with Claude Code on the finished page In the PRD’s repository, pushes this PRD’s documents to its base only when you press Continue there Never deploys or touches other branches",
-    );
-    // The line names the agent the merge session will run on, which the snapshot gives (Kiln Model Modes AC-ROW-01).
-    const onCodex = text(running({ ...runningRepositoriesSnapshot(), mergeAgent: "Codex" }));
-    expect(onCodex).toContain("Merges those pull requests only when you press Merge with Codex on the finished page");
-    expect(onCodex).not.toContain("Merge with Claude Code");
+    expect(text(settingRow(page, "branch"))).toBe("Branch Work on Set when the run started Feature branch feature/customer-returns Branch from, and merge into, in each repository product Holds the PRD. Phases 1, 2a, 2b, 3 and 4 main acme/product · ~/devel/acme/product returns-api develop acme/returns-api · ~/devel/acme/returns-api storefront develop acme/storefront · ~/devel/acme/storefront notifications Added in phase 2b main acme/notifications · ~/devel/acme/notifications Workspace folder, with a worktree of each repository ~/devel/acme/.worktrees/ customer-returns/ 4 repositories, one added in phase 2b");
+    expect(settingRow(page, "branch")).not.toMatch(/<input|<select/);
     const now = text(/<section class="now[\s\S]*?<\/section>/.exec(page)![0]);
     expect(now).toContain("Model Opus 5.5 · high effort Commits 3 in 2 repositories returns-api 7f3d9a0 feat(credit): store credit ledger (phase 2b) 4c1a8e5 test(credit): ledger balances notifications added in phase 2b 2b6f1d3 feat(emails): store credit issued email (phase 2b) Session");
     expect(now).not.toContain("Worktree");

@@ -7,6 +7,7 @@ import type { FallbackView, ModelView } from "../../../src/engine/activity-model
 import type { PhaseView, Snapshot } from "../../../src/engine/snapshot.js";
 import { documentsFoundSnapshot, handBackSnapshot, needsYouCrashedSnapshot, RUNNING_NOW, runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
 import { fallbackNotUsedNote, fallbackStory, forecastLine, limitPhrase } from "../lib/models.js";
+import { modelNotes, runsOn, tabOf } from "../test-support/page-parts.js";
 import { renderPage, renderSession } from "../test-support/render-page.js";
 
 const strip = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
@@ -27,8 +28,9 @@ describe("what the rows, card and phase detail say", () => {
     // Before Start the audits' planned row carries the saved choice and the position standing in (Kiln Accounts and Usage AC-MODELS-03).
     const documents = documentsFoundSnapshot();
     documents.activities = [{ id: "planned-delivery-audit", kind: "delivery_audit", title: "Delivery audit", file: "", state: "planned", plannedActivity: true, finishedByPerson: false, model: { state: "will_run_on", choice: SOL, from: "model_defaults", ...route } }];
-    const overview = text(renderPage({ snapshot: documents, config: { token: "t", base: "" }, connected: true, now: RUNNING_NOW }).body);
-    expect(overview).toMatch(/DA Delivery audit Checks every criterion is built and reachable Codex · GPT-6.2-Sol · high Claude Code isn't installed.*?Fallback 2.*?Claude Code · sonnet · high/);
+    const overview = renderPage({ snapshot: documents, config: { token: "t", base: "" }, connected: true, now: RUNNING_NOW }).body;
+    expect(runsOn(overview, "planned-delivery-audit")).toBe("GPT-6.2-Sol · high Codex");
+    expect(modelNotes(overview, "planned-delivery-audit")).toEqual({ "stand-in": "Claude Code isn't installed. Codex in Fallback 2 stands in for the saved first choice, Claude Code · sonnet · high." });
 
     const snapshot = runningSnapshot();
     Object.assign(snapshot.phases.find(row => row.id === "1")!.details!, route, { agent: "Codex", model: SOL.modelName });
@@ -50,8 +52,10 @@ describe("what the rows, card and phase detail say", () => {
   it("says why the fallback wasn't used, and warns of the next launch", () => {
     expect(fallbackNotUsedNote({ used: false, limit: { agent: "Claude Code", label: "Weekly", percent: 96 }, threshold: 95, reason: "Codex isn't signed in." })).toBe("Claude Code's weekly limit was at 96% when this began, but the fallback wasn't used: Codex isn't signed in.");
     expect(fallbackNotUsedNote(USED)).toBeUndefined();
-    expect(forecastLine({ choice: choice("Codex", "GPT-6.2-Sol", "extra high"), limit: { agent: "Claude Code", label: "Weekly", percent: 97 }, threshold: 95 })).toBe("Or on Codex · GPT-6.2-Sol · extra high, if Claude Code is still at or above 95% when it launches.");
-    expect(forecastLine({ choice: FABLE, limit: { agent: "Codex", label: "ordinary usage blocked" }, threshold: 95 })).toBe("Or on Claude Code · Fable 5.2 · high, if Codex still reports ordinary usage blocked when it launches.");
+    // The row shows the fallback itself (Kiln Follow Your Run UI AC-PLAN-02), so the line says when it would start on it and what its first choice is.
+    expect(forecastLine({ choice: FABLE, forecast: { choice: SOL, limit: { agent: "Claude Code", label: "Weekly", percent: 97 }, threshold: 95 } })).toBe("It starts on this fallback only if Claude Code is still at or above 95% when it launches. Its first choice is Claude Code · Fable 5.2 · high.");
+    expect(forecastLine({ choice: SOL, forecast: { choice: FABLE, limit: { agent: "Codex", label: "ordinary usage blocked" }, threshold: 95 } })).toBe("It starts on this fallback only if Codex still reports ordinary usage blocked when it launches. Its first choice is Codex · GPT-6.2-Sol · high.");
+    expect(forecastLine({ choice: FABLE })).toBeUndefined();
   });
 });
 
@@ -70,14 +74,16 @@ function onTheFallback(): Snapshot {
   return snapshot;
 }
 
-describe("the running plan with the fallback on (AC-FALLBACK-03, AC-FALLBACK-04)", () => {
-  it("tags the row that started on the fallback, and puts the heads-up on the next one only", () => {
+describe("the running plan with the fallback on (AC-FALLBACK-03, AC-FALLBACK-04; Kiln Follow Your Run UI AC-PLAN-02)", () => {
+  it("tags the row that started on the fallback, and shows the next row alone on the fallback usage would send it to", () => {
     const page = running(onTheFallback());
-    const words = text(page);
-    expect(words).toMatch(/Store credit [^]*?Running on Codex · GPT-6\.2-Sol · high Fallback/);
-    expect(page.match(/data-fallback(="")?>Fallback/g)).toHaveLength(1);
-    expect(words).toMatch(/Returns dashboard [^]*?Will run on Claude Code · Sonnet 5\.5 · high Or on Codex · GPT-6\.2-Sol · high, if Claude Code is still at or above 95% when it launches\./);
-    expect(page.match(/data-forecast/g)).toHaveLength(1);
+    expect(runsOn(page, "2b")).toBe("GPT-6.2-Sol · high Codex Fallback");
+    expect(runsOn(page, "3")).toBe("GPT-6.2-Sol · high Codex Fallback");
+    expect(modelNotes(page, "3")).toEqual({ forecast: "It starts on this fallback only if Claude Code is still at or above 95% when it launches. Its first choice is Claude Code · Sonnet 5.5 · high." });
+    // A later row keeps its first choice, and no row lists its fallbacks or says Will run on, Running on or Ran on.
+    expect(runsOn(page, "4")).toBe("Opus 5.5 · medium Claude Code");
+    expect(modelNotes(page, "4")).toEqual({});
+    expect(text(tabOf(page, "plan"))).not.toMatch(/Will run on|Running on|Ran on|Fallback 1/);
   });
 
   it("says on the card that the current activity started on the fallback", () => {
@@ -89,8 +95,9 @@ describe("the running plan with the fallback on (AC-FALLBACK-03, AC-FALLBACK-04)
     snapshot.phases = snapshot.phases.map(row => row.id === "2b" ? { ...row, model: { state: "running_on", choice: FABLE, fallback: { used: false, limit: { agent: "Claude Code", label: "Weekly", percent: 96 }, threshold: 95, reason: "Codex isn't signed in." } } } as PhaseView : row);
     snapshot.current = { ...snapshot.current!, choice: FABLE };
     delete snapshot.current.fallback;
-    const words = text(running(snapshot));
-    expect(words).toContain("Running on Claude Code · Fable 5.2 · high Claude Code's weekly limit was at 96% when this began, but the fallback wasn't used: Codex isn't signed in.");
+    const page = running(snapshot); const words = text(page);
+    expect(runsOn(page, "2b")).toBe("Fable 5.2 · high Claude Code");
+    expect(modelNotes(page, "2b")).toEqual({ "fallback-not-used": "Claude Code's weekly limit was at 96% when this began, but the fallback wasn't used: Codex isn't signed in." });
     expect(words).not.toContain("started on the fallback");
   });
 });
@@ -127,8 +134,8 @@ describe("the phase detail keeps the fallback facts (AC-FALLBACK-03) and the sto
     expect(text(needsYou(fallback))).toContain("This launch was on Codex · GPT-6.2-Sol · xhigh, chosen from the fallback, from Model defaults' Fallback column. Change it in Model defaults.");
     const handBack = handBackSnapshot();
     expect(text(handoff({ ...handBack, needsYou: { ...handBack.needsYou!, choiceSource: "The fallback, from Model defaults' Fallback column. Change it in Model defaults.", agent: "Claude Code", model: "Sonnet 5.5", effort: "high" } } as Snapshot))).toContain("This launch was on Claude Code · Sonnet 5.5 · high, chosen from the fallback, from Model defaults' Fallback column. Change it in Model defaults.");
-    const defaults = { ...snapshot, needsYou: { ...snapshot.needsYou!, choiceSource: "Model defaults. Change the Audits row in Model defaults, with This PRD only in view to change it for this PRD alone, or use Change on an audit's row once the run has started.", agent: "Claude Code", model: "Opus 5.5", effort: "high" } } as Snapshot;
-    expect(text(needsYou(defaults))).toContain("This launch was on Claude Code · Opus 5.5 · high, chosen from Model defaults. Change the Audits row in Model defaults, with This PRD only in view to change it for this PRD alone, or use Change on an audit's row once the run has started.");
+    const defaults = { ...snapshot, needsYou: { ...snapshot.needsYou!, choiceSource: "Model defaults. Change the Audits row in Model defaults, or on this PRD's Models tab to change it for this PRD alone, or use Change on an audit's row in the plan.", agent: "Claude Code", model: "Opus 5.5", effort: "high" } } as Snapshot;
+    expect(text(needsYou(defaults))).toContain("This launch was on Claude Code · Opus 5.5 · high, chosen from Model defaults. Change the Audits row in Model defaults, or on this PRD's Models tab to change it for this PRD alone, or use Change on an audit's row in the plan.");
     const changed = { ...snapshot, needsYou: { ...snapshot.needsYou!, choiceSource: "A change for this PRD. Change it on its row in the phase plan.", agent: "Codex", model: "GPT-6.2-Sol", effort: undefined } } as Snapshot;
     expect(text(needsYou(changed))).toContain("This launch was on Codex · GPT-6.2-Sol, chosen from a change for this PRD. Change it on its row in the phase plan.");
     // The restart layout, for a stop found at launch, names the same choice.
@@ -152,7 +159,7 @@ describe("the fallback position and the positions that gave way (AC-ROUTE-04)", 
     snapshot.phases = snapshot.phases.map(row => row.id === "2b" ? { ...row, model: { state: "running_on", choice: SOL, fallback: SECOND } } as PhaseView : row);
     snapshot.current = { ...snapshot.current!, choice: SOL, fallback: SECOND };
     const page = running(snapshot);
-    expect(page.match(/data-fallback(="")?>Fallback 2</g)).toHaveLength(1);
+    expect(runsOn(page, "2b")).toBe("GPT-6.2-Sol · high Codex Fallback 2");
     expect(text(page)).toContain(`This phase started on the fallback (Fallback 2) Claude Code's weekly limit was at 97% when the phase began, at or above your 95% threshold. The first choice was Claude Code · Fable 5.2 · high, which you chose. The phase finishes on Codex. ${SKIPPED[0]}`);
   });
 
@@ -165,11 +172,14 @@ describe("the fallback position and the positions that gave way (AC-ROUTE-04)", 
   });
 
   it("names the forecast position, the reading's time and the skipped positions on the next row, apart from its first choice", () => {
-    expect(forecastLine({ slot: 2, skipped: SKIPPED, observedAt: "10:42 AM", choice: SOL, limit: { agent: "Claude Code", label: "Weekly", percent: 97 }, threshold: 95 }))
-      .toBe(`Or on Codex · GPT-6.2-Sol · high (forecast: Fallback 2), if Claude Code is still at or above 95% when it launches. Usage observed 10:42 AM. ${SKIPPED[0]}`);
+    const forecast = { slot: 2, skipped: SKIPPED, choice: SOL, limit: { agent: "Claude Code", label: "Weekly", percent: 97 }, threshold: 95 };
+    expect(forecastLine({ choice: FABLE, forecast: { ...forecast, observedAt: "10:42 AM" } }))
+      .toBe(`It starts on this fallback only if Claude Code is still at or above 95% when it launches. Its first choice is Claude Code · Fable 5.2 · high. Usage observed 10:42 AM. ${SKIPPED[0]}`);
     const snapshot = onTheFallback();
-    snapshot.phases = snapshot.phases.map(row => row.id === "3" ? { ...row, model: { ...(row as { model: ModelView }).model, forecast: { slot: 2, skipped: SKIPPED, choice: SOL, limit: { agent: "Claude Code", label: "Weekly", percent: 97 }, threshold: 95 } } } as PhaseView : row);
-    expect(text(running(snapshot))).toMatch(/Returns dashboard [^]*?Will run on Claude Code · Sonnet 5\.5 · high Or on Codex · GPT-6\.2-Sol · high \(forecast: Fallback 2\), if Claude Code is still at or above 95% when it launches\. Fallback 1 \(Cursor CLI/);
+    snapshot.phases = snapshot.phases.map(row => row.id === "3" ? { ...row, model: { ...(row as { model: ModelView }).model, forecast } } as PhaseView : row);
+    const page = running(snapshot);
+    expect(runsOn(page, "3")).toBe("GPT-6.2-Sol · high Codex Fallback 2");
+    expect(modelNotes(page, "3").forecast).toBe(`It starts on this fallback only if Claude Code is still at or above 95% when it launches. Its first choice is Claude Code · Sonnet 5.5 · high. ${SKIPPED[0]}`);
   });
 
   it("marks a row that will start on a fallback used for everything as a forecast, with its position", () => {
@@ -177,18 +187,18 @@ describe("the fallback position and the positions that gave way (AC-ROUTE-04)", 
     const always: FallbackView = { used: true, forEverything: true, slot: 2, skipped: SKIPPED, first: FABLE, from: "model_defaults" };
     snapshot.phases = snapshot.phases.map(row => row.id === "4" ? { ...row, model: { state: "will_run_on", choice: SOL, from: "model_defaults", fallback: always, forecastAt: "2026-12-01T15:00:00.000Z" } } as PhaseView : row);
     const page = running(snapshot);
-    expect(text(page)).toMatch(/Will run on Codex · GPT-6\.2-Sol · high Forecast · Fallback 2/);
-    expect(page.match(/data-fallback(="")?>Forecast · Fallback 2</g)).toHaveLength(1);
+    expect(runsOn(page, "4")).toBe("GPT-6.2-Sol · high Codex Fallback 2");
+    expect(modelNotes(page, "4")["first-choice"]).toMatch(/^First choice: Claude Code · Fable 5\.2 · high\. Forecast as of /);
   });
 
-  it("says why a skipped fallback is skipped once, in the row's choices, not again in its first-choice note (Kiln Home Status and Navigation AC-BILL-06)", () => {
+  it("says why a skipped fallback is skipped once, beside its first choice (Kiln Home Status and Navigation AC-BILL-06)", () => {
     const snapshot = onTheFallback();
     const always: FallbackView = { used: true, forEverything: true, slot: 2, skipped: SKIPPED, first: FABLE, from: "model_defaults" };
     const choices = [{ slot: 0, choice: FABLE, standing: "skipped" as const, why: "The fallback is used for everything." },
       { slot: 1, choice: SOL, standing: "skipped" as const, why: "Cursor CLI isn't signed in." }, { slot: 2, choice: SOL, standing: "used" as const }];
     snapshot.phases = snapshot.phases.map(row => row.id === "4" ? { ...row, model: { state: "will_run_on", choice: SOL, from: "model_defaults", fallback: always, forecastAt: "2026-12-01T15:00:00.000Z", choices } } as PhaseView : row);
     const words = text(running(snapshot));
-    expect(words).toContain("First choice: Claude Code · Fable 5.2. Forecast as of");
+    expect(words).toContain("First choice: Claude Code · Fable 5.2 · high. Forecast as of");
     expect(words.match(/Cursor CLI isn't signed in\./g)).toHaveLength(1);
   });
 });
@@ -203,11 +213,14 @@ describe("the recorded decision on the rows", () => {
     return snapshot;
   };
   it("says why a phase finished in an earlier execution ran on its fallback", () => {
-    expect(text(running(withRow({ model: { state: "ran_on", choice: SOL, fallback: SECOND } })))).toContain(`Ran on Codex · GPT-6.2-Sol · high Fallback 2 Why Fallback 2: ${why}`);
+    const page = running(withRow({ model: { state: "ran_on", choice: SOL, fallback: SECOND } }));
+    expect(runsOn(page, "1")).toBe("GPT-6.2-Sol · high Codex Fallback 2");
+    expect(modelNotes(page, "1")).toEqual({ "launch-decision": `Why Fallback 2: ${why}` });
   });
   it("says what the latest launch chose on an activity no session came of, and in its detail", () => {
     const held = withRow({ state: "needs_you", model: { state: "will_run_on", choice: FABLE }, launchDecision: { fallback: SECOND, unlaunched: true } });
-    expect(text(running(held))).toContain(`Will run on Claude Code · Fable 5.2 · high The latest launch chose Fallback 2: ${why}`);
+    expect(runsOn(running(held), "1")).toBe("Fable 5.2 · high Claude Code");
+    expect(modelNotes(running(held), "1")).toEqual({ "launch-decision": `The latest launch chose Fallback 2: ${why}` });
     expect(text(detail(held, "1"))).toContain(`The latest launch chose Fallback 2: ${why}`);
     expect(text(detail(held, "1"))).not.toContain("started on the fallback");
   });

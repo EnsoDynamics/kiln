@@ -8,6 +8,8 @@ import type { Snapshot } from "../../../src/engine/snapshot.js";
 import { countedFor, recordedLimit } from "../../../src/models/counted-limits.js";
 import { AGENT_IDS, type AgentId } from "../../../src/state/agent-ids.js";
 import { PR_ID } from "../../../src/engine/run-words.js";
+import type { ModelsTableView } from "../../../src/engine/models-tab.js";
+import { POSITION_NAMES } from "../../../src/models/model-rows.js";
 import { clockTime, resetsIn } from "./time.js";
 
 /** An entry's tag (AC-ACCT-02's table; Kiln Parallel Phases AC-CARD-01): "In use now", "In use by 2 phases", "Fallback 2", "Not used by this run". */
@@ -156,6 +158,20 @@ export function identityLine(entry: Pick<AccountEntry, "identity" | "plan">): st
 }
 
 /**
+ * Where each provider stands among the choices the table shows, as Model defaults tags its account
+ * (Kiln Follow Your Run UI AC-MODELS-06): the first place any row gives it, or under one model its
+ * provider alone.
+ *
+ *   choiceRoles(table)  // { claude_code: "First choice", codex: "Fallback 1" }; an agent it doesn't name isn't used
+ */
+export function choiceRoles(table: Pick<ModelsTableView, "mode" | "oneModel" | "rows">): Partial<Record<AgentId, string>> {
+  if (table.mode === "one_model") return { [table.oneModel.agentId]: POSITION_NAMES[0] };
+  const lowest: Partial<Record<AgentId, number>> = {};
+  for (const row of Object.values(table.rows)) for (const [at, side] of [row.first, ...row.fallbacks].entries()) lowest[side.agentId] = Math.min(at, lowest[side.agentId] ?? at);
+  return Object.fromEntries(Object.entries(lowest).map(([agentId, at]) => [agentId, POSITION_NAMES[at]]));
+}
+
+/**
  * The Accounts card's entries on Model defaults (AC-DEFAULTS-01; technical design, "The Accounts
  * card and the picker"): in the fixed agent order Claude Code, Codex, Cursor CLI, an agent's
  * entries together in the order the server gave them, each marked against `thresholds`, the
@@ -186,19 +202,18 @@ export function defaultsEntries(entries: readonly AccountEntry[], thresholds: Pa
 /**
  * What each picker option shows of its agent's account (AC-DEFAULTS-04): the Accounts card's
  * entries, each agent's model list as the launch reads it, the model ID a picked value names (on
- * Model defaults a family's newest model), the thresholds to mark (none under Never, Always or one
- * model), and the position an agent already holds in the row, as in "First choice".
+ * Model defaults a family's newest model), and the position an agent already holds in the row, as
+ * in "First choice".
  */
 export interface PickerUsage {
   entries: readonly AccountEntry[];
   models: Partial<Record<string, { value: string; displayName: string }[]>>;
   modelOf: (agentId: string, value: string) => string | undefined;
-  thresholds?: Partial<Record<string, number>> | undefined;
   taken?: Partial<Record<string, string>> | undefined;
 }
 
-/** One agent's headline in the picker: the words, and the reading behind its meter when it has one. */
-export interface PickerHeadline { text: string; percent?: number; near?: boolean }
+/** One agent's headline in the picker: the words, and whether its reading is near the limit. */
+export interface PickerHeadline { text: string; near?: boolean }
 
 /**
  * An agent's headline in the picker (AC-DEFAULTS-04): its highest reading, as in "Weekly 84% used".
@@ -208,7 +223,7 @@ export interface PickerHeadline { text: string; percent?: number; near?: boolean
  * account with no reading says its usage is unknown; one billed outside a subscription, that it
  * is charged separately.
  *
- *   pickerHeadline(codexEntry)                                   // { text: "Weekly 31% used", percent: 31, near: false }
+ *   pickerHeadline(codexEntry)                                   // { text: "Weekly 31% used", near: false }
  *   pickerHeadline(codexEntry, "gpt-6.2-astra", codexModels)     // the highest limit counted for GPT Astra
  *   pickerHeadline(cursorEntry, "gpt-6", cursorModels)           // { text: "Usage is unknown" }: that model draws on no pool
  *   pickerHeadline({ usage: "separate", limits: [] })            // { text: "Charged separately" }
@@ -219,7 +234,7 @@ export function pickerHeadline(entry: Pick<AccountEntry, "usage" | "limits" | "h
   // The page's limit is the account's limit as read; its scope's `by` is typed wider than the rule's.
   const highest = model === undefined ? entry?.headline : recordedLimit(read.filter(limit => countedFor(limit as Parameters<typeof countedFor>[0], model, models)));
   if (!highest || highest.percent === undefined) return { text: "Usage is unknown" };
-  return { text: `${highest.label} ${highest.percent}% used`, percent: highest.percent, near: highest.percent >= 80 };
+  return { text: `${highest.label} ${highest.percent}% used`, near: highest.percent >= 80 };
 }
 
 /**

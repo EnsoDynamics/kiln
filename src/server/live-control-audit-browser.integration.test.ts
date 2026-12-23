@@ -152,7 +152,7 @@ it.each([1200, 390])("lays the paused page's columns out with the kept panels, h
     const body = await page.evaluate<string>("document.body.innerText");
     const at = ["Full session output", "Claude subscription.", "Reset makes Kiln forget its progress on this PRD"].map(words => body.indexOf(words));
     expect(at.every(index => index >= 0), body).toBe(true); expect([...at].sort((a, b) => a - b)).toEqual(at);
-    expect(await page.evaluate(`!!document.querySelector('#panel-settings [data-early-merges]')`)).toBe(true);
+    expect(await page.evaluate(`!!document.querySelector('#panel-settings [data-setting=early_merges]')`)).toBe(true);
 
     // Resume finds the work complete: the advance choice in place of resuming, the note kept unsent.
     await page.evaluate(`(() => { const box = document.querySelector('[id$=paused-note]'); box.value = 'Use the new receipt template.'; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);

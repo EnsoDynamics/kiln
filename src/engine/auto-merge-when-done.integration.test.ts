@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHarness, landingSession, pullRequestSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
 import { recordedPullRequest } from "../test-support/recorded-pull-requests.js";
-import { buildSnapshot } from "./snapshot.js";
+import { buildSnapshot, type Snapshot } from "./snapshot.js";
 import { MERGE_KEY } from "../state/activity-keys.js";
 import type { ModelView } from "./activity-models.js";
 
@@ -45,6 +45,8 @@ const files = {
   "phase-1-value.md": "# Phase 1: Return value\n\n## Acceptance criteria covered\nAC-VALUE-01\n\n## Phase dependencies\nNone.\n",
 };
 
+const finalPullRequest = (snapshot: Snapshot) => snapshot.settingsRows.rows.find(row => row.key === "pull_request");
+
 /** A run with Auto merge when done switched on before Start, built to its end. */
 async function builtWithAutoMerge(shown: boolean, after: ScenarioSession[] = []): Promise<Harness> {
   h = await createHarness({ folder: "value", files, sessions: [] });
@@ -52,8 +54,9 @@ async function builtWithAutoMerge(shown: boolean, after: ScenarioSession[] = [])
   writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [landingSession("src/value.mjs"), pullRequestShown(shown), ...after] }));
   // Before Start, as Documents found and Start the build save it (AC-MERGE-10).
   expect(await h.engine.changeSettings({ autoMerge: true })).toEqual({ ok: true });
-  planned = buildSnapshot(h.engine).settings.autoMerge?.mergeModel;
-  expect(buildSnapshot(h.engine).settings.autoMerge).toMatchObject({ on: true, canChange: true, mergeModel: { state: "will_run_on" } });
+  planned = h.engine.activityModel(MERGE_KEY, { finished: false });
+  expect(planned).toMatchObject({ state: "will_run_on" });
+  expect(finalPullRequest(buildSnapshot(h.engine))).toMatchObject({ value: true, canChange: true });
   expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
   await h.engine.settled();
   expect(h.engine.record.completedAt, JSON.stringify(buildSnapshot(h.engine).needsYou)).toBeDefined();
@@ -83,8 +86,9 @@ describe("Auto merge when done (Kiln After Delivery AC-MERGE-10, AC-MERGE-11)", 
     // What the lines show, agent · model name · effort: the merged row and the planned merge model agree.
     expect(shown).toMatchObject({ agent: planned?.choice?.agent, modelName: planned?.choice?.modelName, effort: planned?.choice?.effort });
     // Fixed once the pull request is open; the finished page's button is the way to merge (MERGE-004).
-    expect(page.settings.autoMerge).toEqual({ on: true, canChange: false, reason: "The pull request is open, so this is fixed." });
-    expect(await h!.engine.changeSettings({ autoMerge: false })).toMatchObject({ ok: false, reason: "The pull request is open, so Auto merge when done is fixed. Merge with Claude Code on the finished page merges it." });
+    expect(page.settings.autoMerge).toEqual({ on: true });
+    expect(finalPullRequest(page)).toMatchObject({ value: true, canChange: false });
+    expect(await h!.engine.changeSettings({ autoMerge: false })).toMatchObject({ ok: false, code: "setting_fixed", reason: "Final pull request can’t be changed now: Done." });
     // Decided once: a later drive end starts nothing more.
     await h!.engine.continue();
     expect(mergeCalls()).toHaveLength(1);
@@ -105,6 +109,12 @@ describe("Auto merge when done (Kiln After Delivery AC-MERGE-10, AC-MERGE-11)", 
     // A run Kiln stopped before it decided decides at the next `kiln run` (AC-MERGE-11), with no page open.
     delete h!.engine.record.afterDelivery!.autoMerge;
     h!.reopen();
+    // Turned on while new phases were offered, it is for their pull request, so this one waits for a person (Kiln Follow Your Run UI AC-SETTINGS-01).
+    h!.engine.record.autoMergeNextRun = true;
+    await h!.engine.continue(); await h!.engine.settled();
+    expect(h!.engine.record.afterDelivery!.autoMerge).toBeUndefined();
+    expect(buildSnapshot(h!.engine).settings.autoMerge).toMatchObject({ on: false });
+    delete h!.engine.record.autoMergeNextRun;
     // A plan check a page started makes the start busy; Kiln decides once it ends.
     void h!.engine.checkCompletedPlan();
     await h!.engine.continue();

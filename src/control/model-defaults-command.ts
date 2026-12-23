@@ -11,7 +11,7 @@
 import { parseCursorSpec, cursorChoice, type CursorChoice } from "../models/cursor-choice.js";
 import { basename } from "node:path";
 import { AgentInfo } from "../agents/metadata.js";
-import { holdsAuditsChoice, namesAuditsFirstChoice } from "../models/audits-row.js";
+import { entriesGivenUp } from "../models/plan-entries.js";
 import { rememberedForm, editSkillChoice, type SkillChange, ROW_NAMES, saveSettings, settingsView, useDefaults, type DefaultsSideView, type Followed, type ModelDefaultsView, type Refusal } from "../models/model-defaults-edit.js";
 import { DEFAULTS_ROWS, REMOVED_PREFLIGHT_PR_ROW, readModelDefaults, settingsInForce, modelDefaultsPath, prdSettingsPath, type DefaultsRow, type FamilyChoice, type SettingsPaths } from "../models/model-defaults.js";
 import type { ModelList } from "../models/resolver.js";
@@ -22,6 +22,8 @@ import { AGENT_IDS, AGENT_NAMES, type AgentId } from "../state/records.js";
 import { ensurePrivateDirectory, stateRoot } from "../state/state-files.js";
 import { THRESHOLD_AGENTS } from "../models/thresholds.js";
 import type { ParsedCommand } from "./help.js";
+import { recordedFixedRows } from "../engine/models-tab.js";
+import { readSessionRecord } from "../state/records.js";
 import { targetWork, type SavedWork } from "./private-state.js";
 import { ControlFailure, errorFact, result, type Result } from "./result.js";
 
@@ -103,7 +105,7 @@ export function modelDefaultsText(view: ModelDefaultsView): string {
     ...view.skills.map(one => `Saved for every PRD, ${one.skill}: ${[one.agent, one.name, one.effort].filter(Boolean).join(" · ")}${one.modelName ? ` (${one.modelName})` : ""}`),
     `How Kiln picks a model: ${oneModel ? "One model for everything" : "Model for each kind of work"}`,
     ...(oneModel ? [`One model: ${sideLine(view.oneModel)}`, "Kept for Model for each kind of work, and not used while one model runs everything:"] : []),
-    ...DEFAULTS_ROWS.map(row => `${ROW_NAMES[row]}: ${sideLine(view.rows[row].first)}${view.rows[row].fallbacks.map((side, i) => `; fallback${i ? " 2" : ""} ${sideLine(side)}`).join("")}`),
+    ...DEFAULTS_ROWS.map(row => `${row === "pull_request" ? "Pull request" : ROW_NAMES[row]}: ${sideLine(view.rows[row].first)}${view.rows[row].fallbacks.map((side, i) => `; fallback${i ? " 2" : ""} ${sideLine(side)}`).join("")}`),
     `Use the fallback: ${fallbackWords(view.fallback)}`,
     `Fallback threshold for each agent: ${thresholdsLine(view.fallback)}`,
     ...(oneModel ? [] : [`One model for everything, not selected: ${sideLine(view.oneModel)}`])].join("\n");
@@ -224,9 +226,11 @@ export type ControllerSave = (work: SavedWork, changes: SettingsChange) => Promi
  * settings in force for that PRD, saving for that PRD only, which gives it settings of its own
  * when it has none and removes them when they come to match Model defaults.
  *
- * A `--prd` save that names the Audits row's first position (`set --row audits` with a first
- * choice, or `restore`) while the PRD's saved record holds a choice for the audits goes to
- * `controllerSave`, since only a running Kiln changes a PRD's record (AC-MODELS-03).
+ * A `--prd` save that names the first choice of Preflight, Audits or Final pull request (`set
+ * --row audits` with a first choice, or `restore`) while the PRD's saved record holds a choice made
+ * on the plan for it goes to `controllerSave`, since only a running Kiln changes a PRD's record
+ * (AC-MODELS-03; Kiln Follow Your Run UI AC-PLAN-02). A row whose work is over is refused, as the
+ * PRD's Models tab refuses it.
  *
  *   await modelDefaultsCommand(parseCommand(["model-defaults", "fallback", "--for-everything", "--prd", "docs/prds/returns"]), env, cwd, controllerSave)
  *   // { answer: { ok: true, source: "prd", data: { rows: …, fallback: { use: "everything", thresholds: { claude_code: { percent: 95, set: false }, … }, threshold: 95, enabled: true }, … } }, lead: "Models for Returns: this PRD has its own settings. …" }
@@ -251,6 +255,7 @@ export async function modelDefaultsCommand(parsed: ParsedCommand, env: NodeJS.Pr
   /** A refusal as the command reports it: a file that can't be read names its one allowed write as the next step. */
   const refused = (refusal: Refusal): { answer: Result } => {
     // A save with --prd goes to the PRD's own settings, so that is the file a refused save was for.
+    if (refusal.code === "setting_fixed") return { answer: result(facts(paths.settingsPath ?? paths.defaultsPath), [errorFact("setting_fixed", refusal.reason)]) };
     if (refusal.status !== 409) return { answer: result({ ...facts(paths.settingsPath ?? paths.defaultsPath), ...(refusal.committed ? { committed: true, transactionId: refusal.transactionId } : {}) }, [errorFact(refusal.status === 500 ? "state_unavailable" : "invalid_input", refusal.reason)]) };
     const next = !refusal.canRestore ? null : refusal.source === "prd" ? ["kiln", "model-defaults", "use-defaults", "--prd", work!.canonical] : ["kiln", "model-defaults", "restore"];
     return { answer: result({ ...facts(refusal.path ?? paths.defaultsPath), source: refusal.source, can_restore: refusal.canRestore }, [errorFact("state_unavailable", refusal.reason, next)]) };
@@ -258,7 +263,8 @@ export async function modelDefaultsCommand(parsed: ParsedCommand, env: NodeJS.Pr
 
   let notice: string | undefined;
   let follows: Followed | undefined;
-  if (work && settingsAsked && namesAuditsFirstChoice(settingsAsked) && holdsAuditsChoice(work.record.settings?.modelChoices)) {
+  const fixed = work ? recordedFixedRows(work.record, key => (work.record.phases[key]?.sessionIds ?? []).some(id => readSessionRecord(work.directory, key, id)?.runs.some(run => run.pid !== undefined))) : {};
+  if (work && settingsAsked && entriesGivenUp(settingsAsked, work.record.settings?.modelChoices, fixed).length) {
     const sent = await controllerSave(work, settingsAsked);
     if (!sent.ok) return { answer: sent };
     const saved = (sent.data as { saved?: { followsAgain?: true }; follows?: boolean } | undefined);
@@ -271,7 +277,7 @@ export async function modelDefaultsCommand(parsed: ParsedCommand, env: NodeJS.Pr
     if (!saved.ok) return refused(saved);
   } else if (asked) {
     // A change goes with what the page shows under the choice it changes: the one model with the mode, the threshold with the threshold setting.
-    const saved = saveSettings(paths, work ? "this_prd" : "every_prd", asked, lists, undefined, true);
+    const saved = saveSettings(paths, work ? "this_prd" : "every_prd", asked, lists, undefined, true, fixed);
     if (!saved.ok) return refused(saved);
     notice = saved.notice;
     follows = saved.follows;

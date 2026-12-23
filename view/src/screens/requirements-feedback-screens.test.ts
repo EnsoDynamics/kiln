@@ -10,9 +10,9 @@ import { expect, it } from "vitest";
 import type { RequirementsView, Snapshot } from "../../../src/engine/snapshot.js";
 import { runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
 import RequirementsFeedback from "../components/RequirementsFeedback.svelte";
-import SettingsPanel from "../components/SettingsPanel.svelte";
 import LiveComposer from "../components/LiveComposer.svelte";
-import { planKeys, planRow } from "../test-support/page-parts.js";
+import { sampleSettingsRows } from "../../../src/test-support/sample-tabs.js";
+import { planKeys, planRow, settingRow } from "../test-support/page-parts.js";
 import { renderPage } from "../test-support/render-page.js";
 
 const text = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;|&apos;/g, "'").replace(/\s+/g, " ").replace(/ ([.,])/g, "$1").trim();
@@ -98,12 +98,12 @@ it("offers Stop here again at the early review only, with what the feedback chan
 it("lists applied feedback with its commit on the plan row, and fixes the early review setting once refined", () => {
   const plan = text(renderPage({ snapshot: withRequirements(requirements()), connected: true, now: Date.parse("2026-11-27T16:00:00Z") }).body);
   expect(plan).toContain("Feedback sent at 9:40 AM. Worked in and pushed at 9:52 AM, in 5c7d2e0.");
-  const fixed = render(SettingsPanel, { props: { snapshot: withRequirements(requirements(), { waitAtEarlyReview: { value: true, canChange: false } }), connected: true } }).body;
-  expect(text(fixed)).toContain("Wait for me at the early review");
-  const toggle = (markup: string) => markup.match(/<input[^>]*aria-label="Wait for me at the early review"[^>]*>/)![0];
-  expect(toggle(fixed)).toMatch(/\sdisabled/);
-  const open = render(SettingsPanel, { props: { snapshot: withRequirements(requirements(), { waitAtEarlyReview: { value: true, canChange: true } }), connected: true } }).body;
-  expect(toggle(open)).not.toMatch(/\sdisabled/);
+  const early = (rows: Snapshot["settingsRows"]) => settingRow(renderPage({ snapshot: { ...withRequirements(requirements()), settingsRows: rows }, connected: true }).body, "early_review");
+  const refined = early(sampleSettingsRows({ runStarted: true, requirements: { refined: true, early: "ahead", final: "ahead" } }));
+  expect(text(refined)).toBe("Early stakeholder review Once the PRD is refined, before the technical design Waits for you after this stage");
+  expect(refined).not.toContain("<button");
+  const open = early(sampleSettingsRows({ runStarted: true, requirements: { refined: false, early: "ahead", final: "ahead" } }));
+  expect(text(open)).toBe("Early stakeholder review Once the PRD is refined, before the technical design Wait for me Carry on without me");
 });
 
 it("shows what feedback at the early review changed once Kiln carried on, and no draft card for a draft that gives nothing (AC-EARLY-04, AC-NOTE-01)", () => {
@@ -131,9 +131,9 @@ it("shows the final review's phase plan as the screen before Start does, with ea
   expect(page).toContain("2 assumptions not yet confirmed. The build can go ahead on them.");
   const row = (key: string) => text(planRow(markup, key));
   expect(planKeys(markup).indexOf("planned-preflight")).toBe(planKeys(markup).indexOf("1") - 1);
-  expect(row("planned-preflight")).toContain("Claude Code · Opus 5.5 · high");
-  expect(row("1")).toMatch(/^1 Audit record store Demanding phase [^]*phase-1-audit-record-store\.md Will run on Claude Code · Fable 5\.2 · high Change/);
-  expect(row("2")).toMatch(/^2 Viewer list Standard [^]*phase-2-viewer-list\.md Will run on Claude Code · Opus 5\.5 · medium Change/);
+  expect(row("planned-preflight")).toContain("Opus 5.5 · high Claude Code");
+  expect(row("1")).toMatch(/^1 Audit record store Demanding phase [^]*phase-1-audit-record-store\.md Fable 5\.2 · high Claude Code Change/);
+  expect(row("2")).toMatch(/^2 Viewer list Standard [^]*phase-2-viewer-list\.md Opus 5\.5 · medium Claude Code Change/);
 });
 
 it("says in Message Claude that a message to a requirements session goes in as feedback (AC-STAGE-04)", () => {
@@ -148,7 +148,7 @@ it("shows the planned Preflight row first in Phases while the requirements run (
   const view = requirements({ rows: [{ key: "prd-writing-standards#1", title: "Write the PRD", state: "next" }, { key: "build", title: "Build", state: "planned" }] });
   const snapshot: Snapshot = { ...withRequirements(view), preflight: { planned: { before: "build", model: { state: "will_run_on", choice: { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "high" }, from: "model_defaults" } } } };
   const page = renderPage({ snapshot, connected: true, now: Date.parse("2026-11-27T16:00:00Z") }).body;
-  expect(text(planRow(page, "planned-preflight"))).toMatch(/^PF Preflight Checks access before [^]*Claude Code · Opus 5\.5 · high/);
+  expect(text(planRow(page, "planned-preflight"))).toMatch(/^PF Preflight Checks access before [^]*Opus 5\.5 · high Claude Code/);
 });
 
 it("links the technical design overview beside the stakeholder review at the final review, and takes feedback on either page (AC-FINAL-02, AC-FINAL-03)", () => {

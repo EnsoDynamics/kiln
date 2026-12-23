@@ -6,7 +6,7 @@ import { toDecisionChoice } from "../models/ordered-route.js";
 import type { PlanRanOn } from "../requirements/plan.js";
 import type { CursorParameters } from "../models/cursor-choice.js";
 import type { Tier } from "../plan/phase-document.js";
-import { defaultsRowFor, resolveModel, resolveNotStarted, fallbackFor, configuredFallbacks, startChoice, type ActivityChoice, type ChoiceSource, type ModelList, type ResolvedChoice } from "../models/resolver.js";
+import { defaultsRowFor, resolveModel, resolveNotStarted, fallbackFor, startChoice, type ActivityChoice, type ChoiceSource, type ModelList, type ResolvedChoice } from "../models/resolver.js";
 import { ROW_NAMES, onThisComputer, readModelDefaults, settingsInForce, type DefaultsRow, type ModelDefaults, type SettingsInForce } from "../models/model-defaults.js";
 import { AGENT_NAMES, PR_PHASE_KEY, type AgentId, type PrdRecord, type RecordedPlanPhase, type SessionRecord } from "../state/records.js";
 import { activityKeyKind, isAfterDeliveryKey, isAuditKey, isPhaseKey, isPreflightKey } from "../state/activity-keys.js";
@@ -57,7 +57,8 @@ export interface ModelView {
   choice?: ChoiceView;
   /** An activity that hasn't started: its first choice and its fallbacks in order, each used, an alternative or skipped, and why (AC-BILL-05). */
   choices?: ChoiceStandingView[];
-  fallbacks?: { slot: number; choice: ChoiceView }[];
+  /** The row of the Models tab this work runs on, while it hasn't started: what a provider picked in its Change starts on (Kiln Follow Your Run UI AC-PLAN-02). */
+  row?: DefaultsRow;
   from?: ChoiceSource;
   claudeCodeMissing?: true;
   substituteSlot?: number;
@@ -206,20 +207,19 @@ export function rowOfGroup(group: Exclude<ReturnType<typeof activityGroup>, "pha
 
 /**
  * Where a person changes the Audits choice the delivery audit and the test audit run on
- * (AC-PICK-06 with Kiln Accounts and Usage AC-MODELS-03): the Audits row in Model defaults, which
- * with This PRD only in view changes it for this PRD alone, and Change on an audit's row once the
- * run has started. No page has an Audits line.
+ * (AC-PICK-06 with Kiln Accounts and Usage AC-MODELS-03): the Audits row in Model defaults,
+ * the one on the PRD's Models tab for this PRD alone, and Change on an audit's row in the plan.
  *
- *   auditsChangePlace("changed")         // "Change the Audits row in Model defaults with This PRD only in view, or use Change on an audit's row once the run has started."
- *   auditsChangePlace("model_defaults")  // "Change the Audits row in Model defaults, with This PRD only in view to change it for this PRD alone, or use Change on an audit's row once the run has started."
+ *   auditsChangePlace("changed")         // "Change the Audits row on this PRD's Models tab, or use Change on an audit's row in the plan."
+ *   auditsChangePlace("model_defaults")  // "Change the Audits row in Model defaults, or on this PRD's Models tab to change it for this PRD alone, or use Change on an audit's row in the plan."
  */
 export function auditsChangePlace(from: ChoiceSource, ownSettings = false): string {
-  const row = from === "changed" || ownSettings ? "Change the Audits row in Model defaults with This PRD only in view" : "Change the Audits row in Model defaults, with This PRD only in view to change it for this PRD alone";
-  return `${row}, or use Change on an audit's row once the run has started.`;
+  const row = from === "changed" || ownSettings ? "Change the Audits row on this PRD's Models tab" : "Change the Audits row in Model defaults, or on this PRD's Models tab to change it for this PRD alone";
+  return `${row}, or use Change on an audit's row in the plan.`;
 }
 
-/** Where the settings in force are changed: Model defaults, which shows this PRD's own settings when opened from its page. */
-function settingsPage(ownSettings: boolean): string { return ownSettings ? "Model defaults, opened from this PRD's page" : "Model defaults"; }
+/** Where the settings in force are changed: Model defaults, or this PRD's Models tab for its own (Kiln Follow Your Run UI AC-MODELS-06). */
+function settingsPage(ownSettings: boolean): string { return ownSettings ? "on this PRD's Models tab" : "in Model defaults"; }
 /** What the settings in force are called where a choice came from them. */
 function settingsName(ownSettings: boolean): string { return ownSettings ? "this PRD's own settings" : "Model defaults"; }
 
@@ -237,8 +237,7 @@ export interface ChoiceOrigin {
  * Where an activity's choice came from, and where to change it, as a stop says them (AC-PICK-06;
  * Kiln Model Modes, "Resolving a Choice", the source table): a change for this PRD, the one model,
  * a row of the settings in force, or that row's Fallback column. The settings in force are Model
- * defaults or this PRD's own settings, which Model defaults shows when opened from this PRD's
- * page. The merge and a plan push run once the run is complete, when no row offers Change.
+ * defaults or this PRD's own settings, which its Models tab shows. The merge and a plan push run once the run is complete, when no row offers Change.
  *
  *   choiceOrigin({ key: "2", from: "model_defaults", row: "demanding" })
  *   // { from: "Model defaults (Demanding row)", where: "Change the Demanding row in Model defaults." }
@@ -249,8 +248,8 @@ export function choiceOrigin(origin: ChoiceOrigin): { from: string; where: strin
   const own = origin.ownSettings === true;
   const row = ROW_NAMES[origin.row];
   const group = activityGroup(origin.key);
-  if (origin.fallback === "everything") return { from: `the ${row} row's Fallback column in ${settingsName(own)}, used for everything`, where: `Change that row's fallback, or the fallback setting, in ${settingsPage(own)}.` };
-  if (origin.fallback === "threshold") return { from: `the fallback, from the ${row} row's Fallback column in ${settingsName(own)}`, where: `Change it in ${settingsPage(own)}.` };
+  if (origin.fallback === "everything") return { from: `the ${row} row's Fallback column in ${settingsName(own)}, used for everything`, where: `Change that row's fallback, or the fallback setting, ${settingsPage(own)}.` };
+  if (origin.fallback === "threshold") return { from: `the fallback, from the ${row} row's Fallback column in ${settingsName(own)}`, where: `Change it ${settingsPage(own)}.` };
   if (activityKeyKind(origin.key) === "requirements" && origin.from === "saved") return { from: "a choice saved for every PRD for this stage's skill", where: "Change it on its row in the requirements plan." };
   if (origin.from === "changed") {
     const where = activityKeyKind(origin.key) === "requirements" ? "Change it on its row in the requirements plan." : group === "phase" ? "Change it on its row in the phase plan." : group === "audits" ? auditsChangePlace("changed") : group === "preflight" || group === "pull_request" ? `Change it on ${PLAN_ROW[group]}.` : "It can't be changed once the run is complete.";
@@ -258,16 +257,16 @@ export function choiceOrigin(origin: ChoiceOrigin): { from: string; where: strin
   }
   if (origin.from === "one_model") {
     const onRow = activityKeyKind(origin.key) === "requirements" ? ", or on its row in the requirements plan" : group === "phase" ? ", or on its row in the phase plan" : group === "preflight" || group === "pull_request" ? `, or on ${PLAN_ROW[group]}` : "";
-    return { from: `the one model in ${settingsName(own)}`, where: `Change the one model in ${settingsPage(own)}${onRow}.` };
+    return { from: `the one model in ${settingsName(own)}`, where: `Change the one model ${settingsPage(own)}${onRow}.` };
   }
   const from = own ? `this PRD's own settings (${row} row)` : `Model defaults (${row} row)`;
-  if (activityKeyKind(origin.key) === "requirements") return { from, where: `Change the ${row} row in ${settingsPage(own)}${origin.key === PLAN_READ_KEY ? "" : ", or this stage on its row in the requirements plan"}.` };
+  if (activityKeyKind(origin.key) === "requirements") return { from, where: `Change the ${row} row ${settingsPage(own)}${origin.key === PLAN_READ_KEY ? "" : ", or this stage on its row in the requirements plan"}.` };
   if (group === "audits") return { from, where: auditsChangePlace("model_defaults", own) };
-  return { from, where: `Change the ${row} row in ${settingsPage(own)}${group === "preflight" || group === "pull_request" ? `, or change it for this PRD on ${PLAN_ROW[group]}` : ""}.` };
+  return { from, where: `Change the ${row} row ${settingsPage(own)}${group === "preflight" || group === "pull_request" ? `, or change it for this PRD on ${PLAN_ROW[group]}` : ""}.` };
 }
 
 /** The plan row whose Change sets this PRD's Preflight choice or its Pull request choice (AC-SPLIT-01). */
-const PLAN_ROW = { preflight: "the Preflight row in the phase plan", pull_request: "the pull request row in the phase plan" } as const;
+const PLAN_ROW = { preflight: "the Preflight row in the phase plan", pull_request: "the Final pull request row in the phase plan" } as const;
 
 /**
  * Where a launch's choice came from and where to change it, as a stopped session and the
@@ -444,14 +443,8 @@ export function modelView(context: ModelContext, key: string, state: RowState): 
   if (state.liveSession) return { state: "will_run_on", choice: sessionChoice(state.liveSession), ...launchMarks(state.liveSession.launch, true), ...rowFallback(state.liveSession, state.current, false) };
   const choice = notStartedChoice(context, key);
   const view = resolvedView(choice);
-  const current = settingsNow(context);
-  const fallbacks = "defaults" in current ? configuredFallbacks({ defaults: current.defaults, row: rowOfActivity(context.plan, key, context.record, context.stageInfo), lists: context.lists }, choice.everything?.first ?? choice).flatMap(item => {
-    const resolved = resolvedView(item);
-    return resolved ? [{ slot: item.slot, choice: resolved }] : [];
-  }) : [];
   return {
-    fallbacks,
-    state: "will_run_on", ...(view ? { choice: view } : {}), from: choice.from,
+    state: "will_run_on", ...(view ? { choice: view } : {}), row: rowOfActivity(context.plan, key, context.record, context.stageInfo), from: choice.from,
     ...(choice.claudeCodeMissing ? { claudeCodeMissing: true as const, ...(choice.savedPrimary ? { savedPrimary: choice.savedPrimary } : {}), ...(choice.substituteSlot ? { substituteSlot: choice.substituteSlot } : {}) } : {}),
     ...(choice.problem ? { problem: choice.problem } : {}),
     ...notStartedFallback(choice),

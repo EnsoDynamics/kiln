@@ -5,11 +5,14 @@
 import { describe, expect, it } from "vitest";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
 import { documentsFoundRepositoriesSnapshot, documentsFoundSnapshot } from "../../../src/test-support/sample-snapshots.js";
+import { settingRow } from "../test-support/page-parts.js";
 import { renderPage } from "../test-support/render-page.js";
 
 const config = { token: "t", base: "/customer-returns" };
 const html = (snapshot: Snapshot) => renderPage({ snapshot, config, connected: true }).body.replace(/<!--[\s\S]*?-->/g, "");
 const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+/** The Settings tab's Branch section, which holds what a start from a branch asks (Kiln Follow Your Run UI AC-KEEP-01). */
+const branch = (page: string) => settingRow(page, "branch");
 const SHA = "a".repeat(40);
 
 /** Documents found on a branch someone built phases 1, 2a and 2b on, with its open pull request #48. */
@@ -47,24 +50,15 @@ function untouchedBehind(): Snapshot {
 }
 
 describe("Documents found, starting from a branch someone built phases on (AC-FROM-01, 02, 04)", () => {
-  it("asks where to start from, lists the branches, reads PR into and says Kiln never rewrites the branch", () => {
-    const page = html(builtByHand());
-    const words = text(page);
-    expect(words).toContain("Start from A new feature branch Kiln cuts it from the base branch. What Kiln does today. A branch that already exists Work already begun on this PRD, by you or by Kiln before a reset. Kiln carries on from it.");
-    const radios = page.match(/<input type="radio" name="start-from"[^>]*>/g)!;
-    expect(radios).toHaveLength(2);
-    expect(radios[0]).not.toMatch(/checked/);
-    expect(radios[1]).toMatch(/checked/);
-    // Feature branch is a list, every name by name alone; the base reads PR into.
-    expect(page).toMatch(/<select id="branch"[^>]*>.*<option value="feature\/old-try"[^>]*>feature\/old-try<\/option><option value="feature\/receipts-by-hand"[^>]*>feature\/receipts-by-hand<\/option><option value="develop"/s);
-    expect(page).not.toMatch(/<input id="branch"/);
-    expect(words).toContain("Feature branch");
-    expect(words).toMatch(/PR into develop/);
-    expect(words).not.toContain("Branch from, and PR into");
-    expect(words).toContain("Kiln adds its commits to this branch and pushes them. It never rewrites, resets or force-pushes it.");
-    // In today's order: Start from, Worktree, Feature branch and PR into, then the line.
-    const order = ["Start from", "Worktree", "Feature branch", "PR into", "never rewrites"].map(label => words.indexOf(label));
-    expect(order).toEqual([...order].sort((a, b) => a - b));
+  it("asks which branch to work on, lists the branches, reads Merge into and says Kiln never rewrites the branch", () => {
+    const section = branch(html(builtByHand()));
+    expect(text(section)).toMatch(/^Branch Work on A new branch A branch that exists Feature branch feature\/old-try feature\/receipts-by-hand develop Merge into develop main Kiln adds its commits to this branch and pushes them\. It never rewrites, resets or force-pushes it\. Worktree /);
+    expect(section).toMatch(/aria-pressed="false"[^>]*>(?:(?!<\/button>).)*A new branch/s);
+    expect(section).toMatch(/aria-pressed="true"[^>]*>(?:(?!<\/button>).)*A branch that exists/s);
+    // Feature branch is a list, every name by name alone.
+    expect(section).toMatch(/<select id="[^"]*-branch"[^>]*>.*<option value="feature\/old-try"[^>]*>feature\/old-try<\/option><option value="feature\/receipts-by-hand"[^>]*>feature\/receipts-by-hand<\/option><option value="develop"/s);
+    expect(section).not.toMatch(/<input id="[^"]*-branch"/);
+    expect(text(section)).not.toContain("Branch from");
   });
 
   it("reads the plan from the branch, keeps its closed marks, marks where Kiln starts, and names the open pull request", () => {
@@ -80,8 +74,8 @@ describe("Documents found, starting from a branch someone built phases on (AC-FR
     const snapshot = documentsFoundSnapshot({ documents: { start: { from: "new", bringUpToDate: true, previewId: "r".repeat(64), branches: [], planSource: { kind: "base", branch: "develop", sha: SHA }, repositories: [{ name: "acme-shop", hasBranch: false }], closedCount: 0 } } });
     const page = html(snapshot);
     const words = text(page);
-    expect(page).toMatch(/<input id="branch"[^>]*value="feature\/customer-returns"/);
-    expect(words).toContain("Branch from, and PR into");
+    expect(branch(page)).toMatch(/<input id="[^"]*-branch"[^>]*value="feature\/customer-returns"/);
+    expect(text(branch(page))).toContain("Branch from, and merge into");
     expect(words).not.toContain("never rewrites");
     expect(words).toContain("Phase plan 6 phase docs Read from develop 5 phases to implement, in this order");
     expect(words).toContain("Open one pull request into develop once every phase closes Merge the delivery’s pull requests only when you press Merge with Claude Code on the finished page Push this PRD’s documents to develop only when you press Continue on the finished page Never deploy or touch other branches");
@@ -104,14 +98,14 @@ describe("Documents found on an untouched branch behind its base (AC-FROM-03 row
   it("fixes the worktree it is checked out in, offers to bring it up to date, ticked, and says Start will", () => {
     const page = html(untouchedBehind());
     const words = text(page);
-    expect(page).toMatch(/<input id="worktree"[^>]*value="~\/work\/\.worktrees\/customer-returns\/acme-shop"[^>]*readonly/);
-    expect(words).toContain("The branch is checked out in this folder, so Kiln works here. It has no uncommitted files. The branch and PR into are set once, before the first phase; keep-awake can be changed later.");
+    expect(text(branch(page))).toContain("Worktree ~/work/.worktrees/customer-returns/acme-shop The branch is checked out in this folder, so Kiln works here. It has no uncommitted files.");
+    expect(branch(page)).not.toMatch(/<input id="[^"]*-worktree"/);
     expect(words).toContain("This branch is 4 commits behind develop . Bring the branch up to date with develop first Offered because the branch has no commits of its own and nothing uncommitted, so nothing can be lost or overwritten. Kiln does this when you press Start.");
-    expect(page).toMatch(/<input type="checkbox" checked/);
+    expect(branch(page)).toMatch(/<input type="checkbox" checked/);
     expect(words).toContain("Read from the latest commit on develop , because the branch is brought up to date first");
     expect(words).toContain("Starting lets Kiln Bring feature/customer-returns up to date with develop , as ticked above Commit and push to feature/customer-returns Open one pull request into develop once every phase closes");
     // The offer follows the line.
-    expect(words.indexOf("never rewrites")).toBeLessThan(words.indexOf("Bring the branch up to date"));
+    expect(text(branch(page))).toMatch(/never rewrites.*Bring the branch up to date/);
   });
 
   it("drops the Starting lets Kiln line when the box is unticked", () => {
@@ -125,14 +119,13 @@ describe("Documents found on an untouched branch behind its base (AC-FROM-03 row
 });
 
 describe("Documents found with an unavailable existing branch selected (AC-FROM-01)", () => {
-  it("still reads PR into, with the branch's reason under Feature branch", () => {
+  it("still reads Merge into, with the branch's reason under Feature branch", () => {
     const snapshot = builtByHand();
     snapshot.settings.fieldErrors.featureBranch = "That branch is the feature branch of Other returns, which Kiln has started. Choose another branch.";
     snapshot.documents!.start!.repositories = [{ name: "acme-shop", hasBranch: false }];
-    const words = text(html(snapshot));
-    expect(words).toMatch(/PR into develop/);
-    expect(words).not.toContain("Branch from, and PR into");
-    expect(words).toContain("Other returns, which Kiln has started");
+    const words = text(branch(html(snapshot)));
+    expect(words).toMatch(/Feature branch .*Other returns, which Kiln has started\. Choose another branch\. Merge into develop/);
+    expect(words).not.toContain("Branch from");
   });
 });
 
@@ -178,17 +171,17 @@ describe("one catch-up offer across repositories with different bases (AC-CURREN
 });
 
 describe("Documents found with several repositories and an unavailable existing branch (AC-FROM-05)", () => {
-  it("tags PR into on the row of the repository that has the branch, and not on the one that doesn't", () => {
+  it("lists every repository under Merge into, saying which one the branch isn't in yet", () => {
     const snapshot = documentsFoundRepositoriesSnapshot();
     snapshot.settings.fieldErrors.featureBranch = "In returns-api: Its local copy is behind or diverged from origin's. Bring the local branch level with origin first.";
     snapshot.documents!.start = {
       from: "existing", bringUpToDate: true, previewId: "s".repeat(64), branches: [{ name: "feature/customer-returns", available: false }],
       repositories: snapshot.repositories!.map(row => ({ name: row.name, hasBranch: row.name === "returns-api" })), closedCount: 0,
     };
-    const page = html(snapshot);
-    const row = (name: string) => text(page.split(`<label for="base-${name}"`)[1]!.split("</span>")[0]!.replace(/^[^>]*>/, ""));
-    expect(row("returns-api")).toContain("PR into");
-    expect(row("product")).not.toContain("PR into");
-    expect(row("product")).toContain("PRD’s repository");
+    const section = branch(html(snapshot));
+    expect(text(section)).toContain("Merge into, in each repository");
+    const row = (name: string) => text(new RegExp(`<li data-repository="${name}"[\\s\\S]*?</li>`).exec(section)![0]);
+    expect(row("returns-api")).not.toContain("isn’t here yet");
+    expect(row("product")).toContain("The branch isn’t here yet. Kiln cuts it from this base.");
   });
 });

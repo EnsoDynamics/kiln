@@ -116,13 +116,13 @@ async function kilnRun(harness: Harness, args: string[], whileRunning?: (page: R
   return { code, out, address, opened };
 }
 
-async function checkSelectedBranch(address: string, selector: string, branch: string) {
+async function checkSelectedBranch(address: string, branch: string) {
   const chrome = await launchChrome();
   try {
     const screen = await chrome.open(address);
     await openTab(screen, "settings");
-    expect(await screen.evaluate<string>('document.querySelector("input[name=start-from]:checked")?.parentElement?.textContent')).toContain("A branch that already exists");
-    expect(await screen.evaluate<string>(`document.querySelector(${JSON.stringify(selector)})?.value`)).toBe(branch);
+    expect(await screen.evaluate<string>(`document.querySelector('[data-setting=branch] [aria-label="Work on"] [aria-pressed=true]')?.textContent.trim()`)).toBe("A branch that exists");
+    expect(await screen.evaluate<string>("document.querySelector('[data-setting=branch] select[id$=-branch]')?.value")).toBe(branch);
   } finally { await chrome.close(); }
 }
 
@@ -378,7 +378,7 @@ it("lands the first build phase on the branch that holds the hand-written PRD (A
   const run = await kilnRun(harness, [dir], async page => {
     await waitFor(async () => (await page.snapshot()).settings.baseCheck === "ok");
     const before = await page.snapshot();
-    await checkSelectedBranch(page.address, "#feature-branch", branch);
+    await checkSelectedBranch(page.address, branch);
     expect(before.settings.featureBranch).toBe(branch);
     await waitFor(async () => (await page.snapshot()).settings.baseCheck === "ok");
     const start = await page.post("/api/start", { previewId: (await page.snapshot()).requirements!.start!.previewId });
@@ -521,7 +521,7 @@ it("selects the unmerged branch that holds a PRD whose phase documents are in th
     await waitFor(async () => (await page.snapshot()).documents?.start !== undefined, 20_000);
     const snapshot = await page.snapshot();
     expect(snapshot.requirements).toBeUndefined();
-    await checkSelectedBranch(page.address, "#branch", "prd/customer-returns");
+    await checkSelectedBranch(page.address, "prd/customer-returns");
     expect(snapshot.documents?.start).toMatchObject({ from: "existing" });
     expect(snapshot.settings.featureBranch).toBe("prd/customer-returns");
     await waitFor(async () => (await page.snapshot()).settings.baseCheck === "ok", 20_000);

@@ -112,7 +112,7 @@
     {#if offers}
       <ul class="added">{#each offerRows(result) as row}<li><span class="name">{row.name}</span> · <span class="planned">{row.says}</span></li>{/each}</ul>
       {#if originLine(result)}<p>{originLine(result)}</p>{/if}
-      {#if result.origin?.kind === "unpushed" && pushModel}<div data-push-model><strong>The push session</strong><RowModel model={pushModel} underway={true} {connected} label="Push model" /></div>{/if}
+      {#if result.origin?.kind === "unpushed" && pushModel}<div data-push-model><strong>The push session</strong><RowModel model={pushModel} underway={true} /></div>{/if}
     {/if}
     {#if startFrom}
       <div class="start-from">

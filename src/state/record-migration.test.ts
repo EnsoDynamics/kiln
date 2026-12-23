@@ -440,6 +440,37 @@ describe("schema 26: names that work everywhere (find repositories anywhere \"Da
   });
 });
 
+describe("schema 36: the person's defaults (Kiln Follow Your Run UI \"Data Models\")", () => {
+  const from35 = (settings: Partial<PrdRecord["settings"]>, more: Partial<PrdRecord> = {}) => {
+    const record = migrateRecord(schemaOne({}));
+    Object.assign(record.settings, settings);
+    return migrateRecord({ ...record, ...more, schemaVersion: 35 } as PrdRecord);
+  };
+
+  it("counts each setting that differs from what Kiln ships as changed on that PRD, which keeps its settings until it starts", () => {
+    const own = from35({ resumeAfterUsageLimit: false, phasesRun: { max: 3 } });
+    expect(own).toMatchObject({ schemaVersion: SCHEMA_VERSION, ownSettings: true, settingsChangedHere: ["phases_at_once", "resume_after_usage_limit"], settings: { resumeAfterUsageLimit: false, phasesRun: { max: 3 } } });
+    const started = from35({ resumeAfterUsageLimit: false }, { startedAt: "2026-11-20T10:00:00.000Z" });
+    expect(started.settingsChangedHere).toEqual(["resume_after_usage_limit"]);
+    expect(started).not.toHaveProperty("ownSettings");
+  });
+
+  it("leaves a PRD on what Kiln ships following the defaults, one with only an audit skipped included", () => {
+    for (const settings of [{}, { auditLoops: { deliveryLimit: 0, testLimit: 4 } }, { autoMerge: true }]) {
+      const record = from35(settings);
+      expect(record).not.toHaveProperty("ownSettings");
+      expect(record).not.toHaveProperty("settingsChangedHere");
+    }
+  });
+
+  it("refuses a mark or a list it can't read", () => {
+    const record = migrateRecord(schemaOne({}));
+    expect(() => migrateRecord({ ...record, settingsChangedHere: ["pull_request"] } as unknown as PrdRecord)).toThrow("Malformed settings of this PRD.");
+    expect(() => migrateRecord({ ...record, ownSettings: "yes" } as unknown as PrdRecord)).toThrow("Malformed settings of this PRD.");
+    expect(() => migrateRecord({ ...record, modelRowsOver: { rows: { standard: {} } } } as unknown as PrdRecord)).toThrow("Malformed choices");
+  });
+});
+
 describe("a name saved with its document's label (Kiln Requirements Stages design, \"The title before the draft\")", () => {
   const saved = (kind: string) => {
     const record = migrateRecord(schemaOne({}));

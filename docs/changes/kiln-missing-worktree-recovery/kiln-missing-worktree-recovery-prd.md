@@ -105,6 +105,7 @@ Recovering from a missing folder means setting the run up again in a new folder.
   - Replaces in part: AC-VIEW-08 in `docs/prds/kiln-v1/kiln-v1-prd.md` (the worktree, feature branch and base branch, fixed once the first phase starts, can be chosen again on the Folder missing setup panel).
   - Superseded in part by: AC-KEEP-01 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (the Folder missing setup panel shows Documents found's model lines and links in place of Agent, Model and Effort and "Agent fixed for this PRD."; the rest remains).
   - Superseded in part by: AC-ACCT-01 in `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md` (the setup panel's account lines and billing panel are the Accounts card; the rest remains).
+  - Superseded in part by: AC-KEEP-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (the page has the new models table, and its other settings no longer follow the start page; the rest remains)
 - [ ] **AC-SETUP-02 — The starting point and defaults follow the facts.** The panel offers two starting points, **the base branch** and **the run's existing feature branch**. It pre-selects the existing feature branch when that branch is available and has work not yet in the base branch, and the base branch otherwise. The existing feature branch is unavailable, with the reason, when:
   - it is gone;
   - it is checked out in another folder, which the panel names, as git allows a branch in one folder at a time;

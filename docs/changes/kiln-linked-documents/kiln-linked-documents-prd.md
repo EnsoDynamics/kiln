@@ -62,6 +62,7 @@ The agent needs to know about a broken link, because it may need that document. 
 
 - [ ] **AC-LINK-03 — Each phase session is told which links Kiln could not follow.** While a link in one of the PRD's own documents cannot be followed, the prompt for each phase session names it: the document that has it, the link as written, and why Kiln could not follow it. The prompt says Kiln did not read that document, and asks the agent to find it if the phase needs it and to say in its final message when the phase needs a document it can't find. A phase session whose documents have no such link gets no such text.
 - [ ] **AC-LINK-04 — Documents found lists the links Kiln did not follow.** When the plan has a link Kiln cannot follow, the Documents found screen lists it under **What Kiln found** as **Linked documents**, with a neutral mark rather than a passed or failed one, after the phase plan: the line "N not followed. Kiln starts anyway and tells the agent.", then each link's target as Kiln resolved it and the document that links to it. It is not one of the passed checks, and Start stays available. With no such link, the item does not appear.
+  - Superseded in part by: AC-KEEP-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (the links stand in the Settings tab's Branch section; the rest remains)
 - [ ] **AC-LINK-05 — Nothing else changes on screen.** No stop, waiver, warning marker, phase-row label or count of waived checks appears for a link Kiln could not follow, during the run or after it.
 
 ## Mockup

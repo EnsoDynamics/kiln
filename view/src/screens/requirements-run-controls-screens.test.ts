@@ -105,7 +105,7 @@ it("offers a stopped stage's Change, with its remember box, on its plan row (AC-
     { key: "build", title: "Build", state: "planned" },
   ] });
   const page = renderPage({ snapshot: withRequirements(view, "needs_you"), connected: true }).body;
-  expect(text(planRow(page, "req-stopped"))).toMatch(/autonomous-prd-refinement Will run on Claude Code · Fable · high Change/);
+  expect(text(planRow(page, "req-stopped"))).toMatch(/autonomous-prd-refinement Fable · high Claude Code Change Needs you/);
   expect(text(planRow(page, "prd-writing-standards#1"))).not.toContain("Change");
 });
 

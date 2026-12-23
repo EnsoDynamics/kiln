@@ -104,6 +104,12 @@ it("continues on the branch that holds later work, in its worktree, counting the
     continueLabel: { kind: "step", step: "test_audit" },
     startFrom: { selected: { branch: LATER }, choices: [{ branch: LATER, available: true, aheadOfOrigin: 2, uncommittedCount: 1, prdUncommitted: [] }] },
   } });
+  // What the offer goes on with follows the audit limits, each saved by itself on the Settings tab (Kiln Follow Your Run UI AC-SETTINGS-01).
+  const goesOn = () => current.engine.record.completedPlanCheck!.result!.continueLabel;
+  expect(await current.engine.changeSettings({}, { testLimit: 0 })).toEqual({ ok: true });
+  expect(goesOn()).toEqual({ kind: "step", step: "pull_request" });
+  expect(await current.engine.changeSettings({}, { testLimit: 4 })).toEqual({ ok: true });
+  expect(goesOn()).toEqual({ kind: "step", step: "test_audit" });
   // A file count that changed since the page loaded changes the offer's id and nothing the press asks about.
   rmSync(join(worktree, "notes.txt"));
   const pressed = check.result!.proposal!.id;

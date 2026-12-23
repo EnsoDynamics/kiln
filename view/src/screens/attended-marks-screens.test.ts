@@ -9,7 +9,8 @@ process.env.TZ = "America/New_York";
 import { describe, expect, it } from "vitest";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
 import { documentsFoundSnapshot, handBackSnapshot, needsYouMessageSnapshot, RUNNING_NOW, runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
-import { planRow } from "../test-support/page-parts.js";
+import { sampleSettingsRows } from "../../../src/test-support/sample-tabs.js";
+import { planRow, settingRow } from "../test-support/page-parts.js";
 import { renderPage } from "../test-support/render-page.js";
 
 const strip = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
@@ -122,36 +123,30 @@ describe("the planned-as-needing-you card (AC-ATTEND-03, mockup state 4)", () =>
   });
 });
 
-describe("the warning beneath Allow early merges (AC-ATTEND-05, mockup state 6)", () => {
+describe("the warning beneath Allow early merges (AC-ATTEND-05; Kiln Follow Your Run UI AC-KEEP-01)", () => {
   const withEarly = (enabled: boolean, change: Parameters<typeof documentsWith>[0], documents: Partial<NonNullable<Snapshot["documents"]>> = {}) => {
     const snapshot = documentsWith(change, { documents });
-    snapshot.settings.developmentDeployments = { enabled, targets: [] };
+    snapshot.settingsRows = sampleSettingsRows({}, { earlyMerges: enabled });
     return documentsFound(snapshot);
   };
-  const warning = (html: string) => {
-    const at = html.indexOf('<div class="early-stop');
-    return at === -1 ? undefined : html.slice(at, html.indexOf("</div>", at));
-  };
+  const warning = (html: string) => /<p class="[^"]*" role="note" data-early-stops="">([\s\S]*?)<\/p>/.exec(html)?.[1];
 
-  it("names the phase and its branch, directly beneath the checkbox, while the box is off", () => {
+  it("names the phase and its branch, in the Settings tab's own row, while early merges are off", () => {
     const html = withEarly(false, phases => { phases[4]!.earlyMerge = "develop, for AC-RET-09"; });
-    expect(text(warning(html)!)).toBe("⚠ The run will stop at Phase 3. It merges into develop early. Tick Allow early merges to keep it going.");
-    const checkbox = html.indexOf("<span>Allow early merges</span></label>");
-    expect(checkbox).toBeGreaterThan(-1);
-    expect(html.indexOf('class="early-stop')).toBeGreaterThan(checkbox);
-    expect(html.slice(checkbox, html.indexOf('class="early-stop'))).not.toContain("<p");
+    expect(text(warning(html)!)).toBe("The run will stop at Phase 3. It merges into develop early. Turn on Allow early merges to keep it going.");
+    expect(settingRow(html, "early_merges")).toContain("data-early-stops");
   });
 
   it("names the phase without a branch when its Early merge line has no text", () => {
-    expect(text(warning(withEarly(false, phases => { phases[4]!.earlyMerge = ""; }))!)).toBe("⚠ The run will stop at Phase 3. It merges early. Tick Allow early merges to keep it going.");
+    expect(text(warning(withEarly(false, phases => { phases[4]!.earlyMerge = ""; }))!)).toBe("The run will stop at Phase 3. It merges early. Turn on Allow early merges to keep it going.");
   });
 
   it("names each such phase when several merge early", () => {
     const html = withEarly(false, phases => { phases[2]!.earlyMerge = "develop, for AC-RET-04"; phases[5]!.earlyMerge = "main"; });
-    expect(text(warning(html)!)).toBe("⚠ The run will stop at Phase 2a and Phase 4. Phase 2a merges into develop early. Phase 4 merges into main early. Tick Allow early merges to keep it going.");
+    expect(text(warning(html)!)).toBe("The run will stop at Phase 2a and Phase 4. Phase 2a merges into develop early. Phase 4 merges into main early. Turn on Allow early merges to keep it going.");
   });
 
-  it("is absent when the box is ticked, when the only such phase is closed or before the start point, and when no phase has the line", () => {
+  it("is absent when early merges are on, when the only such phase is closed or before the start point, and when no phase has the line", () => {
     expect(warning(withEarly(true, phases => { phases[4]!.earlyMerge = "develop"; }))).toBeUndefined();
     expect(warning(withEarly(false, phases => { phases[4]!.earlyMerge = "develop"; phases[4]!.closed = true; }))).toBeUndefined();
     expect(warning(withEarly(false, () => {}))).toBeUndefined();

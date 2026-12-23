@@ -65,8 +65,8 @@ it.each([
     expect(text).toContain("Last-known state, observed at");
     expect(text).toContain("Preparing the final review pull request.");
     expect(text).not.toMatch(/Kiln isn’t running|Nothing is being worked on|Interrupted|kiln run docs/);
-    // Every control that needs Kiln is disabled. The tabs, the parts of the bar, the plan's sections and the Accounts card's Details and Show usage only open what the page already shows (Kiln Follow Your Run UI, "When the Connection Is Lost").
-    expect(await page.evaluate(`Array.from(document.querySelectorAll('button,input,select,textarea')).filter(e => !e.matches('[data-accounts] button[aria-expanded], [role=tab], [data-journey] button, .plan .head')).every(e => e.disabled)`)).toBe(true);
+    // Every control that needs Kiln is disabled. The tabs, the parts of the bar, the plan's sections, the phases-at-once button and the Accounts card's Details and Show usage only open what the page already shows (Kiln Follow Your Run UI, "When the Connection Is Lost").
+    expect(await page.evaluate(`Array.from(document.querySelectorAll('button,input,select,textarea')).filter(e => !e.matches('[data-accounts] button[aria-expanded], [role=tab], [data-journey] button, .plan .head, [data-at-once-button]')).every(e => e.matches(':disabled'))`)).toBe(true);
     expect(await page.evaluate(forbidden)).toBe(false);
     expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
     writeFileSync(`/tmp/kiln-final-delivery-disconnected-overview-${agent}-${width}.png`, await page.screenshot());

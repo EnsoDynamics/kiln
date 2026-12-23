@@ -1,13 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { auditLoopsView } from "../../../src/test-support/sample-snapshots.js";
-import { answered, auditsCanRun, offLine, PHASE_STEPS, skipQuestion, toggled, underWayLine } from "./optional-steps.js";
+import { answered, auditsCanRun, offLine, OPTIONAL_STEPS, skipQuestion, toggled, underWayLine } from "./optional-steps.js";
 
-describe("Each implementation phase runs (Kiln Optional Implementation Steps AC-STEPS-01)", () => {
-  it("lists a phase's six steps in order, three of them fixed", () => {
-    expect(PHASE_STEPS.map(step => step.name)).toEqual(["Build", "Deliverable review", "Test hardening", "Test & commit", "Refactor pass", "Push"]);
-    expect(PHASE_STEPS.filter(step => step.fixed).map(step => step.name)).toEqual(["Build", "Test & commit", "Push"]);
+describe("Extra steps in each phase (Kiln Follow Your Run UI AC-SETTINGS-01; Kiln Optional Implementation Steps AC-STEPS-01)", () => {
+  it("lists the three steps a phase can leave out, in the order it runs them", () => {
+    expect(OPTIONAL_STEPS.map(step => step.name)).toEqual(["Deliverable review", "Test hardening", "Refactor pass"]);
     // No step shows an estimate of the time it takes.
-    expect(PHASE_STEPS.map(step => (step.fixed ? "" : step.what)).join(" ")).not.toMatch(/\b(longest|minutes?|hours?|time)\b/i);
+    expect(OPTIONAL_STEPS.map(step => step.what).join(" ")).not.toMatch(/\b(longest|minutes?|hours?|time)\b/i);
   });
 });
 
@@ -62,7 +61,8 @@ describe("the question before deliverable review is skipped (AC-STEPS-04)", () =
 });
 
 describe("the line while a phase is under way (AC-STEPS-05)", () => {
-  it("says a change applies from the next phase and names the phase under way", () => {
-    expect(underWayLine({ id: "3", title: "Carrier label purchase" })).toBe("A change applies from the next phase to start. Phase 3 keeps the steps it started with.");
+  it("says a change applies from the next phase and names each phase under way", () => {
+    expect(underWayLine(["3"])).toBe("A change applies from the next phase to start. Phase 3 keeps the steps it started with.");
+    expect(underWayLine(["3", "4"])).toBe("A change applies from the next phase to start. Phases 3 and 4 keep the steps they started with.");
   });
 });

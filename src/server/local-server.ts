@@ -36,15 +36,17 @@ import { streamSSE, type SSEStreamingApi } from "hono/streaming";
 import type { CommandResult, Engine, ExitNotice, SettingsChange as RunSettingsChange } from "../engine/engine.js";
 import type { CompletedPlanCheck } from "../engine/completed-plan-discovery.js";
 import { startFromChoice } from "../engine/finished-start-from.js";
+import { modelsTable } from "../engine/models-tab.js";
 import { buildSnapshot, labelledExecution, labelledPlanCheck, type DocumentsFound, type Snapshot } from "../engine/snapshot.js";
 import { readOutputLines } from "../session/claude-session.js";
 import { NewerSchemaError } from "../state/records.js";
 import { cursorChoice, cursorKey } from "../models/cursor-choice.js";
 import { DEFAULTS_ROWS, type DefaultsRow, type FamilyChoice, type ModelChoice } from "../models/model-defaults.js";
 import type { ModelTarget } from "../engine/engine.js";
-import { editSkillChoice, type SkillChange, saveSettings, settingsView, useDefaults, type Refusal, type SettingsViewName } from "../models/model-defaults-edit.js";
+import { editSkillChoice, rowStarts, saveAsDefaults, type SkillChange, saveSettings, settingsView, useDefaults, type Refusal, type SettingsViewName } from "../models/model-defaults-edit.js";
 import type { RowChange, SaveTarget, SettingsChange } from "../models/settings-change.js";
-import { namesAuditsFirstChoice } from "../models/audits-row.js";
+import type { PlanEntryRow } from "../models/plan-entries.js";
+import { ROW_NAMES } from "../models/model-rows.js";
 import { AuditRefusal } from "../audit/contracts.js";
 import { RESULT_CHECK } from "../audit/admission.js";
 import { homeMessageOf, type HomeLink } from "../home/home-link.js";
@@ -581,9 +583,12 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
       }
       if (op.state === "failed" || op.state === "indeterminate") return c.json({ ok: false, code: op.outcome === "state_write_failed" ? "state_write_failed" : op.outcome ?? "operation_indeterminate", reason: op.reason }, op.outcome === "state_write_failed" ? 500 : op.outcome === "check_unavailable" || op.state === "indeterminate" ? 503 : 409);
       const outcome = op.outcome === "phase_already_complete" ? "already_complete" : op.outcome === "completion_checks_failed" ? "still_stopped" : op.outcome === "session_resumed" ? "resume_requested" : op.outcome;
-      return c.json({ ok: true, ...(action === "settings" ? { settings: snapshot().settings } : {}), ...(responseTarget && ["resume", "reply", "verify-and-advance"].includes(action) ? { outcome, target: responseTarget } : {}), ...(c.req.header("X-Kiln-Command-Id") ? { command_id: id, operation: op, controlToken: engine.controlView().token } : {}) });
+      return c.json({ ok: true, ...(action === "settings" ? settingsAnswer() : {}), ...(responseTarget && ["resume", "reply", "verify-and-advance"].includes(action) ? { outcome, target: responseTarget } : {}), ...(c.req.header("X-Kiln-Command-Id") ? { command_id: id, operation: op, controlToken: engine.controlView().token } : {}) });
     } catch { return c.json({ ok: false, code: "state_write_failed", reason: "Durable control state is unavailable; inspect status before retrying." }, 500); }
   };
+
+  /** What a settings change answers: the settings, and the Settings tab as it now stands. */
+  const settingsAnswer = () => { const { settings, settingsRows } = snapshot(); return { settings, settingsRows }; };
 
   app.post("/api/settings", async (c) => {
     let body = await jsonBody(c);
@@ -597,7 +602,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
       void _start;
       const result = await engine.changeStart({ from: start.from as "new" | "existing", bringUpToDate: start.bringUpToDate as boolean });
       if (!result.ok) return commandRefused(c, result);
-      if (Object.keys(rest).length === 0) return c.json({ settings: snapshot().settings });
+      if (Object.keys(rest).length === 0) return c.json(settingsAnswer());
       body = rest;
     }
     const change = settingsChange(body);
@@ -612,7 +617,29 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     if (Object.keys(change).every(k => ["keepAwake", "resumeAfterUsageLimit", "auditLoops", "waitAtEarlyReview", "steps", "phasesRun"].includes(k)) && Object.keys(change).length && (engine.record.startedAt !== undefined || !loops && !change.steps && !change.phasesRun && change.waitAtEarlyReview === undefined)) return legacyControl(c, "settings", { ...(change.steps ?? {}), ...(change.phasesRun?.choice === undefined ? {} : { phases_run: change.phasesRun.choice }), ...(change.phasesRun?.atMost === undefined ? {} : { at_most: change.phasesRun.atMost }), ...(change.keepAwake === undefined ? {} : { keep_awake: change.keepAwake }), ...(change.resumeAfterUsageLimit === undefined ? {} : { resume_after_usage_limit: change.resumeAfterUsageLimit }), ...(change.waitAtEarlyReview === undefined ? {} : { wait_at_early_review: change.waitAtEarlyReview }), ...(loops?.deliveryLimit === undefined ? {} : { delivery_audit_loops: loops.deliveryLimit }), ...(loops?.testLimit === undefined ? {} : { test_audit_loops: loops.testLimit }) });
     if (engine.commands.busy) return c.json({ ok: false, code: "busy", reason: "A durable instruction owns control." }, 409);
     const result = await engine.changeSettings(change);
-    return result.ok ? c.json({ settings: snapshot().settings }) : commandRefused(c, result);
+    return result.ok ? c.json(settingsAnswer()) : commandRefused(c, result);
+  });
+
+  /**
+   * `POST /api/settings-defaults` (Kiln Follow Your Run UI AC-DEFAULTS-01, AC-DEFAULTS-02): Save as my
+   * defaults and Go back to my defaults for the tab the page showed, or Kiln's own settings in place
+   * of a saved file that can't be read. A conflict answers with the tab as it is now.
+   *
+   *   { "action": "save" | "go_back", "revision": "<settingsRows.revision>" }
+   *   { "action": "replace_unreadable" }
+   */
+  app.post("/api/settings-defaults", async (c) => {
+    const body = await jsonBody(c);
+    const { action, revision, ...others } = body ?? {};
+    const valid = action === "replace_unreadable" ? revision === undefined : (action === "save" || action === "go_back") && typeof revision === "string";
+    if (!valid || Object.keys(others).length) return refuse(c, 400, "The body takes action, save or go_back with the revision shown, or replace_unreadable.");
+    if (action === "replace_unreadable") {
+      const replaced = engine.settingsTab.replaceUnreadable();
+      return replaced.ok ? c.json(settingsAnswer()) : commandRefused(c, replaced);
+    }
+    const answer = await legacyControl(c, "settings", { defaults: action, revision });
+    if (answer.status !== 409) return answer;
+    return c.json({ ...await answer.json() as object, settingsRows: snapshot().settingsRows }, 409);
   });
 
   // What one view of Model defaults shows, and a save of one change for every PRD or for this one (Kiln Accounts and Usage AC-VIEW-01 to AC-VIEW-08; "Interfaces", HTTP).
@@ -630,16 +657,16 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     const asked = c.req.query("view");
     if (asked !== undefined && asked !== "every_prd" && asked !== "this_prd") return refuse(c, 400, "view is every_prd or this_prd.");
     const view = defaultsBody(asked);
-    return view.ok ? c.json(view.view) : c.json({ ...unread(view), ...(view.committed ? { committed: true, transactionId: view.transactionId } : {}) }, view.status);
+    return view.ok ? c.json({ ...view.view, table: modelsTable(view.view), starts: rowStarts(engine.modelContext.lists) }) : c.json({ ...unread(view), ...(view.committed ? { committed: true, transactionId: view.transactionId } : {}) }, view.status);
   });
   /**
    * `POST /api/model-defaults` and `POST /api/control/v1/model-defaults`: one save, Use my defaults
    * here, or a remembered stage choice, answered with the saved view's body and `saved`.
    *
-   * A save for this PRD only that names the Audits row's first position while the PRD's record
-   * holds a choice for the audits also returns the audits to the row (AC-MODELS-03): checked
-   * before anything is written, then the settings file and the record with nothing awaited
-   * between them.
+   * A save for this PRD only that names the first choice of Preflight, Audits or Final pull request
+   * while the PRD's record holds a choice made on the plan for it also returns that work to the row
+   * (AC-MODELS-03; Kiln Follow Your Run UI AC-PLAN-02): checked before anything is written, then the
+   * settings file and the record with nothing awaited between them.
    */
   const saveModelDefaults = async (body: Record<string, unknown> | undefined): Promise<{ status: 200 | 400 | 409 | 422 | 500; body: Record<string, unknown> }> => {
     const refused = (status: 400 | 422 | 500, reason: string) => ({ status, body: { ok: false, reason } });
@@ -648,6 +675,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     const request = body === undefined ? undefined : settingsRequest(operation);
     if (request === undefined || typeof request === "string") return refused(400, request ?? "The body must be a JSON object.");
     const save = "save" in request ? request.save : undefined;
+    if ("saveAsDefaults" in request && revision === undefined) return refused(400, "saveAsDefaults needs the revision its page was drawn from.");
     if ("remember" in request) {
       const problem = await engine.loadCursorChoices([request.remember.choice]);
       if (problem) return refused(422, problem);
@@ -656,26 +684,36 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
       const problem = await engine.loadCursorChoices([save.changes.oneModel, ...Object.values(save.changes.rows ?? {}).flatMap(row => [row.first, row.fallback, row.fallback2, ...row.fallbacks ?? []])]);
       if (problem) return refused(422, problem);
     }
-    const returnsAudits = save?.target === "this_prd" && namesAuditsFirstChoice(save.changes) && engine.auditsChoiceHeld;
-    if (returnsAudits) {
-      const reason = engine.auditsReturnRefusal();
+    // Once the build is over the Models tab has neither button, so a press from a page drawn before then changes nothing (Kiln Follow Your Run UI AC-DEFAULTS-02).
+    if ("saveAsDefaults" in request || "useDefaults" in request && revision !== undefined) {
+      const modelsTab = engine.modelsTab.view();
+      if (modelsTab.standing === "closed" && !modelsTab.unreadable) return { status: 409, body: { ok: false, code: "nothing_to_save", reason: "The build is over, so these models can no longer be saved as your defaults or go back to them.", modelsTab } };
+    }
+    const fixed = engine.modelsTab.fixed();
+    const returned = save?.target === "this_prd" ? engine.planEntriesGivenUp(save.changes) : [];
+    if (returned.length) {
+      const reason = engine.rowReturnRefusal(returned);
       if (reason) return { status: 409, body: { ok: false, code: "control_unavailable", reason } };
     }
-    const answer = "save" in request ? saveSettings(engine.settingsPaths, request.save.target, request.save.changes, engine.modelContext.lists, revision)
+    const answer = "save" in request ? saveSettings(engine.settingsPaths, request.save.target, request.save.changes, engine.modelContext.lists, revision, true, request.save.target === "this_prd" ? fixed : {})
+      : "saveAsDefaults" in request ? saveAsDefaults(engine.settingsPaths, engine.modelContext.lists, fixed, revision)
       : "useDefaults" in request ? useDefaults(engine.settingsPaths, revision)
       : editSkillChoice(engine.modelDefaultsFile, request, engine.modelContext.lists);
+    // A page drawn before the last change gets the tab as it stands now, beside why its press did nothing (Kiln Follow Your Run UI, "HTTP").
+    if (!answer.ok && answer.code) return { status: 409, body: { ok: false, code: answer.code, reason: answer.reason, modelsTab: engine.modelsTab.view() } };
     if (!answer.ok) return { status: answer.status, body: { ok: false, ...(answer.status === 409 ? unread(answer) : { reason: answer.reason }), ...(answer.committed ? { committed: true, transactionId: answer.transactionId } : {}) } };
-    const audits = returnsAudits ? await engine.returnAuditsToRow() : undefined;
-    if (!returnsAudits) engine.modelChoicesChanged();
-    if (audits && !audits.ok) {
+    const row = returned.length ? await engine.returnToRows(returned) : undefined;
+    if (!row) engine.modelChoicesChanged();
+    if (row && !row.ok) {
       engine.modelChoicesChanged();
-      return refused(500, audits.unknown ? "The Audits row was saved, but this PRD's audits may still keep their earlier choice. Check the plan." : `The Audits row was saved, but this PRD's audits keep their earlier choice.${audits.reason ? ` ${audits.reason}` : ""}`);
+      const [work, keep, its] = ENTRY_WORK[row.row];
+      return refused(500, `The ${ROW_NAMES[row.row]} row was saved, but this PRD's ${work} ${row.unknown ? `may still keep ${its} earlier choice. Check the plan.` : `${keep} ${its} earlier choice.${row.reason ? ` ${row.reason}` : ""}`}`);
     }
-    const target: SaveTarget | undefined = save?.target ?? ("useDefaults" in request ? "this_prd" : undefined);
+    const target: SaveTarget | undefined = save?.target ?? ("useDefaults" in request || "saveAsDefaults" in request ? "this_prd" : undefined);
     const view = defaultsBody(target);
     if (!view.ok) return { status: 409, body: unread(view) };
     const followsAgain = "follows" in answer && answer.follows === "again";
-    return { status: 200, body: { ...view.view, ...("notice" in answer && answer.notice ? { notice: answer.notice } : {}), ...(target ? { saved: { target, ...(followsAgain ? { followsAgain: true } : {}) } } : {}) } };
+    return { status: 200, body: { ...view.view, table: modelsTable(view.view), starts: rowStarts(engine.modelContext.lists), modelsTab: engine.modelsTab.view(), ...("notice" in answer && answer.notice ? { notice: answer.notice } : {}), ...(target ? { saved: { target, ...(followsAgain ? { followsAgain: true } : {}) } } : {}) } };
   };
   app.post("/api/model-defaults", async (c) => {
     const answer = await saveModelDefaults(await jsonBody(c));
@@ -1254,6 +1292,11 @@ function settingsChange(body: Record<string, unknown>): RunSettingsChange | stri
     if (typeof value !== "boolean") return `${field} must be true or false.`;
     change[field] = value;
   }
+  if (body.earlyMergeTargets !== undefined) {
+    // Exactly the repositories and base branches the question named (Kiln Follow Your Run UI AC-SETTINGS-04).
+    if (change.earlyMerges !== true || !Array.isArray(body.earlyMergeTargets) || !body.earlyMergeTargets.length) return "earlyMergeTargets goes with earlyMerges on, and names each repository and base branch.";
+    try { change.earlyMergeTargets = body.earlyMergeTargets.map(target => normalizeMergeTarget(target)); } catch (error) { return (error as Error).message; }
+  }
   if (body.bases !== undefined) {
     // The other repositories' bases, by name; the PRD's repository's is baseBranch (multi-repo technical design, "HTTP API").
     const bases = body.bases;
@@ -1265,7 +1308,7 @@ function settingsChange(body: Record<string, unknown>): RunSettingsChange | stri
   // The agent, model and effort for the whole PRD are gone: each activity has its own choice (Kiln Phase Model Tiers AC-KEEP-01).
   const retired = Object.keys(body).filter((key) => ["agentId", "selectionGeneration", "model", "effort"].includes(key));
   if (retired.length > 0) return `${retired.join(", ")} ${retired.length === 1 ? "is" : "are"} no longer a setting: Kiln chooses each phase's model from its tier and Model defaults.`;
-  const unknown = Object.keys(body).filter((key) => !["developmentDeployments", "earlyMerges", "autoMerge", "keepAwake", "resumeAfterUsageLimit", "waitAtEarlyReview", "auditLoops", "steps", "phasesRun", "workspaceFolder", "worktreePath", "featureBranch", "baseBranch", "bases"].includes(key));
+  const unknown = Object.keys(body).filter((key) => !["developmentDeployments", "earlyMerges", "earlyMergeTargets", "autoMerge", "keepAwake", "resumeAfterUsageLimit", "waitAtEarlyReview", "auditLoops", "steps", "phasesRun", "workspaceFolder", "worktreePath", "featureBranch", "baseBranch", "bases"].includes(key));
   if (unknown.length > 0) return `Unknown setting: ${unknown.join(", ")}.`;
   return change;
 }
@@ -1302,6 +1345,9 @@ function modelChange(body: Record<string, unknown>): { target: ModelTarget; choi
   return typeof choice === "string" ? choice : { target: parsedTarget, choice: { agentId: choice.agentId, model: choice.value, ...(choice.effort === undefined ? {} : { effort: choice.effort }) } };
 }
 
+/** The work a choice made on the plan is for, as a save that couldn't give it up says it. */
+const ENTRY_WORK: Record<PlanEntryRow, [string, string, string]> = { audits: ["audits", "keep", "their"], preflight: ["preflight", "keeps", "its"], pull_request: ["final pull request", "keeps", "its"] };
+
 /** A choice in a body: `{ agentId, model | family, effort? }`, the effort never empty; a string is why it was refused. */
 function modelChoiceOf(raw: unknown, name: "model" | "family"): { agentId: "claude_code" | "codex" | "antigravity"; value: string; effort?: string } | string {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return `A choice is { agentId, ${name}, effort? }.`;
@@ -1315,14 +1361,16 @@ function modelChoiceOf(raw: unknown, name: "model" | "family"): { agentId: "clau
 
 /**
  * `POST /api/model-defaults`'s body (Kiln Accounts and Usage, "HTTP"): a save of one change for
- * every PRD or for this one, or Use my defaults here. The Models block's `choose` is no longer
+ * every PRD or for this one, or either of the Models tab's two default buttons. The Models block's `choose` is no longer
  * accepted.
  *
  *   settingsRequest({ save: { target: "this_prd", changes: { fallback: { use: "everything" } } } })
  *   settingsRequest({ useDefaults: true })
+ *   settingsRequest({ saveAsDefaults: true })  // this PRD's different rows become the saved ones
  */
-function settingsRequest(body: Record<string, unknown>): { save: { target: SaveTarget; changes: SettingsChange } } | { useDefaults: true } | SkillChange | string {
+function settingsRequest(body: Record<string, unknown>): { save: { target: SaveTarget; changes: SettingsChange } } | { useDefaults: true } | { saveAsDefaults: true } | SkillChange | string {
   if (Object.keys(body).length !== 1) return "Send one of save or useDefaults.";
+  if (body.saveAsDefaults !== undefined) return body.saveAsDefaults === true ? { saveAsDefaults: true } : "saveAsDefaults is true.";
   if (body.forget !== undefined) {
     const forget = body.forget as Record<string, unknown> | null;
     return forget && typeof forget === "object" && !Array.isArray(forget) && Object.keys(forget).join() === "skill" && typeof forget.skill === "string" && forget.skill !== "" ? { forget: { skill: forget.skill } } : "forget is { skill }.";

@@ -117,10 +117,10 @@
 
 {#snippet mergePart(url?: string)}
   {#if mergeOpen && mergeActivity}
-    {#if autoStarted && auto?.at}<p class="auto-line" data-auto-merge-line>Auto merge when done is on, so Kiln started the merge session at {clockTime(auto.at, new Date(now))}.</p>{/if}
+    {#if autoStarted && auto?.at}<p class="auto-line" data-auto-merge-line>Merge automatically is on, so Kiln started the merge session at {clockTime(auto.at, new Date(now))}.</p>{/if}
     <div class="merge-session">
       <p class="merge-line"><span class="eyebrow">Merge session</span> {mergeAgent}{mergeRow?.details?.model ? ` · ${mergeRow.details.model}` : ""}</p>
-      {#if mergeRow?.model}<RowModel model={mergeRow.model} underway={true} unnamed={true} decision={mergeRow.launchDecision ?? mergeRow.details} {connected} label="Merge model" />{/if}
+      {#if mergeRow?.model}<RowModel model={mergeRow.model} underway={true} unnamed={true} decision={mergeRow.launchDecision ?? mergeRow.details} />{/if}
       {#if mergeActivity.startedAt}<p class="note">Started {clockTime(mergeActivity.startedAt, new Date(now), { afterWord: true })} in <span class="mono">{mergeActivity.folder}</span></p>{/if}
       {#if mergeActivity.state === "interrupted"}
         <div class="open"><button class="button solid" type="button" disabled={!connected || !config || resuming || !!snapshot.exit?.holds} onclick={pressResume}>{resuming ? "Resuming…" : "Resume"}</button></div>
@@ -132,7 +132,7 @@
       <p class="note">{MERGE_LIVE_REASON} It waits for the required checks before each merge. If it stops before merging, Kiln shows Needs you with its last message. Kiln shows Merged once GitHub shows {pullRequests.length > 1 ? "every pull request" : `#${pullRequests[0]?.number}`} merged.</p>
     </div>
   {:else if allMerged}
-    {#if autoStarted && mergeActivity?.state === "done"}<p class="auto-line" data-auto-merge-line>Kiln merged {pullRequests.length > 1 ? "them" : "it"} when the build finished, because Auto merge when done was on.{autoModel ? ` It ran on ${autoModel}.` : ""}</p>{/if}
+    {#if autoStarted && mergeActivity?.state === "done"}<p class="auto-line" data-auto-merge-line>Kiln merged {pullRequests.length > 1 ? "them" : "it"} when the build finished, because Merge automatically was on.{autoModel ? ` It ran on ${autoModel}.` : ""}</p>{/if}
     {#each after?.baseBranches ?? [] as said (said.repository)}
       <p class="note base-branch">{said.line}{#if said.command}{" "}To bring it up to date: <code class="mono">{said.command}</code>{/if}</p>
     {/each}
@@ -148,7 +148,7 @@
     {#if auto?.outcome === "held" || auto?.outcome === "refused"}
       <div class="held" data-auto-merge-held>
         <span class="held-icon"><Icon name="pause" size={18} /></span>
-        <p>{#if auto.outcome === "held"}Not merged automatically. Auto merge when done is on, but Kiln holds the merge when the final audits report a critical finding. Read it in <a href="#for-you">For you</a>; merge when you’re satisfied.{:else}Not merged automatically. Kiln couldn’t start the merge session: {auto.reason}{/if}</p>
+        <p>{#if auto.outcome === "held"}Not merged automatically. Merge automatically is on, but Kiln holds the merge when the final audits report a critical finding. Read it in <a href="#for-you">For you</a>; merge when you’re satisfied.{:else}Not merged automatically. Kiln couldn’t start the merge session: {auto.reason}{/if}</p>
       </div>
     {/if}
     <div class="open">
@@ -157,7 +157,7 @@
     </div>
     <p class="note">{after.offer.note}</p>
     <!-- What the merge would run on now, told apart from its first choice (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04). -->
-    {#if after.mergeModel}<div data-merge-model><RowModel model={after.mergeModel} underway={true} {connected} label="Merge model" /></div>{/if}
+    {#if after.mergeModel}<div data-merge-model><RowModel model={after.mergeModel} underway={true} /></div>{/if}
     {#if !after.offer.available && after.offer.reason}<p class="note">{after.offer.reason}</p>{/if}
     {#if mergeProblem}<p class="history-gap" role="alert">{mergeProblem}</p>{/if}
   {:else if after?.offer.line}
@@ -189,7 +189,7 @@
     <section class="pr" id="work-{planPush.key}" aria-label="Push the plan">
       <h2>Push the plan</h2>
       {#if pushRow?.file}<p class="note">{pushRow.file}</p>{/if}
-      {#if pushRow?.model}<RowModel model={pushRow.model} underway={true} unnamed={true} decision={pushRow.launchDecision ?? pushRow.details} {connected} label="Push model" />{/if}
+      {#if pushRow?.model}<RowModel model={pushRow.model} underway={true} unnamed={true} decision={pushRow.launchDecision ?? pushRow.details} />{/if}
       {#if planPush.state === "interrupted"}
         <div class="open"><button class="button solid" type="button" disabled={!connected || !config || resuming || !!snapshot.exit?.holds} onclick={pressResume}>Resume</button></div>
         <p class="note">Kiln was stopped while the push session ran. Resume reads origin first; if the plan is still to push, it picks up the same session where it stopped.</p>

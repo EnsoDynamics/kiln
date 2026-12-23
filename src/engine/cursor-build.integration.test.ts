@@ -87,7 +87,7 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   const root = h.sandbox.root;
   writeFileSync(join(root, "cursor-scenario.json"), JSON.stringify({ status: "error", error: "Usage limit reached. Check your plan.", ...refusal }));
   const engine = await configureCursorOnly(h);
-  engine.record.settings.resumeAfterUsageLimit = automatic;
+  expect(await engine.changeSettings({ resumeAfterUsageLimit: automatic })).toEqual({ ok: true });
   expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
   await engine.settled();
   const chat = engine.latestSession("1")!.cursor!.chatId;

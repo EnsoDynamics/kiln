@@ -1,7 +1,6 @@
 // Change on the paused pages (Kiln Phase Model Tiers AC-PICK-03): while the run is paused, after a
 // phase (Paused) or by Pause now (PausedHold), each phase that hasn't started offers Change in the
-// phase plan, a changed one is marked Changed by you with Use the default, and a started one offers
-// neither.
+// phase plan, a changed one is marked Changed by you (Kiln Follow Your Run UI AC-PLAN-02), and a started one offers neither.
 process.env.TZ = "America/New_York";
 
 import { describe, expect, it } from "vitest";
@@ -33,15 +32,15 @@ describe("Change on the paused pages (AC-PICK-03)", () => {
       "2b": { state: "will_run_on", choice: choice("Haiku 5.5", "low"), from: "changed", change: { available: true }, useDefault: true },
       "3": { state: "will_run_on", choice: choice("Opus 5.5", "medium"), from: "model_defaults", change: { available: true } },
     }));
-    expect(text(rowHtml(page, "2b"))).toContain("Will run on Claude Code · Haiku 5.5 · low Changed by you · Use the default Change");
-    expect(text(rowHtml(page, "3"))).toContain("Will run on Claude Code · Opus 5.5 · medium Change");
+    expect(text(rowHtml(page, "2b"))).toContain("Haiku 5.5 · low Claude Code Changed by you Change");
+    expect(text(rowHtml(page, "3"))).toContain("Opus 5.5 · medium Claude Code Change");
     expect(text(rowHtml(page, "3"))).not.toContain("Changed by you");
     // Change is pressable on the connected page.
     expect(changeButton(rowHtml(page, "2b"))).not.toMatch(/disabled/);
     expect(changeButton(rowHtml(page, "3"))).not.toMatch(/disabled/);
-    expect(text(rowHtml(page, "1"))).toContain("Ran on Claude Code · Fable 5.1 · high");
+    expect(text(rowHtml(page, "1"))).toContain("Fable 5.1 · high Claude Code");
     expect(changeButton(rowHtml(page, "1"))).toBeUndefined();
-    expect(text(rowHtml(page, "1"))).not.toContain("Use the default");
+    expect(text(rowHtml(page, "1"))).not.toContain("Changed by you");
   });
 
   it("offers Change on the Pause now paused page for each later phase that hasn't started, and none on the paused phase, which has", () => {
@@ -51,12 +50,12 @@ describe("Change on the paused pages (AC-PICK-03)", () => {
       "3": { state: "will_run_on", choice: choice("Opus 5.5", "medium"), from: "model_defaults", change: { available: true } },
       "4": { state: "will_run_on", choice: choice("Haiku 5.5", "low"), from: "changed", change: { available: true }, useDefault: true },
     }));
-    expect(text(rowHtml(page, "3"))).toContain("Will run on Claude Code · Opus 5.5 · medium Change");
+    expect(text(rowHtml(page, "3"))).toContain("Opus 5.5 · medium Claude Code Change");
     expect(changeButton(rowHtml(page, "3"))).toBeDefined();
-    expect(text(rowHtml(page, "4"))).toContain("Will run on Claude Code · Haiku 5.5 · low Changed by you · Use the default Change");
+    expect(text(rowHtml(page, "4"))).toContain("Haiku 5.5 · low Claude Code Changed by you Change");
     expect(changeButton(rowHtml(page, "4"))).toBeDefined();
-    expect(text(rowHtml(page, "2b"))).toContain("Running on Claude Code · Sonnet 5.5 · high");
+    expect(text(rowHtml(page, "2b"))).toContain("Sonnet 5.5 · high Claude Code");
     expect(changeButton(rowHtml(page, "2b"))).toBeUndefined();
-    expect(text(rowHtml(page, "2b"))).not.toContain("Use the default");
+    expect(text(rowHtml(page, "2b"))).not.toContain("Changed by you");
   });
 });

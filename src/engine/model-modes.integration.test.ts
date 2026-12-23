@@ -113,8 +113,9 @@ describe("one model runs everything that hasn't started (AC-MODE-02)", () => {
     for (const id of ["1", "2b", "3", "planned-delivery-audit"]) expect(h.engine.notStartedChoice(id === "planned-delivery-audit" ? "audit-planned" : id), id).toMatchObject({ agentId: "claude_code", model: "opus", modelName: "Opus 5.5", effort: "high", from: "one_model" });
     for (const key of ["pr", "preflight-planned", "merge", "plan-push-op-1"]) expect(h.engine.notStartedChoice(key), key).toMatchObject({ model: "opus", effort: "high", from: "one_model" });
     const snapshot = buildSnapshot(h.engine);
-    expect(snapshot.settings.models).toMatchObject({ source: "defaults", mode: "one_model", oneModel: { agentId: "claude_code", agent: "Claude Code", family: "opus", familyName: "Opus", modelName: "Opus 5.5", effort: "high" } });
-    expect(snapshot.settings.models.oneModel.problem).toBeUndefined();
+    expect(snapshot.settings.models).toMatchObject({ source: "defaults", mode: "one_model" });
+    expect(snapshot.modelsTab.table).toMatchObject({ mode: "one_model", oneModel: { agentId: "claude_code", agent: "Claude Code", family: "opus", familyName: "Opus", modelName: "Opus 5.5", effort: "high" } });
+    expect(snapshot.modelsTab.table!.oneModel.problem).toBeUndefined();
     // Each phase still shows its tier, whatever model it runs on.
     expect(row(h.engine, "1").tier).toEqual({ value: "demanding", reason: "AC-RET-02 moves money on retries." });
     expect(shown(row(h.engine, "1"))).toEqual(["Claude Code", "Opus 5.5", "high", "one_model"]);
@@ -160,7 +161,7 @@ describe("one model runs everything that hasn't started (AC-MODE-02)", () => {
       expect(choice, key).toMatchObject({ agentId: "codex", modelName: "GPT Sol", effort: "high", from: "one_model" });
       expect(choice.claudeCodeMissing, key).toBeUndefined();
     }
-    expect(buildSnapshot(h.engine).settings.models.oneModel).toMatchObject({ agent: "Codex", familyName: "GPT Sol", effort: "high" });
+    expect(buildSnapshot(h.engine).modelsTab.table!.oneModel).toMatchObject({ agent: "Codex", familyName: "GPT Sol", effort: "high" });
     expect(Object.keys(h.engine.neededBy())).toEqual(["codex"]);
   });
 
@@ -169,7 +170,8 @@ describe("one model runs everything that hasn't started (AC-MODE-02)", () => {
     saved(h, { mode: "one_model", oneModel: { agentId: "claude_code", family: "mythos", effort: "high" } });
     const problem = "Phase 1 runs on Claude Code · Mythos · high from the one model in Model defaults: Claude Code doesn't offer Mythos on this account. Change the one model in Model defaults, or on its row in the phase plan.";
     expect(h.engine.modelsProblem).toBe(problem);
-    expect(buildSnapshot(h.engine).settings.models).toMatchObject({ problem, oneModel: { familyName: "Mythos", problem: "Claude Code doesn't offer Mythos on this account." } });
+    expect(buildSnapshot(h.engine).settings.models).toMatchObject({ problem });
+    expect(buildSnapshot(h.engine).modelsTab.table!.oneModel).toMatchObject({ familyName: "Mythos", problem: "Claude Code doesn't offer Mythos on this account." });
     expect(await h.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: false });
     expect(h.claudeCalls()).toEqual([]);
   });
@@ -381,7 +383,7 @@ describe("For everything launches each activity on its fallback (AC-WHEN-02, AC-
     // A Pull request row whose fallback is GPT Sol · medium, an effort the stand-in's GPT Sol doesn't offer.
     const mediumFallback = { audits: { fallback: { agentId: "codex", family: "sol", effort: "high" } }, pull_request: { fallback: { agentId: "codex", family: "sol", effort: "medium" } } } as const;
     saved(h, { fallback: { use: "everything" }, rows: mediumFallback });
-    expect(h.engine.modelsProblem).toBe("The pull request session runs on Codex · GPT-6.1-Sol · medium from the Pull request row's Fallback column in Model defaults, used for everything: GPT-6.1-Sol doesn't offer medium effort. Change that row's fallback, or the fallback setting, in Model defaults.");
+    expect(h.engine.modelsProblem).toBe("The pull request session runs on Codex · GPT-6.1-Sol · medium from the Final pull request row's Fallback column in Model defaults, used for everything: GPT-6.1-Sol doesn't offer medium effort. Change that row's fallback, or the fallback setting, in Model defaults.");
     // Kiln's own Pull request fallback, GPT Sol · high, is one it offers (Kiln Preflight and Pull Request Models AC-SPLIT-01).
     saved(h, { fallback: { use: "everything" }, rows: { audits: mediumFallback.audits } });
     expect(h.engine.modelsProblem).toBeUndefined();
@@ -584,7 +586,8 @@ describe("a PRD's own settings are read in place of Model defaults (\"Settings i
     expect(published).toBeGreaterThan(0);
     off();
     const withOwn = buildSnapshot(h.engine).settings.models;
-    expect(withOwn).toMatchObject({ source: "prd", mode: "one_model", oneModel: { agent: "Claude Code", familyName: "Haiku", modelName: "Haiku 5.5", effort: "low" } });
+    expect(withOwn).toMatchObject({ source: "prd", mode: "one_model" });
+    expect(buildSnapshot(h.engine).modelsTab.table!.oneModel).toMatchObject({ agent: "Claude Code", familyName: "Haiku", modelName: "Haiku 5.5", effort: "low" });
     expect(withOwn.revision).not.toBe(defaultsOnly.revision);
     expect(withOwn.revision).toBe(settingsRevision(h.engine.settingsPaths));
     expect(shown(row(h.engine, "1"))).toEqual(["Claude Code", "Haiku 5.5", "low", "one_model"]);
@@ -629,7 +632,8 @@ describe("a PRD's own settings are read in place of Model defaults (\"Settings i
     expect(upgraded.record.schemaVersion).toBe(SCHEMA_VERSION);
     // The settings in force are still the PRD's own, and its activities that haven't started take their choices from them.
     expect(upgraded.settingsInForce.source).toBe("prd");
-    expect(buildSnapshot(upgraded).settings.models).toMatchObject({ source: "prd", mode: "one_model", fallback: { use: "never" }, oneModel: { familyName: "Haiku", effort: "low" } });
+    expect(buildSnapshot(upgraded).settings.models).toMatchObject({ source: "prd", mode: "one_model", fallback: { use: "never" } });
+    expect(buildSnapshot(upgraded).modelsTab.table!.oneModel).toMatchObject({ familyName: "Haiku", effort: "low" });
     for (const key of ["1", "3", "audit-planned", "pr"]) expect(upgraded.notStartedChoice(key), key).toMatchObject({ model: "haiku", effort: "low", from: "one_model", ownSettings: true });
     expect(upgraded.fallbackThresholds).toBeUndefined();
     // Reading them changed nothing in the file.
@@ -658,7 +662,7 @@ describe("a PRD's own settings are read in place of Model defaults (\"Settings i
     const own = prdSettingsPath(h.stateDirectory);
     writeFileSync(own, "{ broken");
     h.engine.modelChoicesChanged();
-    const reason = `This PRD's own settings at ${own} isn't valid JSON. Fix the file, or put this PRD back on your defaults: press Use my defaults here on its Model defaults page, or run kiln model-defaults use-defaults with --prd and this PRD's path.`;
+    const reason = `This PRD's own settings at ${own} isn't valid JSON. Fix the file, or put this PRD back on your defaults: press Go back to my defaults on its Models tab, or run kiln model-defaults use-defaults with --prd and this PRD's path.`;
     expect(h.engine.notStartedChoice("2b")).toMatchObject({ from: "model_defaults", ownSettings: true, problem: reason });
     // The unread file may say the fallback is used for everything, which wins over a changed choice: it can't launch either.
     expect(h.engine.notStartedChoice("1")).toMatchObject({ model: "sonnet", from: "changed", ownSettings: true, problem: `${reason} Until it reads, Kiln can't tell whether the fallback is used for everything, so nothing launches.` });

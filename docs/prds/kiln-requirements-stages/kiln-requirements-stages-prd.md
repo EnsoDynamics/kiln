@@ -175,6 +175,8 @@ The early review comes after the PRD is refined and before any design work, when
 - [ ] **AC-EARLY-04 — One round of feedback, then on.** A fresh session works the feedback into the PRD, its assumptions and its mockups, refreshes the review and shows what changed. Kiln then carries on to the technical design without waiting, unless the person asked, when sending the feedback, to stop there again.
 - [ ] **AC-EARLY-05 — One setting turns the wait off.** **Wait for me at the early review** is on by default, is set before Start and can be changed until the PRD's refinement finishes. When it is off, Kiln still has the early review made and carries on to the technical design, and feedback is taken whenever it comes (AC-TALK-02).
   - Replaces in part: AC-START-06, AC-VIEW-08 and AC-WATCH-07 in `docs/prds/kiln-v1/kiln-v1-prd.md` (a new setting, Wait for me at the early review, changeable until the PRD's refinement finishes; the rest remains).
+  - Superseded in part by: AC-SETTINGS-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (**Wait for me at the early review** becomes the row **Early stakeholder review**, with its two choices and the line under it as the mockups draw them; the rest remains)
+  - Superseded in part by: AC-DEFAULTS-02 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (a PRD starts with the person's saved value, and with the value the criterion gives until there is one; the rest remains)
 
 ### Stop at the final review, and start the build from it
 

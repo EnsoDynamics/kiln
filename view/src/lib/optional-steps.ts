@@ -1,7 +1,7 @@
-// What the Each implementation phase runs section says and does (Kiln Optional Implementation
-// Steps AC-STEPS-01 to 05, mockups 1 to 5): a phase's six steps in order, each optional step's
-// sentence, the line under a step that is off, the question before deliverable review is skipped,
-// and the line while a phase is under way. Whether the delivery or test audit can still run is
+// What the Settings tab's Extra steps row says and does (Kiln Follow Your Run UI AC-SETTINGS-01,
+// AC-KEEP-01; Kiln Optional Implementation Steps AC-STEPS-03 to 05): the three steps a phase can
+// leave out, what each does, the line under one that is off, the question before deliverable review
+// is skipped, and the line while phases are under way. Whether the delivery or test audit can still run is
 // whether its kind is open (technical design, "The Setting", "The lines").
 //
 //   offLine("testHardening", { delivery: true, test: false })
@@ -9,22 +9,19 @@
 //   toggled("deliverableReview", false)  // { asking: true }  (nothing saved until Skip it)
 
 import type { Snapshot } from "../../../src/engine/snapshot.js";
+import type { OptionalStep } from "../../../src/state/optional-steps.js";
 import { shownLoopSettings } from "./audit-loops.js";
+import { joinAnd } from "./documents-found.js";
 
 export type StepKey = "deliverableReview" | "testHardening" | "refactorPass";
 export type StepsChange = Partial<Record<StepKey, boolean>>;
 
-/** The six steps down the rail, in the order a phase runs them; the fourth is Test & commit (Kiln Phase Progress Steps AC-PROG-01). */
-export const PHASE_STEPS: ({ name: string; fixed: true } | { name: string; fixed: false; key: StepKey; what: string })[] = [
-  { name: "Build", fixed: true },
-  { name: "Deliverable review", fixed: false, key: "deliverableReview", what: "A fresh reviewer checks the phase against its acceptance criteria, and the phase fixes what it finds." },
-  { name: "Test hardening", fixed: false, key: "testHardening", what: "A second pass over the phase’s tests that adds missing proof and replaces weak or mocked tests." },
-  { name: "Test & commit", fixed: true },
-  { name: "Refactor pass", fixed: false, key: "refactorPass", what: "Tidies the code the phase touched where its structure got in the way. Most phases need none." },
-  { name: "Push", fixed: true },
+/** The three steps a person can turn off, in the order a phase runs them, each with what it does (Kiln Follow Your Run UI AC-SETTINGS-01). */
+export const OPTIONAL_STEPS: { id: OptionalStep; key: StepKey; name: string; what: string }[] = [
+  { id: "deliverable_review", key: "deliverableReview", name: "Deliverable review", what: "A fresh reviewer checks the phase built what its criteria ask for." },
+  { id: "test_hardening", key: "testHardening", name: "Test hardening", what: "Strengthens the tests until each criterion has credible evidence." },
+  { id: "refactor_pass", key: "refactorPass", name: "Refactor pass", what: "Tidies the structure after the commit. Most phases need none." },
 ];
-
-export const ALWAYS_RUNS = "Always runs";
 
 /** An audit's row in the plan at a limit of 0, in place of its model (AC-ZERO-03, mockup 6 E). */
 export const SKIPPED_FOR_PRD = "Skipped for this PRD";
@@ -54,14 +51,14 @@ export function skipQuestion(deliveryCanRun: boolean): { title: string; body: st
   };
 }
 
-/** The line under the steps while a phase is under way, naming it (AC-STEPS-05, mockup 5). */
-export function underWayLine(underWay: { id: string; title: string }): string {
-  return `A change applies from the next phase to start. Phase ${underWay.id} keeps the steps it started with.`;
+/** The line under the steps while phases are under way, naming them (AC-STEPS-05). */
+export function underWayLine(underWay: readonly string[]): string {
+  return `A change applies from the next phase to start. ${underWay.length === 1 ? "Phase" : "Phases"} ${joinAnd([...underWay])} ${underWay.length === 1 ? "keeps" : "keep"} the steps ${underWay.length === 1 ? "it" : "they"} started with.`;
 }
 
 /**
- * A checkbox changed: what the section shows and what it saves (AC-STEPS-04). Unticking
- * Deliverable review only opens the question; any other change closes it and saves at once.
+ * A step pressed: what the row shows and what it saves (AC-STEPS-04). Turning Deliverable review
+ * off only opens the question; any other change closes it and saves at once.
  *
  *   toggled("deliverableReview", false)  // { asking: true }
  *   toggled("refactorPass", false)       // { asking: false, save: { refactorPass: false } }

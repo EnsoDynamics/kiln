@@ -79,6 +79,7 @@ A phase marked as needing a person is not a surprise if it is shown before the r
 - AC-ATTEND-02 — retired before the build. It was a line above Start naming where the run would need the person; the markers do that job (AC-ATTEND-01, RUN-002).
 - [ ] **AC-ATTEND-05 — Documents found says when an early merge would stop the run.** When a phase this run will build carries an `**Early merge:**` line and **Allow early merges** is off, a warning directly beneath that checkbox, set apart from the text around it, names each such phase and says the run will stop there until early merges are allowed. Ticking the box removes the warning.
   - Replaces in part: AC-PERMIT-01 in `docs/changes/kiln-development-deployments/kiln-development-deployments-prd.md` (what Documents found shows beside Allow early merges)
+  - Superseded in part by: AC-KEEP-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (where the warning about phases that would stop the run stands; the rest remains)
 - [ ] **AC-ATTEND-03 — A stop in a marked phase says so.** When a marked phase stops at Needs you, a card at the top of the page's main column, above how the session ended, says the phase was planned as needing the person and gives the `**Attended:**` line's text.
   - Replaces in part: AC-CASE-04 and AC-LOOK-01 in `docs/changes/kiln-run-restart/kiln-run-restart-prd.md` (in a marked phase, this card comes first, above the latest launch's card)
   - Replaces in part: AC-LOOK-01 in `docs/prds/kiln-v1/kiln-v1-prd.md` (the card on both Needs you screens)

@@ -4,8 +4,8 @@
   // run is one line until Show usage, unless its billing card carries the separate-charges
   // warning, which keeps it in full. Details stay closed until pressed. Everything drawn is the
   // server's: the tag, the limits' names and marks, the threshold, and the next and handed-over facts.
-  // `plain` is Model defaults' form (AC-DEFAULTS-01; mockups 5 to 8): every entry in full, with no
-  // run tag, billing line, Details or billing warning, and the marks the page worked out itself.
+  // `plain` is Model defaults' form (AC-DEFAULTS-01; mockups 5 to 8): every entry in full, with
+  // its place among the choices in place of a run tag, and no billing line, Details or billing warning, and the marks the page worked out itself.
   // Cursor CLI's entry carries its Always-approve tag in both forms (Kiln Cursor CLI and Ordered Fallbacks AC-RUN-08).
   import type { AccountEntry, AccountLimit } from "../../../src/engine/accounts-view.js";
   import { creditWords } from "../../../src/agents/usage-figures.js";
@@ -19,7 +19,7 @@
   import SwitchAccountCommand from "./SwitchAccountCommand.svelte";
 
   // `opened` is Show usage's state and `details` Details': the page's own, closed to begin with (AC-ACCT-04, AC-ACCT-05).
-  let { entry, now, connected, closeToLimit, launched, plain = false, approvalOnRunCard = false, opened = $bindable(false), details = $bindable(false) }: { entry: AccountEntry; now: number; connected: boolean; closeToLimit: string; launched: boolean; plain?: boolean; approvalOnRunCard?: boolean; opened?: boolean; details?: boolean } = $props();
+  let { entry, now, connected, closeToLimit, launched, plain = false, role, approvalOnRunCard = false, opened = $bindable(false), details = $bindable(false) }: { entry: AccountEntry; now: number; connected: boolean; closeToLimit: string; launched: boolean; plain?: boolean; /** Its place among the choices, on Model defaults. */ role?: string; approvalOnRunCard?: boolean; opened?: boolean; details?: boolean } = $props();
   const nowDate = $derived(new Date(now));
   const billing = $derived(entry.billing);
   const separate = $derived(plain ? undefined : billing?.separate);
@@ -42,7 +42,7 @@
 </script>
 
 <div class="acct" class:plain data-account={entry.id} data-tag={plain ? undefined : entry.tag}>
-  <div class="acct-head"><span class="aname-row"><span class="aname">{entry.agent}</span>{#if entry.agentId === "cursor"}<AlwaysApproveTag />{/if}</span>{#if !plain}<span class="tag" class:on={entry.tag === "in_use"} class:dash={entry.tag === "not_used"}>{tagText(entry)}</span>{/if}</div>
+  <div class="acct-head"><span class="aname-row"><span class="aname">{entry.agent}</span>{#if entry.agentId === "cursor"}<AlwaysApproveTag />{/if}</span>{#if !plain}<span class="tag" class:on={entry.tag === "in_use"} class:dash={entry.tag === "not_used"}>{tagText(entry)}</span>{:else if role}<span class="tag" class:dash={role === "Not used"} data-role>{role}</span>{/if}</div>
   {#if entry.noAccount}
     <div class="bill" data-no-account={entry.noAccount.reason}><span class="headline"><CodeText text={noAccountLine(entry.noAccount)} /></span>{#if entry.reading}<span class="quiet" role="status">Reading…</span>{/if}</div>
   {:else if oneLine}

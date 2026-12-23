@@ -223,7 +223,7 @@ describe("recovery after a quota exit with incomplete pre-work evidence", () => 
     const claude = new SetClaude(weekly(20));
     const refused: ScenarioSession = { actions: [{ refuse: { rateLimitType: "five_hour" } }, { exit: 1 }] };
     const h = await fixture([refused, { actions: [{ text: "Received the reply." }, { exit: 0 }] }], claude, { withCodex: true });
-    h.engine.record.settings.resumeAfterUsageLimit = false;
+    expect(await h.engine.changeSettings({ resumeAfterUsageLimit: false })).toEqual({ ok: true });
     writeModelDefaults(h.env, {}, { enabled: true, threshold: 95 });
     await applyChoices(h.engine);
     await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
@@ -271,7 +271,7 @@ describe("a Codex first choice falls back to Claude Code (AC-FALLBACK-02, AC-FAL
     const refused: ScenarioSession = { actions: [{ refuse: { rateLimitType: "five_hour", resetsAt: Math.floor(Date.now() / 1000) + 3_600 } }, { exit: 1 }] };
     const h = await fixture([refused], claude, { withCodex: true });
     codex!.set({ dynamicRecord: true, stateDirectory: h.stateDirectory, usage: blocked });
-    h.engine.record.settings.resumeAfterUsageLimit = false;
+    expect(await h.engine.changeSettings({ resumeAfterUsageLimit: false })).toEqual({ ok: true });
     writeModelDefaults(h.env, CODEX_FIRST, { enabled: true, threshold: 95 });
     await applyChoices(h.engine);
     await h.engine.refreshAgents();
@@ -524,7 +524,7 @@ describe("an audit whose skill doesn't resolve on the agent the decision named (
     engine.decisions.set(key, decided);
     expect(await engine.skillForDecision(key, decided)).toBe(false);
     const facts = h.engine.record.phases[key]!.stop!.checks.flatMap(check => check.facts.map(fact => typeof fact === "string" ? fact : (fact as { text: string }).text));
-    expect(facts).toEqual([expect.stringMatching(/^Codex metadata failed\..* This launch was on Codex · GPT-6\.1-Sol · high\. Chosen from: Model defaults\. Change the Audits row in Model defaults, with This PRD only in view to change it for this PRD alone, or use Change on an audit's row once the run has started\.$/)]);
+    expect(facts).toEqual([expect.stringMatching(/^Codex metadata failed\..* This launch was on Codex · GPT-6\.1-Sol · high\. Chosen from: Model defaults\. Change the Audits row in Model defaults, or on this PRD's Models tab to change it for this PRD alone, or use Change on an audit's row in the plan\.$/)]);
   });
 });
 
@@ -1131,7 +1131,7 @@ describe("exhausting the configured fallbacks (AC-ROUTE-02)", () => {
   it.each([true, false])("keeps the first choice's own usage outcome when every fallback was skipped under Threshold (resume after limit: %s)", async (resumeAfterUsageLimit) => {
     const refused: ScenarioSession = { actions: [{ refuse: { rateLimitType: "seven_day", resetsAt: Math.floor(Date.now() / 1000) + 3_600 } }, { exit: 1 }] };
     const h = await fixture([refused], new SetClaude(weekly(100)), { withCodex: true, codexPercent: 96 });
-    h.engine.record.settings.resumeAfterUsageLimit = resumeAfterUsageLimit;
+    expect(await h.engine.changeSettings({ resumeAfterUsageLimit })).toEqual({ ok: true });
     writeModelDefaults(h.env, {}, { enabled: true, threshold: 95 });
     await applyChoices(h.engine);
     expect((await h.engine.start({ refinementConfirmed: true })).ok).toBe(true);

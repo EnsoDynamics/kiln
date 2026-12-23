@@ -1,5 +1,6 @@
 # Phase 2: Every model and setting in one place, and the person's own defaults
 
+**Closed:** 2026-12-23
 **Parent PRD:** docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md
 **Technical design:** docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md — relevant sections: "Settings", "The Person's Defaults", "Models"; in "The Plan", what a row runs on; in "Data Models", `ownSettings`, `settingsChangedHere`, `modelRowsOver`, `settings-defaults.json`, `model-settings.json` and Migration; in "Interfaces", `POST /api/settings` (except a start from source material), `POST /api/settings-defaults`, `POST /api/model-defaults`, and the snapshot's `settingsRows` and `modelsTab`
 **Model tier:** demanding — AC-DEFAULTS-03 decides when a PRD stops keeping its own choices, by which rows can still change, which the person changed there and what can be saved (rules that interact; a wrong match deletes the PRD's own choices, and saving again doesn't bring them back)

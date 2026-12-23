@@ -30,7 +30,7 @@ const requirements = (refinement: RequirementsRow["state"]): RequirementsView =>
 });
 /** The sample run moved back into its requirements: no phase plan yet, and the refinement stage in the state given. */
 const inRequirements = (base: Snapshot, refinement: RequirementsRow["state"], current = true): Snapshot => {
-  const snapshot: Snapshot = { ...base, feature: { ...base.feature, phasesTotal: 0, phasesDone: 0 }, phases: [], requirements: requirements(refinement) };
+  const snapshot: Snapshot = { ...base, feature: { ...base.feature, phasesTotal: 0, phasesDone: 0 }, phases: [], estimates: { ...base.estimates, carryingOn: [] }, requirements: requirements(refinement) };
   delete snapshot.activities;
   if (current) snapshot.feature.currentPhaseId = KEY; else delete snapshot.feature.currentPhaseId;
   return snapshot;
@@ -42,9 +42,7 @@ it("names the running stage, not a phase, in the terminal note and the settings 
   const shown = text(renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body);
   expect(shown).toContain("Ctrl+C there interrupts the current stage");
   expect(shown).toContain("Now · requirements stage 2 of 3");
-  expect(shown).toContain("A stage that has started keeps the model it started with.");
-  expect(shown).toContain("Where Kiln works Fixed for this PRD Worktree");
-  expect(shown).not.toContain("The same for every");
+  expect(shown).toContain("Branch Work on Set when the run started Feature branch");
   expect(shown).not.toMatch(AS_A_PHASE);
   // With the connection lost, the header still names the stage.
   expect(headerOf(renderPage({ snapshot, connected: false, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body)).toMatch(/^Last known: Running stage 2 /);
@@ -78,12 +76,11 @@ it("names a stage paused partway by its place in the plan (AC-STAGE-03, AC-STAGE
   expect(headerOf(body)).toBe("Paused in stage 2 Waiting for you Resume the run");
 });
 
-it("names the stage waiting for usage, and how to finish it yourself (AC-STAGE-03, AC-STAGE-04)", () => {
+it("names the stage waiting for usage, and never a phase (AC-STAGE-03, AC-STAGE-04)", () => {
   const snapshot = inRequirements(waitingSnapshot(), "waiting");
   snapshot.waiting = { ...snapshot.waiting!, phaseId: KEY };
   const body = renderPage({ snapshot, now: USAGE_LIMIT_NOW }).body;
   const shown = text(body);
-  expect(shown).toContain("Switch off to finish the stage yourself; Needs you then shows how.");
   expect(shown).not.toMatch(AS_A_PHASE);
   expect(body).toContain("data-feedback");
   expect(headerOf(body)).toMatch(/^Waiting for usage /);

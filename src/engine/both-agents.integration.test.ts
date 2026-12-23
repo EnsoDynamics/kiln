@@ -318,7 +318,7 @@ describe("an activity that hasn't started goes on in a new session (AC-PICK-07, 
 
   afterSettledClaudeRefusal("gives the person's reply to a new session on the current choice, and withdraws the reopen command once the choice changes", async () => {
     const h = await fixture([refusedAtOnce(Math.floor(Date.now() / 1000) + 3_600), landingSession("src/one.txt")], { withCodex: true });
-    h.engine.record.settings.resumeAfterUsageLimit = false;
+    expect(await h.engine.changeSettings({ resumeAfterUsageLimit: false })).toEqual({ ok: true });
     await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
     expect(h.engine.stoppedPhaseKey()).toBe("1");
     const refused = h.engine.latestSession("1")!;
@@ -362,7 +362,7 @@ describe("an activity that hasn't started goes on in a new session (AC-PICK-07, 
   afterSettledClaudeRefusal("withdraws `kiln handoff`'s reopen command with Kiln not running after a Model defaults or tier change made once Kiln stopped", async () => {
     const h = await fixture([refusedAtOnce(Math.floor(Date.now() / 1000) + 3_600)], { withCodex: true });
     await waitFor(() => !h.engine.readers.codex.state.pending);
-    h.engine.record.settings.resumeAfterUsageLimit = false;
+    expect(await h.engine.changeSettings({ resumeAfterUsageLimit: false })).toEqual({ ok: true });
     await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
     expect(h.engine.stoppedPhaseKey()).toBe("1");
     const refused = h.engine.latestSession("1")!;
@@ -389,7 +389,7 @@ describe("an activity that hasn't started goes on in a new session (AC-PICK-07, 
 
   it("launches nothing while a session's history exists but can't be read, and stops with the reason", async () => {
     const h = await fixture([refusedAtOnce(Math.floor(Date.now() / 1000) + 3_600)]);
-    h.engine.record.settings.resumeAfterUsageLimit = false;
+    expect(await h.engine.changeSettings({ resumeAfterUsageLimit: false })).toEqual({ ok: true });
     await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
     const refused = h.engine.latestSession("1")!;
     // The session is recorded as a Codex one whose thread Kiln can't reach: Codex isn't installed.

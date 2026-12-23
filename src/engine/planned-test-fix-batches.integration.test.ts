@@ -196,7 +196,7 @@ describe("a test audit's planned batches (AC-BATCH-01 to AC-BATCH-04, AC-MAX-01,
       audit(),
       audit(),
     ], () => [{ actions: [{ touch: join(h!.sandbox.root, "phase2") }, { waitForFile: join(h!.sandbox.root, "phase2-go") }, ...landingSession(`${directory}/value.mjs`, files["value.mjs"]).actions] }, pullRequestSession()]);
-    h!.engine.record.settings.auditLoops = { deliveryLimit: 4, testLimit: 1 };
+    expect(await h!.engine.changeSettings({}, { deliveryLimit: 4, testLimit: 1 })).toEqual({ ok: true });
     await h!.engine.start({ refinementConfirmed: true });
     await reached("delivery2");
     expect(shown().slice(-4)).toEqual([

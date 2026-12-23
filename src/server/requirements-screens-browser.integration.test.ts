@@ -62,8 +62,18 @@ async function shot(page: BrowserPage, name: string) {
   mkdirSync(shots, { recursive: true });
   writeFileSync(join(shots, `${name}.png`), await page.screenshot());
 }
-// Puts a value in a limit's field and leaves it, firing the events typing does.
-const setLimit = (page: BrowserPage, field: "deliveryLimit" | "testLimit", value: string) => page.evaluate(`(() => { const box = document.querySelector("#loops-${field}"); box.value = ${JSON.stringify(value)}; box.dispatchEvent(new Event("input", { bubbles: true })); box.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+// Presses Fewer or More on an audit's limit until it reads the number.
+const setLimit = async (page: BrowserPage, audit: "delivery" | "test", to: number) => {
+  const row = `document.querySelector("[data-setting=${audit}_audit_loops]")`;
+  for (;;) {
+    const now = Number(await page.evaluate<string>(`${row}.querySelector("[data-loops]").textContent`));
+    if (now === to) return;
+    const next = now > to ? now - 1 : now + 1;
+    await page.waitFor(`!${row}.querySelector("button[aria-label^=${now > to ? "Fewer" : "More"}]").matches(":disabled")`);
+    await page.evaluate(`${row}.querySelector("button[aria-label^=${now > to ? "Fewer" : "More"}]").click()`);
+    await page.waitFor(`${row}.querySelector("[data-loops]").textContent === "${next}"`);
+  }
+};
 const text = (page: BrowserPage, selector = "body") => page.evaluate<string>(`(document.querySelector(${JSON.stringify(selector)})?.innerText ?? "").replace(/\\s+/g, " ").trim()`);
 const state = () => buildSnapshot(h!.engine).feature.state;
 // Eyebrows are set in capitals by the stylesheet, so the page is compared in lower case.
@@ -109,15 +119,13 @@ it("shows the requirements run on Kiln's own screens from before Start to the fi
   expect(before).toContain("r3 early stakeholder review waits for you will run stakeholder-review-package");
   expect(before).toContain("starts with the prd. stops at the early review, and at the final review before the build.");
   expect(await page.evaluate<string>(`document.querySelector('[data-action="start"]').textContent.trim()`)).toBe("Start");
-  expect(await page.evaluate(`document.querySelector('[aria-label="Phases run"]')`)).toBeNull();
   // A phase's steps and the audit loop limits can be set before Start, and Start keeps them (Kiln Optional Implementation Steps AC-STEPS-01).
-  expect(await page.evaluate<boolean>(`!!document.querySelector("section.settings fieldset.steps-settings + fieldset.loops")`)).toBe(true);
   await openTab(page, "settings");
-  await page.click("#step-refactorPass");
-  await setLimit(page, "testLimit", "2");
-  await setLimit(page, "deliveryLimit", "0");
+  await page.click("[data-step=refactor_pass]");
+  await setLimit(page, "test", 2);
+  await setLimit(page, "delivery", 0);
   await waitFor(() => h!.engine.record.settings.stepsOff?.includes("refactor_pass") === true && h!.engine.record.settings.auditLoops?.testLimit === 2 && h!.engine.record.settings.auditLoops?.deliveryLimit === 0, 10_000);
-  await page.waitFor(`!document.querySelector("#step-refactorPass").checked && document.querySelector("#loops-testLimit").value === "2" && document.querySelector("#loops-deliveryLimit").value === "0"`);
+  await page.waitFor(`document.querySelector("[data-step=refactor_pass]").getAttribute("aria-pressed") === "false"`);
 
   await waitFor(() => buildSnapshot(h!.engine).settings.baseCheck === "ok", 20_000);
   expect(await h.engine.start()).toMatchObject({ ok: true });
@@ -164,13 +172,12 @@ it("shows the requirements run on Kiln's own screens from before Start to the fi
   expect(await shown(page, "#plan-phases")).toContain("return intake");
   expect(await page.evaluate<boolean>(`document.querySelector('[data-action="start-build"]').disabled`)).toBe(false);
   // The final review shows the choices made before Start and changes them before the build (AC-STEPS-01).
-  expect(await page.evaluate<boolean>(`!!document.querySelector("section.settings fieldset.steps-settings + fieldset.loops")`)).toBe(true);
-  expect(await page.evaluate<boolean>(`!document.querySelector("#step-refactorPass").checked && document.querySelector("#loops-testLimit").value === "2" && document.querySelector("#loops-deliveryLimit").value === "0"`)).toBe(true);
+  expect(await page.evaluate<string[]>(`[document.querySelector("[data-step=refactor_pass]").getAttribute("aria-pressed"), ...[...document.querySelectorAll("[data-loops]")].map(one => one.textContent)]`)).toEqual(["false", "0", "2"]);
   // The review can show while Kiln is still finishing the last stage, and a change pressed then can be refused as stale. The reset line opens once Kiln has finished.
   await page.waitFor(`document.querySelector(".open-reset").disabled === false`);
   await openTab(page, "settings");
-  await page.click("#step-testHardening");
-  await setLimit(page, "testLimit", "0");
+  await page.click("[data-step=test_hardening]");
+  await setLimit(page, "test", 0);
   await waitFor(() => ["refactor_pass", "test_hardening"].every(step => h!.engine.record.settings.stepsOff?.includes(step as "refactor_pass")) && h!.engine.record.settings.auditLoops?.testLimit === 0 && h!.engine.record.settings.auditLoops?.deliveryLimit === 0, 10_000);
 }, 240_000);
 
@@ -239,13 +246,13 @@ it("shows a PRD started by hand before Start, on the branch that holds it", asyn
     await waitFor(() => !!address || code !== undefined, 40_000);
     chrome = await launchChrome();
     const page = await chrome.open(address, { width });
-    await page.waitFor(`document.querySelector("[data-stands-at]") && document.querySelector('input[name=start-from]:checked') && document.querySelector('[data-plan="failed"]')`);
+    await page.waitFor(`document.querySelector("[data-stands-at]") && document.querySelector('[data-setting=branch] [aria-label="Work on"]') && document.querySelector('[data-plan="failed"]')`);
     await shot(page, "8-before-start-by-hand");
     expect(await text(page, "[data-stands-at]")).toContain("PRD written, no technical design yet");
     await openTab(page, "plan");
     expect(await shown(page)).toContain("started by hand");
-    expect(await page.evaluate<string>(`document.querySelector("input[name=start-from]:checked").parentElement.textContent`)).toContain("A branch that already exists");
-    expect(await page.evaluate<string>(`document.querySelector("#feature-branch").value`)).toBe("prd/customer-returns");
+    expect(await page.evaluate<string>(`document.querySelector('[data-setting=branch] [aria-label="Work on"] [aria-pressed=true]').textContent.trim()`)).toBe("A branch that exists");
+    expect(await page.evaluate<string>(`document.querySelector('[data-setting=branch] [id$="-branch"]').value`)).toBe("prd/customer-returns");
     expect(page.problems).toEqual([]);
   } finally { if (code === undefined) signals.emit("SIGINT"); await run; }
 }, 120_000);

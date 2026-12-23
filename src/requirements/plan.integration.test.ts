@@ -299,7 +299,7 @@ it("starts while the plan is read, says what holds, and when it can't be read sa
       { actions: [{ touch: join(signals, "refining") }, { waitForFile: join(signals, "go") }, { write: { path: prd, content: PRD + "\nRefined.\n" } }, { commit: "refine" }, report(["autonomous-prd-refinement"], "technical-design-writing-standards", ["prd_refined"]), { exit: 0 }] },
     ] });
   hosted();
-  h.engine.record.settings.waitAtEarlyReview = false;
+  expect(await h.engine.changeSettings({ waitAtEarlyReview: false })).toEqual({ ok: true });
   await h.engine.refreshAgents();
   await waitFor(() => existsSync(join(signals, "reading")), 20_000);
   // AC-PLAN-04: reading, since when; AC-PLAN-05: Start works while it reads.
@@ -489,7 +489,7 @@ it("runs a design stage the plan expects on Refining the design, and a stage the
       { actions: [{ write: { path: review, content: "<h1>Final</h1>" } }, { commit: "final review" }, { result: "```kiln-report\n" + JSON.stringify({ kilnReport: 1, ran: [{ skill: "stakeholder-review-package", title: "Stakeholder review" }], finished: true }) + "\n```" }, { exit: 0 }] },
     ] });
   hosted();
-  h.engine.record.settings.waitAtEarlyReview = false;
+  expect(await h.engine.changeSettings({ waitAtEarlyReview: false })).toEqual({ ok: true });
   await h.engine.refreshAgents();
   await waitFor(() => view().plan.status === "read", 20_000);
   // AC-MODEL-01, AC-MODEL-03: a change for this PRD and choices saved for every PRD are what those stages launch on, the inserted row's included.
@@ -532,7 +532,7 @@ it("goes on to the stage the method names next when a report gives requirements_
       reviewSession("<h1>Final</h1>"),
     ] });
   hosted();
-  h.engine.record.settings.waitAtEarlyReview = false;
+  expect(await h.engine.changeSettings({ waitAtEarlyReview: false })).toEqual({ ok: true });
   await h.engine.refreshAgents();
   await waitFor(() => view().plan.status === "read", 20_000);
   expect(await h.engine.start()).toMatchObject({ ok: true });
@@ -581,7 +581,7 @@ it("reads the plan on the requirements row and switches model at the design span
     { actions: [{ result: "Need the phase plan." }, { exit: 0 }] },
   ] });
   hosted();
-  h.engine.record.settings.waitAtEarlyReview = false;
+  expect(await h.engine.changeSettings({ waitAtEarlyReview: false })).toEqual({ ok: true });
   writeFileSync(modelDefaultsPath(h.env), JSON.stringify({ schemaVersion: 2, rows: { requirements: { first: { agentId: "claude_code", family: "sonnet", effort: "low" } } } }));
   h.engine.modelChoicesChanged();
   await h.engine.refreshAgents();

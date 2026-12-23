@@ -1,10 +1,12 @@
 import { holdOn } from "../live/holds.js";
-import { phasesRunOf, type PhasesRunView, type ParallelMaximum } from "../state/phases-run.js";
-import type { ParallelEstimate } from "./parallel-estimate.js";
+import { phasesRunOf, type PhasesRunView } from "../state/phases-run.js";
+import type { SettingsTabView } from "./settings-tab.js";
+import type { ModelsTabView } from "./models-tab.js";
+import type { MergeBranch } from "./engine.js";
+import type { PhasesAtOnceEstimate } from "./parallel-estimate.js";
 import { atMergeBack, HEADER_ORDER, isStoppedDependency, type HeaderAddition, type HeaderPhaseState, type HeaderView, type PlanWaitView, type RunsAloneView } from "./parallel-view.js";
 import { PLAN_CHECK } from "./waivers.js";
 import type { Schedule, ScheduleWait } from "./phase-schedule.js";
-import { editorKey } from "../models/cursor-choice.js";
 import { cursorModelArguments } from "../session/cursor-admission.js";
 import { expectedStage, nextStageKey, type FeedbackMessage, type RequirementsOrigin } from "../requirements/stages.js";
 import { plannedRows as planRows } from "../requirements/rows.js";
@@ -32,14 +34,14 @@ import { personItems, settledLines } from "../audit/person-items.js";
 import type { WorkSnapshot } from "../audit/contracts.js";
 import { simpleCommands } from "../session/bash-command.js";
 import { DELIVERY_CHECK, deliveryEnabled, finishedBy } from "./development-delivery.js";
-import { sameOwner, type DevelopmentSettings, type MergeTarget } from "../state/development-delivery.js";
+import { sameOwner, type DevelopmentSettings } from "../state/development-delivery.js";
 import { AGENT_IDS, AGENT_NAMES, type AgentId } from "../state/records.js";
 import { everyThreshold, type Thresholds } from "../models/thresholds.js";
-import { modelModeOf, namesAntigravity, readModelDefaults, oneModelOf, settingsRevision, shippedDefaults, type FallbackUse, type ModelMode } from "../models/model-defaults.js";
-import { familyName, resolveFamily, startChoice } from "../models/resolver.js";
+import { modelModeOf, namesAntigravity, readModelDefaults, settingsRevision, shippedDefaults, type FallbackUse, type ModelMode } from "../models/model-defaults.js";
+import { startChoice } from "../models/resolver.js";
 import type { AgentAccount } from "../agents/metadata.js";
 import { readSessionRecord, STEP_LABELS, type StepName } from "../state/records.js";
-import { optionalStepOf, stepsOffOf, stepsOn, type OptionalStep, type RowSkips } from "../state/optional-steps.js";
+import { optionalStepOf, stepsOffOf, type RowSkips } from "../state/optional-steps.js";
 import type { FallbackView, LaunchDecisionView, ModelView, TierView } from "./activity-models.js";
 // The Snapshot every screen renders from (technical design, "Snapshot"), built from the
 // engine's record, the plan as last read, what the engine is doing, and the account and model
@@ -663,7 +665,11 @@ export interface Snapshot {
   documents?: DocumentsFound & { starting?: true; startError?: string };
   /** Started PRDs only: present means the reset line shows (run restart "Availability"). */
   reset?: { available: boolean; reason?: string };
-  estimates?: Record<ParallelMaximum, ParallelEstimate>;
+  estimates: PhasesAtOnceEstimate;
+  /** The Settings tab: its rows in order, how it stands against the person's saved settings, and the branches Kiln's merges land in (Kiln Follow Your Run UI AC-SETTINGS-01, AC-SETTINGS-04, AC-DEFAULTS-01). */
+  settingsRows: SettingsTabView & { mergeBranches: MergeBranch[] };
+  /** The Models tab: every kind of work with its choices, how it stands beside the person's defaults, and what its editors offer (AC-MODELS-01). */
+  modelsTab: ModelsTabView;
   settings: {
     phasesRun?: PhasesRunView;
     developmentDeployments?: DevelopmentSettings;
@@ -685,8 +691,6 @@ export interface Snapshot {
       source: "defaults" | "prd";
       /** Which way of picking models is in force (AC-MODE-01). */
       mode: ModelMode;
-      /** The one model: the one picked, else Kiln's for this computer; `problem` when it can't be used now. */
-      oneModel: OneModelView;
       /**
        * When the fallback is used, as the settings in force say, and the warning for an agent only a
        * fallback names that isn't ready (AC-AGENTS-01). `enabled` is true unless the setting is
@@ -700,12 +704,6 @@ export interface Snapshot {
       audits: AuditsChoiceView;
       /** Changes whenever the Model defaults file is written, so the Model defaults page reads it again. */
       revision: string };
-    /**
-     * Each implementation phase runs (Kiln Optional Implementation Steps, "Snapshot"): the three
-     * optional steps, true for on, and the unfinished implementation phase Kiln has started, which
-     * keeps the steps it started with.
-     */
-    steps: { deliverableReview: boolean; testHardening: boolean; refactorPass: boolean; underWay?: { id: string; title: string } };
     keepAwake: boolean;
     keepAwakeError?: string;
     /** On a recognized cloud server, which never sleeps when idle: no screen shows the setting (AC-KEEP-06). */
@@ -1094,6 +1092,8 @@ function requirementsStart(engine: Engine, preview: StartPreview): NonNullable<R
 }
 
 export function buildSnapshot(engine: Engine, documents?: DocumentsFound, reads: SnapshotReads = {}): Snapshot {
+  // A PRD that follows the person's saved settings shows them as they are at each draw (Kiln Follow Your Run UI AC-DEFAULTS-01); while it is being set up they are fixed already.
+  if (!engine.settingUp) engine.settingsTab.follow();
   return engine.withSnapshotSettings(() => snapshotFromSettings(engine, documents, reads));
 }
 
@@ -1174,7 +1174,9 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
     ...optional("liveControl", engine.liveView()),
     ...(engine.record.compatibility?.length ? { compatibility: noticeLines(engine.record) } : {}),
     ...(stoppedKey !== undefined || deliveryEnabled(record) ? { developmentDelivery: engine.deliveryStatus() } : {}),
-    ...(state === "not_started" || state === "final_review" || !engine.requirementsOpen && state !== "folder_missing" && state !== "complete" ? { estimates: engine.parallelEstimates() } : {}),
+    estimates: engine.phasesAtOnce(),
+    settingsRows: { ...engine.settingsTab.view(), mergeBranches: engine.mergeBranches() },
+    modelsTab: engine.modelsTab.view(),
     settings: {
       phasesRun: phasesRunOf(settings.phasesRun),
       ...optional("developmentDeployments", settings.developmentDeployments),
@@ -1183,8 +1185,6 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
       ...(state === "not_started" ? optional("startBlockedBy", engine.startBlockedBy) : {}),
       ...(record.startedAt !== undefined ? optional("startedFrom", record.startedFrom) : {}),
       models: { tiers: tierCounts(engine), ...(state === "not_started" ? optional("problem", engine.modelsProblem) : {}), ...(state === "not_started" || state === "folder_missing" ? optional("spendingHold", engine.spendingHold()) : {}), ...settingsInForceView(engine), audits: auditsChoice(engine), revision: settingsRevision(engine.settingsPaths) },
-      // Each implementation phase runs: the three optional steps, true for on, and the phase under way, which keeps the steps it started with (AC-STEPS-01, AC-STEPS-05).
-      steps: { ...stepsView(settings), ...optional("underWay", engine.phaseUnderWay()) },
       keepAwake: settings.keepAwake,
       ...optional("keepAwakeError", engine.keepAwakeError),
       ...optional("keepAwakeNotNeeded", engine.keepAwakeNotNeeded),
@@ -1412,12 +1412,6 @@ function withRepositoriesCheck(found: DocumentsFound, engine: Engine): Documents
 export const REPOSITORIES_FOUND = "Repositories found on this computer";
 /** The passed row of the uncommitted-changes check before a start (AC-DIRTY-03). */
 export const DOCUMENTS_COMMITTED = "This PRD’s documents are committed";
-
-/** The settings' optional steps as the snapshot names them, true for on. */
-function stepsView(settings: { stepsOff?: OptionalStep[] }): { deliverableReview: boolean; testHardening: boolean; refactorPass: boolean } {
-  const on = stepsOn(settings);
-  return { deliverableReview: on.deliverable_review, testHardening: on.test_hardening, refactorPass: on.refactor_pass };
-}
 
 function documentsPhase(phase: PlannedPhase): NonNullable<DocumentsFound["plan"]>["phases"][number] {
   return { id: phase.id, title: phase.title, ...optional("splitInto", phase.splitInto), closed: phase.closed, repositories: phase.repositories, ...optional("attended", phase.attended), ...optional("earlyMerge", phase.earlyMerge), ...(phase.splitInto === undefined ? { tier: tierView(phase) } : {}) };
@@ -2883,8 +2877,8 @@ function rowModel(engine: Engine, key: string, finished: boolean): ModelView {
  *
  * Before Start (Kiln Accounts and Usage AC-MODELS-03, MODELS-004; Kiln Cursor CLI and Ordered
  * Fallbacks AC-ROUTE-05) the rows are the audits' and the pull request session's, in the same
- * order: each carries its model with the choices and their standings, and no model controls,
- * since before Start those choices are changed on Model defaults.
+ * order: each carries its model with the choices and their standings, and Change, as it does
+ * during a run (Kiln Follow Your Run UI AC-PLAN-02).
  */
 function plannedRows(engine: Engine, state: FeatureState, rows: PhaseView[]): PhaseView[] {
   const { record } = engine;
@@ -2905,19 +2899,19 @@ function plannedAuditRows(engine: Engine, state: FeatureState, rows: PhaseView[]
   const expected = engine.expectedAuditKinds();
   // Each planned audit row says where the Audits choices stand for its own audit (AC-BILL-05).
   const auditModel = (kind: "delivery_audit" | "test_audit") => engine.activityModel(PLANNED_AUDITS_KEY, { finished: false, auditKind: kind });
+  const pullRequest = engine.activityModel(PR_PHASE_KEY, { finished: false });
   if (state === "not_started") {
     const base = (kind: "delivery_audit" | "test_audit") => ({ id: plannedAuditId(kind), kind, title: kind === "delivery_audit" ? "Delivery audit" : "Test audit", file: "", plannedActivity: true as const, finishedByPerson: false });
     return [
       // Those Start will count from work done by hand come first, done (Kiln Pick Up Work Built by Hand AC-HAND-02).
       ...engine.countedAtStart.map(({ kind, ...byHand }) => ({ ...base(kind), state: "done" as const, byHand })),
-      ...expected.map(kind => ({ ...base(kind), state: "planned" as const, model: auditModel(kind) })),
-      // The pull request session's row says where its Pull request choices stand, as each planned activity's does before Start (AC-ROUTE-05).
+      ...expected.map(kind => { const model = auditModel(kind); return { ...base(kind), state: "planned" as const, model: { ...model, ...engine.modelControls(PLANNED_AUDITS_KEY, base(kind).title, model) } }; }),
+      // The final pull request's row says where its choices stand, as each planned activity's does before Start (AC-ROUTE-05).
       // Delivery is authorized at Start, so before it the title follows the setting Start will authorize from.
-      { id: "planned-pull-request", kind: "final_delivery", title: record.settings.developmentDeployments?.enabled ? "Finalize delivery" : "Pull request", file: "", state: "planned" as const, plannedActivity: true as const, finishedByPerson: false, model: engine.activityModel(PR_PHASE_KEY, { finished: false }) },
+      { id: "planned-pull-request", kind: "final_delivery", title: record.settings.developmentDeployments?.enabled ? "Finalize delivery" : "Pull request", file: "", state: "planned" as const, plannedActivity: true as const, finishedByPerson: false, model: { ...pullRequest, ...engine.preflightOrPullRequestControls(PR_PHASE_KEY, "The final pull request", pullRequest) } },
     ];
   }
   const open = (kind: "delivery_audit" | "test_audit") => (record.completionAudits?.activities ?? []).some(activity => activity.kind === kind && !record.phases[auditKeyOf(activity)]?.doneAt);
-  const pullRequest = engine.activityModel(PR_PHASE_KEY, { finished: false });
   const planned: PhaseView[] = [];
   // A planned Delivery audit or Test audit row offers Change, which changes this PRD's Audits choice (AC-OTHER-01); the pull request row's changes its Pull request choice (AC-SPLIT-01).
   const row = (id: string, kind: "delivery_audit" | "test_audit" | "final_delivery", title: string): PhaseView => {
@@ -3087,13 +3081,10 @@ export interface AgentView {
  * `noFallback` (AC-WHEN-03). Before Start it lists the audits' choices in order, as a row that hasn't
  * started does (Kiln Home Status and Navigation AC-BILL-05).
  */
-export interface AuditsChoiceView extends Pick<ModelView, "choice" | "choices" | "fallbacks" | "claudeCodeMissing" | "substituteSlot" | "savedPrimary" | "problem" | "useDefault" | "fallback" | "noFallback"> {
+export interface AuditsChoiceView extends Pick<ModelView, "choice" | "choices" | "claudeCodeMissing" | "substituteSlot" | "savedPrimary" | "problem" | "useDefault" | "fallback" | "noFallback"> {
   changedByYou: boolean;
   change: { available: boolean; reason?: string };
 }
-
-/** `settings.models.oneModel` (Kiln Model Modes, "Snapshot"). */
-export interface OneModelView { model?: string; parameters?: import("../models/cursor-choice.js").CursorParameters; launchSpec?: string; agentId: AgentId; agent: string; family: string; familyName: string; modelName?: string; effort?: string; problem?: string }
 
 function auditsChoice(engine: Engine): AuditsChoiceView {
   const model = engine.activityModel(PLANNED_AUDITS_KEY, { finished: false });
@@ -3104,29 +3095,26 @@ function auditsChoice(engine: Engine): AuditsChoiceView {
     ...optional("savedPrimary", model.savedPrimary), ...optional("problem", model.problem),
     change: complete ? { available: false, reason: "The run is complete; no activity is left to change." } : { available: true },
     ...(!complete && model.from === "changed" ? { useDefault: true as const } : {}),
-    ...optional("fallback", model.fallback), ...optional("fallbacks", model.fallbacks), ...(model.noFallback ? { noFallback: true as const } : {}),
+    ...optional("fallback", model.fallback), ...(model.noFallback ? { noFallback: true as const } : {}),
     ...(complete ? {} : optional("choices", model.choices)),
   };
 }
 
 /**
- * `settings.models`' source, mode, one model and fallback setting: the settings in force as the
+ * `settings.models`' source, mode and fallback setting: the settings in force as the
  * files say now. Settings that can't be read show Kiln's choices here, with the fallback never
  * used; every choice taken from them carries the file's reason on its own row.
  */
-function settingsInForceView(engine: Engine): Pick<Snapshot["settings"]["models"], "source" | "mode" | "oneModel" | "fallback"> {
+function settingsInForceView(engine: Engine): Pick<Snapshot["settings"]["models"], "source" | "mode" | "fallback"> {
   const inForce = engine.settingsInForce;
   const settings = inForce.read.ok ? inForce.read.defaults : shippedDefaults();
   const start = startChoice(engine.modelContext.lists);
-  const one = oneModelOf(settings, engine.claudeCodeInstalled, start);
-  const resolved = resolveFamily(one, engine.modelContext.lists[one.agentId] ?? { pending: true });
-  const oneModel: OneModelView = { ...(one.agentId === "cursor" ? one : {}), agentId: one.agentId, agent: AGENT_NAMES[one.agentId], family: editorKey(one), familyName: familyName(one), ...(resolved.model ? { modelName: resolved.modelName } : {}), ...optional("effort", one.effort), ...optional("problem", resolved.problem) };
   const warning = engine.fallbackWarning();
   const { use, thresholds } = settings.fallback;
   const saved = engine.record.settings.modelChoices;
   const runNames = [saved.kept, saved.audits, saved.preflight, saved.pullRequest, ...Object.values(saved.phases), ...Object.values(saved.stages ?? {})].some(choice => typeof choice === "object" && choice.agentId === "antigravity");
   const antigravityInPlay = namesAntigravity(settings) || runNames;
-  return { source: inForce.source, mode: modelModeOf(settings, start), oneModel, fallback: { use, thresholds: everyThreshold(thresholds), enabled: use !== "never", ...(antigravityInPlay ? { antigravityInPlay: true as const } : {}), ...(warning ? { warning } : {}) } };
+  return { source: inForce.source, mode: modelModeOf(settings, start), fallback: { use, thresholds: everyThreshold(thresholds), enabled: use !== "never", ...(antigravityInPlay ? { antigravityInPlay: true as const } : {}), ...(warning ? { warning } : {}) } };
 }
 
 /**
@@ -3221,46 +3209,32 @@ function afterControl(engine: Engine, name: "request-pause" | "cancel-pause"): {
   return control?.available ? { available: true } : { available: false, ...optional("reason", control?.reason ?? undefined) };
 }
 
-/** A repository branch Allow early merges names: the repository's label, its GitHub identity and its base. */
-export interface EarlyMergeBranch { label: string; repository: string; baseBranch: string }
 /**
- * The settings' Allow early merges after Start (Kiln Development Deployments AC-PERMIT-04). `on` is the switch: a
- * change waiting for the next session when there is one, else whether a grant is in force. `pending` says a change
- * waits. `targets` are what switching it on now would cover, as its confirmation names them, and `covered` the
- * repository branches in force.
+ * Allow early merges after Start (Kiln Development Deployments AC-PERMIT-04). `on` is the switch: a change waiting
+ * for the next session when there is one, else whether a grant is in force. `pending` says a change waits. The
+ * branches it covers are the Settings tab's `mergeBranches`.
  */
-export interface EarlyMergesView { on: boolean; pending: boolean; targets: EarlyMergeBranch[]; covered: EarlyMergeBranch[] }
+export interface EarlyMergesView { on: boolean; pending: boolean }
 
-/**
- * Auto merge when done (Kiln After Delivery AC-MERGE-10): the switch, whether it can still change
- * (until the pull request opens, MERGE-004) and why not, and, until then, what the merge would run on.
- */
-/** With several repositories, `bases` names each one's base branch, as switching it on asks (AC-MERGE-10). */
-export interface AutoMergeView { on: boolean; canChange: boolean; reason?: string; mergeModel?: ModelView; bases?: { label: string; baseBranch: string }[] }
+/** Whether this run's pull request merges by itself (Kiln After Delivery AC-MERGE-10). Whether it can still change is the Settings tab's row. */
+export interface AutoMergeView { on: boolean }
 
 function autoMergeView(engine: Engine): AutoMergeView {
   const { record } = engine;
-  const on = record.settings.autoMerge === true;
-  if (record.completedAt !== undefined) return { on, canChange: false, reason: "The pull request is open, so this is fixed." };
-  const repositories = engine.setUpRepositories;
-  return { on, canChange: true, mergeModel: engine.activityModel(MERGE_KEY, { finished: false }), ...(repositories.length > 1 ? { bases: repositories.map(repo => ({ label: engine.labelOf(repo.name), baseBranch: repo.baseBranch })) } : {}) };
+  // Turned on while a finished run offers new phases, it is for the run they start.
+  const on = record.settings.autoMerge === true && !record.autoMergeNextRun;
+  return { on };
 }
 
 function earlyMergesView(engine: Engine): EarlyMergesView | undefined {
   const { record } = engine;
   const authority = record.developmentAuthorization;
   if (record.startedAt === undefined || !authority) return undefined;
-  const branch = (target: MergeTarget): EarlyMergeBranch => {
-    const repo = record.repositories.find(one => `github.com/${one.github}`.toLowerCase() === target.repository && one.baseBranch === target.baseBranch);
-    return { label: repo ? engine.labelOf(repo.name) : target.repository.replace(/^github\.com\//, ""), repository: target.repository, baseBranch: target.baseBranch };
-  };
   const inForce = authority.grants.length > 0;
   const requested = authority.requested;
   // The engine keeps a request only while it would change something, so a request is a change still waiting.
   return {
     on: requested ? requested.enabled : inForce,
     pending: requested !== undefined,
-    targets: engine.earlyMergeTargets().map(branch),
-    covered: authority.grants.map(grant => branch(grant.target)),
   };
 }

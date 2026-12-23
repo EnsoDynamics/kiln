@@ -57,8 +57,9 @@ it.each(screens)("%s offers keep-awake, except on a recognized cloud server", (_
 
   const onCloudServer = sample();
   onCloudServer.settings.keepAwakeNotNeeded = true;
+  onCloudServer.settingsRows = { ...onCloudServer.settingsRows, rows: onCloudServer.settingsRows.rows.filter(row => row.key !== "keep_awake") };
   const words = text(page(onCloudServer));
   expect(words).not.toMatch(KEEP_AWAKE);
-  // The neighboring setting stays: before Start, a requirements run has only the branch beside it.
-  expect(words).toContain(onCloudServer.requirements ? "Feature branch" : "Resume after a usage limit");
+  // The neighboring setting stays.
+  expect(words).toContain("Resume after a usage limit");
 });

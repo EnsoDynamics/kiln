@@ -13,6 +13,7 @@ import { cursorChoice, type CursorChoice } from "./cursor-choice.js";
 import { stateRoot } from "../state/state-files.js";
 import type { AgentId } from "../state/records.js";
 import { isOrchestrator } from "../agents/antigravity-models.js";
+import { DEFAULTS_ROWS, MODELS_KEYS, type DefaultsRow, type ModelsKey } from "./model-rows.js";
 import { DEFAULT_THRESHOLD, everyThreshold, LEGACY_THRESHOLD_AGENTS, THRESHOLD_AGENTS, validThreshold, type HeldThresholds, type Thresholds } from "./thresholds.js";
 
 export const MODEL_DEFAULTS_FILE = "model-defaults.json";
@@ -20,11 +21,10 @@ export const MODEL_DEFAULTS_FILE = "model-defaults.json";
 export const MODEL_SETTINGS_FILE = "model-settings.json";
 /** Schema 5 holds a threshold for each agent (Kiln Accounts and Usage, "Settings files"). */
 export const MODEL_DEFAULTS_SCHEMA = 6;
+/** A PRD's own settings also hold what the person changed there (Kiln Follow Your Run UI, "Data Models"). */
+export const MODEL_SETTINGS_SCHEMA = 7;
 
-export type DefaultsRow = "demanding" | "standard" | "mechanical" | "audits" | "preflight" | "pull_request" | "requirements" | "refining_design";
-export const DEFAULTS_ROWS: DefaultsRow[] = ["demanding", "standard", "mechanical", "audits", "preflight", "pull_request", "requirements", "refining_design"];
-/** The rows as the page, the stops and the refusals name them. */
-export const ROW_NAMES: Record<DefaultsRow, string> = { demanding: "Demanding", standard: "Standard", mechanical: "Mechanical", audits: "Audits", preflight: "Preflight", pull_request: "Pull request", requirements: "Requirements stages", refining_design: "Refining the design" };
+export { DEFAULTS_ROWS, ROW_NAMES, type DefaultsRow } from "./model-rows.js";
 
 /** Why `--preflight-pr`, and its journal input, are refused (Kiln Preflight and Pull Request Models AC-SPLIT-02): either of the two that replace it would change only half of what it meant. */
 export const REMOVED_PREFLIGHT_PR = "--preflight-pr was replaced by --preflight, for the preflight, and --pull-request, for the pull request session and the merge and push sessions after delivery. Change each you mean.";
@@ -96,6 +96,8 @@ export interface ModelDefaults {
   rows: Record<DefaultsRow, DefaultsRowView>;
   /** `thresholds` holds only the agents the file sets; `agentThreshold` reads Kiln's 95 for the rest. */
   fallback: { use: FallbackUse; useSet: boolean; thresholds: HeldThresholds };
+  /** In a PRD's own settings, what the person changed there; absent in a file from before the list was kept. */
+  changedHere?: ModelsKey[];
 }
 export type ModelDefaultsRead = { ok: true; defaults: ModelDefaults } | { ok: false; reason: string; path: string; canRestore: boolean };
 
@@ -182,7 +184,7 @@ export function thresholdsInForce(settings: Pick<ModelDefaults, "mode" | "fallba
 /** Which file a read is of, for its messages: what it is called, and what a person does about one that can't be read. */
 type FileKind = "defaults" | "prd";
 const NOUN: Record<FileKind, string> = { defaults: "Model defaults", prd: "This PRD's own settings" };
-const REMEDY: Record<FileKind, string> = { defaults: "Restore Kiln's defaults, or fix the file.", prd: "Fix the file, or put this PRD back on your defaults: press Use my defaults here on its Model defaults page, or run kiln model-defaults use-defaults with --prd and this PRD's path." };
+const REMEDY: Record<FileKind, string> = { defaults: "Restore Kiln's defaults, or fix the file.", prd: "Fix the file, or put this PRD back on your defaults: press Go back to my defaults on its Models tab, or run kiln model-defaults use-defaults with --prd and this PRD's path." };
 
 const cache = new Map<string, { key: string; read: ModelDefaultsRead }>();
 
@@ -262,22 +264,33 @@ export function settingsRevision(paths: SettingsPaths): string {
 }
 
 function parse(path: string, kind: FileKind): ModelDefaultsRead | "missing" {
-  const noun = NOUN[kind];
-  const refuse = (reason: string, canRestore = true): ModelDefaultsRead => ({ ok: false, reason, path, canRestore });
-  const unreadable = (what: string) => refuse(`${noun} at ${path} ${what}. ${REMEDY[kind]}`);
   let raw: unknown;
   try { raw = JSON.parse(readFileSync(path, "utf8")); }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return "missing";
-    return unreadable("isn't valid JSON");
+    return { ok: false, reason: `${NOUN[kind]} at ${path} isn't valid JSON. ${REMEDY[kind]}`, path, canRestore: true };
   }
+  return settingsOf(raw, path, kind);
+}
+
+/**
+ * A settings file's content as it reads, so a save can judge what it is about to write.
+ *
+ *   settingsOf({ schemaVersion: 6, mode: "one_model" }, path, "defaults")  // { ok: true, defaults: { mode: "one_model", modeSet: true, … } }
+ */
+export function settingsOf(raw: unknown, path: string, kind: FileKind): ModelDefaultsRead {
+  const noun = NOUN[kind];
+  const refuse = (reason: string, canRestore = true): ModelDefaultsRead => ({ ok: false, reason, path, canRestore });
+  const unreadable = (what: string) => refuse(`${noun} at ${path} ${what}. ${REMEDY[kind]}`);
   if (!isObject(raw)) return unreadable("isn't a settings object");
-  if (typeof raw.schemaVersion === "number" && raw.schemaVersion > MODEL_DEFAULTS_SCHEMA) return refuse(`${noun} at ${path} was written by a newer Kiln; update Kiln.`, false);
-  if (![1, 2, 3, 4, 5, MODEL_DEFAULTS_SCHEMA].includes(raw.schemaVersion as number)) return unreadable("has no schema version Kiln reads");
+  const newest = kind === "prd" ? MODEL_SETTINGS_SCHEMA : MODEL_DEFAULTS_SCHEMA;
+  if (typeof raw.schemaVersion === "number" && raw.schemaVersion > newest) return refuse(`${noun} at ${path} was written by a newer Kiln; update Kiln.`, false);
+  if (![1, 2, 3, 4, 5, MODEL_DEFAULTS_SCHEMA, newest].includes(raw.schemaVersion as number)) return unreadable("has no schema version Kiln reads");
   const legacy = raw.schemaVersion === 1;
   const fields = ["schemaVersion", "rows", "fallback"];
   if (!legacy) fields.push("mode", "oneModel");
   if (kind === "defaults") fields.push("skills");
+  if (raw.schemaVersion === MODEL_SETTINGS_SCHEMA) fields.push("changedHere");
   const unknownKey = Object.keys(raw).find(one => !fields.includes(one));
   if (unknownKey) return unreadable(`has a field Kiln doesn't read: ${unknownKey}`);
   const defaults = shippedDefaults();
@@ -355,6 +368,11 @@ function parse(path: string, kind: FileKind): ModelDefaultsRead | "missing" {
     if (!byAgent && typeof fallback.threshold === "number") defaults.fallback.thresholds = Object.fromEntries(LEGACY_THRESHOLD_AGENTS.map(agentId => [agentId, fallback.threshold])) as HeldThresholds;
   }
   if (legacy) carryAuditsRow(defaults);
+  if (raw.changedHere !== undefined) {
+    const list = raw.changedHere;
+    if (!Array.isArray(list) || !list.every(key => (MODELS_KEYS as readonly unknown[]).includes(key))) return unreadable("has a list of changed rows Kiln can't read");
+    defaults.changedHere = list as ModelsKey[];
+  }
   return { ok: true, defaults };
 }
 

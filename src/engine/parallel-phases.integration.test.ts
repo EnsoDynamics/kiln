@@ -298,10 +298,10 @@ describe("a run with phases in parallel", () => {
     const leftover = join(own("1"), "..");
     mkdirSync(leftover, { recursive: true });
     writeFileSync(join(leftover, "notes.txt"), "mine\n");
-    let whileSettingUp: ReturnType<typeof h.engine.parallelEstimates> | undefined;
+    let whileSettingUp: ReturnType<typeof h.engine.phasesAtOnce> | undefined;
     const stopWatching = h.engine.onChange(() => {
       if (!whileSettingUp && h.engine.phasesInProgress().includes("1") && !h.engine.latestSession("1") && !h.engine.record.phases["1"]?.stop) {
-        whileSettingUp = h.engine.parallelEstimates();
+        whileSettingUp = h.engine.phasesAtOnce();
       }
     });
     try {

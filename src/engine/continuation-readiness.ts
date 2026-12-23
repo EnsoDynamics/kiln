@@ -15,6 +15,13 @@ import { runGit, originBranches, type GitContext } from "./git-reads.js";
 import { PLAN_LIMIT, PlanCapacityError, phaseRepositories, completedPhaseScopeUnchanged, type PlanBaseline, type PlanSource } from "./plan-reconciliation.js";
 import { extractPreparation, type PreparationInstruction } from "./preparation-documents.js";
 const authorityDigest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+/**
+ * The settings an offer to go on is bound to: its branch, bases and folders. The rest can change
+ * while it is offered and are read when it is accepted (Kiln Follow Your Run UI AC-SETTINGS-01).
+ */
+export function continuationSettingsDigest({ featureBranch, baseBranch, bases, workspaceFolder, worktreePath }: PrdRecord["settings"]): string {
+  return authorityDigest({ featureBranch, baseBranch, bases, workspaceFolder, worktreePath });
+}
 import { readPendingAuthority, pendingForProposal, type ContinuationInputObservation } from "./continuation-authority.js";
 import { mergeTargetKey, type MergeTarget } from "../state/development-delivery.js";
 import { findRepository, repositoriesParent } from "./repositories.js";
@@ -188,7 +195,7 @@ export async function evaluateContinuationReadiness(input: ReadinessInput): Prom
     input.observeInput?.({ kind: "source", repository: repo.name, sourceRef: binding.sourceRef, revision });
     if (revision !== binding.sourceRevision) throw new Error(`source_changed: preparation source ${binding.sourceRef} moved. Check again.`);
   }
-  const body: Omit<ContinuationProposal, "id"> = { formatVersion: 1, completedExecutionId: record.executionId, baselineId: baseline.id, candidateDigest: candidate.digest, ...(input.source ? { source: input.source } : {}), ...(input.commits ? { commits: input.commits } : {}), added, ...(first ? { firstEligiblePhase: first.id } : {}), readiness: problems.length ? "blocked" : "ready", problems: [...new Set(problems)], prerequisites, repositories, preparation, settingsDigest: authorityDigest(record.settings) };
+  const body: Omit<ContinuationProposal, "id"> = { formatVersion: 1, completedExecutionId: record.executionId, baselineId: baseline.id, candidateDigest: candidate.digest, ...(input.source ? { source: input.source } : {}), ...(input.commits ? { commits: input.commits } : {}), added, ...(first ? { firstEligiblePhase: first.id } : {}), readiness: problems.length ? "blocked" : "ready", problems: [...new Set(problems)], prerequisites, repositories, preparation, settingsDigest: continuationSettingsDigest(record.settings) };
   const scopeDigest = authorityDigest(body);
   const retained = readPendingAuthority(input.directory, record);
   const pending = pendingForProposal(retained, { scopeDigest, completedExecutionId: record.executionId });
