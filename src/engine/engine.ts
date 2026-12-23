@@ -66,7 +66,7 @@ import { bindPreparation } from "./continuation-readiness.js";
 import { parseGithubOrigin } from "../github-origin.js";
 import { deliveredInHistory } from "../control/delivery-evidence.js";
 import { resolve } from "node:path";
-import { CommandJournal, ACTIONS, ONE_PHASE_ACTIONS, instructionPhase, exitModeRefusal, isStartingReceipt, lookupReceipt, readReceipts, type Receipt, type Action, type JournalAction, type ControlView, type InstructionScope } from "../control/commands.js";
+import { CommandJournal, ACTIONS, ONE_PHASE_ACTIONS, instructionPhase, exitModeRefusal, isStartingReceipt, lookupReceipt, readReceipts, type Receipt, type Action, type JournalAction, type ControlView, type InstructionScope, type ResumedPhases } from "../control/commands.js";
 import { newPhasesStanding, settingMoments } from "./setting-moments.js";
 import { SettingsTab, rowsNamed } from "./settings-tab.js";
 import type { SettingMoments, SettingRowKey } from "./setting-rows.js";
@@ -126,7 +126,7 @@ import { codexNotDispatched, firstResponseInSavedEvents, retainsAttempt } from "
 import { configuredFallbacks, startChoice, type ActivityChoice, type ModelList, type ResolvedChoice } from "../models/resolver.js";
 import { chooseRoute, passedOver, toDecisionChoice, type RouteCandidate } from "../models/ordered-route.js";
 import { everyThreshold, thresholdsWithPhases, type Thresholds } from "../models/thresholds.js";
-import { choiceWords, fallbackReason, limitWords, type DecisionChoice, type LaunchFallback, type UsageSide } from "../models/launch-decision.js";
+import { choiceWords, fallbackReason, limitWords, readUsage, type DecisionChoice, type LaunchFallback, type UsageSide } from "../models/launch-decision.js";
 import { claudeHistoryStart, codexHistoryStart } from "../models/history-start.js";
 import { executableAvailable } from "../platform/helper-process.js";
 // The engine: works out where a feature stands, picks the next phase, runs its session, runs
@@ -181,6 +181,8 @@ import {
 } from "../session/prompts.js";
 import { isModelResponse } from "../session/run-verdict.js";
 import type { OutputLine, PartialText, SessionOutputReader } from "../session/session-output.js";
+import { AgentActivity, type AgentActivityFacts } from "../session/agent-activity.js";
+import { LiveActivities, SavedActivities } from "./session-activities.js";
 import { automaticResumeSchedule, judgeReading, limitRow, limitSentence, readingAccount, sameAccount, UNKNOWN_LIMIT_LABEL } from "../session/usage-limit.js";
 import { activityUsageRelease, CodexLaunchCancelled, CodexUsageRecoveryUnavailable, codexUsageRelease } from "../session/codex-usage.js";
 import type { AgentAccount } from "../agents/metadata.js";
@@ -796,6 +798,8 @@ export class Engine {
   startedByLiveHome: (() => boolean) | undefined;
   private readonly listeners = new Set<() => void>();
   private readonly outputListeners = new Set<(sessionId: string, lines: OutputLine[]) => void>();
+  private readonly liveActivities = new LiveActivities(() => this.changed());
+  private readonly savedActivities = new SavedActivities();
   private readonly partialListeners = new Set<(sessionId: string, partial: PartialText) => void>();
   /** True while `kiln run` decides; its ● line stands in for the terminal lines, except an added repository's. */
   private quiet = false;
@@ -1369,6 +1373,15 @@ export class Engine {
       const withdrawn = this.record.liveControl?.run?.instructionId !== receipt.instruction.inputs.run_instruction_id;
       return { ...receipt, state: withdrawn ? "completed" : "failed", stage: "settled", outcome: withdrawn ? "run_pause_withdrawn" : "not_applied", reason: withdrawn ? null : "Kiln stopped before the cancel finished. The run is still paused; press Cancel again, or Resume a paused phase.", effects: { ...receipt.effects, ...(withdrawn ? { takeover: "withdrawn" as const } : {}) } };
     }
+    if (receipt.instruction.action === "resume-all") {
+      // Its receipt settles from the holds: one that is gone resumed, and one still there stays paused. Nothing resumes twice.
+      const { phases, refused } = receipt.resume_all ?? { phases: [], refused: [] };
+      const held = (key: string) => holdOn(this.record, key)?.instructionId === receipt.instruction.inputs.pause_instruction_id;
+      const released = phases.filter(key => !held(key));
+      const left = phases.filter(held).map(key => refused.find(one => one.phase === key) ?? { phase: key, code: "not_applied", reason: "Kiln stopped before it resumed this phase. Press Resume on it to carry on." });
+      if (released.length && this.runPause?.instructionId === receipt.instruction.inputs.pause_instruction_id) { endRunPause(this.record); this.save(); }
+      return { ...receipt, state: released.length ? "completed" : "failed", stage: "settled", outcome: released.length ? "run_resumed" : "not_applied", reason: released.length ? null : left[0]?.reason ?? "Kiln stopped before it resumed anything. The phases are still paused.", resume_all: { phases, released, refused: left }, effects: { ...receipt.effects, session: released.length ? "resumed" : "not_started" } };
+    }
     if (receipt.instruction.action === "take-over" && validLiveTarget(receipt.instruction.inputs.target)) {
       const target = receipt.instruction.inputs.target;
       const session = this.sessionRecord(target.activityKey, target.sessionId);
@@ -1560,6 +1573,7 @@ export class Engine {
     if (action === "cancel-take-over") return this.cancelTakeover(inputs.target, inputs.takeover_instruction_id, receipt);
     if (action === "pause-run") return this.pauseRun(inputs.targets, receipt);
     if (action === "cancel-pause-run") return this.cancelRunPause(inputs.run_instruction_id, receipt);
+    if (action === "resume-all") return this.resumeAll(inputs.pause_instruction_id, receipt);
     let answer: CommandResult;
     const target = this.phaseRecoveryTarget();
     const priorKey = this.stoppedPhaseKey() ?? this.waitingPhaseKey();
@@ -2228,13 +2242,11 @@ export class Engine {
         if (lane && !lane.current?.processRunning && !this.record.phases[key]?.stop && (lane.pendingResume !== undefined || lane.resumeDue || this.record.phases[key]?.wait)) rows.push({ activityKey, kind: "starts_after", text: `${name(key)} starts again once the pause ends.` });
       }
     }
-    const first = run.finishing.find(one => !this.atRest(one.phase));
     const stopped = this.runPauseStopped;
     // The gate can rule out Cancel before Kiln has recorded each phase's pause.
     const paused = stopped && run.held.every(key => this.headerPhaseState(key) !== "pausing");
     return {
       instructionId: run.instructionId, requestedAt: run.requestedAt, phase: paused ? "paused" : "pausing", rows,
-      ...(first ? { finishingFirst: `${name(first.phase)} finishes first: ${first.reason}` } : {}),
       cancel: stopped ? { available: false, reason: paused ? "Kiln has paused the run. Press Resume on a paused phase to carry on." : "The phases have stopped. Press Resume once Kiln finishes pausing them." } : this.commands?.busy ? { available: false, reason: "Kiln is checking, dispatching or reconciling an instruction." } : { available: true },
       targets,
     };
@@ -2317,6 +2329,69 @@ export class Engine {
     endRunPause(this.record); this.save();
     this.changed(); this.askForPass();
     return { ok: true, outcome: "run_pause_withdrawn" };
+  }
+
+  /** The phases a pause of the run still holds, in plan order: a phase paused on its own is never one of them. */
+  private heldByRunPause(instructionId: unknown): string[] {
+    return this.lanesInPlanOrder.map(lane => lane.key!).filter(key => { const hold = holdOn(this.record, key); return hold !== undefined && hold.kind !== "delivery_recovery" && hold.instructionId === instructionId; });
+  }
+
+  private resumeAllControl(instructionId: unknown): { available: boolean; reason: string | null } {
+    const held = this.heldByRunPause(instructionId);
+    if (!held.length) return { available: false, reason: "No phase of that pause is left to resume." };
+    if (this.stopping || this.exiting) return { available: false, reason: "Kiln is stopping." };
+    if (this.runPause?.instructionId === instructionId && this.runPauseView()?.phase !== "paused" || held.some(key => holdOn(this.record, key)?.releasedAt === undefined)) return { available: false, reason: "Kiln is still pausing the run. Resume them all once it has paused." };
+    return { available: true, reason: null };
+  }
+
+  /**
+   * Resume them all, as the page offers it: while a pause of the run that has taken hold still holds
+   * more than one phase, whether or not a phase resumed on its own has already ended the run's pause.
+   */
+  resumeAllOffer(): { pauseInstructionId: string; phases: string[] } | undefined {
+    const ids = new Set(this.lanesInPlanOrder.flatMap(lane => holdOn(this.record, lane.key!)?.instructionId ?? []));
+    for (const id of ids) {
+      const phases = this.heldByRunPause(id);
+      if (phases.length > 1 && this.resumeAllControl(id).available) return { pauseInstructionId: id, phases };
+    }
+    return undefined;
+  }
+
+  /**
+   * Resume them all (Kiln Follow Your Run UI AC-PAUSE-03): one instruction that does for each phase
+   * what its own Resume does, one after the other. A phase that can't go on stays stopped with its
+   * reason and never keeps the others; the first that goes on ends the run's pause.
+   */
+  private async resumeAll(instructionId: unknown, receipt: Receipt) {
+    const phases = this.heldByRunPause(instructionId);
+    const resumed: ResumedPhases = { phases, released: [], refused: [] };
+    receipt.resume_all = resumed;
+    this.commands.checkpoint(receipt);
+    let uncertain: unknown;
+    for (const key of phases) {
+      // The one receipt carries each launch in turn, as a single Resume's does: its session, attempt and effects are that phase's.
+      Object.assign(receipt, { stage: "applying", outcome: null, reason: null });
+      receipt.effects.session = "not_started"; receipt.effects.plan = "not_advanced";
+      delete receipt.session_id; delete receipt.attempt_id; delete receipt.phase_key;
+      this.applyingIn = this.laneOf(key);
+      // Whether this one went on isn't known. The others still go on, and the press then settles from the holds.
+      const answer = await this.inNamed(key, () => this.applyControl("resume", {}, receipt)).catch((error: unknown) => { uncertain ??= error; return { ok: false, reason: error instanceof Error ? error.message : String(error) }; });
+      const { ok, outcome, code, reason } = answer as { ok: boolean; outcome?: string; code?: string; reason?: string };
+      if (ok && outcome === HELD_FOR_EXIT) resumed.refused.push({ phase: key, code: HELD_FOR_EXIT, reason: "Kiln is waiting to exit, so nothing starts." });
+      else if (ok && outcome === "phase_already_complete") resumed.refused.push({ phase: key, code: outcome, reason: "This phase is already complete. Review it, then choose how to go on." });
+      else if (ok) { resumed.released.push(key); this.endRunPauseAtHandBack(); }
+      else resumed.refused.push({ phase: key, code: code ?? "control_unavailable", reason: reason ?? "This phase could not be resumed." });
+      this.applyingIn = undefined;
+      this.commands.checkpoint(receipt);
+      this.takeHeldKicks();
+    }
+    delete receipt.session_id; delete receipt.attempt_id; delete receipt.phase_key;
+    if (uncertain !== undefined) throw uncertain;
+    receipt.outcome = null; receipt.reason = null;
+    receipt.effects.session = resumed.released.length ? "resumed" : "not_started";
+    receipt.effects.plan = "not_advanced";
+    this.changed();
+    return resumed.released.length ? { ok: true, outcome: "run_resumed" } : { ok: false, code: resumed.refused[0]?.code ?? "control_unavailable", reason: resumed.refused.map(one => `Phase ${this.judgedId(one.phase)}: ${one.reason}`).join(" ") };
   }
 
   /** More than one phase holds a place: Pause after reads Pause after these phases and acts on them all. */
@@ -3800,7 +3875,7 @@ export class Engine {
     const thresholds = rule ? thresholdsWithPhases(own!, counts) : own;
     const several = placed.length > 1;
     const context: AccountsContext = {
-      readings: this.accountReadings(), installed: this.installedAgents(), needed, problems, models: Object.fromEntries(AGENT_IDS.map(id => [id, this.readers[id].state.models])),
+      readings: this.accountReadings(), installed: this.installedAgents(), needed, named: [], problems, models: Object.fromEntries(AGENT_IDS.map(id => [id, this.readers[id].state.models])),
       policy: read.ok ? fallbackInForce(read.defaults) : "never", ...(thresholds ? { thresholds } : {}), paused, refreshing: this.refreshReading(),
       ...(rule ? { rule } : {}), ...(placed.length ? { phasesOn } : {}), ...(several ? { several: true as const } : {}),
     };
@@ -3818,7 +3893,12 @@ export class Engine {
       });
       if (handovers.length) context.handovers = handovers;
     }
-    if (key === undefined) return context;
+    if (key === undefined) {
+      const started = (one: string) => (this.record.phases[one]?.sessionIds ?? []).map(id => this.sessionSummary(one, id)?.lastStartedAt ?? "").sort().at(-1);
+      const ran = Object.keys(this.record.phases).filter(one => started(one)).sort((a, b) => started(a)!.localeCompare(started(b)!)).at(-1);
+      if (ran !== undefined) context.last = this.latestSession(ran)?.agentId ?? "claude_code";
+      return context;
+    }
     const inUse = !several && (factsKey !== undefined || this.current?.phaseKey !== undefined);
     const rowName = (one: string) => rows.find(row => row.key === one)?.row ?? this.activityName(one);
     const phrase = (one: string) => { const name = rowName(one).replace(/ session$/, ""); return name.charAt(0).toLowerCase() + name.slice(1); };
@@ -3831,19 +3911,17 @@ export class Engine {
     const plan = this.routesFor(key);
     const pick = continuing ?? (inUse ? { agentId: this.notStartedChoice(key).agentId, model: this.notStartedChoice(key).model ?? "" } : this.previewRoute(key, false, undefined, undefined, undefined, this.unplacedFigures(key)).choice);
     const fallback = started?.launch?.fallback;
-    const headsUp = !inUse && !started ? this.headsUp() : undefined;
     context.subject = {
       name: phrase(key), inUse, agentId: pick.agentId, model: pick.model,
       positions: [{ agentId: plan.first.agentId, slot: 0 }, ...plan.alternatives.map(choice => ({ agentId: choice.agentId, slot: choice.slot }))],
       ...(continuing ? { continuing: { agentId: continuing.agentId, place: continuing.launch?.fallback?.used ? continuing.launch.fallback.slot ?? 1 : 0 } } : {}),
       ...(started && fallback?.used && fallback.limit ? { started: { to: started.agentId ?? "claude_code", limit: fallback.limit, firstModel: fallback.first?.model ?? "", ...(rule && fallback.threshold !== undefined ? { met: fallback.threshold } : {}) } } : {}),
-      ...(headsUp?.key === key ? { headsUp: { to: headsUp.forecast.choice.agentId, limit: { agentId: plan.first.agentId, label: headsUp.forecast.limit.label }, firstModel: plan.first.model ?? "" } } : {}),
     };
     const keys = [...new Set(rows.map(row => row.key))].filter(one => this.choiceActivity(one));
     const from = keys.indexOf(key);
     for (const one of from === -1 ? [] : keys.slice(from)) {
       if (placedKeys.has(one) && one !== key) continue;
-      const name = /^Phase /.test(rowName(one)) && (one !== key || several) ? "the next phase" : phrase(one);
+      const name = phrase(one);
       if (this.unknownStarts.has(one)) { context.next = { name, unknown: true }; break; }
       if (this.startedSessionOf(one)) continue;
       const held = this.decisions.get(one)?.choice ?? this.recoveringAttempt(one);
@@ -3852,7 +3930,13 @@ export class Engine {
       const endsWait = this.record.phases[one]?.wait !== undefined;
       const meets = rule && this.nextFigures(one, placed, rule);
       if (meets) context.nextMeets = meets;
-      context.next = { name, preview: adjust => { const choice = this.previewRoute(one, endsWait, undefined, adjust, undefined, meets).choice; return { agentId: choice.agentId, model: choice.model }; } };
+      const route = this.routesFor(one, undefined, undefined, meets);
+      const choices = [route.first, ...route.alternatives].map((choice, index) => {
+        const { usage, problem } = this.routeCandidate(one, choice, this.latestUsage(choice), endsWait);
+        const passedOver = route.policy === "threshold" && route.alternatives.length > 0 && (index === 0 || !problem) && readUsage(usage, route.thresholds[choice.agentId], index === 0 ? "first" : "fallback").over;
+        return { agentId: choice.agentId, model: choice.model ?? "", ...(passedOver ? { usedUp: true as const } : {}) };
+      });
+      context.next = { name, choices, preview: adjust => { const choice = this.previewRoute(one, endsWait, undefined, adjust, undefined, meets).choice; return { agentId: choice.agentId, model: choice.model }; } };
       break;
     }
     return context;
@@ -4953,6 +5037,21 @@ export class Engine {
   onChange(listener: () => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
+  }
+
+  /** New lines of a working session, already saved: the live view gets them at once, and its card's facts at most once a second. */
+  private newOutput(current: CurrentPhase, session: SessionRecord, activity: AgentActivity, lines: OutputLine[]): void {
+    current.latestLine = lines.at(-1)!;
+    for (const listener of this.outputListeners) listener(session.sessionId, lines);
+    this.liveActivities.note(session.sessionId, activity);
+  }
+
+  /**
+   * What a session's agent said last, is running and did last: from its live output while its
+   * process runs, and otherwise its last message from the saved output.
+   */
+  agentActivity(session: SessionRecord): AgentActivityFacts {
+    return this.liveActivities.of(session.sessionId) ?? this.savedActivities.of(sessionFiles(this.options.stateDirectory, session).output);
   }
 
   /** New output lines of a working session, for the live view. */
@@ -7421,6 +7520,7 @@ export class Engine {
     if (instruction.action === "cancel-take-over") { const held = allHolds(this.record).some(hold => hold.kind !== "delivery_recovery"); return { available: held, reason: held ? null : "No Pause now is pending." }; }
     // The run's Pause now and its Cancel: their own steps decide stale targets and the stop.
     if (instruction.action === "pause-run") return this.runPauseControl(false);
+    if (instruction.action === "resume-all") return this.resumeAllControl(instruction.inputs.pause_instruction_id);
     if (instruction.action === "cancel-pause-run") return { available: !!this.runPause, reason: this.runPause ? null : "No pause of the run is pending." };
     const known = instruction.action === "continuation-grant" ? undefined : this.continuationReference(instruction.action, instruction.inputs, instruction.execution_id);
     if (known && (instruction.action === "continuation-accept" || known.state === "active" || known.state === "superseded" || known.state === "preparing" && !!this.driving)) return { available: true, reason: null, alreadyApplied: true };
@@ -12875,7 +12975,9 @@ export class Engine {
         prompt = codexSessionPrompt(prompt, session.cursor!.skills, skill);
       }
       const files = sessionFiles(this.stateDirectory, session);
-      let nextLine = readJsonLines<OutputLine>(files.output).length;
+      const savedLines = readJsonLines<OutputLine>(files.output);
+      let nextLine = savedLines.length;
+      const activity = new AgentActivity(savedLines);
       // Live control eligibility: Cursor phases and audits on macOS. The gate names the provider conversation, known once Cursor opens it.
       const liveActivity = ["phase", "delivery_audit", "test_audit"].includes(session.kind) && process.platform === "darwin" ? activityHistory(this.record, this.stateDirectory).findLast(a => a.key === phaseKey) : undefined;
       let liveTarget: LiveTarget | undefined;
@@ -12899,11 +13001,11 @@ export class Engine {
         checkSpending: () => { if (!this.billing.stillPermitted(billing, target)) throw new Error(`The Cursor billing route changed. ${this.billingRemedy(billing, "before resuming")}`); },
         onSubmitted: () => { this.record.billing!.lastLaunch = { ...this.record.billing!.lastLaunch, cursor: structuredClone(billing) }; this.save(); },
         onSpawned: control => { this.control = control; },
-        output: (source, text) => {
-          const line: OutputLine = { line: ++nextLine, at: this.now().toISOString(), source, text };
+        output: (source, text, action) => {
+          const line: OutputLine = { line: ++nextLine, at: this.now().toISOString(), source, text, ...action };
           appendJsonLine(files.output, line);
-          current.latestLine = line;
-          for (const listener of this.outputListeners) listener(session.sessionId, [line]);
+          activity.read(line);
+          this.newOutput(current, session, activity, [line]);
           void this.refreshCommits(current, false);
         },
         changed: () => { this.observeControlDispatch(session); this.noteStart(phaseKey, session); this.changed(); },
@@ -12954,8 +13056,7 @@ export class Engine {
         onSpawned: control => { this.control = control; if (this.stopping) control.interrupt(); },
         onReader: reader => (current.reader = reader),
         onOutput: lines => {
-          current.latestLine = lines[lines.length - 1]!;
-          for (const listener of this.outputListeners) listener(session.sessionId, lines);
+          this.newOutput(current, session, current.reader!.activity, lines);
           void this.refreshCommits(current, false);
           this.changed();
         },
@@ -13024,8 +13125,7 @@ export class Engine {
       beforeEnd: () => this.readSleep(false),
       stopping: () => this.stopping !== undefined,
       onOutput: (lines) => {
-        current.latestLine = lines[lines.length - 1]!;
-        for (const listener of this.outputListeners) listener(session.sessionId, lines);
+        this.newOutput(current, session, current.reader!.activity, lines);
         void this.refreshCommits(current, false);
         this.changed();
       },
@@ -13069,6 +13169,7 @@ export class Engine {
     }
     this.control = undefined;
     current.processRunning = false;
+    this.liveActivities.end(session.sessionId);
     this.updateKeepAwake();
     if (!this.stopping) await this.refreshCommits(current, true);
   }
@@ -13159,12 +13260,11 @@ export class Engine {
   private async runCodexProcess(current: CurrentPhase, session: SessionRecord, prompt: string, cause: SessionRun["cause"], cwd: string, note?: string, started?: () => boolean): Promise<void> {
     const files = sessionFiles(this.options.stateDirectory, session);
     const previous = readJsonLines<OutputLine>(files.output);
-    const reader = new CodexOutputReader(session, previous.length, previous, this.record.phases[current.phaseKey]?.steps?.askedToSkip ?? [], this.placeOf(current.phaseKey).own);
+    const reader = new CodexOutputReader(session, previous.length, previous, this.record.phases[current.phaseKey]?.steps?.askedToSkip ?? [], this.placeOf(current.phaseKey).own, cwd);
     const save = (lines: OutputLine[]) => {
       if (!lines.length) return;
       for (const line of lines) appendJsonLine(files.output, line);
-      current.latestLine = lines.at(-1)!;
-      for (const listener of this.outputListeners) listener(session.sessionId, lines);
+      this.newOutput(current, session, reader.activity, lines);
       void this.refreshCommits(current, false);
       this.changed();
     };
@@ -16600,11 +16700,16 @@ export class Engine {
     if (cached?.stamp === stamp) return cached;
     const session = this.sessionRecord(phaseKey, sessionId);
     if (!session) return undefined;
-    const summary = { stamp, ...(session.runs.length ? { lastStartedAt: session.runs.at(-1)!.startedAt } : {}), runs: session.runs.length, ran: session.runs.some(run => run.pid !== undefined && !codexNotDispatched(run) && run.preWorkRefusal?.kind !== "selection"), began: sessionBegan(this.stateDirectory, session), ...(session.firstResponseAt ? { firstResponseAt: session.firstResponseAt } : {}) };
+    const summary = { stamp, ...(session.runs.length ? { firstStartedAt: session.runs[0]!.startedAt, lastStartedAt: session.runs.at(-1)!.startedAt } : {}), runs: session.runs.length, ran: session.runs.some(run => run.pid !== undefined && !codexNotDispatched(run) && run.preWorkRefusal?.kind !== "selection"), began: sessionBegan(this.stateDirectory, session), ...(session.firstResponseAt ? { firstResponseAt: session.firstResponseAt } : {}) };
     this.sessionSummaries.set(key, summary);
     return summary;
   }
   private readonly sessionSummaries = new Map<string, SessionSummary>();
+
+  /** When each session of an activity that ran first started, oldest first, without holding their records. */
+  sessionStarts(phaseKey: string): { id: string; startedAt: string }[] {
+    return (this.record.phases[phaseKey]?.sessionIds ?? []).flatMap(id => { const startedAt = this.sessionSummary(phaseKey, id)?.firstStartedAt; return startedAt === undefined ? [] : [{ id, startedAt }]; });
+  }
 
   /** A session's first model response, read once per change to its record (Kiln Phase Model Tiers, "When an Activity Starts"). */
   sessionFirstResponse(phaseKey: string, sessionId: string): string | undefined { return this.sessionSummary(phaseKey, sessionId)?.firstResponseAt; }
@@ -17124,7 +17229,7 @@ const MERGE_BRANCHES_CHANGED = "The repositories or base branches changed since 
 const SETTING_UP = "Kiln is preparing the accepted workspace. Wait before changing settings.";
 
 /** What session selection keeps of one session record; `ran`: an agent's process of it ran. */
-interface SessionSummary { stamp: string; lastStartedAt?: string; runs: number; ran: boolean; began: boolean; firstResponseAt?: string }
+interface SessionSummary { stamp: string; firstStartedAt?: string; lastStartedAt?: string; runs: number; ran: boolean; began: boolean; firstResponseAt?: string }
 
 /** Why a model command or Change is refused on a finished run. */
 const RUN_COMPLETE_REASON = "The run is complete; no activity is left to change.";

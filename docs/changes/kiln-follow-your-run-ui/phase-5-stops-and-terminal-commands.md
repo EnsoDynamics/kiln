@@ -18,3 +18,10 @@ The card of a pull request that waits, merges or is merged, and giving each stop
 
 ## Phase-specific notes
 - From AC-KEEP-01's table, this phase places what stands on the card of stopped work.
+
+## What Phase 3 hands this phase
+- Work that has stopped, waits for usage or was interrupted still has the card of the earlier pages (`WorkCard.svelte`, and `PhaseCards.svelte` beside other phases). The new card (`ProgressCard.svelte`) covers running, pausing, paused and next. `inProgressCard` in `view/src/lib/phases-in-progress.ts` decides between them.
+- `TerminalCommand.svelte` is the one box a command stands in, with its copy button and what shows in its place while Kiln is lost. A paused card's command comes from `stop.resumeCommand`, or the new session's command when its conversation is gone.
+- What an agent said last is read by `src/session/agent-activity.ts` for all four agents, live and from a saved session, and stands on `work[].said`.
+- `kiln-parallel-phases-technical-design.md`, §The Run's Page, carries this design's line for the page's arrangement only. The card for a plan that can't be read or a feature branch that isn't current is this phase's to add to that line.
+- Pausing works only on macOS, so the tests that pause a session are skipped elsewhere. `src/engine/resume-all.integration.test.ts` and `src/server/run-pause-browser.integration.test.ts` show how a paused run is set up on any system.

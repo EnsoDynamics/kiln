@@ -39,7 +39,7 @@ export function documentsFoundSnapshot(overrides: { settings?: Partial<Snapshot[
     settingsRows: sampleSettingsRows(), modelsTab: sampleModelsTab({ over: { requirements: "Done before Kiln", refining_design: "Done before Kiln" } }), estimates: phasesAtOnceEstimate(SAMPLE_PLAN, new Set()),
     billingCards: [],
     accounts: { readAt: "2026-10-17T13:15:00Z", reading: false, entries: [{
-      id: "claude_code:alex@acme-shop.dev", agentId: "claude_code", agent: "Claude Code", tag: "first_choice", subject: "1", identity: "alex@acme-shop.dev", plan: "Max plan", usage: "read", readAt: "2026-10-17T13:15:00Z",
+      id: "claude_code:alex@acme-shop.dev", agentId: "claude_code", agent: "Claude Code", tag: "first_choice", shown: "in_use", subject: "1", identity: "alex@acme-shop.dev", plan: "Max plan", usage: "read", readAt: "2026-10-17T13:15:00Z",
       billingLine: "Claude subscription.",
       limits: [
         { label: "5-hour", state: "read", percent: 13, near: false },
@@ -220,14 +220,14 @@ const ACCOUNT: AccountView = {
 /** ACCOUNT as the Accounts card's entry: its 5-hour limit close, with fallbacks off, so the line is a close limit's. */
 function accountEntry(tag: AccountEntry["tag"]): AccountEntry {
   return {
-    id: "claude_code:alex@acme-shop.dev", agentId: "claude_code", agent: "Claude Code", tag, identity: "alex@acme-shop.dev", plan: "Max plan", usage: "read", readAt: "2026-10-17T15:45:00Z",
+    id: "claude_code:alex@acme-shop.dev", agentId: "claude_code", agent: "Claude Code", tag, shown: "in_use", identity: "alex@acme-shop.dev", plan: "Max plan", usage: "read", readAt: "2026-10-17T15:45:00Z",
     billingLine: "Claude subscription.",
     limits: [
       { label: "5-hour", state: "read", percent: 82, resetsAt: "2026-10-17T16:59:00Z", near: true },
       { label: "Weekly", state: "read", percent: 41, resetsAt: "2026-10-21T16:00:00Z", near: false },
       { label: "Weekly · Fable", state: "read", percent: 6, resetsAt: "2026-10-21T16:00:00Z", near: false, scope: { by: "model", name: "Fable" } },
     ],
-    next: { state: "close_to_limit", limit: "5-hour" },
+    falls: "nowhere", closeness: { state: "close", points: 18, mark: 100, percent: 82, limit: "5-hour", activity: "phase 3", fallback: false },
   };
 }
 
@@ -1150,27 +1150,27 @@ export const API_CARD: BillingCard = { id: "claude_code:acme-engineering:metered
 /** Claude Code with its weekly limit at 84%, close to its 95% threshold (mockup 1). */
 function claudeEntry(change: Partial<AccountEntry> = {}): AccountEntry {
   return {
-    id: CLAUDE_CARD.id, agentId: "claude_code", agent: "Claude Code", tag: "in_use", identity: "sam@acme.example", plan: "Max plan", usage: "read", readAt: ACCOUNTS_READ_AT, threshold: 95,
+    id: CLAUDE_CARD.id, agentId: "claude_code", agent: "Claude Code", tag: "in_use", shown: "in_use", identity: "sam@acme.example", plan: "Max plan", usage: "read", readAt: ACCOUNTS_READ_AT, threshold: 95,
     billingLine: "Claude subscription. Usage credits apply past the plan allowance.", billing: CLAUDE_CARD,
     limits: [
       { label: "Weekly", state: "read", percent: 84, resetsAt: IN_3_DAYS, near: true },
       { label: "Weekly · Fable", state: "read", percent: 13, resetsAt: IN_3_DAYS, near: false, scope: { by: "model", name: "Fable" } },
       { label: "5-hour", state: "not_reported", near: false },
     ],
-    headline: { label: "Weekly", percent: 84, resetsAt: IN_3_DAYS },
+    headline: { label: "Weekly", percent: 84, resetsAt: IN_3_DAYS }, falls: { agentId: "codex", agent: "Codex" },
     ...change,
   };
 }
 
 function codexEntry(change: Partial<AccountEntry> = {}): AccountEntry {
   return {
-    id: CODEX_CARD.id, agentId: "codex", agent: "Codex", tag: "fallback", slot: 1, identity: "sam@acme.example", plan: "Pro plan", usage: "read", readAt: ACCOUNTS_READ_AT, threshold: 95,
+    id: CODEX_CARD.id, agentId: "codex", agent: "Codex", tag: "fallback", shown: "named", slot: 1, identity: "sam@acme.example", plan: "Pro plan", usage: "read", readAt: ACCOUNTS_READ_AT, threshold: 95,
     billingLine: "ChatGPT plan. 58,906 workspace credits available.", billing: CODEX_CARD,
     limits: [
       { label: "5-hour", state: "read", percent: 12, resetsAt: IN_2H_10M, near: false },
       { label: "Weekly", state: "read", percent: 31, resetsAt: IN_5_DAYS, near: false },
     ],
-    headline: { label: "Weekly", percent: 31, resetsAt: IN_5_DAYS },
+    headline: { label: "Weekly", percent: 31, resetsAt: IN_5_DAYS }, falls: "nowhere",
     ...change,
   };
 }
@@ -1178,7 +1178,7 @@ function codexEntry(change: Partial<AccountEntry> = {}): AccountEntry {
 /** Cursor CLI, signed in and not used by this run: its pool for Cursor's own models, which counts for Composer only, and Other models, which it gives no figure for. */
 function cursorEntry(change: Partial<AccountEntry> = {}): AccountEntry {
   return {
-    id: CURSOR_CARD.id, agentId: "cursor", agent: "Cursor CLI", tag: "not_used", identity: "sam@acme.example", plan: "Pro plan", usage: "read", readAt: ACCOUNTS_READ_AT, threshold: 80,
+    id: CURSOR_CARD.id, agentId: "cursor", agent: "Cursor CLI", tag: "not_used", shown: "other", identity: "sam@acme.example", plan: "Pro plan", usage: "read", readAt: ACCOUNTS_READ_AT, threshold: 80,
     billingLine: "Cursor plan. On-demand spending is off.", billing: CURSOR_CARD,
     limits: [{ label: "Cursor models", state: "read", percent: 64, resetsAt: IN_14_DAYS, near: false, scope: { by: "model", name: "composer" } }, { label: "Other models", state: "not_reported", near: false }],
     headline: { label: "Cursor models", percent: 64, resetsAt: IN_14_DAYS },
@@ -1193,7 +1193,7 @@ export type AccountsState = "near_limit" | "fallback_in_use" | "starts_on_fallba
  *
  *   accountsSample("near_limit")        // mockup 1: Claude Code in use, close to its threshold; Codex Fallback 1; Cursor CLI one line
  *   accountsSample("fallback_in_use")   // mockup 2: phase 4 started on Codex; Claude Code past its threshold until Weekly resets
- *   accountsSample("starts_on_fallback") // AC-NEXT-03's future tense: nothing in use, phase 4 starts on Codex
+ *   accountsSample("starts_on_fallback") // nothing in use, phase 4 starts on Codex
  *   accountsSample("separate_charges")  // mockup 3: Claude Code on an API key, with the warning and the acceptance
  *   accountsSample("reading_failed")    // mockup 4 and 10 A: Cursor CLI's reading failed, its limit Unknown
  *   accountsSample("reading")           // mockup 10 B: a Refresh's reads in flight
@@ -1203,39 +1203,39 @@ export type AccountsState = "near_limit" | "fallback_in_use" | "starts_on_fallba
  */
 export function accountsSample(state: AccountsState): AccountsView {
   const view = (entries: AccountEntry[], reading = false): AccountsView => ({ readAt: ACCOUNTS_READ_AT, reading, entries });
-  const close = { state: "close" as const, limit: "Weekly", activity: "the next phase", to: { agentId: "codex" as const, agent: "Codex" } };
+  const close = { state: "close" as const, points: 11, mark: 95, percent: 84, limit: "Weekly", activity: "phase 3", fallback: true, to: { agentId: "codex" as const, agent: "Codex" } };
   switch (state) {
-    case "near_limit": return view([claudeEntry({ next: close }), codexEntry(), cursorEntry()]);
+    case "near_limit": return view([claudeEntry({ closeness: close }), codexEntry(), cursorEntry()]);
     case "fallback_in_use": {
-      const past = claudeEntry({ tag: "first_choice", limits: [{ label: "Weekly", state: "read", percent: 96, resetsAt: IN_3_DAYS, near: true, past: true }, ...claudeEntry().limits.slice(1)],
-        headline: { label: "Weekly", percent: 96, resetsAt: IN_3_DAYS }, handedOver: { started: true, activity: "phase 4", to: { agentId: "codex", agent: "Codex" }, limit: "Weekly", resetsAt: IN_3_DAYS } });
-      return view([codexEntry({ tag: "in_use", limits: [{ label: "5-hour", state: "read", percent: 22, resetsAt: IN_2H_10M, near: false }, { label: "Weekly", state: "read", percent: 34, resetsAt: IN_5_DAYS, near: false }] }), past, cursorEntry()]);
+      const past = claudeEntry({ tag: "first_choice", shown: "named", limits: [{ label: "Weekly", state: "read", percent: 96, resetsAt: IN_3_DAYS, near: true, past: true }, ...claudeEntry().limits.slice(1)],
+        headline: { label: "Weekly", percent: 96, resetsAt: IN_3_DAYS }, handedOver: { activity: "phase 4", to: { agentId: "codex", agent: "Codex" }, limit: "Weekly", resetsAt: IN_3_DAYS } });
+      return view([codexEntry({ tag: "in_use", shown: "in_use", limits: [{ label: "5-hour", state: "read", percent: 22, resetsAt: IN_2H_10M, near: false }, { label: "Weekly", state: "read", percent: 34, resetsAt: IN_5_DAYS, near: false }] }), past, cursorEntry()]);
     }
     case "starts_on_fallback": {
       // Nothing is in use: the lead is Codex, where phase 4 will start, keeping its own tag.
-      const past = claudeEntry({ tag: "first_choice", limits: [{ label: "Weekly", state: "read", percent: 96, resetsAt: IN_3_DAYS, near: true, past: true }, ...claudeEntry().limits.slice(1)],
-        headline: { label: "Weekly", percent: 96, resetsAt: IN_3_DAYS }, handedOver: { started: false, activity: "phase 4", to: { agentId: "codex", agent: "Codex" }, limit: "Weekly", resetsAt: IN_3_DAYS } });
-      return view([codexEntry(), past, cursorEntry()]);
+      const past = claudeEntry({ tag: "first_choice", shown: "named", limits: [{ label: "Weekly", state: "read", percent: 96, resetsAt: IN_3_DAYS, near: true, past: true }, ...claudeEntry().limits.slice(1)],
+        headline: { label: "Weekly", percent: 96, resetsAt: IN_3_DAYS }, closeness: { state: "past", mark: 95, percent: 96, limit: "Weekly", activity: "phase 4", fallback: true, to: { agentId: "codex", agent: "Codex" } } });
+      return view([codexEntry({ shown: "in_use" }), past, cursorEntry()]);
     }
     case "separate_charges": return view([
-      { id: API_CARD.id, agentId: "claude_code", agent: "Claude Code", tag: "in_use", identity: "Organization acme-engineering", plan: "Anthropic API key", usage: "separate", limits: [], readAt: ACCOUNTS_READ_AT,
+      { id: API_CARD.id, agentId: "claude_code", agent: "Claude Code", tag: "in_use", shown: "in_use", identity: "Organization acme-engineering", plan: "Anthropic API key", usage: "separate", limits: [], readAt: ACCOUNTS_READ_AT,
         billingLine: "Anthropic API. Billed for each request.", billing: API_CARD },
       codexEntry(), cursorEntry(),
     ]);
-    case "reading_failed": return view([claudeEntry({ next: close }), codexEntry(), drop(cursorEntry({
+    case "reading_failed": return view([claudeEntry({ closeness: close }), codexEntry(), drop(cursorEntry({
       usage: "unknown", readAt: at(RUNNING_NOW - 155 * MINUTE),
       failed: { at: at(RUNNING_NOW - 155 * MINUTE), lastGoodAt: "2026-10-16T19:20:00Z" },
       limits: [{ label: "Cursor models", state: "unknown", near: false, scope: { by: "model", name: "composer" } }],
     }), "headline", "threshold")]);
-    case "reading": return view([claudeEntry({ next: close, reading: true }), codexEntry({ reading: true }), cursorEntry({ reading: true })], true);
-    case "before_start": return view([claudeEntry({ tag: "first_choice", subject: "preflight", next: { ...close, activity: "the preflight" }, billing: drop(CLAUDE_CARD, "lastLaunch") }), codexEntry(), cursorEntry()]);
+    case "reading": return view([claudeEntry({ closeness: close, reading: true }), codexEntry({ reading: true }), cursorEntry({ reading: true })], true);
+    case "before_start": return view([claudeEntry({ tag: "first_choice", subject: "preflight", closeness: { ...close, activity: "the preflight" }, billing: drop(CLAUDE_CARD, "lastLaunch") }), codexEntry(), cursorEntry()]);
     case "fallback_never": return view([
-      drop(claudeEntry({ next: { state: "close_to_limit", limit: "Weekly" } }), "threshold"),
-      drop(codexEntry({ tag: "not_used" }), "slot", "threshold"),
+      drop(claudeEntry({ falls: "nowhere", closeness: { state: "close", points: 16, mark: 100, percent: 84, limit: "Weekly", activity: "phase 3", fallback: false } }), "threshold"),
+      drop(codexEntry({ tag: "not_used", shown: "other" }), "slot", "threshold"),
       drop(cursorEntry(), "threshold"),
     ]);
     case "needed_signed_out": return view([claudeEntry(),
-      { id: "codex:", agentId: "codex", agent: "Codex", tag: "fallback", slot: 1, usage: "none", limits: [], problem: "Codex isn't signed in. Run codex login in a terminal, then press Refresh." }]);
+      { id: "codex:", agentId: "codex", agent: "Codex", tag: "fallback", shown: "named", slot: 1, usage: "none", limits: [], problem: "Codex isn't signed in. Run codex login in a terminal, then press Refresh." }]);
   }
 }
 

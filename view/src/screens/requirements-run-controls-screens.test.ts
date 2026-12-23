@@ -10,9 +10,10 @@ import { render } from "svelte/server";
 import { expect, it } from "vitest";
 import type { RequirementsRow, RequirementsView, Snapshot } from "../../../src/engine/snapshot.js";
 import { handBackSnapshot, runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
-import LiveComposer from "../components/LiveComposer.svelte";
-import { liveDraft } from "../lib/live-drafts.svelte.js";
+import MessageField from "../components/MessageField.svelte";
+import { feedbackDraft, liveDraft } from "../lib/live-drafts.svelte.js";
 import { planRow } from "../test-support/page-parts.js";
+import PageHost from "../test-support/PageHost.svelte";
 import { renderPage } from "../test-support/render-page.js";
 
 const text = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;|&apos;/g, "'").replace(/\s+/g, " ").replace(/ ([.,])/g, "$1").trim();
@@ -82,19 +83,18 @@ it("offers a resumable requirements stage's reply, terminal command and Resume w
   expect(text(body)).not.toContain("continues without sending your reply");
 });
 
-it("takes Message Claude over 4,000 characters to a requirements session as feedback a fresh session applies (AC-TALK-01)", () => {
-  const target = { executionId: "e", activityId: "a", activityKey: "req-a", sessionId: "s", providerSessionId: "s", attemptId: "long" };
-  liveDraft(target).text = "Reply: " + "z".repeat(4100);
-  const reason = "Kiln sends this as feedback: this stage's session reads it at its next opportunity.";
-  const markup = render(LiveComposer, { props: { view: { target, label: "Write the PRD", observedAt: "2026-11-27T15:00:00Z", available: true, reason: "", input: { available: true, reason, pending: 0, feedback: true } }, connected: true } }).body;
-  expect(text(markup)).toContain("4,107 characters · Too long to send to this session: a fresh session applies it before the next stage");
-  expect(markup).not.toMatch(/<button[^>]*disabled[^>]*>Send message/);
+it("takes a message over 4,000 characters to a requirements session as feedback a fresh session applies (AC-TALK-01)", () => {
+  const field = (snapshot: Snapshot, message: object) => render(PageHost, { props: { component: MessageField, context: { config: { token: "t", base: "/long" } }, page: { snapshot, message, connected: true } } as never }).body;
+  feedbackDraft("/long").text = "Reply: " + "z".repeat(4100);
+  const markup = field(withRequirements(requirements({ feedbackTo: "running_session" })), { available: true, feedback: true });
+  expect(text(markup)).toContain("Too long to send to this session: a fresh session applies it before the next stage.");
+  expect(markup).not.toMatch(/<button[^>]*disabled[^>]*>Send/);
   // To a build session the live limit stands.
-  const build = { ...target, activityKey: "1", attemptId: "build" };
+  const build = { executionId: "e", activityId: "a", activityKey: "1", sessionId: "s", providerSessionId: "s", attemptId: "build" };
   liveDraft(build).text = "z".repeat(4100);
-  const refused = render(LiveComposer, { props: { view: { target: build, label: "Phase 1", observedAt: "2026-11-27T15:00:00Z", available: true, reason: "", input: { available: true, reason: "", pending: 0 } }, connected: true } }).body;
-  expect(text(refused)).toContain("Over the message limit");
-  expect(refused).toMatch(/<button[^>]*disabled[^>]*>Send message/);
+  const refused = field({ ...runningSnapshot(), liveControl: { target: build, label: "Phase 1", observedAt: "2026-11-27T15:00:00Z", available: true, reason: "", input: { available: true, reason: "", pending: 0 } } }, { available: true });
+  expect(text(refused)).toMatch(/over the message limit|too long|4,000/i);
+  expect(refused).toMatch(/<button[^>]*disabled[^>]*>Send/);
 });
 
 it("offers a stopped stage's Change, with its remember box, on its plan row (AC-MODEL-01, AC-MODEL-03, AC-MODEL-06)", () => {

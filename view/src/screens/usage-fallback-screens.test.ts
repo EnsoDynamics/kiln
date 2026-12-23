@@ -86,8 +86,8 @@ describe("the running plan with the fallback on (AC-FALLBACK-03, AC-FALLBACK-04;
     expect(text(tabOf(page, "plan"))).not.toMatch(/Will run on|Running on|Ran on|Fallback 1/);
   });
 
-  it("says on the card that the current activity started on the fallback", () => {
-    expect(text(running(onTheFallback()))).toContain("This phase started on the fallback Claude Code's weekly limit was at 97% when the phase began, at or above your 95% threshold. The first choice was Claude Code · Fable 5.2 · high, which you chose. The phase finishes on Codex.");
+  it("says on its session page that the current activity started on the fallback (Kiln Follow Your Run UI AC-KEEP-01)", () => {
+    expect(text(detail(onTheFallback(), "2b"))).toContain("This phase started on the fallback Claude Code's weekly limit was at 97% when the phase began, at or above your 95% threshold. The first choice was Claude Code · Fable 5.2 · high, which you chose. The phase finishes on Codex.");
   });
 
   it("shows the note on the current row whose launch kept its first choice", () => {
@@ -154,13 +154,13 @@ describe("the fallback position and the positions that gave way (AC-ROUTE-04)", 
   const SKIPPED = ["Fallback 1 (Cursor CLI · composer-2.5) wasn't used: Cursor CLI isn't signed in."];
   const SECOND: FallbackView = { ...USED, slot: 2, skipped: SKIPPED };
 
-  it("tags the running row and tells on the card which position it started on and why Fallback 1 gave way", () => {
+  it("tags the running row and tells on its session page which position it started on and why Fallback 1 gave way", () => {
     const snapshot = onTheFallback();
     snapshot.phases = snapshot.phases.map(row => row.id === "2b" ? { ...row, model: { state: "running_on", choice: SOL, fallback: SECOND } } as PhaseView : row);
     snapshot.current = { ...snapshot.current!, choice: SOL, fallback: SECOND };
     const page = running(snapshot);
     expect(runsOn(page, "2b")).toBe("GPT-6.2-Sol · high Codex Fallback 2");
-    expect(text(page)).toContain(`This phase started on the fallback (Fallback 2) Claude Code's weekly limit was at 97% when the phase began, at or above your 95% threshold. The first choice was Claude Code · Fable 5.2 · high, which you chose. The phase finishes on Codex. ${SKIPPED[0]}`);
+    expect(text(detail(snapshot, "2b"))).toContain(`This phase started on the fallback (Fallback 2) Claude Code's weekly limit was at 97% when the phase began, at or above your 95% threshold. The first choice was Claude Code · Fable 5.2 · high, which you chose. The phase finishes on Codex. ${SKIPPED[0]}`);
   });
 
   it("keeps the position and the reasons in a finished phase's details", () => {

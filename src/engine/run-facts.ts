@@ -14,7 +14,8 @@ import type { PrdRecord } from "../state/records.js";
 import { tierView } from "./activity-models.js";
 import type { Engine } from "./engine.js";
 import type { RunFacts, SectionKey } from "./run-view.js";
-import { planWait, ranStageRows, type PhaseView, type RequirementsRow, type Snapshot } from "./snapshot.js";
+import type { WorkFacts } from "./work-cards.js";
+import { planWait, ranStageRows, stepsAhead, type PhaseView, type RequirementsRow, type Snapshot } from "./snapshot.js";
 
 /** A finished feedback session is no row of its own: what it applied is listed on the row before it (Kiln Requirements Stages AC-TALK-04). */
 export const shownStage = (stage: RequirementsStage): boolean => !stage.pushedSha || stage.task === "review" || stage.task === "stage" && stage.ran.length > 0;
@@ -117,6 +118,34 @@ function plannedPhases(engine: Engine): PhaseView[] | undefined {
   });
 }
 
+/** What each piece of work in progress says and does. A phase its session split goes by the part's id, as its card does. */
+function workFacts(engine: Engine): NonNullable<RunFacts["work"]> {
+  const facts: Record<string, WorkFacts> = {};
+  const keys = new Set([...engine.phasesInProgress(), ...[engine.current?.phaseKey, engine.stoppedPhaseKey(), engine.waitingPhaseKey()].filter(key => key !== undefined)]);
+  for (const key of keys) {
+    engine.forPhase(activityKeyKind(key) === "phase" ? key : undefined, () => {
+      const current = engine.current?.phaseKey === key ? engine.current : undefined;
+      const session = current ? current.session : engine.latestSession(key);
+      const agentId = session ? session.agentId ?? "claude_code" : engine.activityModel(key, { finished: false }).choice?.agentId;
+      facts[engine.judgedId(key)] = {
+        ...(agentId ? { agentId } : {}),
+        stage: current?.processRunning ? "running" : current && session?.runs.at(-1)?.endedAt ? "checking" : "preparing",
+        ...(session ? { activity: engine.agentActivity(session) } : {}),
+      };
+    });
+  }
+  return facts;
+}
+
+/** The sessions of each activity that ran more than one. A phase its session split goes by the part's id. */
+function severalSessions(engine: Engine): NonNullable<RunFacts["sessions"]> {
+  const several = Object.entries(engine.record.phases).filter(([, facts]) => facts.sessionIds.length > 1);
+  return Object.fromEntries(several.flatMap(([key]) => {
+    const ran = engine.sessionStarts(key);
+    return ran.length > 1 ? [[engine.judgedId(key), ran]] : [];
+  }));
+}
+
 export function runFacts(engine: Engine, snapshot: Snapshot, { includeTiming, auditStore }: { includeTiming: boolean; auditStore?: Pick<AuditStore, "read"> }): RunFacts {
   const { record } = engine;
   const facts: RunFacts = {};
@@ -131,6 +160,10 @@ export function runFacts(engine: Engine, snapshot: Snapshot, { includeTiming, au
   if (Object.keys(added).length) facts.addedBy = added;
   facts.sectionMs = sectionMs(engine, snapshot, added);
   if (includeTiming) for (const row of facts.requirementRows ?? []) if (row.activityId && row.runningMs === undefined) { const { runs } = engine.sessionRuns([`req-${row.activityId}`]); if (runs.length) row.runningMs = runTiming(runs, row.startedAt!, row.finishedAt ?? new Date().toISOString()).runningMs; }
+  facts.work = workFacts(engine);
+  facts.stepsAhead = phase => stepsAhead(engine, phase);
+  const sessions = severalSessions(engine);
+  if (Object.keys(sessions).length) facts.sessions = sessions;
   const ahead = engine.scheduleAhead();
   if (ahead) {
     const plan = engine.shownPlan;

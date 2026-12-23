@@ -402,7 +402,7 @@ it("keeps a run it started and a run started with kiln run working while the per
     await page.waitFor(`location.href.startsWith(${JSON.stringify(returns.address)})`, 20_000);
     // A session's page leads back to the run, and the run's page to the home (Kiln Follow Your Run UI AC-BACK-01).
     await page.navigate(`location.href = ${JSON.stringify(`${returns.address}/phase/1`)}`);
-    await page.waitFor(`location.pathname.endsWith("/phase/1") && document.body.innerText.includes("Phase 1")`, 20_000);
+    await page.waitFor(`location.pathname.endsWith("/phase/1") && !!document.querySelector('main[data-page=session]')`, 20_000);
     expect(await page.evaluate(`document.querySelector("[data-all-work]")`)).toBeNull();
     await page.click("[data-back]");
     await page.waitFor(`document.querySelector("[data-all-work]")?.href === ${JSON.stringify(homeAddress)}`, 10_000);
@@ -418,7 +418,8 @@ it("keeps a run it started and a run started with kiln run working while the per
   expect((await s.list()).exit.state).toBe("open");
   for (const run of [returns, own]) {
     const snapshot = await run.snapshot();
-    expect(snapshot.pause).toEqual({ pending: false, active: false });
+    // `words` is what Pause would offer.
+    expect(snapshot.pause).toEqual({ pending: false, active: false, words: expect.anything() });
     expect(snapshot.home?.exiting).toBeUndefined();
     expect(snapshot.home?.held).toBeUndefined();
     expect(snapshot.feature.state).toBe("implementing");

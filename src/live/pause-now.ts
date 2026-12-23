@@ -57,8 +57,6 @@ export interface RunPauseView {
   /** Paused once every phase it acts on has come to rest or is done. */
   phase: "pausing" | "paused";
   rows: RunPauseRow[];
-  /** A phase that will finish first, and why: said in place of the lid line. */
-  finishingFirst?: string;
   cancel: { available: boolean; reason?: string };
   /** The live targets of the phases the run held, which its Cancel carries. */
   targets: import("./target.js").LiveTarget[];

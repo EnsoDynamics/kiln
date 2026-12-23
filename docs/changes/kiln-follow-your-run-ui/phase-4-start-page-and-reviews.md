@@ -23,3 +23,8 @@ A stop, or the card after a restart, shown in the Review tab, and a new session'
 - The Models and Settings tabs already show every row before a start from source material, and save a change to the PRD's draft. Phase 2 proved what a start does with those choices only for a start from finished documents.
 - In `view/src/components/BranchSettings.svelte`, the base branch and the worktree of a start from source material are still plain text (`placeOpen`), and the branch list is the one for the PRD's own documents.
 - The Settings tab no longer lists what Kiln may do in each repository. AC-START-05's other places are this phase's.
+
+## What Phase 3 hands this phase
+- `view/src/components/RunCards.svelte` draws the card of running work wherever it is placed, so the Review tab can hold the feedback session's card by drawing it. The start page already draws it there while a review's feedback is worked in or its pages are refreshed.
+- The feedback field on a stage's card is `MessageField.svelte`; its text is kept in `feedbackDraft` (`view/src/lib/live-drafts.svelte.ts`), apart from any reply, and `RequirementsFeedback.svelte` leaves its own field out while a card has it.
+- `src/test-support/work-in-progress.ts` makes a snapshot with chosen work in progress for a browser or screen test.

@@ -19,8 +19,6 @@ const CLAUDE_FRESH = "cd ~/devel/acme-shop-kiln/customer-returns\nclaude";
 const SESSION_2B = "7c1e9f2a-4b6d-4e1a-9c3f-2d8b5a6e1f04";
 /** Whether a <pre>, whatever its class, holds exactly `command`. */
 const preHolding = (html: string, command: string) => new RegExp(`<pre[^>]*>${command.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</pre>`).test(html);
-/** The section whose aria-label is `label`, up to its closing tag. */
-const section = (html: string, label: string) => html.match(new RegExp(`<section[^>]*aria-label="${label}"[^>]*>[\\s\\S]*?</section>`))?.[0] ?? "";
 
 /**
  * Phase 2b's session never got a response and its current choice moved to Codex: the snapshot
@@ -47,9 +45,9 @@ function expectFreshCodexOnly(html: string) {
 describe("the fresh-session command for an activity whose choice changed (AC-PICK-07)", () => {
   it("is the paused page's take-over command, with no reopen command", () => {
     const html = strip(renderPage({ snapshot: movedToCodex(pausedHoldSnapshot()), now: RUNNING_NOW, page }).body);
-    const column = section(html, "Or take it over yourself");
-    expect(column).not.toBe("");
-    expectFreshCodexOnly(column);
+    // A paused card says "Or carry it on in a terminal, then resume" and gives the command (Kiln Follow Your Run UI AC-PAUSE-03).
+    const command = /<h3[^>]*>Or carry it on in a terminal, then resume<\/h3>[\s\S]*?data-command="([^"]*)"/.exec(html)?.[1];
+    expect(command).toBe(CODEX_FRESH);
     expectFreshCodexOnly(html);
   });
 

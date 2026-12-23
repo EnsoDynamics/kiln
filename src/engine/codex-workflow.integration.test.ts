@@ -245,6 +245,9 @@ it("refreshes terminal recovery messages and separate observed settings on Check
   server = await startLocalServer({ engine: h.engine, port: 0, folderName: "customer-returns", featureName: "Customer returns", token: h.engine.record.token });
   chrome = await launchChrome();
   const page = await chrome.open(server.address + "/phase/1", { width: 360 });
+  // What the subagent said is folded under the action before it, shown with the command output (Kiln Follow Your Run UI AC-SESSION-01).
+  await page.waitFor(`document.querySelector('[data-output-entry]')`);
+  await page.evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent==='With command output').click()`);
   await page.waitFor(`document.body.textContent.includes('Saved child review.')`);
   const visible = () => page.evaluate<string>(`document.body.innerText`);
   expect(await visible()).toContain("Codex conversation details");
@@ -253,7 +256,7 @@ it("refreshes terminal recovery messages and separate observed settings on Check
   await page.evaluate(`document.querySelector(".codex-facts summary").click()`);
   await page.waitFor(`document.body.innerText.includes("Observed recovery turn manual-turn")`);
   const text = await page.evaluate<string>(`document.body.textContent`);
-  for (const expected of ["Codex conversation", "Requested:", "Effective configuration:", "Observed turn", "Observed recovery turn manual-turn", "Manual recovery work is saved.", "browser-child", "[turn time]", "[recovered now; item time unavailable]", "Unobserved — no reliable activity evidence", "Activity observed; completion unobserved", "Independently detached"]) expect(text).toContain(expected);
+  for (const expected of ["Codex conversation", "Requested:", "Effective configuration:", "Observed turn", "Observed recovery turn manual-turn", "Manual recovery work is saved.", "browser-child", "turn time", "recovered now; its own time is unavailable", "Unobserved — no reliable activity evidence", "Activity observed; completion unobserved", "Independently detached"]) expect(text).toContain(expected);
   expect(text).not.toContain("Last message from Claude");
   expect(await page.evaluate(`document.documentElement.scrollWidth <= window.innerWidth`)).toBe(true);
   expect(page.problems).toEqual([]); await page.close();

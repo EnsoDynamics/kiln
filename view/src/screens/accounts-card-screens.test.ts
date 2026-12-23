@@ -7,7 +7,7 @@ process.env.TZ = "America/New_York";
 import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import type { RequirementsView, Snapshot } from "../../../src/engine/snapshot.js";
-import { accountsSample, documentsFoundSnapshot, folderMissingSnapshot, handBackSnapshot, needsYouMessageSnapshot, needsYouUsageLimitSnapshot, pausedHoldSnapshot, pausedSnapshot, RUNNING_NOW, runningSnapshot, waitingSnapshot } from "../../../src/test-support/sample-snapshots.js";
+import { accountsSample, completeSnapshot, documentsFoundSnapshot, folderMissingSnapshot, handBackSnapshot, needsYouMessageSnapshot, needsYouUsageLimitSnapshot, pausedHoldSnapshot, pausedSnapshot, RUNNING_NOW, runningSnapshot, waitingSnapshot } from "../../../src/test-support/sample-snapshots.js";
 import FolderSetupPanel from "../components/FolderSetupPanel.svelte";
 import { renderPage, type PageProps } from "../test-support/render-page.js";
 
@@ -27,6 +27,12 @@ function requirementsSnapshot(): Snapshot {
   return { ...base, feature: { ...base.feature, state: "not_started" }, requirements, settings: { ...base.settings, featureBranch: "prd/return-labels" } };
 }
 
+function mergedSnapshot(): Snapshot {
+  const snapshot = completeSnapshot();
+  snapshot.afterDelivery = { waiting: false, offer: { kind: "all_merged", available: false }, pullRequests: [{ repository: "acme-shop", number: 218, state: "merged", mergedAt: "2026-10-17T15:40:00Z" }] } as never;
+  return snapshot;
+}
+
 const pages: [string, () => Snapshot, Partial<PageProps>][] = [
   ["Documents found", documentsFoundSnapshot, { config }],
   ["Running", runningSnapshot, { lastSeenAt: RUNNING_NOW }],
@@ -36,6 +42,8 @@ const pages: [string, () => Snapshot, Partial<PageProps>][] = [
   ["the hand-back page", () => handBackSnapshot(), { page }],
   ["a held Pause now", () => pausedHoldSnapshot(), { page }],
   ["Requirements before Start", requirementsSnapshot, { config }],
+  ["the finished run", completeSnapshot, {}],
+  ["the merged run", mergedSnapshot, {}],
 ];
 
 // Kiln Cursor CLI and Ordered Fallbacks AC-SPEND-04: what holds Resume is the saved conversation's own billing, not an account reading that failed.

@@ -1,3 +1,4 @@
+import { AgentActivity } from "../session/agent-activity.js";
 import { afterEach, expect, it } from "vitest";
 import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -318,6 +319,8 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   // The step says what ran, and the session's last output comes from its saved lines (AC-RUN-02).
   expect(lines).toContainEqual(["tool", "Shell git status"]);
   expect(engine.runLastOutputAt(session, 0)).toBe(engine.outputLines(session).at(-1)!.at);
+  // Its card names the step as every agent's is named (Kiln Follow Your Run UI AC-NOW-01, AC-NOW-02).
+  expect(new AgentActivity(engine.outputLines(session)).facts).toMatchObject({ lastMessage: { text: "Implemented the phase and ran its tests." }, lastActions: [{ verb: "Run", target: "git status" }] });
 });
 
 // Kiln v1 AC-KEEP-04 for Cursor: a run the computer's sleep cut off is checked and resumed in its conversation;

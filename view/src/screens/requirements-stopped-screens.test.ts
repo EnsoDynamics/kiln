@@ -48,19 +48,15 @@ it("names the running stage, not a phase, in the terminal note and the settings 
   expect(headerOf(renderPage({ snapshot, connected: false, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body)).toMatch(/^Last known: Running stage 2 /);
 });
 
-it("says which stage finished and which one Start launches when paused between stages (AC-STAGE-03, AC-STAGE-04)", () => {
+it("says which stage finished and which one Resume launches when paused between stages (AC-STAGE-03, AC-STAGE-04)", () => {
   const snapshot = inRequirements(pausedSnapshot(), "next", false);
   const body = renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body;
   const shown = text(body);
-  expect(shown).toContain("Paused after Write the PRD");
-  expect(shown).toContain("Next: Refine the PRD");
-  expect(shown).toContain("Write the PRD finished. Paused before the next stage.");
-  expect(shown).toMatch(/Write the PRD finished with its commit and push at [^.]*10:38 AM\. Nothing is running\./);
-  expect(shown).toContain("they apply to Refine the PRD.");
-  expect(buttons(body)).toContain("Start Refine the PRD");
+  expect(shown).toMatch(/Next · requirements stage 2 of 3 Refine the PRD [^]*Paused before Refine the PRD You asked Kiln to pause after Write the PRD\. It finished at [^.]*10:38 AM, committed and pushed\. Nothing is running\. Resume/);
+  expect(buttons(body)).toContain("Resume");
   expect(shown).not.toMatch(AS_A_PHASE);
   // Feedback is taken while paused, as at any time (AC-TALK-02).
-  expect(body).toContain("data-feedback");
+  expect(body).toContain(`data-message-field="feedback"`);
   expect(headerOf(body)).toBe("Paused Waiting for you Resume the run");
 });
 
@@ -69,7 +65,7 @@ it("names a stage paused partway by its place in the plan (AC-STAGE-03, AC-STAGE
   snapshot.needsYou = { ...snapshot.needsYou!, phaseId: KEY, phaseRecovery: { ...snapshot.needsYou!.phaseRecovery!, target: { ...snapshot.needsYou!.phaseRecovery!.target, phaseKey: KEY } } };
   const body = renderPage({ snapshot, now: RUNNING_NOW, page: { key: KEY, draft: "", choice: false, unsent: false } }).body;
   const shown = text(body);
-  expect(shown).toContain("Paused partway · requirements stage 2 of 3");
+  expect(shown).toContain("Paused · requirements stage 2 of 3");
   expect(body).toMatch(/<[^>]*class="[^"]*circle[^"]*"[^>]*>\s*R2\s*</);
   expect(shown).not.toMatch(AS_A_PHASE);
   expect(body).toContain("data-feedback");

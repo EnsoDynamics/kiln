@@ -71,17 +71,17 @@ export function outputTime(iso: string, now: Date): string {
   return `${dayPrefix(time, now, false)}${clock}`;
 }
 
-/** "10:58", a progress step's start beside it on Phase detail, with its day when it isn't today. */
-export function stepTime(iso: string, now: Date): string {
+/** "10:09:36 PM", when an entry of the session page was seen, with its day when it isn't today. */
+export function entryTime(iso: string, now: Date): string {
   const time = new Date(iso);
-  const clock = time.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false });
-  return `${dayPrefix(time, now, false)}${clock}`;
+  return `${dayPrefix(time, now, false)}${time.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", second: "2-digit" })}`;
 }
 
-/** Running is recorded session execution; waiting includes stops and gaps between runs. */
-export function timingText(timing: import("../../../src/session/timing.js").Timing, now: number): string {
-  const { running, waiting } = timingAt(timing, now);
-  return `${shortDuration(running)} running${waiting >= 60_000 ? ` · ${shortDuration(waiting)} waiting` : ""}`;
+/** How long a command has run: "12s", "3m 4s", "1h 5m". */
+export function seconds(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  if (total >= 3600) return shortDuration(Math.floor(total / 60) * 60_000);
+  return total < 60 ? `${total}s` : `${Math.floor(total / 60)}m ${total % 60}s`;
 }
 
 /** Running and waiting as of `now`: the counter the timing says is advancing carries on from `asOf`. */

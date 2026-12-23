@@ -1,0 +1,218 @@
+// The cards of the work in progress and a session's page in a real browser (Kiln Follow Your Run UI
+// AC-NOW-02, AC-NOW-03, AC-PAUSE-01 to 03, AC-SESSION-01, AC-SESSION-02, AC-MESSAGE-01, AC-SAME-03):
+// what fits on the screen without scrolling, and what a press does. What each card says is proved in
+// work-cards.test.ts, and what each state draws in the screen tests.
+//
+// Set KILN_SCREENSHOTS=<folder> to also write each page as a PNG, for looking at it by eye.
+
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { launchChrome, type BrowserPage, type HeadlessChrome } from "../test-support/headless-chrome.js";
+import { PHASE_DETAIL_LINES, RUNNING_NOW } from "../test-support/sample-snapshots.js";
+import { serveViewFixture, type ViewFixtureServer } from "../test-support/view-fixture-server.js";
+import { atWork, pausedWork, targetOf } from "../test-support/work-in-progress.js";
+
+let chrome: HeadlessChrome;
+const servers: ViewFixtureServer[] = [];
+const pages: BrowserPage[] = [];
+beforeAll(async () => { chrome = await launchChrome(); });
+afterAll(async () => { await chrome?.close(); });
+afterEach(async () => { await Promise.all(pages.splice(0).map(page => page.close())); await Promise.all(servers.splice(0).map(server => server.close())); });
+
+const serve = async (work: ReturnType<typeof atWork>, more: Partial<Parameters<typeof serveViewFixture>[0]> = {}) => {
+  const server = await serveViewFixture({ port: 0, folder: "customer-returns", ...work, output: PHASE_DETAIL_LINES, ...more });
+  servers.push(server);
+  return server;
+};
+const open = async (address: string, [width, height]: readonly number[] = [1280, 900]) => {
+  const page = await chrome.open(address, { width: width!, height: height!, clock: RUNNING_NOW, timeZone: "America/New_York", reducedMotion: true });
+  pages.push(page);
+  await page.waitFor(`document.querySelector("main h1, main h2")`, 30_000);
+  return page;
+};
+const shot = async (page: BrowserPage, name: string) => {
+  const folder = process.env.KILN_SCREENSHOTS;
+  if (!folder) return;
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, `${name}.png`), await page.screenshot());
+};
+/** What of `selectors` ends below the screen, by its selector, without scrolling. */
+const below = (...selectors: string[]) => `(() => { const out = []; for (const one of ${JSON.stringify(selectors)}) { const found = [...document.querySelectorAll(one)]; if (!found.length) out.push(one + " is missing"); for (const at of found) if (at.getBoundingClientRect().bottom > innerHeight) out.push(one + " ends at " + Math.round(at.getBoundingClientRect().bottom)); } return out; })()`;
+
+describe("what the run page shows without scrolling (AC-NOW-03)", () => {
+  it.each([["one", ["3"]], ["two", ["3", "4"]]] as const)("%s in progress", async (name, ids) => {
+    const server = await serve(atWork([...ids]));
+    for (const size of [[1280, 900], [1050, 1120]] as const) {
+      const page = await open(server.address, size);
+      await shot(page, `${name}-${size[0]}`);
+      expect(await page.evaluate(below("[data-journey]", "[data-tag=in_use] .limits", "[data-work-card] [data-said]"))).toEqual([]);
+    }
+  });
+});
+
+/** What the page's requests asked, without the id each instruction is made with. */
+const asked = (server: ViewFixtureServer) => server.commands.map(command => { const at = command.indexOf(" {"); if (at < 0) return command; const { instructionId, ...body } = JSON.parse(command.slice(at + 1)) as Record<string, unknown>; void instructionId; return [command.slice(0, at), body]; });
+const until = async (server: ViewFixtureServer, count: number) => { for (let left = 200; server.commands.length < count && left > 0; left--) await new Promise(done => setTimeout(done, 50)); return asked(server); };
+const press = (page: BrowserPage, label: string, within = "document") => page.evaluate(`(() => { const found = [...${within}.querySelectorAll("button, a")].find(one => one.textContent.trim() === ${JSON.stringify(label)}); if (!found || found.matches(":disabled")) throw new Error("No ${label} to press"); found.click(); })()`);
+const said = (page: BrowserPage, selector: string) => page.evaluate<string>(`document.querySelector(${JSON.stringify(selector)})?.innerText.replace(/\\s+/g, " ").trim() ?? ""`);
+const type = (page: BrowserPage, selector: string, text: string) => page.evaluate(`(() => { const box = document.querySelector(${JSON.stringify(selector)}); box.value = ${JSON.stringify(text)}; box.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+const field = (id: string) => `[data-work-card][aria-label^="Phase ${id} "] textarea`;
+
+describe("pausing (AC-PAUSE-01 to AC-PAUSE-03)", () => {
+  it.each([
+    ["two phases", ["3", "4"], "Every phase stops after the command it is running, usually within seconds. The phases stay open.", "Pause after these phases The whole run. Lets phases 3 and 4 finish and merge back, starts nothing new, then waits.", ["POST /api/live/pause-run", { targets: [targetOf("3"), targetOf("4")] }]],
+    ["one phase", ["3"], "Stops after the command it is running, usually within seconds. The phase stays open.", "Pause after this phase Lets the phase finish. Kiln commits, pushes and checks it, then waits.", ["POST /api/live/take-over", { target: targetOf("3") }]],
+  ] as const)("opens two choices for %s, says what each does, and acts on one press", async (_name, ids, now, after, request) => {
+    const server = await serve(atWork([...ids]));
+    const page = await open(server.address);
+    await page.click("[data-pause]");
+    expect(await said(page, "[data-pause-menu]")).toBe(`Pause now ${now} ${after}`);
+    await page.click("[data-pause-choice=now]");
+    expect(await until(server, 1)).toEqual([request]);
+    await page.waitFor(`!document.querySelector("[data-pause-menu]")`);
+    await page.click("[data-pause]");
+    await page.click("[data-pause-choice=after]");
+    expect((await until(server, 2))[1]).toBe("POST /api/pause");
+  });
+
+  it("takes back a later pause and a pause that is stopping each on its own, and offers Pause now beside the later one", async () => {
+    const work = atWork(["3", "4"]);
+    work.snapshot.pause.pending = true;
+    const server = await serve(work);
+    const page = await open(server.address);
+    expect(await said(page, "[data-pause-band=pending]")).toBe("Kiln pauses when phases 3 and 4 are done. Pause now Keep going instead");
+    expect(await page.evaluate(`document.querySelector("[data-pause]")`)).toBeNull();
+    const pending = `document.querySelector("[data-pause-band=pending]")`;
+    await press(page, "Pause now", pending);
+    await until(server, 1);
+    const run = { instructionId: "run-1", requestedAt: RUNNING_NOW, phase: "pausing", rows: [{ activityKey: "3", kind: "paused", text: "" }, { activityKey: "4", kind: "pausing", text: "Phase 4 stops after the command it is running." }], cancel: { available: true }, targets: [targetOf("3"), targetOf("4")] };
+    server.send("snapshot", { ...work.snapshot, pause: { pending: true, active: false, run } });
+    await page.waitFor(`document.querySelector("[data-pause-band=stopping]")`);
+    expect(await said(page, "[data-pause-band=stopping]")).toBe("Kiln is pausing. Phase 3 has stopped. Phase 4 stops after the command it is running. Cancel");
+    await press(page, "Cancel", `document.querySelector("[data-pause-band=stopping]")`);
+    await until(server, 2);
+    await page.waitFor(`![...${pending}.querySelectorAll("button")].at(-1).matches(":disabled")`);
+    await press(page, "Keep going instead", pending);
+    expect(await until(server, 3)).toEqual([["POST /api/live/pause-run", { targets: [targetOf("3"), targetOf("4")] }], ["POST /api/live/cancel-pause-run", { runInstructionId: "run-1", targets: [targetOf("3"), targetOf("4")] }], "DELETE /api/pause"]);
+  });
+
+  it("resumes one paused phase with its note, or all of them in one press, naming one that stayed paused", async () => {
+    const refused = [{ phase: "4", code: "no_conversation", reason: "Its conversation is gone." }];
+    const server = await serve(pausedWork(), { respond: async command => ({ status: 202, body: { ok: true, receipt: command.includes("resume-all") ? { resume_all: { phases: ["3", "4"], released: ["3"], refused } } : {} } }) });
+    const page = await open(server.address);
+    expect(await said(page, "[data-pause-band=held]")).toBe("Paused by you. Nothing is running, and both conversations are kept. Resume them all");
+    await shot(page, "paused");
+    await page.click("[data-resume-all]");
+    expect(await until(server, 1)).toEqual([["POST /api/live/resume-all", { pauseInstructionId: "run-1" }]]);
+    await page.waitFor(`document.querySelector("[data-pause-band=held] [role=alert]")`);
+    expect(await said(page, "[data-pause-band=held] [role=alert]")).toBe("Phase 4: Its conversation is gone.");
+    await type(page, "[data-work-card] textarea", "Use the carrier’s sandbox.");
+    await press(page, "Resume phase 3");
+    const [path, body] = (await until(server, 2))[1] as [string, Record<string, unknown>];
+    expect(path).toMatch(/^POST \/api\//);
+    expect(JSON.stringify(body)).toContain("Use the carrier’s sandbox.");
+    expect(JSON.stringify(body)).toContain("session-3");
+  });
+});
+
+describe("the message field (AC-MESSAGE-01)", () => {
+  it("keeps what was typed for each phase as the card moves, changes size and gives way to its session page, and sends it to that phase", async () => {
+    const work = atWork(["3", "4"]);
+    const server = await serve(work);
+    const page = await open(server.address);
+    await type(page, field("3"), "Leave out shipping.");
+    await type(page, field("4"), "Ask the carrier.");
+    await press(page, "Watch the session", `document.querySelector('[aria-label^="Phase 4 "]')`);
+    await page.waitFor(`document.querySelector(".output .foot textarea")?.value === "Ask the carrier."`);
+    await page.click("[data-session-tab='3']");
+    await page.waitFor(`document.querySelector(".output .foot textarea")?.value === "Leave out shipping."`);
+    await page.click(".back");
+    await page.waitFor(`document.querySelectorAll("[data-card-form=compact]").length === 2`);
+    // Phase 4 is over, so phase 3's card is the large one.
+    server.send("snapshot", atWork(["3"]).snapshot);
+    await page.waitFor(`document.querySelector("[data-card-form=large]")`);
+    expect(await page.evaluate(`document.querySelector(${JSON.stringify(field("3"))}).value`)).toBe("Leave out shipping.");
+    await press(page, "Send");
+    expect(await until(server, 1)).toEqual([["POST /api/live/message", { target: targetOf("3"), text: "Leave out shipping." }]]);
+  });
+});
+
+describe("the session page (AC-SESSION-01, AC-SESSION-02)", () => {
+  it("has a tab for each phase, keeps what it shows of a session from one to the next, and pauses its own phase alone", async () => {
+    const server = await serve(atWork(["3", "4"]));
+    const page = await open(`${server.address}/phase/3`);
+    await page.waitFor(`document.body.innerText.includes("Running deliverable review now.")`);
+    expect(await page.evaluate(`[...document.querySelectorAll("[data-session-tab]")].map(tab => [tab.dataset.sessionTab, tab.getAttribute("aria-current")])`)).toEqual([["3", "page"], ["4", null]]);
+    expect(await page.evaluate(`document.querySelector("[data-action-output]")`)).toBeNull();
+    await press(page, "With command output");
+    await page.click(".options input");
+    await page.waitFor(`document.querySelector("[data-action-output]") && !document.querySelector(".output time")`);
+    await shot(page, "session-1280");
+    await page.click("[data-session-tab='4']");
+    await page.waitFor(`document.querySelector("[data-session-tab='4']")?.getAttribute("aria-current") === "page" && document.querySelector("[data-action-output]")`);
+    expect(await page.evaluate(`document.querySelector(".output time")`)).toBeNull();
+    expect(await said(page, "[data-session-pause]")).toContain("Pause now Only phase 4. Phase 3 carries on.");
+    await page.click("[data-pause-choice=now]");
+    expect(await until(server, 1)).toEqual([["POST /api/live/take-over", { target: targetOf("4") }]]);
+    // A phase that ends keeps its tab until the person leaves the page.
+    server.send("snapshot", atWork(["4"]).snapshot);
+    await page.waitFor(`document.querySelector("[data-session-tab='3']")?.innerText.includes("Done")`);
+  });
+
+  it("opens at the message a card had cut, with what came after it below", async () => {
+    const lines = Array.from({ length: 900 }, (_, index) => ({ line: index + 1, at: "2026-10-17T15:40:00Z", source: "claude" as const, text: `entry ${index + 1}` }));
+    const work = atWork(["3"]);
+    work.facts.work!["3"]!.activity!.lastMessage = { text: "A long finding. ".repeat(600), at: lines[411]!.at, line: 412 };
+    const server = await serve(work, { output: lines });
+    const page = await open(server.address);
+    await page.waitFor(`document.querySelector("[data-said] [data-shortened]")`);
+    await page.click("[data-said] [data-shortened]");
+    await page.waitFor(`location.pathname.endsWith("/phase/3") && document.querySelector('[data-output-entry="900"]')`);
+    await page.waitFor(`(() => { const pane = document.querySelector(".viewport").getBoundingClientRect(), entry = document.querySelector('[data-output-entry="412"]').getBoundingClientRect(); return entry.top >= pane.top - 1 && entry.bottom <= pane.bottom; })()`);
+  });
+});
+
+it("has no sideways scrolling at phone width on the cards, the open menu and the session page (AC-SAME-03)", async () => {
+  const two = await serve(atWork(["3", "4"])), one = await serve(atWork(["3"])), paused = await serve(pausedWork());
+  await Promise.all(([[two.address, "two-390"], [one.address, "one-390"], [paused.address, "paused-390"], [`${two.address}/phase/3`, "session-390"], [`${paused.address}/phase/3`, "paused-session-390"]] as const).map(async ([address, name]) => {
+    const page = await open(address, [390, 900]);
+    if (await page.evaluate(`!!document.querySelector("[data-pause]")`)) await page.click("[data-pause]");
+    await shot(page, name);
+    expect(await page.evaluate(`document.documentElement.scrollWidth <= innerWidth`), name).toBe(true);
+  }));
+});
+
+it("cuts a long message to fit and opens it in place, and shows it whole at phone width (AC-SAME-03)", async () => {
+  const work = atWork(["3"]);
+  work.facts.work!["3"]!.activity!.lastMessage!.text = "The refund leaves out the original shipping charge. ".repeat(12);
+  const server = await serve(work);
+  const [wide, phone] = await Promise.all([open(server.address), open(server.address, [390, 900])]);
+  const whole = `(() => { const box = document.querySelector("[data-said] .short"); return box.scrollHeight <= box.clientHeight + 1; })()`;
+  await wide.waitFor(`document.querySelector("[data-said] [data-shortened=cut]")`);
+  expect(await wide.evaluate(whole)).toBe(false);
+  await wide.click("[data-said] [data-shortened]");
+  await wide.waitFor(`document.querySelector("[data-said] [data-shortened=open]")`);
+  expect(await wide.evaluate(whole)).toBe(true);
+  expect(await phone.evaluate(whole)).toBe(true);
+});
+
+it("stops its clocks, turns nothing and holds back commands once Kiln is lost, and keeps unsent text", async () => {
+  const server = await serve(pausedWork("4"), { heartbeatMs: 500 });
+  const page = await open(server.address);
+  await type(page, field("3"), "Leave out shipping.");
+  await page.waitFor(`document.querySelector("[data-command]")`);
+  const doing = await said(page, "[data-doing] .w");
+  await server.close();
+  await page.waitFor(`document.body.innerText.includes("Disconnected from Kiln")`, 20_000);
+  await page.waitFor(`document.querySelector("[data-doing]").innerText.includes("Last")`);
+  expect(await page.evaluate(`document.querySelectorAll("main .spin").length`)).toBe(0);
+  const clock = await said(page, "[data-doing] .w");
+  expect(Number.parseInt(clock)).toBeGreaterThanOrEqual(Number.parseInt(doing));
+  await new Promise(done => setTimeout(done, 2100));
+  expect(await said(page, "[data-doing] .w")).toBe(clock);
+  expect(await page.evaluate(`document.querySelector("[data-command]")`)).toBeNull();
+  expect(await said(page, "#run-cards")).toContain("Reconnect to see this command.");
+  expect(await page.evaluate(`document.querySelector(${JSON.stringify(field("3"))}).value`)).toBe("Leave out shipping.");
+  expect(await page.evaluate(`[...document.querySelectorAll("#run-cards button")].filter(one => !one.matches(":disabled")).map(one => one.textContent)`)).toEqual([]);
+});

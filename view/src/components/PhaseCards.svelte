@@ -1,36 +1,33 @@
 <script lang="ts">
   // The run's page while phases run side by side (Kiln Parallel Phases AC-PAGE-01, mockup
   // kiln-parallel-phases.html): a card for the stops of the whole run and for the restart review
-  // above the rest, then one card per phase in progress, in plan order, side by side. A card acts
-  // on its own phase: a press inside it points the page's one-phase actions at that phase, and its
-  // link opens that phase's own page, where its full stop or live session is.
+  // above the rest, then one card for each piece of work in progress, side by side: compact, with Pause
+  // over them all (Kiln Follow Your Run UI AC-NOW-02). A card acts on its own phase: a press inside it
+  // points the page's one-phase actions at that phase, and its link opens that phase's session page.
   import type { PhaseInProgressView, Snapshot } from "../../../src/engine/snapshot.js";
+  import type { WorkCardView } from "../../../src/engine/work-cards.js";
   import type { ItemChange } from "../../../src/engine/waivers.js";
   import { checkAgainRun, focusPhase, markCompleteRun, start } from "../lib/api.js";
-  import { headerLine } from "../../../src/engine/run-words.js";
-  import { capitalized } from "../lib/progress.js";
-  import { phaseSnapshot } from "../lib/phases-in-progress.js";
+  import { inProgressCard, phaseSnapshot } from "../lib/phases-in-progress.js";
   import { clockTime } from "../lib/time.js";
   import { viewContext } from "../lib/view-context.js";
   import CheckRows from "./CheckRows.svelte";
-  import CurrentPhase from "./CurrentPhase.svelte";
   import Icon from "./Icon.svelte";
   import MarkComplete from "./MarkComplete.svelte";
-  import PausePanel from "./PausePanel.svelte";
+  import ProgressCard from "./ProgressCard.svelte";
   import WorkCard from "./WorkCard.svelte";
   import SeparateCharges from "./SeparateCharges.svelte";
 
   let { snapshot, connected, now }: { snapshot: Snapshot; connected: boolean; now: number } = $props();
   const { config } = viewContext();
   const nowDate = $derived(new Date(now));
-  const rows = $derived(snapshot.activities ?? snapshot.phases);
   const reviewed = $derived(snapshot.restartReview?.phases?.length ? snapshot.restartReview.phases : undefined);
   const REVIEW_WORDS = { start: "Starts again from the beginning.", resume: "Interrupted. Resume Kiln carries it on.", wait: "Waits for usage again, with a fresh reading." } as const;
-  // In plan order (AC-PAGE-01).
-  const place = (entry: PhaseInProgressView) => { const at = rows.findIndex(row => row.id === entry.phaseId); return at < 0 ? Number.MAX_SAFE_INTEGER : at; };
-  const cards = $derived([...(snapshot.inProgress ?? [])].sort((a, b) => place(a) - place(b)));
-  /** How many run at once, and what starts next or what holds it (AC-PAGE-03). */
-  const comesNext = $derived(connected ? capitalized((headerLine(snapshot)?.additions ?? []).join(" · ")) : "");
+  // One card for each piece of work in progress, in plan order after a preflight (AC-PAGE-01).
+  const rows = $derived(snapshot.activities ?? snapshot.phases);
+  const place = (card: WorkCardView) => { if (card.kind === "preflight") return -1; const at = rows.findIndex(row => row.id === card.key); return at < 0 ? Number.MAX_SAFE_INTEGER : at; };
+  const work = $derived([...(snapshot.work ?? [])].sort((a, b) => place(a) - place(b)));
+  const entryOf = (card: WorkCardView) => snapshot.inProgress?.find(entry => entry.phaseId === card.key);
   // The run's stops: the waiver today's Needs you page offers, once a recheck still fails (AC-PAGE-01).
   const stops = $derived(snapshot.runStops ?? []);
   const waiverStop = $derived(stops.find(stop => stop.markComplete));
@@ -38,9 +35,7 @@
   const waiverOffer = $derived(waiver?.offered ? waiver : undefined);
   const waiverWaiting = $derived(waiver && !waiver.offered ? waiver.awaitingRecheck : undefined);
 
-  /** Running, or pausing with no stop yet: the card is today's running card. */
-  const running = (entry: PhaseInProgressView) => !!entry.current && (entry.state === "working" || entry.headerState === "pausing");
-  /** A Pause now of its own, not the run's, whose Cancel is on its card; the run's pause has its panel above the cards. */
+  /** A Pause now of its own, not the run's, whose Cancel is on its card; the run's pause stands above the cards. */
   const pausingOnItsOwn = (entry: PhaseInProgressView) => !snapshot.pause.run || snapshot.pause.run.rows.some(row => row.activityKey === entry.phaseId && row.kind === "on_its_own");
 
   let pressing = $state(false);
@@ -107,25 +102,20 @@
 
 {#if reason}<p class="refusal" role="alert">{reason}</p>{/if}
 
-{#if comesNext}<p class="dim comes-next" data-comes-next>{comesNext}</p>{/if}
 <div class="cards">
-  {#each cards as entry (entry.key)}
-    {@const one = phaseSnapshot(snapshot, entry)}
+  {#each work as card (card.key)}
+    {@const entry = entryOf(card)}
+    {@const one = entry ? phaseSnapshot(snapshot, entry) : snapshot}
     <!-- A press anywhere in a card acts on that card's phase. -->
-    <div class="card-slot" data-phase-card={entry.phaseId} id="work-{entry.phaseId}" data-card-state={running(entry) || entry.headerState === "paused" || entry.headerState === "pausing" ? entry.headerState : entry.state === "working" ? entry.launchHeldByBilling ? "billing_held" : "starting" : entry.state} onclickcapture={() => focusPhase(config, entry.key)} role="presentation">
-      {#if running(entry)}
-        <!-- Running, or still pausing: today's running card, with the pausing panel while a Pause now of its own finishes its step. -->
-        <CurrentPhase snapshot={one} {connected} {now} bringingIn={entry.bringingIn} pausing={entry.headerState === "pausing"} />
-        {#if connected && entry.headerState === "pausing" && pausingOnItsOwn(entry)}<PausePanel snapshot={one} {connected} />{/if}
-      {:else}
-        <WorkCard snapshot={one} {entry} {connected} {now} link />
-      {/if}
+    <div class="card-slot" data-phase-card={card.key} id="work-{card.key}" data-card-state={entry?.launchHeldByBilling && entry.state === "working" ? "billing_held" : card.state} onclickcapture={() => entry && focusPhase(config, entry.key)} role="presentation">
+      {#if entry && (entry.launchHeldByBilling || !inProgressCard(card.state))}<WorkCard snapshot={one} {entry} {connected} {now} link />
+      {:else}<ProgressCard snapshot={one} {card} {entry} bringingIn={entry?.bringingIn} {connected} {now} compact={work.length > 1} ownPause={!!entry && pausingOnItsOwn(entry)} />{/if}
     </div>
   {/each}
 </div>
 
 <style>
-  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 16px; }
   .card-slot { min-width: 0; display: flex; flex-direction: column; }
   .card-slot > :global(section) { flex: 1; }
   .card-now { padding: 24px clamp(16px, 4vw, 28px); border-radius: 18px; background: var(--deep); border: 1px solid var(--line-strong); display: flex; flex-direction: column; gap: 14px; }

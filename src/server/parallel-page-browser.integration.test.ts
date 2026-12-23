@@ -153,11 +153,11 @@ it.each([1200, 390])("shows a card per phase, the run's stop above them, the hea
     // The header says what the whole run's stop needs (Kiln Follow Your Run UI AC-JOURNEY-04); what comes next stands over the cards (AC-PAGE-03).
     const header = await page.evaluate<string>("document.querySelector('.header .state').innerText");
     expect(header.replace(/\s+/g, " ")).toBe("Needs you Waiting for you Fix the phase plan");
-    expect(await page.evaluate<string>("document.querySelector('[data-comes-next]').innerText")).toMatch(/up to 2 at once[\s\S]*nothing new starts until it is resolved/i);
+    expect(await page.evaluate<string>("document.querySelector('[data-work-heading]').innerText")).toMatch(/Two phases in progress\s+Nothing new starts until the phase plan is fixed/);
     expect(header).not.toContain("phases done");
     expect(text).toContain("nothing new starts until it is resolved");
-    // A working card keeps its own Control live session link.
-    expect(await page.evaluate<string>("document.querySelector('[data-phase-card=\"2b\"]').innerText")).toContain("Control live session");
+    // A working card keeps its own way to its session (Kiln Follow Your Run UI AC-NOW-02).
+    expect(await page.evaluate<string>("document.querySelector('[data-phase-card=\"2b\"]').innerText")).toContain("Watch the session");
     // AC-PAGE-04: the unstarted phase's line and its Runs alone tag.
     expect(await page.evaluate<string>("document.querySelector('li[data-phase=\"4\"]').innerText")).toMatch(/Runs alone[\s\S]*Merges in phase 2a[\s\S]*Starts when a phase in progress finishes/);
     expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
@@ -283,22 +283,22 @@ it("gives a pausing, a paused and a waiting phase the card today's page gives on
   const page = await chrome.open(server.address, { width: 1200, height: 1400, clock: USAGE_LIMIT_NOW + 10 * 60_000, timeZone: TIME_ZONE });
   try {
     await page.waitFor(`document.querySelectorAll('[data-phase-card]').length===5`);
-    // Pausing: the running card, its steps and Control live session link, with the pausing panel and its Cancel.
+    // Pausing: the card, its steps and the way to its session, with what the pause waits for and its Cancel.
     const pausingCard = await page.evaluate<string>(cardText("2b"));
     expect(pausingCard).toMatch(/^Pausing/im);
-    expect(pausingCard).toContain("Control live session");
+    expect(pausingCard).toContain("Watch the session");
     expect(await page.evaluate<string[]>("Array.from(document.querySelectorAll('[data-phase-card=\"2b\"] .steps li:not(.rule)')).map(e=>e.innerText.trim())")).toEqual(runningSnapshot().current!.steps.map(step => expect.stringContaining(step.name)));
     expect(pausingCard).toContain("npm test -- src/refunds");
     expect(await page.evaluate<boolean>(`!!Array.from(document.querySelectorAll('[data-phase-card="2b"] button')).find(e=>/^Cancel/.test(e.textContent.trim()))`)).toBe(true);
     // Paused: Resume with its note, and the conversation's terminal command beside it.
     const pausedCard = await page.evaluate<string>(cardText("3"));
-    expect(pausedCard).toMatch(/Let Kiln carry on[\s\S]*Or take it over yourself/);
+    expect(pausedCard).toMatch(/Resume phase 3[\s\S]*Or carry it on in a terminal, then resume/);
     expect(pausedCard).toContain("claude --resume");
     expect(await page.evaluate<boolean>(`!!${cardButton("3", "Resume phase 3")}`)).toBe(true);
     // Paused where the conversation can't be reopened: the carry-on and fresh-terminal cards, on its own card.
     const carryCard = await page.evaluate<string>(cardText("5"));
     expect(carryCard).toMatch(/Reply here and let Kiln carry on[\s\S]*Start a fresh session in your terminal/);
-    expect(carryCard).not.toContain("Or take it over yourself");
+    expect(carryCard).not.toContain("Or carry it on in a terminal");
     // Waiting with nothing holding it: when it resumes by itself, with its time bar, how the session ended, and the go-sooner step.
     const freeCard = await page.evaluate<string>(cardText("1"));
     expect(await page.evaluate<number>("document.querySelectorAll('[data-phase-card=\"1\"] progress').length")).toBe(1);
@@ -310,7 +310,7 @@ it("gives a pausing, a paused and a waiting phase the card today's page gives on
     expect(freeCard).toMatch(/Signed in now[\s\S]*alex@acme-shop\.dev · Max plan[\s\S]*5-hour window 100%/i);
     expect(freeCard).toContain("This account’s 5-hour usage limit is at 100% until 3:40 PM.");
     // Its actions are the waiting screen's: no Check again and no terminal hand-back (AC-LIMIT-04).
-    expect(await page.evaluate<string[]>(`Array.from(document.querySelectorAll('[data-phase-card="1"] button')).map(e=>e.textContent.trim())`)).toEqual(["Copy command", "Resume now"]);
+    expect(await page.evaluate<string[]>(`Array.from(document.querySelectorAll('[data-phase-card="1"] button')).map(e=>e.textContent.trim())`)).toEqual(["", "Resume now"]);
     // Each resting card shows its own progress steps.
     const stepsOf = (phase: string) => page.evaluate<string[]>(`Array.from(document.querySelectorAll('[data-phase-card="${phase}"] .steps li:not(.rule)')).map(e=>e.innerText.trim())`);
     expect([waitingSnapshot().waiting!.steps!.length, pausedHoldSnapshot().needsYou!.steps!.length]).toEqual([6, 6]);
@@ -334,9 +334,9 @@ it("gives a pausing, a paused and a waiting phase the card today's page gives on
     atGate.inProgress![0]!.liveControl!.pauseNow!.cancel = { available: false, reason: "Claude has stopped." };
     server.send("snapshot", atGate);
     await page.waitFor(`${cardText("2b")}.includes('checking nothing is still running')`);
-    expect(await page.evaluate<string>(cardText("2b"))).toMatch(/Build[\s\S]*Control live session/);
-    // The pausing card's Control live session still opens the phase page with its panel.
-    await page.evaluate(`Array.from(document.querySelectorAll('[data-phase-card="2b"] a')).find(e=>e.textContent.includes('Control live session')).click()`);
+    expect(await page.evaluate<string>(cardText("2b"))).toMatch(/Build[\s\S]*Watch the session/);
+    // The pausing card's Watch the session opens the phase's session page, which says the same of the pause.
+    await page.evaluate(`Array.from(document.querySelectorAll('[data-phase-card="2b"] a')).find(e=>e.textContent.includes('Watch the session')).click()`);
     await page.waitFor(`location.pathname.endsWith('/phase/2b') && !!document.querySelector('a.back') && document.querySelector('a.back').textContent.includes('Back to the run')`);
     await page.waitFor(`document.querySelector('main[data-page=session] [role="status"]')?.innerText.includes('checking nothing is still running')`);
   } finally { await page.close(); await server.close(); }
@@ -387,7 +387,7 @@ it("shows the whole run's stop on a card above the one phase that holds a place,
 });
 
 // Catches a running card showing the run's current phase's steps or link in place of its own (AC-PAGE-01).
-it("gives each running card its own progress steps and its own Control live session link", async () => {
+it("gives each running card its own progress steps and its own way to its session", async () => {
   const base = runningSnapshot();
   const steps = base.current!.steps.map((step, index) => ({ ...step, state: index < 3 ? "finished" as const : index === 3 ? "current" as const : "unreached" as const }));
   const sixth = { ...base.current!, phaseId: "6", sessionId: "session-6", steps };
@@ -408,10 +408,10 @@ it("gives each running card its own progress steps and its own Control live sess
     const stepsOf = (phase: string) => page.evaluate<string[]>(`Array.from(document.querySelectorAll('[data-phase-card="${phase}"] .steps li:not(.rule)')).map(e=>e.className.split(' ')[0]+':'+e.textContent.trim())`);
     expect(await stepsOf("6")).toEqual(steps.map(step => `${step.state}:${step.name}`));
     expect(await stepsOf("2b")).toEqual(base.current!.steps.map(step => `${step.state}:${step.name}`));
-    const link = (phase: string) => page.evaluate<string>(`Array.from(document.querySelectorAll('[data-phase-card="${phase}"] a')).find(e=>e.textContent.includes('Control live session')).getAttribute('href')`);
+    const link = (phase: string) => page.evaluate<string>(`Array.from(document.querySelectorAll('[data-phase-card="${phase}"] a')).find(e=>e.textContent.includes('Watch the session')).getAttribute('href')`);
     expect(await link("6")).toMatch(/\/phase\/6$/);
     expect(await link("2b")).toMatch(/\/phase\/2b$/);
-    await page.evaluate(`Array.from(document.querySelectorAll('[data-phase-card="6"] a')).find(e=>e.textContent.includes('Control live session')).click()`);
+    await page.evaluate(`Array.from(document.querySelectorAll('[data-phase-card="6"] a')).find(e=>e.textContent.includes('Watch the session')).click()`);
     await page.waitFor(`location.pathname.endsWith('/phase/6')`);
   } finally { await page.close(); await server.close(); }
 });

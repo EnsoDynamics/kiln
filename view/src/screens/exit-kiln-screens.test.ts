@@ -233,7 +233,7 @@ describe("a run its waiting home screen started (AC-EXIT-05, technical design \"
 describe("a held run's pages (technical design \"Exit after the current step\", Controls)", () => {
   const HOLDS = "The home screen is exiting after the current step; Keep Kiln open there carries on.";
   const disabledButton = (markup: string, label: RegExp) => [...strip(markup).matchAll(/<button([^>]*)>([\s\S]*?)<\/button>/g)].filter(match => label.test(match[2]!.replace(/<[^>]+>/g, "").trim())).map(match => /\sdisabled(=|\s|$)/.test(match[1]!));
-  it("disables Resume at a Needs you stop and Start on the Paused page while the hold is in place, as a press is refused", () => {
+  it("disables Resume at a Needs you stop and Resume on the Paused page while the hold is in place, as a press is refused", () => {
     const stopped = needsYouMessageSnapshot();
     expect(disabledButton(renderPage({ snapshot: stopped, now: RUNNING_NOW }).body, /^(Send and resume|Resume)$/)).toContain(false);
     stopped.exit = { ...stopped.exit!, holds: HOLDS };
@@ -241,9 +241,9 @@ describe("a held run's pages (technical design \"Exit after the current step\", 
     expect(resume.length).toBeGreaterThan(0);
     expect(resume.every(Boolean)).toBe(true);
     const paused = pausedSnapshot();
-    expect(disabledButton(renderPage({ snapshot: paused, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body, /Start|Continue/)).toContain(false);
+    expect(disabledButton(renderPage({ snapshot: paused, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body, /^Resume$/)).toContain(false);
     paused.exit = { ...paused.exit!, holds: HOLDS };
-    const start = disabledButton(renderPage({ snapshot: paused, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body, /Start|Continue/);
+    const start = disabledButton(renderPage({ snapshot: paused, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body, /^Resume$/);
     expect(start.length).toBeGreaterThan(0);
     expect(start.every(Boolean)).toBe(true);
   });

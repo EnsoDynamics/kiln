@@ -137,15 +137,15 @@ it("shows the requirements run on Kiln's own screens from before Start to the fi
   await page.waitFor(`document.body.innerText.includes("Staff count boxes at receiving")`);
   await shot(page, "3-running-refinement");
   // The running card names the stage, its place in the plan and its skill, with no build steps (AC-STAGE-03).
-  const card = await shown(page, "section.now");
+  const card = await shown(page, "[data-work-card]");
   expect(card).toContain("now · requirements stage 2 of 8");
   expect(card).toContain("refine the prd");
-  expect(card).toContain("running autonomous-prd-refinement");
+  expect(card).toContain("skill autonomous-prd-refinement");
   expect(card).not.toMatch(/implementing|deliverable review|test hardening/);
   expect(await shown(page)).not.toMatch(PHASE_WORDING);
   expect(await stageStates(page)).toEqual(["done", "running", "next", "planned", "planned", "planned", "planned", "planned"]);
   // The feedback box is a field of Kiln's own, not the browser's white default.
-  expect(await page.evaluate<string>(`getComputedStyle(document.querySelector("#feedback-box")).backgroundColor`)).not.toBe("rgb(255, 255, 255)");
+  expect(await page.evaluate<string>(`getComputedStyle(document.querySelector("[data-message-field=feedback] textarea")).backgroundColor`)).not.toBe("rgb(255, 255, 255)");
   go("refine");
   await waitFor(() => state() === "early_review", 60_000);
   await page.waitFor(`document.querySelector('[data-review="early"]')`);

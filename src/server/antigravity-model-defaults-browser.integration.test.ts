@@ -124,7 +124,9 @@ it("says which command to run wherever Antigravity CLI is signed out, saves noth
 
 it("offers nothing to pick in a row's Change while the row's own Antigravity choice is signed out (AC-READY-01)", async () => {
   const { a, page } = await opened("?tab=plan", { signedOut: true });
-  // The run doesn't need Antigravity CLI yet: its one line on the Accounts card is the sentence, once.
+  // The run doesn't need Antigravity CLI yet, so its account waits behind Show every limit (Kiln Follow Your Run UI
+  // AC-ACCOUNTS-01); its one line there is the sentence, once.
+  await pressText(page, "Show every limit", "[data-accounts]");
   expect(await words(page, `[data-accounts] [data-account="antigravity:"] [data-no-account]`)).toBe(ANTIGRAVITY_NOT_SIGNED_IN);
 
   // Every activity is set to Gemini Neon, as a choice saved before the sign-out would be.

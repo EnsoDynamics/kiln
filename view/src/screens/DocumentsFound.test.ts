@@ -129,7 +129,7 @@ describe("Documents found", () => {
 
   it("says in the Accounts card why a needed agent can't be used, in place of its account and usage", () => {
     const snapshot = documentsFoundSnapshot();
-    snapshot.accounts.entries = [{ id: "claude_code:", agentId: "claude_code", agent: "Claude Code", tag: "first_choice", usage: "none", limits: [], problem: "Not signed in to Claude Code. Run `claude auth login`." }];
+    snapshot.accounts.entries = [{ id: "claude_code:", agentId: "claude_code", agent: "Claude Code", tag: "first_choice", shown: "in_use", usage: "none", limits: [], problem: "Not signed in to Claude Code. Run `claude auth login`." }];
     const page = html(snapshot);
     expect(text(page)).toContain("Claude Code First choice Not signed in to Claude Code. Run claude auth login .");
     // The command is drawn as code, not with its backticks (UI-010 item 7).

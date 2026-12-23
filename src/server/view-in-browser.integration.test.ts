@@ -108,6 +108,9 @@ const largestText = (page: BrowserPage) =>
   page.evaluate<string>(`[...document.querySelectorAll("body *")].filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())).sort((a, b) => parseFloat(getComputedStyle(b).fontSize) - parseFloat(getComputedStyle(a).fontSize))[0].textContent.trim()`);
 const copied = (page: BrowserPage) => page.evaluate<string[]>("window.__copied");
 
+/** On a session's page: "With command output" in place of only what the agent said and did. */
+const showOutput = (page: BrowserPage) => page.click(".segs button:last-child");
+
 /** The page's words, one space between them, the way a person reads them; eyebrows' capitals aside. */
 const words = async (page: BrowserPage) => flat(await page.evaluate<string>("document.body.innerText"));
 const flat = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
@@ -223,15 +226,11 @@ const SCREENS: {
     snapshot: runningSnapshot,
     copy: [
       "Repository acme-shop PRD folder docs/prds/customer-returns/ Branch feature/customer-returns Customer returns Running phase 2b Next stop for you The final pull request, after the audits Overall progress for this PRD Requirements Done before Kiln Phases 2 of 5 done Audits Delivery audit, then test audit Merge Final pull request Now · phase 2b",
-      "2b Now implementing · phase 2b of 5 Store credit Claude Code · Opus 5.5 · high effort Started 10:58 AM · 49 min",
-      "Build Deliverable review Test hardening Test & commit Refactor pass Push",
-      "Seen in the session: deliverable-review skill started · 2 min ago Control live session",
-      "● The credit multiplier is applied before rounding; checking that against… · reviewer Details",
+      "Merge Final pull request Now · phase 2b One phase in progress Phase 3 starts when it is done One phase at a time 2b Now · phase 2b of 5 Store credit Model Opus 5.5 Effort High Running 49m Build Deliverable review Test hardening Test & commit Refactor pass Push Now",
+      "Pause Watch the session Accounts",
       `Phases 2 of 5 done Phase 2b running ${PLAN_BEFORE_2B} 2b Store credit phase-2b-store-credit.md 49m Running 3 Returns dashboard phase-3-returns-dashboard.md Next 4 Restock check-in phase-4-restock-check-in.md Planned`,
       // The Accounts card in place of the Claude account panel (Kiln Accounts and Usage AC-ACCT-01), and the line about Kiln's terminal under it (Kiln Follow Your Run UI AC-KEEP-01).
-      "Accounts Read 2 min ago Refresh Claude Code In use now alex@acme-shop.dev · Max plan 5-hour resets in 1h 12m 82% Weekly resets in 4d 41% Weekly · Fable resets in 4d 6% Close to the limit. Pause after this phase to switch accounts. Claude subscription. Details Kiln is running in your terminal. Keep it open: Ctrl+C there interrupts the current phase, and kiln run picks up where it left off.",
-      "Pause Now Stops after the command it is running, usually within seconds. Phase 2b stays open. Then either press Resume when you’re ready, or take the conversation over in your terminal. The paused page gives you the command. Pause now",
-      "After phase 2b Lets the phase finish. Kiln commits, pushes and runs the completion checks, then waits before starting phase 3. Pause after phase 2b",
+      "Accounts Read 2 min ago Refresh Claude Code In use now alex@acme-shop.dev · Max plan 5-hour resets in 1h 12m 82% Weekly resets in 4d 41% Weekly · Fable resets in 4d 6% Waits for the reset at a usage limit 18 points from its usage limit Use another Claude account Claude subscription. Details Kiln is running in your terminal. Keep it open: Ctrl+C there interrupts the current phase, and kiln run picks up where it left off.",
     ],
     tabs: {
       models: [`${DEFAULTS_LINE} Open Model defaults`, "Checks and delivery Preflight Done Claude Code Opus 5.5 medium Codex GPT-6.1 Sol medium Audits Delivery audit and test audit", "Use a fallback Never Near a usage limit Always"],
@@ -248,11 +247,10 @@ const SCREENS: {
     copy: [
       "Customer returns Paused Waiting for you Resume the run",
       "Merge Final pull request Paused · before phase 2b",
-      "Paused after phase 2a Next: phase 2b, Store credit Phase 2a finished. Paused before the next activity. Phase 2a, Card refunds, finished with its commit and push at 10:57 AM. Nothing is running. Change the model or effort first if you want; they apply to phase 2b. Start phase 2b",
+      "Nothing is running Phase 2b starts when you resume One phase at a time 2b Next · phase 2b of 5 Store credit Time Not started Paused before phase 2b You asked Kiln to pause after phase 2a. It finished at 10:57 AM, committed and pushed. Nothing is running. Resume",
       // No row reads Next while a pause holds the run (Kiln Follow Your Run UI AC-PLAN-04).
       `Phase 2b waiting for you ${PLAN_BEFORE_2B} 2b Store credit phase-2b-store-credit.md Planned 3 Returns dashboard phase-3-returns-dashboard.md Planned`,
-      "Close to the limit. Switch accounts before you start the next phase.",
-      "To switch accounts, run this in another terminal, then press Start. The next phase uses whichever account is signed in. claude auth login Copy command",
+      "Waits for the reset at a usage limit 18 points from its usage limit Use another Claude account",
       "Kiln is waiting in your terminal. Keep it open; Ctrl+C there closes Kiln, and kiln run picks up where it left off.",
     ],
     tabs: { settings: [`${DEFAULTS_LINE} Where Kiln stops for you`, "For the phases that haven’t started. The audits and the merge aren’t counted."], models: [`${DEFAULTS_LINE} Open Model defaults`] },
@@ -264,7 +262,7 @@ const SCREENS: {
     clock: Date.parse("2026-10-17T15:53:00Z"),
     copy: [
       "Customer returns Needs you Waiting for you Phase 2b, which ended early",
-      "Needs you · phase 2b One phase at a time 2b Needs you · phase 2b of 5 Store credit",
+      "Needs you · phase 2b One phase in progress Phase 3 waits for phase 2b One phase at a time 2b Needs you · phase 2b of 5 Store credit",
       "Phase 2b ended before it was done. Kiln doesn’t try to interpret why. This is how the session ended.",
       // The failing rows sit between these since Kiln Home Status and Navigation AC-WHY-02.
       "exit 0 11:52 AM last skill seen: deliverable-review, 8 min earlier",
@@ -291,7 +289,7 @@ const SCREENS: {
       "exit 1 2:28 PM last skill seen: implement-from-requirements, 3 min earlier",
       "Last message from Claude Code 5-hour limit reached · resets 3:40pm Full session output · 248 lines",
       "Two ways to carry on 1 Wait for the reset The 5-hour usage limit resets at 3:40 PM, in 1h 12m. Come back after that and press Resume.",
-      "2 Or switch to another Claude account now In another terminal, sign in with an account that has usage left, then press Resume. The session picks up on that account. claude auth login Copy command To fill in the other account’s email, add it: claude auth login --email <address>",
+      "2 Or switch to another Claude account now In another terminal, sign in with an account that has usage left, then press Resume. The session picks up on that account. claude auth login To fill in the other account’s email, add it: claude auth login --email <address>",
       "Signed in now alex@acme-shop.dev · Max plan 5-hour window 100% Usage updated 1 min ago. Switch accounts and this changes within 5 minutes. Close the session first if you opened it in a terminal.",
       "Your reply to Claude Optional Your reply goes to the same Claude session, with its full history. It continues unattended unless your reply calls for an answer before proceeding or it needs a material decision. For a longer conversation, open the session in your terminal below. Kiln checks completion first; if the work is already done, it continues without sending your reply. Resume This account’s 5-hour usage limit is at 100% until 3:40 PM.",
       "Or pick it up yourself 1 Open the same Claude Code session in a terminal cd ~/devel/acme-shop-kiln/customer-returns claude --resume 7c1e9f2a-4b6d-4e1a-9c3f-2d8b5a6e1f04 Copy command",
@@ -306,11 +304,11 @@ const SCREENS: {
     clock: USAGE_LIMIT_NOW,
     copy: [
       "Customer returns Waiting for usage Next stop for you The final pull request, after the audits",
-      "Waiting for usage · phase 2b One phase at a time 2b Waiting for usage · phase 2b of 5 Store credit",
+      "Waiting for usage · phase 2b One phase in progress Phase 3 starts when it is done One phase at a time 2b Waiting for usage · phase 2b of 5 Store credit",
       "Will resume automatically in 1h 13m No action needed. Kiln checks the 5-hour usage limit at 3:41 PM, including a 1-minute reset buffer.",
       "Phase 2b is waiting for the 5-hour usage limit to reset. Claude Code reported that the account’s 5-hour usage limit was used up. Resets at 3:40 PM, in 1h 12m. Kiln resumes this session by itself at the first reading that shows usage left: after the reset, or sooner if you sign in to another account.",
       "exit 1 2:28 PM last skill seen: implement-from-requirements, 3 min earlier Last message from Claude Code 5-hour limit reached · resets 3:40pm Full session output · 248 lines",
-      "Go sooner on another account 1 Sign in to another Claude account in a terminal Use an account that has usage left. claude auth login Copy command To fill in the other account’s email, add it: claude auth login --email <address>",
+      "Go sooner on another account 1 Sign in to another Claude account in a terminal Use an account that has usage left. claude auth login To fill in the other account’s email, add it: claude auth login --email <address>",
       "2 Then press Resume now It resumes on whichever account is signed in, without waiting for Kiln’s next reading. Kiln checks Git first, then picks up the same session. If you don’t, Kiln resumes by itself at the first reading that shows usage left.",
       "Signed in now alex@acme-shop.dev · Max plan 5-hour window 100% As of Kiln’s latest reading, 2:28 PM. Kiln reads again every 5 minutes and after the reset buffer. Resume now This account’s 5-hour usage limit is at 100% until 3:40 PM.",
     ],
@@ -322,7 +320,7 @@ const SCREENS: {
     clock: Date.parse("2026-10-17T17:22:00Z"),
     copy: [
       "Needs you Waiting for you Phase 3, which ended early",
-      "Needs you · phase 3 One phase at a time 3 Needs you · phase 3 of 5 Returns dashboard",
+      "Needs you · phase 3 One phase in progress Phase 4 waits for phase 3 One phase at a time 3 Needs you · phase 3 of 5 Returns dashboard",
       "Phase 3 ended before it was done. The session exited with an error and no final message. These are the last lines it wrote.",
       // The failing rows sit between these since Kiln Home Status and Navigation AC-WHY-02.
       "exit 1 1:21 PM last skill seen: test-hardening, 6 min earlier",
@@ -485,17 +483,16 @@ describe("a Kiln that stops and comes back (AC-VIEW-04, AC-VIEW-07)", () => {
       expect(lost).toMatch(/Disconnected from Kiln · last seen 11:4\d AM/i);
       expect(lost).toContain(flat("Last known: Running phase 2b"));
       expect(lost).toMatch(/Connection to Kiln lost Last-known state, observed at 11:4\d AM, in phase 2b\. Work may still be running\. Reconnecting automatically; reconnect before acting or opening the conversation in your terminal\./i);
-      expect(lost).toContain(flat("Last seen · phase 2b of 5 Store credit"));
+      expect(lost).toContain(flat("2b Last known: running · phase 2b of 5 Store credit"));
       expect(lost).toContain(flat("Merge Final pull request Last known: running phase 2b"));
       expect(lost).toContain(flat("Phase 2b running"));
       expect(lost).toContain(flat("2b Store credit phase-2b-store-credit.md 49m Last known: Running"));
       expect(await largestText(page)).toBe("Customer returns");
       // Nothing turns while nobody knows whether it moves, and what needs Kiln stays in place and can't be pressed (Kiln Follow Your Run UI, "When the Connection Is Lost").
       expect(await page.evaluate<number>(`document.querySelectorAll("main .spin").length`)).toBe(0);
-      expect(await page.evaluate<boolean[]>(`[...document.querySelectorAll("button")].filter(b => /^Pause/.test(b.textContent.trim())).map(b => b.matches(":disabled"))`)).toEqual([true, true]);
+      expect(await page.evaluate<boolean[]>(`[...document.querySelectorAll("button")].filter(b => /^Pause/.test(b.textContent.trim())).map(b => b.matches(":disabled"))`)).toEqual([true]);
       // The Accounts card informs, so it stays with its Refresh disabled in place (Kiln Accounts and Usage technical design, Refresh).
       expect(await page.evaluate<boolean>(`document.querySelector("[data-accounts] button[data-refresh]").disabled`)).toBe(true);
-      expect(lost).not.toContain(flat("Control live session"));
       // The tabs still open.
       await openTab(page, "settings");
       expect(await words(page)).toContain(flat(WHILE_IT_RUNS));
@@ -505,7 +502,7 @@ describe("a Kiln that stops and comes back (AC-VIEW-04, AC-VIEW-07)", () => {
       await page.waitFor(`document.body.innerText.includes("Connected to Kiln")`, 20_000);
       const back = await words(page);
       expect(back).toContain(flat("Running phase 2b"));
-      expect(back).toContain(flat("Pause Now Stops after the command it is running"));
+      expect(await page.evaluate<boolean>(`document.querySelector("[data-pause]").matches(":disabled")`)).toBe(false);
       expect(back).not.toContain(flat("Connection to Kiln lost"));
     } finally {
       await page.close();
@@ -565,15 +562,16 @@ describe("a Kiln that stops and comes back (AC-VIEW-04, AC-VIEW-07)", () => {
       await page.waitFor(`document.body.innerText.includes("LIVE")`);
       // The snapshot renders before the separately fetched output. Disconnect only
       // once there is saved output on screen for the disconnected view to retain.
+      await showOutput(page);
       await page.waitFor(`document.body.innerText.includes("23 passed in 4.81s")`);
       await server.close();
       await page.waitFor(`document.body.innerText.includes("Disconnected from Kiln")`, 20_000);
       const text = await words(page);
-      expect(text).toContain(flat("2b Store credit Last known: Implementing"));
+      expect(text).toContain(flat("2b Last known: running · phase 2b of 5 Store credit"));
       expect(text).toContain(flat("23 passed in 4.81s"));
       expect(await page.evaluate<boolean>(`document.body.innerText.includes("LIVE")`)).toBe(false);
-      expect(text).not.toContain(flat("Load earlier"));
-      expect(await page.evaluate<boolean[]>(`[...document.querySelectorAll("button")].filter(b=>b.textContent.includes("Pause after phase 2b") || b.textContent.includes("Pause now")).map(b=>b.disabled)`)).toEqual([true, true]);
+      expect(text).not.toContain(flat("Show earlier"));
+      expect(await page.evaluate<boolean[]>(`[...document.querySelectorAll("[data-pause-choice]")].map(b => b.matches(":disabled"))`)).toEqual([true, true]);
       expect(await page.evaluate<string>("location.pathname")).toBe("/customer-returns/phase/2b");
     } finally {
       await page.close();
@@ -582,180 +580,97 @@ describe("a Kiln that stops and comes back (AC-VIEW-04, AC-VIEW-07)", () => {
   });
 });
 
-describe("the bounded terminal viewer", () => {
-  it("clamps wrapped commands on narrow screens and preserves child and error identities", async () => {
+describe("a session read as what its agent said and did (Kiln Follow Your Run UI AC-SESSION-01)", () => {
+  it("cuts a long command to its line on narrow screens, folds what it printed under it, and opens each in full where it stands", async () => {
+    const result = "Saved audit files:\ns001.json\ns002.json\ns003.json\ns120.json";
+    const command = "long-argument ".repeat(15).trim();
     const output: OutputLine[] = [
-      { line: 1, at: "2026-10-17T15:40:00Z", source: "tool", text: "Bash "+"long-argument ".repeat(15) },
+      { line: 1, at: "2026-10-17T15:40:00Z", source: "tool", text: `Bash ${command}` },
       { line: 2, at: "2026-10-17T15:40:01Z", source: "stderr", text: "The process reported an error." },
-      { line: 3, at: "2026-10-17T15:40:02Z", source: "subagent", threadId: "child-7", timestampSource: "recovery", text: "A detailed child report. ".repeat(40) },
-      { line: 4, at: "2026-10-17T15:40:03Z", source: "out", text: "Result details. ".repeat(40) },
+      { line: 3, at: "2026-10-17T15:40:02Z", source: "subagent", threadId: "child-7", timestampSource: "recovery", text: "A detailed child report. ".repeat(40).trim() },
+      ...new SessionOutputReader().readEvent({ type: "user", message: { content: [{ type: "tool_result", content: `Exit code 0\n${result}\n` }] } }, "2026-10-17T15:40:03Z").map(line => ({ ...line, line: 4 })),
     ];
     const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: runningSnapshot(), output });
     const page = await chrome.open(`${server.address}/phase/2b`, { width: 390, height: 844, clock: RUNNING_NOW, timeZone: TIME_ZONE });
+    const target = `document.querySelector('[data-output-entry="1"] [data-shortened]')`;
     try {
-      await page.waitFor(`document.querySelector('[data-output-entry="1"] .expand')`);
-      const preview = await page.evaluate<number[]>(`(() => { const e = document.querySelector('[data-output-entry="1"] .entry-text'); return [e.clientHeight, parseFloat(getComputedStyle(e).lineHeight)]; })()`);
-      expect(preview[0]).toBeLessThanOrEqual(preview[1]! * 2 + 1);
-      expect(await words(page)).toContain("subagent [child-7]");
-      expect(await words(page)).toContain("recovered now; item time unavailable");
-      expect(await page.evaluate<string>(`getComputedStyle(document.querySelector('.warning .text')).color`)).toBe(AMBER);
-      await page.evaluate(`document.querySelector('[data-output-entry="1"] .expand').click()`);
-      await page.waitFor(`document.querySelector('[data-output-entry="1"] .expand').getAttribute('aria-expanded') === 'true'`);
-      expect(await page.evaluate<number>(`document.querySelector('[data-output-entry="1"] .entry-text').clientHeight`)).toBeGreaterThan(preview[0]!);
-      for (const line of [3, 4]) {
-        const selector = `[data-output-entry="${line}"]`;
-        const original = output[line - 1]!.text;
-        const collapsed = await page.evaluate<number[]>(`(() => { const e = document.querySelector('${selector} .entry-text'); return [e.clientHeight, parseFloat(getComputedStyle(e).lineHeight), e.querySelector('.text').textContent.length]; })()`);
-        expect(collapsed[0]).toBeLessThanOrEqual(collapsed[1]! * (line === 3 ? 4 : 3) + 1);
-        expect(collapsed[2]).toBeLessThanOrEqual(601); // 600 characters plus the ellipsis.
-        await page.evaluate(`document.querySelector('${selector} .expand').click()`);
-        await page.waitFor(`document.querySelector('${selector} .expand').getAttribute('aria-expanded') === 'true'`);
-        expect(await page.evaluate<string>(`document.querySelector('${selector} .text').textContent`)).toBe(original);
-        await page.evaluate(`document.querySelector('${selector} .expand').click()`);
-        await page.waitFor(`document.querySelector('${selector} .expand').getAttribute('aria-expanded') === 'false'`);
-        expect(await page.evaluate<string>(`document.querySelector('${selector} .text').textContent`)).not.toBe(original);
-      }
+      await page.waitFor(`${target}?.dataset.shortened === "cut"`);
+      const line = await page.evaluate<number>(`${target}.clientHeight`);
+      await page.evaluate(`${target}.click()`);
+      await page.waitFor(`${target}.dataset.shortened === "open"`);
+      expect(await page.evaluate<number>(`${target}.clientHeight`)).toBeGreaterThan(line * 2);
+      expect(await page.evaluate<string>(`${target}.textContent`)).toBe(command);
+
+      // Nothing it printed shows until asked for, and then all of it does.
+      expect(await words(page)).not.toContain("s001.json");
+      await click(page, "Show output");
+      expect(await page.evaluate<string[]>(`[...document.querySelectorAll("[data-action-output]")].map(e => e.textContent)`)).toEqual([result]);
+      // An error of a session saved before lines named their action stands on its own.
+      expect(await page.evaluate<string>(`getComputedStyle(document.querySelector(".say.note.stderr p")).color`)).toBe(AMBER);
+      expect(await words(page)).toContain(flat(`subagent child-7 ${output[2]!.text}`));
+      expect(await words(page)).toContain("recovered now; its own time is unavailable");
       expect(await page.evaluate<boolean>(`document.documentElement.scrollWidth <= innerWidth`)).toBe(true);
+      await click(page, "Hide output");
+      expect(await words(page)).not.toContain("s001.json");
       expect(page.problems).toEqual([]);
-      if (process.env.KILN_SCREENSHOTS) writeFileSync(join(process.env.KILN_SCREENSHOTS, "terminal-viewer-mobile.png"), await page.screenshot());
+      await saveScreenshot("session-mobile", page);
     } finally { await page.close(); await server.close(); }
   });
 
-  it("shows a bounded tail, holds the reader's place during updates, expands scripts, and resumes following", async () => {
-    const many: OutputLine[] = Array.from({ length: 250 }, (_, i) => ({ line: i + 1, at: "2026-10-17T15:40:00Z", source: "out", text: `entry ${i + 1}` }));
-    many[248] = { ...many[248]!, source: "tool", text: `Bash python3 - <<'PY'\n${Array.from({ length: 12 }, (_, i) => `print(${i})`).join("\n")}\nEND_OF_SCRIPT\nPY` };
+  it("shows a bounded tail, holds the reader's place during updates and while output is open, and resumes following", async () => {
+    const say = (line: number, text = `entry ${line}`): OutputLine => ({ line, at: "2026-10-17T15:40:00Z", source: "claude", text });
+    const many = Array.from({ length: 250 }, (_, i) => say(i + 1));
+    many[248] = { ...many[248]!, source: "tool", text: "Bash python3 script.py" };
+    many[249] = { ...many[249]!, source: "out", text: "END_OF_SCRIPT" };
     const snapshot = runningSnapshot();
-    snapshot.current!.latestLine = many.at(-1)!;
     const { server, page } = await openScreen(snapshot, "/phase/2b", RUNNING_NOW, many);
+    const sessionId = snapshot.current!.sessionId;
+    const top = (line: number) => page.evaluate<number>(`document.querySelector('[data-output-entry="${line}"]').getBoundingClientRect().top`);
+    const atEnd = `(() => { const pane = document.querySelector('.viewport'); return pane.scrollHeight - pane.scrollTop - pane.clientHeight < 2; })()`;
     try {
-      await page.waitFor(`document.querySelectorAll('[data-output-entry]').length === 100`);
-      await page.waitFor(`document.querySelector('.viewport').scrollTop > 0`);
-      expect(await words(page)).toContain(flat("Showing latest 100 of 250 entries"));
-      expect(await words(page)).not.toContain("load earlier");
+      // The newest 100 lines, the last of them folded under the action that printed it.
+      await page.waitFor(`document.querySelectorAll('[data-output-entry]').length === 99 && document.querySelector('.viewport').scrollTop > 0`);
       expect(await page.evaluate<string>(`document.querySelector('[data-output-entry]').dataset.outputEntry`)).toBe("151");
-      expect(await page.evaluate<number>(`document.querySelectorAll('.output time').length`)).toBe(0);
-      const dimensions = await page.evaluate<number[]>(`[document.querySelector('.viewport').clientHeight, innerHeight, document.querySelector('.viewport').scrollHeight]`);
-      expect(dimensions[0]).toBeCloseTo(dimensions[1]! * 0.6, 0);
-      expect(dimensions[2]).toBeGreaterThan(dimensions[0]!);
-      expect(await page.evaluate<string>(`document.querySelector('[data-output-entry="249"]').innerText`)).not.toContain("END_OF_SCRIPT");
-      await page.evaluate(`document.querySelector('[data-output-entry="249"] .expand').click()`);
-      await page.waitFor(`document.querySelector('[data-output-entry="249"]').innerText.includes('END_OF_SCRIPT')`);
-      expect(await words(page)).toContain(flat("Scroll paused · Live updates continue"));
-      const heldTop = await page.evaluate<number>(`document.querySelector('[data-output-entry="249"]').getBoundingClientRect().top`);
-      server.send("output", { sessionId: snapshot.current!.sessionId, lines: [{ ...many[0], line: 251, text: "update while expanded" }] });
+      expect(await page.evaluate<number>(`document.querySelectorAll('.output time').length`)).toBe(99);
+      expect(await words(page)).not.toContain("end_of_script");
+      await click(page, "Show output");
+      await page.waitFor(`document.querySelector('[data-output-entry="249"]').innerText.includes('END_OF_SCRIPT') && document.querySelector('.jump')`);
+      const heldTop = await top(249);
+      server.send("output", { sessionId, lines: [say(251, "update while open")] });
       await page.waitFor(`document.querySelector('[data-output-entry="251"]')`);
-      expect(Math.abs(await page.evaluate<number>(`document.querySelector('[data-output-entry="249"]').getBoundingClientRect().top`) - heldTop)).toBeLessThan(1);
-      expect(await words(page)).toContain(flat("Scroll paused · Live updates continue"));
-      await page.evaluate(`document.querySelector('[data-output-entry="249"] .expand').click()`);
+      expect(Math.abs(await top(249) - heldTop)).toBeLessThan(1);
+      await click(page, "Hide output");
       await page.waitFor(`!document.querySelector('[data-output-entry="249"]').innerText.includes('END_OF_SCRIPT')`);
-      await click(page, "Jump to latest ↓");
-      await page.evaluate(`document.querySelector('.options input').click()`);
-      await page.waitFor(`document.querySelectorAll('.output time').length === 100`);
+      await click(page, "Jump to latest");
+      await page.click(".options input");
+      await page.waitFor(`document.querySelectorAll('.output time').length === 0`);
       await page.evaluate(`const pane = document.querySelector('.viewport'); const entry = document.querySelector('[data-output-entry="200"]'); pane.scrollTop += entry.getBoundingClientRect().top - pane.getBoundingClientRect().top; pane.dispatchEvent(new Event('scroll')); true`);
       await page.waitFor(`document.querySelector('.jump')`);
-      const anchor = await page.evaluate<number>(`document.querySelector('[data-output-entry="200"]').getBoundingClientRect().top`);
-      server.send("output", { sessionId: snapshot.current!.sessionId, lines: Array.from({ length: 20 }, (_, i) => ({ ...many[0], line: 251 + i, text: `new entry ${251 + i}` })) });
+      const anchor = await top(200);
+      server.send("output", { sessionId, lines: Array.from({ length: 20 }, (_, i) => say(251 + i, `new entry ${251 + i}`)) });
       await page.waitFor(`document.querySelector('[data-output-entry="270"]')`);
       // Chrome rounds scrollTop to device pixels; preserve position within one CSS pixel.
-      expect(Math.abs(await page.evaluate<number>(`document.querySelector('[data-output-entry="200"]').getBoundingClientRect().top`) - anchor)).toBeLessThan(1);
-      expect(await page.evaluate<number>(`document.querySelectorAll('[data-output-entry]').length`)).toBe(100);
-      expect(await words(page)).toContain(flat("Showing latest 100 of 270 entries"));
-      await click(page, "Jump to latest ↓");
-      await page.waitFor(`document.querySelector('.viewport').scrollHeight - document.querySelector('.viewport').scrollTop - document.querySelector('.viewport').clientHeight < 2`);
-      server.send("output", { sessionId: snapshot.current!.sessionId, lines: [{ ...many[0], line: 271, text: "entry after resumed following" }] });
-      await page.waitFor(`document.querySelector('[data-output-entry="271"]') && document.querySelector('.viewport').scrollHeight - document.querySelector('.viewport').scrollTop - document.querySelector('.viewport').clientHeight < 2`);
+      expect(Math.abs(await top(200) - anchor)).toBeLessThan(1);
+      expect(await page.evaluate<string>(`document.querySelector('[data-output-entry]').dataset.outputEntry`)).toBe("171");
+      await click(page, "Jump to latest");
+      await page.waitFor(atEnd);
+      server.send("output", { sessionId, lines: [say(271, "entry after resumed following")] });
+      await page.waitFor(`document.querySelector('[data-output-entry="271"]') && ${atEnd}`);
       expect(page.problems).toEqual([]);
-      if (process.env.KILN_SCREENSHOTS) writeFileSync(join(process.env.KILN_SCREENSHOTS, "terminal-viewer.png"), await page.screenshot());
+      await saveScreenshot("session-tail", page);
     } finally { await page.close(); await server.close(); }
   });
 
-  it("opens the active phase from the plan and keeps the main preview height stable", async () => {
-    const snapshot = runningSnapshot();
-    const { server, page } = await openScreen(snapshot);
+  it("opens the active phase from the plan, and goes back to the run", async () => {
+    const { server, page } = await openScreen(runningSnapshot());
     try {
-      await page.waitFor(`document.querySelector('.latest')`);
-      const height = await page.evaluate<number>(`document.querySelector('.latest').getBoundingClientRect().height`);
-      const previewLines = await page.evaluate<number>(`(() => { const e = document.querySelector('.latest'); const s = getComputedStyle(e); return (e.getBoundingClientRect().height - parseFloat(s.paddingTop) - parseFloat(s.borderTopWidth)) / parseFloat(s.lineHeight); })()`);
-      expect(previewLines).toBeCloseTo(3, 2);
-      snapshot.current!.latestLine = { ...snapshot.current!.latestLine!, text: "A much longer update. ".repeat(100) };
-      server.send("snapshot", snapshot);
-      await page.waitFor(`document.querySelector('.latest').textContent.includes('A much longer update.')`);
-      expect(await page.evaluate<number>(`document.querySelector('.latest').getBoundingClientRect().height`)).toBe(height);
+      await page.waitFor(`document.querySelector('[data-phase="2b"] a')`);
       await page.evaluate(`document.querySelector('[data-phase="2b"] a').click()`);
       await page.waitFor(`location.pathname.endsWith('/phase/2b') && document.querySelector('.viewport')`);
       expect(await page.evaluate<string>(`document.querySelector('.detail h2').textContent`)).toBe("Store credit");
       expect(await largestText(page)).toBe("Customer returns");
       await page.evaluate(`document.querySelector('.back').click()`);
       await page.waitFor(`location.pathname === '/customer-returns'`);
-      expect(page.problems).toEqual([]);
-    } finally { await page.close(); await server.close(); }
-  });
-
-  it.each([1280, 390])("previews multiline Claude results from the beginning and expands the full result at %ipx", async (width) => {
-    const snapshot = runningSnapshot();
-    const result = "Saved audit files:\ns001.json\ns002.json\ns003.json\ns120.json";
-    const lines = new SessionOutputReader().readEvent({
-      type: "user", message: { content: [{ type: "tool_result", content: `Exit code 0\n${result}\n` }] },
-    }, "2026-10-17T15:46:58Z");
-    snapshot.current!.latestLine = lines[0]!;
-    const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot, output: lines });
-    const page = await chrome.open(server.address, { width, height: 900, clock: RUNNING_NOW, timeZone: TIME_ZONE });
-    try {
-      await page.waitFor(`document.querySelector('.latest .result')`);
-      const preview = await page.evaluate<string>(`document.querySelector('.latest .text').textContent`);
-      expect(preview).toBe("Saved audit files:\ns001.json\ns002.json…");
-      expect(await page.evaluate<boolean>(`(() => { const text = document.querySelector('.latest .entry-text').getBoundingClientRect(); const pane = document.querySelector('.latest').getBoundingClientRect(); return text.top >= pane.top && text.bottom <= pane.bottom + 1; })()`)).toBe(true);
-      expect(await page.evaluate<boolean>(`document.documentElement.scrollWidth <= innerWidth`)).toBe(true);
-      if (process.env.KILN_SCREENSHOTS) writeFileSync(join(process.env.KILN_SCREENSHOTS, `main-multiline-result-${width}.png`), await page.screenshot());
-      await page.evaluate(`document.querySelector('.watch').click()`);
-      await page.waitFor(`document.querySelector('[data-output-entry="1"] .expand')`);
-      await page.evaluate(`document.querySelector('[data-output-entry="1"] .expand').click()`);
-      await page.waitFor(`document.querySelector('[data-output-entry="1"] .text').textContent.includes('s120.json')`);
-      expect(await page.evaluate<string>(`document.querySelector('[data-output-entry="1"] .text').textContent`)).toBe(result);
-      expect(page.problems).toEqual([]);
-    } finally { await page.close(); await server.close(); }
-  });
-
-  it.each([1280, 390])("formats the main preview like the detail viewer at %ipx", async (width) => {
-    const snapshot = runningSnapshot();
-    snapshot.current!.latestLine = { line: 1284, at: "2026-10-17T15:46:58Z", source: "tool", text: "Bash npm run build" };
-    const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot });
-    const page = await chrome.open(server.address, { width, height: 900, clock: RUNNING_NOW, timeZone: TIME_ZONE });
-    try {
-      await page.waitFor(`document.querySelector('.latest .tool-name')`);
-      const previewText = () => page.evaluate<string>(`document.querySelector('.latest').innerText`);
-      expect(await previewText()).toContain("Bash(npm run build)");
-      expect(await page.evaluate<string>(`getComputedStyle(document.querySelector('.latest .tool-name')).fontWeight`)).toBe("600");
-      expect(await page.evaluate<boolean>(`!!document.querySelector('.latest time, .latest .time, .latest .source, .latest .expand')`)).toBe(false);
-      const height = await page.evaluate<number>(`document.querySelector('.latest').getBoundingClientRect().height`);
-      const update = async (line: Partial<OutputLine>, selector: string) => {
-        const latest = { ...snapshot.current!.latestLine! };
-        delete latest.threadId;
-        delete latest.timestampSource;
-        snapshot.current!.latestLine = { ...latest, ...line };
-        server.send("snapshot", snapshot);
-        await page.waitFor(selector);
-        expect(await page.evaluate<number>(`document.querySelector('.latest').getBoundingClientRect().height`)).toBe(height);
-      };
-      await update({ source: "out", text: "Build completed." }, `document.querySelector('.latest .result')`);
-      expect(await previewText()).toContain("⎿");
-      expect(await page.evaluate<number>(`parseFloat(getComputedStyle(document.querySelector('.latest .result')).paddingLeft)`)).toBeGreaterThan(0);
-      for (const source of ["claude", "codex"] as const) {
-        await update({ source, text: "Bash is the shell used here." }, `document.querySelector('.latest [data-source="${source}"]')`);
-        expect(await previewText()).toContain("●");
-        expect(await page.evaluate<boolean>(`!!document.querySelector('.latest .tool-name')`)).toBe(false);
-      }
-      await update({ source: "stderr", text: "Build failed." }, `document.querySelector('.latest .warning')`);
-      expect(await page.evaluate<string>(`getComputedStyle(document.querySelector('.latest .warning .text')).color`)).toBe(AMBER);
-      await update({ source: "subagent", threadId: "550e8400-e29b-41d4-a716-446655440000", timestampSource: "recovery", text: "Child report. ".repeat(100) }, `document.querySelector('.latest [data-source="subagent"]')`);
-      expect(await previewText()).toContain("subagent [550e8400-e29b-41d4-a716-446655440000]");
-      expect(await previewText()).toContain("recovered now; item time unavailable");
-      expect(await page.evaluate<boolean>(`(() => { const origin = [...document.querySelectorAll('.latest .origin')].at(-1).getBoundingClientRect(); const pane = document.querySelector('.latest').getBoundingClientRect(); return origin.bottom <= pane.bottom + 1; })()`)).toBe(true);
-      expect(await page.evaluate<boolean>(`document.documentElement.scrollWidth <= innerWidth`)).toBe(true);
-      snapshot.current!.latestLine = { line: 1284, at: "2026-10-17T15:46:58Z", source: "tool", text: "Read docs/prds/customer-returns/technical-design.md" };
-      server.send("snapshot", snapshot);
-      await page.waitFor(`document.querySelector('.latest .tool-name')?.textContent === 'Read'`);
-      if (process.env.KILN_SCREENSHOTS) writeFileSync(join(process.env.KILN_SCREENSHOTS, `main-output-${width}.png`), await page.screenshot());
       expect(page.problems).toEqual([]);
     } finally { await page.close(); await server.close(); }
   });
@@ -778,7 +693,7 @@ describe("the bounded terminal viewer", () => {
 
   it("refreshes only the latest tail after a long disconnection", async () => {
     const snapshot = runningSnapshot();
-    const many: OutputLine[] = Array.from({ length: 500 }, (_, i) => ({ line: i + 1, at: "2026-10-17T15:40:00Z", source: "out", text: `reconnect entry ${i + 1}` }));
+    const many: OutputLine[] = Array.from({ length: 500 }, (_, i) => ({ line: i + 1, at: "2026-10-17T15:40:00Z", source: "claude", text: `reconnect entry ${i + 1}` }));
     snapshot.current!.latestLine = many[99]!;
     let server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot, output: many.slice(0, 100) });
     const port = boundPort(server.address);
@@ -791,8 +706,6 @@ describe("the bounded terminal viewer", () => {
       server = await serveViewFixture({ port, folder: "customer-returns", snapshot, output: many });
       await page.waitFor(`document.querySelector('[data-output-entry="500"]')`);
       expect(await page.evaluate<string[]>(`Array.from(document.querySelectorAll('[data-output-entry]'), e => e.dataset.outputEntry)`)).toEqual(Array.from({ length: 100 }, (_, i) => String(401 + i)));
-      expect(await words(page)).toContain("showing latest 100 of 500 entries");
-      expect(await words(page)).not.toContain("load earlier");
       const requests = await page.evaluate<string[]>(`performance.getEntriesByType('resource').map(e => e.name).filter(name => name.includes('/output?'))`);
       expect(requests).toHaveLength(2);
       for (const request of requests) { expect(new URL(request).searchParams.get("limit")).toBe("100"); expect(new URL(request).searchParams.has("before")).toBe(false); }
@@ -804,35 +717,35 @@ describe("live output and the phase route", () => {
   it("shows Claude's text as it is written, then its finished line in its place (AC-WATCH-05)", async () => {
     const { server, page } = await openScreen(runningSnapshot(), "/phase/2b");
     try {
-      await page.waitFor(`document.body.innerText.includes("Read(src/returns/models.py)")`);
+      await page.waitFor(`document.body.innerText.includes("Running deliverable review now.")`);
       const sessionId = runningSnapshot().current!.sessionId;
-      server.send("partial", { sessionId, source: "reviewer", text: "The credit multiplier " });
-      server.send("partial", { sessionId, source: "reviewer", text: "is applied before rounding" });
-      await page.waitFor(`document.body.innerText.includes("The credit multiplier is applied before rounding")`);
-      server.send("output", { sessionId, lines: [{ line: 1284, at: "2026-10-17T15:46:58Z", source: "reviewer", text: "The credit multiplier is applied before rounding; checking that against the spec." }] });
+      server.send("partial", { sessionId, source: "claude", text: "The credit multiplier " });
+      server.send("partial", { sessionId, source: "claude", text: "is applied before rounding" });
+      await page.waitFor(`document.querySelector("[data-output-partial]")?.innerText.includes("The credit multiplier is applied before rounding")`);
+      server.send("output", { sessionId, lines: [{ line: 1284, at: "2026-10-17T15:46:58Z", source: "claude", text: "The credit multiplier is applied before rounding; checking that against the spec." }] });
       await page.waitFor(`document.body.innerText.includes("checking that against the spec.")`);
-      const text = await words(page);
-      expect(text.match(/the credit multiplier is applied before rounding/g)).toHaveLength(1);
-      expect(text).toContain(flat("The credit multiplier is applied before rounding; checking that against the spec. · reviewer"));
-      if (process.env.KILN_SCREENSHOTS) writeFileSync(join(process.env.KILN_SCREENSHOTS, "terminal-viewer-default.png"), await page.screenshot());
+      expect((await words(page)).match(/the credit multiplier is applied before rounding/g)).toHaveLength(1);
+      expect(await page.evaluate(`document.querySelector("[data-output-partial]")`)).toBeNull();
+      if (process.env.KILN_SCREENSHOTS) writeFileSync(join(process.env.KILN_SCREENSHOTS, "session-default.png"), await page.screenshot());
     } finally {
       await page.close();
       await server.close();
     }
   });
 
-  it("shows a stopped phase's Full session output: no LIVE badge, live text or pause, its time stopped at the session's end, and a way back to the run (AC-WATCH-10, UI-010 item 2)", async () => {
+  it("shows a stopped phase's session: no LIVE badge, live text or pause, its time stopped at the session's end, and a way back to the run (AC-WATCH-10, UI-010 item 2)", async () => {
     const stopped = PHASE_DETAIL_LINES.map((line) => ({ ...line, line: line.line - 680 }));
     const { server, page } = await openScreen(needsYouMessageSnapshot(), "/phase/2b", Date.parse("2026-10-17T16:30:00Z"), stopped);
     try {
-      await page.waitFor(`document.body.innerText.includes("23 passed in 4.81s")`);
+      await page.waitFor(`document.body.innerText.includes("Running deliverable review now.")`);
+      await page.evaluate(`document.querySelectorAll(".progress details").forEach(step => { step.open = true; })`);
       const text = await words(page);
-      expect(text).toContain(flat("Needs you · phase 2b 2b Store credit Needs you Phase 2b of 5 · Claude Code · Started 10:58 AM · 54 min"));
-      expect(text).toContain(flat("Session output Timestamps Showing 7 of 612 entries Load earlier"));
-      expect(text).toContain(flat("Progress Read from the session’s tool calls and Git Build implement-from-requirements skill started 10:58 skill call Deliverable review deliverable-review skill started 11:44 skill call"));
-      expect(text).toContain(flat("Session Session ID 7c1e9f2a-4b6d-4e1a-9c3f-2d8b5a6e1f04 Model and effort Opus 5.5 · high effort Started 10:58 AM · 54 min Commits None for this phase."));
+      expect(text).toContain(flat("Needs you · phase 2b 2b Needs you · phase 2b of 5 Store credit Model Opus 5.5 Effort High Started 10:58 AM"));
+      expect(text).toContain(flat("Steps of this phase Build 10:58 AM implement-from-requirements skill started (skill call) Deliverable review 11:44 AM deliverable-review skill started (skill call)"));
+      expect(text).toContain(flat("Session Session ID 7c1e9f2a-4b6d-4e1a-9c3f-2d8b5a6e1f04 Ended 11:52 AM"));
       expect(await page.evaluate<boolean>(`document.body.innerText.includes("LIVE")`)).toBe(false);
-      expect(text).not.toContain(flat("Pause after phase 2b"));
+      expect(text).toContain(flat("Commits None yet."));
+      expect(await page.evaluate(`document.querySelector("[data-pause-choice]")`)).toBeNull();
       expect(text).not.toContain(flat("its reviewer subagent is working"));
       // The stopped step keeps the current-step drawing, without the spinner.
       expect(await page.evaluate<number>(`document.querySelectorAll(".progress .spin").length`)).toBe(0);
@@ -845,9 +758,11 @@ describe("live output and the phase route", () => {
     }
   });
 
-  it("keeps the lines already loaded when the live Phase detail turns into Full session output", async () => {
+  it("keeps the lines already loaded when the live Phase detail turns into a stopped session's", async () => {
     const { server, page } = await openScreen(runningSnapshot(), "/phase/2b");
     try {
+      await page.waitFor(`document.querySelector(".segs button")`);
+      await showOutput(page);
       await page.waitFor(`document.body.innerText.includes("23 passed in 4.81s")`);
       server.send("snapshot", needsYouMessageSnapshot());
       await page.waitFor(`document.querySelector(".header .state")?.innerText.startsWith("Needs you")`);
@@ -864,7 +779,9 @@ describe("live output and the phase route", () => {
     const thePort = boundPort(server.address);
     const page = await chrome.open(`${server.address}/phase/2b`, { clock: RUNNING_NOW, timeZone: TIME_ZONE });
     try {
-      await page.waitFor(`document.body.innerText.includes("Read(src/returns/models.py)")`);
+      await page.waitFor(`document.querySelector(".segs button")`);
+      await showOutput(page);
+      await page.waitFor(`document.body.innerText.includes("src/returns/models.py")`);
       await server.close();
       await page.waitFor(`document.body.innerText.includes("Disconnected from Kiln")`, 20_000);
       const missed = [
@@ -874,8 +791,8 @@ describe("live output and the phase route", () => {
       server = await serveViewFixture({ port: thePort, folder: "customer-returns", snapshot: runningSnapshot(), output: [...PHASE_DETAIL_LINES, ...missed], heartbeatMs: 500 });
       await page.waitFor(`document.body.innerText.includes("Fixing the rounding order.")`, 20_000);
       const text = await words(page);
-      expect(text).toContain(flat("Read(src/returns/models.py) · reviewer ● The credit multiplier is applied before rounding. · reviewer ● Fixing the rounding order."));
-      expect(text.match(/read\(src\/returns\/models\.py\)/g)).toHaveLength(1);
+      expect(text).toContain(flat("Read src/returns/models.py 11:46:22 AM 11:46:58 AM · reviewer The credit multiplier is applied before rounding. 11:47:30 AM Fixing the rounding order."));
+      expect(text.match(/read src\/returns\/models\.py/g)).toHaveLength(1);
     } finally {
       await page.close();
       await server.close();
@@ -886,7 +803,7 @@ describe("live output and the phase route", () => {
     const { server, page } = await openScreen(pausedSnapshot(), "/phase/2b");
     try {
       await page.waitFor(`location.pathname === "/customer-returns"`);
-      expect(await words(page)).toContain(flat("Next: phase 2b, Store credit"));
+      expect(await words(page)).toContain(flat("Next · phase 2b of 5 Store credit"));
     } finally {
       await page.close();
       await server.close();
@@ -896,19 +813,18 @@ describe("live output and the phase route", () => {
   it("sends the deferred pause and its separately named cancellation (AC-LIVE-04)", async () => {
     const { server, page } = await openScreen(runningSnapshot());
     try {
-      await page.waitFor(`[...document.querySelectorAll("button")].some((b) => b.textContent.includes("Pause after phase 2b"))`);
-      await page.evaluate(`[...document.querySelectorAll("button")].find((b) => b.textContent.includes("Pause after phase 2b")).click()`);
+      await page.click("[data-pause]");
+      await page.click("[data-pause-choice=after]");
       await waitUntil(() => server.commands.length === 1);
       const pending = runningSnapshot();
       pending.pause = { pending: true, active: false };
       server.send("snapshot", pending);
-      await page.waitFor(`document.body.innerText.includes("Cancel end-of-phase pause")`);
-      expect(await words(page)).toContain(flat("Will pause after Phase 2b finishes. Current work continues. Cancel end-of-phase pause"));
+      await page.waitFor(`document.querySelector("[data-pause-band=pending]")`);
+      expect(await words(page)).toContain(flat("Kiln pauses when phase 2b is done. Keep going instead"));
       // The header doesn't change until the pause takes effect (UI-002).
       expect(await words(page)).toContain(flat("Running phase 2b"));
       // The button is disabled until the pause's own request returns.
-      await page.waitFor(`[...document.querySelectorAll("button")].some((b) => b.textContent.includes("Cancel end-of-phase pause") && !b.disabled)`);
-      await page.evaluate(`[...document.querySelectorAll("button")].find((b) => b.textContent.includes("Cancel end-of-phase pause")).click()`);
+      await click(page, "Keep going instead");
       await waitUntil(() => server.commands.length === 2);
       expect(server.commands).toEqual(["POST /api/pause", "DELETE /api/pause"]);
     } finally {
@@ -1008,7 +924,7 @@ describe("the controls, in a real browser", () => {
       try {
         await page.waitFor(`document.body.innerText.includes("claude auth login --email")`);
         await recordClipboard(page);
-        const block = `[...document.querySelectorAll("pre")].find((e) => e.textContent.trim() === "claude auth login").parentElement`;
+        const block = `document.querySelector('[data-command="claude auth login"]').parentElement`;
         // One copy control in the block, for `claude auth login`; the form with an email has none.
         expect(await page.evaluate<number>(`${block}.querySelectorAll("button").length`)).toBe(1);
         expect(await page.evaluate<string>(`${block}.innerText`)).toContain("claude auth login --email <address>");
@@ -1035,11 +951,10 @@ describe("the controls, in a real browser", () => {
     }
   });
 
-  it("sends Start from Paused (AC-VIEW-02, AC-VIEW-03)", async () => {
+  it("sends Resume from Paused (AC-VIEW-02, AC-VIEW-03; Kiln Follow Your Run UI AC-PAUSE-03)", async () => {
     const { server, page } = await openScreen(pausedSnapshot());
     try {
-      await page.waitFor(`document.body.innerText.includes("Start phase 2b")`);
-      await click(page, "Start phase 2b");
+      await click(page, "Resume");
       await waitUntil(() => server.commands.length === 1);
       expect(server.commands).toEqual(["POST /api/start {}"]);
     } finally {
@@ -1117,11 +1032,10 @@ describe("the controls, in a real browser", () => {
     }
   });
 
-  it("sends Pause after phase 2b from the live Phase detail too (AC-VIEW-02)", async () => {
+  it("sends Pause after this phase from its session's page too (AC-VIEW-02)", async () => {
     const { server, page } = await openScreen(runningSnapshot(), "/phase/2b");
     try {
-      await page.waitFor(`[...document.querySelectorAll("button")].some((b) => b.textContent.includes("Pause after phase 2b"))`);
-      await page.evaluate(`[...document.querySelectorAll("button")].find((b) => b.textContent.includes("Pause after phase 2b")).click()`);
+      await page.click("[data-pause-choice=after]");
       await waitUntil(() => server.commands.length === 1);
       expect(server.commands).toEqual(["POST /api/pause"]);
     } finally {
@@ -1144,7 +1058,7 @@ describe("the controls, in a real browser", () => {
   });
 
   it("loads earlier stopped-session output on request, before the entries already shown (AC-WATCH-10)", async () => {
-    const many = Array.from({ length: 250 }, (_, index) => ({ line: index + 1, at: "2026-10-17T15:40:00Z", source: "out" as const, text: `output line ${index + 1}.` }));
+    const many = Array.from({ length: 250 }, (_, index) => ({ line: index + 1, at: "2026-10-17T15:40:00Z", source: "claude" as const, text: `output line ${index + 1}.` }));
     const snapshot = runningSnapshot();
     snapshot.current!.latestLine = many.at(-1)!;
     const stopped = needsYouMessageSnapshot();
@@ -1152,14 +1066,13 @@ describe("the controls, in a real browser", () => {
     const { server, page } = await openScreen(stopped, "/phase/2b", RUNNING_NOW, many);
     try {
       await page.waitFor(`document.body.innerText.includes("output line 250.")`);
-      expect(await words(page)).toContain(flat("Showing 200 of 250 entries Load earlier"));
       expect(await words(page)).not.toContain(flat("output line 50."));
-      await click(page, "Load earlier");
+      await click(page, "Show earlier");
       await page.waitFor(`document.body.innerText.includes("output line 1.")`);
       const text = await words(page);
       expect(text.indexOf(flat("output line 1."))).toBeLessThan(text.indexOf(flat("output line 51.")));
       // Every line is there now, so nothing earlier is offered.
-      expect(text).not.toContain(flat("Load earlier"));
+      expect(text).not.toContain(flat("Show earlier"));
     } finally {
       await page.close();
       await server.close();
@@ -1169,7 +1082,7 @@ describe("the controls, in a real browser", () => {
   it("links to the live output, the full output and the pull request (AC-WATCH-03, AC-WATCH-10, AC-PR-04)", async () => {
     const hrefOf = (page: BrowserPage, label: string) => page.evaluate<string>(`[...document.querySelectorAll("a")].find((a) => a.textContent.trim().startsWith(${JSON.stringify(label)})).getAttribute("href")`);
     for (const [snapshot, label, href] of [
-      [runningSnapshot(), "Control live session", "/customer-returns/phase/2b"],
+      [runningSnapshot(), "Watch the session", "/customer-returns/phase/2b"],
       [needsYouMessageSnapshot(), "Full session output", "/customer-returns/phase/2b"],
       [completeSnapshot(), "Open on GitHub", "https://github.com/acme/acme-shop/pull/218"],
     ] as const) {
@@ -1184,13 +1097,13 @@ describe("the controls, in a real browser", () => {
     }
   });
 
-  it("lists the commits made for a stopped phase on its Full session output (AC-WATCH-06)", async () => {
+  it("lists the commits made for a stopped phase on its session page (AC-WATCH-06)", async () => {
     const { server, page } = await openScreen(needsYouCrashedSnapshot(), "/phase/3", Date.parse("2026-10-17T17:22:00Z"), []);
     try {
       await page.waitFor(`document.body.innerText.includes("Returns dashboard")`);
       const text = await words(page);
       expect(text).toContain(flat("Commits a41c9e2 feat(returns): returns dashboard (phase 3)"));
-      expect(text).toContain(flat("Test hardening test-hardening skill started 13:15 skill call"));
+      expect(text).toContain(flat("Test hardening 1:15 PM"));
     } finally {
       await page.close();
       await server.close();
@@ -1233,7 +1146,7 @@ describe("what the screens never claim (AC-WATCH-11)", () => {
           while (walker.nextNode()) {
             const node = walker.currentNode;
             const claim = /AC-[A-Z]+-\\d+/.test(node.textContent) || /\\bcriteri(on|a)\\b.*\\b(met|tested|pass(ed|es|ing)?|covered|proven)\\b/i.test(node.textContent);
-            if (claim && !node.parentElement.closest(".lines, .latest, .final, .pr h2, .pr-title")) found.push(node.textContent.trim());
+            if (claim && !node.parentElement.closest(".lines, [data-said], [data-activity], .final, .pr h2, .pr-title")) found.push(node.textContent.trim());
           }
           return found;
         })()`);
@@ -1250,28 +1163,26 @@ describe("the look (AC-LOOK-04)", () => {
   it("gives each color one role and draws the Enso Method's type", async () => {
     const { server, page } = await openScreen(runningSnapshot(), "/phase/2b");
     try {
+      await page.waitFor(`document.querySelector(".segs button")`);
+      await showOutput(page);
       await page.waitFor(`document.body.innerText.includes("23 passed in 4.81s")`);
       const style = (selector: string, property: string) => page.evaluate<string>(`getComputedStyle(document.querySelector(${JSON.stringify(selector)}))[${JSON.stringify(property)}]`);
-      expect(await style(".detail h2", "fontFamily")).toMatch(/^"Instrument Serif"/);
       // The feature name heads every page alike since the pages share one header (Kiln Follow Your Run UI AC-JOURNEY-01).
       expect(await style("h1", "fontFamily")).toMatch(/^"Instrument Serif"/);
       expect(await style("body", "fontFamily")).toMatch(/^Inter/);
-      expect(await style(".lines", "fontFamily")).toMatch(/^"JetBrains Mono"/);
+      expect(await style("[data-action-output]", "fontFamily")).toMatch(/^"JetBrains Mono"/);
       // Red: the phase in progress and links.
       expect(await style(".circle", "backgroundColor")).toBe("rgb(226, 105, 79)");
       expect(await style(".pill", "backgroundColor")).toBe("rgb(226, 105, 79)");
-      // The compact terminal uses a neutral tool name and explicit reviewer identity.
-      expect(await style(".tool-name", "color")).toBe("rgb(237, 232, 221)");
-      expect(await style(".origin.reviewer", "color")).toBe("rgb(230, 180, 80)");
     } finally {
       await page.close();
       await server.close();
     }
     const running = await openScreen(runningSnapshot());
     try {
-      await running.page.waitFor(`document.querySelector(".watch")`);
+      await running.page.waitFor(`document.querySelector("[data-work-card] .circle")`);
       const style = (selector: string, property: string) => running.page.evaluate<string>(`getComputedStyle(document.querySelector(${JSON.stringify(selector)}))[${JSON.stringify(property)}]`);
-      expect(await style(".watch", "color")).toBe("rgb(226, 105, 79)");
+      expect(await style("[data-work-card] .circle", "backgroundColor")).toBe("rgb(226, 105, 79)");
       // Green: done and connected.
       expect(await style("[data-phase='1'] .pill", "color")).toBe("rgb(156, 196, 154)");
       expect(await style(".dot.connected", "backgroundColor")).toBe("rgb(156, 196, 154)");
@@ -1550,9 +1461,10 @@ describe("follow-up progress in a real browser", () => {
       const { server, page } = await openScreen(snapshot, path);
       try {
         await page.waitFor(`document.body.innerText.includes("Follow-up")`);
-        expect(await words(page)).toContain(flat("1h 51m running · 8h 52m waiting"));
+        expect(await words(page)).toContain(flat("Running 1h 51m"));
+        if (path) expect(await words(page)).toContain(flat("Waiting for usage 8h 52m"));
         expect(await words(page)).not.toContain(flat("Codex activity"));
-        expect(await page.evaluate<number>(`document.querySelectorAll('li.current').length`)).toBe(path ? 0 : 1);
+        expect(await page.evaluate<number>(`document.querySelectorAll('li.current').length`)).toBe(1);
         expect(page.problems).toEqual([]);
         const folder = process.env.KILN_SCREENSHOTS;
         if (folder) {
@@ -1575,7 +1487,7 @@ describe("the progress screen's layout (AC-WATCH-01, AC-WATCH-03)", () => {
       const rows = await page.evaluate<[string, number][]>(`[...document.querySelectorAll("[data-phase]")].map((row) => [row.dataset.phase, Math.round(row.getBoundingClientRect().left)])`);
       expect(rows.map(([id]) => id)).toEqual(["1", "2", "2a", "2b", "3", "4"]);
       expect(new Set(rows.map(([, left]) => left)).size).toBe(1);
-      const places = await page.evaluate<{ card: number; plan: number }>(`({ card: document.querySelector("section.now").getBoundingClientRect().bottom, plan: document.querySelector(".plan").getBoundingClientRect().top })`);
+      const places = await page.evaluate<{ card: number; plan: number }>(`({ card: document.querySelector("[data-work-card]").getBoundingClientRect().bottom, plan: document.querySelector(".plan").getBoundingClientRect().top })`);
       expect(places.card).toBeLessThanOrEqual(places.plan);
     } finally {
       await page.close();
@@ -1600,8 +1512,10 @@ describe("the look, beyond the progress screen (AC-LOOK-04)", () => {
     const lines = [...PHASE_DETAIL_LINES, { line: PHASE_DETAIL_LINES.length + 1, at: "2026-10-17T15:46:59Z", source: "subagent" as const, text: "Reading the store-credit tests." }];
     const detail = await openScreen(runningSnapshot(), "/phase/2b", RUNNING_NOW, lines);
     try {
+      await detail.page.waitFor(`document.querySelector(".segs button")`);
+      await showOutput(detail.page);
       await detail.page.waitFor(`document.body.innerText.includes("Reading the store-credit tests.")`);
-      const colors = await detail.page.evaluate<string[]>(`[getComputedStyle([...document.querySelectorAll('.output .origin')].find(e => e.textContent.includes('subagent'))).color, getComputedStyle(document.querySelector('.output .call .glyph')).color]`);
+      const colors = await detail.page.evaluate<string[]>(`[getComputedStyle(document.querySelector('.output .say.subagent .by')).color, getComputedStyle(document.querySelector('.output .tool .verb')).color]`);
       expect(colors).toEqual(["rgb(140, 133, 119)", "rgb(140, 133, 119)"]);
     } finally {
       await detail.page.close();
@@ -1619,7 +1533,7 @@ describe("optional Claude five-hour meter in a real browser", () => {
     // The Accounts card's entry for that reading: a Claude reading with no 5-hour row gets one Not reported (technical design, Limit names).
     const entry = snapshot.accounts.entries[0]!;
     entry.limits = [{ label: "5-hour", state: "not_reported", near: false }, ...entry.limits.filter(limit => limit.label !== "5-hour")];
-    delete entry.next;
+    delete entry.closeness;
     const { server, page } = await openScreen(snapshot);
     try {
       await page.waitFor(`document.querySelector('[data-accounts] [data-limit="5-hour"][data-state="not_reported"]')?.innerText.includes("Not reported")`);

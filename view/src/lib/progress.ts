@@ -12,6 +12,7 @@ import { auditName, type AuditName } from "../../../src/audit/audit-names.js";
 import { stageOfTotal, stagePosition, stageRows } from "./requirements.js";
 
 export { PR_ID, namedActivity, phaseName } from "../../../src/engine/run-words.js";
+import { phasesWord } from "../../../src/engine/parallel-view.js";
 import { PR_ID, namedActivity, phaseName } from "../../../src/engine/run-words.js";
 
 /** An audit row's name, its title, line and sentence, from the facts the row carries (Kiln After Delivery AC-AUDIT-01). */
@@ -471,7 +472,8 @@ export function terminalLine(snapshot: Snapshot): string {
     const stays = snapshot.developmentDelivery?.authorization.enabled || snapshot.mergedBranches?.length ? "the workspace and recorded delivery results stay" : multiRepository ? "the pull requests and workspace stay" : "the pull request and worktree stay";
     return `Every phase is done. Ctrl+C in the terminal closes Kiln; ${stays}.`;
   }
-  if (!snapshot.current) return "Kiln is waiting in your terminal. Keep it open; Ctrl+C there closes Kiln, and kiln run picks up where it left off.";
-  const what = snapshot.current.phaseId === PR_ID ? "the pull-request session" : activityKeyKind(snapshot.current.phaseId) === "requirements" ? "the current stage" : "the current phase";
+  const running = (snapshot.inProgress ?? []).filter(one => one.current).map(one => one.phaseId);
+  if (!snapshot.current && !running.length) return "Kiln is waiting in your terminal. Keep it open; Ctrl+C there closes Kiln, and kiln run picks up where it left off.";
+  const what = !snapshot.current || running.length > 1 ? phasesWord(running) : snapshot.current.phaseId === PR_ID ? "the pull-request session" : activityKeyKind(snapshot.current.phaseId) === "requirements" ? "the current stage" : "the current phase";
   return `Kiln is running in your terminal. Keep it open: Ctrl+C there interrupts ${what}, and kiln run picks up where it left off.`;
 }

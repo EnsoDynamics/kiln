@@ -1,5 +1,6 @@
 # Phase 3: What each agent is doing, pausing, and how close the accounts are
 
+**Closed:** 2026-12-23
 **Parent PRD:** docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md
 **Technical design:** docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md — relevant sections: "One Card", "What the Agent Said and Is Doing", "Messages", "Pausing and Going On", "The Session Page", "Accounts"; "Layout and Phone Width"; in "Data Models", an output line's `actionId`; in "Interfaces", `POST /api/live/resume-all` and the snapshot's `work`, `workHeading` and `accounts`
 **Model tier:** standard

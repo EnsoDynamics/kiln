@@ -108,7 +108,7 @@ describe("the running plan (AC-TIER-02, AC-PICK-02)", () => {
   });
 
   it("gives the current card the row's choice and the phase's tier", () => {
-    expect(text(running(tiered()))).toContain("Claude Code · Opus 5.5 · medium effort Standard phase · started");
+    expect(text(running(tiered()))).toContain("Now · phase 2b of 5 · Standard Store credit Agent Claude Code Model Opus 5.5 Effort Medium");
   });
 
   it("says under Branch on the Settings tab which commit Kiln started from, once it has (run restart AC-FROM-06; Kiln Follow Your Run UI AC-KEEP-01)", () => {

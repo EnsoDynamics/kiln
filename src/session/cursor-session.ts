@@ -18,6 +18,7 @@ import { observeGate, readGate, recordStop, unsettled, withGate } from "../live/
 import { operationLabel } from "../live/operation-label.js";
 import { sleepInterruption } from "./run-verdict.js";
 import { toolLineText } from "./session-output.js";
+import { namedAction, type LineAction } from "./agent-activity.js";
 import { OwnershipError } from "../live/ownership.js";
 import { sessionFiles, type SessionControl } from "./claude-session.js";
 import { CodexOwnedProcesses, stopCodexOwnedProcesses } from "./codex-owned-processes.js";
@@ -297,7 +298,8 @@ interface Options {
   checkSpending(): void;
   onSubmitted(): void;
   onSpawned(control: SessionControl): void;
-  output(source: "cursor" | "tool" | "stderr", text: string): void;
+  /** `action`: what the line starts, or the action whose end or subagent it reports. */
+  output(source: "cursor" | "tool" | "out" | "subagent" | "stderr", text: string, action?: LineAction): void;
   changed(): void;
   stopping(): boolean;
   /** Runs once the attempt's processes have stopped, before its end is judged: the engine's last sleep reading. */
@@ -412,6 +414,8 @@ export async function runCursorSession(o: Options): Promise<void> {
   let writing = false, inputClosed = false;
   const wires = new Map<string, string>();
   const refused = new Set<string>();
+  /** Each open action of a delegate, with the parent's action that started that delegate. */
+  const delegateActions = new Map<string, string>();
   /** How each generation's turn ended, from its Stop hook. */
   const ends = new Map<string, TurnEnd>();
   /** Every instruction that may have reached the terminal, in the order Kiln accepted them. */
@@ -543,7 +547,7 @@ export async function runCursorSession(o: Options): Promise<void> {
           : superseded(generation) ? STEER_NOTICE : undefined;
         if (!refusal) return {};
         delete facts.outstanding[id]; refused.add(id); deletions.delete(id); answered.add(id); save();
-        o.output("tool", tool + " held");
+        o.output("tool", tool + " held", delegate ? undefined : { actionId: id });
         return deny(refusal);
       }
       if (QUESTION.test(tool)) throw new Error(question(event.tool_input));
@@ -574,7 +578,12 @@ export async function runCursorSession(o: Options): Promise<void> {
       if (/^(?:Delete|delete_file)$/.test(tool) && typeof event.tool_input?.file_path === "string") deletions.set(id, event.tool_input.file_path);
       if (delegate && !(facts.delegateChats ??= []).includes(event.session_id)) facts.delegateChats.push(event.session_id);
       save();
-      o.output("tool", clean(toolLineText({ name: shown(tool), ...(event.tool_input ? { input: event.tool_input as Record<string, unknown> } : {}) })));
+      const input = event.tool_input as Record<string, unknown> | undefined;
+      const named = namedAction(shown(tool), input, o.cwd);
+      // A delegate's work folds under the action that started it: the last one still open.
+      const parentAction = delegate ? Object.keys(facts.outstanding).findLast(one => one !== id && DELEGATE.has(facts.outstanding[one]!)) : undefined;
+      if (delegate && parentAction !== undefined) delegateActions.set(id, parentAction);
+      o.output(delegate ? "subagent" : "tool", clean(toolLineText({ name: shown(tool), ...(input ? { input } : {}) })), { ...(delegate ? parentAction === undefined ? {} : { actionId: parentAction } : { actionId: id }), verb: named.verb, target: clean(named.target) });
       return {};
     }
     if (name === "PostToolUse" || name === "PostToolUseFailure") {
@@ -599,7 +608,10 @@ export async function runCursorSession(o: Options): Promise<void> {
         try { output = typeof result?.output_for_prompt === "string" ? JSON.parse(result.output_for_prompt).output : undefined; } catch { output = result?.output_for_prompt; }
         if (typeof output === "string" && output) command.output = clean(output).slice(0, 65536);
       }
-      if (name === "PostToolUseFailure") o.output("stderr", clean(event.error ?? "Cursor reported a failed " + event.tool_name + " operation.").slice(0, 2000));
+      const under = delegateActions.get(id);
+      delegateActions.delete(id);
+      if (name === "PostToolUseFailure") o.output(delegate ? "subagent" : "stderr", clean(event.error ?? "Cursor reported a failed " + event.tool_name + " operation.").slice(0, 2000), delegate ? under === undefined ? {} : { actionId: under } : { actionId: id });
+      else if (!delegate) o.output("out", command?.output ?? "", { actionId: id });
       save();
       // The notice names no instruction: its text reaches the model once, as the person's message.
       return superseded(generation) ? { hookSpecificOutput: { hookEventName: name, additionalContext: STEER_NOTICE } } : {};

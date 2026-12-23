@@ -211,9 +211,12 @@ it("names the requirements stage in the terminal line when it starts on the fall
     const chrome = await launchChrome();
     try {
       const page = await chrome.open(server.address);
-      await page.waitFor('document.querySelector(".now .latest")?.textContent.includes("Drafting.")');
-      const card = await page.evaluate<string>('document.querySelector("section.now").innerText');
-      expect(card).toMatch(/Claude Code · Fable [0-9.]+ · high/);
+      await page.waitFor('document.querySelector("[data-work-card] [data-said]")?.textContent.includes("Drafting.")');
+      expect(await page.evaluate<string>('document.querySelector("[data-work-card] [data-strip]").innerText')).toMatch(/Claude Code\s+Model\s+Fable [0-9.]+\s+Effort\s+High/i);
+      // Why it runs on the fallback is on its session's page (Kiln Follow Your Run UI AC-KEEP-01).
+      await page.evaluate('[...document.querySelectorAll("[data-work-card] a")].find(link => link.textContent.trim() === "Watch the session").click()');
+      await page.waitFor('document.querySelector("[data-fallback-story]")');
+      const card = await page.evaluate<string>('document.querySelector("[data-fallback-story]").innerText');
       expect(card).toMatch(/Codex's .* limit was at 97% .* at or above your 95% threshold/);
       expect(card).toContain("finishes on Claude Code");
     } finally { await chrome.close(); }

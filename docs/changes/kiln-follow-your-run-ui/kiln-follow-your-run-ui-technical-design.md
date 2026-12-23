@@ -122,9 +122,10 @@ The text beside the state is the first of these that applies:
 
 1. Before Start, what the run starts from. After the merge, the branch it went into and when, except while accepted new phases are being made ready. With no pull request it is only the branch, since Kiln doesn't know when that merge happened.
 2. What Kiln is waiting for the person to do.
-3. The next planned stop for them that still lies ahead: the early review if it waits, the final review, a phase that needs them there, or the final pull request if it waits.
-4. What starts next, from the schedule.
-5. That nothing is needed from them.
+3. A pause they chose that hasn't taken hold, as in "Your pause, after phases 3 and 4" or "Your pause, once phase 4 is done".
+4. The next planned stop for them that still lies ahead: the early review if it waits, the final review, a phase that needs them there, or the final pull request if it waits.
+5. What starts next, from the schedule.
+6. That nothing is needed from them.
 
 The home screen and `kiln status` name the state from the same function. The home screen keeps its two phrases (AC-JOURNEY-04) through its own small map.
 
@@ -666,6 +667,8 @@ Fields the page's three pages are drawn from. Fields only the removed screens re
 | `restart` | The card after a restart |
 | `work` | One card for each piece of work in progress, or for what is next when none is, with its state, strip, last message, running action, last three actions, steps, question, missing list, usage limit (waited out or stopped at), terminal answer, message availability, going-on facts and controls |
 | `workHeading` | The heading over the cards and what comes next |
+| `sessions` | The sessions of each piece of work that had more than one, oldest first, by its key |
+| `pause.words`, `pause.resumeAll` | What each pause choice does and where a chosen pause stands; the run's pause **Resume them all** goes on from, with the phases it still holds |
 | `accounts` | Today's entries, each with in use, named or other, and its closeness line if it has one |
 | `afterDelivery.pullRequests[].github` | Behind, checks, when it was opened, read at, last failure, beside today's state, conflicts and merge |
 

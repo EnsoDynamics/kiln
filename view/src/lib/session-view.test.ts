@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { OutputLine } from "../../../src/session/session-output.js";
-import { mergeOutput, outputCall, outputPreview, outputTail } from "./session-view.js";
+import { mergeOutput, outputCall, outputTail, sessionEntries } from "./session-view.js";
 
 const entry = (line: number): OutputLine => ({ line, at: "2026-10-23T17:00:00Z", source: "out", text: `entry ${line}` });
 
@@ -25,12 +25,6 @@ describe("live session output", () => {
     expect(outputCall({ source: "reviewer", text: "The tests passed." })).toBeUndefined();
     expect(outputCall({ source: "codex", text: "Bash is the shell used here." })).toBeUndefined();
     expect(outputCall({ source: "tool", text: "denied Bash" })).toBeUndefined();
-  });
-
-  it("bounds both multiline scripts and long unbroken text without changing their original contents", () => {
-    expect(outputPreview("one\ntwo\nthree\nfour", 2, 240)).toEqual({ text: "one\ntwo", hidden: true, extraLines: 2 });
-    expect(outputPreview("x".repeat(500), 3, 240)).toEqual({ text: "x".repeat(240), hidden: true, extraLines: 0 });
-    expect(outputPreview("short", 4, 600)).toEqual({ text: "short", hidden: false, extraLines: 0 });
   });
 
   it("bounds the stopped excerpt by physical lines and characters, retaining the newest errors and source identities", () => {
@@ -86,5 +80,43 @@ describe("live session output", () => {
     expect(outputTail([{ ...lines[0]!, source: "cursor" }, ...lines.slice(1)]).lines[0]).toEqual({ ...lines[0]!, source: "cursor" });
     // With no gap and nothing cut, nothing is hidden.
     expect(outputTail([{ ...lines[0]!, line: 1 }, { ...lines[2]!, line: 2 }])).toEqual({ lines: [{ ...lines[0]!, line: 1 }, { ...lines[2]!, line: 2 }], hidden: false });
+  });
+});
+
+describe("a session's lines as what its agent said and did (Kiln Follow Your Run UI AC-SESSION-01)", () => {
+  const at = "2026-10-17T15:00:00Z";
+  const line = (number: number, source: OutputLine["source"], text: string, more: Partial<OutputLine> = {}): OutputLine => ({ line: number, at, source, text, ...more });
+
+  it("puts what each action printed under it by its id, though the two ran side by side", () => {
+    const entries = sessionEntries([
+      line(1, "claude", "Running both."),
+      line(2, "tool", "Bash npm test", { verb: "Run", target: "npm test", actionId: "a" }),
+      line(3, "tool", "Read src/a.ts", { verb: "Read", target: "src/a.ts", actionId: "b" }),
+      line(4, "out", "12 passed", { actionId: "a" }),
+      line(5, "stderr", "no such file", { actionId: "b" }),
+    ]);
+    expect(entries).toEqual([
+      { kind: "say", line: 1, at, text: "Running both." },
+      { kind: "action", line: 2, at, verb: "Run", target: "npm test", output: ["12 passed"], under: [] },
+      { kind: "action", line: 3, at, verb: "Read", target: "src/a.ts", output: ["no such file"], failed: true, under: [] },
+    ]);
+  });
+
+  it("folds what a subagent said and did under the action that started it", () => {
+    const [agent, ...rest] = sessionEntries([
+      line(1, "tool", "Agent re-read the phase", { verb: "Agent", target: "re-read the phase", actionId: "a" }),
+      line(2, "reviewer", "Read src/a.ts", { verb: "Read", target: "src/a.ts", actionId: "a" }),
+      line(3, "reviewer", "One gap.", { actionId: "a" }),
+      line(4, "claude", "Fixing the gap."),
+    ]);
+    expect(agent).toMatchObject({ kind: "action", verb: "Agent", under: [{ kind: "action", verb: "Read", target: "src/a.ts" }, { kind: "say", text: "One gap.", from: "reviewer" }] });
+    expect(rest).toEqual([{ kind: "say", line: 4, at, text: "Fixing the gap." }]);
+  });
+
+  it("reads a session saved before lines named their action, by the action before each", () => {
+    expect(sessionEntries([line(1, "tool", "Bash npm test"), line(2, "out", "12 passed"), line(3, "exit", "exit 1")])).toEqual([
+      { kind: "action", line: 1, at, verb: "Run", target: "npm test", output: ["12 passed"], under: [] },
+      { kind: "note", line: 3, at, text: "exit 1", from: "exit" },
+    ]);
   });
 });

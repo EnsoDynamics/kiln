@@ -235,8 +235,8 @@ describe("the snapshot while a phase works", () => {
     await h.engine.start({ refinementConfirmed: true });
     await waitFor(() => existsSync(reached), 15_000);
     await waitFor(() => {
-      const current = buildSnapshot(h.engine).current;
-      return current?.repositories[0]?.commits.length === 2 && current.runningToolCall?.text === "Bash npm run build && vitest run";
+      const { current, work } = buildSnapshot(h.engine);
+      return current?.repositories[0]?.commits.length === 2 && work?.[0]?.doing?.kind === "action" && work[0].doing.target === "npm run build && vitest run";
     }, 15_000);
 
     const snapshot = buildSnapshot(h.engine);
@@ -265,10 +265,11 @@ describe("the snapshot while a phase works", () => {
       seenInSession: { text: "git commit after test hardening seen" },
       latestLine: { text: "Bash npm run build && vitest run" },
       repositories: [{ name: "acme-shop", commits: [{ sha: head, subject: "feat: intake, first part" }, { subject: "wip: intake" }] }],
-      // Kiln Phase Progress Steps AC-PROG-02: the call the running session is waiting on, for the card's Running line.
-      runningToolCall: { text: "Bash npm run build && vitest run" },
     });
-    expect(Date.parse(snapshot.current!.runningToolCall!.since)).toBeGreaterThanOrEqual(Date.parse(startedAt));
+    // Kiln Follow Your Run UI AC-NOW-01: what the agent said last, and the command it is running since when.
+    expect(snapshot.work).toHaveLength(1);
+    expect(snapshot.work![0]).toMatchObject({ key: "1", kind: "phase", state: "running", said: { by: "Claude", text: "Carrying on with the intake form." }, doing: { kind: "action", verb: "Run", target: "npm run build && vitest run", since: expect.any(String) }, session: true });
+    expect(Date.parse((snapshot.work![0]!.doing as { since: string }).since)).toBeGreaterThanOrEqual(Date.parse(startedAt));
     // AC-WATCH-04 and Kiln Phase Progress Steps AC-PROG-01: the commit made during Build starts nothing; the one after
     // test-hardening starts Test & commit; the step the session never called stays unreached.
     expect(snapshot.current!.steps.map((step) => [step.name, step.state])).toEqual([
@@ -626,7 +627,7 @@ describe("pausing between phases", () => {
     await waitFor(() => h.claudeCalls().length === 1);
 
     expect(h.engine.pause()).toEqual({ ok: true });
-    expect(buildSnapshot(h.engine).pause).toEqual({ pending: true, active: false });
+    expect(buildSnapshot(h.engine).pause).toMatchObject({ pending: true, active: false });
     writeFileSync(release, "");
     await h.engine.settled();
 
@@ -639,6 +640,10 @@ describe("pausing between phases", () => {
     expect(statusProjection(readWork(stateRoot(h.env), h.stateDirectory), h.engine).last_activity).toMatchObject({ observed_at: h.engine.record.pause.activeSince, description: "Run paused." });
     expect(snapshot.pause).toEqual({ pending: false, active: true });
     expect(snapshot.phases.find((phase) => phase.id === "2b")?.state).toBe("next");
+    // Its card waits with every step still ahead (Kiln Follow Your Run UI AC-PAUSE-03).
+    const [ahead] = snapshot.work!;
+    expect(ahead).toMatchObject({ key: "2b", state: "next", next: "paused" });
+    expect(ahead!.steps!.map(step => [step.name, step.state])).toEqual(["Build", "Deliverable review", "Test hardening", "Test & commit", "Refactor pass", "Push"].map(name => [name, "unreached"]));
     expect(h.engine.cancelPause()).toMatchObject({ ok: false, status: 409 });
 
     // AC-VIEW-03: a kiln run while the pause is in effect stays paused and starts nothing.
@@ -847,7 +852,7 @@ describe("the pull request", () => {
     await waitFor(() => h.claudeCalls().length === 2, 60_000);
     expect(buildSnapshot(h.engine).current?.phaseId).toBe("pr");
     expect(h.engine.pause()).toMatchObject({ ok: false, status: 409 });
-    expect(buildSnapshot(h.engine).pause).toEqual({ pending: false, active: false });
+    expect(buildSnapshot(h.engine).pause).toMatchObject({ pending: false, active: false });
     writeFileSync(release, "");
     await h.engine.settled();
     expect(h.engine.record.pullRequests?.[0]?.number).toBe(40);

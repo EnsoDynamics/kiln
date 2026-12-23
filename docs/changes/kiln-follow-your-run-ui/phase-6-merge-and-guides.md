@@ -18,3 +18,7 @@ The product owner's own run through the new pages, which comes after the build a
 
 ## Phase-specific notes
 - From AC-KEEP-01's table, this phase places what stands on the merge's card and under the pull request, then proves the whole table. AC-SAME-02 is proved here too, once the last of today's per-state screens is gone.
+
+## What Phase 3 hands this phase
+- Resuming every phase a pause stopped is built: the engine's `resume-all` instruction, `POST /api/live/resume-all`, and `pause.resumeAll` in the snapshot, which says when it can be offered. It is an internal action of `src/control/commands.ts` with no command and no `resume_all` feature yet; both are this phase's.
+- The pull request's and the merge's sessions already have the new card while they run (`ProgressCard.svelte`), without a message field or Pause.

@@ -12,7 +12,7 @@ let chrome: HeadlessChrome;
 beforeAll(async () => { chrome = await launchChrome(); });
 afterAll(async () => { await chrome?.close(); });
 const target = (sessionId: string, activityKey = "2b"): LiveTarget => ({ executionId: "execution", activityId: "activity", activityKey, sessionId, providerSessionId: sessionId, attemptId: "attempt" });
-it.each([1200, 390])("preserves an exact attempt's draft through navigation and input loss; shows composer then pause choices at %i", async width => {
+it.each([1200, 390])("preserves an exact attempt's draft through navigation and input loss; shows the field under the output, then the steps and Pause, at %i", async width => {
   const snapshot = runningSnapshot(); const t = target(snapshot.current!.sessionId!); const text = "  /literal @file\n$(no-shell)  ";
   snapshot.liveControl = { target: t, label: "Phase 2b", observedAt: new Date().toISOString(), available: true, reason: "Ready", input: { available: true, reason: "Ready", pending: 0 } };
   let saved: Receipt | undefined;
@@ -22,40 +22,43 @@ it.each([1200, 390])("preserves an exact attempt's draft through navigation and 
   } });
   const page = await chrome.open(`${server.address}/phase/2b`, { width, height: 1100 });
   try {
-    await page.waitFor(`document.querySelector('#live-message')`);
-    expect(await page.evaluate("document.querySelector('#live-message-timing').textContent")).toBe("Claude reads this at its next opportunity. The current tool may finish first.");
-    expect(await page.evaluate("document.querySelector('#live-message-limit').textContent")).toContain("0 / 4,000 UTF-16 code units");
-    const body = await page.evaluate<string>("document.body.textContent");
-    expect(body.indexOf("Message Claude")).toBeLessThan(body.indexOf("Stops after the command it is running")); expect(body.indexOf("Stops after the command it is running")).toBeLessThan(body.indexOf("Progress"));
-    await page.evaluate(`document.querySelector('#live-message').value=${JSON.stringify(text)}; document.querySelector('#live-message').dispatchEvent(new Event('input',{bubbles:true}))`);
+    await page.waitFor(`document.querySelector('[data-message-field=live] textarea')`);
+    expect(await page.evaluate("document.querySelector('[data-message-field=live] textarea').getAttribute('aria-label')")).toBe("Message Claude");
+    // The field is under the output, and the steps and Pause beside it (Kiln Follow Your Run UI AC-SESSION-01, AC-SESSION-02).
+    expect(await page.evaluate(`(() => { const [field, steps, pause] = ['[data-message-field=live]', '.progress', '[data-session-pause]'].map(one => document.querySelector(one)); const before = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING); return !!field.closest('section.output') && before(field, steps) && before(steps, pause); })()`)).toBe(true);
+    await page.evaluate(`document.querySelector('[data-message-field=live] textarea').value=${JSON.stringify(text)}; document.querySelector('[data-message-field=live] textarea').dispatchEvent(new Event('input',{bubbles:true}))`);
     await page.evaluate(`Array.from(document.querySelectorAll('a')).find(a=>a.textContent.includes('Back to the run')).click()`);
-    await page.waitFor(`document.body.innerText.includes('Control live session')`);
-    await page.evaluate(`Array.from(document.querySelectorAll('a')).find(a=>a.textContent==='Control live session').click()`);
-    await page.waitFor(`document.querySelector('#live-message')?.value===${JSON.stringify(text)}`);
+    // The card's own field holds the same draft, line break and spaces included.
+    await page.waitFor(`document.querySelector('[data-work-card] [data-message-field=live] textarea')?.value===${JSON.stringify(text)}`);
+    await page.evaluate(`Array.from(document.querySelectorAll('a')).find(a=>a.textContent.trim()==='Watch the session').click()`);
+    await page.waitFor(`document.querySelector('section.output')`);
+    await page.waitFor(`document.querySelector('[data-message-field=live] textarea')?.value===${JSON.stringify(text)}`);
     snapshot.liveControl.input = { available: false, reason: "Input connection lost. Your draft is retained.", pending: 0 }; server.send("snapshot", snapshot);
     await page.waitFor(`document.body.innerText.includes('Input connection lost')`);
-    expect(await page.evaluate(`document.querySelector('#live-message').value`)).toBe(text);
-    expect(await page.evaluate(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Send message').disabled`)).toBe(true);
+    expect(await page.evaluate(`document.querySelector('[data-message-field=live] textarea').value`)).toBe(text);
+    expect(await page.evaluate(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Send').disabled`)).toBe(true);
     snapshot.liveControl.input.available = true; server.send("snapshot", snapshot);
-    await page.waitFor(`!Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Send message').disabled`);
-    await page.evaluate(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Send message').click()`);
-    await page.waitFor(`document.body.innerText.includes('Submission recorded')`);
+    await page.waitFor(`!Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Send').disabled`);
+    await page.evaluate(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Send').click()`);
+    // Text the session has taken leaves the field, which is ready for the next message.
+    await page.waitFor(`document.querySelector('[data-message-field=live] textarea').value===''`);
     expect(JSON.parse(server.commands.find(c => c.startsWith("POST /api/live/message"))!.split("POST /api/live/message ")[1]!).text).toBe(text);
     snapshot.liveControl.messages = [{ id: saved!.id, instructionId: saved!.command_id, acceptedAt: saved!.accepted_at, delivery: "submitted" }]; server.send("snapshot", snapshot);
-    await page.waitFor(`document.body.innerText.includes('Sent to session — not confirmed read')`);
+    // The message stands among what the agent said and did, with whether it was received; the field says the same (AC-SESSION-01, AC-MESSAGE-01).
+    for (const [delivery, label] of [["submitted", "Sent to session — not confirmed read"], ["received", "Received by Claude"], ["not_sent", "Not sent"]] as const) {
+      saved!.message!.delivery = delivery; snapshot.liveControl.messages[0]!.delivery = delivery; server.send("snapshot", snapshot);
+      await page.waitFor(`document.querySelector('[data-you] [data-you-state]')?.textContent===${JSON.stringify(label)}`);
+      expect(await page.evaluate("document.querySelector('[data-you] p').textContent")).toBe(text);
+      expect(await page.evaluate("document.querySelector('[data-message-receipt]').textContent")).toBe(`Your last message: ${label}`);
+    }
+    // One that wasn't sent is kept to copy, with when it was submitted, and claims nothing about the action it asked for.
+    await page.waitFor(`document.querySelector('.messages article strong')?.textContent==='Not sent'`);
     expect(await page.evaluate("document.querySelector('.messages pre').textContent")).toBe(text);
     const submittedTime = await page.evaluate<string>(`new Date(${JSON.stringify(saved!.accepted_at)}).toLocaleString()`);
     expect(await page.evaluate("document.querySelector('.messages .hint').textContent")).toBe(`Submitted ${submittedTime}`);
     expect(await page.evaluate("document.querySelector('.messages a').getAttribute('href')")).toBe('/customer-returns/phase/2b');
-    for (const [delivery, label] of [["received", "Received by Claude"], ["not_sent", "Not sent"]] as const) {
-      saved!.message!.delivery = delivery; snapshot.liveControl.messages[0]!.delivery = delivery; server.send("snapshot", snapshot);
-      await page.waitFor(`document.querySelector('.messages article strong')?.textContent===${JSON.stringify(label)}`);
-      expect(await page.evaluate("document.querySelector('.messages pre').textContent")).toBe(text);
-      expect(await page.evaluate("document.querySelector('.messages .hint').textContent")).toBe(`Submitted ${submittedTime}`);
-      expect(await page.evaluate("document.querySelector('.messages').textContent")).toContain("This receipt does not confirm that the requested action happened.");
-    }
-    expect(await page.evaluate("document.querySelector('#live-message').value")).toBe(text);
-    expect(await page.evaluate("document.querySelector('#live-message').disabled")).toBe(false);
+    expect(await page.evaluate("document.querySelector('.messages').textContent")).toContain("This receipt does not confirm that the requested action happened.");
+    expect(await page.evaluate("document.querySelector('[data-message-field=live] textarea').disabled")).toBe(false);
     expect(server.commands.filter(c => c.startsWith("POST /api/live/message "))).toHaveLength(1);
     expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
     writeFileSync(`/tmp/kiln-live-messages-${width}.png`, await page.screenshot());
@@ -101,9 +104,9 @@ it("retains the original instruction after a lost POST and a receipt-lookup 404,
   } });
   const page = await chrome.open(`${server.address}/phase/2b`);
   try {
-    await page.waitFor(`document.querySelector('#live-message')`);
-    await page.evaluate(`document.querySelector('#live-message').value='retain exact uncertain instruction';document.querySelector('#live-message').dispatchEvent(new Event('input',{bubbles:true}));`);
-    const send = `Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Send message')`;
+    await page.waitFor(`document.querySelector('[data-message-field=live] textarea')`);
+    await page.evaluate(`document.querySelector('[data-message-field=live] textarea').value='retain exact uncertain instruction';document.querySelector('[data-message-field=live] textarea').dispatchEvent(new Event('input',{bubbles:true}));`);
+    const send = `Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Send')`;
     const check = `Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Check submission')`;
     await page.evaluate(`${send}.click()`); await page.waitFor(`${check}`);
     await page.evaluate(`${check}.click()`); await page.waitFor(`!${check}.disabled && document.body.innerText.includes('Submission outcome unknown')`);
@@ -112,7 +115,7 @@ it("retains the original instruction after a lost POST and a receipt-lookup 404,
     const sends = server.commands.filter(c => c.startsWith("POST /api/live/message "));
     // Chrome can retry a failed reused connection; every retry must retain one intention.
     expect(sends.length).toBeGreaterThan(0); expect(new Set(sends).size).toBe(1);
-    expect(await page.evaluate(`document.querySelector('#live-message').value`)).toBe(original!.text);
+    expect(await page.evaluate(`document.querySelector('[data-message-field=live] textarea').value`)).toBe(original!.text);
   } finally { await page.close(); await server.close(); }
 });
 
@@ -127,42 +130,48 @@ it("disables Send and takeover throughout a pending HTTP submission and pending 
   } });
   const page = await chrome.open(`${server.address}/phase/2b`);
   try {
-    await page.waitFor(`document.querySelector('#live-message')`);
-    await page.evaluate(`document.querySelector('#live-message').value='message pending';document.querySelector('#live-message').dispatchEvent(new Event('input',{bubbles:true}));`);
-    const send = `Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Send message')`; const take = `Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Pause now')`;
+    await page.waitFor(`document.querySelector('[data-message-field=live] textarea')`);
+    await page.evaluate(`document.querySelector('[data-message-field=live] textarea').value='message pending';document.querySelector('[data-message-field=live] textarea').dispatchEvent(new Event('input',{bubbles:true}));`);
+    const send = `Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Send')`; const take = `Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==='Pause now')`;
     await page.evaluate(`${send}.click()`); await page.waitFor(`document.body.innerText.includes('Submitting')`);
     expect(await page.evaluate(`${send}.disabled && ${take}.disabled`)).toBe(true);
     release();
     await page.waitFor(`document.body.innerText.includes('delivery is still pending')`);
     // The HTTP receipt precedes any new snapshot: retain the same instruction.
     expect(await page.evaluate(`${send}.disabled && ${take}.disabled`)).toBe(true);
-    expect(await page.evaluate(`document.querySelector('#live-message').value`)).toBe("message pending");
+    expect(await page.evaluate(`document.querySelector('[data-message-field=live] textarea').value`)).toBe("message pending");
     snapshot.liveControl.messages = [{ id: r.id, instructionId: r.command_id, acceptedAt: r.accepted_at, delivery: "submitting" }]; snapshot.liveControl.input!.available = false; server.send("snapshot", snapshot);
     expect(await page.evaluate(`${send}.disabled && ${take}.disabled`)).toBe(true);
     r.message!.delivery = "submitted"; snapshot.liveControl.messages[0]!.delivery = "submitted"; snapshot.liveControl.input!.available = true; server.send("snapshot", snapshot);
-    await page.waitFor(`!${send}.disabled && !${take}.disabled`);
+    // The session has it, so it leaves the field, and Send is ready for the next one (Kiln Follow Your Run UI AC-MESSAGE-01).
+    await page.waitFor(`!${take}.disabled && document.querySelector('[data-message-field=live] textarea').value === ''`);
+    await page.evaluate(`document.querySelector('[data-message-field=live] textarea').value='the next one';document.querySelector('[data-message-field=live] textarea').dispatchEvent(new Event('input',{bubbles:true}));`);
+    await page.waitFor(`!${send}.disabled`);
     expect(server.commands.filter(c => c.startsWith("POST /api/live/take-over"))).toHaveLength(0);
   } finally { release?.(); await page.close(); await server.close(); }
 });
 
-it("shows active audit identity, gives a successor an empty draft, and excludes historical controls", async () => {
+it("shows active audit identity, keeps unsent text for the work's next attempt, and excludes historical controls", async () => {
   const snapshot = runningSnapshot(); const current = snapshot.current!; const t = target(current.sessionId!, "audit-test-3");
-  current.phaseId = t.activityKey;
+  current.phaseId = t.activityKey; snapshot.feature.currentPhaseId = t.activityKey;
   snapshot.activities = [{ ...snapshot.phases[0]!, id: "1", state: "done", details: { sessionId: "historical-session", from: current.startedAt!, model: "Sonnet", worktree: "/fixture/worktree", branch: "fixture" } }, { ...snapshot.phases[0]!, id: t.activityKey, kind: "test_audit", round: 3, title: "Test audit loop 3", state: "implementing" }];
   snapshot.liveControl = { target: t, label: "Test audit loop 3", observedAt: new Date().toISOString(), available: true, reason: "Ready", input: { available: true, reason: "Ready", pending: 0 } };
   const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot, output: PHASE_DETAIL_LINES });
   const page = await chrome.open(`${server.address}/phase/${t.activityKey}`);
   try {
-    await page.waitFor(`document.querySelector('#live-message')`);
-    expect(await page.evaluate("document.body.textContent")).toContain("Test audit loop 3 · Claude");
-    await page.evaluate(`document.querySelector('#live-message').value='predecessor draft';document.querySelector('#live-message').dispatchEvent(new Event('input',{bubbles:true}));`);
+    await page.waitFor(`document.querySelector('[data-message-field=live] textarea')`);
+    expect(await page.evaluate("document.querySelector('.detail h2').textContent")).toBe("Test audit loop 3");
+    expect(await page.evaluate("document.querySelector('[data-message-field=live] textarea').getAttribute('aria-label')")).toBe("Message Claude");
+    await page.evaluate(`document.querySelector('[data-message-field=live] textarea').value='predecessor draft';document.querySelector('[data-message-field=live] textarea').dispatchEvent(new Event('input',{bubbles:true}));`);
     current.sessionId = "successor-session"; snapshot.liveControl.target = { ...t, sessionId: current.sessionId, providerSessionId: current.sessionId, attemptId: "successor" }; server.send("snapshot", snapshot);
-    await page.waitFor(`document.querySelector('#live-message')?.value===''`);
-    expect(await page.evaluate("document.body.textContent")).toContain("successor-session");
+    await page.waitFor(`document.body.textContent.includes("successor-session")`);
+    // Text never sent stays when the work's session changes (Kiln Follow Your Run UI, "One Card"), and nothing was sent to either.
+    expect(await page.evaluate("document.querySelector('[data-message-field=live] textarea').value")).toBe("predecessor draft");
+    expect(server.commands).toEqual([]);
     // The earlier phase is historical even while another activity is live.
     await page.evaluate(`history.pushState(null,'','/customer-returns/phase/1');dispatchEvent(new PopStateEvent('popstate'))`);
-    await page.waitFor(`!document.querySelector('#live-message')`);
-    expect(await page.evaluate(`Array.from(document.querySelectorAll('button')).some(b=>b.textContent==='Pause now')`)).toBe(false);
+    await page.waitFor(`!document.querySelector('[data-message-field=live] textarea')`);
+    expect(await page.evaluate(`Array.from(document.querySelectorAll('button')).some(b=>b.textContent.trim()==='Pause now')`)).toBe(false);
   } finally { await page.close(); await server.close(); }
 });
 
@@ -172,13 +181,13 @@ it.each([1200, 390])("explains invalid literal drafts without rewriting them at 
   const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot });
   const page = await chrome.open(`${server.address}/phase/2b`, { width, height: 1100 });
   try {
-    await page.waitFor(`document.querySelector('#live-message')`);
+    await page.waitFor(`document.querySelector('[data-message-field=live] textarea')`);
     for (const text of ["  NUL\0exact  ", "  malformed\ud800  ", "x".repeat(4001)]) {
-      await page.evaluate(`document.querySelector('#live-message').value=${JSON.stringify(text)};document.querySelector('#live-message').dispatchEvent(new Event('input',{bubbles:true}));`);
-      await page.waitFor(`document.querySelector('.composer [role=alert]')`);
-      expect(await page.evaluate(`document.querySelector('.composer [role=alert]').textContent`)).toContain(text.length > 4000 ? "exceeds 4,000" : "NUL or malformed Unicode");
-      expect(await page.evaluate(`document.querySelector('#live-message').value`)).toBe(text);
-      expect(await page.evaluate(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Send message').disabled`)).toBe(true);
+      await page.evaluate(`document.querySelector('[data-message-field=live] textarea').value=${JSON.stringify(text)};document.querySelector('[data-message-field=live] textarea').dispatchEvent(new Event('input',{bubbles:true}));`);
+      await page.waitFor(`document.querySelector('[data-message-field=live] [role=alert]')`);
+      expect(await page.evaluate(`document.querySelector('[data-message-field=live] [role=alert]').textContent`)).toContain(text.length > 4000 ? "exceeds 4,000" : "NUL or malformed Unicode");
+      expect(await page.evaluate(`document.querySelector('[data-message-field=live] textarea').value`)).toBe(text);
+      expect(await page.evaluate(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Send').disabled`)).toBe(true);
     }
     expect(server.commands).toHaveLength(0); expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
   } finally { await page.close(); await server.close(); }

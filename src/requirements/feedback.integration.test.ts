@@ -122,15 +122,16 @@ it("applies feedback across every document at any moment without stopping the ru
   // AC-TALK-01, AC-TALK-03: feedback sent while a stage runs is accepted at once and holds nothing back.
   const sendFromScreen = async (heading: string, message: string, stopAgain = false) => {
     const running = heading === "Anything off?";
-    const screen = running ? "#run-cards #feedback-h" : "main.prd #review-h";
-    await page.waitFor(`document.querySelector(${JSON.stringify(screen)})?.textContent.includes(${JSON.stringify(running ? heading : heading.toLowerCase())}) && document.querySelector('textarea[aria-label="Your feedback"]')?.disabled === false`);
+    // While a stage runs its card's message field takes it (Kiln Follow Your Run UI AC-MESSAGE-01); a review has the box of its own.
+    const there = running ? `document.querySelector("#run-cards [data-message-field=feedback]")` : `document.querySelector("main.prd #review-h")?.textContent.includes(${JSON.stringify(heading.toLowerCase())})`;
+    await page.waitFor(`${there} && document.querySelector('textarea[aria-label="Your feedback"]')?.disabled === false`);
     const count = feedback().length;
     await page.evaluate(`(() => {
       const input = document.querySelector('textarea[aria-label="Your feedback"]');
       input.value = ${JSON.stringify(message)};
       input.dispatchEvent(new Event("input", { bubbles: true }));
     })()`);
-    const section = "[data-feedback]";
+    const section = running ? "[data-message-field=feedback]" : "[data-feedback]";
     expect(await page.evaluate<string>(`document.querySelector('${section} button').textContent.trim()`)).toBe(running ? "Send" : "Send feedback");
     if (stopAgain) await page.click(section + ' input[type="checkbox"]');
     await page.click(section + " button");

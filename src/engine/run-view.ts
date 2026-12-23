@@ -10,6 +10,7 @@ import { runWords } from "./run-words.js";
 import type { Timing } from "../session/timing.js";
 import type { PhaseView, RequirementsRow, Snapshot } from "./snapshot.js";
 import { activityKeyKind } from "../state/activity-keys.js";
+import { pauseWords, workCards, workHeading, type WorkCardView, type WorkFacts } from "./work-cards.js";
 
 export type SectionKey = "requirements" | "phases" | "audits" | "merge";
 export type RunPage = "start" | "run";
@@ -30,6 +31,12 @@ export interface RunFacts {
   addedBy?: Readonly<Record<string, string>>;
   /** What each phase waits for before the build has started, asked of the schedule as soon as the phases are planned. */
   waits?: Readonly<Record<string, { waits?: PlanWaitView; runsAlone?: RunsAloneView }>>;
+  /** What each piece of work in progress says and does, by its key. */
+  work?: Readonly<Record<string, WorkFacts>>;
+  /** The steps a phase that hasn't started will go through, the ones it skips marked. */
+  stepsAhead?: (phase: string) => WorkCardView["steps"];
+  /** The sessions of each activity that had more than one, oldest first, by its key. */
+  sessions?: Snapshot["sessions"];
 }
 
 export interface JourneyPart {
@@ -151,6 +158,14 @@ export function withRunView(snapshot: Snapshot, facts: RunFacts = {}): Snapshot 
   snapshot.header = headerLine(reading, sections);
   snapshot.journey = journeyOf(reading, sections);
   snapshot.page = pageOf(snapshot);
+  // What goes on after a pause or a restart is the work itself: a preflight that would run first is passed over.
+  const next = nextRow(reading, sections, snapshot.feature.state === "paused" || snapshot.pause.active || !!run.resumeKiln);
+  if (facts.sessions) snapshot.sessions = facts.sessions;
+  snapshot.work = workCards(snapshot, run, facts.work ?? {}, sections.flatMap(one => one.rows), next, facts.stepsAhead);
+  const heading = workHeading(snapshot, run, next);
+  if (heading) snapshot.workHeading = heading;
+  const words = pauseWords(snapshot, run, facts.work ?? {});
+  if (words) snapshot.pause.words = words;
   return snapshot;
 }
 
@@ -699,7 +714,7 @@ function besideOf(reading: Reading, sections: readonly PlanSection[]): RunHeader
   if (run.state === "merged") return mergedInto(snapshot);
   const waiting = waitingFor(reading);
   if (waiting) return { label: "Waiting for you", value: waiting };
-  const stop = nextStop(reading, sections);
+  const stop = chosenPause(reading) ?? nextStop(reading, sections);
   if (stop) return stop;
   if (!prOpened(reading)) {
     const next = nextRow(reading, sections, true);
@@ -740,7 +755,8 @@ function waitingFor(reading: Reading): string | undefined {
   if (run.resumeKiln) return "Resume Kiln";
   if (snapshot.feature.state === "paused" || snapshot.pause.run && run.state === "paused") return "Resume the run";
   const held = run.work.filter(item => item.state === "paused");
-  if (held.length) return held.length === run.work.length ? "Resume the run" : `Resume ${workNames(snapshot, held)}`;
+  // A phase the run's pause has already stopped is resumed once the others are too.
+  if (held.length && snapshot.pause.run?.phase !== "pausing") return held.length === run.work.length ? "Resume the run" : `Resume ${workNames(snapshot, held)}`;
   return undefined;
 }
 
@@ -766,6 +782,20 @@ function endedHow(snapshot: Snapshot, item: WorkItem): string {
   if (stop.limit) return "reached a usage limit";
   if (stop.case === "could_not_start" || stop.launchFailure || stop.newSession) return "couldn't start";
   return "ended early";
+}
+
+/** The pause the person chose, until it takes hold: it is the first thing that will wait for them. */
+function chosenPause({ snapshot, run }: Reading): RunHeaderView["beside"] {
+  if (!run.work.length) return undefined;
+  const once = (items: readonly WorkItem[], end: string) => `Your pause, once ${workNames(snapshot, items)} ${items.length > 1 ? "are" : "is"} ${end}`;
+  const ofRun = snapshot.pause.run?.phase === "pausing" ? snapshot.pause.run : undefined;
+  if (ofRun || run.work.every(item => item.state === "pausing")) {
+    const finishing = run.work.filter(item => ofRun?.rows.some(row => row.kind === "finishing" && row.activityKey === item.key));
+    if (finishing.length) return { label: "Next stop for you", value: once(finishing, "done") };
+    const stopping = run.work.filter(item => item.state === "pausing");
+    return { label: "Next stop for you", value: once(stopping.length ? stopping : run.work, "stopped") };
+  }
+  return snapshot.pause.pending ? { label: "Next stop for you", value: `Your pause, after ${workNames(snapshot, run.work)}` } : undefined;
 }
 
 /** Whether the work is delivered, its merge at most still to finish: nothing planned lies ahead. */

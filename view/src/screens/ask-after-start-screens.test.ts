@@ -95,7 +95,7 @@ describe("a session's request on a held Pause now page (AC-SEE-05)", () => {
   it("shows the question below the paused facts and above the carry-on and take-over sections", () => {
     const words = held(asking(pausedHoldSnapshot()));
     expect(words.split(QUESTION)).toHaveLength(2);
-    const at = ["Paused partway · phase 2b of 5", "Last thing Claude said", QUESTION, "The session can ask for it again once the phase resumes.", "Let Kiln carry on", "Resume phase 2b", "Or take it over yourself"].map((part) => words.indexOf(part));
+    const at = ["Paused · phase 2b of 5", "Last thing Claude said", QUESTION, "The session can ask for it again once the phase resumes.", "Resume phase 2b", "Or carry it on in a terminal, then resume"].map((part) => words.indexOf(part));
     expect(at.every((index) => index >= 0), words).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
   });
@@ -113,7 +113,7 @@ describe("a session's request on a held Pause now page (AC-SEE-05)", () => {
   it("keeps the paused card whole when no question is asked", () => {
     const words = held(pausedHoldSnapshot());
     expect(words).not.toContain(QUESTION);
-    expect(words.indexOf("Last thing Claude said")).toBeLessThan(words.indexOf("Let Kiln carry on"));
+    expect(words.indexOf("Last thing Claude said")).toBeLessThan(words.indexOf("Resume phase 2b"));
   });
 });
 

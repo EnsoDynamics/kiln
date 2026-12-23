@@ -1,37 +1,48 @@
 <script lang="ts">
+  // One session closer up (Kiln Follow Your Run UI AC-SESSION-01, AC-SESSION-02): the card's strip with
+  // the time it started, what the agent said and did with the message field under it, and beside that the
+  // steps or what the stage is, Pause, the commits, taking it over in a terminal, and the session's own
+  // facts. Work that has stopped, waits or is over has the same page without what only running work has,
+  // with an audit's results and what was waived. Work with several sessions opens the latest and lists
+  // them. A multi-repository PRD's commits are grouped by repository, each name with its added-in-phase
+  // label (multi-repo AC-SHOW-01).
+  import { byHandText } from "../../../src/audit/audit-names.js";
   import { MERGE_LIVE_REASON, PLAN_PUSH_LIVE_REASON } from "../../../src/engine/merge-wording.js";
-  import { PREFLIGHT_HEADING, PREFLIGHT_LIVE_REASON } from "../../../src/engine/preflight.js";
-  // What a session page shows of its session (docs/design/mockups/kiln-screen-phase-detail-live.html):
-  // its live output, its progress steps, its facts and its commits (Kiln v1 AC-WATCH-04 to 06). For
-  // stopped work it is the full session output (AC-WATCH-10; technical design, "Full session output"):
-  // the same layout without the LIVE badge, the live text or the pause, its time split into running and
-  // waiting. A multi-repository PRD's Commits are grouped by repository, each name with its
-  // added-in-phase label (multi-repo AC-SHOW-01). Work waiting for usage is served as stopped work is,
-  // its pill styled as Paused is (usage-limit recovery, technical design "Screens").
+  import { PREFLIGHT_HEADING } from "../../../src/engine/preflight.js";
   import type { PhaseInProgressView, Snapshot } from "../../../src/engine/snapshot.js";
-  import PhaseCircle from "./PhaseCircle.svelte";
-  import Pill from "./Pill.svelte";
-  import ProgressSteps from "./ProgressSteps.svelte";
+  import type { WorkCardView } from "../../../src/engine/work-cards.js";
+  import { activityKeyKind } from "../../../src/state/activity-keys.js";
+  import { inUseAgent } from "../lib/agents.js";
+  import { codexStandInNote, fallbackNotUsedNote, fallbackStory, launchDecisionNote } from "../lib/models.js";
+  import { stateWord, type CardEntry } from "../lib/phases-in-progress.js";
+  import { relatedSessions, sessionRow } from "../lib/plan.js";
+  import { addedLabel, commitsByRepository, phaseOfTotal, preflightPill, PR_ID } from "../lib/progress.js";
+  import { RecoveryPages } from "../lib/recovery-pages.svelte.js";
+  import { phasePath, routedClick } from "../lib/router.svelte.js";
+  import { clockTime, shortDuration, timingAt } from "../lib/time.js";
+  import { viewContext } from "../lib/view-context.js";
   import CodexSessionFacts from "./CodexSessionFacts.svelte";
-  import SessionOutput from "./SessionOutput.svelte";
-  import LiveComposer from "./LiveComposer.svelte";
   import LiveMessages from "./LiveMessages.svelte";
-  import PausePanel from "./PausePanel.svelte";
+  import MessageField from "./MessageField.svelte";
+  import PhaseCircle from "./PhaseCircle.svelte";
+  import ProgressSteps from "./ProgressSteps.svelte";
+  import SessionOutput from "./SessionOutput.svelte";
+  import SessionPause from "./SessionPause.svelte";
+  import TerminalCommand from "./TerminalCommand.svelte";
   import WaivedCompletion from "./WaivedCompletion.svelte";
   import WaivedStatus from "./WaivedStatus.svelte";
-  import { addedLabel, capitalized, commitsByRepository, modelAndEffort, phaseOfTotal, preflightPill, PR_ID } from "../lib/progress.js";
-  import { codexStandInNote, fallbackNotUsedNote, fallbackStory, launchDecisionNote } from "../lib/models.js";
-  import { clockTime, elapsed, timingText } from "../lib/time.js";
-  import { byHandText } from "../../../src/audit/audit-names.js";
-  import { relatedSessions, sessionRow } from "../lib/plan.js";
-  import { phasePath, routedClick } from "../lib/router.svelte.js";
-  import { viewContext } from "../lib/view-context.js";
-  import { inUseAgent } from "../lib/agents.js";
+  import WorkStrip from "./WorkStrip.svelte";
 
-  let { snapshot, phaseId, progress, connected, now, lastSeenAt, execution }: { snapshot: Snapshot; phaseId: string; progress?: PhaseInProgressView | undefined; connected: boolean; now: number; lastSeenAt: number | undefined; execution?: string | undefined } = $props();
-  const { config, router } = viewContext();
+  // `line`: where to open the output. `entry`: the work's stop, pause or wait. `carded`: its own card stands above, with what the person can do about it.
+  let { snapshot, phaseId, progress, entry, carded = false, connected, now, execution, line }: { snapshot: Snapshot; phaseId: string; progress?: PhaseInProgressView | undefined; entry?: CardEntry | undefined; carded?: boolean; connected: boolean; now: number; execution?: string | undefined; line?: number | undefined } = $props();
+  const { config, router, recoveryPages } = viewContext();
+  const pages = recoveryPages ?? new RecoveryPages();
+  const page = $derived(pages.of(entry?.key ?? phaseId));
+  $effect(() => { if (entry) pages.follow(entry.key, snapshot.needsYou?.phaseRecovery); });
   const related = $derived(relatedSessions(snapshot, phaseId));
+  const nowDate = $derived(new Date(now));
 
+  const card = $derived(execution ? undefined : snapshot.work?.find(one => one.key === phaseId && one.state !== "next"));
   const waiting = $derived(snapshot.waiting?.phaseId === phaseId ? snapshot.waiting : undefined);
   const stopped = $derived(snapshot.needsYou?.phaseId === phaseId ? snapshot.needsYou : waiting);
   const current = $derived(stopped || snapshot.current?.phaseId !== phaseId ? undefined : snapshot.current);
@@ -41,35 +52,37 @@
   const isMerge = $derived(row?.kind === "merge");
   const mergeRunning = $derived(isMerge && snapshot.afterDelivery?.merge?.state === "running");
   const pushRunning = $derived(row?.kind === "plan_push" && snapshot.afterDelivery?.planPush?.key === phaseId && snapshot.afterDelivery.planPush.state === "running");
-  const live = $derived((current !== undefined || mergeRunning || pushRunning) && connected);
   const isAudit = $derived(row?.kind === "delivery_audit" || row?.kind === "test_audit");
   // An audit's line, as its row shows it: "Loop 2 · max 4", "From test audit loop 1 · session 2" (Kiln After Delivery AC-AUDIT-01).
   const loopLabel = $derived(isAudit && row?.file ? row.file : undefined);
   const isPreflight = $derived(row?.kind === "preflight");
+  const isStage = $derived(activityKeyKind(phaseId) === "requirements");
   // An audit counted from work done by hand has no session of Kiln's: its page says who ran it, and leaves out what a session would show (Kiln Pick Up Work Built by Hand AC-HAND-02).
   const byHand = $derived(!current && !stopped && !row?.details ? row?.byHand : undefined);
   const donePill = $derived(row ? preflightPill(row) : undefined);
-  // Both clocks stop when the view loses Kiln; while stopped, only waiting advances.
-  const shownNow = $derived(connected ? now : (lastSeenAt ?? now));
   const identity = $derived(stopped ?? current ?? row?.details);
   const session = $derived(
     stopped
-      ? { id: stopped.sessionId, model: stopped.model ?? "", effort: stopped.effort, startedAt: stopped.sessionStartedAt, endsAt: stopped.sessionEndedAt ? Date.parse(stopped.sessionEndedAt) : shownNow, steps: stopped.steps ?? [], repositories: stopped.repositories ?? [], total: stopped.outputLineCount ?? 0 }
-      : !current && row?.details ? { id: row.details.sessionId, model: row.details.model, effort: row.details.effort, startedAt: row.details.from, endsAt: row.details.to ? Date.parse(row.details.to) : shownNow, steps: [], repositories: [], total: row.outputLineCount ?? 0 }
-      : { id: current?.sessionId, model: current?.model ?? "", effort: current?.effort, startedAt: current?.startedAt, endsAt: shownNow, steps: current?.steps ?? [], repositories: current?.repositories ?? [], total: current?.latestLine?.line ?? 0 },
+      ? { id: stopped.sessionId, model: stopped.model, effort: stopped.effort, startedAt: stopped.sessionStartedAt, endedAt: stopped.sessionEndedAt, steps: stopped.steps ?? [], repositories: stopped.repositories ?? [] }
+      : !current && row?.details ? { id: row.details.sessionId, model: row.details.model, effort: row.details.effort, startedAt: row.details.from, endedAt: row.details.to, steps: [], repositories: [] }
+      : { id: current?.sessionId, model: current?.model, effort: current?.effort, startedAt: current?.startedAt, endedAt: undefined, steps: current?.steps ?? [], repositories: current?.repositories ?? [] },
   );
+  // The latest session opens; an earlier one of the same work is a press away.
+  const sessions = $derived(execution ? [] : snapshot.sessions?.[phaseId] ?? []);
+  let picked = $state<string | undefined>();
+  const shownId = $derived(picked ?? session.id);
+  const latest = $derived(shownId === session.id);
+  const live = $derived((current !== undefined || mergeRunning || pushRunning) && connected && latest);
   const commits = $derived(session.repositories.flatMap((repository) => repository.commits));
   const grouped = $derived(snapshot.feature.multiRepository ? commitsByRepository(snapshot, session.repositories) : undefined);
-  const sinceStart = $derived(row?.timing ? timingText(row.timing, shownNow) : session.startedAt ? elapsed(session.endsAt - Date.parse(session.startedAt)) : undefined);
-  /** "10:58 AM · 49 min" on its own; after "Started" a day reads in lowercase (UI-010 item 8). */
-  const started = (afterWord: boolean) => (session.startedAt ? `${clockTime(session.startedAt, new Date(now), { afterWord })} · ${sinceStart}` : undefined);
-  // Pause now takes the pill, circle and pause panel from its own state, not the recorded stop (Kiln Pause Now, "The Pause Now State").
-  const pauseHere = $derived(snapshot.liveControl?.pauseNow?.activityKey === phaseId ? snapshot.liveControl.pauseNow : undefined);
-  const pausing = $derived(pauseHere?.phase === "pausing");
-  const paused = $derived(pauseHere?.phase === "paused");
+  const stageRow = $derived([...(snapshot.requirements?.rows ?? []), ...(snapshot.plan?.requirementRows ?? [])].find(one => one.activityId !== undefined && `req-${one.activityId}` === phaseId));
+  const timing = $derived(row?.timing ?? stageRow?.timing);
+  const strip = $derived<WorkCardView["strip"]>(card?.strip ?? { ...(identity?.agent ?? row?.model?.choice?.agent ? { agent: identity?.agent ?? row?.model?.choice?.agent } : mergeRunning ? { agent: inUseAgent(snapshot)?.agent } : {}), ...(session.model ? { model: session.model } : {}), ...(session.effort ? { effort: session.effort } : {}), ...(session.startedAt ? { startedAt: session.startedAt } : {}), ...(timing ? { timing } : {}) } as WorkCardView["strip"]);
+  const moving = $derived(card ? card.state === "running" || card.state === "pausing" : mergeRunning || pushRunning);
+  // Finished work has the word its row on the plan has.
+  const word = $derived(card ? stateWord(card.state, connected) : moving ? stateWord("running", connected) : row?.state === "done" ? donePill?.text ?? (row.waivedChecks ? "Complete" : "Done") : row?.state === "needs_you" ? "Needs you" : row?.state === "waiting" ? stateWord("waiting", connected) : "Interrupted");
   // The phase detail keeps an activity's fallback facts after it finishes (Kiln Phase Model Tiers AC-FALLBACK-03).
   // A requirements stage stopped or waiting keeps the fallback story its own row carries (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04).
-  const stageRow = $derived([...(snapshot.requirements?.rows ?? []), ...(snapshot.plan?.requirementRows ?? [])].find(one => one.activityId !== undefined && `req-${one.activityId}` === phaseId));
   const decision = $derived(row?.details?.fallback ?? row?.launchDecision?.fallback ?? (current?.phaseId === phaseId ? current?.fallback : undefined) ?? stageRow?.launchDecision?.fallback ?? stageRow?.model?.fallback);
   // A launch held or stopped before its session started nothing, so it has no story of where the activity began.
   const told = $derived(row?.details ?? row?.launchDecision ?? stageRow?.launchDecision);
@@ -77,93 +90,127 @@
   const story = $derived(chosen ? undefined : fallbackStory(decision, stageRow ? "stage" : isPreflight ? "preflight" : isAudit ? "audit" : isPr ? "session" : "phase", row?.model?.choice?.agent ?? stageRow?.model?.choice?.agent ?? identity?.agent));
   const standIn = $derived(chosen ? undefined : codexStandInNote(told, true));
   const notUsed = $derived(chosen ? undefined : fallbackNotUsedNote(decision));
+
+  // What a stage leaves for the rest of the run, and what Kiln does after it.
+  const LEAVES: Record<string, string> = { prd_refined: "The PRD, refined, with its assumptions", design_ready: "The technical design", review_made: "The stakeholder review, as one page to open in a browser", requirements_finished: "The finished requirements, with the phases to build" };
+  const then = $derived.by(() => {
+    const rows = snapshot.requirements?.rows ?? [];
+    const next = stageRow && rows[rows.indexOf(stageRow) + 1];
+    if (!stageRow || !rows.includes(stageRow)) return undefined;
+    if (!next) return "The build";
+    return `${next.title}${next.addedByKiln === "final" || next.addedByKiln === "early" && snapshot.settings.waitAtEarlyReview?.value !== false ? ", where Kiln waits for you" : next.addedByKiln ? ", without waiting for you" : ""}`;
+  });
+  const unit = $derived(isStage ? "stage" : isAudit ? "audit" : activityKeyKind(phaseId) === "phase" ? "phase" : undefined);
+  const pausable = $derived(!!unit && card?.strip.agent !== "Codex");
+  const ownBranch = $derived(!!current?.branch && current.branch !== snapshot.settings.featureBranch);
+  const steps = $derived(progress?.steps ?? (session.steps.length ? session.steps : card?.steps ?? []));
+  const waitedMs = $derived(timing ? timingAt(timing, now).waiting : 0);
 </script>
 
-<div class="detail">
+<div class="detail" data-session-state={card?.state ?? row?.state ?? "interrupted"}>
   <section class="phase">
-    <div class="name">
-      <PhaseCircle id={isAudit ? (row?.kind === "delivery_audit" ? "DA" : row?.fixing ? "FT" : "TA") : isPreflight ? "PF" : isMerge ? "M" : row?.kind === "plan_push" ? "P" : phaseId} tone={paused ? "next" : pausing ? connected ? "implementing" : "amber" : live ? "implementing" : waiting && connected ? "next" : "amber"} />
-      <h2>{isPreflight ? PREFLIGHT_HEADING : row?.title ?? ""}</h2>
-      {#if paused}<Pill tone="strong-outline" icon="pause">Paused</Pill>{:else if pausing && connected}<Pill tone="amber-outline" icon="spinner" spin>Pausing</Pill>{:else if pausing}<Pill tone="amber-outline">Last known: Pausing</Pill>{:else if waiting && connected}<Pill tone="strong-outline" icon="clock">Waiting for usage</Pill>{:else if waiting}<Pill tone="amber-outline">Last known: Waiting for usage</Pill>{:else if stopped}<Pill tone="amber" icon="warning">Needs you</Pill>{:else if live}<Pill tone="red" icon="spinner" spin>{isPreflight ? "Checking" : isAudit ? "Auditing" : "Implementing"}</Pill>{:else if current && !connected}<Pill tone="amber-outline">Last known: {isPreflight ? "Checking" : isAudit ? "Auditing" : "Implementing"}</Pill>{:else if row?.state === "done" && donePill?.warning}<Pill tone="amber-outline" icon="warning">{donePill.text}</Pill>{#if row.waivedChecks}<WaivedStatus {row} />{/if}{:else if row?.state === "done"}<Pill tone="green-tint" icon="check">{donePill?.text ?? (row.waivedChecks ? "Complete" : "Done")}</Pill>{#if row.waivedChecks || row.warnings?.length}<WaivedStatus {row} />{/if}{:else if progress?.state === "working"}<Pill tone="amber-outline">{progress.launchHeldByBilling ? "Waiting to launch" : "Starting"}</Pill>{:else}<Pill tone="amber-outline">Interrupted</Pill>{/if}
+    <div class="top">
+      <div class="name">
+        <PhaseCircle id={card?.circle ?? (isAudit ? (row?.kind === "delivery_audit" ? "DA" : row?.fixing ? "FT" : "TA") : isPreflight ? "PF" : isMerge ? "M" : row?.kind === "plan_push" ? "P" : isStage ? "R" : phaseId)} tone={moving ? connected ? "implementing" : "amber" : row?.state === "done" && !card ? "done" : card?.state === "paused" || card?.state === "waiting" ? "next" : "amber"} />
+        <div class="words"><span class="eyebrow">{word} · {card?.eyebrow ?? phaseOfTotal(snapshot, phaseId)}{#if loopLabel} · {loopLabel}{/if}</span><h2>{isPreflight ? PREFLIGHT_HEADING : card?.title ?? row?.title ?? ""}</h2></div>
+        {#if row?.state === "done" && (row.waivedChecks || row.warnings?.length)}<WaivedStatus {row} />{/if}
+      </div>
+      {#if byHand}<p class="quiet">{byHandText(byHand)}</p>{:else}<WorkStrip {strip} state={card?.state ?? (moving ? "running" : "done")} {now} started />{/if}
     </div>
-    <div class="facts"><span>{capitalized(phaseOfTotal(snapshot, phaseId))}</span>{#if loopLabel}<span class="dot" aria-hidden="true">·</span><span class="loop">{loopLabel}</span>{/if}<span class="dot" aria-hidden="true">·</span><span>{byHand ? byHandText(byHand) : identity?.agent ?? row?.model?.choice?.agent ?? inUseAgent(snapshot)?.agent}</span>{#if session.startedAt}<span class="dot" aria-hidden="true">·</span><span>Started {started(true)}</span>{/if}</div>
     {#if chosen}<p class="fallback-note" data-launch-decision>{chosen}</p>{/if}
     {#if standIn}<p class="fallback-note">{standIn}</p>{/if}
     {#if story}<div class="fallback" data-fallback-story><strong>{story.heading}</strong><p>{story.body}</p></div>{/if}
     {#if notUsed}<p class="fallback-note" data-fallback-not-used>{notUsed}</p>{/if}
   </section>
-  {#if !byHand}{#key session.id}<SessionOutput sessionId={session.id} {live} {connected} recent={live && !stopped} total={session.total} {now} executionId={row?.executionId} />{/key}{/if}
-  {#if mergeRunning}<section class="card"><p>{MERGE_LIVE_REASON}</p></section>{/if}
-  {#if pushRunning}<section class="card"><p>{PLAN_PUSH_LIVE_REASON}</p></section>{/if}
-  {#if current}
-    {#if isPr}<section class="card"><p>Live messages and Pause now are unavailable during final delivery. Live controls support Claude, Cursor and Antigravity CLI phases and audits.</p></section>
-    {:else if isPreflight}<section class="card"><p>{PREFLIGHT_LIVE_REASON}</p></section>
-    {:else if snapshot.liveControl && snapshot.liveControl.target.sessionId === session.id}<LiveComposer view={snapshot.liveControl} {connected} />
-    {:else}<section class="card"><p>Live messages and Pause now are available for supported Claude, Cursor and Antigravity CLI phase and audit attempts.</p></section>{/if}
-  {/if}
-  {#if session.id}<LiveMessages sessionId={session.id} {connected} view={snapshot.liveControl?.target.sessionId === session.id ? snapshot.liveControl : undefined} />{/if}
-  {#if (current || pausing) && !isPr && !isPreflight}<PausePanel {snapshot} {connected} />{/if}
-  {#if row?.audit}
-    <section class="card">
-      <h3>{row.title}{#if row.file} · {row.file}{/if}</h3>
-      {#if row.audit.outcome}<p>Outcome: {({ passed: "nothing left", completion_phases: "added phases", continue_test: "more test work", needs_you: "needs you", blocked: "blocked" } as Record<string, string>)[row.audit.outcome] ?? row.audit.outcome}</p>{/if}
-      {#if row.audit.summary}<p>{row.audit.summary}</p>{/if}
-      {#each row.audit.repositories as repository}<p class="mono revision">{repository.label ?? repository.name}: {repository.revision}</p>{/each}
-      {#each row.audit.criteria as criterion}<p>{criterion.key}: {criterion.status}</p>{#each criterion.findings as finding}<p>{finding}</p>{/each}{/each}
-      {#each row.audit.checks.filter(c => !c.passed) as check}<p>{check.name}: {check.facts.join(" ")}</p>{/each}
-      {#if row.audit.personItems}<p>{row.audit.personItems.waiting ? "For your review while Kiln builds the work. Every later audit must settle each item or list it again:" : "Listed for you while Kiln built the work; a later audit accounted for each:"}</p>{/if}
-      {#each row.audit.blockers as blocker}<p>{blocker}</p>{/each}
-      {#each row.audit.pendingActions as action}<p>Human action: {action}</p>{/each}
-      {#each row.audit.settledItems ?? [] as item}<p>Settled: {item}</p>{/each}
-    </section>
-  {/if}
-  {#if row?.waivedCompletion && row.state === "done"}<WaivedCompletion {snapshot} {row} />{/if}
-  {#if !byHand}
-  <div class="columns-main">
-    {#if !isPr && !isPreflight}<div class="column-wide"><ProgressSteps steps={progress?.steps ?? session.steps} followUp={current?.followUp} {live} reviewerWorking={current?.reviewerWorking === true} phaseStarted={row?.skips?.when !== "will_skip"} {now} /></div>{/if}
-    <div class="column-side">
-      <aside class="card side">
-        <span class="eyebrow">Session</span>
-        <dl>
-          {#if session.id}<div><dt>Session ID</dt><dd class="mono id">{session.id}</dd></div>{/if}
-          <div><dt>Model and effort</dt><dd>{modelAndEffort(session.model, session.effort)}</dd></div>
-          {#if stopped && "choiceSource" in stopped && stopped.choiceSource}<div><dt>Chosen from</dt><dd data-choice-source>{stopped.choiceSource}</dd></div>{/if}
-          {#if session.startedAt}<div><dt>Started</dt><dd>{started(false)}</dd></div>{/if}
-        </dl>
-        {#if identity}<CodexSessionFacts facts={identity} details />{/if}
-        {#if !stopped}<p class="note">If the phase stops before it’s done, Kiln hands you the command that opens this exact session.</p>{/if}
-      </aside>
-      {#if !isPr}
-        <aside class="card side">
-          <span class="eyebrow">Commits</span>
-          {#if !current && !stopped && row?.audit}
-            <p class="commits-none">{row.details?.commitCount === undefined ? "See the saved session output for committed audit work." : `${row.details.commitCount} commits recorded for this audit.`}</p>
-          {:else if commits.length === 0}
-            <p class="commits-none">{stopped ? "None for this phase." : "None for this phase yet. The current activity has not committed changes yet."}</p>
-          {:else if grouped}
-            <div class="groups">
-              {#each grouped as repository (repository.name)}
-                <div class="group">
-                  <div class="repo"><span class="mono repo-name">{repository.label ?? repository.name}</span>{#if repository.addedInPhase !== undefined}<span class="tag">{addedLabel(repository.addedInPhase)}</span>{/if}</div>
-                  {@render list(repository.commits)}
-                </div>
-              {/each}
-            </div>
-          {:else}
-            {@render list(commits)}
-          {/if}
-        </aside>
+  <div class="columns">
+    <div class="main">
+      {#if !byHand}{#key shownId}<SessionOutput sessionId={shownId} {live} {connected} {now} executionId={row?.executionId} at={latest ? line : undefined} doing={card?.doing} view={latest && snapshot.liveControl?.target.sessionId === shownId ? snapshot.liveControl : undefined} feedback={isStage && latest && session.startedAt && !execution ? (snapshot.requirements?.feedback ?? []).filter(one => one.at >= session.startedAt!) : []} foot={latest && (card || mergeRunning || pushRunning) && !carded ? foot : undefined} />{/key}{/if}
+      {#if shownId}<LiveMessages sessionId={shownId} {connected} view={snapshot.liveControl?.target.sessionId === shownId ? snapshot.liveControl : undefined} />{/if}
+      {#if row?.audit}
+        <section class="card">
+          <h3>{row.title}{#if row.file} · {row.file}{/if}</h3>
+          {#if row.audit.outcome}<p>Outcome: {({ passed: "nothing left", completion_phases: "added phases", continue_test: "more test work", needs_you: "needs you", blocked: "blocked" } as Record<string, string>)[row.audit.outcome] ?? row.audit.outcome}</p>{/if}
+          {#if row.audit.summary}<p>{row.audit.summary}</p>{/if}
+          {#each row.audit.repositories as repository}<p class="mono revision">{repository.label ?? repository.name}: {repository.revision}</p>{/each}
+          {#each row.audit.criteria as criterion}<p>{criterion.key}: {criterion.status}</p>{#each criterion.findings as finding}<p>{finding}</p>{/each}{/each}
+          {#each row.audit.checks.filter(c => !c.passed) as check}<p>{check.name}: {check.facts.join(" ")}</p>{/each}
+          {#if row.audit.personItems}<p>{row.audit.personItems.waiting ? "For your review while Kiln builds the work. Every later audit must settle each item or list it again:" : "Listed for you while Kiln built the work; a later audit accounted for each:"}</p>{/if}
+          {#each row.audit.blockers as blocker}<p>{blocker}</p>{/each}
+          {#each row.audit.pendingActions as action}<p>Human action: {action}</p>{/each}
+          {#each row.audit.settledItems ?? [] as item}<p>Settled: {item}</p>{/each}
+        </section>
       {/if}
+      {#if row?.waivedCompletion && row.state === "done"}<WaivedCompletion {snapshot} {row} />{/if}
     </div>
+    {#if !byHand}
+      <div class="beside">
+        {#if unit === "phase" && steps.length}<ProgressSteps {steps} halted={!moving} followUp={current?.followUp} {live} reviewerWorking={current?.reviewerWorking === true} phaseStarted={row?.skips?.when !== "will_skip"} {now} />{/if}
+        {#if isStage && stageRow?.skill}
+          <section class="card side" aria-labelledby="stage-h" data-this-stage><h2 id="stage-h" class="eyebrow">This stage</h2>
+            <dl><div><dt>Skill</dt><dd class="mono id">{stageRow.skill}</dd></div>
+              {#if stageRow.reaches?.length}<div><dt>Leaves behind</dt><dd>{stageRow.reaches.map(one => LEAVES[one] ?? one).join(". ")}</dd></div>{/if}
+              {#if then}<div><dt>Then</dt><dd>{then}</dd></div>{/if}</dl></section>
+        {/if}
+        {#if card && entry && !carded || card && moving}<SessionPause {snapshot} card={card!} {entry} {page} {connected} />{/if}
+        {#if !isPr && !isPreflight}
+          <section class="card side" aria-labelledby="commits-h" data-session-commits>
+            <h2 id="commits-h" class="eyebrow">Commits</h2>
+            {#if !current && !stopped && row?.audit}<p class="quiet">{row.details?.commitCount === undefined ? "See the saved session output for committed audit work." : `${row.details.commitCount} commits recorded for this audit.`}</p>
+            {:else if !current && !stopped && row?.details?.commitCount !== undefined}<p class="quiet">{row.details.commitCount} {row.details.commitCount === 1 ? "commit" : "commits"}. The plan’s Details have what changed.</p>
+            {:else if commits.length === 0}<p class="quiet">None yet.</p>
+            {:else if grouped}
+              <div class="groups">
+                {#each grouped as repository (repository.name)}
+                  <div class="group">
+                    <div class="repo"><span class="mono repo-name">{repository.label ?? repository.name}</span>{#if repository.addedInPhase !== undefined}<span class="tag">{addedLabel(repository.addedInPhase)}</span>{/if}</div>
+                    {@render list(repository.commits)}
+                  </div>
+                {/each}
+              </div>
+            {:else}{@render list(commits)}{/if}
+            {#if ownBranch}<p class="quiet">On a branch of its own until it merges back.</p>{/if}
+          </section>
+        {/if}
+        {#if card && !carded}
+          <section class="card side" aria-labelledby="terminal-h" data-take-over>
+            <h2 id="terminal-h" class="eyebrow">Take it over in a terminal</h2>
+            {#if !moving && snapshot.needsYou?.resumeCommand}<TerminalCommand command={snapshot.needsYou.resumeCommand} label="Copy the command" />
+            {:else if !moving && snapshot.needsYou}<p class="quiet">{snapshot.needsYou.terminalSpendingReason ?? "This work has no conversation to reopen. Its card on the run says how to go on."}</p>
+            {:else if card.state === "waiting"}<p class="quiet">Kiln goes on with it by itself once usage resets. The command shows here if it stops for you.</p>
+            {:else}<p class="quiet">{pausable ? "Pause it first. The command shows here once the session has stopped" : `The command shows here once the ${unit ?? "work"} needs you`}, so two sessions never work on it at once.</p>{/if}
+          </section>
+        {/if}
+        <!-- One piece of work can have run several sessions (Kiln Follow Your Run UI, "The Session Page"). -->
+        {#if sessions.length > 1}
+          <section class="card side" aria-labelledby="sessions-h" data-work-sessions><h2 id="sessions-h" class="eyebrow">Sessions of this {unit ?? "work"}</h2>
+            <ul class="commits">{#each sessions as one, index (one.id)}<li class="other"><button type="button" class="link" aria-pressed={one.id === shownId} onclick={() => (picked = one.id === session.id ? undefined : one.id)}>Session {index + 1}{one.id === session.id ? ", the latest" : ""}</button><span>{clockTime(one.startedAt, nowDate)}</span></li>{/each}</ul></section>
+        {/if}
+        <section class="card side" aria-labelledby="session-h" data-session-facts>
+          <h2 id="session-h" class="eyebrow">Session</h2>
+          <dl>
+            {#if shownId}<div><dt>Session ID</dt><dd class="mono id">{shownId}</dd></div>{/if}
+            {#if stopped && "choiceSource" in stopped && stopped.choiceSource}<div><dt>Chosen from</dt><dd data-choice-source>{stopped.choiceSource}</dd></div>{/if}
+            {#if latest && session.endedAt}<div><dt>Ended</dt><dd>{clockTime(session.endedAt, nowDate)}</dd></div>{/if}
+            {#if waitedMs >= 60_000}<div><dt>Waiting for usage</dt><dd>{shortDuration(waitedMs)}</dd></div>{/if}
+          </dl>
+          {#if identity && latest}<CodexSessionFacts facts={identity} details />{/if}
+        </section>
+      </div>
+    {/if}
   </div>
-  {/if}
   <!-- One row of the plan can stand for several sessions; each leads to the others (Kiln Follow Your Run UI, "The Plan"). -->
   {#if related.length}
     <section class="card" data-related-sessions><h3>{isPreflight ? "The other preflights" : "The other session of this delivery"}</h3>
-      <ul class="commits">{#each related as other (other.id)}{@const path = phasePath(config.base, other.id)}<li class="other"><a href={path} onclick={(event) => routedClick(event, router, path)}>{other.title}</a><span>{clockTime(other.details!.from, new Date(now))}</span></li>{/each}</ul>
+      <ul class="commits">{#each related as other (other.id)}{@const path = phasePath(config.base, other.id)}<li class="other"><a href={path} onclick={(event) => routedClick(event, router, path)}>{other.title}</a><span>{clockTime(other.details!.from, nowDate)}</span></li>{/each}</ul>
     </section>
   {/if}
 </div>
+
+{#snippet foot()}
+  {#if card?.state === "paused" && entry}<textarea class="note" rows="1" maxlength="4000" aria-label="Note for when it resumes" placeholder="Add a note for when it resumes, if you want to" bind:value={page.draft}></textarea>
+  {:else if card}<MessageField {snapshot} message={card.message} agent={card.strip.agent} {connected} />
+  {:else}<p class="quiet">{mergeRunning ? MERGE_LIVE_REASON : PLAN_PUSH_LIVE_REASON}</p>{/if}
+{/snippet}
 
 {#snippet list(commits: { sha: string; subject: string }[])}
   <ul class="commits">{#each commits as commit (commit.sha)}<li><span class="mono sha">{commit.sha.slice(0, 7)}</span><span>{commit.subject}</span></li>{/each}</ul>
@@ -171,29 +218,37 @@
 
 <style>
   .revision { overflow-wrap: anywhere; }
-  .fallback { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line-strong); }
+  .fallback { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line-strong); }
   .fallback strong { font-size: 14px; color: var(--text); }
   .fallback p, .fallback-note { margin: 0; font-size: 13.5px; color: var(--muted); line-height: 1.5; }
-  .fallback-note { margin-top: 10px; }
   .detail { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
-  .phase { display: flex; flex-direction: column; gap: 12px; }
-  .name { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
-  h2 { margin: 0; font-family: var(--serif); font-weight: 400; font-size: clamp(28px, 3.4vw, 36px); line-height: 1.1; color: var(--text); }
-  .facts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 12px; color: var(--muted); }
-  .dot { font-size: 15px; color: var(--dim); }
-  .note { margin: 0; font-size: 12.5px; color: var(--dim); line-height: 1.6; text-wrap: pretty; }
-  .side { gap: 18px; }
-  dl { margin: 0; display: flex; flex-direction: column; gap: 14px; }
-  dl > div { display: flex; flex-direction: column; gap: 3px; }
+  .phase { display: flex; flex-direction: column; gap: 12px; container-type: inline-size; }
+  .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; }
+  .name { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-width: 0; }
+  .words { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1 1 200px; }
+  h2 { margin: 0; }
+  .words h2 { font-size: 24px; line-height: 1.3; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+  .columns { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 20px; }
+  .main { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 20px; }
+  .beside { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+  @media (max-width: 960px) { .main, .beside { flex: 1 1 100%; } }
+  .side { gap: 12px; padding: 20px 22px; }
+  dl { margin: 0; display: flex; flex-direction: column; gap: 10px; }
+  dl > div { display: flex; flex-direction: column; gap: 2px; }
   dt { font-size: 12.5px; color: var(--dim); }
-  dd { margin: 0; font-size: 14.5px; color: var(--text); overflow-wrap: anywhere; }
-  dd.id { font-size: 13px; }
-  .commits-none { margin: 0; font-size: 14px; color: var(--muted); line-height: 1.6; text-wrap: pretty; }
+  dd { margin: 0; font-size: 14px; color: var(--text); overflow-wrap: anywhere; }
+  dd.id { font-size: 12.5px; }
+  .quiet { margin: 0; font-size: 13px; line-height: 1.5; color: var(--dim); text-wrap: pretty; }
   .commits { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; color: var(--muted); }
-  .commits li { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0 10px; }
+  .commits li { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0 10px; overflow-wrap: anywhere; }
+  .commits .other { grid-template-columns: minmax(0, 1fr) max-content; align-items: baseline; }
+  .link { padding: 0; min-height: 32px; border: 0; background: none; color: var(--muted); font: inherit; text-align: left; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+  .link[aria-pressed="true"] { color: var(--text); font-weight: 600; text-decoration: none; }
   .sha { font-size: 12.5px; color: var(--text); }
   .groups { display: flex; flex-direction: column; gap: 16px; }
   .group { display: flex; flex-direction: column; gap: 8px; }
   .repo { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
   .repo-name { font-size: 13px; color: var(--text); }
+  .note { width: 100%; box-sizing: border-box; min-height: 44px; max-height: 320px; padding: 10px 16px; border: 1px solid var(--line-stronger); border-radius: 22px; background: var(--field); color: var(--text); font: inherit; font-size: 14px; line-height: 22px; resize: none; field-sizing: content; }
+  .note::placeholder { color: var(--dim); opacity: 1; }
 </style>

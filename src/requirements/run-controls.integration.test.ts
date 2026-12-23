@@ -146,11 +146,11 @@ it.each(["early", "final"] as const)("clears a pending Pause after at the %s rev
   expect(await engine.start()).toMatchObject({ ok: true });
   await waitFor(() => existsSync(started));
   expect(engine.pause()).toMatchObject({ ok: true });
-  expect(buildSnapshot(engine).pause).toEqual({ pending: true, active: false });
+  expect(buildSnapshot(engine).pause).toEqual({ pending: true, active: false, words: expect.anything() });
   writeFileSync(finish, "");
   await engine.settled();
   expect(engine.reviewStop).toBe(kind);
-  expect(buildSnapshot(engine).pause).toEqual({ pending: false, active: false });
+  expect(buildSnapshot(engine).pause).toMatchObject({ pending: false, active: false });
   expect(h.claudeCalls()).toHaveLength(1);
   if (kind === "early") {
     expect(await engine.resume()).toMatchObject({ ok: true });

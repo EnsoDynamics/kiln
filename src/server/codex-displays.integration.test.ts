@@ -15,7 +15,7 @@ const codex = (snapshot: Snapshot): Snapshot => {
   return useAgent(snapshot, "codex");
 };
 /** The Accounts card's one entry, for a Codex account with what its reading held. */
-const codexEntry = (change: Partial<AccountEntry> & Pick<AccountEntry, "tag">): AccountEntry => ({ id: `codex:${change.identity ?? ""}`, agentId: "codex", agent: "Codex", usage: "unknown", limits: [], ...change });
+const codexEntry = (change: Partial<AccountEntry> & Pick<AccountEntry, "tag">): AccountEntry => ({ id: `codex:${change.identity ?? ""}`, agentId: "codex", agent: "Codex", shown: "in_use", usage: "unknown", limits: [], ...change });
 
 it("Complete keeps the provider the PRD ran on in its Accounts card, in single and multiple repositories, including when disconnected", async () => {
   const NAMED = `[...document.querySelectorAll("[data-accounts] [data-account] .aname")].map(e => e.textContent.trim()).join()`;
@@ -100,30 +100,34 @@ it("keeps Codex session facts, next choices and account guidance distinct across
     const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: running, output });
     const page = await chrome.open(server.address, { width, clock: USAGE_LIMIT_NOW, timeZone: "America/New_York" });
     try {
-      await page.waitFor(`document.querySelector('.now .meta')?.textContent.includes('Codex')`);
-      expect(await page.evaluate(`document.querySelector('.now .meta').textContent`)).toContain("GPT-6.1-Sol · high effort");
+      await page.waitFor(`document.querySelector('[data-work-card] [data-strip]')?.textContent.includes('Codex')`);
+      expect(await page.evaluate(`[...document.querySelectorAll('[data-work-card] [data-strip] dd')].slice(0, 3).map(e => e.textContent)`)).toEqual(["Codex", "GPT-6.1-Sol", "High"]);
       await page.waitFor(`${codexCard}?.dataset.tag === 'in_use'`);
       expect(await page.evaluate(`${codexCard}.querySelector('.aname').textContent`)).toBe("Codex");
       expect(await page.evaluate(`${codexCard}.querySelector('.tag').textContent`)).toBe("In use now");
       expect(await page.evaluate(`document.querySelectorAll('[data-accounts] [data-account]').length`)).toBe(1);
       const detail = await chrome.open(server.address + "/phase/2b", { width, clock: USAGE_LIMIT_NOW, timeZone: "America/New_York" });
       try {
-        await detail.waitFor(`document.querySelectorAll('.output [data-source]').length === 4`);
-        expect(await detail.evaluate(`Array.from(document.querySelectorAll('.output [data-source]'),e=>e.dataset.source)`)).toEqual(["claude", "stderr", "out", "codex"]);
-        expect(await detail.evaluate(`Array.from(document.querySelectorAll('.output [data-source]'),e=>e.getAttribute('aria-label'))`)).toEqual(["Claude entry", "stderr entry", "out entry", "Codex entry"]);
+        // What the session said and did, in order, an error of no action by its source, and what ran folded until asked for (Kiln Follow Your Run UI AC-SESSION-01).
+        await detail.waitFor(`document.querySelectorAll('[data-output-entry]').length === 4`);
+        expect(await detail.evaluate(`Array.from(document.querySelectorAll('[data-output-entry]'),e=>e.dataset.entryKind)`)).toEqual(["say", "note", "action", "say"]);
+        await detail.evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent==='With command output').click()`);
+        await detail.waitFor(`!!document.querySelector('[data-action-output]')`);
         const text = await detail.evaluate<string>(`document.body.textContent`);
-        for (const expected of ["codex-local-screen", "codex-native-screen", "GPT-6.1-Sol · high effort", "Requested: gpt-6.1-sol · high effort", "Effective configuration: gpt-6.1-sol · high effort", "Observed turn screen-turn: gpt-6.1-sol · high effort", "10:58 AM", "Provider error detail", "Expected command output; exit 0"]) expect(text).toContain(expected);
+        for (const expected of ["codex-local-screen", "codex-native-screen", "GPT-6.1-Sol", "Requested: gpt-6.1-sol · high effort", "Effective configuration: gpt-6.1-sol · high effort", "Observed turn screen-turn: gpt-6.1-sol · high effort", "10:58 AM", "Provider error detail", "Expected command output; exit 0"]) expect(text).toContain(expected);
         server.send("output", { sessionId: "codex-local-screen", lines: [{ line: 5, at: "2026-10-17T15:47:00Z", source: "codex", text: "Live Codex result" }] });
         await detail.waitFor(`document.body.textContent.includes('Live Codex result')`);
-        expect(await detail.evaluate(`Array.from(document.querySelectorAll('.output [data-source]'),e=>e.getAttribute('aria-label')).at(-1)`)).toBe("Codex entry");
+        expect(await detail.evaluate(`[...document.querySelectorAll('[data-output-entry]')].at(-1).querySelector("p").textContent.trim()`)).toBe("Live Codex result");
         expect(detail.problems).toEqual([]);
       } finally { await detail.close(); }
       const paused = codex(pausedSnapshot()); paused.accounts.entries = [codexEntry({ tag: "first_choice", subject: "2b", identity: "codex-screen@example.test", plan: "pro", switchAccount: true })];
       server.send("snapshot", paused);
       const held = await chrome.open(server.address, { width, clock: USAGE_LIMIT_NOW });
       try {
-        await held.waitFor(`${codexCard}?.querySelector('.switch')`);
-        expect(await held.evaluate(`${codexCard}.querySelector('.switch').textContent`)).toContain("codex login");
+        await held.waitFor(`${codexCard}?.querySelector('[data-switch-account]')`);
+        await held.click("[data-switch-account]");
+        await held.waitFor(`${codexCard}.querySelector('[data-command]')`);
+        expect(await held.evaluate(`${codexCard}.querySelector('[data-command]').dataset.command`)).toBe("codex login");
         expect(await held.evaluate(`${codexCard}.querySelector('.aname').textContent`)).toBe("Codex");
         expect(await held.evaluate(`document.querySelectorAll('[data-accounts] [data-account]').length`)).toBe(1);
         expect(await held.evaluate(`document.querySelector('[data-accounts]').textContent`)).not.toContain("claude auth login");
@@ -133,7 +137,7 @@ it("keeps Codex session facts, next choices and account guidance distinct across
         expect(held.problems).toEqual([]);
         // Ending this fixture's SSE stream deliberately produces a browser network error.
         await server.close(); await held.waitFor(`document.body.textContent.includes('Disconnected from Kiln')`);
-        expect(await held.evaluate(`document.querySelector('button.start').disabled`)).toBe(true);
+        expect(await held.evaluate(`document.querySelector('[data-resume-run]').disabled`)).toBe(true);
         expect(held.problems.filter(problem => !problem.includes("ERR_INCOMPLETE_CHUNKED_ENCODING") || !problem.includes("/api/events"))).toEqual([]);
       } finally { await held.close(); }
     } finally { await page.close(); await server.close(); }

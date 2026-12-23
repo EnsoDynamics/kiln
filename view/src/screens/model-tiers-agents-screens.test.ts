@@ -64,9 +64,8 @@ describe("Documents found with two agents (AC-AGENTS-01, AC-AGENTS-02)", () => {
   it("shows each needed agent's account in one Accounts card, with no billing cards beside it (Kiln Accounts and Usage AC-ACCT-01)", () => {
     const page = documentsFound(twoAgents());
     const words = text(page);
-    expect(words).toMatch(/Accounts Not read yet Refresh Claude Code First choice sam@acme\.example · Max plan [^]*Codex Used later sam@acme\.example · Pro plan/);
+    expect(words).toMatch(/Accounts Not read yet Refresh Claude Code First choice sam@acme\.example · Max plan [^]*Codex Used later 5-hour 12% · Weekly 31% Show every limit/);
     expect(words).toContain("Claude subscription. Usage credits apply past the plan allowance.");
-    expect(words).toContain("ChatGPT plan. 58,906 workspace credits available.");
     expect(page).not.toMatch(/aria-label="(Claude|Codex) billing"/);
     expect(words).not.toMatch(/Codex account|in use now|Refresh agent information|Refresh Codex information|Recheck billing/);
   });
@@ -117,11 +116,11 @@ describe("Documents found with two agents (AC-AGENTS-01, AC-AGENTS-02)", () => {
   it("marks each limit at its own agent's threshold before Start, and none while fallbacks are off (Kiln Accounts and Usage AC-NEXT-01)", () => {
     const snapshot = twoAgents();
     const page = documentsFound(snapshot);
-    expect(page.match(/class="tick[^"]*" data-threshold="95"/g)).toHaveLength(4);
-    expect(text(page)).toContain("Falls back at 95%");
+    expect(page.match(/class="tick[^"]*" data-threshold="95"/g)).toHaveLength(2);
+    expect(text(page)).toContain("Falls back to Codex at 95%");
     snapshot.accounts = accountsSample("fallback_never");
     expect(documentsFound(snapshot)).not.toContain('data-threshold');
-    expect(text(documentsFound(snapshot))).not.toContain("Falls back at");
+    expect(text(documentsFound(snapshot))).not.toMatch(/Falls back (at|to)/);
   });
 
   it("keeps Start available with the fallback's warning when only a fallback's agent isn't ready", () => {
@@ -144,13 +143,15 @@ describe("the Accounts card on Running (Kiln Accounts and Usage AC-ACCT-01, AC-A
     snapshot.agents = [claudeAgent(snapshot.agents[0]!.account), codexAgent()];
     snapshot.accounts = accountsSample("near_limit");
     const page = running(snapshot);
-    expect(text(page)).toMatch(/Accounts Read 2 min ago Refresh Claude Code In use now sam@acme\.example[^]*Codex Fallback 1 sam@acme\.example[^]*Cursor CLI Always-approve[^]*Not used by this run Cursor models 64% used, resets in 14d Show usage/);
-    expect(text(page)).not.toMatch(/Claude account|Codex account/);
+    expect(text(page)).toMatch(/Accounts Read 2 min ago Refresh Claude Code In use now sam@acme\.example[^]*Codex Fallback 1 5-hour 12% · Weekly 31% Show every limit/);
+    expect(text(page)).not.toMatch(/the Claude account|Your Claude account|Codex account/);
   });
 
   it("marks a limit past its agent's threshold on its meter", () => {
     const snapshot = runningSnapshot();
-    snapshot.accounts = accountsSample("fallback_in_use");
+    snapshot.accounts = accountsSample("near_limit");
+    const claude = snapshot.accounts.entries[0]!;
+    claude.limits = claude.limits.map(limit => limit.label === "Weekly" ? { ...limit, percent: 96, past: true as const } : limit);
     expect(running(snapshot)).toMatch(/aria-label="Weekly used, past its 95% threshold"/);
   });
 });
@@ -188,8 +189,8 @@ describe("a stop on an activity that hasn't started (AC-AGENTS-04, AC-PICK-07)",
     snapshot.current = { ...snapshot.current!, agent: "Codex", agentId: "codex", choice: { agentId: "codex", agent: "Codex", model: "gpt-6.2-sol", modelName: "GPT-6.2-Sol", effort: "high" } };
     snapshot.agents = [claudeAgent(snapshot.agents[0]!.account, { inUse: undefined }), codexAgent({ inUse: true })];
     const words = text(running(snapshot));
-    expect(words).toContain("Codex · GPT-6.2-Sol");
-    expect(words).not.toMatch(/Claude Code · GPT/);
+    expect(words).toContain("Agent Codex Model GPT-6.2-Sol Effort High");
+    expect(words).not.toMatch(/Agent Claude Code Model GPT/);
   });
 
   it("words a wait on an activity that hasn't started, moved to Codex, by Codex and a new session (AC-PICK-07, AC-AGENTS-04)", () => {

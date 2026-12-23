@@ -1,4 +1,7 @@
 <script lang="ts">
+  // The messages to a session whose delivery Kiln can't confirm: each to be looked at in the conversation,
+  // and on stopped work acknowledged before it goes on. The session page has every message where it was
+  // sent (Kiln Follow Your Run UI, "The Session Page").
   import type { Receipt } from "../../../src/control/commands.js";
   import { messageReceiptLabel, type LiveView, type LiveMessage } from "../../../src/live/target.js";
   import { viewContext } from "../lib/view-context.js";
@@ -10,6 +13,7 @@
   let before = $state<string>();
   let error = $state<string>();
   let reviewing = $state(false);
+  const shown = $derived(receipts.filter(receipt => receipt.message?.delivery === "uncertain" || receipt.message?.delivery === "not_sent"));
   const signature = $derived(JSON.stringify(view?.messages ?? []));
   const label = (message: LiveMessage) => messageReceiptLabel(message.delivery, message.agent ?? view?.agent);
   async function load(older = false) {
@@ -34,10 +38,10 @@
     finally { reviewing = false; }
   }
 </script>
-{#if receipts.length || error}
+{#if shown.length || error}
 <section class="card messages" aria-label="Live message receipts" aria-live="polite">
-  <h2>{review ? "Review uncertain messages before handing back" : "Messages to this session"}</h2>
-  {#each receipts as receipt (receipt.id)}
+  <h2>{review ? "Review uncertain messages before handing back" : "Messages to check"}</h2>
+  {#each shown as receipt (receipt.id)}
     {#if receipt.message}
       <article>
         <strong>{label(receipt.message)}</strong><span class="hint">Submitted {new Date(receipt.accepted_at).toLocaleString()}</span>

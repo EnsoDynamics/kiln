@@ -195,6 +195,20 @@ export async function outputPage(config: PageConfig, sessionId: string, before?:
   return (await response.json()) as { lines: OutputLine[]; total: number };
 }
 
+/** Every message a person sent to one session, newest first, with what became of it. */
+export async function liveMessages(config: PageConfig, sessionId: string): Promise<import("../../../src/control/commands.js").Receipt[]> {
+  const receipts: import("../../../src/control/commands.js").Receipt[] = [];
+  let before: string | undefined;
+  do {
+    const response = await fetch(`/api/live/messages?${new URLSearchParams({ sessionId, ...(before ? { before } : {}) })}`, { headers: { "X-Kiln-Token": config.token }, signal: AbortSignal.timeout(5000) });
+    if (!response.ok) throw new Error(`Couldn't load the messages to this session: ${response.status} ${response.statusText}`);
+    const page = await response.json() as { receipts: typeof receipts; before?: string };
+    receipts.push(...page.receipts);
+    before = page.before;
+  } while (before);
+  return receipts;
+}
+
 /** Human confirmation is separate from Resume and applies only to this execution. */
 export const authorizeDevelopmentTarget = (config: PageConfig, body: { executionId: string; authorizationRevision: number; target: import("../../../src/state/development-delivery.js").MergeTarget }) => send(config, "POST", "/api/development-authorization", body);
 
@@ -250,6 +264,16 @@ export const pauseRun = (config: PageConfig, targets: import("../../../src/live/
   sendLiveInstruction(config, "/api/live/pause-run", JSON.stringify(["pause-run"]), { targets });
 export const cancelPauseRun = (config: PageConfig, runInstructionId: string, targets: import("../../../src/live/target.js").LiveTarget[]): Promise<CommandAnswer> =>
   sendLiveInstruction(config, "/api/live/cancel-pause-run", JSON.stringify(["cancel-pause-run", runInstructionId]), { runInstructionId, targets });
+
+/**
+ * Resume them all (Kiln Follow Your Run UI AC-PAUSE-03): every phase the run's one pause stopped goes
+ * on, each as its own Resume would without a note.
+ *
+ *   await resumeAll(config, snapshot.pause.resumeAll!.pauseInstructionId)
+ *   // { ok: true, receipt }, or { ok: false, reason } with none left to resume
+ */
+export const resumeAll = (config: PageConfig, pauseInstructionId: string): Promise<CommandAnswer> =>
+  sendLiveInstruction(config, "/api/live/resume-all", JSON.stringify(["resume-all", pauseInstructionId]), { pauseInstructionId });
 
 const handBackIds = new Map<string, string>();
 async function sendHandBack(config: PageConfig, target: PhaseRecoveryTarget, action: "resume" | "verify" | "advance", note?: string, bringUpToDate = false): Promise<CommandAnswer> {

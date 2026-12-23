@@ -29,6 +29,7 @@ const strip = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
 const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 const needsYou = (snapshot: Snapshot) => strip(renderPage({ snapshot, now: RUNNING_NOW }).body);
 const running = (snapshot: Snapshot, connected = true) => strip(renderPage({ snapshot, connected, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body);
+const detail = (snapshot: Snapshot) => text(strip(renderSession({ snapshot, phaseId: snapshot.current!.phaseId, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body));
 
 function stopped(change: Partial<NonNullable<Snapshot["needsYou"]>>, drop: (keyof NonNullable<Snapshot["needsYou"]>)[] = []): Snapshot {
   const snapshot = needsYouMessageSnapshot();
@@ -192,12 +193,12 @@ describe("Running during the pull-request session (AC-PR-05)", () => {
     snapshot.phases.push({ id: "pr", title: "Final pull request", file: "pull request session", state: "implementing", sessionStartedAt: "2026-10-17T15:40:00Z", finishedByPerson: false });
     const words = text(running(snapshot));
     expect(words).toContain("Opening the pull request");
-    expect(words).toContain("Now implementing · the pull request Final pull request");
-    // The Accounts card keeps a close limit's line for the pull request, with no pause to suggest (Kiln Accounts and Usage AC-NEXT-02).
-    expect(words).toContain("5-hour resets in 1h 12m 82% Weekly resets in 4d 41% Weekly · Fable resets in 4d 6% Close to the limit. Claude subscription.");
+    expect(words).toContain("Now · the pull request Final pull request");
+    // The Accounts card says how close the account is (Kiln Follow Your Run UI AC-ACCOUNTS-02).
+    expect(words).toContain("5-hour resets in 1h 12m 82% Weekly resets in 4d 41% Weekly · Fable resets in 4d 6% Waits for the reset at a usage limit 18 points from its usage limit Use another Claude account Claude subscription.");
     expect(words).toContain("Ctrl+C there interrupts the pull-request session");
-    // The final-delivery note names Pause now (Kiln Pause Now AC-PAUSE-02); no pause panel is offered.
-    expect(words).toContain("Live messages and Pause now are unavailable during final delivery.");
+    // The card says why it can't be messaged or paused, and offers neither (Kiln Follow Your Run UI AC-MESSAGE-01).
+    expect(words).toContain("The pull request’s session can’t be messaged or paused.");
     for (const absent of ["Pause after", "Stops after the command"]) expect(words).not.toContain(absent);
     // The settings' Extra steps in each phase name the steps; the cards and the plan do not.
     expect(text(cardsOf(running(snapshot)) + tabOf(running(snapshot), "plan"))).not.toContain("Deliverable review");
@@ -205,12 +206,12 @@ describe("Running during the pull-request session (AC-PR-05)", () => {
 });
 
 describe("Paused before the pull request (UI-008)", () => {
-  it("names the pull request as what Start begins", () => {
+  it("names the pull request as what Resume begins", () => {
     const snapshot = pausedSnapshot();
     snapshot.phases = completeSnapshot().phases.map((phase) => (phase.id === "pr" ? { id: "pr", title: "Final pull request", file: "pull request session", state: "next" as const, finishedByPerson: false } : phase));
     snapshot.feature.phasesDone = 5;
     const words = text(strip(renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body));
-    expect(words).toContain("Paused after phase 4 Next: the pull request Phase 4 finished. Paused before the next activity. Phase 4, Restock check-in, finished with its commit and push at 2:46 PM. Nothing is running. Change the model or effort first if you want; they apply to the pull request. Start the pull request");
+    expect(words).toContain("Paused before the pull request You asked Kiln to pause after phase 4. It finished at 2:46 PM, committed and pushed. Nothing is running. Resume");
     expect(text(planRow(renderPage({ snapshot, connected: true, now: RUNNING_NOW }).body, "merge"))).toMatch(/^PR Final pull request /);
   });
 });
@@ -283,12 +284,10 @@ describe("the Complete screen (AC-PR-04)", () => {
 });
 
 describe("Phase detail", () => {
-  const detail = (snapshot: Snapshot) => text(strip(renderSession({ snapshot, phaseId: snapshot.current!.phaseId, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body));
-
   it("distinguishes the pending end-of-phase pause and its cancellation (AC-LIVE-04)", () => {
     const snapshot = runningSnapshot();
     snapshot.pause = { pending: true, active: false };
-    expect(detail(snapshot)).toContain("Will pause after Phase 2b finishes. Current work continues. Cancel end-of-phase pause");
+    expect(detail(snapshot)).toContain("Kiln pauses when phase 2b is done. Keep going instead");
   });
 
   it("labels the repository and the PRD folder above the feature name (AC-LOOK-05)", () => {
@@ -319,18 +318,17 @@ describe("Phase detail", () => {
     snapshot.phases.push({ id: "pr", title: "Final pull request", file: "pull request session", state: "implementing", sessionStartedAt: "2026-10-17T15:40:00Z", finishedByPerson: false });
     const words = detail(snapshot);
     expect(words).toContain("Final pull request");
-    for (const absent of ["Pause after", "Stops after the command", "Deliverable review", "Test hardening", "Refactor pass"]) expect(words, absent).not.toContain(absent);
+    for (const absent of ["Pause now", "Pause after", "Stops after the command", "Deliverable review", "Test hardening", "Refactor pass"]) expect(words, absent).not.toContain(absent);
   });
 });
 
 describe("Running's current-phase panel and phase plan (AC-WATCH-03, AC-WATCH-01)", () => {
-  it("puts the current phase above the phase plan, with its own Details, collapsed", () => {
+  it("puts the current phase above the phase plan, with what it runs on and the way to its session (Kiln Follow Your Run UI AC-NOW-01)", () => {
     const page = running(runningSnapshot());
-    const now = /<section class="now[\s\S]*?<\/section>/.exec(page)![0];
-    expect(page.indexOf('<section class="now')).toBeLessThan(page.indexOf("data-plan-row"));
-    expect(now).toMatch(/<details(?![^>]*\bopen\b)[^>]*>/);
-    const words = text(now);
-    for (const row of ["Model Opus 5.5 · high effort", "Worktree ~/devel/acme-shop-kiln/customer-returns", "Branch feature/customer-returns", "Commits None yet for this phase", "Session 7c1e9f2a-4b6d-4e1a-9c3f-2d8b5a6e1f04"]) expect(words).toContain(row);
+    expect(page.indexOf("data-work-card")).toBeLessThan(page.indexOf("data-plan-row"));
+    expect(text(cardsOf(page))).toMatch(/2b Now · phase 2b of 5 Store credit Model Opus 5.5 Effort High Running 49m Build Deliverable review [^]*Watch the session/);
+    // Its commits and its session's ID are on the session page (AC-SESSION-02, AC-KEEP-01).
+    expect(detail(runningSnapshot())).toMatch(/Commits None yet\. [^]*Session ID 7c1e9f2a-4b6d-4e1a-9c3f-2d8b5a6e1f04/);
   });
 
   it("stops an interrupted phase's time when the view lost Kiln, however long ago that was", () => {
@@ -363,21 +361,18 @@ describe("the progress screens across repositories (multi-repo AC-PRS-03, AC-PRS
     expect(words).toContain("notifications added in phase 2b ~/devel/acme/.worktrees/customer-returns/notifications feature/customer-returns · 2 commits · latest 2b6f1d3 Session 7c1e9f2a");
   });
 
-  it("lists the workspace folder and each repository's base, fixed, in the running PRD's settings, and groups the current phase's commits by repository", () => {
+  it("lists the workspace folder and each repository's base, fixed, in the running PRD's settings", () => {
     const page = running(runningRepositoriesSnapshot());
     const words = text(page);
     expect(text(settingRow(page, "branch"))).toBe("Branch Work on Set when the run started Feature branch feature/customer-returns Branch from, and merge into, in each repository product Holds the PRD. Phases 1, 2a, 2b, 3 and 4 main acme/product · ~/devel/acme/product returns-api develop acme/returns-api · ~/devel/acme/returns-api storefront develop acme/storefront · ~/devel/acme/storefront notifications Added in phase 2b main acme/notifications · ~/devel/acme/notifications Workspace folder, with a worktree of each repository ~/devel/acme/.worktrees/ customer-returns/ 4 repositories, one added in phase 2b");
     expect(settingRow(page, "branch")).not.toMatch(/<input|<select/);
-    const now = text(/<section class="now[\s\S]*?<\/section>/.exec(page)![0]);
-    expect(now).toContain("Model Opus 5.5 · high effort Commits 3 in 2 repositories returns-api 7f3d9a0 feat(credit): store credit ledger (phase 2b) 4c1a8e5 test(credit): ledger balances notifications added in phase 2b 2b6f1d3 feat(emails): store credit issued email (phase 2b) Session");
-    expect(now).not.toContain("Worktree");
     expect(words).toContain("1 Return intake phase-1-return-intake.md pushed to 2 repositories Details");
   });
 
-  it("keeps the panel's empty Commits line while no repository has a commit", () => {
+  it("says None yet for Commits while no repository has one", () => {
     const snapshot = runningRepositoriesSnapshot();
     snapshot.current!.repositories = [];
-    expect(text(/<section class="now[\s\S]*?<\/section>/.exec(running(snapshot))![0])).toContain("Commits None yet for this phase Session");
+    expect(detail(snapshot)).toContain("Commits None yet.");
   });
 
   it("groups Phase detail's commits by repository, each with its added-in-phase label", () => {
@@ -408,16 +403,14 @@ describe("resumed progress and time", () => {
     snapshot.current!.steps = [{ name: "Push", state: "observed", startedAt: "2026-10-17T15:00:00Z" }];
     snapshot.phases.find(row => row.id === snapshot.current!.phaseId)!.timing = { runningMs: 111 * 60_000, waitingMs: 532 * 60_000, asOf: new Date(RUNNING_NOW).toISOString(), advancing: "running" };
     const html = running(snapshot);
-    expect(text(html)).toContain("1h 51m running · 8h 52m waiting");
+    expect(text(cardsOf(html))).toContain("Running 1h 51m");
     expect(text(html)).toContain("Push· observed Follow-up");
     expect(html).toMatch(/class="observed[^>]*>Push/);
     expect(html).toMatch(/class="current[^>]*>.*?Follow-up/s);
     const stoppedClock = strip(renderPage({ snapshot, connected: false, now: RUNNING_NOW + 30 * 60_000, lastSeenAt: RUNNING_NOW }).body);
-    expect(text(stoppedClock)).toContain("1h 51m running · 8h 52m waiting");
-    expect(text(stoppedClock)).not.toContain("2h 21m running");
+    expect(text(cardsOf(stoppedClock))).toContain("Running 1h 51m");
     const disconnectedDetail = strip(renderSession({ snapshot, phaseId: "2b", connected: false, now: RUNNING_NOW + 30 * 60_000, lastSeenAt: RUNNING_NOW }).body);
-    expect(text(disconnectedDetail)).toContain("1h 51m running · 8h 52m waiting");
-    expect(text(disconnectedDetail)).not.toContain("2h 21m running");
+    expect(text(disconnectedDetail)).toMatch(/Running 1h 51m [^]*Waiting for usage 8h 52m/);
   });
 });
 

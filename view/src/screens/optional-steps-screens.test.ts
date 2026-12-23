@@ -112,7 +112,7 @@ describe("a skipped step on Progress (AC-SHOW-01, AC-SHOW-02, mockup 6 A and B)"
   });
 
   it("says a step run anyway was asked to skip and names the reviewer subagent as what Kiln saw", () => {
-    expect(progress(true)).toContain("Deliverable review asked to skip deliverable-review’s reviewer subagent started; it is working. This phase was asked to skip it. 11:44 reviewer subagent");
+    expect(progress(true)).toContain("Deliverable review asked to skip 11:44 AM deliverable-review’s reviewer subagent started; it is working. This phase was asked to skip it. (reviewer subagent)");
   });
 });
 

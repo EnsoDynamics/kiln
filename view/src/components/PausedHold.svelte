@@ -1,9 +1,8 @@
 <script lang="ts">
-  // The held screen for Pause now (Kiln Pause Now AC-PAUSE-03, 05, 06; technical design "The
-  // Paused Page"; mockup frame 3). Below a planned-for-you card, in order of precedence: uncertain
-  // messages to acknowledge; while pausing, the pausing panel only; when the conversation can't be
-  // reopened, the carry-on and fresh-terminal cards; otherwise the activity's card with Resume and
-  // the terminal command side by side. No checks, Check again or Mark complete here: when Resume
+  // What a paused card holds (Kiln Follow Your Run UI AC-PAUSE-03; Kiln Pause Now, "The Paused
+  // Page"). Below a planned-for-you card, in order of precedence: uncertain messages to acknowledge;
+  // when the conversation can't be reopened, the carry-on and fresh-terminal cards; otherwise the note,
+  // Resume, the session, and the command that carries it on in a terminal. No checks, Check again or Mark complete here: when Resume
   // finds the work already complete, the existing recovery page takes over with its advance choice.
   import { sameRecoveryTarget } from "../../../src/engine/phase-recovery.js";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
@@ -14,11 +13,12 @@
   import CarryOnCard from "./CarryOnCard.svelte";
   import CopyButton from "./CopyButton.svelte";
   import FreshTerminalCard from "./FreshTerminalCard.svelte";
+  import Icon from "./Icon.svelte";
   import LiveMessages from "./LiveMessages.svelte";
-  import PausePanel from "./PausePanel.svelte";
   import RequestQuestions from "./RequestQuestions.svelte";
-  import { carryOn, reopenCheckAgain, resumePhase } from "../lib/api.js";
-  import type { PhaseRecoveryPage } from "../lib/phase-recovery-page.js";
+  import TerminalCommand from "./TerminalCommand.svelte";
+  import { carryOn, reopenCheckAgain } from "../lib/api.js";
+  import { resumePaused, type PhaseRecoveryPage } from "../lib/phase-recovery-page.js";
   import { phaseName, shortQuote } from "../lib/progress.js";
   import { phasePath, routedClick } from "../lib/router.svelte.js";
   import { viewContext } from "../lib/view-context.js";
@@ -35,6 +35,8 @@
   const id = $derived(pauseNow.activityKey);
   const name = $derived(phaseName(id, snapshot));
   // The carry-on and fresh-terminal cards keep today's labels ("Send reply & continue Phase 1"), as on the takeover page.
+  // The card shows its agent's last message in full, so it isn't quoted here as well.
+  const said = $derived(!!snapshot.work?.find(card => card.key === stop.phaseId)?.said);
   const cardName = $derived(/^Phase /.test(live.label) ? live.label : live.label.charAt(0).toLowerCase() + live.label.slice(1));
   // The session that ran, else the activity's own agent; Resume launches on the activity's (Kiln Phase Model Tiers AC-AGENTS-04).
   const nextAgent = $derived(activityAgent(snapshot, stop.phaseId));
@@ -46,26 +48,17 @@
   const reviewing = $derived(!!stop.sessionId && !!live.reviewRequired?.length);
   const heldCarryOn = $derived(!!live.takeover?.history && !!stop.carryOn && !!stop.reopen);
   // Which of the precedence list applies (technical design "The Paused Page"), each replacing what follows it.
-  const shown = $derived(reviewing ? "review" : pauseNow.phase === "pausing" ? "pausing" : heldCarryOn ? "carry" : "card");
+  const shown = $derived(reviewing ? "review" : heldCarryOn ? "carry" : "card");
   const busy = $derived(!!page.pending || !!stop.checking || !connected || !!live.reviewRequired?.length);
   const resumeBlocked = $derived(busy || billingHolds(snapshot, nextAgent.agentId, stop.phaseId));
   const terminalInUse = $derived(pauseNow.obstacle?.code === "terminal_in_use");
+  const terminalAgent = $derived(pauseNow.agent === "Antigravity" ? "Antigravity CLI" : pauseNow.agent ?? "Claude");
   const outputLink = $derived(phasePath(config.base, id));
   // A session's request for a repository sits below the paused facts and above the ways to resolve the stop (find repositories anywhere AC-SEE-05).
   const asks = $derived((stop.locate ?? []).some((question) => question.phaseFile === undefined));
 
-  /** Resume {activity}: today's takeover hand-back, with the note as its reply when it has text (PAUSE-007). */
   async function resume() {
-    if (resumeBlocked) return;
-    const target = recovery.target;
-    const state = page;
-    state.pending = page.draft.trim() ? "reply" : "resume"; state.feedback = undefined;
-    const answer = await resumePhase(config, target, page.draft.trim() ? page.draft : undefined);
-    state.pending = undefined;
-    if (!sameRecoveryTarget(snapshot.needsYou?.phaseRecovery?.target, target)) return;
-    if (!answer.ok) { state.feedback = answer.reason; state.unsent = !!state.draft; return; }
-    if (answer.outcome === "already_complete") { state.choice = true; state.unsent = !!state.draft; }
-    else if (answer.outcome === "resume_requested") state.feedback = "Resume requested. Kiln is checking launch readiness; reply delivery is not yet confirmed.";
+    if (!resumeBlocked) await resumePaused(config, page, recovery.target, () => snapshot.needsYou?.phaseRecovery?.target);
   }
 
   /** The carry-on card's Send reply & continue and Check again (run restart AC-CARRY-06). */
@@ -89,8 +82,6 @@
       <LiveMessages sessionId={stop.sessionId!} {connected} view={live} review />
       <p>Review each uncertain message in the conversation before resuming {name}. Acknowledgement alone keeps the execution held.</p>
     </section>
-  {:else if shown === "pausing"}
-    <PausePanel {snapshot} {connected} />
   {:else if shown === "carry" && stop.carryOn && stop.reopen}
     <RequestQuestions {snapshot} />
     <h2>How would you like to resolve this?</h2>
@@ -102,7 +93,7 @@
   {:else}
     <section class="card paused-card" aria-label="Paused partway">
       <!-- On a card, the card's own heading names the phase. -->
-      <p>{pausedSentence(pauseNow)}{#if pauseNow.lastSaid}{" "}Last thing {pauseNow.agent ?? "Claude"} said: <em>“{shortQuote(pauseNow.lastSaid)}”</em>{/if}</p>
+      <p>{pausedSentence(pauseNow)}{#if pauseNow.lastSaid && !said}{" "}Last thing {pauseNow.agent ?? "Claude"} said: <em>“{shortQuote(pauseNow.lastSaid)}”</em>{/if}</p>
       {#if pauseNow.obstacle && !terminalInUse}<p class="warning" role="status">{pauseNow.obstacle.reason}</p>{/if}
       {#if !asks}{@render ways(false)}{/if}
     </section>
@@ -111,44 +102,36 @@
       <section class="card paused-card" aria-label="Ways to resolve the stop">{@render ways(true)}</section>
     {/if}
   {/if}
-  {#if shown === "review" || shown === "pausing"}<RequestQuestions {snapshot} />{/if}
-  {#if stop.sessionId}<a class="output" href={outputLink} onclick={event => routedClick(event, router, outputLink)}>Full session output{#if stop.outputLineCount !== undefined}{" "}· {stop.outputLineCount} lines{/if}</a>{/if}
+  {#if shown === "review"}<RequestQuestions {snapshot} />{/if}
+  {#if shown !== "card" && stop.sessionId}<a class="output" href={outputLink} onclick={event => routedClick(event, router, outputLink)}>Full session output{#if stop.outputLineCount !== undefined}{" "}· {stop.outputLineCount} lines{/if}</a>{/if}
 </div>
 
 {#snippet ways(alone: boolean)}
-  <div class="columns" class:alone>
-    <section aria-label="Let Kiln carry on">
-      <h3>Let Kiln carry on</h3>
-      <p>{#if stop.newSession}Starts a new {nextAgent.agent} session on this activity’s model, since it never got a response.{:else}Picks up in the same conversation, where it stopped.{/if} Whenever you’re ready; nothing is waiting on you.</p>
-      <label for={noteId}>Note for {noteAgent} <span class="optional">(optional)</span></label>
-      <textarea id={noteId} rows="3" maxlength="4000" placeholder={`Anything to tell ${noteAgent} before it carries on`} bind:value={page.draft}></textarea>
-      {#if page.unsent && page.draft}<p class="warning">Your note has not been sent.</p>{/if}
-      <div class="actions">
-        <button type="button" class="button solid" class:busy={page.pending === "resume" || page.pending === "reply"} aria-busy={page.pending === "resume" || page.pending === "reply"} disabled={resumeBlocked} onclick={resume}>Resume {name}</button>
-        {#if page.feedback}<p class="warning" role="status">{page.feedback}</p>{/if}
-      </div>
-      {#if page.pending === "resume" || page.pending === "reply"}<BusyStatus text={resumeStatus} />{/if}
-    </section>
-    <section aria-label="Or take it over yourself">
-      <h3>Or take it over yourself</h3>
-      <p>Open the same conversation in your terminal. Kiln waits while you work.</p>
-      {#if stop.resumeCommand}<div class="command"><pre>{stop.resumeCommand}</pre><CopyButton text={stop.resumeCommand} label="Copy" compact /></div>{/if}
-      {#if pauseNow.agent === "Cursor"}
-        {#if terminalInUse}<p>Cursor is open on this conversation.</p>{/if}
-        <p class="hint">When you’re done: <strong>Exit Cursor, then press Resume.</strong> Kiln waits for a Cursor terminal it can see on this conversation; one opened another way may not be seen, so exit it first. If you finished {name} there, Kiln sees that and offers to move on instead.</p>
-        <p class="hint">Changed the plan? Ask Cursor to record those decisions in the requirements before you exit. No special handoff phrase is needed.</p>
-      {:else if pauseNow.agent === "Antigravity"}
-        {#if terminalInUse}<p>Antigravity CLI is open on this conversation.</p>{/if}
-        <p class="hint">When you’re done: <strong>Exit Antigravity CLI, then press Resume.</strong> If you finished {name} there, Kiln sees that and offers to move on instead.</p>
-        <p class="hint">Changed the plan? Ask Antigravity to record those decisions in the requirements before you exit. No special handoff phrase is needed.</p>
-      {:else}
-        {#if terminalInUse}<p>Claude is open on this conversation; exit it, then press Resume.</p>{/if}
-        <p class="hint">When you’re done, exit Claude and press <strong>Resume</strong>. If you finished {name} there, Kiln sees that and offers to move on instead.</p>
-        <p class="hint">Changed the plan? Ask Claude to record those decisions in the requirements before you exit. No special handoff phrase is needed.</p>
-      {/if}
-      {#if stop.terminalSpendingReason}<p>{stop.terminalSpendingReason}</p>{:else}<details><summary>Session won’t open? Start a fresh one</summary><pre>{stop.freshSessionCommand}</pre><CopyButton text={stop.freshSessionCommand} label="Copy terminal command" /><pre class="prompt">{stop.freshSessionPrompt}</pre><CopyButton text={stop.freshSessionPrompt} label="Copy fresh-session prompt" /></details>{/if}
-    </section>
+  <div class="ways" class:alone>
+    <label class="hidden" for={noteId}>Note for {noteAgent} (optional)</label>
+    <textarea id={noteId} rows="1" maxlength="4000" placeholder="Add a note for when it resumes, if you want to" bind:value={page.draft}></textarea>
+    {#if stop.newSession}<p>Resume starts a new {nextAgent.agent} session on this activity’s model, since it never got a response.</p>{/if}
+    {#if page.unsent && page.draft}<p class="warning">Your note has not been sent.</p>{/if}
+    <div class="actions">
+      <button type="button" class="button solid" class:busy={page.pending === "resume" || page.pending === "reply"} aria-busy={page.pending === "resume" || page.pending === "reply"} disabled={resumeBlocked} onclick={resume}>Resume {name}</button>
+      {#if stop.sessionId}<a class="button" href={outputLink} onclick={event => routedClick(event, router, outputLink)}>Read the session<Icon name="arrow" strokeWidth={1.9} /></a>{/if}
+    </div>
+    {#if page.feedback}<p class="warning" role="status">{page.feedback}</p>{/if}
+    {#if page.pending === "resume" || page.pending === "reply"}<BusyStatus text={resumeStatus} />{/if}
   </div>
+  <section class="terminal" aria-label="Carry it on in a terminal">
+    <h3>Or carry it on in a terminal, then resume</h3>
+    <!-- An activity that never got a response has no conversation to reopen, so its command starts a fresh session. -->
+    {#if stop.resumeCommand || stop.newSession && stop.freshSessionCommand}<TerminalCommand command={stop.resumeCommand ?? stop.freshSessionCommand} label="Copy the command" />{/if}
+    {#if terminalInUse}<p>{terminalAgent} is open on this conversation; exit it, then press Resume.</p>{/if}
+    {#if stop.terminalSpendingReason}<p>{stop.terminalSpendingReason}</p>
+    {:else}
+      <details><summary>When you’re done there</summary>
+        <p>Exit {terminalAgent}, then press <strong>Resume</strong>. If you finished {name} there, Kiln sees that and offers to move on instead.{#if pauseNow.agent === "Cursor"}{" "}Kiln waits for a Cursor terminal it can see on this conversation; one opened another way may not be seen, so exit it first.{/if}</p>
+        <p>Changed the plan? Ask {pauseNow.agent ?? "Claude"} to record those decisions in the requirements before you exit. No special handoff phrase is needed.</p></details>
+      <details><summary>Session won’t open? Start a fresh one</summary><pre>{stop.freshSessionCommand}</pre><CopyButton text={stop.freshSessionCommand} label="Copy terminal command" /><pre class="prompt">{stop.freshSessionPrompt}</pre><CopyButton text={stop.freshSessionPrompt} label="Copy fresh-session prompt" /></details>
+    {/if}
+  </section>
 {/snippet}
 
 <style>
@@ -157,22 +140,21 @@
   p { margin: 0; color: var(--muted); line-height: 1.6; font-size: 14px; }
   em { color: var(--text); }
   strong { color: var(--muted); }
-  .paused-card { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
-  .columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; border-top: 1px solid var(--line); padding-top: 22px; }
-  .columns.alone { border-top: 0; padding-top: 0; }
-  .columns > section { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-  .columns > section + section { border-left: 1px solid var(--line); padding-left: 32px; }
-  label { font-size: 13px; color: var(--dim); } .optional { color: var(--dim); }
-  textarea { width: 100%; box-sizing: border-box; background: var(--deep); color: var(--text); font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; resize: vertical; }
+  .paused-card { display: flex; flex-direction: column; min-width: 0; }
+  .paused-card { gap: 14px; }
+  .ways, .terminal { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .terminal { gap: 8px; border-top: 1px solid var(--line); padding-top: 14px; }
+  .terminal h3 { font-size: 13.5px; font-weight: 500; color: var(--muted); }
+  .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  textarea { width: 100%; box-sizing: border-box; min-height: 44px; background: var(--field); color: var(--text); font: inherit; font-size: 14px; line-height: 22px; border: 1px solid var(--line-stronger); border-radius: 22px; padding: 10px 16px; resize: none; field-sizing: content; max-height: 320px; }
+  textarea::placeholder { color: var(--dim); opacity: 1; }
   .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+  .actions a.button { flex: 1 1 auto; justify-content: center; }
   .button { white-space: normal; } .button:disabled { opacity: .45; }
-  .command { display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 14px; border-radius: 10px; background: var(--deep); border: 1px solid var(--line); }
-  .command pre { flex: 1 1 auto; min-width: 0; padding: 0; border: 0; background: none; }
   pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12.5px/1.6 var(--mono); padding: 14px; background: var(--deep); border: 1px solid var(--line); border-radius: 8px; margin: 0; color: var(--text); }
-  .hint { font-size: 13.5px; color: var(--dim); }
-  details { font-size: 13.5px; color: var(--muted); } summary { cursor: pointer; } details pre { margin: 12px 0; } pre.prompt { max-height: 22em; overflow-y: auto; }
+  details { font-size: 13.5px; color: var(--muted); } summary { cursor: pointer; text-decoration: underline; text-underline-offset: 3px; } details pre { margin: 12px 0; } pre.prompt { max-height: 22em; overflow-y: auto; }
   .peer-choices { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; }
   .warning { color: var(--amber); }
   .output { align-self: flex-start; }
-  @container (max-width: 640px) { .columns, .peer-choices { grid-template-columns: 1fr; } .columns > section + section { border-left: 0; padding-left: 0; border-top: 1px solid var(--line); padding-top: 22px; } }
+  @container (max-width: 640px) { .peer-choices { grid-template-columns: 1fr; } }
 </style>

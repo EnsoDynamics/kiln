@@ -153,6 +153,21 @@ describe("the build", () => {
     expect(restart.sections.phases.rows.filter(row => row.pill === "Next")).toEqual([]);
   });
 
+  it("names the pause the person chose as their next stop, until it takes hold", () => {
+    const rows = phases(2, ["3", "4"]);
+    const beside = (states: Record<string, HeaderPhaseState>, pause: Partial<Snapshot["pause"]>) => drawn(building(rows, states, { pause: { pending: false, active: false, ...pause } as Snapshot["pause"] }), DONE_STAGES).header.beside;
+    const run = (kinds: Record<string, "paused" | "pausing" | "finishing">) => ({ run: { instructionId: "run-1", requestedAt: "2026-12-05T21:41:00.000Z", phase: "pausing" as const, targets: [], cancel: { available: true }, rows: Object.entries(kinds).map(([activityKey, kind]) => ({ activityKey, kind, text: "" })) } });
+    const stop = (value: string) => ({ label: "Next stop for you", value });
+    expect(beside({ "3": "running", "4": "running" }, { pending: true })).toEqual(stop("Your pause, after phases 3 and 4"));
+    // One phase has stopped and Codex still finishes the other: Resume isn't what comes next.
+    expect(beside({ "3": "paused", "4": "pausing" }, run({ "3": "paused", "4": "finishing" }))).toEqual(stop("Your pause, once phase 4 is done"));
+    expect(beside({ "3": "paused", "4": "pausing" }, run({ "3": "paused", "4": "pausing" }))).toEqual(stop("Your pause, once phase 4 is stopped"));
+    expect(beside({ "3": "pausing" }, {})).toEqual(stop("Your pause, once phase 3 is stopped"));
+    // A phase that needs them comes before any pause.
+    expect(beside({ "3": "needs_you", "4": "running" }, { pending: true })!.label).toBe("Waiting for you");
+    expect(drawn({ ...requirements(stages(1, "running"), "implementing"), pause: { pending: true, active: false } }).header.beside).toEqual(stop("Your pause, after stage 2"));
+  });
+
   it("paused between phases, names the phase it will go on with and marks nothing Next", () => {
     const view = drawn({ ...building(phases(3)), feature: { ...bare({}).feature, state: "paused" }, pause: { pending: false, active: true } }, DONE_STAGES);
     expect([view.says, view.marker.words, view.sections.phases.standing]).toEqual(["Paused / Waiting for you: Resume the run", "Paused · before phase 4", "Phase 4 waiting for you"]);

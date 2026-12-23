@@ -115,7 +115,7 @@ describe("the waiting screen's limit and reset (AC-LIMIT-01, AC-LIMIT-04)", () =
     expect(words).toContain("If you don’t, Kiln resumes by itself when the limit resets.");
     expect(words).toContain("Cursor reported that the account’s usage limit was used up.");
     expect(words).toContain("Kiln resumes this session by itself then.");
-    expect(words).not.toMatch(/first reading that shows usage left|every 5 minutes|Claude account/);
+    expect(words).not.toMatch(/first reading that shows usage left|every 5 minutes|the Claude account/);
   });
 
   it("says when the reset passed, with no countdown, and names another limit still at 100%", () => {
@@ -214,7 +214,7 @@ describe("Needs you after a usage limit (AC-LIMIT-01 to 03, AC-AUTO-05)", () => 
     const words = text(stopped);
     expect(words).toContain("Phase 2b stopped at the 5-hour usage limit. Claude Code reported that this account’s 5-hour usage limit is used up. Resets at 3:40 PM, in 1h 12m.");
     expect(words).toContain(
-      "Pick it up yourself 1 Start a fresh Claude Code session in the worktree Start it after the reset, or after switching accounts. claude auth login Copy command To fill in the other account’s email, add it: claude auth login --email <address>",
+      "Pick it up yourself 1 Start a fresh Claude Code session in the worktree Start it after the reset, or after switching accounts. claude auth login To fill in the other account’s email, add it: claude auth login --email <address>",
     );
     expect(words).toContain("Signed in now alex@acme-shop.dev · Max plan 5-hour window 100% Usage updated 1 min ago. Switch accounts and this changes within 5 minutes. This account’s 5-hour usage limit is at 100% until 3:40 PM.");
     for (const absent of ["Two ways to carry on", "Resume", "Close the session first"]) expect(text(cardsOf(stopped))).not.toContain(absent);
@@ -230,14 +230,13 @@ describe("Needs you after a usage limit (AC-LIMIT-01 to 03, AC-AUTO-05)", () => 
 });
 
 describe("a wait on the other screens", () => {
-  it("serves the waiting phase's route as Full session output, back to the waiting screen, its pill styled as Paused (technical design, Screens)", () => {
+  it("opens the waiting phase's session page, with nothing live and no pause on it (Kiln Follow Your Run UI AC-SESSION-02)", () => {
     const page = strip(renderSession({ snapshot: waitingSnapshot(), phaseId: "2b", connected: true, now: USAGE_LIMIT_NOW, lastSeenAt: USAGE_LIMIT_NOW }).body);
     const words = text(page);
-    expect(words).toContain("Waiting for usage · phase 2b 2b Store credit Waiting for usage Phase 2b of 5 · Claude Code · Started 10:58 AM · 3h 30m");
-    expect(page).toMatch(/<span class="pill strong-outline[^"]*">/);
+    expect(words).toContain("2b Waiting for usage · phase 2b of 5 Store credit Model Opus 5.5 Effort High Started 10:58 AM");
     expect(words).not.toContain("LIVE");
     expect(words).not.toContain("Pause after this phase");
-    expect(words).toContain("Commits None for this phase.");
+    expect(words).toContain("Commits None yet.");
   });
 
   it("shows a waiting phase as last known once the view has lost Kiln, as for Implementing (AC-LIMIT-04)", () => {

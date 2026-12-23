@@ -2,7 +2,7 @@
 // Stages AC-PLAN-01, AC-STAGE-03): where a stage sits in the plan, its mark and its skill line. A
 // stage is never named as a phase.
 
-import type { RequirementsRow, Snapshot } from "../../../src/engine/snapshot.js";
+import type { FeedbackView, RequirementsRow, Snapshot } from "../../../src/engine/snapshot.js";
 
 /** The plan's stages in order, without the Build row. */
 export function stageRows(snapshot: Snapshot): RequirementsRow[] {
@@ -50,4 +50,13 @@ export function stageOfTotal(position: StagePosition | undefined): string {
 /** "Ran", "Running" or "Will run", before the row's skill. */
 export function skillVerb(row: RequirementsRow): string {
   return row.state === "done" ? "Ran" : row.state === "running" || row.state === "needs_you" || row.state === "waiting" ? "Running" : "Will run";
+}
+
+/** What became of a feedback message: worked in, read, sent or waiting (Kiln Requirements Stages AC-TALK-02). */
+export function feedbackLine(message: FeedbackView): string {
+  const time = (at: string) => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return message.state === "applied" ? `Worked in${message.appliedAt ? ` at ${time(message.appliedAt)}` : ""}${message.appliedCommit ? `, in ${message.appliedCommit.slice(0, 7)}` : ""}`
+    : message.state === "read" ? `Read by the session${message.readAt ? ` at ${time(message.readAt)}` : ""}`
+    : message.state === "sent" ? "Sent to the session, not yet confirmed read"
+    : "Waiting: a fresh session applies it before the next stage";
 }

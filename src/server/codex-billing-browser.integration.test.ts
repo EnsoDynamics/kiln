@@ -42,6 +42,8 @@ it("gives each signed-in subscription its own account card, with no spending car
   chrome = await launchChrome();
   const page = await chrome.open(server.address, { width: 360 });
   try {
+    await page.waitFor(`document.querySelector('[data-every-limit]')`);
+    await page.click("[data-every-limit]");
     await page.waitFor(`${panel}?.querySelector('.aemail')?.textContent.includes('fixture@example.test') && ${claudePanel}?.querySelector('.aemail')?.textContent.includes('alex@acme-shop.dev')`);
     expect(await page.evaluate(`document.querySelectorAll('[data-accounts] [data-account]').length`)).toBe(4);
     // Cursor CLI isn't installed and the run doesn't use it: one line saying how to install it, in real Chrome (AC-ACCT-01).
@@ -153,7 +155,7 @@ it("keeps launched billing separate from the next account in Details and freezes
   // The entry is the server's: the next account's identity and plan, its two usage rows under the card's names, and its billing card.
   const entryOf = (shown: Snapshot) => {
     withBillingCards(shown);
-    shown.accounts.entries = [{ id: "codex:", agentId: "codex", agent: "Codex", tag: "in_use", identity: shown.agents[0]!.billing!.next!.email!, plan: "pro", usage: "read", readAt: at, billingLine: "ChatGPT plan.", billing: shown.billingCards[0]!,
+    shown.accounts.entries = [{ id: "codex:", agentId: "codex", agent: "Codex", tag: "in_use", shown: "in_use", identity: shown.agents[0]!.billing!.next!.email!, plan: "pro", usage: "read", readAt: at, billingLine: "ChatGPT plan.", billing: shown.billingCards[0]!,
       limits: [{ label: "Daily inference · primary", state: "read", percent: 31, near: false }, { label: "Other allowance · secondary", state: "read", percent: 12, near: false }] }];
     return shown;
   };

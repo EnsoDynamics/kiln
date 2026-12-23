@@ -84,7 +84,7 @@ it.skipIf(process.platform !== "darwin").each([1200, 390])("preserves elapsed wa
       const text = await page!.evaluate<string>("document.body.innerText");
       expect(text).toContain("Pausing phase 1");
       expect(text).toContain(BACKGROUND_NOTE);
-      expect(text).toContain("Full session output");
+      expect(text).toContain("Watch the session");
       expect(text).not.toMatch(/Wait before opening Claude|claude --resume|Bash blocker|Needs you/);
       expect(await page!.evaluate(`Array.from(document.querySelectorAll('button')).some(b=>/^Copy|Resume/.test(b.textContent.trim()))`)).toBe(false);
       expect(buildSnapshot(h.engine).needsYou?.resumeCommand).toBeUndefined();

@@ -158,7 +158,7 @@
       <!-- Model defaults, a page of its own for every PRD's models, each change saved as it is made (Kiln Follow Your Run UI AC-MODELS-06). A PRD's own are on its Models tab. -->
       <ModelDefaults {snapshot} {connected} now={shownNow} />
     {:else if phaseScreen !== undefined}
-      <SessionPage {snapshot} phaseId={phaseScreen} execution={router.route.screen === "phase" ? router.route.execution : undefined} progress={pagePhase} {connected} now={shownNow} {lastSeenAt} />
+      <SessionPage {snapshot} phaseId={phaseScreen} execution={router.route.screen === "phase" ? router.route.execution : undefined} line={router.route.screen === "phase" ? router.route.line : undefined} progress={pagePhase} {connected} now={shownNow} {lastSeenAt} />
     {:else if snapshot.feature.state === "folder_missing" && snapshot.folderMissing}
       <FolderMissing {snapshot} {connected} now={shownNow} {lastSeenAt} />
       {#key snapshot.continuation?.acceptance?.newExecutionId}<ExecutionHistory {snapshot} {config} {connected} />{/key}

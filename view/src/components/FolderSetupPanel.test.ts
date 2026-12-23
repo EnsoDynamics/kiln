@@ -37,7 +37,7 @@ describe("the setup panel's models (Kiln Follow Your Run UI AC-KEEP-01)", () => 
     snapshot.accounts = accountsSample("near_limit");
     const page = html(snapshot);
     expect(text(page)).toContain("Claude Code In use now sam@acme.example · Max plan");
-    expect(text(page)).toContain("Falls back at 95%");
+    expect(text(page)).toContain("Falls back to Codex at 95%");
     expect(page).toMatch(/class="tick[^"]*" data-threshold="95"/);
     snapshot.accounts = accountsSample("fallback_never");
     expect(html(snapshot)).not.toContain('class="tick');
@@ -47,11 +47,11 @@ describe("the setup panel's models (Kiln Follow Your Run UI AC-KEEP-01)", () => 
 
   it("says in the Accounts card why a needed agent can't be used, and when a reading failed", () => {
     const signedOut = withPanel({});
-    signedOut.accounts = { reading: false, entries: [{ id: "claude_code:", agentId: "claude_code", agent: "Claude Code", tag: "in_use", usage: "none", limits: [], problem: "Claude Code isn’t signed in." }] };
+    signedOut.accounts = { reading: false, entries: [{ id: "claude_code:", agentId: "claude_code", agent: "Claude Code", tag: "in_use", shown: "in_use", usage: "none", limits: [], problem: "Claude Code isn’t signed in." }] };
     expect(text(html(signedOut))).toContain("Claude Code In use now Claude Code isn’t signed in.");
     const failed = withPanel({});
     failed.accounts = accountsSample("reading_failed");
-    failed.accounts.entries = [{ ...failed.accounts.entries[2]!, tag: "in_use" }];
+    failed.accounts.entries = [{ ...failed.accounts.entries[2]!, tag: "in_use", shown: "in_use" }];
     expect(text(html(failed))).toMatch(/Cursor models Unknown Usage could not be read/);
   });
 });
@@ -71,7 +71,7 @@ describe("the rest of Documents found's fields (Phase 5 of missing worktree reco
     const page = html(withPanel({}));
     expect(page.match(/>Refresh<\/button>/g)).toHaveLength(1);
     expect(page).toMatch(/data-refresh(?![^>]*disabled)/);
-    expect(text(page)).not.toMatch(/Refresh agent information|Recheck billing|Refresh Codex information|Refresh Cursor information|Codex account|Claude account/);
+    expect(text(page)).not.toMatch(/Refresh agent information|Recheck billing|Refresh Codex information|Refresh Cursor information|Codex account|Your Claude account/);
     const offline = render(FolderSetupPanel, { props: { snapshot: withPanel({}), config, connected: false } }).body;
     expect(offline).toMatch(/data-refresh[^>]*disabled/);
   });

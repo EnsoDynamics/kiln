@@ -520,6 +520,21 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
   });
   runPauseRoute("/api/live/pause-run", "pause-run");
   runPauseRoute("/api/live/cancel-pause-run", "cancel-pause-run");
+  // Resume them all (Kiln Follow Your Run UI AC-PAUSE-03): goes on with every phase that pause of the run still holds.
+  app.post("/api/live/resume-all", async c => {
+    const body = await liveBody(c);
+    const named = (id: unknown) => typeof id === "string" && /^[A-Za-z0-9_.-]{1,128}$/.test(id);
+    if (!body || Object.keys(body).sort().join() !== "instructionId,pauseInstructionId" || !named(body.instructionId) || !named(body.pauseInstructionId)) return c.json({ ok: false, code: "invalid_request", reason: "Supply instructionId and pauseInstructionId.", observedAt: new Date().toISOString(), remedy: "Refresh the page." }, 400);
+    try {
+      const id = body.instructionId as string;
+      const answer = engine.commands.submitInternal({ command_id: id, execution_id: engine.record.executionId, status_token: "run-pause", action: "resume-all", inputs: { pause_instruction_id: body.pauseInstructionId } }, false);
+      if (!answer.ok) return c.json({ ok: false, code: answer.errors[0]?.code, reason: answer.errors[0]?.message }, 409);
+      await engine.commands.settled();
+      const receipt = engine.commands.lookup(id).operation as Receipt;
+      if (receipt.state !== "completed") return c.json({ ok: false, code: receipt.outcome ?? "state_unavailable", reason: receipt.reason, receipt }, receipt.state === "failed" ? 409 : 503);
+      return c.json({ ok: true, receipt, outcome: receipt.outcome }, 202);
+    } catch { return c.json({ ok: false, code: "state_unavailable", reason: "Resuming the run could not be durably recorded. Inspect this instruction before retrying." }, 503); }
+  });
   app.get("/api/live/instructions/:instructionId", c => {
     try { return c.json({ ok: true, receipt: engine.commands.lookup(c.req.param("instructionId")).operation }); }
     catch { return c.json({ ok: false, code: "receipt_not_found", reason: "No instruction with that ID belongs to this saved PRD." }, 404); }

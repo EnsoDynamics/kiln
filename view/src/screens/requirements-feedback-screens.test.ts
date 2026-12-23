@@ -10,7 +10,8 @@ import { expect, it } from "vitest";
 import type { RequirementsView, Snapshot } from "../../../src/engine/snapshot.js";
 import { runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
 import RequirementsFeedback from "../components/RequirementsFeedback.svelte";
-import LiveComposer from "../components/LiveComposer.svelte";
+import MessageField from "../components/MessageField.svelte";
+import PageHost from "../test-support/PageHost.svelte";
 import { sampleSettingsRows } from "../../../src/test-support/sample-tabs.js";
 import { planKeys, planRow, settingRow } from "../test-support/page-parts.js";
 import { renderPage } from "../test-support/render-page.js";
@@ -136,12 +137,10 @@ it("shows the final review's phase plan as the screen before Start does, with ea
   expect(row("2")).toMatch(/^2 Viewer list Standard [^]*phase-2-viewer-list\.md Opus 5\.5 · medium Claude Code Change/);
 });
 
-it("says in Message Claude that a message to a requirements session goes in as feedback (AC-STAGE-04)", () => {
-  const target = { executionId: "e", activityId: "a", activityKey: "req-a", sessionId: "s", providerSessionId: "s", attemptId: "t" };
-  const reason = "Kiln sends this as feedback: this stage's session reads it at its next opportunity.";
-  const markup = render(LiveComposer, { props: { view: { target, label: "Write the PRD", observedAt: "2026-11-27T15:00:00Z", available: true, reason: "", input: { available: true, reason, pending: 0, feedback: true } }, connected: true } }).body;
-  expect(text(markup)).toContain(reason);
-  expect(text(markup)).not.toContain("Claude reads this at its next opportunity");
+it("says on a stage's message field when its feedback is read (AC-STAGE-04; Kiln Follow Your Run UI AC-MESSAGE-01)", () => {
+  const field = (feedbackTo?: "running_session") => text(render(PageHost, { props: { component: MessageField, context: { config: { token: "t", base: "/field" } }, page: { snapshot: withRequirements(requirements(feedbackTo ? { feedbackTo } : {})), message: { available: true, feedback: true }, connected: true } } as never }).body);
+  expect(field("running_session")).toContain("The session running now reads it at its next opportunity. Nothing stops.");
+  expect(field()).toContain("Kiln applies it in a fresh session before the next stage. Nothing stops.");
 });
 
 it("shows the planned Preflight row first in Phases while the requirements run (AC-FINAL-04)", () => {
@@ -211,9 +210,7 @@ it("shows the working card with When it's in and the switch button while final-r
   });
 
   const showingAgain = text(renderPage({ snapshot: makeSnapshot("review", true), connected: true, now: Date.parse("2026-11-27T15:13:00Z"), lastSeenAt: undefined }).body);
-  expect(showingAgain).toContain("Working your feedback in");
-  expect(showingAgain).toContain("Feedback from the final review");
-  expect(showingAgain).toContain("A fresh session is working in your feedback");
+  expect(showingAgain).toContain("Now · your feedback Working your feedback in");
   expect(showingAgain).toContain("When it's in Kiln shows you the final review again With both pages refreshed and the phase plan as it then stands. Start the build instead");
 
   const startingBuild = text(renderPage({ snapshot: makeSnapshot("build", false), connected: true, now: Date.parse("2026-11-27T15:13:00Z"), lastSeenAt: undefined }).body);

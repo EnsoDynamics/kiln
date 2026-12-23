@@ -172,21 +172,21 @@ describe("SessionOutputReader", () => {
     expect(reader.steps.map((step) => step.name)).toEqual(["Commit"]);
   });
 
-  it("gives the top-level tool call waiting longest for its result, leaving out skills and calls a stopped run left open (Kiln Phase Progress Steps AC-PROG-02)", () => {
+  it("gives the top-level tool call waiting longest for its result, leaving out skills and calls a stopped run left open (Kiln Follow Your Run UI AC-NOW-01)", () => {
     const reader = new SessionOutputReader();
     reader.readEvent(assistant([{ type: "tool_use", id: "s", name: "Skill", input: { skill: "enso-method:test-hardening" } }]), "2026-10-17T18:00:00.000Z");
-    expect(reader.runningToolCall).toBeUndefined();
+    expect(reader.activity.facts.running).toBeUndefined();
     reader.readEvent(assistant([{ type: "tool_use", id: "gate", name: "Bash", input: { command: "npm run build && npx vitest run" } }, { type: "tool_use", id: "r", name: "Read", input: { file_path: "a.ts" } }]), "2026-10-17T18:00:01.000Z");
     reader.readEvent(assistant([{ type: "tool_use", id: "sub", name: "Bash", input: { command: "ls" } }], "agent"), "2026-10-17T18:00:02.000Z");
-    expect(reader.runningToolCall).toEqual({ text: "Bash npm run build && npx vitest run", since: "2026-10-17T18:00:01.000Z" });
+    expect(reader.activity.facts.running).toEqual({ verb: "Run", target: "npm run build && npx vitest run", since: "2026-10-17T18:00:01.000Z" });
     reader.readEvent(user([{ type: "tool_result", tool_use_id: "gate", content: "ok" }]), "2026-10-17T18:40:00.000Z");
-    expect(reader.runningToolCall).toEqual({ text: "Read a.ts", since: "2026-10-17T18:00:01.000Z" });
+    expect(reader.activity.facts.running).toEqual({ verb: "Read", target: "a.ts", since: "2026-10-17T18:00:01.000Z" });
     reader.readEvent({ type: "system", subtype: "init" }, "2026-10-17T19:00:00.000Z");
-    expect(reader.runningToolCall).toBeUndefined();
+    expect(reader.activity.facts.running).toBeUndefined();
     // A turn's result ends whatever it left open, as when a session waits for a live reply.
     reader.readEvent(assistant([{ type: "tool_use", id: "w", name: "Bash", input: { command: "npm test" } }]), "2026-10-17T19:00:01.000Z");
     reader.readEvent({ type: "result", subtype: "success" }, "2026-10-17T19:00:02.000Z");
-    expect(reader.runningToolCall).toBeUndefined();
+    expect(reader.activity.facts.running).toBeUndefined();
   });
 
   it("starts no step for a subagent's own skill calls or git commands, only the session's", () => {

@@ -604,6 +604,12 @@ export interface Snapshot {
   journey?: import("./run-view.js").JourneyView;
   header?: import("./run-view.js").RunHeaderView;
   plan?: import("./run-view.js").PlanView;
+  /** One card for each piece of work in progress, or for the work that comes next while none is (Kiln Follow Your Run UI, "Interfaces"). */
+  work?: import("./work-cards.js").WorkCardView[];
+  /** The sessions of each activity that had more than one, oldest first, by its key: its page opens the latest and lists them (Kiln Follow Your Run UI, "The Session Page"). */
+  sessions?: Record<string, { id: string; startedAt: string }[]>;
+  /** The heading over those cards and what comes next. */
+  workHeading?: import("./work-cards.js").WorkHeading;
   /** Which page `/<PRD>` is (Kiln Follow Your Run UI, "Which Page"). */
   page?: import("./run-view.js").RunPage;
   /**
@@ -761,8 +767,6 @@ export interface Snapshot {
     /** The phase's commits by repository, only those with commits, newest first. */
     repositories: RepositoryCommits[];
     reviewerWorking?: boolean;
-    /** The tool call the running session has waited on longest (Kiln Phase Progress Steps AC-PROG-02); the view shows it after a minute. */
-    runningToolCall?: { text: string; since: string };
     followUp?: boolean;
   };
   needsYou?: SessionIdentityView & {
@@ -908,14 +912,16 @@ export interface Snapshot {
   };
   pause: {
     pending: boolean; active: boolean;
-    /** While more than one phase holds a place, the After choice's label: "Pause after these phases" (Kiln Parallel Phases AC-STOP-02). */
-    afterLabel?: string;
     /** On the run's Pause card: whether its After choice, or that choice's Cancel while one is requested, is offered now, and why not. */
     after?: { available: boolean; reason?: string };
     /** In a parallel run, Pause now on the run's page is the run's: offered with the live targets it would hold. */
     runOffer?: { available: boolean; reason?: string; targets: import("../live/target.js").LiveTarget[] };
     /** The run's Pause now, while it stands. */
     run?: import("../live/pause-now.js").RunPauseView;
+    /** Resume them all: the pause of the run it goes on from, and the phases that pause still holds (Kiln Follow Your Run UI AC-PAUSE-03). */
+    resumeAll?: { pauseInstructionId: string; phases: string[] };
+    /** What each choice does, and where a chosen pause stands. */
+    words?: import("./work-cards.js").PauseWords;
   };
   restartReview?: import("./engine.js").ReviewedActivity & { /** Everything one Resume Kiln acts on, first things first, when phases can run side by side. */ phases?: import("./engine.js").ReviewedActivity[] };
   /** Each stopped, waiting or held activity whose Resume reopens its saved conversation, and whether that conversation's billing permits it (Kiln Cursor CLI and Ordered Fallbacks AC-SPEND-04). */
@@ -1142,6 +1148,7 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
   if (schedule) withScheduleLines(engine, views, schedule);
   const header = folderMissing || !schedule && !engine.severalInProgress ? undefined : headerView(engine, plan, schedule);
   const cards = billingCards(engine);
+  const modelsTab = engine.modelsTab.view();
   const snapshot: Snapshot = {
     ...(record.continuation || record.completedPlanCheck || record.planReconciliation?.handback || record.planReconciliation?.check?.status === "failed" ? { continuation: {
       ...(record.preparation ? { preparation: engine.preparationStatus(record.executionId, record.preparation.phaseId) } : {}),
@@ -1186,7 +1193,7 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
     ...(stoppedKey !== undefined || deliveryEnabled(record) ? { developmentDelivery: engine.deliveryStatus() } : {}),
     estimates: engine.phasesAtOnce(),
     settingsRows: { ...engine.settingsTab.view(), mergeBranches: engine.mergeBranches() },
-    modelsTab: engine.modelsTab.view(),
+    modelsTab,
     settings: {
       phasesRun: phasesRunOf(settings.phasesRun),
       ...optional("developmentDeployments", settings.developmentDeployments),
@@ -1221,7 +1228,7 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
     pause: pauseView(engine),
     agents: agentViews(engine, needsYou?.phaseId ?? waiting?.phaseId ?? current?.phaseId),
     billingCards: cards,
-    accounts: accountsView(engine, needsYou?.phaseId ?? waiting?.phaseId ?? current?.phaseId, state === "paused", cards),
+    accounts: accountsView(engine, needsYou?.phaseId ?? waiting?.phaseId ?? current?.phaseId, state === "paused", cards, modelsTab),
     ...optional("pullRequests", record.pullRequests?.map((pull) => ({ ...pull, label: engine.labelOf(pull.repository) }))),
     ...optional("mergedBranches", record.mergedBranches),
     ...optional("deliveryHistory", record.deliveryHistory),
@@ -1642,7 +1649,7 @@ function currentView(engine: Engine, reads: SnapshotReads): Snapshot["current"] 
   if (!session) {
     // Until its session exists, the card takes the row's choice (Kiln Phase Model Tiers, "Snapshot").
     const choice = engine.activityModel(current.phaseKey, { finished: false }).choice;
-    return { phaseId: current.phaseKey, ...tier, ...optional("choice", choice), model: choice?.modelName ?? "", ...optional("effort", choice?.effort), steps: engine.auditActivity(current.phaseKey) || isPreflightKey(current.phaseKey) ? [] : withSkippedSteps(engine, current.phaseKey, stepStates([], choice?.agentId ?? engine.agentOf(current.phaseKey), engine.mergesBack(current.phaseKey))), repositories: [] };
+    return { phaseId: current.phaseKey, ...tier, ...optional("choice", choice), model: choice?.modelName ?? "", ...optional("effort", choice?.effort), steps: engine.auditActivity(current.phaseKey) || isPreflightKey(current.phaseKey) ? [] : stepsAhead(engine, current.phaseKey), repositories: [] };
   }
   const followUp = session.runs.some((run, index) => run.cause === "person_resume" && (run.note !== undefined || session.runs[index - 1]?.limitRefusal === undefined));
   const steps = sessionSteps(engine, current.phaseKey, session).map(step => followUp && step.state === "current" ? { ...step, state: "observed" as const } : step);
@@ -1669,7 +1676,6 @@ function currentView(engine: Engine, reads: SnapshotReads): Snapshot["current"] 
     ...optional("latestLine", current.latestLine),
     repositories: labelled(engine, current.commits),
     ...(current.processRunning && current.reader?.reviewerWorking ? { reviewerWorking: true } : {}),
-    ...optional("runningToolCall", current.processRunning ? current.reader?.runningToolCall : undefined),
   };
 }
 
@@ -2705,6 +2711,11 @@ function sessionSteps(engine: Engine, key: string, session: SessionRecord): Step
   ];
 }
 
+/** The steps of a phase whose session hasn't started. */
+export function stepsAhead(engine: Engine, key: string): StepView[] {
+  return withSkippedSteps(engine, key, stepStates([], engine.activityModel(key, { finished: false }).choice?.agentId ?? engine.agentOf(key), engine.mergesBack(key)));
+}
+
 /**
  * A phase's steps with each it skips marked `skipped`, and each that started though the phase was
  * asked to skip it marked `askedToSkip` (Kiln Optional Implementation Steps, "Showing a Skipped
@@ -3208,10 +3219,10 @@ function pauseView(engine: Engine): Snapshot["pause"] {
   const offer = engine.runPauseApplies && !run ? engine.runPauseControl() : undefined;
   return {
     pending: record.pause.requestedAt !== undefined && record.pause.activeSince === undefined, active: record.pause.activeSince !== undefined,
-    ...(engine.severalInProgress ? { afterLabel: "Pause after these phases" } : {}),
     ...(offer || run ? { after: afterControl(engine, record.pause.requestedAt !== undefined ? "cancel-pause" : "request-pause") } : {}),
     ...(offer ? { runOffer: { available: offer.available, ...optional("reason", offer.reason ?? undefined), targets: engine.runPauseTargetsSeen() } } : {}),
     ...optional("run", run),
+    ...optional("resumeAll", engine.resumeAllOffer()),
   };
 }
 

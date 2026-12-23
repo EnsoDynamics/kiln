@@ -1,0 +1,115 @@
+// Resume them all (Kiln Follow Your Run UI AC-PAUSE-03): one press that goes on with every phase a
+// pause of the run holds. Real engine, journal, git and HTTP route, with scripted sessions. A pause
+// itself needs macOS, so the holds it leaves are set on the record here; the whole path, from the
+// press that pauses, is proved on macOS in ../live/parallel-pausing.integration.test.ts.
+
+import { afterEach, expect, it, vi } from "vitest";
+import { holdOn, setHold } from "../live/holds.js";
+import * as ownership from "../live/ownership.js";
+import { startFixtureController } from "../test-support/controller-server.js";
+import { waitFor as poll, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
+import { drivenRun, LAND } from "../test-support/parallel-run.js";
+import type { Receipt } from "../control/commands.js";
+import type { Engine } from "./engine.js";
+import { buildSnapshot } from "./snapshot.js";
+
+let h: Harness | undefined; let hosted: Awaited<ReturnType<typeof startFixtureController>> | undefined;
+afterEach(async () => { vi.restoreAllMocks(); hosted?.release(); await hosted?.server.close(); hosted = undefined; await h?.cleanup(); h = undefined; });
+const waitFor = (condition: () => boolean) => poll(condition, 60_000);
+
+const stopped: ScenarioSession = { actions: [{ skill: "enso-method:implement-from-requirements" }, { result: "Stopped where it was." }, { exit: 0 }] };
+const finishing = (id: string): ScenarioSession => ({ actions: [{ write: { path: `src/${id}.txt`, content: `${id}\n` } }, { close: true }, { commit: `feat: ${id}` }, LAND, { result: "Finished after the pause." }, { exit: 0 }] });
+
+/** A run at rest whose pause holds these phases, each with what its session does once resumed. */
+async function paused(sessions: Record<string, ScenarioSession[]>) {
+  const made = await drivenRun(Object.keys(sessions).map(() => "None"), { atMost: 2 });
+  h = made.h;
+  const { engine } = h;
+  made.script(sessions);
+  await engine.start({ refinementConfirmed: true });
+  await waitFor(() => Object.keys(sessions).every(id => engine.record.phases[id]?.stop !== undefined));
+  await engine.settled();
+  const at = new Date().toISOString();
+  for (const id of Object.keys(sessions)) {
+    const session = engine.latestSession(id)!;
+    const attemptId = session.runs[0]!.control?.attemptId ?? (engine as unknown as { legacyAttempt(s: unknown, i: number): string }).legacyAttempt(session, 0);
+    setHold(engine.record, { target: { executionId: engine.record.executionId!, activityId: `phase-${id}`, activityKey: id, sessionId: session.sessionId, attemptId, providerSessionId: session.sessionId }, operationId: "op-run-1", instructionId: "run-1", requestedAt: at, state: "released", releasedAt: at, observedAt: at, reason: "Paused by you." } as never);
+  }
+  engine.record.liveControl!.run = { operationId: "op-run-1", instructionId: "run-1", requestedAt: at, held: Object.keys(sessions), finishing: [] };
+  // No gate was written for these sessions, so what a hand-back asks the gate and its processes is macOS's to prove.
+  vi.spyOn(engine as unknown as { requireTakeoverReturn(): Promise<void> }, "requireTakeoverReturn").mockResolvedValue(undefined);
+  vi.spyOn(ownership, "requireNoTerminal").mockResolvedValue(undefined);
+  hosted = await startFixtureController({ engine, folderName: "customer-returns", featureName: "Returns", token: engine.record.token });
+  return { ...made, engine };
+}
+async function resumeAll(engine: Engine, instructionId: string, pauseInstructionId = "run-1") {
+  const origin = `http://127.0.0.1:${hosted!.port}`;
+  const response = await fetch(`${origin}/api/live/resume-all`, { method: "POST", headers: { Origin: origin, "X-Kiln-Token": engine.record.token, "Content-Type": "application/json" }, body: JSON.stringify({ instructionId, pauseInstructionId }) });
+  return { status: response.status, body: await response.json() as { ok: boolean; code?: string; reason?: string; outcome?: string; receipt?: Receipt } };
+}
+const causes = (engine: Engine, id: string) => engine.latestSession(id)!.runs.map(run => run.cause);
+
+it("goes on with every phase the pause holds, in the sessions they had, ends the run's pause, and does it once however often the press is sent", async () => {
+  const { engine, done } = await paused({ 1: [stopped, finishing("1")], 2: [stopped, finishing("2")] });
+  expect(buildSnapshot(engine).pause.resumeAll).toEqual({ pauseInstructionId: "run-1", phases: ["1", "2"] });
+  const pressed = await resumeAll(engine, "all-1");
+  expect(pressed, JSON.stringify(pressed.body)).toMatchObject({ status: 202, body: { ok: true, outcome: "run_resumed", receipt: { resume_all: { phases: ["1", "2"], released: ["1", "2"], refused: [] } } } });
+  expect(engine.record.liveControl).toBeUndefined();
+  expect(buildSnapshot(engine).pause.resumeAll).toBeUndefined();
+  // The same press sent again answers as it did, and starts nothing.
+  const again = await resumeAll(engine, "all-1");
+  expect(again.body.receipt!.id).toBe(pressed.body.receipt!.id);
+  await done("1"); await done("2");
+  expect([causes(engine, "1"), causes(engine, "2")]).toEqual([["launch", "person_resume"], ["launch", "person_resume"]]);
+  // Another press finds no phase of that pause left.
+  expect(await resumeAll(engine, "all-2")).toMatchObject({ status: 409, body: { ok: false, reason: "No phase of that pause is left to resume." } });
+});
+
+it("leaves a phase that can't go on stopped with its reason, and goes on with the other", async () => {
+  const { engine, done } = await paused({ 1: [{ ...stopped, noTranscript: true }], 2: [stopped, finishing("2")] });
+  const pressed = await resumeAll(engine, "all-1");
+  expect(pressed, JSON.stringify(pressed.body)).toMatchObject({ status: 202, body: { ok: true, receipt: { resume_all: { released: ["2"], refused: [{ phase: "1" }] } } } });
+  expect(pressed.body.receipt!.resume_all!.refused[0]!.reason).toMatch(/\S/);
+  expect(holdOn(engine.record, "1")).toMatchObject({ instructionId: "run-1" });
+  expect(holdOn(engine.record, "2")).toBeUndefined();
+  expect(engine.record.liveControl!.run).toBeUndefined();
+  await done("2");
+  expect(causes(engine, "1")).toEqual(["launch"]);
+});
+
+it("settles a press Kiln stopped part way through from the holds: what went on isn't resumed again, and the rest stays paused", async () => {
+  const { engine } = await paused({ 1: [stopped, finishing("1")], 2: [stopped, finishing("2")] });
+  delete engine.record.liveControl!.holds["1"];
+  const recover = (engine as unknown as { reconcileControl(receipt: Receipt): Receipt | undefined }).reconcileControl.bind(engine);
+  const interrupted = { id: "op-all", command_id: "all-1", execution_id: engine.record.executionId, state: "in_progress", stage: "applying", outcome: null, reason: null, effects: { session: "resumed", plan: "not_advanced" }, resume_all: { phases: ["1", "2"], released: ["1"], refused: [] }, instruction: { action: "resume-all", inputs: { pause_instruction_id: "run-1" } } } as unknown as Receipt;
+  expect(recover(interrupted)).toMatchObject({ state: "completed", outcome: "run_resumed", resume_all: { released: ["1"], refused: [{ phase: "2", reason: "Kiln stopped before it resumed this phase. Press Resume on it to carry on." }] } });
+  expect(engine.record.liveControl!.run).toBeUndefined();
+  expect(holdOn(engine.record, "2")).toMatchObject({ instructionId: "run-1" });
+  // Nothing of the pause had gone on: it still stands, and the press applied nothing.
+  expect(recover({ ...interrupted, resume_all: { phases: ["2"], released: [], refused: [] } } as Receipt)).toMatchObject({ state: "failed", outcome: "not_applied" });
+});
+
+it("goes on with the others when it can't tell whether one went on, and settles that press from the holds", async () => {
+  const { engine, done } = await paused({ 1: [stopped, finishing("1")], 2: [stopped, finishing("2")] });
+  const inside = engine as unknown as { applyControl(action: string, inputs: unknown, receipt: Receipt): Promise<unknown> };
+  const real = inside.applyControl.bind(engine);
+  let first = true;
+  vi.spyOn(inside, "applyControl").mockImplementation((action, inputs, receipt) => {
+    if (action === "resume" && first) { first = false; return Promise.reject(new Error("Dispatch outcome is uncertain.")); }
+    return real(action, inputs, receipt);
+  });
+  const pressed = await resumeAll(engine, "all-1");
+  expect(pressed.body.receipt!.resume_all).toMatchObject({ released: ["2"], refused: [{ phase: "1", reason: "Dispatch outcome is uncertain." }] });
+  expect(pressed.body.receipt).toMatchObject({ state: "completed", outcome: "run_resumed" });
+  expect(holdOn(engine.record, "1")).toMatchObject({ instructionId: "run-1" });
+  expect(holdOn(engine.record, "2")).toBeUndefined();
+  await done("2");
+});
+
+it("isn't offered while a phase of the pause is still stopping", async () => {
+  const { engine } = await paused({ 1: [stopped], 2: [stopped] });
+  delete (engine.record.liveControl!.holds["2"] as { releasedAt?: string }).releasedAt;
+  delete engine.record.liveControl!.run;
+  expect(buildSnapshot(engine).pause.resumeAll).toBeUndefined();
+  expect(await resumeAll(engine, "all-1")).toMatchObject({ status: 409, body: { ok: false, reason: "Kiln is still pausing the run. Resume them all once it has paused." } });
+});

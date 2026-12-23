@@ -1,17 +1,19 @@
 <script lang="ts">
-  // Phase detail's Progress panel (PRD AC-WATCH-04): the six steps down the page, each started
-  // step with the time it started and what Kiln saw (assumptions UI-010 item 11), each unreached
-  // step with what starts it. The current step keeps its spinner only while the session runs
-  // (UI-010 item 2). A step the phase skips says it was turned off in the PRD's settings, when the
+  // The steps of a phase on its session's page (Kiln Follow Your Run UI AC-SESSION-01): each with the
+  // time it started, and a press away what Kiln saw, or for an unreached step what starts it. The
+  // current step keeps its spinner only while the session runs. A step the phase skips says it was turned off in the PRD's settings, when the
   // phase started or, before it has, now, in place of what would start it; a step that ran though
   // the phase was asked to skip it says so and names what Kiln saw, the reviewer subagent for the
   // two reviews or the skill for the refactor pass (Kiln Optional Implementation Steps AC-SHOW-01,
   // AC-SHOW-02, mockup 6 A and B).
-  import { stepTime } from "../lib/time.js";
+  import { clockTime } from "../lib/time.js";
   import Icon from "./Icon.svelte";
 
   type Step = { name: string; state: "finished" | "current" | "unreached" | "observed" | "unobserved" | "skipped"; startedAt?: string; askedToSkip?: true };
-  let { steps, live, reviewerWorking = false, followUp = false, phaseStarted = true, now }: { steps: Step[]; live: boolean; reviewerWorking?: boolean; followUp?: boolean; phaseStarted?: boolean; now: number } = $props();
+  // `halted`: the session has stopped, so the step it was on is amber.
+  let { steps, live, halted = false, reviewerWorking = false, followUp = false, phaseStarted = true, now }: { steps: Step[]; live: boolean; halted?: boolean; reviewerWorking?: boolean; followUp?: boolean; phaseStarted?: boolean; now: number } = $props();
+
+  const uid = $props.id();
 
   const STARTED: Record<string, { line: string; seen: string }> = {
     Build: { line: "implement-from-requirements skill started", seen: "skill call" },
@@ -55,47 +57,43 @@
   }
 </script>
 
-<section class="card progress">
-  <div class="head"><span class="eyebrow">Progress</span><span class="source">Read from the session’s tool calls and Git</span></div>
-  {#if followUp}<div class="current follow-up">{#if live}<Icon name="spinner" size={14} spin />{/if}Follow-up <span>Continuing the same session after your reply or resume.</span></div>{/if}
-  <ol>
-    {#each steps as step, index (step.name)}
+<section class="card progress" aria-labelledby="{uid}-h">
+  <h2 id="{uid}-h" class="eyebrow">Steps of this phase</h2>
+  <ol class:halted>
+    {#each steps as step (step.name)}
       <li class={step.state}>
-        <span class="rail">
-          <span class="dot">{#if step.state === "finished"}<Icon name="check" strokeWidth={2.1} />{:else if step.state === "current" && live}<Icon name="spinner" size={14} spin />{/if}</span>
-          {#if index < steps.length - 1}<span class="rule"></span>{/if}
-        </span>
-        <span class="words"><span class="name">{#if step.state === "skipped"}<s>{step.name}</s><span class="mark">skipped</span>{:else}{step.name}{#if step.askedToSkip}<span class="mark">asked to skip</span>{/if}{/if}</span><span class="line">{lineOf(step)}</span></span>
-        <span class="when mono">{#if step.startedAt}{stepTime(step.startedAt, new Date(now))}<span>{seenOf(step)}</span>{/if}</span>
+        <!-- What needs saying about a step is open; the rest is a press away. -->
+        <details open={step.state === "skipped" || step.askedToSkip}>
+          <summary><span class="dot">{#if step.state === "finished"}<Icon name="check" size={12} strokeWidth={2} />{:else if step.state === "current" && live}<Icon name="spinner" size={12} spin />{/if}</span>
+            <span class="name">{#if step.state === "skipped"}<s>{step.name}</s><span class="mark">skipped</span>{:else}{step.name}{#if step.askedToSkip}<span class="mark">asked to skip</span>{/if}{#if step.state === "observed" || step.state === "unobserved"}<span class="mark plain">{step.state}</span>{/if}{/if}</span>
+            {#if step.startedAt}<span class="when mono">{clockTime(step.startedAt, new Date(now))}</span>{/if}</summary>
+          {#if lineOf(step)}<p>{lineOf(step)}{#if step.startedAt && seenOf(step)}{" "}({seenOf(step)}){/if}</p>{/if}
+        </details>
       </li>
     {/each}
+    {#if followUp}<li class="current"><span class="row"><span class="dot">{#if live}<Icon name="spinner" size={12} spin />{/if}</span><span class="name">Follow-up</span></span><p>Continuing the same session after your reply or resume.</p></li>{/if}
   </ol>
-  <p class="note">{steps.some(step => step.state === "observed" || step.state === "unobserved") ? "Recorded activity does not prove a step finished. Unobserved steps stay unobserved when later work appears. Completion still depends on Kiln’s checks." : "Kiln can see a skill start but not when it ends, so a step counts as finished once the next one starts. No skill writes status for Kiln."}</p>
+  <details class="how"><summary>How Kiln knows</summary><p>{steps.some(step => step.state === "observed" || step.state === "unobserved") ? "Recorded activity does not prove a step finished. Unobserved steps stay unobserved when later work appears. Completion still depends on Kiln’s checks." : "Kiln reads the session’s tool calls and Git. It can see a skill start but not when it ends, so a step counts as finished once the next one starts. No skill writes status for Kiln."}</p></details>
 </section>
 
 <style>
-  .follow-up { display: flex; align-items: center; gap: 8px; color: var(--red); }
-  .follow-up span { color: var(--muted); font-size: 13px; }
-  .progress { gap: 18px; }
-  .head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px 16px; }
-  .source { font-size: 13px; color: var(--dim); white-space: nowrap; }
+  .progress { gap: 6px; padding: 20px 22px; }
   ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-  li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 0 14px; align-items: stretch; }
-  .rail { display: flex; flex-direction: column; align-items: center; }
-  .dot { width: 28px; height: 28px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; }
-  .finished .dot { background: var(--deep); border: 1px solid var(--line-stronger); color: var(--muted); }
-  .current .dot { background: var(--red); color: var(--bg); }
-  .unreached .dot { border: 1px dashed var(--line-stronger); }
-  .rule { flex: 1 1 auto; width: 1px; background: var(--line-stronger); margin-top: 4px; }
-  .words { display: flex; flex-direction: column; gap: 3px; padding: 3px 0 22px; }
-  .name { font-size: 15px; font-weight: 500; color: var(--text); }
-  .current .name { font-weight: 600; color: var(--red); }
+  summary { list-style: none; cursor: pointer; }
+  summary::-webkit-details-marker { display: none; }
+  li summary, .row { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 0 6px; align-items: center; min-height: 34px; }
+  .row { display: grid; }
+  .dot { display: inline-flex; justify-content: center; color: var(--muted); }
+  .name { font-size: 14.5px; color: var(--muted); }
+  li summary:hover .name { color: var(--text); }
+  .current .name, .current .dot { color: var(--red); }
+  .halted .current .name { color: var(--amber); }
+  .current .name { font-weight: 600; }
   .unreached .name, .skipped .name { color: var(--dim); }
-  .skipped .dot { border: 1px dashed var(--line-stronger); }
-  .skipped .line { color: var(--dim); }
   .mark { margin-left: 8px; font-size: 12px; font-weight: 400; color: var(--amber); }
-  .line { font-size: 13.5px; color: var(--muted); overflow-wrap: anywhere; }
-  .unreached .line { color: var(--dim); }
-  .when { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; padding-top: 4px; font-size: 12px; color: var(--dim); white-space: nowrap; }
-  .note { margin: 0; font-size: 12.5px; color: var(--dim); line-height: 1.6; text-wrap: pretty; }
+  .mark.plain { color: var(--dim); }
+  .when { font-size: 12px; color: var(--dim); white-space: nowrap; }
+  p { margin: 0; padding: 0 0 8px 20px; font-size: 13px; line-height: 1.5; color: var(--dim); overflow-wrap: anywhere; }
+  .how summary { font-size: 13px; color: var(--dim); text-decoration: underline; text-underline-offset: 3px; min-height: 32px; display: flex; align-items: center; }
+  .how p { padding-left: 0; }
 </style>

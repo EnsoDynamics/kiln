@@ -11,7 +11,7 @@ import type { PhaseView, Snapshot } from "../../../src/engine/snapshot.js";
 import { documentsFoundSnapshot, needsYouCrashedSnapshot, RUNNING_NOW, runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
 import { fallbackStory, noFallbackNote, rowModelTarget, tierExplanation } from "../lib/models.js";
 import { modelNotes, planKeys, planRow, runsOn } from "../test-support/page-parts.js";
-import { renderPage } from "../test-support/render-page.js";
+import { renderPage, renderSession } from "../test-support/render-page.js";
 
 const strip = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
 const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
@@ -42,13 +42,14 @@ describe("an activity that started on its fallback because the fallback is used 
     expect(fallbackStory({ ...FOR_EVERYTHING, from: "changed" }, "audit", "Codex")?.body).toBe("The fallback is set to be used for everything, so the audit began on it without reading usage. The first choice was Claude Code · Fable 5.2 · high, which you chose. The audit finishes on Codex.");
   });
 
-  it("shows that on the card, and the Fallback tag on its row", () => {
+  it("shows that on its session page, and the Fallback tag on its row", () => {
     const snapshot = runningSnapshot();
     snapshot.phases = snapshot.phases.map(row => row.id === "2b" ? { ...row, model: { state: "running_on", choice: ASTRA, from: "model_defaults", fallback: FOR_EVERYTHING } } as PhaseView : row);
     snapshot.current = { ...snapshot.current!, choice: ASTRA, fallback: FOR_EVERYTHING };
     const page = running(snapshot);
-    expect(text(page.split("data-fallback-story")[1]!.split("</div>")[0]!)).toContain("This phase started on the fallback The fallback is set to be used for everything, so the phase began on it without reading usage. The first choice was Claude Code · Fable 5.2 · high. The phase finishes on Codex.");
-    expect(text(page)).not.toContain("at or above your");
+    const session = strip(renderSession({ snapshot, phaseId: "2b", connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body);
+    expect(text(session.split("data-fallback-story")[1]!.split("</div>")[0]!)).toContain("This phase started on the fallback The fallback is set to be used for everything, so the phase began on it without reading usage. The first choice was Claude Code · Fable 5.2 · high. The phase finishes on Codex.");
+    expect(text(session)).not.toContain("at or above your");
     expect(runsOn(page, "2b")).toBe("GPT Astra · high Codex Fallback");
   });
 });

@@ -30,6 +30,7 @@ import { sessionFiles, type SessionControl } from "./claude-session.js";
 import { CodexOwnedProcesses, stopCodexOwnedProcesses } from "./codex-owned-processes.js";
 import { antigravityPrompt, antigravityRefusedPrompt } from "./prompts.js";
 import { sleepInterruption } from "./run-verdict.js";
+import { AgentActivity } from "./agent-activity.js";
 import { SessionOutputReader, type OutputLine, type StreamEvent } from "./session-output.js";
 
 /** ACP's "authentication required": `agy` isn't signed in ("Whether the conversation still exists"). */
@@ -232,7 +233,8 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
   const files = sessionFiles(o.stateDirectory, session);
   mkdirSync(files.directory, { recursive: true, mode: 0o700 });
   const savedLines = readJsonLines<OutputLine>(files.output);
-  const reader = new SessionOutputReader(savedLines.length, { phaseSteps: session.kind === "phase", ...(o.askedToSkip ? { askedToSkip: o.askedToSkip } : {}) });
+  const reader = new SessionOutputReader(savedLines.length, { phaseSteps: session.kind === "phase", ...(o.askedToSkip ? { askedToSkip: o.askedToSkip } : {}), folder: o.cwd });
+  reader.activity = new AgentActivity(savedLines);
   reader.restoreCommits(savedLines);
   reader.steps = [...session.steps];
   reader.lastSkill = session.lastSkill;
@@ -452,6 +454,7 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
     if (inFlight.length > 0) {
       // A later prompt replaced this turn: it answers a question the turn left, and a refusal carries over to it.
       openQuestions.clear();
+      reader.activity.endTurn();
       if (reason === "end_turn") ended();
       turn = inFlight[0]!.turn; unsaved = undefined;
       return;

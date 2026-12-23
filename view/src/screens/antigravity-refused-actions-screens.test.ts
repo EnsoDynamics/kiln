@@ -9,7 +9,6 @@ import type { Snapshot } from "../../../src/engine/snapshot.js";
 import { handBackSnapshot, needsYouCrashedSnapshot, needsYouMessageSnapshot, RUNNING_NOW } from "../../../src/test-support/sample-snapshots.js";
 import CodexSessionFacts from "../components/CodexSessionFacts.svelte";
 import OutputRow from "../components/OutputRow.svelte";
-import TerminalOutputRow from "../components/TerminalOutputRow.svelte";
 import { detailRows } from "../lib/progress.js";
 import { outputTail } from "../lib/session-view.js";
 import { renderPage } from "../test-support/render-page.js";
@@ -82,13 +81,10 @@ describe("the refused actions on a stop (AC-RUN-03, mockup state #phase-refused)
 describe("the agent's name on what a session wrote (AC-RUN-05)", () => {
   const line = { at: "2026-10-17T13:05:00Z", source: "antigravity" as const, text: "Pushed the branch." };
 
-  it("labels its lines Antigravity CLI on the page and in the terminal-style output", () => {
+  it("labels its lines Antigravity CLI", () => {
     const row = strip(render(OutputRow, { props: { line, now: NOW } }).body);
     expect(row).toMatch(/<span class="source red[^"]*"[^>]*>Antigravity CLI<\/span>/);
     expect(text(row)).toContain("Antigravity CLI Pushed the branch.");
-    // The terminal-style row names the writer for a screen reader, and beside a line still being written.
-    expect(strip(render(TerminalOutputRow, { props: { line, now: NOW } }).body)).toContain('aria-label="Antigravity CLI entry"');
-    expect(text(strip(render(TerminalOutputRow, { props: { line, now: NOW, live: true } }).body))).toContain("(Antigravity CLI writing)");
   });
 
   it("keeps its last message ahead of a stop's tail of tool output, as any agent's", () => {

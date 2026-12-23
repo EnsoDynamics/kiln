@@ -5,7 +5,6 @@ process.env.TZ = "America/New_York";
 
 import { describe, expect, it } from "vitest";
 import type { PhaseView, Snapshot } from "../../../src/engine/snapshot.js";
-import { PREFLIGHT_LIVE_REASON } from "../../../src/engine/preflight.js";
 import { documentsFoundSnapshot, needsYouMessageSnapshot, RUNNING_NOW, runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
 import { cardsOf, headerOf, planKeys, planRow, tabOf } from "../test-support/page-parts.js";
 import { renderPage, renderSession } from "../test-support/render-page.js";
@@ -80,21 +79,19 @@ describe("a running preflight (AC-PREFLIGHT-08)", () => {
     expect(headerOf(running(snapshot))).toContain("Running preflight");
     const page = text(running(snapshot));
     // The card names it in full, with PF in its circle, never the activity key or a phase's build steps.
-    const card = page.slice(page.indexOf("Now checking"), page.indexOf("Details"));
-    expect(card).toContain("Now checking Preflight check");
-    expect(text(running(snapshot))).not.toContain("Now implementing");
+    expect(text(cardsOf(running(snapshot)))).toMatch(/PF Now · preflight Preflight/);
     expect(page).not.toContain(KEY);
     expect(page).toContain("PF");
     // The settings' Extra steps in each phase name the steps; the cards and the plan do not.
     expect(text(cardsOf(running(snapshot)) + tabOf(running(snapshot), "plan"))).not.toMatch(/Deliverable review|Test hardening|Refactor pass/);
-    expect(page).toContain(PREFLIGHT_LIVE_REASON);
+    expect(page).toContain("The preflight can’t be messaged or paused.");
     expect(page).not.toContain("When should Kiln pause?");
     expect(page).not.toContain("Stops after the command");
     const detail = text(strip(renderSession({ snapshot, phaseId: KEY, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body));
-    expect(detail).toContain(PREFLIGHT_LIVE_REASON);
+    expect(detail).toContain("The preflight can’t be messaged or paused.");
     expect(detail).not.toContain("Pause & take over");
+    expect(detail).not.toMatch(/Pause now|Pause after/);
     expect(detail).not.toContain("Stops after the command");
-    expect(detail).toContain("Checking");
     expect(detail).toContain("Preflight check");
     expect(detail).not.toMatch(/Deliverable review|Test hardening|Refactor pass/);
   });

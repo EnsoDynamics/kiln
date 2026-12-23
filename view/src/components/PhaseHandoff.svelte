@@ -25,7 +25,6 @@
   import { finalMessageHtml } from "../lib/markdown.js";
   import { atLimitLine, limitStopCopy } from "../lib/usage-limit.js";
   import LiveMessages from "./LiveMessages.svelte";
-  import PausePanel from "./PausePanel.svelte";
   import CodexSessionFacts from "./CodexSessionFacts.svelte";
   import RefusedActions from "./RefusedActions.svelte";
   import RequestQuestions from "./RequestQuestions.svelte";
@@ -223,7 +222,6 @@
     </section>
   {/if}
   {#if (pendingTakeover || page.choice) && stop.sessionId && snapshot.liveControl && !(heldCarryOn && !page.choice)}<LiveMessages sessionId={stop.sessionId} {connected} view={snapshot.liveControl} />{/if}
-  {#if snapshot.liveControl?.takeover}<PausePanel {snapshot} {connected} />{/if}
   {#if heldCarryOn && !page.choice && stop.carryOn && stop.reopen}
     <!-- A held phase whose conversation can't be reopened (run restart AC-CARRY-06): the carry-on and terminal cards in place of the wait text. -->
     {#if stop.sessionId && snapshot.liveControl?.messages?.some(m => m.delivery === "uncertain")}<section class="card" aria-label="Messages to review"><LiveMessages sessionId={stop.sessionId} {connected} view={snapshot.liveControl} review /></section>{/if}

@@ -810,7 +810,7 @@ describe("a pending pause through a wait (AC-LIMIT-04)", () => {
     writeFileSync(gate, "");
     await h.engine.settled();
     expect(h.engine.waitingPhaseKey()).toBe("1");
-    expect(buildSnapshot(h.engine).pause).toEqual({ pending: true, active: false });
+    expect(buildSnapshot(h.engine).pause).toEqual({ pending: true, active: false, words: expect.anything() });
     expect(h.engine.cancelPause()).toMatchObject({ ok: false, status: 409 });
     claude.queue(signedIn([usageRow("session", 3)]), signedIn([usageRow("session", 3)]));
     await untilSettled(h.engine, () => h.engine.isPhaseDone("1"));

@@ -686,7 +686,7 @@ describe("automatic completion activities", () => {
       const page=await chrome.open(server!.address);await page.waitFor(`document.body.innerText.includes('From test audit loop 1 · session 1')`);
       expect(await page.evaluate(`document.querySelector('li[data-plan-row="${key}"]').innerText`)).toMatch(/^FT\nFixing tests\nFrom test audit loop 1 · session 1/);
       await page.evaluate(`document.querySelector('li[data-plan-row="${key}"] a').click()`);
-      await page.waitFor(`document.body.innerText.includes('From test audit loop 1 · session 1') && /Pause after fixing tests from test audit loop \\d, session \\d/.test(document.body.innerText)`);
+      await page.waitFor(`document.body.innerText.includes('From test audit loop 1 · session 1') && document.querySelector('[data-pause-choice=after]')?.textContent.trim() === 'Pause after this audit'`);
       expect(await page.evaluate(`document.body.innerText`)).not.toContain("Phase audit-");
       writeFileSync(marker,"continue");await h.engine.settled();expect(h.engine.record.completedAt).toBeTruthy();
       await page.evaluate(`location.href=${JSON.stringify(server!.address)}`);await page.waitFor(`/^Merge #\\d+$/.test(document.querySelector('[data-beside] .next')?.textContent)`);
@@ -757,13 +757,13 @@ describe("automatic completion activities", () => {
     try {
       await h.engine.start({ refinementConfirmed: true }); await waitFor(() => existsSync(marker));
       const page = await chrome.open(server!.address);
-      await page.waitFor(`/Pause after (delivery|test) audit loop \\d/.test(document.body.innerText)`);
+      await page.waitFor(`!!document.querySelector('[data-work-card=running] [data-pause]')`);
       const key = auditKey(h.engine.record.completionAudits!.activities[0]!);
       expect(await page.evaluate(`document.querySelector('li[data-plan-row="${key}"]').innerText`)).toContain("Delivery audit");
       await page.evaluate(`document.querySelector('li[data-plan-row="${key}"] a').click()`);
       await page.waitFor(`document.body.innerText.includes('Loop 1 · max 4')`);
       expect(await page.evaluate(`document.body.innerText`)).not.toContain("Phase audit-");
-      await page.evaluate(`[...document.querySelectorAll('button')].find(b=>/^Pause after (delivery|test) audit loop \\d/.test(b.textContent.trim())).click()`);
+      await page.click('[data-pause-choice=after]');
       await waitFor(() => !!h.engine.record.pause.requestedAt);
       writeFileSync(marker, "continue"); await h.engine.settled();
       expect(h.engine.record.pause.activeSince).toBeTruthy();

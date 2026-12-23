@@ -64,9 +64,10 @@ describe("a batch at Next on the Paused screen (AC-BATCH-03)", () => {
   it("heads the screen with its sentence form, and starts it by its name", () => {
     const snapshot = pausedSnapshot();
     snapshot.activities = [...snapshot.phases.map(phase => ({ ...phase, ...done })), ...audits("next")];
+    snapshot.auditLoops = auditLoopsView({ delivery: { used: 1, limit: 4, closed: true, floor: 1, skipped: false }, test: { used: 1, limit: 4, closed: false, floor: 1, skipped: false } });
     const words = text(paused(snapshot));
-    expect(words).toContain("Next: fixing tests, batch 2 of 2 from test audit loop 1");
-    expect(words).toContain("Start fixing tests");
-    expect(words).not.toContain("Next: fixing tests, Fixing tests");
+    expect(words).toMatch(/Next · fixing tests, batch 2 of 2 from test audit loop 1 /);
+    expect(words).toContain("Paused before fixing tests");
+    expect(words).not.toMatch(/fixing tests, Fixing tests/);
   });
 });

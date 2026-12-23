@@ -106,12 +106,11 @@ it.each(["Merging", "Deploying", "Verifying", "Implementing"])("renders observed
   snapshot.current!.followUp = true;
   snapshot.current!.steps = snapshot.current!.steps.map(step => ({ ...step, state: "finished" }));
   const html = runningPage(snapshot);
-  const activity = html.match(/<p class="seen-text[^>]*>([\s\S]*?)<\/p>/)?.[1];
+  const activity = html.match(/<p class="quiet[^>]*data-delivery-activity[^>]*>([\s\S]*?)<\/p>/)?.[1];
   expect(activity && words(activity)).toBe(label === "Implementing" ? label : `${label} · github.com/acme/returns-api · returns-api-dev`);
   const text = words(html);
   expect(text).toContain("Follow-up");
   expect(text).toContain("Push");
-  expect(text).toContain("Started");
   expect(text).toContain("Store credit");
 });
 

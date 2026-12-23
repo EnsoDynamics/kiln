@@ -15,6 +15,7 @@ import { endProcessTree, spawnDetached } from "../platform/helper-process.js";
 import { processStartTime } from "../platform/process-start-time.js";
 import { sessionDirectory, sessionStorageKey, readSessionRecord, writeSessionRecord, type AccountIdentity, type SessionRecord, type SessionRun } from "../state/records.js";
 import { appendJsonLine, readJsonLines } from "../state/state-files.js";
+import { AgentActivity } from "./agent-activity.js";
 import { isPartialDelta, SessionOutputReader, type OutputLine, type PartialText, type StreamEvent } from "./session-output.js";
 import { isModelResponse, sleepInterruption, type SavedEvent } from "./run-verdict.js";
 import { usageLimitRefusal } from "./usage-limit.js";
@@ -221,8 +222,9 @@ export async function runSessionProcess(options: SessionProcessOptions): Promise
   mkdirSync(files.directory, { recursive: true, mode: 0o700 });
 
   const savedLines = readJsonLines<OutputLine>(files.output);
-  const reader = new SessionOutputReader(savedLines.length, { phaseSteps: record.kind === "phase", ...(options.askedToSkip ? { askedToSkip: options.askedToSkip } : {}), ...(options.mergesBack ? { mergesBack: true } : {}) });
+  const reader = new SessionOutputReader(savedLines.length, { phaseSteps: record.kind === "phase", ...(options.askedToSkip ? { askedToSkip: options.askedToSkip } : {}), ...(options.mergesBack ? { mergesBack: true } : {}), folder: options.cwd });
   reader.restoreCommits(savedLines);
+  reader.activity = new AgentActivity(savedLines);
   reader.steps = [...record.steps];
   reader.lastSkill = record.lastSkill;
   options.onReader?.(reader);

@@ -7,10 +7,11 @@
   // AC-SHOW-02, mockups 4 and 6 B).
   import Icon from "./Icon.svelte";
 
-  let { steps, live, followUp = false }: { steps: { name: string; state: "finished" | "current" | "unreached" | "observed" | "unobserved" | "skipped"; askedToSkip?: true }[]; live: boolean; followUp?: boolean } = $props();
+  // `halted`: the session has stopped, so the step it was on is amber.
+  let { steps, live, halted = false, followUp = false }: { steps: { name: string; state: "finished" | "current" | "unreached" | "observed" | "unobserved" | "skipped"; askedToSkip?: true }[]; live: boolean; halted?: boolean; followUp?: boolean } = $props();
 </script>
 
-<ol class="steps">
+<ol class="steps" class:halted>
   {#each steps as step, index (step.name)}
     {#if index > 0}<li class="rule" aria-hidden="true"></li>{/if}
     <li class={step.state}>{#if step.state === "finished"}<Icon name="check" />{:else if step.state === "current" && live}<Icon name="spinner" spin />{/if}{#if step.state === "skipped"}<s class="name">{step.name}</s><span class="mark">skipped</span>{:else}{step.name}{/if}{#if step.state === "unobserved"} · unobserved{:else if step.state === "observed"} · observed{/if}{#if step.askedToSkip}<span class="mark">asked to skip</span>{/if}</li>
@@ -19,13 +20,14 @@
 </ol>
 
 <style>
-  .steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  li { font-size: 14px; }
+  .steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+  li { font-size: 13.5px; }
   .finished { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
   .current { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; color: var(--red); }
+  .halted .current { color: var(--amber); }
   .unreached { color: var(--dim); }
   .skipped { display: inline-flex; align-items: center; gap: 6px; color: var(--dim); }
   .mark { margin-left: 6px; font-size: 12px; font-weight: 400; color: var(--amber); }
   .skipped .mark, .finished .mark, .current .mark { margin-left: 0; }
-  .rule { width: 14px; height: 1px; background: var(--line-stronger); }
+  .rule { width: 12px; height: 1px; background: var(--line-stronger); }
 </style>

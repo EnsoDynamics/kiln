@@ -204,6 +204,7 @@ One phase stopping shouldn't waste the others' work or hold up work that doesn't
 - [ ] **AC-STOP-03 — Only a pause of the run holds the other phases.** In a parallel run, a phase paused on its own, or taken over in a terminal, holds up only the phases that wait for it (STOP-002). While another phase is running or can start, its pausing panel says the others carry on in place of the line about closing the lid; if none is, the panel is today's. The run's Pause now holds the run as today's pause holds one activity (AC-TAKE-01), until the person hands back any phase holding a place, however it came to rest, or cancels the pause (STOP-002). On the Folder missing page, Start from the existing feature branch also ends the run's Pause now and hands back the phases it paused; a phase paused or taken over on its own stays paused.
   - Replaces in part: AC-TAKE-01 in `docs/changes/kiln-live-session-control/kiln-live-session-control-prd.md`, and AC-PAUSE-02 and AC-PAUSE-03 in `docs/changes/kiln-pause-now/kiln-pause-now-prd.md` (in a parallel run, what a pause of one phase holds, its panel's line, and what ends the run's hold; the rest remains).
   - Replaces in part: AC-SAFE-03 in `docs/changes/kiln-missing-worktree-recovery/kiln-missing-worktree-recovery-prd.md` (in a parallel run, Start from the existing feature branch ends the run's Pause now and hands back the phases it paused; a phase paused or taken over on its own stays paused; the rest remains).
+  - Superseded in part by: AC-PAUSE-03 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (one press also resumes every phase the run's pause stopped; the rest remains)
 
 ### Hand over to a fallback earlier when phases run in parallel
 
@@ -220,6 +221,7 @@ Several sessions on one account use its limit faster, and a phase moves to a fal
   - Replaces in part: AC-THRESH-02 in `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md` (with In parallel chosen, the figure each choice is measured against; the rest remains).
 
 - [ ] **AC-THRESH-02 — The Accounts card marks the threshold in force, and places the next activity by the figure it would meet.** With In parallel chosen, the card uses these figures (mockups 5 to 12 and 15):
+  - Superseded in part by: AC-ACCOUNTS-02 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (whether an account is close to or past its mark is judged by the figure the next work would meet, not the one in force now; the rest remains)
 
   | On the Accounts card | Uses |
   |---|---|
@@ -231,6 +233,8 @@ Several sessions on one account use its limit faster, and a phase moves to a fal
   - Replaces in part: AC-NEXT-01, AC-NEXT-02, AC-NEXT-03 and AC-THRESH-04 in `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md` (with In parallel chosen, which threshold is marked, compared and named; the rest remains).
 
 - [ ] **AC-CARD-01 — The Accounts card shows every account a phase is on.** While more than one phase holds a place, whatever the choice, the tags, the order and the first entry's line are as the table says (mockups 5, 6, 12 and 15).
+  - Superseded in part by: AC-ACCOUNTS-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (what an entry shows before **Show every limit** is pressed, and where an account the PRD doesn't use is listed; the rest remains)
+  - Superseded in part by: AC-ACCOUNTS-02 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (how the line is worded, when it first shows and which entry has it; the rest remains)
 
   | On the Accounts card | Shows |
   |---|---|
@@ -255,10 +259,12 @@ The page shows every phase working, and the plan says why each phase that hasn't
   - Replaces in part: AC-WATCH-03 in `docs/prds/kiln-v1/kiln-v1-prd.md` (while more than one phase holds a place, one card for each, side by side or stacked, in place of the one full-width panel; a card for the run above them during a stop of the whole run while any phase holds a place, and after a restart while phases wait for Resume Kiln; what each phase's card holds remains).
   - Replaces in part: AC-LIMIT-02 in `docs/changes/kiln-usage-limit-recovery/kiln-usage-limit-recovery-prd.md` (a waiting phase's card says action is required while the run's pause, a pending billing approval or the restart review holds it; the rest remains).
   - Replaces in part: AC-RUN-03 in `docs/changes/kiln-billing-safeguards/kiln-billing-safeguards-prd.md` and AC-AUTO-02 in `docs/changes/kiln-usage-limit-recovery/kiln-usage-limit-recovery-prd.md` (in a parallel run, the run's pause or a pending billing approval holds every waiting phase's automatic resume, whatever that phase's own agent or billing; the rest remains).
+  - Superseded in part by: AC-NOW-02 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (what a card holds, and **Watch the session** in place of **Control live session**; the rest remains)
 
 - [ ] **AC-PAGE-02 — A phase bringing in another's work says so.** While a phase is at Merge back and another phase has merged back since it started, its card names the phases whose work it is bringing in and says it re-runs the tests before it merges back (mockup 7).
 
 - [ ] **AC-PAGE-03 — The header says how many phases are running and what comes next.** While more than one phase holds a place, the state row reads as today's for the first of these states that any of them is in:
+  - Superseded in part by: AC-PARALLEL-02 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (what comes next stands over the cards, not beside the state, with the maximum on the button there, and the state names the phases running, not how many; the rest remains)
 
   1. Needs the person
   2. Interrupted

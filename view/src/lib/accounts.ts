@@ -4,12 +4,11 @@
 // the thresholds in view, and each picker option sums its agent up in one headline
 // (AC-DEFAULTS-01, AC-DEFAULTS-04, AC-THRESH-01, AC-THRESH-05).
 import type { AccountEntry, AccountLimit } from "../../../src/engine/accounts-view.js";
-import type { Snapshot } from "../../../src/engine/snapshot.js";
 import { countedFor, recordedLimit } from "../../../src/models/counted-limits.js";
 import { AGENT_IDS, type AgentId } from "../../../src/state/agent-ids.js";
-import { PR_ID } from "../../../src/engine/run-words.js";
 import type { ModelsTableView } from "../../../src/engine/models-tab.js";
 import { POSITION_NAMES } from "../../../src/models/model-rows.js";
+import { fallsBackWords, thresholdWithPhases } from "../../../src/models/thresholds.js";
 import { clockTime, resetsIn } from "./time.js";
 
 /** An entry's tag (AC-ACCT-02's table; Kiln Parallel Phases AC-CARD-01): "In use now", "In use by 2 phases", "Fallback 2", "Not used by this run". */
@@ -78,46 +77,81 @@ export function noAccountLine(noAccount: NonNullable<AccountEntry["noAccount"]>)
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /**
- * The lead entry's line on what happens next (AC-NEXT-02). `close_to_limit`, under Never, Always or
- * one model, says what a close limit's card said before: `closeToLimit`. With In parallel chosen, a
- * figure the next activity would meet that differs from the one marked is named (Kiln Parallel
- * Phases AC-THRESH-02).
+ * An account's limits on one line, for one of the PRD's other choices (Kiln Follow Your Run UI AC-ACCOUNTS-01).
  *
- *   nextLine(entry, close)  // "Close to its threshold. Past it, the next phase starts on Codex."
- *   nextLine(entry, close)  // "Past its threshold. The next phase starts on Codex."
- *   nextLine(entry, close)  // "Close to its threshold. The next phase starts on Codex: Weekly is past the 90% it would meet."
- *   nextLine(entry, close)  // "Close to its threshold. Past 90%, the next phase starts on Codex."
+ *   limitsLine(codexEntry)  // "5-hour 7% · Weekly 31%"
  */
-export function nextLine(entry: Pick<AccountEntry, "agent" | "next">, closeToLimit: string): string | undefined {
-  const next = entry.next;
-  if (!next) return undefined;
-  if (next.state === "close_to_limit") return closeToLimit;
-  const activity = next.activity ?? "the next activity";
-  const where = next.to ? `starts on ${next.to.agent}` : next.stays ? `stays on ${entry.agent}` : undefined;
-  const state = next.state === "close" ? "Close to its threshold." : "Past its threshold.";
-  if (where && next.meets !== undefined) {
-    if (next.metPast) return `${state} ${capitalized(activity)} ${where}: ${next.limit} is past the ${next.meets}% it would meet.`;
-    if (next.state === "close") return `${state} Past ${next.meets}%, ${activity} ${where}.`;
-    return `${state} ${capitalized(activity)} still starts on ${entry.agent}: ${next.limit} is below the ${next.meets}% it would meet.`;
-  }
-  if (next.state === "close") return `${state}${where ? ` Past it, ${activity} ${where}.` : ""}`;
-  return `${state}${where ? ` ${capitalized(activity)} ${where}.` : ""}`;
+export function limitsLine(entry: Pick<AccountEntry, "usage" | "limits">): string {
+  if (entry.usage === "separate") return "Charged separately from a subscription";
+  return entry.limits.filter(limit => limit.state === "read").map(limit => `${limit.label} ${limit.percent}%`).join(" · ") || "Usage unknown";
 }
 
+const COUNTS = ["", "one phase", "two phases", "three phases", "four phases", "five phases", "six phases"];
+const count = (phases: number) => COUNTS[phases] ?? `${phases} phases`;
+const ORDINALS = ["", "first", "second", "third", "fourth", "fifth", "sixth"];
+
 /**
- * The first choice's line when an activity started, or will start, on a fallback (AC-NEXT-03).
+ * The line beneath an account's limits: where new work goes from it, and at what figure (Kiln
+ * Follow Your Run UI AC-ACCOUNTS-01). `resumes` is the PRD's setting for waiting out a usage limit.
  *
- *   handedOverLine({ started: false, activity: "phase 4", to: { agent: "Codex" }, limit: "Weekly", resetsAt }, now)
- *   // "Past its threshold until Weekly resets in 3d. Phase 4 starts on Codex."
- *   handedOverLine({ started: true, activity: "phase 4", to: { agent: "Codex" }, limit: "Weekly" }, now)
+ *   fallsLine({ falls: { agent: "Codex" }, threshold: 90, rule: { own: 95, maximum: 2, phases: 2 } }, true)
+ *   // "Falls back to Codex at 90% with two phases on it, 95% with one"
+ */
+export function fallsLine(entry: Pick<AccountEntry, "falls" | "threshold" | "rule">, resumes: boolean): string | undefined {
+  const { falls, threshold, rule } = entry;
+  if (falls === undefined) return threshold === undefined ? undefined : fallsBackWords(rule ? rule.own : threshold, rule);
+  if (falls === "skipped") return "Nothing new starts here. Fallbacks are used for everything";
+  if (falls === "nowhere") return resumes ? "Waits for the reset at a usage limit" : "Stops at a usage limit and shows you how to finish by hand";
+  if (threshold === undefined) return `Falls back to ${falls.agent} at a usage limit`;
+  const most = rule ? Math.max(rule.maximum, rule.phases) : 1;
+  if (!rule || most === 1) return `Falls back to ${falls.agent} at ${rule?.own ?? threshold}%`;
+  const rest = Array.from({ length: most - 1 }, (_, index) => most - 1 - index).map(phases => `${thresholdWithPhases(rule.own, phases)}% with ${count(phases).replace(/ phases?$/, "")}`);
+  return `Falls back to ${falls.agent} at ${thresholdWithPhases(rule.own, most)}% with ${count(most)} on it, ${rest.join(", ")}`;
+}
+
+/** "weekly limit", "weekly Fable limit": a limit's name inside a sentence. */
+const inSentence = (label: string) => `${label.charAt(0).toLowerCase()}${label.slice(1).replace(" · ", " ")} limit`;
+
+/**
+ * What the account the next work would use says once it nears or passes the figure that work would
+ * meet there (Kiln Follow Your Run UI AC-ACCOUNTS-02).
+ *
+ *   closenessWords({ agent: "Claude Code", closeness: { state: "close", points: 4, to: { agent: "Codex" }, … } })
+ *   // { headline: "4 points from falling back to Codex" }
+ *   closenessWords({ agent: "Claude Code", closeness: { state: "past", percent: 92, mark: 90, beside: 2, activity: "phase 6", to: { agent: "Codex" }, … } })
+ *   // { headline: "Phase 6 starts on Codex", detail: "Claude Code’s weekly limit is at 92%. A second phase only starts there below 90%." }
+ */
+export function closenessWords(entry: Pick<AccountEntry, "agent" | "closeness">): { headline: string; detail?: string } | undefined {
+  const { closeness, agent } = entry;
+  if (!closeness) return undefined;
+  const { activity, to, mark, limit, percent, beside, fallback } = closeness;
+  if (closeness.state === "close") {
+    const points = `${closeness.points} ${closeness.points === 1 ? "point" : "points"} from`;
+    if (to) return { headline: `${points} falling back to ${to.agent}` };
+    return fallback ? { headline: `${points} its ${mark}% mark`, detail: `${capitalized(activity)} still starts there: no other choice can take it.` } : { headline: `${points} its usage limit` };
+  }
+  const reading = limit !== undefined ? `${agent}’s ${inSentence(limit)} is at ${percent}%.` : `${agent} is used up.`;
+  const rule = !fallback || limit === undefined ? [] : [`${beside ? `A ${ORDINALS[beside] ?? `${beside}th`} phase` : "New work"} only starts there below ${mark}%.`];
+  const usedUp = (closeness.usedUp ?? []).map(name => `${name} is used up.`);
+  if (to) return { headline: `${capitalized(activity)} starts on ${to.agent}`, detail: [reading, ...rule, ...usedUp].join(" ") };
+  return { headline: `${capitalized(activity)} still starts on ${agent}`, detail: [reading, ...usedUp, ...(fallback ? ["No other choice can take it."] : [])].join(" ") };
+}
+
+/** Whose account signs in, on the button that offers another (AC-ACCOUNTS-02): "Claude", "Codex". */
+export const ACCOUNT_OF: Record<AgentId, string> = { claude_code: "Claude", codex: "Codex", cursor: "Cursor", antigravity: "Antigravity" };
+
+/**
+ * The first choice's line when an activity started on a fallback (AC-NEXT-03).
+ *
+ *   handedOverLine({ activity: "phase 4", to: { agent: "Codex" }, limit: "Weekly" }, now)
  *   // "Past its threshold on Weekly. Phase 4 started on Codex."  (no reset known, or it has passed)
  */
 export function handedOverLine(handedOver: NonNullable<AccountEntry["handedOver"]>, now: Date): string {
   // With In parallel chosen: the figure it met, as in "Phase 4 started on Codex: Weekly was past the 90% it met." (Kiln Parallel Phases AC-THRESH-02).
-  if (handedOver.started && handedOver.met !== undefined && handedOver.limit) return `${capitalized(handedOver.activity)} started on ${handedOver.to.agent}: ${handedOver.limit} was past the ${handedOver.met}% it met.`;
+  if (handedOver.met !== undefined && handedOver.limit) return `${capitalized(handedOver.activity)} started on ${handedOver.to.agent}: ${handedOver.limit} was past the ${handedOver.met}% it met.`;
   const reset = resetWords(handedOver, now);
   const past = handedOver.limit ? `Past its threshold ${reset ? `until ${handedOver.limit} ${reset}` : `on ${handedOver.limit}`}. ` : "";
-  return `${past}${capitalized(handedOver.activity)} ${handedOver.started ? "started" : "starts"} on ${handedOver.to.agent}.`;
+  return `${past}${capitalized(handedOver.activity)} started on ${handedOver.to.agent}.`;
 }
 
 /** "at 9:12 AM", "yesterday at 3:20 PM", "Mon at 9:17 AM": a time written after a verb. */
@@ -138,18 +172,6 @@ function atTime(iso: string, now: Date): string {
 export function failedLine(failed: NonNullable<AccountEntry["failed"]>, now: Date): string {
   const last = failed.lastGoodAt ? `The last reading was ${atTime(failed.lastGoodAt, now)}.` : "Kiln has no earlier reading.";
   return `Usage could not be read ${atTime(failed.at, now)}. ${last}`;
-}
-
-/**
- * What a close limit's line says under Never, Always or one model, as the account panel said it on
- * each page: how to switch accounts from where the person is.
- */
-export function closeToLimitLine(snapshot: Pick<Snapshot, "feature" | "current">): string {
-  if (snapshot.feature.state === "not_started") return "Close to the limit. Sign in to another account before starting.";
-  if (snapshot.feature.state === "paused") return "Close to the limit. Switch accounts before you start the next phase.";
-  if (snapshot.current?.phaseId === PR_ID) return "Close to the limit.";
-  if (snapshot.current) return "Close to the limit. Pause after this phase to switch accounts.";
-  return "Close to the limit. Switch accounts before the next session starts.";
 }
 
 /** An entry's signed-in identity and plan: "sam@acme.example · Max plan". */
@@ -187,7 +209,7 @@ export function defaultsEntries(entries: readonly AccountEntry[], thresholds: Pa
   return entries.map((entry, index) => ({ entry, index })).sort((a, b) => order(a.entry) - order(b.entry) || a.index - b.index).map(({ entry }) => {
     // The run's lines go: what happens next, a handover, switching accounts, and the run's threshold, its parallel rule among them (Kiln Parallel Phases AC-THRESH-01).
     const rest: AccountEntry = { ...entry };
-    delete rest.next; delete rest.handedOver; delete rest.switchAccount; delete rest.threshold; delete rest.rule; delete rest.phasesHandedOver;
+    delete rest.closeness; delete rest.falls; delete rest.handedOver; delete rest.switchAccount; delete rest.threshold; delete rest.rule; delete rest.phasesHandedOver;
     const threshold = thresholds?.[entry.agentId];
     const marked = threshold !== undefined && entry.limits.some(limit => limit.state === "read");
     const limits = entry.limits.map(one => {

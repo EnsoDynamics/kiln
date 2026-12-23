@@ -158,7 +158,7 @@ describe("watching a running merge or push session (AC-MERGE-05)", () => {
     snapshot.phases.at(-1)!.details!.fallback = DECISION;
     expect(page(snapshot)).toContain(WHY);
     const words = detail(snapshot, "merge");
-    expect(words).toContain("Session output LIVE");
+    expect(words).toContain("Session LIVE");
     expect(words).toContain(MERGE_LIVE);
     expect(words).not.toContain("Pause now");
     expect(words).not.toContain("Send");
@@ -178,7 +178,7 @@ describe("watching a running merge or push session (AC-MERGE-05)", () => {
     expect(text(renderPage({ snapshot: decided, connected: true, now: RUNNING_NOW, lastSeenAt: undefined, config: { token: "t", base: "/customer-returns" } }).body)).toContain(WHY);
     expect(page).toContain(`${PUSH_LIVE} Once develop holds the documents, the build starts. If the push session stops, Kiln shows Needs you with its last message.`);
     const words = detail(snapshot, key);
-    expect(words).toContain("Session output LIVE");
+    expect(words).toContain("Session LIVE");
     expect(words).toContain(PUSH_LIVE);
     expect(words).not.toContain("Pause now");
     expect(words).not.toContain("Send");

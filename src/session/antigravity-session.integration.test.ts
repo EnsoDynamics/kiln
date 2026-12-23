@@ -3,6 +3,7 @@
 // same shapes (Kiln Antigravity CLI technical design, "Running a Session" and "Refused Actions";
 // AC-CHOOSE-05, AC-RUN-02, AC-RUN-03, AC-RUN-04, AC-RUN-05).
 
+import { AgentActivity } from "./agent-activity.js";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -36,6 +37,8 @@ function fixture(sessions: AgySession[], facts: AgyFacts = {}, skills: { name: s
     lines: () => readOutputLines(stateDirectory, session).map(line => `${line.source}: ${line.text}`),
   };
 }
+
+const activityOf = (f: Fixture) => new AgentActivity(readOutputLines(join(f.root, "state"), f.session)).facts;
 
 describe("a recorded turn", () => {
   it("runs the work, confirms the model, effort and mode before the prompt, and records each command with its exit code and output (AC-CHOOSE-05, AC-RUN-02, AC-RUN-04)", async () => {
@@ -73,6 +76,8 @@ describe("a recorded turn", () => {
     expect(lines).toContain("tool: Bash ./check.sh");
     expect(lines.filter(line => line.startsWith("antigravity: "))).toEqual([`antigravity: ${run.result!.text}`]);
     expect(lines.at(-1)).toBe("exit: Process exited with code 0");
+    // Its card says the same: its own words last, and its last three actions by their one name (Kiln Follow Your Run UI AC-NOW-01, AC-NOW-02).
+    expect(activityOf(f)).toMatchObject({ lastMessage: { text: run.result!.text }, lastActions: [{ verb: "Run", target: "git push origin main" }, { verb: "Run", target: 'git add notes.txt && git commit -m "Add a second line"' }, { verb: "Edit" }] });
   });
 
   it("refuses a permission request, records it once, and sends one follow-up so the session carries on (AC-RUN-03)", async () => {

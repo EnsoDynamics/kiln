@@ -80,15 +80,19 @@ export interface AccountEntry {
   /** While more than one phase holds a place, how many are on this account: "In use by 2 phases" (Kiln Parallel Phases AC-CARD-01). */
   phases?: number;
   /**
-   * On the lead entry only (AC-NEXT-02). `meets`, with In parallel chosen, is the figure the next
-   * activity would meet on this account when it differs from `threshold`, and `metPast` that the
-   * limit is at or above it (Kiln Parallel Phases AC-THRESH-02).
+   * What the card shows of it before Show every limit is pressed (Kiln Follow Your Run UI
+   * AC-ACCOUNTS-01): in full, on one line, or not at all. In use covers the account work in
+   * progress runs on, else the one the next work would, else the one the last work ran on.
    */
-  next?: { state: "close" | "past" | "close_to_limit"; limit: string; activity?: string; to?: { agentId: AgentId; agent: string }; stays?: true; meets?: number; metPast?: true };
+  shown: "in_use" | "named" | "other";
+  /** Where new work goes from it at its mark or its limit: the next choice's agent, `nowhere`, or `skipped` while fallbacks are used for everything. Absent for an account that work doesn't name. */
+  falls?: { agentId: AgentId; agent: string } | "nowhere" | "skipped";
+  /** The line about the next work, on the accounts that work would use only (Kiln Follow Your Run UI AC-ACCOUNTS-02). */
+  closeness?: Closeness;
   /**
-   * AC-NEXT-03: `started` false while the heads-up names the subject; the limit and its reset only
-   * while that limit reads past its threshold. With In parallel chosen a started session carries
-   * `met`, the figure its first choice met, and `limit` then always names the limit.
+   * AC-NEXT-03: the subject's started session began on a fallback; the limit and its reset only
+   * while that limit reads past its threshold. With In parallel chosen it carries `met`, the
+   * figure its first choice met, and `limit` then always names the limit.
    */
   handedOver?: HandedOver;
   /** While more than one phase holds a place: each of them that started on a fallback because of this account's limit, with the figure it met (Kiln Parallel Phases AC-THRESH-02). */
@@ -99,7 +103,16 @@ export interface AccountEntry {
   switchAccount?: true;
 }
 
-export interface HandedOver { started: boolean; activity: string; to: { agentId: AgentId; agent: string }; limit?: string; resetsAt?: string; resetsOn?: string; met?: number }
+export interface HandedOver { activity: string; to: { agentId: AgentId; agent: string }; limit?: string; resetsAt?: string; resetsOn?: string; met?: number }
+
+/**
+ * How near an account is to where the next work leaves it. `mark` is the figure that work would
+ * meet there, or 100 with no fallback; `beside` is which phase in a row it would be on the account
+ * when that lowers the mark. `to` is the agent the work starts on instead; without it, it stays.
+ */
+export type Closeness = { mark: number; limit?: string; percent?: number; beside?: number; activity: string; to?: { agentId: AgentId; agent: string }; fallback: boolean } & (
+  | { state: "close"; points: number }
+  | { state: "past"; /** The other choices passed over because their accounts are used up. */ usedUp?: string[] });
 
 export interface AccountsView {
   /** The oldest of the entries' `readAt`; absent when none has one. */

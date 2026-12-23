@@ -33,6 +33,7 @@ A person choosing a pause decides one thing: stop now, or let the current phase 
   - Replaces in part: AC-VIEW-02 and AC-VIEW-03 in `docs/prds/kiln-v1/kiln-v1-prd.md` (the end-of-phase pause's button label).
   - Superseded in part by: AC-AUDIT-01 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (an audit is named by its title and loop, never its round, in the pause panel and the paused eyebrow)
   - Superseded in part by: AC-STOP-02 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (in a parallel run, Pause now on the run's page and the After choice act on the run, and the After choice reads **Pause after these phases** while more than one phase holds a place)
+  - Superseded in part by: AC-PAUSE-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (where the choices open and how they are worded; the rest remains)
 
   | Choice | Words beside the button | Button |
   |---|---|---|
@@ -53,6 +54,7 @@ A person choosing a pause decides one thing: stop now, or let the current phase 
 Between pressing Pause now and the release, the person needs to know what Kiln is waiting for, that they can walk away, and that they can change their mind until the stop.
 
 - [ ] **AC-PAUSE-03 — The pausing state says what it is waiting for.** From Pause now until the release, wherever Kiln shows the activity (the running overview, the session page, and a stopped page reached before the release), the header shows **Pausing {activity}** beside the phases done, and the pause panel shows the wording below. In the header, {activity} names the activity the way the running header names it at that time, so an audit keeps whatever loop or round wording its running header shows. No terminal command and no "Wait before opening Claude" warning are shown while pausing; the command appears on the paused page once it is safe to use. If `kiln run` restarts while pausing, its summary says "pausing in {activity}" in place of "needs you" and its ● line reads "{Activity} is pausing. Kiln finishes the pause on its own." A separately requested end-of-activity pause stays visible under it, with its **Cancel end-of-phase pause** (or audit) action (AC-LIVE-04).
+  - Superseded in part by: AC-PAUSE-02 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (how the page words a pause that hasn't taken hold; the rest remains)
 
   | Situation | Panel wording |
   |---|---|
@@ -73,6 +75,7 @@ Between pressing Pause now and the release, the person needs to know what Kiln i
 - [ ] **AC-PAUSE-04 — A pause can be cancelled until the stop.** Until the stop, **Cancel pause and keep going** withdraws the request: the hold ends without a hand-back, the session carries on in the same attempt as if Pause now had not been pressed, the panel returns to its two choices, and `kiln status` no longer reports the pause. From the stop on, Cancel is not offered; a cancel that arrives after it is refused with "Kiln had already paused. Press Resume once it’s paused to carry on." Cancel is unavailable while disconnected, with the usual reason, and is a browser control only (PAUSE-002). Cancelling never cancels a separately requested end-of-activity pause.
   - Replaces in part: AC-TAKE-01 and AC-LIVE-04 in `docs/changes/kiln-live-session-control/kiln-live-session-control-prd.md` (a pending Pause now can be withdrawn, ending the hold without a hand-back).
   - Superseded in part by: AC-STOP-02 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (in a parallel run, Cancel of the run's Pause now lets every phase it was pausing that hasn't stopped carry on; a phase paused by its own Pause now stays paused)
+  - Superseded in part by: AC-PAUSE-02 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (how the page words a pause that hasn't taken hold; the rest remains)
 
 ### One paused page, two ways on
 
@@ -81,6 +84,7 @@ After an immediate pause, the person comes back to a page that says plainly wher
 - [ ] **AC-PAUSE-05 — An immediate pause reads as Paused, not Needs you.** From the release until the activity runs again or advances, Kiln shows the activity as Paused, in the neutral style of the existing Paused state and not the amber Needs you style, as the table says. A pause for an uncertain message keeps today's terminal lines.
   - Superseded in part by: AC-AUDIT-01 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (an audit is named by its title and loop, never its round, in the pause panel and the paused eyebrow)
   - Superseded in part by: AC-CTRL-01 in `docs/changes/kiln-antigravity-cli/kiln-antigravity-cli-prd.md` (in an Antigravity session, the paused activity's card also names a background command that was stopped, beside the last command that finished; the rest remains).
+  - Superseded in part by: AC-PAUSE-03 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (how a paused card is arranged and worded; the rest remains)
 
   | Where | What it shows |
   |---|---|
@@ -100,6 +104,7 @@ After an immediate pause, the person comes back to a page that says plainly wher
   - Superseded in part by: AC-PAGE-03 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (while more than one phase holds a place, which state the header shows and which phases it names; while any phase holds a place, a stop of the whole run shown first as Needs the person, naming the stop and when it stopped; and, with In parallel chosen, the line's additions while any phase holds a place).
 
 - [ ] **AC-PAUSE-06 — Resume and the terminal sit side by side.** Below the card's sentence and the last thing the agent said (AC-PAUSE-05), the card shows two peer columns, neither hidden behind a disclosure; on narrow screens **Let Kiln carry on** comes first. The page shows no completion checks and no Check again or Mark complete: the person paused it, so nothing failed (PAUSE-004).
+  - Superseded in part by: AC-PAUSE-03 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (how a paused card is arranged and worded; the rest remains)
 
   | Column | Words | Controls |
   |---|---|---|

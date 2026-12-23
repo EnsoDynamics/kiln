@@ -3,6 +3,7 @@
 // phase's `current`, `needsYou`, `waiting` and live controls with the screens built for one phase.
 
 import type { PhaseInProgressView, Snapshot } from "../../../src/engine/snapshot.js";
+import type { WorkCardView } from "../../../src/engine/work-cards.js";
 
 export const BILLING_LAUNCH_HOLD = "This phase’s launch waits for the run’s billing approval.";
 
@@ -23,6 +24,23 @@ export function onlyStop(snapshot: Snapshot): CardEntry | undefined {
   if (waiting) return { phaseId: waiting.phaseId, key: waiting.phaseId, state: "waiting", headerState: "waiting", waiting };
   return undefined;
 }
+
+/** Whether work in this state has the card of work in progress; stopped, waiting and interrupted work has its own. */
+export const inProgressCard = (state: WorkCardView["state"]): boolean => state === "running" || state === "pausing" || state === "paused" || state === "next";
+
+const STATE_WORDS: Record<WorkCardView["state"], string> = { next: "Next", running: "Now", pausing: "Pausing", paused: "Paused", needs_you: "Needs you", waiting: "Waiting for usage", interrupted: "Interrupted" };
+const MOVES: ReadonlySet<WorkCardView["state"]> = new Set(["next", "running", "pausing", "waiting"]);
+/** The word before a card's place in the plan. A state that can move on by itself is only the last known one on a page that has lost Kiln. */
+export const stateWord = (state: WorkCardView["state"], connected: boolean): string =>
+  connected || !MOVES.has(state) ? STATE_WORDS[state] : `Last known: ${state === "running" ? "running" : STATE_WORDS[state].toLowerCase()}`;
+
+const NEVER_PAUSED: ReadonlySet<WorkCardView["kind"]> = new Set(["preflight", "pull_request", "merge", "plan_push"]);
+/** Whether this is work a person can pause at all; the preflight and the sessions of a delivery run to their end. */
+export const canBePaused = (card: WorkCardView): boolean => !NEVER_PAUSED.has(card.kind);
+
+/** Whether Pause is offered: something runs, and no pause is set or stopping it already. */
+export const pauseOffered = (snapshot: Snapshot): boolean =>
+  !!snapshot.pause.words && !snapshot.pause.pending && !snapshot.pause.run && !!snapshot.work?.some(card => card.state === "running" && canBePaused(card));
 
 /** The phase in progress a phase page is about, by its id or its key. */
 export const phaseInProgress = (snapshot: Snapshot, id: string): PhaseInProgressView | undefined =>
