@@ -158,7 +158,7 @@ async function saveScreenshot(name: string, page: BrowserPage) {
 
 /** How long the sample's phases took, which only the engine works out. */
 const PHASES_TOOK = { sectionMs: { phases: 5 * 3_600_000 + 28 * 60_000 } };
-const PLAN_BEFORE_2B = "1 Return intake phase-1-return-intake.md pushed a1c4e09 Details 52m Done 2 Refund routing Split into 2a, 2b Split 2a Card refunds phase-2a-card-refunds.md pushed 5d81b37 Details 48m Done";
+const PLAN_BEFORE_2B = "1 Return intake phase-1-return-intake.md pushed a1c4e09 Details 52m Done 2 Refund routing Split into 2a, 2b phase-2-refund-routing.md Split 2a Card refunds phase-2a-card-refunds.md pushed 5d81b37 Details 48m Done";
 
 /** Each state of the start page and the run page, with lines of what it shows when it opens and on the tabs named. */
 const SCREENS: {
@@ -207,7 +207,7 @@ const SCREENS: {
       "Documents Every check passed. 14 criteria, 5 phases, 2 open assumptions Hide the documents",
     ],
     tabs: {
-      plan: ["1 Return intake In returns-api Next 2 Refund routing Split into 2a, 2b Split 2a Card refunds In returns-api Planned 2b Store credit In returns-api, storefront Planned 3 Returns dashboard In storefront Planned 4 Restock check-in In returns-api Planned"],
+      plan: ["1 Return intake In returns-api Next 2 Refund routing Split into 2a, 2b In returns-api Split 2a Card refunds In returns-api Planned 2b Store credit In returns-api, storefront Planned 3 Returns dashboard In storefront Planned 4 Restock check-in In returns-api Planned"],
       settings: [
         "Used in every repository. Branch from, and merge into, in each repository product Holds the PRD main acme/product · ~/devel/acme/product returns-api Phases 1, 2a, 2b and 4 develop main acme/returns-api · ~/devel/acme/returns-api storefront Phases 2b and 3 develop main acme/storefront · ~/devel/acme/storefront",
         `Workspace folder, with a worktree of each repository Sessions follow each repository’s CLAUDE.md, but not its .claude/settings.json or hooks.`,
@@ -1428,7 +1428,7 @@ describe("follow-up progress in a real browser", () => {
     snapshot.current!.followUp = true;
     snapshot.current!.steps = snapshot.current!.steps.map(step => ({ ...step, state: step.name === "Push" ? "observed" : "finished" }));
     snapshot.current!.seenInSession = { text: "git push seen", at: "2026-10-17T06:28:00Z" };
-    snapshot.phases.find(row => row.id === "2b")!.timing = { runningMs: 111 * 60_000, waitingMs: 532 * 60_000, asOf: new Date(RUNNING_NOW).toISOString(), advancing: "running" };
+    snapshot.phases.find(row => row.id === "2b")!.timing = { runningMs: 111 * 60_000, waitingMs: 532 * 60_000, usageMs: 532 * 60_000, asOf: new Date(RUNNING_NOW).toISOString(), advancing: "running" };
     for (const path of ["", "/phase/2b"]) {
       const { server, page } = await openScreen(snapshot, path);
       try {

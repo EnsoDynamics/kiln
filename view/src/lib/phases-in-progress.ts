@@ -60,14 +60,14 @@ export function withoutCommands(snapshot: Snapshot): Snapshot {
 
 /**
  * The snapshot as one phase in progress sees it: its own current session, stop or wait and live
- * controls in place of the shown phase's, and the feature state its own.
+ * controls and messages that weren't sent, in place of the shown phase's, and the feature state its own.
  *
  *   phaseSnapshot(snapshot, entry).needsYou?.phaseId  // entry.phaseId when it needs you
  */
 export function phaseSnapshot(snapshot: Snapshot, entry: PhaseInProgressView): Snapshot {
   const state = entry.needsYou ? "needs_you" : entry.waiting ? "waiting" : "implementing";
-  const { current: _current, needsYou: _needsYou, waiting: _waiting, liveControl: _live, ...rest } = snapshot;
-  void _current; void _needsYou; void _waiting; void _live;
+  const { current: _current, needsYou: _needsYou, waiting: _waiting, liveControl: _live, unsentReplies: _unsent, ...rest } = snapshot;
+  void _current; void _needsYou; void _waiting; void _live; void _unsent;
   return {
     ...rest,
     feature: { ...snapshot.feature, state, currentPhaseId: entry.phaseId },
@@ -75,5 +75,6 @@ export function phaseSnapshot(snapshot: Snapshot, entry: PhaseInProgressView): S
     ...(entry.needsYou ? { needsYou: entry.needsYou } : {}),
     ...(entry.waiting ? { waiting: entry.waiting } : {}),
     ...(entry.liveControl ? { liveControl: entry.liveControl } : {}),
+    ...(entry.unsentReplies ? { unsentReplies: entry.unsentReplies } : {}),
   };
 }

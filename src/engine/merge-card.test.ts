@@ -76,6 +76,10 @@ describe("the card while it merges and once it is merged", () => {
     expect(mergeCard(auto, "Claude").merge.mergedByKiln).toBe("Kiln merged it when the build finished, because Merge automatically was on.");
     // Merged on GitHub by a person: no session, so no summary.
     expect(mergeCard(mergeSnapshot({ pullRequests: [mergedReading()] }), "Claude").merge).toMatchObject({ stage: "merged", nothingLeft: expect.any(String) });
+    // With new phases to continue to, the worktree still stays.
+    const more = mergedSnapshot();
+    more.continuation = { check: { result: { status: "new_phases", added: [{ id: "6", title: "Store credit" }], changed: [] } } } as unknown as NonNullable<Snapshot["continuation"]>;
+    expect(mergeCard(more, "Claude").merge.nothingLeft).toMatch(/Continue is under the pull request\. The worktree stays until you remove it\.$/);
   });
 
   it("with no pull request, says the work was merged already, or that none was confirmed, and never that one waits or is merged", () => {

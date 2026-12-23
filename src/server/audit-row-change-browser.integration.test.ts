@@ -51,6 +51,6 @@ it("changes this PRD's Audits choice, not a phase's, from a planned Delivery aud
   expect(h.engine.commands.all().at(-1)?.instruction).toMatchObject({ action: "model", inputs: { agent_id: "claude_code", model: "sonnet", effort: "low" } });
   expect(h.engine.commands.all().at(-1)?.instruction.inputs).not.toHaveProperty("phase");
   // The Test audit row, which shares the Audits choice, shows it too.
-  await page.waitFor(`document.querySelector('li[data-plan-row="planned-test-audit"]').innerText.includes("Sonnet 5.5")`);
+  await page.waitFor(`document.querySelector('li[data-plan-row="planned-test-audit"]').innerText.includes("Sonnet 5.5 · low")`);
   expect(await page.evaluate<string>(`document.querySelector(${JSON.stringify(audit)}).innerText`)).toMatch(/Sonnet 5\.5 · low\s+Claude Code\s+Changed by you/);
 }, 60_000);

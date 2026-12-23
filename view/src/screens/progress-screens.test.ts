@@ -312,7 +312,7 @@ describe("resumed progress and time", () => {
     const snapshot = runningSnapshot();
     snapshot.current!.followUp = true;
     snapshot.current!.steps = [{ name: "Push", state: "observed", startedAt: "2026-10-17T15:00:00Z" }];
-    snapshot.phases.find(row => row.id === snapshot.current!.phaseId)!.timing = { runningMs: 111 * 60_000, waitingMs: 532 * 60_000, asOf: new Date(RUNNING_NOW).toISOString(), advancing: "running" };
+    snapshot.phases.find(row => row.id === snapshot.current!.phaseId)!.timing = { runningMs: 111 * 60_000, waitingMs: 532 * 60_000, usageMs: 532 * 60_000, asOf: new Date(RUNNING_NOW).toISOString(), advancing: "running" };
     const html = running(snapshot);
     expect(text(cardsOf(html))).toContain("Running 1h 51m");
     expect(text(html)).toContain("Push· observed Follow-up");

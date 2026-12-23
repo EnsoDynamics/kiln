@@ -96,11 +96,12 @@ export function seconds(ms: number): string {
 }
 
 /** Running and waiting as of `now`: the counter the timing says is advancing carries on from `asOf`. */
-export function timingAt(timing: import("../../../src/session/timing.js").Timing, now: number): { running: number; waiting: number } {
+export function timingAt(timing: import("../../../src/session/timing.js").Timing, now: number): { running: number; waiting: number; usage: number } {
   const delta = Math.max(0, now - Date.parse(timing.asOf));
   return {
     running: timing.runningMs + (timing.advancing === "running" ? delta : 0),
     waiting: timing.waitingMs + (timing.advancing === "waiting" ? delta : 0),
+    usage: (timing.usageMs ?? 0) + (timing.waitsForUsage ? delta : 0),
   };
 }
 

@@ -280,7 +280,7 @@ describe("kiln run on a feature underway", () => {
     });
     const lines = result.stdout.trimEnd().split("\n");
     // GitHub shows the pull request still open, so the terminal gives the card's waiting sentence, never a plan to reconcile (Kiln After Delivery AC-WAIT-01, AC-WAIT-02).
-    expect(lines[0]).toBe("Customer returns  ·  4 of 4 phases done  ·  earlier delivery complete; current plan checked");
+    expect(lines[0]).toBe("Customer returns  ·  4 of 4 phases done  ·  needs you · merge #218");
     expect(lines[1]).toContain("New phases: Kiln can check for them once #218 has merged into develop. It checks as soon as it confirms the merge.");
     expect(lines[1]).not.toContain("Plan needs reconciliation");
     expect(lines[1]).not.toContain("No new phases found");
@@ -452,7 +452,7 @@ describe("restart review before model work", () => {
     git(h.sandbox, h.engine.worktreePath, "push", "-q", "-u", "origin", "feature/customer-returns");
     const chrome = await launchChrome();
     try {
-      await kilnRunUntil(h, stdout => stdout.includes("Ready to resume"), async stdout => {
+      await kilnRunUntil(h, stdout => stdout.includes("Press Resume Kiln on its page to go on"), async stdout => {
         expect(h.claudeCalls()).toHaveLength(1);
         const address = /Opened (\S+)/.exec(stdout())![1]!;
         const page = await chrome.open(address, { width: 1200, height: 1000 });
@@ -493,7 +493,7 @@ describe("restart review before model work", () => {
     const saved = readPrdRecord(h.stateDirectory)!;
     saved.settings.modelChoices.kept = { agentId: "claude_code", model: "unavailable-next-model", effort: "high" };
     writePrdRecord(h.stateDirectory, saved);
-    await kilnRunUntil(h, stdout => stdout.includes("Ready to resume"), async stdout => {
+    await kilnRunUntil(h, stdout => stdout.includes("Press Resume Kiln on its page to go on"), async stdout => {
       expect(h.claudeCalls()).toHaveLength(1);
       const address = /Opened (\S+)/.exec(stdout())![1]!;
       let statusOutput = "";

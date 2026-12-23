@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { documentsFoundRepositoriesSnapshot, documentsFoundSnapshot, findRepositoriesSnapshot, runningSnapshot } from "../test-support/sample-snapshots.js";
 import { sampleModelsTab, sampleSettingsRows } from "../test-support/sample-tabs.js";
 import type { RequirementsView, Snapshot } from "./snapshot.js";
-import { startCard } from "./start-card.js";
+import { startButtonOf, startCard } from "./start-card.js";
 
 type Holds = { text: string; settle?: object; waiting?: true }[];
 /** Each hold's words and what settles it. */
@@ -192,4 +192,13 @@ describe("while feedback is worked in or a review is made again (technical desig
   it("asks for the refinement confirmation meanwhile only at the final review, and only where the build will need it", () => {
     expect([card("final", { refinementNeeded: true }).refinement, card("final", {}).refinement, card("final", { refreshing: "recheck", refinementNeeded: true }).refinement, card("early", { refinementNeeded: true }).refinement]).toEqual([true, undefined, undefined, undefined]);
   });
+});
+
+it("names, for words said elsewhere, the button the run's start page has (Kiln Follow Your Run UI AC-KEEP-01)", () => {
+  const button = (record: object) => startButtonOf(record as Parameters<typeof startButtonOf>[0]);
+  expect(button({})).toBe(startCard(documentsFoundSnapshot())!.button);
+  const open = { phase: "open", stages: [] };
+  expect(button({ requirements: open, origin: { kind: "brief" } })).toBe(startCard(requirements())!.button);
+  expect(button({ requirements: open, origin: { kind: "prd" } })).toBe(startCard(requirements({ origin: { ...requirements().requirements!.origin, kind: "prd" } }))!.button);
+  expect(button({ requirements: { ...open, phase: "closed" }, origin: { kind: "brief" } })).toBe("Start the build");
 });

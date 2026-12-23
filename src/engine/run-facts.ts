@@ -13,7 +13,7 @@ import { activityKeyKind } from "../state/activity-keys.js";
 import { PR_PHASE_KEY, type PrdRecord } from "../state/records.js";
 import { tierView } from "./activity-models.js";
 import type { Engine } from "./engine.js";
-import { pressedWork, runState, type WorkItem } from "./run-state.js";
+import { pressedWork, runState, stageNumber, type WorkItem } from "./run-state.js";
 import type { RunFacts, SectionKey } from "./run-view.js";
 import type { TerminalAnswer } from "./terminal-answer.js";
 import { finishedTerminals, ownScope, pullRequestTerminal, reviewTerminal, runAtRest, workTerminal } from "./terminal-view.js";
@@ -62,6 +62,31 @@ export function recordedRequirementRows(record: PrdRecord, ran: (stage: Requirem
     return { key: stage.key, activityId: stage.activityId, title: stageTitle(stage), ...(skill ? { skill: skill.skill } : {}), reaches: stage.reaches, ...(stage.key === "kiln:early" ? { addedByKiln: "early" as const } : stage.key === "kiln:final" ? { addedByKiln: "final" as const } : {}),
       state: "done", startedAt: stage.startedAt, ...(facts?.doneAt ? { finishedAt: facts.doneAt } : {}), ...(stage.task === "review" && !facts?.sessionIds.length ? { noSession: true as const } : {}), ...(waived ? { waivedChecks: waived } : {}), ...ran(stage) };
   }), plan);
+}
+
+/** Whether a stage is a review made again, after feedback or a recheck: its first making was pushed. */
+const madeAgain = (record: PrdRecord, stage: RequirementsStage): boolean => stage.task === "review" && !stage.pushedSha
+  && !!record.requirements?.stages.some(one => one !== stage && one.key === stage.key && one.pushedSha && one.startedAt < stage.startedAt);
+
+/** Whether the header has no name for a stage, so its state stands alone: feedback, or a review made again. */
+export function unnamedStage(record: PrdRecord, key: string): boolean {
+  const stage = record.requirements?.stages.find(one => `req-${one.activityId}` === key);
+  return !!stage && (stage.task === "feedback" || madeAgain(record, stage));
+}
+
+/**
+ * A recorded stage's number in the plan as the header counts it, for a reader with only the record; undefined for
+ * one the plan doesn't number, and for feedback or a review made again, which the header doesn't name.
+ *
+ *   recordedStageNumber(record, "req-7f3a")  // 3
+ */
+export function recordedStageNumber(record: PrdRecord, key: string): number | undefined {
+  if (!record.requirements?.planFingerprint || unnamedStage(record, key)) return undefined;
+  const rows = withRowsBefore(record.requirementsBefore, record.requirements.stages.filter(shownStage).map((stage): RequirementsRow => ({
+    key: stage.key, activityId: stage.activityId, title: stageTitle(stage), state: stage.pushedSha ? "done" : "running", ...(stage.task === "feedback" ? { task: "feedback" as const } : {}),
+    ...(!stage.pushedSha && !stage.expected && stage.task === "stage" ? { unnumbered: true as const } : {}), ...(stage.key === "kiln:early" ? { addedByKiln: "early" as const } : stage.key === "kiln:final" ? { addedByKiln: "final" as const } : {}) })), undefined);
+  const row = rows.find(one => one.activityId !== undefined && `req-${one.activityId}` === key);
+  return row && stageNumber(rows, row);
 }
 
 /** The Requirements rows once the requirements side is no longer published, or never was; undefined gives the one row, **Requirements**. */

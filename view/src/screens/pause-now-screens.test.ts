@@ -242,10 +242,10 @@ describe("the paused page (AC-PAUSE-05, AC-PAUSE-06)", () => {
     expect(text(held(pausedHoldSnapshot({ gateless: true })))).toContain("The session ended on its own. Nothing is running.");
   });
 
-  it("shortens a long last message with an ellipsis", () => {
+  it("keeps the whole of a long last message on the page, to open (Kiln Follow Your Run UI AC-SAME-03)", () => {
     const long = `${"Wiring the store credit ledger into the receipt email and the refund summary page ".repeat(4)}now.`;
     const words = text(held(pausedHoldSnapshot({ lastSaid: long })));
-    expect(words).toMatch(/Last thing Claude said: “Wiring the store credit ledger[^”]{80,160}…”/);
+    expect(words).toContain(`“${long}”`);
   });
 
   it("names the leaf a split phase is working on in the header, plan row, eyebrow, Resume and hint", () => {
@@ -358,3 +358,19 @@ describe("the paused page (AC-PAUSE-05, AC-PAUSE-06)", () => {
   });
 });
 
+describe("what a paused card still says of the work (Kiln Follow Your Run UI AC-KEEP-01)", () => {
+  it("where its model choice came from, what was refused, where the work is and which messages weren't sent", () => {
+    const snapshot = pausedHoldSnapshot();
+    Object.assign(snapshot.needsYou!, { choiceSource: "Model defaults. Change it in Model defaults, or on its row in the plan.", refusedActions: [{ tool: "run_command", action: "git push --force", at: "2026-10-17T15:40:00Z" }], work: { folder: "/work/customer-returns-2b", branch: "kiln/customer-returns-2b", unknown: "Kiln couldn’t read what the work holds." }, workspace: { folder: "/work/customer-returns-2b", branch: "wt/customer-returns-phase-2b" } });
+    snapshot.unsentReplies = [{ id: "r1", text: "Keep the old column names." }];
+    const words = text(held(snapshot));
+    expect(words).toContain("Model defaults");
+    expect(words).toContain("git push --force");
+    expect(words).toContain("Kiln couldn’t read what the work holds.");
+    expect(words).toContain("Phase 2b works in its own worktree, /work/customer-returns-2b, on the branch wt/customer-returns-phase-2b.");
+    order(words, "Replies that were not sent", "Keep the old column names.");
+    // And a card with none of it shows no empty part.
+    const bare = held(pausedHoldSnapshot());
+    for (const absent of ["data-choice-source", "Replies that were not sent", "data-own-place"]) expect(bare).not.toContain(absent);
+  });
+});

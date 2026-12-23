@@ -10,6 +10,7 @@ import type { AuditActivity } from "../audit/contracts.js";
 import type { CheckResult, PrdRecord } from "../state/records.js";
 import { AUDIT_WARNING, checkCounts, checksWord, completeLabel, countsText, NO_REPORT_WARNING, PLAN_WARNING, READINESS_CHECK, type AuditWaiverResult, type CheckItem, type MarkCompleteOffer, type Waiver, type WaiverRef } from "../engine/waivers.js";
 import { checkTitle } from "../engine/going-on.js";
+import { recordedStageNumber, stageTitle } from "../engine/run-facts.js";
 import { commandText } from "./result.js";
 import { repositoryDetails } from "../engine/plan-repositories.js";
 import { terminalColors, type TerminalColors } from "../terminal-output.js";
@@ -136,6 +137,9 @@ function rowLabel(record: PrdRecord, key: string, kind: string): { label: string
   if (activityKeyKind(key) === "merge") return { label: "Merge", title: "" };
   if (activityKeyKind(key) === "plan_push") return { label: "Push the plan", title: "" };
   if (activityKeyKind(key) === "run") return { label: "The run", title: "" };
+  // A requirements stage by its number, as the run's header names it (Kiln Follow Your Run UI AC-JOURNEY-04).
+  const stage = record.requirements?.stages.find(one => `req-${one.activityId}` === key);
+  if (stage) { const number = recordedStageNumber(record, key); return number === undefined ? { label: stageTitle(stage), title: "" } : { label: `Stage ${number}`, title: stageTitle(stage) }; }
   return { label: `Phase ${key}`, title: record.plan?.find(p => p.id === key)?.title ?? "" };
 }
 
@@ -232,7 +236,7 @@ const STATE_WORDS: Record<ProgressRow["state"], string> = { complete: "complete"
 export function requirementsStatus(answer: Record<string, unknown>): string | undefined {
   const requirements = answer.requirements as import("../engine/snapshot.js").RequirementsView | undefined;
   if (!requirements) return undefined;
-  const heading = requirements.review ? `Waiting at the ${requirements.review.kind} stakeholder review.` : "Requirements stages";
+  const heading = requirements.review ? `Needs you: the ${requirements.review.kind} stakeholder review is ready.` : "Requirements stages";
   const after = requirements.afterFinalFeedback ? [`When feedback is in: ${requirements.afterFinalFeedback === "build" ? "Kiln starts the build." : "Kiln shows the final review again."}`] : [];
   const refusal = requirements.build?.startRefusal ? [`Start the build refused: ${requirements.build.startRefusal}`] : [];
   const feedback = (requirements.feedback ?? []).map(m => `Feedback ${m.id} · ${m.state}${m.appliedCommit ? ` in ${m.appliedCommit.slice(0, 7)}` : ""} · ${m.text.split("\n")[0]!.slice(0, 80)}`);

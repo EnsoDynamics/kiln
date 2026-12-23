@@ -118,5 +118,7 @@ describe("a session's lines as what its agent said and did (Kiln Follow Your Run
       { kind: "action", line: 1, at, verb: "Run", target: "npm test", output: ["12 passed"], under: [] },
       { kind: "note", line: 3, at, text: "exit 1", from: "exit" },
     ]);
+    // Codex's own record of an ended action, saved beside the line that started it, isn't shown a second time.
+    expect(sessionEntries([line(1, "tool", "Edit src/a.ts"), { ...line(2, "tool", 'fileChange: {"path":"src/a.ts"}'), itemId: "item-1-complete" }])).toHaveLength(1);
   });
 });

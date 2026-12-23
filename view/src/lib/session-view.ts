@@ -30,6 +30,9 @@ export type SessionEntry =
   | { kind: "note"; line: number; at: string; text: string; from: "stderr" | "exit" };
 export type SessionAction = Extract<SessionEntry, { kind: "action" }>;
 
+/** Codex's own record of an action that ended, as sessions saved before Kiln read its result have it beside the line that started it. */
+const ENDED = /^(fileChange|mcpToolCall|dynamicToolCall|collabAgentToolCall|subAgentActivity|webSearch): \{/;
+
 const SPEAKERS: ReadonlySet<string> = new Set(["claude", "codex", "cursor", "antigravity"]);
 
 /**
@@ -49,6 +52,7 @@ export function sessionEntries(lines: readonly OutputLine[]): SessionEntry[] {
   };
   for (const line of lines) {
     const { source, at, text } = line;
+    if (line.verb === undefined && line.itemId?.endsWith("-complete") && ENDED.test(text)) continue;
     const base = { line: line.line, at };
     const owner = line.actionId === undefined ? undefined : byId.get(line.actionId);
     if (SPEAKERS.has(source)) {

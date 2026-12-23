@@ -1,10 +1,10 @@
 <script lang="ts">
   // Early merges. `part`: the record of those allowed and made, which stands with the settings, or the
-  // request for permission a stop makes, which stands with the stop; with neither, both.
+  // request for permission that stopped work makes, on its card and with only the branches it asks for.
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import type { MergeTarget } from "../../../src/state/development-delivery.js";
   import { authorizeDevelopmentTarget, type PageConfig } from "../lib/api.js";
-  let { snapshot, config, connected, part }: { snapshot: Snapshot; config?: PageConfig | undefined; connected: boolean; part?: "record" | "request" } = $props();
+  let { snapshot, config, connected, part }: { snapshot: Snapshot; config?: PageConfig | undefined; connected: boolean; part: "record" | "request" } = $props();
   import EarlyMergeTarget from "./EarlyMergeTarget.svelte";
   import Icon from "./Icon.svelte";
   import { shortDateTime, waivedRequirements } from "../lib/waivers.js";
@@ -13,7 +13,7 @@
   let inspected = $state<Record<string, string>>({});
   async function inspect(digest: string) { if (!config) return; try { const response = await fetch(`/api/delivery/evidence/${digest}`, { headers: { "X-Kiln-Token": config.token } }); inspected[digest] = JSON.stringify(await response.json(), null, 2); } catch (failure) { inspected[digest] = (failure as Error).message; } }
   const delivery = $derived(snapshot.developmentDelivery);
-  const requests = $derived(!!snapshot.needsYou && !!delivery?.executionId);
+  const asked = $derived(delivery?.executionId ? snapshot.repositories.filter(row => snapshot.needsYou?.earlyMergeRequest?.includes(row.name)) : []);
   type Checkpoint = NonNullable<Snapshot["developmentDelivery"]>["checkpoints"][number];
   /** A checkpoint's failure reason while some failing part of it is not waived; undefined when nothing needs looking at. */
   function problem(checkpoint: Checkpoint, all: readonly Checkpoint[]): string | undefined {
@@ -56,9 +56,9 @@
   }
 </script>
 
-{#if part === "request" ? requests : delivery?.authorization.enabled || requests && part === undefined}
+{#if part === "request" ? asked.length : delivery?.authorization.enabled}
 <section class="delivery" aria-label="Early merges">
-  {#if delivery?.authorization.enabled && part !== "request"}
+  {#if delivery?.authorization.enabled && part === "record"}
     <!-- Switched off in the settings, the delivery record stays and no branch is approved (AC-PERMIT-04). -->
     <h3>{delivery.authorization.grants.length ? "Early merges allowed" : "Early merges off"}</h3>
     {#if delivery.authorization.grants.length}<p>Required checks and reviews still apply; the repository’s existing CI/CD may run before the PRD finishes.</p>{/if}
@@ -91,12 +91,12 @@
     {#each delivery.repositoryResults as result}<p><strong>{result.label ?? result.repository}: {result.state}</strong>{#if result.reviewPullRequest}{" · "}<a href={result.reviewPullRequest.url} target="_blank" rel="noreferrer">Review #{result.reviewPullRequest.number}</a>{/if}{#each result.reasons as reason}<span>{" · "}{reason}</span>{/each}</p>{/each}
     {#if delivery.checkedAt}<p>Last checked {new Date(delivery.checkedAt).toLocaleString()}</p>{/if}
   {/if}
-  {#if requests && part !== "record"}
+  {#if part === "request"}
     <h3>Allow early merges</h3>
     <p>Allow merging into a selected branch when a PRD criterion needs deployment or verification. Required checks and reviews still apply; the repository’s existing CI/CD may run before the PRD finishes.</p>
     <p class="scope-note">Applies to this run only. Authorizing does not resume work.</p>
     <div class="merge-targets">
-      {#each snapshot.repositories as row (row.name)}
+      {#each asked as row (row.name)}
         {@const grants = delivery!.authorization.grants.filter(one => one.target.repository === row.github && one.target.baseBranch === row.baseBranch)}
         {@const authorized = grants.some(one => one.target.environment === undefined)}
         <EarlyMergeTarget name={row.label} repository={row.github} branch={row.baseBranch} disabled={!connected || !!snapshot.needsYou!.checking || granting} {authorized} legacyEnvironment={authorized ? undefined : grants.map(one => one.target.environment).join(", ") || undefined} onauthorize={() => grant(row)} />

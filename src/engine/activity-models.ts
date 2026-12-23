@@ -250,30 +250,30 @@ export function choiceOrigin(origin: ChoiceOrigin): { from: string; where: strin
   const group = activityGroup(origin.key);
   if (origin.fallback === "everything") return { from: `the ${row} row's Fallback column in ${settingsName(own)}, used for everything`, where: `Change that row's fallback, or the fallback setting, ${settingsPage(own)}.` };
   if (origin.fallback === "threshold") return { from: `the fallback, from the ${row} row's Fallback column in ${settingsName(own)}`, where: `Change it ${settingsPage(own)}.` };
-  if (activityKeyKind(origin.key) === "requirements" && origin.from === "saved") return { from: "a choice saved for every PRD for this stage's skill", where: "Change it on its row in the requirements plan." };
+  if (activityKeyKind(origin.key) === "requirements" && origin.from === "saved") return { from: "a choice saved for every PRD for this stage's skill", where: "Change it on its row in the plan." };
   if (origin.from === "changed") {
-    const where = activityKeyKind(origin.key) === "requirements" ? "Change it on its row in the requirements plan." : group === "phase" ? "Change it on its row in the phase plan." : group === "audits" ? auditsChangePlace("changed") : group === "preflight" || group === "pull_request" ? `Change it on ${PLAN_ROW[group]}.` : "It can't be changed once the run is complete.";
+    const where = activityKeyKind(origin.key) === "requirements" ? "Change it on its row in the plan." : group === "phase" ? "Change it on its row in the plan." : group === "audits" ? auditsChangePlace("changed") : group === "preflight" || group === "pull_request" ? `Change it on ${PLAN_ROW[group]}.` : "It can't be changed once the run is complete.";
     return { from: "a change for this PRD", where };
   }
   if (origin.from === "one_model") {
-    const onRow = activityKeyKind(origin.key) === "requirements" ? ", or on its row in the requirements plan" : group === "phase" ? ", or on its row in the phase plan" : group === "preflight" || group === "pull_request" ? `, or on ${PLAN_ROW[group]}` : "";
+    const onRow = activityKeyKind(origin.key) === "requirements" ? ", or on its row in the plan" : group === "phase" ? ", or on its row in the plan" : group === "preflight" || group === "pull_request" ? `, or on ${PLAN_ROW[group]}` : "";
     return { from: `the one model in ${settingsName(own)}`, where: `Change the one model ${settingsPage(own)}${onRow}.` };
   }
   const from = own ? `this PRD's own settings (${row} row)` : `Model defaults (${row} row)`;
-  if (activityKeyKind(origin.key) === "requirements") return { from, where: `Change the ${row} row ${settingsPage(own)}${origin.key === PLAN_READ_KEY ? "" : ", or this stage on its row in the requirements plan"}.` };
+  if (activityKeyKind(origin.key) === "requirements") return { from, where: `Change the ${row} row ${settingsPage(own)}${origin.key === PLAN_READ_KEY ? "" : ", or this stage on its row in the plan"}.` };
   if (group === "audits") return { from, where: auditsChangePlace("model_defaults", own) };
   return { from, where: `Change the ${row} row ${settingsPage(own)}${group === "preflight" || group === "pull_request" ? `, or change it for this PRD on ${PLAN_ROW[group]}` : ""}.` };
 }
 
 /** The plan row whose Change sets this PRD's Preflight choice or its Pull request choice (AC-SPLIT-01). */
-const PLAN_ROW = { preflight: "the Preflight row in the phase plan", pull_request: "the Final pull request row in the phase plan" } as const;
+const PLAN_ROW = { preflight: "the Preflight row in the plan", pull_request: "the Final pull request row in the plan" } as const;
 
 /**
  * Where a launch's choice came from and where to change it, as a stopped session and the
  * terminal say them (AC-PICK-06), from the decision saved for the launch and the row the
  * activity uses.
  *
- *   launchSource("2", { from: "changed" }, "standard")  // "A change for this PRD. Change it on its row in the phase plan."
+ *   launchSource("2", { from: "changed" }, "standard")  // "A change for this PRD. Change it on its row in the plan."
  *   launchSource("2", { from: "model_defaults", fallback: { used: true, … } }, "demanding")
  *   // "The fallback, from the Demanding row's Fallback column in Model defaults. Change it in Model defaults."
  */
@@ -283,7 +283,7 @@ export function launchSource(key: string, launch: Pick<NonNullable<SessionRecord
   const fallback = launch.fallback?.used ? launch.fallback.forEverything ? "everything" as const : "threshold" as const : undefined;
   const origin = choiceOrigin({ key, from: launch.from, row, ownSettings: launch.ownSettings, fallback });
   // A Model defaults choice keeps the words it had before a PRD could hold its own settings.
-  if (launch.from === "model_defaults" && !launch.ownSettings && !fallback) return `Model defaults. ${activityGroup(key) === "phase" ? "Change it in Model defaults, or on its row in the phase plan." : origin.where}`;
+  if (launch.from === "model_defaults" && !launch.ownSettings && !fallback) return `Model defaults. ${activityGroup(key) === "phase" ? "Change it in Model defaults, or on its row in the plan." : origin.where}`;
   return `${origin.from.charAt(0).toUpperCase()}${origin.from.slice(1)}. ${origin.where}`;
 }
 

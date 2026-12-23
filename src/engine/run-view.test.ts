@@ -113,7 +113,10 @@ describe("the requirements", () => {
   it("with no plan of stages known, counts what is done and fills by the milestones reached", () => {
     const rows: RequirementsRow[] = [{ key: "a", title: "Write the PRD", state: "done", activityId: "a1" }, { key: "b", title: "Refine the PRD", state: "running", activityId: "a2" }, { key: "kiln:next", title: "Next stage", state: "planned" }];
     const view = drawn(requirements(rows, "implementing", { plan: { status: "failed" } as unknown as RequirementsView["plan"] }), { milestones: ["prd_refined"] });
-    expect([view.header.words, view.parts[0], view.percent, view.plan.count, view.header.beside?.value]).toEqual(["Running Refine the PRD", "1 done", 8.3, undefined, "The final stakeholder review"]);
+    expect([view.header.words, view.parts[0], view.percent, view.plan.count, view.header.beside?.value]).toEqual(["Running Refine the PRD", "1 done", 8.3, undefined, "The early stakeholder review"]);
+    // The early review is still ahead until it is behind the run, whatever the PRD's milestones say (Kiln Follow Your Run UI AC-JOURNEY-04).
+    const past = drawn(requirements(rows, "implementing", { plan: { status: "failed" }, earlyReviewPassed: true } as unknown as Partial<RequirementsView>), { milestones: ["prd_refined"] });
+    expect(past.header.beside?.value).toBe("The final stakeholder review");
   });
 });
 
@@ -253,6 +256,9 @@ describe("the build", () => {
     expect(view.sections.phases.rows[0]).toMatchObject({ circle: "PF", title: "Preflight", pill: "Done", line: "Checks access before phase 1", session: "preflight-1" });
     expect(view.sections.phases.count).toBe("1 of 8 done");
     expect(["1", "2", "3"].map(key => view.row(key).session)).toEqual(["1", "2", undefined]);
+    // A phase an earlier run finished opens that run's session from its row (Kiln Follow Your Run UI AC-SESSION-01).
+    const earlier = drawn({ ...building(rows.map(row => row.id === "1" ? { ...row, byHand: undefined, executionId: "earlier-run" } : row) as PhaseView[], { "2": "running" }) }, DONE_STAGES);
+    expect(earlier.row("1")).toMatchObject({ session: "1", execution: "earlier-run" });
     // A preflight run again is the same row, and leads to its latest session.
     const check = (id: string) => ({ id, kind: "preflight", title: "Preflight", file: "", state: "done", finishedByPerson: false, sessionStartedAt: "2026-12-15T13:00:00Z" }) as PhaseView;
     const twice = drawn({ ...building(rows, { "2": "running" }), activities: [check("preflight-1"), rows[0]!, check("preflight-2"), ...rows.slice(1), ...audits()] }, DONE_STAGES);

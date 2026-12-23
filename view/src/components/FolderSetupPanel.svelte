@@ -86,7 +86,7 @@
 {#snippet parts(list: Part[])}{#each list as part, index (index)}{#if part.date}{day(part.date)}{:else if part.tone === "code"}<code>{part.text}</code>{:else if part.tone === "strong"}<strong>{part.text}</strong>{:else}{part.text}{/if}{/each}{/snippet}
 
 <h2 class="section-title" id="setup-h">Set the run up again</h2>
-<p class="setup-lead">The same settings as when you first started this run, filled in from what Kiln found. Nothing changes until you press Start.</p>
+<p class="setup-lead">The same settings as when you first started this run, filled in from what Kiln found. The models save as you choose them; nothing else changes until you press Start.</p>
 <section class="setup" aria-labelledby="setup-h">
   {#if blocked}
     <p class="caution first">{blocked}</p>
@@ -190,7 +190,7 @@
         <dt>Ends at</dt><dd>{(snapshot.settings.earlyMerges?.on ?? snapshot.settings.developmentDeployments?.enabled) ? (snapshot.settings.autoMerge?.on ? "Confirmed development deliveries and any remaining PRs, merged by Kiln once every phase is done" : "Confirmed development deliveries and any remaining review PRs") : snapshot.settings.autoMerge?.on ? panel.multi ? "One PR in each repository that changed, merged by Kiln once every phase is done" : `One PR into ${snapshot.settings.baseBranch}, merged by Kiln once every phase is done` : panel.multi ? "One PR in each repository that changed, ready for review. Kiln won’t merge." : "One PR, ready for review. Kiln won’t merge."}</dd>
       </dl>
       <!-- After Start, Allow early merges may have been switched in the settings (Kiln Development Deployments AC-PERMIT-04). -->
-      {#if snapshot.settings.earlyMerges ? snapshot.developmentDelivery?.authorization.enabled : snapshot.settings.developmentDeployments?.enabled}<DevelopmentDelivery {snapshot} {config} {connected} />{/if}
+      {#if snapshot.settings.earlyMerges ? snapshot.developmentDelivery?.authorization.enabled : snapshot.settings.developmentDeployments?.enabled}<DevelopmentDelivery {snapshot} {config} {connected} part="record" />{/if}
       <AccountsCard {snapshot} {connected} {now} />
     </div>
 

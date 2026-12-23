@@ -6,9 +6,10 @@
   // with an audit's results and what was waived. Work with several sessions opens the latest and lists
   // them. A multi-repository PRD's commits are grouped by repository, each name with its added-in-phase
   // label (multi-repo AC-SHOW-01).
+  import { workRecord } from "../lib/api.js";
   import { byHandText } from "../../../src/audit/audit-names.js";
   import { MERGE_LIVE_REASON, PLAN_PUSH_LIVE_REASON } from "../../../src/engine/merge-wording.js";
-  import { PREFLIGHT_HEADING } from "../../../src/engine/preflight.js";
+  import { PREFLIGHT_TITLE } from "../../../src/engine/preflight.js";
   import type { PhaseInProgressView, Snapshot } from "../../../src/engine/snapshot.js";
   import type { TerminalAnswer } from "../../../src/engine/terminal-answer.js";
   import type { WorkCardView } from "../../../src/engine/work-cards.js";
@@ -82,7 +83,6 @@
   const latest = $derived(shownId === session.id);
   const live = $derived((current !== undefined || mergeRunning || pushRunning) && connected && latest);
   const commits = $derived(session.repositories.flatMap((repository) => repository.commits));
-  const grouped = $derived(snapshot.feature.multiRepository ? commitsByRepository(snapshot, session.repositories) : undefined);
   const stageRow = $derived([...(snapshot.requirements?.rows ?? []), ...(snapshot.plan?.requirementRows ?? [])].find(one => one.activityId !== undefined && `req-${one.activityId}` === phaseId));
   const timing = $derived(row?.timing ?? stageRow?.timing);
   const strip = $derived<WorkCardView["strip"]>(card?.strip ?? { ...(identity?.agent ?? row?.model?.choice?.agent ? { agent: identity?.agent ?? row?.model?.choice?.agent } : mergeRunning ? { agent: inUseAgent(snapshot)?.agent } : {}), ...(session.model ? { model: session.model } : {}), ...(session.effort ? { effort: session.effort } : {}), ...(session.startedAt ? { startedAt: session.startedAt } : {}), ...(timing ? { timing } : {}) } as WorkCardView["strip"]);
@@ -119,16 +119,32 @@
   const ending = $derived(stopped && "signal" in stopped && stopped.signal !== undefined ? stopped.signal : stopped && snapshot.needsYou === stopped ? endingFact(snapshot.needsYou) : waiting?.exitCode === undefined ? undefined : `exit ${waiting.exitCode}`);
   const lastSkill = $derived(stopped?.lastSkill);
   const ownBranch = $derived(!!current?.branch && current.branch !== snapshot.settings.featureBranch);
-  const steps = $derived(progress?.steps ?? (session.steps.length ? session.steps : card?.steps ?? []));
-  const waitedMs = $derived(timing ? timingAt(timing, now).waiting : 0);
+  const waitedMs = $derived(timing ? timingAt(timing, now).usage : 0);
+
+  // What the snapshot doesn't carry of work at rest, or of the merge and the push of the plan: its commits, and a finished phase's steps.
+  const asks = $derived(!byHand && !current && !isPr && !isPreflight && !commits.length && (row !== undefined || stageRow !== undefined));
+  let recorded = $state<Awaited<ReturnType<typeof workRecord>> | undefined>();
+  let unread = $state(false);
+  // The merge and the push are read again while they run.
+  const reading = $derived(!asks || !connected ? undefined : `${phaseId}|${execution ?? row?.executionId ?? ""}|${row?.state}|${card?.state}|${mergeRunning || pushRunning ? Math.floor(now / 10_000) : ""}`);
+  $effect(() => {
+    if (reading === undefined) return;
+    const [key, from] = reading.split("|") as [string, string];
+    let gone = false;
+    workRecord(config, key, from || undefined).then(found => { if (!gone) { recorded = found; unread = false; } }, () => { if (!gone) unread = true; });
+    return () => { gone = true; };
+  });
+  const shownCommits = $derived(commits.length ? session.repositories : recorded?.repositories ?? []);
+  const grouped = $derived(snapshot.feature.multiRepository ? commitsByRepository(snapshot, shownCommits) : undefined);
+  const steps = $derived(progress?.steps ?? (session.steps.length ? session.steps : card?.steps ?? recorded?.steps ?? []));
 </script>
 
 <div class="detail" data-session-state={card?.state ?? row?.state ?? "interrupted"}>
   <section class="phase" bind:clientWidth={width}>
     <div class="top">
       <div class="name">
-        <PhaseCircle id={card?.circle ?? (isAudit ? (row?.kind === "delivery_audit" ? "DA" : row?.fixing ? "FT" : "TA") : isPreflight ? "PF" : isMerge ? "M" : row?.kind === "plan_push" ? "P" : isStage ? "R" : phaseId)} tone={moving ? connected ? "implementing" : "amber" : row?.state === "done" && !card ? "done" : card?.state === "paused" || card?.state === "waiting" ? "next" : "amber"} />
-        <div class="words"><span class="eyebrow">{word} · {card?.eyebrow ?? phaseOfTotal(snapshot, phaseId)}{#if loopLabel} · {loopLabel}{/if}</span><h2>{isPreflight ? PREFLIGHT_HEADING : card?.title ?? row?.title ?? ""}</h2></div>
+        <div class="heading"><PhaseCircle id={card?.circle ?? (isAudit ? (row?.kind === "delivery_audit" ? "DA" : row?.fixing ? "FT" : "TA") : isPreflight ? "PF" : isMerge ? "M" : row?.kind === "plan_push" ? "P" : isStage ? "R" : phaseId)} tone={moving ? connected ? "implementing" : "amber" : row?.state === "done" && !card ? "done" : card?.state === "paused" || card?.state === "waiting" ? "next" : "amber"} />
+        <div class="words"><span class="eyebrow">{word} · {card?.eyebrow ?? phaseOfTotal(snapshot, phaseId)}{#if loopLabel}{" "}· {loopLabel}{/if}</span><h2>{isPreflight ? PREFLIGHT_TITLE : card?.title ?? row?.title ?? ""}</h2></div></div>
         {#if row?.state === "done" && (row.waivedChecks || row.warnings?.length)}<WaivedStatus {row} />{/if}
       </div>
       {#if byHand}<p class="quiet">{byHandText(byHand)}</p>{:else}<WorkStrip {strip} state={card?.state ?? (moving ? "running" : "done")} {now} started {width} />{/if}
@@ -144,7 +160,7 @@
       {#if shownId}<LiveMessages sessionId={shownId} {connected} view={snapshot.liveControl?.target.sessionId === shownId ? snapshot.liveControl : undefined} />{/if}
       {#if row?.audit}
         <section class="card">
-          <h3>{row.title}{#if row.file} · {row.file}{/if}</h3>
+          <h3>{row.title}{#if row.file}{" "}· {row.file}{/if}</h3>
           {#if row.audit.outcome}<p>Outcome: {({ passed: "nothing left", completion_phases: "added phases", continue_test: "more test work", needs_you: "needs you", blocked: "blocked" } as Record<string, string>)[row.audit.outcome] ?? row.audit.outcome}</p>{/if}
           {#if row.audit.summary}<p>{row.audit.summary}</p>{/if}
           {#each row.audit.repositories as repository}<p class="mono revision">{repository.label ?? repository.name}: {repository.revision}</p>{/each}
@@ -171,9 +187,7 @@
         {#if !isPr && !isPreflight}
           <section class="card side" aria-labelledby="commits-h" data-session-commits>
             <h2 id="commits-h" class="eyebrow">Commits</h2>
-            {#if !current && !stopped && row?.audit}<p class="quiet">{row.details?.commitCount === undefined ? "See the saved session output for committed audit work." : `${row.details.commitCount} commits recorded for this audit.`}</p>
-            {:else if !current && !stopped && row?.details?.commitCount !== undefined}<p class="quiet">{row.details.commitCount} {row.details.commitCount === 1 ? "commit" : "commits"}. The plan’s Details have what changed.</p>
-            {:else if commits.length === 0}<p class="quiet">None yet.</p>
+            {#if !shownCommits.length}<p class="quiet">{unread ? "Kiln couldn’t read them. Reload the page to try again." : asks && !recorded && !stopped ? "Reading them…" : row?.state === "done" && !card ? "None." : "None yet."}</p>
             {:else if grouped}
               <div class="groups">
                 {#each grouped as repository (repository.name)}
@@ -183,7 +197,7 @@
                   </div>
                 {/each}
               </div>
-            {:else}{@render list(commits)}{/if}
+            {:else}{@render list(shownCommits.flatMap(repository => repository.commits))}{/if}
             {#if ownBranch}<p class="quiet">On a branch of its own until it merges back.</p>{/if}
           </section>
         {/if}
@@ -245,7 +259,8 @@
   .phase { display: flex; flex-direction: column; gap: 12px; }
   .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; }
   .name { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-width: 0; }
-  .words { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1 1 200px; }
+  .heading { display: flex; align-items: center; gap: 14px; min-width: 0; }
+  .words { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
   h2 { margin: 0; }
   .words h2 { font-size: 24px; line-height: 1.3; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
   .columns { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 20px; }

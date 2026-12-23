@@ -35,6 +35,8 @@ const design = `${dir}/technical-design.md`;
 const overview = `${dir}/${folder}-technical-design-overview.html`;
 const phase = "phase-1-return-intake.md";
 
+/** Feedback long enough that a cut would show (Kiln Follow Your Run UI AC-SAME-03). */
+const LONG_FEEDBACK = `Also count crates${", and the crates inside those crates".repeat(8)}, to the last one.`;
 type Report = { ran?: string[]; next: string; reaches?: string[]; milestones: string[]; earlier?: string[]; messages?: [string, "worked_in" | "not_worked_in"][]; changes?: string[]; draft?: { statements: string[]; leftOut: string[] } };
 const report = (r: Report) => ({ result: "```kiln-report\n" + JSON.stringify({
   kilnReport: 1, ran: (r.ran ?? []).map(skill => ({ skill, title: skill })), finished: true,
@@ -175,6 +177,8 @@ it("applies feedback across every document at any moment without stopping the ru
     "id and outcome worked_in, or not_worked_in", "changes (short statements of what your changes did to the requirements)",
   ]) expect(calls[2]!.prompt).toContain(field);
   const refineSha = h.engine.record.requirements!.stages[1]!.pushedSha!;
+  // A finished stage's session page has its commits (Kiln Follow Your Run UI AC-SESSION-01).
+  expect((await h.engine.workRecord(`req-${h.engine.record.requirements!.stages[1]!.activityId}`))!.repositories.flatMap(one => one.commits).map(commit => commit.sha)).toContain(refineSha);
   expectScriptedCheckpoints(h, `req-${h.engine.record.requirements!.stages[1]!.activityId}`, ["Write", "Bash"]);
   expect(feedback()[0]).toMatchObject({ state: "applied", readAt: expect.any(String), appliedCommit: h.engine.record.requirements!.stages[2]!.pushedSha });
   // The overview is served only at the final review, even when one is on disk sooner.
@@ -364,13 +368,13 @@ it("stops a feedback session that leaves a message unworked, and with the wait o
   expect(await h.engine.start()).toMatchObject({ ok: true });
   // Feedback to a session that takes no live messages waits, and is applied before the next stage.
   await waitFor(() => existsSync(drafting()));
-  expect((await post("feedback", { text: "Also count crates." })).status).toBe(202);
+  expect((await post("feedback", { text: LONG_FEEDBACK })).status).toBe(202);
   expect(buildSnapshot(h.engine).requirements?.feedbackTo).toBe("next_session");
   writeFileSync(released(), "go");
   await h.engine.settled();
   // The feedback session left m-1 unworked: Needs you names it, and no second feedback session is run.
   const stopped = h.engine.stoppedPhaseKey()!;
-  expect(h.engine.record.phases[stopped]?.stop?.checks.find(check => check.name === "Feedback worked in")?.facts[0]).toContain("m-1");
+  expect(h.engine.record.phases[stopped]?.stop?.checks.find(check => check.name === "Feedback worked in")?.facts).toEqual([`m-1 was not worked in: ${LONG_FEEDBACK}`]);
   expect(feedback()[0]).toMatchObject({ state: "read" });
   expect(h.claudeCalls()).toHaveLength(2);
   // Check again with everything committed settles it as applied; a reply given at Resume when the checks pass becomes feedback.
@@ -394,6 +398,7 @@ it("stops a feedback session that leaves a message unworked, and with the wait o
   expect(h.claudeCalls()).toHaveLength(5);
   expect(h.claudeCalls()[3]!.prompt).toContain("Make or refresh the stakeholder review");
   expect(h.engine.record.requirements!.earlyReviewHeld).toBe(true);
+  expect(buildSnapshot(h.engine).requirements).toMatchObject({ earlyReviewPassed: true });
   expect(h.engine.record.requirements!.stages.find(stage => stage.key === "kiln:early")?.pushedSha).toBeTruthy();
   // The design stage ran straight after the early review session: nothing waited at the early review.
   expect(h.claudeCalls()[4]!.prompt).not.toContain("Make or refresh the stakeholder review");

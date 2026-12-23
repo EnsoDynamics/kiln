@@ -298,6 +298,8 @@ export interface PhaseFacts {
   repositoryRequests?: { addressPath: string; at: string }[];
   /** Waiting for usage (usage-limit recovery AC-AUTO-01); never beside `stop`. */
   wait?: PhaseWait;
+  /** Each usage limit it waited out: the run it refused and, when the wait became a stop for the person, when (Kiln Follow Your Run UI AC-SESSION-01). */
+  usageWaits?: { sessionId: string; run: number; until?: string }[];
   /** By repository name. */
   repositories: Record<string, RepositoryPhaseFacts>;
   /** The workspace Kiln made for this phase (Kiln Parallel Phases AC-TREE-01). */

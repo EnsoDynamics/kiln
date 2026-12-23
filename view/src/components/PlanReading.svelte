@@ -50,14 +50,14 @@
     {#if plan.readAt}<div class="source"><p>{@render shownSource()}</p></div>{/if}
     <div class="source reading" data-plan="reading" role="status">
       <div class="words"><strong>Reading the plan from the Enso Method installed here{#if plan.readingSince}{" · "}{elapsed(plan.readingSince)}{/if}</strong>
-        <p>A short session reads the method's own map of what comes after source material and lists the stages, with the skill each one runs. Start doesn't wait for it: each stage's session finds the next stage itself, and the plan fills in here once it is read.</p></div>
+        <p>A short session reads the method's own map of what comes after source material and lists the stages, with the skill each one runs. The start doesn't wait for it: each stage's session finds the next stage itself, and the plan fills in here once it is read.</p></div>
     </div>
   {:else if plan.status === "failed"}
     {#if plan.readAt}<div class="source"><p>{@render shownSource()}</p></div>{/if}
     <div class="source failed" data-plan="failed" role="status">
       <div class="words"><strong>Kiln couldn't read the plan</strong>
         {#if plan.failure}<p class="why">{plan.failure.reason}</p>{/if}
-        <p>Start still works. Each stage's session finds the next stage itself, and the plan fills in here as stages run.</p></div>
+        <p>You can still start. Each stage's session finds the next stage itself, and the plan fills in here as stages run.</p></div>
       {@render readButton("Read again")}
     </div>
   {:else}

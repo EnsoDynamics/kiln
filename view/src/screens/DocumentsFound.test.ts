@@ -115,7 +115,7 @@ describe("Documents found", () => {
 describe("Documents found across repositories (multi-repo AC-REPO-03, AC-SPACE-01, AC-PRS-04)", () => {
   it("names each phase's repositories", () => {
     const words = text(html(documentsFoundRepositoriesSnapshot()));
-    expect(words).toContain("2 Refund routing Split into 2a, 2b Split 2a Card refunds In returns-api Planned 2b Store credit In returns-api, storefront Planned 3 Returns dashboard In storefront Planned");
+    expect(words).toContain("2 Refund routing Split into 2a, 2b In returns-api Split 2a Card refunds In returns-api Planned 2b Store credit In returns-api, storefront Planned 3 Returns dashboard In storefront Planned");
   });
 
   it("asks for the workspace folder, one feature branch, and a base for each repository, the PRD's marked", () => {

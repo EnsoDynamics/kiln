@@ -225,6 +225,8 @@ describe("Ctrl+C while a session works", () => {
     writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: [{ close: true }, { commit: "feat: intake" }, { touch: committed }, { waitForFile: gate }, { result: "Done." }] }] }));
     await h.engine.start({ refinementConfirmed: true });
     await waitFor(() => existsSync(committed));
+    // Work that isn't finished has the commits it has made so far on its session's page (Kiln Follow Your Run UI AC-SESSION-01).
+    expect((await h.engine.workRecord("1"))!.repositories).toMatchObject([{ name: "acme-shop", commits: [{ subject: "feat: intake" }] }]);
     // origin goes away, so the done check's read of it retries.
     renameSync(h.origin, `${h.origin}.away`);
     writeFileSync(gate, "");

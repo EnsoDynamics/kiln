@@ -1,11 +1,11 @@
 <script lang="ts">
   // Bring the branch up to date with <base> first (run restart AC-CURRENT-01): offered, ticked,
   // when a branch has no commits of its own and nothing uncommitted and is behind its base, with
-  // how far behind; one offer for every repository that qualifies. On Documents found it covers
-  // Start; on a stopped phase's page, every button below that starts or resumes the phase.
+  // how far behind; one offer for every repository that qualifies. On the start page it covers
+  // the start; on a stopped phase's page, every button below that starts or resumes the phase.
   import type { CatchUpOffer } from "../../../src/engine/start-from.js";
 
-  let { offer, where, activity, ticked = $bindable(true), disabled = false, onchange }: { offer: CatchUpOffer; where: "start" | "stop"; activity?: string; ticked?: boolean; disabled?: boolean; onchange?: (ticked: boolean) => void } = $props();
+  let { offer, where, button, activity, ticked = $bindable(true), disabled = false, onchange }: { offer: CatchUpOffer; where: "start" | "stop"; /** The start card's button, before a start. */ button?: string | undefined; activity?: string; ticked?: boolean; disabled?: boolean; onchange?: (ticked: boolean) => void } = $props();
   const commits = (count: number) => `${count} ${count === 1 ? "commit" : "commits"}`;
   const multi = $derived(offer.repositories.length > 1);
   // Each repository is named with its own base; the box names the base only when every repository shares it.
@@ -22,7 +22,7 @@
   {/if}
   <label class="tick">
     <input type="checkbox" checked={ticked} {disabled} onchange={(event) => { ticked = event.currentTarget.checked; onchange?.(ticked); }} />
-    <span class="text"><span>{#if bases.length === 1}Bring the branch up to date with <code>{bases[0]}</code> first{:else}Bring the branch up to date with each repository’s base first{/if}</span><span class="help">Offered because the branch has no commits of its own and nothing uncommitted, so nothing can be lost or overwritten. {where === "start" ? "Kiln does this when you press Start." : `Kiln does this when a button below starts or resumes ${activity ?? "the phase"}.`}</span></span>
+    <span class="text"><span>{#if bases.length === 1}Bring the branch up to date with <code>{bases[0]}</code> first{:else}Bring the branch up to date with each repository’s base first{/if}</span><span class="help">Offered because the branch has no commits of its own and nothing uncommitted, so nothing can be lost or overwritten. {where === "start" ? `Kiln does this when you press ${button}.` : `Kiln does this when a button below starts or resumes ${activity ?? "the phase"}.`}</span></span>
   </label>
 </div>
 

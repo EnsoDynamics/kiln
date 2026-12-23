@@ -3,14 +3,12 @@
   // AC-STOP-01, AC-STOP-03, AC-SAME-02): the stops of the whole run and the card after a restart, then
   // the line over the cards with the button for how many phases build at once, where a pause stands,
   // and one card for each piece of work, whatever state it is in, for the work that comes next, or for
-  // what was delivered. The permission stopped work asks for and, during the requirements, the feedback
-  // follow. The run page has them above its tabs, and the start page on its Review tab while a review's
+  // what was delivered. During the requirements, the feedback follows. The run page has them above its tabs, and the start page on its Review tab while a review's
   // feedback is worked in or its pages are refreshed.
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import AfterFinalFeedbackBar from "./AfterFinalFeedbackBar.svelte";
   import CardsHeading from "./CardsHeading.svelte";
   import Delivered from "./Delivered.svelte";
-  import DevelopmentDelivery from "./DevelopmentDelivery.svelte";
   import PauseBand from "./PauseBand.svelte";
   import PhaseCards from "./PhaseCards.svelte";
   import ProgressCard from "./ProgressCard.svelte";
@@ -48,8 +46,6 @@
 {/if}
 {#if finished}<Delivered {snapshot} {connected} {now} {config} {newPhases} />{/if}
 {#if afterFinal && !finished}<section class="card" aria-label="After your feedback"><AfterFinalFeedbackBar after={afterFinal} hasOverview={snapshot.requirements?.afterFinalFeedbackHasOverview} needsConfirmation={snapshot.requirements?.afterFinalFeedbackNeedsConfirmation} {connected} standalone /></section>{/if}
-<!-- The permission stopped work asks for stands with it, whichever tab is open. -->
-{#if !finished}<DevelopmentDelivery {snapshot} {config} {connected} part="request" />{/if}
 <!-- Feedback is taken at every state of the requirements (Kiln Requirements Stages AC-TALK-02), except before a step Kiln doesn't run. -->
 {#if !inReview && snapshot.requirements && !snapshot.requirements.beforePrd}<RequirementsFeedback {snapshot} {connected} {carried} />{/if}
 

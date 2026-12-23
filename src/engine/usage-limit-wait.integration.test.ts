@@ -122,6 +122,8 @@ describe("waiting out a usage limit (AC-AUTO-01, AC-AUTO-02)", () => {
     s.claude.deliver(signedIn([usageRow("weekly_all", 100, resetIso(s.reset))]));
     expect(buildSnapshot(s.h.engine).waiting!.limit.automaticResume).toEqual({ label: "Weekly", at: new Date(s.reset * 1000 + 60_000).toISOString() });
     expect(s.h.claudeCalls()).toHaveLength(1);
+    const timing = () => buildSnapshot(s.h.engine).phases.find(phase => phase.id === "1")!.timing!;
+    expect(timing()).toMatchObject({ advancing: "waiting", waitsForUsage: true });
     s.clock.advance(s.reset * 1000 + 61_000 - s.clock.now().getTime());
     s.claude.queue(signedIn([usageRow("weekly_all", 0)]), signedIn([usageRow("weekly_all", 0)]));
     void s.claude.refreshAccount();
@@ -130,6 +132,9 @@ describe("waiting out a usage limit (AC-AUTO-01, AC-AUTO-02)", () => {
     expect(runs).toHaveLength(2);
     expect(runs[1]!.cause).toBe("limit_resume");
     expect(s.h.engine.waitingPhaseKey()).toBeUndefined();
+    // Once done, its time waiting for usage is the wait, from the refusal to the resume (Kiln Follow Your Run UI AC-SESSION-01).
+    expect(timing()).not.toHaveProperty("waitsForUsage");
+    expect(timing().usageMs).toBe(Date.parse(runs[1]!.startedAt) - Date.parse(runs[0]!.endedAt!));
   });
 
   it("keeps an undecided periodic reading inside the reset buffer from launching a retry", async () => {
@@ -715,6 +720,11 @@ describe("the setting (AC-AUTO-04)", () => {
     expect(await h.engine.changeSettings({ resumeAfterUsageLimit: false })).toEqual({ ok: true });
     expect(h.engine.record.phases["1"]!.wait).toBeUndefined();
     expect(h.engine.record.phases["1"]!.stop).toMatchObject({ kind: "done_check", checks, limit: { label: "5-hour window" } });
+    // The time since is for the person, not for usage (Kiln Follow Your Run UI AC-SESSION-01).
+    const usageMs = () => buildSnapshot(h.engine).phases.find(phase => phase.id === "1")!.timing!.usageMs ?? 0;
+    const waited = usageMs();
+    s.clock.advance(3_600_000);
+    expect(usageMs()).toBe(waited);
     expect(states.at(-1)).toBe(false);
     expect(phaseEvents(h)).toEqual(["prd_started", "1 started", "1 waiting", "1 stopped"]);
   });

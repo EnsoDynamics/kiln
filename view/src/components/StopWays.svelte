@@ -6,7 +6,7 @@
   // choice this stop offers.
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import type { WorkCardView } from "../../../src/engine/work-cards.js";
-  import { activityAgent, choiceSourceLine, shortAgentName } from "../lib/agents.js";
+  import { activityAgent, shortAgentName } from "../lib/agents.js";
   import { locateRepository } from "../lib/api.js";
   import { feedbackOf, type PhaseRecoveryPage } from "../lib/phase-recovery-page.js";
   import { activityInSentence, capitalized } from "../lib/progress.js";
@@ -19,17 +19,18 @@
   import CarryOnCard from "./CarryOnCard.svelte";
   import CatchUpOffer from "./CatchUpOffer.svelte";
   import CheckAgain from "./CheckAgain.svelte";
+  import DevelopmentDelivery from "./DevelopmentDelivery.svelte";
   import GoOnAnyway from "./GoOnAnyway.svelte";
   import Icon from "./Icon.svelte";
   import LiveMessages from "./LiveMessages.svelte";
-  import PersonItems from "./PersonItems.svelte";
-  import RefusedActions from "./RefusedActions.svelte";
   import RepositoryQuestion from "./RepositoryQuestion.svelte";
   import RequestQuestions from "./RequestQuestions.svelte";
   import StartAgainCard from "./StartAgainCard.svelte";
   import StopHelp from "./StopHelp.svelte";
+  import StopNotes from "./StopNotes.svelte";
   import StopReply from "./StopReply.svelte";
   import TerminalWays from "./TerminalWays.svelte";
+  import UnsentReplies from "./UnsentReplies.svelte";
 
   // `snapshot` as this work sees it, so `needsYou` is its own stop. `reading`: the card is on the session's own page, which the link would lead to.
   let { snapshot, card, page, actions, connected, now, reading = false }: { snapshot: Snapshot; card: WorkCardView & { stop: NonNullable<WorkCardView["stop"]> }; page: PhaseRecoveryPage; actions: StopActions; connected: boolean; now: number; reading?: boolean } = $props();
@@ -61,26 +62,16 @@
 {/snippet}
 
 <div class="ways" data-stop-ways>
-  {#if stop.choiceSource && !found.items}<p class="quiet" data-choice-source>{choiceSourceLine(stop.choiceSource, stop)}</p>{/if}
-  {#if card.kind !== "phase"}<PersonItems {snapshot} />{/if}
-  {#if !stop.preflight}<RefusedActions actions={stop.refusedActions} />{/if}
-  {#if work}<p class="quiet" data-own-place>{work.line}</p>{/if}
-  {#if stop.work && "unknown" in stop.work}<p class="problem" role="status">{stop.work.unknown}</p>{/if}
+  <StopNotes {snapshot} {card} {work} />
   {#if actions.stillHeld && !actions.heldCarryOn}<p class="problem" role="status" data-still-held>{snapshot.liveControl?.takeover?.reason}</p>{/if}
-  {#if snapshot.unsentReplies?.length}
-    <section class="unsent" aria-label="Replies that were not sent">
-      <h3>Replies that were not sent</h3>
-      <p class="quiet">Kiln kept them because {inSentence} was already complete. Going on leaves them unsent.</p>
-      {#each snapshot.unsentReplies as reply (reply.id)}<pre>{reply.text}</pre>{/each}
-      {#if !page.choice && stop.phaseRecovery}<button type="button" class="button" class:busy={page.pending === "advance"} aria-busy={page.pending === "advance"} disabled={actions.busy} onclick={actions.advance}>Go on without sending them</button>{/if}
-    </section>
-  {/if}
+  <UnsentReplies {snapshot} {page} {actions} name={inSentence} />
   {#if stop.sessionId && snapshot.liveControl}<div class="frameless"><LiveMessages sessionId={stop.sessionId} {connected} view={snapshot.liveControl} review /></div>{/if}
   {#each places as question (question.repository)}
     {#key question.kind + question.checkouts.length}<RepositoryQuestion {question} disabled={actions.busy} onanswer={(folder) => place(question.repository, folder)} />{/key}
   {/each}
   {#if places.length}<p class="quiet">{#if places.length === 1 && failing === 1}Kiln then adds it to the workspace and starts phase {stop.phaseId}. Or clone it where the search reaches, and press Check again.{:else}Or clone {places.length === 1 ? "it" : "them"} where the search reaches, and press Check again. Phase {stop.phaseId} starts once nothing else holds this stop.{/if}</p>{/if}
   <RequestQuestions {snapshot} disabled={actions.busy} />
+  <DevelopmentDelivery {snapshot} {config} {connected} part="request" />
 
   {#if page.choice && stop.phaseRecovery}
     <AlreadyComplete {snapshot} {page} {actions} {name} />
@@ -120,8 +111,8 @@
 </div>
 
 <style>
-  .ways, .unsent, .other { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-  .unsent, .other { gap: 8px; }
+  .ways, .other { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .other { gap: 8px; }
   .other { border-top: 1px solid var(--line); padding-top: 14px; }
   /* These have a card of their own elsewhere; here they stand in the work's. */
   .frameless :global(.card) { padding: 0; border: 0; background: none; box-shadow: none; }
@@ -131,6 +122,5 @@
   h3 { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.45; color: var(--text); }
   .quiet, .problem { margin: 0; font-size: 13px; line-height: 1.55; color: var(--dim); overflow-wrap: anywhere; }
   .problem { color: var(--amber); }
-  pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 12.5px/1.6 var(--mono); padding: 10px 12px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
-  .unsent .button, .other > .button { align-self: flex-start; }
+  .other > .button { align-self: flex-start; }
 </style>

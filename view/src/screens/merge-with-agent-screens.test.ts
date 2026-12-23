@@ -209,11 +209,12 @@ describe("watching a running merge or push session (AC-MERGE-05)", () => {
   });
 });
 
+const result = (added: { id: string; title: string }[]) => ({ baselineId: "b", candidateId: "c", source: { kind: "remote_base", branch: "develop", revision: "0a3d75d" }, uncommitted: [], added, problems: [], ...(added.length ? { origin: { kind: "commit", revision: "a41c0d2aa", committedAt: "2026-10-18T14:10:00Z", subject: "Plan the return labels" } } : {}) });
+const check = (status: string, added: { id: string; title: string }[] = []) => ({ check: { status, attemptedAt: "2026-10-17T19:20:00Z", lastSuccessfulAt: "2026-10-17T19:20:00Z", errors: status === "failed" ? ["HTTP 502"] : [], ...(status === "checking" || status === "failed" ? {} : { result: result(added) }) } }) as unknown as Snapshot["continuation"];
+
 // Phase 5 of Kiln After Delivery (the display gaps the delivery audit found): the check's answer beside
 // the line saying nothing is left once merged (AC-WAIT-03, mockup state 3; Exit Kiln itself is in the header, Kiln Home Status and Navigation AC-EXIT-01) and the header while a pull request is closed (AC-MERGE-07).
 describe("the check's answer and the header after delivery", () => {
-  const result = (added: { id: string; title: string }[]) => ({ baselineId: "b", candidateId: "c", source: { kind: "remote_base", branch: "develop", revision: "0a3d75d" }, uncommitted: [], added, problems: [], ...(added.length ? { origin: { kind: "commit", revision: "a41c0d2aa", committedAt: "2026-10-18T14:10:00Z", subject: "Plan the return labels" } } : {}) });
-  const check = (status: string, added: { id: string; title: string }[] = []) => ({ check: { status, attemptedAt: "2026-10-17T19:20:00Z", lastSuccessfulAt: "2026-10-17T19:20:00Z", errors: status === "failed" ? ["HTTP 502"] : [], ...(status === "checking" || status === "failed" ? {} : { result: result(added) }) } }) as unknown as Snapshot["continuation"];
   function merged(continuation: Snapshot["continuation"]): Snapshot {
     const snapshot = finished({ waiting: false, offer: { kind: "all_merged", available: false }, merge: { state: "done", summary: "Merged #218.", pullRequests: [{ repository: "acme-shop", number: 218 }], folder: "~/w" } }, [{ repository: "acme-shop", number: 218, state: "merged", mergedAt: "2026-10-17T19:19:00Z", mergeCommit: "8e41c0d9aa", readAt: "2026-10-17T19:20:00Z" }]);
     snapshot.exit = { available: true, command: "kiln run docs/prds/customer-returns", modes: ["nothing_working"], working: false };
@@ -276,7 +277,7 @@ describe("the check's answer and the header after delivery", () => {
     expect(markup).not.toMatch(/class="plan-check[^"]*in-card/);
   });
 
-  it("keeps PR ready for review while a pull request is closed, unless a check finds new phases (AC-MERGE-07)", () => {
+  it("keeps Needs you while a pull request is closed, whatever a check for new phases found (AC-MERGE-07, Kiln Follow Your Run UI AC-JOURNEY-04)", () => {
     const closed = (continuation: Snapshot["continuation"]) => {
       const snapshot = finished({ waiting: false, offer: { kind: "closed", available: false } }, [{ repository: "acme-shop", number: 218, state: "closed", readAt: "2026-10-17T19:00:00Z" }]);
       snapshot.continuation = continuation;
@@ -287,7 +288,8 @@ describe("the check's answer and the header after delivery", () => {
       expect(words, status).toBe("Needs you Waiting for you Reopen #218");
       expect(words, status).not.toContain("new phases");
     }
-    expect(closed(check("available", [{ id: "5", title: "Return labels" }]))).toContain("New phases found");
+    expect(closed(check("available", [{ id: "5", title: "Return labels" }]))).toBe("Needs you Waiting for you Reopen #218");
+    expect(header(merged(check("available", [{ id: "5", title: "Return labels" }])))).toContain("New phases found");
     // A merged delivery's check still shows in the header, as today.
     expect(header(merged(check("failed")))).toContain("Could not check for new phases");
   });
@@ -319,6 +321,10 @@ describe("a delivery of several pull requests and the merge's other faces (AC-ME
     expect(words).toContain("#57 is already merged. Claude brings develop in,");
     expect(header(snapshot)).not.toContain("Merged");
     expect(header(snapshot)).toContain("Needs you Waiting for you Merge #218");
+    // One merged and the other closed is still for the person, whatever phases were found (Kiln Follow Your Run UI AC-JOURNEY-04).
+    const closedShop = twoPulls({ waiting: false, offer: { kind: "closed", available: false } }, apiMerged, { ...shopOpen, state: "closed" });
+    closedShop.continuation = check("available", [{ id: "5", title: "Return labels" }]);
+    expect(header(closedShop)).toContain("Needs you Waiting for you Reopen #218");
     // Once both read merged, the header reads Merged.
     const both = twoPulls({ waiting: false, offer: { kind: "all_merged", available: false } }, apiMerged, { ...shopOpen, state: "merged", mergedAt: "2026-10-17T19:19:00Z", mergeCommit: "8e41c0d9aa" });
     expect(header(both)).toContain("Merged");

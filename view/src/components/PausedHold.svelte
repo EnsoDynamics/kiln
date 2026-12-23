@@ -2,7 +2,8 @@
   // What a paused card holds (Kiln Follow Your Run UI AC-PAUSE-03, AC-STOP-02; Kiln Pause Now, "The
   // Paused Page"). Below a planned-for-you note, in order of precedence: the choice to go on when Resume
   // found the work already complete; uncertain messages to acknowledge; when the conversation can't be
-  // reopened, a reply to a new session; otherwise the note, Resume and the session. The command that
+  // reopened, a reply to a new session; otherwise the note, Resume and the session. Above them all stands
+  // what the person needs to know of the work (AC-KEEP-01). The command that
   // carries it on in a terminal stands under all but the first two. Once going on found the work isn't
   // done, Check again and going on without a fix stand last (Kiln Pause Now AC-PAUSE-06).
   import type { Snapshot } from "../../../src/engine/snapshot.js";
@@ -10,10 +11,11 @@
   import { pausedSentence } from "../../../src/live/pause-now.js";
   import { activityAgent, shortAgentName } from "../lib/agents.js";
   import { feedbackOf, type PhaseRecoveryPage } from "../lib/phase-recovery-page.js";
-  import { phaseName, shortQuote } from "../lib/progress.js";
+  import { phaseName } from "../lib/progress.js";
   import { phasePath, routedClick } from "../lib/router.svelte.js";
   import type { StopActions } from "../lib/stop-actions.svelte.js";
   import { viewContext } from "../lib/view-context.js";
+  import { workspaceNote } from "../lib/workspace.js";
   import AlreadyComplete from "./AlreadyComplete.svelte";
   import AttendedCard from "./AttendedCard.svelte";
   import BusyStatus from "./BusyStatus.svelte";
@@ -23,7 +25,10 @@
   import Icon from "./Icon.svelte";
   import LiveMessages from "./LiveMessages.svelte";
   import RequestQuestions from "./RequestQuestions.svelte";
+  import Shortened from "./Shortened.svelte";
+  import StopNotes from "./StopNotes.svelte";
   import TerminalWays from "./TerminalWays.svelte";
+  import UnsentReplies from "./UnsentReplies.svelte";
 
   let { snapshot, card, page, actions, now, reading = false }: { snapshot: Snapshot; card: WorkCardView; page: PhaseRecoveryPage; actions: StopActions; now: number; reading?: boolean } = $props();
   const { config, router, connection } = viewContext();
@@ -45,11 +50,14 @@
   const terminalInUse = $derived(pauseNow.obstacle?.code === "terminal_in_use");
   const terminalAgent = $derived(pauseNow.agent === "Antigravity" ? "Antigravity CLI" : pauseNow.agent ?? "Claude");
   const outputLink = $derived(phasePath(config.base, card.key));
+  const work = $derived(stop.workspace ? workspaceNote(stop.workspace, `Phase ${stop.phaseId}`, snapshot.feature.multiRepository) : undefined);
   const resuming = $derived(page.pending === "resume" || page.pending === "reply");
 </script>
 
 <div class="paused-hold">
   {#if stop.attended !== undefined}<AttendedCard text={stop.attended} />{/if}
+  <StopNotes {snapshot} {card} {work} />
+  <UnsentReplies {snapshot} {page} {actions} {name} />
   {#if shown === "choice"}
     <AlreadyComplete {snapshot} {page} {actions} name={live.label} />
   {:else if shown === "review"}
@@ -57,7 +65,10 @@
     <p>Review each uncertain message in the conversation before resuming {name}. Acknowledgement alone keeps the execution held.</p>
     <RequestQuestions {snapshot} />
   {:else}
-    <p>{pausedSentence(pauseNow)}{#if pauseNow.lastSaid && !card.said}{" "}Last thing {pauseNow.agent ?? "Claude"} said: <em>“{shortQuote(pauseNow.lastSaid)}”</em>{/if}</p>
+    <!-- The messages it never got, said on the session's page where they were sent. -->
+    {#if stop.sessionId && !reading}<div class="frameless"><LiveMessages sessionId={stop.sessionId} {connected} view={live} /></div>{/if}
+    <div class="told"><Shortened text={pausedSentence(pauseNow)} lines={3} /></div>
+    {#if pauseNow.lastSaid && !card.said}<div class="told last">Last thing {pauseNow.agent ?? "Claude"} said: <Shortened text={`“${pauseNow.lastSaid}”`} lines={3} /></div>{/if}
     {#if pauseNow.obstacle && !terminalInUse}<p class="warning" role="status">{pauseNow.obstacle.reason}</p>{/if}
     <RequestQuestions {snapshot} />
     {#if shown === "carry" && stop.carryOn && stop.reopen}
@@ -88,7 +99,7 @@
   {/if}
   {#if card.stop && shown === "card"}
     <CheckAgain {snapshot} found={card.stop} {page} {actions} {now} name={cardName} />
-    {#if actions.offer}<GoOnAnyway offer={actions.offer} pending={page.pending === "mark"} disabled={actions.busy} changes={page.markChanges} problem={page.markError ?? feedbackOf(page, card.stop, "mark")} onconfirm={actions.goOn} oncancel={() => { delete page.markChanges; delete page.markError; }} />{/if}
+    {#if actions.offer}<GoOnAnyway offer={actions.offer} pending={page.pending === "mark"} disabled={actions.busy} changes={page.markChanges} problem={page.markError ?? feedbackOf(page, card.stop, "mark")} onconfirm={actions.goOn} oncancel={() => { delete page.markChanges; delete page.markError; }} />{#if work}<p>{work.marking}</p>{/if}{/if}
   {/if}
   {#if shown !== "card" && stop.sessionId && !reading}<a class="button" href={outputLink} onclick={event => routedClick(event, router, outputLink)}>Read the session<Icon name="arrow" strokeWidth={1.9} /></a>{/if}
 </div>
@@ -97,7 +108,11 @@
   .paused-hold, .ways { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
   .ways { gap: 12px; }
   p { margin: 0; color: var(--muted); line-height: 1.6; font-size: 14px; overflow-wrap: anywhere; }
-  em, strong { color: var(--text); }
+  strong { color: var(--text); }
+  .told { color: var(--muted); line-height: 1.6; font-size: 14px; }
+  .last :global(.short) { color: var(--text); }
+  /* On a phone a message shows in full. */
+  @media (max-width: 640px) { .last :global(.short) { display: block; overflow: visible; } }
   textarea { width: 100%; box-sizing: border-box; min-height: 44px; background: var(--field); color: var(--text); font: inherit; font-size: 14px; line-height: 22px; border: 1px solid var(--line-stronger); border-radius: 22px; padding: 10px 16px; resize: none; field-sizing: content; max-height: 320px; }
   textarea::placeholder { color: var(--dim); opacity: 1; }
   .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }

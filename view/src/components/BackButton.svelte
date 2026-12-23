@@ -13,4 +13,6 @@
 
 <style>
   .back-row { max-width: 1240px; margin: 0 auto; padding: 12px clamp(16px, 4vw, 32px) 0; box-sizing: border-box; }
+  .back { max-width: 100%; box-sizing: border-box; padding-block: 6px; white-space: normal; overflow-wrap: anywhere; }
+  .back :global(svg) { flex: none; }
 </style>

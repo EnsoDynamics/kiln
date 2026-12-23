@@ -8,6 +8,7 @@ import type { AgentView, Snapshot } from "./snapshot.js";
 import { atOnceCards, atOnceWords } from "./phases-at-once.js";
 import { atOnce, type SettingRowKey } from "./setting-rows.js";
 import { OPTIONAL_STEPS, type OptionalStep } from "../state/optional-steps.js";
+import type { PrdRecord } from "../state/records.js";
 
 export type StartFrom = "source_material" | "requirements_begun" | "early_review" | "final_review" | "finished_documents";
 
@@ -66,6 +67,15 @@ const CARDS: Record<StartFrom, { heading: string; button: string }> = {
   final_review: { heading: "Happy with it?", button: "Start the build" },
   finished_documents: { heading: "Ready to build?", button: "Start the build" },
 };
+
+/** The name of the start card's button, for words that say to press it anywhere else. */
+export const startButton = (from: StartFrom): string => CARDS[from].button;
+
+/** The button that starts a run that hasn't started, from its record: the terminal's words and a refusal name it as the page does. */
+export function startButtonOf(record: Pick<PrdRecord, "origin" | "requirements">): string {
+  if (!record.requirements || record.requirements.phase === "closed") return startButton("finished_documents");
+  return startButton(record.origin?.kind === "prd" || record.requirements.standsAt !== undefined ? "requirements_begun" : "source_material");
+}
 
 /** Whether a PRD was written before this start, by hand or by a run of Kiln's that was reset: then the start goes on from where it stands, whatever the run's source material is. */
 export const requirementsBegun = (requirements: NonNullable<Snapshot["requirements"]>): boolean => requirements.origin.kind === "prd" || requirements.standsAt !== undefined;

@@ -507,7 +507,7 @@ export interface StartPause { headline: string; detail: string; caution: string;
 export function startPause(shown: StartPreview | undefined, now: StartPreview, label: (name: string) => string = name => name): StartPause | undefined {
   const names = (preview: StartPreview) => preview.repositories.map(repository => repository.name).join("\n");
   if (!shown || shown.from !== now.from || shown.branch !== now.branch || shown.bringUpToDate !== now.bringUpToDate || names(shown) !== names(now)) {
-    return { headline: "This page was out of date", detail: "The settings above changed after this page loaded. The page shows them as they are now.", caution: "Look them over, then start.", changed: ["settings"] };
+    return { headline: "This page was out of date", detail: "The settings changed after this page loaded. The page shows them as they are now.", caution: "Look them over, then start.", changed: ["settings"] };
   }
   if (now.from !== "existing") return undefined;
   const multi = now.repositories.length > 1;

@@ -28,7 +28,7 @@ it("is unavailable while a session works, saying how to stop it, refused as a co
     await waitFor(() => !!h!.engine.controlView().controls.find(control => control.name === "request-pause")?.available);
     // Pause now is named only where it is offered; Pause after is offered here.
     const live = h.engine.liveView();
-    const takeOver = "Reset isn't available while a session is working. Stop it now with Pause now above, or pause after the current phase or audit and reset once it ends.";
+    const takeOver = "Reset isn't available while a session is working. Stop it now with Pause now, or pause after the current phase or audit and reset once it ends.";
     const pauseAfter = "Reset isn't available while a session is working. Pause after the current phase or audit and reset once it ends.";
     for (const [available, reason] of [[true, takeOver], [false, pauseAfter]] as const) {
       const offered = vi.spyOn(h.engine, "liveView").mockReturnValue({ ...(live ?? {}), available } as NonNullable<typeof live>);

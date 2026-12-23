@@ -67,6 +67,8 @@ export interface AntigravitySessionOptions {
   /** A problem found before the program started, such as an unreadable skills list: the run ends as a failed session before any prompt. */
   launchProblem?: string;
   askedToSkip?: readonly OptionalStep[];
+  /** The phase works on a branch of its own, so its last step is its merge back. */
+  mergesBack?: boolean;
   note?: string;
   account?: AccountIdentity;
   control?: NonNullable<SessionRun["control"]>;
@@ -234,7 +236,7 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
   const files = sessionFiles(o.stateDirectory, session);
   mkdirSync(files.directory, { recursive: true, mode: 0o700 });
   const savedLines = readJsonLines<OutputLine>(files.output);
-  const reader = new SessionOutputReader(savedLines.length, { phaseSteps: session.kind === "phase", ...(o.askedToSkip ? { askedToSkip: o.askedToSkip } : {}), folder: o.cwd });
+  const reader = new SessionOutputReader(savedLines.length, { phaseSteps: session.kind === "phase", ...(o.askedToSkip ? { askedToSkip: o.askedToSkip } : {}), ...(o.mergesBack ? { mergesBack: true } : {}), folder: o.cwd });
   reader.activity = new AgentActivity(savedLines);
   reader.restoreCommits(savedLines);
   reader.steps = [...session.steps];

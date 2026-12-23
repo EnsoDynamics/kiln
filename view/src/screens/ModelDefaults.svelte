@@ -109,6 +109,7 @@
   .actions { display: flex; flex-wrap: wrap; gap: 10px; padding-top: 2px; }
   .notice { margin: 0; font-size: 13.5px; color: var(--muted); }
   .message { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--amber); overflow-wrap: anywhere; }
-  .foot-back { align-self: flex-start; }
+  .foot-back { align-self: flex-start; max-width: 100%; box-sizing: border-box; padding-block: 6px; white-space: normal; text-align: left; overflow-wrap: anywhere; }
+  .foot-back :global(svg) { flex: none; }
   @media (max-width: 640px) { .card { padding: 2px 14px 16px; } h1 { font-size: 38px; } }
 </style>

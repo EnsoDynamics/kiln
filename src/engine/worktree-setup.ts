@@ -218,7 +218,7 @@ export async function checkFields(input: FieldCheckInput): Promise<FieldCheckOut
       if (tip === undefined) message = `${base} isn’t on origin.`;
       else if (isPrd && input.source) {
         const local = await localBranchCommit(input.git, repository.mainCheckoutPath, base);
-        if (!local || (await runGit(input.git, repository.mainCheckoutPath, ["merge-base", "--is-ancestor", tip, local])).exitCode !== 0) message = !input.material || base === input.material.shared ? `Bring the local shared branch ${base} up to date before Start.` : `Bring your local ${base} up to date with origin before Start.`;
+        if (!local || (await runGit(input.git, repository.mainCheckoutPath, ["merge-base", "--is-ancestor", tip, local])).exitCode !== 0) message = !input.material || base === input.material.shared ? `Bring the local shared branch ${base} up to date before you start.` : `Bring your local ${base} up to date with origin before you start.`;
         else if (input.material) message = await sourceCopyProblem(input.git, repository.mainCheckoutPath, input.material, local, base);
         // Source material Kiln couldn't read is said by its own check, not here.
         else if (input.source.kind === "prd") message = await startedPrdProblem(input.git, repository.mainCheckoutPath, input.source.path, defaultBaseBranch(origin.value), local, base);
@@ -239,7 +239,7 @@ export async function checkFields(input: FieldCheckInput): Promise<FieldCheckOut
 /** Why a base can't start a PRD begun by hand: it doesn't hold the PRD, or not the copy on the shared branch, which is the one the page shows. */
 async function startedPrdProblem(git: GitContext, cwd: string, directory: string, shared: string, commit: string, base: string): Promise<string | undefined> {
   const holds = (await runGit(git, cwd, ["--literal-pathspecs", "ls-tree", commit, "--", `${directory}/${directory.split("/").at(-1)}-prd.md`])).stdout.trim() !== "";
-  if (base === shared) return holds ? undefined : `${base} no longer holds the PRD. Reopen this run before Start.`;
+  if (base === shared) return holds ? undefined : `${base} no longer holds the PRD. Reopen this run before you start.`;
   const copy = await localBranchCommit(git, cwd, shared);
   // A PRD only its own branch holds has no copy on the shared branch to compare with.
   const compared = copy !== undefined && (await runGit(git, cwd, ["--literal-pathspecs", "ls-tree", copy, "--", directory])).stdout.trim() !== "";
@@ -476,7 +476,7 @@ export type SetupOutcome = { ok: true } | { ok: false; error: string };
  * interrupted: a worktree at the path on the branch is done, unless Git left it `locked
  * initializing`; Kiln's own branch with no worktree gets `git worktree add <path> <branch>`; no
  * branch gets `git worktree add --no-track -b <branch> <path> <baseCommit>`. `again` ends the
- * half-made message: "then press Start again." or "then ask again.".
+ * half-made message: "then press Start the build again." or "then ask again.".
  */
 export async function addEntryWorktree(git: GitContext, entry: RepositoryEntry, branch: string, again: string, askOrigin = true, label = entry.name): Promise<SetupOutcome> {
   const path = expandHome(entry.worktreePath);

@@ -39,7 +39,7 @@ it.each(cases)("pins the paused page's header, eyebrow, last command and last me
     const body = await page.evaluate<string>("document.querySelector('main').innerText");
     expect(body).toContain(`Paused in ${name}`);
     expect(await page.evaluate("document.querySelector('[data-work-card=paused] .eyebrow').textContent")).toBe(audit ? `Paused · ${name} loop ${round}` : `Paused · phase 2b of ${snapshot.feature.phasesTotal}`);
-    expect(await page.evaluate("document.querySelector('.paused-hold > p').textContent")).toBe(`Kiln stopped after npm test finished. Nothing is running. Last thing Claude said: “${stop.finalMessage}”`);
+    expect(await page.evaluate("[...document.querySelectorAll('.paused-hold .told')].map(one => one.textContent.trim()).join(' ')")).toBe(`Kiln stopped after npm test finished. Nothing is running. Last thing Claude said: “${stop.finalMessage}”`);
     // The way on comes before the terminal (Kiln Follow Your Run UI AC-PAUSE-03).
     expect(await page.evaluate<string[]>(`Array.from(document.querySelectorAll('.paused-hold h3')).map(h=>h.textContent)`)).toEqual(["Or carry it on in a terminal, then resume"]);
     expect(await page.evaluate(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()===${JSON.stringify(`Resume ${name}`)})?.disabled`)).toBe(false);

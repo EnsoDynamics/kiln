@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { TerminalAnswer } from "../../../src/engine/terminal-answer.js";
 import type { WorkCardView } from "../../../src/engine/work-cards.js";
 import { runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
-import { withoutCommands } from "./phases-in-progress.js";
+import { phaseSnapshot, withoutCommands } from "./phases-in-progress.js";
 
 const command = { command: "cd ~/work && claude --resume 7f3a", lead: "Or finish it in a terminal, then check again" };
 const reopens: TerminalAnswer = { kind: "reopens", ...command };
@@ -26,4 +26,12 @@ describe("a page that has lost Kiln", () => {
     expect([shown.runStops![0]!.terminal, shown.sessionTerminals![2], shown.requirements!.review!.terminal]).toEqual([saved, only, saved]);
     expect(JSON.stringify(shown)).not.toContain("claude --resume 7f3a");
   });
+});
+
+it("gives a phase beside others the messages of its own that weren't sent, never another's (AC-KEEP-01)", () => {
+  const own = [{ id: "r2", text: "Keep the old names." }];
+  const snapshot = { ...runningSnapshot(), unsentReplies: [{ id: "r1", text: "Another phase's." }] };
+  const entry = { phaseId: "3", needsYou: {} } as never as Parameters<typeof phaseSnapshot>[1];
+  expect(phaseSnapshot(snapshot, { ...entry, unsentReplies: own }).unsentReplies).toEqual(own);
+  expect(phaseSnapshot(snapshot, entry).unsentReplies).toBeUndefined();
 });

@@ -15,7 +15,7 @@ const engine = (current: Engine["current"]) => ({ settingUp: false, heldForExit:
 
 // Catches a "Pausing phase 3" line with no time once the session's process ended.
 it("gives a Pausing line the start of the paused activity's latest session run once its process has ended", () => {
-  expect(runLine(engine(undefined), pausing)).toEqual({ working: true, held: false, paused: false, next: "phase 4", doing: { text: "Pausing phase 3", since: "2026-12-04T08:15:00Z" },
+  expect(runLine(engine(undefined), pausing)).toEqual({ working: true, held: false, paused: false, next: "phase 4", words: { kind: "pausing", label: "Pausing phase 3" }, doing: { text: "Pausing phase 3", since: "2026-12-04T08:15:00Z" },
     current: { title: "Phase 3", skill: "implement-from-requirements" }, following: { title: "Phase 4", skill: "implement-from-requirements" } });
   // While the process runs, its own run's start.
   const running = { phaseKey: "3", session: { runs: [{ startedAt: "2026-12-04T08:20:00Z" }] } } as unknown as Engine["current"];
@@ -45,7 +45,7 @@ it("names a running requirements stage by its skill and title, then the stage af
 it("counts a run setting up after Start as working, saying so since Start", () => {
   const settingUp = { ...engine(undefined), settingUp: true } as unknown as Engine;
   const view = { feature: { state: "not_started" }, phases: [{ id: "1", state: "planned" }] } as unknown as Snapshot;
-  expect(runLine(settingUp, view)).toEqual({ working: true, held: false, paused: false, doing: { text: "Setting up the worktree…", since: "2026-11-20T09:00:00Z" } });
+  expect(runLine(settingUp, view)).toEqual({ working: true, held: false, paused: false, words: { kind: "not_started", label: "Not started" }, doing: { text: "Setting up the worktree…", since: "2026-11-20T09:00:00Z" } });
 });
 
 // Catches phases a restart interrupted read as Not running on the home screen, and a wait's line without the phases it names (Kiln Parallel Phases AC-PAGE-03).

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { runTiming } from "./timing.js";
+import { runTiming, usageWaitMs } from "./timing.js";
 
 const at = (hours: number) => new Date(Date.UTC(2026, 9, 24) + hours * 3_600_000).toISOString();
 const hour = 3_600_000;
@@ -27,5 +27,26 @@ describe("running and waiting time", () => {
     ], at(0), at(16));
     expect(timing.runningMs).toBe(5 * hour);
     expect(timing.waitingMs).toBe(11 * hour);
+  });
+});
+
+describe("time waited for usage (Kiln Follow Your Run UI AC-SESSION-01)", () => {
+  const refused = { at: at(2), text: "limit" } as never;
+  it("is only what follows a run a usage limit refused, never a wait for the person", () => {
+    const first = { startedAt: at(0), endedAt: at(2), limitRefusal: refused };
+    const later = [{ startedAt: at(5), endedAt: at(6) }, { startedAt: at(9), endedAt: at(10) }];
+    expect(usageWaitMs([{ ...first, waited: {} }, ...later], at(12), false)).toBe(3 * hour);
+    expect(usageWaitMs(later, at(12), false)).toBe(0);
+    // Refused, and stopped for the person instead of waiting: none of it, resumed or not.
+    expect(usageWaitMs([first, { ...later[0]!, cause: "person_resume" }], at(12), false)).toBe(0);
+    // Waited an hour, then became a stop for the person.
+    expect(usageWaitMs([{ ...first, waited: { until: at(3) } }, later[0]!], at(12), false)).toBe(hour);
+    expect(usageWaitMs([{ ...first, waited: { until: at(3) } }], at(12), false)).toBe(hour);
+    // Saved by an earlier Kiln, which resumed it by itself.
+    expect(usageWaitMs([first, { ...later[0]!, cause: "limit_resume" }], at(12), false)).toBe(3 * hour);
+  });
+  it("grows while the work still waits for the limit, and not once it stopped for the person", () => {
+    const runs = [{ startedAt: at(0), endedAt: at(2), limitRefusal: refused }];
+    expect([usageWaitMs(runs, at(6), true), usageWaitMs(runs, at(6), false)]).toEqual([4 * hour, 0]);
   });
 });

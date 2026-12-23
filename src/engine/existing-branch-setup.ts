@@ -9,13 +9,13 @@ import { ensureObjects, gitError, isAncestor, listWorktrees, localBranchCommit, 
 import { comparable, displayPath, expandHome, halfMadeMessage, realPathOfNearestAncestor, SETUP_TIMEOUT_MS } from "./worktree-setup.js";
 
 /** What the person does next, in the words of the page that started this. */
-export interface SetupWords { /** “then press Start again.” */ again: string; /** “Reload to see it as it stands.” */ refresh: string }
+export interface SetupWords { /** “then press Start the build again.” */ again: string; /** “Reload to see it as it stands.” */ refresh: string }
 
 /**
  * Makes the local branch when only origin has it, checks that it is where Kiln read it, and puts its
  * worktree at the entry's path, each step skipped when its effect is already there.
  *
- *   await setUpExistingBranch(git, entry, "feature/return-labels", "product", { again: "then press Start again.", refresh: "Reload to see it as it stands." })
+ *   await setUpExistingBranch(git, entry, "feature/return-labels", "product", { again: "then press Start the build again.", refresh: "Reload to see it as it stands." })
  *   // { ok: true, local: "4c1e7a2…" }
  */
 export async function setUpExistingBranch(git: GitContext, entry: RepositoryEntry, branch: string, label: string, words: SetupWords): Promise<{ ok: true; local: string } | { ok: false; error: string }> {

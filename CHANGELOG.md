@@ -29,7 +29,7 @@ section to the new version.
 - Every piece of work, from a requirements stage to the merge, has the same card: its agent, model,
   effort and time, its steps, what the agent last said, what it is doing and its last actions, with
   a message to the agent, **Pause** and **Watch the session**. The session's page shows everything
-  the agent said and did, in order.
+  the agent said and did, in order, and finished work's page has its steps and commits.
 - **Save as my defaults** and **Go back to my defaults**, on the Models and Settings tabs, make a
   PRD's choices the ones new PRDs start with, or return it to them.
 - Every stop, pause, review and waiting pull request has a terminal command to copy. When the
@@ -148,6 +148,12 @@ section to the new version.
   ``in the `billing` repository's `docs/refunds.md` ``; Kiln lists the document on the Settings
   tab and tells the agent. A path missing from the PRD's own repository still stops Kiln, and the
   message now names the document that points at it and says how to name another repository.
+- A Codex session's file changes and tool calls no longer show twice, once as raw JSON.
+- `kiln status` says of each pull request whether it is merged or was closed without merging. After
+  a restart it also gives the terminal command of work that was waiting for usage.
+- On the Folder missing page, models can be changed again before you start.
+- Long PRD, model, tool, folder and repository names no longer push a page wider than a phone, and a
+  long command or message that is cut can be opened to the whole of it.
 - On a build whose plan names repositories that aren't set up yet, as when the run began at a
   requirements stage or the plan gained a repository after Start, the preflight reported adding
   them as an item to settle, and **Check Preflight again** reported it again. The preflight is now

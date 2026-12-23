@@ -8,7 +8,7 @@ import { activityKeyKind } from "../state/activity-keys.js";
 import { positionText } from "../audit/audit-names.js";
 import type { PhaseView, RequirementsRow, Snapshot } from "./snapshot.js";
 import { BUILD_SKILL, DELIVERY_AUDIT, TEST_AUDIT } from "../home/next-step.js";
-import { mergesByItself, planNumber, pullRequestsWait, runState, stageRow, unconfirmedPull, workNames } from "./run-state.js";
+import { mergesByItself, planNumber, pullRequestsWait, runState, settingUp, stageRow, unconfirmedPull, workNames } from "./run-state.js";
 import { headerAdditions, headerLabel, headerSubject, phasesWord, type HeaderPhaseState } from "./parallel-view.js";
 import { phasesAdded } from "./new-phases-wording.js";
 
@@ -55,7 +55,7 @@ export function runWords(snapshot: Snapshot): { kind: RunWordsKind; label: strin
   // Preparing an accepted continuation: its page's words (Kiln After Delivery, "Display Contract").
   const acceptance = snapshot.continuation?.acceptance?.state;
   if (acceptance === "preparing") return { kind: "setting_up", label: "Preparing additional work" };
-  if (feature.state === "not_started" && snapshot.documents?.starting) return { kind: "setting_up", label: feature.multiRepository ? "Setting up the worktrees…" : "Setting up the worktree…" };
+  if (feature.state === "not_started" && settingUp(snapshot)) return { kind: "setting_up", label: feature.multiRepository ? "Setting up the worktrees…" : "Setting up the worktree…" };
   // Open with Start not yet pressed carries out nothing.
   if (feature.state === "not_started") return { kind: "not_started", label: "Not started" };
   const current = feature.currentPhaseId ?? snapshot.current?.phaseId;
@@ -132,10 +132,11 @@ function completeWords(snapshot: Snapshot): { kind: RunWordsKind; label: string 
     return { kind: "implementing", label: push ? "Pushing the plan" : "Merging" };
   }
   if (snapshot.continuation?.acceptance?.state === "blocked") return { kind: "needs_you", label: "Needs you" };
-  const pulls = snapshot.pullRequests ?? [];
+  // A pull request that waits, or was closed without merging, comes before what a check for new phases found (Kiln Follow Your Run UI AC-MERGE-01).
+  if (pullRequestsWait(snapshot)) return mergesByItself(snapshot) ? { kind: "implementing", label: "Merging" } : { kind: "needs_you", label: "Needs you" };
   const found = planCheckWords(snapshot);
-  if (found) return { kind: pulls.length && pullRequestsWait(snapshot) ? "needs_you" : "complete", label: found };
-  if (pulls.length) return !pullRequestsWait(snapshot) ? { kind: "complete", label: "Merged" } : mergesByItself(snapshot) ? { kind: "implementing", label: "Merging" } : { kind: "needs_you", label: "Needs you" };
+  if (found) return { kind: "complete", label: found };
+  if (snapshot.pullRequests?.length) return { kind: "complete", label: "Merged" };
   if (unconfirmedPull(snapshot)) return { kind: "complete", label: "Finished" };
   return { kind: "complete", label: snapshot.developmentDelivery?.authorization.enabled ? "Development delivered" : "Already merged" };
 }

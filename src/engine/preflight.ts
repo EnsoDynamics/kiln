@@ -59,8 +59,6 @@ export interface PreflightState {
 export const PREFLIGHT_SKILL = "build-preflight";
 export const PREFLIGHT_CHECK = "Preflight";
 export const PREFLIGHT_TITLE = "Preflight";
-/** The preflight's full name, where a page has room for it: the running card's and its session page's heading. */
-export const PREFLIGHT_HEADING = "Preflight check";
 export const PREFLIGHT_STOP_REASON = "At a preflight stop, use Check again or Mark the preflight done anyway.";
 export const PREFLIGHT_FIRST_REASON = "The preflight comes first. Wait for its result, or settle its stop.";
 export const PREFLIGHT_PAUSE_REASON = "Pause after this activity isn't offered during the preflight.";

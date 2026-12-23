@@ -39,6 +39,20 @@ function codexAction(item: Record<string, unknown>, folder: string | undefined):
   return namedAction(type, { description: text(item.prompt).split("\n")[0] || text(item.agentPath) || text(item.tool) });
 }
 
+/** What an action that isn't a command gave back: a tool's answer or its error, or the change it made to each file. */
+function codexResult(item: Record<string, unknown>): { text: string; failed: boolean } {
+  const said = (value: unknown) => value && typeof value === "object" ? Object.values(value).flatMap(one => typeof (one as { message?: unknown } | null)?.message === "string" ? [(one as { message: string }).message] : []) : [];
+  const texts = (value: unknown) => Array.isArray(value) ? value.flatMap(one => typeof one?.text === "string" ? [one.text as string] : []) : [];
+  const result = item.result as { content?: unknown; structuredContent?: unknown } | null | undefined;
+  const error = item.error as { message?: unknown } | null | undefined;
+  const diffs = Array.isArray(item.changes) ? item.changes.flatMap(change => typeof change?.diff === "string" ? [change.diff as string] : []) : [];
+  const content = texts(result?.content);
+  const structured = !content.length && result?.structuredContent !== undefined && result.structuredContent !== null ? [JSON.stringify(result.structuredContent)] : [];
+  // A search's words can arrive only once it is done, after the line that names it.
+  const searched = item.type === "webSearch" && typeof item.query === "string" ? [item.query] : [];
+  return { text: [...(typeof error?.message === "string" ? [error.message] : []), ...content, ...structured, ...texts(item.contentItems), ...diffs, ...searched, ...said(item.agentsStates)].join("\n"), failed: item.status === "failed" || item.status === "declined" || item.success === false };
+}
+
 export class CodexOutputReader {
   private readonly seen = new Set<string>();
   /** What the agent said last and is running, for the session's card. */
@@ -114,8 +128,16 @@ export class CodexOutputReader {
         if (typeof thread === "string" && !this.startedBy.has(thread)) this.startedBy.set(thread, actionId);
       }
       // The first line of an action names it, whichever of the two Codex sent.
-      const first = !complete || !id || !this.seen.has(`${threadId}:${turnId}:${id}-start:${child ? "subagent" : "tool"}`);
-      add(child ? "subagent" : "tool", `${String(item.type)}: ${JSON.stringify(item)}`, id && `${id}-${complete ? "complete" : "start"}`, first ? starts : belongs);
+      const label = child ? "subagent" : "tool";
+      const saved = (stage: "start" | "complete") => this.seen.has(`${threadId}:${turnId}:${id}-${stage}:${label}`);
+      // A session saved before a completion was read as the action's result has it as a line of its own.
+      const before = complete && id !== undefined && saved("complete");
+      if (!complete || !id || !saved("start")) add(label, `${String(item.type)}: ${JSON.stringify(item)}`, id && `${id}-${complete ? "complete" : "start"}`, starts);
+      if (complete && !before) {
+        const { text, failed } = codexResult(item);
+        if (!child) add(failed ? "stderr" : "out", text, id && `${id}-result`, belongs);
+        else if (text) add("subagent", text, id && `${id}-result`, belongs);
+      }
     }
     return { lines };
   }

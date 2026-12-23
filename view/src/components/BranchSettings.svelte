@@ -136,7 +136,7 @@
     {:else if snapshot.requirements}<span class="help">Cut from <span class="mono">{settings.baseBranch}</span> as your clone has it when the run starts, and kept whatever the PRD’s folder is named. Every stage and phase lands on it.</span>
     {:else if several}<span class="help">Used in every repository.</span>{/if}
   {/if}
-  {#if offer}<CatchUpOffer {offer} where="start" ticked={planned!.bringUpToDate} onchange={(bringUpToDate) => void save({ start: { from: "existing", bringUpToDate } })} />{/if}
+  {#if offer}<CatchUpOffer {offer} where="start" button={snapshot.start?.button ?? "Start the build"} ticked={planned!.bringUpToDate} onchange={(bringUpToDate) => void save({ start: { from: "existing", bringUpToDate } })} />{/if}
 
   {#if several}
     <div class="repositories">
@@ -221,7 +221,7 @@
   .field > input, .field > select { width: 100%; }
   .value { font-size: 13.5px; line-height: 1.6; color: var(--text); overflow-wrap: anywhere; }
   .value.mono { font-size: 13px; }
-  .end { white-space: nowrap; }
+  .end { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
   .changed { border-color: var(--amber); color: var(--amber); }
   .help { font-size: 13px; line-height: 1.5; color: #a39c8e; overflow-wrap: anywhere; }
   .help .mono { font-size: 12.5px; }

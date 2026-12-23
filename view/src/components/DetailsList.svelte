@@ -48,10 +48,11 @@
   dd { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
   dd.mono { font-size: 12.5px; }
   .repositories { margin-top: 8px; padding-left: 14px; border-left: 1px solid var(--line); display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 16px; }
-  .name { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+  .name { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
   .name .mono { font-size: 12.5px; color: var(--text); }
   .repo-lines { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
   .repo-lines .mono { font-size: 12.5px; }
   .path { overflow-wrap: anywhere; }
   .sha { color: var(--text); }
+  @media (max-width: 640px) { .repositories { grid-template-columns: minmax(0, 1fr); gap: 4px; } .repo-lines { margin-bottom: 6px; } }
 </style>

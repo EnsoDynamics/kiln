@@ -49,7 +49,7 @@
 <style>
   fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
   .tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--line); }
-  .tab { display: inline-flex; align-items: center; min-height: 44px; margin-bottom: -1px; padding: 0 16px; border-bottom: 2px solid transparent; color: var(--dim); font-size: 15px; font-weight: 500; text-decoration: none; white-space: pre; }
+  .tab { display: inline-flex; align-items: center; min-height: 44px; margin-bottom: -1px; padding: 0 16px; border-bottom: 2px solid transparent; color: var(--dim); font-size: 15px; font-weight: 500; text-decoration: none; min-width: 0; max-width: 100%; box-sizing: border-box; white-space: pre-wrap; overflow-wrap: anywhere; }
   .tab:hover { color: var(--text); }
   .tab[aria-current] { color: var(--text); font-weight: 600; border-bottom-color: var(--red); }
   .state { font-size: 13px; font-weight: 500; color: var(--amber); }

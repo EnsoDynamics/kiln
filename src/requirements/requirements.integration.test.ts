@@ -16,6 +16,8 @@ import { afterEach, expect, it } from "vitest";
 import { createHarness, landingSession, pullRequestSession, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { terminalOffer } from "../test-support/terminal-offers.js";
 import { buildSnapshot } from "../engine/snapshot.js";
+import { terminalColors } from "../terminal-output.js";
+import { formatDecisionLine, whereItStands } from "../underway-output.js";
 import { cacheSnapshot, inspectionSnapshot } from "../control/projection.js";
 import { commitFiles, createGithubOrigin, createRepository, git } from "../test-support/git-repositories.js";
 import { inspectSource } from "./source.js";
@@ -72,6 +74,9 @@ it("holds at both reviews and refuses a build without phase documents, including
   expect(tabRows(buildSnapshot(engine))).toEqual(rowsBefore);
   expect(buildSnapshot(engine).requirements?.review?.kind, JSON.stringify({ facts: engine.record.phases, events: h.events, session: engine.latestSession(Object.keys(engine.record.phases)[0]!)?.runs.at(-1) })).toBe("early");
   expect(engine.record.preflight?.due).toBeUndefined();
+  // What kiln run prints on opening it again says the same as the header (Kiln Follow Your Run UI AC-JOURNEY-04).
+  expect(whereItStands(engine)).toBe("needs you · your early stakeholder review");
+  expect(formatDecisionLine({ kind: "requirements_review", review: "early" }, engine, terminalColors({ isTTY: false }, {}))).toContain("Needs you: the early stakeholder review is ready.");
   const earlyToken = engine.controlView().token;
   expect(engine.record.prdDirectory).toBe(initialDir);
   expect(h.claudeCalls()).toHaveLength(2);
@@ -97,7 +102,10 @@ it("holds at both reviews and refuses a build without phase documents, including
     expect(h.claudeCalls()).toHaveLength(2);
     log = "";
     expect(await runKilnCommand(["status", initialDir], context)).toBe(0);
-    expect(log).toContain("Waiting at the early stakeholder review.");
+    expect(log).toContain("Needs you: the early stakeholder review is ready.");
+    // Each stage by its title while no plan numbers it, never by its key (Kiln Follow Your Run UI AC-JOURNEY-04).
+    expect(log).toMatch(/^refine +complete$/m);
+    expect(log).not.toContain("Phase req-");
     expect(await runKilnCommand(["continue", initialDir, "--only-if-status-matches", earlyToken, "--command-id", "continue-early-review"], context)).toBe(0);
     await waitFor(() => h.claudeCalls().length === 3);
     log = "";
@@ -170,7 +178,7 @@ it("holds at both reviews and refuses a build without phase documents, including
     } finally { await chrome.close(); }
     log = "";
     expect(await runKilnCommand(["status", dir], liveContext)).toBe(0);
-    expect(log).toContain("Waiting at the final stakeholder review.");
+    expect(log).toContain("Needs you: the final stakeholder review is ready.");
     log = "";
     expect(await runKilnCommand(["status", "--json"], liveContext)).toBe(0);
     expect(JSON.parse(log).runs).toMatchObject([{

@@ -648,7 +648,7 @@ describe("pausing between phases", () => {
     const [ahead] = snapshot.work!;
     expect(ahead).toMatchObject({ key: "2b", state: "next", next: "paused" });
     expect(ahead!.steps!.map(step => [step.name, step.state])).toEqual(["Build", "Deliverable review", "Test hardening", "Test & commit", "Refactor pass", "Push"].map(name => [name, "unreached"]));
-    expect(h.engine.cancelPause()).toMatchObject({ ok: false, status: 409 });
+    expect(h.engine.cancelPause()).toMatchObject({ ok: false, status: 409, reason: "Kiln is paused; press Resume to go on." });
 
     // AC-VIEW-03: a kiln run while the pause is in effect stays paused and starts nothing.
     const reopened = h.reopen();

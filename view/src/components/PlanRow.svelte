@@ -53,7 +53,7 @@
   const editorId = $props.id();
   const details = $derived(phase?.details && row.kind !== "merge" && !["running", "pausing", "interrupted", "merging"].includes(row.state) ? detailRows(phase.details, new Date(now)) : []);
   const skips = $derived((phase?.skips ?? found?.skips) ? rowSkipsLine((phase?.skips ?? found?.skips)!) : undefined);
-  const repositories = $derived(snapshot.feature.multiRepository && row.kind === "phase" ? phase?.repositories ?? found?.repositories ?? [] : []);
+  const repositories = $derived(snapshot.feature.multiRepository && (row.kind === "phase" || row.kind === "split") ? phase?.repositories ?? found?.repositories ?? [] : []);
   /** What it pushed, who finished it and how long it stood still, beside its time. */
   const facts = $derived([
     times.waited ? `waited ${times.waited}` : undefined,
@@ -80,7 +80,7 @@
       {:else if tier}<TierTag {tier} models={snapshot.settings.models} words={row.line} />
       {:else if row.line}<span class="line">{row.line}</span>{/if}
       {#if row.kind === "split" && splitInto?.length}<span class="line">Split into {splitInto.join(", ")}</span>{/if}
-      {#if row.kind === "phase" && phase?.file}<span class="line file mono">{phase.file}</span>{/if}
+      {#if (row.kind === "phase" || row.kind === "split") && phase?.file}<span class="line file mono">{phase.file}</span>{/if}
       {#if repositories.length}<span class="line">In {repositories.join(", ")}</span>{/if}
       {#if phase?.byHand}<span class="line">{byHandText(phase.byHand)}</span>
       {:else if row.state === "skipped"}<span class="line">{SKIPPED_FOR_PRD}</span>{/if}

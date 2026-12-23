@@ -7,7 +7,7 @@ import type { SavedEvent } from "../session/run-verdict.js";
 import { progressText, statusPause, type ProgressRow } from "../control/waiver-facts.js";
 import { formatPhaseLine, terminalColors } from "../terminal-output.js";
 import type { GateState } from "./gate.js";
-import { capLabel, operationLabel } from "./operation-label.js";
+import { operationLabel } from "./operation-label.js";
 import { backgroundText, LID_SENTENCE, pausedSentence, pausingRow, pausingStatusText, stoppedSentence, type PauseNowView } from "./pause-now.js";
 
 const plain = terminalColors({ isTTY: false }, {});
@@ -126,14 +126,12 @@ describe("the last thing the agent said", () => {
 });
 
 describe("the operation label the hook records", () => {
-  it("takes the session output's main input, caps it at 200 characters, and falls back to the bare tool name", () => {
+  it("takes the session output's main input, whole however long, and falls back to the bare tool name", () => {
     expect(operationLabel("Bash", { command: "npm test", description: "tests" })).toEqual({ tool: "Bash", input: "npm test" });
     expect(operationLabel("Read", { file_path: "src/a.ts" })).toEqual({ tool: "Read", input: "src/a.ts" });
     expect(operationLabel("Bash", "not an object")).toEqual({ tool: "Bash" });
     expect(operationLabel("Bash", undefined)).toEqual({ tool: "Bash" });
-    const long = operationLabel("Bash", { command: "x".repeat(300) }).input!;
-    expect(long).toHaveLength(200); expect(long.endsWith("…")).toBe(true);
-    expect(capLabel("short")).toBe("short");
+    expect(operationLabel("Bash", { command: "x".repeat(300) }).input).toBe("x".repeat(300));
   });
 });
 

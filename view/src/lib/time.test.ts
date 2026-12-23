@@ -83,9 +83,12 @@ describe("running and waiting clocks", () => {
     const asOf = "2026-10-24T12:00:00Z";
     const now = Date.parse(asOf);
     const timing = { runningMs: 90 * 60_000, waitingMs: 9 * 3_600_000, asOf };
-    expect(timingAt({ ...timing, advancing: "running" }, now + 30 * 60_000)).toEqual({ running: 120 * 60_000, waiting: 9 * 3_600_000 });
-    expect(timingAt({ ...timing, advancing: "waiting" }, now + 30 * 60_000)).toEqual({ running: 90 * 60_000, waiting: 570 * 60_000 });
-    expect(timingAt({ ...timing, advancing: "running" }, now)).toEqual({ running: 90 * 60_000, waiting: 9 * 3_600_000 });
-    expect(timingAt(timing, now + 3_600_000)).toEqual({ running: 90 * 60_000, waiting: 9 * 3_600_000 });
+    expect(timingAt({ ...timing, advancing: "running" }, now + 30 * 60_000)).toEqual({ running: 120 * 60_000, waiting: 9 * 3_600_000, usage: 0 });
+    expect(timingAt({ ...timing, advancing: "waiting" }, now + 30 * 60_000)).toEqual({ running: 90 * 60_000, waiting: 570 * 60_000, usage: 0 });
+    expect(timingAt({ ...timing, advancing: "running" }, now)).toEqual({ running: 90 * 60_000, waiting: 9 * 3_600_000, usage: 0 });
+    expect(timingAt(timing, now + 3_600_000)).toEqual({ running: 90 * 60_000, waiting: 9 * 3_600_000, usage: 0 });
+    // Only a wait for usage makes the usage part grow (Kiln Follow Your Run UI AC-SESSION-01).
+    expect(timingAt({ ...timing, usageMs: 3_600_000, advancing: "waiting" }, now + 30 * 60_000).usage).toBe(3_600_000);
+    expect(timingAt({ ...timing, usageMs: 3_600_000, waitsForUsage: true, advancing: "waiting" }, now + 30 * 60_000).usage).toBe(90 * 60_000);
   });
 });

@@ -438,6 +438,12 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     return c.json({ lines: earlier.slice(-limit), total: lines.length });
   });
 
+  // The steps and commits of work at rest, for its session page (Kiln Follow Your Run UI AC-SESSION-01).
+  app.get("/api/work/:key/record", async (c) => {
+    const found = await engine.workRecord(c.req.param("key"), c.req.query("executionId"));
+    return found ? c.json(found) : refuse(c, 404, "No work with that identity belongs to this execution.");
+  });
+
   app.post("/api/live/message", async c => {
     const body = await liveBody(c);
     // Aimed at a requirements session, a message is feedback, up to 32 KiB: one too long to deliver live is applied by a fresh session (AC-TALK-01).
@@ -819,7 +825,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     if (problem) return refuse(c, 400, problem);
     const id = c.req.header("X-Kiln-Command-Id") ?? randomUUID();
     if (!engine.commands.has(id)) {
-      if (!engine.record.requirements || engine.record.startedAt === undefined) return refuse(c, 409, "Feedback is taken once Start is pressed.");
+      if (!engine.record.requirements || engine.record.startedAt === undefined) return refuse(c, 409, "Feedback is taken once the run has started.");
       if (!engine.requirementsOpen) return refuse(c, 409, "The build has started. Feedback goes to the requirements before the build.");
       if (body.stopAgain === true && engine.reviewStop !== "early") return refuse(c, 409, "Stop here again is offered only at the early review.");
       if (body.startBuild === true && engine.reviewStop !== "final") return refuse(c, 409, "Start the build after feedback is offered only at the final review.");
@@ -857,7 +863,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     const body = (await jsonBody(c)) ?? {};
     if (engine.record.pause.activeSince || engine.restartReview) return legacyControl(c, "continue");
     // A press waits for a command that is already being applied (run restart AC-FROM-06).
-    if (!await engine.idleWithin(() => engine.commands.busy)) return c.json({ ok: false, code: "busy", reason: "Another command to Kiln hasn’t finished, from the terminal or another tab. Try Start again in a moment." }, 409);
+    if (!await engine.idleWithin(() => engine.commands.busy)) return c.json({ ok: false, code: "busy", reason: "Another command to Kiln hasn’t finished, from the terminal or another tab. Try again in a moment." }, 409);
     if (engine.record.pause.activeSince || engine.restartReview) return legacyControl(c, "continue");
     if (body.previewId !== undefined && typeof body.previewId !== "string") return refuse(c, 400, "previewId must be text.");
     const result = await engine.start({ ...(body.refinementConfirmed === true ? { refinementConfirmed: true } : {}), ...(typeof body.previewId === "string" ? { previewId: body.previewId } : {}) });
@@ -1205,8 +1211,8 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
   };
 }
 
-/** The routes that act while a folder is missing: Check again, and refreshing agent information. */
-const FOLDER_MISSING_ROUTES = new Set(["/api/folder-setup/check", "/api/folder-setup/panel", "/api/folder-setup/start", "/api/metadata/refresh", "/api/reset"]);
+/** The routes that act while a folder is missing: the page's own checks, choices and start, its models table, refreshing agent information, and Reset. */
+const FOLDER_MISSING_ROUTES = new Set(["/api/folder-setup/check", "/api/folder-setup/panel", "/api/folder-setup/start", "/api/metadata/refresh", "/api/model-defaults", "/api/reset"]);
 
 function tokenMatches(given: string | undefined, token: string): boolean {
   if (given === undefined) return false;

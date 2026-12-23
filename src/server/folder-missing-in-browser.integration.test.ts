@@ -37,7 +37,9 @@ describe("the Folder missing page, against its mockup (AC-LOOK-01)", () => {
       const blocked = which === "unknown";
       for (const [region, [mockup, view]] of Object.entries(REGIONS) as [keyof typeof REGIONS, readonly [string, string]][]) {
         if (blocked && ["starts", "willRun", "before"].includes(region)) continue;
-        const expected = flat(await drawn.evaluate<string>(MOCKUP_READS[region] ?? read(mockup)));
+        const drawnWords = flat(await drawn.evaluate<string>(MOCKUP_READS[region] ?? read(mockup)));
+        // Kiln Follow Your Run UI AC-KEEP-01: this page's models save as they are chosen, so its lead says so.
+        const expected = region === "setupLead" ? drawnWords.replace("nothing changes until", "the models save as you choose them; nothing else changes until") : drawnWords;
         expect(expected.length, `${which}: ${region} is drawn`).toBeGreaterThan(0);
         expect(flat(await page.evaluate<string>(read(view))), `${which}: ${region}`).toBe(expected);
       }

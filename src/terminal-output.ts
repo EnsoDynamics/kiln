@@ -145,31 +145,32 @@ export function formatStartedLine(at: Date, branch: string, baseBranch: string, 
 /**
  * The ● line for a feature not started, as drawn, then the grey line under it:
  *
- *   ● Opened http://127.0.0.1:4700/customer-returns. Review it there and press Start.
+ *   ● Opened http://127.0.0.1:4700/customer-returns. Review it there and press Start the build.
  *     Kiln works in this terminal, so keep it open. Ctrl+C interrupts; kiln run picks it back up.
  *
  * When the browser wasn't opened, the line gives the address and says where to open it: over
  * SSH, from the person's own computer through a tunnel to the same port (the view accepts only
  * its own port in the Host header), with an example command under it; with no opener, in their
- * browser. Only an opener that failed gets an amber ✗ line saying why. `decisionAbove` is set
- * for a feature underway, whose ● line above says what Kiln does next: the lines here then only
- * say where the view is, with no Start to press.
+ * browser. Only an opener that failed gets an amber ✗ line saying why. `start` names the page's
+ * button and the repositories Kiln has still to find; without it the feature is underway and the
+ * ● line above says what Kiln does next, so the lines here only say where the view is.
  */
-export function formatOpenedLine(address: string, opening: BrowserOpening, colors: TerminalColors, decisionAbove = false, locating: string[] = []): string {
-  const pressStart = (joiner: string) => (decisionAbove ? "" : `${joiner} press Start`);
+export function formatOpenedLine(address: string, opening: BrowserOpening, colors: TerminalColors, start?: { button: string; locating?: string[] }): string {
+  const { button, locating = [] } = start ?? {};
+  const pressStart = (joiner: string) => (start ? `${joiner} press ${button}` : "");
   // While a repository needs locating, the line says to tell Kiln where it is first (find repositories anywhere AC-SEE-02).
   // On every way the view is reached: opened, opened by hand, or through a tunnel from another computer.
   const where = locating.length === 1 ? `where ${locating[0]} is` : `where ${locating.length} repositories are`;
-  const review = locating.length === 0 ? ". Review it there and press Start." : `. Tell Kiln ${where} there, then review it and press Start.`;
-  const thenPressStart = (joiner: string) => (locating.length === 0 ? `${pressStart(joiner)}.` : `, tell Kiln ${where} there, then review it and press Start.`);
+  const review = locating.length === 0 ? `. Review it there and press ${button}.` : `. Tell Kiln ${where} there, then review it and press ${button}.`;
+  const thenPressStart = (joiner: string) => (locating.length === 0 ? `${pressStart(joiner)}.` : `, tell Kiln ${where} there, then review it and press ${button}.`);
   const viewAt = (rest: string) => `${colors.red("●")} Kiln’s view is at ${colors.red(address)}${colors.grey(rest)}`;
   let lines: string[];
   switch (opening.kind) {
     case "opened":
-      lines = decisionAbove ? [] : [`${colors.red("●")} Opened ${colors.red(address)}${colors.grey(review)}`];
+      lines = !start ? [] : [`${colors.red("●")} Opened ${colors.red(address)}${colors.grey(review)}`];
       break;
     case "failed":
-      lines = [...(decisionAbove ? [] : [viewAt(review)]), `${colors.amber("✗")} Couldn’t open the browser: ${opening.reason}. Open ${address} yourself.`];
+      lines = [...(!start ? [] : [viewAt(review)]), `${colors.amber("✗")} Couldn’t open the browser: ${opening.reason}. Open ${address} yourself.`];
       break;
     case "no_opener":
       lines = [viewAt(`. Open it in your browser${thenPressStart(" and")}`)];
@@ -183,7 +184,7 @@ export function formatOpenedLine(address: string, opening: BrowserOpening, color
       break;
     }
   }
-  if (!decisionAbove) lines.push(colors.grey("  Kiln works in this terminal, so keep it open. Ctrl+C interrupts; kiln run picks it back up."));
+  if (start) lines.push(colors.grey("  Kiln works in this terminal, so keep it open. Ctrl+C interrupts; kiln run picks it back up."));
   return lines.join("\n");
 }
 

@@ -49,6 +49,18 @@ async function control(engine: Engine, action: string, inputs: Record<string, un
 }
 
 describe("the kinds of work Antigravity CLI does (AC-RUN-01)", () => {
+  // Catches the engine no longer telling an Antigravity session that its phase merges back, so its last step never starts.
+  it("shows a phase in a folder of its own merging back from its first rebase (Kiln Follow Your Run UI AC-NOW-01)", async () => {
+    const own: AgySession = { turns: [[{ skill: "implement-from-requirements" }, { skill: "test-hardening" }, { command: "git commit -q --allow-empty -m work" }, { command: "git fetch -q origin && git rebase -q origin/develop" }, { text: "Rebasing." }]] };
+    const made = await antigravityHarness([own]);
+    ({ h, agy } = made); const engine = made.engine;
+    expect(await engine.changeSettings({ phasesRun: { choice: "in_parallel" } })).toMatchObject({ ok: true });
+    expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+    await engine.settled();
+    expect(engine.placeOf("1").own).toBe(true);
+    expect(session(engine).steps.map(step => step.name)).toContain("Push");
+  });
+
   it("runs the preflight, every phase, the pull request and the merge, named as Antigravity CLI wherever the agent shows (AC-RUN-02, AC-RUN-05)", async () => {
     const merging: AgySession = { turns: [[{ run: `git push -q origin HEAD:develop && node "${MARK_MERGED}" ${KEY} "$(git rev-parse HEAD)"`, bypass: true }, { text: SUMMARY }]] };
     const made = await antigravityHarness([{ turns: [[{ skill: "build-preflight" }, { permission: { name: "run_command", rawInput: { CommandLine: "gh auth refresh" } } }], [{ subagent: "Check that the build tools are installed, and report as the preflight skill says.", output: "Preflight: 2 items need you\n1. Install Node 24.\n2. Sign in to gh." }, { text: "Preflight: ready" }]] }, landing("src/intake.txt"), landing("src/credit.txt"), landing("src/dashboard.txt"), pullRequest, merging], {}, { preflight: true, skills: ["build-preflight"] });

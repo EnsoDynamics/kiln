@@ -18,7 +18,7 @@ async function flip(page: BrowserPage) { const box = `document.querySelector("${
 async function agree(page: BrowserPage) { await page.waitFor(`document.querySelector("${DIALOG}")`); await page.evaluate(`[...document.querySelectorAll("${DIALOG} button")].find(one => one.innerText.startsWith("Yes")).click()`); await page.waitFor(`!document.querySelector("${DIALOG}")`); }
 describe("current PRD targets and grant browser controls", () => {
   it("allows every branch at once or those left out, notices a base changed afterwards, and separately approves a repository added after Start", async () => {
-    h = await createHarness({ sessions: [{ actions: [] }], files: { "customer-returns-prd.md": "# PRD: Customer returns\n\n## Acceptance Criteria\n- [ ] **AC-RET-01 — Deliver API/web.** Verify development.\n", "technical-design.md": "# Technical Design\n\nAPI/web are separate from the documents-only product repository.\n", "phase-1-deliver.md": "# Phase 1: Deliver\n\n**Repositories:** returns-api, returns-web\n\n## Acceptance criteria covered\nAC-RET-01\n" } });
+    h = await createHarness({ sessions: [{ actions: [{ result: "I need your approval to merge returns-late into develop." }] }], files: { "customer-returns-prd.md": "# PRD: Customer returns\n\n## Acceptance Criteria\n- [ ] **AC-RET-01 — Deliver API/web.** Verify development.\n", "technical-design.md": "# Technical Design\n\nAPI/web are separate from the documents-only product repository.\n", "phase-1-deliver.md": "# Phase 1: Deliver\n\n**Repositories:** returns-api, returns-web\n\n## Acceptance criteria covered\nAC-RET-01\n" } });
     const named = ["returns-api", "returns-web"].map(name => { const origin = createGithubOrigin(h!.sandbox, "acme", name); const mainCheckoutPath = createRepository(h!.sandbox, name, origin.url); git(h!.sandbox, mainCheckoutPath, "push", "origin", "develop"); git(h!.sandbox, mainCheckoutPath, "push", "origin", "develop:preview"); return { name, mainCheckoutPath, github: `acme/${name}` }; });
     h.env.GIT_SSH_COMMAND = h.sandbox.env.GIT_SSH_COMMAND;
     h.engine.close();
@@ -69,10 +69,11 @@ describe("current PRD targets and grant browser controls", () => {
     await page.waitFor(`[...document.querySelectorAll('button')].find(e => e.textContent.trim() === 'Start the build')?.disabled === false`);
     await page.evaluate(`[...document.querySelectorAll('button')].find(e => e.textContent.trim() === 'Start the build').click()`);
     await engine.settled();
-    await page.waitFor(`document.querySelector('article[aria-label="Early merges for acme-shop"]').innerText.includes('Authorized for this run')`, 20_000);
+    // It stopped to ask about a repository the run doesn't have yet, so its card asks for none of those already allowed.
+    await page.waitFor(`document.querySelector("[data-stop-ways]")`, 20_000);
     expect(engine.record.developmentAuthorization?.grants.map(one => one.target)).toEqual(targets);
     expect(engine.record.settings.developmentDeployments?.targets.map(one => one.target)).toEqual(targets);
-    expect(await page.evaluate(`document.querySelectorAll('.merge-target button').length`)).toBe(0);
+    expect(await page.evaluate(`document.querySelectorAll('.merge-target').length`)).toBe(0);
     const origin = createGithubOrigin(h.sandbox, "acme", "returns-late");
     const checkout = createRepository(h.sandbox, "returns-late", origin.url);
     git(h.sandbox, checkout, "push", "origin", "develop");

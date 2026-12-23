@@ -4,6 +4,7 @@ import { documentsStand, standsWithRound } from "./requirements/branches.js";
 import { runHome } from "./home/home.js";
 import { prdDeliveries } from "./engine/prd-deliveries.js";
 import { otherStartedBranches } from "./engine/start-from.js";
+import { startButtonOf } from "./engine/start-card.js";
 import { expandHome } from "./engine/worktree-setup.js";
 import { startPath, writtenDirectory } from "./requirements/run-path.js";
 import { preflightKey } from "./state/activity-keys.js";
@@ -286,7 +287,7 @@ export async function runKilnCommand(args: string[], context: CommandContext): P
       context.stderr.write(`kiln: ${error.message}\n`);
       return EXIT_START_CHECKS_FAILED;
     }
-    if (resumeImmediately && record?.startedAt === undefined) return usageError(context, "kiln: --resume requires an already-started execution. Run without --resume and press Start first.");
+    if (resumeImmediately && record?.startedAt === undefined) return usageError(context, "kiln: --resume requires an already-started execution. Run without --resume and start it on its page first.");
     // Which Kiln this is, before any check that takes a while (AC-START-09). A home screen that starts a run has said its own.
     if (!startingHome(context.env)) context.stdout.write(`${terminalColors(context.stdout, context.env).grey(`Kiln ${versionLine(KILN_VERSION, readBuildInfo(new URL("./build-info.json", import.meta.url)))}`)}\n`);
     const work = record?.startedAt === undefined ? notStarted(run, record) : underway(run, record);
@@ -645,11 +646,11 @@ async function notStarted(run: KilnRun, record: PrdRecord | undefined, startErro
   const outColors = terminalColors(context.stdout, context.env);
   for (const text of report.lines) write(formatRepositoryLine(new Date(), text, outColors));
   const locating = engine.locatingRepositories.map((row) => row.question!.repository);
-  if (report.startedByHand && record.requirements?.standsAt) write(`Found ${record.featureName}, started by hand: ${record.requirements.standsAt}${report.startedByHand.branch ? `, on ${report.startedByHand.branch.name}` : ""}. Waiting for Start.`);
-  else if (report.origin) write(`Found ${report.origin.title} at ${report.origin.commit.slice(0, 7)}. Waiting for Start.`);
+  if (report.startedByHand && record.requirements?.standsAt) write(`Found ${record.featureName}, started by hand: ${record.requirements.standsAt}${report.startedByHand.branch ? `, on ${report.startedByHand.branch.name}` : ""}. Waiting for you to start it.`);
+  else if (report.origin) write(`Found ${report.origin.title} at ${report.origin.commit.slice(0, 7)}. Waiting for you to start it.`);
   else write(formatDocumentsFound(location.featureName, report.found, outColors, engine.plannedRepositories.length + locating.length, locating.length));
   const { address, opening } = await serveAndOpen(run, engine, documents);
-  write(formatOpenedLine(address, opening, outColors, false, locating));
+  write(formatOpenedLine(address, opening, outColors, { button: startButtonOf(record), locating }));
   // Kiln lives in its terminal until Ctrl+C or a closed terminal (AC-KEEP-01); Start comes from the view.
   return stop.done;
 }
@@ -676,7 +677,7 @@ async function underway(run: KilnRun, record: PrdRecord): Promise<number> {
     await engine.adoptLeftOverLive();
     const { address, opening } = await serveAndOpen(run, engine);
     if (engine.folderMissing) write(formatFolderMissing(engine.folderMissing, opening.kind === "opened" ? address : undefined, colors));
-    if (opening.kind !== "opened") write(formatOpenedLine(address, opening, colors, true));
+    if (opening.kind !== "opened") write(formatOpenedLine(address, opening, colors));
     stop.status.clear();
     engine.startupFinished();
     return stop.done;
@@ -692,7 +693,7 @@ async function underway(run: KilnRun, record: PrdRecord): Promise<number> {
   const missing = engine.folderMissing as Engine["folderMissing"];
   if (decision.kind === "folder_missing" && missing) write(formatFolderMissing(missing, openedAddress, colors));
   else write(formatDecisionLine(decision, engine, colors, openedAddress));
-  if (opening.kind !== "opened") write(formatOpenedLine(address, opening, colors, true));
+  if (opening.kind !== "opened") write(formatOpenedLine(address, opening, colors));
   stop.status.clear();
   engine.startupFinished();
   // Default restarts stay at review; --resume permits eligible continuation after serving.

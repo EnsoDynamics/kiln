@@ -95,6 +95,9 @@ export const heldByPlan = (snapshot: Snapshot, key: string): boolean => !!snapsh
 /** Whether the run is delivered, also while a push of the plan or a merge after it stops or waits, which takes the run out of Complete (Kiln Follow Your Run UI AC-JOURNEY-03). */
 export const delivered = ({ feature }: Snapshot): boolean => feature.state === "complete" || feature.completedAt !== undefined;
 
+/** Whether Start was pressed and Kiln sets the run up, from finished documents or from the requirements. */
+export const settingUp = (snapshot: Snapshot): boolean => !!(snapshot.documents?.starting || snapshot.requirements?.starting);
+
 /** Whether any of the PRD's pull requests isn't read as merged. */
 export const pullRequestsWait = (snapshot: Snapshot): boolean => {
   const pulls = snapshot.pullRequests ?? [];
@@ -180,7 +183,7 @@ const afterState = (state: "running" | "stopped" | "waiting" | "interrupted" | "
 export function runState(snapshot: Snapshot): RunState {
   const { feature } = snapshot;
   if (feature.state === "folder_missing") return { state: "folder_missing", named: [], work: [] };
-  if (feature.state === "not_started") return { state: snapshot.documents?.starting ? "setting_up" : "not_started", named: [], work: [] };
+  if (feature.state === "not_started") return { state: settingUp(snapshot) ? "setting_up" : "not_started", named: [], work: [] };
   const work = workInProgress(snapshot);
   const pausing = !!snapshot.liveControl?.pauseNow && !snapshot.inProgress?.length;
   const runStop = snapshot.runStops?.length ? stopOf(snapshot.runStops[0]!.title) : snapshot.needsYou && !pausing ? wholeRunStop(snapshot.needsYou) : undefined;

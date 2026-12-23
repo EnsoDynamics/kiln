@@ -70,6 +70,14 @@ describe("a run with phases in parallel", () => {
     const tip = run(h.origin, "rev-parse", FEATURE);
     expect(run(prd, "rev-parse", "HEAD")).toBe(tip);
     for (const file of ["one", "two", "three"]) expect(existsSync(join(prd, "src", `${file}.txt`))).toBe(true);
+    // Each phase's session page has its own commits alone, and its steps end in Merge back (Kiln Follow Your Run UI AC-SESSION-01).
+    for (const phase of ["1", "2", "3"]) {
+      const found = (await h.engine.workRecord(phase))!;
+      expect(found.steps.at(-1)!.name).toBe("Merge back");
+      const files = found.repositories.flatMap(one => one.commits).map(commit => run(prd, "show", "--format=", "--name-only", commit.sha));
+      expect(files.length, phase).toBeGreaterThan(0);
+      for (const other of ["one", "two", "three"].filter((_, at) => String(at + 1) !== phase)) expect(files.join(" ")).not.toContain(`src/${other}.txt`);
+    }
     // Kiln pushed, merged and rebased nothing for a phase (AC-MERGE-02), however its git call is shaped.
     expect(landingCalls(["-C /w push -q origin HEAD:f", "-c a=b -C /w rebase origin/f", "--no-pager commit -m x", "merge origin/f", "merge --ff-only origin/f", "merge-base a b", "-C /w status"]))
       .toEqual(["-C /w push -q origin HEAD:f", "-c a=b -C /w rebase origin/f", "--no-pager commit -m x", "merge origin/f"]);

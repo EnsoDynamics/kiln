@@ -254,7 +254,7 @@ it("remembers the requirements skill named by Change and retries it from Needs y
   await page.waitFor(hasButton(`li[data-plan-row="${stopped}"]`, "Change"));
   await page.waitFor(`document.querySelector("[data-choice-source]") !== null`);
   expect(await page.evaluate<string>('document.querySelector("[data-choice-source]")?.textContent'))
-    .toMatch(/^This launch was on Claude Code · Fable(?: [\d.]+)? · high, chosen from Model defaults\. Change the Requirements stages row in Model defaults, or this stage on its row in the requirements plan\.$/);
+    .toMatch(/^This launch was on Claude Code · Fable(?: [\d.]+)? · high, chosen from Model defaults\. Change the Requirements stages row in Model defaults, or this stage on its row in the plan\.$/);
   await remember("prd-writing-standards", "haiku", "low", stopped);
   const retry = "Start the requirements stage again";
   await page.waitFor(hasButton("main", retry));

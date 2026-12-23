@@ -39,6 +39,7 @@ import { sessionCommand } from "./session-command.js";
 import { activityKeyKind, isAfterDeliveryKey } from "../state/activity-keys.js";
 import { DELIVERY_TITLE, MERGE_TITLE, PLAN_PUSH_TITLE, PR_TITLE, phaseName } from "../engine/run-words.js";
 import { PREFLIGHT_TITLE } from "../engine/preflight.js";
+import { recordedStageNumber, unnamedStage } from "../engine/run-facts.js";
 import { deliveryEnabled } from "../engine/development-delivery.js";
 import { recordedAuditName } from "../audit/audit-names.js";
 import { limitSentence } from "../session/usage-limit.js";
@@ -258,6 +259,13 @@ function activityName(record: PrdRecord, key: string): string {
   if (kind === "run") return "The run";
   const named = record.plan?.find(phase => phase.id === key);
   return named ? `Phase ${key}` : phaseName(key).charAt(0).toUpperCase() + phaseName(key).slice(1);
+}
+
+/** The activity a pause holds, in a sentence as the run's header names it: a numbered stage by its number, and nothing for feedback or a review made again (Kiln Follow Your Run UI AC-JOURNEY-04). */
+function heldName(record: PrdRecord, key: string): string | undefined {
+  if (unnamedStage(record, key)) return undefined;
+  const number = recordedStageNumber(record, key);
+  return number ? `stage ${number}` : activityName(record, key).replace(/^Phase /, "phase ");
 }
 
 /** A run's header in one line of words, as its page's state row and line read: "Waiting for usage · Phases 3 and 4 · up to 2 at once · nothing else can start yet". */
@@ -934,13 +942,14 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
       } else if (row === "needs_you") {
         state = { kind: row, words: "Needs you" };
         const stop = begun ? recordedStop(begun) : undefined;
+        const unprepared = !stop && !!probe?.line?.preparation_stopped;
         const which = stop ? activityName(begun!, stop.key) : "The run";
         // During the build every stop gives the count: a phase, the preflight, an audit, the pull request, the merge or a billing hold (AC-TRACK-03).
         const count = building && !builtWhole ? `, with ${builtCount}` : "";
         const where = building && stop && activityKeyKind(stop.key) === "phase" ? `Build stopped in phase ${stop.key}${count}.` : stop?.ownStep ? `${which} is committed${count}.` : `${which} stopped${count}.`;
         // While phases run side by side the line names the phases stopped, or the stop of the whole run, as the run's header does (Kiln Parallel Phases AC-PAGE-03).
         const header = probe?.line?.header;
-        needsWords = homeNeedsLine(`${where}${stopWords(stop)}`, header);
+        needsWords = unprepared ? "Preparing the new phases stopped. Open it and retry the preparation." : homeNeedsLine(`${where}${stopWords(stop)}`, header);
       } else state = { kind: row, words: "Ready to merge" };
     } else if (group !== "finished" && placed.state) state = placed.state;
 
@@ -1421,11 +1430,12 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     const feature = live?.feature;
     const working = activity.state === "working";
     const hold = pauseNowHold(record);
-    const paused = live ? live.line ? live.line.paused : feature === "paused" : !!hold?.releasedAt;
+    // Work a restart left part-way waits for Resume Kiln, a merge's or a push's after delivery too, where the run itself is over.
+    const paused = live ? live.line ? live.line.paused || live.line.words?.kind === "interrupted" : feature === "paused" : !!hold?.releasedAt;
     // A stop saved by a run that isn't running, from before its branch was merged into the shared branch, is settled by that merge; a plan push comes after the merge, so its stop still counts (AC-GROUP-01).
     const saved = !live && !!record && !hold ? recordedStop(record) : undefined;
     const settled = !!saved && input.mergedFromRunBranch && activityKeyKind(saved.key) !== "plan_push";
-    const stoppedAtNeedsYou = !working && !paused && (live ? feature === "needs_you" : !!saved && !settled);
+    const stoppedAtNeedsYou = !working && !paused && (live ? feature === "needs_you" || !!live.line?.preparation_stopped : !!saved && !settled);
     const reviewReady = live ? feature === "early_review" || feature === "final_review" : !!running && (running.requirements?.phase === "early_review" || running.requirements?.phase === "final_review");
     let folderMissing = live ? feature === "folder_missing" : false;
     if (!live && !unreadable && running?.setupCompletedAt !== undefined) {
@@ -1438,11 +1448,13 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     const workedSince = !!asideAt && !!input.work && latestActivity(input.work) > asideAt;
     if (workedSince) scan.workedSinceAside.push({ checkout: cwd, path: input.path });
     const place: PlaceFacts = { unreadable, everyPhaseBuilt: input.everyPhaseBuilt, merged: !input.noShared && input.merged, working, stoppedAtNeedsYou, reviewReady, onlyMergeLeft, folderMissing, roundPartWay: input.roundPartWay, setAside: !!asideAt && !workedSince };
+    const held = !hold?.releasedAt ? undefined : record ? heldName(record, hold.target.activityKey) : "the activity";
     let state: HomeItem["state"];
     if (unreadable) state = { kind: "unreadable", words: "Kiln can't read its state", ...(probe?.address ? { address: probe.address } : {}) };
     else if (activity.state === "working") state = activity.doing;
     else if (paused && live?.line?.header) state = { kind: "paused", words: headerWords(live.line.header) };
-    else if (paused) state = { kind: "paused", words: hold?.releasedAt ? `Paused in ${record ? activityName(record, hold.target.activityKey).replace(/^Phase /, "phase ") : "the activity"}` : "Paused" };
+    else if (paused && live?.line?.words) state = { kind: "paused", words: live.line.words.label };
+    else if (paused) state = { kind: "paused", words: held ? `Paused in ${held}` : "Paused" };
     else if (live && feature === "not_started") state = { kind: "not_started", words: "Open, not started" };
     // A run that finished its current step and holds until the waiting home exits (technical design, "What a line says", A held line).
     else if (live?.line?.held) state = { kind: "held", words: "Step finished · ends when the home screen exits" };

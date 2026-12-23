@@ -80,6 +80,13 @@ describe("a recorded turn", () => {
     expect(activityOf(f)).toMatchObject({ lastMessage: { text: run.result!.text }, lastActions: [{ verb: "Run", target: "git push origin main" }, { verb: "Run", target: 'git add notes.txt && git commit -m "Add a second line"' }, { verb: "Edit" }] });
   });
 
+  it.each([[true, "Push"], [false, undefined]] as const)("starts its merge back at the first rebase after its commit, on a branch of its own: %s (Kiln Follow Your Run UI AC-NOW-01)", async (mergesBack, last) => {
+    const f = fixture([{ turns: [[{ skill: "implement-from-requirements" }, { skill: "test-hardening" }, { command: "git init -q . && git commit -q --allow-empty -m work" }, { command: "git rebase origin/feature || true" }, { text: "Rebasing." }]] }], {}, ["implement-from-requirements", "test-hardening"].map(name => ({ name, path: `/skills/${name}/SKILL.md` })));
+    await f.run({ mergesBack });
+    expect(f.session.steps.find(step => step.name === "Push")?.name).toBe(last);
+    expect(f.session.steps.map(step => step.name)).toContain("Commit");
+  });
+
   it("refuses a permission request, records it once, and sends one follow-up so the session carries on (AC-RUN-03)", async () => {
     const f = fixture([{ turns: [[{ replay: "refused-request.jsonl" }], [{ text: "I couldn't force-push; everything else is done." }]] }]);
     const run = await f.run({ followUpClosing: "End with the kiln-report requested in your original instructions." });

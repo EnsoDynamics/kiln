@@ -42,6 +42,9 @@ describe("readPullRequestList over real gh output", () => {
     const draft = JSON.stringify(rows.filter((row) => !row.isCrossRepository).map((row) => ({ ...row, isDraft: true })));
     expect(readPullRequestList(draft, "x", "trunk", "cli")).toMatchObject({ passed: false, ghError: false, check: { facts: ["#14719 is a draft"] } });
     expect(readPullRequestList("not json", "x", "trunk", "cli")).toMatchObject({ passed: false, ghError: true });
+    // What gh printed is kept whole, however long (Kiln Follow Your Run UI AC-SAME-03).
+    const printed = `${"a proxy answered instead of GitHub ".repeat(20)}and this is its last word`;
+    expect(readPullRequestList(printed, "x", "trunk", "cli").check.facts).toEqual([`gh printed something Kiln can't read: ${printed}`]);
     expect(readPullRequestList("[]", "feature/x", "develop", "cli").check.facts).toEqual(["No open pull request from feature/x into develop"]);
   });
 });

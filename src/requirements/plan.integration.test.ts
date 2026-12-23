@@ -21,6 +21,7 @@ import { commitFiles, createGithubOrigin, fixtureAgentPath, git } from "../test-
 import { modelDefaultsPath } from "../models/model-defaults.js";
 import { stateRoot } from "../state/state-files.js";
 import { readPlanFile, updatePlanFile } from "./plan.js";
+import { whereItStands } from "../underway-output.js";
 
 let h: Harness;
 let server: LocalServer | undefined;
@@ -381,6 +382,8 @@ it("with no plan, the Next stage row the latest report names shows and launches 
   writeFileSync(join(signals, "go"), "");
   await h.engine.settled();
   expect(h.engine.record.pause.activeSince).toBeDefined();
+  // The terminal names the stage as the header does, never by its key (Kiln Follow Your Run UI AC-JOURNEY-04).
+  expect(whereItStands(h.engine)).toBe("paused before Refine the PRD");
   const next = () => view().rows.find(row => row.state === "next")!;
   expect(next()).toMatchObject({ key: "autonomous-prd-refinement#1", skill: "autonomous-prd-refinement", model: { from: "model_defaults", choice: { model: "fable" }, change: { available: true } } });
   // While the design span is open the stage Kiln launches next runs on Refining the design, and its row says so.
@@ -405,7 +408,7 @@ it("names a planned stage whose saved choice can't be used by its title in Start
   h.engine.modelChoicesChanged();
   await waitFor(() => !!h.engine.modelsProblem);
   const refused = await h.engine.start();
-  expect(refused).toMatchObject({ ok: false, reason: expect.stringMatching(/^Phase plan runs on Claude Code · Opus[^:]* · ultra from a choice saved for every PRD for this stage's skill: .* Change it on its row in the requirements plan\.$/) });
+  expect(refused).toMatchObject({ ok: false, reason: expect.stringMatching(/^Phase plan runs on Claude Code · Opus[^:]* · ultra from a choice saved for every PRD for this stage's skill: .* Change it on its row in the plan\.$/) });
   await h.engine.settled();
   expect(h.engine.record.startedAt).toBeUndefined();
   expect(h.engine.record.requirements!.stages).toEqual([]);

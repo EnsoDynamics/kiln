@@ -19,6 +19,7 @@ import { PR_PHASE_KEY, readPrdRecord, writeSessionRecord } from "../state/record
 import { readExecution } from "./continuation-state.js";
 import { readStartIntent, writeStartIntent } from "./folder-setup-start.js";
 import { buildSnapshot } from "./snapshot.js";
+import { startLocalServer } from "../server/local-server.js";
 import { isProcessLive, processStartTime } from "../platform/process-start-time.js";
 import { folderSetupRuns, panelOf, seedLoops, text } from "../test-support/folder-setup-fixture.js";
 let harness: Harness | undefined;
@@ -33,6 +34,12 @@ describe("Start from the base branch (AC-SETUP-02, AC-SETUP-03, AC-SETUP-04)", (
     const h = await landedThenStopped();
     const oldExecution = h.engine.record.executionId!;
     seedLoops(h);
+    // The finished phase's session page has its steps and its commits (Kiln Follow Your Run UI AC-SESSION-01).
+    const finished = await h.engine.workRecord("1");
+    expect(finished!.repositories).toMatchObject([{ name: "acme-shop", label: "acme-shop", commits: [{ sha: h.engine.record.phases["1"]!.repositories["acme-shop"]!.pushedSha }] }]);
+    expect(finished!.steps.map(step => step.name)).toEqual(["Build", "Deliverable review", "Test hardening", "Test & commit", "Refactor pass", "Push"]);
+    expect(finished!.steps.filter(step => step.state === "current" || step.state === "unreached")).toEqual([]);
+    expect(await h.engine.workRecord("no-such-phase")).toBeUndefined();
     const saved = h.engine.worktreePath;
     // The branch is merged into develop, as on 2026-11-06, then the folder is deleted.
     git(h.sandbox, h.repository, "fetch", "-q", "origin");
@@ -99,6 +106,9 @@ describe("Start from the base branch (AC-SETUP-02, AC-SETUP-03, AC-SETUP-04)", (
     expect(launched[0]!.cwd).toBe(panel.fields.worktreePath);
     expect(launched[0]!.prompt).toContain("phase-2b-store-credit.md");
     expect(launched.some(call => call.prompt.includes("phase-1-return-intake.md") || call.prompt.includes("phase-2a-card-refunds.md"))).toBe(false);
+    // The phase the earlier execution finished still opens its session there, with what it did (Kiln Follow Your Run UI AC-SESSION-01).
+    expect(buildSnapshot(h.engine).phases.find(row => row.id === "1")).toMatchObject({ state: "done", executionId: oldExecution, details: { sessionId: expect.any(String) } });
+    expect(await h.engine.workRecord("1", oldExecution)).toEqual(finished);
     // Every later kiln run uses the new branch and folder (AC-SETUP-04).
     h.engine.close();
     const later = h.reopen();
@@ -170,6 +180,26 @@ describe("Start from the run's existing feature branch (AC-SETUP-02, AC-SETUP-05
     expect(readFileSync(join(saved, "notes.txt"), "utf8")).toBe("someone else's\n");
     const session = h.engine.latestSession("2b")!;
     expect(session.workingDirectory).toBe(moved);
+  });
+});
+
+describe("the page's models table (Kiln Follow Your Run UI AC-KEEP-01)", () => {
+  it("saves a pick while the folder is missing, and still refuses what needs the run", async () => {
+    const h = await landedThenStopped();
+    rmSync(h.engine.worktreePath, { recursive: true, force: true });
+    expect(await h.engine.folderGuard({ gather: true })).toBe(false);
+    const server = await startLocalServer({ engine: h.engine, port: 0, folderName: "customer-returns", featureName: "Returns", token: h.engine.record.token });
+    try {
+      const post = async (path: string, body: object) => (await fetch(new URL(path, server.address), { method: "POST", headers: { "X-Kiln-Token": h.engine.record.token, "Content-Type": "application/json", Origin: new URL(server.address).origin }, body: JSON.stringify(body) })).status;
+      const pick = { save: { target: "this_prd", changes: { rows: { audits: { first: { agentId: "claude_code", family: "haiku", effort: "low" }, fallbacks: [] } } } } };
+      expect(await post("/api/model-defaults", pick)).toBe(200);
+      expect(h.engine.modelsTab.view().table!.rows.audits).toMatchObject({ first: { family: "haiku" } });
+      expect(await post("/api/pause", {})).toBe(409);
+      // Finished work's session page reads its steps and commits here (AC-SESSION-01).
+      const record = (key: string) => fetch(new URL(`/api/work/${key}/record`, server.address), { headers: { "X-Kiln-Token": h.engine.record.token } });
+      expect(await (await record("1")).json()).toEqual(JSON.parse(JSON.stringify(await h.engine.workRecord("1"))));
+      expect((await record("no-such-phase")).status).toBe(404);
+    } finally { await server.close(); }
   });
 });
 

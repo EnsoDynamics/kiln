@@ -232,7 +232,7 @@ export async function runInspectionCommand(args: string[], context: CommandConte
     const loops = current && !delivered ? auditLoopsText(answer.audit_loops as AuditLoopsView | null | undefined) : undefined;
     const items = personItemsText(answer.items as Record<string, unknown>[] | null | undefined);
     const offer = current ? continuationText(answer.continuation as Parameters<typeof continuationText>[0]) : undefined;
-    const merge = current ? afterDeliveryText(answer.after_delivery as Parameters<typeof afterDeliveryText>[0], (answer.repositories as unknown[] | undefined ?? []).length > 1) : undefined;
+    const merge = current ? afterDeliveryText(answer.after_delivery as Parameters<typeof afterDeliveryText>[0], (answer.repositories as unknown[] | undefined ?? []).length > 1, (answer.header as { label?: string } | null | undefined)?.label ?? (answer.line as RunLine | undefined)?.words?.label) : undefined;
     const steps = current ? optionalStepsText(answer as Parameters<typeof optionalStepsText>[0]) : undefined;
     const lead = [parallelStatusText(answer), requirementsStatus(answer), rows?.length ? progressText(progressHeading(answer), rows, statusPause(answer.live_control), statusStopLines(answer, terminalColors(context.stdout, context.env)), statusLabels(answer)).trimEnd() : undefined, steps, loops, items, delivered, merge, ...(current ? [githubText(answer, (answer.repositories as unknown[] | undefined ?? []).length > 1), terminalText(answer)] : []), offer].filter(Boolean).join("\n");
     return lead ? `${lead}\n` : undefined;

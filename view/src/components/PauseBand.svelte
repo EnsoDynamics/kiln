@@ -7,6 +7,7 @@
   import { MESSAGE_FIRST, Pausing } from "../lib/pausing.svelte.js";
   import { showsCards } from "../lib/phases-in-progress.js";
   import { viewContext } from "../lib/view-context.js";
+  import Shortened from "./Shortened.svelte";
 
   // `alone`: only the pause of the one phase `snapshot` is about, on its own card. `offers`: whether the band of a later pause has Pause now too.
   let { snapshot, connected, alone = false, offers = true }: { snapshot: Snapshot; connected: boolean; alone?: boolean; offers?: boolean } = $props();
@@ -24,7 +25,7 @@
   <section class="band" role="status" data-pause-band="stopping">
     <div class="words"><p class="lead">{lost}{row.title}</p>
       {#if row.kind === "obstacle"}<p>{view.obstacle?.reason}</p>{/if}
-      {#each row.lines as line, index (index)}<p class="mono line">{line}</p>{/each}
+      {#each row.lines as line, index (index)}<p class="line"><Shortened text={line} mono /></p>{/each}
       <p>{row.kind === "background" ? BACKGROUND_NOTE : row.kind === "obstacle" ? "" : `${row.kind === "command" ? `${COMMAND_FOLLOW} ` : ""}${view.othersCarryOn ? OTHERS_CARRY_ON : LID_SENTENCE}`}</p>
       {#if row.waiting}<p>{row.waiting}</p>{/if}
       {@render refused()}</div>

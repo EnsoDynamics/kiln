@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { Snapshot } from "../engine/snapshot.js";
 import type { TerminalAnswer } from "../engine/terminal-answer.js";
 import { withRunView } from "../engine/run-view.js";
-import { mergedSnapshot, mergeFacts, mergeSnapshot, mergingSnapshot, severalSnapshot } from "../test-support/merge-samples.js";
+import { mergedSnapshot, mergeFacts, mergeSnapshot, mergingSnapshot, openReading, severalSnapshot } from "../test-support/merge-samples.js";
 import { cardAnswer, githubText, pausedAnswer, pullRequestAnswer, stopAnswer, terminalFields, terminalText } from "./terminal-facts.js";
 
 const COMMAND = "cd ~/work && claude --resume 7f3a";
@@ -38,6 +38,10 @@ describe("a command for a stop, a pause, a review or a pull request", () => {
     // A whole run's stop has no card of its own.
     expect(stopAnswer(view({ work: [], runStops: [{ terminal: other }] }), null)).toEqual(other);
     expect(pausedAnswer(view({ work: [{ key: "2", state: "paused", terminal: reopens }] }))).toEqual({ answer: reopens });
+    // After a restart, work that waited for usage waits for Resume Kiln, with its command; a run still waiting says so itself.
+    const waits = [{ key: "2", state: "waiting", terminal: reopens }];
+    expect(pausedAnswer(view({ restartReview: true, work: waits }))).toEqual({ answer: reopens });
+    expect(pausedAnswer(view({ work: waits }))).toBeUndefined();
     // Phases side by side each carry their own.
     expect(pausedAnswer(view({ inProgress: {}, work: [{ key: "2", state: "paused", terminal: reopens }] }))).toBeUndefined();
     expect(pausedAnswer(stopped)).toBeUndefined();
@@ -80,6 +84,10 @@ describe("text-mode status", () => {
     const several = githubText(answer(severalSnapshot()), true)!;
     expect(several).toContain("What GitHub says of acme-shop #218");
     expect(several).toContain("What GitHub says of acme-payments #42");
+    // Whether each has merged, and one closed without merging (AC-CLI-01).
+    expect(waiting).toMatch(/\n {2}Merged: Not yet/);
+    expect(githubText(answer(mergedSnapshot()), false)).toMatch(/\n {2}Merged.* at /);
+    expect(githubText(answer(mergeSnapshot({ pullRequests: [openReading({ state: "closed" })] })), false)).toMatch(/^What GitHub says of #218, read .+:\n {2}Closed on GitHub without merging/);
     expect(githubText({ after_delivery: null }, false)).toBeUndefined();
   });
 });

@@ -96,7 +96,7 @@ describe("Documents found on an untouched branch behind its base (AC-FROM-03 row
     const words = text(page);
     expect(text(branch(page))).toContain("Worktree ~/work/.worktrees/customer-returns/acme-shop The branch is checked out in this folder, so Kiln works here. It has no uncommitted files.");
     expect(branch(page)).not.toMatch(/<input id="[^"]*-worktree"/);
-    expect(words).toContain("This branch is 4 commits behind develop . Bring the branch up to date with develop first Offered because the branch has no commits of its own and nothing uncommitted, so nothing can be lost or overwritten. Kiln does this when you press Start.");
+    expect(words).toContain("This branch is 4 commits behind develop . Bring the branch up to date with develop first Offered because the branch has no commits of its own and nothing uncommitted, so nothing can be lost or overwritten. Kiln does this when you press Start the build.");
     expect(branch(page)).toMatch(/<input type="checkbox" checked/);
     // The offer follows the line.
     expect(text(branch(page))).toMatch(/never rewrites.*Bring the branch up to date/);

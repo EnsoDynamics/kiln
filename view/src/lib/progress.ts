@@ -77,15 +77,6 @@ export function nextActivity(snapshot: Snapshot, id: string): string {
   return next && !namedActivity(next.id) && next.id !== PR_ID && next.kind !== "preflight" ? `phase ${next.id}` : "the next activity";
 }
 
-/** The last thing the agent said, as the paused card quotes it: whole when short, else cut at a word with an ellipsis. */
-export function shortQuote(text: string, max = 160): string {
-  const flat = text.replace(/\s+/g, " ").trim();
-  if (flat.length <= max) return flat;
-  const cut = flat.slice(0, max);
-  const space = cut.lastIndexOf(" ");
-  return `${(space > max / 2 ? cut.slice(0, space) : cut).replace(/[\s,.;:]+$/, "")}…`;
-}
-
 /** The phase's commits in one repository, as a current-phase panel lists them. */
 export interface RepositoryCommitsView {
   name: string;

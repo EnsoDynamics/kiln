@@ -454,7 +454,7 @@ export function readPullRequestList(stdout: string, branch: string, baseBranch: 
     pulls = JSON.parse(stdout) as GhPullRequest[];
     if (!Array.isArray(pulls)) throw new Error("not a list");
   } catch {
-    return { passed: false, ghError: true, check: { name, passed: false, facts: [`gh printed something Kiln can't read: ${stdout.trim().slice(0, 200)}`] } };
+    return { passed: false, ghError: true, check: { name, passed: false, facts: [`gh printed something Kiln can't read: ${stdout.trim()}`] } };
   }
   const own = pulls.filter((pull) => pull.isCrossRepository === false);
   const ready = own.find((pull) => !pull.isDraft);

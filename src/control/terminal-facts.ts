@@ -54,7 +54,8 @@ export function stopAnswer(view: Snapshot | undefined, key: string | null | unde
 const HELD: readonly WorkCardView["state"][] = ["paused", "interrupted"];
 /** What the one piece of work a pause, or a restart, holds can do; a run paused with none, or with phases side by side that each carry their own, says so. */
 export function pausedAnswer(view: Snapshot | undefined, paused = false): { answer: TerminalAnswer | undefined } | undefined {
-  const held = view?.inProgress ? undefined : view?.work?.find(card => HELD.includes(card.state));
+  // After a restart, work that waited for usage waits for Resume Kiln like the rest, and no usage wait of the run's own says so.
+  const held = view?.inProgress ? undefined : view?.work?.find(card => HELD.includes(card.state) || card.state === "waiting" && !!view.restartReview);
   if (held) return { answer: held.terminal };
   return paused ? { answer: { kind: "none", line: view?.inProgress ? "Each phase in progress has its own command, under phases_in_progress." : "The pause holds no work that a terminal could carry on." } } : undefined;
 }
@@ -111,16 +112,17 @@ type PullJson = NonNullable<Snapshot["afterDelivery"]>["pullRequests"][number];
  *   What GitHub says of #218, read 2026-12-23 09:40 EST:
  *     Up to date with develop: 3 commits behind, no conflicts
  *     Checks on GitHub: 4 passed, 2 running
+ *     Merged: Not yet
  */
 export function githubText(answer: Record<string, unknown>, multiRepository: boolean): string | undefined {
   const after = answer.after_delivery as { pullRequests?: PullJson[]; readError?: Parameters<typeof githubRead>[1] | null } | null | undefined;
   const opened = ((answer.completion as { pull_requests?: { repository: string; number: number; base: string }[] } | undefined)?.pull_requests) ?? [];
-  const lines = (after?.pullRequests ?? []).filter(pull => pull.github && pull.state !== "closed").flatMap(pull => {
+  const lines = (after?.pullRequests ?? []).flatMap(pull => {
     const read = githubRead(pull, after?.readError ?? undefined);
     const base = opened.find(samePull(pull))?.base ?? "its base branch";
-    const rows = githubRows({ base }, pull).filter(row => row.key === "current" || row.key === "checks");
+    const rows = githubRows({ base }, pull).filter(row => row.key === "merged" || row.key === "closed" || pull.github !== undefined);
     return [`What GitHub says of ${multiRepository ? `${pull.repository} ` : ""}#${pull.number}, read ${terminalWhen(pull.readAt)}:`,
-      ...rows.map(row => `  ${row.title}${row.line ? `: ${row.line}` : ""}${row.read?.failedAt ? ` (GitHub didn’t answer ${terminalWhen(row.read.failedAt)}: ${row.read.problem})` : ""}`),
+      ...rows.map(row => `  ${row.title}${row.line ? `: ${row.line}` : ""}${row.at ? ` at ${terminalWhen(row.at)}` : ""}${row.after ? ` (${row.after})` : ""}${row.read?.failedAt ? ` (GitHub didn’t answer ${terminalWhen(row.read.failedAt)}: ${row.read.problem})` : ""}`),
       ...(read.failedAt ? [`  GitHub didn’t answer ${terminalWhen(read.failedAt)}: ${read.problem}`] : [])];
   });
   return lines.length ? lines.join("\n") : undefined;

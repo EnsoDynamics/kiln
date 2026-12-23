@@ -130,7 +130,9 @@ The text beside the state is the first of these that applies:
 5. What starts next, from the schedule.
 6. That nothing is needed from them.
 
-The home screen and `kiln status` name the state from the same function. The home screen keeps its two phrases (AC-JOURNEY-04) through its own small map.
+The home screen and `kiln status` name the state from the same function. The home screen keeps its two phrases (AC-JOURNEY-04) through its own small map. A run's line carries that state as `line.words` (its kind and label), and `line.preparation_stopped` when making accepted new phases ready has stopped, so the home screen has both without working them out. An older controller sends neither, and its lines read as before.
+
+Before the plan of the requirements is read, the early review is still ahead until the run has stopped there or gone on past it (`requirements.earlyReviewPassed`), whatever the PRD's milestones say. A pull request that waits, or was closed without merging, keeps **Needs you** over what a check for new phases found.
 
 ## Pages and Addresses
 
@@ -160,6 +162,7 @@ The shared parts named in AC-SAME-02 are one component each. A part takes its da
 - The models table and the cards change shape by the width of their own container, which is what AC-MODELS-05 asks for and what lets two cards sit side by side beside the accounts.
 - On the run page the order in one column is the bar, the cards, the accounts, the tabs.
 - A shortened text carries its full text in the same control: pressing it opens the rest in place. The four kinds in AC-SAME-03 are the only uses of that control. The one exception is a last message over 8,000 characters, which the snapshot doesn't carry whole: pressing it opens the session page at that message.
+- So that what is cut can be opened, Kiln keeps a command's label, a person's feedback in a stop's list and `gh`'s answer in a failed check whole, and only the page cuts them.
 
 ### When the Connection Is Lost
 
@@ -180,6 +183,10 @@ The PRD's table is the contract for where each thing goes. Each moves with its c
 **A stopped phase's note** on where its work is shows as today, except that its part about marking the phase done shows only once that choice is offered (AC-WAIVE-01).
 
 **Early merges** are one part. From Start on it shows whenever today's rule shows it, so merges already made stay in view after **Allow early merges** is switched off. It stands under that row until the moment the pull request is open (§Rows and When They Can Change), then under the pull request, or under the merge's card when the run completed without one. In the run that builds accepted new phases it stands under the row again. A problem that stops work is also in the list on that work's card.
+
+**The request to allow an early merge** stands on the card of the work that asks, for the repositories it asks about. Kiln knows that a stop asks in three ways (`early-merge-request.ts`): its phase document has an `**Early merge:**` line, it recorded a merge that no permission covers, or its session's question or last message names the branch, a merge or deployment, and approval. A repository allowed for the whole branch before the stop is left out, since that isn't what the work lacks. One allowed since stays and reads **Authorized**.
+
+**The start's name.** Words elsewhere that say how to start a run name the button its start page has, from the same table (`startButtonOf`).
 
 **Delivery history** shows once the run is complete, as today, also while its pull request waits, merges or its merge has stopped. It stands after **Closing audits** and **For you**, wherever **For you** is, and before **Earlier deliveries**. When the run completed without a pull request, it stands under the merge's card. When accepted new phases start their run it goes, and its links are in **Earlier deliveries**, as today.
 
@@ -585,6 +592,8 @@ The page is one session's saved output, read as today, with the card's strip abo
 - Times are shown at first. The page keeps the person's choice of times and output while it is open.
 - Work with several sessions lists them, and opens the latest.
 - Tabs are the phases in progress, from the same list as the run page's cards. A phase that ends keeps its tab until the person leaves the page.
+- The snapshot carries the commits and steps of work in progress only. The page asks for those of work at rest, the merge and the push of the plan when it opens (`GET /api/work/:key/record`), and Kiln reads them from Git then: a finished phase's from the range it recorded, one built in a folder of its own from what it merged back, the merge's from its merge commits and what its session committed first, the push's from the commits it was given. They would make every snapshot larger for a page that is rarely open.
+- **Waiting for usage** counts only the time Kiln waited out a usage limit, from the end of the run it refused until the next run or while it still waits (`timing.usageMs`). A refusal that stopped the work for the person counts from there as theirs, so each wait is kept on the phase's record (`usageWaits`) with when it became such a stop. The rest of the time the work stood still was for the person or for Kiln.
 - Beside the output stand the steps, Pause for this phase, with which phases carry on and which wait for it from the schedule, the commits, and **Take it over in a terminal** with §Terminal Commands' answer.
 
 ## Accounts (AC-ACCOUNTS-01, AC-ACCOUNTS-02)
@@ -665,6 +674,7 @@ Every route keeps its token, its origin rules and its answer's shape.
 | `POST /api/start/check` | New. No body. **Check again** on the start card: reads again what holds the start, and answers `{ ok: true }` once the snapshot's `start` carries the result. |
 | `POST /api/settings-defaults` | New. `{ action: "save" \| "go_back", revision }`. Answers the Settings tab's rows and standing. 409 `stale_revision` with the current values. 409 `nothing_to_save` when no row applies. |
 | `POST /api/model-defaults` | Gains `{ saveAsDefaults: true, revision }`: this PRD's different rows become the saved ones, and the PRD follows them. A row that names a provider twice answers 422. |
+| `GET /api/work/:key/record` | New. `?executionId` for work of an earlier run. `{ steps, repositories: [{ name, label, commits }] }` for the session page. 404 when no work has that key. |
 | `POST /api/live/resume-all` | New. `{ instructionId, pauseInstructionId }`. Answers as the run's Pause now does. 409 when that pause has no phase left to resume. |
 
 ### Snapshot
@@ -702,7 +712,7 @@ A last message over 8,000 characters is cut there, and pressing it opens the ses
 
 Each takes `--json` and exits as the commands beside it do. `kiln model-defaults save-as-defaults` works as its siblings do, with no command ID, status token or receipt, and no running Kiln except where they need one. The other three are each one instruction with a receipt, and take the command ID and status token of the commands beside them. The two settings flags can't be combined with each other or with a value. `--all` can't be combined with a phase or a note. A controller lists `settings_defaults` and `resume_all` among its features, and the client refuses with today's wording when one doesn't.
 
-`kiln status --json` gains, for each stop, pause and waiting review or pull request, `terminal_command` with `kind` (`reopens`, `starts_new`, `signs_in`) and `command`, or `null` with `terminal_command_reason`. A stop at a usage limit gives its conversation's answer, `reopens` or `starts_new`, not the command that signs in to another account. For each pull request it gains `github` with the snapshot's facts. The text form prints both. With Kiln closed, `terminal_command` comes from the last saved state and is marked as last known, as `kiln status` marks saved recovery instructions today. The header's new words change only text there (`line.doing.text`, `line.header.label` and `header.label`). The codes stay as they are (`state`, `header.state` and `line.paused`), and a script reads those. `kiln waive-and-advance` without `--confirm` prints the same facts as the page's question.
+`kiln status --json` gains, for each stop, pause and waiting review or pull request, `terminal_command` with `kind` (`reopens`, `starts_new`, `signs_in`) and `command`, or `null` with `terminal_command_reason`. A stop at a usage limit gives its conversation's answer, `reopens` or `starts_new`, not the command that signs in to another account. For each pull request it gains `github` with the snapshot's facts. The text form prints both. With Kiln closed, `terminal_command` comes from the last saved state and is marked as last known, as `kiln status` marks saved recovery instructions today. The header's new words change only text there (`line.doing.text`, `line.header.label`, `line.words.label` and `header.label`). The codes stay as they are (`state`, `header.state` and `line.paused`), and a script reads those. `kiln waive-and-advance` without `--confirm` prints the same facts as the page's question.
 
 ## Data Models
 

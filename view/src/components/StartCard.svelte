@@ -46,7 +46,7 @@
       : await start(config, refined, (snapshot.documents?.start ?? snapshot.requirements?.start)?.previewId);
     pressing = false;
     paused = answer.ok ? undefined : answer.paused;
-    if (!answer.ok && !answer.paused) reason = answer.unreachable ? "Couldn’t reach Kiln. Check that kiln run is still running in your terminal. This page reconnects by itself, and shows the run if Start did go through." : answer.reason;
+    if (!answer.ok && !answer.paused) reason = answer.unreachable ? "Couldn’t reach Kiln. Check that kiln run is still running in your terminal. This page reconnects by itself, and shows the run if the start did go through." : answer.reason;
   }
   /** Once feedback already goes on to the build, the confirmation it still needs is sent as it is ticked. */
   async function confirm() {

@@ -39,11 +39,11 @@
 {/snippet}
 
 <style>
-  .tool { display: grid; grid-template-columns: 16px 52px minmax(0, 1fr) auto; gap: 0 10px; align-items: center; min-height: 34px; font-size: 13px; color: var(--muted); }
+  .tool { display: grid; grid-template-columns: 16px fit-content(40%) minmax(0, 1fr) auto; gap: 0 10px; align-items: center; min-height: 34px; font-size: 13px; color: var(--muted); }
   .mark { display: inline-flex; color: var(--dim); }
   .mark.running { color: var(--red); }
   .failed .mark { color: var(--amber); }
-  .verb { color: var(--dim); overflow-wrap: anywhere; }
+  .verb { min-width: 46px; color: var(--dim); overflow-wrap: anywhere; }
   .target { min-width: 0; font-size: 12.5px; color: var(--text); }
   .end { display: inline-flex; align-items: center; gap: 12px; }
   time { font-size: 11.5px; color: var(--dim); white-space: nowrap; }
@@ -52,7 +52,7 @@
   .under { margin: 0 0 6px 26px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
   .out { margin: 4px 0; padding: 10px 12px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); font-size: 12px; line-height: 1.6; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
   @media (max-width: 640px) {
-    .tool { grid-template-columns: 16px 46px minmax(0, 1fr); padding: 4px 0; }
+    .tool { grid-template-columns: 16px fit-content(40%) minmax(0, 1fr); padding: 4px 0; }
     .end { grid-column: 3; justify-content: space-between; }
     .under { margin-left: 12px; }
   }

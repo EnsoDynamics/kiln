@@ -5,7 +5,6 @@
  * the cancel offer) in `Engine.pauseNowView`.
  */
 import type { GateState } from "../live/gate.js";
-import { capLabel } from "../live/operation-label.js";
 import type { OperationLabel } from "../live/pause-now.js";
 import { runHelper } from "../platform/helper-process.js";
 import { processStartTime } from "../platform/process-start-time.js";
@@ -53,7 +52,7 @@ export function backgroundedWork(gate: GateState, stopped: boolean): { command?:
 /**
  * Kind 2, once Claude's own process has exited and Kiln's last observation of it has finished:
  * each tracked process still alive under its recorded start identity, with its command line when
- * readable, capped at 200 characters. One `ps -ww` call; no signal is ever sent.
+ * readable. One `ps -ww` call; no signal is ever sent.
  */
 export async function aliveTrackedProcesses(tracked: GateState["tracked"]): Promise<{ pid: number; command?: string }[]> {
   const alive: number[] = [];
@@ -63,7 +62,7 @@ export async function aliveTrackedProcesses(tracked: GateState["tracked"]): Prom
   const ps = await runHelper("/bin/ps", ["-ww", "-o", "pid=,command=", "-p", alive.join(",")], { cwd: process.cwd(), timeoutMs: 5000 });
   if (!ps.failure) for (const line of ps.stdout.split("\n")) {
     const match = /^\s*(\d+)\s+(.+)$/.exec(line);
-    if (match) commands.set(Number(match[1]), capLabel(match[2]!.trim()));
+    if (match) commands.set(Number(match[1]), match[2]!.trim());
   }
   return alive.map(pid => (commands.has(pid) ? { pid, command: commands.get(pid)! } : { pid }));
 }

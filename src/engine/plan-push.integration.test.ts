@@ -14,6 +14,7 @@ import { recordedPlan } from "./plan-reading.js";
 import { writePrdRecord, type PrdRecord } from "../state/records.js";
 import { recordedPullRequest } from "../test-support/recorded-pull-requests.js";
 import { buildSnapshot } from "./snapshot.js";
+import { runLine } from "../control/run-line.js";
 import { statusProjection } from "../control/projection.js";
 import { afterDeliveryFacts, afterDeliveryText } from "../control/delivered-facts.js";
 import { readWork } from "../control/private-state.js";
@@ -169,6 +170,8 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
     expect(rows[at]).toMatchObject({ kind: "plan_push", title: "Push the plan", state: "done", executionId: finishedExecution });
     expect(rows[at + 1]?.id).toBe("9");
     expect(rows[at]!.details?.sessionId).toBeDefined();
+    // Its session page has the commits it pushed (Kiln Follow Your Run UI AC-SESSION-01).
+    expect((await h!.engine.workRecord(key, finishedExecution))!.repositories).toMatchObject([{ commits: [{ sha: tip, subject: "docs(comet): add lending" }] }]);
     // The archived execution keeps the push's facts and session, closed.
     const archived = h!.engine.historicalExecution(finishedExecution)!.record;
     const push = archived.afterDelivery!.planPushes![0]!;
@@ -648,6 +651,8 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
     expect(page.afterDelivery!.planPush!.state).toBe("interrupted");
     expect(page.phases.at(-1)).toMatchObject({ id: key, interrupted: true });
     expect(page.header).toMatchObject({ state: "interrupted", words: "Interrupted", beside: { value: "Resume Kiln" } });
+    // What the home screen reads of it says the same (Kiln Follow Your Run UI AC-JOURNEY-04).
+    expect(runLine(h!.engine, page)).toMatchObject({ working: false, words: { kind: "interrupted", label: "Interrupted" } });
     // Held at the restart review, the push session runs nothing, so Exit Kiln is offered (Kiln After Delivery AC-EXIT-01).
     expect(page.exit).toMatchObject({ available: true });
     expect(h!.engine.record.preflight?.due).toBeUndefined();

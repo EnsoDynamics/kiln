@@ -198,7 +198,7 @@ describe("kiln run on a feature not started", () => {
     expect(new URL(address).port).toBe(PORTS[FOLDER]!.split("-")[0]);
     expect(kiln.lines().slice(0, 3)).toEqual([
       "Customer returns  ·  PRD, technical design, assumptions, 5 phase docs  ·  all checks passed",
-      `● Opened ${address}. Review it there and press Start.`,
+      `● Opened ${address}. Review it there and press Start the build.`,
       "  Kiln works in this terminal, so keep it open. Ctrl+C interrupts; kiln run picks it back up.",
     ]);
     // AC-START-03: Kiln opens the browser itself, on the view's one address.
@@ -366,7 +366,7 @@ describe("kiln run on a feature not started", () => {
     const address = await kiln.address;
     await waitFor(() => kiln.lines().length >= 4);
     expect(kiln.lines().slice(1, 4)).toEqual([
-      `● Kiln’s view is at ${address}. Review it there and press Start.`,
+      `● Kiln’s view is at ${address}. Review it there and press Start the build.`,
       `✗ Couldn’t open the browser: xdg-open exited with code 3. Open ${address} yourself.`,
       "  Kiln works in this terminal, so keep it open. Ctrl+C interrupts; kiln run picks it back up.",
     ]);
@@ -380,7 +380,7 @@ describe("kiln run on a feature not started", () => {
     const address = await kiln.address;
     await waitFor(() => kiln.lines().length >= 3);
     expect(kiln.lines().slice(1, 3)).toEqual([
-      `● Kiln’s view is at ${address}. Open it in your browser and press Start.`,
+      `● Kiln’s view is at ${address}. Open it in your browser and press Start the build.`,
       "  Kiln works in this terminal, so keep it open. Ctrl+C interrupts; kiln run picks it back up.",
     ]);
     kiln.signals.emit("SIGINT");
@@ -394,7 +394,7 @@ describe("kiln run on a feature not started", () => {
     const port = new URL(address).port;
     await waitFor(() => kiln.lines().length >= 4);
     expect(kiln.lines().slice(1, 4)).toEqual([
-      `● Kiln’s view is at ${address} on this remote machine. Open it from your own computer through an SSH tunnel to port ${port}, then press Start.`,
+      `● Kiln’s view is at ${address} on this remote machine. Open it from your own computer through an SSH tunnel to port ${port}, then press Start the build.`,
       `  For example: ssh -N -L ${port}:127.0.0.1:${port} <this host>`,
       "  Kiln works in this terminal, so keep it open. Ctrl+C interrupts; kiln run picks it back up.",
     ]);

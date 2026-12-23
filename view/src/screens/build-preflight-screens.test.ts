@@ -92,7 +92,8 @@ describe("a running preflight (AC-PREFLIGHT-08)", () => {
     expect(detail).not.toContain("Pause & take over");
     expect(detail).not.toMatch(/Pause now|Pause after/);
     expect(detail).not.toContain("Stops after the command");
-    expect(detail).toContain("Preflight check");
+    expect(detail).toContain("Preflight");
+    expect(detail).not.toContain("Preflight check");
     expect(detail).not.toMatch(/Deliverable review|Test hardening|Refactor pass/);
   });
 });

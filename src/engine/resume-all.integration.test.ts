@@ -104,6 +104,21 @@ it("goes on with the one phase a pause still holds when kiln resume --all is sen
   expect(causes(engine, "2")).toEqual(["launch", "person_resume"]);
 });
 
+it("goes on with the phases the run's pause stopped, never the one paused on its own (AC-CLI-01)", async () => {
+  const { engine, done } = await paused({ 1: [stopped, finishing("1")], 2: [stopped, finishing("2")] });
+  // Phase 1 has the hold and the receipt its own Pause now leaves, which needs macOS to press.
+  Object.assign(holdOn(engine.record, "1")!, { instructionId: "own-1", operationId: "op-own-1" });
+  const all = engine.commands.all.bind(engine.commands);
+  vi.spyOn(engine.commands, "all").mockImplementation(() => [...all(), { command_id: "own-1", instruction: { action: "take-over" } } as never]);
+  const cli = cliRunner(h!), target = `${h!.repository}/${engine.record.prdDirectory}`;
+  const token = (await cli(["status", target, "--json"])).json().status_token as string;
+  const sent = await cli(["resume", target, "--all", "--command-id", "cli-mixed", "--only-if-status-matches", token, "--json"]);
+  expect(sent.code, sent.stdout).toBe(0);
+  await done("2");
+  expect([causes(engine, "1"), causes(engine, "2")]).toEqual([["launch"], ["launch", "person_resume"]]);
+  expect(holdOn(engine.record, "1")).toMatchObject({ instructionId: "own-1" });
+});
+
 it("leaves a phase that can't go on stopped with its reason, and goes on with the other", async () => {
   const { engine, done } = await paused({ 1: [{ ...stopped, noTranscript: true }], 2: [stopped, finishing("2")] });
   // Its command starts a new session told where the work stands, in the phase's folder; with that folder gone, one that settles it.

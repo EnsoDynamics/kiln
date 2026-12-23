@@ -53,6 +53,9 @@ it("names a split phase's parts, which stand in its place", () => {
   const row = text(planRow(page(building(rows), DONE_STAGES), "9"));
   expect(row).toContain("Split into 9a, 9b");
   expect(row).toMatch(/Split$/);
+  // Its file and its repositories, as any phase's (AC-KEEP-01).
+  const named = building([...phases(1), { ...rows.at(-1)!, file: "phase-9-bundles.md", repositories: ["web", "api"] }]);
+  expect(text(planRow(page({ ...named, feature: { ...named.feature, multiRepository: true } }, DONE_STAGES), "9"))).toMatch(/phase-9-bundles\.md.*In web, api/);
 });
 
 it("says what a preflight found and what an audit left for the person", () => {

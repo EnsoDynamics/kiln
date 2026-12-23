@@ -47,8 +47,10 @@ it.each([390, 1280])("names every branch without environment inputs at %s pixels
   const stopped = needsYouMessageSnapshot();
   stopped.repositories = setup.repositories;
   stopped.developmentDelivery = { executionId: "layout", revision: 0, authorization: { revision: 0, enabled: false, grants: [] }, assessments: [], splits: [], checkpoints: [], repositoryResults: [] };
+  // It stands on the stopped work's card, for what that work asks to merge into (Kiln Follow Your Run UI AC-KEEP-01).
+  stopped.needsYou!.earlyMergeRequest = stopped.repositories.map(repository => repository.name);
   server.send("snapshot", stopped);
-  await page.waitFor(`document.querySelector('.merge-target button')`);
+  await page.waitFor(`document.querySelector('[data-work-card] .merge-target button')`);
   expect(await page.evaluate(`document.querySelector('.merge-target button').disabled`)).toBe(false);
   expect(await page.evaluate(`document.querySelector('.merge-target h4').textContent`)).toBe("Allow merging into pricing / develop");
   expect(await page.evaluate(`document.querySelectorAll('.delivery input').length`)).toBe(0);

@@ -243,6 +243,11 @@ it("names each repository by its label in the Needs you stop's Allow merging int
     { ...row, name: "admin", label: "acme/admin", github: "github.com/acme/admin", baseBranch: "develop" },
     { ...row, name: "acme-labs+admin", label: "acme-labs/admin", github: "github.com/acme-labs/admin", baseBranch: "develop" },
   ];
+  // Offered on the card of the work that asks, and only for what it asks (Kiln Follow Your Run UI AC-KEEP-01).
+  expect(words(renderPage({ snapshot, now: RUNNING_NOW }).body)).not.toContain("Allow merging into");
+  snapshot.needsYou!.earlyMergeRequest = ["admin"];
+  expect(words(renderPage({ snapshot, now: RUNNING_NOW }).body)).not.toContain("acme-labs/admin / develop");
+  snapshot.needsYou!.earlyMergeRequest = ["admin", "acme-labs+admin"];
   const text = words(renderPage({ snapshot, now: RUNNING_NOW }).body);
   const section = text.slice(text.indexOf("Allow merging into a selected branch"));
   expect(section).toContain("acme/admin");

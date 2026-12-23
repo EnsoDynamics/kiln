@@ -326,9 +326,9 @@ describe("a fallback whose launch check fails after the decision (AC-PICK-06, \"
     signedOut = true;
     await h.engine.settled();
     expect(h.engine.stoppedPhaseKey()).toBe("1");
-    expect(stopFacts(h.engine)).toContain("Claude Code isn't signed in. Run claude auth login. This launch was on Claude Code · Opus 5.5 · medium. Chosen from: Model defaults. Change it in Model defaults, or on its row in the phase plan.");
+    expect(stopFacts(h.engine)).toContain("Claude Code isn't signed in. Run claude auth login. This launch was on Claude Code · Opus 5.5 · medium. Chosen from: Model defaults. Change it in Model defaults, or on its row in the plan.");
     await h.engine.checkAgain(recoveryRequest(h.engine, "verify")).catch(() => undefined); await h.engine.settled();
-    expect(stopFacts(h.engine)).toContain("Claude Code isn't signed in. Run claude auth login. Its next launch runs on Claude Code · Opus 5.5 · medium. Chosen from: Model defaults. Change it in Model defaults, or on its row in the phase plan.");
+    expect(stopFacts(h.engine)).toContain("Claude Code isn't signed in. Run claude auth login. Its next launch runs on Claude Code · Opus 5.5 · medium. Chosen from: Model defaults. Change it in Model defaults, or on its row in the plan.");
     expect(h.claudeCalls()).toEqual([]);
   });
 });
@@ -443,12 +443,12 @@ describe("a first launch Codex refuses (AC-PICK-06, \"found at launch\")", () =>
     expect(h.engine.stoppedPhaseKey()).toBe("1");
     const stop = buildSnapshot(h.engine).needsYou!;
     expect(stop.checks.map(check => check.name)).toContain("Codex launch settings");
-    expect(stopFacts(h.engine)).toEqual(expect.arrayContaining([expect.stringMatching(/ This launch was on Codex · GPT-6\.1-Sol · high\. Chosen from: Model defaults\. Change it in Model defaults, or on its row in the phase plan\.$/)]));
+    expect(stopFacts(h.engine)).toEqual(expect.arrayContaining([expect.stringMatching(/ This launch was on Codex · GPT-6\.1-Sol · high\. Chosen from: Model defaults\. Change it in Model defaults, or on its row in the plan\.$/)]));
     expect(h.claudeCalls()).toEqual([]);
     // Check again probes Codex again; still refused, the probe's row names the choice its next launch runs on.
     await h.engine.checkAgain(recoveryRequest(h.engine, "verify")).catch(() => undefined); await h.engine.settled();
     expect(h.engine.stoppedPhaseKey()).toBe("1");
-    expect(stopFacts(h.engine)).toEqual(expect.arrayContaining([expect.stringMatching(/ Its next launch runs on Codex · GPT-6\.1-Sol · high\. Chosen from: Model defaults\. Change it in Model defaults, or on its row in the phase plan\.$/)]));
+    expect(stopFacts(h.engine)).toEqual(expect.arrayContaining([expect.stringMatching(/ Its next launch runs on Codex · GPT-6\.1-Sol · high\. Chosen from: Model defaults\. Change it in Model defaults, or on its row in the plan\.$/)]));
   });
 });
 

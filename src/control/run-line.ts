@@ -4,11 +4,15 @@
 // change: no relative times, so the home's fingerprint never rebuilds the list for the clock alone.
 
 import type { Engine } from "../engine/engine.js";
-import { headerLine, nextWords, runSteps, runWords, wordsAreWorking, type NamedStep } from "../engine/run-words.js";
+import { headerLine, nextWords, runSteps, runWords, wordsAreWorking, type NamedStep, type RunWordsKind } from "../engine/run-words.js";
 import type { Snapshot } from "../engine/snapshot.js";
 
 export interface RunLine {
   working: boolean;
+  /** The state in the header's own words, whatever it is (Kiln Follow Your Run UI AC-JOURNEY-04): "Paused in stage 3", "Interrupted". Absent from an older Kiln. */
+  words?: { kind: RunWordsKind; label: string };
+  /** Making accepted new phases ready has stopped and waits for Retry preparation. */
+  preparation_stopped?: true;
   /** True from the moment an exit hold arrives: the run starts no new activity (technical design, "Exit after the current step"). */
   held: boolean;
   /** The run's header reads Paused: a restart review, a Pause after it reached, or a released Pause now hold. */
@@ -40,6 +44,8 @@ export function runLine(engine: Engine, view: Snapshot): RunLine {
   const header = folderMissing ? undefined : headerLine(view);
   // Phases interrupted by a restart wait for the one Resume Kiln, as the run's restart review is saved: paused (AC-PAGE-03).
   const line: RunLine = { working, held: engine.exitHoldBy !== undefined, paused: words.kind === "paused" || words.kind === "interrupted" && view.feature.state !== "complete" };
+  if (!folderMissing) line.words = words;
+  if (view.feature.state === "complete" && view.continuation?.acceptance?.state === "blocked") line.preparation_stopped = true;
   if (header) line.header = { label: header.label, ...(header.subject ? { subject: header.subject } : {}), ...(header.stoppedAt ? { stopped_at: header.stoppedAt } : {}), additions: header.additions };
   // What comes next, working or paused: while paused, the row its Paused page names next (technical design, "What a line says").
   const next = words.kind === "setting_up" || engine.settingUp || folderMissing ? undefined : nextWords(view);

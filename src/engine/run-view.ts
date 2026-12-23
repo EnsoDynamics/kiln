@@ -303,7 +303,7 @@ function phaseRowView(reading: Reading, row: PhaseView, list: "activities" | "do
     key: row.id, kind: state === "split" ? "split" : "phase", circle: row.id, title: row.title, state, pill: "",
     ...(before ? { doneBefore: true as const } : {}), ...(tags.length ? { tags } : {}), ...(waits ? { waits: waitsLine(reading, waits) } : {}), ...(line ? { line } : {}),
     ...(row.model ? { model: row.model } : {}), ...(row.timing ? { timing: row.timing } : {}), ...(row.sessionStartedAt ? { startedAt: row.sessionStartedAt } : {}), ...(row.doneAt ? { doneAt: row.doneAt } : {}),
-    ...(row.sessionStartedAt || row.byHand || working ? { session: row.id } : {}), ...(state === "split" ? { uncounted: true as const } : {}), source: { list, id: row.id },
+    ...(row.sessionStartedAt || row.byHand || working || row.executionId ? { session: row.id } : {}), ...(row.executionId ? { execution: row.executionId } : {}), ...(state === "split" ? { uncounted: true as const } : {}), source: { list, id: row.id },
   };
 }
 
@@ -864,8 +864,7 @@ function nextStop(reading: Reading, sections: readonly PlanSection[]): RunHeader
       const number = row && planNumber(snapshot, row);
       return { label, value: `The ${kind} stakeholder review${number ? `, at stage ${number}` : ""}` };
     };
-    const refined = reading.facts.milestones?.includes("prd_refined");
-    const early = at !== "early" && stopsAtEarlyReview(snapshot) && !(refined && !planKnown(reading)) ? ahead("early") : undefined;
+    const early = at !== "early" && stopsAtEarlyReview(snapshot) && (planKnown(reading) || !snapshot.requirements.earlyReviewPassed) ? ahead("early") : undefined;
     if (early) return early;
     if (at !== "final") return ahead("final") ?? { label, value: "The final stakeholder review" };
   }

@@ -36,6 +36,7 @@ import { personItems, settledLines } from "../audit/person-items.js";
 import type { WorkSnapshot } from "../audit/contracts.js";
 import { simpleCommands } from "../session/bash-command.js";
 import { bookkeepingStop, deliveryEnabled } from "./development-delivery.js";
+import { earlyMergeRequest } from "./early-merge-request.js";
 import { type DevelopmentSettings } from "../state/development-delivery.js";
 import { AGENT_IDS, AGENT_NAMES, type AgentId } from "../state/records.js";
 import { everyThreshold, type Thresholds } from "../models/thresholds.js";
@@ -56,7 +57,7 @@ import { countAssumptions, countDesignCitations, countPrdCriteria } from "../pla
 import { leavesOf, phaseDocumentCount, type PhasePlan, type PlannedPhase } from "../plan/phase-plan.js";
 import { codexSessionPrompt, resumePrompt } from "../session/prompts.js";
 import { readOutputLines } from "../session/claude-session.js";
-import { runTiming, type Timing } from "../session/timing.js";
+import { runTiming, usageWaitMs, type Timing } from "../session/timing.js";
 import { stepStates, stopExcerpt, type OutputLine } from "../session/session-output.js";
 import { automaticResumeSchedule, blockingRow, limitRow, UNKNOWN_LIMIT_LABEL } from "../session/usage-limit.js";
 import { antigravityWaitSchedule, stoppingAndBlocking } from "./antigravity-limits.js";
@@ -64,11 +65,12 @@ import { missingDocumentLines, type StartCheckReport } from "../start-checks.js"
 import { deliveryWaiting, latestPlanPush, mergeOffer, openAfterDeliveryKey, type MergeOffer, type PlanPushActivity } from "./delivery-reading.js";
 import { closedOfferLine, mergeNote, unreadableLine } from "./merge-wording.js";
 import { baseBranchLines } from "./base-branch-sync.js";
-import { isAfterDeliveryKey, MERGE_KEY, planPushKey } from "../state/activity-keys.js";
+import { isAfterDeliveryKey, isPlanPushKey, MERGE_KEY, planPushKey } from "../state/activity-keys.js";
 import { readAcceptance } from "./continuation-state.js";
 import { applyWaivers, AUDIT_WARNING, checkCounts, effectiveRecordedClosed, KNOWN_PROBLEM_CHECKS, NO_REPORT_WARNING, PLAN_WARNING, type AuditWaiverResult, type MarkCompleteOffer, type WaivedItem, type Waiver, type WaiverSource } from "./waivers.js";
 import { activityLoops, auditLoopsView } from "./loop-view.js";
 import { closedKinds, closingAudits, limitOf, limitsInForce, LOOP_STOP_LINE } from "../state/audit-loops.js";
+import type { OptionalStep } from "../state/optional-steps.js";
 import { PR_PHASE_KEY, type CheckRun, type CheckResult, type PrdRecord, type Effort, type PullRequestFacts, type MergedBranchFacts, type DeliveryHistory, type RecordedPlanPhase, type RepositoryKind, type SessionRecord, type StopKind, type StopLimit } from "../state/records.js";
 import type { Engine, RepositoryCommits } from "./engine.js";
 import type { ExecutionSummary } from "./continuation-state.js";
@@ -131,7 +133,7 @@ export interface LimitView {
  * agent; `askedToSkip`: a step that started in a phase asked to skip it (Kiln Optional
  * Implementation Steps AC-SHOW-01, AC-SHOW-02).
  */
-type StepView = { name: string; state: "finished" | "current" | "unreached" | "observed" | "unobserved" | "skipped"; startedAt?: string; askedToSkip?: true };
+export type StepView = { name: string; state: "finished" | "current" | "unreached" | "observed" | "unobserved" | "skipped"; startedAt?: string; askedToSkip?: true };
 
 export interface SessionIdentityView {
   agentId?: AgentId;
@@ -251,7 +253,7 @@ export interface PhaseView {
   /** Why the activity last launched, or tried to launch, where it did, on a row with no Details to carry it: held or stopped before its first session (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04). */
   launchDecision?: LaunchDecisionView;
   kind?: "implementation" | "delivery_audit" | "test_audit" | "final_delivery" | "preflight" | "merge" | "plan_push";
-  /** The archived execution a Push the plan row's session ran in, for its session links (Kiln After Delivery, "Activation and the row"). */
+  /** The archived execution the row's session ran in, for its session links: a Push the plan row's (Kiln After Delivery, "Activation and the row"), or a phase's an earlier run finished. */
   executionId?: string;
   /** A Preflight row (build preflight "Interfaces"). */
   preflight?: {
@@ -525,6 +527,8 @@ export interface RequirementsView {
   refreshing?: "feedback" | "recheck";
   /** The review's pages, also while its feedback is worked in or they are made again (Kiln Follow Your Run UI AC-REVIEW-02). */
   reviewPages?: { kind: "early" | "final"; readySince: string; refreshedAt?: string; overview?: true; openAssumptions: number };
+  /** Kiln has stopped at the early review, or went on past it, so it isn't ahead any more. */
+  earlyReviewPassed?: true;
   /** Kiln stops at that review again once this work is done. */
   returnsToReview?: true;
   /** While working in feedback sent at the final review: what Kiln will do once it's in (AC-FINAL-03). */
@@ -921,6 +925,8 @@ export interface Snapshot {
     bookkeeping?: { finishedBy: string };
     /** The stopped phase's `**Attended:**` text (build preflight AC-ATTEND-03): the planned-as-needing-you card. */
     attended?: string;
+    /** The repositories, by name, whose base branch this work asks to merge into early: what its card offers to allow (Kiln Follow Your Run UI AC-KEEP-01). */
+    earlyMergeRequest?: string[];
     /** A preflight stop's headline, its items in the session's order and the activity it came before (build preflight "Display Contract"). */
     preflight?: { headline: string; items: string[]; nextActivity: { kind: "phase" | "audit" | "final_delivery"; key?: string; title: string }; line: string };
   };
@@ -1095,7 +1101,7 @@ export function requirementsView(engine: Engine): RequirementsView {
   const view: RequirementsView = { origin: engine.record.origin!, plan: engine.planView(), ...(state.notice ? { notice: { at: state.notice.at, ...(state.notice.methodUpdatedAt ? { methodUpdatedAt: state.notice.methodUpdatedAt } : {}), changes: state.notice.changes } } : {}), rows,
     feedback: state.feedback.map(m => ({ id: m.id, text: m.text, at: m.at, state: m.state, ...(m.readAt ? { readAt: m.readAt } : {}), ...(m.appliedAt ? { appliedAt: m.appliedAt } : {}), ...(m.appliedCommit ? { appliedCommit: m.appliedCommit } : {}) })),
     ...(state.draftNote && !state.review ? { draftNote: state.draftNote } : {}),
-    ...(state.standsAt ? { standsAt: state.standsAt } : {}), ...(engine.hasRequirementsDesign() ? { designWritten: true as const } : {}),
+    ...(state.standsAt ? { standsAt: state.standsAt } : {}), ...(engine.hasRequirementsDesign() ? { designWritten: true as const } : {}), ...(state.earlyReviewHeld ? { earlyReviewPassed: true as const } : {}),
     ...(atReview ? { atReview: atReview.kind, ...(atReview.returns ? { returnsToReview: true as const } : {}), ...optional("refreshing", atReview.refreshing),
       ...(atReview.refreshing === "feedback" && atReview.kind === "final" && engine.needsRefinementConfirmation && !state.afterFinalFeedbackConfirmed ? { refinementNeeded: true as const } : {}) } : {}),
     ...(engine.record.startedAt === undefined ? { ...optional("sourceProblem", engine.sourceProblem), ...optional("sourceBranch", engine.sourceMaterial?.shared ?? engine.sharedBranch), ...(engine.settingUp ? { starting: true as const } : {}), ...optional("startError", engine.startError) } : {}),
@@ -1793,6 +1799,14 @@ function stepLine(name: string, mergesBack: boolean): string {
   }
 }
 
+/** The repositories stopped work asks to merge into early; nothing for a stop that doesn't ask. */
+function earlyMergesAsked(engine: Engine, phaseKey: string, phaseId: string, stop: { at: string; question?: string }): string[] | undefined {
+  if (phaseKey === RUN_KEY || isPreflightKey(phaseKey) || phaseKey === MERGE_KEY || isPlanPushKey(phaseKey) || activityKeyKind(phaseKey) === "requirements") return undefined;
+  const session = sessionFor(engine, phaseKey);
+  const asked = earlyMergeRequest(engine.record, { owner: engine.deliveryOwnerFor(phaseKey), phaseId, at: stop.at, ...optional("said", stop.question ?? (session && lastRecordedRun(session)?.result?.text)) });
+  return asked.length ? asked : undefined;
+}
+
 function needsYouView(engine: Engine, phaseKey: string, scope: "activity" | "phase" | "run" = "activity"): Snapshot["needsYou"] {
   const { record } = engine;
   const billing = record.billing?.hold?.phaseKey === phaseKey ? record.billing.hold : undefined;
@@ -1838,6 +1852,7 @@ function needsYouView(engine: Engine, phaseKey: string, scope: "activity" | "pha
     // Under a billing hold the question isn't what the work waits for, whichever card the hold is on (Kiln Follow Your Run UI, "A Session's Question").
     ...optional("question", billing ? undefined : retainedStop?.question),
     ...optional("planRead", hold || !retainedStop || !readsAsPlanStop(engine, phaseKey) ? undefined : true as const),
+    ...optional("earlyMergeRequest", billing || !retainedStop || retainedStop.kind === "plan" ? undefined : earlyMergesAsked(engine, phaseKey, judged, retainedStop)),
   };
   const session = stop.kind === "plan" || stop.kind === "selection" ? undefined : sessionFor(engine, phaseKey);
   // Resume, reply and the terminal command read the latest conversation, or the latest launch when none began (run restart "A session record with no run").
@@ -2158,7 +2173,11 @@ function completeUntil(engine: Engine): string | undefined {
 function timingFor(engine: Engine, keys: string[], from?: string, doneAt?: string): Timing | undefined {
   if (!from) return undefined;
   const { runs, running } = engine.sessionRuns(keys);
-  return runTiming(runs, from, doneAt ?? new Date().toISOString(), doneAt ? undefined : running ? "running" : "waiting");
+  const until = doneAt ?? new Date().toISOString();
+  const waits = !doneAt && !running && keys.length === 1 && engine.record.phases[keys[0]!]?.wait !== undefined;
+  // One piece of work's: the run's own total is of work side by side, where a wait has no one length.
+  const usageMs = keys.length === 1 ? usageWaitMs(runs, until, waits) : 0;
+  return { ...runTiming(runs, from, until, doneAt ? undefined : running ? "running" : "waiting"), ...(usageMs ? { usageMs } : {}), ...(waits ? { waitsForUsage: true as const } : {}) };
 }
 
 /**
@@ -2245,7 +2264,7 @@ function phaseViews(engine: Engine, state: FeatureState, includeTiming: boolean)
     view.tier = engine.tierOf(phase.id);
     // A phase finished in an earlier execution has no facts in this one: its row reads the retained executions.
     view.model = key === undefined && view.state === "done" ? engine.earlierExecutionModel(phase.id) : rowModel(engine, key ?? phase.id, view.state === "done");
-    if (key === undefined && view.state === "done") Object.assign(view, engine.earlierExecutionWaived(phase.id));
+    if (key === undefined && view.state === "done") Object.assign(view, engine.earlierExecutionWaived(phase.id), engine.earlierExecutionSession(phase.id));
     // What the phase skipped, is skipping or will skip, and any step it ran though asked to skip (AC-SHOW-03).
     const skips = engine.rowSkips(phase.id, key, view.state === "done");
     if (skips) view.skips = skips;
@@ -2683,6 +2702,14 @@ export function sessionSteps(engine: Engine, key: string, session: SessionRecord
   ];
 }
 
+/** A phase's steps once its session is over: nothing is under way in a finished phase, and a step it never showed can't start any more. */
+export function finishedSteps(record: Pick<PrdRecord, "phases" | "settings">, key: string, session: SessionRecord): StepView[] {
+  const facts = record.phases[key];
+  const own = facts?.parallel?.startedAt !== undefined || facts?.worksIn === "own_workspace";
+  const steps = stepStates(session.steps, session.agentId, own).map(step => !facts?.doneAt ? step : step.state === "current" ? { ...step, state: "finished" as const } : step.state === "unreached" ? { ...step, state: "unobserved" as const } : step);
+  return skippedSteps(facts?.steps?.askedToSkip ?? [], facts?.steps?.ranAnyway ?? [], steps);
+}
+
 /** The steps of a phase whose session hasn't started. */
 export function stepsAhead(engine: Engine, key: string): StepView[] {
   return withSkippedSteps(engine, key, stepStates([], engine.activityModel(key, { finished: false }).choice?.agentId ?? engine.agentOf(key), engine.mergesBack(key)));
@@ -2697,8 +2724,10 @@ function withSkippedSteps(engine: Engine, key: string, steps: StepView[]): StepV
   if (activityKeyKind(key) !== "phase" || key === PR_PHASE_KEY) return steps;
   const facts = engine.record.phases[key];
   const asked = engine.phaseStarted(key) ? facts?.steps?.askedToSkip ?? [] : stepsOffOf(engine.record.settings);
+  return skippedSteps(asked, facts?.steps?.ranAnyway ?? [], steps);
+}
+function skippedSteps(asked: readonly OptionalStep[], ranAnyway: readonly OptionalStep[], steps: StepView[]): StepView[] {
   if (!asked.length) return steps;
-  const ranAnyway = facts?.steps?.ranAnyway ?? [];
   return steps.map(step => {
     const stored = (Object.keys(STEP_LABELS) as StepName[]).find(name => STEP_LABELS[name] === step.name);
     const optionalStep = stored && optionalStepOf(stored);

@@ -168,7 +168,7 @@ describe("one model runs everything that hasn't started (AC-MODE-02)", () => {
   it("names the one model as where a choice that can't be used came from, and holds Start (AC-PICK-06)", async () => {
     const h = await fixture([], { files: tieredFiles() });
     saved(h, { mode: "one_model", oneModel: { agentId: "claude_code", family: "mythos", effort: "high" } });
-    const problem = "Phase 1 runs on Claude Code · Mythos · high from the one model in Model defaults: Claude Code doesn't offer Mythos on this account. Change the one model in Model defaults, or on its row in the phase plan.";
+    const problem = "Phase 1 runs on Claude Code · Mythos · high from the one model in Model defaults: Claude Code doesn't offer Mythos on this account. Change the one model in Model defaults, or on its row in the plan.";
     expect(h.engine.modelsProblem).toBe(problem);
     expect(buildSnapshot(h.engine).settings.models).toMatchObject({ problem });
     expect(buildSnapshot(h.engine).modelsTab.table!.oneModel).toMatchObject({ familyName: "Mythos", problem: "Claude Code doesn't offer Mythos on this account." });

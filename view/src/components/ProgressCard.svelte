@@ -195,9 +195,11 @@
   .needs_you .say, .waiting .say, .interrupted .say { min-height: 0; font-size: 15px; }
   .lines { font-size: 12.5px; line-height: 1.7; display: grid; grid-template-columns: minmax(0, max-content) minmax(0, max-content) minmax(0, 1fr); gap: 2px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; overflow-wrap: anywhere; }
   .activity { padding: 8px 14px; border-radius: 12px; background: var(--bg); display: flex; flex-direction: column; min-width: 0; }
-  .act { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 0 12px; align-items: baseline; padding: 3px 0; font-size: 13px; line-height: 1.55; color: var(--muted); }
+  .act { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr) auto; gap: 0 12px; align-items: baseline; padding: 3px 0; font-size: 13px; line-height: 1.55; color: var(--muted); }
   .compact .act { grid-template-columns: auto minmax(0, 1fr) auto; }
-  .act .v { color: var(--dim); white-space: nowrap; }
+  /* A tool Kiln has no word for goes by its own name, which can be long. */
+  .act .v { min-width: 64px; box-sizing: border-box; color: var(--dim); overflow-wrap: anywhere; }
+  .compact .act .v { min-width: 0; }
   .act .v.now { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--red); }
   .lost .act .v.now { color: var(--dim); }
   .act .v.halted { font-weight: 600; color: var(--amber); }

@@ -19,19 +19,18 @@
 </script>
 
 <!-- Five cells don't fit across a phone. -->
-{#if cells.length}<dl class="spec" class:tight class:pairs={width > 0 && width <= (tight ? 350 : 480)} class:narrow={width > 0 && width <= 350} data-strip>{#each cells as [term, value] (term)}<div><dt>{term}</dt><dd>{value}</dd></div>{/each}</dl>{/if}
+{#if cells.length}<dl class="spec" class:tight class:pairs={width > 0 && width <= (tight ? 350 : 480)} data-strip>{#each cells as [term, value] (term)}<div><dt>{term}</dt><dd>{value}</dd></div>{/each}</dl>{/if}
 
 <style>
   .spec { display: flex; flex-wrap: wrap; margin: 0; border: 1px solid rgba(237, 232, 221, 0.16); border-radius: 12px; min-width: 0; box-sizing: border-box; }
   .spec > div { display: flex; flex-direction: column; gap: 1px; padding: 8px 16px; border-left: 1px solid var(--line); min-width: 0; box-sizing: border-box; }
   .spec > div:first-child { border-left: 0; }
   dt { font-size: 11.5px; line-height: 1.55; color: var(--dim); }
-  dd { margin: 0; font-size: 15px; font-weight: 600; color: var(--text); white-space: nowrap; }
+  dd { margin: 0; font-size: 15px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
   .tight > div { flex: 1 1 auto; padding: 6px 10px; }
   .tight dt { font-size: 11px; }
   .tight dd { font-size: 13.5px; }
   .pairs { display: grid; width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pairs > div:nth-child(odd) { border-left: 0; }
   .pairs > div:nth-child(n + 3) { border-top: 1px solid var(--line); }
-  .narrow dd { white-space: normal; overflow-wrap: anywhere; }
 </style>

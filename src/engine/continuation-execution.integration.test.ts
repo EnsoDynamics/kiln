@@ -3,6 +3,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { Engine } from "./engine.js";
 import { buildSnapshot } from "./snapshot.js";
+import { runLine } from "../control/run-line.js";
 import { createCometContinuation } from "../test-support/comet-continuation-fixture.js";
 import { effectiveAudit } from "../audit/workflow.js";
 import { saveSettings } from "../models/model-defaults-edit.js";
@@ -149,7 +150,7 @@ it("while Continue prepares its work, the status line gives the page's words sin
   expect((await h.engine.continuationCommand("accept", request(check.result!.proposal!.id, "continue-line"))).ok).toBe(true);
   await h.engine.settled(); off();
   expect(seen?.since && seen.since >= before).toBe(true);
-  expect(seen!.line).toEqual({ working: true, held: false, paused: false, doing: { text: "Preparing additional work", since: seen!.since } });
+  expect(seen!.line).toEqual({ working: true, held: false, paused: false, words: { kind: "setting_up", label: "Preparing additional work" }, doing: { text: "Preparing additional work", since: seen!.since } });
   expect(seen!.since).not.toBe(originalStart);
 });
 
@@ -251,6 +252,8 @@ it("prepares every repository from its current base and retains a collision for 
   finally { checkpoint.mockRestore(); }
   const acceptance = h.engine.continuationAcceptance()!;
   expect(acceptance.state, JSON.stringify({ acceptance, fault: h.engine.commands.fault, events: h.events })).toBe("blocked"); expect(h.claudeCalls()).toHaveLength(0);
+  // The home screen is told the preparation stopped, so its line says so (Kiln Follow Your Run UI AC-JOURNEY-04).
+  expect(runLine(h.engine, buildSnapshot(h.engine))).toMatchObject({ working: false, preparation_stopped: true });
   expect(readFileSync(join(occupied!, "user.txt"), "utf8")).toBe("Do not replace me.\n");
   renameSync(occupied!, `${occupied!}-preserved-user-work`);
   const answer = await h.engine.continuationCommand("retry", { acceptanceId: acceptance.id, commandId: "retry-owned-setup", executionId: acceptance.completedExecutionId, statusToken: h.engine.controlView().token });

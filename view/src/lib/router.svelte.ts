@@ -88,11 +88,13 @@ export class Router {
     this.go(path);
   }
 
-  /** One step in the browser's history; going where the page already is adds none. */
+  /** One step in the browser's history; going where the page already is adds none. Another page opens at its top (Kiln Follow Your Run UI AC-NOW-03), and one session's page after another keeps the place, as its tabs switch between them; a move with something to bring into view scrolls to it once drawn. */
   go(path: string): void {
     const at = new URL(path, window.location.href);
+    const from = this.route.screen;
     if (at.pathname + at.search !== window.location.pathname + window.location.search) history.pushState(null, "", path);
     this.read(at);
+    if (this.route.screen !== from) window.scrollTo(0, 0);
   }
 
   /** Swaps the route without a history entry: a phase route that no longer applies becomes the progress view. */

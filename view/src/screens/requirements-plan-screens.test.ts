@@ -51,7 +51,7 @@ it("shows every stage from the installed method with its skill, model and Change
 it("says the plan is being read and for how long, and what holds whatever it turns out to be", () => {
   const shown = page(view({ plan: { status: "reading", agent: "Claude Code", readingSince: "2026-11-27T13:00:00Z", canReadAgain: false }, rows: [{ key: "build", title: "Build", state: "planned" }] }));
   expect(shown).toContain("Reading the plan from the Enso Method installed here · 40 seconds so far");
-  expect(shown).toContain("Start doesn't wait for it");
+  expect(shown).toContain("The start doesn't wait for it");
   expect(shown).toContain("It waits for you at the early stakeholder review, once the PRD is refined, unless you turn that off.");
   expect(shown).toContain("It always stops at the final stakeholder review");
   expect(shown).toContain("It never starts the build by itself.");
@@ -60,8 +60,8 @@ it("says the plan is being read and for how long, and what holds whatever it tur
 
 it("says why the plan couldn't be read, that Start still works, and offers Read again", () => {
   const shown = page(view({ plan: { status: "failed", agent: "Claude Code", failure: { reason: "The session reading the plan ended without returning a plan.", at: "2026-11-27T13:21:00Z" }, canReadAgain: true }, rows: [{ key: "build", title: "Build", state: "planned" }] }));
-  expect(shown).toContain("Kiln couldn't read the plan The session reading the plan ended without returning a plan. Start still works. Each stage's session finds the next stage itself, and the plan fills in here as stages run. Read again");
-  expect(shown).toContain("Start still works.");
+  expect(shown).toContain("Kiln couldn't read the plan The session reading the plan ended without returning a plan. You can still start. Each stage's session finds the next stage itself, and the plan fills in here as stages run. Read again");
+  expect(shown).not.toContain("Start still works.");
   expect(shown).toContain("It never starts the build by itself.");
 });
 

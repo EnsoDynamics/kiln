@@ -1,5 +1,6 @@
 # Phase 9: The session page, the home and terminal lines, phones and the kept parts are complete
 
+**Closed:** 2026-12-23
 **Added by delivery audit:** 2026-12-23, after every planned phase closed. It builds what earlier phases left out of the criteria below.
 **Parent PRD:** docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md
 **Technical design:** docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md — relevant sections: "The Header Line", "Layout and Phone Width", "What Today's Pages Hold", "What the Agent Said and Is Doing", "The Session Page", "The Card" and "What GitHub Says" (the merge), "Command Line", "Verification"

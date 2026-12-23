@@ -80,11 +80,14 @@
     return undefined;
   });
 
-  // A snapshot that moves the PRD between its start page and its run page opens the new page's own tab.
+  // A snapshot that moves the PRD between its start page and its run page opens the new page's own tab, at its top.
   let pageBefore: "start" | "run" | undefined;
   $effect(() => {
     const page = snapshot?.page;
-    if (dropsTab(pageBefore, page) && untrack(() => router.route.screen === "progress" && router.tab)) router.replace(config.base);
+    if (dropsTab(pageBefore, page) && untrack(() => router.route.screen === "progress")) {
+      if (untrack(() => router.tab)) router.replace(config.base);
+      window.scrollTo(0, 0);
+    }
     pageBefore = page ?? pageBefore;
   });
   // The one way back, to a fixed place, so it also works on a page opened from a link (AC-BACK-01).

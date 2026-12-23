@@ -163,7 +163,7 @@ describe("kiln run on a plan that names repositories by their address path", () 
     // AC-SEE-02: the count of repositories to locate replaces "all checks passed", and the line under it says what to tell Kiln.
     await waitFor(() => kiln.lines().length >= 2);
     expect(kiln.lines()[0]).toBe("Customer returns  ·  PRD, technical design, assumptions, 5 phase docs, 3 repositories  ·  1 repository to locate");
-    expect(kiln.lines()[1]).toBe(`● Opened ${address}. Tell Kiln where acme-labs/storefront is there, then review it and press Start.`);
+    expect(kiln.lines()[1]).toBe(`● Opened ${address}. Tell Kiln where acme-labs/storefront is there, then review it and press Start the build.`);
 
     // AC-ASK-01, AC-SEE-01: the row asks, the others show their address path and checkout; a folder name and an address path for returns-api are one row.
     let snapshot = await snapshotOf(address, token);
@@ -476,7 +476,7 @@ describe("kiln run on a plan that names repositories by their address path", () 
     const token = await tokenOf(address);
     await waitFor(() => kiln.lines().length >= 2);
     expect(kiln.lines()[0]).toBe("Customer returns  ·  PRD, technical design, assumptions, 5 phase docs, 3 repositories  ·  2 repositories to locate");
-    expect(kiln.lines()[1]).toBe(`● Opened ${address}. Tell Kiln where 2 repositories are there, then review it and press Start.`);
+    expect(kiln.lines()[1]).toBe(`● Opened ${address}. Tell Kiln where 2 repositories are there, then review it and press Start the build.`);
     let snapshot = await snapshotOf(address, token);
     expect(snapshot.repositories.map((row) => [row.addressPath, row.question?.kind])).toEqual([["acme/product", undefined], ["acme-labs/storefront", "where"], ["acme-labs/ledger", "where"]]);
     expect(snapshot.documents!.checks.find((check) => check.locate)).toEqual({ name: "2 repositories to locate", passed: true, locate: true });

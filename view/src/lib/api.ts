@@ -197,6 +197,13 @@ export async function outputPage(config: PageConfig, sessionId: string, before?:
   return (await response.json()) as { lines: OutputLine[]; total: number };
 }
 
+/** The steps and commits of work that isn't running, which no snapshot carries. */
+export async function workRecord(config: PageConfig, key: string, executionId?: string): Promise<NonNullable<Awaited<ReturnType<import("../../../src/engine/engine.js").Engine["workRecord"]>>>> {
+  const response = await fetch(`/api/work/${encodeURIComponent(key)}/record${executionId ? `?${new URLSearchParams({ executionId })}` : ""}`, { headers: { "X-Kiln-Token": config.token } });
+  if (!response.ok) throw new Error(`Couldn't load this work's commits: ${response.status} ${response.statusText}`);
+  return await response.json() as Awaited<ReturnType<typeof workRecord>>;
+}
+
 /** Every message a person sent to one session, newest first, with what became of it. */
 export async function liveMessages(config: PageConfig, sessionId: string): Promise<import("../../../src/control/commands.js").Receipt[]> {
   const receipts: import("../../../src/control/commands.js").Receipt[] = [];
