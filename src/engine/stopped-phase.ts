@@ -7,7 +7,6 @@ import { claudeHistoryAvailability } from "../session/transcripts.js";
 import { readOutputLines, runReportedInit } from "../session/claude-session.js";
 import type { SessionRecord, SessionRun } from "../state/records.js";
 import { runGit, type GitContext } from "./git-reads.js";
-import { endedBeforeItBegan } from "./launch-again.js";
 import { fixCommandFor, type ReopenCheck } from "./reopen-check.js";
 
 /** A run began a conversation: Claude's stream reported `init`; for Codex, a turn was accepted or its dispatch is ambiguous. */
@@ -140,7 +139,7 @@ export function launchFailure(stateDirectory: string, session: SessionRecord, fo
   else if (run.antigravity?.failure) { sentence = `Kiln ran \`agy\` in ${where}, and it stopped before beginning a conversation.`; error = run.antigravity.failure.message; }
   else if (ran === "codex" && codexFailure(run)) { sentence = `Kiln ran \`codex\` in ${where}, and it stopped before beginning a conversation.`; error = codexFailure(run)!; }
   else { sentence = `Kiln ran \`${ran}\` in ${where}, and it stopped before beginning a conversation.`; error = lastLines(); }
-  return { ran, folder, sentence, error: run.launchError ?? error, at: run.startedAt, launches: endedBeforeItBegan(run) ? run.launchTry ?? 1 : 1 };
+  return { ran, folder, sentence, error: run.launchError ?? error, at: run.startedAt, launches: run.handoff === "send_intent" ? 1 : run.launchTry ?? 1 };
 }
 
 /**

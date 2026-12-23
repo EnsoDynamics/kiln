@@ -695,8 +695,8 @@ function stopCopy(stop: NeedsYou, settings: Snapshot["settings"], now: Date, mul
       ...copy,
       line,
       showFacts: false,
-      firstStep: "fresh",
-      freshLink: false,
+      // A stopped audit's conversation that can be reopened after all has its resume command back (Kiln Run It Again AC-PAGE-06).
+      ...(stop.audit?.mainCard === "reply" && stop.resumeCommand !== undefined ? {} : { firstStep: "fresh" as const, freshLink: false }),
     };
   }
   if (stop.spawnError) {

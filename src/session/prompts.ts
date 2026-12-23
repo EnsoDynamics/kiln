@@ -320,7 +320,7 @@ export interface AuditRunAgainPromptValues {
   work: CarryOnPromptValues["work"];
   multiRepository: boolean;
   completionPhases: { id: string; title: string }[];
-  /** A delivery audit reconciles the phases already added; a test audit adds none. */
+  /** A delivery audit is told when no completion phase has been added; either kind is told of those that have. */
   deliveryAudit: boolean;
   reportPath: string;
   reportExists: boolean;
@@ -338,7 +338,7 @@ export function auditRunAgainPrompt(values: AuditRunAgainPromptValues): string {
   const phases = values.completionPhases.map(phase => `  - Phase ${phase.id}: ${phase.title}`).join("\n");
   const work = [
     workLines(values.work, values.multiRepository),
-    ...(values.deliveryAudit ? [phases ? `- Completion phases already added to the plan:\n${phases}` : "- No completion phase added to the plan"] : []),
+    ...(phases ? [`- Completion phases already added to the plan:\n${phases}`] : values.deliveryAudit ? ["- No completion phase added to the plan"] : []),
     `- ${values.reportExists ? "A report is" : "No report yet"} at \`${values.reportPath}\``,
   ].join("\n");
   const note = values.note?.trim();
@@ -348,7 +348,7 @@ export function auditRunAgainPrompt(values: AuditRunAgainPromptValues): string {
     fill(template("audit-run-again.txt"), {
       earlier: values.earlierSession ? "An earlier session of this same audit ended before its work was resolved. Carry the same audit on from the work it has already done; do not start it over. " : "No earlier session of it began. ",
       work,
-      reconcile: values.deliveryAudit && phases ? "Reconcile the completion phases already added with what you find, and add none of them a second time. " : "",
+      reconcile: phases ? "Reconcile the completion phases already added with what you find, and add none of them a second time. " : "",
     }),
     ...(message === undefined ? [] : [fill(template("audit-run-again-message.txt"), { lastMessage: message })]),
     ...(values.lastRefusal ? [fill(template("resume-audit-refusal.txt"), { at: values.lastRefusal.at, refusal: values.lastRefusal.text })] : []),

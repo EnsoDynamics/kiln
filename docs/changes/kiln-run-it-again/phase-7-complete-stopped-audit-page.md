@@ -1,5 +1,7 @@
 # Phase 7: Complete the stopped audit's page and what a new session is told
 
+**Closed:** 2026-12-23
+
 **Added by delivery audit:** 2026-12-23, after every planned phase closed. It builds what earlier phases left out of the criteria below, confirmed in the whole-PRD audit at `02428124`.
 **Parent PRD:** [Kiln Run It Again](kiln-run-it-again-prd.md)
 **Technical design:** [Kiln Run It Again technical design](kiln-run-it-again-technical-design.md) — relevant sections: "A Stopped Audit's Page" (Facts; The main card; Layout), "Running the Audit Again" (The prompt)

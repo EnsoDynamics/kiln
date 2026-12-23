@@ -1800,6 +1800,24 @@ function needsYouView(engine: Engine, phaseKey: string, scope: "activity" | "pha
   const everStarted = session.runs.some((candidate) => candidate.pid !== undefined);
   const lines = engine.outputLines(session);
   const endedAt = run?.endedAt ?? stop.at;
+  // `claude --resume` needs the conversation the reopen check finds available (OUT-003; run restart AC-CARRY-01).
+  // For an activity that hasn't started, only while its current choice is the one that session ran on (AC-PICK-07).
+  // The saved conversation is judged as Kiln's own Resume judges it: an optional account reading that failed doesn't withhold it (AC-SPEND-04).
+  const permitted = resumeBillingPermits(engine, recovery!);
+  const resumable = permitted && recovery!.runs.some(candidate => candidate.pid !== undefined) && engine.reopenMatchesChoice(phaseKey, recovery!) && engine.reopenCheck(phaseKey).state === "available" && (() => { const hold = holdOn(record, phaseKey); return !hold || hold.state === "released" || hold.kind !== "delivery_recovery" && hold.releasedAt !== undefined; })();
+  // A held Pause now keeps its command from the release on, whatever later readings find (Kiln Pause Now, "The Paused Page").
+  const resumeFolder = engine.workingDirectoryOf(recovery!);
+  const resumeInTerminal = (endedOnItsOwn: boolean, time: string) => ({
+    resumeCommand: recovery!.cursor ? cursorCommand(resumeFolder, recovery!.cursor.launchSpec, recovery!) : recovery!.agentId === "codex" ? codexResumeCommand(resumeFolder, recovery!) : recovery!.agentId === "antigravity" ? antigravityResumeCommand(resumeFolder, recovery!) : record.liveControl ? resumeCommand(resumeFolder, recovery!.sessionId, process.platform, true) : resumeCommand(resumeFolder, recovery!.sessionId),
+    ...(engine.deliveryAuthority() ? { resumePrompt: resumePrompt({
+      deliveryAuthority: engine.deliveryAuthority(phaseKey),
+      agentId: session.agentId ?? "claude_code",
+      endedOnItsOwn,
+      time,
+      ...(auditTask ? { auditTask } : isPr ? {} : { phaseDoc: engine.pathFrom(folder, `${engine.paths.prdDirectoryFromRoot}/${engine.fileOf(judged) ?? ""}`, place.prdWorktree), skipSteps: engine.skipStepsOf(phaseKey), ...engine.parallelResume(phaseKey) }),
+      multiRepository: isPr ? engine.pullRequestRepositories().length > 1 : folder !== place.prdWorktree,
+    }) } : {}),
+  });
   if (stop.kind === "not_resumable") {
     // In place of AC-STOP-02's list: when the session was interrupted, its last lines, and the
     // fresh session with no resume command (AC-KEEP-05). The interrupted run is the one before the failed resume.
@@ -1823,6 +1841,8 @@ function needsYouView(engine: Engine, phaseKey: string, scope: "activity" | "pha
       // A stopped phase's first card gives the latest launch's last recorded final message (AC-CASE-04),
       // apart from a resume after an interruption, which keeps the interrupted run's last lines (Kiln v1 AC-KEEP-05).
       ...(finalMessage === undefined ? { lastLines: stopExcerpt(lines) } : { finalMessage }),
+      // A stopped audit whose conversation can be reopened after all leads with Resume, and its terminal steps with it (Kiln Run It Again AC-PAGE-06).
+      ...(resumable && engine.stoppedAudit(phaseKey) && engine.auditCard(phaseKey) === "reply" ? resumeInTerminal(endedOnItsOwn, stoppedAt) : {}),
       ...optional("terminalSpendingReason", terminalSpendingReason),
       freshSessionPrompt: prompts(true),
       freshSessionCommand,
@@ -1837,13 +1857,6 @@ function needsYouView(engine: Engine, phaseKey: string, scope: "activity" | "pha
   // carry-on prompt carries, so a resume that couldn't spawn still shows it (AC-CASE-04).
   const messageRun = engine.stoppedPhase() === phaseKey ? lastRecordedRun(session) : run;
   const finalMessage = interrupted === undefined && messageRun?.result?.text?.trim() ? messageRun.result.text : undefined;
-  // `claude --resume` needs the conversation the reopen check finds available (OUT-003; run restart AC-CARRY-01).
-  // For an activity that hasn't started, only while its current choice is the one that session ran on (AC-PICK-07).
-  // The saved conversation is judged as Kiln's own Resume judges it: an optional account reading that failed doesn't withhold it (AC-SPEND-04).
-  const permitted = resumeBillingPermits(engine, recovery!);
-  const resumable = permitted && recovery!.runs.some(candidate => candidate.pid !== undefined) && engine.reopenMatchesChoice(phaseKey, recovery!) && engine.reopenCheck(phaseKey).state === "available" && (() => { const hold = holdOn(record, phaseKey); return !hold || hold.state === "released" || hold.kind !== "delivery_recovery" && hold.releasedAt !== undefined; })();
-  // A held Pause now keeps its command from the release on, whatever later readings find (Kiln Pause Now, "The Paused Page").
-  const resumeFolder = engine.workingDirectoryOf(recovery!);
   return {
     ...base,
     ...sessionFacts,
@@ -1857,17 +1870,7 @@ function needsYouView(engine: Engine, phaseKey: string, scope: "activity" | "pha
     ...(everStarted ? optional("lastSkill", session.lastSkill) : {}),
     ...(finalMessage === undefined ? { lastLines: stopExcerpt(lines) } : {}),
     ...(finalMessage === undefined && interrupted === undefined && run?.hookStop ? { stoppedByHook: true as const } : {}),
-    ...(resumable ? {
-      resumeCommand: recovery!.cursor ? cursorCommand(resumeFolder, recovery!.cursor.launchSpec, recovery!) : recovery!.agentId === "codex" ? codexResumeCommand(resumeFolder, recovery!) : recovery!.agentId === "antigravity" ? antigravityResumeCommand(resumeFolder, recovery!) : record.liveControl ? resumeCommand(resumeFolder, recovery!.sessionId, process.platform, true) : resumeCommand(resumeFolder, recovery!.sessionId),
-      ...(engine.deliveryAuthority() ? { resumePrompt: resumePrompt({
-        deliveryAuthority: engine.deliveryAuthority(phaseKey),
-        agentId: session.agentId ?? "claude_code",
-        endedOnItsOwn: interrupted === undefined,
-        time: interrupted?.at ?? endedAt,
-        ...(auditTask ? { auditTask } : isPr ? {} : { phaseDoc: engine.pathFrom(folder, `${engine.paths.prdDirectoryFromRoot}/${engine.fileOf(judged) ?? ""}`, place.prdWorktree), skipSteps: engine.skipStepsOf(phaseKey), ...engine.parallelResume(phaseKey) }),
-        multiRepository: isPr ? engine.pullRequestRepositories().length > 1 : folder !== place.prdWorktree,
-      }) } : {}),
-    } : {}),
+    ...(resumable ? resumeInTerminal(interrupted === undefined, interrupted?.at ?? endedAt) : {}),
     ...optional("terminalSpendingReason", terminalSpendingReason),
     freshSessionPrompt: prompts(everStarted),
     freshSessionCommand,

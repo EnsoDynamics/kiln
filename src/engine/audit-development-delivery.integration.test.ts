@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { Engine } from "./engine.js";
 import { acceptAuditDocuments, documentsDigest, evaluateRepositories, finishedWhileOff, ownerDeliveryCheck, ownerDocuments, phaseDeliveryCheck, prepareOperation, recordAssessment, reconcileDelivery, type DeliveryContext } from "./development-delivery.js";
 import { assignAuditObligations } from "./development-owners.js";
+import { historyFixture } from "../test-support/codex-history-fixture.js";
 import { deliveryFixture } from "../test-support/development-delivery-fixture.js";
 import { readPlanAt, recordedPlan } from "./plan-reading.js";
 import { deliveryOwner, ownerFields, type DeliveryOwner } from "../state/development-delivery.js";
@@ -341,6 +342,18 @@ describe("audit development owners", () => {
     expect(engine.record.developmentAuthorization?.activationRecovery?.stoppedOwner).toEqual(f.owner);
     expect(engine.record.developmentAuthorization?.grants.map(one => one.target)).toEqual([{ repository: f.checkpoint.target.repository, baseBranch: f.checkpoint.target.baseBranch }]);
     expect(page.problems).toEqual([]); expect(engine.current).toBeUndefined();
+  });
+
+  it("reads again whether a finished audit's Codex conversation can be reopened when Check again reruns only its delivery check (Kiln Run It Again AC-PAGE-02)", async () => {
+    const f = await fixture(); const key = `audit-${f.activity.activityId}`;
+    const history = historyFixture(); cleanups.push(async () => history.sandbox.cleanup());
+    const at = f.activity.createdAt; const sessionId = randomUUID();
+    const session = { schemaVersion: SCHEMA_VERSION, sessionId, activityId: f.activity.activityId, phaseId: "", kind: "delivery_audit", agentId: "codex", createdAt: at, model: "gpt-6.1-sol", modelDisplayName: "GPT Sol", firstResponseAt: at, workingDirectory: f.h.engine.worktreePath, conversation: { threadId: "parent", codexHome: history.codexHome }, codex: { launchIntent: { skills: [] }, originalAccount: {}, conversationUnavailable: true, resumeError: "Codex conversation cannot be opened: deadline" }, runs: [{ cause: "launch", pid: 99999999, startedAt: at, endedAt: at, exitCode: 0, handoff: "confirmed", codex: { turnId: "parent-turn-0", dispatch: { at }, outcome: "completed", cleanup: "tracked_processes_stopped" } }], sleeps: [], steps: [] } as unknown as SessionRecord;
+    Object.assign(f.record.phases[key]!, { sessionIds: [sessionId], doneAt: at }); f.activity.sessionIds = [sessionId]; writeSessionRecord(f.h.stateDirectory, session);
+    const engine = new Engine({ record: f.record, stateDirectory: f.h.stateDirectory, paths: f.h.engine.paths, tools: { ...f.h.tools, gh: f.context.gh, codex: history.options.executable }, env: { ...history.options.env, ...f.context.env } }); cleanups.push(async () => engine.close());
+    expect(buildSnapshot(engine).needsYou!.audit).toMatchObject({ mainCard: "run_again", reopen: { state: "unavailable", reason: "codex" } });
+    await engine.checkAgain({}, key);
+    expect(buildSnapshot(engine).needsYou).toMatchObject({ checks: [{ name: "Required development delivery verified", passed: false }], audit: { mainCard: "reply", reopen: { state: "available" } } });
   });
 
   it("owes nothing for an audit finished before the settings switched early merges on, until it is assessed (Kiln Development Deployments AC-PERMIT-04)", async () => {

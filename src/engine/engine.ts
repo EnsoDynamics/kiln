@@ -359,6 +359,8 @@ interface SessionLaunchOptions {
   startedAs?: SessionRecord["startedAs"];
   /** What an audit run again is told around its ordinary prompt, which each agent the launch moves to has its own of (Kiln Run It Again AC-AGAIN-01). */
   aroundAudit?: (auditSession: string) => string;
+  /** The person's note the prompt carries, saved on the run so a session that replaces this one is given it too. */
+  note?: string;
   deliveryBlock?: string;
   relaunchOf?: SessionRecord["relaunchOf"];
   beforeFirstResponse?: boolean;
@@ -6970,21 +6972,48 @@ export class Engine {
     await this.recordStartCommits(key);
     if (this.stopping) { this.checking = false; return; }
     this.dropCarried(key);
-    const earlier = this.conversationBegan(key) ? this.recoverySession(key) : undefined;
-    const lastMessage = earlier && lastRecordedRun(earlier)?.result?.text;
-    const refusal = this.lastAuditRefusal(audit);
-    const aroundAudit = (auditSession: string) => auditRunAgainPrompt({
-      auditSession, earlierSession: earlier !== undefined, work: launch.work.repositories, multiRepository: this.setUpRepositories.length > 1, completionPhases: launch.work.completionPhases,
-      deliveryAudit: audit.kind === "delivery_audit", reportPath: audit.reportPath, reportExists: launch.work.reportExists,
-      ...(note ? { note } : {}), ...(lastMessage ? { lastMessage } : {}), ...(refusal ? { lastRefusal: refusal } : {}),
-    });
+    const again = this.auditAgainOptions(key, launch.work, note);
     this.auditLaunches.set(key, { ...(launch.pick ? { pick: launch.pick } : {}), ...(launch.skill ? { skill: launch.skill } : {}) });
     if (launch.decision) this.decisions.set(key, launch.decision);
     try {
-      const prompt = aroundAudit(this.auditPrompt(audit));
+      const prompt = again.aroundAudit(this.auditPrompt(audit));
       this.emitAudit(audit, "started");
-      await this.launchSession(key, audit.kind, prompt, { started: () => { withholdEnd(facts); this.checking = false; return true; }, startedAs: "run_again", aroundAudit });
+      await this.launchSession(key, audit.kind, prompt, { started: () => { withholdEnd(facts); this.checking = false; return true; }, ...again });
     } finally { this.auditLaunches.delete(key); }
+  }
+
+  /** How a session that runs the audit again is launched: what its prompt says around the audit's ordinary one (AC-AGAIN-01), and the note it keeps. */
+  private auditAgainOptions(key: string, work: AuditWork, note: string | undefined) {
+    const audit = this.auditActivity(key)!;
+    // A session refused at a usage limit before any work left nothing of the audit's: its last message is the limit's.
+    const earlier = this.record.phases[key]!.sessionIds.filter(id => this.sessionSummary(key, id)?.began).map(id => this.sessionRecord(key, id)).findLast(session => session && !session.runs.at(-1)?.preWorkRefusal);
+    const lastMessage = earlier && lastRecordedRun(earlier)?.result?.text;
+    const refusal = this.lastAuditRefusal(audit);
+    const aroundAudit = (auditSession: string) => auditRunAgainPrompt({
+      auditSession, earlierSession: earlier !== undefined, work: work.repositories, multiRepository: this.setUpRepositories.length > 1, completionPhases: work.completionPhases,
+      deliveryAudit: audit.kind === "delivery_audit", reportPath: audit.reportPath, reportExists: work.reportExists,
+      ...(note ? { note } : {}), ...(lastMessage ? { lastMessage } : {}), ...(refusal ? { lastRefusal: refusal } : {}),
+    });
+    return { startedAs: "run_again" as const, aroundAudit, ...(note ? { note } : {}) };
+  }
+
+  /**
+   * The same for the session that replaces one that was running the audit again and never started it,
+   * such as one refused at a usage limit (AC-AGAIN-01): the work read now, and the note that session
+   * had, with the person's new one after it. Undefined once a stop says the work couldn't be read.
+   */
+  private async auditAgainReplacement(key: string, replaced: SessionRecord, note: string | undefined) {
+    const work = await this.refreshStoppedAuditWork(key);
+    if ("unknown" in work) {
+      if (this.stopping) return undefined;
+      delete this.record.phases[key]!.wait;
+      this.unwatchWait();
+      this.current = undefined;
+      this.recordStop(key, "done_check", [{ name: "The audit's work", passed: false, facts: [work.unknown] }]);
+      return undefined;
+    }
+    const kept = replaced.runs.findLast(run => run.note)?.note;
+    return this.auditAgainOptions(key, work, [kept, note].filter(Boolean).join("\n\n") || undefined);
   }
 
   /** Saves the optional steps that are off; none off leaves the setting absent, as a new PRD has it (AC-STEPS-02). */
@@ -10816,12 +10845,16 @@ export class Engine {
       });
     }
     const activity = this.auditActivity(key);
-    const latest = activity?.attempts.at(-1);
-    if (!activity || !latest || hasEffectiveResult(activity)) return undefined;
+    if (!activity || !activity.attempts.length || hasEffectiveResult(activity)) return undefined;
     const auditStore = store ?? new AuditStore(this.stateDirectory);
-    const attempt = auditStore.read<AuditResult>(latest);
-    if (attempt.refusal || !attempt.reportBytes) return undefined;
-    const report = JSON.parse(attempt.reportBytes) as AuditReport;
+    // A stopped audit keeps the items of its latest valid report, though a later attempt's was missing or refused (Kiln Run It Again AC-PAGE-01).
+    let reportBytes: string | undefined;
+    for (const one of this.stoppedAudit(key) ? [...activity.attempts].reverse() : activity.attempts.slice(-1)) {
+      const attempt = auditStore.read<AuditResult>(one);
+      if (!attempt.refusal && attempt.reportBytes) { reportBytes = attempt.reportBytes; break; }
+    }
+    if (reportBytes === undefined) return undefined;
+    const report = JSON.parse(reportBytes) as AuditReport;
     if (report.schemaVersion !== 2 || !report.needsYou.length) return undefined;
     const known = new Map(personItems(this.stateDirectory, this.record, activity.sequence, auditStore).outstanding.map(item => [item.id, item]));
     return report.needsYou.map(entry => {
@@ -12514,9 +12547,13 @@ export class Engine {
   private async runAuditSession(activity: AuditActivity): Promise<"done" | "stopped"> {
     const key = auditKey(activity);
     await this.recordStartCommits(key);
-    const prompt = this.auditPrompt(activity);
+    // A session that was to run the audit again can stop before it starts, at a launch check, and reach here once that clears.
+    const replaced = this.latestSession(key);
+    const again = replaced?.startedAs === "run_again" ? await this.auditAgainReplacement(key, replaced, undefined) : undefined;
+    if (this.stopping || replaced?.startedAs === "run_again" && !again) return "stopped";
+    const ordinary = this.auditPrompt(activity);
     this.emitAudit(activity, "started");
-    await this.launchSession(key, activity.kind, prompt);
+    await this.launchSession(key, activity.kind, again ? again.aroundAudit(ordinary) : ordinary, again);
     return (await this.settleSession(key)).kind === "done" ? "done" : "stopped";
   }
 
@@ -13052,7 +13089,7 @@ export class Engine {
     // A pull request session's block is saved before its process starts, as the block it was given (AC-LEFT-01).
     if (options.deliveryBlock !== undefined) { session.deliveryBlock = { block: options.deliveryBlock, run: session.runs.length }; writeSessionRecord(this.options.stateDirectory, session); }
     const cwd = this.workingDirectoryOf(session);
-    await this.runProcess(phaseKey, session, launchArguments(session.sessionId, session.model, session.effort, this.addDirs(cwd, phaseKey)), prompt, "launch", cwd, undefined, options.started);
+    await this.runProcess(phaseKey, session, launchArguments(session.sessionId, session.model, session.effort, this.addDirs(cwd, phaseKey)), prompt, "launch", cwd, options.note, options.started);
   }
 
   /** An activity whose model choice binds when it starts: anything but a merge or a push after delivery. */
@@ -13189,10 +13226,12 @@ export class Engine {
       return carryOnPrompt({ freshSession: fresh, note, ...(lastMessage ? { lastMessage } : {}), work: [], multiRepository: this.setUpRepositories.length > 1 });
     };
     if (audit) {
-      const prompt = await carry(this.auditPrompt(audit));
-      if (this.stopping) { this.checking = false; return; }
+      const replaced = this.latestSession(key);
+      const again = replaced?.startedAs === "run_again" ? await this.auditAgainReplacement(key, replaced, note) : undefined;
+      if (this.stopping || replaced?.startedAs === "run_again" && !again) { this.checking = false; this.changed(); return; }
+      const prompt = again ? again.aroundAudit(this.auditPrompt(audit)) : await carry(this.auditPrompt(audit));
       this.emitAudit(audit, "started");
-      await this.launchSession(key, audit.kind, prompt, { started, ...(relaunchOf ? { relaunchOf } : {}) });
+      await this.launchSession(key, audit.kind, prompt, { started, ...again, ...(relaunchOf ? { relaunchOf } : {}) });
       return;
     }
     const values = await this.pullRequestPromptValues(this.sessionFolder);
@@ -14615,6 +14654,8 @@ export class Engine {
       delete facts.stop; this.save(); return "cleared";
     }
     if (phaseKey !== PR_PHASE_KEY && stop.kind === "done_check" && this.alreadyComplete(phaseKey) && stop.checks.every(check => check.passed || check.name === DELIVERY_CHECK)) {
+      // A stopped audit's page also shows whether its conversation can be reopened, read before the check, which may not finish (Kiln Run It Again AC-PAGE-02).
+      if (this.stoppedAudit(phaseKey)) await this.refreshCodexConversations(phaseKey);
       // A development check that stopped an already-complete activity reruns only that check (waivers "Check Runs").
       await this.inDeliveryTurn(() => reconcileDelivery(this.deliveryContext(phaseKey)));
       if (ledger(this.record).sourceUnavailable) { this.unfinishedRecheck(phaseKey); throw new CompletionCheckUnavailable("Required development-delivery evidence is unavailable. Retry when the source can be read."); }

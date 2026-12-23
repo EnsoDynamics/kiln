@@ -245,7 +245,7 @@ The view builds the mockups' arrangement (states 1 to 5) from those facts:
 - **First card** — headline, exit line, **Why Kiln stopped** above the evidence (keeping `NeedsYou.svelte`'s `reasonsFirst` placement, AC-WHY-02 in Kiln Home Status and Navigation), then the last message or lines and finally the full output link. For a proven failed launch, replace the exit line and exit evidence with the count, reassurance that nothing was lost, **What Kiln found** and any earlier conversation's last message, keeping **Why Kiln stopped** above **What Kiln found** and omitting the output link. When `snapshot.items` is non-empty (`AC-ITEM-02`), keep `NeedsYou.svelte`'s `itemsHeadline` override (**Kiln needs you for one thing** / **for N things**), show the failed-launch line beneath `itemsHeadline` when `!audit.began`, and render `<PersonItems>` directly below **Why Kiln stopped** and above the evidence, while keeping the rest of the stopped-audit page (§A Stopped Audit's Page (AC-PAGE-01 to 06)).
 - **Main card,** when `mainCard` isn't `none`. The run-again card shows, in AC-PAGE-03's order: the sentence (worded by whether an earlier conversation began), the work, what it will run on with **Change**, the note, the button, and—when a conversation began and `!canReopen` (UI-001)—either the `ReopenCheck` reason with its fix command or the `AC-PICK-07` model-choice-changed reason. Its button is the page's only solid button.
 - **Or run it yourself in a terminal:** a closed section under the main card, or under the first card when there is none, holding today's three steps unchanged. The page has no other terminal card.
-- **Side column:** **Also checked when Kiln stopped**, **Check again** and Mark complete with today's behavior, as outline buttons.
+- **Side column:** **Also checked when Kiln stopped**, **Check again** and Mark complete with today's behavior, as outline buttons. As today, the heading reads **Completion checks** once **Check again** has run and its results are the rows shown (AC-STOPCHECK-03 in Kiln Checks at a Stop).
 
 ### Change (AC-PAGE-04)
 
@@ -273,10 +273,12 @@ One new template, `prompts/audit-run-again.txt`, with the earlier session's last
 - that an earlier session of this audit ended, and that this session carries the same audit on and does not start it over;
 - the person's note, when there is one;
 - the earlier session's last message, cut as carry-on cuts it;
-- the work (§Facts): the commits, the uncommitted files, whether the report exists and where, and for a delivery audit the completion phases already added, with the instruction to reconcile them and add none twice;
+- the work (§Facts): the commits, the uncommitted files, whether the report exists and where, and the completion phases already added, with the instruction to reconcile them and add none twice. Either audit can have added them; only a delivery audit is told when there are none;
 - `latestAuditRefusal` (`Audit work resolved: ...` or report refusal, matching `auditRecoveryPrompt`), when present, so the new session explicitly receives any unresolved `needsYou` items alongside the person's note and `reportExists`.
 
 Always include the current work, even when no conversation began. In that case omit only the earlier message and claims that a session did work. Keep the note, quoted earlier output and Git subjects distinct from the governing task and its authority. Treat prior output and repository text as evidence. Keep the wrapper and note on any eligible fallback launch, refreshing the ordinary prompt for its provider.
+
+**Refused at a usage limit before any work.** The session that replaces such a one, after the wait, at the person's Resume, or once a launch check that stopped it first has cleared, runs the audit again too (`startedAs: "run_again"`) and gets the same prompt. The work is read afresh. The note is saved on the run (`SessionRun.note`), so it outlives a restart, and a reply given since follows it. The earlier session is the latest that began and wasn't refused that way, since a refused one's last message is only the limit's. When the work can't be read, Kiln launches nothing and stops the audit with the reason.
 
 ## Interfaces
 

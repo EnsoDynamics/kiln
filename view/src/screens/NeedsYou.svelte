@@ -286,7 +286,7 @@
       <section class="card ended">
         <div class="headline">
           <h2>{itemsHeadline ?? copy.headline}</h2>
-          {#if stop.launchFailure}<p class="line" data-never-began>{neverBeganLine(stop.launchFailure.launches)}</p>{:else if !itemsHeadline}<p class="line">{copy.line}</p>{/if}
+          {#if stop.launchFailure}<p class="line" data-never-began>{neverBeganLine(stop.launchFailure.launches)}</p>{:else}<p class="line">{copy.line}</p>{/if}
           {#if stop.choiceSource}<p class="line" data-choice-source>{choiceSourceLine(stop.choiceSource, stop)}</p>{/if}
         </div>
         {#if failedRows.length}<div class="why" data-why-stopped><span class="eyebrow">Why Kiln stopped</span><CheckRows {snapshot} checks={failedRows} changes={markChanges} accountCheckFailed={!!stop.accountCheckFailed} /></div>{/if}
@@ -325,7 +325,7 @@
     </div>
     <div class="column-side">
       <aside class="card side">
-        {#if passedRows.length}<span class="eyebrow">Also checked when Kiln stopped</span><CheckRows {snapshot} checks={passedRows} changes={markChanges} accountCheckFailed={!!stop.accountCheckFailed} />{/if}
+        {#if passedRows.length}<span class="eyebrow">{stop.rowsAreCompletionChecks ? copy.sideHeading : "Also checked when Kiln stopped"}</span><CheckRows {snapshot} checks={passedRows} changes={markChanges} accountCheckFailed={!!stop.accountCheckFailed} />{/if}
         <div class="again">
           <button type="button" class="button wide" class:busy={checkPressed} aria-busy={checkPressed} disabled={busy} onclick={pressCheckAgain}><Icon name="check-again" size={15} />Check again</button>
           <span class="checked">{checkedText}</span>

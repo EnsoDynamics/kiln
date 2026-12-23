@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { appendJsonLine } from "../state/state-files.js";
 import { sessionFiles } from "../session/claude-session.js";
-import { carryOnPrompt, CARRY_ON_MESSAGE_LIMIT } from "../session/prompts.js";
+import { auditRunAgainPrompt, carryOnPrompt, CARRY_ON_MESSAGE_LIMIT } from "../session/prompts.js";
 import { SCHEMA_VERSION, writeSessionRecord, type SessionRecord, type SessionRun } from "../state/records.js";
 import { defectWords, fixCommandFor, reopenSentence, shellWord } from "./reopen-check.js";
 import { latestConversation, latestLaunch, launchFailure, workSummary } from "./stopped-phase.js";
@@ -55,6 +55,14 @@ describe("What Kiln found (AC-CASE-04)", () => {
     expect(found([run({ pid: 4 })])!.sentence).toBe("Kiln ran `claude` in the worktree, and it stopped before beginning a conversation.");
     // A session folder other than the PRD's worktree is named.
     expect(found([run({ pid: 4, endedAt: "y", exitCode: 1 })], "claude_code", "/w/workspace")!.sentence).toContain("in /w/workspace,");
+  });
+  it("counts every launch of the series, whatever ended the last one, and only that one when its prompt may have been taken (Kiln Run It Again AC-PAGE-01)", () => {
+    const series = { pid: 4, endedAt: "y", seriesId: "s" };
+    expect(found([run({ ...series, launchTry: 3, handoff: "not_started", interruptedBy: "sigint" })])!.launches).toBe(3);
+    expect(found([run({ ...series, launchTry: 2, handoff: "not_started", preWorkRefusal: { kind: "selection", reason: "That model isn't offered." } })])!.launches).toBe(2);
+    expect(found([run({ ...series, launchTry: 3, handoff: "not_started" })])!.launches).toBe(3);
+    expect(found([run({ ...series, launchTry: 2, handoff: "send_intent" })])!.launches).toBe(1);
+    expect(found([run({ pid: 4, endedAt: "y", exitCode: 1 })])!.launches).toBe(1);
   });
   it("is absent once the session began a conversation", () => {
     const directory = state();
@@ -111,5 +119,19 @@ describe("the work line", () => {
   it("counts commits and uncommitted files across repositories", () => {
     expect(workSummary({ repositories: [{ name: "a", commits: [], uncommittedFiles: 0 }], builtNothing: true })).toBe("No commits · no uncommitted changes");
     expect(workSummary({ repositories: [{ name: "a", commits: [{ sha: "1", subject: "" }, { sha: "2", subject: "" }], uncommittedFiles: 3 }], builtNothing: false })).toBe("2 commits · 3 uncommitted files");
+  });
+});
+
+describe("the prompt that runs a stopped audit again (Kiln Run It Again AC-AGAIN-01)", () => {
+  const values = { auditSession: "Run the audit.", earlierSession: true, work: [{ name: "acme-shop", commits: [], uncommittedFiles: 0 }], multiRepository: false, reportPath: "docs/x/report.json", reportExists: false };
+  it("lists the completion phases already added, to reconcile and not add twice, for a delivery audit and a test audit alike", () => {
+    for (const deliveryAudit of [true, false]) {
+      const prompt = auditRunAgainPrompt({ ...values, deliveryAudit, completionPhases: [{ id: "5", title: "Export returns" }] });
+      expect(prompt).toContain("- Completion phases already added to the plan:\n  - Phase 5: Export returns");
+      expect(prompt).toContain("add none of them a second time");
+    }
+    expect(auditRunAgainPrompt({ ...values, deliveryAudit: true, completionPhases: [] })).toContain("- No completion phase added to the plan");
+    const none = auditRunAgainPrompt({ ...values, deliveryAudit: false, completionPhases: [] });
+    expect(none).not.toMatch(/completion phase/i);
   });
 });

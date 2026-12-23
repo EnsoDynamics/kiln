@@ -3,10 +3,12 @@
 // engine, journal, local server, Git and processes against the stand-in Claude Code; no paid model calls.
 
 import { spawn } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, expect, it, vi } from "vitest";
+import type { AuditResult } from "../audit/contracts.js";
+import { AuditStore } from "../audit/storage.js";
 import { auditKey } from "../audit/workflow.js";
 import type { LocalServer } from "../server/local-server.js";
 import { readPrdRecord, writePrdRecord, writeSessionRecord } from "../state/records.js";
@@ -276,6 +278,16 @@ it("goes on from a report the earlier session's work left since the stop, withou
   const silent = { actions: [{ rawEvent: { type: "result", subtype: "success", is_error: false, result: "Still looking." } }, { exit: 0 }] };
   await auditRun([silent, silent]);
   expect(page()).toMatchObject({ mainCard: "reply", reopen: { state: "available" } });
+  // Stopped because its conversation couldn't be reopened, it has only a fresh session to give a terminal, until Check again finds the conversation back (AC-PAGE-06).
+  const session = recordsOf(h.engine, auditKey(audits()[0]!))[0]!;
+  const projects = join(h.env.CLAUDE_CONFIG_DIR!, "projects"); const kept = join(projects, readdirSync(projects, { recursive: true }).map(String).find(one => one.endsWith(`${session.sessionId}.jsonl`))!);
+  h.engine.record.phases[auditKey(audits()[0]!)]!.stop!.kind = "not_resumable"; renameSync(kept, `${kept}.away`);
+  expect(stop()).toMatchObject({ kind: "not_resumable", audit: { mainCard: "run_again" } }); expect(stop().resumeCommand).toBeUndefined();
+  renameSync(`${kept}.away`, kept);
+  await instruct(h.engine, "check-again"); await h.engine.settled();
+  expect(stop()).toMatchObject({ kind: "not_resumable", resumeOffered: true, audit: { mainCard: "reply" }, resumeCommand: expect.stringContaining(`--resume ${session.sessionId}`) });
+  const handoff = await cli(["handoff"]);
+  expect(handoff.body.data, handoff.error).toMatchObject({ resumable: true, resume_command: stop().resumeCommand });
   await instruct(h.engine, "resume"); await h.engine.settled();
   expect(recordsOf(h.engine, auditKey(audits()[0]!))).toHaveLength(1);
   expect(h.claudeCalls()[1]!.args).toContain("--resume");
@@ -295,3 +307,64 @@ it("goes on from a report the earlier session's work left since the stop, withou
   expect(audits()[0]!.acceptedResult).toBeDefined();
   expect(recordsOf(h.engine, auditKey(audit))).toHaveLength(1);
 }, 60_000);
+
+it("keeps the items of the audit's latest valid report when a later session's report is refused", async () => {
+  await auditRun([{ noTranscript: true, actions: [{ auditReport: { blocked: true } }, { result: "Blocked." }, { exit: 0 }] }, { noTranscript: true, actions: [{ auditReport: { wrongExecution: true } }, { result: "Reported again." }, { exit: 0 }] }]);
+  const items = () => buildSnapshot(h.engine).items;
+  const listed = items(); expect(listed).toMatchObject([{ problem: "Required evidence is unavailable." }]);
+  await instruct(h.engine, "run-audit-again"); await h.engine.settled();
+  expect(recordsOf(h.engine, auditKey(audits()[0]!))).toHaveLength(2);
+  expect(new AuditStore(h.stateDirectory).read<AuditResult>(audits()[0]!.attempts.at(-1)!).refusal).toBeDefined();
+  expect(page().mainCard).toBe("run_again");
+  expect(items()).toEqual(listed);
+  // Of two valid reports, the later one's items are the ones listed.
+  const store = new AuditStore(h.stateDirectory); const first = store.read<AuditResult>(audits()[0]!.attempts[0]!);
+  const later = store.put({ ...first, reportBytes: first.reportBytes!.replace("Required evidence is unavailable.", "The staging job has no owner.") });
+  const attempts = audits()[0]!.attempts;
+  attempts.splice(attempts.findIndex(id => store.read<AuditResult>(id).refusal), 0, later);
+  expect(items()).toMatchObject([{ problem: "The staging job has no owner." }]);
+});
+
+it("starts no replacement for a session refused at a usage limit while the audit's work can't be read, and says why", async () => {
+  await auditRun([lost(), { actions: [{ refuse: { rateLimitType: "five_hour" }, zeroUsage: true }, { exit: 1 }] }]);
+  const key = auditKey(audits()[0]!);
+  await instruct(h.engine, "run-audit-again", { agent_id: "claude_code", model: "sonnet", effort: "low" }); await h.engine.settled();
+  expect(h.engine.waitingPhaseKey()).toBe(key);
+  const unread = vi.spyOn(h.engine as unknown as { refreshStoppedAuditWork(): Promise<unknown> }, "refreshStoppedAuditWork").mockResolvedValue({ unknown: "Kiln couldn't read acme-shop's commits." });
+  expect(await h.engine.resume({})).toMatchObject({ ok: true }); await h.engine.settled();
+  unread.mockRestore();
+  expect(h.claudeCalls()).toHaveLength(2);
+  expect(stop()).toMatchObject({ kind: "done_check", checks: [{ name: "The audit's work", passed: false, facts: ["Kiln couldn't read acme-shop's commits."] }] });
+  expect(h.engine.waitingPhaseKey()).toBeUndefined(); expect(h.engine.checking).toBe(false); expect(offered()).toContain("check-again");
+});
+
+it("gives the session that replaces one refused at a usage limit everything the refused one was told, and any new note", async () => {
+  const refusedAtOnce = { actions: [{ refuse: { rateLimitType: "five_hour" }, zeroUsage: true }, { exit: 1 }] };
+  await auditRun([lost([{ write: { path: `${directory}/notes.md`, content: "half done\n" } }, { commit: "docs(proof): note the findings" }]), refusedAtOnce, refusedAtOnce, passes(), passes()]);
+  const key = auditKey(audits()[0]!);
+  await instruct(h.engine, "run-audit-again", { agent_id: "claude_code", model: "sonnet", effort: "low", message: "The staging job is fixed." });
+  await h.engine.settled();
+  expect(recordsOf(h.engine, key).at(-1)!.runs[0]).toMatchObject({ preWorkRefusal: { kind: "quota" }, note: "The staging job is fixed." });
+  expect(h.engine.waitingPhaseKey()).toBe(key);
+  // Its replacement is first stopped at a launch check, and goes on from there once that clears.
+  const signedOut = vi.spyOn(h.engine as unknown as { selectionIssue(): string | undefined }, "selectionIssue").mockReturnValue("Claude Code isn't signed in.");
+  expect(await h.engine.resume({})).toMatchObject({ ok: true }); await h.engine.settled();
+  expect(stop().kind).toBe("selection"); expect(h.claudeCalls()).toHaveLength(2);
+  signedOut.mockRestore();
+  await instruct(h.engine, "check-again"); await h.engine.settled();
+  expect(recordsOf(h.engine, key)).toHaveLength(3);
+  // Refused again, with the person's reply to that stop.
+  expect(h.engine.waitingPhaseKey()).toBe(key);
+  await h.engine.changeSettings({ resumeAfterUsageLimit: false }); await h.engine.settled();
+  expect(stop().limit).toBeDefined();
+  expect(await h.engine.resume({ note: "The export is fixed too." })).toMatchObject({ ok: true }); await h.engine.settled();
+  const sessions = recordsOf(h.engine, key); expect(sessions).toHaveLength(4);
+  const calls = h.claudeCalls().slice(1, 4);
+  for (const [index, call] of calls.entries()) {
+    expect(sessions[index + 1]).toMatchObject({ startedAs: "run_again" });
+    expect(call.args).not.toContain("--resume"); expect(modelOf(call.args).effort).toBe("low");
+    for (const part of ["delivery-audit", "do not start it over", "docs(proof): note the findings", "The staging job is fixed.", "BEGIN EARLIER SESSION'S LAST MESSAGE\nThe staging job is blocked.\nEND"]) expect(call.prompt, `${index}: ${part}`).toContain(part);
+    expect(call.prompt.includes("The export is fixed too.")).toBe(index === 2);
+  }
+  expect(audits()[0]!.acceptedResult).toBeDefined();
+});

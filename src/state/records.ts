@@ -696,7 +696,7 @@ export interface SessionRun {
   preWorkRefusal?: { kind: "quota" | "selection"; reason: string };
   /** The account the reading just before a resume found signed in. */
   account?: AccountIdentity;
-  /** The note the person sent with Resume, trimmed, as the session got it (AC-RESUME-03). */
+  /** The note the person sent with Resume, or when they had Kiln run an audit again, trimmed, as the session got it (AC-RESUME-03; Kiln Run It Again AC-AGAIN-01). */
   note?: string;
   /** `kiln_stopped`: its process ended while no Kiln ran, and a restarted Kiln found it gone, so when it was cut off isn't known. */
   interruptedBy?: InterruptCause | "kiln_stopped";

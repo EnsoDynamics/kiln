@@ -110,6 +110,20 @@ it("changes its main card with what Kiln finds, with no reload: Resume, then not
     await page.waitFor("document.querySelector('[data-stopped-audit]').innerText.includes('Reading the staging job.')");
     expect(await text(page)).toContain("Full session output");
     expect(await solid(page)).toEqual(["Run the delivery audit again"]);
+    // Once a check of its completion checks has run, the passing ones carry that name, as on every other stop (AC-STOPCHECK-03 in Kiln Checks at a Stop).
+    server.send("snapshot", stoppedAuditSnapshot({}, { rowsAreCompletionChecks: true, checkedAt: "2026-10-17T15:50:00Z", checkRun: { id: "run-2", at: "2026-10-17T15:50:00Z", origin: "recheck", finished: true } as never }));
+    await page.waitFor("document.querySelector('[data-stopped-audit]').innerText.includes('Checked again')");
+    all = await text(page);
+    inOrder(all, ["WHY KILN STOPPED", "Audit result recorded", "Have Kiln run the audit again", "COMPLETION CHECKS", "Everything committed", "Pushed", "Checked again 11:50 AM."]);
+    expect(all).not.toContain("ALSO CHECKED WHEN KILN STOPPED");
+
+    // Stopped because its conversation couldn't be reopened, which Check again then found it can be: the terminal steps lead with it too (AC-PAGE-06).
+    const back = reply(); Object.assign(back.needsYou!, { kind: "not_resumable", stoppedAt: "2026-10-17T15:30:00Z" });
+    server.send("snapshot", back);
+    await page.waitFor("document.querySelector('[data-stopped-audit=reply]')");
+    expect(await solid(page)).toEqual(["Resume"]);
+    inOrder(await text(page, "[data-terminal-steps]"), ["claude --resume 1234", "Session can’t be opened?"]);
+    expect(await text(page, "[data-terminal-steps]")).not.toContain("Start a fresh Claude Code session");
     await click(page, "Check again");
     await page.waitFor("true"); expect(server.commands.some(one => one.startsWith("POST /api/check-again"))).toBe(true);
   } finally { await close(); }
@@ -124,6 +138,10 @@ it("keeps the heading for a person's items, listed above the evidence", async ()
     expect(await solid(page)).toEqual(["Run the delivery audit again"]);
     await shot(page, "items");
   } finally { await close(); }
+  // A session that began is still said to have ended, under the same heading (AC-PAGE-01).
+  const ended = stoppedAuditSnapshot(); ended.items = snapshot.items!;
+  const second = await open(ended);
+  try { inOrder(await text(second.page), ["Kiln needs you for one thing", "This is how the session ended.", "WHY KILN STOPPED", "Which refund window applies?", "LAST MESSAGE FROM CLAUDE CODE"]); } finally { await second.close(); }
 });
 
 it("holds a choice made with Change on the page, asks whether it could launch, and sends it with the note once", async () => {
