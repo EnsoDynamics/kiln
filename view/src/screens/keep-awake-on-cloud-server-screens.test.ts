@@ -7,11 +7,7 @@ import { expect, it } from "vitest";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
 import { documentsFoundRepositoriesSnapshot, documentsFoundSnapshot, folderMissingSnapshot, pausedSnapshot, runningSnapshot, USAGE_LIMIT_NOW, waitingSnapshot } from "../../../src/test-support/sample-snapshots.js";
 import FolderSetupPanel from "../components/FolderSetupPanel.svelte";
-import DocumentsFound from "./DocumentsFound.svelte";
-import Paused from "./Paused.svelte";
-import Requirements from "./Requirements.svelte";
-import Running from "./Running.svelte";
-import Waiting from "./Waiting.svelte";
+import { renderPage } from "../test-support/render-page.js";
 
 const text = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 const config = { token: "t", base: "/customer-returns" };
@@ -39,7 +35,7 @@ const adoptedSnapshot = (snapshot: Snapshot, repository: string): Snapshot => {
   };
   return snapshot;
 };
-const documentsFoundPage = (snapshot: Snapshot) => render(DocumentsFound, { props: { snapshot, config, connected: true, now } }).body;
+const documentsFoundPage = (snapshot: Snapshot) => renderPage({ snapshot, config, connected: true, now }).body;
 const folderMissingPage = (snapshot: Snapshot) => render(FolderSetupPanel, { props: { snapshot, config, connected: true } }).body;
 
 const screens: [string, () => Snapshot, (snapshot: Snapshot) => string][] = [
@@ -47,12 +43,12 @@ const screens: [string, () => Snapshot, (snapshot: Snapshot) => string][] = [
   ["Documents found with an adopted worktree", () => adoptedSnapshot(documentsFoundSnapshot(), "acme-shop"), documentsFoundPage],
   ["Documents found across repositories", documentsFoundRepositoriesSnapshot, documentsFoundPage],
   ["Documents found across repositories with an adopted worktree", () => adoptedSnapshot(documentsFoundRepositoriesSnapshot(), "product"), documentsFoundPage],
-  ["a requirements run before Start", requirementsSnapshot, (snapshot) => render(Requirements, { props: { snapshot, config, connected: true } }).body],
+  ["a requirements run before Start", requirementsSnapshot, (snapshot) => renderPage({ snapshot, config, connected: true }).body],
   ["Folder missing", () => folderMissingSnapshot("merged"), folderMissingPage],
   ["Folder missing across repositories", () => folderMissingSnapshot("multi"), folderMissingPage],
-  ["Running", runningSnapshot, (snapshot) => render(Running, { props: { snapshot, connected: true, now, lastSeenAt: now } }).body],
-  ["Paused", pausedSnapshot, (snapshot) => render(Paused, { props: { snapshot, connected: true, now, lastSeenAt: now } }).body],
-  ["Waiting for usage", waitingSnapshot, (snapshot) => render(Waiting, { props: { snapshot, now } }).body],
+  ["Running", runningSnapshot, (snapshot) => renderPage({ snapshot, connected: true, now, lastSeenAt: now }).body],
+  ["Paused", pausedSnapshot, (snapshot) => renderPage({ snapshot, connected: true, now, lastSeenAt: now }).body],
+  ["Waiting for usage", waitingSnapshot, (snapshot) => renderPage({ snapshot, now }).body],
 ];
 
 it.each(screens)("%s offers keep-awake, except on a recognized cloud server", (_name, sample, page) => {

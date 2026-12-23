@@ -2,24 +2,19 @@
 // Model Tiers AC-FALLBACK-03, AC-FALLBACK-04; mockups 3 and 5, state D).
 process.env.TZ = "America/New_York";
 
-import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import type { FallbackView, ModelView } from "../../../src/engine/activity-models.js";
 import type { PhaseView, Snapshot } from "../../../src/engine/snapshot.js";
 import { documentsFoundSnapshot, handBackSnapshot, needsYouCrashedSnapshot, RUNNING_NOW, runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
 import { fallbackNotUsedNote, fallbackStory, forecastLine, limitPhrase } from "../lib/models.js";
-import DocumentsFound from "./DocumentsFound.svelte";
-import NeedsYou from "./NeedsYou.svelte";
-import PhaseDetail from "./PhaseDetail.svelte";
-import PhaseHandoff from "./PhaseHandoff.svelte";
-import Running from "./Running.svelte";
+import { renderPage, renderSession } from "../test-support/render-page.js";
 
 const strip = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
 const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
-const detail = (snapshot: Snapshot, phaseId: string) => strip(render(PhaseDetail, { props: { snapshot, phaseId, connected: true, now: RUNNING_NOW, lastSeenAt: undefined } }).body);
-const needsYou = (snapshot: Snapshot) => strip(render(NeedsYou, { props: { snapshot, now: RUNNING_NOW } }).body);
-const handoff = (snapshot: Snapshot) => strip(render(PhaseHandoff, { props: { snapshot, now: RUNNING_NOW, page: { key: snapshot.needsYou!.phaseId, draft: "", choice: false, unsent: false } } }).body);
-const running = (snapshot: Snapshot) => strip(render(Running, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body);
+const detail = (snapshot: Snapshot, phaseId: string) => strip(renderSession({ snapshot, phaseId, connected: true, now: RUNNING_NOW, lastSeenAt: undefined }).body);
+const needsYou = (snapshot: Snapshot) => strip(renderPage({ snapshot, now: RUNNING_NOW }).body);
+const handoff = (snapshot: Snapshot) => strip(renderPage({ snapshot, now: RUNNING_NOW, page: { key: snapshot.needsYou!.phaseId, draft: "", choice: false, unsent: false } }).body);
+const running = (snapshot: Snapshot) => strip(renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body);
 
 const choice = (agent: "Claude Code" | "Codex", modelName: string, effort?: string) => ({ agentId: agent === "Codex" ? "codex" as const : "claude_code" as const, agent, model: modelName.toLowerCase(), modelName, ...(effort ? { effort } : {}) });
 const FABLE = choice("Claude Code", "Fable 5.2", "high");
@@ -32,8 +27,8 @@ describe("what the rows, card and phase detail say", () => {
     // Before Start the audits' planned row carries the saved choice and the position standing in (Kiln Accounts and Usage AC-MODELS-03).
     const documents = documentsFoundSnapshot();
     documents.activities = [{ id: "planned-delivery-audit", kind: "delivery_audit", title: "Delivery audit", file: "", state: "planned", plannedActivity: true, finishedByPerson: false, model: { state: "will_run_on", choice: SOL, from: "model_defaults", ...route } }];
-    const overview = text(render(DocumentsFound, { props: { snapshot: documents, config: { token: "t", base: "" }, connected: true, now: RUNNING_NOW } }).body);
-    expect(overview).toMatch(/DA Delivery audit Codex · GPT-6.2-Sol · high Claude Code isn't installed.*?Fallback 2.*?Claude Code · sonnet · high/);
+    const overview = text(renderPage({ snapshot: documents, config: { token: "t", base: "" }, connected: true, now: RUNNING_NOW }).body);
+    expect(overview).toMatch(/DA Delivery audit Checks every criterion is built and reachable Codex · GPT-6.2-Sol · high Claude Code isn't installed.*?Fallback 2.*?Claude Code · sonnet · high/);
 
     const snapshot = runningSnapshot();
     Object.assign(snapshot.phases.find(row => row.id === "1")!.details!, route, { agent: "Codex", model: SOL.modelName });

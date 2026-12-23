@@ -6,24 +6,21 @@
 // attended-marks-browser.integration.test.ts.
 process.env.TZ = "America/New_York";
 
-import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
 import { documentsFoundSnapshot, handBackSnapshot, needsYouMessageSnapshot, RUNNING_NOW, runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
-import DocumentsFound from "./DocumentsFound.svelte";
-import NeedsYou from "./NeedsYou.svelte";
-import PhaseHandoff from "./PhaseHandoff.svelte";
-import Running from "./Running.svelte";
+import { planRow } from "../test-support/page-parts.js";
+import { renderPage } from "../test-support/render-page.js";
 
 const strip = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
 const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
 const config = { base: "/customer-returns/", token: "t", page: "documents" } as never;
 const ATTENDED = "Create the return-label template in the carrier's desktop console, which has no API.";
 
-const documentsFound = (snapshot: Snapshot) => strip(render(DocumentsFound, { props: { snapshot, config, connected: true } }).body);
-const running = (snapshot: Snapshot) => strip(render(Running, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body);
-const needsYou = (snapshot: Snapshot) => strip(render(NeedsYou, { props: { snapshot, now: RUNNING_NOW } }).body);
-const handBack = (snapshot: Snapshot) => strip(render(PhaseHandoff, { props: { snapshot, now: RUNNING_NOW, page: { key: "2b", draft: "", choice: false, unsent: false } } }).body);
+const documentsFound = (snapshot: Snapshot) => strip(renderPage({ snapshot, config, connected: true }).body);
+const running = (snapshot: Snapshot) => strip(renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body);
+const needsYou = (snapshot: Snapshot) => strip(renderPage({ snapshot, now: RUNNING_NOW }).body);
+const handBack = (snapshot: Snapshot) => strip(renderPage({ snapshot, now: RUNNING_NOW, page: { key: "2b", draft: "", choice: false, unsent: false } }).body);
 /** The `<li>` that holds `marker`, from Documents found's plan list. */
 const itemWith = (html: string, marker: string) => {
   const at = html.indexOf(marker);
@@ -45,7 +42,7 @@ describe("the Needs you there marker (AC-ATTEND-01, mockup states 1 and 3)", () 
     }));
     const intake = itemWith(html, ">Return intake<");
     expect(intake).toContain("Needs you there</button>");
-    expect(text(intake)).toContain(`Return intake Needs you there ${ATTENDED} From the phase document's Attended line closed`);
+    expect(text(intake)).toContain(`Return intake Needs you there ${ATTENDED} From the phase document's Attended line Done before Kiln`);
     const card = itemWith(html, ">Card refunds<");
     expect(text(card)).toContain("Card refunds Needs you there Approve the card processor's sandbox webhook in its dashboard.");
     // The text is a tooltip described by the marker, so pointing, focus and a press all reach it.
@@ -65,10 +62,10 @@ describe("the Needs you there marker (AC-ATTEND-01, mockup states 1 and 3)", () 
   it("also sits beside a marked split phase's name and the phase Kiln starts at", () => {
     const start = { from: "existing" as const, bringUpToDate: true, previewId: "p", branches: [], repositories: [], closedCount: 1, startAt: { id: "2b", title: "Store credit" } };
     const html = documentsFound(documentsWith(phases => { phases[1]!.attended = "Approve refunds in the processor's console."; phases[3]!.attended = ATTENDED; }, { documents: { start } }));
-    const split = html.slice(html.indexOf('<li class="split'), html.indexOf("<ol", html.indexOf('<li class="split')));
+    const split = planRow(html, "2");
     expect(text(split)).toContain("Refund routing Needs you there Approve refunds in the processor's console.");
     const here = itemWith(html, ">Store credit<");
-    expect(here).toContain("Kiln starts here");
+    expect(planRow(html, "2b")).toContain(">Store credit<");
     expect(text(here)).toContain(`Store credit Needs you there ${ATTENDED}`);
   });
 
@@ -77,7 +74,7 @@ describe("the Needs you there marker (AC-ATTEND-01, mockup states 1 and 3)", () 
     snapshot.phases = snapshot.phases.map(row => row.id === "1" || row.id === "3" ? { ...row, attended: ATTENDED } : row);
     snapshot.activities = snapshot.phases;
     const html = running(snapshot);
-    const row = (id: string) => html.slice(html.indexOf(`data-phase="${id}"`), html.indexOf("</li>", html.indexOf(`data-phase="${id}"`)));
+    const row = (id: string) => planRow(html, id);
     expect(snapshot.phases.find(one => one.id === "1")!.state).toBe("done");
     expect(snapshot.phases.find(one => one.id === "3")!.state).toBe("planned");
     for (const id of ["1", "3"]) {

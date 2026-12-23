@@ -30,7 +30,7 @@ export interface RunLine {
 /**
  * A live run's line, from the snapshot the status projection built and the engine's own facts.
  *
- *   runLine(engine, view)  // { working: true, held: false, paused: false, doing: { text: "Implementing phase 3", since: "2026-12-03T14:02:11Z" }, next: "phase 4" }
+ *   runLine(engine, view)  // { working: true, held: false, paused: false, doing: { text: "Running phase 3", since: "2026-12-03T14:02:11Z" }, next: "phase 4" }
  */
 export function runLine(engine: Engine, view: Snapshot): RunLine {
   const words = runWords(view);
@@ -39,7 +39,7 @@ export function runLine(engine: Engine, view: Snapshot): RunLine {
   const working = !folderMissing && !engine.heldForExit && (engine.settingUp || wordsAreWorking(words.kind));
   const header = folderMissing ? undefined : headerLine(view);
   // Phases interrupted by a restart wait for the one Resume Kiln, as the run's restart review is saved: paused (AC-PAGE-03).
-  const line: RunLine = { working, held: engine.exitHoldBy !== undefined, paused: words.kind === "paused" || words.kind === "interrupted" && !!view.header?.state };
+  const line: RunLine = { working, held: engine.exitHoldBy !== undefined, paused: words.kind === "paused" || words.kind === "interrupted" && view.feature.state !== "complete" };
   if (header) line.header = { label: header.label, ...(header.subject ? { subject: header.subject } : {}), ...(header.stoppedAt ? { stopped_at: header.stoppedAt } : {}), additions: header.additions };
   // What comes next, working or paused: while paused, the row its Paused page names next (technical design, "What a line says").
   const next = words.kind === "setting_up" || engine.settingUp || folderMissing ? undefined : nextWords(view);

@@ -1,0 +1,295 @@
+// The bar, the header line and the plan worked out from a snapshot (Kiln Follow Your Run UI
+// AC-JOURNEY-01 to 04, AC-START-02, AC-PLAN-01, AC-PLAN-03): one PRD of nine requirements stages and
+// eight phases, taken through the states of the approved mockups, whose words these are. What the
+// engine feeds in is proved in the engine and requirements integration tests, and how the page draws it in the
+// screen and browser tests.
+
+import { describe, expect, it } from "vitest";
+import { auditLoopsView, completeSnapshot, folderMissingSnapshot, needsYouMessageSnapshot, runningSnapshot } from "../test-support/sample-snapshots.js";
+import { audits, bare, building, DONE_STAGES, HOUR, NAMES, phase, phases, requirements, stages } from "../test-support/run-states.js";
+import type { HeaderPhaseState, PlanWaitView } from "./parallel-view.js";
+import type { PhaseView, RequirementsRow, RequirementsView, Snapshot } from "./snapshot.js";
+import { withRunView, type PlanRowView, type RunFacts } from "./run-view.js";
+
+const drawn = (snapshot: Snapshot, facts: RunFacts = {}) => {
+  const view = withRunView(structuredClone(snapshot), facts);
+  const [requirementsPart, phasesPart, auditsPart, mergePart] = view.plan!.sections;
+  const row = (key: string): PlanRowView => view.plan!.sections.flatMap(one => one.rows).find(one => one.key === key)!;
+  return { ...view, header: view.header!, journey: view.journey!, marker: view.journey!.marker, plan: view.plan!, sections: { requirements: requirementsPart!, phases: phasesPart!, audits: auditsPart!, merge: mergePart! }, row,
+    says: `${view.header!.words} / ${[view.header!.beside?.label, view.header!.beside?.value].filter(Boolean).join(": ")}`, percent: Math.round(view.journey!.fill * 1000) / 10, parts: view.journey!.parts.map(part => part.words) };
+};
+
+describe("the requirements", () => {
+  it("before Start, is ready on the start page with every part ahead", () => {
+    const view = drawn(requirements(stages(0), "not_started"));
+    expect(view.page).toBe("start");
+    expect(view.says).toBe("Not started / Starting from: Source material, 1 file");
+    expect(view.marker).toMatchObject({ words: "Ready to start · the requirements", target: { place: "start" } });
+    expect(view.parts).toEqual(["9 stages", "Planned at the end of requirements", "Delivery audit, then test audit", "Final pull request"]);
+    expect([view.percent, view.plan.count]).toEqual([0, "0 of 9 stages"]);
+    expect(view.sections.requirements.rows.map(row => row.circle)).toEqual(["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9"]);
+    expect(view.sections.phases.line).toBe("The phases appear here once Split into phases has run.");
+    // Both stops are marked on their own rows, and the one press at the end on its.
+    expect(["s3", "s9", "merge", "s2"].map(key => view.row(key).tags?.[0]?.text)).toEqual(["Waits for you", "Waits for you", "Waits for you", undefined]);
+    // With the early review's wait off, only the final one waits.
+    const base = requirements(stages(0), "not_started");
+    expect(drawn({ ...base, settings: { ...base.settings, waitAtEarlyReview: { value: false, canChange: true } } }).row("s3").tags).toBeUndefined();
+  });
+
+  it("while a stage runs, names it by number beside the feature and by title on the bar, with the next stop", () => {
+    const view = drawn(requirements(stages(1, "running"), "implementing"));
+    expect(view.page).toBe("run");
+    expect(view.says).toBe("Running stage 2 / Next stop for you: The early stakeholder review, at stage 3");
+    expect(view.marker).toMatchObject({ words: "Now · Refine the PRD", lastKnown: "Last known: running Refine the PRD", target: { place: "work", key: "req-a2" } });
+    expect([view.percent, view.parts[0], view.plan.count]).toEqual([4.2, "1 of 9 done", "1 of 9 stages"]);
+    expect(view.sections.requirements).toMatchObject({ count: "1 of 9 stages done", standing: "Stage 2 running", open: true });
+    expect(view.sections.requirements.rows.map(row => row.pill)).toEqual(["Done", "Running", "Next", ...Array(6).fill("Planned")]);
+    // Past the early review, the final one is the next stop.
+    expect(drawn(requirements(stages(4, "running"), "implementing")).header.beside).toEqual({ label: "Next stop for you", value: "The final stakeholder review, at stage 9" });
+  });
+
+  it("at a review, needs the person on the start page, with what the review makes ready", () => {
+    const early = drawn(requirements(stages(2, "needs_you"), "early_review", { atReview: "early" }));
+    // Its row is the one that stands there: the note that it will wait is over.
+    expect(early.row("req-a3").tags).toBeUndefined();
+    expect([early.page, early.says, early.marker.words, early.percent, early.plan.count]).toEqual(["start", "Needs you / Waiting for you: Your early stakeholder review", "Needs you · your early review", 6.9, "2 of 9 stages"]);
+    const final = drawn(requirements(stages(8, "needs_you"), "final_review", { atReview: "final" }), { plannedPhases: phases(0) });
+    expect([final.page, final.says, final.marker.words, final.percent]).toEqual(["start", "Needs you / Waiting for you: Your final stakeholder review", "Needs you · your final review", 23.6]);
+    expect(final.parts.slice(0, 2)).toEqual(["8 of 9 done", "8 planned"]);
+    expect(final.row("req-a9").tags).toBeUndefined();
+    // The phases are there to read, so the finished stages step back; nothing starts before the person answers.
+    expect([final.plan.count, final.sections.requirements.open, final.sections.phases.open, final.sections.phases.standing]).toEqual(["0 of 8 phases", false, true, "Not started"]);
+    expect(final.sections.phases.rows.map(row => row.pill)).toEqual(Array(8).fill("Planned"));
+  });
+
+  it("while feedback is worked in, stays on the start page and says the review comes next", () => {
+    const rows = [...stages(9), { key: "fb", title: "Feedback", state: "running" as const, activityId: "f1", task: "feedback" as const }];
+    const view = drawn(requirements(rows, "implementing", { atReview: "final", returnsToReview: true } as Partial<RequirementsView>), { plannedPhases: phases(0) });
+    expect([view.page, view.says, view.marker.words, view.marker.lastKnown]).toEqual(["start", "Working your feedback in / Next: Your final stakeholder review", "Now · working your feedback in", "Last known: working your feedback in"]);
+    // It is worked in under the review's own row, which isn't over, and adds no row to the plan.
+    expect(view.sections.requirements).toMatchObject({ count: "8 of 9 stages done", standing: "Working your feedback in" });
+    expect(view.sections.requirements.rows).toHaveLength(9);
+    // It stays the review's page when that session stops, waits for usage or is held.
+    for (const state of ["needs_you", "waiting", "paused"] as const) expect(drawn(requirements(rows, state, { atReview: "final", returnsToReview: true } as Partial<RequirementsView>)).page).toBe("start");
+    expect(drawn(requirements(rows, "needs_you")).page).toBe("run");
+    // A review made again without feedback is refreshed, in the header and on the marker alike.
+    const again = drawn(requirements(stages(8, "running").map((row, i) => i === 8 ? { ...row, refreshing: "recheck" as const } : row), "implementing", { atReview: "final", returnsToReview: true } as Partial<RequirementsView>));
+    expect([again.header.words, again.marker.words]).toEqual(["Refreshing the review", "Now · refreshing the review"]);
+  });
+
+  it("between two stages, says the next one is starting, and on the bar that a plan is being read or isn't yet", () => {
+    expect(drawn(requirements(stages(3), "implementing")).says).toMatch(/^Starting the next requirements stage \/ Next stop for you: /);
+    const unread = (status: string) => drawn(requirements([], "not_started", { plan: { status } as unknown as RequirementsView["plan"] })).parts[0];
+    expect([unread("reading"), unread("none")]).toEqual(["Reading the plan", "Plan not read yet"]);
+    // Begun by hand, the first session is still finding where the PRD stands: how many stages, none done.
+    const finding = drawn(requirements([{ key: "kiln:next", title: "Next stage", state: "running", activityId: "n1", unnumbered: true } as RequirementsRow, ...stages(0)], "implementing"));
+    expect(finding.parts[0]).toBe("9 stages");
+  });
+
+  it("where the method puts a step before the PRD, says that is what it waits for", () => {
+    const base = requirements(stages(0, "needs_you"), "needs_you", { beforePrd: { skill: "initiative-breakdown", title: "Initiative breakdown" } } as Partial<RequirementsView>);
+    expect(drawn({ ...base, needsYou: { ...needsYouMessageSnapshot().needsYou!, phaseId: "req-a1" } }).says).toBe("Needs you / Waiting for you: Initiative breakdown, which comes before the PRD");
+  });
+
+  it("with no plan of stages known, counts what is done and fills by the milestones reached", () => {
+    const rows: RequirementsRow[] = [{ key: "a", title: "Write the PRD", state: "done", activityId: "a1" }, { key: "b", title: "Refine the PRD", state: "running", activityId: "a2" }, { key: "kiln:next", title: "Next stage", state: "planned" }];
+    const view = drawn(requirements(rows, "implementing", { plan: { status: "failed" } as unknown as RequirementsView["plan"] }), { milestones: ["prd_refined"] });
+    expect([view.header.words, view.parts[0], view.percent, view.plan.count, view.header.beside?.value]).toEqual(["Running Refine the PRD", "1 done", 8.3, undefined, "The final stakeholder review"]);
+  });
+});
+
+describe("the build", () => {
+  it("from finished documents, is ready with the phases it found and the requirements done before Kiln", () => {
+    const base = bare({ state: "not_started" });
+    const view = drawn({ ...base, documents: { checks: [], plan: { leafCount: 8, closedCount: 0, phases: NAMES.map((title, i) => ({ id: String(i + 1), title, closed: false, repositories: [] })) } } as unknown as NonNullable<Snapshot["documents"]> });
+    expect([view.page, view.says, view.marker.words]).toEqual(["start", "Not started / Starting from: Finished documents, 8 phases planned", "Ready to build · 8 phases"]);
+    expect(view.journey.parts[0]).toEqual({ key: "requirements", title: "Requirements", words: "Done before Kiln", done: true });
+    expect(view.sections.requirements.rows).toMatchObject([{ title: "Requirements", pill: "Done before Kiln" }]);
+    // A check that holds Start is why it isn't ready, in the bar's own few words.
+    const held = { ...base, documents: { checks: [{ name: "3 documents to commit", passed: false }], plan: { leafCount: 0, closedCount: 0, phases: [] } } as unknown as NonNullable<Snapshot["documents"]> };
+    expect(drawn(held).marker.words).toBe("Not ready · 3 documents to commit");
+  });
+
+  it("names every phase running, the parts behind with their time, and why each later phase waits", () => {
+    const waits: Record<string, PlanWaitView> = { "5": { reason: "after", phases: ["3"] }, "6": { reason: "no_place" }, "7": { reason: "after", phases: ["3", "4"] }, "8": { reason: "after", phases: ["6"] } };
+    const rows = phases(2, ["3", "4"]).map(row => waits[row.id] ? { ...row, waits: waits[row.id]! } : row);
+    const view = drawn(building(rows, { "3": "running", "4": "running" }), DONE_STAGES);
+    expect(view.says).toBe("Running phases 3 and 4 / Next stop for you: The final pull request, after the audits");
+    expect(view.marker).toMatchObject({ words: "Now · phases 3 and 4", target: { place: "work", key: "3" } });
+    expect(view.journey.parts[0]).toEqual({ key: "requirements", title: "Requirements", words: "Done", runningMs: 7 * HOUR + 40 * 60_000, done: true });
+    expect([view.percent, view.parts[1], view.plan.count]).toEqual([34.4, "2 of 8 done", "2 of 8 phases"]);
+    expect(view.sections.requirements).toMatchObject({ count: "9 of 9 stages done", runningMs: 7 * HOUR + 40 * 60_000, open: false });
+    expect(view.sections.phases).toMatchObject({ count: "2 of 8 done", standing: "Phases 3 and 4 running", open: true });
+    expect(view.sections.phases.rows.slice(4).map(row => [row.waits, row.pill])).toEqual([["After phase 3", "Planned"], ["Starts when a phase in progress finishes", "Next"], ["After phases 3 and 4", "Planned"], ["After phase 6", "Planned"]]);
+    expect([view.sections.audits.count, view.sections.audits.standing, view.sections.merge.standing]).toEqual(["2 planned", "After the last phase", "After the audits"]);
+  });
+
+  it("puts what needs the person first while other work goes on, and no phase after it is next", () => {
+    const rows = phases(2, ["6"]).map(row => row.id === "3" ? { ...row, state: "needs_you" as const } : row.id === "5" ? { ...row, waits: { reason: "after" as const, phases: ["3"], stopped: { phase: "3", state: "needs_you" as const } } } : row);
+    const view = drawn(building(rows, { "3": "needs_you", "6": "running" }), DONE_STAGES);
+    expect([view.header.state, view.marker.words, view.sections.phases.standing]).toEqual(["needs_you", "Needs you · phase 3", "Phases 3 and 6 in progress"]);
+    expect(view.header.beside?.label).toBe("Waiting for you");
+    expect(view.row("5").waits).toBe("After phase 3, which needs you");
+    expect(view.marker.lastKnown).toBeUndefined();
+  });
+
+  it("says pausing, paused, waiting for usage and interrupted of the work it holds", () => {
+    const rows = phases(2, ["3", "4"]);
+    const each = (state: HeaderPhaseState) => drawn(building(rows, { "3": state, "4": state }), DONE_STAGES);
+    expect(each("pausing").marker.words).toBe("Pausing · phases 3 and 4");
+    expect([each("paused").marker.words, each("paused").header.beside]).toEqual(["Paused · phases 3 and 4", { label: "Waiting for you", value: "Resume the run" }]);
+    // Waiting for usage is no stop: Kiln goes on by itself.
+    expect([each("waiting").marker.words, each("waiting").header.beside?.label]).toEqual(["Waiting for usage · phases 3 and 4", "Next stop for you"]);
+    const restart = drawn(building(rows, { "3": "interrupted", "4": "interrupted" }, { restartReview: { phases: [{ activityKey: "3" }, { activityKey: "4" }] } as unknown as NonNullable<Snapshot["restartReview"]> }), DONE_STAGES);
+    expect([restart.says, restart.marker.words, restart.marker.target, restart.sections.phases.standing]).toEqual(["Interrupted / Waiting for you: Resume Kiln", "Ready to resume · phases 3 and 4", { place: "stop" }, "Phases 3 and 4 waiting for you"]);
+    expect(restart.sections.phases.rows.filter(row => row.pill === "Next")).toEqual([]);
+  });
+
+  it("paused between phases, names the phase it will go on with and marks nothing Next", () => {
+    const view = drawn({ ...building(phases(3)), feature: { ...bare({}).feature, state: "paused" }, pause: { pending: false, active: true } }, DONE_STAGES);
+    expect([view.says, view.marker.words, view.sections.phases.standing]).toEqual(["Paused / Waiting for you: Resume the run", "Paused · before phase 4", "Phase 4 waiting for you"]);
+    expect(view.plan.sections.flatMap(one => one.rows).filter(row => row.pill === "Next")).toEqual([]);
+  });
+
+  it("at a stop of the whole run, names the stop and leads to its card", () => {
+    const stopped = needsYouMessageSnapshot();
+    const view = drawn(building(phases(2), {}, { feature: stopped.feature, needsYou: { ...stopped.needsYou!, phaseId: "3", kind: "plan" } }), DONE_STAGES);
+    expect([view.says, view.marker.words, view.marker.target]).toEqual(["Needs you / Waiting for you: Fix the phase plan", "Needs you · the phase plan needs fixing", { place: "stop" }]);
+    const behind = drawn(building(phases(2), {}, { feature: stopped.feature, needsYou: { ...stopped.needsYou!, phaseId: "run", checks: [{ name: "Feature branch current", passed: false }] } as NonNullable<Snapshot["needsYou"]> }), DONE_STAGES);
+    expect([behind.marker.words, behind.marker.target]).toEqual(["Needs you · the feature branch isn't current", { place: "stop" }]);
+    const billing = drawn(building(phases(2, ["3"]), {}, { feature: stopped.feature, needsYou: { ...stopped.needsYou!, phaseId: "3", kind: "billing" } }), DONE_STAGES);
+    expect([billing.marker.words, billing.marker.target]).toEqual(["Needs you · billing needs a decision", { place: "stop" }]);
+  });
+
+  it("lists what an audit added under the audit, counts it with the audits, and keeps the finished phases done", () => {
+    const added = ["9", "10", "11"].map((id, i) => phase(id, i < 2 ? "implementing" : "planned"));
+    const audit: PhaseView = { id: "audit-d1", activityId: "d1", kind: "delivery_audit", title: "Delivery audit", file: "", state: "done", finishedByPerson: false, sessionStartedAt: "2026-12-16T14:00:00Z", doneAt: "2026-12-16T15:00:00Z", loops: [{ kind: "delivery", number: 1, limit: 4 }] };
+    const base = building([...phases(8), ...added], { "9": "running", "10": "running" });
+    const view = drawn({ ...base, activities: [...phases(8), audit, ...added, ...audits()], auditLoops: auditLoopsView({ delivery: { used: 1, limit: 4, closed: false, floor: 1, skipped: false } }) },
+      { ...DONE_STAGES, addedBy: { "9": "audit-d1", "10": "audit-d1", "11": "audit-d1" }, sectionMs: { ...DONE_STAGES.sectionMs, phases: 5 * HOUR } });
+    expect([view.percent, view.parts[1], view.parts[2], view.plan.count]).toEqual([56.3, "Done", "Building 3 phases the audit added", "8 of 11 phases"]);
+    expect(view.sections.audits).toMatchObject({ count: "0 of 2 done · 3 phases added", standing: "Phases 9 and 10 running" });
+    expect(view.sections.audits.rows.map(row => [row.circle, row.title, row.line])).toEqual([
+      ["DA", "Delivery audit, loop 1", "Found work not fully built and added 3 phases"], ["9", "Phase 9", "Added by the delivery audit"], ["10", "Phase 10", "Added by the delivery audit"], ["11", "Phase 11", "Added by the delivery audit"],
+      ["DA", "Delivery audit, loop 2", "After phases 9, 10 and 11 · up to 4 loops"], ["TA", "Test audit", "Checks the tests would notice each criterion breaking · up to 4 loops"],
+    ]);
+  });
+
+  it("names the audit or the test fixes running, then the pull request being opened, which is one row with the merge", () => {
+    const running = (id: string, kind: PhaseView["kind"], title: string, more: Partial<PhaseView> = {}): Snapshot => {
+      const row = { id, kind, title, file: "", state: "implementing", finishedByPerson: false, sessionStartedAt: "2026-12-16T14:00:00Z", ...more } as PhaseView;
+      const base = building(phases(8));
+      return { ...base, feature: { ...base.feature, currentPhaseId: id }, activities: [...phases(8), row, ...audits().filter(one => one.kind !== kind)], current: { ...runningSnapshot().current!, phaseId: id } };
+    };
+    const audit = drawn(running("audit-d2", "delivery_audit", "Delivery audit", { loops: [{ kind: "delivery", number: 2, limit: 4 }] }), DONE_STAGES);
+    expect([audit.parts[2], audit.marker.words, audit.percent]).toEqual(["Delivery audit, loop 2", "Now · delivery audit loop 2", 56.3]);
+    expect(drawn(running("audit-t1", "test_audit", "Fixing tests", { fixing: { session: 1 } }), DONE_STAGES)).toMatchObject({ marker: { words: "Now · fixing tests" } });
+    const opening = drawn(running("pr", "final_delivery", "Final pull request"), DONE_STAGES);
+    expect([opening.header.words, opening.marker.words, opening.sections.merge.rows.length]).toEqual(["Opening the pull request", "Now · opening the pull request", 1]);
+  });
+
+  it("never moves the bar back when the plan grows, and fills no part for an audit turned off", () => {
+    expect(drawn(building(phases(2, ["3"]), { "3": "running" }), { ...DONE_STAGES, furthest: 0.5 }).percent).toBe(50);
+    const off = drawn({ ...building(phases(2, ["3"]), { "3": "running" }), activities: [...phases(2, ["3"]), ...audits().map(row => ({ ...row, skippedByLimit: true as const }))] }, DONE_STAGES);
+    expect([off.parts[2], off.sections.audits.standing, off.sections.audits.rows.map(row => row.pill), off.header.beside?.value]).toEqual(["Skipped", "Skipped", ["Skipped", "Skipped"], "The final pull request, after the last phase"]);
+  });
+
+  it("lists one Preflight first, never counted, and leads to a phase's session when it ran or was done by hand", () => {
+    const rows = phases(1, ["2"]).map(row => row.id === "1" ? { ...row, byHand: { commit: "abc1234", committedAt: "2026-12-15T15:00:00Z", subject: "Build it" } } : row);
+    const view = drawn({ ...building(rows, { "2": "running" }), activities: [{ id: "preflight-1", kind: "preflight", title: "Preflight", file: "", state: "done", finishedByPerson: false, sessionStartedAt: "2026-12-15T13:00:00Z" } as PhaseView, ...rows, ...audits()] }, DONE_STAGES);
+    expect(view.sections.phases.rows[0]).toMatchObject({ circle: "PF", title: "Preflight", pill: "Done", line: "Checks access before phase 1", session: "preflight-1" });
+    expect(view.sections.phases.count).toBe("1 of 8 done");
+    expect(["1", "2", "3"].map(key => view.row(key).session)).toEqual(["1", "2", undefined]);
+    // A preflight run again is the same row, and leads to its latest session.
+    const check = (id: string) => ({ id, kind: "preflight", title: "Preflight", file: "", state: "done", finishedByPerson: false, sessionStartedAt: "2026-12-15T13:00:00Z" }) as PhaseView;
+    const twice = drawn({ ...building(rows, { "2": "running" }), activities: [check("preflight-1"), rows[0]!, check("preflight-2"), ...rows.slice(1), ...audits()] }, DONE_STAGES);
+    expect(twice.sections.phases.rows.filter(row => row.kind === "preflight").map(row => row.session)).toEqual(["preflight-2"]);
+  });
+
+  it("names a phase that needs the person there as the next stop, before the pull request", () => {
+    const rows = phases(2, ["3"]).map(row => row.id === "6" ? { ...row, attended: "needs a browser sign-in" } : row) as PhaseView[];
+    expect(drawn(building(rows, { "3": "running" }), DONE_STAGES).header.beside).toEqual({ label: "Next stop for you", value: "Phase 6, which needs you there" });
+  });
+
+  it("with Kiln merging by itself, has nothing more for the person", () => {
+    const base = building(phases(2, ["3"]), { "3": "running" });
+    const view = drawn({ ...base, settings: { ...base.settings, autoMerge: { on: true } as NonNullable<Snapshot["settings"]["autoMerge"]> } }, DONE_STAGES);
+    expect([view.parts[3], view.row("merge").tags, view.header.beside?.label]).toEqual(["Merges by itself", undefined, "Next"]);
+    expect([view.header.beside?.value, view.row("4").pill]).toEqual(["Phase 4", "Next"]);
+  });
+
+  it("with nothing in progress, names the row marked Next on the bar", () => {
+    const view = drawn(building(phases(3)), DONE_STAGES);
+    expect(view.header.words).toBe("Starting phase 4");
+    expect([view.marker.words, view.marker.lastKnown, view.row("4").pill, view.row("5").pill]).toEqual(["Next · phase 4", "Last known: next, phase 4", "Next", "Planned"]);
+  });
+
+  it("keeps Phases open while a preflight is still to run or runs after the last phase, and the part over on the bar", () => {
+    const rows = phases(8);
+    const due = building(rows, {}, { preflight: { planned: { before: "planned-delivery-audit" } } as unknown as NonNullable<Snapshot["preflight"]> });
+    const next = drawn(due, { ...DONE_STAGES, sectionMs: { ...DONE_STAGES.sectionMs, phases: HOUR } });
+    expect([next.marker.words, next.row("planned-preflight").pill, next.sections.phases.open, next.parts[1], next.percent]).toEqual(["Next · preflight", "Next", true, "Done", 50]);
+    const running: PhaseView = { id: "preflight-1", kind: "preflight", title: "Preflight", file: "", state: "implementing", finishedByPerson: false, sessionStartedAt: "2026-12-16T14:00:00Z" };
+    const now = drawn({ ...building(rows), activities: [...rows, running, ...audits()], current: { ...runningSnapshot().current!, phaseId: "preflight-1" } }, DONE_STAGES);
+    expect([now.row("preflight-1").pill, now.sections.phases.open, now.sections.phases.standing, now.journey.parts[1]!.done]).toEqual(["Running", true, "Preflight running", true]);
+    // With every phase and its preflight done the section closes.
+    expect(drawn(building(rows), DONE_STAGES).sections.phases.open).toBe(false);
+  });
+});
+
+describe("the merge", () => {
+  const finished = (after?: Partial<NonNullable<Snapshot["afterDelivery"]>>): Snapshot => ({ ...completeSnapshot(), ...(after ? { afterDelivery: { pullRequests: [], ...after } as NonNullable<Snapshot["afterDelivery"]> } : {}) });
+  const read = (state: string) => [{ repository: "acme-shop", number: 218, state, ...(state === "merged" ? { mergedAt: "2026-10-17T22:34:00Z" } : {}) }] as unknown as NonNullable<Snapshot["afterDelivery"]>["pullRequests"];
+
+  it("waits for the person's press, is merging, then is merged with where and when", () => {
+    const waiting = drawn(finished());
+    expect([waiting.says, waiting.marker.words, waiting.sections.merge.standing]).toEqual(["Needs you / Waiting for you: Merge #218", "Needs you · merge #218", "Waiting for you"]);
+    expect([waiting.row("merge").tags, waiting.percent]).toEqual([undefined, expect.any(Number)]);
+    const merging = drawn(finished({ merge: { state: "running" } } as never));
+    expect([merging.says, merging.marker.words, merging.row("merge").pill]).toEqual(["Merging / Nothing needed from you", "Now · merging #218", "Merging"]);
+    // One that waits for usage goes on by itself.
+    expect(drawn(finished({ merge: { state: "waiting" } } as never)).header.beside).toEqual({ value: "Nothing needed from you" });
+    const merged = drawn(finished({ pullRequests: read("merged") }));
+    expect([merged.header, merged.marker.words, merged.percent]).toEqual([{ state: "merged", words: "Merged", moves: false, beside: { value: "Into develop", at: "2026-10-17T22:34:00Z" } }, "Merged · #218 is in develop", 100]);
+    expect(drawn(finished({ pullRequests: read("closed") })).marker.words).toBe("Needs you · reopen #218");
+  });
+
+  it("while Continue looks for new phases, pushes the plan or prepares the phases, says which and leads there", () => {
+    const push = (state: string) => drawn(finished({ planPush: { key: "plan-push-1", state, proposalId: "p1" } } as never));
+    const preparing = (state: string) => drawn({ ...finished(), continuation: { acceptance: { state } } as unknown as NonNullable<Snapshot["continuation"]> });
+    const seen = [push("accepting"), push("running"), push("stopped"), preparing("preparing"), preparing("blocked")].map(view => [view.header.words, view.marker.words, view.marker.target]);
+    expect(seen).toEqual([
+      ["Checking for new phases", "Now · checking for new phases", { place: "offer" }],
+      ["Pushing the plan", "Now · pushing the plan", { place: "work", key: "plan-push-1" }],
+      ["Needs you", "Needs you · pushing the plan", { place: "work", key: "plan-push-1" }],
+      ["Preparing additional work", "Now · preparing the new phases", { place: "offer" }],
+      ["Needs you", "Needs you · preparing the new phases", { place: "offer" }],
+    ]);
+  });
+
+  it("of two pull requests, names both while they wait and the one it is on while it merges", () => {
+    const two = finished({ merge: { state: "running" }, pullRequests: [{ repository: "acme-payments", number: 42, state: "merged", order: { position: 1 } }, { repository: "acme-shop", number: 218, state: "open", order: { position: 2 } }] } as never);
+    const pull = two.pullRequests![0]!;
+    two.pullRequests = [{ ...pull, label: "acme-shop" }, { ...pull, repository: "acme-payments", label: "acme-payments", number: 42, base: "main" }] as NonNullable<Snapshot["pullRequests"]>;
+    expect(drawn(two).marker.words).toBe("Now · merging #218, the second of 2");
+    expect(drawn(two).row("merge")).toMatchObject({ title: "Final pull requests", line: "#42 into main in acme-payments, then #218 into develop in acme-shop" });
+    delete two.afterDelivery;
+    expect(drawn(two).marker.words).toBe("Needs you · merge #218 and #42");
+  });
+
+  it("with nothing to merge, says the work was already there", () => {
+    const rest = finished();
+    delete rest.pullRequests;
+    expect(drawn({ ...rest, mergedBranches: [{ base: "main" }] as unknown as NonNullable<Snapshot["mergedBranches"]> })).toMatchObject({ marker: { words: "Merged · the work is in main" }, header: { beside: { value: "Into main" } } });
+  });
+});
+
+it("with its folder gone, needs the person and promises nothing else", () => {
+  const view = drawn(folderMissingSnapshot("gone"));
+  expect([view.header.words, view.header.beside, view.marker.words]).toEqual(["Folder missing", undefined, "Needs you · folder missing"]);
+});
+
+it("says the home screen's exit in place of the step it would start next", () => {
+  const base = building(phases(2, ["3"]), { "3": "running" });
+  expect(drawn({ ...base, home: { held: true } as unknown as NonNullable<Snapshot["home"]> }, DONE_STAGES).header.words).toBe("Home screen exiting");
+});

@@ -38,7 +38,7 @@ it.each(cases)("pins the paused page's header, eyebrow, last command and last me
     await page.waitFor(`document.querySelector('.paused-card')`);
     const body = await page.evaluate<string>("document.querySelector('main').innerText");
     expect(body).toContain(`Paused in ${name}`);
-    expect(await page.evaluate("document.querySelector('.paused-card .eyebrow').textContent")).toBe(audit ? `Paused partway · ${name} loop ${round}` : `Paused partway · phase 2b of ${snapshot.feature.phasesTotal}`);
+    expect(await page.evaluate("document.querySelector('[data-card-kind=paused] .eyebrow').textContent")).toBe(audit ? `Paused partway · ${name} loop ${round}` : `Paused partway · phase 2b of ${snapshot.feature.phasesTotal}`);
     expect(await page.evaluate("document.querySelector('.paused-card > p').textContent")).toBe(`Kiln stopped after npm test finished. Nothing is running. Last thing Claude said: “${stop.finalMessage}”`);
     expect(await page.evaluate<string[]>(`Array.from(document.querySelectorAll('.paused-card .columns > section > h3')).map(h=>h.textContent)`)).toEqual(["Let Kiln carry on", "Or take it over yourself"]);
     expect(await page.evaluate(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()===${JSON.stringify(`Resume ${name}`)})?.disabled`)).toBe(false);
@@ -106,7 +106,7 @@ it("sends the Note for Claude with Resume only when the box has text (AC-PAUSE-0
     await page.waitFor(`${resume} && !${resume}.disabled`);
     await page.evaluate(`${resume}.click()`);
     await page.waitFor(`document.body.innerText.includes('Resume requested')`);
-    await page.evaluate(`(() => { const box = document.querySelector('#paused-note'); box.value = 'Use the new receipt template.'; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await page.evaluate(`(() => { const box = document.querySelector('[id$=paused-note]'); box.value = 'Use the new receipt template.'; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await page.evaluate(`${resume}.click()`);
     const until = Date.now() + 5000; while (server.commands.filter(c => c.startsWith("POST /api/resume")).length < 2 && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 50));
     const bodies = server.commands.filter(c => c.startsWith("POST /api/resume")).map(c => JSON.parse(c.slice(c.indexOf("{"))) as { note?: string });
@@ -147,15 +147,15 @@ it.each([1200, 390])("lays the paused page's columns out with the kept panels, h
     if (width === 1200) { expect(carry!.top).toBe(take!.top); expect(carry!.right).toBeLessThanOrEqual(take!.left); }
     else expect(carry!.bottom).toBeLessThanOrEqual(take!.top);
     // The full session output link, then the Accounts card with the account's billing (Kiln Accounts and Usage
-    // AC-ACCT-01, in place of the billing panel) and the development delivery panel, and the reset line, stay.
+    // AC-ACCT-01, in place of the billing panel) and the reset line stay, with the early merges setting on the Settings tab.
     expect(await page.evaluate(`!!document.querySelector('main [data-accounts] [data-account^="claude_code:"]')`)).toBe(true);
     const body = await page.evaluate<string>("document.body.innerText");
     const at = ["Full session output", "Claude subscription.", "Reset makes Kiln forget its progress on this PRD"].map(words => body.indexOf(words));
     expect(at.every(index => index >= 0), body).toBe(true); expect([...at].sort((a, b) => a - b)).toEqual(at);
-    expect(await page.evaluate(`!!document.querySelector('main section.delivery[aria-label="Early merges"]')`)).toBe(true);
+    expect(await page.evaluate(`!!document.querySelector('#panel-settings [data-early-merges]')`)).toBe(true);
 
     // Resume finds the work complete: the advance choice in place of resuming, the note kept unsent.
-    await page.evaluate(`(() => { const box = document.querySelector('#paused-note'); box.value = 'Use the new receipt template.'; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await page.evaluate(`(() => { const box = document.querySelector('[id$=paused-note]'); box.value = 'Use the new receipt template.'; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await page.evaluate(`${resume}.click()`);
     await page.waitFor(`document.body.innerText.includes('Phase 2b is already complete.')`);
     const choice = await page.evaluate<string>("document.querySelector('main').innerText");
@@ -165,8 +165,8 @@ it.each([1200, 390])("lays the paused page's columns out with the kept panels, h
     const sent = server.commands.filter(c => c.startsWith("POST /api/resume")).map(c => JSON.parse(c.slice(c.indexOf("{"))) as { note?: string });
     expect(sent.map(one => one.note)).toEqual(["Use the new receipt template."]);
     await page.evaluate(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==='Back to recovery page').click()`);
-    await page.waitFor(`document.querySelector('#paused-note')`);
-    expect(await page.evaluate("document.querySelector('#paused-note').value")).toBe("Use the new receipt template.");
+    await page.waitFor(`document.querySelector('[id$=paused-note]')`);
+    expect(await page.evaluate("document.querySelector('[id$=paused-note]').value")).toBe("Use the new receipt template.");
     expect(await page.evaluate<string>("document.querySelector('main').innerText")).toContain("Your note has not been sent.");
     expect(page.problems, JSON.stringify(page.problems)).toEqual([]);
   } finally { await page.close(); await server.close(); }
@@ -219,14 +219,14 @@ it("shows a refused Resume's reason beside Resume and keeps the note unsent", as
   try {
     const resume = `Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==='Resume phase 2b')`;
     await page.waitFor(`${resume} && !${resume}.disabled`);
-    await page.evaluate(`(() => { const box = document.querySelector('#paused-note'); box.value = 'Use the new receipt template.'; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await page.evaluate(`(() => { const box = document.querySelector('[id$=paused-note]'); box.value = 'Use the new receipt template.'; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await page.evaluate(`${resume}.click()`);
     await page.waitFor(`document.body.innerText.includes(${JSON.stringify(reason)})`);
     // The reason sits beside Resume in the carry-on column, and the note is kept with its unsent warning.
     expect(await page.evaluate<string>(`${resume}.parentElement.innerText`)).toContain(reason);
     const column = await page.evaluate<string>(`document.querySelector('section[aria-label="Let Kiln carry on"]').innerText`);
     expect(column).toContain("Your note has not been sent.");
-    expect(await page.evaluate("document.querySelector('#paused-note').value")).toBe("Use the new receipt template.");
+    expect(await page.evaluate("document.querySelector('[id$=paused-note]').value")).toBe("Use the new receipt template.");
     expect(await page.evaluate("!!document.querySelector('.paused-card')")).toBe(true);
   } finally { await page.close(); await server.close(); }
 });

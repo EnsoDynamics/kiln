@@ -1,20 +1,20 @@
 // Documents found rendered to HTML from the mockup's sample data (docs/design/mockups/
 // kiln-screen-documents-found.html): its copy, structure and the classes that carry its colors.
 
-import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import { documentsFoundRepositoriesSnapshot, documentsFoundSnapshot, findRepositoriesSnapshot } from "../../../src/test-support/sample-snapshots.js";
-import DocumentsFound from "./DocumentsFound.svelte";
+import { planRow } from "../test-support/page-parts.js";
+import { renderPage } from "../test-support/render-page.js";
 
 const config = { token: "t", base: "/customer-returns" };
 /** The rendered markup, without Svelte's hydration comments. */
-const html = (snapshot = documentsFoundSnapshot(), connected = true) => render(DocumentsFound, { props: { snapshot, config, connected } }).body.replace(/<!--[\s\S]*?-->/g, "");
+const html = (snapshot = documentsFoundSnapshot(), connected = true) => renderPage({ snapshot, config, connected }).body.replace(/<!--[\s\S]*?-->/g, "");
 const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 
 describe("Documents found", () => {
   it("labels the repository and the PRD folder above the feature name, the page's one h1 (AC-LOOK-02, AC-LOOK-05)", () => {
     const page = html();
-    expect(text(page)).toContain("Repository acme-shop PRD folder docs/prds/customer-returns/ Customer returns Not started Review what Kiln found and how it will deliver, then start.");
+    expect(text(page)).toContain("Repository acme-shop PRD folder docs/prds/customer-returns/ Branch feature/customer-returns Customer returns Not started Starting from Finished documents, 5 phases planned Overall progress for this PRD Not started yet");
     expect(page.match(/<h1/g)).toHaveLength(1);
   });
 
@@ -25,7 +25,7 @@ describe("Documents found", () => {
       "Technical design technical-design.md Cites all 14 criteria",
       "Assumptions assumptions.md 11 assumptions, 2 not yet confirmed. They’re green lights; nothing waits on them.",
       "Phase plan 6 phase docs 5 phases to implement, in this order",
-      "1 Return intake 2 Refund routing split into 2a and 2b 2a Card refunds 2b Store credit 3 Returns dashboard 4 Restock check-in",
+      "1 Return intake Next 2 Refund routing Split into 2a, 2b Split 2a Card refunds Planned 2b Store credit Planned 3 Returns dashboard Planned 4 Restock check-in Planned",
       "Every phase cites its criteria Dependencies point backward This PRD’s documents are committed",
     ]) {
       expect(words).toContain(line);
@@ -36,8 +36,9 @@ describe("Documents found", () => {
     const base = documentsFoundSnapshot();
     const plan = { ...base.documents!.plan!, closedCount: 1, phases: base.documents!.plan!.phases.map((phase) => (phase.id === "1" ? { ...phase, closed: true } : phase)) };
     const page = html(documentsFoundSnapshot({ documents: { plan } }));
-    expect(page).toMatch(/<span class="circle mono[^"]*">1<\/span>(?:<span class="phase-(?:body|head)[^"]*">)+<span class="name[^"]*"><span class="title[^"]*">Return intake<\/span>\s*<span class="closed[^"]*">closed<\/span>/);
-    expect(page).toMatch(/<span class="circle dashed mono[^"]*">2<\/span>/);
+    expect(text(planRow(page, "1"))).toBe("1 Return intake Done before Kiln");
+    expect(planRow(page, "1")).toMatch(/<span class="circle mono done[^"]*">1<\/span>/);
+    expect(text(planRow(page, "2"))).toMatch(/^2 Refund routing /);
     expect(text(page)).toContain("4 phases to implement, in this order · 1 already closed");
   });
 
@@ -52,7 +53,7 @@ describe("Documents found", () => {
     expect(pressedButtons.map(([, pressed, label]) => [label, pressed])).toEqual([["One at a time", "true"], ["In parallel", "false"]]);
     const words = text(page);
     // The delivery panel's Models card: its two labelled settings and its one link, with no Audits line (Kiln Accounts and Usage AC-MODELS-01; mockup 10, state E).
-    expect(words).toContain("Models Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change models Listed models do not guarantee account access.");
+    expect(words).toContain("Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change models Listed models do not guarantee account access.");
     // The account is the Accounts card's entry, not a line under the models (Kiln Accounts and Usage AC-ACCT-01).
     expect(words).toMatch(/Accounts Read [^]*? Refresh Claude Code First choice alex@acme-shop\.dev · Max plan 5-hour 13% Weekly 22% Weekly · Fable 0% Claude subscription\. Details/);
     expect(words).not.toMatch(/Used: 5-hour|Refresh agent information/);
@@ -67,7 +68,7 @@ describe("Documents found", () => {
 
   it("shows what Kiln may and may not do, next to Start (AC-START-08)", () => {
     expect(text(html())).toContain(
-      "Starting lets Kiln Commit and push to feature/customer-returns Open one pull request into develop once every phase closes Merge the delivery’s pull requests only when you press Merge with Claude Code on the finished page Push this PRD’s documents to develop only when you press Continue on the finished page Never deploy or touch other branches Start Confirm refinement to start.",
+      "Start Confirm refinement to start. Starting lets Kiln Commit and push to feature/customer-returns Open one pull request into develop once every phase closes Merge the delivery’s pull requests only when you press Merge with Claude Code on the finished page Push this PRD’s documents to develop only when you press Continue on the finished page Never deploy or touch other branches",
     );
   });
 
@@ -156,7 +157,7 @@ describe("Documents found across repositories (multi-repo AC-REPO-03, AC-SPACE-0
 
   it("names each phase's repositories, and the checks that name the PRD's repository", () => {
     const words = text(html(documentsFoundRepositoriesSnapshot()));
-    expect(words).toContain("2 Refund routing split into 2a and 2b returns-api 2a Card refunds returns-api 2b Store credit returns-api · storefront 3 Returns dashboard storefront");
+    expect(words).toContain("2 Refund routing Split into 2a, 2b Split 2a Card refunds In returns-api Planned 2b Store credit In returns-api, storefront Planned 3 Returns dashboard In storefront Planned");
     expect(words).toContain("Every phase cites its criteria Dependencies point backward Repositories found on this computer This PRD’s documents are committed");
   });
 
@@ -195,7 +196,7 @@ describe("Documents found across repositories (multi-repo AC-REPO-03, AC-SPACE-0
 
   it("adds the sessions-can-add line to a one-repository PRD, without the CLAUDE.md line (multi-repo AC-SPACE-03)", () => {
     const words = text(html());
-    expect(words).toContain(`Branch from, and PR into develop main ${sessionsAdd} Phases run One at a time In parallel Models`);
+    expect(words).toContain(`Branch from, and PR into develop main ${sessionsAdd} Phases run One at a time In parallel`);
     expect(words).not.toContain("CLAUDE.md");
     expect(words).not.toContain("Workspace folder");
   });
@@ -298,7 +299,7 @@ describe("two repositories with one short name (find repositories anywhere AC-FO
     const page = html(snapshot);
     const shown = text(page);
     expect(shown).toContain("acme-labs/storefront acme-labs/storefront · ~/code/acme-labs/storefront");
-    expect(shown).toContain("3 Returns dashboard acme-labs/storefront");
+    expect(shown).toContain("3 Returns dashboard In acme-labs/storefront");
     expect(shown).not.toContain("acme-labs+storefront");
     // The base is still chosen under Kiln's name for it.
     expect(page).toMatch(/<select id="base-acme-labs\+storefront"/);

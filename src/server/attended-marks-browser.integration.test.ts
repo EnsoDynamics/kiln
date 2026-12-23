@@ -5,6 +5,7 @@
 import { afterEach, expect, it } from "vitest";
 import { documentsFoundSnapshot, RUNNING_NOW, runningSnapshot } from "../test-support/sample-snapshots.js";
 import { launchChrome, type BrowserPage, type HeadlessChrome } from "../test-support/headless-chrome.js";
+import { openTab } from "../test-support/prd-page.js";
 import { serveViewFixture, type ViewFixtureServer } from "../test-support/view-fixture-server.js";
 
 let chrome: HeadlessChrome | undefined;
@@ -43,7 +44,9 @@ it("Documents found's marker shows the Attended text on pointing, focus and a pr
   snapshot.documents!.plan!.phases[0]!.attended = ATTENDED;
   server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot });
   chrome = await launchChrome();
-  await proveMarker(await chrome.open(server.address));
+  const page = await chrome.open(server.address);
+  await openTab(page, "plan");
+  await proveMarker(page);
 });
 
 it("the run's phase plan marker shows the Attended text on pointing, focus and a press", async () => {
@@ -66,6 +69,7 @@ it("ticking Allow early merges removes the warning, and unticking it brings it b
   });
   chrome = await launchChrome();
   const page = await chrome.open(server.address);
+  await openTab(page, "settings");
   const warning = "The run will stop at Phase 3. It merges into develop early. Tick Allow early merges to keep it going.";
   await page.waitFor(`document.body.innerText.includes(${JSON.stringify(warning)})`);
   const box = `[aria-label="Early merges"] input[type="checkbox"]`;

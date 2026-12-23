@@ -2,6 +2,7 @@
 // A moved base, restart, controller death and uncertain writes are in continuation-recovery.integration.test.ts.
 import { afterEach, expect, it, vi } from "vitest";
 import { Engine } from "./engine.js";
+import { buildSnapshot } from "./snapshot.js";
 import { createCometContinuation } from "../test-support/comet-continuation-fixture.js";
 import { effectiveAudit } from "../audit/workflow.js";
 import type { Harness } from "../test-support/engine-harness.js";
@@ -16,6 +17,8 @@ const { fixture, request } = continuationFixture(() => h, next => { h = next; })
 
 it("accepts once from current bases, archives earlier completion and starts a fresh phase conversation", async () => {
   await fixture();
+  h.engine.record.requirementsBefore = [{ key: "phase-split#1", title: "Phase plan", skill: "phase-split" }];
+  h.engine.record.journey = { furthest: 1 };
   const old = structuredClone(h.engine.record);
   let settingsChange: ReturnType<Engine["changeSettings"]> | undefined;
   const off = h.engine.onChange(() => { if (h.engine.settingUp && !settingsChange) settingsChange = h.engine.changeSettings({ keepAwake: !old.settings.keepAwake }); });
@@ -38,6 +41,10 @@ it("accepts once from current bases, archives earlier completion and starts a fr
   expect(h.engine.record.developmentAuthorization).toMatchObject({ enabled: false, grants: [] });
   expect(git(h.sandbox, h.engine.record.settings.worktreePath, "rev-parse", "HEAD").trim()).toBe(check.result!.proposal!.repositories[0]!.baseRevision);
   expect(h.claudeCalls()).toHaveLength(1);
+  // The earlier run's Requirements rows stay in the plan, and the bar starts again from this run's own work (Kiln Follow Your Run UI AC-PLAN-01, AC-JOURNEY-03).
+  const drawn = buildSnapshot(h.engine);
+  expect(drawn.plan!.sections[0]).toMatchObject({ done: true, rows: [{ title: "Phase plan", doneBefore: true }] });
+  expect(drawn.journey!.fill).toBeLessThan(0.75);
   expect(h.engine.record.phases["9"]?.sessionIds).toHaveLength(1);
   expect((await h.engine.continuationCommand("accept", body)).ok).toBe(true);
   expect((await h.engine.continuationCommand("accept", { ...body, commandId: "same-proposal-second-id" })).ok).toBe(true);
@@ -256,6 +263,8 @@ it("offers Not now and a fresh choice in the real browser, then retains readable
           await reviewContinuationSpending(h.engine);
           expect(h.claudeCalls()).toHaveLength(1);
           await page.waitFor("document.body.innerText.includes('Earlier deliveries') && document.body.innerText.includes('View earlier phases and sessions')");
+          // It stands at the foot of the page, under the open tab (Kiln Follow Your Run UI AC-KEEP-01).
+          expect(await page.evaluate(`(() => { const earlier = ${button("View earlier phases and sessions")}.getBoundingClientRect(); return earlier.top >= document.querySelector("[role=tabpanel]:not([hidden])").getBoundingClientRect().bottom; })()`)).toBe(true);
           await page.evaluate(`${button("View earlier phases and sessions")}.click()`);
           await page.waitFor("document.body.innerText.includes('Read earlier session')");
           await page.evaluate(`${button("Read earlier session")}.click()`);

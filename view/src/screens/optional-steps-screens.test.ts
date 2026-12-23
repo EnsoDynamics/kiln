@@ -10,19 +10,16 @@ import type { PhaseView, Snapshot } from "../../../src/engine/snapshot.js";
 import { auditLoopsView, completeSnapshot, documentsFoundSnapshot, RUNNING_NOW, runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
 import OptionalStepsSettings from "../components/OptionalStepsSettings.svelte";
 import ProgressSteps from "../components/ProgressSteps.svelte";
-import Complete from "./Complete.svelte";
-import DocumentsFound from "./DocumentsFound.svelte";
-import Requirements from "./Requirements.svelte";
-import Running from "./Running.svelte";
+import { planRow, tabOf } from "../test-support/page-parts.js";
+import { renderPage } from "../test-support/render-page.js";
 
 const config = { token: "t", base: "/customer-returns" };
 const strip = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
 const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
-const documentsFound = (snapshot: Snapshot, connected = true) => strip(render(DocumentsFound, { props: { snapshot, config, connected } }).body);
-const running = (snapshot: Snapshot, connected = true) => strip(render(Running, { props: { snapshot, connected, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body);
+const documentsFound = (snapshot: Snapshot, connected = true) => strip(renderPage({ snapshot, config, connected }).body);
+const running = (snapshot: Snapshot, connected = true) => strip(renderPage({ snapshot, connected, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body);
 const section = (html: string) => html.match(/<fieldset class="steps-settings[\s\S]*?<\/fieldset>/)?.[0] ?? "";
 const stepLine = (html: string) => html.match(/<ol class="steps[\s\S]*?<\/ol>/)?.[0] ?? "";
-const planRow = (html: string, id: string) => html.match(new RegExp(`<li[^>]*data-phase="${id}"[\\s\\S]*?</li>`))?.[0] ?? "";
 
 const stepsOff = (snapshot: Snapshot, off: Partial<Snapshot["settings"]["steps"]>) => { snapshot.settings.steps = { ...snapshot.settings.steps, ...off }; return snapshot; };
 
@@ -200,11 +197,11 @@ describe("the requirements final review's phase plan says what each phase will s
       build: { refinementConfirmation: "not_needed" },
     };
     const phases = base.phases.filter(row => ["1", "2"].includes(row.id)).map(row => ({ ...row, state: "planned" as const, ...(row.id === "1" ? { skips: { when: "will_skip" as const, steps: ["test_hardening" as const, "refactor_pass" as const], ranAnyway: [] } } : { skips: undefined }) }));
-    const html = strip(render(Requirements, { props: { snapshot: { ...base, requirements, phases, preflight: { planned: { before: "1" } } }, config, connected: true } }).body);
+    const html = strip(renderPage({ snapshot: { ...base, requirements, phases, preflight: { planned: { before: "1" } } }, config, connected: true }).body);
     expect(text(planRow(html, "1"))).toContain("Will skip test hardening and the refactor pass");
     expect(text(planRow(html, "2"))).not.toMatch(/skip/i);
-    expect(text(planRow(html, "preflight-planned"))).toContain("Preflight");
-    expect(text(planRow(html, "preflight-planned"))).not.toMatch(/skip/i);
+    expect(text(planRow(html, "planned-preflight"))).toContain("Preflight");
+    expect(text(planRow(html, "planned-preflight"))).not.toMatch(/skip/i);
   });
 });
 
@@ -215,17 +212,16 @@ describe("a requirements run's screens before a Start show both sections (AC-STE
     const base = runningSnapshot();
     const beforeStart = { ...base, phases: [], requirements: { origin, plan, rows: [], feedback: [] } };
     const finalReview = { ...base, requirements: { origin, plan, rows: [], feedback: [], review: { kind: "final" as const, file: "docs/prds/count-boxes/count-boxes-stakeholder-review.html", readySince: "2026-11-27T15:00:00Z", openAssumptions: 0, freshSessionCommand: "claude" }, build: { refinementConfirmation: "not_needed" as const } } };
-    return [beforeStart, finalReview].map(snapshot => strip(render(Requirements, { props: { snapshot, config, connected } }).body));
+    return [beforeStart, finalReview].map(snapshot => strip(renderPage({ snapshot, config, connected }).body));
   };
 
-  it("draws the steps directly above the Audit loops in the settings panel, ahead of the Accounts card and the Start button", () => {
+  it("draws the steps directly above the Audit loops in the settings panel, in the Settings tab", () => {
     for (const html of screens(true)) {
       expect(text(section(html))).toMatch(/^Each implementation phase runs Build Always runs Deliverable review .* Push Always runs$/);
       const end = html.indexOf("</fieldset>", html.indexOf('<fieldset class="steps-settings')) + "</fieldset>".length;
       expect(html.slice(end, html.indexOf('<fieldset class="loops')).trim()).toBe("");
       expect(html.match(/<fieldset class="loops[\s\S]*?<\/fieldset>/)?.[0]).toContain("Max test audit loops");
-      expect(html.indexOf("Accounts")).toBeGreaterThan(html.indexOf('<fieldset class="loops'));
-      expect(html.indexOf('class="start')).toBeGreaterThan(html.indexOf('<fieldset class="loops'));
+      expect(tabOf(html, "settings")).toContain('<fieldset class="loops');
       expect(section(html).match(/<input id="step-\w+" type="checkbox"[^>]*disabled/g)).toBeNull();
       expect(html).not.toMatch(/<input id="loops-\w+"[^>]*disabled/);
     }
@@ -257,26 +253,25 @@ describe("an audit skipped at a limit of 0 (AC-ZERO-03)", () => {
     const ran = "Run by hand · Dec 11 · “docs(returns): delivery audit complete (whole PRD)”";
     const snapshot = runningSnapshot();
     snapshot.phases = [...snapshot.phases, counted];
-    expect(text(planRow(running(snapshot), "planned-delivery-audit"))).toBe(`DA Delivery audit ${ran} Done`);
+    expect(text(planRow(running(snapshot), "planned-delivery-audit"))).toBe(`DA Delivery audit Checks every criterion is built and reachable ${ran} Done`);
     const before = documentsFoundSnapshot({ preflight: { planned: { before: "planned-test-audit" } } });
     before.activities = [counted, { ...planned, id: "planned-test-audit", kind: "test_audit", title: "Test audit" }];
     const page = documentsFound(before);
-    expect(text(planRow(page, "planned-delivery-audit"))).toBe(`DA Delivery audit done ${ran}`);
-    // The preflight comes before the first step Kiln runs, so after the audit it doesn't.
-    expect(page.indexOf("PF</span>")).toBeGreaterThan(page.indexOf('data-phase="planned-delivery-audit"'));
-    expect(page.indexOf("PF</span>")).toBeLessThan(page.indexOf('data-phase="planned-test-audit"'));
+    expect(text(planRow(page, "planned-delivery-audit"))).toBe(`DA Delivery audit Checks every criterion is built and reachable ${ran} Done`);
+    // Preflight stays the first row of Phases, and says which step it comes before.
+    expect(text(planRow(page, "planned-preflight"))).toContain("Checks access before the test audit");
   });
 
   it("says it on Documents found's audit row before Start", () => {
     const snapshot = documentsFoundSnapshot();
     snapshot.activities = [skippedAudit];
-    expect(text(planRow(documentsFound(snapshot), "planned-delivery-audit"))).toBe("DA Delivery audit Skipped for this PRD");
+    expect(text(planRow(documentsFound(snapshot), "planned-delivery-audit"))).toBe("DA Delivery audit Skipped for this PRD Skipped");
   });
 
   it("says on the finished page's Closing audits that an audit was skipped, in place of a count", () => {
     const snapshot = completeSnapshot();
     snapshot.delivered = { loops: { delivery: { used: 0, limit: 0, skipped: true }, test: { used: 1, limit: 4, skipped: false } }, forYou: { items: [], afterDelivery: [] }, pullRequests: [] };
-    const html = strip(render(Complete, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body);
+    const html = strip(renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body);
     expect(text(html.match(/<section class="card closing-audits[\s\S]*?<\/section>/)?.[0] ?? "")).toBe("Closing audits Delivery audit skipped (max 0) Test audit 1 loop (max 4)");
   });
 

@@ -4,12 +4,18 @@
 import { getContext, setContext } from "svelte";
 import type { PageConfig } from "./api.js";
 import type { Connection } from "./connection.svelte.js";
+import type { PlanSections } from "./plan-sections.svelte.js";
+import type { RecoveryPages } from "./recovery-pages.svelte.js";
 import type { Router } from "./router.svelte.js";
 
 export interface ViewContext {
   config: PageConfig;
   router?: Router;
   connection?: Connection;
+  /** Which of the plan's sections are open, kept as the start, run and session pages take turns. */
+  planSections?: PlanSections;
+  /** Unsent replies and feedback on each stop, kept the same way. */
+  recoveryPages?: RecoveryPages;
 }
 
 const KEY = Symbol("kiln-view");

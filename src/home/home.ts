@@ -150,8 +150,8 @@ type Interrupted = HomeExit["stops"][number];
  * What a first Ctrl+C prints when it would interrupt runs (AC-STOP-01; the terminal mockup's state 2): each run by name with the
  * exit page's own words for it, then that nothing has stopped and how long a second press counts.
  *
- *   ctrlCQuestion([{ id, title: "Warehouse Pick Lists", doing: { text: "Implementing phase 3", since } }], now)
- *   // "Ctrl+C would interrupt 1 run this home screen started:\n  Warehouse Pick Lists   Implementing phase 3 · 42 min on this step\n…"
+ *   ctrlCQuestion([{ id, title: "Warehouse Pick Lists", doing: { text: "Running phase 3", since } }], now)
+ *   // "Ctrl+C would interrupt 1 run this home screen started:\n  Warehouse Pick Lists   Running phase 3 · 42 min on this step\n…"
  */
 export function ctrlCQuestion(named: Pick<Interrupted, "title" | "doing" | "unreadable">[], now: Date, windowMs = CTRL_C_WINDOW_MS): string {
   const width = Math.max(...named.map(one => one.title.length));
@@ -303,7 +303,7 @@ function ownedLines(items: HomeItem[], startedHere: (line: HomeItem) => boolean,
  * `owned`: this home's live runs. A run's latest answer decides whether it is stopped, over a line that a slow or failed scan
  * left behind. `ended`: lines of runs this home started that have ended since their repository was last scanned.
  *
- *   homeExit(lines, "open").stops  // [{ id: "…", title: "Store credit", doing: { text: "Implementing phase 3", since: "…" } }]
+ *   homeExit(lines, "open").stops  // [{ id: "…", title: "Store credit", doing: { text: "Running phase 3", since: "…" } }]
  */
 export function homeExit(lines: HomeItem[], state: HomeExit["state"], owned: ReadonlyMap<string, OwnedRun> = new Map(), ended: Pick<ReadonlySet<string>, "has"> = new Set<string>()): HomeExit {
   const doing = (line: HomeItem) => line.state && (line.state.kind === "working" || line.state.kind === "usage_limit") ? { doing: { text: line.state.words, ...(line.state.since ? { since: line.state.since } : {}) } } : {};

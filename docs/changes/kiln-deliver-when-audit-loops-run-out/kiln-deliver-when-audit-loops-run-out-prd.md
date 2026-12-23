@@ -111,6 +111,7 @@ With nothing to decide at a limit, the loop stop and its controls go away, and t
   - Replaces in part: AC-STOP-03 in `docs/changes/kiln-audit-loop-limits/kiln-audit-loop-limits-prd.md` (the loop stop page and its two stop commands are removed, and `kiln status` no longer shows the removed setting; `kiln settings` sets the two limits)
 - [ ] **AC-STOP-05 — The run's page says which loop it is on.** During the closing audits, the status line names what is running: an audit with its loop and the limit, or a phase or session of test fixes as for any other work. At a Needs you stop it keeps the latest audit's loop. `kiln status` reports the same. It never adds a mark for the last loop; the numbers show it.
   - Superseded in part by: AC-MAX-01 in `docs/changes/kiln-planned-test-fix-batches/kiln-planned-test-fix-batches-prd.md` (the wording of each status line, and a session of test fixes named by its batch; what the status line names, and when, remains)
+  - Superseded in part by: AC-JOURNEY-04 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (at a stop the header reads **Needs you**, not the latest audit loop, and a phase an audit added is named like any other; the rest remains)
 
   | While | The status line says, for example |
   |---|---|

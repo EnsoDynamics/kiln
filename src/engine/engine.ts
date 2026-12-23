@@ -43,7 +43,8 @@ import { OwnershipError, requireExited, requireHistory, requireNoTerminal } from
 import { writeDurableMetadata } from "../control/durable-file.js";
 import { runHelper } from "../platform/helper-process.js";
 import { runGit } from "./git-reads.js";
-import { requirementsView, startCheckDocuments, type DocumentsFound } from "./snapshot.js";
+import { requirementsView, stageSession, startCheckDocuments, type DocumentsFound, type RequirementsRow } from "./snapshot.js";
+import { partOfActivity, recordedRequirementRows } from "./run-facts.js";
 import { discardResetState, freshResetRecord, resetFailureReason, resetForgets, type ResetPreview } from "./reset.js";
 import { prdDeliveries } from "./prd-deliveries.js";
 import { lineAtOrigin, type LineAtOrigin } from "../requirements/line-at-origin.js";
@@ -149,7 +150,7 @@ import type { KeepAwakeHolder } from "../platform/keep-awake.js";
 import { isProcessLive, processStartTime } from "../platform/process-start-time.js";
 import { earlierPlan, findFailure, findPlan, methodOf, planRanOn, planChanges, planEntry, planKeys, readPlanFile, remapCursor, takePlanLock, updatePlanFile, PLAN_FILE, type PlanFile, type PlanRanOn, type RequirementsPlan } from "../requirements/plan.js";
 import { runPlanRead } from "../requirements/plan-read.js";
-import { advanceCursor, freeKey, plannedNext, plannedRows as plannedRowsOf } from "../requirements/rows.js";
+import { advanceCursor, finishedRequirementRows, freeKey, passedRequirementRows, plannedNext, plannedRows as plannedRowsOf } from "../requirements/rows.js";
 import { platformSleepReader, type SleepReader } from "../platform/sleep-readings.js";
 import {
   claudeAttemptSettled,
@@ -964,6 +965,7 @@ export class Engine {
     void this.refreshBilling().catch(() => this.changed());
     // The plan read starts when `kiln run` starts (AC-PLAN-03); Start never waits for it (AC-PLAN-05).
     if (this.requirementsOpen) { this.watchRequirementsPlan(); queueMicrotask(() => void this.refreshRequirementsPlan().catch(() => this.changed())); }
+    else if (this.record.startedAt === undefined) queueMicrotask(() => void this.readFinishedRequirementsPlan().catch(() => this.changed()));
   }
 
   async refreshCommand(id: string) {
@@ -2957,7 +2959,7 @@ export class Engine {
 
   /** The plan the rows show: the recorded plan once Start saved it, before that the one Documents found shows. */
   get shownPlan(): RecordedPlanPhase[] {
-    const final = this.requirementsBuildPlan;
+    const final = this.requirementsBuildPlan ?? this.plannedPhases;
     if (final?.ok) return recordedPlan(final.plan);
     if (this.record.plan) return this.record.plan;
     const plan = this.startPreview?.from === "existing" ? this.startPreview.plan : this.options?.startPlan;
@@ -3109,6 +3111,90 @@ export class Engine {
     return this.earlierModels.models.get(phaseId) ?? { state: "none_recorded", ...(this.earlierModels.unreadable ? { problem: "Historical execution is unavailable or damaged." } : {}) };
   }
   private earlierModels: { key: string; models: Map<string, ModelView>; unreadable: boolean } | undefined;
+
+  /**
+   * What the plan and the bar of a run that goes on after an earlier one take from the runs before it
+   * (Kiln Follow Your Run UI, technical design "The Plan" and "The Bar"): the Requirements rows of the
+   * latest earlier run that has any, and how long each part's sessions ran over the runs the PRD's
+   * total counts. An audit's phases and its fixes are phases once their run is an earlier one.
+   * Archives never change, so each is read once per process.
+   */
+  earlierRuns(): { requirementRows?: RequirementsRow[]; requirementsMs?: number; phasesMs?: number } {
+    const executions = this.record.continuation?.executions ?? [];
+    const key = executions.map(row => row.executionId).join(",");
+    if (this.earlierRunsRead?.key === key) return this.earlierRunsRead.runs;
+    const runs: ReturnType<Engine["earlierRuns"]> = {};
+    let counting = true;
+    for (const summary of [...executions].reverse()) {
+      counting &&= summary.runningMs !== undefined && !!summary.startedAt;
+      if (!counting && runs.requirementRows) break;
+      let archived: PrdRecord;
+      try { archived = readExecution(this.stateDirectory, summary).record; } catch { continue; }
+      const sessionOf = (launched: string, id: string): SessionRecord[] => { try { const one = readSessionRecord(this.stateDirectory, launched, id); return one ? [one] : []; } catch { return []; } };
+      const sessionsOf = (launched: string) => (archived.phases[launched]?.sessionIds ?? []).flatMap(id => sessionOf(launched, id));
+      const timeOf = (keys: string[]): number | undefined => {
+        const ran = keys.flatMap(key => (archived.phases[key]?.sessionIds ?? []).flatMap(id => sessionOf(key, id).flatMap(session => session.runs.map((_, index) => this.runTimes(session, index)))));
+        return ran.length && archived.startedAt ? runTiming(ran, archived.startedAt, summary.completedAt ?? summary.endedAt ?? ran.map(run => run.interruptedAt ?? run.endedAt!).sort().at(-1)!).runningMs : undefined;
+      };
+      if (counting) {
+        const add = (field: "requirementsMs" | "phasesMs", keys: string[]) => { const ms = timeOf(keys); if (ms !== undefined) runs[field] = (runs[field] ?? 0) + ms; };
+        add("requirementsMs", Object.keys(archived.phases).filter(launched => partOfActivity(launched) === "requirements"));
+        add("phasesMs", Object.keys(archived.phases).filter(launched => partOfActivity(launched) === "phases"));
+      }
+      if (!runs.requirementRows) {
+        const rows = recordedRequirementRows(archived, stage => {
+          const launched = `req-${stage.activityId}`;
+          const sessions = sessionsOf(launched);
+          const ran = sessions.filter(one => one.firstResponseAt ?? firstResponseInSavedEvents(this.stateDirectory, one)).at(-1);
+          const ms = timeOf([launched]);
+          const last = ran ?? sessions.at(-1);
+          return { ...(ran ? { model: ranOnView(ran, sessions.find(one => one.sessionId === archived.phases[launched]?.startedSessionId) ?? ran) } : {}), ...(ms === undefined ? {} : { runningMs: ms }), execution: summary.executionId,
+            ...(last ? { details: stageSession(last, stage.startedAt, archived.phases[launched]?.doneAt, archived.settings.featureBranch, last.workingDirectory ?? archived.settings.worktreePath) } : {}) };
+        });
+        if (rows.length) runs.requirementRows = rows;
+      }
+    }
+    this.earlierRunsRead = { key, runs };
+    return runs;
+  }
+  private earlierRunsRead: { key: string; runs: ReturnType<Engine["earlierRuns"]> } | undefined;
+
+  /**
+   * The bar's furthest position for this execution, saved with the next change (Kiln Follow Your Run
+   * UI AC-JOURNEY-03): a snapshot follows every change, and a position can only move back through
+   * another change, whose save writes the further one. Drawing a page never changes the record.
+   */
+  noteJourney(fill: number): void {
+    if (this.record.startedAt !== undefined && fill > (this.furthestReached ?? 0)) this.drawn = { executionId: this.record.executionId, furthest: fill };
+  }
+  get furthestReached(): number | undefined {
+    return this.drawn && this.drawn.executionId === this.record.executionId ? this.drawn.furthest : this.record.journey?.furthest;
+  }
+  private drawn: { executionId: string | undefined; furthest: number } | undefined;
+
+  /** The schedule before the build, with nothing in progress: what each planned phase will wait for (Kiln Follow Your Run UI AC-PLAN-03). */
+  scheduleAhead(): Schedule | undefined {
+    if (this.chosenMaximum === undefined || this.record.completedAt !== undefined || this.record.startedAt !== undefined && !this.requirementsOpen) return undefined;
+    const plan = this.shownPlan;
+    return plan.length ? this.scheduleNow(plan) : undefined;
+  }
+
+  /** The requirements plan already saved for the installed method, for a PRD whose documents are finished; no session is ever started to read one. */
+  finishedRequirementsPlan: RequirementsPlan | undefined;
+  /** One lookup for a PRD that hasn't started, as the home screen makes it. */
+  private finishedPlanLookup: Promise<void> | undefined;
+  readFinishedRequirementsPlan(): Promise<void> {
+    if (this.requirementsOpen || this.record.startedAt !== undefined || this.closed) return Promise.resolve();
+    return this.finishedPlanLookup ??= (async () => {
+      const { agentId } = this.notStartedChoice(PLAN_READ_KEY);
+      // With no plan saved for this agent there is nothing to find, so its method isn't looked up.
+      if (!Object.keys(this.planFile().plans[agentId] ?? {}).length) return;
+      const own = await this.installedMethod(agentId);
+      if (this.closed || !("method" in own)) return;
+      const plan = findPlan(this.planFile(), own.method.agentId, own.method.fingerprint);
+      if (plan) { this.finishedRequirementsPlan = plan; this.changed(); }
+    })();
+  }
 
   /**
    * What a phase finished in an earlier execution was asked to skip and ran anyway, from the retained
@@ -5147,6 +5233,8 @@ export class Engine {
       // The plan as Documents found showed it, until the worktree's own copy is read.
       const shownPlan = existing ? preview!.plan : this.options.startPlan;
       if (!this.requirementsOpen && shownPlan) { record.plan = recordedPlan(shownPlan); record.planReadAt = at; }
+      // The stages of the requirements a person finished before Kiln, as the page showed them; none when no plan was known (Kiln Follow Your Run UI, "The Plan").
+      if (!this.requirementsOpen && !record.requirements && this.finishedRequirementsPlan) record.requirementsBefore = finishedRequirementRows(this.finishedRequirementsPlan);
       try { this.save(); } catch (error) {
         for (const key of Object.keys(record)) Reflect.deleteProperty(record, key);
         Object.assign(record, beforeStart);
@@ -9880,6 +9968,19 @@ export class Engine {
     return readPlanAt(this.worktreePath, this.record.prdDirectory);
   }
 
+  /**
+   * The phases the requirements have planned while the person's final review is still ahead, or its
+   * feedback is worked in (Kiln Follow Your Run UI AC-PLAN-03): undefined until the requirements are
+   * finished, so a phase plan still being written never shows in part.
+   */
+  get plannedPhases(): PlanRead | undefined {
+    const { requirements, prdDirectory, startedAt } = this.record;
+    if (!this.requirementsOpen || !requirements || !prdDirectory || startedAt === undefined || this.reviewStop === "final") return undefined;
+    const standing = requirements.standing;
+    if (this.atReview()?.kind !== "final" && !(standing && "milestones" in standing && standing.milestones.some(one => one.name === "requirements_finished"))) return undefined;
+    return readPlanAt(this.worktreePath, prdDirectory);
+  }
+
   get needsRefinementConfirmation(): boolean {
     const state = this.record.requirements;
     if (!state?.standing || !("milestones" in state.standing)) return false;
@@ -9965,6 +10066,32 @@ export class Engine {
   get reviewStop(): "early" | "final" | undefined {
     const phase = this.record.requirements?.phase;
     return phase === "early_review" ? "early" : phase === "final_review" ? "final" : undefined;
+  }
+
+  /**
+   * The review the person is at (Kiln Follow Your Run UI, "Which Page"): the one Kiln stopped at,
+   * also while its feedback is worked in or it is made again. `returns`: Kiln stops there again
+   * once that is done.
+   *
+   *   engine.atReview()  // { kind: "final", refreshing: "feedback", returns: true }
+   */
+  atReview(): { kind: "early" | "final"; refreshing?: "feedback" | "recheck"; returns?: true } | undefined {
+    const stop = this.reviewStop;
+    if (stop) return { kind: stop };
+    const state = this.record.requirements;
+    const review = state?.review;
+    if (!state || !review || state.phase !== "stages") return undefined;
+    const since = review.refreshedAt ?? review.readySince;
+    // A stage session after the review means the run went on from it.
+    if (state.stages.some(stage => stage.task === "stage" && stage.startedAt >= since)) return undefined;
+    const last = state.stages.at(-1);
+    const open = last && !this.record.phases[`req-${last.activityId}`]?.doneAt && last.task !== "stage";
+    const returns = review.kind === "final" ? state.afterFinalFeedback !== "build" : !!state.stopAgain;
+    // Between two sessions the person is still at a review Kiln returns to, or whose feedback or refresh is still to come. A review
+    // Kiln didn't stop at, with that wait off, was never one the person was at.
+    const answering = review.feedbackSentAt !== undefined && (!!open || state.feedback.some(message => message.state === "waiting"));
+    if (review.kind === "early" && !state.stopAgain && !state.refreshAsked && !answering) return undefined;
+    return { kind: review.kind, refreshing: review.feedbackSentAt !== undefined ? "feedback" : "recheck", ...(returns ? { returns: true as const } : {}) };
   }
 
   private hasRequirementsDesign(): boolean {
@@ -10478,6 +10605,9 @@ export class Engine {
       const index = next?.kind === "requirements" ? plan.stages.findIndex(stage => stage.skill === next.skill) : -1;
       state.cursor = index >= 0 ? index : 0;
       if (next?.kind === "requirements" && index < 0 && state.stages.length) state.inserted = { skill: next.skill, title: next.title, reaches: next.reaches, key: freeKey(plan, state, next.skill) };
+      // Requirements begun by hand whose first report came before this plan: the entries before the first stage Kiln ran are done before Kiln.
+      const ran = state.stages.filter(stage => stage.task === "stage" && stage.pushedSha).flatMap(stage => stage.ran);
+      if (this.record.origin?.kind === "prd" && this.record.requirementsBefore === undefined && ran.length) this.record.requirementsBefore = passedRequirementRows(plan, { ran: ran.map(one => one.skill), cursor: state.cursor, earlyReview: this.hasRequirementsDesign() && !state.earlyReviewHeld });
       // The method may have changed since a choice was saved: a row this plan brought in against the computer's earlier plan says so (AC-MODEL-04).
       const earlier = earlierPlan(this.planFile(), method.agentId, method.fingerprint);
       if (earlier) {
@@ -11016,7 +11146,9 @@ export class Engine {
     if (stage.task !== "review") {
       if (acceptable && report?.next && !found.missing) {
         // A stage or feedback report moves the cursor through the plan it launched on (technical design, "Rows").
+        const begunByHand = plan && !!state.standing && "unknown" in state.standing && this.record.requirementsBefore === undefined && !!prior;
         const changes = plan ? advanceCursor(plan, state, stage.task, report, !!stopAt) : [];
+        if (begunByHand && stage.task === "stage") this.record.requirementsBefore = passedRequirementRows(plan, { ran: report.ran.map(one => one.skill), cursor: state.cursor, earlyReview: this.hasRequirementsDesign() && stopAt !== "early" });
         if (unmetFinish) changes.unshift(`The session reported the requirements finished with no phase plan written and ${report.next.title} next, so Kiln goes on to ${report.next.title}.`);
         if (changes.length) state.notice = { at, changes, ...(state.notice?.added ? { added: state.notice.added } : {}) };
         state.standing = { next: report.next, milestones: report.milestones!, at };
@@ -16348,6 +16480,13 @@ export class Engine {
     return runLastOutputAt(this.options.stateDirectory, session, runIndex);
   }
 
+  /** One run's times, without its saved result or account, which can be large: every session of the PRD is read for its times. A run Kiln is no longer running closes at its last output. */
+  private runTimes(session: SessionRecord, index: number, live = false): Pick<SessionRun, "startedAt" | "endedAt" | "interruptedAt"> {
+    const run = session.runs[index]!;
+    const endedAt = run.endedAt ?? (live || run.interruptedAt ? undefined : this.runLastOutputAt(session, index) ?? run.startedAt);
+    return { startedAt: run.startedAt, ...(endedAt !== undefined ? { endedAt } : {}), ...(run.interruptedAt !== undefined ? { interruptedAt: run.interruptedAt } : {}) };
+  }
+
   /**
    * The recorded runs of the sessions under `keys`, a run Kiln is no longer running closed at its
    * last output, and whether one is running now (Kiln v1 AC-WATCH-01; time totals AC-TOTAL-02).
@@ -16361,7 +16500,7 @@ export class Engine {
         // Asked of every lane: sessions working at once are each live, and the total counts their time once (Kiln Parallel Phases AC-PAGE-05).
         const live = this.lanes.some(lane => lane.current?.session?.sessionId === id && lane.current.processRunning) && index === session.runs.length - 1 && !run.endedAt && !run.interruptedAt;
         running ||= live;
-        return { ...run, ...(!live && !run.endedAt && !run.interruptedAt ? { endedAt: this.runLastOutputAt(session, index) ?? run.startedAt } : {}) };
+        return this.runTimes(session, index, live);
       });
     }));
     return { runs, running };
@@ -16689,6 +16828,8 @@ export class Engine {
     // Once a stop begins, nothing is judged: the next `kiln run` judges from the record.
     if (this.stopping) return;
     if (this.commands?.fault) throw new FrozenStateWrite(this.commands.fault);
+    const furthest = this.furthestReached;
+    if (furthest !== undefined) this.record.journey = { furthest };
     const previousControl = { controlRevision: this.record.controlRevision, controlFingerprint: this.record.controlFingerprint, controlApplied: this.record.controlApplied };
     const fingerprint = createHash("sha256").update(JSON.stringify({
       execution: this.record.executionId, pause: this.record.pause, settings: this.record.settings, completed: this.record.completedAt,

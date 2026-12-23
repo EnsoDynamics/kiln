@@ -152,6 +152,8 @@ The fingerprint is computed when the home screen opens (for each repository it l
 
 ### Rows (AC-PLAN-01, AC-PLAN-06, AC-STAGE-03)
 
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §The Plan (when requirements were begun by hand, the entries the first report passes keep their rows).
+
 The plan a PRD shows is built on every snapshot from three sources, never stored:
 
 1. **Done rows:** each finished requirements activity that ran a stage or made a review, titled and named by its own report, with its time, commit and model. Kiln's own review rows (`kiln:early`, `kiln:final`) keep the titles Early stakeholder review and Final stakeholder review once they have run, and take only their skill from the report: the review skill's own title doesn't say which stop the row is. Feedback applied after a row is listed on that row (AC-TALK-04), or on the latest done row when the session before it ran nothing. An activity whose `ran` lists several skills is one row, titled from the first, with the others named on it, and the notice about passing an entry that didn't run checks every `ran` skill.
@@ -270,6 +272,7 @@ A feedback session is an activity like a stage: it can stop at Needs you, wait a
 ## The Two Reviews (AC-NOTE-01, AC-NOTE-02, AC-EARLY-01 to 05, AC-FINAL-01 to 03)
 
 Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §The Choice and the Estimate (the final review offers the Phases run choice with the estimate for the plan it shows).
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §Pages and Addresses (the page's arrangement and its start button).
 
 **The draft note.** When a report carries `draft`, Kiln saves its statements and what the PRD leaves out, and the running screen shows them (AC-NOTE-01, AC-NOTE-02). A report without `draft` shows nothing, and a later report never replaces the note. A PRD drafted by hand has no drafting report and shows no note.
 

@@ -480,7 +480,7 @@ export function parallelFacts(record: SavedWork["record"], view: Snapshot | unde
   const choice = phasesRunOf(record.settings.phasesRun);
   const phases_run = choice.choice === "in_parallel" ? { choice: "in_parallel", at_most: choice.atMost } : { choice: "one_at_a_time", at_most: null };
   const line = view ? headerLine(view) : undefined;
-  const header = line ? { state: view!.header?.state?.kind ?? null, phases: view!.header?.state?.phases ?? [], label: line.label, subject: line.subject ?? null, stopped_at: line.stoppedAt ?? null, additions: line.additions } : null;
+  const header = line ? { state: view!.parallelHeader?.state?.kind ?? null, phases: view!.parallelHeader?.state?.phases ?? [], label: line.label, subject: line.subject ?? null, stopped_at: line.stoppedAt ?? null, additions: line.additions } : null;
   const billingStop = view?.runStops?.find(stop => stop.kind === "billing");
   const phases_in_progress = (view?.inProgress ?? []).map(entry => {
     let controls: { name: string; available: boolean; reason: string | null; required_inputs: string[]; invocation: string[] | null }[] = unavailableControls(false);

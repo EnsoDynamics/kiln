@@ -24,7 +24,6 @@ import { terminalColors } from "../terminal-output.js";
 import type { Receipt } from "../control/commands.js";
 import type { Engine } from "./engine.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
-import { headerState } from "../../view/src/lib/progress.js";
 import { configureCursorOnly } from "../test-support/cursor-picker-fixture.js";
 import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
 import { reviewCodexFixtureWarning } from "../test-support/model-choices.js";
@@ -298,7 +297,7 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
     expect(page.phases.at(-1)!.details?.sessionId).toBe(session.sessionId);
     expect(page.afterDelivery?.planPush?.sessionId).toBe(session.sessionId);
     // The header reads Pushing the plan while it runs (AC-MERGE-05's table).
-    expect(headerState(page, true, new Date())).toMatchObject({ kind: "implementing", label: "Pushing the plan" });
+    expect(page.header).toMatchObject({ state: "running", words: "Pushing the plan" });
     // Like the pull request session: no message, pause or takeover, and the page says why (AC-MERGE-05).
     const controls = h!.engine.controlView().controls;
     for (const name of ["message", "take-over", "request-pause"]) expect(controls.find(one => one.name === name)).toMatchObject({ available: false, reason: "Like the pull request session, the push session can’t be messaged, paused or taken over while it runs." });
@@ -561,7 +560,7 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
     const page = buildSnapshot(h!.engine);
     expect(page.feature.state).toBe("waiting");
     expect(page.waiting).toMatchObject({ phaseId: key });
-    expect(headerState(page, true, new Date())).toMatchObject({ label: "Waiting for usage", facts: expect.arrayContaining(["Push the plan"]) });
+    expect(page.header).toMatchObject({ state: "waiting", words: "Waiting for usage", beside: { value: "The final pull request, after the audits" } });
     expect(afterDeliveryText(status().after_delivery, false)).toBe("Pushing the plan: the push session is waiting for usage.");
     // The Waiting screen of a push session's wait offers Exit Kiln (Kiln After Delivery AC-EXIT-01).
     expect(page.exit).toMatchObject({ available: true });
@@ -612,7 +611,7 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
     expect(page.feature.state).toBe("complete");
     expect(page.afterDelivery!.planPush!.state).toBe("interrupted");
     expect(page.phases.at(-1)).toMatchObject({ id: key, interrupted: true });
-    expect(headerState(page, true, new Date())).toMatchObject({ label: "Pushing the plan", facts: expect.arrayContaining(["Interrupted · Resume to carry on"]) });
+    expect(page.header).toMatchObject({ state: "interrupted", words: "Interrupted", beside: { value: "Resume Kiln" } });
     // Held at the restart review, the push session runs nothing, so Exit Kiln is offered (Kiln After Delivery AC-EXIT-01).
     expect(page.exit).toMatchObject({ available: true });
     expect(h!.engine.record.preflight?.due).toBeUndefined();

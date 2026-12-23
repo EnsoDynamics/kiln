@@ -82,7 +82,7 @@ describe("the local server", () => {
     expect(Math.max(...sizes)).toBeLessThan(48);
     // Each color has one role (AC-LOOK-04): amber for messages that need the person, green for done, red for the keep-awake box.
     expect(css).toMatch(/\.message\.svelte-[a-z0-9]+\{[^}]*color:var\(--amber\)/);
-    expect(css).toMatch(/\.closed\.svelte-[a-z0-9]+\{[^}]*color:var\(--green\)/);
+    expect(css).toMatch(/\.complete\.svelte-[a-z0-9]+\{[^}]*color:var\(--green\)/);
     expect(css).toMatch(/\.awake\.svelte-[a-z0-9]+ input:where\(\.svelte-[a-z0-9]+\)\{accent-color:var\(--red\)\}/);
     expect(css).toMatch(/--red:#e2694f;--red-hover:#f0866e;--amber:#e6b450/);
     // A path outside the view's folder isn't served.

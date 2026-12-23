@@ -10,12 +10,10 @@ import { render } from "svelte/server";
 import { expect, it } from "vitest";
 import type { RequirementsRow, RequirementsView, Snapshot } from "../../../src/engine/snapshot.js";
 import { handBackSnapshot, runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
-import RequirementsPlan from "../components/RequirementsPlan.svelte";
 import LiveComposer from "../components/LiveComposer.svelte";
-import ModelChanges from "../components/ModelChanges.svelte";
 import { liveDraft } from "../lib/live-drafts.svelte.js";
-import Requirements from "./Requirements.svelte";
-import NeedsYou from "./NeedsYou.svelte";
+import { planRow } from "../test-support/page-parts.js";
+import { renderPage } from "../test-support/render-page.js";
 
 const text = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;|&apos;/g, "'").replace(/\s+/g, " ").replace(/ ([.,])/g, "$1").trim();
 const buttons = (markup: string) => [...markup.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].map(match => text(match[1]!));
@@ -34,7 +32,7 @@ const withRequirements = (view: RequirementsView, state: Snapshot["feature"]["st
 };
 
 it("keeps where the shown plan came from while the plan is read again, and after a read fails (AC-PLAN-03)", () => {
-  const plan = (status: RequirementsView["plan"]) => text(render(RequirementsPlan, { props: { snapshot: withRequirements(requirements({ plan: status })), connected: true, now: Date.parse("2026-11-27T13:00:40Z") } }).body);
+  const plan = (status: RequirementsView["plan"]) => text(renderPage({ snapshot: withRequirements(requirements({ plan: status })), connected: true, now: Date.parse("2026-11-27T13:00:40Z") }).body);
   const source = "Read from the Enso Method installed on this computer, last updated Nov 19.";
   const installed = { status: "read", agent: "Claude Code", methodUpdatedAt: "2026-11-19T15:00:00Z", readAt: "2026-11-27T12:00:00Z", canReadAgain: true, methodVersion: "9.9.9" } as const;
   expect(plan(installed)).toContain(source);
@@ -55,14 +53,14 @@ it("keeps where the shown plan came from while the plan is read again, and after
 });
 
 it("names the review the run waits at in the header, with the PRD total line, at both reviews (AC-STAGE-03)", () => {
-  for (const [kind, label] of [["early", "Waiting for your review The PRD is written and refined, and no design work has started. Nothing is spent while Kiln waits."], ["final", "Waiting for your final review The requirements are done and the phase plan is written. This is the last stop before the build."]] as const) {
+  for (const [kind, label] of [["early", "Needs you Waiting for you Your early stakeholder review"], ["final", "Needs you Waiting for you Your final stakeholder review"]] as const) {
     const review = { kind, file: "docs/prds/count-boxes/count-boxes-stakeholder-review.html", readySince: "2026-11-27T15:00:00Z", openAssumptions: 2, freshSessionCommand: "claude" };
     const snapshot = withRequirements(requirements({ review }), kind === "early" ? "early_review" : "final_review");
-    const body = render(Requirements, { props: { snapshot, config: { base: "", token: "t" } as never, connected: true, now: Date.parse("2026-11-27T16:00:00Z") } }).body;
+    const body = renderPage({ snapshot, config: { base: "", token: "t" } as never, connected: true, now: Date.parse("2026-11-27T16:00:00Z") }).body;
     const shown = text(body);
     expect(shown).toContain(label);
-    expect(shown).toContain(kind === "early" ? "Requirements 1 of 2 done" : "Requirements · 1 of 2 stages done");
-    expect(shown).toContain("PRD total 1h 35m running · ");
+    expect(shown).toContain("1 of 2 stages done");
+    expect(shown).toContain("Overall progress for this PRD 1h 35m running · ");
     expect(buttons(body).filter(label => /^Pause (now|after)\b/i.test(label))).toEqual([]);
   }
 });
@@ -74,7 +72,7 @@ it("offers a resumable requirements stage's reply, terminal command and Resume w
   stop.phaseId = key;
   delete stop.phaseRecovery;
   snapshot.requirements = requirements();
-  const body = render(NeedsYou, { props: { snapshot, now: Date.parse("2026-11-27T16:00:00Z") } }).body;
+  const body = renderPage({ snapshot, now: Date.parse("2026-11-27T16:00:00Z") }).body;
   expect(body).toMatch(/<textarea[^>]*maxlength="4000"/);
   expect(body).toContain(stop.resumeCommand);
   expect(buttons(body)).toContain("Resume");
@@ -99,23 +97,23 @@ it("takes Message Claude over 4,000 characters to a requirements session as feed
   expect(refused).toMatch(/<button[^>]*disabled[^>]*>Send message/);
 });
 
-it("offers a stopped stage's Change, with its remember box, on Needs you, first (AC-MODEL-01, AC-MODEL-03, AC-MODEL-06)", () => {
+it("offers a stopped stage's Change, with its remember box, on its plan row (AC-MODEL-01, AC-MODEL-03, AC-MODEL-06)", () => {
   const view = requirements({ rows: [
     row("prd-writing-standards#1", "Write the PRD", { state: "done", pushedSha: "7c2e4f1aaaaaaaa" }),
     row("autonomous-prd-refinement#1", "Refine the PRD", { state: "needs_you", activityId: "stopped" }),
     row("technical-design-writing-standards#1", "Technical design"),
     { key: "build", title: "Build", state: "planned" },
   ] });
-  const shown = text(render(ModelChanges, { props: { snapshot: withRequirements(view, "needs_you"), phaseId: "req-stopped", connected: true } }).body);
-  expect(shown).toMatch(/^Models Refine the PRD autonomous-prd-refinement Will run on Claude Code · Fable · high Change Technical design/);
-  expect(shown).not.toContain("Write the PRD");
+  const page = renderPage({ snapshot: withRequirements(view, "needs_you"), connected: true }).body;
+  expect(text(planRow(page, "req-stopped"))).toMatch(/autonomous-prd-refinement Will run on Claude Code · Fable · high Change/);
+  expect(text(planRow(page, "prd-writing-standards#1"))).not.toContain("Change");
 });
 
 // Kiln Cursor CLI and Ordered Fallbacks AC-SPEND-04: when the review's conversation's billing allows no terminal command, the
 // review says why instead of offering one; with a resume command it offers that. The engine side is in run-controls.integration.test.ts.
 it("gives the billing reason in place of a terminal command at the review when its billing allows none (AC-SPEND-04)", () => {
   const base = { kind: "early" as const, file: "docs/prds/count-boxes/count-boxes-stakeholder-review.html", readySince: "2026-11-27T15:00:00Z", openAssumptions: 2 };
-  const shown = (review: NonNullable<RequirementsView["review"]>) => render(Requirements, { props: { snapshot: withRequirements(requirements({ review }), "early_review"), config: { base: "", token: "t" } as never, connected: true, now: Date.parse("2026-11-27T16:00:00Z") } }).body;
+  const shown = (review: NonNullable<RequirementsView["review"]>) => renderPage({ snapshot: withRequirements(requirements({ review }), "early_review"), config: { base: "", token: "t" } as never, connected: true, now: Date.parse("2026-11-27T16:00:00Z") }).body;
   const reason = "Separate API billing is in effect. Review it in the Claude Code account card before opening a terminal session.";
   const held = shown({ ...base, freshSessionCommand: "", terminalSpendingReason: reason });
   expect(held).toContain("data-terminal-reason");

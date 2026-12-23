@@ -6,6 +6,7 @@
 import { afterEach, expect, it } from "vitest";
 import { RUNNING_NOW, runningRepositoriesSnapshot, runningSnapshot } from "../test-support/sample-snapshots.js";
 import { launchChrome, type HeadlessChrome } from "../test-support/headless-chrome.js";
+import { openTab } from "../test-support/prd-page.js";
 import { serveViewFixture, type ViewFixtureServer } from "../test-support/view-fixture-server.js";
 
 let chrome: HeadlessChrome | undefined;
@@ -21,6 +22,7 @@ it("asks before switching Auto merge when done on, saves only once confirmed, an
   server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: withAutoMerge(false) });
   chrome = await launchChrome();
   const page = await chrome.open(server.address, { clock: RUNNING_NOW, timeZone: "America/New_York" });
+  await openTab(page, "settings");
   await page.waitFor(SWITCH);
 
   await page.click("[data-auto-merge] input[type=checkbox]");

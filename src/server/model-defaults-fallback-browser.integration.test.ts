@@ -148,7 +148,7 @@ it("saves a threshold being typed before the switch, a button back, the Kiln mar
   await page.evaluate(`window.__gate.refuse = "Kiln could not write this PRD's settings."`);
   const refused = [
     ["the switch", `document.querySelector('[data-view="every_prd"]').click()`],
-    ["the button back", `document.querySelector("main a.back").click()`],
+    ["the button back", `document.querySelector("[data-back]").click()`],
     ["the Kiln mark", `document.querySelector("header a.kiln").click()`],
     ["Use my defaults here", `[...document.querySelectorAll("main button")].find(b => b.textContent.trim() === "Use my defaults here").click()`],
   ] as const;

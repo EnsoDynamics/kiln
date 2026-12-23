@@ -86,7 +86,7 @@ describe("a phase waiting for usage", () => {
     const beside = buildSnapshot(engine);
     expect(beside.inProgress!.map(one => one.waiting?.phaseId)).toEqual(["1", undefined, undefined]);
     expect(beside.inProgress![0]!.waiting).toMatchObject({ sessionId: engine.latestSession("1")!.sessionId, since: engine.record.phases["1"]!.wait!.since, limit: { resetsAt: new Date(account.reset * 1000).toISOString() } });
-    expect(beside.header!.state).toEqual({ kind: "running", phases: ["2", "3"], inProgress: 3 });
+    expect(beside.parallelHeader!.state).toEqual({ kind: "running", phases: ["2", "3"], inProgress: 3 });
     // Another that reaches the same limit waits as well.
     gate.open("3");
     await waitFor(() => states(engine)["3"] === "waiting");

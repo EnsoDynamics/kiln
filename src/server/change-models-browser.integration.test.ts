@@ -11,6 +11,7 @@ import { afterEach, expect, it } from "vitest";
 import { createHarness, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { documentsFoundSnapshot } from "../test-support/sample-snapshots.js";
 import { launchChrome, type BrowserPage, type HeadlessChrome } from "../test-support/headless-chrome.js";
+import { openTab } from "../test-support/prd-page.js";
 import { startLocalServer, type LocalServer } from "./local-server.js";
 import { modelDefaultsPath } from "../models/model-defaults.js";
 import { readPlanAt, recordedPlan } from "../engine/plan-reading.js";
@@ -38,8 +39,8 @@ it("changes a phase on Documents found, then Model defaults on its own page", as
   const page = await chrome.open(server.address, { width: 1200 });
 
   // Phase 3's Change opens the editor; Haiku at low, then Done.
-  await page.waitFor(`document.querySelectorAll("li.phase").length > 0`);
-  const phase3 = `li.phase[data-phase="3"]`;
+  await page.waitFor(`document.querySelectorAll("li[data-plan-row]").length > 0`);
+  const phase3 = `li[data-plan-row][data-phase="3"]`;
   await page.waitFor(hasButton(phase3, "Change"));
   await press(page, phase3, "Change");
   await page.waitFor(`document.querySelectorAll(${JSON.stringify(`${phase3} select`)}).length === 2`);
@@ -57,10 +58,10 @@ it("changes a phase on Documents found, then Model defaults on its own page", as
   await page.waitFor(`!document.querySelector(${JSON.stringify(phase3)}).textContent.includes("Changed by you")`);
 
   // Before Start there is no Audits line and nothing on the Models card or an audit's row to change: the audits' model is changed on Model defaults (Kiln Accounts and Usage AC-MODELS-01, AC-MODELS-03).
-  expect(await page.evaluate<number>(`document.querySelectorAll('[data-models-card] button, [data-phase="planned-delivery-audit"] button, [data-phase="planned-test-audit"] button').length`)).toBe(0);
+  expect(await page.evaluate<number>(`document.querySelectorAll('[data-models-card] button, [data-plan-row="planned-delivery-audit"] button, [data-plan-row="planned-test-audit"] button').length`)).toBe(0);
   // The planned audit rows are there before Start, each showing the Audits row's choice (AC-MODELS-03).
   for (const audit of ["planned-delivery-audit", "planned-test-audit"]) {
-    expect(await page.evaluate<string>(`document.querySelector('[data-phase="${audit}"]')?.innerText ?? ""`), audit).toMatch(/Claude Code · Opus[^·\n]* · high/);
+    expect(await page.evaluate<string>(`document.querySelector('[data-plan-row="${audit}"]')?.innerText ?? ""`), audit).toMatch(/Claude Code · Opus[^·\n]* · high/);
   }
   expect(await page.evaluate<string>(`document.body.innerText`)).not.toContain("Not a tier: they check the whole PRD.");
 
@@ -111,10 +112,11 @@ it("changes a phase on Documents found, then Model defaults on its own page", as
 
   // The button back, named for the PRD, returns to it, which shows the fallback's threshold.
   await page.waitFor(`document.querySelector("[data-status]")?.textContent.trim() === "Saved for every PRD on this computer"`);
-  expect(await page.evaluate<string>(`document.querySelector("a.back").textContent.trim()`)).toBe("Customer returns");
+  expect(await page.evaluate<string>(`document.querySelector("a.back").textContent.trim()`)).toBe("Back to Customer returns");
   await page.evaluate(`document.querySelector("a.back").click()`);
   await page.waitFor(`location.pathname === "/customer-returns" && document.querySelector("[data-models-card]")?.innerText.includes("At each account's threshold")`);
 
+  await openTab(page, "plan");
   // A plan row's Change opens the same picker: each agent with its headline usage, its meter marked at the threshold now in force (AC-DEFAULTS-04, mockup 10 G).
   await page.waitFor(hasButton(phase3, "Change"));
   await press(page, phase3, "Change");
@@ -141,7 +143,8 @@ it("shows a phase's tier explanation only while the tag is pointed at, focused o
   chrome = await launchChrome();
   const page = await chrome.open(server.address, { width: 1200 });
 
-  const tag = `li.phase[data-phase="3"] [data-tier]`;
+  await openTab(page, "plan");
+  const tag = `li[data-plan-row][data-phase="3"] [data-tier]`;
   await page.waitFor(`document.querySelector(${JSON.stringify(tag)})`);
   const shown = () => page.evaluate<string>(`getComputedStyle(document.querySelector(${JSON.stringify(`${tag} [role="tooltip"]`)})).display`);
   const button = `document.querySelector(${JSON.stringify(`${tag} button.info`)})`;
@@ -204,8 +207,8 @@ it("remembers the requirements skill named by Change and retries it from Needs y
   chrome = await launchChrome();
   const page = await chrome.open(server.address, { width: 1200 });
 
-  async function remember(skill: string, family: string, effort: string) {
-    const row = `li[data-stage="${skill}#1"]`;
+  async function remember(skill: string, family: string, effort: string, key = `${skill}#1`) {
+    const row = `li[data-plan-row="${key}"]`;
     await page.waitFor(hasButton(row, "Change"));
     await press(page, row, "Change");
     const checkbox = `${row} input[type=checkbox]`;
@@ -224,10 +227,11 @@ it("remembers the requirements skill named by Change and retries it from Needs y
   await h.engine.settled();
   const stopped = h.engine.stoppedPhaseKey()!;
   const firstSession = h.engine.latestSession(stopped)!.sessionId;
-  await page.waitFor(`document.querySelector(".model-changes li[data-stage='prd-writing-standards#1']") !== null`);
+  await page.waitFor(hasButton(`li[data-plan-row="${stopped}"]`, "Change"));
+  await page.waitFor(`document.querySelector("[data-choice-source]") !== null`);
   expect(await page.evaluate<string>('document.querySelector("[data-choice-source]")?.textContent'))
     .toMatch(/^This launch was on Claude Code · Fable(?: [\d.]+)? · high, chosen from Model defaults\. Change the Requirements stages row in Model defaults, or this stage on its row in the requirements plan\.$/);
-  await remember("prd-writing-standards", "haiku", "low");
+  await remember("prd-writing-standards", "haiku", "low", stopped);
   const retry = "Start the requirements stage again";
   await page.waitFor(hasButton("main", retry));
   await press(page, "main", retry);

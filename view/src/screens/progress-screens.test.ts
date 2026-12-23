@@ -5,10 +5,11 @@
 // The drawn cases are checked in a real browser (src/server/view-in-browser.integration.test.ts).
 process.env.TZ = "America/New_York";
 
-import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import type { PhaseView, Snapshot } from "../../../src/engine/snapshot.js";
 import { stepStates } from "../../../src/session/session-output.js";
+import { planRow } from "../test-support/page-parts.js";
+import { renderPage, renderSession } from "../test-support/render-page.js";
 import {
   completeRepositoriesSnapshot,
   completeSnapshot,
@@ -23,18 +24,11 @@ import {
   runningSnapshot,
   waitingSnapshot,
 } from "../../../src/test-support/sample-snapshots.js";
-import Complete from "./Complete.svelte";
-import DocumentsFound from "./DocumentsFound.svelte";
-import NeedsYou from "./NeedsYou.svelte";
-import Paused from "./Paused.svelte";
-import PhaseDetail from "./PhaseDetail.svelte";
-import Running from "./Running.svelte";
-import Waiting from "./Waiting.svelte";
 
 const strip = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
 const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
-const needsYou = (snapshot: Snapshot) => strip(render(NeedsYou, { props: { snapshot, now: RUNNING_NOW } }).body);
-const running = (snapshot: Snapshot, connected = true) => strip(render(Running, { props: { snapshot, connected, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body);
+const needsYou = (snapshot: Snapshot) => strip(renderPage({ snapshot, now: RUNNING_NOW }).body);
+const running = (snapshot: Snapshot, connected = true) => strip(renderPage({ snapshot, connected, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body);
 
 function stopped(change: Partial<NonNullable<Snapshot["needsYou"]>>, drop: (keyof NonNullable<Snapshot["needsYou"]>)[] = []): Snapshot {
   const snapshot = needsYouMessageSnapshot();
@@ -124,7 +118,7 @@ describe("Needs you, for the stops nobody drew (UI-007)", () => {
     const snapshot = stopped({ phaseId: "pr", kind: "pull_request_check", checks: [{ name: "Pull request open", passed: false, facts: ["No open pull request from feature/customer-returns into develop"] }] });
     snapshot.phases.push({ id: "pr", title: "Final pull request", file: "pull request session", state: "needs_you", finishedByPerson: false });
     const words = text(needsYou(snapshot));
-    expect(words).toContain("Needs you PR · Final pull request · Stopped 11:52 AM");
+    expect(words).toContain("Needs you · the pull request Final pull request");
     expect(words).toContain("The pull-request session ended before it was done.");
     expect(words).toContain("2 Open the pull request with Claude, the way you normally would");
     // Saved at the stop, the row reads Why Kiln stopped, and the footnote calling it the completion check waits (AC-STOPCHECK-01).
@@ -197,7 +191,7 @@ describe("Running during the pull-request session (AC-PR-05)", () => {
     snapshot.feature.currentPhaseId = "pr";
     snapshot.phases.push({ id: "pr", title: "Final pull request", file: "pull request session", state: "implementing", sessionStartedAt: "2026-10-17T15:40:00Z", finishedByPerson: false });
     const words = text(running(snapshot));
-    expect(words).toContain("Implementing the pull request");
+    expect(words).toContain("Opening the pull request");
     expect(words).toContain("Now implementing · the pull request Final pull request");
     expect(words).toContain("A phase that has started keeps the model it started with.");
     // The Accounts card keeps a close limit's line for the pull request, with no pause to suggest (Kiln Accounts and Usage AC-NEXT-02).
@@ -216,20 +210,22 @@ describe("Paused before the pull request (UI-008)", () => {
     const snapshot = pausedSnapshot();
     snapshot.phases = completeSnapshot().phases.map((phase) => (phase.id === "pr" ? { id: "pr", title: "Final pull request", file: "pull request session", state: "next" as const, finishedByPerson: false } : phase));
     snapshot.feature.phasesDone = 5;
-    const words = text(strip(render(Paused, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body));
-    expect(words).toContain("Paused 5 of 5 phases done Paused after phase 4 Next: the pull request Phase 4 finished. Paused before the next activity. Phase 4, Restock check-in, finished with its commit and push at 2:46 PM. Nothing is running. Change the model or effort first if you want; they apply to the pull request. Start the pull request");
-    expect(words).toContain("PR Final pull request pull request session Next");
+    const words = text(strip(renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body));
+    expect(words).toContain("Paused after phase 4 Next: the pull request Phase 4 finished. Paused before the next activity. Phase 4, Restock check-in, finished with its commit and push at 2:46 PM. Nothing is running. Change the model or effort first if you want; they apply to the pull request. Start the pull request");
+    expect(text(planRow(renderPage({ snapshot, connected: true, now: RUNNING_NOW }).body, "merge"))).toMatch(/^PR Final pull request /);
   });
 });
 
 describe("a Needs you stop seen while disconnected (UI-006)", () => {
   it("uses the Disconnected progress layout: the header, the banner, the plan with the stopped phase, and the settings", () => {
     const words = text(running(needsYouMessageSnapshot(), false));
-    expect(words).toContain("Customer returns Needs you Phase 2b · Store credit · Stopped 11:52 AM Connection to Kiln lost");
+    expect(words).toContain("Customer returns Needs you Waiting for you Phase 2b, which ended early Connection to Kiln lost");
     expect(words).toContain("Last-known state, observed at 11:47 AM, in phase 2b. Work may still be running. Reconnecting automatically; reconnect before acting or opening the conversation in your terminal.");
     expect(words).toContain("2b Store credit phase-2b-store-credit.md Needs you");
     expect(words).toContain("Reconnect to Kiln before changing settings.");
-    for (const absent of ["Now implementing", "Last seen ·", "Claude account", "Pause Kiln", "Check again"]) expect(words).not.toContain(absent);
+    for (const absent of ["Now implementing", "Last seen ·", "Pause Kiln"]) expect(words).not.toContain(absent);
+    // The stop keeps its words and its controls, which can't be pressed (Kiln Follow Your Run UI, "When the Connection Is Lost").
+    expect(running(needsYouMessageSnapshot(), false)).toMatch(/id="run-cards"[^>]*disabled/);
   });
 });
 
@@ -259,21 +255,19 @@ describe("the disconnected view on every screen (AC-VIEW-07)", () => {
   const lastSeenAt = RUNNING_NOW - 5 * 60_000;
   const banner = "Connection to Kiln lost Last-known state, observed at 11:42 AM.";
   const reconnect = "Work may still be running. Reconnecting automatically; reconnect before acting or opening the conversation in your terminal.";
-  const kilnPanel = "Kiln Disconnected The browser cannot reach Kiln. Work may still be running. Controls come back after reconnecting.";
 
   it("labels Paused and Complete as last-known information and requires reconnection", () => {
     for (const words of [
-      text(strip(render(Paused, { props: { snapshot: pausedSnapshot(), connected: false, now: RUNNING_NOW, lastSeenAt } }).body)),
-      text(strip(render(Complete, { props: { snapshot: completeSnapshot(), connected: false, now: RUNNING_NOW, lastSeenAt } }).body)),
+      text(strip(renderPage({ snapshot: pausedSnapshot(), connected: false, now: RUNNING_NOW, lastSeenAt }).body)),
+      text(strip(renderPage({ snapshot: completeSnapshot(), connected: false, now: RUNNING_NOW, lastSeenAt }).body)),
     ]) {
       expect(words).toContain(`${banner} ${reconnect}`);
-      expect(words).toContain(kilnPanel);
       expect(words).not.toContain("Kiln Connected");
     }
   });
 
   it("says so on Documents found too, without claiming any work is kept, since none has started", () => {
-    const words = text(strip(render(DocumentsFound, { props: { snapshot: documentsFoundSnapshot(), config: { token: "t", base: "/customer-returns" }, connected: false, now: RUNNING_NOW, lastSeenAt } }).body));
+    const words = text(strip(renderPage({ snapshot: documentsFoundSnapshot(), config: { token: "t", base: "/customer-returns" }, connected: false, now: RUNNING_NOW, lastSeenAt }).body));
     expect(words).toContain(`${banner} ${reconnect}`);
     expect(words).not.toContain("Its work is kept.");
   });
@@ -283,13 +277,13 @@ describe("the Complete screen (AC-PR-04)", () => {
   it("counts a pull request of 100 commits or more as 100+, as gh's list stops there", () => {
     const snapshot = completeSnapshot();
     snapshot.pullRequests = [{ ...snapshot.pullRequests![0]!, commits: 100 }];
-    const words = text(strip(render(Complete, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body));
+    const words = text(strip(renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body));
     expect(words).toContain("100+ commits · +2,184 −312");
   });
 });
 
 describe("Phase detail", () => {
-  const detail = (snapshot: Snapshot) => text(strip(render(PhaseDetail, { props: { snapshot, phaseId: snapshot.current!.phaseId, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body));
+  const detail = (snapshot: Snapshot) => text(strip(renderSession({ snapshot, phaseId: snapshot.current!.phaseId, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body));
 
   it("distinguishes the pending end-of-phase pause and its cancellation (AC-LIVE-04)", () => {
     const snapshot = runningSnapshot();
@@ -298,7 +292,7 @@ describe("Phase detail", () => {
   });
 
   it("labels the repository and the PRD folder above the feature name (AC-LOOK-05)", () => {
-    expect(detail(runningSnapshot())).toMatch(/^Repository acme-shop PRD folder docs\/prds\/customer-returns\/ Customer returns /);
+    expect(detail(runningSnapshot())).toMatch(/^Repository acme-shop PRD folder docs\/prds\/customer-returns\/ Branch feature\/customer-returns Customer returns /);
   });
 
   it("shows items an audit left for the person while they wait, and how a later audit settled them (AC-NEUTRAL-03)", () => {
@@ -307,12 +301,12 @@ describe("Phase detail", () => {
     const row = (id: string, round: number, audit: Partial<NonNullable<PhaseView["audit"]>>): PhaseView => ({ id, activityId: id, kind: "delivery_audit" as const, title: "Delivery audit", file: `Round ${round}`, round, continuationIndex: 1, state: "done" as const, finishedByPerson: false, sessionStartedAt: "2026-10-17T14:00:00Z", doneAt: "2026-10-17T14:09:00Z", details: { from: "2026-10-17T14:00:00Z", to: "2026-10-17T14:09:00Z", model: "Opus", worktree: "/w", branch: "feature/x", sessionId: `s-${id}` }, audit: { checks: [], criteria: [], repositories: [], blockers: [], pendingActions: [], ...audit } });
     const listed = row("audit-da1", 1, { outcome: "completion_phases", summary: "Added Phase 5.", blockers: [item], personItems: { count: 1, waiting: true } });
     snapshot.activities = [...snapshot.phases, listed];
-    const page = (id: string) => text(strip(render(PhaseDetail, { props: { snapshot, phaseId: id, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body));
-    expect(text(running(snapshot))).toMatch(/Delivery audit Round 1 9m · 1 item for your review/);
+    const page = (id: string) => text(strip(renderSession({ snapshot, phaseId: id, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body));
+    expect(text(running(snapshot))).toMatch(/Delivery audit [^]*?1 item for your review [^]*?9m Done/);
     expect(page("audit-da1")).toContain(`Outcome: added phases Added Phase 5. For your review while Kiln builds the work. Every later audit must settle each item or list it again: ${item}`);
     listed.audit!.personItems = { count: 1, waiting: false };
     snapshot.activities.push(row("audit-da2", 2, { outcome: "passed", summary: "Nothing left.", settledItems: [`${item} Listed by Delivery audit round 1, settled by Delivery audit round 2: Kept the names.`] }));
-    expect(text(running(snapshot))).toMatch(/Delivery audit Round 1 9m · listed 1 item for you/);
+    expect(text(running(snapshot))).toMatch(/Delivery audit [^]*?listed 1 item for you [^]*?9m Done/);
     expect(page("audit-da1")).toContain("Listed for you while Kiln built the work; a later audit accounted for each:");
     expect(page("audit-da2")).toContain(`Settled: ${item} Listed by Delivery audit round 1, settled by Delivery audit round 2: Kept the names.`);
   });
@@ -333,7 +327,7 @@ describe("Running's current-phase panel and phase plan (AC-WATCH-03, AC-WATCH-01
   it("puts the current phase above the phase plan, with its own Details, collapsed", () => {
     const page = running(runningSnapshot());
     const now = /<section class="now[\s\S]*?<\/section>/.exec(page)![0];
-    expect(page.indexOf('<section class="now')).toBeLessThan(page.indexOf('<section class="plan'));
+    expect(page.indexOf('<section class="now')).toBeLessThan(page.indexOf("data-plan-row"));
     expect(now).toMatch(/<details(?![^>]*\bopen\b)[^>]*>/);
     const words = text(now);
     for (const row of ["Model Opus 5.5 · high effort", "Worktree ~/devel/acme-shop-kiln/customer-returns", "Branch feature/customer-returns", "Commits None yet for this phase", "Session 7c1e9f2a-4b6d-4e1a-9c3f-2d8b5a6e1f04"]) expect(words).toContain(row);
@@ -341,22 +335,22 @@ describe("Running's current-phase panel and phase plan (AC-WATCH-03, AC-WATCH-01
 
   it("stops an interrupted phase's time when the view lost Kiln, however long ago that was", () => {
     const lostAt = RUNNING_NOW;
-    const later = (minutes: number) => text(strip(render(Running, { props: { snapshot: runningSnapshot(), connected: false, now: RUNNING_NOW + minutes * 60_000, lastSeenAt: lostAt } }).body));
-    expect(later(0)).toContain("2b Store credit phase-2b-store-credit.md 49m Last known: Implementing");
-    expect(later(90)).toContain("2b Store credit phase-2b-store-credit.md 49m Last known: Implementing");
+    const later = (minutes: number) => text(strip(renderPage({ snapshot: runningSnapshot(), connected: false, now: RUNNING_NOW + minutes * 60_000, lastSeenAt: lostAt }).body));
+    expect(later(0)).toContain("2b Store credit phase-2b-store-credit.md 49m Last known: Running");
+    expect(later(90)).toContain("2b Store credit phase-2b-store-credit.md 49m Last known: Running");
   });
 });
 
 describe("the progress screens across repositories (multi-repo AC-PRS-03, AC-PRS-04, AC-SPACE-05, AC-SHOW-01)", () => {
-  const complete = (snapshot: Snapshot) => text(strip(render(Complete, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body));
+  const complete = (snapshot: Snapshot) => text(strip(renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body));
 
   it("lists every pull request on Complete with its repository, branches, size and link, and the workspace kept", () => {
-    const page = strip(render(Complete, { props: { snapshot: completeRepositoriesSnapshot(), connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body);
+    const page = strip(renderPage({ snapshot: completeRepositoriesSnapshot(), connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body);
     const words = text(page);
     expect(words).toContain("4 pull requests · feature/customer-returns One in each repository that changed product #12 PRD’s repository Customer returns: phase documents feature/customer-returns → main · 5 commits · +5 −0 Open on GitHub");
     expect(words).toContain("returns-api #57 Customer returns: intake, refunds, store credit and restock feature/customer-returns → develop · 9 commits · +1,402 −201 Open on GitHub");
     expect(words).toContain("notifications #9 added in phase 2b Customer returns: store credit emails");
-    expect(words).toContain("PR Final pull request pull request session 9m Opened 4 pull requests");
+    expect(words).toContain("PR Final pull requests #12 into main in product, then #57 into develop in returns-api, then #218 into develop in storefront, then #9 into main in notifications Needs you");
     expect(words).toContain("Workspace folder ~/devel/acme/.worktrees/ customer-returns/ 4 repositories, one added in phase 2b Kiln keeps the folder and its worktrees until you remove them.");
     expect(words).toContain("Every phase is done. Ctrl+C in the terminal closes Kiln; the pull requests and workspace stay.");
     expect(page).toMatch(/href="https:\/\/github\.com\/acme\/storefront\/pull\/218"/);
@@ -365,7 +359,7 @@ describe("the progress screens across repositories (multi-repo AC-PRS-03, AC-PRS
 
   it("shows a Done phase's repositories in place of its pushed commit, and its commits by repository in its Details", () => {
     const words = complete(completeRepositoriesSnapshot());
-    expect(words).toContain("2b Store credit phase-2b-store-credit.md 1h 19m · finished by you · pushed to 4 repositories Done Details Ran 10:58 AM to 12:17 PM Model Opus 5.5 · high effort Commits 6 in 4 repositories product ~/devel/acme/.worktrees/customer-returns/product feature/customer-returns · 1 commit · latest e07a4c8");
+    expect(words).toContain("2b Store credit phase-2b-store-credit.md finished by you · pushed to 4 repositories Details Ran 10:58 AM to 12:17 PM Model Opus 5.5 · high effort Commits 6 in 4 repositories product ~/devel/acme/.worktrees/customer-returns/product feature/customer-returns · 1 commit · latest e07a4c8");
     expect(words).toContain("notifications added in phase 2b ~/devel/acme/.worktrees/customer-returns/notifications feature/customer-returns · 2 commits · latest 2b6f1d3 Session 7c1e9f2a");
   });
 
@@ -388,7 +382,7 @@ describe("the progress screens across repositories (multi-repo AC-PRS-03, AC-PRS
     const now = text(/<section class="now[\s\S]*?<\/section>/.exec(page)![0]);
     expect(now).toContain("Model Opus 5.5 · high effort Commits 3 in 2 repositories returns-api 7f3d9a0 feat(credit): store credit ledger (phase 2b) 4c1a8e5 test(credit): ledger balances notifications added in phase 2b 2b6f1d3 feat(emails): store credit issued email (phase 2b) Session");
     expect(now).not.toContain("Worktree");
-    expect(words).toContain("1 Return intake phase-1-return-intake.md 52m · pushed to 2 repositories Done");
+    expect(words).toContain("1 Return intake phase-1-return-intake.md pushed to 2 repositories Details");
   });
 
   it("keeps the panel's empty Commits line while no repository has a commit", () => {
@@ -399,7 +393,7 @@ describe("the progress screens across repositories (multi-repo AC-PRS-03, AC-PRS
 
   it("groups Phase detail's commits by repository, each with its added-in-phase label", () => {
     const snapshot = runningRepositoriesSnapshot();
-    const words = text(strip(render(PhaseDetail, { props: { snapshot, phaseId: "2b", connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body));
+    const words = text(strip(renderSession({ snapshot, phaseId: "2b", connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body));
     expect(words).toContain("Commits returns-api 7f3d9a0 feat(credit): store credit ledger (phase 2b) 4c1a8e5 test(credit): ledger balances notifications added in phase 2b 2b6f1d3 feat(emails): store credit issued email (phase 2b)");
   });
 
@@ -429,10 +423,10 @@ describe("resumed progress and time", () => {
     expect(text(html)).toContain("Push· observed Follow-up");
     expect(html).toMatch(/class="observed[^>]*>Push/);
     expect(html).toMatch(/class="current[^>]*>.*?Follow-up/s);
-    const stoppedClock = strip(render(Running, { props: { snapshot, connected: false, now: RUNNING_NOW + 30 * 60_000, lastSeenAt: RUNNING_NOW } }).body);
+    const stoppedClock = strip(renderPage({ snapshot, connected: false, now: RUNNING_NOW + 30 * 60_000, lastSeenAt: RUNNING_NOW }).body);
     expect(text(stoppedClock)).toContain("1h 51m running · 8h 52m waiting");
     expect(text(stoppedClock)).not.toContain("2h 21m running");
-    const disconnectedDetail = strip(render(PhaseDetail, { props: { snapshot, phaseId: "2b", connected: false, now: RUNNING_NOW + 30 * 60_000, lastSeenAt: RUNNING_NOW } }).body);
+    const disconnectedDetail = strip(renderSession({ snapshot, phaseId: "2b", connected: false, now: RUNNING_NOW + 30 * 60_000, lastSeenAt: RUNNING_NOW }).body);
     expect(text(disconnectedDetail)).toContain("1h 51m running · 8h 52m waiting");
     expect(text(disconnectedDetail)).not.toContain("2h 21m running");
   });
@@ -444,12 +438,12 @@ describe("truthful completion after prior integration", () => {
     const snapshot = mixed ? completeRepositoriesSnapshot() : completeSnapshot();
     snapshot.pullRequests = mixed ? snapshot.pullRequests!.slice(0, 1) : [];
     snapshot.mergedBranches = [{ repository: "pricing", head: "feature/customer-returns", base: "develop", featureCommit: "a".repeat(40), baseCommit: "b".repeat(40), url: "https://github.com/acme/pricing/commit/" + "a".repeat(40) }];
-    const page = strip(render(Complete, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body);
+    const page = strip(renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body);
     const words = text(page);
     expect(words).toContain("Already merged into develop");
     expect(words).toContain("pricing"); expect(words).toContain("feature/customer-returns");
     expect(page).not.toContain(snapshot.mergedBranches[0]!.url);
-    if (mixed) { expect(words).toContain("some work already merged"); expect(words).toContain("Human review is next"); }
+    if (mixed) { expect(words).toContain("Some work is already merged"); expect(words).toContain("Human review is next"); }
     else { expect(words).not.toContain("Human review is next"); expect(words).not.toContain("PR ready for review"); expect(words).not.toContain("Pull request #"); }
   });
 });
@@ -460,13 +454,13 @@ describe("verified delivery history", () => {
     const snapshot = completeDeliveryHistorySnapshot();
     delete snapshot.deliveryHistory;
     snapshot.deliveryHistoryPending = true;
-    const page = text(render(Complete, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body);
+    const page = text(renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body);
     expect(page).toContain("Already merged");
     expect(page).toContain("Reading delivery history…");
   });
   it("shows the latest deliveries with dates, expansion and no redundant verification controls", () => {
     const snapshot = completeDeliveryHistorySnapshot();
-    const page = strip(render(Complete, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body);
+    const page = strip(renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body);
     const words = text(page);
     expect(words).toContain("PR #6: Release returns acceptance");
     expect(words).toContain("Into main · 1 recorded commit · Also contains other commits");
@@ -487,7 +481,7 @@ describe("verified delivery history", () => {
   it("shows missing dates explicitly for existing stored events", () => {
     const snapshot = completeDeliveryHistorySnapshot();
     for (const event of snapshot.deliveryHistory!.repositories[0]!.events) delete event.occurredAt;
-    const page = text(render(Complete, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body);
+    const page = text(renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body);
     expect(page).toContain("Date unavailable");
     expect(page).toContain("Already merged");
     expect(page).not.toContain("Invalid Date");
@@ -497,7 +491,7 @@ describe("verified delivery history", () => {
     snapshot.deliveryHistory!.repositories[0]!.events = [];
     snapshot.deliveryHistory!.repositories[0]!.unattributedCommitCount = 3;
     snapshot.deliveryHistory!.repositories[0]!.problems = ["PR lookup incomplete: GitHub unavailable"];
-    const page = text(render(Complete, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body);
+    const page = text(renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body);
     expect(page).toContain("Already merged");
     expect(page).toContain("No delivery PR or merge could be reliably attributed");
     expect(page).toContain("3 recorded commits have no verified PR or merge link");
@@ -510,38 +504,37 @@ describe("the PRD total line on every header (time totals AC-TOTAL-01, AC-TOTAL-
   const later = RUNNING_NOW + 30 * 60_000;
   const totalsLine = (html: string) => text(/<p class="totals[\s\S]*?<\/p>/.exec(html)?.[0] ?? "");
 
-  it("shows the labelled line under the state row on Running, Paused, Needs you and Complete", () => {
+  it("shows the line over the bar on Running, Paused, Needs you and Complete", () => {
     const runningPage = running(runningSnapshot());
     expect(totalsLine(runningPage)).toBe("");
     const live = runningSnapshot();
     live.feature.timing = { runningMs: 100 * 60_000, waitingMs: 30 * 60_000, asOf, advancing: "running" };
-    expect(totalsLine(running(live))).toBe("PRD total 1h 40m running · 30m waiting · since 9:17 AM");
+    expect(totalsLine(running(live))).toBe("1h 40m running · 30m waiting · since 9:17 AM");
 
     const paused = pausedSnapshot();
     paused.feature.timing = { runningMs: 100 * 60_000, waitingMs: 30 * 60_000, asOf, advancing: "waiting" };
-    expect(totalsLine(strip(render(Paused, { props: { snapshot: paused, connected: true, now: later, lastSeenAt: later } }).body))).toBe("PRD total 1h 40m running · 1h waiting · since 9:17 AM");
+    expect(totalsLine(strip(renderPage({ snapshot: paused, connected: true, now: later, lastSeenAt: later }).body))).toBe("1h 40m running · 1h waiting · since 9:17 AM");
 
     const stop = needsYouMessageSnapshot();
     stop.feature.timing = { runningMs: 100 * 60_000, waitingMs: 30 * 60_000, asOf, advancing: "waiting" };
-    expect(totalsLine(strip(render(NeedsYou, { props: { snapshot: stop, now: later } }).body))).toBe("PRD total 1h 40m running · 1h waiting · since 9:17 AM");
+    expect(totalsLine(strip(renderPage({ snapshot: stop, now: later }).body))).toBe("1h 40m running · 1h waiting · since 9:17 AM");
 
     const done = completeSnapshot();
     done.feature.timing = { runningMs: 280 * 60_000, waitingMs: 58 * 60_000, asOf: done.feature.completedAt! };
-    const complete = strip(render(Complete, { props: { snapshot: done, connected: true, now: later, lastSeenAt: later } }).body);
-    expect(totalsLine(complete)).toBe("PRD total 4h 40m running · 58m waiting · 9:17 AM to 2:55 PM");
-    expect(text(complete)).toContain("5 of 5 phases done · Finished 2:55 PM");
+    const complete = strip(renderPage({ snapshot: done, connected: true, now: later, lastSeenAt: later }).body);
+    expect(totalsLine(complete)).toBe("4h 40m running · 58m waiting · started 9:17 AM");
   });
 
   it("shows the line, its waiting counting, on the usage-limit wait", () => {
     const wait = waitingSnapshot();
     wait.feature.timing = { runningMs: 100 * 60_000, waitingMs: 30 * 60_000, asOf, advancing: "waiting" };
-    expect(totalsLine(strip(render(Waiting, { props: { snapshot: wait, now: later } }).body))).toBe("PRD total 1h 40m running · 1h waiting · since 9:17 AM");
+    expect(totalsLine(strip(renderPage({ snapshot: wait, now: later }).body))).toBe("1h 40m running · 1h waiting · since 9:17 AM");
   });
 
   it("holds the totals at their last-known values once the view loses Kiln", () => {
     const live = runningSnapshot();
     live.feature.timing = { runningMs: 100 * 60_000, waitingMs: 30 * 60_000, asOf, advancing: "running" };
-    const lost = strip(render(Running, { props: { snapshot: live, connected: false, now: later, lastSeenAt: RUNNING_NOW } }).body);
-    expect(totalsLine(lost)).toBe("PRD total 1h 40m running · 30m waiting · since 9:17 AM");
+    const lost = strip(renderPage({ snapshot: live, connected: false, now: later, lastSeenAt: RUNNING_NOW }).body);
+    expect(totalsLine(lost)).toBe("1h 40m running · 30m waiting · since 9:17 AM");
   });
 });

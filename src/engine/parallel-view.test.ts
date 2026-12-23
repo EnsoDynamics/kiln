@@ -12,9 +12,9 @@ describe("the header (AC-PAGE-03)", () => {
     expect(HEADER_ORDER).toEqual(["needs_you", "interrupted", "running", "pausing", "paused", "waiting"]);
   });
 
-  it("counts the phases being implemented and names those pausing or paused", () => {
-    expect(headerLabel({ kind: "running", phases: ["3", "4"], inProgress: 2 })).toBe("Implementing 2 phases");
-    expect(headerLabel({ kind: "running", phases: ["3"], inProgress: 2 })).toBe("Implementing phase 3");
+  it("names the phases running, pausing or paused", () => {
+    expect(headerLabel({ kind: "running", phases: ["3", "4"], inProgress: 2 })).toBe("Running phases 3 and 4");
+    expect(headerLabel({ kind: "running", phases: ["3"], inProgress: 2 })).toBe("Running phase 3");
     expect(headerLabel({ kind: "paused", phases: ["3", "4"], inProgress: 2 })).toBe("Paused in phases 3 and 4");
     expect(headerLabel({ kind: "pausing", phases: ["3"], inProgress: 2 })).toBe("Pausing phase 3");
     expect(headerLabel({ kind: "needs_you", phases: ["3"], inProgress: 2 })).toBe("Needs you");
@@ -39,10 +39,10 @@ describe("the header (AC-PAGE-03)", () => {
   });
 
   it("says the same in one line for the terminal and the home screen", () => {
-    expect(headerText({ state: { kind: "running", phases: ["3", "4"], inProgress: 2 }, maximum: 2, addition: { kind: "nothing_else" } }, "")).toBe("implementing 2 phases · up to 2 at once · nothing else can start yet");
+    expect(headerText({ state: { kind: "running", phases: ["3", "4"], inProgress: 2 }, maximum: 2, addition: { kind: "nothing_else" } }, "")).toBe("running phases 3 and 4 · up to 2 at once · nothing else can start yet");
     expect(headerText({ state: { kind: "needs_you", phases: ["3"], inProgress: 2, title: "Return labels" }, maximum: 2, addition: { kind: "wait_for_stopped", phases: ["5"], stopped: "3" } }, "")).toBe("needs you · Phase 3 · Return labels · up to 2 at once · phase 5 waits for phase 3");
     // One phase under In parallel keeps today's words, with the additions after them.
-    expect(headerText({ maximum: 2, addition: { kind: "starts_when_one_finishes", phase: "6" } }, "Implementing phase 3")).toBe("implementing phase 3 · up to 2 at once · phase 6 starts when one finishes");
+    expect(headerText({ maximum: 2, addition: { kind: "starts_when_one_finishes", phase: "6" } }, "Running phase 3")).toBe("running phase 3 · up to 2 at once · phase 6 starts when one finishes");
   });
 });
 

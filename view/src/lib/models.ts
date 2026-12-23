@@ -386,3 +386,8 @@ export function cursorCatalogKey(agents: Snapshot["agents"]): string {
   const cursor = agents.find(agent => agent.agentId === "cursor");
   return cursor ? JSON.stringify([cursor.installed, cursor.pending, cursor.modelListError, cursor.models?.map(model => model.value)]) : "";
 }
+
+/** What starting an activity fixes, under the Models tab's settings (Kiln Accounts and Usage AC-MODELS-01). Until the build starts, a requirements run's activities are stages (Kiln Requirements Stages AC-MODEL-05). */
+export function keepsModelNote(snapshot: Snapshot): string {
+  return `A ${snapshot.requirements && snapshot.feature.phasesTotal === 0 ? "stage" : "phase"} that has started keeps the model it started with.`;
+}

@@ -5,7 +5,7 @@ process.env.TZ = "America/New_York";
 import { describe, expect, it } from "vitest";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
 import { completeRepositoriesSnapshot, completeSnapshot, needsYouCrashedSnapshot, needsYouMessageSnapshot, pausedSnapshot, RUNNING_NOW, runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
-import { commitsAcross, detailRows, endingFact, folderShown, headerState, modelAndEffort, needsYouCopy, openedLabel, pausedAfter, phaseOfTotal, repositoriesLine, repositoryCommitsLine, rowFacts, rowPill, rowState } from "./progress.js";
+import { commitsAcross, detailRows, endingFact, folderShown, headerTotals, modelAndEffort, needsYouCopy, pausedAfter, phaseOfTotal, repositoriesLine, repositoryCommitsLine } from "./progress.js";
 
 const now = new Date(RUNNING_NOW);
 type NeedsYou = NonNullable<Snapshot["needsYou"]>;
@@ -15,118 +15,50 @@ const without = (stop: NeedsYou, ...keys: (keyof NeedsYou)[]): NeedsYou => {
   return copy;
 };
 
-describe("the header", () => {
-  it("names the whole run's stop and when, in place of the count, then In parallel's additions; with nothing named, the count (Kiln Parallel Phases AC-PAGE-03)", () => {
-    const stopped = { ...runningSnapshot(), header: { state: { kind: "needs_you" as const, phases: [], inProgress: 2, runStop: { title: "Billing needs a decision", stoppedAt: "2026-10-17T15:50:00Z" } }, maximum: 2 as const, addition: { kind: "run_stopped" as const } } };
-    expect(headerState(stopped, true, now)).toEqual({ kind: "needs_you", label: "Needs you", facts: ["Billing needs a decision", "Stopped 11:50 AM", "up to 2 at once", "nothing new starts until it is resolved"] });
-    const running = { ...runningSnapshot(), header: { state: { kind: "running" as const, phases: ["2b", "3"], inProgress: 2 }, maximum: 2 as const } };
-    expect(headerState(running, true, now)).toMatchObject({ kind: "implementing", label: "Implementing 2 phases", facts: ["2 of 5 phases done", "up to 2 at once"] });
-  });
-  it("says where the PRD stands, with how many phases are done (AC-WATCH-02)", () => {
-    expect(headerState(runningSnapshot(), true, now)).toEqual({ kind: "implementing", label: "Implementing phase 2b", facts: ["2 of 5 phases done"] });
-    expect(headerState(pausedSnapshot(), true, now)).toEqual({ kind: "paused", label: "Paused", facts: ["2 of 5 phases done"] });
-    expect(headerState(needsYouMessageSnapshot(), true, now)).toEqual({ kind: "needs_you", label: "Needs you", facts: ["Phase 2b · Store credit", "Stopped 11:52 AM"] });
-    expect(headerState(completeSnapshot(), true, now)).toEqual({ kind: "complete", label: "PR ready for review", facts: ["5 of 5 phases done", "Finished 2:55 PM"], totals: { running: "5h 37m", waiting: "1m", since: "9:17 AM to 2:55 PM" } });
+describe("the bar's times (time totals AC-TOTAL-01 to 03; Kiln Follow Your Run UI AC-JOURNEY-01)", () => {
+  const asOf = new Date(RUNNING_NOW).toISOString();
+  const later = new Date(RUNNING_NOW + 5 * 60_000);
+
+  it.each([["a session works", runningSnapshot, "running", "1h 45m", "30m"], ["the run is paused", pausedSnapshot, "waiting", "1h 40m", "35m"], ["it needs you", needsYouMessageSnapshot, "waiting", "1h 40m", "35m"]] as const)("advances one counter while %s, and says when the PRD started", (_, make, advancing, running, waiting) => {
+    const snapshot = make();
+    snapshot.feature.timing = { runningMs: 100 * 60_000, waitingMs: 30 * 60_000, asOf, advancing };
+    expect(headerTotals(snapshot.feature, later)).toEqual({ running, waiting, since: "since 9:17 AM" });
   });
 
-  describe("the PRD total line (time totals AC-TOTAL-01 to 03)", () => {
-    const asOf = new Date(RUNNING_NOW).toISOString();
-    const later = new Date(RUNNING_NOW + 5 * 60_000);
-
-    it("gives the whole PRD's running and waiting time and when it started, advancing the running counter while a session works", () => {
-      const snapshot = runningSnapshot();
-      snapshot.feature.timing = { runningMs: 100 * 60_000, waitingMs: 30 * 60_000, asOf, advancing: "running" };
-      expect(headerState(snapshot, true, later)).toEqual({ kind: "implementing", label: "Implementing phase 2b", facts: ["2 of 5 phases done"], totals: { running: "1h 45m", waiting: "30m", since: "since 9:17 AM" } });
-    });
-
-    it.each([["paused", pausedSnapshot], ["needs you", needsYouMessageSnapshot]] as const)("advances the waiting counter while %s", (_, make) => {
-      const snapshot = make();
-      snapshot.feature.timing = { runningMs: 100 * 60_000, waitingMs: 30 * 60_000, asOf, advancing: "waiting" };
-      expect(headerState(snapshot, true, later).totals).toEqual({ running: "1h 40m", waiting: "35m", since: "since 9:17 AM" });
-    });
-
-    it("dates a start on an earlier day", () => {
-      const snapshot = runningSnapshot();
-      snapshot.feature.startedAt = "2026-10-14T13:02:00Z";
-      snapshot.feature.timing = { runningMs: 0, waitingMs: 0, asOf, advancing: "waiting" };
-      expect(headerState(snapshot, true, now).totals?.since).toBe("since Wed 9:02 AM");
-    });
-
-    it("gives Complete's fixed totals with the span they cover, off the state row", () => {
-      const snapshot = completeSnapshot();
-      snapshot.feature.timing = { runningMs: 280 * 60_000, waitingMs: 58 * 60_000, asOf: snapshot.feature.completedAt! };
-      const state = headerState(snapshot, true, later);
-      expect(state.facts).toEqual(["5 of 5 phases done", "Finished 2:55 PM"]);
-      expect(state.totals).toEqual({ running: "4h 40m", waiting: "58m", since: "9:17 AM to 2:55 PM" });
-    });
-
-    it("counts from the first execution's start when the totals include earlier executions (AC-TOTAL-02)", () => {
-      const snapshot = runningSnapshot();
-      snapshot.feature.timingSince = "2026-10-14T13:02:00Z";
-      snapshot.feature.timing = { runningMs: 0, waitingMs: 0, asOf, advancing: "waiting" };
-      expect(headerState(snapshot, true, now).totals?.since).toBe("since Wed 9:02 AM");
-      const complete = completeSnapshot();
-      complete.feature.timingSince = "2026-10-17T11:00:00Z";
-      expect(headerState(complete, true, later).totals?.since).toBe("7:00 AM to 2:55 PM");
-    });
-
-    it("shows no line before anything has run, or while a folder is missing", () => {
-      expect(headerState(runningSnapshot(), true, now).totals).toBeUndefined();
-      const missing = runningSnapshot();
-      missing.feature.timing = { runningMs: 60_000, waitingMs: 0, asOf, advancing: "waiting" };
-      missing.feature.state = "folder_missing";
-      expect(headerState(missing, true, now).totals).toBeUndefined();
-    });
+  it("dates a start on an earlier day", () => {
+    const snapshot = runningSnapshot();
+    snapshot.feature.startedAt = "2026-10-14T13:02:00Z";
+    snapshot.feature.timing = { runningMs: 0, waitingMs: 0, asOf, advancing: "waiting" };
+    expect(headerTotals(snapshot.feature, now)?.since).toBe("since Wed 9:02 AM");
   });
 
-  it("reads Last known: phase <n> once the view has lost Kiln, and names the pull request rather than a number (AC-PR-05)", () => {
-    expect(headerState(runningSnapshot(), false, now).label).toBe("Last known: phase 2b");
-    const pr = runningSnapshot();
-    pr.current = { ...pr.current!, phaseId: "pr" };
-    pr.feature.currentPhaseId = "pr";
-    expect(headerState(pr, true, now).label).toBe("Implementing the pull request");
-    expect(phaseOfTotal(pr, "pr")).toBe("the pull request");
+  it("gives a finished run's fixed totals with when it started", () => {
+    const snapshot = completeSnapshot();
+    snapshot.feature.timing = { runningMs: 280 * 60_000, waitingMs: 58 * 60_000, asOf: snapshot.feature.completedAt! };
+    expect(headerTotals(snapshot.feature, later)).toEqual({ running: "4h 40m", waiting: "58m", since: "started 9:17 AM" });
   });
 
-  it("names a stopped pull request as PR · Final pull request (UI-007 item 1)", () => {
-    const stopped = needsYouMessageSnapshot();
-    stopped.needsYou!.phaseId = "pr";
-    stopped.phases.push({ id: "pr", title: "Final pull request", file: "pull request session", state: "needs_you", finishedByPerson: false });
-    expect(headerState(stopped, true, now).facts[0]).toBe("PR · Final pull request");
+  it("counts from the first execution's start when the totals include earlier executions (AC-TOTAL-02)", () => {
+    const snapshot = runningSnapshot();
+    snapshot.feature.timingSince = "2026-10-14T13:02:00Z";
+    snapshot.feature.timing = { runningMs: 0, waitingMs: 0, asOf, advancing: "waiting" };
+    expect(headerTotals(snapshot.feature, now)?.since).toBe("since Wed 9:02 AM");
+    const complete = completeSnapshot();
+    complete.feature.timingSince = "2026-10-17T11:00:00Z";
+    expect(headerTotals(complete.feature, later)?.since).toBe("started 7:00 AM");
+  });
+
+  it("has none before anything has run", () => {
+    expect(headerTotals(runningSnapshot().feature, now)).toBeUndefined();
   });
 });
 
-describe("a plan row", () => {
-  it("shows a Done phase's time and pushed commit, and finished by you when the person finished it (AC-WATCH-01)", () => {
-    const rows = completeSnapshot().phases;
-    expect(rowFacts(rows[0]!, "done", RUNNING_NOW)).toBe("52m · pushed a1c4e09");
-    expect(rowFacts(rows[3]!, "done", RUNNING_NOW)).toBe("1h 19m · finished by you · pushed 7f3a91c");
-    expect(rowPill(rows.at(-1)!, "done", openedLabel(completeSnapshot()))).toBe("Opened #218");
-    expect(rowFacts(rows.at(-1)!, "done", RUNNING_NOW)).toBe("9m");
-  });
+it("names the pull request rather than a number (AC-PR-05)", () => {
+  expect(phaseOfTotal(runningSnapshot(), "2b")).toBe("phase 2b of 5");
+  expect(phaseOfTotal(runningSnapshot(), "pr")).toBe("the pull request");
+});
 
-  it("says items an audit left for the person are waiting until a later audit accounts for them (AC-NEUTRAL-03)", () => {
-    const audit = { id: "audit-1", title: "Delivery audit", file: "Round 1", kind: "delivery_audit" as const, state: "done" as const, finishedByPerson: false, sessionStartedAt: "2026-10-17T15:00:00Z", doneAt: "2026-10-17T15:09:00Z" };
-    const shape = (personItems?: { count: number; waiting: boolean }) => ({ ...audit, audit: { outcome: "completion_phases", checks: [], criteria: [], repositories: [], blockers: [], pendingActions: [], ...(personItems ? { personItems } : {}) } });
-    expect(rowFacts(shape({ count: 1, waiting: true }), "done", RUNNING_NOW)).toBe("9m · 1 item for your review");
-    expect(rowFacts(shape({ count: 2, waiting: false }), "done", RUNNING_NOW)).toBe("9m · listed 2 items for you");
-    expect(rowFacts(shape(), "done", RUNNING_NOW)).toBe("9m");
-  });
-
-  it("shows nothing beside a phase closed without a Kiln session, and no duration for a pull request found already open", () => {
-    expect(rowFacts({ id: "1", title: "Return intake", file: "f.md", state: "done", finishedByPerson: false }, "done", RUNNING_NOW)).toBeUndefined();
-    expect(rowFacts({ id: "pr", title: "Final pull request", file: "pull request session", state: "done", doneAt: "2026-10-17T18:55:00Z", finishedByPerson: false }, "done", RUNNING_NOW)).toBeUndefined();
-  });
-
-  it("times an Implementing phase from its session's start, and marks its state last known once disconnected", () => {
-    const row = runningSnapshot().phases[3]!;
-    expect(rowState(row, true)).toBe("implementing");
-    expect(rowState(row, false)).toBe("interrupted");
-    expect(rowFacts(row, "implementing", RUNNING_NOW)).toBe("49m");
-    expect(rowPill(row, "interrupted", undefined)).toBe("Last known: Implementing");
-    expect(rowPill(runningSnapshot().phases[1]!, "split", undefined)).toBe("Split into 2a, 2b");
-  });
-
+describe("a row's Details", () => {
   it("lists Details as the mockups do: when it ran, model and effort, worktree, branch, commits and session", () => {
     expect(detailRows(runningSnapshot().phases[2]!.details!, now).map((row) => `${row.term} ${row.value}`)).toEqual([
       "Ran 10:09 to 10:57 AM",
@@ -257,18 +189,6 @@ describe("the Needs you screen's copy", () => {
 });
 
 describe("across repositories (multi-repo AC-PRS-03, AC-ADD-03, AC-SPACE-05)", () => {
-  it("counts the repositories a Done phase pushed to in place of its commit, and the pull requests opened", () => {
-    const rows = completeRepositoriesSnapshot().phases;
-    expect(rowFacts(rows[0]!, "done", RUNNING_NOW)).toBe("52m · pushed to 2 repositories");
-    expect(rowFacts(rows[3]!, "done", RUNNING_NOW)).toBe("1h 19m · finished by you · pushed to 4 repositories");
-    expect(rowFacts({ ...rows[0]!, pushedRepositoryCount: 1 }, "done", RUNNING_NOW)).toBe("52m · pushed to 1 repository");
-    expect(rowFacts({ ...rows[0]!, pushedRepositoryCount: 0 }, "done", RUNNING_NOW)).toBe("52m");
-    expect(openedLabel(completeRepositoriesSnapshot())).toBe("Opened 4 pull requests");
-    const one = completeRepositoriesSnapshot();
-    one.pullRequests = one.pullRequests!.slice(0, 1);
-    expect(openedLabel(one)).toBe("Opened 1 pull request");
-  });
-
   it("lists Details as Complete draws them: no single worktree or branch, the commits by repository", () => {
     const rows = detailRows(completeRepositoriesSnapshot().phases[0]!.details!, now);
     expect(rows.map((row) => `${row.term} ${row.value}`)).toEqual(["Ran 9:17 to 10:09 AM", "Model Opus 5.5 · high effort", "Commits 3 in 2 repositories", "Session 4f2a9c1e-7b3d-4c8a-a5e6-1d9f0b2c7e34"]);
@@ -287,29 +207,7 @@ describe("across repositories (multi-repo AC-PRS-03, AC-ADD-03, AC-SPACE-05)", (
   });
 });
 
-
-
-it("labels all-merged and mixed completion without claiming every repository needs review", () => {
-  const snapshot = completeSnapshot();
-  snapshot.mergedBranches = [{ repository: "pricing", head: "feature/x", base: "develop", featureCommit: "a".repeat(40), baseCommit: "b".repeat(40), url: "https://github.com/acme/pricing/commit/" + "a".repeat(40) }];
-  expect(headerState(snapshot, true, new Date(RUNNING_NOW)).label).toBe("Ready for review · some work already merged");
-  expect(openedLabel(snapshot)).toBe("1 PR ready · 1 already merged");
-  snapshot.pullRequests = [];
-  expect(headerState(snapshot, true, new Date(RUNNING_NOW)).label).toBe("Already merged");
-  expect(openedLabel(snapshot)).toBe("Already merged");
-});
-
-
-describe("development delivery completion", () => {
-  it.each(["delivered", "review", "mixed"] as const)("names the actual %s result while preserving timing/history", state => {
-    const snapshot = completeSnapshot();
-    snapshot.developmentDelivery = { executionId: "test-execution", phaseId: undefined, revision: 0, authorization: { revision: 1, enabled: true, grants: [] }, assessments: [], checkpoints: [], splits: [], repositoryResults: [{ repository: "app", state, deliveredCheckpointIds: [], reasons: [] }] };
-    const result = headerState(snapshot, true, now);
-    expect(result.label).toBe(state === "delivered" ? "Development delivered" : state === "review" ? "Ready for review" : "Development delivered; review remaining");
-    snapshot.feature.timing = { runningMs: 338 * 60_000, waitingMs: 0, asOf: snapshot.feature.completedAt! };
-    expect(result.facts).toEqual(["5 of 5 phases done", "Finished 2:55 PM"]);
-    expect(headerState(snapshot, true, now).totals).toEqual({ running: "5h 38m", waiting: "0m", since: "9:17 AM to 2:55 PM" });
-    const stop = needsYouMessageSnapshot().needsYou!;
-    expect(needsYouCopy(stop, snapshot.settings, now, false, true).finishText).toContain("artifact verification evidence");
-  });
+it("tells a stop of a run with early merges to finish with artifact evidence", () => {
+  const stop = needsYouMessageSnapshot().needsYou!;
+  expect(needsYouCopy(stop, completeSnapshot().settings, now, false, true).finishText).toContain("artifact verification evidence");
 });

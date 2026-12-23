@@ -6,22 +6,17 @@
 // cases are checked in a real browser (src/server/view-in-browser.integration.test.ts).
 process.env.TZ = "America/New_York";
 
-import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import type { LimitView, Snapshot } from "../../../src/engine/snapshot.js";
 import { documentsFoundSnapshot, needsYouUsageLimitSnapshot, pausedSnapshot, runningSnapshot, USAGE_LIMIT_NOW, waitingSnapshot } from "../../../src/test-support/sample-snapshots.js";
-import DocumentsFound from "./DocumentsFound.svelte";
-import NeedsYou from "./NeedsYou.svelte";
-import Paused from "./Paused.svelte";
-import PhaseDetail from "./PhaseDetail.svelte";
-import Running from "./Running.svelte";
-import Waiting from "./Waiting.svelte";
+import { cardsOf } from "../test-support/page-parts.js";
+import { renderPage, renderSession } from "../test-support/render-page.js";
 
 const strip = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
 const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\s+/g, " ").trim();
 const MINUTE = 60_000;
-const waitingPage = (snapshot: Snapshot, now = USAGE_LIMIT_NOW) => strip(render(Waiting, { props: { snapshot, now } }).body);
-const needsYouPage = (snapshot: Snapshot, now = USAGE_LIMIT_NOW) => strip(render(NeedsYou, { props: { snapshot, now } }).body);
+const waitingPage = (snapshot: Snapshot, now = USAGE_LIMIT_NOW) => strip(renderPage({ snapshot, now }).body);
+const needsYouPage = (snapshot: Snapshot, now = USAGE_LIMIT_NOW) => strip(renderPage({ snapshot, now }).body);
 const buttonNamed = (page: string, label: string) => new RegExp(`<button[^>]*>(?:(?!</button>).)*${label}</button>`, "s").exec(page)?.[0];
 
 /** The waiting sample with its limit changed; a key set to undefined is dropped. */
@@ -49,8 +44,7 @@ describe("Claude without a reported five-hour meter (AC-USAGE-03)", () => {
     // The Accounts card says Not reported, with no meter, where the account panel said N/A (Kiln Accounts and Usage AC-READ-02).
     const entry = snapshot.accounts.entries[0]!;
     entry.limits = entry.limits.map(limit => limit.label === "5-hour" ? { label: "5-hour", state: "not_reported", near: false } : limit);
-    const component = snapshot.documents ? DocumentsFound : snapshot.current ? Running : Paused;
-    const words = text(render(component, { props: { snapshot, now: USAGE_LIMIT_NOW, connected: true, lastSeenAt: USAGE_LIMIT_NOW } }).body);
+    const words = text(renderPage({ snapshot, now: USAGE_LIMIT_NOW }).body);
     expect(words).toContain("5-hour Not reported Weekly");
     expect(words).toMatch(/Weekly (resets in \d+d )?\d+%/);
     expect(words).not.toMatch(/5-hour( window)? 0%/);
@@ -70,7 +64,7 @@ describe("Claude without a reported five-hour meter (AC-USAGE-03)", () => {
     for (const change of [{ limitsError: "Usage unavailable" }, { limitsObservedAt: undefined }, { stale: true }, { limitsStale: true }, { agentId: "codex" as const }]) {
       const snapshot = runningSnapshot();
       snapshot.agents[0]!.account = { ...snapshot.agents[0]!.account!, limits: [], ...change };
-      expect(text(render(Running, { props: { snapshot, now: USAGE_LIMIT_NOW, connected: true, lastSeenAt: USAGE_LIMIT_NOW } }).body)).not.toContain("5-hour: N/A");
+      expect(text(renderPage({ snapshot, now: USAGE_LIMIT_NOW, connected: true, lastSeenAt: USAGE_LIMIT_NOW }).body)).not.toContain("5-hour: N/A");
     }
   });
 });
@@ -79,7 +73,7 @@ describe("the waiting screen's limit and reset (AC-LIMIT-01, AC-LIMIT-04)", () =
   it("says which limit it waits for, counts down to the reset, and names the account and its percent", () => {
     const page = waitingPage(waitingSnapshot());
     const words = text(page);
-    expect(words).toContain("Customer returns Waiting for usage Phase 2b · Store credit · Waiting since 2:28 PM");
+    expect(words).toContain("Customer returns Waiting for usage Next stop for you The final pull request, after the audits");
     expect(words).toContain(
       "Phase 2b is waiting for the 5-hour usage limit to reset. Claude Code reported that the account’s 5-hour usage limit was used up. Resets at 3:40 PM, in 1h 12m. Kiln resumes this session by itself at the first reading that shows usage left: after the reset, or sooner if you sign in to another account.",
     );
@@ -144,7 +138,7 @@ describe("the waiting screen's limit and reset (AC-LIMIT-01, AC-LIMIT-04)", () =
     const snapshot = waitingWith({}, { phaseId: "pr" });
     snapshot.phases.push({ id: "pr", title: "Final pull request", file: "pull request session", state: "waiting", finishedByPerson: false });
     const words = text(waitingPage(snapshot));
-    expect(words).toContain("Waiting for usage PR · Final pull request · Waiting since 2:28 PM Will resume automatically in 1h 13m");
+    expect(words).toContain("Will resume automatically in 1h 13m");
     expect(words).toContain("The pull-request session is waiting for the 5-hour usage limit to reset.");
     expect(words).toContain("Kiln checks GitHub first, then picks up the same session.");
   });
@@ -215,13 +209,14 @@ describe("Needs you after a usage limit (AC-LIMIT-01 to 03, AC-AUTO-05)", () => 
   });
 
   it("keeps the limit and the account with no Resume, and waits for the reset or another account in step 1's fresh session", () => {
-    const words = text(needsYouPage(limitStop({ resumeOffered: false, resumeCommand: undefined })));
+    const stopped = needsYouPage(limitStop({ resumeOffered: false, resumeCommand: undefined }));
+    const words = text(stopped);
     expect(words).toContain("Phase 2b stopped at the 5-hour usage limit. Claude Code reported that this account’s 5-hour usage limit is used up. Resets at 3:40 PM, in 1h 12m.");
     expect(words).toContain(
       "Pick it up yourself 1 Start a fresh Claude Code session in the worktree Start it after the reset, or after switching accounts. claude auth login Copy command To fill in the other account’s email, add it: claude auth login --email <address>",
     );
     expect(words).toContain("Signed in now alex@acme-shop.dev · Max plan 5-hour window 100% Usage updated 1 min ago. Switch accounts and this changes within 5 minutes. This account’s 5-hour usage limit is at 100% until 3:40 PM.");
-    for (const absent of ["Two ways to carry on", "Resume", "Close the session first"]) expect(words).not.toContain(absent);
+    for (const absent of ["Two ways to carry on", "Resume", "Close the session first"]) expect(text(cardsOf(stopped))).not.toContain(absent);
   });
 
   it("names the pull-request session as what stopped", () => {
@@ -235,9 +230,9 @@ describe("Needs you after a usage limit (AC-LIMIT-01 to 03, AC-AUTO-05)", () => 
 
 describe("a wait on the other screens", () => {
   it("serves the waiting phase's route as Full session output, back to the waiting screen, its pill styled as Paused (technical design, Screens)", () => {
-    const page = strip(render(PhaseDetail, { props: { snapshot: waitingSnapshot(), phaseId: "2b", connected: true, now: USAGE_LIMIT_NOW, lastSeenAt: USAGE_LIMIT_NOW } }).body);
+    const page = strip(renderSession({ snapshot: waitingSnapshot(), phaseId: "2b", connected: true, now: USAGE_LIMIT_NOW, lastSeenAt: USAGE_LIMIT_NOW }).body);
     const words = text(page);
-    expect(words).toContain("Waiting for usage 2b Store credit Waiting for usage Phase 2b of 5 · Claude Code · Started 10:58 AM · 3h 30m");
+    expect(words).toContain("Waiting for usage · phase 2b 2b Store credit Waiting for usage Phase 2b of 5 · Claude Code · Started 10:58 AM · 3h 30m");
     expect(page).toMatch(/<span class="pill strong-outline[^"]*">/);
     expect(words).not.toContain("LIVE");
     expect(words).not.toContain("Pause after this phase");
@@ -245,11 +240,11 @@ describe("a wait on the other screens", () => {
   });
 
   it("shows a waiting phase as last known once the view has lost Kiln, as for Implementing (AC-LIMIT-04)", () => {
-    const words = text(strip(render(Running, { props: { snapshot: waitingSnapshot(), connected: false, now: USAGE_LIMIT_NOW, lastSeenAt: USAGE_LIMIT_NOW } }).body));
-    expect(words).toContain("Customer returns Last known: phase 2b 2 of 5 phases done Connection to Kiln lost");
+    const words = text(strip(renderPage({ snapshot: waitingSnapshot(), connected: false, now: USAGE_LIMIT_NOW, lastSeenAt: USAGE_LIMIT_NOW }).body));
+    expect(words).toContain("Customer returns Last known: Waiting for usage Next stop for you The final pull request, after the audits Connection to Kiln lost");
     expect(words).toContain("Last-known state, observed at 2:28 PM, in phase 2b. Work may still be running. Reconnecting automatically; reconnect before acting or opening the conversation in your terminal.");
     expect(words).toContain("2b Store credit phase-2b-store-credit.md 3h 30m Last known: Waiting for usage");
-    expect(words).not.toContain("Resume now");
+    expect(strip(renderPage({ snapshot: waitingSnapshot(), connected: false, now: USAGE_LIMIT_NOW, lastSeenAt: USAGE_LIMIT_NOW }).body)).toMatch(/id="run-cards"[^>]*disabled/);
   });
 });
 
@@ -258,8 +253,8 @@ describe("Resume after a usage limit, beside keep-awake (AC-AUTO-04, AC-AUTO-03)
 
   it("sits under keep-awake on Running and Paused, which now covers a wait too", () => {
     for (const page of [
-      strip(render(Running, { props: { snapshot: runningSnapshot(), connected: true, now: USAGE_LIMIT_NOW, lastSeenAt: USAGE_LIMIT_NOW } }).body),
-      strip(render(Paused, { props: { snapshot: pausedSnapshot(), connected: true, now: USAGE_LIMIT_NOW, lastSeenAt: USAGE_LIMIT_NOW } }).body),
+      strip(renderPage({ snapshot: runningSnapshot(), connected: true, now: USAGE_LIMIT_NOW, lastSeenAt: USAGE_LIMIT_NOW }).body),
+      strip(renderPage({ snapshot: pausedSnapshot(), connected: true, now: USAGE_LIMIT_NOW, lastSeenAt: USAGE_LIMIT_NOW }).body),
     ]) {
       expect(text(page)).toContain(`Keep awake While a session works or Kiln waits Closing the lid can still put the computer to sleep. On ${ROW} On`);
       expect(page).toMatch(/<input type="checkbox" checked=""[^>]*aria-label="Resume after a usage limit"/);
@@ -269,14 +264,14 @@ describe("Resume after a usage limit, beside keep-awake (AC-AUTO-04, AC-AUTO-03)
   it("shows it off when it is off, and disabled in place while disconnected", () => {
     const snapshot = runningSnapshot();
     snapshot.settings.resumeAfterUsageLimit = false;
-    const page = strip(render(Running, { props: { snapshot, connected: false, now: USAGE_LIMIT_NOW, lastSeenAt: USAGE_LIMIT_NOW } }).body);
+    const page = strip(renderPage({ snapshot, connected: false, now: USAGE_LIMIT_NOW, lastSeenAt: USAGE_LIMIT_NOW }).body);
     expect(text(page)).toContain(`${ROW} Off`);
     expect(page).toMatch(/<input type="checkbox"[^>]*disabled=""[^>]*aria-label="Resume after a usage limit"/);
     expect(page).not.toMatch(/<input type="checkbox" checked=""[^>]*aria-label="Resume after a usage limit"/);
   });
 
   it("sits under keep-awake on Documents found", () => {
-    const words = text(strip(render(DocumentsFound, { props: { snapshot: documentsFoundSnapshot(), config: { token: "t", base: "/customer-returns" }, connected: true, now: USAGE_LIMIT_NOW } }).body));
+    const words = text(strip(renderPage({ snapshot: documentsFoundSnapshot(), config: { token: "t", base: "/customer-returns" }, connected: true, now: USAGE_LIMIT_NOW }).body));
     // Each implementation phase runs and the Audit loops section follow it, before the fixed facts (Kiln Deliver When Audit
     // Loops Run Out mockup screen 1; Kiln Optional Implementation Steps AC-STEPS-01).
     expect(words).toContain(`Kiln picks up where it left off afterwards. ${ROW} Each implementation phase runs`);

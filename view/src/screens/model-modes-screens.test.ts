@@ -10,27 +10,21 @@ process.env.TZ = "America/New_York";
 import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import type { FallbackView, ModelView } from "../../../src/engine/activity-models.js";
-import type { Component } from "svelte";
 import type { AccountEntry } from "../../../src/engine/accounts-view.js";
 import type { PhaseView, RequirementsView, Snapshot } from "../../../src/engine/snapshot.js";
 import { documentsFoundSnapshot, folderMissingSnapshot, handBackSnapshot, needsYouCrashedSnapshot, pausedSnapshot, RUNNING_NOW, runningSnapshot, waitingSnapshot } from "../../../src/test-support/sample-snapshots.js";
 import { cardThresholds, fallbacksSetting, fallbackStory, noFallbackNote, oneModelLine, rowModelTarget, thresholdInForce, tierExplanation, usingSetting } from "../lib/models.js";
 import FolderSetupPanel from "../components/FolderSetupPanel.svelte";
-import DocumentsFound from "./DocumentsFound.svelte";
-import NeedsYou from "./NeedsYou.svelte";
-import Paused from "./Paused.svelte";
-import PhaseHandoff from "./PhaseHandoff.svelte";
-import Requirements from "./Requirements.svelte";
-import Running from "./Running.svelte";
-import Waiting from "./Waiting.svelte";
+import { planKeys, planRow } from "../test-support/page-parts.js";
+import { renderPage } from "../test-support/render-page.js";
 
 const strip = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
 const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
-const running = (snapshot: Snapshot) => strip(render(Running, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body);
-const documentsFound = (snapshot: Snapshot) => strip(render(DocumentsFound, { props: { snapshot, config: { token: "t", base: "" }, connected: true, now: RUNNING_NOW } }).body);
-const needsYou = (snapshot: Snapshot) => strip(render(NeedsYou, { props: { snapshot, now: RUNNING_NOW } }).body);
+const running = (snapshot: Snapshot) => strip(renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body);
+const documentsFound = (snapshot: Snapshot) => strip(renderPage({ snapshot, config: { token: "t", base: "" }, connected: true, now: RUNNING_NOW }).body);
+const needsYou = (snapshot: Snapshot) => strip(renderPage({ snapshot, now: RUNNING_NOW }).body);
 /** A row's words, from its `data-phase` attribute to the end of its list item. */
-const rowText = (page: string, id: string) => text(`<li data-phase="${id}"${page.split(`data-phase="${id}"`)[1]?.split("</li>")[0] ?? ""}`);
+const rowText = (page: string, key: string) => text(planRow(page, key));
 /** The Models card's markup, from its root to the end of its link. */
 const cardOf = (page: string) => `<div${page.split("data-models-card")[1]!.split("</a>")[0]!}</a>`;
 
@@ -96,8 +90,8 @@ describe("the plan before Start while the fallback is used for everything (AC-WH
 
   it("offers Change on the Preflight row, for this PRD's Preflight choice", () => {
     const page = documentsFound(plan());
-    const preflight = text(page.split("preflight-row")[1]!.split("</li>")[0]!);
-    expect(preflight).toContain("PF Preflight checks access and stops, then goes straight on Codex · GPT Sol · medium Fallback Change");
+    const preflight = rowText(page, "planned-preflight");
+    expect(preflight).toContain("PF Preflight Checks access before phase 1 Codex · GPT Sol · medium Fallback Change");
   });
 
   it("drops AC-FALLBACK-04's warning line and the over-threshold marks, and says the fallback is used for everything", () => {
@@ -107,7 +101,7 @@ describe("the plan before Start while the fallback is used for everything (AC-WH
     const words = text(documentsFound(snapshot));
     expect(words).not.toContain("above your");
     expect(words).not.toMatch(/Or on .* if .* when it launches/);
-    expect(words).toContain("Models Using Model for each kind of work Fallbacks Always Every phase runs on its fallback for now. Change models");
+    expect(words).toContain("Using Model for each kind of work Fallbacks Always Every phase runs on its fallback for now. Change models");
   });
 
   it("explains a row with no fallback because Claude Code isn't installed, in place of the usual note that it runs on Codex", () => {
@@ -126,14 +120,14 @@ describe("the model lines (AC-MODE-02, AC-MODE-03, AC-WHEN-03, AC-ROW-01)", () =
   it("say one model runs everything and name it, with no Audits line; an audits choice the PRD holds shows Changed by you on the audits' rows (Kiln Accounts and Usage AC-MODELS-01, AC-MODELS-03)", () => {
     expect(oneModelLine(ONE_MODEL.oneModel!)).toBe("Claude Code · Opus 5.5 · high");
     const words = text(documentsFound(settings(documentsFoundSnapshot(), ONE_MODEL)));
-    expect(words).toContain("Models Using One model for everything Claude Code · Opus 5.5 · high Fallbacks Not used One model has no fallback. At a usage limit this PRD waits and picks up again. Change models");
+    expect(words).toContain("Using One model for everything Claude Code · Opus 5.5 · high Fallbacks Not used One model has no fallback. At a usage limit this PRD waits and picks up again. Change models");
     expect(words).not.toContain("Audits Claude Code");
     expect(words).not.toContain("Not a tier: they check the whole PRD.");
     // The server marks the audits' planned rows Changed by you; before Start they offer neither Change nor Use the default.
     const changed = withAuditRows(settings(documentsFoundSnapshot(), { ...ONE_MODEL, audits: { choice: choice("Claude Code", "Sonnet 5.5", "low"), changedByYou: true, change: { available: true }, useDefault: true } }), { state: "will_run_on", choice: choice("Claude Code", "Sonnet 5.5", "low"), from: "changed" });
     const page = documentsFound(changed);
-    expect(rowText(page, "planned-delivery-audit")).toBe("DA Delivery audit Claude Code · Sonnet 5.5 · low Changed by you");
-    expect(rowText(page, "planned-test-audit")).toBe("TA Test audit Claude Code · Sonnet 5.5 · low Changed by you");
+    expect(rowText(page, "planned-delivery-audit")).toBe("DA Delivery audit Checks every criterion is built and reachable Claude Code · Sonnet 5.5 · low Changed by you Planned");
+    expect(rowText(page, "planned-test-audit")).toBe("TA Test audit Checks the tests would notice each criterion breaking Claude Code · Sonnet 5.5 · low Changed by you Planned");
     expect(text(page)).not.toContain("Not a tier: they check the whole PRD.");
   });
 
@@ -141,8 +135,8 @@ describe("the model lines (AC-MODE-02, AC-MODE-03, AC-WHEN-03, AC-ROW-01)", () =
     const snapshot = withAuditRows(documentsFoundSnapshot(), { state: "will_run_on", choice: FABLE, from: "model_defaults" });
     snapshot.activities = [...snapshot.activities!, { id: "planned-pull-request", kind: "final_delivery", title: "Pull request", file: "", state: "planned", plannedActivity: true, finishedByPerson: false, model: { state: "will_run_on", choice: ASTRA, from: "model_defaults" } }];
     const page = documentsFound(snapshot);
-    expect(rowText(page, "planned-pull-request")).toBe("PR Pull request Codex · GPT Astra · high");
-    expect(page.indexOf('data-phase="planned-pull-request"')).toBeGreaterThan(page.indexOf('data-phase="planned-test-audit"'));
+    expect(rowText(page, "merge")).toBe("PR Final pull request Waits for you Into develop · Kiln opens it, then waits for you to press Merge Codex · GPT Astra · high Planned");
+    expect(planKeys(page).slice(-2)).toEqual(["planned-test-audit", "merge"]);
   });
 
   it("say one model has no fallback, whatever the fallback setting says, and mark no limit as above a threshold", () => {
@@ -163,7 +157,7 @@ describe("the model lines (AC-MODE-02, AC-MODE-03, AC-WHEN-03, AC-ROW-01)", () =
   it("show the audits' fallback on their rows before Start while the fallback is used for everything, and say when a PRD has its own settings (Kiln Accounts and Usage AC-MODELS-01, AC-MODELS-03)", () => {
     const snapshot = withAuditRows(settings(documentsFoundSnapshot(), { ...EVERYTHING, source: "prd" }), { state: "will_run_on", choice: choice("Codex", "GPT Sol", "extra high"), from: "model_defaults", fallback: { ...FOR_EVERYTHING, first: choice("Claude Code", "Opus 5.5", "high") } });
     const page = documentsFound(snapshot);
-    expect(rowText(page, "planned-delivery-audit")).toBe("DA Delivery audit Codex · GPT Sol · extra high Fallback");
+    expect(rowText(page, "planned-delivery-audit")).toBe("DA Delivery audit Checks every criterion is built and reachable Codex · GPT Sol · extra high Fallback Planned");
     expect(text(cardOf(page))).toContain("This PRD has its own settings. Change models");
     expect(cardOf(page)).toMatch(/data-own-settings[^>]*>This PRD has its own settings\.</);
     expect(text(documentsFound(documentsFoundSnapshot()))).not.toContain("This PRD has its own settings.");
@@ -193,18 +187,17 @@ describe("Change on the Preflight and pull request rows (Kiln Preflight and Pull
   it("offers it on the pull request row of a run underway, and Use the default once changed", () => {
     const snapshot = runningSnapshot();
     snapshot.phases.push({ id: "planned-pull-request", kind: "final_delivery", title: "Pull request", file: "", state: "planned", plannedActivity: true, finishedByPerson: false, model: { state: "will_run_on", choice: choice("Claude Code", "Sonnet 5.5", "low"), from: "changed", change: { available: true }, useDefault: true } });
-    expect(rowText(running(snapshot), "planned-pull-request")).toContain("Will run on Claude Code · Sonnet 5.5 · low Changed by you · Use the default Change");
+    expect(rowText(running(snapshot), "merge")).toContain("Will run on Claude Code · Sonnet 5.5 · low Changed by you · Use the default Change");
   });
 
-  it("lists the planned Preflight row and the pull request row on a stop's Models card, each with its Change", () => {
+  it("lists the planned Preflight row and the pull request row in the plan at a stop, each with its Change", () => {
     const snapshot = needsYouCrashedSnapshot();
     const model: ModelView = { state: "will_run_on", choice: choice("Claude Code", "Opus 5.5", "medium"), from: "model_defaults", change: { available: true } };
     snapshot.preflight = { planned: { before: "end", model } };
     snapshot.phases.push({ id: "planned-pull-request", kind: "final_delivery", title: "Pull request", file: "", state: "planned", plannedActivity: true, finishedByPerson: false, model });
-    // Needs you shows no phase plan: these rows are the Models card's.
     const card = needsYou(snapshot);
-    expect(rowText(card, "preflight-planned")).toContain("PF Preflight Will run on Claude Code · Opus 5.5 · medium Change");
-    expect(rowText(card, "planned-pull-request")).toContain("PR Pull request Will run on Claude Code · Opus 5.5 · medium Change");
+    expect(rowText(card, "planned-preflight")).toContain("PF Preflight Checks access before the final pull request Will run on Claude Code · Opus 5.5 · medium Change");
+    expect(rowText(card, "merge")).toContain("Into develop · Kiln opens it, then waits for you to press Merge Will run on Claude Code · Opus 5.5 · medium Change");
   });
 });
 
@@ -234,10 +227,10 @@ describe("the Models card (Kiln Accounts and Usage AC-MODELS-01, AC-MODELS-02, A
     expect(cardThresholds(THRESHOLDS, [entry("claude_code", "in_use", "read", { threshold: 50 }), entry("claude_code", "used_later", "read")])).toBe("Claude Code 95%");
     const snapshot = settings(documentsFoundSnapshot(), { fallback: fallback("threshold") });
     snapshot.accounts.entries = [entry("codex", "first_choice", "unknown"), entry("claude_code", "fallback", "read", { slot: 1, threshold: 50 }), entry("cursor", "not_used", "read"), entry("claude_code", "used_later", "separate")];
-    expect(text(cardOf(documentsFound(snapshot)))).toBe("Models Using Model for each kind of work Fallbacks At each account's threshold Codex 90% · Claude Code 95% Change models");
+    expect(text(cardOf(documentsFound(snapshot)))).toBe("Using Model for each kind of work Fallbacks At each account's threshold Codex 90% · Claude Code 95% Change models");
   });
 
-  // Every page of a run that shows the card (AC-MODELS-01), and whether the page heads it Models itself.
+  // Every page of a run that shows the card (AC-MODELS-01), and whether the card heads itself Models: the Models tab has no need to.
   const requirementsView = (change: Partial<RequirementsView> = {}): RequirementsView => ({
     origin: { kind: "prd", path: "docs/changes/return-labels", title: "Return labels", files: ["docs/changes/return-labels/return-labels-prd.md"], commit: "b".repeat(40), committedAt: "2026-11-27T14:05:00Z" },
     plan: { status: "none", agent: "Claude Code", canReadAgain: true },
@@ -248,24 +241,22 @@ describe("the Models card (Kiln Accounts and Usage AC-MODELS-01, AC-MODELS-02, A
   const review = (kind: "early" | "final") => ({ kind, file: "docs/changes/return-labels/return-labels-stakeholder-review.html", readySince: "2026-11-27T15:00:00Z", openAssumptions: 0, freshSessionCommand: "claude" });
   const requirementsAt = (state: Snapshot["feature"]["state"], change: Partial<RequirementsView> = {}) => (): Snapshot => { const base = runningSnapshot(); return { ...base, feature: { ...base.feature, state }, requirements: requirementsView(change) }; };
   const config = { token: "t", base: "" };
-  const page = { key: "2b", draft: "", choice: false, unsent: false };
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- each screen takes its own props.
-  const pages: [string, () => Snapshot, Component<any>, Record<string, unknown>, boolean][] = [
-    ["Documents found", documentsFoundSnapshot, DocumentsFound, { config, connected: true }, true],
-    ["the requirements stages before Start", requirementsAt("not_started"), Requirements, { config, connected: true }, true],
-    ["the early review", requirementsAt("early_review", { review: review("early") }), Requirements, { config, connected: true }, true],
-    ["the final review", requirementsAt("final_review", { review: review("final"), build: { refinementConfirmation: "not_needed" } }), Requirements, { config, connected: true }, true],
-    ["the run's settings while Kiln works", runningSnapshot, Running, { connected: true, lastSeenAt: RUNNING_NOW }, true],
-    ["the run's settings while paused", pausedSnapshot, Paused, { connected: true, lastSeenAt: RUNNING_NOW }, true],
-    ["Needs you", needsYouCrashedSnapshot, NeedsYou, {}, false],
-    ["a wait", waitingSnapshot, Waiting, {}, false],
-    ["a phase handed back", () => handBackSnapshot(), PhaseHandoff, { page }, false],
-    ["the setup panel for a missing folder", () => folderMissingSnapshot("merged"), FolderSetupPanel, { config, connected: true }, true],
+  const pages: [string, () => Snapshot, boolean][] = [
+    ["Documents found", documentsFoundSnapshot, false],
+    ["the requirements stages before Start", requirementsAt("not_started"), false],
+    ["the early review", requirementsAt("early_review", { review: review("early") }), false],
+    ["the final review", requirementsAt("final_review", { review: review("final"), build: { refinementConfirmation: "not_needed" } }), false],
+    ["the run's settings while Kiln works", runningSnapshot, false],
+    ["the run's settings while paused", pausedSnapshot, false],
+    ["Needs you", needsYouCrashedSnapshot, false],
+    ["a wait", waitingSnapshot, false],
+    ["a phase handed back", () => handBackSnapshot(), false],
+    ["the setup panel for a missing folder", () => folderMissingSnapshot("merged"), true],
   ];
 
-  it.each(pages)("%s shows the card with its two settings and its one link, and no control that switches how models are picked (AC-MODELS-01, AC-MODELS-02)", (_name, snapshotOf, screen, props, heading) => {
-    const draw = (snapshot: Snapshot) => strip(render(screen, { props: { snapshot, now: RUNNING_NOW, ...props } }).body);
-    const named = heading ? "Models " : "";
+  it.each(pages)("%s shows the card with its two settings and its one link, and no control that switches how models are picked (AC-MODELS-01, AC-MODELS-02)", (_name, snapshotOf, setupPanel) => {
+    const draw = (snapshot: Snapshot) => strip((setupPanel ? render(FolderSetupPanel, { props: { snapshot, now: RUNNING_NOW, config, connected: true } }) : renderPage({ snapshot, now: RUNNING_NOW, config })).body);
+    const named = setupPanel ? "Models " : "";
     const one = draw(settings(snapshotOf(), { ...ONE_MODEL, source: "prd" }));
     expect(one.match(/data-models-card/g)).toHaveLength(1);
     const card = cardOf(one);
@@ -274,7 +265,7 @@ describe("the Models card (Kiln Accounts and Usage AC-MODELS-01, AC-MODELS-02, A
     expect(card).toMatch(/<a [^>]*href="\/model-defaults"[^>]*>Change models<svg[^>]*>.*?<\/svg><\/a>/s);
     // Nothing in the card acts, and nothing on the page switches the way models are picked or changes the one model.
     expect(card).not.toMatch(/<(input|select|button)\b/);
-    for (const shown of [one, draw(snapshotOf())]) expect(shown).not.toMatch(/name="prd-mode"|aria-label="One model for (this PRD|everything)"|Use my defaults here|Recommended model for each phase|One model for this PRD|>Audits</);
+    for (const shown of [one, draw(snapshotOf())]) expect(cardOf(shown)).not.toMatch(/name="prd-mode"|aria-label="One model for (this PRD|everything)"|Use my defaults here|Recommended model for each phase|One model for this PRD|>Audits</);
     const off = draw(settings(snapshotOf(), { fallback: fallback("never") }));
     expect(cardOf(off)).toContain('data-models-mode="recommended"');
     expect(text(cardOf(off))).toBe(`${named}Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change models`);
@@ -283,9 +274,9 @@ describe("the Models card (Kiln Accounts and Usage AC-MODELS-01, AC-MODELS-02, A
   it("follows Documents found's settings at each fallback setting (mockup 10, state E)", () => {
     const card = (use: Models["fallback"]["use"]) => text(cardOf(documentsFound(settings(documentsFoundSnapshot(), { fallback: fallback(use) }))));
     // The sample's one account the run uses is Claude Code's.
-    expect(card("threshold")).toBe("Models Using Model for each kind of work Fallbacks At each account's threshold Claude Code 95% Change models");
-    expect(card("never")).toBe("Models Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change models");
-    expect(card("everything")).toBe("Models Using Model for each kind of work Fallbacks Always Every phase runs on its fallback for now. Change models");
+    expect(card("threshold")).toBe("Using Model for each kind of work Fallbacks At each account's threshold Claude Code 95% Change models");
+    expect(card("never")).toBe("Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change models");
+    expect(card("everything")).toBe("Using Model for each kind of work Fallbacks Always Every phase runs on its fallback for now. Change models");
   });
 
   it("says why the one model can't be used now, beneath it", () => {
@@ -307,8 +298,8 @@ describe("the audits' rows before Start (Kiln Accounts and Usage AC-MODELS-03; K
     expect(words.indexOf("DA Delivery audit")).toBeGreaterThan(words.indexOf("4 Restock check-in"));
     expect(words.indexOf("TA Test audit")).toBeGreaterThan(words.indexOf("DA Delivery audit"));
     expect(words.indexOf("4 Restock check-in")).toBeGreaterThan(-1);
-    for (const [id, title] of [["planned-delivery-audit", "DA Delivery audit"], ["planned-test-audit", "TA Test audit"]] as const) {
-      expect(rowText(page, id)).toBe(`${title} Claude Code · Opus 5.5 · high First choice Claude Code · Opus 5.5 · high · Used. Fallback 1 Codex · GPT Sol · high · Alternative, used if Claude Code reaches 95% of its limit. Fallback 2 Codex · GPT Astra · high · Skipped. Codex has not established every payer for this route.`);
+    for (const [id, title, does] of [["planned-delivery-audit", "DA Delivery audit", "Checks every criterion is built and reachable"], ["planned-test-audit", "TA Test audit", "Checks the tests would notice each criterion breaking"]] as const) {
+      expect(rowText(page, id)).toBe(`${title} ${does} Claude Code · Opus 5.5 · high First choice Claude Code · Opus 5.5 · high · Used. Fallback 1 Codex · GPT Sol · high · Alternative, used if Claude Code reaches 95% of its limit. Fallback 2 Codex · GPT Astra · high · Skipped. Codex has not established every payer for this route. Planned`);
     }
   });
 });

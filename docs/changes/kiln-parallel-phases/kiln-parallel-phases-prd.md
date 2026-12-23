@@ -281,6 +281,7 @@ The page shows every phase working, and the plan says why each phase that hasn't
   - Replaces in part: AC-NEXT-04 in `docs/changes/kiln-home-next-step/kiln-home-next-step-prd.md` (while more than one phase holds a place, the step it is on names the phases being implemented, as in "Phases 3 and 4", each of them is outlined on the track, and the step that follows is the one the run's page marks Next; the rest remains).
 
 - [ ] **AC-PAGE-04 — The phase plan says what each phase that hasn't started waits for.** With In parallel chosen, a phase that hasn't started has the line of the first row below that applies to it. A phase that runs alone, started or not, also has a **Runs alone** tag and why: it merges early, naming the branch; it merges in earlier work, naming the phases, as in "merges in phase 8"; it was planned as needing the person; or it started under One at a time (mockups 8 and 9). Every other running phase's row reads as a running phase's row does today.
+  - Superseded in part by: AC-PLAN-03 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (also before the build, and which rows say **Next**; the rest remains)
 
   | A phase that hasn't started and | Its row says |
   |---|---|

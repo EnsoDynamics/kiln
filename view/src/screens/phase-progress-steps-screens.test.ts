@@ -9,11 +9,11 @@ import { describe, expect, it } from "vitest";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
 import { RUNNING_NOW, runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
 import ProgressSteps from "../components/ProgressSteps.svelte";
-import Running from "./Running.svelte";
+import { renderPage } from "../test-support/render-page.js";
 
 const strip = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
 const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
-const running = (snapshot: Snapshot, connected = true) => strip(render(Running, { props: { snapshot, connected, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body);
+const running = (snapshot: Snapshot, connected = true) => strip(renderPage({ snapshot, connected, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body);
 
 const GATE = "Bash npm run build && vitest run --config vitest.integration.config.mts --reporter=dot";
 const minutesBefore = (minutes: number) => new Date(RUNNING_NOW - minutes * 60_000).toISOString();

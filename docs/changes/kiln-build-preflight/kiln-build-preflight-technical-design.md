@@ -196,6 +196,7 @@ Superseded in part by: `docs/changes/kiln-pick-up-work-built-by-hand/kiln-pick-u
 Superseded in part by: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-technical-design.md`, §When an Activity Starts (the preflight runs on the Audits choice, not the run's agent, model and effort; skill presence before Start is read for the preflight's own agent; `preflight.planned` gains `model`, and the planned Preflight row shows the Audits choice).
 
 Superseded in part by: `docs/changes/kiln-find-repositories-anywhere/technical-design.md`, §Screens (a marked phase's Needs you page gains the question below the card for how its session ended, with the planned-as-needing-you card still first)
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §The Plan (one Preflight row, first in Phases, however often it runs).
 
 Build arrangement and wording from the approved mockup; the numbers are its states.
 

@@ -88,7 +88,7 @@ it.each([{ label: "Delivery audit loop 3", width: 1200 }, { label: "Delivery aud
       `When you’re done, exit Claude and press Resume. If you finished ${name} there, Kiln sees that and offers to move on instead.`,
       "No special handoff phrase is needed.", "record those decisions in the requirements before you exit",
     ]) expect(text).toContain(expected);
-    expect(await page.evaluate("document.querySelector('.paused-card .eyebrow').textContent")).toBe(`Paused partway · ${name} loop ${round}`);
+    expect(await page.evaluate("document.querySelector('[data-card-kind=paused] .eyebrow').textContent")).toBe(`Paused partway · ${name} loop ${round}`);
     expect(await page.evaluate(copy)).toBe(true);
     // No checks on the paused page (PAUSE-004).
     expect(await page.evaluate(`document.querySelector('ul.checks')`)).toBeNull();

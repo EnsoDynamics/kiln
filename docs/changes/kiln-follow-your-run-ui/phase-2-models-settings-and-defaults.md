@@ -18,3 +18,8 @@ Offering every choice before a start from source material, and the start card's 
 
 ## Phase-specific notes
 - From AC-KEEP-01's table, this phase places what stands on the Models tab, the Settings tab and in a stage's model editor, and the models table on the Folder missing page.
+
+## What Phase 1 hands this phase
+- The Models tab is `view/src/components/ModelsTab.svelte`, which still holds the earlier models card, and the Settings tab of a finished run is `FinishedSettings.svelte`. This phase replaces what both hold; the tabs themselves and their addresses stay.
+- A row of the plan (`view/src/components/PlanRow.svelte`) still shows its model with the earlier control, in the place that control had. Where the model stands in the row, as the mockups of the plan draw it, is AC-PLAN-02's.
+- The plan, the bar and the header are worked out in `src/engine/run-view.ts` from the snapshot and the facts of `src/engine/run-facts.ts`, and `src/test-support/run-states.ts` builds a PRD in any state for the unit, screen and browser tests.

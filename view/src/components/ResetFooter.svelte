@@ -73,7 +73,7 @@
 </footer>
 
 <style>
-  .reset { max-width: 1120px; margin: 12px auto 0; padding: 20px 32px 64px; box-sizing: border-box; display: flex; flex-direction: column; gap: 16px; }
+  .reset { max-width: 1240px; margin: 12px auto 0; padding: 20px clamp(16px, 4vw, 32px) 64px; box-sizing: border-box; display: flex; flex-direction: column; gap: 16px; }
   .line { padding-top: 20px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
   .text { font-size: 13px; color: var(--dim); max-width: 760px; }
   .open-reset { font-size: 13.5px; color: var(--muted); border-color: var(--line-strong); }

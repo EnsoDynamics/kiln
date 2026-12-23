@@ -5,17 +5,14 @@
 // and answering the questions is proved in kiln-run-ask-after-start.integration.test.ts.
 process.env.TZ = "America/New_York";
 
-import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
 import { handBackSnapshot, needsYouMessageSnapshot, pausedHoldSnapshot, RUNNING_NOW } from "../../../src/test-support/sample-snapshots.js";
-import NeedsYou from "./NeedsYou.svelte";
-import PausedHold from "./PausedHold.svelte";
-import PhaseHandoff from "./PhaseHandoff.svelte";
+import { renderPage } from "../test-support/render-page.js";
 
 const strip = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
 const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").replace(/ ([.,])/g, "$1").trim();
-const needsYou = (snapshot: Snapshot) => strip(render(NeedsYou, { props: { snapshot, now: RUNNING_NOW } }).body);
+const needsYou = (snapshot: Snapshot) => strip(renderPage({ snapshot, now: RUNNING_NOW }).body);
 
 const INVENTORY = { kind: "where" as const, repository: "acme-labs/inventory", label: "inventory", searchedFrom: "~/code/acme", checkouts: [], found: 0, phaseFile: "phase-4-restock-check-in.md" };
 const FACT = "phase-4-restock-check-in.md names acme-labs/inventory, and Kiln couldn’t find a checkout of it";
@@ -84,7 +81,7 @@ describe("a session's request on the hand-back page (technical design, \"Screens
   it("shows the question below the stopped session's card", () => {
     const base = handBackSnapshot();
     const snapshot: Snapshot = { ...base, needsYou: { ...base.needsYou!, locate: [{ ...INVENTORY, phaseFile: undefined } as never] } };
-    const words = text(strip(render(PhaseHandoff, { props: { snapshot, now: RUNNING_NOW, page: { key: "2b", draft: "", choice: false, unsent: false } } }).body));
+    const words = text(strip(renderPage({ snapshot, now: RUNNING_NOW, page: { key: "2b", draft: "", choice: false, unsent: false } }).body));
     expect(words).toContain("Kiln couldn’t find a checkout of acme-labs/inventory. It searched outward from ~/code/acme/, never above your home folder. Where is it on this computer? Use this folder Kiln remembers this on this computer only. Nothing is written to any repository. The session can ask for it again once the phase resumes.");
     expect(words.indexOf("Last message from")).toBeLessThan(words.indexOf("Kiln couldn’t find a checkout of acme-labs/inventory"));
   });
@@ -92,13 +89,13 @@ describe("a session's request on the hand-back page (technical design, \"Screens
 
 describe("a session's request on a held Pause now page (AC-SEE-05)", () => {
   const QUESTION = "Kiln couldn’t find a checkout of acme-labs/inventory";
-  const held = (snapshot: Snapshot) => text(strip(render(PausedHold, { props: { snapshot, now: RUNNING_NOW, page: { key: "2b", draft: "", choice: false, unsent: false } } }).body));
+  const held = (snapshot: Snapshot) => text(strip(renderPage({ snapshot, now: RUNNING_NOW, page: { key: "2b", draft: "", choice: false, unsent: false } }).body));
   const asking = (snapshot: Snapshot) => { snapshot.needsYou!.locate = [{ ...INVENTORY, phaseFile: undefined } as never]; return snapshot; };
 
   it("shows the question below the paused facts and above the carry-on and take-over sections", () => {
     const words = held(asking(pausedHoldSnapshot()));
     expect(words.split(QUESTION)).toHaveLength(2);
-    const at = ["Paused partway", "Last thing Claude said", QUESTION, "The session can ask for it again once the phase resumes.", "Let Kiln carry on", "Resume phase 2b", "Or take it over yourself"].map((part) => words.indexOf(part));
+    const at = ["Paused partway · phase 2b of 5", "Last thing Claude said", QUESTION, "The session can ask for it again once the phase resumes.", "Let Kiln carry on", "Resume phase 2b", "Or take it over yourself"].map((part) => words.indexOf(part));
     expect(at.every((index) => index >= 0), words).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
   });

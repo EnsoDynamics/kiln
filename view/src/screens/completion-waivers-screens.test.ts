@@ -4,7 +4,6 @@
 // Passed wherever a completed activity shows (AC-WAIVE-10, AC-WAIVE-12).
 process.env.TZ = "America/New_York";
 
-import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
 import type { ItemChange } from "../../../src/engine/waivers.js";
@@ -20,19 +19,15 @@ import {
   waivedPhaseSnapshot,
 } from "../../../src/test-support/sample-snapshots.js";
 import type { PhaseRecoveryPage } from "../lib/phase-recovery-page.js";
-import Complete from "./Complete.svelte";
-import NeedsYou from "./NeedsYou.svelte";
-import PhaseDetail from "./PhaseDetail.svelte";
-import PhaseHandoff from "./PhaseHandoff.svelte";
-import Running from "./Running.svelte";
+import { renderPage, renderSession } from "../test-support/render-page.js";
 
 const strip = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
 const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 const page = (extra: Partial<PhaseRecoveryPage> = {}): PhaseRecoveryPage => ({ key: "2b", draft: "", choice: false, unsent: false, ...extra });
-const handBack = (snapshot: Snapshot, recovery = page()) => strip(render(PhaseHandoff, { props: { snapshot, now: RUNNING_NOW, page: recovery } }).body);
-const needsYou = (snapshot: Snapshot) => strip(render(NeedsYou, { props: { snapshot, now: RUNNING_NOW } }).body);
-const detail = (snapshot: Snapshot, phaseId: string) => strip(render(PhaseDetail, { props: { snapshot, phaseId, connected: true, now: RUNNING_NOW, lastSeenAt: undefined } }).body);
-const running = (snapshot: Snapshot) => strip(render(Running, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: undefined } }).body);
+const handBack = (snapshot: Snapshot, recovery = page()) => strip(renderPage({ snapshot, now: RUNNING_NOW, page: recovery }).body);
+const needsYou = (snapshot: Snapshot) => strip(renderPage({ snapshot, now: RUNNING_NOW }).body);
+const detail = (snapshot: Snapshot, phaseId: string) => strip(renderSession({ snapshot, phaseId, connected: true, now: RUNNING_NOW, lastSeenAt: undefined }).body);
+const running = (snapshot: Snapshot) => strip(renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: undefined }).body);
 /** The button whose words are exactly `label`, with its attributes. */
 const button = (html: string, label: string) => html.match(new RegExp(`<button[^>]*>(?:(?!</button>)[\\s\\S])*?${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*</button>`))?.[0];
 const order = (words: string, ...parts: string[]) => {
@@ -50,8 +45,9 @@ describe("the hand-back page keeps resuming and checking apart (AC-NEXT-01/02)",
     stop.checks = [{ name: "Everything committed", passed: false, facts: ["2 files changed, not committed"] }];
     const html = handBack(snapshot);
     order(text(html), "Phase 2b is waiting on 1 check.", "2 files changed, not committed", "Review completion checks", "Last message from Claude");
-    expect(html).toContain('href="#phase-completion-checks"');
-    expect(html).toContain('id="phase-completion-checks"');
+    const target = /href="#([^"]*phase-completion-checks)"/.exec(html)?.[1];
+    expect(target).toBeDefined();
+    expect(html).toContain(`id="${target}"`);
   });
 
   it("puts Have Kiln resume in the terminal card and the rows saved at the stop, labelled Why Kiln stopped, below the two cards (AC-STOPCHECK-01, 02)", () => {
@@ -166,7 +162,7 @@ describe("the hand-back page keeps resuming and checking apart (AC-NEXT-01/02)",
   });
 
   it("submits nothing while disconnected", () => {
-    const html = handBack(handBackSnapshot({ rechecked: true }));
+    const html = strip(renderPage({ snapshot: handBackSnapshot({ rechecked: true }), connected: false, now: RUNNING_NOW, page: page() }).body);
     expect(button(html, "Mark Phase 2b complete")).toContain("disabled");
   });
 });
@@ -289,9 +285,9 @@ describe("a waived check reads Waived, never Passed (AC-WAIVE-10)", () => {
   });
 
   it("marks final delivery and the waived phase on the Complete screen", () => {
-    const words = text(strip(render(Complete, { props: { snapshot: completeWaivedSnapshot(), connected: true, now: RUNNING_NOW, lastSeenAt: undefined } }).body));
+    const words = text(strip(renderPage({ snapshot: completeWaivedSnapshot(), connected: true, now: RUNNING_NOW, lastSeenAt: undefined }).body));
     expect(words).toMatch(/Store credit phase-2b-store-credit\.md [^]*?Complete · 1 check waived/);
-    expect(words).toMatch(/Final pull request pull request session [^]*?Complete · 1 check waived/);
+    expect(words).toMatch(/PR Final pull request [^]*?1 check waived/);
   });
 
   it("puts the no-report warning beside a waived audit's label and explains it in its detail (AC-WAIVE-12)", () => {

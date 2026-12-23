@@ -154,3 +154,34 @@ export function plannedRows(plan: RequirementsPlan, state: RequirementsState, op
   if (options.next && rows[0]) rows[0].state = "next";
   return rows;
 }
+
+/** A Requirements row finished before Kiln, as the record keeps it (Kiln Follow Your Run UI, "Data Models"). */
+export interface RequirementBefore { key: string; title: string; skill: string }
+
+const wholePlan = (plan: RequirementsPlan) => plannedRows(plan, { phase: "stages", earlyReviewHeld: false, designSpan: false, cursor: 0, stages: [], feedback: [], reachedByKiln: [] }, { next: false, fromStart: true });
+const before = ({ key, title, skill }: PlannedRow): RequirementBefore => ({ key, title, skill });
+
+/** Every row of the plan, Kiln's reviews included, for a PRD whose documents a person finished. */
+export const finishedRequirementRows = (plan: RequirementsPlan): RequirementBefore[] => wholePlan(plan).map(before);
+
+/**
+ * The entries behind a PRD begun by hand once Kiln's first report says where it stands: those before
+ * the stage that ran and any it passed up to the cursor. `earlyReview`: Kiln won't stop at the early
+ * review, because the PRD already has its design.
+ */
+export function passedRequirementRows(plan: RequirementsPlan, { ran, cursor, earlyReview }: { ran: readonly string[]; cursor: number; earlyReview: boolean }): RequirementBefore[] {
+  const entries = planKeys(plan.stages);
+  // The stages that ran are matched in the plan's order, so a skill it lists twice is taken once.
+  const own = new Set<string>();
+  let from = 0;
+  for (const skill of ran) {
+    const at = plan.stages.findIndex((stage, i) => i >= from && stage.skill === skill);
+    if (at >= 0) { own.add(entries[at]!); from = at + 1; }
+  }
+  const reached = own.size ? Math.max(cursor, from) : cursor;
+  const passed = new Set(entries.slice(0, reached).filter(key => !own.has(key)));
+  return wholePlan(plan).filter(row => row.addedByKiln ? row.addedByKiln === "early" && earlyReview : passed.has(row.key)).map(before);
+}
+
+/** The keys of every row the plan can have, in its order, Kiln's reviews in their places. */
+export const planOrder = (plan: RequirementsPlan): string[] => wholePlan(plan).map(row => row.key);

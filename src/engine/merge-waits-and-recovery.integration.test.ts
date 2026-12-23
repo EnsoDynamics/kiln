@@ -20,7 +20,6 @@ import { stateRoot } from "../state/state-files.js";
 import { MERGE_KEY } from "../state/activity-keys.js";
 import type { Receipt } from "../control/commands.js";
 import type { Engine } from "./engine.js";
-import { headerState } from "../../view/src/lib/progress.js";
 
 let h: Harness | undefined;
 let claude: ScriptedClaude | undefined;
@@ -86,7 +85,7 @@ async function kilnRun(resume = false): Promise<Awaited<ReturnType<Engine["decid
 }
 const controlOf = (name: string) => h!.engine.controlView().controls.find(one => one.name === name)!;
 const resumes = () => h!.claudeCalls().filter(call => call.args.includes("--resume"));
-const header = () => headerState(buildSnapshot(h!.engine), true, new Date());
+const header = () => buildSnapshot(h!.engine).header;
 function mergeByHand(): void {
   git(h!.sandbox, h!.engine.worktreePath, "push", "-q", "origin", "HEAD:develop");
   show("merged", featureHead());
@@ -135,7 +134,7 @@ describe("Ctrl+C and the next kiln run (AC-MERGE-05)", () => {
     expect(page.restartReview).toEqual({ activityKey: MERGE_KEY, action: "resume" });
     expect(page.afterDelivery!.merge!.state).toBe("interrupted");
     expect(page.phases.at(-1)).toMatchObject({ id: MERGE_KEY, interrupted: true });
-    expect(header()).toMatchObject({ label: "Merging", facts: expect.arrayContaining(["Interrupted · Resume to carry on"]) });
+    expect(header()).toMatchObject({ state: "interrupted", words: "Interrupted", beside: { value: "Resume Kiln" } });
     // Held at the restart review, no session runs, so Exit Kiln is offered (Kiln After Delivery AC-EXIT-01).
     expect(controlOf("exit")).toMatchObject({ available: true });
     expect(page.exit).toMatchObject({ available: true });
@@ -236,7 +235,7 @@ describe("waits and holds (AC-MERGE-05)", () => {
     atLimit();
     await control("merge");
     expect(h!.engine.waitingPhaseKey()).toBe(MERGE_KEY);
-    expect(header()).toMatchObject({ label: "Waiting for usage", facts: [ "Merge", expect.stringMatching(/^Waiting since /) ] });
+    expect(header()).toMatchObject({ state: "waiting", words: "Waiting for usage", beside: { value: "Nothing needed from you" } });
     expect(buildSnapshot(h!.engine).feature.timing!.advancing).toBe("waiting");
     expect(await control("resume")).toMatchObject({ state: "completed", outcome: "session_resumed" });
     await waitFor(() => !!h!.engine.record.afterDelivery!.merge!.closedAt);
@@ -255,7 +254,7 @@ describe("waits and holds (AC-MERGE-05)", () => {
     const page = buildSnapshot(h!.engine);
     expect(page.feature.state).toBe("complete");
     expect(page.afterDelivery!.merge!.state).toBe("interrupted");
-    expect(header()).toMatchObject({ label: "Merging", facts: expect.arrayContaining(["Interrupted · Resume to carry on"]) });
+    expect(header()).toMatchObject({ state: "interrupted", words: "Interrupted", beside: { value: "Resume Kiln" } });
     await control("continue");
     expect(h!.engine.restartReview).toBeUndefined();
     expect(h!.engine.waitingPhaseKey()).toBe(MERGE_KEY);

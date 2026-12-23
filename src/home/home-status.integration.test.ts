@@ -108,7 +108,7 @@ async function setUp() {
         answer = await response.text();
         return response.status === 200;
       }, 30_000).catch(error => { throw new Error(answer, { cause: error }); });
-      await waitFor(async () => (await list()).exit.stops.some(stop => stop.doing?.text === "Implementing phase 1" && !!stop.doing.since), 45_000);
+      await waitFor(async () => (await list()).exit.stops.some(stop => stop.doing?.text === "Running phase 1" && !!stop.doing.since), 45_000);
     };
     return { repo, address, pid: one.child.pid!, startWorking, list };
   };
@@ -156,7 +156,7 @@ it("lists two real home screens from a third folder, each with the runs a Ctrl+C
   const [first, second] = answer.json.home_screens;
   expect(answer.json.home_screens).toHaveLength(2);
   expect(first).toMatchObject({ name: "acme-shop", path: acme.repo, address: acme.address, pid: acme.pid, unknown_reason: null,
-    interrupts: [{ title: "Customer returns", doing: "Implementing phase 1", unreadable: false }] });
+    interrupts: [{ title: "Customer returns", doing: "Running phase 1", unreadable: false }] });
   for (const at of [first!.started_at!, first!.interrupts![0]!.since!]) expect(Date.parse(at)).toBeGreaterThanOrEqual(Math.floor(beforeStart / 1000) * 1000);
   for (const at of [first!.started_at!, first!.interrupts![0]!.since!]) expect(Date.parse(at)).toBeLessThanOrEqual(Date.now());
   // Each home's start is its own, from before its address was served, not the time the list was asked for.
@@ -167,7 +167,7 @@ it("lists two real home screens from a third folder, each with the runs a Ctrl+C
   expect(answer.json).toMatchObject({ ok: true, inventory_complete: true, errors: [] });
   // The text leads with the home screens in the terminal mockup's layout, the home folder as "~", then the dump it gave before.
   const lead = answer.text.slice(0, answer.text.indexOf("\n\nschema_version: 1"));
-  expect(lead).toMatch(new RegExp(`^Home screens: 2\\n {2}~/acme-shop {8}started \\w{3} \\d+, \\d+:\\d\\d [AP]M \\S+ {3}${acme.address.replace(/\./g, "\\.")}\\n {4}working {3}Customer returns {3}Implementing phase 1\\n {2}~/garden-planner {3}started .+ {3}${garden.address.replace(/\./g, "\\.")}\\n {4}nothing it started is working$`));
+  expect(lead).toMatch(new RegExp(`^Home screens: 2\\n {2}~/acme-shop {8}started \\w{3} \\d+, \\d+:\\d\\d [AP]M \\S+ {3}${acme.address.replace(/\./g, "\\.")}\\n {4}working {3}Customer returns {3}Running phase 1\\n {2}~/garden-planner {3}started .+ {3}${garden.address.replace(/\./g, "\\.")}\\n {4}nothing it started is working$`));
   expect(answer.text).toMatch(/\nhome_screens: +- +name: acme-shop\n/);
 }, 240_000);
 

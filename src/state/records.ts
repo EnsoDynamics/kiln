@@ -36,7 +36,8 @@ import type { RequirementsOrigin, RequirementsState } from "../requirements/stag
 // Schema 29 had two meanings on two branches, Cursor CLI's agent and Kiln Requirements Stages' records; schema 30 reads both.
 // Schema 34: a PRD's model choices can name Antigravity CLI, which an older Kiln can't read (Kiln Antigravity CLI, "Data Models").
 // Schema 35: a PRD's Phases run setting and a run's holds per phase, which an older Kiln can't read (Kiln Parallel Phases, "Data Models").
-export const SCHEMA_VERSION = 35;
+// Schema 36: the bar's furthest position and the requirements rows done before Kiln (Kiln Follow Your Run UI, "Data Models").
+export const SCHEMA_VERSION = 36;
 
 export type Effort = string;
 import { AGENT_IDS, type AgentId } from "./agent-ids.js";
@@ -523,6 +524,10 @@ export interface PrdRecord {
   branchCatchUps?: BranchCatchUp[];
   /** The build preflight's mark and activities (schema 23; build preflight "Data Models"). */
   preflight?: import("../engine/preflight.js").PreflightState;
+  /** The furthest the bar has reached in this execution, from 0 to 1 (schema 36; Kiln Follow Your Run UI AC-JOURNEY-03). */
+  journey?: { furthest: number };
+  /** The Requirements rows done before Kiln's run began (schema 36; Kiln Follow Your Run UI AC-PLAN-01). */
+  requirementsBefore?: import("../requirements/rows.js").RequirementBefore[];
 }
 
 export type InterruptCause = "sigint" | "sighup" | "sigterm" | "sleep";
@@ -990,6 +995,9 @@ export function migrateRecord(record: PrdRecord, stateDirectory?: string): PrdRe
   if (record.continuationBaselineId !== undefined && !/^[a-f0-9]{64}$/.test(record.continuationBaselineId)) throw new Error("Malformed continuation baseline reference.");
   // Schema 23 adds `preflight`; a record from earlier has none, so its preflight is not settled (build preflight "Upgrade").
   assertPreflightState(record.preflight);
+  // Schema 36 adds the bar's furthest position, which the first snapshot works out for an older record, and the rows done before Kiln.
+  if (record.journey !== undefined && !(Number.isFinite(record.journey?.furthest) && record.journey.furthest >= 0 && record.journey.furthest <= 1)) throw new Error("Malformed furthest position.");
+  if (record.requirementsBefore !== undefined && !(Array.isArray(record.requirementsBefore) && record.requirementsBefore.every(row => typeof row?.key === "string" && typeof row.title === "string" && typeof row.skill === "string"))) throw new Error("Malformed requirements rows done before Kiln.");
   // Schema 20 adds `planReadAt`, written with the next plan read; the migration leaves it unset.
   if (record.planReadAt !== undefined && !Number.isFinite(Date.parse(record.planReadAt))) throw new Error("Malformed plan read time.");
   if (record.schemaVersion >= 2) {

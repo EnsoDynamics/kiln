@@ -119,6 +119,8 @@ describe("a schema 1 record read by this Kiln", () => {
       feature: { ...before.feature, timing: advanceWaiting(before.feature.timing!, after.feature.timing!) },
       activities: before.activities!.map((activity, index) => activity.timing ? { ...activity, timing: advanceWaiting(activity.timing, after.activities![index]!.timing!) } : activity),
       phases: before.phases.map((phase, index) => phase.timing ? { ...phase, timing: advanceWaiting(phase.timing, after.phases[index]!.timing!) } : phase),
+      // The plan's rows carry their phases' timing (Kiln Follow Your Run UI, the snapshot's plan).
+      plan: { ...before.plan!, sections: before.plan!.sections.map((section, at) => ({ ...section, rows: section.rows.map((row, index) => row.timing ? { ...row, timing: advanceWaiting(row.timing, after.plan!.sections[at]!.rows[index]!.timing!) } : row) })) },
       // The next kiln run's check of the stop is a recheck, so Mark complete is now offered on it (waivers "Check Runs"),
       // and its rows are the completion checks (checks at a stop AC-STOPCHECK-03).
       needsYou: { ...before.needsYou, checkedAt: after.needsYou!.checkedAt, checkRun: after.needsYou!.checkRun, markComplete: after.needsYou!.markComplete, rowsAreCompletionChecks: true },

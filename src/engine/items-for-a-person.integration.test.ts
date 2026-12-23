@@ -11,7 +11,6 @@ import { createHarness, landingSession, pullRequestSession, waitFor, type Harnes
 import { git } from "../test-support/git-repositories.js";
 import { startFixtureController } from "../test-support/controller-server.js";
 import { buildSnapshot } from "./snapshot.js";
-import { headerState } from "../../view/src/lib/progress.js";
 import { auditKey } from "../audit/workflow.js";
 import { HOLD_CHECK } from "./waivers.js";
 import { statusProjection } from "../control/projection.js";
@@ -78,7 +77,7 @@ describe("only an item the work cannot go on without stops the run (AC-ITEM-01, 
       { id: null, kind: "other", words: null, problem: "Logging changed outside the requirements.", action: "Record the change.", waits_on: null, criterion: null, effect: "goes_on" },
     ]);
     // The status line names the step that listed the items: the audit and its loop (AC-ITEM-02, AC-STOP-05).
-    expect(headerState(snapshot, true, new Date())).toMatchObject({ label: "Needs you", facts: ["Delivery audit loop 1 · max 4", expect.stringMatching(/^Stopped /)] });
+    expect(snapshot.header).toMatchObject({ words: "Needs you", beside: { label: "Waiting for you", value: "Delivery audit loop 1, which ended early" } });
     expect(personItemsText(status.items)).toBe(`Kiln needs you for 2 things:\n  Critical finding (stops the run): ${critical.problem} ${critical.action}\n    What waits on it: ${critical.waitsOn}\n  Other (Kiln goes on): Logging changed outside the requirements. Record the change.`);
   });
 
@@ -97,12 +96,11 @@ describe("only an item the work cannot go on without stops the run (AC-ITEM-01, 
       text: `Blocker: ${blocker.problem} ${blocker.action} Still open. Waits on: ${blocker.waitsOn}` }] }]);
     expect(current.engine.record.pullRequests ?? []).toEqual([]);
     expect(prompts(current).some(prompt => /Opened #/.test(prompt))).toBe(false);
-    // The status line names the pull request step, which listed the items at the hold stop (AC-ITEM-02).
+    // The header says the whole run waits for the person (Kiln Follow Your Run UI AC-JOURNEY-04).
     const held = buildSnapshot(current.engine);
-    expect(headerState(held, true, new Date()).facts[0]).toBe(`PR · ${held.phases.find(row => row.id === "pr")!.title}`);
-    // At this Needs you stop after the audits, the latest audit is test audit loop 1 · max 1, and the status line names it (AC-STOP-05).
+    expect(held.header).toMatchObject({ words: "Needs you", beside: { value: "Resolve what stopped the run" } });
+    // At this Needs you stop after the audits, the latest audit is test audit loop 1 · max 1 (AC-STOP-05).
     expect(held.auditLoops!.position).toEqual({ audit: "test", loop: 1, limit: 1 });
-    expect(headerState(held, true, new Date()).facts[1]).toBe("Test audit loop 1 · max 1");
     // The relisting kept the kind and what waits on it (AC-ITEM-02).
     expect(buildSnapshot(current.engine).items).toEqual([{ id: "item-1", kind: "blocker", words: "Blocker", problem: expect.stringContaining(blocker.problem), action: "Still open.", waitsOn: blocker.waitsOn, effect: "holds" }]);
     // Continue anyway is offered with its own heading, unusable until a Check again (AC-WAIVE-02 as AC-ITEM-01 replaces it).

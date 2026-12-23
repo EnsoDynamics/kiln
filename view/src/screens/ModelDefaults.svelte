@@ -17,12 +17,13 @@
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import type { AgentId } from "../../../src/state/agent-ids.js";
   import AccountsCard from "../components/AccountsCard.svelte";
+  import Icon from "../components/Icon.svelte";
   import ModelEditor from "../components/ModelEditor.svelte";
   import { modelDefaults, saveModelDefaults, useModelDefaults, type ModelDefaultsAnswer } from "../lib/api.js";
   import { thresholdLine, type PickerUsage } from "../lib/accounts.js";
   import { modelDefaultsSaves } from "../lib/model-defaults-saves.js";
   import { cursorCatalogKey, effortWord, familyEditorAgents, type EditorAgent } from "../lib/models.js";
-  import { routedClick } from "../lib/router.svelte.js";
+  import { tabPath } from "../lib/router.svelte.js";
   import { viewContext } from "../lib/view-context.js";
 
   let { snapshot, connected, now }: { snapshot: Snapshot; connected: boolean; now: number } = $props();
@@ -184,7 +185,7 @@
     if (name === viewName || !(await settle())) return;
     viewName = name; view = undefined; unreadable = undefined; readProblem = undefined; status = undefined; notice = undefined; confirming = false;
   }
-  function goBack() { void router?.leave(config.base); }
+  function goBack() { void router?.leave(tabPath(config.base, "models")); }
   async function useDefaults() {
     if (!(await settle())) return;
     await queued(() => useModelDefaults(config), "this_prd");
@@ -308,7 +309,6 @@
 <svelte:window onpagehide={() => { closing = true; }} onpageshow={() => { closing = false; }} />
 
 <main class="screen">
-  <a class="back" href={config.base} onclick={(event) => routedClick(event, router, config.base)}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 3.5L5 8l4.5 4.5"></path></svg>{snapshot.feature.name}</a>
   <div class="titles"><p class="eyebrow">Kiln settings</p><h1>Model defaults</h1></div>
 
   <section class="scope" class:marked={viewName === "this_prd"} aria-label="Settings shown" data-scope>
@@ -363,6 +363,7 @@
                     {@const choice = sideOf(one.row, side)}
                     {@const isOpen = editing?.row === one.row && editing.side === side}
                     <span class="side" role="cell" data-position={POSITION[side]} class:skipped={forEverything && side === "first"}>
+                      {#if choice}<span class="side-name" aria-hidden="true">{POSITION[side]}</span>{/if}
                       {#if choice}
                         <button type="button" class="cellbtn" class:on={isOpen} aria-label={`Change ${one.name} ${POSITION[side]}`} aria-expanded={isOpen} disabled={locked} onclick={() => open(one.row, side)}><span class="ctext"><span class="cagent">{choice.agent}</span><span class="cmodel">{cellText(choice)}</span></span><svg class="caret" aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"></path></svg></button>
                         {#if choice.problem}<span class="message">{choice.problem}</span>{/if}
@@ -425,7 +426,7 @@
     <p class="help">Reading Model defaults…</p>
   {/if}
 
-  <button type="button" class="button solid foot-back" onclick={goBack}>Back to {snapshot.feature.name}</button>
+  <button type="button" class="button back foot-back" onclick={goBack}><Icon name="back" size={16} strokeWidth={2} />Back to {snapshot.feature.name}</button>
   {#if viewName === "every_prd" && view}
     <section class="restore" aria-label="Restore defaults">{@render restoreControl()}</section>
   {/if}
@@ -443,8 +444,7 @@
 {/snippet}
 
 <style>
-  .screen { max-width: 1080px; margin: 0 auto; padding: 24px 28px 96px; box-sizing: border-box; display: flex; flex-direction: column; gap: 22px; }
-  .back { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px 0 10px; border: 1px solid var(--line-strong); border-radius: 999px; font-size: 13.5px; color: var(--text); text-decoration: none; }
+  .screen { max-width: 1240px; margin: 0 auto; padding: 20px clamp(16px, 4vw, 32px) 96px; box-sizing: border-box; display: flex; flex-direction: column; gap: 22px; }
   .titles { display: flex; flex-direction: column; gap: 6px; }
   h1 { margin: 0; font-family: var(--serif); font-weight: 400; font-size: 40px; line-height: 1.05; color: var(--text); }
   h2 { margin: 0; font-size: 15px; font-weight: 600; color: var(--text); }
@@ -513,5 +513,18 @@
   .confirm-h { font-size: 15px; font-weight: 600; color: var(--text); }
   .confirm-body { font-size: 14px; color: var(--muted); line-height: 1.5; }
   .confirm-actions { display: flex; flex-wrap: wrap; gap: 10px; }
-  @media (max-width: 640px) { .status { margin-left: 0; } }
+  .side-name { display: none; font-size: 12.5px; color: var(--dim); }
+  @media (max-width: 820px) {
+    /* One column: each kind of work has its choices beneath it, each named. */
+    .table { min-width: 0; }
+    .head > span:first-child, .head > span:not(:has(.mark)) { display: none; }
+    .head:not(:has(.mark)) { display: none; }
+    .head, .row { grid-template-columns: minmax(0, 1fr); }
+    .side-name { display: block; }
+  }
+  @media (max-width: 640px) {
+    .status { margin-left: 0; }
+    .segs { flex-wrap: wrap; border-radius: 18px; }
+    .thresholds, .one-model { padding-left: 0; }
+  }
 </style>

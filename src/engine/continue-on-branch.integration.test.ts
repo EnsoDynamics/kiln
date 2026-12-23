@@ -120,10 +120,10 @@ it("continues on the branch that holds later work, in its worktree, counting the
   expect((buildSnapshot(current.engine).activities ?? []).filter(row => row.byHand).map(row => row.title)).toEqual(["Delivery audit"]);
   // Its row opens a page of its own, which says who ran it in place of a session Kiln never had (AC-HAND-02).
   browser = await launchChrome(); const page = await browser.open(server!.address);
-  await page.waitFor(`[...document.querySelectorAll("a.phase-link")].some(a => a.textContent === "Delivery audit")`, 30_000);
-  await page.evaluate(`[...document.querySelectorAll("a.phase-link")].find(a => a.textContent === "Delivery audit").click()`);
-  await page.waitFor(`document.querySelector(".detail-page h2")?.textContent === "Delivery audit"`, 10_000);
-  const detail = await page.evaluate<string>(`document.querySelector(".detail-page").innerText`);
+  await page.waitFor(`[...document.querySelectorAll("#panel-plan li a")].some(a => a.textContent === "Delivery audit")`, 30_000);
+  await page.evaluate(`[...document.querySelectorAll("#panel-plan li a")].find(a => a.textContent === "Delivery audit").click()`);
+  await page.waitFor(`document.querySelector(".detail h2")?.textContent === "Delivery audit"`, 10_000);
+  const detail = await page.evaluate<string>(`document.querySelector("main[data-page=session]").innerText`);
   expect(detail).toMatch(/Run by hand · \w{3} \d+ · “docs\(returns\): delivery audit complete \(whole PRD\), every criterion implemented”/);
   expect(detail).not.toMatch(/Session ID|Model and effort|saved session output/i);
   expect(record.pullRequests).toMatchObject([{ number: 31, head: LATER, base: "develop" }]);

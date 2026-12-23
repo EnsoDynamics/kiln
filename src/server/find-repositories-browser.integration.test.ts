@@ -6,6 +6,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { findRepositoriesSnapshot, runningRepositoriesSnapshot } from "../test-support/sample-snapshots.js";
 import { launchChrome, type HeadlessChrome } from "../test-support/headless-chrome.js";
+import { openTab } from "../test-support/prd-page.js";
 import { serveViewFixture } from "../test-support/view-fixture-server.js";
 
 const MOCKUP = new URL("../../docs/changes/kiln-find-repositories-anywhere/mockups/kiln-find-repositories-anywhere.html", import.meta.url).href;
@@ -56,14 +57,14 @@ async function drawn(state: number): Promise<[number, TextBox[]]> {
   } finally { await page.close(); }
 }
 
-async function shown(state: 1 | 2 | 3 | 4): Promise<[number, TextBox[]]> {
+async function shown(state: 1 | 2 | 3 | 4, width: number): Promise<[number, TextBox[]]> {
   const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: findRepositoriesSnapshot(state) });
   const page = await chrome.open(server.address, { width: 1400 });
   try {
     await page.waitFor(`document.querySelector('ul[aria-labelledby="repos-h"]')`);
-    // The mockup draws the page 1240 wide with 40px sides and its two panels at 5:6, a frame wider than the
-    // view's own column; the rows are measured in a column of the drawn width.
-    await page.evaluate(`(() => { const main = document.querySelector("main"); main.style.maxWidth = "1240px"; main.style.padding = "36px 40px 40px"; document.querySelector(".columns").style.gridTemplateColumns = "minmax(0, 5fr) minmax(0, 6fr)"; return true; })()`);
+    // The mockup draws the rows in a narrower column than the Settings tab, so they are measured at the drawn width.
+    await openTab(page, "settings");
+    await page.evaluate(`(() => { const list = document.querySelector('ul[aria-labelledby="repos-h"]'), panel = document.querySelector("#panel-settings"); panel.style.width = panel.getBoundingClientRect().width - list.getBoundingClientRect().width + ${width} + "px"; return true; })()`);
     // State 2 draws the folder typed into the field, so Use this folder is ready.
     if (state === 2) {
       await page.evaluate(`(() => { const field = document.getElementById("where-acme-labs/storefront"); field.value = "/Volumes/work/storefront"; field.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
@@ -93,7 +94,7 @@ describe("Documents found's repository rows as the mockup draws them (find repos
   for (const state of [1, 2, 3, 4] as const) {
     it(`state ${state}`, async () => {
       const [mockupWidth, mockup] = await drawn(state);
-      const [viewWidth, view] = await shown(state);
+      const [viewWidth, view] = await shown(state, mockupWidth);
       expect(Math.abs(mockupWidth - viewWidth)).toBeLessThanOrEqual(3);
       expect(differences(mockup, view)).toEqual([]);
     });

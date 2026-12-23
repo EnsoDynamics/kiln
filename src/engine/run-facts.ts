@@ -1,0 +1,143 @@
+// The facts the bar and the plan need that the published snapshot doesn't hold (Kiln Follow Your Run
+// UI, technical design "The Plan" and "The Bar"): the Requirements rows of a run whose requirements
+// side is over or never was Kiln's, how long each part's sessions ran, which audit added a phase, and
+// what the phases will wait for before the build. `withRunView` works everything else out.
+
+import { effectiveAudit, phasesBeyondInitial } from "../audit/effective-result.js";
+import type { AuditStore } from "../audit/storage.js";
+import { finishedRequirementRows, planOrder, type RequirementBefore } from "../requirements/rows.js";
+import type { RequirementsPlan } from "../requirements/plan.js";
+import type { RequirementsStage } from "../requirements/stages.js";
+import { runTiming } from "../session/timing.js";
+import { activityKeyKind } from "../state/activity-keys.js";
+import type { PrdRecord } from "../state/records.js";
+import { tierView } from "./activity-models.js";
+import type { Engine } from "./engine.js";
+import type { RunFacts, SectionKey } from "./run-view.js";
+import { planWait, ranStageRows, type PhaseView, type RequirementsRow, type Snapshot } from "./snapshot.js";
+
+/** A finished feedback session is no row of its own: what it applied is listed on the row before it (Kiln Requirements Stages AC-TALK-04). */
+export const shownStage = (stage: RequirementsStage): boolean => !stage.pushedSha || stage.task === "review" || stage.task === "stage" && stage.ran.length > 0;
+
+/** Kiln's own review rows keep Kiln's names for them, before and after they run, whatever the review skill calls itself. */
+export const stageTitle = (stage: RequirementsStage): string => stage.key === "kiln:early" ? "Early stakeholder review" : stage.key === "kiln:final" ? "Final stakeholder review"
+  : (stage.ran[0] ?? stage.expected)?.title ?? (stage.task === "feedback" ? "Applying your feedback" : "Next stage");
+
+/** The part of the bar an activity's sessions count in; an audit's own phases are moved to it by the caller. */
+export function partOfActivity(key: string): SectionKey | undefined {
+  switch (activityKeyKind(key)) {
+    case "requirements": return "requirements";
+    case "phase": case "preflight": case "plan_push": return "phases";
+    case "audit": return "audits";
+    case "final_delivery": case "merge": return "merge";
+    case "run": return undefined;
+  }
+}
+
+/** The rows done before Kiln, put in the plan's order around the stages that ran; before them all when the plan is no longer known. */
+export function withRowsBefore(before: readonly RequirementBefore[] | undefined, rows: readonly RequirementsRow[], plan: RequirementsPlan | undefined): RequirementsRow[] {
+  const behind = (before ?? []).filter(one => !rows.some(row => row.key === one.key)).map((row): RequirementsRow => ({ ...row, ...(row.key === "kiln:early" ? { addedByKiln: "early" as const } : row.key === "kiln:final" ? { addedByKiln: "final" as const } : {}), state: "done", doneBefore: true }));
+  const order = plan ? planOrder(plan) : [];
+  const result = [...rows];
+  // From the last, so rows that stand together keep their order.
+  for (const row of behind.reverse()) {
+    const at = order.indexOf(row.key);
+    const next = at < 0 ? 0 : result.findIndex(one => order.indexOf(one.key) > at);
+    result.splice(next < 0 ? result.length : next, 0, row);
+  }
+  return result;
+}
+
+/** The Requirements rows a record keeps: the stages that ran and those done before Kiln. `ran` gives what only the sessions know. */
+export function recordedRequirementRows(record: PrdRecord, ran: (stage: RequirementsStage) => Partial<RequirementsRow>, plan?: RequirementsPlan): RequirementsRow[] {
+  const stages = (record.requirements?.stages ?? []).filter(stage => shownStage(stage) && stage.task !== "feedback" && stage.pushedSha);
+  return withRowsBefore(record.requirementsBefore, stages.map((stage): RequirementsRow => {
+    const facts = record.phases[`req-${stage.activityId}`];
+    const skill = stage.ran[0] ?? stage.expected;
+    return { key: stage.key, activityId: stage.activityId, title: stageTitle(stage), ...(skill ? { skill: skill.skill } : {}), reaches: stage.reaches, ...(stage.key === "kiln:early" ? { addedByKiln: "early" as const } : stage.key === "kiln:final" ? { addedByKiln: "final" as const } : {}),
+      state: "done", startedAt: stage.startedAt, ...(facts?.doneAt ? { finishedAt: facts.doneAt } : {}), ...(stage.task === "review" && !facts?.sessionIds.length ? { noSession: true as const } : {}), ...ran(stage) };
+  }), plan);
+}
+
+/** The Requirements rows once the requirements side is no longer published, or never was; undefined gives the one row, **Requirements**. */
+function requirementRows(engine: Engine): RequirementsRow[] | undefined {
+  const { record } = engine;
+  if (record.requirements) {
+    const rows = withRowsBefore(record.requirementsBefore, ranStageRows(engine).filter(row => row.task !== "feedback"), engine.requirementsPlan);
+    return rows.length ? rows : undefined;
+  }
+  if (record.requirementsBefore?.length) return withRowsBefore(record.requirementsBefore, [], undefined);
+  if (record.startedAt === undefined && engine.finishedRequirementsPlan) return withRowsBefore(finishedRequirementRows(engine.finishedRequirementsPlan), [], engine.finishedRequirementsPlan);
+  return engine.earlierRuns().requirementRows;
+}
+
+/** The phases this execution's audits added, each with its audit: those the result names, or beyond the audit's first look at the plan until it has one. */
+function addedBy(engine: Engine, store?: Pick<AuditStore, "read">): Record<string, string> {
+  const added: Record<string, string> = {};
+  if (engine.record.completionAudits?.policy === "legacy_complete") return added;
+  for (const activity of engine.record.completionAudits?.activities ?? []) {
+    if (!activity.snapshots[0]) continue;
+    let ids: string[];
+    // Saved evidence that can't be read is reported by the audit's own row; its phases then stand in Phases, never a page that fails.
+    try { ids = effectiveAudit(engine.stateDirectory, activity, store)?.completionPhases() ?? phasesBeyondInitial(engine.stateDirectory, activity, engine.record.plan ?? [], store); } catch { continue; }
+    for (const id of ids) added[id] ??= `audit-${activity.activityId}`;
+  }
+  return added;
+}
+
+/** Each part's running time over its own sessions, with the earlier runs' in Requirements and Phases; a part with no session of Kiln's has none. */
+function sectionMs(engine: Engine, snapshot: Snapshot, added: Record<string, string>): NonNullable<RunFacts["sectionMs"]> {
+  const { startedAt, phases } = engine.record;
+  const times: NonNullable<RunFacts["sectionMs"]> = {};
+  if (startedAt === undefined) return times;
+  const until = snapshot.feature.completeUntil ?? snapshot.feature.completedAt ?? new Date().toISOString();
+  const keys: Partial<Record<SectionKey, string[]>> = {};
+  for (const key of Object.keys(phases)) {
+    const part = partOfActivity(key);
+    if (part) (keys[part === "phases" && (added[key] ?? added[engine.judgedId(key)]) !== undefined ? "audits" : part] ??= []).push(key);
+  }
+  for (const [part, own] of Object.entries(keys) as [SectionKey, string[]][]) {
+    const { runs } = engine.sessionRuns(own);
+    if (runs.length) times[part] = runTiming(runs, startedAt, until).runningMs;
+  }
+  const earlier = engine.earlierRuns();
+  if (earlier.requirementsMs !== undefined) times.requirements = (times.requirements ?? 0) + earlier.requirementsMs;
+  if (earlier.phasesMs !== undefined) times.phases = (times.phases ?? 0) + earlier.phasesMs;
+  return times;
+}
+
+/** The phases planned while the final review is ahead or its feedback is worked in, which the snapshot lists only at that review. */
+function plannedPhases(engine: Engine): PhaseView[] | undefined {
+  if (!engine.plannedPhases?.ok) return undefined;
+  return engine.shownPlan.map(phase => {
+    const base = { id: phase.id, title: phase.title, file: phase.file, finishedByPerson: false, ...(phase.attended ? { attended: phase.attended } : {}), ...(engine.multiRepository && phase.repositories.length ? { repositories: phase.repositories } : {}) };
+    if (phase.splitInto !== undefined) return { ...base, state: "split" as const, splitInto: phase.splitInto };
+    const model = engine.activityModel(phase.id, { finished: phase.closed });
+    return { ...base, state: phase.closed ? "done" as const : "planned" as const, tier: tierView(phase), model: phase.closed ? model : { ...model, ...engine.modelControls(phase.id, `Phase ${phase.id}`, model) } };
+  });
+}
+
+export function runFacts(engine: Engine, snapshot: Snapshot, { includeTiming, auditStore }: { includeTiming: boolean; auditStore?: Pick<AuditStore, "read"> }): RunFacts {
+  const { record } = engine;
+  const facts: RunFacts = {};
+  const furthest = engine.furthestReached;
+  if (furthest !== undefined) facts.furthest = furthest;
+  if (!snapshot.requirements) { const rows = requirementRows(engine); if (rows) facts.requirementRows = rows; }
+  const standing = record.requirements?.standing;
+  if (standing && "milestones" in standing) facts.milestones = standing.milestones.map(one => one.name);
+  const planned = plannedPhases(engine);
+  if (planned) facts.plannedPhases = planned;
+  const added = addedBy(engine, auditStore);
+  if (Object.keys(added).length) facts.addedBy = added;
+  facts.sectionMs = sectionMs(engine, snapshot, added);
+  if (includeTiming) for (const row of facts.requirementRows ?? []) if (row.activityId && row.runningMs === undefined) { const { runs } = engine.sessionRuns([`req-${row.activityId}`]); if (runs.length) row.runningMs = runTiming(runs, row.startedAt!, row.finishedAt ?? new Date().toISOString()).runningMs; }
+  const ahead = engine.scheduleAhead();
+  if (ahead) {
+    const plan = engine.shownPlan;
+    facts.waits = Object.fromEntries(plan.filter(phase => phase.splitInto === undefined).map(phase => {
+      const wait = ahead.waits.get(phase.id);
+      return [phase.id, { ...(wait ? { waits: planWait(engine, plan, wait, new Map()) } : {}), ...(phase.runsAlone ? { runsAlone: phase.runsAlone } : {}) }];
+    }));
+  }
+  return facts;
+}

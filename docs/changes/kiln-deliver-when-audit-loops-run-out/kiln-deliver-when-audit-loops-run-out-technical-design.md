@@ -174,6 +174,7 @@ When the row fails, at the routing decision or in the engine loop the pull reque
 Superseded in part by: `docs/changes/kiln-after-delivery/kiln-after-delivery-technical-design.md`, §Closing-Audit Names (a session of test fixes names its loop and session on its row).
 
 Superseded in part by: `docs/changes/kiln-planned-test-fix-batches/kiln-planned-test-fix-batches-technical-design.md`, §Names (the wording, and `batch` in `position`).
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §The Header Line (the header names a phase an audit added like any other running phase).
 
 During the closing audits the status line names what is running, from a `position` the snapshot derives from the current or stopped activity and the ledger:
 

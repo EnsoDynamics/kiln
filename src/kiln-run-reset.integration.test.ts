@@ -17,6 +17,7 @@ import { runKilnCommand } from "./kiln-command.js";
 import { readPrdRecord, writePrdRecord, type PrdRecord } from "./state/records.js";
 import { createHarness, waitFor, type Harness } from "./test-support/engine-harness.js";
 import { launchChrome, type HeadlessChrome } from "./test-support/headless-chrome.js";
+import { openTab } from "./test-support/prd-page.js";
 import { reservePortRange } from "./test-support/os-ports.js";
 import { createGithubOrigin } from "./test-support/git-repositories.js";
 
@@ -141,7 +142,7 @@ it("the open page resets through its confirmation, returns to Documents found wi
       // Fixed, a reload finds every check passing.
       rmSync(join(h.repository, PRD, "scratch.md"));
       await page.navigate("location.reload()");
-      await page.waitFor(`${text}.includes("This PRD’s documents are committed") && !document.querySelector(".cant-start")`, 30_000);
+      await page.waitFor(`document.querySelector(".found")?.textContent.includes("This PRD’s documents are committed") && !document.querySelector(".cant-start")`, 30_000);
       expect(await page.evaluate<string>(text)).not.toContain("I understand this run can spend");
       // A fresh execution asks for refinement confirmation on the supplied subscription.
       await page.evaluate(`[...document.querySelectorAll("label")].find(l => l.innerText.includes("These documents have been through requirements refinement")).querySelector("input").click()`);
@@ -297,11 +298,12 @@ it("a reset run from Kiln's own worktree adopts it: its uncommitted files are co
     const page = await chrome.open(address, { width: 1200, height: 1100 });
     try {
       // The branch that exists is chosen, its worktree is the checkout kiln run was run from: counted, and Start isn't held.
+      await openTab(page, "settings");
       await page.waitFor(`${text}.includes("Not started") && ${text}.includes("A branch that already exists")`, 30_000);
       await page.waitFor(`!${text}.includes("has uncommitted changes") && !document.querySelector(".cant-start")`, 30_000);
       // Counted on the page, never reported as a clean tree; the PRD's own documents are committed (AC-DIRTY-03).
       expect(await page.evaluate<string>(text)).not.toContain("Working tree is clean");
-      expect(await page.evaluate<string>(text)).toContain("This PRD’s documents are committed");
+      expect(await page.evaluate<string>(`document.querySelector(".found").textContent`)).toContain("This PRD’s documents are committed");
       // A new branch doesn't adopt it, and a file outside the PRD's folder fails no check and goes unmentioned (AC-DIRTY-02).
       const changed = await fetch(`${base}/api/settings`, { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ start: { from: "new", bringUpToDate: true } }) });
       expect(changed.status).toBe(200);

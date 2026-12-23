@@ -1,19 +1,14 @@
 // The finished page's pull request card after delivery and the merge stop (Kiln After Delivery
 // AC-MERGE-01, AC-MERGE-04, AC-MERGE-05, AC-MERGE-06, AC-MERGE-07, mockup states 1 to 4), and the merge
 // session's restart hold, usage wait and the PRD's totals (Phase 2b), rendered from snapshots.
-import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import type { AfterDeliveryView, Snapshot } from "../../../src/engine/snapshot.js";
 import { completeSnapshot, needsYouMessageSnapshot, RUNNING_NOW, USAGE_LIMIT_NOW, waitingSnapshot } from "../../../src/test-support/sample-snapshots.js";
 import { headerTotals } from "../lib/progress.js";
-import { timeSpan } from "../lib/time.js";
-import Waiting from "./Waiting.svelte";
-import Complete from "./Complete.svelte";
-import NeedsYou from "./NeedsYou.svelte";
-import StateHeader from "../components/StateHeader.svelte";
-import PhaseDetail from "./PhaseDetail.svelte";
 import type { PhaseView } from "../../../src/engine/snapshot.js";
 import type { ChoiceView, FallbackView } from "../../../src/engine/activity-models.js";
+import { headerOf, planRow } from "../test-support/page-parts.js";
+import { renderPage, renderSession } from "../test-support/render-page.js";
 
 const text = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 const NOTE = "Merge with Claude Code starts one more session in this PRD’s worktree. It brings develop into the branch, resolves any conflicts, pushes, runs the tests while the required checks run and merges #218 into develop. Merging into develop may start its CI or deployment. To review it yourself first, open it on GitHub.";
@@ -23,8 +18,8 @@ function finished(after: Partial<AfterDeliveryView>, rows?: AfterDeliveryView["p
   snapshot.continuation = { check: { status: "awaiting_merge", attemptedAt: "2026-10-17T19:00:00Z", errors: [], awaitingMerge: { repository: "acme-shop", number: 218, url: "https://github.com/acme/acme-shop/pull/218", baseBranch: "develop", closed: false } } } as Snapshot["continuation"];
   return snapshot;
 }
-const page = (snapshot: Snapshot) => text(render(Complete, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: undefined, config: { token: "t", base: "/customer-returns" } } }).body);
-const header = (snapshot: Snapshot) => text(render(StateHeader, { props: { snapshot, connected: true, now: RUNNING_NOW } }).body);
+const page = (snapshot: Snapshot) => text(renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: undefined, config: { token: "t", base: "/customer-returns" } }).body);
+const header = (snapshot: Snapshot) => headerOf(renderPage({ snapshot, connected: true, now: RUNNING_NOW }).body);
 
 const OPUS_CHOICE: ChoiceView = { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "high" };
 const DECISION: FallbackView = { used: true, slot: 2, forEverything: true, from: "model_defaults", first: { agentId: "cursor", agent: "Cursor CLI", model: "composer-2.5", modelName: "Composer 2.5" }, skipped: ["Fallback 1 (Codex): Codex isn't signed in."] };
@@ -37,7 +32,7 @@ describe("the pull request card after delivery", () => {
     expect(words).toContain(`Merge with Claude Code Open on GitHub`);
     expect(words).toContain(NOTE);
     expect(words).toContain("New phases: Kiln can check for them once #218 has merged into develop.");
-    expect(header(finished({}))).toContain("PR ready for review");
+    expect(header(finished({}))).toBe("Needs you Waiting for you Merge #218");
     // What it would run on, told apart from its first choice (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04).
     const forecast = page(finished({ mergeModel: { state: "will_run_on", choice: OPUS_CHOICE, fallback: DECISION, choices: [{ slot: 0, choice: DECISION.first!, standing: "skipped" }, { slot: 2, choice: OPUS_CHOICE, standing: "used" }] } }));
     expect(forecast).toContain("Will run on Claude Code · Opus 5.5 · high Fallback 2");
@@ -68,7 +63,7 @@ describe("the pull request card after delivery", () => {
     expect(words).toContain("Merged into develop at");
     expect(words).toContain("merge 8e41c0d");
     expect(words).toContain("The merge session’s summary Brought develop into the branch and resolved conflicts in 6 files. Pushed and merged #218.");
-    expect(header(snapshot)).toContain("Merged");
+    expect(header(snapshot)).toMatch(/Merged Into develop at \S+/);
   });
 
   it("says under the merge facts what Kiln did with the local base branch, with the command when it left it (AC-MERGE-09, state 3)", () => {
@@ -78,7 +73,7 @@ describe("the pull request card after delivery", () => {
     expect(page(updated)).toContain("merge 8e41c0d Kiln brought develop in ~/code/acme-shop up to date with origin: 4 commits, to 8e41c0d.");
     const left = finished({ waiting: false, offer: { kind: "all_merged", available: false }, baseBranches: [{ repository: "acme-shop", line: "develop in ~/code/acme-shop is 4 commits behind origin/develop. Kiln left it as it is because it has uncommitted changes.", command: "git -C ~/code/acme-shop pull --ff-only origin develop" }] }, merged);
     left.continuation = undefined;
-    const markup = render(Complete, { props: { snapshot: left, connected: true, now: RUNNING_NOW, lastSeenAt: undefined, config: { token: "t", base: "/customer-returns" } } }).body;
+    const markup = renderPage({ snapshot: left, connected: true, now: RUNNING_NOW, lastSeenAt: undefined, config: { token: "t", base: "/customer-returns" } }).body;
     expect(text(markup)).toContain("Kiln left it as it is because it has uncommitted changes. To bring it up to date: git -C ~/code/acme-shop pull --ff-only origin develop");
     expect(markup).toMatch(/<code[^>]*>git -C ~\/code\/acme-shop pull --ff-only origin develop<\/code>/);
     // Nothing to say, nothing shown.
@@ -95,8 +90,8 @@ describe("a stopped merge session (AC-MERGE-06, state 4)", () => {
     snapshot.phases = [...snapshot.phases, { id: "merge", kind: "merge", title: "Merge", file: "Claude Code · Opus 5.5 · merging #218 into develop", state: "needs_you", finishedByPerson: false }];
     snapshot.afterDelivery = { pullRequests: [{ repository: "acme-shop", number: 218, state: "open", readAt: "2026-10-17T19:00:00Z" }], waiting: true, offer: { kind: "offered", available: false }, merge: { state: "stopped", pullRequests: [{ repository: "acme-shop", number: 218 }], folder: "~/w" } };
     snapshot.pullRequests = completeSnapshot().pullRequests;
-    const words = text(render(NeedsYou, { props: { snapshot, now: RUNNING_NOW } }).body);
-    expect(text(render(StateHeader, { props: { snapshot, connected: true, now: RUNNING_NOW } }).body)).toContain("Needs you Merging pull request #218 into develop · Stopped");
+    const words = text(renderPage({ snapshot, now: RUNNING_NOW }).body);
+    expect(header(snapshot)).toMatch(/^Needs you Waiting for you The merge, which /);
     expect(words).toContain("The merge session stopped before merging.");
     expect(words).toContain("The pull request is unchanged on GitHub.");
     expect(words).toContain("The conflict in src/returns/refund-router.ts needs a decision from you.");
@@ -110,16 +105,15 @@ describe("a stopped merge session (AC-MERGE-06, state 4)", () => {
 
 // Phase 2b of Kiln After Delivery: the merge session held at the restart review, its usage wait, and the PRD's totals.
 describe("the merge session's waits and restart hold (AC-MERGE-05)", () => {
-  it("keeps the finished page after Ctrl+C: the Merge row reads Interrupted, the card offers Resume, the header reads Merging, Interrupted", () => {
+  it("keeps the finished page after Ctrl+C: the Merge row reads Interrupted, the card offers Resume, the header reads Interrupted", () => {
     const snapshot = finished({ merge: { state: "interrupted", startedAt: "2026-10-17T19:02:00Z", pullRequests: [{ repository: "acme-shop", number: 218 }], folder: "~/w" } });
     snapshot.phases = [...snapshot.phases, { id: "merge", kind: "merge", title: "Merge", file: "Claude Code · Opus 5.5 · merging #218 into develop", state: "next", finishedByPerson: false, interrupted: true }];
     snapshot.restartReview = { activityKey: "merge", action: "resume" };
     const words = page(snapshot);
-    expect(words).toMatch(/Merge Claude Code · Opus 5\.5 · merging #218 into develop Interrupted/);
+    expect(text(planRow(renderPage({ snapshot, connected: true, now: RUNNING_NOW }).body, "merge"))).toContain("Interrupted");
     expect(words).toContain("Resume Kiln was stopped while the merge session ran. Resume reads GitHub first; if a pull request is still to merge, it picks up the same session where it stopped.");
     expect(words).not.toContain("Watch the session");
-    expect(header(snapshot)).toContain("Merging");
-    expect(header(snapshot)).toContain("Interrupted · Resume to carry on");
+    expect(header(snapshot)).toBe("Interrupted Waiting for you Resume Kiln");
     // Held after Ctrl+C during a usage wait, Resume restarts the wait.
     snapshot.restartReview = { activityKey: "merge", action: "wait" };
     expect(page(snapshot)).toContain("Kiln was stopped while the merge session waited for usage. Resume reads GitHub first; if a pull request is still to merge, it waits for usage again, then picks up the same session.");
@@ -128,20 +122,20 @@ describe("the merge session's waits and restart hold (AC-MERGE-05)", () => {
     const snapshot = waitingSnapshot();
     snapshot.phases = [...snapshot.phases.map(row => ({ ...row, state: row.state === "waiting" ? "done" as const : row.state })), { id: "merge", kind: "merge", title: "Merge", file: "Claude Code · Opus 5.5 · merging #218 into develop", state: "waiting", finishedByPerson: false }];
     snapshot.waiting = { ...snapshot.waiting!, phaseId: "merge" };
-    const words = text(render(Waiting, { props: { snapshot, now: USAGE_LIMIT_NOW } }).body);
+    const words = text(renderPage({ snapshot, now: USAGE_LIMIT_NOW }).body);
     expect(words).toContain("The merge session is waiting for");
     expect(words).toContain("Kiln checks GitHub first, then picks up the same session.");
-    expect(header(snapshot)).toMatch(/Waiting for usage Merge · Waiting since/);
+    expect(header(snapshot)).toMatch(/^Waiting for usage /);
   });
-  it("keeps the PRD's totals counting while a merge activity is open, and ends Complete's span when it closed", () => {
+  it("keeps the PRD's totals counting while a merge activity is open, and stands still once it closed", () => {
     const snapshot = completeSnapshot();
     const timing = snapshot.feature.timing!;
     const open = headerTotals({ ...snapshot.feature, timing: { ...timing, advancing: "running" } }, new Date(RUNNING_NOW));
     expect(open!.since).toMatch(/^since /);
     const completeUntil = new Date(Date.parse(snapshot.feature.completedAt!) + 3 * 3_600_000).toISOString();
     const closed = headerTotals({ ...snapshot.feature, completeUntil }, new Date(RUNNING_NOW));
-    expect(closed!.since).toBe(timeSpan(snapshot.feature.startedAt!, completeUntil, new Date(RUNNING_NOW)));
-    expect(closed!.since).not.toBe(timeSpan(snapshot.feature.startedAt!, snapshot.feature.completedAt!, new Date(RUNNING_NOW)));
+    expect(closed!.since).toMatch(/^started /);
+    expect(headerTotals({ ...snapshot.feature, completeUntil }, new Date(RUNNING_NOW + 60_000))).toEqual(closed);
   });
 });
 
@@ -149,7 +143,7 @@ describe("the merge session's waits and restart hold (AC-MERGE-05)", () => {
 // shows its live output with no message box or pause, and says why; the header reads Merging or Pushing the plan.
 describe("watching a running merge or push session (AC-MERGE-05)", () => {
   const details = (sessionId: string): PhaseView["details"] => ({ agentId: "claude_code", agent: "Claude Code", from: "2026-10-17T19:02:00Z", model: "Opus 5.5", effort: "high", worktree: "~/w", branch: "develop", sessionId });
-  const detail = (snapshot: Snapshot, phaseId: string) => text(render(PhaseDetail, { props: { snapshot, phaseId, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body);
+  const detail = (snapshot: Snapshot, phaseId: string) => text(renderSession({ snapshot, phaseId, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body);
   const watch = (markup: string) => /<a class="button solid" href="([^"]+)"[^>]*>Watch the session<\/a>/.exec(markup)?.[1];
   const MERGE_LIVE = "Like the pull request session, the merge session can’t be messaged, paused or taken over while it runs.";
   const PUSH_LIVE = "Like the pull request session, the push session can’t be messaged, paused or taken over while it runs.";
@@ -157,7 +151,7 @@ describe("watching a running merge or push session (AC-MERGE-05)", () => {
   it("links the running merge session from the card to its page, which shows its live output and no message box or pause", () => {
     const snapshot = finished({ merge: { state: "running", sessionId: "merge-session-1", startedAt: "2026-10-17T19:02:00Z", pullRequests: [{ repository: "acme-shop", number: 218 }], folder: "~/w" } });
     snapshot.phases = [...snapshot.phases, { id: "merge", kind: "merge", title: "Merge", file: "Claude Code · Opus 5.5 · merging #218 into develop", state: "implementing", finishedByPerson: false, details: details("merge-session-1") }];
-    const markup = render(Complete, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: undefined, config: { token: "t", base: "/customer-returns" } } }).body;
+    const markup = renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: undefined, config: { token: "t", base: "/customer-returns" } }).body;
     expect(watch(markup)).toBe("/customer-returns/phase/merge");
     expect(text(markup)).toContain("Merge session Claude Code · Opus 5.5");
     Object.assign(snapshot.phases.at(-1)!, { model: { state: "running_on", choice: OPUS_CHOICE, fallback: DECISION } });
@@ -176,12 +170,12 @@ describe("watching a running merge or push session (AC-MERGE-05)", () => {
     const snapshot = finished({ waiting: false, offer: { kind: "all_merged", available: false }, planPush: { key, state: "running", sessionId: "push-session-1", proposalId: "p".repeat(64) } }, [{ repository: "acme-shop", number: 218, state: "merged", mergedAt: "2026-10-17T19:19:00Z", mergeCommit: "8e41c0d9aa", readAt: "2026-10-17T19:20:00Z" }]);
     snapshot.continuation = undefined;
     snapshot.phases = [...snapshot.phases, { id: key, kind: "plan_push", title: "Push the plan", file: "Claude Code · Opus 5.5 · pushing 1 commit to develop", state: "implementing", finishedByPerson: false, details: details("push-session-1") }];
-    const markup = render(Complete, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: undefined, config: { token: "t", base: "/customer-returns" } } }).body;
+    const markup = renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: undefined, config: { token: "t", base: "/customer-returns" } }).body;
     expect(watch(markup)).toBe(`/customer-returns/phase/${key}`);
     const page = text(markup);
     expect(page).toContain("Push the plan Claude Code · Opus 5.5 · pushing 1 commit to develop Watch the session");
     const decided = { ...snapshot, phases: snapshot.phases.map(row => row.id === key ? { ...row, model: { state: "running_on" as const, choice: OPUS_CHOICE, fallback: DECISION }, details: { ...row.details!, fallback: DECISION } } : row) };
-    expect(text(render(Complete, { props: { snapshot: decided, connected: true, now: RUNNING_NOW, lastSeenAt: undefined, config: { token: "t", base: "/customer-returns" } } }).body)).toContain(WHY);
+    expect(text(renderPage({ snapshot: decided, connected: true, now: RUNNING_NOW, lastSeenAt: undefined, config: { token: "t", base: "/customer-returns" } }).body)).toContain(WHY);
     expect(page).toContain(`${PUSH_LIVE} Once develop holds the documents, the build starts. If the push session stops, Kiln shows Needs you with its last message.`);
     const words = detail(snapshot, key);
     expect(words).toContain("Session output LIVE");
@@ -204,7 +198,7 @@ describe("the check's answer and the header after delivery", () => {
     snapshot.continuation = continuation;
     return snapshot;
   }
-  const html = (snapshot: Snapshot) => render(Complete, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: undefined, config: { token: "t", base: "/customer-returns" } } }).body;
+  const html = (snapshot: Snapshot) => renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: undefined, config: { token: "t", base: "/customer-returns" } }).body;
 
   it("shows the answer in the Merged card beside the line saying nothing is left, with no panel of its own above the card (state 3)", () => {
     const markup = html(merged(check("unchanged")));
@@ -223,7 +217,7 @@ describe("the check's answer and the header after delivery", () => {
     expect(top).not.toContain("New phases");
     expect(top).not.toContain("PR ready for review");
     // The page's clock decides the date: none for a check made today, the date for an earlier one.
-    const at = (now: number) => text(render(Complete, { props: { snapshot: merged(check("unchanged")), connected: true, now, lastSeenAt: undefined, config: { token: "t", base: "/customer-returns" } } }).body);
+    const at = (now: number) => text(renderPage({ snapshot: merged(check("unchanged")), connected: true, now, lastSeenAt: undefined, config: { token: "t", base: "/customer-returns" } }).body);
     const time = new Date("2026-10-17T19:20:00Z").toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
     expect(at(Date.parse("2026-10-17T19:30:00Z"))).toContain(`No new phases found. Kiln checked develop at ${time}. Check for new phases`);
     expect(at(Date.parse("2026-10-25T12:00:00Z"))).toMatch(new RegExp(`No new phases found\\. Kiln checked develop on Oct 1[78] at ${time}\\. Check for new phases`));
@@ -270,7 +264,7 @@ describe("the check's answer and the header after delivery", () => {
     };
     for (const status of ["checking", "failed", "unchanged"]) {
       const words = closed(check(status));
-      expect(words, status).toContain("PR ready for review");
+      expect(words, status).toBe("Needs you Waiting for you Reopen #218");
       expect(words, status).not.toContain("new phases");
     }
     expect(closed(check("available", [{ id: "5", title: "Return labels" }]))).toContain("New phases found");
@@ -296,7 +290,7 @@ describe("a delivery of several pull requests and the merge's other faces (AC-ME
 
   it("shows the merged one with its merge time and commit beside one Merge press for the rest, and the header is not Merged while one is open", () => {
     const snapshot = twoPulls({ offer: { kind: "offered", available: true, note: PARTLY } }, apiMerged, shopOpen);
-    const markup = render(Complete, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: undefined, config: { token: "t", base: "/customer-returns" } } }).body;
+    const markup = renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: undefined, config: { token: "t", base: "/customer-returns" } }).body;
     const words = text(markup);
     const time = new Date(MERGED_AT).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
     expect(words).toContain(`Merged into develop at ${time} · merge 77aa000`);
@@ -305,7 +299,7 @@ describe("a delivery of several pull requests and the merge's other faces (AC-ME
     expect(markup.match(/>Merge with Claude Code</g)).toHaveLength(1);
     expect(words).toContain(PARTLY);
     expect(header(snapshot)).not.toContain("Merged");
-    expect(header(snapshot)).toContain("PR ready for review");
+    expect(header(snapshot)).toContain("Needs you Waiting for you Merge #218");
     // Once both read merged, the header reads Merged.
     const both = twoPulls({ waiting: false, offer: { kind: "all_merged", available: false } }, apiMerged, { ...shopOpen, state: "merged", mergedAt: "2026-10-17T19:19:00Z", mergeCommit: "8e41c0d9aa" });
     expect(header(both)).toContain("Merged");
@@ -316,7 +310,7 @@ describe("a delivery of several pull requests and the merge's other faces (AC-ME
     // Claude Code is the agent in use; the merge session launches on Codex, as the snapshot says.
     expect(snapshot.agents[0]).toMatchObject({ agent: "Claude Code" });
     snapshot.mergeAgent = "Codex";
-    const markup = render(Complete, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: undefined, config: { token: "t", base: "/customer-returns" } } }).body;
+    const markup = renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: undefined, config: { token: "t", base: "/customer-returns" } }).body;
     expect(markup).toContain(">Merge with Codex</button>");
     expect(markup).not.toContain("Merge with Claude Code");
   });
@@ -325,12 +319,12 @@ describe("a delivery of several pull requests and the merge's other faces (AC-ME
     const closed = [{ repository: "acme-shop", number: 218, state: "closed" as const, readAt: "2026-10-17T19:00:00Z" }];
     const running = finished({ waiting: false, offer: { kind: "closed", available: false }, merge: { state: "running", startedAt: "2026-10-17T19:02:00Z", pullRequests: [{ repository: "acme-shop", number: 218 }], folder: "~/w" } }, closed);
     expect(header(running)).toContain("Merging");
-    expect(header(running)).not.toContain("PR ready for review");
+    expect(header(running)).not.toContain("Needs you");
     const stopped = needsYouMessageSnapshot();
     stopped.needsYou = { ...stopped.needsYou!, phaseId: "merge", kind: "merge_check", resumeOffered: true, checks: [{ name: "acme-shop #218", passed: false, facts: ["acme-shop #218 was closed on GitHub without merging. Reopen it there, then press Resume."] }], counts: { passed: 0, waived: 0, failed: 1 } };
     stopped.afterDelivery = { pullRequests: closed, waiting: false, offer: { kind: "closed", available: false }, merge: { state: "stopped", pullRequests: [{ repository: "acme-shop", number: 218 }], folder: "~/w" } };
     stopped.pullRequests = completeSnapshot().pullRequests;
-    expect(header(stopped)).toContain("Needs you Merging pull request #218 into develop · Stopped");
+    expect(header(stopped)).toMatch(/^Needs you Waiting for you The merge, which /);
   });
 
   it("shows Merged from a hand merge with no summary section", () => {

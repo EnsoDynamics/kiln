@@ -12,12 +12,11 @@ import OutputRow from "../components/OutputRow.svelte";
 import TerminalOutputRow from "../components/TerminalOutputRow.svelte";
 import { detailRows } from "../lib/progress.js";
 import { outputTail } from "../lib/session-view.js";
-import NeedsYou from "./NeedsYou.svelte";
-import PhaseHandoff from "./PhaseHandoff.svelte";
+import { renderPage } from "../test-support/render-page.js";
 
 const strip = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
 const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
-const needsYou = (snapshot: Snapshot) => strip(render(NeedsYou, { props: { snapshot, now: RUNNING_NOW } }).body);
+const needsYou = (snapshot: Snapshot) => strip(renderPage({ snapshot, now: RUNNING_NOW }).body);
 const NOW = new Date(RUNNING_NOW);
 const HEADING = "Refused by Antigravity CLI in this session";
 const REFUSED = [
@@ -52,7 +51,7 @@ describe("the refused actions on a stop (AC-RUN-03, mockup state #phase-refused)
   });
 
   it("shows them on a phase's hand-back page, where a phase's done-check, not-resumable and billing stops go", () => {
-    const handBack = (snapshot: Snapshot) => strip(render(PhaseHandoff, { props: { snapshot, now: RUNNING_NOW, page: { key: "2b", draft: "", choice: false, unsent: false } } }).body);
+    const handBack = (snapshot: Snapshot) => strip(renderPage({ snapshot, now: RUNNING_NOW, page: { key: "2b", draft: "", choice: false, unsent: false } }).body);
     const page = handBack(refused(handBackSnapshot()));
     expect(page).toMatch(/<div class="refused[^"]*" data-refused-actions/);
     const words = text(page);

@@ -1,15 +1,13 @@
 // Allow early merges as the run's settings and the requirements' Start the build draw it (Kiln Development
 // Deployments AC-PERMIT-01, AC-PERMIT-04, AUTH-003; the Kiln Run Settings and Early Merges prototype). The
 // confirmation and the saves are exercised in a real browser in early-merges-browser.integration.test.ts.
-import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
 import { RUNNING_NOW, runningRepositoriesSnapshot, runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
-import Requirements from "../screens/Requirements.svelte";
-import Running from "../screens/Running.svelte";
+import { renderPage } from "../test-support/render-page.js";
 
 const text = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
-const running = (snapshot: Snapshot) => render(Running, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body;
+const running = (snapshot: Snapshot) => renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body;
 const early = (snapshot: Snapshot, change: Partial<NonNullable<Snapshot["settings"]["earlyMerges"]>>) => { snapshot.settings.earlyMerges = { ...snapshot.settings.earlyMerges!, ...change }; return snapshot; };
 const section = (page: string) => { const start = page.indexOf("data-early-merges"); return page.slice(start, page.indexOf("</details>", start)); };
 
@@ -60,14 +58,14 @@ describe("Allow early merges beside the requirements' Start the build (AC-PERMIT
       review: { kind: "final", file: "docs/changes/return-labels/return-labels-stakeholder-review.html", readySince: "2026-11-27T15:00:00Z", openAssumptions: 0, freshSessionCommand: "claude" }, build: { refinementConfirmation: "not_needed" },
     } }, { on });
   };
-  const page = (snapshot: Snapshot) => render(Requirements, { props: { snapshot, config: { token: "t", base: "" }, connected: true, now: RUNNING_NOW } }).body;
+  const page = (snapshot: Snapshot) => renderPage({ snapshot, config: { token: "t", base: "" }, connected: true, now: RUNNING_NOW }).body;
 
-  it("is a plain checkbox just above the button, and, on, names each repository's base and that CI/CD may deploy", () => {
+  it("is a plain checkbox in the Settings tab, and, on, names each repository's base and that CI/CD may deploy", () => {
     const off = page(finalReview(false));
     const choice = off.indexOf("data-early-merges");
     expect(choice).toBeGreaterThan(off.indexOf("How Kiln will deliver it"));
-    expect(choice).toBeLessThan(off.indexOf("Start the build</button>"));
-    expect(text(off.slice(off.lastIndexOf("<div", choice), off.indexOf("Start the build</button>") + 15))).toBe("Allow early merges Kiln keeps all work on the feature branch for review. Off Start the build");
+    expect(choice).toBeGreaterThan(off.indexOf('id="panel-settings"'));
+    expect(text(off.slice(off.lastIndexOf("<div", choice)))).toMatch(/^Allow early merges Kiln keeps all work on the feature branch for review. Off/);
     expect(text(off)).toContain("The build carries on from it and opens one PR into develop .");
     const on = text(page(finalReview(true)));
     expect(on).toContain("Allow early merges Kiln may merge into each base branch when a phase needs a deployment to check its work. On Covers each repository’s base branch: acme-shop into develop Their CI/CD may deploy as soon as a merge lands.");

@@ -3,16 +3,12 @@
 // missing live controls. The engine's facts behind them are proved in build-preflight.integration.test.ts.
 process.env.TZ = "America/New_York";
 
-import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import type { PhaseView, Snapshot } from "../../../src/engine/snapshot.js";
 import { PREFLIGHT_LIVE_REASON } from "../../../src/engine/preflight.js";
 import { documentsFoundSnapshot, needsYouMessageSnapshot, RUNNING_NOW, runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
-import DocumentsFound from "./DocumentsFound.svelte";
-import NeedsYou from "./NeedsYou.svelte";
-import PhaseDetail from "./PhaseDetail.svelte";
-import Running from "./Running.svelte";
-import { headerState } from "../lib/progress.js";
+import { headerOf, planKeys, planRow } from "../test-support/page-parts.js";
+import { renderPage, renderSession } from "../test-support/render-page.js";
 
 const strip = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
 const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
@@ -27,53 +23,52 @@ function runningWith(row: PhaseView): Snapshot {
   snapshot.activities = [row, ...snapshot.phases];
   return snapshot;
 }
-const running = (snapshot: Snapshot) => strip(render(Running, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body);
+const running = (snapshot: Snapshot) => strip(renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body);
 
 describe("the Preflight row (AC-PREFLIGHT-08, AC-PREFLIGHT-02, AC-PREFLIGHT-06)", () => {
   it("a clean preflight's row shows PF, Ready, how long it took and Nothing to settle, with no file line", () => {
     const page = running(runningWith(preflightRow()));
-    const row = text(page.slice(page.indexOf(`data-phase="${KEY}"`), page.indexOf('data-phase="1"')));
+    const row = text(planRow(page, KEY));
     expect(row).toContain("PF");
     expect(row).toContain("Preflight");
     expect(row).toContain("Ready");
     expect(row).toContain("3m");
     expect(row).toContain("Found Nothing to settle");
     expect(row).not.toContain("Done");
-    expect(page.slice(page.indexOf(`data-phase="${KEY}"`), page.indexOf('data-phase="1"'))).not.toContain('class="file mono');
+    expect(planRow(page, KEY)).not.toContain('class="file mono');
   });
 
   it("a preflight with no report warns No report, says it ended without a report, and one that launched nothing says why and is not a link", () => {
     const warned = running(runningWith(preflightRow({ preflight: { outcome: "no_report", found: "Ended without a report" } })));
-    const row = warned.slice(warned.indexOf(`data-phase="${KEY}"`), warned.indexOf('data-phase="1"'));
+    const row = planRow(warned, KEY);
     expect(text(row)).toContain("No report");
     expect(text(row)).toContain("Found Ended without a report");
     expect(row).toContain("amber-outline");
     const unresolved = running(runningWith(preflightRow({ preflight: { outcome: "no_report", found: "Ended without a report", reason: "Enable exactly one build-preflight skill in ~/devel/shop." } , details: undefined, sessionStartedAt: undefined })));
-    const why = unresolved.slice(unresolved.indexOf(`data-phase="${KEY}"`), unresolved.indexOf('data-phase="1"'));
+    const why = planRow(unresolved, KEY);
     expect(text(why)).toContain("Why Enable exactly one build-preflight skill in ~/devel/shop.");
     expect(why).not.toContain("phase-link");
   });
 
   it("a preflight marked complete reads Complete with its waived count", () => {
     const page = running(runningWith(preflightRow({ preflight: { outcome: "items" }, waivedChecks: 1, finishedByPerson: true })));
-    const row = text(page.slice(page.indexOf(`data-phase="${KEY}"`), page.indexOf('data-phase="1"')));
+    const row = text(planRow(page, KEY));
     expect(row).toContain("Complete");
     expect(row).toContain("1 check waived");
   });
 
-  it("a planned row sits above the activity it comes before on the run's plan and on Documents found", () => {
+  it("a planned preflight is the one Preflight row, first in Phases, and says what it comes before (Kiln Follow Your Run UI AC-PLAN-01)", () => {
     const paused = runningWith(preflightRow());
     paused.activities = paused.phases;
     paused.preflight = { planned: { before: "3" } };
-    const page = running(paused);
-    expect(page.indexOf("preflight-planned")).toBeGreaterThan(page.indexOf('data-phase="2b"'));
-    expect(page.indexOf("preflight-planned")).toBeLessThan(page.indexOf('data-phase="3"'));
-    const documents = documentsFoundSnapshot({ preflight: { planned: { before: "1" } } });
-    const found = text(strip(render(DocumentsFound, { props: { snapshot: documents, config, connected: true } }).body));
-    expect(found).toContain("PF Preflight checks access and stops, then goes straight on 1 Return intake");
-    const closed = documentsFoundSnapshot({ preflight: { planned: { before: "end" } } });
-    const last = text(strip(render(DocumentsFound, { props: { snapshot: closed, config, connected: true } }).body));
-    expect(last.indexOf("PF Preflight")).toBeGreaterThan(last.indexOf("4 Restock check-in"));
+    expect(text(planRow(running(paused), "planned-preflight"))).toContain("PF Preflight Checks access before phase 3");
+    for (const [before, says] of [["1", "phase 1"], ["end", "the final pull request"]] as const) {
+      const documents = documentsFoundSnapshot({ preflight: { planned: { before } } });
+      const page = strip(renderPage({ snapshot: documents, config, connected: true }).body);
+      expect(planKeys(page).filter(key => /preflight/.test(key))).toEqual(["planned-preflight"]);
+      expect(planKeys(page).indexOf("planned-preflight")).toBeLessThan(planKeys(page).indexOf("1"));
+      expect(text(planRow(page, "planned-preflight"))).toContain(`Checks access before ${says}`);
+    }
   });
 });
 
@@ -82,7 +77,7 @@ describe("a running preflight (AC-PREFLIGHT-08)", () => {
     const snapshot = runningWith(preflightRow({ state: "implementing", doneAt: undefined, preflight: {} }));
     snapshot.feature.currentPhaseId = KEY;
     snapshot.current = { ...snapshot.current!, phaseId: KEY };
-    expect(headerState(snapshot, true, new Date(RUNNING_NOW)).label).toBe("Running preflight");
+    expect(headerOf(running(snapshot))).toContain("Running preflight");
     const page = text(running(snapshot));
     // The card names it in full, with PF in its circle, never the activity key or a phase's build steps.
     const card = page.slice(page.indexOf("Now checking"), page.indexOf("Details"));
@@ -95,7 +90,7 @@ describe("a running preflight (AC-PREFLIGHT-08)", () => {
     expect(page).toContain(PREFLIGHT_LIVE_REASON);
     expect(page).not.toContain("When should Kiln pause?");
     expect(page).not.toContain("Stops after the command");
-    const detail = text(strip(render(PhaseDetail, { props: { snapshot, phaseId: KEY, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body));
+    const detail = text(strip(renderSession({ snapshot, phaseId: KEY, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body));
     expect(detail).toContain(PREFLIGHT_LIVE_REASON);
     expect(detail).not.toContain("Pause & take over");
     expect(detail).not.toContain("Stops after the command");
@@ -129,7 +124,7 @@ describe("the preflight stop (AC-PREFLIGHT-03, mockup state 2)", () => {
   }
 
   it("shows the headline, the numbered items with inline code, the terminal command, then the two controls and the sentence", () => {
-    const page = strip(render(NeedsYou, { props: { snapshot: preflightStop(), now: RUNNING_NOW } }).body);
+    const page = strip(renderPage({ snapshot: preflightStop(), now: RUNNING_NOW }).body);
     const words = text(page);
     expect(words).toContain("Preflight: 2 items need you");
     expect(words).toContain("Nothing has been built. Settle these and check again, and Kiln starts Phase 1.");
@@ -147,7 +142,7 @@ describe("the preflight stop (AC-PREFLIGHT-03, mockup state 2)", () => {
     expect(words).not.toContain("Why Kiln stopped");
     expect(words).not.toContain("Copy a prompt for a fresh session");
     expect(words).not.toContain("The build will stop");
-    expect(headerState(preflightStop(), true, new Date(RUNNING_NOW)).facts[0]).toBe("Preflight · Preflight");
+    expect(headerOf(page)).toBe("Needs you Waiting for you Preflight, which found something for you");
   });
 
   it("offers Change for each phase that hasn't started and on an audit's row, as kiln model does there (Kiln Phase Model Tiers AC-PICK-03; Kiln Accounts and Usage AC-MODELS-03)", () => {
@@ -157,18 +152,12 @@ describe("the preflight stop (AC-PREFLIGHT-03, mockup state 2)", () => {
     phase.model = { state: "will_run_on", choice: opus, from: "model_defaults", change: { available: true } };
     // The audits' choice is changed with Change on an audit's row, not on an Audits line in the Models card.
     snapshot.activities!.push({ id: "planned-delivery-audit", kind: "delivery_audit", title: "Delivery audit", file: "", state: "planned", plannedActivity: true, finishedByPerson: false, model: { state: "will_run_on", choice: opus, from: "model_defaults", change: { available: true } } });
-    const page = strip(render(NeedsYou, { props: { snapshot, now: RUNNING_NOW } }).body);
-    const from = page.indexOf('aria-labelledby="model-changes-h"');
-    const card = page.slice(from, page.indexOf("</section>", from));
-    expect(card).toContain(`data-phase="${phase.id}"`);
-    const audit = card.indexOf('data-phase="planned-delivery-audit"');
-    expect(text(card.slice(audit, card.indexOf("</li>", audit)))).toContain("DA Delivery audit Will run on Claude Code · Opus 5.5 · high Change");
-    expect(text(card)).not.toMatch(/Audits Claude Code|Not a tier: they check the whole PRD\./);
-    // The pull request row offers the Pull request choice's Change at the preflight stop (Kiln Preflight and Pull Request Models AC-SPLIT-01).
-    const from2 = card.indexOf('data-phase="planned-pull-request"');
-    expect(from2).toBeGreaterThan(-1);
-    const prRow = text(card.slice(from2, card.indexOf("</li>", from2)));
-    expect(prRow).toContain("Pull request");
+    const page = strip(renderPage({ snapshot, now: RUNNING_NOW }).body);
+    expect(text(planRow(page, phase.id))).toContain("Change");
+    expect(text(planRow(page, "planned-delivery-audit"))).toContain("Will run on Claude Code · Opus 5.5 · high Change");
+    expect(text(page)).not.toMatch(/Audits Claude Code|Not a tier: they check the whole PRD\./);
+    // The Merge row offers the Pull request choice's Change at the preflight stop (Kiln Preflight and Pull Request Models AC-SPLIT-01).
+    const prRow = text(planRow(page, "merge"));
     expect(prRow).toContain("Will run on Claude Code · Sonnet 5.5 · low");
     expect(prRow).toContain("Change");
     // The preflight's own controls are unchanged: no reply field, no session controls.
@@ -176,7 +165,7 @@ describe("the preflight stop (AC-PREFLIGHT-03, mockup state 2)", () => {
   });
 
   it("leaves out the terminal block when the session cannot be reopened", () => {
-    const words = text(strip(render(NeedsYou, { props: { snapshot: preflightStop(false), now: RUNNING_NOW } }).body));
+    const words = text(strip(renderPage({ snapshot: preflightStop(false), now: RUNNING_NOW }).body));
     expect(words).not.toContain("Open the preflight session in a terminal");
     expect(words).toContain("Check Preflight again");
   });

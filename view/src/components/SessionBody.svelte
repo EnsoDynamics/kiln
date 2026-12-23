@@ -1,46 +1,42 @@
 <script lang="ts">
   import { MERGE_LIVE_REASON, PLAN_PUSH_LIVE_REASON } from "../../../src/engine/merge-wording.js";
   import { PREFLIGHT_HEADING, PREFLIGHT_LIVE_REASON } from "../../../src/engine/preflight.js";
-  // Phase detail (docs/design/mockups/kiln-screen-phase-detail-live.html): the current phase's
-  // live output, its progress steps, its session and its commits (PRD AC-WATCH-04 to 06). For a
-  // stopped phase it is Full session output (AC-WATCH-10; technical design, "Full session
-  // output"): the same layout without the LIVE badge, the live text or the pause, its time
-  // split into running and waiting, and a back link to Needs you (UI-010 item 2). A
-  // multi-repository PRD's Commits are grouped by repository, each name with its added-in-phase
-  // label (multi-repo AC-SHOW-01). A phase waiting for usage is served as a stopped one is, its
-  // back link to the waiting screen and its pill styled as Paused is (usage-limit recovery,
-  // technical design "Screens").
-  import DevelopmentDelivery from "../components/DevelopmentDelivery.svelte";
+  // What a session page shows of its session (docs/design/mockups/kiln-screen-phase-detail-live.html):
+  // its live output, its progress steps, its facts and its commits (Kiln v1 AC-WATCH-04 to 06). For
+  // stopped work it is the full session output (AC-WATCH-10; technical design, "Full session output"):
+  // the same layout without the LIVE badge, the live text or the pause, its time split into running and
+  // waiting. A multi-repository PRD's Commits are grouped by repository, each name with its
+  // added-in-phase label (multi-repo AC-SHOW-01). Work waiting for usage is served as stopped work is,
+  // its pill styled as Paused is (usage-limit recovery, technical design "Screens").
   import type { PhaseInProgressView, Snapshot } from "../../../src/engine/snapshot.js";
-  import DisconnectedBanner from "../components/DisconnectedBanner.svelte";
-  import FeatureHeader from "../components/FeatureHeader.svelte";
-  import Icon from "../components/Icon.svelte";
-  import PhaseCircle from "../components/PhaseCircle.svelte";
-  import Pill from "../components/Pill.svelte";
-  import ProgressSteps from "../components/ProgressSteps.svelte";
-  import CodexSessionFacts from "../components/CodexSessionFacts.svelte";
-  import SessionOutput from "../components/SessionOutput.svelte";
-  import LiveComposer from "../components/LiveComposer.svelte";
-  import LiveMessages from "../components/LiveMessages.svelte";
-  import PausePanel from "../components/PausePanel.svelte";
-  import WaivedCompletion from "../components/WaivedCompletion.svelte";
-  import WaivedStatus from "../components/WaivedStatus.svelte";
-  import { addedLabel, capitalized, commitsByRepository, headerState, modelAndEffort, phaseName, phaseOfTotal, preflightPill, PR_ID } from "../lib/progress.js";
-  import { routedClick } from "../lib/router.svelte.js";
+  import PhaseCircle from "./PhaseCircle.svelte";
+  import Pill from "./Pill.svelte";
+  import ProgressSteps from "./ProgressSteps.svelte";
+  import CodexSessionFacts from "./CodexSessionFacts.svelte";
+  import SessionOutput from "./SessionOutput.svelte";
+  import LiveComposer from "./LiveComposer.svelte";
+  import LiveMessages from "./LiveMessages.svelte";
+  import PausePanel from "./PausePanel.svelte";
+  import WaivedCompletion from "./WaivedCompletion.svelte";
+  import WaivedStatus from "./WaivedStatus.svelte";
+  import { addedLabel, capitalized, commitsByRepository, modelAndEffort, phaseOfTotal, preflightPill, PR_ID } from "../lib/progress.js";
   import { codexStandInNote, fallbackNotUsedNote, fallbackStory, launchDecisionNote } from "../lib/models.js";
   import { clockTime, elapsed, timingText } from "../lib/time.js";
   import { byHandText } from "../../../src/audit/audit-names.js";
+  import { relatedSessions, sessionRow } from "../lib/plan.js";
+  import { phasePath, routedClick } from "../lib/router.svelte.js";
   import { viewContext } from "../lib/view-context.js";
   import { inUseAgent } from "../lib/agents.js";
 
-  let { snapshot, phaseId, progress, connected, now, lastSeenAt }: { snapshot: Snapshot; phaseId: string; progress?: PhaseInProgressView | undefined; connected: boolean; now: number; lastSeenAt: number | undefined } = $props();
+  let { snapshot, phaseId, progress, connected, now, lastSeenAt, execution }: { snapshot: Snapshot; phaseId: string; progress?: PhaseInProgressView | undefined; connected: boolean; now: number; lastSeenAt: number | undefined; execution?: string | undefined } = $props();
   const { config, router } = viewContext();
+  const related = $derived(relatedSessions(snapshot, phaseId));
 
   const waiting = $derived(snapshot.waiting?.phaseId === phaseId ? snapshot.waiting : undefined);
   const stopped = $derived(snapshot.needsYou?.phaseId === phaseId ? snapshot.needsYou : waiting);
   const current = $derived(stopped || snapshot.current?.phaseId !== phaseId ? undefined : snapshot.current);
   const isPr = $derived(phaseId === PR_ID);
-  const row = $derived((snapshot.activities ?? snapshot.phases).find((phase) => phase.id === phaseId));
+  const row = $derived(sessionRow(snapshot, phaseId, execution));
   // A merge session runs on the finished page, with no current phase (Kiln After Delivery AC-MERGE-05).
   const isMerge = $derived(row?.kind === "merge");
   const mergeRunning = $derived(isMerge && snapshot.afterDelivery?.merge?.state === "running");
@@ -67,17 +63,13 @@
   const sinceStart = $derived(row?.timing ? timingText(row.timing, shownNow) : session.startedAt ? elapsed(session.endsAt - Date.parse(session.startedAt)) : undefined);
   /** "10:58 AM · 49 min" on its own; after "Started" a day reads in lowercase (UI-010 item 8). */
   const started = (afterWord: boolean) => (session.startedAt ? `${clockTime(session.startedAt, new Date(now), { afterWord })} · ${sinceStart}` : undefined);
-  const back = $derived(config.base);
-  // Pause now takes the pill, back link, circle and pause panel from its own state, not the recorded stop (Kiln Pause Now, "The Pause Now State").
+  // Pause now takes the pill, circle and pause panel from its own state, not the recorded stop (Kiln Pause Now, "The Pause Now State").
   const pauseHere = $derived(snapshot.liveControl?.pauseNow?.activityKey === phaseId ? snapshot.liveControl.pauseNow : undefined);
   const pausing = $derived(pauseHere?.phase === "pausing");
   const paused = $derived(pauseHere?.phase === "paused");
-  // While pausing, the header shows Pausing {activity} beside the phases done, as on the running overview (AC-PAUSE-03).
-  const pausingState = $derived(pausing ? headerState(snapshot, connected, new Date(shownNow)) : undefined);
-  const pausingHeader = $derived(pausingState && /^(Last known: )?Pausing /.test(pausingState.label) ? pausingState : undefined);
   // The phase detail keeps an activity's fallback facts after it finishes (Kiln Phase Model Tiers AC-FALLBACK-03).
   // A requirements stage stopped or waiting keeps the fallback story its own row carries (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04).
-  const stageRow = $derived(snapshot.requirements?.rows.find(one => one.activityId !== undefined && `req-${one.activityId}` === phaseId));
+  const stageRow = $derived([...(snapshot.requirements?.rows ?? []), ...(snapshot.plan?.requirementRows ?? [])].find(one => one.activityId !== undefined && `req-${one.activityId}` === phaseId));
   const decision = $derived(row?.details?.fallback ?? row?.launchDecision?.fallback ?? (current?.phaseId === phaseId ? current?.fallback : undefined) ?? stageRow?.launchDecision?.fallback ?? stageRow?.model?.fallback);
   // A launch held or stopped before its session started nothing, so it has no story of where the activity began.
   const told = $derived(row?.details ?? row?.launchDecision ?? stageRow?.launchDecision);
@@ -87,18 +79,8 @@
   const notUsed = $derived(chosen ? undefined : fallbackNotUsedNote(decision));
 </script>
 
-<main class="page-main detail-page">
-  {#if pausingHeader}
-    <FeatureHeader repositoryName={snapshot.feature.repositoryLabel} prdFolder={snapshot.feature.prdFolder} location={snapshot.feature.location} name={snapshot.feature.name} layout="detail">
-      <Pill tone="amber-outline" icon={connected ? "spinner" : undefined} spin={connected}>{pausingHeader.label}</Pill>
-      {#each pausingHeader.facts as fact, index (index)}{#if index > 0}<span class="dot" aria-hidden="true">·</span>{/if}<span class="header-fact">{fact}</span>{/each}
-    </FeatureHeader>
-  {:else}
-    <FeatureHeader repositoryName={snapshot.feature.repositoryLabel} prdFolder={snapshot.feature.prdFolder} location={snapshot.feature.location} name={snapshot.feature.name} layout="detail" />
-  {/if}
-  {#if !connected && lastSeenAt !== undefined}<DisconnectedBanner {lastSeenAt} phaseClause={phaseName(phaseId, snapshot)} {now} />{/if}
+<div class="detail">
   <section class="phase">
-    <a class="back" href={back} onclick={(event) => routedClick(event, router, back)}><Icon name="back" strokeWidth={1.9} />{paused ? "Paused" : pausing ? "All phases" : waiting ? "Waiting for usage" : stopped ? "Needs you" : "All phases"}</a>
     <div class="name">
       <PhaseCircle id={isAudit ? (row?.kind === "delivery_audit" ? "DA" : row?.fixing ? "FT" : "TA") : isPreflight ? "PF" : isMerge ? "M" : row?.kind === "plan_push" ? "P" : phaseId} tone={paused ? "next" : pausing ? connected ? "implementing" : "amber" : live ? "implementing" : waiting && connected ? "next" : "amber"} />
       <h2>{isPreflight ? PREFLIGHT_HEADING : row?.title ?? ""}</h2>
@@ -175,8 +157,13 @@
     </div>
   </div>
   {/if}
-  <DevelopmentDelivery {snapshot} {config} {connected} />
-</main>
+  <!-- One row of the plan can stand for several sessions; each leads to the others (Kiln Follow Your Run UI, "The Plan"). -->
+  {#if related.length}
+    <section class="card" data-related-sessions><h3>{isPreflight ? "The other preflights" : "The other session of this delivery"}</h3>
+      <ul class="commits">{#each related as other (other.id)}{@const path = phasePath(config.base, other.id)}<li class="other"><a href={path} onclick={(event) => routedClick(event, router, path)}>{other.title}</a><span>{clockTime(other.details!.from, new Date(now))}</span></li>{/each}</ul>
+    </section>
+  {/if}
+</div>
 
 {#snippet list(commits: { sha: string; subject: string }[])}
   <ul class="commits">{#each commits as commit (commit.sha)}<li><span class="mono sha">{commit.sha.slice(0, 7)}</span><span>{commit.subject}</span></li>{/each}</ul>
@@ -188,15 +175,12 @@
   .fallback strong { font-size: 14px; color: var(--text); }
   .fallback p, .fallback-note { margin: 0; font-size: 13.5px; color: var(--muted); line-height: 1.5; }
   .fallback-note { margin-top: 10px; }
-  .detail-page { gap: 20px; padding-top: 24px; }
+  .detail { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
   .phase { display: flex; flex-direction: column; gap: 12px; }
-  .back { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 5px 12px; border: 1px solid var(--line-strong); border-radius: 6px; font-size: 13.5px; font-weight: 600; color: var(--text); text-decoration: none; align-self: flex-start; }
-  .back:hover { background: var(--panel); }
   .name { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
   h2 { margin: 0; font-family: var(--serif); font-weight: 400; font-size: clamp(28px, 3.4vw, 36px); line-height: 1.1; color: var(--text); }
   .facts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 12px; color: var(--muted); }
   .dot { font-size: 15px; color: var(--dim); }
-  .header-fact { font-size: 14px; color: var(--muted); }
   .note { margin: 0; font-size: 12.5px; color: var(--dim); line-height: 1.6; text-wrap: pretty; }
   .side { gap: 18px; }
   dl { margin: 0; display: flex; flex-direction: column; gap: 14px; }

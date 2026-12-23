@@ -4,24 +4,20 @@
 // plan row, the session page, and the paused page's card, columns and precedence.
 process.env.TZ = "America/New_York";
 
-import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import type { PhaseView, Snapshot } from "../../../src/engine/snapshot.js";
 import { ALREADY_PAUSED, BACKGROUND_NOTE, LID_SENTENCE } from "../../../src/live/pause-now.js";
 import { pausedHoldSnapshot, pausingSnapshot, RUNNING_NOW } from "../../../src/test-support/sample-snapshots.js";
 import type { PhaseRecoveryPage } from "../lib/phase-recovery-page.js";
-import { headerState } from "../lib/progress.js";
-import PausedHold from "./PausedHold.svelte";
-import PhaseDetail from "./PhaseDetail.svelte";
-import PhaseHandoff from "./PhaseHandoff.svelte";
-import Running from "./Running.svelte";
+import { cardsOf, headerOf } from "../test-support/page-parts.js";
+import { renderPage, renderSession } from "../test-support/render-page.js";
 
 const strip = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
 const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 const page = (extra: Partial<PhaseRecoveryPage> = {}): PhaseRecoveryPage => ({ key: "2b", draft: "", choice: false, unsent: false, ...extra });
-const running = (snapshot: Snapshot, connected = true) => strip(render(Running, { props: { snapshot, connected, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body);
-const detail = (snapshot: Snapshot, connected = true) => strip(render(PhaseDetail, { props: { snapshot, phaseId: "2b", connected, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body);
-const held = (snapshot: Snapshot, recovery = page()) => strip(render(PausedHold, { props: { snapshot, now: RUNNING_NOW, page: recovery } }).body);
+const running = (snapshot: Snapshot, connected = true) => strip(renderPage({ snapshot, connected, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body);
+const detail = (snapshot: Snapshot, connected = true) => strip(renderSession({ snapshot, phaseId: "2b", connected, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body);
+const held = (snapshot: Snapshot, recovery = page()) => strip(renderPage({ snapshot, now: RUNNING_NOW, page: recovery }).body);
 /** The button whose words are exactly `label`, with its attributes. */
 const button = (html: string, label: string) => html.match(new RegExp(`<button[^>]*>(?:(?!</button>)[\\s\\S])*?${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*</button>`))?.[0];
 const order = (words: string, ...parts: string[]) => {
@@ -182,63 +178,57 @@ describe("Cancel until the stop (AC-PAUSE-04)", () => {
 });
 
 describe("the header and phase plan row (AC-PAUSE-03, AC-PAUSE-05)", () => {
-  const now = new Date(RUNNING_NOW);
-
   it("reads Pausing {activity} with the arc, last known while disconnected, and Paused in {activity} once paused", () => {
-    expect(headerState(pausingSnapshot(), true, now)).toMatchObject({ kind: "pausing", label: "Pausing phase 2b", facts: ["2 of 5 phases done"] });
-    expect(headerState(pausingSnapshot({}, { exited: true }), true, now)).toMatchObject({ kind: "pausing", label: "Pausing phase 2b" });
-    expect(headerState(pausingSnapshot(), false, now)).toMatchObject({ kind: "interrupted", label: "Last known: Pausing phase 2b", facts: ["2 of 5 phases done"] });
-    expect(headerState(pausedHoldSnapshot(), true, now)).toMatchObject({ kind: "paused", label: "Paused in phase 2b", facts: ["2 of 5 phases done", "Paused 11:46 AM", "1 min ago"] });
+    expect(headerOf(running(pausingSnapshot({}, { exited: true })))).toMatch(/^Pausing phase 2b /);
+    expect(headerOf(held(pausedHoldSnapshot()))).toBe("Paused in phase 2b Waiting for you Resume the run");
     const pausing = running(pausingSnapshot());
     expect(pausing).toMatch(/<span class="pill amber-outline[^"]* large"><svg[^>]*class="[^"]*spin[^"]*"[\s\S]*?<\/svg>Pausing phase 2b<\/span>/);
-    expect(text(pausing)).toContain("Pausing phase 2b 2 of 5 phases done");
+    expect(headerOf(pausing)).toMatch(/^Pausing phase 2b /);
     expect(running(pausingSnapshot(), false)).toMatch(/<span class="pill amber-outline[^"]* large">Last known: Pausing phase 2b<\/span>/);
   });
 
   it("names an audit as its running header does", () => {
     const snapshot = pausingSnapshot({ activityKey: "audit-da2" });
     snapshot.activities = [...snapshot.phases, { id: "audit-da2", activityId: "da2", kind: "delivery_audit", title: "Delivery audit", file: "Loop 2 · max 4", round: 2, loops: [{ kind: "delivery", number: 2, limit: 4 }], state: "implementing", finishedByPerson: false }];
-    expect(headerState(snapshot, true, new Date(RUNNING_NOW)).label).toBe("Pausing delivery audit");
+    expect(headerOf(running(snapshot))).toMatch(/^Pausing delivery audit /);
   });
 
-  it("keeps the running pill while pausing, never Needs you, and marks the row Paused once paused (frame 3)", () => {
+  it("reads Pausing while pausing, never Needs you, and marks the row Paused once paused (frame 3)", () => {
     const pausingRow = text(running(pausingSnapshot({}, { exited: true }), true));
-    expect(pausingRow).toContain("2b Store credit phase-2b-store-credit.md 49m Implementing");
-    expect(pausingRow).not.toContain("Needs you Phase plan");
+    expect(pausingRow).toContain("2b Store credit phase-2b-store-credit.md 49m Pausing");
+    expect(pausingRow).not.toContain("Needs you 2b");
     expect(running(pausingSnapshot({}, { exited: true }), true)).not.toMatch(/>Needs you</);
     // The paused page itself, which is what a connected browser shows once paused, carries the plan.
     const html = held(pausedHoldSnapshot());
-    expect(html).toMatch(/<li data-phase="2b"[^>]*>(?:(?!<\/li>)[\s\S])*?<span class="circle mono next[^"]*">2b<\/span>(?:(?!<\/li>)[\s\S])*?<span class="pill strong-outline[^"]*">Paused<\/span>/);
+    expect(html).toMatch(/<li[^>]* data-phase="2b"[^>]*>(?:(?!<\/li>)[\s\S])*?<span class="circle mono next[^"]*">2b<\/span>(?:(?!<\/li>)[\s\S])*?<span class="pill strong-outline[^"]*">(?:<svg[\s\S]*?<\/svg>)?Paused<\/span>/);
     expect(html).not.toMatch(/>Needs you</);
   });
 });
 
 describe("the session page while pausing and once paused", () => {
-  it("shows Pausing with the arc, All phases, the running circle and the pausing panel after Claude has exited", () => {
+  it("shows Pausing with the arc, the running circle and the pausing panel after Claude has exited", () => {
     const html = detail(pausingSnapshot({ running: [], stopped: true, cancel: { available: false } }, { exited: true }));
     expect(html).toMatch(/<span class="pill amber-outline[^"]*"><svg[^>]*class="[^"]*spin[^"]*"[\s\S]*?<\/svg>Pausing<\/span>/);
     expect(html).toMatch(/<span class="circle mono implementing[^"]*">2b<\/span>/);
-    expect(text(html)).toContain("All phases");
     expect(text(html)).toContain("Pausing — Claude has stopped; Kiln is checking nothing is still running.");
     expect(html).not.toMatch(/>Needs you</);
     expect(detail(pausingSnapshot(), false)).toMatch(/<span class="pill amber-outline[^"]*">Last known: Pausing<\/span>/);
   });
 
-  it("shows the Pausing {activity} header beside the phases done, last known while disconnected", () => {
+  it("shows the Pausing {activity} header above the session, last known while disconnected", () => {
     const html = detail(pausingSnapshot());
     expect(html).toMatch(/<span class="pill amber-outline[^"]*"><svg[^>]*class="[^"]*spin[^"]*"[\s\S]*?<\/svg>Pausing phase 2b<\/span>/);
-    order(text(html), "Customer returns Pausing phase 2b 2 of 5 phases done", "All phases", "2b Store credit Pausing Phase 2b of 5");
+    order(text(html), "Customer returns Pausing phase 2b", "2b Store credit Pausing Phase 2b of 5");
     const offline = detail(pausingSnapshot(), false);
     expect(offline).toMatch(/<span class="pill amber-outline[^"]*">Last known: Pausing phase 2b<\/span>/);
-    expect(text(offline)).toContain("Last known: Pausing phase 2b 2 of 5 phases done");
-    expect(text(detail(pausedHoldSnapshot()))).not.toContain("phases done");
+    expect(headerOf(offline)).toMatch(/^Last known: Pausing phase 2b /);
   });
 
   it("shows the Pausing pill and panel on the leaf's page after a split, with the leaf in the header", () => {
     const snapshot = pausingSnapshot({ running: [], stopped: true, cancel: { available: false } }, { exited: true });
     snapshot.liveControl!.target = { ...snapshot.liveControl!.target, activityKey: "2" };
     const html = detail(snapshot);
-    expect(text(html)).toContain("Pausing phase 2b 2 of 5 phases done");
+    expect(headerOf(html)).toMatch(/^Pausing phase 2b /);
     expect(html).toMatch(/<\/svg>Pausing<\/span>/);
     expect(text(html)).toContain("Pausing — Claude has stopped; Kiln is checking nothing is still running.");
   });
@@ -247,7 +237,7 @@ describe("the session page while pausing and once paused", () => {
     const html = detail(pausedHoldSnapshot());
     expect(html).toMatch(/<span class="pill strong-outline[^"]*"><svg[\s\S]*?<\/svg>Paused<\/span>/);
     expect(html).toMatch(/<span class="circle mono next[^"]*">2b<\/span>/);
-    expect(text(html)).toMatch(/^Repository .*? Customer returns Paused 2b Store credit Paused Phase 2b of 5/);
+    expect(text(html)).toMatch(/^Repository .*? Customer returns Paused in phase 2b .*? 2b Store credit Paused Phase 2b of 5/);
     expect(text(html)).not.toContain("Cancel pause and keep going");
     expect(html).not.toMatch(/>Needs you</);
   });
@@ -258,7 +248,7 @@ describe("the paused page (AC-PAUSE-05, AC-PAUSE-06)", () => {
     const html = held(pausedHoldSnapshot());
     const words = text(html);
     order(words,
-      "Paused in phase 2b 2 of 5 phases done · Paused 11:46 AM · 1 min ago",
+      "Paused in phase 2b Waiting for you Resume the run",
       "2b Paused partway · phase 2b of 5 Store credit",
       "Kiln stopped after npm test -- src/refunds finished. Nothing is running. Last thing Claude said: “Running the refund tests, then I’ll wire store credit into the receipt email.”",
       "Let Kiln carry on Picks up in the same conversation, where it stopped. Whenever you’re ready; nothing is waiting on you. Note for Claude (optional)",
@@ -291,15 +281,16 @@ describe("the paused page (AC-PAUSE-05, AC-PAUSE-06)", () => {
     const html = held(snapshot);
     const words = text(html);
     order(words, "Paused in phase 2b", "Paused partway · phase 2b of 5", "Resume phase 2b", "If you finished phase 2b there");
-    expect(html).toMatch(/<li data-phase="2b"[^>]*>(?:(?!<\/li>)[\s\S])*?<span class="pill strong-outline[^"]*">Paused<\/span>/);
+    expect(html).toMatch(/<li[^>]* data-phase="2b"[^>]*>(?:(?!<\/li>)[\s\S])*?<span class="pill strong-outline[^"]*">(?:<svg[\s\S]*?<\/svg>)?Paused<\/span>/);
     expect(words).not.toMatch(/phase 2 of|Resume phase 2 |finished phase 2 /);
   });
 
   it("names an audit's loop in the eyebrow, never its round", () => {
     const snapshot = pausedHoldSnapshot({ activityKey: "audit-da2" });
     snapshot.activities = [...snapshot.phases, { id: "audit-da2", activityId: "da2", kind: "delivery_audit", title: "Delivery audit", file: "Loop 2 · max 4", round: 2, loops: [{ kind: "delivery", number: 2, limit: 4 }], state: "needs_you", finishedByPerson: false }];
+    snapshot.needsYou!.phaseId = "audit-da2";
     const words = text(held(snapshot));
-    expect(words).toContain("DA Paused partway · delivery audit loop 2 Delivery audit");
+    expect(words).toContain("DA Paused partway · delivery audit loop 2 Delivery audit, loop 2");
     expect(words).toContain("Resume delivery audit");
   });
 
@@ -335,7 +326,7 @@ describe("the paused page (AC-PAUSE-05, AC-PAUSE-06)", () => {
 
   it("shows only the pausing panel while pausing: no command, no resume controls", () => {
     const words = text(held(pausingSnapshot({ running: [], stopped: true, cancel: { available: false } }, { exited: true })));
-    expect(words).toContain("Pausing phase 2b 2 of 5 phases done Pause Pausing — Claude has stopped; Kiln is checking nothing is still running.");
+    expect(words).toContain("Pause Pausing — Claude has stopped; Kiln is checking nothing is still running.");
     for (const gone of [...NO_CHECKS, "claude --resume", "Resume phase 2b", "Let Kiln carry on", "Wait before opening Claude"]) expect(words).not.toContain(gone);
   });
 
@@ -352,20 +343,20 @@ describe("the paused page (AC-PAUSE-05, AC-PAUSE-06)", () => {
     Object.assign(snapshot.needsYou!, { reopen: { state: "unavailable", reason: "missing" }, carryOn: { available: true, endsHold: "takeover" } });
     const words = text(held(snapshot));
     order(words, "Paused in phase 2b", "Reply here and let Kiln carry on", "Starting it ends the pause.", "Start a fresh session in your terminal");
-    for (const gone of ["Let Kiln carry on Picks up", "Needs you", "takeover"]) expect(words).not.toContain(gone);
+    for (const gone of ["Let Kiln carry on Picks up", "Needs you", "takeover"]) expect(text(cardsOf(held(snapshot)))).not.toContain(gone);
   });
 
   it("keeps the planned-for-you card first while pausing and once paused", () => {
     for (const snapshot of [pausingSnapshot({}, { exited: true }), pausedHoldSnapshot()]) {
       snapshot.needsYou!.attended = "Doug signs the store-credit terms.";
-      order(text(held(snapshot)), "This phase was planned as needing you Doug signs the store-credit terms.", snapshot.liveControl!.pauseNow!.phase === "paused" ? "Paused partway" : "Pause Pausing");
+      order(text(held(snapshot)), "This phase was planned as needing you Doug signs the store-credit terms.", snapshot.liveControl!.pauseNow!.phase === "paused" ? "Kiln stopped after" : "Pause Pausing");
     }
   });
 
   it("shows a pending end-of-phase pause with its cancel below the card", () => {
     const snapshot = pausedHoldSnapshot();
     snapshot.pause = { pending: true, active: false };
-    order(text(held(snapshot)), "Session won’t open?", "Will pause after Phase 2b finishes. Cancel end-of-phase pause", "Full session output");
+    order(text(held(snapshot)), "Session won’t open?", "Full session output", "Will pause after Phase 2b finishes. Cancel end-of-phase pause");
   });
 
   it("names the agent Resume launches on in the note and status when the session never got a response (Kiln Phase Model Tiers AC-AGENTS-04)", () => {
@@ -387,7 +378,7 @@ describe("the paused page (AC-PAUSE-05, AC-PAUSE-06)", () => {
   });
 
   it("names Pause now on the recovery page Resume's already-complete answer leads to", () => {
-    const words = text(strip(render(PhaseHandoff, { props: { snapshot: pausedHoldSnapshot(), now: RUNNING_NOW, page: page({ choice: true }) } }).body));
+    const words = text(strip(renderPage({ snapshot: pausedHoldSnapshot(), now: RUNNING_NOW, page: page({ choice: true }) }).body));
     expect(words).toContain("Paused in Phase 2b.");
     expect(words).toContain("Phase 2b is already complete.");
     expect(words).not.toContain("terminal takeover");

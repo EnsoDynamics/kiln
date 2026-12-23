@@ -8,8 +8,9 @@ import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { agentsHoldStart } from "../../view/src/lib/documents-found.js";
 import { launchChrome } from "../test-support/headless-chrome.js";
+import { openTab } from "../test-support/prd-page.js";
 import { runKilnCommand } from "../kiln-command.js";
-import type { Snapshot } from "../engine/snapshot.js";
+import { buildSnapshot, type Snapshot } from "../engine/snapshot.js";
 import { createHarness, landingSession, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { DESIGN, PHASES, PRD } from "../test-support/fixture-documents.js";
 import { commitFiles, createGithubOrigin, createRepository, createSandbox, git, type Sandbox } from "../test-support/git-repositories.js";
@@ -119,7 +120,7 @@ async function checkSelectedBranch(address: string, selector: string, branch: st
   const chrome = await launchChrome();
   try {
     const screen = await chrome.open(address);
-    await screen.waitFor('document.body.innerText.includes("Start from")');
+    await openTab(screen, "settings");
     expect(await screen.evaluate<string>('document.querySelector("input[name=start-from]:checked")?.parentElement?.textContent')).toContain("A branch that already exists");
     expect(await screen.evaluate<string>(`document.querySelector(${JSON.stringify(selector)})?.value`)).toBe(branch);
   } finally { await chrome.close(); }
@@ -300,11 +301,56 @@ it("checks the Next stage row at Start for a PRD started by hand whose plan is k
     const before = await page.snapshot();
     expect(before.requirements!.rows[0]).toMatchObject({ key: "kiln:next", title: "Next stage" });
     expect(before.requirements!.rows.map(row => row.skill)).toContain("phase-split");
+    // Where the PRD stands isn't known until the first report, so no stage is called done yet (Kiln Follow Your Run UI AC-PLAN-01).
+    expect(before.plan!.sections[0]!.rows.filter(row => row.doneBefore)).toEqual([]);
     // The first session runs on the Next stage row, so Start names that row, not the first planned stage after it.
     const refused = await page.post("/api/start", { previewId: before.requirements!.start!.previewId });
     expect(refused.status).not.toBe(200);
     expect(String(refused.body.reason)).toContain("Claude Code doesn't offer Mythos on this account.");
     expect(String(refused.body.reason)).toMatch(/^The next requirements stage runs on /);
+  });
+});
+
+it("lists the stages finished by hand as done before Kiln, from finished documents and from a PRD whose design had begun (Kiln Follow Your Run UI AC-START-02, AC-PLAN-01)", async () => {
+  const stages = [["prd-writing-standards", "Write the PRD"], ["autonomous-prd-refinement", "Refine the PRD", "prd_refined"], ["autonomous-design-refinement", "Refine the design", "design_ready"], ["phase-split", "Phase plan", "requirements_finished"]];
+  const plan = "```kiln-plan\n" + JSON.stringify({ kilnPlan: 1, stages: stages.map(([skill, title, reaches]) => ({ skill, title, reaches: reaches ? [reaches] : [] })), reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" } }) + "\n```";
+  h = await createHarness({ planSessions: [{ actions: [{ result: plan }, { exit: 0 }] }], sessions: [{ actions: [{ result: "Not finished." }, { exit: 0 }] }, { actions: [report("autonomous-design-refinement", "phase-split", ["prd_refined", "design_ready"]), { exit: 0 }] }, { actions: [{ result: "Not finished." }, { exit: 0 }] }] });
+  installMethod(h);
+  hostOnGithub(h);
+  // No plan is saved on this computer yet: finished documents show the one row, and no session is started to read a plan.
+  await h.engine.readFinishedRequirementsPlan();
+  expect(buildSnapshot(h.engine).plan!.sections[0]!.rows.map(row => [row.title, row.pill, row.doneBefore])).toEqual([["Requirements", "Done before Kiln", true]]);
+  expect(h.planReadCalls()).toEqual([]);
+  expect((await readPlanForHome({ repository: h.repository, tools: { claude: h.tools.claude }, env: h.env, homeState: mkdtempSync(join(h.sandbox.root, "home-")), signal: new AbortController().signal })).outcome).toBe("read");
+
+  const finished = await h.engineFor("count-crates");
+  await finished.readFinishedRequirementsPlan();
+  const listed = () => buildSnapshot(finished).plan!.sections[0]!.rows.map(row => [row.title, row.doneBefore]);
+  const all = [["Write the PRD", true], ["Refine the PRD", true], ["Early stakeholder review", true], ["Refine the design", true], ["Phase plan", true], ["Final stakeholder review", true]];
+  expect(listed()).toEqual(all);
+  expect(buildSnapshot(finished).journey).toMatchObject({ fill: 0.25 });
+  expect(finished.record.requirementsBefore).toBeUndefined();
+  // Start saves the list with the run, so it reads the same however the method changes later.
+  const again = h.reopen();
+  await again.readFinishedRequirementsPlan();
+  await waitFor(() => again.installedAgents().every(id => !again.readers[id].state.pending));
+  const started = await again.start({ refinementConfirmed: true });
+  expect(started.ok, JSON.stringify(started)).toBe(true);
+  expect(again.record.requirementsBefore?.map(row => row.title)).toEqual(all.map(([title]) => title));
+  expect(buildSnapshot(again).plan!.sections[0]!.rows.map(row => [row.title, row.doneBefore])).toEqual(all);
+  await again.settled();
+  const before = h.claudeCalls().length;
+
+  // The PRD whose design had begun: the first report says where it stood, so what came before it was done by hand.
+  commitFiles(h.sandbox, h.repository, "docs/prds/count-cards", { "count-cards-prd.md": PRD, "technical-design.md": DESIGN });
+  git(h.sandbox, h.repository, "push", "-q", "origin", "develop");
+  await kilnRun(h, ["docs/prds/count-cards"], async page => {
+    await startRequirements(page);
+    await waitFor(() => h!.claudeCalls().length === before + 2);
+    const { plan: running } = await page.snapshot();
+    expect(running!.sections[0]!.rows.slice(0, 4).map(row => [row.title, row.pill, row.doneBefore ?? false])).toEqual([
+      ["Write the PRD", "Done before Kiln", true], ["Refine the PRD", "Done before Kiln", true], ["Early stakeholder review", "Done before Kiln", true], ["autonomous-design-refinement", "Done", false],
+    ]);
   });
 });
 
@@ -332,7 +378,7 @@ it("lands the first build phase on the branch that holds the hand-written PRD (A
   const run = await kilnRun(harness, [dir], async page => {
     await waitFor(async () => (await page.snapshot()).settings.baseCheck === "ok");
     const before = await page.snapshot();
-    await checkSelectedBranch(page.address, "main.requirements select#feature-branch", branch);
+    await checkSelectedBranch(page.address, "#feature-branch", branch);
     expect(before.settings.featureBranch).toBe(branch);
     await waitFor(async () => (await page.snapshot()).settings.baseCheck === "ok");
     const start = await page.post("/api/start", { previewId: (await page.snapshot()).requirements!.start!.previewId });

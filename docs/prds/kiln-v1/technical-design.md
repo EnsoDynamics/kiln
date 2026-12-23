@@ -621,6 +621,7 @@ Superseded in part by: `docs/changes/kiln-usage-limit-recovery/technical-design.
 Superseded in part by: `docs/changes/kiln-audit-loop-limits/kiln-audit-loop-limits-technical-design.md`, §Interfaces (`POST /api/settings` takes `auditLoops`, changeable after Start; two new stop routes; `POST /api/check-again` at a loop stop starts nothing the gate refuses).
 
 Superseded in part by: `docs/changes/kiln-after-delivery/kiln-after-delivery-technical-design.md`, §Interfaces (`POST /api/merge`, `POST /api/exit` and the `exited` event).
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §When the Connection Is Lost (while disconnected, a stop keeps its card and the page its arrangement, and controls are disabled, not hidden).
 
 All under the view's origin; JSON bodies; times in UTC ISO 8601, shown in local time by the view, with a day when not today (UI-010). A control not allowed in the current state returns 409 with the reason.
 
@@ -679,6 +680,7 @@ Superseded in part by: `docs/changes/kiln-after-delivery/kiln-after-delivery-tec
 Superseded in part by: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-technical-design.md`, §Snapshot (settings and each phase's model).
 
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (The Home Screen: the home screen's header names its scope).
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §Snapshot (the fields the per-state screens were drawn from).
 
 **Running and waiting time (AC-WATCH-01, 02, 06).** Derive timing from saved runs across all sessions belonging to a phase; no schema migration. Count the union of run intervals, capped at interruption or exit, as running. For an unended run not currently executing, use its last recorded output as the known boundary. Everything else from the original start through Done (or now while unfinished) is waiting, including Needs you and usage limits. Feature totals use all runs, from feature start to completion, including pauses between phases. Snapshots carry running/waiting milliseconds, the calculation time and which clock advances; the view ticks only that clock and freezes on disconnect. A running process includes tests and tool waits; this does not claim model compute time.
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Snapshot, PRD totals: the totals count requirements sessions from Start and both review stops as waiting; a plan read counts toward no PRD).

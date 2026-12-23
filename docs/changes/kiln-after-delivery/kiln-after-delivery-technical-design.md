@@ -362,6 +362,8 @@ Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-s
 
 ## Display Contract
 
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §The Header Line (a header that reads **Needs you** while the pull request waits).
+
 **Header of a finished run**, first match:
 
 | The run | Header |

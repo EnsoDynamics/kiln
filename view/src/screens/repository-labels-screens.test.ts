@@ -9,8 +9,7 @@ import { documentsFoundSnapshot, RUNNING_NOW, runningSnapshot } from "../../../s
 import CatchUpOffer from "../components/CatchUpOffer.svelte";
 import CompletedPlanCheck from "../components/CompletedPlanCheck.svelte";
 import ExecutionHistory from "../components/ExecutionHistory.svelte";
-import DocumentsFound from "./DocumentsFound.svelte";
-import PhaseDetail from "./PhaseDetail.svelte";
+import { renderPage, renderSession } from "../test-support/render-page.js";
 
 const text = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").replace(/ ([.,])/g, "$1").trim();
 
@@ -22,7 +21,7 @@ it("names each early-merge target by its label", () => {
     { ...row, name: "acme-labs+admin", label: "acme-labs/admin", github: "github.com/acme-labs/admin", baseBranch: "develop" },
   ];
   snapshot.settings.developmentDeployments = { enabled: true, targets: [] };
-  const html = render(DocumentsFound, { props: { snapshot, config: { token: "fixture-token", base: "/customer-returns" }, connected: true, now: Date.now() } }).body;
+  const html = renderPage({ snapshot, config: { token: "fixture-token", base: "/customer-returns" }, connected: true, now: Date.now() }).body;
   const section = text(html.split('aria-label="Early merges"')[1]!.split("</section>")[0]!);
   expect(section).toContain("acme/admin");
   expect(section).toContain("acme-labs/admin");
@@ -41,7 +40,7 @@ it("names each repository of the audit card on Phase detail by its label", () =>
   const snapshot = runningSnapshot();
   const audit: PhaseView = { id: "audit-da1", activityId: "audit-da1", kind: "delivery_audit", title: "Delivery audit", file: "Round 1", round: 1, continuationIndex: 1, state: "done", finishedByPerson: false, sessionStartedAt: "2026-10-17T14:00:00Z", doneAt: "2026-10-17T14:09:00Z", details: { from: "2026-10-17T14:00:00Z", to: "2026-10-17T14:09:00Z", model: "Opus", worktree: "/w", branch: "feature/x", sessionId: "s-da1" }, audit: { checks: [], criteria: [], repositories: [{ name: "acme-labs+admin", label: "acme-labs/admin", revision: "a1b2c3d" }], blockers: [], pendingActions: [] } };
   snapshot.activities = [...snapshot.phases, audit];
-  const words = text(render(PhaseDetail, { props: { snapshot, phaseId: "audit-da1", connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body);
+  const words = text(renderSession({ snapshot, phaseId: "audit-da1", connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body);
   expect(words).toContain("acme-labs/admin: a1b2c3d");
   expect(words).not.toContain("acme-labs+admin");
 });
@@ -53,7 +52,7 @@ it("names the PRD's repository by its label in the page header and the clean-che
   snapshot.feature = { ...snapshot.feature, repositoryName: "acme-shop", repositoryLabel: "acme/acme-shop", multiRepository: true };
   snapshot.repositories = [{ ...row, name: "acme-shop", label: "acme/acme-shop" }, { ...row, name: "other+acme-shop", label: "other/acme-shop", kind: "named", github: "github.com/other/acme-shop" }];
   snapshot.documents!.checks = [{ name: "Repositories found on this computer", passed: true }, { name: "Working tree of acme/acme-shop is clean", passed: true }];
-  const html = render(DocumentsFound, { props: { snapshot, config: { token: "fixture-token", base: "/customer-returns" }, connected: true, now: Date.now() } }).body;
+  const html = renderPage({ snapshot, config: { token: "fixture-token", base: "/customer-returns" }, connected: true, now: Date.now() }).body;
   expect(text(html.split(/class="where[^"]*"/)[1]!.split("</div>")[0]!)).toContain("Repository acme/acme-shop");
   // Redrawn with the label in its own name span, as the check names it.
   expect(html).toMatch(/<span class="mono check-name[^"]*">acme\/acme-shop<\/span>/);

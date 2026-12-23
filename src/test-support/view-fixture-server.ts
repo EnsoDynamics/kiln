@@ -7,6 +7,7 @@ import { readFileSync, existsSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type IncomingHttpHeaders, type Server, type ServerResponse } from "node:http";
 import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { withRunView, type RunFacts } from "../engine/run-view.js";
 import type { Snapshot } from "../engine/snapshot.js";
 import type { HomeList } from "../home/home.js";
 import type { KilnUpdateView } from "../kiln-update.js";
@@ -33,6 +34,8 @@ export async function serveViewFixture(options: {
   port: number;
   folder: string;
   snapshot: Snapshot;
+  /** What the bar and the plan need beside the snapshot, as `runFacts` reads it from a real run. */
+  facts?: RunFacts;
   output?: OutputLine[];
   /** How often heartbeats go out; 0 sends none, as a Kiln that hangs with the stream still open. */
   heartbeatMs?: number;
@@ -46,6 +49,9 @@ export async function serveViewFixture(options: {
   kilnUpdate?: KilnUpdateView;
 }): Promise<ViewFixtureServer> {
   if (!existsSync(join(VIEW, "index.html"))) throw new Error("The view isn't built; run npm run build first.");
+  /** With its bar, header and plan worked out, as the engine publishes one. */
+  const published = (one: Snapshot): Snapshot => withRunView(structuredClone(one), options.facts);
+  // A test may change its snapshot between pages, so each page that opens gets it as it stands then.
   let snapshot = options.snapshot;
   const streams = new Set<ServerResponse>();
   const commands: string[] = [];
@@ -64,7 +70,7 @@ export async function serveViewFixture(options: {
     if (url.pathname === "/api/events") {
       response.writeHead(200, { ...headers("text/event-stream"), Connection: "keep-alive" });
       streams.add(response);
-      write(response, "snapshot", snapshot);
+      write(response, "snapshot", published(snapshot));
       const every = options.heartbeatMs ?? 1000;
       const heartbeat = every > 0 ? setInterval(() => write(response, "heartbeat", new Date().toISOString()), every) : undefined;
       request.on("close", () => {
@@ -137,7 +143,7 @@ export async function serveViewFixture(options: {
     address: `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}${root}`,
     commands,
     send(event, data) {
-      if (event === "snapshot") snapshot = data as Snapshot;
+      if (event === "snapshot") { snapshot = data as Snapshot; data = published(snapshot); }
       for (const stream of streams) write(stream, event, data);
     },
     close: () =>

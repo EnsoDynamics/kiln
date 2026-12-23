@@ -1,11 +1,8 @@
 <script lang="ts">
-  import RefusedActions from "../components/RefusedActions.svelte";
-  import RequirementsFeedback from "../components/RequirementsFeedback.svelte";
+  import RefusedActions from "./RefusedActions.svelte";
   import { stagePosition } from "../lib/requirements.js";
-  import ModelChanges from "../components/ModelChanges.svelte";
-  import PersonItems from "../components/PersonItems.svelte";
-  import BusyStatus from "../components/BusyStatus.svelte";
-  import AccountsCard from "../components/AccountsCard.svelte";
+  import PersonItems from "./PersonItems.svelte";
+  import BusyStatus from "./BusyStatus.svelte";
   // Needs you (docs/design/mockups/kiln-screen-needs-you-ended-with-message.html and
   // kiln-screen-needs-you-crashed.html): how the session ended, word for word (PRD AC-STOP-02),
   // the command that reopens it (AC-STOP-05) or a fresh-session prompt (AC-STOP-06), each check
@@ -26,25 +23,23 @@
   // of session recovery (Codex support technical design, "Local API and snapshot changes").
   // A `loop_limit` stop saved by Kiln 1.3.0 shows one line and Check again only, which always
   // clears it (Kiln Deliver When Audit Loops Run Out AC-STOP-04, technical design "Upgrade").
-  import DevelopmentDelivery from "../components/DevelopmentDelivery.svelte";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import type { Settings } from "../../../src/state/records.js";
-  import CodexSessionFacts from "../components/CodexSessionFacts.svelte";
+  import CodexSessionFacts from "./CodexSessionFacts.svelte";
   import { activityAgent, billingHolds, choiceSourceLine, shortAgentName } from "../lib/agents.js";
-  import CodeText from "../components/CodeText.svelte";
-  import CopyButton from "../components/CopyButton.svelte";
-  import Icon from "../components/Icon.svelte";
-  import LimitAccount from "../components/LimitAccount.svelte";
-  import OutputRow from "../components/OutputRow.svelte";
-  import StateHeader from "../components/StateHeader.svelte";
-  import SwitchAccountCommand from "../components/SwitchAccountCommand.svelte";
+  import CodeText from "./CodeText.svelte";
+  import CopyButton from "./CopyButton.svelte";
+  import Icon from "./Icon.svelte";
+  import LimitAccount from "./LimitAccount.svelte";
+  import OutputRow from "./OutputRow.svelte";
+  import SwitchAccountCommand from "./SwitchAccountCommand.svelte";
   import { changeSettings, checkAgain, locateRepository, markComplete, resume } from "../lib/api.js";
-  import RepositoryQuestion from "../components/RepositoryQuestion.svelte";
-  import RequestQuestions from "../components/RequestQuestions.svelte";
+  import RepositoryQuestion from "./RepositoryQuestion.svelte";
+  import RequestQuestions from "./RequestQuestions.svelte";
   import type { ItemChange, MarkCompleteOffer } from "../../../src/engine/waivers.js";
   import { verdict } from "../lib/waivers.js";
-  import CheckRows from "../components/CheckRows.svelte";
-  import MarkComplete from "../components/MarkComplete.svelte";
+  import CheckRows from "./CheckRows.svelte";
+  import MarkComplete from "./MarkComplete.svelte";
   import { finalMessageHtml } from "../lib/markdown.js";
   import { activityInSentence, endingFact, needsYouCopy, phaseName, PR_ID } from "../lib/progress.js";
   import { phasePath, routedClick } from "../lib/router.svelte.js";
@@ -54,20 +49,19 @@
   import { viewContext } from "../lib/view-context.js";
   import { carryOn, reopenCheckAgain, startAgain } from "../lib/api.js";
   import { caseHeadline } from "../lib/restart.js";
-  import LaunchFound from "../components/LaunchFound.svelte";
-  import StartAgainCard from "../components/StartAgainCard.svelte";
-  import CarryOnCard from "../components/CarryOnCard.svelte";
-  import CatchUpOffer from "../components/CatchUpOffer.svelte";
-  import FreshTerminalCard from "../components/FreshTerminalCard.svelte";
-  import NothingToCheck from "../components/NothingToCheck.svelte";
-  import PreflightStop from "../components/PreflightStop.svelte";
-  import AttendedCard from "../components/AttendedCard.svelte";
-  import WorkspaceNote from "../components/WorkspaceNote.svelte";
+  import LaunchFound from "./LaunchFound.svelte";
+  import StartAgainCard from "./StartAgainCard.svelte";
+  import CarryOnCard from "./CarryOnCard.svelte";
+  import CatchUpOffer from "./CatchUpOffer.svelte";
+  import FreshTerminalCard from "./FreshTerminalCard.svelte";
+  import NothingToCheck from "./NothingToCheck.svelte";
+  import PreflightStop from "./PreflightStop.svelte";
+  import AttendedCard from "./AttendedCard.svelte";
+  import WorkspaceNote from "./WorkspaceNote.svelte";
   import { activityKeyKind } from "../../../src/state/activity-keys.js";
   import { LOOP_STOP_LINE } from "../lib/audit-loops.js";
 
-  // `embedded`: the screen's facts and actions alone, on a phase's card on the run's page while phases run in parallel (Kiln Parallel Phases AC-PAGE-01): no header or page-wide cards.
-  let { snapshot, now, embedded = false }: { snapshot: Snapshot; now: number; embedded?: boolean } = $props();
+  let { snapshot, now }: { snapshot: Snapshot; now: number } = $props();
   // Where a repository is (find repositories anywhere AC-ASK-07, AC-SEE-05; mockup state 8): the plan
   // stop's questions lead its card; a session's requests sit below the card for how the session ended.
   const { config, router, connection } = viewContext();
@@ -182,8 +176,7 @@
   }
 </script>
 
-<svelte:element this={embedded ? "div" : "main"} class={embedded ? "embedded" : "page-main roomy"}>
-  {#if !embedded}<StateHeader {snapshot} connected {now} />{/if}
+<div class="embedded">
   {#if stop.preflight}
   <PreflightStop {snapshot} />
   {:else if stop.kind === "loop_limit"}
@@ -211,7 +204,7 @@
       <StartAgainCard {activity} work={stop.work} control={stop.startAgain} pending={restartPending === "start"} disabled={busy || !!restartPending} reason={restartReason} onpress={() => restartAction("start")} />
     {:else if stop.carryOn && stop.reopen}
       <div class="peer-choices">
-        <CarryOnCard unique={embedded} agent={agentName} {activity} work={stop.work} reopen={stop.reopen} control={stop.carryOn} bind:draft={carryDraft} pending={restartPending === "carry"} checking={restartPending === "reopen"} disabled={busy || !!restartPending} reason={restartReason} onpress={() => restartAction("carry")} oncheck={() => restartAction("reopen")} />
+        <CarryOnCard unique agent={agentName} {activity} work={stop.work} reopen={stop.reopen} control={stop.carryOn} bind:draft={carryDraft} pending={restartPending === "carry"} checking={restartPending === "reopen"} disabled={busy || !!restartPending} reason={restartReason} onpress={() => restartAction("carry")} oncheck={() => restartAction("reopen")} />
         {#if stop.terminalSpendingReason}<p>{stop.terminalSpendingReason}</p>{:else}<FreshTerminalCard agent={next.agent} {activity} command={stop.freshSessionCommand} prompt={stop.freshSessionPrompt} held={false} />{/if}
       </div>
     {/if}
@@ -401,7 +394,7 @@
             <div class="block"><pre>{stop.resumeCommand}</pre><div class="actions"><CopyButton text={stop.resumeCommand} /></div></div>
             <p class="hint">When you're done there, press Check Preflight again.</p>
           </section>
-        {/if}
+        {:else if stop.terminalSpendingReason}<p class="hint">{stop.terminalSpendingReason}</p>{/if}
       {:else if stop.accountCheckFailed}
         <!-- Nothing to finish by hand: what to try when the check keeps failing, closed until asked for (AC-ROUTE-05). -->
         <section class="card pick" data-account-help>
@@ -474,26 +467,17 @@
     </div>
   </div>
   {/if}
-  {#if !embedded}
-  <!-- Feedback is taken here too (Kiln Requirements Stages AC-TALK-02). -->
-  {#if snapshot.requirements && !snapshot.requirements.beforePrd}<RequirementsFeedback {snapshot} connected={true} />{/if}
-  <!-- Every stop, a preflight stop and one saved by Kiln 1.3.0 included: their own-controls rules cover session controls, and kiln model works there (Kiln Phase Model Tiers AC-PICK-03). -->
-  <ModelChanges {snapshot} phaseId={snapshot.needsYou?.phaseId} {connected} />
-  <DevelopmentDelivery {snapshot} {config} connected={connection?.connected ?? false} />
-  <AccountsCard {snapshot} {connected} {now} />
-  {/if}
-</svelte:element>
+</div>
 
 {#snippet requests()}<RequestQuestions {snapshot} disabled={busy} />{/snippet}
 
 <style>
-  .embedded { display: flex; flex-direction: column; gap: 20px; }
+  .embedded { display: flex; flex-direction: column; gap: 20px; container-type: inline-size; }
   .restart { display: flex; flex-direction: column; gap: 20px; max-width: 1120px; }
   /* Mark complete leads a bookkeeping stop in its own card, so it needs no rule above it. */
   .lead-mark :global(.mark-complete) { border-top: 0; padding-top: 0; }
   .peer-choices { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; }
-  .embedded .peer-choices { grid-template-columns: 1fr; }
-  @media(max-width: 680px) { .peer-choices { grid-template-columns: 1fr; } }
+  @container (max-width: 640px) { .peer-choices { grid-template-columns: 1fr; } }
   .ended { border-color: rgba(230, 180, 80, 0.5); gap: 18px; }
   .loop-stop { max-width: 720px; }
   .after { margin: 0; font-size: 14.5px; color: var(--muted); line-height: 1.6; }

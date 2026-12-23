@@ -122,7 +122,7 @@ darwin("the run's Pause now pauses both running phases, refuses Start and contin
   // Status reports each phase the run's pause is waiting on with its own pausing status, as today's report for one (AC-CLI-01).
   expect(pauseReport(engine)).toEqual({ 1: ["pausing", finishingCommand()], 2: ["pausing", finishingCommand()] });
   // The header, each card and the terminal say the run is pausing (Kiln Parallel Phases AC-PAGE-03).
-  expect(buildSnapshot(engine).header?.state).toMatchObject({ kind: "pausing", phases: ["1", "2"] });
+  expect(buildSnapshot(engine).parallelHeader?.state).toMatchObject({ kind: "pausing", phases: ["1", "2"] });
   expect(buildSnapshot(engine).inProgress!.map(one => one.headerState)).toEqual(["pausing", "pausing"]);
   expect(whereItStands(engine)).toMatch(/^pausing phases 1 and 2\b/);
   // The home screen's line says the same (AC-PAGE-03).
@@ -139,14 +139,14 @@ darwin("the run's Pause now pauses both running phases, refuses Start and contin
     await withGate(directory, state => recordStop(state, "yield", new Date().toISOString()));
   }
   const atGate = buildSnapshot(engine);
-  expect(atGate.header?.state).toMatchObject({ kind: "pausing", phases: ["1", "2"] });
+  expect(atGate.parallelHeader?.state).toMatchObject({ kind: "pausing", phases: ["1", "2"] });
   expect(atGate.pause.run).toMatchObject({ phase: "pausing", cancel: { available: false } });
 
   // Each command ends; each phase stops at its gate, and the run is paused.
   gate.open("1"); gate.open("2");
   await waitFor(async () => { await settle(engine); return buildSnapshot(engine).pause.run?.phase === "paused"; });
   expect(rowsOf(engine)).toEqual([["1", "paused"], ["2", "paused"]]);
-  expect(buildSnapshot(engine).header?.state).toMatchObject({ kind: "paused", phases: ["1", "2"] });
+  expect(buildSnapshot(engine).parallelHeader?.state).toMatchObject({ kind: "paused", phases: ["1", "2"] });
   expect(buildSnapshot(engine).inProgress!.map(one => one.headerState)).toEqual(["paused", "paused"]);
   expect(pauseReport(engine)).toEqual({ 1: ["paused", "Paused."], 2: ["paused", "Paused."] });
   expect(whereItStands(engine)).toMatch(/^paused in phases 1 and 2\b/);
@@ -232,13 +232,13 @@ darwin("a phase with no live control finishes its phase and merges back first, a
   expect(rowsOf(engine)).toEqual([["1", "pausing"], ["2", "finishing"]]);
   // The phase the pause waits for reads Pausing in the header, as the one it holds does (AC-PAGE-03).
   expect(buildSnapshot(engine).inProgress!.find(one => one.key === "2")!.headerState).toBe("pausing");
-  expect(buildSnapshot(engine).header?.state).toMatchObject({ kind: "pausing", phases: expect.arrayContaining(["2"]) as string[] });
+  expect(buildSnapshot(engine).parallelHeader?.state).toMatchObject({ kind: "pausing", phases: expect.arrayContaining(["2"]) as string[] });
 
   gate.open("1");
   await waitFor(async () => { await settle(engine); return holdOn(engine.record, "1")?.releasedAt !== undefined; });
   // Phase 1 is paused, the run still pausing until phase 2 lands.
   expect(buildSnapshot(engine).pause.run!.phase).toBe("pausing");
-  expect(buildSnapshot(engine).header?.state).toMatchObject({ kind: "pausing", phases: ["2"] });
+  expect(buildSnapshot(engine).parallelHeader?.state).toMatchObject({ kind: "pausing", phases: ["2"] });
   gate.open("2");
   await done("2");
   await waitFor(async () => { await settle(engine); return buildSnapshot(engine).pause.run?.phase === "paused"; });
@@ -389,7 +389,7 @@ darwin("recovers each phase the run's Pause now was still pausing when Kiln stop
   expect(reopened.phases.filter(row => row.interrupted).map(row => row.id)).toEqual([]);
   expect(reopened.restartReview).toBeUndefined();
   expect(h.engine.restartReview).toBeUndefined();
-  expect(reopened.header?.state).toMatchObject({ kind: "pausing", phases: ["1", "2"] });
+  expect(reopened.parallelHeader?.state).toMatchObject({ kind: "pausing", phases: ["1", "2"] });
   expect(["1", "2"].map(id => holdOn(h.engine.record, id)?.instructionId)).toEqual(["run-6", "run-6"]);
   expect(h.engine.record.liveControl?.run).toMatchObject({ instructionId: "run-6", held: ["1", "2"] });
   // Reopening starts a fresh agent check. Until it finishes Start reports that check first.

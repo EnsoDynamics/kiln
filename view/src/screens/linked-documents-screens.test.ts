@@ -1,12 +1,11 @@
 // Documents found's Linked documents item (Kiln Linked Documents AC-LINK-04).
-import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import { documentsFoundSnapshot } from "../../../src/test-support/sample-snapshots.js";
-import DocumentsFound from "./DocumentsFound.svelte";
+import { renderPage } from "../test-support/render-page.js";
 
 const text = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
-const body = (snapshot: ReturnType<typeof documentsFoundSnapshot>) => render(DocumentsFound, { props: { snapshot, config: { token: "t", base: "/customer-returns" }, connected: true } }).body;
-const words = (snapshot: ReturnType<typeof documentsFoundSnapshot>) => text(render(DocumentsFound, { props: { snapshot, config: { token: "t", base: "/customer-returns" }, connected: true } }).body);
+const body = (snapshot: ReturnType<typeof documentsFoundSnapshot>) => renderPage({ snapshot, config: { token: "t", base: "/customer-returns" }, connected: true }).body;
+const words = (snapshot: ReturnType<typeof documentsFoundSnapshot>) => text(renderPage({ snapshot, config: { token: "t", base: "/customer-returns" }, connected: true }).body);
 
 describe("Documents found and links Kiln won't follow", () => {
   it("lists each link after the phase plan, with the document that links to it, and keeps it out of the checks", () => {
@@ -23,7 +22,7 @@ describe("Documents found and links Kiln won't follow", () => {
     expect(mark).toContain('stroke="var(--dim)"');
     expect(mark).toContain("<circle");
     expect(mark).not.toContain("#9cc49a");
-    const start = (markup: string) => /<button[^>]*>[^<]*(?:<[^>]+>[^<]*)*?Start[^<]*<\/button>/.exec(markup)?.[0];
+    const start = (markup: string) => /<button[^>]*class="start [^>]*>Start<\/button>/.exec(markup)?.[0];
     expect(start(withLink)).toBeDefined();
     expect(start(withLink)).toBe(start(body(documentsFoundSnapshot())));
   });

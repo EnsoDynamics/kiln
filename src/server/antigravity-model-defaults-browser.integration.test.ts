@@ -34,7 +34,7 @@ async function opened(path: "" | "/model-defaults", facts: Parameters<typeof ant
   server = await startLocalServer({ engine: a.engine, documents: documentsFoundSnapshot().documents!, port: 0, folderName: "customer-returns", featureName: "Customer returns", token: a.engine.record.token });
   chrome = await launchChrome();
   const page = await chrome.open(`${server.address}${path}`, { width: 1200 });
-  await page.waitFor(path ? `document.querySelectorAll("[data-row]").length === 8` : `document.querySelectorAll("li.phase").length > 0`);
+  await page.waitFor(path ? `document.querySelectorAll("[data-row]").length === 8` : `document.querySelectorAll("li[data-plan-row]").length > 0`);
   return { a, page };
 }
 
@@ -175,7 +175,7 @@ it("keeps Done unpressable in a row's Change while the row's own Antigravity cho
 
   // Every activity is set to Gemini Neon, as a choice saved before the sign-out would be.
   await runPrdOn(a.engine, GEMINI_NEON_HIGH);
-  const row = `li.phase[data-phase="1"]`;
+  const row = `li[data-plan-row][data-phase="1"]`;
   await page.waitFor(`(document.querySelector(${JSON.stringify(`${row} [data-model-state]`)})?.innerText ?? "").includes("Antigravity CLI")`);
   await click(page, button(row, "Change"));
   await page.waitFor(`document.querySelector(${JSON.stringify(`${row} .editor`)}) !== null`);

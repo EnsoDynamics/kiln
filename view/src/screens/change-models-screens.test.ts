@@ -6,20 +6,18 @@
 // started, as there is no Audits line (Kiln Accounts and Usage AC-MODELS-01, AC-MODELS-03).
 process.env.TZ = "America/New_York";
 
-import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import type { ModelView } from "../../../src/engine/activity-models.js";
 import type { PhaseView, Snapshot } from "../../../src/engine/snapshot.js";
-import { needsYouCrashedSnapshot, RUNNING_NOW, runningSnapshot, USAGE_LIMIT_NOW, waitingSnapshot } from "../../../src/test-support/sample-snapshots.js";
-import NeedsYou from "./NeedsYou.svelte";
-import Waiting from "./Waiting.svelte";
+import { completeSnapshot, needsYouCrashedSnapshot, RUNNING_NOW, runningSnapshot, USAGE_LIMIT_NOW, waitingSnapshot } from "../../../src/test-support/sample-snapshots.js";
 import { effortWord, fallbacksSetting, rowEditorAgents, startingEffort } from "../lib/models.js";
 import { modelDefaultsPath, routeOf } from "../lib/router.svelte.js";
-import Running from "./Running.svelte";
+import { planRow, tabOf } from "../test-support/page-parts.js";
+import { renderPage } from "../test-support/render-page.js";
 
 const strip = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
 const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
-const running = (snapshot: Snapshot) => strip(render(Running, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body);
+const running = (snapshot: Snapshot) => strip(renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body);
 const choice = (modelName: string, effort: string) => ({ agentId: "claude_code" as const, agent: "Claude Code", model: modelName.split(" ")[0]!.toLowerCase(), modelName, effort });
 
 function withModels(rows: Record<string, ModelView>, settings: Partial<Snapshot["settings"]["models"]> = {}): Snapshot {
@@ -31,7 +29,7 @@ function withModels(rows: Record<string, ModelView>, settings: Partial<Snapshot[
 /** A planned Delivery audit row of a run underway, on `model` (Kiln Phase Model Tiers AC-PICK-02). */
 const auditRow = (model: ModelView): PhaseView => ({ id: "planned-delivery-audit", kind: "delivery_audit", title: "Delivery audit", file: "", state: "planned", plannedActivity: true, finishedByPerson: false, model });
 const NO_AUDITS_LINE = /Audits Claude Code|Not a tier: they check the whole PRD\./;
-const rowText = (page: string, id: string) => text(/<li data-phase="([^"]+)"[\s\S]*?<\/li>/g.exec(page.slice(page.indexOf(`data-phase="${id}"`) - 10))?.[0] ?? "");
+const rowText = (page: string, id: string) => text(planRow(page, id));
 
 describe("a row's Change (AC-PICK-03)", () => {
   it("marks Changed by you on a row with no Change: a changed phase that started, and the pull request row on a kept choice (AC-PICK-03, AC-KEEP-02; mockup 3)", () => {
@@ -43,8 +41,8 @@ describe("a row's Change (AC-PICK-03)", () => {
     expect(rowText(page, "2b")).toContain("Running on Codex · GPT-6.2-Sol · high Fallback Changed by you");
     expect(rowText(page, "2b")).not.toContain("Use the default");
     expect(rowText(page, "2b")).not.toContain("Change ");
-    expect(rowText(page, "pr")).toContain("Will run on Claude Code · Sonnet 5.5 · max Changed by you");
-    expect(rowText(page, "pr")).not.toContain("Use the default");
+    expect(rowText(page, "merge")).toContain("Will run on Claude Code · Sonnet 5.5 · max Changed by you");
+    expect(rowText(page, "merge")).not.toContain("Use the default");
   });
 
   it("offers Change on a row that hasn't started, Changed by you with Use the default once changed, and neither once started", () => {
@@ -71,31 +69,30 @@ describe("a stopped activity's row (AC-PICK-03; mockup 5, state E)", () => {
   it("shows the stopped phase's row with Change on Needs you while it hasn't started, and nothing once it has", () => {
     const snapshot = needsYouCrashedSnapshot();
     const id = snapshot.needsYou!.phaseId;
-    const at = (model: ModelView) => { const copy = structuredClone(snapshot); copy.phases = copy.phases.map(row => row.id === id ? { ...row, model } as PhaseView : row); return text(strip(render(NeedsYou, { props: { snapshot: copy, now: RUNNING_NOW } }).body)); };
+    const at = (model: ModelView) => { const copy = structuredClone(snapshot); copy.phases = copy.phases.map(row => row.id === id ? { ...row, model } as PhaseView : row); return text(strip(renderPage({ snapshot: copy, now: RUNNING_NOW }).body)); };
     expect(at({ state: "will_run_on", choice: choice("Fable 5.2", "high"), from: "model_defaults", change: { available: true } })).toMatch(new RegExp(`${id} .* Will run on Claude Code · Fable 5\\.2 · high Change`));
     expect(at({ state: "running_on", choice: choice("Fable 5.2", "high") })).not.toContain("Will run on Claude Code · Fable 5.2 · high Change");
     // Every other row that hasn't started is changeable there too, and so is the audits' choice, with Change on an audit's row; the Models card has no Audits line (Kiln Accounts and Usage AC-MODELS-01, AC-MODELS-03).
-    const words = (() => { const copy = structuredClone(snapshot); copy.phases = [...copy.phases.map(row => row.id === "4" ? { ...row, model: { state: "will_run_on", choice: choice("Sonnet 5.5", "high"), from: "model_defaults", change: { available: true } } } as PhaseView : row), auditRow({ state: "will_run_on", choice: choice("Opus 5.5", "high"), from: "model_defaults", change: { available: true } })]; return text(strip(render(NeedsYou, { props: { snapshot: copy, now: RUNNING_NOW } }).body)); })();
+    const words = (() => { const copy = structuredClone(snapshot); copy.phases = [...copy.phases.map(row => row.id === "4" ? { ...row, model: { state: "will_run_on", choice: choice("Sonnet 5.5", "high"), from: "model_defaults", change: { available: true } } } as PhaseView : row), auditRow({ state: "will_run_on", choice: choice("Opus 5.5", "high"), from: "model_defaults", change: { available: true } })]; return text(strip(renderPage({ snapshot: copy, now: RUNNING_NOW }).body)); })();
     expect(words).toMatch(/Models .*Will run on Claude Code · Sonnet 5\.5 · high Change/);
-    expect(words).toContain("DA Delivery audit Will run on Claude Code · Opus 5.5 · high Change");
+    expect(words).toContain("DA Delivery audit Checks every criterion is built and reachable Will run on Claude Code · Opus 5.5 · high Change");
     expect(words).not.toMatch(NO_AUDITS_LINE);
   });
 });
 
 describe("the waiting page's Models card (AC-PICK-03, AC-OTHER-01)", () => {
-  it("offers Change on every row that hasn't started, an audit's row included, with the Models card and no Audits line, and leaves the card out once the run is complete (Kiln Accounts and Usage AC-MODELS-01, AC-MODELS-03)", () => {
+  it("offers Change on every row that hasn't started, an audit's row included, with the Models card and no Audits line, and offers none once the run is complete (Kiln Accounts and Usage AC-MODELS-01, AC-MODELS-03)", () => {
     const snapshot = waitingSnapshot();
     const id = snapshot.waiting!.phaseId;
     snapshot.phases = [...snapshot.phases.map(row => row.id === id ? { ...row, model: { state: "will_run_on", choice: choice("Opus 5.5", "medium"), from: "model_defaults", change: { available: true } } } as PhaseView : row), auditRow({ state: "will_run_on", choice: choice("Opus 5.5", "high"), from: "model_defaults", change: { available: true } })];
-    const markup = (shown: Snapshot) => strip(render(Waiting, { props: { snapshot: shown, now: USAGE_LIMIT_NOW } }).body);
+    const markup = (shown: Snapshot) => strip(renderPage({ snapshot: shown, now: USAGE_LIMIT_NOW }).body);
     const page = (shown: Snapshot) => text(markup(shown));
     expect(page(snapshot)).toMatch(/Models .*Will run on Claude Code · Opus 5\.5 · medium Change/);
-    expect(page(snapshot)).toContain("DA Delivery audit Will run on Claude Code · Opus 5.5 · high Change");
+    expect(page(snapshot)).toContain("DA Delivery audit Checks every criterion is built and reachable Will run on Claude Code · Opus 5.5 · high Change");
     expect(page(snapshot)).toContain("Using Model for each kind of work");
     expect(page(snapshot)).not.toMatch(NO_AUDITS_LINE);
-    const done = structuredClone(snapshot); done.feature.completedAt = "2026-10-17T18:00:00Z";
-    expect(markup(done)).not.toContain("data-models-card");
-    expect(page(done)).not.toContain("DA Delivery audit Will run on");
+    // Once the run is complete every row has run, so none offers Change.
+    expect(tabOf(strip(renderPage({ snapshot: completeSnapshot(), now: USAGE_LIMIT_NOW }).body), "plan")).not.toMatch(/Will run on|>Change</);
   });
 });
 
@@ -105,13 +102,13 @@ describe("the run's settings and an audit's row (Kiln Accounts and Usage AC-MODE
     snapshot.phases.push(auditRow({ state: "will_run_on", choice: choice("Sonnet 5.5", "low"), from: "changed", change: { available: true }, useDefault: true }));
     const page = running(snapshot);
     const words = text(page);
-    expect(words).toContain("Models Using Model for each kind of work Fallbacks At each account's threshold");
+    expect(words).toContain("Using Model for each kind of work Fallbacks At each account's threshold");
     expect(page).not.toMatch(/name="prd-mode"/);
     expect(words).not.toMatch(NO_AUDITS_LINE);
-    expect(rowText(page, "planned-delivery-audit")).toContain("Delivery audit Will run on Claude Code · Sonnet 5.5 · low Changed by you · Use the default Change");
+    expect(rowText(page, "planned-delivery-audit")).toContain("reachable Will run on Claude Code · Sonnet 5.5 · low Changed by you · Use the default Change");
     expect(page).toMatch(/<a [^>]*href="[^"]*\/model-defaults"[^>]*>Change models<svg[^>]*>.*?<\/svg><\/a>/s);
     // The table itself appears only on its own page.
-    expect(text(page.replace(/data-phase="planned-delivery-audit"[\s\S]*?<\/li>/, ""))).not.toContain("First choice");
+    expect(text(page.replace(planRow(page, "planned-delivery-audit"), ""))).not.toContain("First choice");
   });
 
   it("list the audits' choices on an audit's row, each used, an alternative or skipped, and why (Kiln Home Status and Navigation AC-BILL-05)", () => {
@@ -121,7 +118,7 @@ describe("the run's settings and an audit's row (Kiln Accounts and Usage AC-MODE
       { slot: 0, choice: choice("Sonnet 5.5", "low"), standing: "used" },
       { slot: 1, choice: codex, standing: "skipped", why: "Codex isn't signed in." },
     ] }));
-    expect(rowText(running(snapshot), "planned-delivery-audit")).toMatch(/Delivery audit Will run on Claude Code · Sonnet 5\.5 · low Change First choice Claude Code · Sonnet 5\.5 · low · Used\. Fallback 1 Codex · GPT-6\.1-Sol · high · Skipped\. Codex isn't signed in\./);
+    expect(rowText(running(snapshot), "planned-delivery-audit")).toMatch(/reachable Will run on Claude Code · Sonnet 5\.5 · low Change First choice Claude Code · Sonnet 5\.5 · low · Used\. Fallback 1 Codex · GPT-6\.1-Sol · high · Skipped\. Codex isn't signed in\./);
   });
 });
 

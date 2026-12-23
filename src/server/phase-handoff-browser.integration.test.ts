@@ -94,7 +94,8 @@ it.each(["Claude Code", "Codex"] as const)("preserves %s drafts, separates paylo
     await click(page, "Advance without sending reply"); await words(page, "failing check");
     expect(JSON.parse(server.commands.at(-1)!.split(" /api/check-again ")[1]!)).toEqual({ target, intent: "advance", withoutSendingReply: true });
     await server.close(); await words(page, "Disconnected");
-    expect(await page.evaluate("document.querySelector('textarea') === null")).toBe(true);
+    // The text not sent yet stays on the page, where nothing can be sent until Kiln is back (Kiln Follow Your Run UI, "When the Connection Is Lost").
+    expect(await page.evaluate("document.querySelector('textarea').matches(':disabled') && document.querySelector('textarea').value")).toBe(reply);
     server = await serveViewFixture({ ...options, port: boundPort(server.address) }); await words(page, "Reply here and let Kiln finish");
     expect(await page.evaluate("document.querySelector('textarea').value")).toBe(reply);
     // Deferred launch refusal changes the target but never started a new provider turn.

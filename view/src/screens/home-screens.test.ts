@@ -14,7 +14,7 @@ import { buildTrack, type TrackInput } from "../../../src/home/track.js";
 import { METHOD_STAGES, phases } from "../../../src/test-support/home-track.js";
 import Home from "./Home.svelte";
 import FinishedLine from "../components/FinishedLine.svelte";
-import Requirements from "./Requirements.svelte";
+import { renderPage } from "../test-support/render-page.js";
 
 const text = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\s+/g, " ").replace(/ ([.,])/g, "$1").trim();
 const toCome = { delivery: { status: "to_come" }, test: { status: "to_come" } } as const;
@@ -198,8 +198,8 @@ it("before Start, a PRD started by hand shows where it stands, the branch holdin
     feedback: [],
   };
   const snapshot: Snapshot = { ...base, feature: { ...base.feature, state: "not_started" }, requirements, settings: { ...base.settings, featureBranch: "prd/return-labels" } };
-  const shown = text(render(Requirements, { props: { snapshot, config: { token: "t", base: "/return-labels" }, connected: true } }).body);
-  expect(shown).toContain("Not started Started by hand. Review where the PRD stands and what Kiln will run, then start.");
+  const shown = text(renderPage({ snapshot, config: { token: "t", base: "/return-labels" }, connected: true }).body);
+  expect(shown).toContain("Not started Starting from Requirements already begun");
   expect(shown).toContain("Started by hand PRD written, no technical design yet. Kiln continues from there, with the early review once the PRD is refined.");
   expect(shown).toContain("PRD return-labels-prd.md Committed b83d1f60 on prd/return-labels, not merged yet");
   expect(shown).toContain("Start from");

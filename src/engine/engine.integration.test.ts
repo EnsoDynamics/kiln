@@ -169,7 +169,8 @@ describe("the engine from Start to the pull request", () => {
     expect(snapshot.pullRequests?.[0]).toMatchObject({ repository: "acme-shop", number: 218, url: expect.stringMatching(/\/pull\/218$/), head: "feature/customer-returns", base: "develop" });
     const prRow = snapshot.phases.at(-1)!;
     expect(prRow).toMatchObject({ id: "pr", title: "Final pull request", file: "pull request session", state: "done" });
-    expect(prRow.details).toBeUndefined();
+    // Its session page shows the session that ran it like any other row's; the plan shows one Merge row (Kiln Follow Your Run UI AC-PLAN-01).
+    expect(prRow.details).toMatchObject({ model: "Opus 5.5", sessionId: expect.any(String), branch: "feature/customer-returns" });
     expect(prRow.pushedSha).toBeUndefined();
   });
 

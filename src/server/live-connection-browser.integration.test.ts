@@ -87,7 +87,7 @@ it.skipIf(process.platform !== "darwin").each([1200, 390])("retains last-known s
     expect(proxy.mutations).toEqual([]);
     expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
     writeFileSync(`/tmp/kiln-live-connection-detail-${width}.png`, await page.screenshot());
-    await page.evaluate(`Array.from(document.querySelectorAll('a')).find(a=>a.textContent==='All phases').click()`);
+    await page.evaluate(`Array.from(document.querySelectorAll('a')).find(a=>a.textContent==='Back to the run').click()`);
     await page.waitFor(`document.body.innerText.includes('Last known: phase 1')`);
     text = await page.evaluate<string>("document.body.innerText");
     expect(text).toContain("Last known: Implementing");

@@ -1,9 +1,6 @@
 <script lang="ts">
   // The PRD's settings while Kiln works, is paused or is disconnected (PRD AC-WATCH-07,
-  // AC-VIEW-08): the Models card, how models are picked and its link to Model defaults, where they
-  // are changed (Kiln Accounts and Usage AC-MODELS-01, AC-MODELS-02; the plan's rows show each
-  // activity's); keep-awake, which
-  // applies at once (AC-KEEP-07: closing the lid can still sleep); and the worktree, feature
+  // AC-VIEW-08), on the run page's Settings tab: keep-awake, which applies at once (AC-KEEP-07: closing the lid can still sleep); and the worktree, feature
   // branch and one pull request, fixed for the PRD. Without a live Kiln, Change and the checkbox
   // are disabled in place (technical design, "Connection"). A multi-repository PRD lists the
   // workspace folder and each repository's base, fixed, as Documents found draws them without
@@ -13,8 +10,7 @@
   // while Kiln runs and applied from its next decision whether to run that audit, each at or above
   // the runs already made (Kiln Deliver When Audit Loops Run Out AC-CHOICE-02), with Each
   // implementation phase runs directly above them (Kiln Optional Implementation Steps AC-STEPS-01).
-  // Laid out as the Kiln Run Settings and Early Merges prototype draws it: the Models block with its
-  // Change models button and, beneath, the line that a started phase keeps its model; the switches;
+  // Laid out as the Kiln Run Settings and Early Merges prototype draws it: the switches;
   // Allow early merges with its collapsed list of what Kiln does in each repository (Kiln Development
   // Deployments AC-PERMIT-04), with Auto merge when done between the switch and the list (Kiln After Delivery
   // AC-MERGE-10); then Where Kiln works, tagged Fixed for this PRD.
@@ -29,7 +25,6 @@
   import PhasesRunSettings from "./PhasesRunSettings.svelte";
   import OptionalStepsSettings from "./OptionalStepsSettings.svelte";
   import { auditsCanRun } from "../lib/optional-steps.js";
-  import ModelsCard from "./ModelsCard.svelte";
   import EarlyMergesSetting from "./EarlyMergesSetting.svelte";
   import AutoMergeSetting from "./AutoMergeSetting.svelte";
   import Icon from "./Icon.svelte";
@@ -43,7 +38,6 @@
 
   // Until the build starts, a requirements run's activities are stages (Kiln Requirements Stages AC-MODEL-05).
   const inRequirements = $derived(!!snapshot.requirements && snapshot.feature.phasesTotal === 0);
-  const keepsModel = $derived(`A ${inRequirements ? "stage" : "phase"} that has started keeps the model it started with.`);
 
   async function save(change: Partial<Omit<Settings, "phasesRun">>) {
     const answer = await changeSettings(config, change);
@@ -51,12 +45,11 @@
   }
 </script>
 
-<DevelopmentDelivery {snapshot} {config} {connected} />
+<DevelopmentDelivery {snapshot} {config} {connected} part="record" />
 
 <section class="card" aria-labelledby="set-h">
   <div class="intro"><h2 id="set-h" class="eyebrow">Settings for this PRD</h2>{#if !connected}<span class="note">Reconnect to Kiln before changing settings.</span>{/if}</div>
   <dl>
-    <div class="setting"><ModelsCard {snapshot} settings note={keepsModel} /></div>
     {#if !settings.keepAwakeNotNeeded}
     <div class="setting">
       <div class="words">

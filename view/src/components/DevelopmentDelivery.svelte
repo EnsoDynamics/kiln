@@ -1,9 +1,11 @@
 <script lang="ts">
+  // Early merges. `part`: the record of those allowed and made, which stands with the settings, or the
+  // request for permission a stop makes, which stands with the stop; with neither, both.
   import { untrack } from "svelte";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import type { DevelopmentSettings, MergeTarget } from "../../../src/state/development-delivery.js";
   import { authorizeDevelopmentTarget, changeSettings, type PageConfig } from "../lib/api.js";
-  let { snapshot, config, connected, editable = false }: { snapshot: Snapshot; config?: PageConfig | undefined; connected: boolean; editable?: boolean } = $props();
+  let { snapshot, config, connected, editable = false, part }: { snapshot: Snapshot; config?: PageConfig | undefined; connected: boolean; editable?: boolean; part?: "record" | "request" } = $props();
   import EarlyMergeTarget from "./EarlyMergeTarget.svelte";
   import Icon from "./Icon.svelte";
   import { shortDateTime, waivedRequirements } from "../lib/waivers.js";
@@ -17,6 +19,7 @@
   $effect(() => { snapshot.settings.developmentDeployments; untrack(() => { if (!saving) optimistic = undefined; }); });
   const saved = $derived(optimistic ?? snapshot.settings.developmentDeployments ?? { enabled: false, targets: [] });
   const delivery = $derived(snapshot.developmentDelivery);
+  const requests = $derived(!editable && !!snapshot.needsYou && !!delivery?.executionId);
   const legacyChoices = $derived(saved.targets.length > 0);
   // Phases this run will build that merge early, warned of while early merges are off (build preflight AC-ATTEND-05).
   // Derived from the plan and the saved setting, so ticking the box removes the warning with no other round trip.
@@ -73,7 +76,7 @@
   }
 </script>
 
-{#if (editable && snapshot.settings.developmentDeployments !== undefined) || delivery?.authorization.enabled || snapshot.needsYou}
+{#if part === "request" ? requests : (editable && snapshot.settings.developmentDeployments !== undefined) || delivery?.authorization.enabled || requests && part === undefined}
 <section class="delivery" aria-label="Early merges">
   {#if editable}
     <label><input type="checkbox" checked={saved.enabled} disabled={!connected || saving || snapshot.documents?.starting} onchange={event => save({ enabled: event.currentTarget.checked, targets: [] })} /> <span>Allow early merges</span></label>
@@ -100,7 +103,7 @@
       </div>
     {/if}
     {#if error}<p role="alert">{error}</p>{/if}
-  {:else if delivery?.authorization.enabled}
+  {:else if delivery?.authorization.enabled && part !== "request"}
     <!-- Switched off in the settings, the delivery record stays and no branch is approved (AC-PERMIT-04). -->
     <h3>{delivery.authorization.grants.length ? "Early merges allowed" : "Early merges off"}</h3>
     {#if delivery.authorization.grants.length}<p>Required checks and reviews still apply; the repository’s existing CI/CD may run before the PRD finishes.</p>{/if}
@@ -133,18 +136,18 @@
     {#each delivery.repositoryResults as result}<p><strong>{result.label ?? result.repository}: {result.state}</strong>{#if result.reviewPullRequest}{" · "}<a href={result.reviewPullRequest.url} target="_blank" rel="noreferrer">Review #{result.reviewPullRequest.number}</a>{/if}{#each result.reasons as reason}<span>{" · "}{reason}</span>{/each}</p>{/each}
     {#if delivery.checkedAt}<p>Last checked {new Date(delivery.checkedAt).toLocaleString()}</p>{/if}
   {/if}
-  {#if !editable && snapshot.needsYou && delivery?.executionId}
+  {#if requests && part !== "record"}
     <h3>Allow early merges</h3>
     <p>Allow merging into a selected branch when a PRD criterion needs deployment or verification. Required checks and reviews still apply; the repository’s existing CI/CD may run before the PRD finishes.</p>
     <p class="scope-note">Applies to this run only. Authorizing does not resume work.</p>
     <div class="merge-targets">
       {#each snapshot.repositories as row (row.name)}
-        {@const grants = delivery.authorization.grants.filter(one => one.target.repository === row.github && one.target.baseBranch === row.baseBranch)}
+        {@const grants = delivery!.authorization.grants.filter(one => one.target.repository === row.github && one.target.baseBranch === row.baseBranch)}
         {@const authorized = grants.some(one => one.target.environment === undefined)}
-        <EarlyMergeTarget name={row.label} repository={row.github} branch={row.baseBranch} mode="grant" disabled={!connected || !!snapshot.needsYou.checking || granting} {authorized} legacyEnvironment={authorized ? undefined : grants.map(one => one.target.environment).join(", ") || undefined} onauthorize={() => grant(row)} />
+        <EarlyMergeTarget name={row.label} repository={row.github} branch={row.baseBranch} mode="grant" disabled={!connected || !!snapshot.needsYou!.checking || granting} {authorized} legacyEnvironment={authorized ? undefined : grants.map(one => one.target.environment).join(", ") || undefined} onauthorize={() => grant(row)} />
       {/each}
     </div>
-    {#if delivery.activationRecovery?.some(one => !one.passed)}<p>Recovery assessments required for earlier/stopped work: {delivery.activationRecovery.filter(one => !one.passed).map(one => one.owner?.kind === "audit" ? `audit ${one.owner.activityId}` : one.phaseId).join(", ")}. Resume or manual recovery can supply them; Check again only checks evidence.</p>{/if}
+    {#if delivery!.activationRecovery?.some(one => !one.passed)}<p>Recovery assessments required for earlier/stopped work: {delivery!.activationRecovery!.filter(one => !one.passed).map(one => one.owner?.kind === "audit" ? `audit ${one.owner.activityId}` : one.phaseId).join(", ")}. Resume or manual recovery can supply them; Check again only checks evidence.</p>{/if}
     {#if error}<p role="alert">{error}</p>{/if}
   {/if}
 </section>

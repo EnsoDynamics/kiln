@@ -28,7 +28,7 @@ it.each([1200, 390])("preserves an exact attempt's draft through navigation and 
     const body = await page.evaluate<string>("document.body.textContent");
     expect(body.indexOf("Message Claude")).toBeLessThan(body.indexOf("Stops after the command it is running")); expect(body.indexOf("Stops after the command it is running")).toBeLessThan(body.indexOf("Progress"));
     await page.evaluate(`document.querySelector('#live-message').value=${JSON.stringify(text)}; document.querySelector('#live-message').dispatchEvent(new Event('input',{bubbles:true}))`);
-    await page.evaluate(`Array.from(document.querySelectorAll('a')).find(a=>a.textContent.includes('All phases')).click()`);
+    await page.evaluate(`Array.from(document.querySelectorAll('a')).find(a=>a.textContent.includes('Back to the run')).click()`);
     await page.waitFor(`document.body.innerText.includes('Control live session')`);
     await page.evaluate(`Array.from(document.querySelectorAll('a')).find(a=>a.textContent==='Control live session').click()`);
     await page.waitFor(`document.querySelector('#live-message')?.value===${JSON.stringify(text)}`);

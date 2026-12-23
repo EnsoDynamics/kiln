@@ -253,8 +253,9 @@ it("settles the page when it is left: the Kiln mark and the buttons back wait fo
   await page.evaluate(`([...document.querySelectorAll("a")].find(a => a.textContent.trim() === "Change models")).click()`);
   await page.waitFor(`document.querySelector('[data-threshold-agent="claude_code"] input')?.value === "85"`);
   await typeThreshold(page, "claude_code", "0");
-  await page.evaluate(`document.querySelector("main a.back").click()`);
-  await page.waitFor(`location.pathname === "/customer-returns"`);
+  await page.evaluate(`document.querySelector("[data-back]").click()`);
+  // Back to the tab it was opened from (Kiln Follow Your Run UI AC-BACK-01).
+  await page.waitFor(`location.pathname + location.search === "/customer-returns?tab=models"`);
   expect(threshold()).toBe(85);
 
   // The button at the foot is named for the PRD and goes back to it.
@@ -349,7 +350,7 @@ it("keeps no threshold typed and never left through a reload, as the page closes
   expect(await sides(page, "standard")).toEqual(["Claude Code · Opus · medium", "Codex · GPT Sol · high"]);
 
   // And by the Kiln mark, the button at the foot and the button at the top.
-  for (const leave of [`document.querySelector("header a.kiln")`, button("Back to Customer returns"), `document.querySelector("main a.back")`]) {
+  for (const leave of [`document.querySelector("header a.kiln")`, button("Back to Customer returns"), `document.querySelector("[data-back]")`]) {
     await changePick();
     await page.evaluate(`${leave}.click()`);
     await page.waitFor(`location.pathname === "/customer-returns"`);
@@ -629,7 +630,7 @@ it("with Cursor CLI installed and read, has the Accounts card's one Refresh, Cur
 
   // The same picker from Change on an activity in the plan.
   await page.evaluate('document.querySelector("a.back").click()');
-  const phase = 'li.phase[data-phase="3"]';
+  const phase = 'li[data-plan-row][data-phase="3"]';
   await page.waitFor(`[...document.querySelectorAll(${JSON.stringify(`${phase} button`)})].some(b => b.textContent.trim() === "Change" && !b.disabled)`);
   await press(page, "Change", phase);
   await page.waitFor(`document.querySelector(${JSON.stringify(`${phase} .opt[data-agent="codex"]`)}) !== null`);
@@ -893,7 +894,7 @@ it("searches named Cursor models by display name and exact ID in every editor, s
 
   // The activity editor: a phase's Change.
   await page.evaluate('document.querySelector("a.back").click()');
-  const phase = 'li.phase[data-phase="3"]';
+  const phase = 'li[data-plan-row][data-phase="3"]';
   await page.waitFor(`[...document.querySelectorAll(${JSON.stringify(`${phase} button`)})].some(b => b.textContent.trim() === "Change" && !b.disabled)`);
   await press(page, "Change", phase);
   await page.waitFor(`document.querySelector(${JSON.stringify(`${phase} .opt[data-agent="cursor"]`)}) !== null`);

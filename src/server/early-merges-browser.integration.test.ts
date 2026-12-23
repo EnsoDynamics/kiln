@@ -7,6 +7,7 @@ import { afterEach, expect, it } from "vitest";
 import type { Snapshot } from "../engine/snapshot.js";
 import { RUNNING_NOW, runningRepositoriesSnapshot, runningSnapshot } from "../test-support/sample-snapshots.js";
 import { launchChrome, type HeadlessChrome } from "../test-support/headless-chrome.js";
+import { openTab } from "../test-support/prd-page.js";
 import { serveViewFixture, type ViewFixtureServer } from "../test-support/view-fixture-server.js";
 
 let chrome: HeadlessChrome | undefined;
@@ -21,6 +22,7 @@ it("asks before switching early merges on, saves only once confirmed, and switch
   server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot });
   chrome = await launchChrome();
   const page = await chrome.open(server.address, { clock: RUNNING_NOW, timeZone: "America/New_York" });
+  await openTab(page, "settings");
   await page.waitFor(SWITCH);
   const dialog = `document.querySelector("[data-early-merges] [role=alertdialog]")`;
 
@@ -69,6 +71,7 @@ it("saves the requirements' Allow early merges beside Start the build at once, w
   server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot });
   chrome = await launchChrome();
   const page = await chrome.open(server.address, { clock: RUNNING_NOW, timeZone: "America/New_York" });
+  await openTab(page, "settings");
   await page.waitFor(SWITCH);
   await page.click("[data-early-merges] input[type=checkbox]");
   for (let wait = 0; !saves().length && wait < 100; wait++) await new Promise(resolve => setTimeout(resolve, 50));

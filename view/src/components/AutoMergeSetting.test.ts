@@ -1,14 +1,11 @@
 // Auto merge when done as the run's settings, Start the build and the finished page draw it (Kiln After Delivery
 // AC-MERGE-10, AC-MERGE-11; the Kiln Auto Merge When Done prototype). The confirmation and the saves are exercised
 // in a real browser in auto-merge-browser.integration.test.ts; what the engine does in auto-merge-when-done.integration.test.ts.
-import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import type { AfterDeliveryView, Snapshot } from "../../../src/engine/snapshot.js";
 import type { ChoiceView } from "../../../src/engine/activity-models.js";
 import { completeSnapshot, RUNNING_NOW, runningRepositoriesSnapshot, runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
-import Requirements from "../screens/Requirements.svelte";
-import Running from "../screens/Running.svelte";
-import Complete from "../screens/Complete.svelte";
+import { renderPage } from "../test-support/render-page.js";
 
 const text = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 const OPUS: ChoiceView = { agentId: "claude_code", agent: "Claude Code", model: "opus", modelName: "Opus 5.5", effort: "high" };
@@ -18,7 +15,7 @@ function auto(snapshot: Snapshot, on: boolean, canChange = true): Snapshot {
   snapshot.settings.autoMerge = canChange ? { on, canChange, mergeModel: { state: "will_run_on", choice: OPUS, choices: [{ slot: 0, choice: OPUS, standing: "used" }, { slot: 1, choice: SOL, standing: "alternative" }] } } : { on, canChange, reason: "The pull request is open, so this is fixed." };
   return snapshot;
 }
-const running = (snapshot: Snapshot) => render(Running, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body;
+const running = (snapshot: Snapshot) => renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body;
 const part = (page: string) => { const start = page.lastIndexOf("<div", page.indexOf("data-auto-merge")); return page.slice(start, page.indexOf("<details", start)); };
 
 describe("Auto merge when done in the run's settings", () => {
@@ -60,17 +57,17 @@ describe("Auto merge when done on Start the build", () => {
       review: { kind: "final", file: "docs/changes/return-labels/return-labels-stakeholder-review.html", readySince: "2026-11-27T15:00:00Z", openAssumptions: 0, freshSessionCommand: "claude" }, build: { refinementConfirmation: "not_needed" },
     } }, on);
   };
-  const page = (snapshot: Snapshot) => render(Requirements, { props: { snapshot, config: { token: "t", base: "" }, connected: true, now: RUNNING_NOW } }).body;
+  const page = (snapshot: Snapshot) => renderPage({ snapshot, config: { token: "t", base: "" }, connected: true, now: RUNNING_NOW }).body;
 
-  it("is a plain checkbox under Allow early merges, above the button, and says where the build ends", () => {
+  it("is a plain checkbox under Allow early merges, in the Settings tab, and says where the build ends", () => {
     const off = page(finalReview(false));
     const box = off.indexOf("data-auto-merge");
     expect(box).toBeGreaterThan(off.indexOf("data-early-merges"));
-    expect(box).toBeLessThan(off.indexOf("Start the build</button>"));
-    expect(text(off.slice(off.lastIndexOf("<div", box), off.indexOf("Start the build</button>") + 15))).toBe("Auto merge when done Kiln stops at PR ready for your review. Off Start the build");
+    expect(box).toBeGreaterThan(off.indexOf('id="panel-settings"'));
+    expect(text(off.slice(off.lastIndexOf("<div", box)))).toMatch(/^Auto merge when done Kiln stops at PR ready for your review. Off/);
     expect(text(off)).toContain("The build carries on from it and opens one PR into develop .");
     const on = text(page(finalReview(true)));
-    expect(on).toContain(`Auto merge when done Kiln merges the pull request into develop once every phase is done. ${MODEL_LINE} On Start the build`);
+    expect(on).toContain(`Auto merge when done Kiln merges the pull request into develop once every phase is done. ${MODEL_LINE} On`);
     expect(on).toContain("The build carries on from it and opens one PR into develop , merged by Kiln once every phase is done.");
   });
 });
@@ -82,7 +79,7 @@ describe("Auto merge when done on the finished page (AC-MERGE-11)", () => {
     snapshot.afterDelivery = { pullRequests: [merged ? { repository: "acme-shop", number: 218, state: "merged", mergedAt: "2026-10-17T19:19:00Z", mergeCommit: "8e41c0d9aa", readAt: "2026-10-17T19:20:00Z" } : { repository: "acme-shop", number: 218, state: "open", readAt: "2026-10-17T19:00:00Z" }], waiting: !merged, offer: merged ? { kind: "all_merged", available: false } : { kind: "offered", available: true, note: NOTE }, ...after };
     return snapshot;
   }
-  const page = (snapshot: Snapshot) => text(render(Complete, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: undefined, config: { token: "t", base: "/customer-returns" } } }).body);
+  const page = (snapshot: Snapshot) => text(renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: undefined, config: { token: "t", base: "/customer-returns" } }).body);
 
   it("says Kiln started the merge session itself, and when", () => {
     const words = page(finished({ autoMerge: { at: "2026-10-17T19:02:00Z", outcome: "started" }, merge: { state: "running", via: "auto", startedAt: "2026-10-17T19:02:00Z", pullRequests: [{ repository: "acme-shop", number: 218 }], folder: "~/w" } }));

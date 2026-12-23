@@ -2,14 +2,13 @@
 // and AC-CURRENT-01), rendered to HTML from the mockup's two Documents found states
 // (docs/changes/kiln-run-restart/mockups/kiln-run-restart.html): today's screen with the drawn change.
 
-import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
 import { documentsFoundRepositoriesSnapshot, documentsFoundSnapshot } from "../../../src/test-support/sample-snapshots.js";
-import DocumentsFound from "./DocumentsFound.svelte";
+import { renderPage } from "../test-support/render-page.js";
 
 const config = { token: "t", base: "/customer-returns" };
-const html = (snapshot: Snapshot) => render(DocumentsFound, { props: { snapshot, config, connected: true } }).body.replace(/<!--[\s\S]*?-->/g, "");
+const html = (snapshot: Snapshot) => renderPage({ snapshot, config, connected: true }).body.replace(/<!--[\s\S]*?-->/g, "");
 const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 const SHA = "a".repeat(40);
 
@@ -63,17 +62,18 @@ describe("Documents found, starting from a branch someone built phases on (AC-FR
     expect(words).toMatch(/PR into develop/);
     expect(words).not.toContain("Branch from, and PR into");
     expect(words).toContain("Kiln adds its commits to this branch and pushes them. It never rewrites, resets or force-pushes it.");
-    // In today's order: Start from, Worktree, Feature branch and PR into, the line, then Models.
-    const order = ["Start from", "Worktree", "Feature branch", "PR into", "never rewrites", "Models"].map(label => words.indexOf(label));
+    // In today's order: Start from, Worktree, Feature branch and PR into, then the line.
+    const order = ["Start from", "Worktree", "Feature branch", "PR into", "never rewrites"].map(label => words.indexOf(label));
     expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 
   it("reads the plan from the branch, keeps its closed marks, marks where Kiln starts, and names the open pull request", () => {
     const words = text(html(builtByHand()));
     expect(words).toContain("Phase plan 6 phase docs Read from feature/receipts-by-hand 3 of 5 phases are already closed on that branch. Kiln starts at Phase 3.");
-    expect(words).toContain("1 Return intake closed");
-    expect(words).toContain("3 Returns dashboard Kiln starts here");
-    expect(words).toContain("Starting lets Kiln Commit and push to feature/receipts-by-hand Use its open pull request into develop , #48 , once every phase closes Merge the delivery’s pull requests only when you press Merge with Claude Code on the finished page Push this PRD’s documents to develop only when you press Continue on the finished page Never deploy or touch other branches Start at Phase 3 Phases 1, 2a and 2b are closed on the branch and won't run. Confirm refinement to start.");
+    expect(words).toContain("1 Return intake Done before Kiln");
+    expect(words).toContain("3 Returns dashboard Next");
+    expect(words).toContain("Starting lets Kiln Commit and push to feature/receipts-by-hand Use its open pull request into develop , #48 , once every phase closes Merge the delivery’s pull requests only when you press Merge with Claude Code on the finished page Push this PRD’s documents to develop only when you press Continue on the finished page Never deploy or touch other branches");
+    expect(words).toContain("Start at Phase 3 Phases 1, 2a and 2b are closed on the branch and won't run. Confirm refinement to start.");
   });
 
   it("shows today's screen for a new feature branch, with the plan read from the base branch", () => {
@@ -84,7 +84,7 @@ describe("Documents found, starting from a branch someone built phases on (AC-FR
     expect(words).toContain("Branch from, and PR into");
     expect(words).not.toContain("never rewrites");
     expect(words).toContain("Phase plan 6 phase docs Read from develop 5 phases to implement, in this order");
-    expect(words).toContain("Open one pull request into develop once every phase closes Merge the delivery’s pull requests only when you press Merge with Claude Code on the finished page Push this PRD’s documents to develop only when you press Continue on the finished page Never deploy or touch other branches Start Confirm refinement to start.");
+    expect(words).toContain("Open one pull request into develop once every phase closes Merge the delivery’s pull requests only when you press Merge with Claude Code on the finished page Push this PRD’s documents to develop only when you press Continue on the finished page Never deploy or touch other branches");
   });
 });
 
@@ -95,7 +95,7 @@ describe("Documents found on a new feature branch with phases closed on the base
     snapshot.documents!.start = { ...snapshot.documents!.start!, from: "new", branches: [], planSource: { kind: "base", branch: "develop", sha: SHA }, repositories: [{ name: "acme-shop", hasBranch: false }] };
     const words = text(html(snapshot));
     expect(words).toContain("Read from develop 3 of 5 phases are already closed on develop. Kiln starts at Phase 3.");
-    expect(words).toContain("3 Returns dashboard Kiln starts here");
+    expect(words).toContain("3 Returns dashboard Next");
     expect(words).toContain("Start at Phase 3 Phases 1, 2a and 2b are closed on develop and won't run.");
   });
 });
@@ -110,9 +110,8 @@ describe("Documents found on an untouched branch behind its base (AC-FROM-03 row
     expect(page).toMatch(/<input type="checkbox" checked/);
     expect(words).toContain("Read from the latest commit on develop , because the branch is brought up to date first");
     expect(words).toContain("Starting lets Kiln Bring feature/customer-returns up to date with develop , as ticked above Commit and push to feature/customer-returns Open one pull request into develop once every phase closes");
-    // The offer follows the line and comes before Models.
+    // The offer follows the line.
     expect(words.indexOf("never rewrites")).toBeLessThan(words.indexOf("Bring the branch up to date"));
-    expect(words.indexOf("Bring the branch up to date")).toBeLessThan(words.indexOf("Models"));
   });
 
   it("drops the Starting lets Kiln line when the box is unticked", () => {

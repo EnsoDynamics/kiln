@@ -90,6 +90,7 @@ The list is ordered by who has to act. Work waiting for the person comes first, 
   - Replaces: AC-HOME-12 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (the folded group of PRDs with nothing showing live work goes; those PRDs are under Idle).
   - Superseded in part by: AC-READ-02 in `docs/changes/kiln-home-next-step/kiln-home-next-step-prd.md` (for work Kiln holds no run of, "only the merge is left" also needs no audit left to run; the rest remains).
 - [ ] **AC-GROUP-02 — A Needs you line says what is needed.** Where other lines carry a state, it carries the state of the first row that fits, and its sentence says what that row says.
+  - Superseded in part by: AC-JOURNEY-04 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (a run whose pull request waits for the person, or was closed without merging, reads **Needs you** in the header, not **PR ready for review**; the rest remains)
 
   | It waits for | State | Its sentence says |
   |---|---|---|
@@ -107,6 +108,7 @@ The list is ordered by who has to act. Work waiting for the person comes first, 
   - Superseded in part by: AC-NEXT-04 in `docs/changes/kiln-home-next-step/kiln-home-next-step-prd.md` (the line also says Running now or Waiting for usage, the skill of the step it is on and the skill that follows; the step the work is on is outlined instead of moving; the rest remains).
   - Replaces in part: AC-HOME-05 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (a working line names what it is doing in place of the state "working").
   - Superseded in part by: AC-PAGE-03 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (while more than one phase holds a place, the working line's words follow the run's header, and, with In parallel chosen, the line's additions while any phase holds a place; the rest remains).
+  - Superseded in part by: AC-JOURNEY-04 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (a working line names the phase or stage as the run's header does, as in "Running phase 3"; the rest remains)
 - [ ] **AC-GROUP-04 — An Idle line says its state and how long it has been quiet.** It says whether its run is paused, open with Start not yet pressed, held until the home screen exits (AC-EXIT-04), or not running, and how long ago its documents last changed. A line whose run's state can't be read says so and gives the address.
   - Replaces in part: AC-HOME-05 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (the states an Idle line carries).
   - Superseded in part by: AC-LINE-02 and AC-LINE-04 in `docs/changes/kiln-home-next-step/kiln-home-next-step-prd.md` (the time since the documents changed shows once More is opened, and a line whose run is not running no longer says so; the rest remains).
@@ -169,6 +171,7 @@ One tab serves every run. The person opens a run, comes back to the list and ope
 - [ ] **AC-NAV-01 — Opening a line shows the run in the same tab.** **Open** and **Review and start** show the run in the tab the home screen is in. No other tab or window opens, blank or otherwise.
   - Replaces in part: AC-HOME-05 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (the run takes the home screen's tab, and **All work** returns to the home screen).
 - [ ] **AC-NAV-02 — Every run page has a way back.** While a home screen that lists the run is running, each of the run's pages shows **All work**, which leads to that home screen, in whichever tab the page is (NAV-001).
+  - Superseded in part by: AC-BACK-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (how the way back looks and where it stands; the rest remains)
 - [ ] **AC-NAV-03 — The header counts what needs the person and what is working.** On the home screen, and on a run's pages while a home screen lists the run, the header says how many lines are under Needs you and how many under Working now, as in "2 need you · 2 working". It counts everything that home screen lists, whatever repository filter is chosen, and pressing it shows the home screen. When both counts are zero, it says nothing needs the person or is working. AC-EXIT-07 says what it shows after an exit.
   - Replaces in part: AC-LOOK-01 in `docs/prds/kiln-v1/kiln-v1-prd.md` (a run page's top bar also carries the counts and Exit Kiln, with **All work** beneath it, all of which the mockups predate; the rest remains).
 - [ ] **AC-NAV-04 — Runs keep working wherever the person is.** Moving between pages, returning to the home screen and closing the tab neither pause nor stop any run.

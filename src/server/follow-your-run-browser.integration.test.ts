@@ -1,0 +1,229 @@
+// The start, run and session pages of a PRD in a real browser, in the states of Kiln Follow Your Run
+// UI's mockups (AC-JOURNEY-01 to 04, AC-START-01, AC-START-02, AC-PLAN-01, AC-PLAN-04, AC-BACK-01,
+// AC-SAME-02, AC-SAME-03): the bar drawn to its fill, the tabs and the page each state opens, one
+// step of the browser's history for each move, what pressing the bar brings into view, and every page
+// whole on a phone. What the words are for each state is proved in run-view.test.ts.
+
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { withRunView, type RunFacts } from "../engine/run-view.js";
+import type { Snapshot } from "../engine/snapshot.js";
+import { launchChrome, type BrowserPage, type HeadlessChrome } from "../test-support/headless-chrome.js";
+import { openTab } from "../test-support/prd-page.js";
+import { building, DONE_STAGES, phases, requirements, stages } from "../test-support/run-states.js";
+import { closingAuditsSnapshot, completeSnapshot, documentsFoundSnapshot, folderMissingSnapshot, needsYouMessageSnapshot, pausedSnapshot, PHASE_DETAIL_LINES, runningSnapshot, RUNNING_NOW, waitingSnapshot } from "../test-support/sample-snapshots.js";
+import { serveViewFixture, type ViewFixtureServer } from "../test-support/view-fixture-server.js";
+
+let chrome: HeadlessChrome;
+const servers: ViewFixtureServer[] = [];
+const pages: BrowserPage[] = [];
+beforeAll(async () => { chrome = await launchChrome(); });
+afterAll(async () => { await chrome?.close(); });
+afterEach(async () => { await Promise.all(pages.splice(0).map(page => page.close())); await Promise.all(servers.splice(0).map(server => server.close())); });
+
+const serve = async (snapshot: Snapshot, facts?: RunFacts, heartbeatMs?: number) => {
+  const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot, output: PHASE_DETAIL_LINES, ...(facts ? { facts } : {}), ...(heartbeatMs === undefined ? {} : { heartbeatMs }) });
+  servers.push(server);
+  return server;
+};
+const open = async (address: string, width = 1280) => {
+  const page = await chrome.open(address, { width, height: 900, clock: RUNNING_NOW, timeZone: "America/New_York", reducedMotion: true });
+  pages.push(page);
+  await page.waitFor(`document.querySelector("main h1, main h2")`, 30_000);
+  return page;
+};
+const openedTab = `document.querySelector("[role=tab][aria-selected=true]")?.id.replace("tab-", "")`;
+const tabs = `[...document.querySelectorAll("[role=tab]")].map(tab => tab.id.replace("tab-", "")).join(" ")`;
+const address = `location.pathname + location.search`;
+/** Whether an element's top is on the screen. */
+const inView = (selector: string) => `(() => { const box = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect(); return !!box && box.height > 0 && box.top >= -1 && box.top < innerHeight; })()`;
+
+/** A snapshot with its bar, header and plan, as the engine sends one. */
+const published = (snapshot: Snapshot) => withRunView(structuredClone(snapshot), { ...DONE_STAGES, ...planned });
+const running = () => building(phases(2, ["3", "4"]), { "3": "running", "4": "running" });
+const planned: RunFacts = { plannedPhases: phases(0) };
+const finalReview = () => requirements(stages(8, "needs_you"), "final_review", { atReview: "final" });
+const STATES: { name: string; snapshot: () => Snapshot; facts?: RunFacts; page: "start" | "run"; tabs: string; opens: string; fill: number; marker: string }[] = [
+  { name: "the requirements before Start", snapshot: () => requirements(stages(0), "not_started"), page: "start", tabs: "plan models settings", opens: "models", fill: 0, marker: "Ready to start · the requirements" },
+  { name: "finished documents before Start", snapshot: documentsFoundSnapshot, page: "start", tabs: "plan models settings", opens: "models", fill: 25, marker: "Ready to build · 5 phases" },
+  { name: "a requirements stage", snapshot: () => requirements(stages(1, "running"), "implementing"), page: "run", tabs: "plan models settings", opens: "plan", fill: 4.2, marker: "Now · Refine the PRD" },
+  { name: "the early review", snapshot: () => requirements(stages(2, "needs_you"), "early_review", { atReview: "early" }), page: "start", tabs: "plan models settings review", opens: "review", fill: 6.9, marker: "Needs you · your early review" },
+  { name: "the final review", snapshot: finalReview, facts: planned, page: "start", tabs: "plan models settings review", opens: "review", fill: 23.6, marker: "Needs you · your final review" },
+  { name: "two phases at once", snapshot: running, facts: DONE_STAGES, page: "run", tabs: "plan models settings", opens: "plan", fill: 34.4, marker: "Now · phases 3 and 4" },
+  { name: "a stopped phase", snapshot: needsYouMessageSnapshot, page: "run", tabs: "plan models settings", opens: "plan", fill: 37.5, marker: "Needs you · phase 2b" },
+  { name: "a paused run", snapshot: pausedSnapshot, page: "run", tabs: "plan models settings", opens: "plan", fill: 35, marker: "Paused · before phase 2b" },
+  { name: "a run waiting for usage", snapshot: waitingSnapshot, page: "run", tabs: "plan models settings", opens: "plan", fill: 37.5, marker: "Waiting for usage · phase 2b" },
+  { name: "an audit's added phases", snapshot: () => closingAuditsSnapshot(), page: "run", tabs: "plan models settings", opens: "plan", fill: 56.3, marker: "Now · phase 10" },
+  { name: "a pull request to merge", snapshot: completeSnapshot, page: "run", tabs: "plan models settings", opens: "plan", fill: 93.8, marker: "Needs you · merge #218" },
+];
+
+/** What a page is drawn like: the bar against its own fill, the name's size, and anything wider than the screen. */
+const LAYOUT = `(() => {
+  const box = selector => { const at = document.querySelector(selector)?.getBoundingClientRect(); return at && { left: at.left, right: at.right, top: at.top, bottom: at.bottom, width: at.width }; };
+  const main = document.querySelector("main"), style = getComputedStyle(main);
+  const size = element => parseFloat(getComputedStyle(element).fontSize);
+  const shown = [...document.querySelectorAll("body *")].filter(element => element.getClientRects().length && [...element.childNodes].some(node => node.nodeType === 3 && node.textContent.trim()));
+  const name = document.querySelector("h1");
+  return {
+    page: main.dataset.page,
+    column: main.getBoundingClientRect().width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+    bar: box("[data-journey]"), track: box("[data-fill]"), fill: box("[data-fill] .fill"), dot: box("[data-fill] .dot"), marker: box("[data-marker]"), percent: Number(document.querySelector("[data-fill]").dataset.fill),
+    markerWords: document.querySelector("[data-marker]").innerText.trim(), parts: [...document.querySelectorAll("[data-part]")].map(part => part.getBoundingClientRect().left),
+    nameLargest: shown.filter(element => element !== name && size(element) >= size(name)).map(element => element.textContent.trim()),
+    tabs: box(".tabbed"), side: box(".columns > .side"), cards: box(".columns > .cards"),
+    card: box("#start-card"), accounts: box(".side > :last-child"),
+    // Words cut short by an ellipsis: only the bar's part names on a phone, and the one-line details of running work, may be.
+    cut: [...document.querySelectorAll("main *")].filter(element => element.getClientRects().length && getComputedStyle(element).textOverflow === "ellipsis" && element.scrollWidth > element.clientWidth && !element.matches("[data-part] .nm, .running, .summary.collapsed .text")).map(element => element.textContent.trim()),
+    scrolls: document.documentElement.scrollWidth > innerWidth,
+  };
+})()`;
+interface Box { left: number; right: number; top: number; bottom: number; width: number }
+interface Layout { page: string; column: number; bar: Box; track: Box; fill: Box; dot: Box; marker: Box; percent: number; markerWords: string; parts: number[]; nameLargest: string[]; tabs: Box | undefined; side: Box | undefined; cards: Box | undefined; card: Box | undefined; accounts: Box | undefined; cut: string[]; scrolls: boolean }
+
+function expectBar(at: Layout, width: number): void {
+  expect(at.bar.width).toBeCloseTo(at.column, 0);
+  // The fill ends where the share says, with the dot on its end, and each part starts its own quarter.
+  expect(Math.abs(at.fill.width - at.track.width * at.percent / 100)).toBeLessThan(1.5);
+  expect(Math.abs((at.dot.left + at.dot.right) / 2 - at.fill.right)).toBeLessThan(1.5);
+  at.parts.forEach((left, quarter) => expect(Math.abs(left - at.track.left - at.track.width * quarter / 4)).toBeLessThan(2));
+  // The marker's words stay whole under the bar, beneath the end of the fill unless they would run past its right edge.
+  expect(at.marker.top).toBeGreaterThanOrEqual(at.track.bottom);
+  expect(at.marker.left).toBeGreaterThanOrEqual(at.track.left - 1);
+  expect(at.marker.right).toBeLessThanOrEqual(at.track.right + 1);
+  expect(at.marker.left <= at.dot.right + 1).toBe(true);
+  expect([at.scrolls, at.nameLargest, at.cut, width]).toEqual([false, [], [], width]);
+}
+
+it.each(STATES)("draws $name on its page, with its tabs, its bar and nothing wider than a phone", async ({ snapshot, facts, page: which, tabs: shown, opens, fill, marker }) => {
+  const server = await serve(snapshot(), facts);
+  const [wide, phone] = await Promise.all([open(server.address), open(server.address, 390)]);
+  for (const [page, width] of [[wide, 1280], [phone, 390]] as const) {
+    expect(await page.evaluate(`[${tabs}, ${openedTab}]`)).toEqual([shown, opens]);
+    const at = await page.evaluate<Layout>(LAYOUT);
+    expect([at.page, at.markerWords]).toEqual([which, marker]);
+    expect(at.percent).toBe(fill);
+    expectBar(at, width);
+    // Where there is room the start page's tabs stand beside its card, and the run page's across the page under the cards and the accounts.
+    const { tabs: under, side, cards } = at as { tabs: Box; side: Box; cards?: Box };
+    if (width === 390) expect(under.top).toBeGreaterThanOrEqual(side.bottom);
+    else if (which === "start") expect(side.left).toBeGreaterThan(under.right);
+    else { expect(side.left).toBeGreaterThan(cards!.right); expect(under.top).toBeGreaterThanOrEqual(Math.max(side.bottom, cards!.bottom)); expect(under.width).toBe(at.bar.width); }
+    // On a start page the start card comes first, with the accounts under it; on a phone the run page's cards come before both.
+    if (which === "start") expect(at.accounts!.top).toBeGreaterThanOrEqual(at.card!.bottom);
+    else if (width === 390) expect(side.top).toBeGreaterThanOrEqual(cards!.bottom);
+    for (const tab of shown.split(" ")) {
+      await openTab(page, tab as "plan");
+      expect([tab, await page.evaluate(`document.documentElement.scrollWidth > innerWidth`)]).toEqual([tab, false]);
+    }
+    expect(page.problems).toEqual([]);
+  }
+}, 60_000);
+
+it("keeps the start card in view as its page scrolls, and shows a part's name in full once it is pressed on a phone", async () => {
+  const start = await open((await serve(finalReview(), planned)).address);
+  await openTab(start, "plan");
+  await start.evaluate("scrollTo(0, 600)");
+  await start.waitFor("scrollY > 300");
+  expect(await start.evaluate(inView("#start-card"))).toBe(true);
+  const phone = await open((await serve(running(), DONE_STAGES)).address, 390);
+  const name = `document.querySelector('[data-part="requirements"] .nm')`;
+  // On a phone as narrow as this one a longer name would be cut; make it so, then press it.
+  await phone.evaluate(`${name}.append(" of this whole customer returns PRD")`);
+  expect(await phone.evaluate(`${name}.scrollWidth > ${name}.clientWidth`)).toBe(true);
+  await phone.click('[data-part="requirements"]');
+  await phone.waitFor(`${name}.scrollWidth <= ${name}.clientWidth && getComputedStyle(${name}).whiteSpace === "normal"`);
+}, 60_000);
+
+it("keeps the header, the bar and the way back on a session's page, and every page whole on a phone", async () => {
+  const server = await serve(runningSnapshot());
+  for (const path of ["/phase/1", "/phase/2b"]) for (const width of [1280, 390]) {
+    const page = await open(server.address + path, width);
+    const at = await page.evaluate<Layout>(LAYOUT);
+    expect(at.page).toBe("session");
+    expectBar(at, width);
+    expect(await page.evaluate(`[...document.querySelectorAll("[data-back]")].map(link => link.innerText.trim())`)).toEqual(["Back to the run"]);
+  }
+  const defaults = await open(`${server.address}/model-defaults`, 390);
+  expect(await defaults.evaluate(`[document.documentElement.scrollWidth > innerWidth, document.querySelector("[data-back]").innerText.trim()]`)).toEqual([false, "Back to Customer returns"]);
+  // A missing folder has its own page; with nowhere to go back to, a run no home screen started shows no way back.
+  const gone = await serve(folderMissingSnapshot("gone"));
+  const page = await open(gone.address, 390);
+  expect(await page.evaluate(`[document.documentElement.scrollWidth > innerWidth, document.querySelectorAll("[data-back]").length]`)).toEqual([false, 0]);
+}, 60_000);
+
+describe("moving around", () => {
+  it("makes each tab and page one step of the browser's history, and leads back to a fixed place from a link", async () => {
+    const server = await serve(running(), DONE_STAGES);
+    const page = await open(server.address);
+    const steps = await page.evaluate<number>("history.length");
+    await openTab(page, "settings");
+    await openTab(page, "models");
+    // Pressing the tab already open is no step.
+    await page.click("#tab-models");
+    expect(await page.evaluate(`[${address}, history.length]`)).toEqual(["/customer-returns?tab=models", steps + 2]);
+    await page.navigate("history.back()");
+    await page.waitFor(`${openedTab} === "settings"`);
+    await openTab(page, "plan");
+    await page.click('[data-plan-row="3"] a');
+    await page.waitFor(`document.querySelector("main").dataset.page === "session"`);
+    expect(await page.evaluate(address)).toBe("/customer-returns/phase/3");
+    await page.navigate("history.back()");
+    await page.waitFor(`${openedTab} === "plan"`);
+    // Opened from a link, with no page behind it, the way back still leads to the run.
+    const linked = await open(`${server.address}/phase/3`);
+    await linked.click("[data-back]");
+    await linked.waitFor(`document.querySelector("main").dataset.page === "run"`);
+    expect(await linked.evaluate(address)).toBe("/customer-returns");
+    // A tab the page doesn't have opens the page's own.
+    const unknown = await open(`${server.address}?tab=review`);
+    expect(await unknown.evaluate(openedTab)).toBe("plan");
+  }, 60_000);
+
+  it("opens the plan at the part pressed, from a session's page too, and the work the marker names", async () => {
+    const server = await serve(running(), DONE_STAGES);
+    const page = await open(`${server.address}?tab=models`);
+    expect(await page.evaluate(`document.querySelector("#plan-requirements-rows").hidden`)).toBe(true);
+    await page.click('[data-part="requirements"]');
+    await page.waitFor(`${openedTab} === "plan" && !document.querySelector("#plan-requirements-rows").hidden && ${inView("#plan-requirements")}`);
+    await page.click("[data-marker]");
+    await page.waitFor(inView("#work-3"));
+    await page.click('[data-plan-row="3"] a');
+    await page.waitFor(`document.querySelector("main").dataset.page === "session"`);
+    await page.click('[data-part="merge"]');
+    await page.waitFor(`document.querySelector("main").dataset.page === "run" && ${openedTab} === "plan" && ${inView("#plan-merge")}`);
+    // What the person opened stays open, on whichever page of the PRD.
+    expect(await page.evaluate(`document.querySelector("#plan-requirements-rows").hidden`)).toBe(false);
+  }, 60_000);
+
+  it("opens the new page's own tab when Start or a review moves the PRD, and no other change moves a tab", async () => {
+    const server = await serve(requirements(stages(7, "running"), "implementing"));
+    const page = await open(`${server.address}?tab=settings`);
+    server.send("snapshot", published(requirements(stages(8, "running"), "implementing")));
+    await page.waitFor(`document.querySelector("[data-marker]").innerText.includes("Final stakeholder review")`);
+    expect(await page.evaluate(`[${openedTab}, ${address}]`)).toEqual(["settings", "/customer-returns?tab=settings"]);
+    server.send("snapshot", published(finalReview()));
+    await page.waitFor(`${openedTab} === "review"`);
+    expect(await page.evaluate(address)).toBe("/customer-returns");
+    // What is typed there survives a look at another tab.
+    await page.evaluate(`(() => { const box = document.querySelector("#panel-review textarea"); box.value = "Gift cards too"; box.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+    await openTab(page, "plan");
+    await openTab(page, "review");
+    expect(await page.evaluate(`document.querySelector("#panel-review textarea").value`)).toBe("Gift cards too");
+    server.send("snapshot", published(building(phases(0, ["1"]), { "1": "running" })));
+    await page.waitFor(`document.querySelector("main").dataset.page === "run" && ${openedTab} === "plan"`);
+  }, 60_000);
+});
+
+it("once Kiln is lost, says what was last known, stops every spinner and holds what needs Kiln, while tabs and the plan still open", async () => {
+  const server = await serve(running(), DONE_STAGES);
+  const page = await open(server.address);
+  await server.close();
+  servers.splice(0);
+  await page.waitFor(`document.querySelector("[data-run-state]").innerText.startsWith("Last known")`, 30_000);
+  expect(await page.evaluate(`[document.querySelector("[data-run-state] .pill").innerText.trim(), document.querySelector("[data-marker]").innerText.trim(), document.querySelector("#run-cards").disabled, document.querySelector('[data-plan-row="3"] .pill').innerText.trim()]`))
+    .toEqual(["Last known: Running phases 3 and 4", "Last known: running phases 3 and 4", true, "Last known: Running"]);
+  expect(await page.evaluate(`[...document.querySelectorAll("main *")].filter(element => element.getClientRects().length && getComputedStyle(element).animationName !== "none").length`)).toBe(0);
+  await page.click('[data-part="requirements"]');
+  await page.waitFor(`!document.querySelector("#plan-requirements-rows").hidden`);
+  await openTab(page, "settings");
+  expect(await page.evaluate(openedTab)).toBe("settings");
+}, 60_000);

@@ -161,7 +161,7 @@ async function startHome(s: Pick<Awaited<ReturnType<typeof setUp>>, "cwd" | "env
    */
   const interrupts = async (titles: string[]) => waitFor(async () => {
     const stops = (await list()).exit.stops;
-    return JSON.stringify(stops.map(one => one.title).sort()) === JSON.stringify([...titles].sort()) && stops.every(one => one.doing?.text === "Implementing phase 1" && !!one.doing.since);
+    return JSON.stringify(stops.map(one => one.title).sort()) === JSON.stringify([...titles].sort()) && stops.every(one => one.doing?.text === "Running phase 1" && !!one.doing.since);
   }, 45_000);
   /**
    * The home's exit code once it has ended. Script's input is closed only then: on macOS `cat` would otherwise hold the pipeline
@@ -212,7 +212,7 @@ it.runIf(unix)("names its terminal tab, asks before a Ctrl+C interrupts a workin
   home.press();
   await waitFor(() => questions(home.out()) === 1, 15_000);
   const asked = after(home.out(), QUESTION);
-  expect(asked).toMatch(/^Ctrl\+C would interrupt 1 run this home screen started:\r?\n {2}Customer returns {3}Implementing phase 1 · \d+ min on this step\r?\nNothing has stopped\. Press Ctrl\+C again within 10 seconds to stop it and exit\.\r?\nTo let it finish its current step first, use Exit Kiln on the page\./);
+  expect(asked).toMatch(/^Ctrl\+C would interrupt 1 run this home screen started:\r?\n {2}Customer returns {3}Running phase 1 · \d+ min on this step\r?\nNothing has stopped\. Press Ctrl\+C again within 10 seconds to stop it and exit\.\r?\nTo let it finish its current step first, use Exit Kiln on the page\./);
   expect(asked).not.toContain("Gift wrap");
   expect([home.child.exitCode, alive(returns.pid), alive(gift.pid)]).toEqual([null, true, true]);
 
@@ -295,7 +295,7 @@ it.runIf(unix)("a press with nothing working stops at once, and a press names on
   home.press();
   await waitFor(() => questions(home.out()) === 1, 15_000);
   expect(Date.now() - pressed).toBeLessThan(2_500);
-  expect(after(home.out(), QUESTION)).toMatch(/would interrupt 1 run[\s\S]*Customer returns {3}Implementing phase 1/);
+  expect(after(home.out(), QUESTION)).toMatch(/would interrupt 1 run[\s\S]*Customer returns {3}Running phase 1/);
   expect(after(home.out(), QUESTION)).not.toContain("Gift wrap");
   // Released, the late rescan lands; the step then lands too, and nothing is working: the title loses its number.
   s.letGo();
@@ -419,7 +419,7 @@ it.runIf(unix && process.getuid?.() !== 0)("a press whose rescan fails decides a
     home.press();
     await waitFor(() => questions(home.out()) === 1, 15_000);
     expect(Date.now() - pressed).toBeLessThan(3_000);
-    expect(after(home.out(), QUESTION)).toMatch(/would interrupt 1 run[\s\S]*Customer returns {3}Implementing phase 1/);
+    expect(after(home.out(), QUESTION)).toMatch(/would interrupt 1 run[\s\S]*Customer returns {3}Running phase 1/);
     home.press();
     expect(await home.ended()).toBe(130);
     await waitFor(() => !alive(returns.pid), 30_000);
@@ -504,7 +504,7 @@ it.runIf(unix)("names a run that starts working while a press still waits for an
   expect(questions(home.out())).toBe(0);
   showExport();
   await waitFor(() => questions(home.out()) === 1, 15_000);
-  expect(after(home.out(), QUESTION)).toMatch(/would interrupt 1 run[\s\S]*Order export +(Setting up|Implementing)/);
+  expect(after(home.out(), QUESTION)).toMatch(/would interrupt 1 run[\s\S]*Order export +(Setting up|Running)/);
   // Now it comes after the two seconds a run has to answer in.
   held = 4_000;
   const showReturns = await startUnseen(returns, "docs/prds/customer-returns");
@@ -516,7 +516,7 @@ it.runIf(unix)("names a run that starts working while a press still waits for an
   const asked = after(home.out(), QUESTION);
   expect(asked).toMatch(/would interrupt 3 runs/);
   expect(asked).toMatch(/Gift wrap +Kiln can't read its state/);
-  expect(asked).toMatch(/Customer returns +(Setting up|Implementing)/);
+  expect(asked).toMatch(/Customer returns +(Setting up|Running)/);
   expect([gift.pid, exportRun.pid, returns.pid].map(alive)).toEqual([true, true, true]);
   // Nothing the sessions wait on is left to hold up the end of the test.
   s.release();
@@ -572,7 +572,7 @@ it.runIf(unix && process.getuid?.() !== 0)("keeps the title and both status form
     await home.interrupts(["Customer returns", "Order export"]);
     let status = await homeStatus(s.env, s.sandbox.root);
     expect(status.interrupts!.map(one => one.title).sort()).toEqual(["Customer returns", "Order export"]);
-    expect(status.lead).toMatch(/working {3}Order export +Implementing phase 1/);
+    expect(status.lead).toMatch(/working {3}Order export +Running phase 1/);
     // One ends: its line still reads as it last did, but it is neither stopped by an exit nor left running by one.
     process.kill(returns.pid, "SIGTERM");
     // A second signal skips the thirty seconds a run gives its scripted session, which doesn't heed the first.
@@ -583,7 +583,7 @@ it.runIf(unix && process.getuid?.() !== 0)("keeps the title and both status form
     expect((await home.list()).workingNow.map(one => one.title)).toContain("Customer returns");
     expect((await home.list()).exit.keepsRunning).toEqual([]);
     status = await homeStatus(s.env, s.sandbox.root);
-    expect(status.interrupts).toMatchObject([{ title: "Order export", doing: "Implementing phase 1", unreadable: false }]);
+    expect(status.interrupts).toMatchObject([{ title: "Order export", doing: "Running phase 1", unreadable: false }]);
     expect(status.lead).not.toContain("Customer returns");
     // The last one stops working.
     s.release();

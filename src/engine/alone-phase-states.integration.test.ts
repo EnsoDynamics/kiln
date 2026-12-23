@@ -43,7 +43,7 @@ describe("the phase in the PRD's worktree", () => {
     await gate.reached("1");
     expect(h.engine.record.phases["1"]?.worksIn).toBe("prd_worktree");
     // With one phase holding a place, the state row is today's and the line adds the maximum and the phase that runs alone (AC-PAGE-03).
-    expect(buildSnapshot(h.engine).header).toEqual({ maximum: 2, addition: { kind: "runs_alone", phase: "1" } });
+    expect(buildSnapshot(h.engine).parallelHeader).toEqual({ maximum: 2, addition: { kind: "runs_alone", phase: "1" } });
     await h.engine.stop("sigint");
     const engine = h.reopenFromDisk();
     await engine.decide({ review: true });
@@ -71,7 +71,7 @@ describe("the phase in the PRD's worktree", () => {
     // The run's stop is the run's card; phase 1's card is its own stop, with its steps and its own actions.
     const snapshot = buildSnapshot(engine);
     // The state row names the run's stop and when it stopped ahead of phase 1's, and the line adds that nothing new starts (AC-PAGE-03).
-    expect(snapshot.header).toEqual({ state: { kind: "needs_you", phases: [], inProgress: 1, runStop: { title: "The phase plan doesn't read", stoppedAt: snapshot.runStops![0]!.stoppedAt } }, maximum: 2, addition: { kind: "run_stopped" } });
+    expect(snapshot.parallelHeader).toEqual({ state: { kind: "needs_you", phases: [], inProgress: 1, runStop: { title: "The phase plan doesn't read", stoppedAt: snapshot.runStops![0]!.stoppedAt } }, maximum: 2, addition: { kind: "run_stopped" } });
     expect(whereItStands(engine)).toMatch(/^needs you · The phase plan doesn't read · stopped \d{1,2}:\d{2} [AP]M · up to 2 at once · nothing new starts until it is resolved$/);
     expect(snapshot.runStops).toMatchObject([{ phaseId: "run" }]);
     const card = snapshot.inProgress!.find(one => one.key === "1")!;

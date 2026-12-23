@@ -599,14 +599,14 @@ it("places live runs by their status line, a usage-limit wait and Pause now unde
     one.repositories = [{ name: "shop", kind: "prd", mainCheckoutPath: repo, baseBranch: "develop", worktreePath: join(sandbox!.root, "no-such-worktree"), setupCompletedAt: "2026-12-01T00:01:00Z" }] as unknown as PrdRecord["repositories"];
   });
   const probes = new Map<SavedWork, Awaited<ReturnType<typeof probeRun>>>([
-    [live, { state: "working", feature: "implementing", line: { working: true, held: false, paused: false, doing: { text: "Implementing phase 2", since }, next: "phase 3" } }],
+    [live, { state: "working", feature: "implementing", line: { working: true, held: false, paused: false, doing: { text: "Running phase 2", since }, next: "phase 3" } }],
     [limit, { state: "working", feature: "waiting", line: { working: true, held: false, paused: false, doing: { text: "Waiting for usage", since }, next: "phase 3", limit: { label: "5-hour window", resets_at: "2026-12-03T17:00:00Z" } } }],
     // With In parallel chosen and one phase in progress, the wait keeps its limit and adds the header's additions (Kiln Parallel Phases AC-PAGE-03).
     [alongside, { state: "working", feature: "waiting", line: { working: true, held: false, paused: false, doing: { text: "Waiting for usage · up to 2 at once · nothing else can start yet", since }, limit: { label: "5-hour window", resets_at: "2026-12-03T17:00:00Z" }, header: { label: "Waiting for usage", additions: ["up to 2 at once", "nothing else can start yet"] } } }],
     // Pause now reads Pausing and is working, even with the feature state underneath at needs_you.
     [pausing, { state: "waiting_for_you", feature: "needs_you", line: { working: true, held: false, paused: false, doing: { text: "Pausing phase 2", since }, next: "phase 3" } }],
     [paused, { state: "paused", feature: "paused", line: { working: false, held: false, paused: true, next: "phase 2" } }],
-    [branched, { state: "working", feature: "implementing", line: { working: true, held: false, paused: false, doing: { text: "Implementing phase 2", since }, next: "phase 3" } }],
+    [branched, { state: "working", feature: "implementing", line: { working: true, held: false, paused: false, doing: { text: "Running phase 2", since }, next: "phase 3" } }],
   ]);
   const scan = await scanRepository({ git: { git: "git", env: sandbox.env }, repository: { name: "shop", path: repo }, works: [live, limit, alongside, pausing, paused, released, gone, branched], probe: async work => probes.get(work) ?? { state: "not_running" }, setAside: { schemaVersion: 1, repositories: {} } });
   const line = (title: string) => scan.items.find(item => item.title === title);
@@ -619,7 +619,7 @@ it("places live runs by their status line, a usage-limit wait and Pause now unde
   expect(of(scan, "workingNow").map(item => item.canSetAside)).toEqual([false, false, false, false, false]);
   expect(of(scan, "needsYou").map(item => item.canSetAside)).toEqual([true]);
   expect(of(scan, "idle").map(item => item.canSetAside)).toEqual([true, true]);
-  expect(line("live")).toMatchObject({ state: { kind: "working", words: "Implementing phase 2", since }, moving: true });
+  expect(line("live")).toMatchObject({ state: { kind: "working", words: "Running phase 2", since }, moving: true });
   // The step it is on is outlined as Running now, whether or not the run's line names it as a step (AC-NEXT-04, AC-PATH-08).
   expect(Object.values(statuses(line("live")!)).filter(status => status !== "done" && status !== "to_come" && status !== "skipped")).toHaveLength(1);
   expect(line("limit")).toMatchObject({ state: { kind: "usage_limit", words: "Waiting for the 5-hour usage limit", since, resetsAt: "2026-12-03T17:00:00Z" } });

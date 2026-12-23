@@ -455,7 +455,7 @@ describe("restart review before model work", () => {
         try {
           await page.waitFor("document.body.innerText.includes('READY TO RESUME')");
           const words = await page.evaluate<string>("document.body.innerText");
-          expect(words).toContain("2 of 4 phases done");
+          expect(words).toContain("2 of 4 done");
           expect(words).toContain("Store credit"); expect(words).toContain("Returns dashboard");
           expect(words).toContain("Next: phase 2b");
           await page.waitFor("[...document.querySelectorAll('button')].some(e => e.textContent.includes('Resume Kiln') && !e.disabled)");

@@ -89,7 +89,7 @@ it("keeps billing on the run's card, with the check verdicts and changed items t
     await page.waitFor(`location.pathname.endsWith('/phase/${first.phaseId}') && document.body.innerText.includes(${JSON.stringify(ownCheck)})`);
     expect(await page.evaluate<string>("document.body.innerText")).not.toMatch(/Billing needs a decision|Review metered use/);
     await page.navigate(`location.href = ${JSON.stringify(`${server.address}/phase/${second.phaseId}`)}`);
-    await page.waitFor(`location.pathname.endsWith('/phase/${second.phaseId}') && document.querySelector('.detail-page')`);
+    await page.waitFor(`location.pathname.endsWith('/phase/${second.phaseId}') && document.querySelector('main[data-page=session]')`);
     const detail = await page.evaluate<string>("document.body.innerText");
     expect(detail).toContain("This phase’s launch waits for the run’s billing approval.");
     expect(detail).toMatch(/Waiting to launch/i);
@@ -115,7 +115,7 @@ function sideBySide(): Snapshot {
       { phaseId: "run", kind: "done_check", title: "The phase plan doesn't read", stoppedAt: "2026-10-17T15:50:00Z", checks: [{ name: "The phase plan reads", passed: false, facts: ["phase-4-labels.md: the dependency list names phase 9"] }], checkedAt: "2026-10-17T15:50:00Z" },
       { phaseId: "4", kind: "done_check", title: "Billing needs a decision", stoppedAt: "2026-10-17T15:52:00Z", checks: [] },
     ],
-    header: { state: { kind: "needs_you", phases: [], inProgress: 2, runStop: { title: "The phase plan doesn't read", stoppedAt: "2026-10-17T15:50:00Z" } }, maximum: 2, addition: { kind: "run_stopped" } },
+    parallelHeader: { state: { kind: "needs_you", phases: [], inProgress: 2, runStop: { title: "The phase plan doesn't read", stoppedAt: "2026-10-17T15:50:00Z" } }, maximum: 2, addition: { kind: "run_stopped" } },
   } as Snapshot;
 }
 
@@ -150,15 +150,16 @@ it.each([1200, 390])("shows a card per phase, the run's stop above them, the hea
     if (width >= 1200) expect(tops[0]).toBe(tops[1]); else expect(tops[1]).toBeGreaterThan(tops[0]!);
     // AC-PAGE-02: the card at Merge back names whose work it brings in.
     expect(await page.evaluate<string>("document.querySelector('[data-bringing-in]').innerText")).toMatch(/Bringing in phase 2a[\s\S]*re-running the tests before it merges back/);
-    // AC-PAGE-03: the header names the whole run's stop and when, in place of the count, with In parallel's additions.
+    // The header says what the whole run's stop needs (Kiln Follow Your Run UI AC-JOURNEY-04); what comes next stands over the cards (AC-PAGE-03).
     const header = await page.evaluate<string>("document.querySelector('.header .state').innerText");
-    expect(header).toMatch(/Needs you[\s\S]*The phase plan doesn't read[\s\S]*Stopped[\s\S]*up to 2 at once[\s\S]*nothing new starts until it is resolved/i);
+    expect(header.replace(/\s+/g, " ")).toBe("Needs you Waiting for you Fix the phase plan");
+    expect(await page.evaluate<string>("document.querySelector('[data-comes-next]').innerText")).toMatch(/up to 2 at once[\s\S]*nothing new starts until it is resolved/i);
     expect(header).not.toContain("phases done");
     expect(text).toContain("nothing new starts until it is resolved");
     // A working card keeps its own Control live session link.
     expect(await page.evaluate<string>("document.querySelector('[data-phase-card=\"2b\"]').innerText")).toContain("Control live session");
     // AC-PAGE-04: the unstarted phase's line and its Runs alone tag.
-    expect(await page.evaluate<string>("document.querySelector('li[data-phase=\"4\"]').innerText")).toMatch(/Runs alone[\s\S]*Starts when a phase in progress finishes[\s\S]*Runs alone: merges in phase 2a/);
+    expect(await page.evaluate<string>("document.querySelector('li[data-phase=\"4\"]').innerText")).toMatch(/Runs alone[\s\S]*Merges in phase 2a[\s\S]*Starts when a phase in progress finishes/);
     expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
 
     // The run's Check again names no phase.
@@ -206,7 +207,7 @@ function afterRestart(): Snapshot {
       { phaseId: "3", key: "3", state: "waiting", headerState: "waiting", waiting, resumeHeldBy: { reason: "restart" }, workspace: { folder: "~/devel/acme-shop-kiln/customer-returns-phase-3", branch: "wt/customer-returns-phase-3" }, controlToken: "token-3" },
     ],
     restartReview: { phases: [{ activityKey: "2b", action: "resume" }, { activityKey: "3", action: "wait" }] },
-    header: { state: { kind: "interrupted", phases: ["2b"], inProgress: 2, title: "Store credit" }, maximum: 2 },
+    parallelHeader: { state: { kind: "interrupted", phases: ["2b"], inProgress: 2, title: "Store credit" }, maximum: 2 },
   } as unknown as Snapshot;
 }
 
@@ -215,13 +216,13 @@ it("keeps the Runs alone tag on a phase that has already started (AC-PAGE-04)", 
   snapshot.phases = snapshot.phases.map(row => row.id === "2b" ? { ...row, runsAlone: { reason: "merge_in", phases: ["2a"] } } : row.id === "3" ? { ...row, state: "planned" } : row);
   snapshot.inProgress = snapshot.inProgress!.slice(0, 1);
   snapshot.restartReview = { activityKey: "2b", action: "resume", phases: [{ activityKey: "2b", action: "resume" }] };
-  snapshot.header = { state: { kind: "interrupted", phases: ["2b"], inProgress: 1, title: "Store credit" }, maximum: 2 };
+  snapshot.parallelHeader = { state: { kind: "interrupted", phases: ["2b"], inProgress: 1, title: "Store credit" }, maximum: 2 };
   const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot, respond: async () => ({ status: 200, body: { ok: true } }) });
   const page = await chrome.open(server.address, { width: 1200, height: 1100 });
   try {
     await page.waitFor(`!!document.querySelector('li[data-phase="2b"]')`);
-    expect(await page.evaluate(`document.querySelector('li[data-phase="2b"] .alone')?.textContent`)).toBe("Runs alone");
-    expect(await page.evaluate(`document.querySelector('li[data-phase="2b"] [data-runs-alone]')?.textContent`)).toBe("Runs alone: merges in phase 2a");
+    expect(await page.evaluate(`document.querySelector('li[data-phase="2b"] .row-tag')?.textContent`)).toBe("Runs alone");
+    expect(await page.evaluate(`document.querySelector('li[data-phase="2b"] [data-runs-alone]')?.textContent`)).toBe("Merges in phase 2a");
   } finally { await page.close(); await server.close(); }
 });
 
@@ -272,7 +273,7 @@ function restingCards(): Snapshot {
       { phaseId: "4", key: "4", state: "waiting", headerState: "waiting", waiting: { ...waiting, phaseId: "4" }, resumeHeldBy: { reason: "pause" }, workspace: place("4"), controlToken: "token-4" },
       { phaseId: "1", key: "1", state: "waiting", headerState: "waiting", waiting: { ...waiting, phaseId: "1" }, workspace: place("1"), controlToken: "token-1" },
     ],
-    header: { state: { kind: "pausing", phases: ["2b"], inProgress: 5 }, maximum: 3 },
+    parallelHeader: { state: { kind: "pausing", phases: ["2b"], inProgress: 5 }, maximum: 3 },
   } as unknown as Snapshot;
 }
 
@@ -336,8 +337,8 @@ it("gives a pausing, a paused and a waiting phase the card today's page gives on
     expect(await page.evaluate<string>(cardText("2b"))).toMatch(/Build[\s\S]*Control live session/);
     // The pausing card's Control live session still opens the phase page with its panel.
     await page.evaluate(`Array.from(document.querySelectorAll('[data-phase-card="2b"] a')).find(e=>e.textContent.includes('Control live session')).click()`);
-    await page.waitFor(`location.pathname.endsWith('/phase/2b') && !!document.querySelector('a.back') && document.querySelector('a.back').textContent.includes('All phases')`);
-    await page.waitFor(`document.querySelector('.detail-page [role="status"]')?.innerText.includes('checking nothing is still running')`);
+    await page.waitFor(`location.pathname.endsWith('/phase/2b') && !!document.querySelector('a.back') && document.querySelector('a.back').textContent.includes('Back to the run')`);
+    await page.waitFor(`document.querySelector('main[data-page=session] [role="status"]')?.innerText.includes('checking nothing is still running')`);
   } finally { await page.close(); await server.close(); }
 });
 
@@ -361,7 +362,7 @@ it("shows the whole run's stop on a card above the one phase that holds a place,
   const one = sideBySide();
   one.inProgress = one.inProgress!.slice(0, 1);
   one.runStops = one.runStops!.slice(0, 1);
-  one.header = { ...one.header!, state: { ...one.header!.state, inProgress: 1 } } as NonNullable<Snapshot["header"]>;
+  one.parallelHeader = { ...one.parallelHeader!, state: { ...one.parallelHeader!.state!, inProgress: 1 } };
   const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: one, respond: async () => ({ status: 200, body: { ok: true } }) });
   const page = await chrome.open(server.address, { width: 1200, height: 1100 });
   try {
@@ -398,7 +399,7 @@ it("gives each running card its own progress steps and its own Control live sess
       { phaseId: "2b", key: "2b", state: "working", headerState: "running", shown: true, current: base.current, workspace: { folder: "~/devel/acme-shop-kiln/customer-returns-phase-2b", branch: "wt/customer-returns-phase-2b" }, controlToken: "token-2b" },
       { phaseId: "6", key: "6", state: "working", headerState: "running", current: sixth, workspace: { folder: "~/devel/acme-shop-kiln/customer-returns-phase-6", branch: "wt/customer-returns-phase-6" }, controlToken: "token-6" },
     ],
-    header: { state: { kind: "running", phases: ["2b", "6"], inProgress: 2 }, maximum: 2, addition: { kind: "nothing_else" } },
+    parallelHeader: { state: { kind: "running", phases: ["2b", "6"], inProgress: 2 }, maximum: 2, addition: { kind: "nothing_else" } },
   } as unknown as Snapshot;
   const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot, respond: async () => ({ status: 200, body: { ok: true } }) });
   const page = await chrome.open(server.address, { width: 1200, height: 1100 });
@@ -432,7 +433,7 @@ function stoppedCards(): Snapshot {
     ...base,
     phases: base.phases.map(row => ["2b", "3", "4"].includes(row.id) ? { ...row, state: "needs_you" } : row),
     inProgress: [card(marked), card(startAgain), card(carry)],
-    header: { state: { kind: "needs_you", phases: ["2b", "3", "4"], inProgress: 3 }, maximum: 3 },
+    parallelHeader: { state: { kind: "needs_you", phases: ["2b", "3", "4"], inProgress: 3 }, maximum: 3 },
   } as unknown as Snapshot;
 }
 
@@ -473,7 +474,7 @@ it("gives a card stopped for a repository Kiln couldn't find its question, and o
   } as NonNullable<Snapshot["needsYou"]>;
   const limited = { ...needsYouUsageLimitSnapshot().needsYou!, phaseId: "4" };
   const card = (stop: NonNullable<Snapshot["needsYou"]>) => ({ phaseId: stop.phaseId, key: stop.phaseId, state: "needs_you", headerState: "needs_you", needsYou: stop, workspace: { folder: `~/devel/acme-shop-kiln/customer-returns-phase-${stop.phaseId}`, branch: `wt/customer-returns-phase-${stop.phaseId}` }, controlToken: `token-${stop.phaseId}` });
-  const snapshot = { ...base, agents: needsYouUsageLimitSnapshot().agents, phases: base.phases.map(row => ["3", "4"].includes(row.id) ? { ...row, state: "needs_you" } : row), inProgress: [card(located), card(limited)], header: { state: { kind: "needs_you", phases: ["3", "4"], inProgress: 2 }, maximum: 2 } } as unknown as Snapshot;
+  const snapshot = { ...base, agents: needsYouUsageLimitSnapshot().agents, phases: base.phases.map(row => ["3", "4"].includes(row.id) ? { ...row, state: "needs_you" } : row), inProgress: [card(located), card(limited)], parallelHeader: { state: { kind: "needs_you", phases: ["3", "4"], inProgress: 2 }, maximum: 2 } } as unknown as Snapshot;
   const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot, respond: async () => ({ status: 200, body: { ok: true } }) });
   const page = await chrome.open(server.address, { width: 1200, height: 1600, clock: USAGE_LIMIT_NOW + 60_000, timeZone: TIME_ZONE });
   try {

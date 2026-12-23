@@ -1,5 +1,7 @@
 # Phase 1: One bar, one set of tabs and one plan on every page of a PRD
 
+**Closed:** 2026-12-22
+
 **Parent PRD:** docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md
 **Technical design:** docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md — relevant sections: "The Bar and the Header", "Pages and Addresses", "The Plan"; in "Data Models", `journey.furthest` and `requirementsBefore`; in "Interfaces", the snapshot's `journey`, `header` and `plan`
 **Model tier:** standard

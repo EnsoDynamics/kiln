@@ -1,19 +1,18 @@
-// What the progress screens say, worked out from the snapshot: the header's state (PRD
-// AC-WATCH-02), how a phase is named (AC-PR-05), each plan row's facts (AC-WATCH-01), and the
-// Needs you screen's copy for every kind of stop (AC-STOP-02, AC-STOP-03; assumptions UI-007).
+// What the progress screens say, worked out from the snapshot: the bar's times (time totals
+// AC-TOTAL-01), how a phase is named (AC-PR-05), a row's Details (AC-WATCH-01), and the Needs
+// you screen's copy for every kind of stop (AC-STOP-02, AC-STOP-03; assumptions UI-007).
 // A disconnected view retains last-known activity facts; transport loss is not interruption evidence.
 
 import type { PhaseView, RepositoryDetails, RepositoryRow, Snapshot } from "../../../src/engine/snapshot.js";
 import type { Effort } from "../../../src/state/records.js";
 import { EFFORT_LABELS, joinAnd, plural } from "./documents-found.js";
-import { ago, clockTime, limitTime, shortDuration, timeSpan, timingAt, timingText } from "./time.js";
+import { clockTime, shortDuration, timeSpan, timingAt } from "./time.js";
 import { activityKeyKind } from "../../../src/state/activity-keys.js";
-import { auditName, positionText, type AuditName } from "../../../src/audit/audit-names.js";
-import type { PauseNowView } from "../../../src/live/pause-now.js";
-import { stageOfTotal, stagePosition, stageRows, stagesDone } from "./requirements.js";
+import { auditName, type AuditName } from "../../../src/audit/audit-names.js";
+import { stageOfTotal, stagePosition, stageRows } from "./requirements.js";
 
 export { PR_ID, namedActivity, phaseName } from "../../../src/engine/run-words.js";
-import { PR_ID, headerLine, namedActivity, phaseName, runWords } from "../../../src/engine/run-words.js";
+import { PR_ID, namedActivity, phaseName } from "../../../src/engine/run-words.js";
 
 /** An audit row's name, its title, line and sentence, from the facts the row carries (Kiln After Delivery AC-AUDIT-01). */
 export function rowAuditName(row: Pick<PhaseView, "kind" | "loops" | "fixing">): AuditName {
@@ -21,21 +20,6 @@ export function rowAuditName(row: Pick<PhaseView, "kind" | "loops" | "fixing">):
   return auditName({ kind: row.kind === "delivery_audit" ? "delivery_audit" : "test_audit", ...(loop ? { loop: { number: loop.number, limit: loop.limit } } : {}), ...(row.fixing ? { fixing: row.fixing } : {}) });
 }
 type NeedsYou = NonNullable<Snapshot["needsYou"]>;
-
-/**
- * The plan's rows with the planned Preflight row in place (build preflight "Display Contract"):
- * above `snapshot.preflight.planned.before`, or last when that is `end` or has no row.
- */
-export function withPlannedPreflight(rows: PhaseView[], snapshot: Snapshot): PhaseView[] {
-  const planned = snapshot.preflight?.planned;
-  if (!planned) return rows;
-  // It shows the Preflight choice, as an activity with no start (Kiln Phase Model Tiers, "The planned Preflight row"; Kiln Preflight and Pull Request Models AC-SPLIT-01).
-  const row: PhaseView = { id: "preflight-planned", kind: "preflight", title: "Preflight", file: "", state: "planned", finishedByPerson: false, ...(planned.model ? { model: planned.model } : {}) };
-  const named = planned.before === "end" ? -1 : rows.findIndex(one => one.id === planned.before);
-  // One that would sit last sits above the first batch of test fixes not yet started (Kiln Planned Test Fix Batches, "Where the rows sit").
-  const at = planned.before === "end" ? rows.findIndex(one => one.plannedActivity && one.fixing?.batch) : named;
-  return at === -1 ? [...rows, row] : [...rows.slice(0, at), row, ...rows.slice(at)];
-}
 
 /** A Preflight row's pill once finished: Ready, or No report as a warning (AC-PREFLIGHT-02, AC-PREFLIGHT-06). */
 export function preflightPill(row: PhaseView): { text: string; warning: boolean } | undefined {
@@ -63,179 +47,26 @@ export function modelAndEffort(model: string, effort: Effort | undefined): strin
   return effort === undefined ? model : `${model} · ${(EFFORT_LABELS[effort] ?? effort).toLowerCase()} effort`;
 }
 
-export type HeaderKind = "implementing" | "pausing" | "interrupted" | "paused" | "needs_you" | "waiting" | "complete" | "review" | "held";
-
-/** The header's PRD total line: the whole PRD's running and waiting time, and since when (time totals AC-TOTAL-01). */
+/** The bar's times: the whole PRD's running and waiting time, and since when (time totals AC-TOTAL-01; Kiln Follow Your Run UI AC-JOURNEY-01). */
 export interface HeaderTotals {
   running: string;
   waiting: string;
   since: string;
 }
 
-export interface HeaderState {
-  kind: HeaderKind;
-  label: string;
-  facts: string[];
-  totals?: HeaderTotals;
-}
-
-/**
- * The pill under the feature name, the facts beside it (AC-WATCH-02) and, once the PRD has
- * started, its total line (time totals AC-TOTAL-01). A wait reads Waiting for usage.
- * Disconnected views label it last known without asserting the work stopped (live-session
- * control AC-LIVE-02); the caller passes the last-seen time as `now` there, so the totals hold.
- * During the closing audits it names the loop from the snapshot's position: a running audit's or
- * session of test fixes' as the pill, and at a Needs you stop the latest loop beside the stopped
- * activity (Kiln Deliver When Audit Loops Run Out AC-STOP-05); a phase reads as any phase.
- *
- *   headerState(running, true, now).totals  // { running: "6h 12m", waiting: "1h 47m", since: "since Tue 9:02 AM" }
- */
-export function headerState(snapshot: Snapshot, connected: boolean, now: Date): HeaderState {
-  const state = headerStateOnly(snapshot, connected, now);
-  // A missing folder replaces where the PRD stands (missing-worktree recovery AC-GONE-02).
-  if (snapshot.feature.state === "folder_missing") return state;
-  const totals = headerTotals(snapshot.feature, now);
-  return totals ? { ...state, totals } : state;
-}
-
 /**
  * Every session's running time and the rest of the time since the PRD started (AC-TOTAL-02),
  * with the counter the snapshot's timing marks as advancing carried on to `now` (AC-TOTAL-03).
- * Complete's timing advances neither, and gives the span instead of "since".
+ * Complete's timing advances neither, and says "started" in place of "since".
  */
 export function headerTotals(feature: Snapshot["feature"], now: Date): HeaderTotals | undefined {
   // Earlier executions count too, from the first start (time totals AC-TOTAL-02).
   const start = feature.timingSince ?? feature.startedAt;
   if (!feature.timing || !start) return undefined;
   const { running, waiting } = timingAt(feature.timing, now.getTime());
-  // An open after-delivery activity keeps the totals counting on a finished run; once it closes, the span ends there (Kiln After Delivery AC-MERGE-05).
-  const since = feature.state === "complete" && feature.completedAt && !feature.timing.advancing ? timeSpan(start, feature.completeUntil ?? feature.completedAt, now) : `since ${clockTime(start, now, { afterWord: true })}`;
+  // An open after-delivery activity keeps the totals counting on a finished run; once it closes, the totals stand still (Kiln After Delivery AC-MERGE-05).
+  const since = `${feature.state === "complete" && feature.completedAt && !feature.timing.advancing ? "started" : "since"} ${clockTime(start, now, { afterWord: true })}`;
   return { running: shortDuration(running), waiting: shortDuration(waiting), since };
-}
-
-const PARALLEL_KINDS = { needs_you: "needs_you", interrupted: "interrupted", running: "implementing", pausing: "pausing", paused: "paused", waiting: "waiting" } as const;
-
-/**
- * While phases run side by side (Kiln Parallel Phases AC-PAGE-03): the state row the run's
- * header ranks, with the phases it names, when the first stopped, and the line's additions; with
- * one phase under In parallel, today's row with the additions after it.
- */
-function headerStateOnly(snapshot: Snapshot, connected: boolean, now: Date): HeaderState {
-  const state = headerStateToday(snapshot, connected, now);
-  const line = connected && !["complete", "folder_missing"].includes(snapshot.feature.state) && !snapshot.home?.held ? headerLine(snapshot) : undefined;
-  if (!line) return state;
-  const ranked = snapshot.header?.state;
-  if (!ranked) return { ...state, facts: [...state.facts, ...line.additions] };
-  const done = `${snapshot.feature.phasesDone} of ${snapshot.feature.phasesTotal} phases done`;
-  // What the state row names, and when it stopped, stand in place of the count (mockup's header).
-  const named = [...(line.subject ? [line.subject] : []), ...(line.stoppedAt ? [`Stopped ${clockTime(line.stoppedAt, now, { afterWord: true })}`] : [])];
-  return { kind: PARALLEL_KINDS[ranked.kind], label: line.label, facts: [...(named.length ? named : [done]), ...line.additions] };
-}
-
-function headerStateToday(snapshot: Snapshot, connected: boolean, now: Date): HeaderState {
-  const { feature } = snapshot;
-  // Before the phase plan is written a run counts its requirements stages, not phases (Kiln Requirements Stages AC-STAGE-03).
-  const done = snapshot.requirements && feature.phasesTotal === 0 ? stagesDone(snapshot) : `${feature.phasesDone} of ${feature.phasesTotal} phases done`;
-  const current = feature.currentPhaseId ?? snapshot.current?.phaseId;
-  // The pill's words for a connected run are the run's own, which its status answer also gives the home screen (Kiln Home Status and Navigation AC-GROUP-03).
-  const words = runWords(snapshot).label;
-  // A run held by its home screen's Exit after the current step says so in place of the step it would start next (Kiln Home Status and Navigation, "Its header").
-  if (snapshot.home?.held && connected) return { kind: "held", label: "Home screen exiting", facts: [done, "The home screen is exiting after the current step; Keep Kiln open there carries on"] };
-  // Pause now reads Pausing, then Paused, never Needs you, while the feature state underneath stays needs_you (Kiln Pause Now, "The Pause Now State").
-  const pauseNow = snapshot.liveControl?.pauseNow;
-  if (pauseNow && (feature.state === "implementing" || feature.state === "needs_you")) {
-    const name = phaseName(pauseNow.activityKey, snapshot);
-    if (pauseNow.phase === "paused" && pauseNow.releasedAt) return { kind: "paused", label: words, facts: [done, `Paused ${clockTime(pauseNow.releasedAt, now, { afterWord: true })}`, ago(pauseNow.releasedAt, now)] };
-    if (!connected) return { kind: "interrupted", label: `Last known: Pausing ${name}`, facts: [done] };
-    return { kind: "pausing", label: words, facts: [done] };
-  }
-  // A run in its requirements names the stage running with how many stages are done, or the review it waits at and what the wait means (Kiln Requirements Stages AC-STAGE-03).
-  const requirements = snapshot.requirements;
-  if (requirements && connected && ["implementing", "early_review", "final_review"].includes(feature.state)) {
-    const stages = requirements.rows.filter(row => row.key !== "build");
-    const counted = stagesDone(snapshot);
-    // A review is a planned stop, not a problem: the accent, with what the wait means (mockups 8, 9, 12 and 14).
-    if (feature.state === "early_review") return { kind: "review", label: words, facts: [requirements.review?.refreshedAt ? "Your feedback is worked in. No design work has started, and nothing is spent while Kiln waits." : "The PRD is written and refined, and no design work has started. Nothing is spent while Kiln waits."] };
-    if (feature.state === "final_review") return { kind: "review", label: words, facts: [requirements.build?.noPhasePlan ? "The requirements are done, but there is no phase plan. Kiln builds from phase documents, so the build can't start yet." : requirements.build?.startRefusal ? "Your feedback is worked in, but Kiln couldn't start the build." : "The requirements are done and the phase plan is written. This is the last stop before the build."] };
-    if (requirements.afterFinalFeedback) return { kind: "implementing", label: words, facts: [requirements.afterFinalFeedback === "build" ? "Then Kiln starts the build. You can leave this." : "Then Kiln shows you the final review again."] };
-    const waits = snapshot.settings.waitAtEarlyReview?.value !== false;
-    const stop = stages.find(row => row.state !== "done" && row.stop && (row.stop === "final" || waits))?.stop;
-    return { kind: "implementing", label: words, facts: [counted, ...(stop ? [`Kiln stops next at the ${stop} review`] : [])] };
-  }
-  switch (feature.state) {
-    case "needs_you": {
-      const stopped = snapshot.needsYou!;
-      const row = (snapshot.activities ?? snapshot.phases).find((phase) => phase.id === stopped.phaseId);
-      const which = namedActivity(stopped.phaseId) ? row?.title ?? "Audit" : stopped.phaseId === PR_ID ? "PR" : `Phase ${stopped.phaseId}`;
-      const position = snapshot.auditLoops?.position;
-      const stoppedFact = `Stopped ${clockTime(stopped.stoppedAt, now, { afterWord: true })}`;
-      // A stage is named by where it sits in the plan and its title, never as a phase (mockup 13).
-      const stage = activityKeyKind(stopped.phaseId) === "requirements" ? stagePosition(snapshot, stopped.phaseId) : undefined;
-      if (activityKeyKind(stopped.phaseId) === "requirements") return { kind: "needs_you", label: "Needs you", facts: [stage ? `${stageOfTotal(stage)} · ${stage.row.title}` : "Requirements stage", stoppedFact] };
-      // A merge stop names what it was merging (Kiln After Delivery, mockup state 4).
-      if (activityKeyKind(stopped.phaseId) === "merge") return { kind: "needs_you", label: "Needs you", facts: [mergingFact(snapshot), stoppedFact] };
-      if (activityKeyKind(stopped.phaseId) === "plan_push") return { kind: "needs_you", label: "Needs you", facts: ["Push the plan", stoppedFact] };
-      // The run's own stop belongs to no phase (Kiln Parallel Phases, "The run's stop").
-      if (activityKeyKind(stopped.phaseId) === "run") return { kind: "needs_you", label: "Needs you", facts: ["The run", stoppedFact] };
-      // An audit's own stop is named by its loop alone; any other stop keeps its name beside the latest loop.
-      if (position) return { kind: "needs_you", label: "Needs you", facts: [...(activityKeyKind(stopped.phaseId) === "audit" ? [] : [`${which} · ${row?.title ?? ""}`]), positionText(position), stoppedFact] };
-      return { kind: "needs_you", label: "Needs you", facts: [`${which} · ${row?.title ?? ""}`, stoppedFact] };
-    }
-    case "waiting": {
-      if (!connected) return { kind: "interrupted", label: `Last known: ${phaseName(current ?? "", snapshot)}`, facts: [done] };
-      const waiting = snapshot.waiting!;
-      const row = (snapshot.activities ?? snapshot.phases).find((phase) => phase.id === waiting.phaseId);
-      const which = namedActivity(waiting.phaseId) ? row?.title ?? "Audit" : waiting.phaseId === PR_ID ? "PR" : `Phase ${waiting.phaseId}`;
-      if (activityKeyKind(waiting.phaseId) === "requirements") { const stage = stagePosition(snapshot, waiting.phaseId); return { kind: "waiting", label: "Waiting for usage", facts: [stage ? `${stageOfTotal(stage)} · ${stage.row.title}` : "Requirements stage", `Waiting since ${limitTime(waiting.since, now)}`] }; }
-      // A merge session's wait names the activity as its row does (Kiln After Delivery, mockup state 2).
-      if (activityKeyKind(waiting.phaseId) === "merge" || activityKeyKind(waiting.phaseId) === "plan_push") return { kind: "waiting", label: "Waiting for usage", facts: [row?.title ?? "Merge", `Waiting since ${limitTime(waiting.since, now)}`] };
-      return { kind: "waiting", label: "Waiting for usage", facts: [`${which} · ${row?.title ?? ""}`, `Waiting since ${limitTime(waiting.since, now)}`] };
-    }
-    case "paused":
-      return { kind: "paused", label: "Paused", facts: [done] };
-    case "folder_missing":
-      return { kind: "needs_you", label: "Folder missing", facts: ["Nothing is running"] };
-    case "complete": {
-      // The totals are on the PRD total line, not beside the pill (time totals AC-TOTAL-01).
-      const facts = [done];
-      if (feature.completedAt) facts.push(`Finished ${clockTime(feature.completedAt, now, { afterWord: true })}`);
-      // After delivery (Kiln After Delivery "Display Contract"): Merging while the merge session runs or starts, Merged once GitHub shows every pull request merged.
-      const after = snapshot.afterDelivery;
-      if (after?.merge && after.merge.state !== "done") return { kind: after.merge.state === "interrupted" ? "interrupted" : "implementing", label: words, facts: after.merge.state === "interrupted" ? [...facts, "Interrupted · Resume to carry on"] : facts };
-      // Continue's push of the plan: Pushing the plan while its session runs; past Done, the plan check in progress.
-      if (after?.planPush && after.planPush.state !== "done" && after.planPush.state !== "accepting") return { kind: after.planPush.state === "interrupted" ? "interrupted" : "implementing", label: words, facts: after.planPush.state === "interrupted" ? [done, "Interrupted · Resume to carry on"] : [done] };
-      if (after?.planPush?.state === "accepting") return { kind: "implementing", label: words, facts: [done] };
-      if (after && after.pullRequests.length > 0 && after.pullRequests.length === (snapshot.pullRequests ?? []).length && after.pullRequests.every(pull => pull.state === "merged")) return { kind: "complete", label: words, facts };
-      return { kind: "complete", label: words, facts };
-    }
-    default:
-      // A review that was on screen when the connection dropped is named as the review, not as a phase.
-      if (!connected && (feature.state === "early_review" || feature.state === "final_review")) return { kind: "interrupted", label: `Last known: waiting for your ${feature.state === "final_review" ? "final " : ""}review`, facts: [done] };
-      if (!connected) return { kind: "interrupted", label: `Last known: ${current ? phaseName(current, snapshot) : snapshot.requirements ? "requirements" : phaseName("")}`, facts: [done] };
-      return { kind: "implementing", label: words, facts: [done] };
-  }
-}
-
-/** "Merging pull request #218 into develop", or with several, each by repository. */
-function mergingFact(snapshot: Snapshot): string {
-  const pulls = (snapshot.afterDelivery?.merge?.pullRequests ?? []).map(one => snapshot.pullRequests?.find(pull => pull.repository === one.repository && pull.number === one.number)).filter(pull => pull !== undefined);
-  if (pulls.length === 1) return `Merging pull request #${pulls[0]!.number} into ${pulls[0]!.base}`;
-  return `Merging ${pulls.map(pull => `${pull.repository} #${pull.number}`).join(" and ")}`;
-}
-
-export type RowState = PhaseView["state"] | "interrupted" | "paused";
-
-/**
- * The interrupted visual tone marks a stale row while disconnected. Its words retain the
- * last-known state rather than claiming the attempt stopped (AC-LIVE-02). The activity under
- * Pause now keeps its running pill while pausing and reads Paused once paused, never Needs you
- * (Kiln Pause Now AC-PAUSE-05).
- */
-export function rowState(row: PhaseView, connected: boolean, pauseNow?: PauseNowView): RowState {
-  // The merge row of a session held at the restart review reads Interrupted (Kiln After Delivery "Display Contract").
-  if (row.interrupted) return "interrupted";
-  if (pauseNow && row.id === pauseNow.activityKey) return pauseNow.phase === "paused" ? "paused" : connected ? "implementing" : "interrupted";
-  return (row.state === "implementing" || row.state === "waiting") && !connected ? "interrupted" : row.state;
 }
 
 /**
@@ -259,77 +90,6 @@ export function shortQuote(text: string, max = 160): string {
   const cut = flat.slice(0, max);
   const space = cut.lastIndexOf(" ");
   return `${(space > max / 2 ? cut.slice(0, space) : cut).replace(/[\s,.;:]+$/, "")}…`;
-}
-
-/**
- * The pull-request session's Done pill: v1's "Opened #218" for one repository, and the count of
- * pull requests for more than one (multi-repo AC-PRS-03).
- */
-export function openedLabel(snapshot: Snapshot): string | undefined {
-  const pullRequests = snapshot.pullRequests ?? [];
-  const merged = snapshot.mergedBranches?.length ?? 0;
-  if (merged) return pullRequests.length ? `${plural(pullRequests.length, "PR", "PRs")} ready · ${merged} already merged` : "Already merged";
-  if (pullRequests.length === 0) return undefined;
-  if (!snapshot.feature.multiRepository) return `Opened #${pullRequests[0]!.number}`;
-  return `Opened ${plural(pullRequests.length, "pull request", "pull requests")}`;
-}
-
-/** The pill's words for a row; `opened` is the pull-request session's, from `openedLabel`. */
-export function rowPill(row: PhaseView, state: RowState, opened: string | undefined): string {
-  switch (state) {
-    case "done":
-      // A completion with a waived check reads Complete, its count beside it (waivers AC-WAIVE-10).
-      if (preflightPill(row)) return preflightPill(row)!.text;
-      if (row.waivedChecks) return "Complete";
-      // A push of the plan reads Pushed once origin holds the plan (Kiln After Delivery "Display Contract").
-      if (row.kind === "plan_push") return "Pushed";
-      return row.id === PR_ID && opened !== undefined ? opened : "Done";
-    case "split":
-      return `Split into ${(row.splitInto ?? []).join(", ")}`;
-    case "implementing":
-      return row.kind === "preflight" ? "Checking" : row.kind?.endsWith("audit") ? "Auditing" : "Implementing";
-    case "interrupted":
-      if (row.interrupted) return "Interrupted";
-      return `Last known: ${row.state === "waiting" ? "Waiting for usage" : row.kind === "preflight" ? "Checking" : row.kind?.endsWith("audit") ? "Auditing" : "Implementing"}`;
-    case "needs_you":
-      return "Needs you";
-    case "paused":
-      return "Paused";
-    case "waiting":
-      return "Waiting for usage";
-    case "next":
-      return row.skippedByWaiver || row.skippedByLimit ? "Skipped" : "Next";
-    default:
-      // Skipped under a waived plan problem: not built, counted as closed (AC-WAIVE-04); an audit
-      // at a limit of 0 reads Skipped too (Kiln Optional Implementation Steps AC-ZERO-03).
-      return row.skippedByWaiver || row.skippedByLimit ? "Skipped" : "Planned";
-  }
-}
-
-/**
- * The facts beside a row's pill: a Done phase's time and pushed commit, or for a
- * multi-repository PRD how many repositories it pushed to (multi-repo AC-PRS-03); an
- * Implementing phase's time since its session started, and an Interrupted one's time until the
- * view lost Kiln.
- *
- *   rowFacts(done, "done", now)  // "52m · pushed a1c4e09", or "1h 19m · finished by you · pushed to 4 repositories"
- */
-export function rowFacts(row: PhaseView, state: RowState, now: number): string | undefined {
-  if (state === "done") {
-    if (row.sessionStartedAt === undefined || row.doneAt === undefined) return undefined;
-    const parts = [row.timing ? timingText(row.timing, now) : shortDuration(Date.parse(row.doneAt) - Date.parse(row.sessionStartedAt))];
-    if (row.finishedByPerson) parts.push("finished by you");
-    // An audit that added phases can leave items for a person while those phases build (AC-NEUTRAL-03).
-    if (row.audit?.personItems) parts.push(row.audit.personItems.waiting ? `${plural(row.audit.personItems.count, "item", "items")} for your review` : `listed ${plural(row.audit.personItems.count, "item", "items")} for you`);
-    if (row.pushedRepositoryCount !== undefined) {
-      if (row.pushedRepositoryCount > 0) parts.push(`pushed to ${plural(row.pushedRepositoryCount, "repository", "repositories")}`);
-    } else if (row.pushedSha) parts.push(`pushed ${row.pushedSha.slice(0, 7)}`);
-    return parts.join(" · ");
-  }
-  if ((state === "implementing" || state === "interrupted") && row.sessionStartedAt !== undefined) {
-    return row.timing ? timingText(row.timing, now) : shortDuration(now - Date.parse(row.sessionStartedAt));
-  }
-  return undefined;
 }
 
 /** The phase's commits in one repository, as a current-phase panel lists them. */
@@ -699,4 +459,19 @@ export function endingFact(stop: NeedsYou): string | undefined {
   if (stop.signal !== undefined) return stop.signal;
   if (stop.exitCode !== undefined) return `exit ${stop.exitCode}`;
   return undefined;
+}
+
+/**
+ * The line about Kiln's terminal under the run page's Accounts card (PRD AC-VIEW-07, AC-KEEP-01):
+ * what it is for, and what closing it does at this point of the run.
+ */
+export function terminalLine(snapshot: Snapshot): string {
+  const { state, multiRepository } = snapshot.feature;
+  if (state === "complete") {
+    const stays = snapshot.developmentDelivery?.authorization.enabled || snapshot.mergedBranches?.length ? "the workspace and recorded delivery results stay" : multiRepository ? "the pull requests and workspace stay" : "the pull request and worktree stay";
+    return `Every phase is done. Ctrl+C in the terminal closes Kiln; ${stays}.`;
+  }
+  if (!snapshot.current) return "Kiln is waiting in your terminal. Keep it open; Ctrl+C there closes Kiln, and kiln run picks up where it left off.";
+  const what = snapshot.current.phaseId === PR_ID ? "the pull-request session" : activityKeyKind(snapshot.current.phaseId) === "requirements" ? "the current stage" : "the current phase";
+  return `Kiln is running in your terminal. Keep it open: Ctrl+C there interrupts ${what}, and kiln run picks up where it left off.`;
 }

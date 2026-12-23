@@ -13,11 +13,11 @@ import { needsYouMessageSnapshot, RUNNING_NOW } from "../../../src/test-support/
 import TopBar from "../components/TopBar.svelte";
 import { countsText, fetchWords, unreachableWords } from "../lib/home.js";
 import { needsYouCopy } from "../lib/progress.js";
-import NeedsYou from "./NeedsYou.svelte";
+import { renderPage } from "../test-support/render-page.js";
 
 const strip = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
 const text = (markup: string) => strip(markup).replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;|&apos;/g, "'").replace(/\s+/g, " ").trim();
-const needsYou = (snapshot: Snapshot) => strip(render(NeedsYou, { props: { snapshot, now: RUNNING_NOW } }).body);
+const needsYou = (snapshot: Snapshot) => strip(renderPage({ snapshot, now: RUNNING_NOW }).body);
 const GIT_SAID = "! [remote rejected] prd/count-boxes (pre-receive hook declined)";
 
 /** A requirements stage whose session finished and committed everything, stopped only because Kiln's push was refused. */

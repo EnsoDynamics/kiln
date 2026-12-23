@@ -32,7 +32,8 @@ it.each([
     expect(await page.evaluate("document.body.innerText")).toContain(explanation);
     expect(await page.evaluate("document.body.innerText")).toContain("Preparing the final review pull request.");
     expect(await page.evaluate(forbidden)).toBe(false);
-    expect(await page.evaluate("document.body.innerText")).toContain("SETTINGS FOR THIS PRD");
+    // The tabs stand under the card, the plan open (Kiln Follow Your Run UI AC-START-02).
+    expect(await page.evaluate("[...document.querySelectorAll('[role=tab]')].map(tab => tab.id + ' ' + tab.getAttribute('aria-selected'))")).toEqual(["tab-plan true", "tab-models false", "tab-settings false"]);
     writeFileSync(`/tmp/kiln-final-delivery-overview-${agent}-${width}.png`, await page.screenshot());
     await page.evaluate(`Array.from(document.querySelectorAll('a')).find(a => a.textContent === 'Watch live').click()`);
     await page.waitFor(`document.body.innerText.includes('Read(src/returns/models.py)')`);
@@ -57,15 +58,15 @@ it.each([
     expect(text).not.toMatch(/Kiln isn’t running|Nothing is being worked on|Interrupted|kiln run docs/);
     expect(await page.evaluate(forbidden)).toBe(false);
     writeFileSync(`/tmp/kiln-final-delivery-disconnected-detail-${agent}-${width}.png`, await page.screenshot());
-    await page.evaluate(`Array.from(document.querySelectorAll('a')).find(a => a.textContent === 'All phases').click()`);
+    await page.evaluate(`Array.from(document.querySelectorAll('a')).find(a => a.textContent === 'Back to the run').click()`);
     await page.waitFor(`document.querySelector('.now.lost')`);
     text = await page.evaluate<string>("document.body.innerText");
     expect(text).toContain(explanation);
     expect(text).toContain("Last-known state, observed at");
     expect(text).toContain("Preparing the final review pull request.");
     expect(text).not.toMatch(/Kiln isn’t running|Nothing is being worked on|Interrupted|kiln run docs/);
-    // Every control is disabled; the Accounts card's Details and Show usage only open and close what the page already shows (Kiln Accounts and Usage, the Accounts card).
-    expect(await page.evaluate(`Array.from(document.querySelectorAll('button,input,select,textarea')).filter(e => !e.matches('[data-accounts] button[aria-expanded]')).every(e => e.disabled)`)).toBe(true);
+    // Every control that needs Kiln is disabled. The tabs, the parts of the bar, the plan's sections and the Accounts card's Details and Show usage only open what the page already shows (Kiln Follow Your Run UI, "When the Connection Is Lost").
+    expect(await page.evaluate(`Array.from(document.querySelectorAll('button,input,select,textarea')).filter(e => !e.matches('[data-accounts] button[aria-expanded], [role=tab], [data-journey] button, .plan .head')).every(e => e.disabled)`)).toBe(true);
     expect(await page.evaluate(forbidden)).toBe(false);
     expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
     writeFileSync(`/tmp/kiln-final-delivery-disconnected-overview-${agent}-${width}.png`, await page.screenshot());

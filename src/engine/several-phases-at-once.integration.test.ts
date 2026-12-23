@@ -63,12 +63,12 @@ describe("several phases in progress at once", () => {
     expect(snapshot).toMatchObject({ feature: { state: "implementing", currentPhaseId: "1" }, current: { phaseId: "1" } });
     expect(rowStates(h)).toEqual({ 1: "implementing", 2: "implementing", 3: "next", 4: "planned" });
     // The header counts the phases being implemented and says what starts next; the plan says what each waits for (AC-PAGE-03, AC-PAGE-04).
-    expect(snapshot.header).toEqual({ state: { kind: "running", phases: ["1", "2"], inProgress: 2 }, maximum: 2, addition: { kind: "starts_when_one_finishes", phase: "3" } });
+    expect(snapshot.parallelHeader).toEqual({ state: { kind: "running", phases: ["1", "2"], inProgress: 2 }, maximum: 2, addition: { kind: "starts_when_one_finishes", phase: "3" } });
     expect(snapshot.phases.map(row => row.waits)).toEqual([undefined, undefined, { reason: "no_place" }, { reason: "after", phases: ["1"] }]);
     expect(snapshot.inProgress!.map(one => one.headerState)).toEqual(["running", "running"]);
     // The home screen's line and the terminal say the same (AC-PAGE-03).
-    expect(runLine(h.engine, snapshot).doing).toMatchObject({ text: "Implementing 2 phases · up to 2 at once · phase 3 starts when one finishes" });
-    expect(whereItStands(h.engine)).toBe("implementing 2 phases · up to 2 at once · phase 3 starts when one finishes");
+    expect(runLine(h.engine, snapshot).doing).toMatchObject({ text: "Running phases 1 and 2 · up to 2 at once · phase 3 starts when one finishes" });
+    expect(whereItStands(h.engine)).toBe("running phases 1 and 2 · up to 2 at once · phase 3 starts when one finishes");
     expect(runLine(h.engine, snapshot).current).toMatchObject({ title: "Phases 1 and 2" });
     // On the home screen, Running now names both phases, each outlined on the track, then the phase the plan marks Next (AC-PAGE-03).
     const home = await homeItem(h);
@@ -76,12 +76,12 @@ describe("several phases in progress at once", () => {
     expect(home.nextStep).toEqual({ state: "known", lead: "Running now", title: "Phases 1 and 2", skill: "implement-from-requirements", then: { title: "Phase 3: Part 3 (3 of 4)", skill: "implement-from-requirements" } });
     // Status reports the header and what each unstarted phase waits for, and text mode leads with them (AC-CLI-01).
     const facts = parallelFacts(h.engine.record, snapshot, h.engine, "customer-returns");
-    expect(facts).toMatchObject({ phases_run: { choice: "in_parallel", at_most: 2 }, header: { state: "running", label: "Implementing 2 phases", additions: ["up to 2 at once", "phase 3 starts when one finishes"] } });
+    expect(facts).toMatchObject({ phases_run: { choice: "in_parallel", at_most: 2 }, header: { state: "running", label: "Running phases 1 and 2", additions: ["up to 2 at once", "phase 3 starts when one finishes"] } });
     expect(facts.phases_waiting).toEqual([
       { phase_id: "3", title: snapshot.phases[2]!.title, next: true, waits: { reason: "no_place" }, line: "Starts when a phase in progress finishes", runs_alone: null },
       { phase_id: "4", title: snapshot.phases[3]!.title, next: false, waits: { reason: "after", phases: ["1"] }, line: "After phase 1", runs_alone: null },
     ]);
-    expect(parallelStatusText(facts)).toMatch(/^Run: Implementing 2 phases · up to 2 at once · phase 3 starts when one finishes\n {2}Phase 1 · .* · running · --phase 1\n {2}Phase 2 · .* · running · --phase 2\n {2}Phase 3 waits: Starts when a phase in progress finishes\n {2}Phase 4 waits: After phase 1$/);
+    expect(parallelStatusText(facts)).toMatch(/^Run: Running phases 1 and 2 · up to 2 at once · phase 3 starts when one finishes\n {2}Phase 1 · .* · running · --phase 1\n {2}Phase 2 · .* · running · --phase 2\n {2}Phase 3 waits: Starts when a phase in progress finishes\n {2}Phase 4 waits: After phase 1$/);
     // Each phase's session is live in its own lane, so neither row's time is cut at its last output, and the PRD's total counts the overlap once (AC-PAGE-05).
     expect(["1", "2"].map(id => h.engine.sessionRuns([id]).running)).toEqual([true, true]);
     expect(["1", "2"].map(id => snapshot.phases.find(row => row.id === id)!.timing?.advancing)).toEqual(["running", "running"]);
@@ -128,7 +128,7 @@ describe("several phases in progress at once", () => {
       ["2", runsAlone, { reason: "waits_to_run_alone", phases: ["1"] }],
       ["3", undefined, { reason: "behind_runs_alone", phase: "2" }],
     ]);
-    expect(before.header?.addition).toEqual({ kind: "runs_alone", phase: "2" });
+    expect(before.parallelHeader?.addition).toEqual({ kind: "runs_alone", phase: "2" });
     gate.open("1"); await gate.reached("2");
     expect(doing()).toEqual(["2"]);
     // Running, Phase 2 keeps its tag and waits for nothing; the line still names it, as the phase that holds a place.
@@ -137,7 +137,7 @@ describe("several phases in progress at once", () => {
       ["2", runsAlone, undefined],
       ["3", undefined, { reason: "behind_runs_alone", phase: "2" }],
     ]);
-    expect(alone.header?.addition).toEqual({ kind: "runs_alone", phase: "2" });
+    expect(alone.parallelHeader?.addition).toEqual({ kind: "runs_alone", phase: "2" });
     expect(whereItStands(h.engine)).toMatch(/ · up to 2 at once · phase 2 runs alone$/);
     gate.open("2");
     await h.engine.settled();
@@ -169,7 +169,7 @@ describe("several phases in progress at once", () => {
     gate.open("1"); await done("1");
     expect(doing()).toEqual(["2", "3"]);
     const reduced = buildSnapshot(h.engine);
-    expect(reduced.header?.maximum).toBe(2);
+    expect(reduced.parallelHeader?.maximum).toBe(2);
     expect(reduced.phases.find(row => row.id === "4")!.waits).toEqual({ reason: "no_place" });
     expect(await h.engine.changeSettings({ phasesRun: { choice: "one_at_a_time" } })).toMatchObject({ ok: true });
     gate.open("2"); await done("2");
@@ -618,7 +618,7 @@ describe("several phases in progress at once", () => {
     expect(snapshot.phases.find(row => row.id === "3")!.waits).toEqual({ reason: "after", phases: ["1"], stopped: { phase: "1", state: "needs_you" } });
     expect(snapshot.phases.find(row => row.id === "4")!.waits).toEqual({ reason: "no_place" });
     expect(snapshot.phases.find(row => row.id === "5")!.waits).toEqual({ reason: "waits_to_run_alone", phases: ["1", "2"] });
-    expect(snapshot.header).toEqual({ state: { kind: "needs_you", phases: ["1"], inProgress: 2, stoppedAt: snapshot.inProgress![0]!.needsYou!.stoppedAt, title: "Part 1" }, maximum: 2, addition: { kind: "wait_for_stopped", phases: ["3"], stopped: "1" } });
+    expect(snapshot.parallelHeader).toEqual({ state: { kind: "needs_you", phases: ["1"], inProgress: 2, stoppedAt: snapshot.inProgress![0]!.needsYou!.stoppedAt, title: "Part 1" }, maximum: 2, addition: { kind: "wait_for_stopped", phases: ["3"], stopped: "1" } });
     // The terminal says the same, with when the phase stopped.
     expect(whereItStands(engine)).toMatch(/^needs you · Phase 1 · Part 1 · stopped \d{1,2}:\d{2} [AP]M · up to 2 at once · phase 3 waits for phase 1$/);
     // The home screen's Needs you line names the stopped phase and adds the same.
@@ -635,8 +635,8 @@ describe("several phases in progress at once", () => {
     await gate.reached("1", "2");
     const snapshot = buildSnapshot(engine);
     expect(snapshot.phases.slice(2).map(row => [row.id, row.state, row.waits])).toEqual([["3", "next", { reason: "no_place" }], ["4", "planned", { reason: "waits_to_run_alone", phases: ["1", "2"] }]]);
-    expect(snapshot.header).toEqual({ state: { kind: "running", phases: ["1", "2"], inProgress: 2 }, maximum: 2, addition: { kind: "runs_alone", phase: "4" } });
-    expect(whereItStands(engine)).toBe("implementing 2 phases · up to 2 at once · phase 4 runs alone");
+    expect(snapshot.parallelHeader).toEqual({ state: { kind: "running", phases: ["1", "2"], inProgress: 2 }, maximum: 2, addition: { kind: "runs_alone", phase: "4" } });
+    expect(whereItStands(engine)).toBe("running phases 1 and 2 · up to 2 at once · phase 4 runs alone");
     gate.open("1"); gate.open("2");
     await engine.settled();
     expect(engine.record.completedAt).toBeDefined();

@@ -1,13 +1,10 @@
 <script lang="ts">
-  // Complete (docs/design/mockups/kiln-screen-complete.html): the progress screen, finished
-  // (PRD AC-PR-04): the pull request with its branches, commit count and lines changed, the plan
-  // with every phase Done and the pull-request session's row, the agent, and the worktree Kiln
-  // keeps until the person removes it (AC-GIT-04). Rendered from the record alone. A
-  // multi-repository PRD (docs/changes/kiln-multi-repo-delivery/mockups/
-  // kiln-screen-complete-repositories.html) lists every pull request with its repository, and
-  // the workspace folder Kiln keeps with its worktrees (multi-repo AC-PRS-03, AC-SPACE-05).
+  // The cards of a finished run (PRD AC-PR-04): the offer of new phases, the pull request with its
+  // branches, commit count and lines changed, and its merge, then what the closing audits found, what
+  // is left for the person, the delivery history and the earlier deliveries. A multi-repository PRD
+  // lists every pull request with its repository (multi-repo AC-PRS-03).
   import { onMount } from "svelte";
-  import CompletedPlanCheck from "../components/CompletedPlanCheck.svelte";
+  import CompletedPlanCheck from "./CompletedPlanCheck.svelte";
   import { awaitingMergeText, checkNowLead } from "../../../src/engine/awaiting-merge.js";
   import { offerHeading, offersContinue } from "../../../src/engine/new-phases-wording.js";
   import { checkForNewPhases, merge as pressMerge, start } from "../lib/api.js";
@@ -15,23 +12,20 @@
   import { viewContext } from "../lib/view-context.js";
   import { MERGE_LIVE_REASON, PLAN_PUSH_LIVE_REASON } from "../../../src/engine/merge-wording.js";
   import { clockTime } from "../lib/time.js";
-  import DevelopmentDelivery from "../components/DevelopmentDelivery.svelte";
-  import ForYou from "../components/ForYou.svelte";
-  import ClosingAudits from "../components/ClosingAudits.svelte";
+  import DevelopmentDelivery from "./DevelopmentDelivery.svelte";
+  import ExecutionHistory from "./ExecutionHistory.svelte";
+  import ForYou from "./ForYou.svelte";
+  import ClosingAudits from "./ClosingAudits.svelte";
   import type { DeliveryEvent, PullRequestFacts } from "../../../src/state/records.js";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
-  import DisconnectedBanner from "../components/DisconnectedBanner.svelte";
-  import Icon from "../components/Icon.svelte";
-  import KilnPanel from "../components/KilnPanel.svelte";
-  import PhasePlan from "../components/PhasePlan.svelte";
-  import StateHeader from "../components/StateHeader.svelte";
+  import Icon from "./Icon.svelte";
   import { deliveryGroups, deliveryTime } from "../lib/delivery-history.js";
-  import { addedLabel, folderShown, repositoriesLine, repositoryLabel } from "../lib/progress.js";
-  import RowModel from "../components/RowModel.svelte";
-  import { agentsThatRan, mergeAgent as mergeAgentOf } from "../lib/agents.js";
+  import { addedLabel, repositoryLabel } from "../lib/progress.js";
+  import RowModel from "./RowModel.svelte";
+  import { mergeAgent as mergeAgentOf } from "../lib/agents.js";
   import { choiceLine } from "../lib/models.js";
 
-  let { snapshot, connected, now, lastSeenAt, config }: { snapshot: Snapshot; connected: boolean; now: number; lastSeenAt: number | undefined; config?: import("../lib/api.js").PageConfig } = $props();
+  let { snapshot, connected, now, config }: { snapshot: Snapshot; connected: boolean; now: number; config?: import("../lib/api.js").PageConfig } = $props();
   const multi = $derived(snapshot.feature.multiRepository);
   const pullRequests = $derived(snapshot.pullRequests ?? []);
   const pr = $derived(pullRequests[0]);
@@ -40,7 +34,6 @@
   const criticalFirst = $derived(!!snapshot.delivered?.forYou.items.some(item => item.kind === "critical_next_step" || item.kind === "critical"));
   const histories = $derived(snapshot.deliveryHistory?.repositories.map(history => ({ ...history, ...deliveryGroups(history.events) })) ?? []);
   let expanded = $state<Record<string, boolean>>({});
-  const folder = $derived(folderShown(snapshot.settings.workspaceFolder));
   const number = (value: number) => value.toLocaleString("en-US");
   const commitCount = (pullRequest: PullRequestFacts) => `${pullRequest.commits >= 100 ? "100+" : number(pullRequest.commits)} ${pullRequest.commits === 1 ? "commit" : "commits"}`;
   const labelOf = (repository: string) => repositoryLabel(snapshot, repository);
@@ -190,11 +183,10 @@
   </li>
 {/snippet}
 
-<main class="page-main roomy">
-  <StateHeader {snapshot} {connected} {now} />
+<div class="delivered">
   {#if criticalFirst}<ForYou {snapshot} />{/if}
   {#if planPush}
-    <section class="pr" aria-label="Push the plan">
+    <section class="pr" id="work-{planPush.key}" aria-label="Push the plan">
       <h2>Push the plan</h2>
       {#if pushRow?.file}<p class="note">{pushRow.file}</p>{/if}
       {#if pushRow?.model}<RowModel model={pushRow.model} underway={true} unnamed={true} decision={pushRow.launchDecision ?? pushRow.details} {connected} label="Push model" />{/if}
@@ -210,11 +202,10 @@
       {/if}
     </section>
   {/if}
-  {#if panelShown && !planPush && !checkInCard}<CompletedPlanCheck holds={snapshot.exit?.holds} loading={checking} acceptance={snapshot.continuation?.acceptance} paused={snapshot.continuation?.paused} mergeAgent={mergeAgent} autoMerge={snapshot.settings.autoMerge?.on === true} pushModel={after?.planPushModel} labels={labelOf} {check} {config} {connected} prdDirectory={snapshot.feature.prdFolder.replace(/\/$/, "")} />{/if}
+  {#if panelShown && !planPush && !checkInCard}<div id="new-phases"><CompletedPlanCheck holds={snapshot.exit?.holds} loading={checking} acceptance={snapshot.continuation?.acceptance} paused={snapshot.continuation?.paused} mergeAgent={mergeAgent} autoMerge={snapshot.settings.autoMerge?.on === true} pushModel={after?.planPushModel} labels={labelOf} {check} {config} {connected} prdDirectory={snapshot.feature.prdFolder.replace(/\/$/, "")} /></div>{/if}
   <DevelopmentDelivery {snapshot} {connected} {config} />
-  {#if !connected && lastSeenAt !== undefined}<DisconnectedBanner {lastSeenAt} {now} />{/if}
   {#if multi && pullRequests.length > 0}
-    <section class="pr">
+    <section class="pr" id="work-merge">
       <div class="which"><Icon name="pull-request" size={20} strokeWidth={1.6} /><span class="mono number">{pullRequests.length} {pullRequests.length === 1 ? "pull request" : "pull requests"}</span><span class="dot" aria-hidden="true">·</span><span class="mono branches">{snapshot.settings.featureBranch}</span></div>
       <h2>{snapshot.developmentDelivery?.authorization.enabled ? "Remaining work ready for review" : mergedBranches.length ? "Pull requests still ready for review" : "One in each repository that changed"}</h2>
       <ul class="prs">
@@ -234,7 +225,7 @@
       {@render waitingLine()}
     </section>
   {:else if pr}
-    <section class="pr">
+    <section class="pr" id="work-merge">
       <div class="which"><Icon name="pull-request" size={20} strokeWidth={1.6} /><span class="mono number">Pull request #{pr.number}</span><span class="dot" aria-hidden="true">·</span><span class="mono branches">{pr.head} → {pr.base}</span></div>
       <h2>{pr.title}</h2>
       <div class="size"><span>{commitCount(pr)}</span><span class="dot" aria-hidden="true">·</span><span>+{number(pr.additions)} −{number(pr.deletions)}</span>{#if readingOf(pr)?.state === "merged" || readingOf(pr)?.state === "closed" || readingOf(pr)?.conflicts}<span class="dot" aria-hidden="true">·</span>{@render pullFacts(pr)}{/if}</div>
@@ -301,32 +292,12 @@
     {/if}
   </section>
   {/if}
-  <div class="columns-main">
-    <div class="column-wide">{#if snapshot.auditHistoryUnavailable}<p class="note">Automatic audit history is unavailable for this historical completion.</p>{/if}
-      <PhasePlan {snapshot} {connected} {now} /></div>
-    <div class="column-side">
-      <section class="card" aria-labelledby="set-h">
-        <div class="intro"><h2 id="set-h" class="eyebrow">Settings for this PRD</h2><span class="sub">Set before the first phase.</span></div>
-        <dl>
-          <div><dt>Agent</dt><dd class="value">{agentsThatRan(snapshot)}</dd><dd class="help">Each phase’s Details show the model and effort it ran with.</dd></div>
-          {#if multi}
-            <div>
-              <dt>Workspace folder</dt>
-              <dd class="value"><span class="mono path">{folder[0]}<wbr /><span class="nowrap">{folder[1]}</span></span></dd>
-              <dd class="count">{repositoriesLine(snapshot.repositories)}</dd>
-              <dd class="help">Kiln keeps the folder and its worktrees until you remove them.</dd>
-            </div>
-          {:else}
-            <div><dt>Worktree</dt><dd class="value"><span class="mono path">{snapshot.settings.worktreePath}</span></dd><dd class="help">Kiln keeps it until you remove it.</dd></div>
-          {/if}
-        </dl>
-      </section>
-      <KilnPanel {connected} text={snapshot.developmentDelivery?.authorization.enabled || mergedBranches.length ? "Every phase is done. Ctrl+C in the terminal closes Kiln; the workspace and recorded delivery results stay." : multi ? "Every phase is done. Ctrl+C in the terminal closes Kiln; the pull requests and workspace stay." : "Every phase is done. Ctrl+C in the terminal closes Kiln; the pull request and worktree stay."} />
-    </div>
-  </div>
-</main>
+  <!-- What this PRD delivered before the run on this page stands after what it delivered itself (Kiln Follow Your Run UI AC-KEEP-01). -->
+  {#if config}{#key snapshot.continuation?.acceptance?.newExecutionId}<ExecutionHistory {snapshot} {config} {connected} />{/key}{/if}
+</div>
 
 <style>
+  .delivered { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
   .history-repo .pr-title { overflow-wrap: anywhere; }
   .warn { color: var(--amber); }
   .merge-session, .merge-summary { display: flex; flex-direction: column; gap: 8px; }
@@ -371,21 +342,11 @@
   .repo-name { font-size: 14px; color: var(--text); }
   .repo-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
   .repo-number { font-size: 13px; color: var(--green); }
-  .what { flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .what { flex: 1 1 min(340px, 100%); min-width: 0; display: flex; flex-direction: column; gap: 4px; }
   .pr-title { font-size: 15.5px; font-weight: 500; color: var(--text); }
   .pr-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; font-size: 13.5px; color: var(--muted); }
   .pr-branches { font-size: 12.5px; }
   .sep { color: var(--dim); }
   .open-one { gap: 7px; flex: 0 0 auto; }
-  .intro { display: flex; flex-direction: column; gap: 4px; }
   .sub { font-size: 13px; color: var(--dim); }
-  dl { margin: 0; display: flex; flex-direction: column; gap: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
-  dl > div { display: flex; flex-direction: column; gap: 3px; }
-  dt { font-size: 12.5px; color: var(--dim); }
-  dd { margin: 0; }
-  .value { font-size: 14.5px; color: var(--text); }
-  .path { font-size: 13px; overflow-wrap: anywhere; }
-  .nowrap { white-space: nowrap; }
-  .count { font-size: 13px; color: var(--muted); }
-  .help { font-size: 12.5px; color: var(--dim); line-height: 1.5; }
 </style>

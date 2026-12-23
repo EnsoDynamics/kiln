@@ -3,7 +3,6 @@
 // agent an activity needs, the in-use account marked, and a stop that launches on the row's choice.
 process.env.TZ = "America/New_York";
 
-import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import type { BillingView } from "../../../src/billing/authority.js";
 import type { BillingCard } from "../../../src/billing/cards.js";
@@ -11,17 +10,14 @@ import { billingHeading, cardReading } from "../../../src/billing/cards.js";
 import type { AgentView, Snapshot } from "../../../src/engine/snapshot.js";
 import { accountsSample, API_CARD, claudeAgent, documentsFoundSnapshot, needsYouMessageSnapshot, RUNNING_NOW, runningSnapshot, waitingSnapshot } from "../../../src/test-support/sample-snapshots.js";
 import { startState } from "../lib/documents-found.js";
-import DocumentsFound from "./DocumentsFound.svelte";
-import NeedsYou from "./NeedsYou.svelte";
-import Running from "./Running.svelte";
-import Waiting from "./Waiting.svelte";
+import { renderPage } from "../test-support/render-page.js";
 
 const strip = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
 const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
-const documentsFound = (snapshot: Snapshot) => strip(render(DocumentsFound, { props: { snapshot, config: { token: "t", base: "" }, connected: true, now: RUNNING_NOW } }).body);
-const running = (snapshot: Snapshot) => strip(render(Running, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body);
-const waitingScreen = (snapshot: Snapshot) => strip(render(Waiting, { props: { snapshot, now: RUNNING_NOW } }).body);
-const needsYou = (snapshot: Snapshot) => strip(render(NeedsYou, { props: { snapshot, now: RUNNING_NOW } }).body);
+const documentsFound = (snapshot: Snapshot) => strip(renderPage({ snapshot, config: { token: "t", base: "" }, connected: true, now: RUNNING_NOW }).body);
+const running = (snapshot: Snapshot) => strip(renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body);
+const waitingScreen = (snapshot: Snapshot) => strip(renderPage({ snapshot, now: RUNNING_NOW }).body);
+const needsYou = (snapshot: Snapshot) => strip(renderPage({ snapshot, now: RUNNING_NOW }).body);
 
 const CLAUDE_BILLING: BillingView = {
   executionId: "e",
@@ -123,7 +119,7 @@ describe("Documents found with two agents (AC-AGENTS-01, AC-AGENTS-02)", () => {
     expect(page.match(/class="tick[^"]*" data-threshold="95"/g)).toHaveLength(4);
     expect(text(page)).toContain("Falls back at 95%");
     snapshot.accounts = accountsSample("fallback_never");
-    expect(documentsFound(snapshot)).not.toContain('class="tick');
+    expect(documentsFound(snapshot)).not.toContain('data-threshold');
     expect(text(documentsFound(snapshot))).not.toContain("Falls back at");
   });
 

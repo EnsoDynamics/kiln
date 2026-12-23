@@ -33,7 +33,7 @@ it("changes this PRD's Audits choice, not a phase's, from a planned Delivery aud
   chrome = await launchChrome();
   const page = await chrome.open(server.address, { width: 1200 });
 
-  const audit = `li[data-phase="planned-delivery-audit"]`;
+  const audit = `li[data-plan-row="planned-delivery-audit"]`;
   await page.waitFor(hasButton(audit, "Change"));
   // Before the change it will run on Model defaults' Audits first choice, Claude Code · Opus · high.
   expect(await page.evaluate<string>(`document.querySelector(${JSON.stringify(audit)}).innerText`)).toContain("Claude Code · Opus 5.5 · high");
@@ -49,6 +49,6 @@ it("changes this PRD's Audits choice, not a phase's, from a planned Delivery aud
   expect(h.engine.commands.all().at(-1)?.instruction).toMatchObject({ action: "model", inputs: { agent_id: "claude_code", model: "sonnet", effort: "low" } });
   expect(h.engine.commands.all().at(-1)?.instruction.inputs).not.toHaveProperty("phase");
   // The Test audit row, which shares the Audits choice, shows it too.
-  await page.waitFor(`document.querySelector('li[data-phase="planned-test-audit"]').innerText.includes("Sonnet 5.5")`);
+  await page.waitFor(`document.querySelector('li[data-plan-row="planned-test-audit"]').innerText.includes("Sonnet 5.5")`);
   expect(await page.evaluate<string>(`document.querySelector(${JSON.stringify(audit)}).innerText`)).toMatch(/Claude Code · Sonnet 5\.5 · low\s*Changed by you · Use the default/);
 }, 60_000);

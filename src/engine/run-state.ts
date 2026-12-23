@@ -1,0 +1,218 @@
+// Where a run stands, worked out once for the bar's marker, the run's header, the home screen and
+// `kiln status` (Kiln Follow Your Run UI AC-JOURNEY-03, AC-JOURNEY-04; technical design, "The Bar"
+// and "The Header Line"). It reads the published snapshot alone: no clock, no files.
+
+import { activityKeyKind } from "../state/activity-keys.js";
+import { listed, phasesWord, type HeaderPhaseState } from "./parallel-view.js";
+import type { PhaseView, RequirementsRow, Snapshot } from "./snapshot.js";
+
+/** What one piece of work in progress is. A `feedback` or `refresh` session belongs to the review it is for. */
+export type WorkKind = "stage" | "feedback" | "refresh" | "review" | "phase" | "audit" | "preflight" | "pull_request" | "merge" | "plan_push" | "checking" | "preparing";
+export type WorkState = HeaderPhaseState;
+export interface WorkItem { key: string; kind: WorkKind; state: WorkState }
+
+/** The state the marker and the header share: the first in the design's order that applies. */
+export type RunStateName = "not_started" | "setting_up" | WorkState | "nothing_in_progress" | "merged" | "folder_missing";
+export interface RunState {
+  state: RunStateName;
+  /** The work the marker names: every piece in that state, with the design's exceptions. */
+  named: WorkItem[];
+  /** Every piece of work in progress, in the order it is listed. */
+  work: WorkItem[];
+  /** The stop of the whole run that is named, the first when several stand. */
+  runStop?: "plan" | "branch" | "billing" | "other";
+  /** The run waits for one press of Resume Kiln. */
+  resumeKiln?: true;
+  /** Nothing is in progress because the run is paused. */
+  paused?: true;
+}
+
+const ORDER: readonly WorkState[] = ["needs_you", "interrupted", "running", "pausing", "paused", "waiting"];
+
+/** Which of the two reviews a row is: Kiln's own row, or the method's entry that makes that review. */
+export const reviewOf = (row: RequirementsRow | undefined): "early" | "final" | undefined => row?.review ?? row?.addedByKiln;
+
+/** A requirements row that is a stage of the plan or a review, as the plan counts them: feedback sessions, a review shown again and the Next stage row are not. */
+export function countedStages(rows: readonly RequirementsRow[]): RequirementsRow[] {
+  const seen = new Set<string>();
+  return rows.filter(row => {
+    if (row.key === "build" || row.key === "kiln:next" || row.unnumbered || row.task === "feedback") return false;
+    const review = reviewOf(row);
+    if (review) { if (seen.has(review)) return false; seen.add(review); }
+    return true;
+  });
+}
+
+/** A row's number in the plan, from 1; undefined for one the plan doesn't count. A review shown again keeps its first number. */
+export function stageNumber(rows: readonly RequirementsRow[], row: RequirementsRow): number | undefined {
+  const at = countedStages(rows).findIndex(one => one === row || reviewOf(row) !== undefined && reviewOf(one) === reviewOf(row));
+  return at < 0 || row.task === "feedback" ? undefined : at + 1;
+}
+
+export const stageKeyOf = (row: RequirementsRow) => row.activityId ? `req-${row.activityId}` : row.key;
+export const stageRow = (snapshot: Snapshot, key: string): RequirementsRow | undefined => snapshot.requirements?.rows.find(row => stageKeyOf(row) === key);
+
+function kindOf(snapshot: Snapshot, key: string): WorkKind {
+  switch (activityKeyKind(key)) {
+    case "requirements": {
+      const row = stageRow(snapshot, key);
+      return row?.task === "feedback" ? "feedback" : row?.refreshing ? "refresh" : reviewOf(row) ? "review" : "stage";
+    }
+    case "audit": return "audit";
+    case "preflight": return "preflight";
+    case "final_delivery": return "pull_request";
+    case "merge": return "merge";
+    case "plan_push": return "plan_push";
+    default: return "phase";
+  }
+}
+
+/** Which stop of the whole run a title names; the engine gives each stop its title. */
+function stopOf(title: string): NonNullable<RunState["runStop"]> {
+  return /billing/i.test(title) ? "billing" : /phase plan/i.test(title) ? "plan" : /feature branch/i.test(title) ? "branch" : "other";
+}
+
+/** A stop that holds the whole run though one activity carries it: a billing hold, a plan that doesn't read, or the run's own. */
+function wholeRunStop(needsYou: NonNullable<Snapshot["needsYou"]>): RunState["runStop"] {
+  if (needsYou.kind === "billing") return "billing";
+  const failing = needsYou.checks.filter(check => !check.passed).map(check => check.name);
+  if (needsYou.kind === "plan" || failing.includes("Phase plan reads") && activityKeyKind(needsYou.phaseId) === "run") return "plan";
+  if (activityKeyKind(needsYou.phaseId) !== "run" && needsYou.kind !== "selection") return undefined;
+  return failing.includes("Feature branch current") ? "branch" : "other";
+}
+
+/** Whether any of the PRD's pull requests isn't read as merged. */
+export const pullRequestsWait = (snapshot: Snapshot): boolean => {
+  const pulls = snapshot.pullRequests ?? [];
+  const read = snapshot.afterDelivery?.pullRequests ?? [];
+  return pulls.length > 0 && !(read.length === pulls.length && read.every(pull => pull.state === "merged"));
+};
+
+/** Every piece of work in progress, from the moment Kiln chooses it until its check has passed. */
+export function workInProgress(snapshot: Snapshot): WorkItem[] {
+  const { feature } = snapshot;
+  const item = (key: string, state: WorkState): WorkItem => ({ key, kind: kindOf(snapshot, key), state });
+  if (feature.state === "not_started" || feature.state === "folder_missing") return [];
+  const single = feature.currentPhaseId ?? snapshot.current?.phaseId;
+  const besides = (keys: readonly string[]) => single !== undefined && activityKeyKind(single) === "preflight" && !keys.includes(single) && snapshot.current ? [item(single, "running")] : [];
+  if (snapshot.inProgress?.length) return [...besides(snapshot.inProgress.map(one => one.phaseId)), ...snapshot.inProgress.map(one => item(one.phaseId, one.headerState))];
+  if (feature.state === "complete") {
+    const after = snapshot.afterDelivery;
+    const acceptance = snapshot.continuation?.acceptance?.state;
+    if (after?.planPush && after.planPush.state !== "done") {
+      if (after.planPush.state === "accepting") return [{ key: after.planPush.key, kind: "checking", state: "running" }];
+      return [item(after.planPush.key, afterState(after.planPush.state))];
+    }
+    if (acceptance === "preparing") return [{ key: "preparing", kind: "preparing", state: "running" }];
+    if (acceptance === "blocked") return [{ key: "preparing", kind: "preparing", state: "needs_you" }];
+    if (after?.merge && after.merge.state !== "done") return [item("merge", afterState(after.merge.state))];
+    if (pullRequestsWait(snapshot)) return [{ key: "merge", kind: "merge", state: "needs_you" }];
+    return [];
+  }
+  const pauseNow = snapshot.liveControl?.pauseNow;
+  if (pauseNow && (feature.state === "implementing" || feature.state === "needs_you")) return [item(pauseNow.activityKey, pauseNow.phase === "paused" && pauseNow.releasedAt ? "paused" : "pausing")];
+  if (snapshot.restartReview) return (snapshot.restartReview.phases ?? [snapshot.restartReview]).map(one => item(one.activityKey, one.action === "wait" ? "waiting" : "interrupted"));
+  if (snapshot.needsYou) return activityKeyKind(snapshot.needsYou.phaseId) === "run" ? [] : [item(snapshot.needsYou.phaseId, "needs_you")];
+  if (snapshot.waiting) return [item(snapshot.waiting.phaseId, "waiting")];
+  if (feature.state === "early_review" || feature.state === "final_review") {
+    const kind = feature.state === "early_review" ? "early" : "final";
+    const row = snapshot.requirements?.rows.findLast(one => reviewOf(one) === kind);
+    return [{ key: row ? stageKeyOf(row) : `kiln:${kind}`, kind: "review", state: "needs_you" }];
+  }
+  if (feature.state === "paused") return [];
+  if (snapshot.requirements) {
+    const running = snapshot.requirements.rows.find(row => row.key !== "build" && row.state === "running");
+    if (running) return [item(stageKeyOf(running), "running")];
+    if (snapshot.requirements.afterFinalFeedback) return [{ key: "kiln:final", kind: "feedback", state: "running" }];
+    return [];
+  }
+  return single ? [item(single, "running")] : [];
+}
+
+const afterState = (state: "running" | "stopped" | "waiting" | "interrupted" | "done" | "accepting"): WorkState => state === "stopped" ? "needs_you" : state === "waiting" || state === "interrupted" ? state : "running";
+
+/**
+ * The state of the run, with the work it names.
+ *
+ *   runState(building)  // { state: "running", named: [phase 3, phase 4], work: [phase 3, phase 4] }
+ */
+export function runState(snapshot: Snapshot): RunState {
+  const { feature } = snapshot;
+  if (feature.state === "folder_missing") return { state: "folder_missing", named: [], work: [] };
+  if (feature.state === "not_started") return { state: snapshot.documents?.starting ? "setting_up" : "not_started", named: [], work: [] };
+  const work = workInProgress(snapshot);
+  const pausing = !!snapshot.liveControl?.pauseNow && !snapshot.inProgress?.length;
+  const runStop = snapshot.runStops?.length ? stopOf(snapshot.runStops[0]!.title) : snapshot.needsYou && !pausing ? wholeRunStop(snapshot.needsYou) : undefined;
+  if (runStop) return { state: "needs_you", named: [], work, runStop };
+  const stopped = work.filter(one => one.state === "needs_you");
+  if (stopped.length) return { state: "needs_you", named: stopped, work };
+  if (snapshot.restartReview) {
+    const press = snapshot.restartReview.phases ?? [snapshot.restartReview];
+    const named = press.map((one): WorkItem => work.find(item => item.key === one.activityKey) ?? { key: one.activityKey, kind: kindOf(snapshot, one.activityKey), state: "interrupted" });
+    return { state: "interrupted", named, work, resumeKiln: true };
+  }
+  const state = ORDER.find(one => work.some(item => item.state === one));
+  if (state) {
+    // While the whole run is pausing or paused, every piece of work in progress is named.
+    const whole = snapshot.pause?.run && (state === "pausing" || state === "paused");
+    return { state, named: whole ? work : work.filter(item => item.state === state), work };
+  }
+  if (feature.state === "complete") return { state: "merged", named: [], work };
+  return { state: "nothing_in_progress", named: [], work, ...(feature.state === "paused" ? { paused: true as const } : {}) };
+}
+
+/** The pull requests that still wait, as "Merge #42 and #118" names them. */
+export function waitingPulls(snapshot: Snapshot): { numbers: number[]; closed: boolean } {
+  const read = snapshot.afterDelivery?.pullRequests ?? [];
+  const pulls = (snapshot.pullRequests ?? []).filter(pull => !read.some(one => one.repository === pull.repository && one.number === pull.number && one.state === "merged"));
+  const closed = pulls.filter(pull => read.some(one => one.repository === pull.repository && one.number === pull.number && one.state === "closed"));
+  return closed.length ? { numbers: closed.map(pull => pull.number), closed: true } : { numbers: pulls.map(pull => pull.number), closed: false };
+}
+export const pullNumbers = (numbers: readonly number[]) => listed(numbers.map(number => `#${number}`));
+
+/** A stage's number in the plan; none while the page has no plan to number it by. */
+export const planNumber = (snapshot: Snapshot, row: RequirementsRow): number | undefined => snapshot.requirements?.plan.readAt === undefined ? undefined : stageNumber(snapshot.requirements.rows, row);
+
+const rowOf = (snapshot: Snapshot, key: string): PhaseView | undefined => (snapshot.activities ?? snapshot.phases).find(row => row.id === key);
+
+/** An audit in a sentence: "delivery audit loop 2", "fixing tests". */
+export function auditWords(row: PhaseView | undefined): string {
+  if (!row) return "audit";
+  const loop = row.loops?.at(-1);
+  return `${row.title.toLowerCase()}${loop && !row.fixing ? ` loop ${loop.number}` : ""}`;
+}
+
+/** Work as the header names it: a stage by its number, a phase by its id. */
+export function workName(snapshot: Snapshot, item: WorkItem): string {
+  switch (item.kind) {
+    case "phase": return `phase ${item.key}`;
+    case "stage": case "review": {
+      const row = stageRow(snapshot, item.key);
+      const number = row && planNumber(snapshot, row);
+      return number ? `stage ${number}` : row?.title ?? "requirements stage";
+    }
+    case "feedback": return "your feedback";
+    case "refresh": return "the review";
+    case "audit": return auditWords(rowOf(snapshot, item.key));
+    case "preflight": return "preflight";
+    case "pull_request": return "the pull request";
+    case "merge": return "the merge";
+    case "plan_push": return "pushing the plan";
+    case "checking": return "checking for new phases";
+    case "preparing": return "preparing the new phases";
+  }
+}
+
+/** Feedback being worked in, or a review made again: in a sentence, as the marker and the header say it. */
+export const refreshWords = (snapshot: Snapshot, item: WorkItem) => item.kind === "refresh" && stageRow(snapshot, item.key)?.refreshing === "recheck" ? "refreshing the review" : "working your feedback in";
+
+/** Running work as the marker names it: a stage by its title. */
+export function workTitle(snapshot: Snapshot, item: WorkItem): string {
+  return stageRow(snapshot, item.key)?.title ?? workName(snapshot, item);
+}
+
+/** Several pieces of work by name, phases together: "phases 3 and 4", "preflight and phase 3". */
+export function workNames(snapshot: Snapshot, items: readonly WorkItem[]): string {
+  const phases = items.filter(one => one.kind === "phase").map(one => one.key);
+  return listed([...items.filter(one => one.kind !== "phase").map(one => workName(snapshot, one)), ...(phases.length ? [phasesWord(phases)] : [])]);
+}

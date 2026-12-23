@@ -287,8 +287,8 @@ export const homeLineId = (checkout: string, path: string): string => `${encodeU
  * none, and neither has a run with no record. `working`: the status line says so, or, from an older Kiln with no status line, its
  * feature state is implementing or waiting for usage. A run that doesn't answer can't be read.
  *
- *   runActivity(record, { state: "working", feature: "implementing", line: { working: true, doing: { text: "Implementing phase 3" }, … } })
- *   // { ownLine: true, state: "working", doing: { kind: "working", words: "Implementing phase 3" } }
+ *   runActivity(record, { state: "working", feature: "implementing", line: { working: true, doing: { text: "Running phase 3" }, … } })
+ *   // { ownLine: true, state: "working", doing: { kind: "working", words: "Running phase 3" } }
  */
 export function runActivity(record: PrdRecord | undefined, probe: RunProbe | undefined): { ownLine: boolean; state: "working" | "unreadable" | "neither"; doing?: NonNullable<HomeItem["state"]> } {
   const ownLine = !!record && (!!record.prdDirectory || record.startedAt !== undefined);

@@ -9,6 +9,7 @@ import { delimiter, join } from "node:path";
 import { ASSUMPTIONS, PHASES, PRD, DESIGN } from "../test-support/fixture-documents.js";
 import { installCursorPicker } from "../test-support/cursor-picker-fixture.js";
 import { launchChrome } from "../test-support/headless-chrome.js";
+import { openTab } from "../test-support/prd-page.js";
 import { startLocalServer } from "../server/local-server.js";
 import { afterEach, expect, it } from "vitest";
 import { createHarness, landingSession, pullRequestSession, waitFor, type Harness } from "../test-support/engine-harness.js";
@@ -156,7 +157,7 @@ it("holds at both reviews and refuses a build without phase documents, including
     try {
       const page = await chrome.open(address);
       await page.waitFor(`document.querySelector('[data-review="final"]')`);
-      expect(await page.evaluate<string>("document.body.innerText")).toContain("The requirements are done, but there is no phase plan. Kiln builds from phase documents, so the build can't start yet.");
+      expect(await page.evaluate<string>("document.body.innerText")).toContain("The requirements finished without a phase plan. Kiln builds only from phase documents.");
       expect(await page.evaluate<boolean>('[...document.querySelectorAll("button")].find(b => b.textContent.trim() === "Start the build")?.disabled')).toBe(true);
       const command = await page.evaluate<string>('document.querySelector("[data-own-session] .command .mono")?.textContent');
       expect(command).toContain(engine.worktreePath);
@@ -215,8 +216,9 @@ it("holds at both reviews and refuses a build without phase documents, including
     const requirementsTip = git(h.sandbox, reopened.worktreePath, "rev-parse", "HEAD").trim();
     const pushedTip = () => git(h.sandbox, hosted.bare, "rev-parse", featureBranch).trim();
     expect(pushedTip()).not.toBe(requirementsTip);
-    await page.click("main.requirements [data-resume]");
+    await page.click("main.prd [data-resume]");
     await waitFor(() => pushedTip() === requirementsTip);
+    await openTab(page, "plan");
     await page.waitFor('document.body.innerText.includes("Return intake") && !document.body.innerText.includes("The requirements finished without a phase plan")');
     expect(buildSnapshot(reopened).requirements?.build?.checksFailed).toBeUndefined();
     expect(buildSnapshot(reopened).phases[0]?.title).toBe("Return intake");
@@ -244,6 +246,7 @@ it("holds at both reviews and refuses a build without phase documents, including
     expect((await send(earlyToken, "old-review")).status).toBe(409);
     expect(reopened.reviewStop).toBe("final");
     expect(buildSnapshot(reopened).requirements?.review?.openAssumptions).toBe(2);
+    await openTab(page, "review");
     expect(await page.evaluate<string>('document.querySelector("[data-review] .fact").innerText.replace(/\\s+/g, " ")')).toContain("2 assumptions not yet confirmed. The build can go ahead on them.");
     // Every build activity needs a permitted route before Start the build, as at Start, and the final review shows the
     // audits' and the pull request's choices beside the phases (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-05, AC-SPEND-02).
@@ -254,8 +257,9 @@ it("holds at both reviews and refuses a build without phase documents, including
     expect(await reopened.startRequirementsBuild(true)).toMatchObject({ ok: false, reason: expect.stringContaining("Codex") });
     expect(reopened.record.requirements?.phase).toBe("final_review");
     expect(buildSnapshot(reopened).requirements?.build?.routeHold).toContain("Codex");
-    await page.waitFor(`!!document.querySelector('[data-phase="planned-delivery-audit"]') && !!document.querySelector('[data-phase="planned-test-audit"]') && !!document.querySelector('[data-phase="planned-pull-request"]')`);
-    expect(await page.evaluate<string>(`document.querySelector('[data-phase="planned-delivery-audit"]').innerText.replace(/\\s+/g, " ")`)).toContain("Codex");
+    await openTab(page, "plan");
+    await page.waitFor(`!!document.querySelector('[data-plan-row="planned-delivery-audit"]') && !!document.querySelector('[data-plan-row="planned-test-audit"]') && !!document.querySelector('[data-plan-row="merge"]')`);
+    expect(await page.evaluate<string>(`document.querySelector('[data-plan-row="planned-delivery-audit"]').innerText.replace(/\\s+/g, " ")`)).toContain("Codex");
     expect(await page.evaluate<boolean>('document.querySelector(\'[data-action="start-build"]\')?.disabled')).toBe(true);
     // Commands and the control API say the same.
     expect(reopened.controlView().controls.find(c => c.name === "start-build")).toMatchObject({ available: false, reason: expect.stringContaining("Codex") });
@@ -284,34 +288,33 @@ it("holds at both reviews and refuses a build without phase documents, including
     await page.waitFor('!document.querySelector("[data-build-recheck]")');
     expect(buildSnapshot(reopened).requirements?.build?.routeHold).toBeUndefined();
     await reopened.refreshBilling(true);
-    const startButton = 'main.requirements [data-action="start-build"]';
+    const startButton = 'main.prd [data-action="start-build"]';
     await page.waitFor('document.querySelector(\'[data-action="start-build"]\')?.textContent.trim() === "Start the build"');
     await page.waitFor('document.querySelector(\'[data-action="start-build"]\')?.disabled === false');
     // The final review saves Phases run through the active settings journal before Start the build.
     writeSettings(h.env, { fallback: { use: "threshold", threshold: 95 } });
     reopened.modelChoicesChanged();
-    const phaseChoice = 'main.requirements [aria-label="Phases run"] button';
+    const phaseChoice = 'main.prd [aria-label="Phases run"] button';
+    await openTab(page, "settings");
     expect(await page.evaluate(`(() => {
-      const start = document.querySelector('${startButton}');
-      const settings = start.closest('section');
+      const settings = document.querySelector('#panel-settings');
       const choice = settings.querySelector('.phases-setting');
       return {
-        heading: settings.querySelector('h2').textContent,
+        heading: choice.closest('section').getAttribute('aria-label'),
         label: choice.querySelector('.choice-label').textContent,
         buttons: [...choice.querySelectorAll('button')].map(button => [button.textContent, button.getAttribute('aria-pressed')]),
-        beforeStart: choice.getBoundingClientRect().bottom <= start.getBoundingClientRect().top,
       };
-    })()`)).toEqual({ heading: "How Kiln will deliver it", label: "Phases run", buttons: [["One at a time", "true"], ["In parallel", "false"]], beforeStart: true });
+    })()`)).toEqual({ heading: "Settings for this PRD", label: "Phases run", buttons: [["One at a time", "true"], ["In parallel", "false"]] });
     await page.click(phaseChoice + ":last-child");
-    await page.waitFor('document.body.innerText.includes("ESTIMATE FOR THIS PLAN") && !document.querySelector(\'main.requirements [aria-label="At most, at once"] button:last-child\').disabled');
-    const estimate = await page.evaluate<string>('document.querySelector("main.requirements .phases-setting .estimate").innerText');
+    await page.waitFor('document.body.innerText.includes("ESTIMATE FOR THIS PLAN") && !document.querySelector(\'main.prd [aria-label="At most, at once"] button:last-child\').disabled');
+    const estimate = await page.evaluate<string>('document.querySelector("main.prd .phases-setting .estimate").innerText');
     expect(estimate).toContain("0 of 1");
     expect(estimate.match(/No change/g)).toHaveLength(2);
     expect(estimate).toContain("Phases the audits add may still run together");
-    expect(await page.evaluate<string[]>('[...document.querySelectorAll("main.requirements .phases-setting .fallback > span")].map(span => span.textContent)'))
+    expect(await page.evaluate<string[]>('[...document.querySelectorAll("main.prd .phases-setting .fallback > span")].map(span => span.textContent)'))
       .toEqual(["Fallback", "At 90% of a limit while two phases are in progress on an account, 95% with one."]);
-    expect(await page.evaluate<string>('document.querySelector("main.requirements .groups").getAttribute("aria-label")')).toBe("Phase 1");
-    await page.click('main.requirements [aria-label="At most, at once"] button:last-child');
+    expect(await page.evaluate<string>('document.querySelector("main.prd .groups").getAttribute("aria-label")')).toBe("Phase 1");
+    await page.click('main.prd [aria-label="At most, at once"] button:last-child');
     await waitFor(() => reopened.record.settings.phasesRun?.max === 3);
     expect(reopened.record.controlApplied?.settings).toMatchObject({ phases_run: "in_parallel", at_most: 3 });
     if (savedDefaults === undefined) rmSync(defaultsFile); else writeFileSync(defaultsFile, savedDefaults);
@@ -442,12 +445,12 @@ it("takes Phases run from kiln settings at the final review, so kiln start-build
   const report = (skill: string, next: string, milestones: string[]) => ({ result: "```kiln-report\n" + JSON.stringify({
     kilnReport: 1, ran: [{ skill, title: skill }], finished: true, next: { kind: next === "build" ? "build" : "requirements", skill: next, title: next, reaches: [] },
     milestones: milestones.map(name => ({ name, by: "this_session" })), prdDirectory: dir }) + "\n```" });
-  const phaseDoc = (id: number) => `# Phase ${id}: Part ${id}\n\n## Acceptance criteria covered\nAC-RET-01\n\n## Phase dependencies\nNone\n`;
+  const phaseDoc = (id: number, after = "None") => `# Phase ${id}: Part ${id}\n\n## Acceptance criteria covered\nAC-RET-01\n\n## Phase dependencies\n${after}\n`;
   const holds = mkdtempSync(join(tmpdir(), "kiln-final-parallel-"));
   const go = (id: number) => join(holds, `go-${id}`);
   h = await createHarness({ sourceBrief: "# Count boxes\n", folder, sessions: [
     { actions: [{ write: { path: `${dir}/${folder}-prd.md`, content: PRD } }, { write: { path: `${dir}/technical-design.md`, content: DESIGN } },
-      { write: { path: `${dir}/phase-1-part.md`, content: phaseDoc(1) } }, { write: { path: `${dir}/phase-2-part.md`, content: phaseDoc(2) } }, { commit: "requirements" },
+      { write: { path: `${dir}/phase-1-part.md`, content: phaseDoc(1) } }, { write: { path: `${dir}/phase-2-part.md`, content: phaseDoc(2) } }, { write: { path: `${dir}/phase-3-part.md`, content: phaseDoc(3, "1") } }, { commit: "requirements" },
       report("phase-split", "stakeholder-review-package", ["prd_refined", "design_ready", "requirements_finished"]), { exit: 0 }] },
     { actions: [{ write: { path: `${dir}/${folder}-stakeholder-review.html`, content: "<h1>Final</h1>" } }, { commit: "review" }, report("stakeholder-review-package", "build", []), { exit: 0 }] },
     { actions: [{ waitForFile: go(1) }, { result: "Held." }, { exit: 0 }] },
@@ -473,9 +476,11 @@ it("takes Phases run from kiln settings at the final review, so kiln start-build
     expect(await runKilnCommand(["settings", dir, "--phases-run", "in-parallel", "--at-most", "3", "--only-if-status-matches", await token(), "--command-id", "final-in-parallel"], context), log).toBe(0);
     expect(engine.record.settings.phasesRun).toEqual({ max: 3 });
     await waitFor(() => engine.buildRouteHold() === undefined);
+    // Before the build, the plan lists the phases it will run and what each waits for (Kiln Follow Your Run UI AC-PLAN-03).
+    expect(buildSnapshot(engine).plan!.sections[1]!.rows.filter(row => row.kind === "phase").map(row => [row.title, row.waits])).toEqual([["Part 1", undefined], ["Part 2", undefined], ["Part 3", "After phase 1"]]);
     log = "";
     expect(await runKilnCommand(["start-build", dir, "--only-if-status-matches", await token(), "--command-id", "final-start-build"], context), log).toBe(0);
-    // Neither phase depends on the other, so both start, each in its own workspace, before either finishes.
+    // Neither of the first two depends on the other, so both start, each in its own workspace, before either finishes.
     await waitFor(() => engine.phasesInProgress().length === 2 && h.claudeCalls().length === 4, 60_000);
     expect(h.claudeCalls().slice(2).map(call => /phase-(\d)-part\.md/.exec(call.prompt)?.[1]).sort()).toEqual(["1", "2"]);
     expect(engine.record.phases["1"]?.parallel).toBeDefined();

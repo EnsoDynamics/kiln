@@ -9,6 +9,7 @@ import { createHarness, type Harness } from "../test-support/engine-harness.js";
 import { documentsFoundSnapshot } from "../test-support/sample-snapshots.js";
 import { writePrdSettings, writeSettings } from "../test-support/model-choices.js";
 import { launchChrome, type BrowserPage, type HeadlessChrome } from "../test-support/headless-chrome.js";
+import { openTab } from "../test-support/prd-page.js";
 import { readPlanAt, recordedPlan } from "../engine/plan-reading.js";
 import { startLocalServer, type LocalServer } from "./local-server.js";
 
@@ -28,7 +29,7 @@ async function opened(before: (h: Harness) => void = () => {}) {
   server = await startLocalServer({ engine: h.engine, documents: documentsFoundSnapshot().documents!, port: 0, folderName: "customer-returns", featureName: "Customer returns", token: h.engine.record.token });
   chrome = await launchChrome();
   const page = await chrome.open(server.address, { width: 1200 });
-  await page.waitFor(`document.querySelector("[data-models-card]") !== null`);
+  await openTab(page, "models");
   return { h, page };
 }
 
@@ -39,7 +40,7 @@ it("shows how models are picked in two labelled settings that follow the setting
 
   // At a threshold: each account the run uses that has usage limits, with the threshold the settings give its agent.
   expect(await page.evaluate<string>(`document.querySelector("[data-models-card]").dataset.modelsMode`)).toBe("recommended");
-  expect(await card(page)).toMatch(/^Models Using Model for each kind of work Fallbacks At each account's threshold (Claude Code 90%( · |\s)?)+Change models$/);
+  expect(await card(page)).toMatch(/^Using Model for each kind of work Fallbacks At each account's threshold (Claude Code 90%( · |\s)?)+Change models$/);
   // Nothing in the card acts, and nothing on the page switches the way models are picked or changes the one model.
   expect(await page.evaluate<number>(`document.querySelector("[data-models-card]").querySelectorAll("input, select, button, textarea").length`)).toBe(0);
   const offered = `document.querySelector('input[name="prd-mode"]') !== null || document.querySelector('[aria-label^="One model for"]') !== null || [...document.querySelectorAll("button")].some(b => b.textContent.trim() === "Use my defaults here")`;
@@ -49,10 +50,10 @@ it("shows how models are picked in two labelled settings that follow the setting
   // The settings change on disk, as a save on Model defaults or a command writes them: the card follows.
   writeSettings(h.env, { fallback: { use: "never" } });
   await page.waitFor(`document.querySelector("[data-models-card]").innerText.includes("A phase waits at its account's limit.")`);
-  expect(await card(page)).toBe("Models Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change models");
+  expect(await card(page)).toBe("Using Model for each kind of work Fallbacks Off A phase waits at its account's limit. Change models");
   writePrdSettings(h.stateDirectory, { mode: "one_model", oneModel: { agentId: "claude_code", family: "opus", effort: "high" } });
   await page.waitFor(`document.querySelector("[data-own-settings]") !== null`);
-  expect(await card(page)).toMatch(/^Models Using One model for everything Claude Code · Opus \d+(\.\d+)* · high Fallbacks Not used One model has no fallback\. At a usage limit this PRD waits and picks up again\. This PRD has its own settings\. Change models$/);
+  expect(await card(page)).toMatch(/^Using One model for everything Claude Code · Opus \d+(\.\d+)* · high Fallbacks Not used One model has no fallback\. At a usage limit this PRD waits and picks up again\. This PRD has its own settings\. Change models$/);
   expect(await page.evaluate<string>(`document.querySelector("[data-models-card]").dataset.modelsMode`)).toBe("one_model");
   expect(await page.evaluate<boolean>(offered)).toBe(false);
 

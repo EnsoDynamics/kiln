@@ -92,7 +92,7 @@ describe("migrating a schema 1 record", () => {
     expect(migrateRecord(record)).toBe(record);
     expect(record).toMatchObject({ ...before, schemaVersion: SCHEMA_VERSION, settings: { ...record.settings, modelChoices: { phases: {}, kept: { agentId: "claude_code", model: "opus", effort: "high" } }, resumeAfterUsageLimit: true } });
     for (const retired of ["model", "effort", "agentId", "agentChoices", "selectionGeneration"]) expect(record.settings).not.toHaveProperty(retired);
-    expect(SCHEMA_VERSION).toBe(35);
+    expect(SCHEMA_VERSION).toBe(36);
   });
 
   it("keeps a schema 34 active run one at a time, with its phase facts intact (AC-MODE-05)", () => {
@@ -100,7 +100,7 @@ describe("migrating a schema 1 record", () => {
     record.schemaVersion = 34;
     record.phases["1"] = { sessionIds: ["existing-session"], repositories: {}, finishedByPerson: false };
     const before = structuredClone(record.phases);
-    expect(migrateRecord(record)).toMatchObject({ schemaVersion: 35, phases: before });
+    expect(migrateRecord(record)).toMatchObject({ schemaVersion: SCHEMA_VERSION, phases: before });
     expect(record.settings).not.toHaveProperty("phasesRun");
   });
 
@@ -108,7 +108,7 @@ describe("migrating a schema 1 record", () => {
     const saved = migrateRecord(schemaOne({}));
     saved.schemaVersion = 34;
     const migrated = migrateRecord(saved);
-    expect(migrated).toMatchObject({ schemaVersion: 35, phases: {} });
+    expect(migrated).toMatchObject({ schemaVersion: SCHEMA_VERSION, phases: {} });
     expect(migrated).not.toHaveProperty("startedAt");
     expect(migrated.settings).not.toHaveProperty("phasesRun");
     expect(phasesRunOf(migrated.settings.phasesRun)).toEqual({ choice: "one_at_a_time" });

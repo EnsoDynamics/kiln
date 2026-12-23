@@ -2,19 +2,18 @@
 // Model Tiers AC-TIER-02, AC-PICK-02, AC-PICK-06, AC-DEFAULT-04, AC-KEEP-01; mockups 1, 2 and 5).
 process.env.TZ = "America/New_York";
 
-import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import type { ModelView } from "../../../src/engine/activity-models.js";
 import type { PhaseView, Snapshot } from "../../../src/engine/snapshot.js";
 import { documentsFoundSnapshot, RUNNING_NOW, runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
 import { choiceLine, rowModelLine, tierExplanation } from "../lib/models.js";
-import DocumentsFound from "./DocumentsFound.svelte";
-import Running from "./Running.svelte";
+import { planKeys, planRow } from "../test-support/page-parts.js";
+import { renderPage } from "../test-support/render-page.js";
 
 const strip = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
 const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
-const running = (snapshot: Snapshot) => strip(render(Running, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body);
-const documentsFound = (snapshot: Snapshot) => strip(render(DocumentsFound, { props: { snapshot, config: { token: "t", base: "" }, connected: true, now: RUNNING_NOW } }).body);
+const running = (snapshot: Snapshot) => strip(renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body);
+const documentsFound = (snapshot: Snapshot) => strip(renderPage({ snapshot, config: { token: "t", base: "" }, connected: true, now: RUNNING_NOW }).body);
 
 const choice = (agent: "Claude Code" | "Codex", modelName: string, effort?: string) => ({ agentId: agent === "Codex" ? "codex" as const : "claude_code" as const, agent, model: modelName.toLowerCase(), modelName, ...(effort ? { effort } : {}) });
 const OPUS: ModelView = { state: "will_run_on", choice: choice("Claude Code", "Opus 5.5", "medium"), from: "model_defaults" };
@@ -62,17 +61,18 @@ describe("the running plan (AC-TIER-02, AC-PICK-02)", () => {
   it("tags every phase with its tier and says what each row ran on, runs on or will run on", () => {
     const words = text(running(tiered()));
     // Each tag is followed by its explanation's text, which the page hides until the control is used.
-    expect(words).toMatch(/Return intake Standard What standard means [^]*? phase-1-return-intake\.md Ran on Claude Code · Opus 5\.5 · medium 52m/);
-    expect(words).toMatch(/Card refunds Demanding Why this phase is demanding Money moves on retries\. From the phase document's Model tier line\. phase-2a-card-refunds\.md Ran on Claude Code · Fable 5\.2 · high 48m/);
-    expect(words).toMatch(/Store credit Standard What standard means [^]*? phase-2b-store-credit\.md Running on Claude Code · Opus 5\.5 · medium 49m/);
-    expect(words).toMatch(/Returns dashboard Mechanical Why this phase is mechanical [^]*? phase-3-returns-dashboard\.md Will run on Claude Code · Sonnet 5\.5 · high Planned/);
+    expect(words).toMatch(/Return intake Standard phase What standard means [^]*? phase-1-return-intake\.md Ran on Claude Code · Opus 5\.5 · medium [^]*?52m/);
+    expect(words).toMatch(/Card refunds Demanding phase Why this phase is demanding Money moves on retries\. From the phase document's Model tier line\. phase-2a-card-refunds\.md Ran on Claude Code · Fable 5\.2 · high [^]*?48m/);
+    expect(words).toMatch(/Store credit Standard phase What standard means [^]*? phase-2b-store-credit\.md Running on Claude Code · Opus 5\.5 · medium [^]*?49m/);
+    expect(words).toMatch(/Returns dashboard Mechanical phase Why this phase is mechanical [^]*? phase-3-returns-dashboard\.md Will run on Claude Code · Sonnet 5\.5 · high Next/);
     expect(words).toMatch(/Restock check-in Not rated What not rated means This phase document has no Model tier line, so Kiln treats the phase as standard\. phase-4-restock-check-in\.md Will run on Codex · GPT-6-Astra · high Claude Code isn't installed, so this runs on its Codex choice\./);
   });
 
   it("puts a planned Delivery audit and pull request row after the last row, each on the Audits choice", () => {
-    const words = text(running(tiered()));
-    expect(words).toMatch(/Planned DA Delivery audit Will run on Claude Code · Opus 5\.5 · high Planned PR Pull request Will run on Claude Code · Opus 5\.5 · high Planned Accounts/);
-    expect(running(tiered())).toMatch(/>PR<\/span>/);
+    const page = running(tiered());
+    expect(planKeys(page)).toEqual(expect.arrayContaining(["planned-delivery-audit", "merge"]));
+    for (const key of ["planned-delivery-audit", "merge"]) expect(text(planRow(page, key))).toMatch(/Will run on Claude Code · Opus 5\.5 · high .*Planned/);
+    expect(page).toMatch(/>PR<\/span>/);
   });
 
   it("offers Change on a Delivery audit and a Test audit row that hasn't started, and on the pull request row only where the snapshot gives it one (AC-OTHER-01; Kiln Model Modes AC-ROW-01)", () => {
@@ -83,10 +83,10 @@ describe("the running plan (AC-TIER-02, AC-PICK-02)", () => {
     const planned = (id: string, kind: PhaseView["kind"], title: string): PhaseView => ({ id, kind, title, file: "", state: "planned", plannedActivity: true, finishedByPerson: false, model: kind === "final_delivery" ? noChange : audits });
     snapshot.activities = [...snapshot.phases, planned("planned-delivery-audit", "delivery_audit", "Delivery audit"), planned("planned-test-audit", "test_audit", "Test audit"), planned("planned-pull-request", "final_delivery", "Pull request")];
     const page = running(snapshot);
-    const rowOf = (id: string) => text(page.split(`data-phase="${id}"`)[1]!.split("</li>")[0]!);
-    expect(rowOf("planned-delivery-audit")).toMatch(/Delivery audit Will run on Claude Code · Opus 5\.5 · high Change/);
-    expect(rowOf("planned-test-audit")).toMatch(/Test audit Will run on Claude Code · Opus 5\.5 · high Change/);
-    expect(rowOf("planned-pull-request")).not.toContain("Change");
+    const rowOf = (id: string) => text(planRow(page, id));
+    expect(rowOf("planned-delivery-audit")).toMatch(/Delivery audit Checks every criterion is built and reachable Will run on Claude Code · Opus 5\.5 · high Change/);
+    expect(rowOf("planned-test-audit")).toMatch(/Test audit .*Will run on Claude Code · Opus 5\.5 · high Change/);
+    expect(rowOf("merge")).not.toContain("Change");
   });
 
   it("keeps the explanation out of sight until the information control is pointed at, focused or pressed", () => {
@@ -111,7 +111,7 @@ describe("the running plan (AC-TIER-02, AC-PICK-02)", () => {
 
   it("drops the run's settings' Model and effort for one line saying models are chosen for each phase (AC-KEEP-01)", () => {
     const words = text(running(tiered()));
-    expect(words).toContain("Settings for this PRD Models Using Model for each kind of work");
+    expect(words).toContain("Using Model for each kind of work");
     expect(words).toContain("Change models A phase that has started keeps the model it started with.");
     expect(words).not.toMatch(/Agent fixed for this PRD|Model and effort Opus/);
   });
@@ -127,8 +127,8 @@ describe("Documents found's plan (AC-PICK-01, AC-PICK-06, AC-KEEP-01)", () => {
 
   it("shows each phase's tag and the model it will run on, with no Will run on before Start", () => {
     const words = text(found(phases => { for (const phase of phases) if (!phase.splitInto) Object.assign(phase, { tier: { value: phase.id === "2a" ? "demanding" : "standard", ...(phase.id === "2a" ? { reason: "Money." } : {}) }, model: phase.id === "2a" ? { state: "will_run_on", choice: choice("Claude Code", "Fable 5.2", "high") } : OPUS }); }));
-    expect(words).toContain("1 Return intake Standard What standard means");
-    expect(words).toMatch(/2a Card refunds Demanding Why this phase is demanding Money\. From the phase document's Model tier line\. Claude Code · Fable 5\.2 · high/);
+    expect(words).toContain("1 Return intake Standard phase What standard means");
+    expect(words).toMatch(/2a Card refunds Demanding phase Why this phase is demanding Money\. From the phase document's Model tier line\. Claude Code · Fable 5\.2 · high/);
     expect(words).not.toContain("Will run on");
   });
 

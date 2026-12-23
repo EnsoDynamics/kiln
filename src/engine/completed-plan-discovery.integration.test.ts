@@ -582,7 +582,7 @@ it("says once, in the pull request card, that the delivery waits to merge, with 
         await page.waitFor("!document.body.innerText.includes('Checking for new phases')");
         const text = await page.evaluate<string>("document.body.innerText");
         expect(text.split(waitingLine)).toHaveLength(2);
-        expect(text).toContain("PR ready for review");
+        expect(await page.evaluate("document.querySelector('.header .state').innerText.replace(/\\s+/g, ' ')")).toBe("Needs you Waiting for you Merge #12");
         expect(text).not.toContain("Waiting for the delivery to merge");
         expect(text).not.toContain("Plan needs reconciliation");
         expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);

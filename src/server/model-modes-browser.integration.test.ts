@@ -25,7 +25,7 @@ async function opened(preflight = false) {
   server = await startLocalServer({ engine: h.engine, documents: documentsFoundSnapshot().documents!, port: 0, folderName: "customer-returns", featureName: "Customer returns", token: h.engine.record.token });
   chrome = await launchChrome();
   const page = await chrome.open(server.address, { width: 1200 });
-  await page.waitFor(`document.querySelectorAll("li.phase").length > 0`);
+  await page.waitFor(`document.querySelectorAll("li[data-plan-row]").length > 0`);
   return { h, page };
 }
 const openModelDefaults = `([...document.querySelectorAll("a")].find(a => a.textContent.trim() === "Change models")).click()`;
@@ -52,11 +52,11 @@ it("marks the First choice column as skipped and the Fallback column as in use w
 
   // Back on the PRD's page, every row that hasn't started shows its fallback, tagged.
   await page.evaluate(`document.querySelector("a.back").click()`);
-  await page.waitFor(`document.querySelector('li.phase[data-phase="1"] [data-fallback]') !== null`);
-  const phase = await page.evaluate<string>(`document.querySelector('li.phase[data-phase="1"]').innerText.replace(/\\s+/g, " ")`);
+  await page.waitFor(`document.querySelector('li[data-plan-row][data-phase="1"] [data-fallback]') !== null`);
+  const phase = await page.evaluate<string>(`document.querySelector('li[data-plan-row][data-phase="1"]').innerText.replace(/\\s+/g, " ")`);
   expect(phase).toContain("Codex · GPT Sol · high Fallback");
   // The row's model is the fallback; its first choice is listed below it as skipped, with why (Kiln Home Status and Navigation AC-BILL-05).
-  expect(await page.evaluate<string>(`document.querySelector('li.phase[data-phase="1"] [data-model-state]').innerText`)).not.toContain("Claude Code");
+  expect(await page.evaluate<string>(`document.querySelector('li[data-plan-row][data-phase="1"] [data-model-state]').innerText`)).not.toContain("Claude Code");
   expect(phase).toContain("First choice Claude Code · Opus 5.5 · medium · Skipped. The fallback is used for everything.");
   // The Models card says how models are picked and that every phase runs on its fallback (Kiln Accounts and Usage AC-MODELS-01).
   expect(await page.evaluate<string>(modelsCard)).toContain("Using Model for each kind of work Fallbacks Always Every phase runs on its fallback for now.");
@@ -72,7 +72,7 @@ it("says one model runs everything, on the plan's rows, the model lines and the 
   expect(await page.evaluate<number>(`document.querySelectorAll("[data-models-card] input, [data-models-card] select, [data-models-card] button").length`)).toBe(0);
   // Every phase shows the one model, with no Fallback tag: one model has no fallback (AC-MODE-03).
   for (const id of ["1", "2b", "3"]) {
-    const row = await page.evaluate<string>(`document.querySelector('li.phase[data-phase="${id}"]').innerText.replace(/\\s+/g, " ")`);
+    const row = await page.evaluate<string>(`document.querySelector('li[data-plan-row][data-phase="${id}"]').innerText.replace(/\\s+/g, " ")`);
     expect(row, id).toContain("Claude Code · Opus 5.5 · high");
     expect(row, id).not.toContain("Fallback");
   }
@@ -92,7 +92,7 @@ it("says one model runs everything, on the plan's rows, the model lines and the 
 
 it("changes this PRD's Preflight choice from the Preflight row's Change, reaching only the preflight, and undoes it with Use the default (Kiln Preflight and Pull Request Models AC-SPLIT-01)", async () => {
   const { h, page } = await opened(true);
-  const row = `li.preflight-row`;
+  const row = `li[data-plan-row="planned-preflight"]`;
   const words = () => page.evaluate<string>(`document.querySelector(${JSON.stringify(row)}).innerText.replace(/\\s+/g, " ")`);
   await page.waitFor(`document.querySelector(${JSON.stringify(row)}) !== null && [...document.querySelectorAll(${JSON.stringify(`${row} button`)})].some(b => b.textContent.trim() === "Change")`);
   // The row shows its own row's choice, lighter than the audits'.

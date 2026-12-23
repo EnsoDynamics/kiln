@@ -5,6 +5,7 @@ import type { AccountEntry } from "../engine/accounts-view.js";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import type { Snapshot } from "../engine/snapshot.js";
 import { launchChrome, type HeadlessChrome } from "../test-support/headless-chrome.js";
+import { openTab } from "../test-support/prd-page.js";
 import { serveViewFixture } from "../test-support/view-fixture-server.js";
 import { completeRepositoriesSnapshot, completeSnapshot, documentsFoundSnapshot, runningSnapshot, pausedSnapshot, needsYouUsageLimitSnapshot, USAGE_LIMIT_NOW, waitingSnapshot } from "../test-support/sample-snapshots.js";
 
@@ -22,13 +23,14 @@ it("Complete shows the selected agent in single and multiple repositories, inclu
     const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: codex(completeSnapshot()) });
     const page = await chrome.open(server.address, { width, clock: USAGE_LIMIT_NOW });
     try {
+      await openTab(page, "settings");
       for (const make of [completeSnapshot, completeRepositoriesSnapshot]) {
         for (const agent of ["Codex", "Claude Code"]) {
           const snapshot = make(); useAgent(snapshot, agent === "Codex" ? "codex" : "claude_code");
           server.send("snapshot", snapshot);
           await page.waitFor(`document.querySelector('.pr') && [...document.querySelectorAll('dl > div')].some(row => row.querySelector('dt')?.textContent === 'Agent' && row.querySelector('.value')?.textContent === ${JSON.stringify(agent)})`);
           // Scope the layout assertion to the changed settings card, not the existing phase rows.
-          expect(await page.evaluate(`(() => { const card = document.querySelector('.column-side .card'); return card.scrollWidth <= card.clientWidth && card.getBoundingClientRect().right <= innerWidth; })()`)).toBe(true);
+          expect(await page.evaluate(`(() => { const card = document.querySelector('#panel-settings .card, #panel-settings dl'); return card.scrollWidth <= card.clientWidth && card.getBoundingClientRect().right <= innerWidth; })()`)).toBe(true);
         }
       }
       // A stopped server retains the completed PRD's recorded agent.
@@ -56,7 +58,7 @@ it("Documents found's Accounts card shows only the Codex fields read, and both r
     const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: codex(documentsFoundSnapshot()) });
     const page = await chrome.open(server.address, { width, clock: USAGE_LIMIT_NOW, timeZone: "America/New_York" });
     try {
-      await page.waitFor(`document.querySelector('.field.models')`);
+      await page.waitFor(`document.querySelector('[data-models-card]')`);
       for (const make of [documentsFoundSnapshot, waitingSnapshot, needsYouUsageLimitSnapshot]) {
         for (const { email, plan, expected, card } of identities) {
           const snapshot = codex(make());

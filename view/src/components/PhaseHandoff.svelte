@@ -1,52 +1,46 @@
 <script lang="ts">
-  import RequirementsFeedback from "../components/RequirementsFeedback.svelte";
-  import ModelChanges from "../components/ModelChanges.svelte";
-  import BusyStatus from "../components/BusyStatus.svelte";
+  import BusyStatus from "./BusyStatus.svelte";
   import { tick } from "svelte";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import { sameRecoveryTarget } from "../../../src/engine/phase-recovery.js";
   import type { PhaseRecoveryPage } from "../lib/phase-recovery-page.js";
   import { carryOn, markComplete, reopenCheckAgain, resumePhase, startAgain, verifyPhase } from "../lib/api.js";
   import { caseHeadline } from "../lib/restart.js";
-  import LaunchFound from "../components/LaunchFound.svelte";
-  import StartAgainCard from "../components/StartAgainCard.svelte";
-  import CarryOnCard from "../components/CarryOnCard.svelte";
-  import CatchUpOffer from "../components/CatchUpOffer.svelte";
-  import FreshTerminalCard from "../components/FreshTerminalCard.svelte";
-  import NothingToCheck from "../components/NothingToCheck.svelte";
-  import AttendedCard from "../components/AttendedCard.svelte";
-  import WorkspaceNote from "../components/WorkspaceNote.svelte";
+  import LaunchFound from "./LaunchFound.svelte";
+  import StartAgainCard from "./StartAgainCard.svelte";
+  import CarryOnCard from "./CarryOnCard.svelte";
+  import CatchUpOffer from "./CatchUpOffer.svelte";
+  import FreshTerminalCard from "./FreshTerminalCard.svelte";
+  import NothingToCheck from "./NothingToCheck.svelte";
+  import AttendedCard from "./AttendedCard.svelte";
+  import WorkspaceNote from "./WorkspaceNote.svelte";
   import type { ItemChange } from "../../../src/engine/waivers.js";
   import { checksWord, countsOf, factLines, passedOf, secondsTime, verdict } from "../lib/waivers.js";
-  import CheckFacts from "../components/CheckFacts.svelte";
-  import MarkComplete from "../components/MarkComplete.svelte";
+  import CheckFacts from "./CheckFacts.svelte";
+  import MarkComplete from "./MarkComplete.svelte";
   import { viewContext } from "../lib/view-context.js";
   import { phasePath, routedClick } from "../lib/router.svelte.js";
   import { endingFact } from "../lib/progress.js";
   import { clockTime, earlier } from "../lib/time.js";
   import { finalMessageHtml } from "../lib/markdown.js";
   import { atLimitLine, limitStopCopy } from "../lib/usage-limit.js";
-  import LiveMessages from "../components/LiveMessages.svelte";
-  import PausePanel from "../components/PausePanel.svelte";
-  import AccountsCard from "../components/AccountsCard.svelte";
-  import CodexSessionFacts from "../components/CodexSessionFacts.svelte";
-  import RefusedActions from "../components/RefusedActions.svelte";
-  import RequestQuestions from "../components/RequestQuestions.svelte";
-  import CopyButton from "../components/CopyButton.svelte";
-  import DevelopmentDelivery from "../components/DevelopmentDelivery.svelte";
-  import LimitAccount from "../components/LimitAccount.svelte";
-  import OutputRow from "../components/OutputRow.svelte";
-  import StateHeader from "../components/StateHeader.svelte";
-  import SwitchAccountCommand from "../components/SwitchAccountCommand.svelte";
+  import LiveMessages from "./LiveMessages.svelte";
+  import PausePanel from "./PausePanel.svelte";
+  import CodexSessionFacts from "./CodexSessionFacts.svelte";
+  import RefusedActions from "./RefusedActions.svelte";
+  import RequestQuestions from "./RequestQuestions.svelte";
+  import CopyButton from "./CopyButton.svelte";
+  import LimitAccount from "./LimitAccount.svelte";
+  import OutputRow from "./OutputRow.svelte";
+  import SwitchAccountCommand from "./SwitchAccountCommand.svelte";
   import { activityAgent, billingHolds, choiceSourceLine } from "../lib/agents.js";
 
-  // `embedded`: the screen's facts and actions alone, on a phase's card on the run's page while phases run in parallel (Kiln Parallel Phases AC-PAGE-01): no header or page-wide cards.
-  let { snapshot, now, page, embedded = false }: { snapshot: Snapshot; now: number; page: PhaseRecoveryPage; embedded?: boolean } = $props();
+  let { snapshot, now, page }: { snapshot: Snapshot; now: number; page: PhaseRecoveryPage } = $props();
   const { config, router, connection } = viewContext();
   // Ids stay unique with a card for each stopped phase on one page.
   const uid = $props.id();
-  const replyId = $derived(embedded ? `${uid}-phase-reply` : "phase-reply");
-  const checksId = $derived(embedded ? `${uid}-phase-completion-checks` : "phase-completion-checks");
+  const replyId = `${uid}-phase-reply`;
+  const checksId = `${uid}-phase-completion-checks`;
   const stop = $derived(snapshot.needsYou!);
   const recovery = $derived(stop.phaseRecovery!);
   const activity = $derived(snapshot.liveControl?.label ?? `Phase ${stop.phaseId}`);
@@ -162,8 +156,7 @@
   }
 </script>
 
-<svelte:element this={embedded ? "div" : "main"} class={embedded ? "handoff embedded" : "page-main roomy handoff"}>
-  {#if !embedded}<StateHeader {snapshot} {connected} {now} />{/if}
+<div class="handoff embedded">
   {#if stop.attended !== undefined}<AttendedCard text={stop.attended} />{/if}
   <h1>{snapshot.liveControl?.takeover && snapshot.liveControl.takeover.kind !== "delivery_recovery" ? pendingTakeover ? `Pausing ${inSentence}.` : `Paused in ${inSentence}.` : restart?.headline ?? `${activity} needs your input.`}</h1>
   {#if stop.kind === "done_check" && stop.case === "needs_input" && !snapshot.liveControl && !page.choice && reasonRows.length}
@@ -237,7 +230,7 @@
     <h2>How would you like to resolve this?</h2>
     <p>Exit {agent} first if it is open on this conversation. While it is, or while work the paused session started is still running, neither choice below is available, and Kiln says why.</p>
     <div class="peer-choices">
-      <CarryOnCard unique={embedded} {agent} activity={inSentence} work={stop.work} reopen={stop.reopen} control={stop.carryOn} bind:draft={page.draft} pending={page.pending === "carry"} checking={page.pending === "reopen"} disabled={!connected || !!page.pending} reason={page.feedback} onpress={() => restartAction("carry")} oncheck={() => restartAction("reopen")} />
+      <CarryOnCard unique {agent} activity={inSentence} work={stop.work} reopen={stop.reopen} control={stop.carryOn} bind:draft={page.draft} pending={page.pending === "carry"} checking={page.pending === "reopen"} disabled={!connected || !!page.pending} reason={page.feedback} onpress={() => restartAction("carry")} oncheck={() => restartAction("reopen")} />
       {#if stop.terminalSpendingReason}<p>{stop.terminalSpendingReason}</p>{:else}<FreshTerminalCard agent={nextAgent.agent} activity={inSentence} command={stop.freshSessionCommand} prompt={stop.freshSessionPrompt} held blocked={snapshot.liveControl?.takeover?.carryOnObstacle} />{/if}
     </div>
   {:else if pendingTakeover && !page.choice}<section class="card"><h2>Wait before opening {snapshot.liveControl?.agent ?? "Claude"}</h2><p>{snapshot.liveControl?.takeover?.reason}</p><p>Keep viewing the latest output. Kiln will not force the operation to stop.</p>{#if snapshot.liveControl?.takeover?.reason.includes("conversation is missing")}<h3>Saved conversation recovery</h3><p>The original conversation cannot be resumed. After resolving release and ownership checks, use this fresh-session guidance.</p><pre>{stop.freshSessionCommand}</pre><pre class="prompt">{stop.freshSessionPrompt}</pre><CopyButton text={stop.freshSessionPrompt} label="Copy fresh-session prompt" />{/if}</section>
@@ -260,7 +253,7 @@
     <h2>How would you like to resolve this?</h2>
     {@render catchUp()}
     <div class="peer-choices">
-      <CarryOnCard unique={embedded} {agent} activity={inSentence} work={stop.work} reopen={stop.reopen} control={stop.carryOn} bind:draft={page.draft} pending={page.pending === "carry"} checking={page.pending === "reopen"} disabled={busy} reason={page.feedback} onpress={() => restartAction("carry")} oncheck={() => restartAction("reopen")} />
+      <CarryOnCard unique {agent} activity={inSentence} work={stop.work} reopen={stop.reopen} control={stop.carryOn} bind:draft={page.draft} pending={page.pending === "carry"} checking={page.pending === "reopen"} disabled={busy} reason={page.feedback} onpress={() => restartAction("carry")} oncheck={() => restartAction("reopen")} />
       {#if stop.terminalSpendingReason}<p>{stop.terminalSpendingReason}</p>{:else}<FreshTerminalCard agent={nextAgent.agent} activity={inSentence} command={stop.freshSessionCommand} prompt={stop.freshSessionPrompt} held={false} />{/if}
     </div>
     {@render checkSection()}
@@ -351,22 +344,14 @@
   {#if !stop.carryOn && !stop.startAgain && (!page.feedbackControl || !stop.resumeOffered || page.choice || pendingTakeover)}
     {@render actionFeedback()}
   {/if}
-  {#if !embedded}
-  <ModelChanges {snapshot} phaseId={snapshot.needsYou?.phaseId} {connected} />
-  <AccountsCard {snapshot} {connected} {now} />
-  <DevelopmentDelivery {snapshot} {config} {connected} />
-  <!-- Feedback is taken here too (Kiln Requirements Stages AC-TALK-02). -->
-  {#if snapshot.requirements && !snapshot.requirements.beforePrd}<RequirementsFeedback {snapshot} connected={true} />{/if}
-  {/if}
-</svelte:element>
+</div>
 
 {#snippet catchUp()}
   {#if stop.catchUp && !snapshot.liveControl}<CatchUpOffer offer={stop.catchUp} where="stop" activity={inSentence} bind:ticked={catchUpTicked} disabled={busy} />{/if}
 {/snippet}
 
 <style>
-  .handoff.embedded { margin: 0; }
-  .handoff { max-width: 1120px; margin: auto; display: flex; flex-direction: column; gap: 20px; }
+  .handoff { container-type: inline-size; display: flex; flex-direction: column; gap: 20px; }
   h1 { font-family: var(--serif); font-weight: 400; font-size: clamp(30px, 4vw, 40px); margin: 0; }
   h2, h3 { margin: 0; line-height: 1.35; } h2 { font-size: 20px; } h3 { font-size: 16px; }
   p { margin: 0; color: var(--muted); line-height: 1.6; }
@@ -393,6 +378,5 @@
   .button { white-space: normal; align-self: flex-start; } .button:disabled { opacity: .45; }
   .lines { display: grid; grid-template-columns: max-content max-content minmax(0, 1fr); gap: 4px 10px; overflow-wrap: anywhere; font-size: 12px; }
   summary { cursor: pointer; } details pre { margin: 12px 0; } details pre, pre.prompt { max-height: 22em; overflow-y: auto; }
-  .embedded .peer-choices { grid-template-columns: 1fr; }
-  @media(max-width: 680px) { .peer-choices { grid-template-columns: 1fr; } }
+  @container (max-width: 640px) { .peer-choices { grid-template-columns: 1fr; } }
 </style>

@@ -8,6 +8,7 @@ import { readPrdRecord } from "../state/records.js";
 import { createHarness, waitFor } from "../test-support/engine-harness.js";
 import { prdDirectoryFiles, PHASES } from "../test-support/fixture-documents.js";
 import { launchChrome, type HeadlessChrome } from "../test-support/headless-chrome.js";
+import { openTab } from "../test-support/prd-page.js";
 import { writeSettings } from "../test-support/model-choices.js";
 import { startLocalServer } from "./local-server.js";
 
@@ -58,6 +59,7 @@ it("saves and redraws the plan estimate before Start and edits the remaining pla
         const choice = '[aria-label="Phases run"] button';
         const maximum = '[aria-label="At most, at once"] button';
         const fallback = () => page.evaluate<string[]>(`[...document.querySelectorAll(".phases-setting .fallback > span")].map(span => span.textContent)`);
+        await openTab(page, "settings");
         await page.waitFor(`document.querySelector('${choice}[aria-pressed="true"]')?.textContent === "One at a time"`);
         expect(await page.evaluate(`document.querySelector('${maximum}')`)).toBeNull();
         expect(await fallback()).toEqual([]);
@@ -135,6 +137,7 @@ it("saves and redraws the plan estimate before Start and edits the remaining pla
         expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
         await waitFor(() => engine.current?.processRunning === true && harness.claudeCalls().length === 1);
         expect(readPrdRecord(harness.stateDirectory)?.plan?.find(phase => phase.id === "7")?.waits).toEqual(["3", "4"]);
+        await openTab(page, "settings");
         await page.waitFor(`document.querySelector('[aria-label="Change how phases run"]') && ${text}.includes("In parallel, up to 3 at once")`);
         const summaryRows = await page.evaluate<{ text: string; top: number }[]>(`(() => {
           const change = document.querySelector('[aria-label="Change how phases run"]');

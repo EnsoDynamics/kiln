@@ -12,7 +12,6 @@ import { buildSnapshot } from "./snapshot.js";
 import { auditKey, effectiveAudit } from "../audit/workflow.js";
 import { LOOP_STOP_LINE } from "../state/audit-loops.js";
 import { auditLoopsText } from "../control/loop-text.js";
-import { headerState } from "../../view/src/lib/progress.js";
 import type { Receipt } from "../control/commands.js";
 import type { LocalServer } from "../server/local-server.js";
 
@@ -302,8 +301,8 @@ describe("the run's page names a phase an audit added, with no loop (AC-STOP-05)
     await waitFor(() => current.engine.record.phases["2"]?.sessionIds.length === 1 && buildSnapshot(current.engine).current?.phaseId === "2", 90_000);
     const snapshot = buildSnapshot(current.engine);
     expect(snapshot.auditLoops!.position).toBeUndefined();
-    expect(headerState(snapshot, true, new Date())).toMatchObject({ label: "Implementing phase 2" });
-    expect(JSON.stringify(headerState(snapshot, true, new Date()))).not.toMatch(/loop \d+ of/i);
+    expect(snapshot.header!.words).toBe("Running phase 2");
+    expect(JSON.stringify(snapshot.header)).not.toMatch(/loop \d+ of/i);
     expect(auditLoopsText(snapshot.auditLoops)).toBe("Audit loops: delivery 1 (max 4) · test 0 (max 4)");
     go(path); await current.engine.settled();
     expect(current.engine.record.completedAt).toBeTruthy();

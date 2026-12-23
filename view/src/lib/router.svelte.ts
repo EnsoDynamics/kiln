@@ -1,10 +1,30 @@
 // The view's client-side routes beneath its one address (technical design, "HTTP API"): the
 // progress view at `/<PRD folder name>`, and Phase detail or Full session output at
-// `/<PRD folder name>/phase/<id>`, Model defaults at `/<PRD folder name>/model-defaults`, and the
+// `/<PRD folder name>/phase/<id>`, with `?executionId=` for an earlier run's session, the open tab as `?tab=plan` on the first (Kiln Follow Your Run UI,
+// "Tabs, Addresses and Going Back"), Model defaults at `/<PRD folder name>/model-defaults`, and the
 // exit page at `/<PRD folder name>/exit`, or the home screen's at `/home/exit` (Kiln Home Status and
 // Navigation, "A run's own Exit Kiln", "The exit page").
 
-export type Route = { screen: "progress" } | { screen: "phase"; phaseId: string } | { screen: "model-defaults" } | { screen: "exit" };
+import type { SectionKey } from "../../../src/engine/run-view.js";
+
+export type Route = { screen: "progress" } | { screen: "phase"; phaseId: string; execution?: string } | { screen: "model-defaults" } | { screen: "exit" };
+
+export const TABS = ["plan", "models", "settings", "review"] as const;
+export type PageTab = (typeof TABS)[number];
+
+/** The tab an address names, or none: the page then opens the one its state gives. */
+export function tabOf(search: string): PageTab | undefined {
+  const named = new URLSearchParams(search).get("tab");
+  return TABS.find(tab => tab === named);
+}
+
+/** `/<PRD>?tab=plan`, the start or run page with that tab open. */
+export function tabPath(base: string, tab: PageTab): string {
+  return `${base}?tab=${tab}`;
+}
+
+/** What pressing a part of the bar or its marker brings into view, on the page it leads to. */
+export type Reveal = { section: SectionKey } | { place: string };
 
 /** The route for a path under the view's base. */
 export function routeOf(path: string, base: string): Route {
@@ -26,6 +46,10 @@ export function phasePath(base: string, phaseId: string): string {
 
 export class Router {
   route = $state<Route>({ screen: "progress" });
+  /** The tab the address names, if any. */
+  tab = $state<PageTab | undefined>(undefined);
+  /** Set with a move to the start or run page, which opens and scrolls to it once it is drawn, then clears it. */
+  reveal = $state<Reveal | undefined>(undefined);
 
   constructor(private readonly base: string) {}
 
@@ -40,10 +64,17 @@ export class Router {
 
   /** Reads the address now, and follows the browser's back and forward buttons. */
   start(location: Location): () => void {
-    this.route = routeOf(location.pathname, this.base);
-    const onPop = () => (this.route = routeOf(window.location.pathname, this.base));
+    this.read(location);
+    const onPop = () => this.read(window.location);
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
+  }
+
+  private read(at: { pathname: string; search: string }): void {
+    const route = routeOf(at.pathname, this.base);
+    const execution = new URLSearchParams(at.search).get("executionId");
+    this.route = route.screen === "phase" && execution ? { ...route, execution } : route;
+    this.tab = tabOf(at.search);
   }
 
   /**
@@ -56,16 +87,26 @@ export class Router {
     this.go(path);
   }
 
+  /** One step in the browser's history; going where the page already is adds none. */
   go(path: string): void {
-    history.pushState(null, "", path);
-    this.route = routeOf(path, this.base);
+    const at = new URL(path, window.location.href);
+    if (at.pathname + at.search !== window.location.pathname + window.location.search) history.pushState(null, "", path);
+    this.read(at);
   }
 
   /** Swaps the route without a history entry: a phase route that no longer applies becomes the progress view. */
   replace(path: string): void {
     history.replaceState(null, "", path);
-    this.route = routeOf(path, this.base);
+    this.read(new URL(path, window.location.href));
   }
+}
+
+/**
+ * Whether the page drops `?tab=`: a snapshot moved the PRD between its start page and its run page,
+ * as at Start or when a review arrives, so the new page opens its own tab. No other snapshot moves it.
+ */
+export function dropsTab(before: "start" | "run" | undefined, now: "start" | "run" | undefined): boolean {
+  return before !== undefined && now !== undefined && before !== now;
 }
 
 /** A click on a link Kiln routes itself: plain left clicks only, so a new tab still opens. */

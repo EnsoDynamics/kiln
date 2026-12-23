@@ -63,10 +63,10 @@
 </section>
 
 <style>
-  /* The mockups draw the card about 380px wide; on the Running and Paused pages the side column already sets it. */
-  .accounts { gap: 0; max-width: 400px; }
+  /* It fills its column: beside the cards, or across a narrow page. */
+  .accounts { gap: 0; }
   /* On Model defaults the card spans the page, its entries side by side (mockups 5 to 8). */
-  .accounts.defaults { max-width: none; gap: 10px; }
+  .accounts.defaults { gap: 10px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 24px 36px; }
   .heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; padding-bottom: 8px; }
   .read, .reading { display: inline-flex; align-items: center; gap: 12px; font-size: 12.5px; color: var(--dim); }

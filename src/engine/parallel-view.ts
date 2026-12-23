@@ -79,17 +79,17 @@ export const phasesWord = (ids: readonly string[]) => `${ids.length === 1 ? "pha
 const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 
 /**
- * The state row's pill (AC-PAGE-03): Needs you and Interrupted as today, the phases being
- * implemented counted when more than one is, and the phases pausing or paused named.
+ * The state row's words (AC-PAGE-03; Kiln Follow Your Run UI AC-JOURNEY-04): Needs you and
+ * Interrupted alone, and the phases running, pausing or paused named.
  *
- *   headerLabel({ kind: "running", phases: ["3", "4"], inProgress: 2 })  // "Implementing 2 phases"
+ *   headerLabel({ kind: "running", phases: ["3", "4"], inProgress: 2 })  // "Running phases 3 and 4"
  *   headerLabel({ kind: "paused", phases: ["3", "4"], inProgress: 2 })   // "Paused in phases 3 and 4"
  */
 export function headerLabel(state: NonNullable<HeaderView["state"]>): string {
   switch (state.kind) {
     case "needs_you": return "Needs you";
     case "interrupted": return "Interrupted";
-    case "running": return state.phases.length > 1 ? `Implementing ${state.phases.length} phases` : `Implementing ${phasesWord(state.phases)}`;
+    case "running": return `Running ${phasesWord(state.phases)}`;
     case "pausing": return `Pausing ${phasesWord(state.phases)}`;
     case "paused": return `Paused in ${phasesWord(state.phases)}`;
     case "waiting": return "Waiting for usage";
@@ -183,7 +183,7 @@ export function runsAloneWhy(alone: RunsAloneView): string {
  * as the caller's clock says it.
  *
  *   headerText({ state: { kind: "running", phases: ["3", "4"], inProgress: 2 }, maximum: 2, addition: { kind: "nothing_else" } }, "")
- *   // "implementing 2 phases · up to 2 at once · nothing else can start yet"
+ *   // "running phases 3 and 4 · up to 2 at once · nothing else can start yet"
  */
 export function headerText(header: HeaderView, today: string, stopped?: string): string {
   const state = header.state;

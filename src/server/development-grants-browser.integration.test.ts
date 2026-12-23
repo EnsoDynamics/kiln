@@ -6,6 +6,7 @@ import { readPlanAt } from "../engine/plan-reading.js";
 import { createHarness, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { createGithubOrigin, createRepository, git } from "../test-support/git-repositories.js";
 import { launchChrome, type BrowserPage, type HeadlessChrome } from "../test-support/headless-chrome.js";
+import { openTab } from "../test-support/prd-page.js";
 import { startLocalServer, type LocalServer } from "./local-server.js";
 import { join } from "node:path";
 let h: Harness | undefined; let engine: Engine | undefined; let chrome: HeadlessChrome | undefined; let server: LocalServer | undefined;
@@ -25,6 +26,7 @@ describe("current PRD targets and grant browser controls", () => {
     const documents = documentsFound(join(h.repository, engine.paths.prdDirectoryFromRoot), "customer-returns", plan.plan, { designFile: "technical-design.md", phaseDocCount: 1, repositories: named }, "acme-shop");
     server = await startLocalServer({ engine, documents, port: 0, folderName: "customer-returns", featureName: "Customer returns", token: engine.record.token });
     chrome = await launchChrome(); let page = await chrome.open(server.address);
+    await openTab(page, "settings");
     await page.waitFor(`document.body.innerText.includes('Allow early merges')`);
     expect(await page.evaluate(`document.querySelector('.delivery input[type=text]') === null && !document.querySelector('.delivery').innerText.includes('non-production')`)).toBe(true);
     expect(await engine.changeSettings({ developmentDeployments: { enabled: true, targets: [{ target: { repository: "github.com/acme/acme-shop", baseBranch: "develop" } }] } })).toMatchObject({ ok: true });
@@ -50,6 +52,7 @@ describe("current PRD targets and grant browser controls", () => {
     await clickLabel(page, "Allow early merges");
     await waitFor(() => engine!.record.settings.developmentDeployments?.enabled === true);
     await page.close(); page = await chrome.open(server.address);
+    await openTab(page, "settings");
     await page.waitFor(`document.body.innerText.includes('All repository branches listed below are covered')`);
     expect(engine.record.developmentAuthorization?.enabled).toBe(false);
     const disclosure = await page.evaluate<string>(`document.querySelector('.delivery').innerText`);

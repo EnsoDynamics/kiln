@@ -14,6 +14,7 @@ import { createHarness, waitFor, type Harness } from "../test-support/engine-har
 import { ASSUMPTIONS, DESIGN, PHASES, PRD } from "../test-support/fixture-documents.js";
 import { createGithubOrigin, git } from "../test-support/git-repositories.js";
 import { launchChrome, type BrowserPage, type HeadlessChrome } from "../test-support/headless-chrome.js";
+import { openTab } from "../test-support/prd-page.js";
 import { reservePortRange } from "../test-support/os-ports.js";
 import { runKilnCommand } from "../kiln-command.js";
 import { startLocalServer, type LocalServer } from "./local-server.js";
@@ -67,7 +68,7 @@ const text = (page: BrowserPage, selector = "body") => page.evaluate<string>(`(d
 const state = () => buildSnapshot(h!.engine).feature.state;
 // Eyebrows are set in capitals by the stylesheet, so the page is compared in lower case.
 const shown = async (page: BrowserPage, selector = "body") => (await text(page, selector)).toLowerCase();
-const stageStates = (page: BrowserPage) => page.evaluate<string[]>(`[...document.querySelectorAll("[data-stage]")].map(row => row.dataset.state)`);
+const stageStates = (page: BrowserPage) => page.evaluate<string[]>(`[...document.querySelectorAll("#plan-requirements [data-plan-row]")].map(row => row.dataset.state)`);
 // A stage is never named as a phase, by its activity key or by a count of phases.
 const PHASE_WORDING = /phase req-|req-[0-9a-f]{8}|of 0\b/;
 
@@ -97,19 +98,21 @@ it("shows the requirements run on Kiln's own screens from before Start to the fi
   const page = await open();
 
   // Before Start (mockup 4).
-  await page.waitFor(`document.querySelector("#found-h")`);
+  await page.waitFor(`document.querySelector("#start-card h2")`);
   await shot(page, "1-before-start");
-  // Two panels as Documents found has them: what Kiln found with the plan, and how Kiln will run it, ending in Start.
-  expect(await page.evaluate<string[]>(`[...document.querySelectorAll("main.requirements .columns > section.panel > h2")].map(h => h.textContent)`)).toEqual(["What Kiln found", "How Kiln will run it"]);
-  expect(await stageStates(page)).toEqual(["next", "planned", "planned", "planned", "planned", "planned", "planned", "planned", "planned"]);
+  // The start page, Models open beside the start card (Kiln Follow Your Run UI AC-START-01, AC-START-02).
+  expect(await page.evaluate<string[]>(`[document.querySelector("main.prd").dataset.page, document.querySelector("[role=tab][aria-selected=true]").id, document.querySelector("#start-card h2").textContent]`)).toEqual(["start", "tab-models", "Ready to start?"]);
+  await openTab(page, "plan");
+  expect(await stageStates(page)).toEqual(["next", "planned", "planned", "planned", "planned", "planned", "planned", "planned"]);
   const before = await shown(page);
-  expect(before).toContain("no prd yet. review what kiln found and what it will write, then start.");
-  expect(before).toContain("r3 early stakeholder review kiln waits for you here will run stakeholder-review-package");
+  expect(before).toContain("no prd yet.");
+  expect(before).toContain("r3 early stakeholder review waits for you will run stakeholder-review-package");
   expect(before).toContain("starts with the prd. stops at the early review, and at the final review before the build.");
   expect(await page.evaluate<string>(`document.querySelector('[data-action="start"]').textContent.trim()`)).toBe("Start");
   expect(await page.evaluate(`document.querySelector('[aria-label="Phases run"]')`)).toBeNull();
   // A phase's steps and the audit loop limits can be set before Start, and Start keeps them (Kiln Optional Implementation Steps AC-STEPS-01).
   expect(await page.evaluate<boolean>(`!!document.querySelector("section.settings fieldset.steps-settings + fieldset.loops")`)).toBe(true);
+  await openTab(page, "settings");
   await page.click("#step-refactorPass");
   await setLimit(page, "testLimit", "2");
   await setLimit(page, "deliveryLimit", "0");
@@ -126,13 +129,13 @@ it("shows the requirements run on Kiln's own screens from before Start to the fi
   await page.waitFor(`document.body.innerText.includes("Staff count boxes at receiving")`);
   await shot(page, "3-running-refinement");
   // The running card names the stage, its place in the plan and its skill, with no build steps (AC-STAGE-03).
-  const card = await shown(page, ".now");
+  const card = await shown(page, "section.now");
   expect(card).toContain("now · requirements stage 2 of 8");
   expect(card).toContain("refine the prd");
   expect(card).toContain("running autonomous-prd-refinement");
   expect(card).not.toMatch(/implementing|deliverable review|test hardening/);
   expect(await shown(page)).not.toMatch(PHASE_WORDING);
-  expect(await stageStates(page)).toEqual(["done", "running", "planned", "planned", "planned", "planned", "planned", "planned", "planned"]);
+  expect(await stageStates(page)).toEqual(["done", "running", "next", "planned", "planned", "planned", "planned", "planned"]);
   // The feedback box is a field of Kiln's own, not the browser's white default.
   expect(await page.evaluate<string>(`getComputedStyle(document.querySelector("#feedback-box")).backgroundColor`)).not.toBe("rgb(255, 255, 255)");
   go("refine");
@@ -140,11 +143,12 @@ it("shows the requirements run on Kiln's own screens from before Start to the fi
   await page.waitFor(`document.querySelector('[data-review="early"]')`);
   await shot(page, "4-early-review");
   const early = await shown(page);
-  expect(early).toContain("waiting for your review the prd is written and refined, and no design work has started.");
+  expect(early).toContain("needs you waiting for you your early stakeholder review");
   expect(early).toContain("the early stakeholder review is ready");
   // Kiln's review row keeps Kiln's name once it has run, and is the row the run waits at.
-  expect(early).toContain("r3 early stakeholder review kiln waits for you here ran stakeholder-review-package");
-  expect(await shown(page, '[data-stage="kiln:early"]')).toContain("waiting for you");
+  await openTab(page, "plan");
+  expect(await shown(page)).toContain("r3 early stakeholder review ran stakeholder-review-package");
+  expect(await shown(page, '#plan-requirements')).toMatch(/r3 early stakeholder review .*needs you/);
   expect(early).not.toMatch(PHASE_WORDING);
 
   await page.click('[data-action="continue"]');
@@ -153,16 +157,18 @@ it("shows the requirements run on Kiln's own screens from before Start to the fi
   await shot(page, "5-final-review");
   expect(page.problems).toEqual([]);
   const final = await shown(page);
-  expect(final).toContain("waiting for your final review the requirements are done and the phase plan is written. this is the last stop before the build.");
-  expect(final).toContain("requirements · 6 of 6 stages done");
-  expect(await page.evaluate<string[]>(`[...document.querySelectorAll("main.requirements .columns > section.panel > h2")].map(h => h.textContent)`)).toEqual(["What Kiln will build from", "How Kiln will deliver it"]);
-  expect(await shown(page, "main.requirements .phases")).toContain("return intake");
+  expect(final).toContain("needs you waiting for you your final stakeholder review");
+  expect(final).toContain("requirements 5 of 6 done");
+  expect(await page.evaluate<string[]>(`[document.querySelector("main.prd").dataset.page, document.querySelector("[role=tab][aria-selected=true]").id, document.querySelector("#start-card h2").textContent]`)).toEqual(["start", "tab-review", "Happy with it?"]);
+  await openTab(page, "plan");
+  expect(await shown(page, "#plan-phases")).toContain("return intake");
   expect(await page.evaluate<boolean>(`document.querySelector('[data-action="start-build"]').disabled`)).toBe(false);
   // The final review shows the choices made before Start and changes them before the build (AC-STEPS-01).
   expect(await page.evaluate<boolean>(`!!document.querySelector("section.settings fieldset.steps-settings + fieldset.loops")`)).toBe(true);
   expect(await page.evaluate<boolean>(`!document.querySelector("#step-refactorPass").checked && document.querySelector("#loops-testLimit").value === "2" && document.querySelector("#loops-deliveryLimit").value === "0"`)).toBe(true);
   // The review can show while Kiln is still finishing the last stage, and a change pressed then can be refused as stale. The reset line opens once Kiln has finished.
   await page.waitFor(`document.querySelector(".open-reset").disabled === false`);
+  await openTab(page, "settings");
   await page.click("#step-testHardening");
   await setLimit(page, "testLimit", "0");
   await waitFor(() => ["refactor_pass", "test_hardening"].every(step => h!.engine.record.settings.stepsOff?.includes(step as "refactor_pass")) && h!.engine.record.settings.auditLoops?.testLimit === 0 && h!.engine.record.settings.auditLoops?.deliveryLimit === 0, 10_000);
@@ -184,14 +190,14 @@ it("shows Needs you for a requirements stage that ended without its report", asy
   await shot(page, "6-needs-you-stage");
   expect(page.problems).toEqual([]);
   const stopped = await shown(page);
-  expect(stopped).toContain("needs you requirements stage 1 of 8 · write the prd");
+  expect(stopped).toContain("needs you waiting for you stage 1, which ended early");
   expect(stopped).toContain("write the prd ended before it was done.");
   expect(stopped).toContain("finish this stage with claude, the way you normally would");
   expect(stopped).toContain("mark write the prd complete");
   expect(stopped).not.toMatch(PHASE_WORDING);
   expect(stopped).not.toMatch(/finish the phase|requirements stage ended before/);
   // Feedback is part of the page, not appended below it.
-  expect(await page.evaluate<boolean>(`!!document.querySelector("main.page-main [data-feedback]")`)).toBe(true);
+  expect(await page.evaluate<boolean>(`!!document.querySelector("#run-cards [data-feedback]")`)).toBe(true);
 }, 120_000);
 
 it("shows the screen before Start when the plan couldn't be read", async () => {
@@ -204,10 +210,11 @@ it("shows the screen before Start when the plan couldn't be read", async () => {
   await page.waitFor(`document.querySelector('[data-plan="failed"]')`);
   await shot(page, "7-before-start-plan-not-read");
   expect(page.problems).toEqual([]);
+  await openTab(page, "plan");
   const unread = await shown(page);
-  expect(unread).toContain("no prd yet. kiln couldn't read the plan, and you can still start.");
+  expect(unread).toContain("kiln couldn't read the plan");
   expect(unread).toContain("what kiln already knows");
-  expect(await stageStates(page)).toEqual(["next", "planned"]);
+  expect(await stageStates(page)).toEqual(["next"]);
 }, 120_000);
 
 it("shows a PRD started by hand before Start, on the branch that holds it", async () => {
@@ -235,7 +242,8 @@ it("shows a PRD started by hand before Start, on the branch that holds it", asyn
     await page.waitFor(`document.querySelector("[data-stands-at]") && document.querySelector('input[name=start-from]:checked') && document.querySelector('[data-plan="failed"]')`);
     await shot(page, "8-before-start-by-hand");
     expect(await text(page, "[data-stands-at]")).toContain("PRD written, no technical design yet");
-    expect(await shown(page)).toContain("started by hand.");
+    await openTab(page, "plan");
+    expect(await shown(page)).toContain("started by hand");
     expect(await page.evaluate<string>(`document.querySelector("input[name=start-from]:checked").parentElement.textContent`)).toContain("A branch that already exists");
     expect(await page.evaluate<string>(`document.querySelector("#feature-branch").value`)).toBe("prd/customer-returns");
     expect(page.problems).toEqual([]);

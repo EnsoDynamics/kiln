@@ -14,7 +14,7 @@ const requirementsAt = (rows: RequirementsRow[], waitAtEarlyReview = true): Snap
 
 it("during the build, names the activity under way and the first row after it that isn't done", () => {
   const snapshot = runningSnapshot();
-  expect(runWords(snapshot)).toEqual({ kind: "implementing", label: "Implementing phase 2b" });
+  expect(runWords(snapshot)).toEqual({ kind: "implementing", label: "Running phase 2b" });
   expect(nextWords(snapshot)).toBe("phase 3");
   // On the last row, nothing comes next.
   expect(nextWords({ ...snapshot, feature: { ...snapshot.feature, currentPhaseId: "4" } })).toBeUndefined();

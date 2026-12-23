@@ -212,7 +212,7 @@ it("names the requirements stage in the terminal line when it starts on the fall
     try {
       const page = await chrome.open(server.address);
       await page.waitFor('document.querySelector(".now .latest")?.textContent.includes("Drafting.")');
-      const card = await page.evaluate<string>('document.querySelector(".now").innerText');
+      const card = await page.evaluate<string>('document.querySelector("section.now").innerText');
       expect(card).toMatch(/Claude Code · Fable [0-9.]+ · high/);
       expect(card).toMatch(/Codex's .* limit was at 97% .* at or above your 95% threshold/);
       expect(card).toContain("finishes on Claude Code");

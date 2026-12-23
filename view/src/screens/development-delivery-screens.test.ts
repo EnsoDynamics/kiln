@@ -2,11 +2,10 @@
 import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import { documentsFoundSnapshot } from "../../../src/test-support/sample-snapshots.js";
-import DocumentsFound from "./DocumentsFound.svelte";
 import EarlyMergeTarget from "../components/EarlyMergeTarget.svelte";
 function page(enabled: boolean) {
   const snapshot=documentsFoundSnapshot();snapshot.settings.developmentDeployments={enabled,targets:[]};snapshot.repositories=snapshot.repositories.map(row=>({...row,github:"github.com/acme/acme-shop"}));
-  return render(DocumentsFound,{props:{snapshot,config:{token:"fixture-token",base:"/customer-returns"},connected:true,now:Date.now()}}).body;
+  return renderPage({snapshot,config:{token:"fixture-token",base:"/customer-returns"},connected:true,now:Date.now()}).body;
 }
 describe("current execution development setting",()=>{
   it("offers the new off-by-default option with its shared-environment risk",()=>{
@@ -35,7 +34,7 @@ it("shows the complete earlier limited scope before selecting all repositories a
   snapshot.repositories[0]!.baseBranch = "develop";
   snapshot.repositories.push({ ...snapshot.repositories[0]!, name: "other", github: "github.com/acme/other" });
   snapshot.settings.developmentDeployments = { enabled: true, targets: ["dev-a", "dev-b"].map(environment => ({ target: { repository: "github.com/acme/pricing", baseBranch: "develop", environment }, confirmedNonProduction: true })) };
-  const html = render(DocumentsFound, { props: { snapshot, config: { token: "fixture-token", base: "/customer-returns" }, connected: true, now: Date.now() } }).body;
+  const html = renderPage({ snapshot, config: { token: "fixture-token", base: "/customer-returns" }, connected: true, now: Date.now() }).body;
   const section = html.split('aria-label="Early merges"')[1]!.split('</section>')[0]!;
   expect(section).toContain("keeps its earlier branch permissions");
   expect(section).toContain("dev-a, dev-b");
@@ -54,11 +53,8 @@ it("explains current-PRD scope without remember or reuse controls", () => {
 import type { Snapshot } from "../../../src/engine/snapshot.js";
 import { checkpointAgainst, type DeliveryCheckpoint } from "../../../src/state/development-delivery.js";
 import { completeRepositoriesSnapshot, completeSnapshot, needsYouMessageSnapshot, runningRepositoriesSnapshot, runningSnapshot, waitingSnapshot, RUNNING_NOW } from "../../../src/test-support/sample-snapshots.js";
-import Complete from "./Complete.svelte";
-import NeedsYou from "./NeedsYou.svelte";
-import PhaseDetail from "./PhaseDetail.svelte";
-import Running from "./Running.svelte";
-import Waiting from "./Waiting.svelte";
+import { headerOf } from "../test-support/page-parts.js";
+import { renderPage, renderSession } from "../test-support/render-page.js";
 
 const words = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 const sourceSha = "123456789abc" + "1".repeat(28);
@@ -93,8 +89,8 @@ function enabled(snapshot: Snapshot): Snapshot {
   snapshot.settings.earlyMerges = { ...shown, on: true, covered: [...shown.targets, { label: "returns-api", repository: target.repository, baseBranch: target.baseBranch }] };
   return snapshot;
 }
-const runningPage = (snapshot: Snapshot) => render(Running, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: undefined } }).body;
-const completePage = (snapshot: Snapshot) => render(Complete, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: undefined } }).body;
+const runningPage = (snapshot: Snapshot) => renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: undefined }).body;
+const completePage = (snapshot: Snapshot) => renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: undefined }).body;
 
 it.each([false, true])("shows exact saved authority in ongoing settings for multi-repository=%s without the restricted prohibition", multi => {
   const snapshot = enabled(multi ? runningRepositoriesSnapshot() : runningSnapshot());
@@ -137,13 +133,9 @@ it.each(["Merging", "Deploying", "Verifying", "Implementing"])("renders observed
   expect(text).toContain("Store credit");
 });
 
-it.each(["phase detail", "needs you", "waiting"])("retains distinct pending, merged and verification outcomes in %s", screen => {
-  const snapshot = enabled(screen === "needs you" ? needsYouMessageSnapshot() : screen === "waiting" ? waitingSnapshot() : runningSnapshot());
-  const html = screen === "phase detail"
-    ? render(PhaseDetail, { props: { snapshot, phaseId: "2b", connected: true, now: RUNNING_NOW, lastSeenAt: undefined } }).body
-    : screen === "needs you"
-      ? render(NeedsYou, { props: { snapshot, now: RUNNING_NOW } }).body
-      : render(Waiting, { props: { snapshot, now: RUNNING_NOW } }).body;
+it.each(["needs you", "waiting"])("retains distinct pending, merged and verification outcomes in %s", screen => {
+  const snapshot = enabled(screen === "needs you" ? needsYouMessageSnapshot() : waitingSnapshot());
+  const html = renderPage({ snapshot, now: RUNNING_NOW }).body;
   const text = words(html);
   expect(text).toContain("github.com/acme/returns-api · develop · returns-api-dev : 1 needs attention · latest #41 #41: Artifact verification failed: expected the deployed revision. Merge details (1)");
   expect(html).toMatch(/<details class="merge-details[^"]*"><summary[^>]*>[\s\S]*?Merge details \(1\)<\/summary>[\s\S]*Merge confirmed/);
@@ -154,11 +146,17 @@ it.each(["phase detail", "needs you", "waiting"])("retains distinct pending, mer
   expect(text).toContain("deployment: success · returns-api-dev · abcdef123456");
   expect(text).toContain("verification: unresolved · returns-api-dev · abcdef123456");
   expect(text).toContain("Artifact verification failed: expected the deployed revision.");
-  expect(text).toContain(screen === "waiting" ? "Waiting for usage" : screen === "needs you" ? "Needs you" : "Session ID");
+  expect(text).toContain(screen === "waiting" ? "Waiting for usage" : "Needs you");
+});
+
+it("leaves the run's early merges off a session's own page (Kiln Follow Your Run UI AC-KEEP-01)", () => {
+  const text = words(renderSession({ snapshot: enabled(runningSnapshot()), phaseId: "2b", now: RUNNING_NOW }).body);
+  expect(text).toContain("Session ID");
+  expect(text).not.toContain("Merge details");
 });
 
 describe("the early-merges summary line", () => {
-  const summary = (snapshot: Snapshot) => words(render(NeedsYou, { props: { snapshot, now: RUNNING_NOW } }).body).match(/returns-api-dev : [^]*?(?=Merge details)/)?.[0];
+  const summary = (snapshot: Snapshot) => words(renderPage({ snapshot, now: RUNNING_NOW }).body).match(/returns-api-dev : [^]*?(?=Merge details)/)?.[0];
   /** A copy of the fixture checkpoint with its own id, source and merge number; merged and passing unless changed. */
   const another = (snapshot: Snapshot, id: string, number: number | undefined): DeliveryCheckpoint => {
     const base = structuredClone(snapshot.developmentDelivery!.checkpoints[0]!);
@@ -227,7 +225,7 @@ it("shows each repository's result by its label, not Kiln's name for it (find re
   expect(text).not.toContain("acme-labs+admin");
 });
 
-it("renders mixed repositories with separate historical merges and current review links and a real finalization row", () => {
+it("renders mixed repositories with separate historical merges and current review links and one row for the final pull requests", () => {
   const snapshot = delivered(completeRepositoriesSnapshot());
   const api = snapshot.pullRequests!.find(pr => pr.repository === "returns-api")!;
   const web = snapshot.pullRequests!.find(pr => pr.repository === "storefront")!;
@@ -238,7 +236,8 @@ it("renders mixed repositories with separate historical merges and current revie
     { repository: "storefront", state: "review", deliveredCheckpointIds: [], reviewPullRequest: web, reasons: [] },
   ];
   const html = completePage(snapshot); const text = words(html);
-  expect(text).toContain("Development delivered; review remaining");
+  // What is left to do is the two merges; the results below say what was delivered already.
+  expect(headerOf(html)).toBe("Needs you Waiting for you Merge #57 and #218");
   expect(text).toContain("returns-api: mixed");
   expect(text).toContain("storefront: review");
   expect(text).toContain("Merge confirmed");
@@ -246,8 +245,7 @@ it("renders mixed repositories with separate historical merges and current revie
   expect(text).toContain("Review #218");
   for (const url of [mergeUrl, api.url, web.url]) expect(html).toContain(`href="${url}"`);
   expect(text).toContain("Remaining work ready for review");
-  expect(text).toContain("Finalize delivery");
-  expect(text).not.toContain("Final pull request");
+  expect(text).toContain("Final pull requests #57 into develop in returns-api, then #218 into develop in storefront");
   expect(text).toContain("Claude Code");
   expect(text).toContain("Store credit");
   expect(text).toContain("customer-returns");
@@ -261,7 +259,7 @@ it("names each repository by its label in the Needs you stop's Allow merging int
     { ...row, name: "admin", label: "acme/admin", github: "github.com/acme/admin", baseBranch: "develop" },
     { ...row, name: "acme-labs+admin", label: "acme-labs/admin", github: "github.com/acme-labs/admin", baseBranch: "develop" },
   ];
-  const text = words(render(NeedsYou, { props: { snapshot, now: RUNNING_NOW } }).body);
+  const text = words(renderPage({ snapshot, now: RUNNING_NOW }).body);
   const section = text.slice(text.indexOf("Allow merging into a selected branch"));
   expect(section).toContain("acme/admin");
   expect(section).toContain("acme-labs/admin");

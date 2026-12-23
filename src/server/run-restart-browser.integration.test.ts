@@ -9,6 +9,7 @@ import type { Snapshot } from "../engine/snapshot.js";
 import { documentsFoundSnapshot, needsYouMessageSnapshot } from "../test-support/sample-snapshots.js";
 import { serveViewFixture, type ViewFixtureServer } from "../test-support/view-fixture-server.js";
 import { launchChrome, type BrowserPage, type HeadlessChrome } from "../test-support/headless-chrome.js";
+import { openTab } from "../test-support/prd-page.js";
 import { waitFor } from "../test-support/engine-harness.js";
 import { ALREADY_PAUSED } from "../live/pause-now.js";
 
@@ -132,7 +133,7 @@ describe.each([1200, 390])("at %ipx wide", width => {
       expect(labels.indexOf("Reply here and let Kiln carry on")).toBeLessThan(labels.indexOf("Start a fresh session in your terminal"));
       expect(labels.indexOf("Start a fresh session in your terminal")).toBeLessThan(labels.indexOf("Nothing to check yet"));
       expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
-      await page.evaluate(`(() => { const input = document.querySelector('#carry-reply'); input.value = 'The import work is merged now.'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      await page.evaluate(`(() => { const input = document.querySelector('[id$=carry-reply]'); input.value = 'The import work is merged now.'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
       await click(page, "Send reply & continue Phase 2b");
       await waitFor(() => server.commands.some(command => command.startsWith("POST /api/carry-on ")));
       const sent = server.commands.find(command => command.startsWith("POST /api/carry-on "));
@@ -199,7 +200,7 @@ describe.each([1200, 390])("at %ipx wide", width => {
     const { server, page } = await open(snapshot, width, "already_complete");
     try {
       await words(page, "Reply here and let Kiln carry on");
-      await page.evaluate(`(() => { const input = document.querySelector('#carry-reply'); input.value = 'Carry on.'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      await page.evaluate(`(() => { const input = document.querySelector('[id$=carry-reply]'); input.value = 'Carry on.'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
       // The already-complete choice hands the paused page over to the recovery page's advance flow.
       await click(page, "Send reply & continue Phase 2b");
       // The hold stays pending with its history, yet the choice shows in place of the wait text, and its advance is sent.
@@ -273,7 +274,7 @@ describe.each([1200, 390])("the catch-up offer at %ipx wide (AC-CURRENT-01, AC-L
       await click(page, "Have Kiln resume Phase 2b");
       await waitFor(() => server.commands.some(command => command.startsWith("POST /api/resume ") && command.includes('"bringUpToDate":true')));
       // Send reply & resume carries the tick too.
-      await page.evaluate(`(() => { const input = document.querySelector('#phase-reply'); input.value = 'Merged now.'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      await page.evaluate(`(() => { const input = document.querySelector('[id$=phase-reply]'); input.value = 'Merged now.'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
       await click(page, "Send reply & resume Phase 2b");
       await waitFor(() => server.commands.some(command => command.startsWith("POST /api/resume ") && command.includes('"note":"Merged now."')));
       const replied = server.commands.find(command => command.startsWith("POST /api/resume ") && command.includes('"note":"Merged now."'))!;
@@ -328,7 +329,10 @@ describe("Documents found's plan-source box and Start from choices (AC-LOOK-01)"
   it("draws where the plan was read and the count in an amber box when phases are closed there, and the choices side by side, the selected one heavier", async () => {
     const { server, page } = await open(startingFromBranch(true));
     try {
+      await page.waitFor(`document.querySelector("details.found summary")`);
+      await page.click("details.found summary");
       await words(page, "Kiln starts at Phase 3.");
+      await openTab(page, "settings");
       const drawn = await layout(page);
       expect(drawn.box).toEqual({ border: "rgba(230, 180, 80, 0.55)", lines: ["Read from feature/receipts-by-hand", "3 of 5 phases are already closed on that branch. Kiln starts at Phase 3."] });
       expect(drawn.choices).toHaveLength(2);
@@ -342,7 +346,10 @@ describe("Documents found's plan-source box and Start from choices (AC-LOOK-01)"
   it("draws the box neutral when no phase is closed where the plan was read, and stacks the choices on a phone", async () => {
     const { server, page } = await open(startingFromBranch(false), 390);
     try {
+      await page.waitFor(`document.querySelector("details.found summary")`);
+      await page.click("details.found summary");
       await words(page, "Read from feature/receipts-by-hand");
+      await openTab(page, "settings");
       const drawn = await layout(page);
       expect(drawn.box!.border).toBe("rgba(237, 232, 221, 0.18)");
       expect(drawn.choices[0]!.top).toBeLessThan(drawn.choices[1]!.top);
@@ -366,6 +373,7 @@ describe("the catch-up offer's box, as the mockup draws it (AC-LOOK-01)", () => 
   const built = async (snapshot: Snapshot) => {
     const { server, page } = await open(snapshot);
     try {
+      await openTab(page, "settings");
       await words(page, "Bring the branch up to date");
       const box = await page.evaluate<string[]>(BOX.replaceAll("OFFER", `document.querySelector(".offer")`));
       expect(page.problems).toEqual([]);

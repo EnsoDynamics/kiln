@@ -1,9 +1,5 @@
 <script lang="ts">
-  import RequirementsFeedback from "../components/RequirementsFeedback.svelte";
-  import ModelChanges from "../components/ModelChanges.svelte";
-  import BusyStatus from "../components/BusyStatus.svelte";
-  import PhasesRunSettings from "../components/PhasesRunSettings.svelte";
-  import AccountsCard from "../components/AccountsCard.svelte";
+  import BusyStatus from "./BusyStatus.svelte";
   // Waiting for usage (docs/changes/kiln-usage-limit-recovery/mockups/kiln-screen-waiting-for-usage.html):
   // the limit the session stopped at and its reset, counting down (usage-limit recovery
   // AC-LIMIT-01), how the session ended (v1 AC-STOP-02), how to go sooner on another account with
@@ -11,15 +7,12 @@
   // "Resume after a usage limit" settings (AC-AUTO-03, AC-AUTO-04). Nothing is needed from the
   // person, so it is styled as Paused is. It is the screen alone, as Needs you is: no plan or
   // Claude account panel, no Check again, terminal hand-back or pause (AC-LIMIT-04).
-  import DevelopmentDelivery from "../components/DevelopmentDelivery.svelte";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
-  import type { Settings } from "../../../src/state/records.js";
-  import Icon from "../components/Icon.svelte";
-  import LimitAccount from "../components/LimitAccount.svelte";
-  import OutputRow from "../components/OutputRow.svelte";
-  import StateHeader from "../components/StateHeader.svelte";
-  import SwitchAccountCommand from "../components/SwitchAccountCommand.svelte";
-  import { changeSettings, resumeNow } from "../lib/api.js";
+  import Icon from "./Icon.svelte";
+  import LimitAccount from "./LimitAccount.svelte";
+  import OutputRow from "./OutputRow.svelte";
+  import SwitchAccountCommand from "./SwitchAccountCommand.svelte";
+  import { resumeNow } from "../lib/api.js";
   import { finalMessageHtml } from "../lib/markdown.js";
   import { PR_ID } from "../lib/progress.js";
   import { activityKeyKind } from "../../../src/state/activity-keys.js";
@@ -30,9 +23,8 @@
   import { activityAgent, billingHolds, shortAgentName } from "../lib/agents.js";
 
   import type { PhaseInProgressView } from "../../../src/engine/snapshot.js";
-  // `embedded`: the screen's facts and actions alone, on a phase's card on the run's page while phases run in parallel (Kiln Parallel Phases AC-PAGE-01): no header, settings or page-wide cards.
   // `heldBy`: what holds its automatic resume there, which makes the card say action is required (AC-LIMIT-02); under the restart review it has no Resume now of its own.
-  let { snapshot, now, embedded = false, heldBy }: { snapshot: Snapshot; now: number; embedded?: boolean; heldBy?: PhaseInProgressView["resumeHeldBy"] } = $props();
+  let { snapshot, now, heldBy }: { snapshot: Snapshot; now: number; heldBy?: PhaseInProgressView["resumeHeldBy"] } = $props();
   const { config, router, connection } = viewContext();
   const waiting = $derived(snapshot.waiting!);
   const settings = $derived(snapshot.settings);
@@ -48,10 +40,9 @@
   // A pull request or merge session's resume reads GitHub first (Kiln After Delivery, "At the stop").
   const reads = $derived(waiting.phaseId === PR_ID || activityKeyKind(waiting.phaseId) === "merge" ? "GitHub" : "Git");
   // On its card, a phase the restart review lists has no Resume now of its own: Resume Kiln acts on it (Kiln Parallel Phases, "Restart").
-  const inReview = $derived(embedded && !!snapshot.restartReview?.phases?.some(one => one.activityKey === waiting.phaseId));
+  const inReview = $derived(!!snapshot.restartReview?.phases?.some(one => one.activityKey === waiting.phaseId));
   let pressing = $state(false);
   let reason = $state<string | undefined>(undefined);
-  let settingReason = $state<string | undefined>(undefined);
 
   async function pressResumeNow() {
     pressing = true;
@@ -67,14 +58,9 @@
     return "Action required: the run’s pause holds its automatic resume. Resume now ends the run’s pause and resumes this phase.";
   }
 
-  async function save(change: Partial<Pick<Settings, "keepAwake" | "resumeAfterUsageLimit">>) {
-    const answer = await changeSettings(config, change);
-    settingReason = answer.ok ? undefined : answer.reason;
-  }
 </script>
 
-<svelte:element this={embedded ? "div" : "main"} class={embedded ? "embedded" : "page-main roomy"}>
-  {#if !embedded}<StateHeader {snapshot} connected {now} />{/if}
+<div class="embedded">
   <div class="columns-main">
     <div class="column-wide">
       <section class="card ended">
@@ -142,37 +128,8 @@
       {/if}
     </div>
 
-    {#if !embedded}
-    <div class="column-side">
-      <aside class="card settings">
-        <span class="eyebrow">Settings for this PRD</span>
-        {#if !settings.keepAwakeNotNeeded}
-        <div class="setting">
-          <div class="words">
-            <span class="term">Keep awake</span><span class="value">While a session works or Kiln waits</span><span class="help">Closing the lid can still put the computer to sleep.</span>
-            {#if settings.keepAwakeError}<span class="reason">{settings.keepAwakeError}</span>{/if}
-          </div>
-          <label class="toggle"><input type="checkbox" checked={settings.keepAwake} aria-label="Keep this computer awake" onchange={(event) => save({ keepAwake: event.currentTarget.checked })} />{settings.keepAwake ? "On" : "Off"}</label>
-        </div>
-        {/if}
-        <div class="setting" class:next={!settings.keepAwakeNotNeeded}>
-          <div class="words"><span class="term">Resume after a usage limit</span><span class="help wide">Switch off to finish the {snapshot.waiting?.phaseId.startsWith("req-") ? "stage" : "phase"} yourself; Needs you then shows how.</span></div>
-          <label class="toggle"><input type="checkbox" checked={settings.resumeAfterUsageLimit} aria-label="Resume after a usage limit" onchange={(event) => save({ resumeAfterUsageLimit: event.currentTarget.checked })} />{settings.resumeAfterUsageLimit ? "On" : "Off"}</label>
-        </div>
-        {#if snapshot.estimates}<PhasesRunSettings {snapshot} {config} disabled={!connection?.connected} editInline />{/if}
-        {#if settingReason}<span class="reason">{settingReason}</span>{/if}
-      </aside>
-    </div>
-    {/if}
   </div>
-  {#if !embedded}
-  <ModelChanges {snapshot} phaseId={snapshot.waiting?.phaseId} connected={connection?.connected ?? false} />
-  <DevelopmentDelivery {snapshot} {config} connected={connection?.connected ?? false} />
-  <AccountsCard {snapshot} connected={connection?.connected ?? false} {now} />
-  <!-- Feedback is taken here too (Kiln Requirements Stages AC-TALK-02). -->
-  {#if snapshot.requirements && !snapshot.requirements.beforePrd}<RequirementsFeedback {snapshot} connected={true} />{/if}
-  {/if}
-</svelte:element>
+</div>
 
 <style>
   .ended { gap: 18px; }
@@ -186,7 +143,7 @@
   .line { margin: 0; font-size: 15.5px; color: var(--muted); line-height: 1.6; text-wrap: pretty; }
   .line strong { color: var(--text); font-weight: 600; }
   .line.act { color: var(--text); font-weight: 500; }
-  .embedded { display: flex; flex-direction: column; gap: 20px; }
+  .embedded { display: flex; flex-direction: column; gap: 20px; container-type: inline-size; }
   .facts { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12.5px; color: var(--dim); }
   .message-block { display: flex; flex-direction: column; gap: 10px; }
   /* The mockup's 72ch, as Inter's "0" measures it (see NeedsYou's message). */
@@ -209,14 +166,4 @@
   .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
   .at-limit { font-size: 13px; color: var(--amber); }
   .reason { font-size: 12.5px; color: var(--amber); line-height: 1.5; }
-  .settings { gap: 18px; }
-  .setting { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-  .setting.next { padding-top: 14px; border-top: 1px solid var(--line); }
-  .words { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-  .term { font-size: 12.5px; color: var(--dim); }
-  .value { font-size: 14.5px; color: var(--text); }
-  .help { font-size: 12.5px; color: var(--dim); line-height: 1.5; }
-  .help.wide { font-size: 13px; }
-  .toggle { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); cursor: pointer; flex: 0 0 auto; }
-  .toggle input { width: 18px; height: 18px; margin: 0; accent-color: var(--red); }
 </style>

@@ -73,7 +73,7 @@ The four parts are equal quarters. Each part has pieces:
 - With no requirements plan, Requirements fills by a third at each of `prd_refined`, `design_ready` and `requirements_finished`, and work in progress adds nothing.
 - A part with no pieces counts as full once the part before it is full. Phases has none until the plan is written, and stays empty until then.
 - What was finished before Kiln counts as done. So do both pieces of Merge when a run finishes with no pull request.
-- The bar fills to the sum, or to the furthest position saved for this execution, whichever is further. The engine saves a further one with the change that caused it.
+- The bar fills to the sum, or to the furthest position saved for this execution, whichever is further. The engine keeps a further one as it publishes a snapshot and writes it to the record with the next change it saves, so drawing a page never changes the record. A position can fall only through another change, whose save holds the further one.
 
 A part is over when every piece in it is done, and Requirements also when the build starts. It then says **Done** with the running time of its own sessions, counted as the PRD's total counts it, or **Done before Kiln** when no session of Kiln's ran in it. Sessions of the PRD's earlier runs are Kiln's too: Requirements and Phases count them, so work an earlier run did reads **Done** with its time. Audits and Merge count this run's alone.
 

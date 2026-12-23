@@ -10,7 +10,8 @@ import type { AgentView, PhaseView, Snapshot } from "../../../src/engine/snapsho
 import { claudeAgent, RUNNING_NOW, runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
 import ModelEditor from "../components/ModelEditor.svelte";
 import { rowEditorAgents } from "../lib/models.js";
-import Running from "./Running.svelte";
+import { planRow } from "../test-support/page-parts.js";
+import { renderPage } from "../test-support/render-page.js";
 
 const strip = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
 const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
@@ -42,8 +43,8 @@ describe("a row's Change with both agents installed (AC-PICK-03)", () => {
     const snapshot = runningSnapshot();
     snapshot.agents = bothAgents();
     snapshot.phases = snapshot.phases.map(row => row.id === "3" ? { ...row, model: { state: "will_run_on", choice: { agentId: "codex", agent: "Codex", model: "gpt-6.1-sol", modelName: "GPT-6.1-Sol", effort: "low" }, from: "changed", change: { available: true }, useDefault: true } } as PhaseView : row);
-    const page = strip(render(Running, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body);
-    const row = text(/<li data-phase="3"[\s\S]*?<\/li>/.exec(page)?.[0] ?? "");
+    const page = strip(renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body);
+    const row = text(planRow(page, "3"));
     expect(row).toContain("Will run on Codex · GPT-6.1-Sol · low Changed by you · Use the default Change");
   });
 });

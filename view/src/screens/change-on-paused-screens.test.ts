@@ -4,27 +4,26 @@
 // neither.
 process.env.TZ = "America/New_York";
 
-import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import type { ModelView } from "../../../src/engine/activity-models.js";
 import type { PhaseView, Snapshot } from "../../../src/engine/snapshot.js";
 import { pausedHoldSnapshot, pausedSnapshot, RUNNING_NOW } from "../../../src/test-support/sample-snapshots.js";
-import Paused from "./Paused.svelte";
-import PausedHold from "./PausedHold.svelte";
+import { planRow } from "../test-support/page-parts.js";
+import { renderPage } from "../test-support/render-page.js";
 
 const strip = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
 const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
 const choice = (modelName: string, effort: string) => ({ agentId: "claude_code" as const, agent: "Claude Code", model: modelName.split(" ")[0]!.toLowerCase(), modelName, effort });
 /** The markup of the phase plan row `id`. */
-const rowHtml = (page: string, id: string) => /<li data-phase="[^"]+"[\s\S]*?<\/li>/.exec(page.slice(page.indexOf(`<li data-phase="${id}"`)))?.[0] ?? "";
+const rowHtml = planRow;
 const changeButton = (html: string) => /<button[^>]*>Change<\/button>/.exec(html)?.[0];
 
 function withModels(snapshot: Snapshot, rows: Record<string, ModelView>): Snapshot {
   snapshot.phases = snapshot.phases.map(row => rows[row.id] ? { ...row, model: rows[row.id] } as PhaseView : row);
   return snapshot;
 }
-const paused = (snapshot: Snapshot) => strip(render(Paused, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW } }).body);
-const held = (snapshot: Snapshot) => strip(render(PausedHold, { props: { snapshot, now: RUNNING_NOW, page: { key: "2b", draft: "", choice: false, unsent: false } } }).body);
+const paused = (snapshot: Snapshot) => strip(renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body);
+const held = (snapshot: Snapshot) => strip(renderPage({ snapshot, now: RUNNING_NOW, page: { key: "2b", draft: "", choice: false, unsent: false } }).body);
 
 describe("Change on the paused pages (AC-PICK-03)", () => {
   it("offers Change on Paused for each phase that hasn't started, marks a changed one, and offers nothing on a finished one", () => {

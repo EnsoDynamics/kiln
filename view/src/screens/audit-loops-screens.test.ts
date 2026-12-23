@@ -4,24 +4,21 @@
 // one line (AC-STOP-04), and the status line's position and the audit rows' loop labels (AC-STOP-05).
 process.env.TZ = "America/New_York";
 
-import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
 import { auditLoopsView, closingAuditsSnapshot, documentsFoundSnapshot, runningSnapshot, RUNNING_NOW, storedLoopStopSnapshot } from "../../../src/test-support/sample-snapshots.js";
-import DocumentsFound from "./DocumentsFound.svelte";
-import NeedsYou from "./NeedsYou.svelte";
-import PhaseDetail from "./PhaseDetail.svelte";
-import Running from "./Running.svelte";
+import { cardsOf, headerOf, planRow } from "../test-support/page-parts.js";
+import { renderPage, renderSession } from "../test-support/render-page.js";
 
 const config = { token: "t", base: "/customer-returns" };
 const strip = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
 const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
-const documentsFound = (snapshot: Snapshot) => strip(render(DocumentsFound, { props: { snapshot, config, connected: true } }).body);
-const needsYou = (snapshot: Snapshot) => strip(render(NeedsYou, { props: { snapshot, now: RUNNING_NOW } }).body);
-const running = (snapshot: Snapshot) => strip(render(Running, { props: { snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: undefined } }).body);
-const detail = (snapshot: Snapshot, phaseId: string) => strip(render(PhaseDetail, { props: { snapshot, phaseId, connected: true, now: RUNNING_NOW, lastSeenAt: undefined } }).body);
+const documentsFound = (snapshot: Snapshot) => strip(renderPage({ snapshot, config, connected: true }).body);
+const needsYou = (snapshot: Snapshot) => strip(renderPage({ snapshot, now: RUNNING_NOW }).body);
+const running = (snapshot: Snapshot) => strip(renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: undefined }).body);
+const detail = (snapshot: Snapshot, phaseId: string) => strip(renderSession({ snapshot, phaseId, connected: true, now: RUNNING_NOW, lastSeenAt: undefined }).body);
 const buttons = (html: string) => [...html.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)].map(match => text(match[1]!));
-const header = (html: string) => text(html.match(/<div class="state[^"]*">[\s\S]*?<\/div>/)?.[0] ?? "");
+const header = headerOf;
 const fieldset = (html: string) => html.match(/<fieldset class="loops[\s\S]*?<\/fieldset>/)?.[0] ?? "";
 
 describe("the Audit loops settings are two limits (AC-CHOICE-01)", () => {
@@ -89,18 +86,19 @@ describe("a limit changed during a run (AC-CHOICE-02)", () => {
 describe("there is no loop stop (AC-STOP-04)", () => {
   const page = needsYou(storedLoopStopSnapshot());
   const words = text(page);
+  const stop = cardsOf(page);
 
-  it("shows a loop_limit stop saved by Kiln 1.3.0 with its one line, Check again and only the Models card besides", () => {
+  it("shows a loop_limit stop saved by Kiln 1.3.0 with its one line and Check again", () => {
     expect(words).toContain("Kiln no longer stops at a loop limit. Check again to go on.");
     // Beside the stop's own Check again, only the Accounts card's Refresh and Details, on every page of a run (Kiln Accounts and Usage
-    // AC-ACCT-01). The Models card has no control of its own, and no row here is left to change (Kiln Accounts and Usage AC-MODELS-01, AC-MODELS-03).
-    expect(buttons(page)).toEqual(["Check again", "Refresh", "Details"]);
+    // AC-ACCT-01). The tabs under the cards hold the plan, the models and the settings.
+    expect(buttons(stop)).toEqual(["Check again", "Refresh", "Details"]);
   });
 
   it("offers no Allow, Accept, Reply, Mark complete or loop settings", () => {
-    for (const gone of ["Allow", "Accept what is left", "more loops", "Mark ", "Audit loop left", "Max delivery audit loops"]) expect(words).not.toContain(gone);
-    expect(page).not.toContain("<textarea");
-    expect(page).not.toContain("<input");
+    for (const gone of ["Allow", "Accept what is left", "more loops", "Mark ", "Audit loop left", "Max delivery audit loops"]) expect(text(stop)).not.toContain(gone);
+    expect(stop).not.toContain("<textarea");
+    expect(stop).not.toContain("<input");
   });
 });
 
@@ -111,7 +109,7 @@ describe("the status line names the loop (AC-STOP-05)", () => {
 
   it("names a phase an audit added as any phase, with no loop", () => {
     const words = header(running(closingAuditsSnapshot()));
-    expect(words).toContain("Implementing phase 10");
+    expect(words).toContain("Running phase 10");
     expect(words).not.toContain("loop");
   });
 
@@ -121,7 +119,7 @@ describe("the status line names the loop (AC-STOP-05)", () => {
 
   it("keeps the latest loop at a Needs you stop", () => {
     const words = header(needsYou(storedLoopStopSnapshot()));
-    expect(words).toContain("Needs you Test audit loop 4 · max 4");
+    expect(words).toContain("Needs you Waiting for you Test audit loop 4, which stopped at a loop limit");
   });
 
   it("never marks a last loop", () => {
@@ -131,11 +129,11 @@ describe("the status line names the loop (AC-STOP-05)", () => {
 
 describe("each audit row carries its loop label (AC-STOP-05)", () => {
   const page = running(closingAuditsSnapshot());
-  const row = (id: string) => text(page.match(new RegExp(`<li[^>]*data-phase="${id}"[^>]*>[\\s\\S]*?</li>`))?.[0] ?? "");
+  const row = (id: string) => text(planRow(page, id));
 
   it("titles each audit for what it does with Loop N · max 4 beneath, a session of test fixes by the loop it works from, and phase rows with none (Kiln After Delivery AC-AUDIT-01)", () => {
-    expect([1, 2, 3, 4].map(n => row(`audit-da${n}`))).toEqual([1, 2, 3, 4].map(n => expect.stringContaining(`Delivery audit Loop ${n} · max 4`)));
-    expect(row("audit-ta1")).toContain("Test audit Loop 1 · max 4");
+    expect([1, 2, 3, 4].map(n => row(`audit-da${n}`))).toEqual([1, 2, 3, 4].map(n => expect.stringContaining(`Delivery audit, loop ${n} Loop ${n} · max 4`)));
+    expect(row("audit-ta1")).toContain("Test audit, loop 1 Loop 1 · max 4");
     expect(row("audit-ta1-2")).toContain("Fixing tests From test audit loop 1 · session 1");
     for (const id of ["9", "10", "11"]) expect(row(id)).not.toMatch(/loop/i);
     expect(text(page)).not.toMatch(/Round|Continuation/);
