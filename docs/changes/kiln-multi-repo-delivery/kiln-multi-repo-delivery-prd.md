@@ -136,6 +136,7 @@ A change made in a repository's own checkout bypasses the feature branch and its
   - Superseded in part by: AC-CHECK-01 in `docs/changes/kiln-completion-checks/kiln-completion-checks-prd.md` (workspace auditing and acceptance only; independent completion requirements remain).
   - Replaces in part: AC-STOP-01, AC-STOP-02 and AC-KEEP-04 in `docs/prds/kiln-v1/kiln-v1-prd.md` (an interrupted session that worked outside the workspace goes to Needs you instead of being resumed, shown as interrupted with the resume command)
   - Replaces in part: AC-AUTO-01, AC-RESUME-01, AC-RESUME-02 and AC-RESUME-03 in `docs/changes/kiln-usage-limit-recovery/kiln-usage-limit-recovery-prd.md` (no wait after work outside the workspace, Resume offered after an interruption, and the resumed session gets the prompt, after any note, while the confirmation is unticked)
+  - Superseded in part by: AC-STOP-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (the agent's last message, when it left one, in place of its last lines of output; the rest remains)
 
 ### Check Every Repository Before Calling a Phase Done
 

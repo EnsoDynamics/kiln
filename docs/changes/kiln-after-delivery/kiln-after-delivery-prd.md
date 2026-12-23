@@ -44,7 +44,7 @@ When the work is done, the person can ask Kiln to merge it. Kiln starts one more
   - Replaces in part: AC-PRS-02 in `docs/changes/kiln-multi-repo-delivery/kiln-multi-repo-delivery-prd.md` (on that press, or with Auto merge when done on, the merge session merges the delivery's pull requests in the order the descriptions state; otherwise Kiln still merges nothing, and still does not check that order)
   - Replaces in part: AC-WORK-01 and AC-WORK-02 in `docs/prds/kiln-codex-support/kiln-codex-support-prd.md` (with Codex chosen, the merge session merges on that press; choosing Codex still grants no authority of its own)
 - [ ] **AC-MERGE-07 — Kiln reads each pull request's state from GitHub first.** Before offering the merge and again before starting the session, Kiln reads each of the delivery's pull requests from GitHub, and the card offers what the table says.
-  - Superseded in part by: AC-JOURNEY-04 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (a run whose pull request waits for the person, or was closed without merging, reads **Needs you** in the header, not **PR ready for review**; the rest remains)
+  - Superseded in part by: AC-JOURNEY-04 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (a run whose pull request waits for the person, or was closed without merging, reads **Needs you** in the header, not **PR ready for review**, also when a check has found new phases; the rest remains)
   - Superseded in part by: AC-MERGE-03 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (Kiln also reads the checks, and reads each pull request while it waits and while it merges; the rest remains)
 
   | On GitHub | The pull request card |
@@ -86,6 +86,7 @@ When the work is done, the person can ask Kiln to merge it. Kiln starts one more
   | Merge the delivery's pull requests (AC-MERGE-02), by a merge method the repository allows | Merge any other pull request, delete a branch or worktree, or deploy |
 
 - [ ] **AC-MERGE-04 — Kiln confirms the merge from GitHub.** The run is shown as Merged only when GitHub shows each of the delivery's pull requests merged into its base branch, never on the session's word. The card then shows when each pull request merged, its merge commit and the merge session's closing summary, word for word; AC-WAIT-03 says what the header shows. Until then, any that have merged are shown as the Complete screen shows already-merged work today. A pull request the person merged themselves is shown the same way, without a summary, at Kiln's next check of the run.
+  - Superseded in part by: AC-MERGE-02 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (no summary when the merge is confirmed after its session ended; the rest remains)
 - [ ] **AC-MERGE-09 — Kiln brings the person's local base branch up to date after the merge.** Once Kiln confirms that every pull request of the delivery merged (AC-MERGE-04), whoever merged them, it fetches each repository's base branch from GitHub into the person's main checkout, once, and brings the local base branch up to it as the table says. Kiln does this itself, never a session. It only fast-forwards: it never merges, rebases, resets or stashes, never touches uncommitted work (AC-BACK-03) and pushes nothing. The pull request card says what Kiln did. When it left the branch as it was, the card says how many commits the branch is behind, why Kiln left it, and the command that brings it up to date. At each later check Kiln tries the table again against the commit it fetched, without fetching again, and the line goes once the branch holds that commit; a fetch that failed is tried again. `kiln status` gives the same lines.
 
   | The person's main checkout | Kiln |
@@ -120,6 +121,7 @@ When the work is done, the person can ask Kiln to merge it. Kiln starts one more
 
   - Replaces in part: AC-WAIVE-02 in `docs/changes/kiln-completion-waivers/kiln-completion-waivers-prd.md` (a stopped merge or push session offers no Mark complete; GitHub or the remote base branch decides whether the work is done)
   - Superseded in part by: AC-STOP-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (one **Resume**, with or without a reply, on the work's own card; the rest remains)
+  - Superseded in part by: AC-SAME-03 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (a long last message is shortened on the card, with its full text a press away; the rest remains)
 
 ### Say Once That the Delivery Is Waiting to Merge
 

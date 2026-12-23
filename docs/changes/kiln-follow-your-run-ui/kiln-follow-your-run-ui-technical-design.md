@@ -75,7 +75,7 @@ The four parts are equal quarters. Each part has pieces:
 - What was finished before Kiln counts as done. So do both pieces of Merge when a run finishes with no pull request.
 - The bar fills to the sum, or to the furthest position saved for this execution, whichever is further. The engine keeps a further one as it publishes a snapshot and writes it to the record with the next change it saves, so drawing a page never changes the record. A position can fall only through another change, whose save holds the further one.
 
-A part is over when every piece in it is done, and Requirements also when the build starts. It then says **Done** with the running time of its own sessions, counted as the PRD's total counts it, or **Done before Kiln** when no session of Kiln's ran in it. Sessions of the PRD's earlier runs are Kiln's too: Requirements and Phases count them, so work an earlier run did reads **Done** with its time. Audits and Merge count this run's alone.
+A part is over when every piece in it is done, and Requirements also when the build starts. It then says **Done** with the running time of its own sessions, counted as the PRD's total counts it, or **Done before Kiln** when what it holds was finished before Kiln's run began. A part that became done during the run without a session of Kiln's, such as Merge when Kiln finds the branch already merged, says **Done** with no time. Sessions of the PRD's earlier runs are Kiln's too: Requirements and Phases count them, so work an earlier run did reads **Done** with its time. Audits and Merge count this run's alone.
 
 The marker and the header show the same state, worked out once. It is the first of these that applies, with one piece of work in progress or several:
 
@@ -156,7 +156,7 @@ The shared parts named in AC-SAME-02 are one component each. A part takes its da
 - From 960 pixels of window width the pages have two columns, and one below that. On the start page the right column stays in place as the page scrolls, and scrolls by itself when the start card and the accounts are taller than the window, so neither hides the other. In one column the start card follows the bar and comes before the tabs, and the accounts come after them.
 - The models table and the cards change shape by the width of their own container, which is what AC-MODELS-05 asks for and what lets two cards sit side by side beside the accounts.
 - On the run page the order in one column is the bar, the cards, the accounts, the tabs.
-- A shortened text carries its full text in the same control: pressing it opens the rest in place. The four kinds in AC-SAME-03 are the only uses of that control.
+- A shortened text carries its full text in the same control: pressing it opens the rest in place. The four kinds in AC-SAME-03 are the only uses of that control. The one exception is a last message over 8,000 characters, which the snapshot doesn't carry whole: pressing it opens the session page at that message.
 
 ### When the Connection Is Lost
 
@@ -577,7 +577,7 @@ The page is one session's saved output, read as today, with the card's strip abo
 
 ## Accounts (AC-ACCOUNTS-01, AC-ACCOUNTS-02)
 
-One card serves both pages, from today's account entries. An entry is **in use** when work in progress runs on it, or when nothing is in progress and the next work would. Before a start, that is the account of the first work to run. When nothing is in progress or next, the account the last work ran on is shown in full. An account is **named** when any row of the Models tab names it, including a row that is over, and otherwise it is **other**. What the card shows of each is in AC-ACCOUNTS-01.
+One card serves both pages, from today's account entries. An entry is **in use** when work in progress runs on it, or when nothing is in progress and the next work would. Before a start, that is the account of the first work to run. When nothing is in progress or next, the account the last work ran on is shown in full. An account is **named** when one of the PRD's choices names it, and otherwise it is **other**. The PRD's choices are the rows the Models tab shows, including a row that is over, so under **One for everything** the rows it hides don't count and its one model does; a model chosen on a plan row, in either mode; and, under **By kind of work**, a model saved for a skill that a stage of this run still uses. What the card shows of each is in AC-ACCOUNTS-01.
 
 The line about closeness belongs to the next work, so it can stand on an account no work is on. Kiln takes that work's choices in order, up to the one it would start on now:
 
