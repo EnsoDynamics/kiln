@@ -135,6 +135,7 @@ The command interface supports the common controls used after work starts. Each 
 
 - [ ] **AC-ACT-05 — Acknowledgement is distinct from completion.** Every changing command returns an identified operation whose acceptance, progress, outcome and refusal reason can be queried after the bot disconnects. Operations and retry protection remain queryable for the lifetime of the run, including after completion until its saved history is removed. An unknown result remains unknown until reconciled; retrying cannot silently start a second attempt. Existing checks for work outside the workspace, authentication, billing and delivery authority continue to apply.
   - Superseded in part by: AC-CHECK-03 in `docs/changes/kiln-completion-checks/kiln-completion-checks-prd.md` (workspace auditing and acceptance only; independent completion requirements remain).
+  - Superseded in part by: AC-HOLD-01 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (a result stays unknown only while Kiln can't tell; a launch instruction with no live session process is settled).
 
 ### Know which account and usage limits Kiln reports
 

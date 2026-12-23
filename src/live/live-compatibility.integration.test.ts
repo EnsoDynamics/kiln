@@ -23,14 +23,16 @@ import { isProcessLive } from "../platform/process-start-time.js";
 import { readPrdRecord } from "../state/records.js";
 import { statusCompatibility } from "../engine/compatibility-notices.js";
 import { soleHold } from "../test-support/holds.js";
+import { failingLaunches, recordsOf } from "../test-support/launch-failures.js";
+import type { EngineOptions } from "../engine/engine.js";
 
 let h: Harness | undefined;
 afterEach(async () => { await h?.cleanup(); h = undefined; });
 const darwin = it.skipIf(process.platform !== "darwin");
 
 /** The scenario is built once the sandbox exists, since its pauses name files in it. */
-async function start(version: string, sessions: () => ScenarioSession[], env: Record<string, string> = {}) {
-  h = await createHarness({ sessions: [] });
+async function start(version: string, sessions: () => ScenarioSession[], env: Record<string, string> = {}, engineOptions: Partial<EngineOptions> = {}) {
+  h = await createHarness({ sessions: [], engineOptions });
   writeFileSync(h.scenarioPath, JSON.stringify({ sessions: sessions() }));
   Object.assign(h.env, { KILN_STANDIN_VERSION: version, ...env });
   mkdirSync(join(h.env.CLAUDE_CONFIG_DIR!, "sessions"), { recursive: true });
@@ -206,15 +208,20 @@ darwin("Live launch arguments: a Claude Code that rejects --replay-user-messages
   writeFileSync(file("three-release"), ""); await h!.engine.settled();
 });
 
-darwin("Live launch arguments: an exit before the first event that names no live argument stays the launch failure it is, with no relaunch and no notice", async () => {
+darwin("Live launch arguments: an exit before the first event that names no live argument stays the launch failure it is, never launched without its live arguments and with no notice", async () => {
   // The stand-in rejects --model, which every launch passes: the error names an argument, but not a live one.
-  await start("2.1.320", () => [landing("src/one.txt")], { KILN_STANDIN_REJECT_ARGUMENT: "--model" });
+  // Each launch ends before its prompt is sent, so Kiln makes it three times, the same each time (Kiln Run It Again AC-RETRY-01).
+  await start("2.1.320", () => [landing("src/one.txt")], { KILN_STANDIN_REJECT_ARGUMENT: "--model" }, { launchControls: failingLaunches(["after_exit", "after_exit", "after_exit"]).controls });
   await h!.engine.settled();
-  expect(readFileSync(`${h!.scenarioPath}.rejected.jsonl`, "utf8").trim().split("\n")).toHaveLength(1);
-  const only = h!.engine.latestSession("1")!.runs;
-  expect(only).toHaveLength(1);
-  expect(only[0]).toMatchObject({ exitCode: 1, live: { messageContract: "unproven", hookContract: "unproven", literalInput: true } });
-  expect(only[0]!.live!.rejectedLaunch).toBeUndefined();
+  const launched = readFileSync(`${h!.scenarioPath}.rejected.jsonl`, "utf8").trim().split("\n").map(line => (JSON.parse(line) as { args: string[] }).args);
+  expect(launched).toHaveLength(3);
+  for (const args of launched) expect(args).toEqual(expect.arrayContaining(["--replay-user-messages", "--settings"]));
+  const runs = recordsOf(h!.engine, "1").flatMap(session => session.runs);
+  expect(runs).toHaveLength(3);
+  for (const one of runs) {
+    expect(one).toMatchObject({ exitCode: 1, live: { messageContract: "unproven", hookContract: "unproven", literalInput: true } });
+    expect(one.live!.rejectedLaunch).toBeUndefined();
+  }
   expect(h!.engine.record.compatibility).toBeUndefined();
   expect(h!.engine.record.phases["1"]!.doneAt).toBeUndefined();
   expect(h!.engine.record.phases["1"]!.stop).toBeDefined();

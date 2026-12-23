@@ -12,7 +12,8 @@ import { planKeys } from "../requirements/plan.js";
 import type { PhaseRecoveryView } from "./phase-recovery.js";
 import { auditName, auditNameFacts, recordedAuditName } from "../audit/audit-names.js";
 import type { ReopenCheck } from "./reopen-check.js";
-import { lastRecordedRun, launchFailure, type LaunchFailure, type WorkRead } from "./stopped-phase.js";
+import { conversationBegan, lastRecordedRun, launchFailure, runBegan, type LaunchFailure, type WorkRead } from "./stopped-phase.js";
+import { earlierLaunches, type EarlierLaunch } from "./launch-again.js";
 import { runLastOutputAt } from "../session/claude-session.js";
 
 import type { BillingView } from "../billing/authority.js";
@@ -143,6 +144,14 @@ export interface SessionIdentityView {
   failure?: string;
   humanRequests?: import("../state/records.js").CodexRunFacts["humanRequests"];
   resumeError?: string;
+  /** The launches that ended before the session began, which Kiln made again by itself (Kiln Run It Again AC-RETRY-02). */
+  earlierLaunches?: EarlierLaunch[];
+}
+
+/** A session's identity with the launches Kiln made before the one that began it, once it has begun. `read` finds the activity's other sessions. */
+function sessionDetails(engine: Engine, key: string, session: SessionRecord, read = (id: string) => engine.sessionRecord(key, id)): SessionIdentityView {
+  const earlier = earlierLaunches(session, read);
+  return { ...sessionIdentity(session), ...(earlier.length ? { earlierLaunches: earlier } : {}) };
 }
 
 export function sessionIdentity(session: SessionRecord): SessionIdentityView {
@@ -1596,7 +1605,7 @@ function currentView(engine: Engine, reads: SnapshotReads): Snapshot["current"] 
     ...tier,
     choice: sessionChoice(session),
     ...optional("fallback", cardFallback(engine, current.phaseKey, session)),
-    ...sessionIdentity(session),
+    ...sessionDetails(engine, current.phaseKey, session),
     sessionId: session.sessionId,
     ...(place.own ? { worktreePath: displayPath(place.prdWorktree), branch: place.branch } : {}),
     model: session.modelDisplayName,
@@ -1732,7 +1741,7 @@ function needsYouView(engine: Engine, phaseKey: string, scope: "activity" | "pha
 
   const run = session.runs.at(-1);
   const sessionFacts = {
-    ...sessionIdentity(session),
+    ...sessionDetails(engine, phaseKey, session),
     sessionId: session.sessionId,
     model: session.modelDisplayName,
     ...optional("effort", session.effort),
@@ -1893,6 +1902,24 @@ function preflightStopFacts(engine: Engine, phaseKey: string): Partial<NonNullab
   } };
 }
 
+/**
+ * What Kiln found when a step's latest launch never began a conversation, and the last message of
+ * the conversation before it (Kiln Run It Again AC-RETRY-03), on any step's stop. A step other than
+ * a phase leaves them out where its page already says why: a choice or plan to change, a usage limit.
+ */
+function launchFacts(engine: Engine, phaseKey: string): Partial<NonNullable<Snapshot["needsYou"]>> {
+  const stop = engine.record.phases[phaseKey]?.stop;
+  const latest = engine.latestSession(phaseKey);
+  if (!stop || !latest?.runs.length || engine.stoppedPhase() !== phaseKey && (stop.kind === "selection" || stop.kind === "plan" || stop.limit)) return {};
+  const failure = launchFailure(engine.stateDirectory, latest, engine.workingDirectoryOf(latest), engine.placeOf(phaseKey).prdWorktree, one => engine.outputLines(one));
+  if (!failure) return {};
+  const earlier = engine.recoverySession(phaseKey);
+  if (!earlier || !conversationBegan(engine.stateDirectory, earlier)) return { launchFailure: failure };
+  const message = lastRecordedRun(earlier)?.result?.text;
+  const run = earlier.runs.findLast((_, index) => runBegan(engine.stateDirectory, earlier, index))!;
+  return { launchFailure: failure, conversationMessage: { ...(message ? { finalMessage: message } : { lastLines: stopExcerpt(engine.outputLines(earlier)) }), endedAt: run.endedAt ?? run.startedAt } };
+}
+
 function restartFacts(engine: Engine, phaseKey: string, checkRun: CheckRun | undefined): Partial<NonNullable<Snapshot["needsYou"]>> {
   const hold = holdOn(engine.record, phaseKey);
   const work = engine.workOf(phaseKey);
@@ -1903,23 +1930,18 @@ function restartFacts(engine: Engine, phaseKey: string, checkRun: CheckRun | und
     const uncertain = engine.messageReceipts(hold.target).some(r => r.message?.delivery === "uncertain");
     return { ...optional("work", work), reopen: hold.history, ...(carryOn ? { carryOn: { ...carryOn, endsHold: hold.kind === "delivery_recovery" || uncertain ? "message" as const : "takeover" as const } } : {}) };
   }
-  if (engine.stoppedPhase() !== phaseKey) return {};
+  if (engine.stoppedPhase() !== phaseKey) return launchFacts(engine, phaseKey);
   const stoppedCase = engine.stoppedCase(phaseKey);
   const began = stoppedCase !== "could_not_start";
-  const latest = engine.latestSession(phaseKey);
   const conversation = began ? engine.recoverySession(phaseKey) : undefined;
-  const failure = latest && latest.runs.length ? launchFailure(engine.stateDirectory, latest, engine.workingDirectoryOf(latest), engine.placeOf(phaseKey).prdWorktree, one => engine.outputLines(one)) : undefined;
   const ranMs = conversation?.runs.length ? runTiming(conversation.runs.map((run, index) => ({ startedAt: run.startedAt, ...optional("interruptedAt", run.interruptedAt), endedAt: run.endedAt ?? runLastOutputAt(engine.stateDirectory, conversation, index) ?? run.startedAt })), conversation.runs[0]!.startedAt, conversation.runs.at(-1)!.endedAt ?? engine.clock().toISOString()).runningMs : undefined;
   const known = work && !("unknown" in work) ? work : undefined;
-  const earlier = failure && conversation && conversation.sessionId !== latest?.sessionId ? conversation : undefined;
-  const earlierRun = earlier && lastRecordedRun(earlier);
   const start = engine.startAgainControl();
   return {
     case: stoppedCase,
     ...optional("work", work),
     ...optional("conversationRanMs", ranMs),
-    ...optional("launchFailure", failure),
-    ...(earlier ? { conversationMessage: { ...(earlierRun?.result?.text ? { finalMessage: earlierRun.result.text } : { lastLines: stopExcerpt(engine.outputLines(earlier)) }), endedAt: earlier.runs.at(-1)!.endedAt ?? earlier.runs.at(-1)!.startedAt } } : {}),
+    ...launchFacts(engine, phaseKey),
     ...(known?.builtNothing && checkRun?.origin === "stop" ? { nothingToCheck: true as const } : {}),
     ...(began ? { reopen: engine.reopenCheck(phaseKey) } : {}),
     ...optional("carryOn", carryOn),
@@ -1940,7 +1962,7 @@ function waitingView(engine: Engine, phaseKey: string): Snapshot["waiting"] {
   const finalMessage = run?.result?.text?.trim() ? run.result.text : undefined;
   return {
     phaseId: judgedKeyFor(engine.record.plan ?? [], phaseKey),
-    ...(session ? sessionIdentity(session) : {}),
+    ...(session ? sessionDetails(engine, phaseKey, session) : {}),
     ...(engine.launchesNewSession(phaseKey) ? { newSession: true as const } : {}),
     since: wait.since,
     limit: limitView(engine, phaseKey, undefined, true),
@@ -2190,7 +2212,7 @@ function phaseViews(engine: Engine, state: FeatureState, includeTiming: boolean)
       const stopped = (view.state === "needs_you" || view.state === "waiting") && read?.phaseKey === key ? read?.commits : undefined;
       const prdStopped = stopped?.find((repository) => repository.name === engine.paths.repositoryName)?.commits;
       view.details = {
-        ...sessionIdentity(session),
+        ...sessionDetails(engine, key!, session),
         from: startedAt,
         ...optional("to", facts?.doneAt ?? session.runs.at(-1)?.endedAt),
         model: session.modelDisplayName,
@@ -2232,8 +2254,10 @@ function phaseViews(engine: Engine, state: FeatureState, includeTiming: boolean)
     if (startedAt) {
       row.sessionStartedAt = startedAt;
       if (includeTiming) row.timing = timingFor(engine, [PR_PHASE_KEY], startedAt, facts?.doneAt)!;
-      // Its row has no Details (Kiln v1 AC-PR-05) unless its launch decision recorded the fallback's facts, which its phase detail keeps once it stops, waits or finishes (AC-FALLBACK-03).
-      if (session && engine.detailsLaunchRoute(PR_PHASE_KEY)) row.details = { ...sessionIdentity(session), from: startedAt, ...optional("to", facts?.doneAt ?? session.runs.at(-1)?.endedAt), model: session.modelDisplayName, ...optional("effort", session.effort), worktree: displayPath(engine.workingDirectoryOf(session)), branch: record.settings.featureBranch, sessionId: session.sessionId };
+      // Its row has no Details (Kiln v1 AC-PR-05) unless its launch decision recorded the fallback's facts, which its phase detail keeps once it stops, waits or finishes (AC-FALLBACK-03),
+      // or its session was launched again, which its details record (Kiln Run It Again AC-RETRY-02).
+      const details = session && sessionDetails(engine, PR_PHASE_KEY, session);
+      if (details && (engine.detailsLaunchRoute(PR_PHASE_KEY) || details.earlierLaunches)) row.details = { ...details, from: startedAt, ...optional("to", facts?.doneAt ?? session.runs.at(-1)?.endedAt), model: session.modelDisplayName, ...optional("effort", session.effort), worktree: displayPath(engine.workingDirectoryOf(session)), branch: record.settings.featureBranch, sessionId: session.sessionId };
     }
     Object.assign(row, waivedFacts(engine, PR_PHASE_KEY, row.state === "done"));
     row.model = rowModel(engine, PR_PHASE_KEY, row.state === "done");
@@ -2303,7 +2327,7 @@ function pushRowFor(engine: Engine, record: Pick<PrdRecord, "phases" | "reposito
     if (from) {
       row.sessionStartedAt = from;
       if (includeTiming) row.timing = archivedIn ? runTiming(session.runs.map(run => ({ startedAt: run.startedAt, ...optional("interruptedAt", run.interruptedAt), endedAt: run.endedAt ?? run.startedAt })), from, push.doneAt ?? from) : timingFor(engine, [key], from, push.doneAt)!;
-      row.details = { ...sessionIdentity(session), from, ...optional("to", push.doneAt ?? session.runs.at(-1)?.endedAt), model: session.modelDisplayName, ...optional("effort", session.effort), worktree: displayPath(engine.workingDirectoryOf(session)), branch: base, sessionId: session.sessionId, ...(archivedIn ? launchDecisionView((started ?? session).launch) : {}) };
+      row.details = { ...sessionDetails(engine, key, session, read), from, ...optional("to", push.doneAt ?? session.runs.at(-1)?.endedAt), model: session.modelDisplayName, ...optional("effort", session.effort), worktree: displayPath(engine.workingDirectoryOf(session)), branch: base, sessionId: session.sessionId, ...(archivedIn ? launchDecisionView((started ?? session).launch) : {}) };
     }
   }
   return row;
@@ -2343,7 +2367,7 @@ function mergeRow(engine: Engine, includeTiming: boolean): PhaseView | undefined
     if (from) {
       row.sessionStartedAt = from;
       if (includeTiming) row.timing = timingFor(engine, [MERGE_KEY], from, facts?.doneAt)!;
-      row.details = { ...sessionIdentity(session), from, ...optional("to", facts?.doneAt ?? session.runs.at(-1)?.endedAt), model: session.modelDisplayName, ...optional("effort", session.effort), worktree: displayPath(engine.workingDirectoryOf(session)), branch: record.settings.featureBranch, sessionId: session.sessionId };
+      row.details = { ...sessionDetails(engine, MERGE_KEY, session), from, ...optional("to", facts?.doneAt ?? session.runs.at(-1)?.endedAt), model: session.modelDisplayName, ...optional("effort", session.effort), worktree: displayPath(engine.workingDirectoryOf(session)), branch: record.settings.featureBranch, sessionId: session.sessionId };
     }
   }
   return row;
@@ -2697,7 +2721,7 @@ function activityViews(engine: Engine, state: FeatureState, phases: PhaseView[],
       row.outputLineCount = engine.outputLines(session).length;
       if (from) {
         row.sessionStartedAt = from; if (includeTiming) row.timing = timingFor(engine, [activity.key], from, facts?.doneAt)!;
-        row.details = { ...sessionIdentity(session), from, ...optional("to", facts?.doneAt ?? session.runs.at(-1)?.endedAt), model: session.modelDisplayName, ...optional("effort", session.effort), worktree: displayPath(engine.worktreePath), branch: record.settings.featureBranch, sessionId: session.sessionId, ...optional("commitCount", facts?.repositories[engine.paths.repositoryName]?.commitCount), ...optional("latestCommit", facts?.repositories[engine.paths.repositoryName]?.pushedSha) };
+        row.details = { ...sessionDetails(engine, activity.key, session), from, ...optional("to", facts?.doneAt ?? session.runs.at(-1)?.endedAt), model: session.modelDisplayName, ...optional("effort", session.effort), worktree: displayPath(engine.worktreePath), branch: record.settings.featureBranch, sessionId: session.sessionId, ...optional("commitCount", facts?.repositories[engine.paths.repositoryName]?.commitCount), ...optional("latestCommit", facts?.repositories[engine.paths.repositoryName]?.pushedSha) };
       }
     }
     let waivedResult: AuditWaiverResult | undefined;
@@ -2779,7 +2803,7 @@ function preflightRow(engine: Engine, key: string, state: FeatureState, includeT
     row.outputLineCount = engine.outputLines(session).length;
     if (from) {
       row.sessionStartedAt = from; if (includeTiming) row.timing = timingFor(engine, [key], from, facts?.doneAt)!;
-      row.details = { ...sessionIdentity(session), from, ...optional("to", facts?.doneAt ?? session.runs.at(-1)?.endedAt), model: session.modelDisplayName, ...optional("effort", session.effort), worktree: displayPath(engine.worktreePath), branch: record.settings.featureBranch, sessionId: session.sessionId };
+      row.details = { ...sessionDetails(engine, key, session), from, ...optional("to", facts?.doneAt ?? session.runs.at(-1)?.endedAt), model: session.modelDisplayName, ...optional("effort", session.effort), worktree: displayPath(engine.worktreePath), branch: record.settings.featureBranch, sessionId: session.sessionId };
     }
   }
   Object.assign(row, waivedFacts(engine, key, row.state === "done"));

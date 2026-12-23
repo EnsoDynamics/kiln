@@ -464,7 +464,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     try {
       const answer = engine.commands.submit({ command_id: body.instructionId, execution_id: body.target.executionId, status_token: JSON.stringify(canonicalLiveTarget(body.target)), action: "message-review", inputs: { target: body.target, receipt_ids: body.receiptIds } });
       if (!answer.ok) return c.json({ ok: false, code: answer.errors[0]?.code, reason: answer.errors[0]?.message }, 409);
-      await engine.commands.settled();
+      await engine.commands.settled(body.instructionId);
       const receipt = engine.commands.lookup(body.instructionId).operation as Receipt;
       if (receipt.state !== "completed") return c.json({ ok: false, code: receipt.outcome ?? "state_unavailable", reason: receipt.reason }, 409);
       return c.json({ ok: true, receipt, receipts: engine.messageReceipts(body.target).map(r => engine.commands.lookup(r.command_id).operation) });
@@ -477,7 +477,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     try {
       const answer = engine.commands.submit({ command_id: body.instructionId, execution_id: body.target.executionId, status_token: JSON.stringify(canonicalLiveTarget(body.target)), action: "take-over", inputs: { target: body.target } });
       if (!answer.ok) return c.json({ ok: false, code: answer.errors[0]?.code, reason: answer.errors[0]?.message }, 409);
-      await engine.commands.settled();
+      await engine.commands.settled(body.instructionId);
       const receipt = engine.commands.lookup(body.instructionId).operation as Receipt;
       if (receipt.state !== "completed") return c.json({ ok: false, code: receipt.outcome ?? "state_unavailable", reason: receipt.reason, receipt }, receipt.state === "failed" ? 409 : 503);
       return c.json({ ok: true, receipt, takeover: engine.forPhase(body.target.activityKey, () => engine.liveView()?.takeover) }, 202);
@@ -490,7 +490,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     try {
       const answer = engine.commands.submitInternal({ command_id: body.instructionId, execution_id: body.target.executionId, status_token: JSON.stringify(canonicalLiveTarget(body.target)), action: "cancel-take-over", inputs: { target: body.target, takeover_instruction_id: body.takeoverInstructionId } }, false);
       if (!answer.ok) return c.json({ ok: false, code: answer.errors[0]?.code, reason: answer.errors[0]?.message }, 409);
-      await engine.commands.settled();
+      await engine.commands.settled(body.instructionId);
       const receipt = engine.commands.lookup(body.instructionId).operation as Receipt;
       if (receipt.state !== "completed") return c.json({ ok: false, code: receipt.outcome ?? "state_unavailable", reason: receipt.reason, receipt }, receipt.state === "failed" ? 409 : 503);
       return c.json({ ok: true, receipt, outcome: "takeover_withdrawn" }, 202);
@@ -505,7 +505,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
       const inputs = action === "pause-run" ? { targets: body.targets } : { targets: body.targets, run_instruction_id: body.runInstructionId };
       const answer = engine.commands.submitInternal({ command_id: body.instructionId, execution_id: engine.record.executionId, status_token: "run-pause", action, inputs }, false);
       if (!answer.ok) return c.json({ ok: false, code: answer.errors[0]?.code, reason: answer.errors[0]?.message }, 409);
-      await engine.commands.settled();
+      await engine.commands.settled(body.instructionId);
       const receipt = engine.commands.lookup(body.instructionId).operation as Receipt;
       if (receipt.state !== "completed") return c.json({ ok: false, code: receipt.outcome ?? "state_unavailable", reason: receipt.reason, receipt }, receipt.state === "failed" ? 409 : 503);
       return c.json({ ok: true, receipt, outcome: receipt.outcome }, 202);
@@ -566,10 +566,11 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
       const view = engine.controlView();
       const answer = engine.commands.submit({ command_id: id, execution_id: liveTarget?.executionId ?? (c.req.header("X-Kiln-Status") ?? view.token).split(":")[0], status_token: liveTarget ? JSON.stringify(canonicalLiveTarget(liveTarget)) : c.req.header("X-Kiln-Status") ?? view.token, action, inputs, ...namedPhase(c) });
       if (!answer.ok) return c.json({ ok: false, ...(c.req.header("X-Kiln-Command-Id") || answer.errors[0]!.code !== "control_unavailable" ? { code: answer.errors[0]!.code } : {}), reason: answer.errors[0]!.message }, 409);
-      await engine.commands.settled();
+      await engine.commands.settled(id);
       const saved = engine.commands.lookup(id); const op = saved.operation as Receipt;
       const bound = JSON.parse(op.target) as unknown; const responseTarget = validRecoveryTarget(bound) ? bound : undefined;
-      if (op.outcome === "dispatch_not_started" && responseTarget) return c.json({ ok: true, outcome: "resume_requested", target: responseTarget, ...(c.req.header("X-Kiln-Command-Id") ? { command_id: id, operation: op, controlToken: engine.controlView().token } : {}) });
+      // A launch that failed has stopped its step again, which the page shows. One called off left the stop as it was, so the answer says why.
+      if (op.outcome === "dispatch_not_started" && responseTarget && !sameRecoveryTarget(engine.phaseRecoveryTarget(), responseTarget)) return c.json({ ok: true, outcome: "resume_requested", target: responseTarget, ...(c.req.header("X-Kiln-Command-Id") ? { command_id: id, operation: op, controlToken: engine.controlView().token } : {}) });
       // A settled pre-dispatch failure can be evaluated again after the user repairs the plan.
       if (op.state === "failed" && op.outcome === "check_unavailable" && op.effects.session === "not_started" && op.effects.plan === "not_advanced" && (op.effects.reply === "not_sent" || op.effects.reply === "not_applicable")) {
         return c.json({ ok: false, code: op.outcome, reason: op.reason, retryWithNewCommand: true, controlToken: engine.controlView().token }, 503);
@@ -738,7 +739,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
       const statusToken = inputs.start_build === true ? (c.req.header("X-Kiln-Status") ?? engine.controlView().token) : engine.controlView().token;
       const answer = engine.commands.submit({ command_id: id, execution_id: engine.record.executionId ?? "", status_token: statusToken, action: "feedback", inputs });
       if (!answer.ok) return c.json({ ok: false, code: answer.errors[0]!.code, reason: answer.errors[0]!.message }, answer.errors[0]!.code === "invalid_input" ? 400 : 409);
-      await engine.commands.settled();
+      await engine.commands.settled(id);
       const op = engine.commands.lookup(id).operation as Receipt;
       if (op.state !== "completed") return c.json({ ok: false, code: op.outcome ?? "not_applied", reason: op.reason }, 409);
       return c.json({ ok: true, outcome: op.outcome, receipt: op, controlToken: engine.controlView().token }, 202);
@@ -819,7 +820,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     try {
       const answer = engine.commands.submit({ command_id: id, execution_id: status.split(":")[0], status_token: status, action: "locate-repository", inputs: { repository, folder }, ...namedPhase(c) }, "caller", true);
       if (!answer.ok) { const refusal = answer.errors[0]!; return c.json({ ok: false, code: refusal.code, reason: refusal.message }, exitFor(answer) === 4 ? 503 : 409); }
-      await engine.commands.settled();
+      await engine.commands.settled(id);
       const op = engine.commands.lookup(id).operation as Receipt;
       const extra = { command_id: id, controlToken: engine.controlView().token };
       if (op.state !== "completed") return c.json({ ok: false, code: op.outcome ?? "control_unavailable", reason: op.reason, ...extra }, op.outcome === "check_unavailable" || op.state === "indeterminate" ? 503 : 409);
@@ -914,7 +915,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     try {
       const answer = engine.commands.submit({ command_id: id, execution_id: status.split(":")[0], status_token: status, action, inputs, ...namedPhase(c) }, "caller", true);
       if (!answer.ok) { const refusal = answer.errors[0]!; return c.json({ ok: false, code: refusal.code, reason: refusal.message }, exitFor(answer) === 4 ? 503 : 409); }
-      await engine.commands.settled();
+      await engine.commands.settled(id);
       const op = engine.commands.lookup(id).operation as Receipt;
       const extra = { command_id: id, operation: op, controlToken: engine.controlView().token };
       if (op.state === "indeterminate") return c.json({ ok: false, code: "operation_indeterminate", reason: op.reason, ...extra }, 503);
@@ -964,7 +965,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     try {
       const answer = admitting.commands.submit({ command_id: id, execution_id: status.split(":")[0], status_token: status, action: "reset", inputs: {} }, "caller", true);
       if (!answer.ok) { const refusal = answer.errors[0]!; return c.json({ ok: false, code: refusal.code, reason: refusal.message }, exitFor(answer) === 4 ? 503 : 409); }
-      await admitting.commands.settled();
+      await admitting.commands.settled(id);
       const outcome = await admitting.resetOutcome;
       if (outcome && !outcome.ok) return c.json({ ok: false, code: "restart_required", reason: outcome.reason }, 500);
       // A retry once the new engine is published returns the kept receipt from the new journal.
@@ -985,7 +986,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     try {
       const answer = engine.commands.submit({ command_id: id, execution_id: status.split(":")[0], status_token: status, action: "merge", inputs: { via: "browser" } }, "caller", true);
       if (!answer.ok) { const refusal = answer.errors[0]!; return c.json({ ok: false, code: refusal.code, reason: refusal.message }, exitFor(answer) === 4 ? 503 : 409); }
-      await engine.commands.settled();
+      await engine.commands.settled(id);
       const op = engine.commands.lookup(id).operation as Receipt;
       if (op.state !== "completed") return c.json({ ok: false, code: op.outcome ?? "operation_indeterminate", reason: op.reason }, op.state === "indeterminate" ? 500 : 409);
       return c.json({ ok: true, outcome: op.outcome, controlToken: engine.controlView().token });
@@ -1007,7 +1008,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     try {
       const answer = engine.commands.submit({ command_id: id, execution_id: status.split(":")[0], status_token: status, action, inputs: action === "exit" ? { via: "browser", ...(mode !== undefined ? { mode } : {}) } : {} }, "caller", true);
       if (!answer.ok) { const refusal = answer.errors[0]!; return c.json({ ok: false, code: refusal.code, reason: refusal.message }, exitFor(answer) === 4 ? 503 : 409); }
-      await engine.commands.settled();
+      await engine.commands.settled(id);
       const op = engine.commands.lookup(id).operation as Receipt;
       if (op.state !== "completed") return c.json({ ok: false, code: op.outcome ?? "operation_indeterminate", reason: op.reason }, op.state === "indeterminate" ? 500 : 409);
       // The token of the state this exit or Keep Kiln open left, as every control answers, so the page's next choice isn't refused as stale before its next snapshot arrives.
@@ -1047,7 +1048,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
         // The token covers the check run, so a page that missed a newer run is refused as a stale check run.
         return c.json({ ok: false, code: refusal.code === "stale_status_token" ? "stale_check_run" : refusal.code, reason: refusal.message }, exitFor(answer) === 4 ? 503 : 409);
       }
-      await engine.commands.settled();
+      await engine.commands.settled(id);
       const op = engine.commands.lookup(id).operation as Receipt;
       const extra = { command_id: id, operation: op, controlToken: engine.controlView().token };
       if (op.outcome === "check_unavailable") return c.json({ ok: false, outcome: "check_unavailable", code: "check_unavailable", reason: op.reason, ...extra }, 503);

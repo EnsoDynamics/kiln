@@ -18,6 +18,8 @@ section to the new version.
   its own, with a card for each on the run's page, and **Pause now** there pauses them all at once.
 - A run whose requirements were written on the branch Kiln cut for it no longer crashes the home
   screen with "No phase documents" once its plan is split into phases.
+- When a session ends before the agent has its instructions, which can happen on a busy computer,
+  Kiln starts it again by itself instead of stopping the run.
 
 ### Added
 
@@ -60,17 +62,30 @@ section to the new version.
   token, and a command that acts on one phase names it with `--phase`, by the part it is on when
   the phase split itself. Restart any Kiln still running an earlier version
   before using these options.
+- A session that fails to start, or ends before the agent has its instructions, is started again by
+  Kiln itself, up to three launches in all, on every agent and for every kind of session. The run's
+  page shows an ordinary start meanwhile. The session's details, and `earlier_launches` in
+  `kiln status --detail full`, list the launches that didn't get through and what Kiln found. A
+  usage limit, a billing hold or an agent that isn't installed or signed in is handled as before.
 
 ### Changed
 
 - With **In parallel** chosen and fallbacks used at a threshold, an account's threshold comes down
   5 points for each other phase of the PRD on it, so phases hand over to the fallback earlier.
+- When all three launches of a session end before the agent has its instructions, the Needs you page
+  shows **What Kiln found** and says that Kiln tried again by itself, whichever step it is. Only a
+  stopped phase's page showed what Kiln found before. A preflight still doesn't stop the run: it ends
+  as No report, and its row says the same.
 
 ### Fixed
 
 - A run whose branch Kiln cut before the PRD was written and split into phases no longer stops
   with "No phase documents at …" on the home screen and in the terminal. Kiln now treats every
   phase on such a branch as closed during the run.
+- A launch that failed no longer leaves the button or command that started it waiting for a result,
+  which held back every later instruction. When Claude Code ends without saying whether it had its
+  instructions, Kiln says so, doesn't send them again by itself, and **Check again** settles it from
+  the saved conversation.
 
 ## [1.7.1] - 2026-12-21
 

@@ -13,6 +13,7 @@ import { SCHEMA_VERSION, type SessionRecord } from "../state/records.js";
 import { readJsonLines } from "../state/state-files.js";
 import { installAgy, type AgySession, type AgyStandIn, type AgyFacts } from "../test-support/agy-stand-in.js";
 import { waitFor } from "../test-support/engine-harness.js";
+import { failingLaunches, IDENTITY_FAILURE, processRunning } from "../test-support/launch-failures.js";
 import { commandFolder, commandResult, FOLLOW_UP_LIMIT, refusedAction, runAntigravitySession, SAVED_CONVERSATION_UNOPENED, TurnText, type AntigravitySessionOptions } from "./antigravity-session.js";
 import { eventsOfRun, readOutputLines, sessionFiles } from "./claude-session.js";
 
@@ -36,6 +37,18 @@ function fixture(sessions: AgySession[], facts: AgyFacts = {}, skills: { name: s
     lines: () => readOutputLines(stateDirectory, session).map(line => `${line.source}: ${line.text}`),
   };
 }
+
+describe("a launch that never has its prompt (Kiln Run It Again AC-RETRY-04)", () => {
+  it("is ended and saved with what Kiln found when its process can't be identified", async () => {
+    const f = fixture([{ turns: [[{ replay: "work-commit-push.jsonl" }]] }]);
+    const launches = failingLaunches(["fails"]);
+    const run = await f.run({ launchControls: launches.controls, series: { seriesId: "try-1", launchTry: 1 } });
+    expect(run).toMatchObject({ endedAt: expect.any(String), handoff: "not_started", seriesId: "try-1", launchTry: 1, launchError: expect.stringContaining(IDENTITY_FAILURE) });
+    expect(run.launchRefusal).toBeUndefined();
+    expect(f.agy.prompts()).toEqual([]);
+    expect(launches.pids.map(processRunning)).toEqual([false]);
+  });
+});
 
 describe("a recorded turn", () => {
   it("runs the work, confirms the model, effort and mode before the prompt, and records each command with its exit code and output (AC-CHOOSE-05, AC-RUN-02, AC-RUN-04)", async () => {
@@ -182,7 +195,7 @@ describe("a session that can't start its conversation", () => {
   it("is the not-signed-in failure when session/new answers authentication required, and writes no prompt (AC-READY-01)", async () => {
     const f = fixture([{ turns: [[{ text: "never reached" }]] }], { acpNotSignedIn: true });
     const run = await f.run();
-    expect(run).toMatchObject({ exitCode: 1, antigravity: { failure: { kind: "not_signed_in", message: ANTIGRAVITY_NOT_SIGNED_IN } }, result: { isError: true, text: ANTIGRAVITY_NOT_SIGNED_IN } });
+    expect(run).toMatchObject({ exitCode: 1, antigravity: { failure: { kind: "not_signed_in", message: ANTIGRAVITY_NOT_SIGNED_IN } }, result: { isError: true, text: ANTIGRAVITY_NOT_SIGNED_IN }, launchRefusal: { kind: "access" } });
     expect(run.antigravity!.promptedAt).toBeUndefined();
     expect(f.agy.prompts()).toEqual([]);
   });
@@ -203,7 +216,7 @@ describe("a session that can't start its conversation", () => {
     const f = fixture([{ turns: [[{ text: "never reached" }]] }], facts as AgyFacts);
     const run = await f.run();
     // It is a refusal before any work, so a run with fallbacks moves to its next position as for a refused model.
-    expect(run).toMatchObject({ exitCode: 1, antigravity: { failure: { kind: "refused_setting", message } }, result: { subtype: "antigravity_stop", isError: true, text: message }, preWorkRefusal: { kind: "selection", reason: message } });
+    expect(run).toMatchObject({ exitCode: 1, antigravity: { failure: { kind: "refused_setting", message } }, result: { subtype: "antigravity_stop", isError: true, text: message }, preWorkRefusal: { kind: "selection", reason: message }, launchRefusal: { kind: "selection" } });
     expect(run.antigravity!.confirmed).toBeUndefined();
     expect(f.agy.prompts()).toEqual([]);
     // The conversation it opened is still saved before anything else.

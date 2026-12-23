@@ -313,6 +313,7 @@
         {/if}
       </section>
 
+      {#if stop.launchFailure}<LaunchFound failure={stop.launchFailure} now={nowDate} />{/if}
       <WorkspaceNote {snapshot} />
       <CodexSessionFacts facts={stop} />
       {@render requests()}

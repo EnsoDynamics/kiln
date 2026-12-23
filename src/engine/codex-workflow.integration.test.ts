@@ -21,6 +21,7 @@ import type { EngineOptions } from "./engine.js";
 import { sessionFiles } from "../session/claude-session.js";
 import { appendJsonLine } from "../state/state-files.js";
 import { CodexOutputReader } from "../session/codex-output.js";
+import { instruct } from "../test-support/launch-failures.js";
 import { CODEX_CHOICE, runPrdOn } from "../test-support/model-choices.js";
 import { prdDirectoryFiles } from "../test-support/fixture-documents.js";
 
@@ -102,6 +103,18 @@ it.each(["not_dispatched", "dispatched", "cleanup_unknown"])("reconciles an olde
   expect(conversation()).toHaveLength(calls);
 });
 
+
+it("ends a launch whose dispatch Codex never answered as not confirmed, makes it once, and takes the next instruction (Kiln Run It Again AC-RETRY-04, AC-HOLD-01)", async () => {
+  await setup({ dropDispatch: true });
+  await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
+  expect(h.engine.phaseSessions("1")).toHaveLength(1);
+  expect(h.engine.latestSession("1")!.runs).toMatchObject([{ handoff: "send_intent", endedAt: expect.any(String) }]);
+  expect(f.calls().filter(call => call.method === "turn/start")).toHaveLength(1);
+  expect(h.engine.commands.all().at(-1)).toMatchObject({ state: "failed", outcome: "dispatch_unconfirmed", effects: { session: "unknown" }, reason: expect.any(String) });
+  expect(h.engine.commands.blocked).toBe(false);
+  expect(buildSnapshot(h.engine)).toMatchObject({ feature: { state: "needs_you" }, needsYou: { phaseId: "1" } });
+  expect(await instruct(h.engine, "settings", { keep_awake: false })).toMatchObject({ state: "completed" });
+});
 
 it("starts with only Codex, streams/saves native output, fixes the agent, and resumes the original pair after restart", async () => {
   const usage = { accountId: "proof-account", ordinaryUsageAllowed: true, rateLimitsByLimitId: { codex: { credits: { balance: "50", hasCredits: true, unlimited: false } } } };

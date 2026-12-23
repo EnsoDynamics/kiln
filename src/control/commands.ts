@@ -43,6 +43,8 @@ export interface Receipt {
   reply_text: string | null; acknowledged_by: string | null;
   stage: "intent" | "applying" | "dispatching" | "settled";
   session_id?: string; phase_key?: string; attempt_id?: string;
+  /** Which launch of its series the attempt is, saved before it is dispatched; never shown (Kiln Run It Again AC-RETRY-02). */
+  series_id?: string; launch_try?: number;
   /** `waive-and-advance` only: the waiver a `marked_complete` or `continued` outcome saved (AC-WAIVE-08). */
   waiver_id?: string;
   /** `waive-and-advance` only: each item that changed when a `check_results_changed` rerun differed from the offered run (AC-WAIVE-04). */
@@ -231,7 +233,8 @@ function validReceipt(r: Receipt | undefined): r is Receipt {
     && (r.settings === undefined || validPhasesRun && typeof r.settings.keep_awake === "boolean" && typeof r.settings.resume_after_usage_limit === "boolean" && [r.settings.delivery_audit_loops, r.settings.test_audit_loops].every(v => v === undefined || Number.isSafeInteger(v)) && [r.settings.deliverable_review, r.settings.test_hardening, r.settings.refactor_pass].every(v => v === undefined || typeof v === "boolean") && ((r.settings as { after_last_test_audit_loop?: unknown }).after_last_test_audit_loop === undefined || typeof (r.settings as { after_last_test_audit_loop?: unknown }).after_last_test_audit_loop === "string"))
     && !!r.instruction && (r.instruction.action === "reply" ? r.reply_text === r.instruction.inputs?.message : r.instruction.action === "carry-on" ? r.reply_text === null || r.outcome === "phase_already_complete" && r.reply_text === r.instruction.inputs?.message : r.reply_text === null)
     && (r.message === undefined || r.instruction.action === "message" && validLiveTarget(r.live_target) && r.message.text === r.instruction.inputs.text && typeof r.message.uuid === "string" && !!r.message.uuid && ["submitting", "submitted", "received", "not_sent", "uncertain"].includes(r.message.delivery) && [r.message.writeStartedAt, r.message.writeCompletedAt, r.message.writeSettledAt, r.message.receivedAt, r.message.resultAt, r.message.reviewedAt].every(v => v === undefined || Number.isFinite(Date.parse(v))))
-    && [r.session_id, r.phase_key, r.attempt_id, r.waiver_id].every(v => v === undefined || typeof v === "string")
+    && [r.session_id, r.phase_key, r.attempt_id, r.waiver_id, r.series_id].every(v => v === undefined || typeof v === "string")
+    && (r.launch_try === undefined || Number.isSafeInteger(r.launch_try) && r.launch_try >= 1)
     && (r.starts_session === undefined || r.starts_session === true)
     && (r.changes === undefined || Array.isArray(r.changes) && r.changes.every(c => !!c && typeof c.check === "string" && typeof c.subject === "string" && ["newly_failing", "newly_passing", "text_changed"].includes(c.change)));
 }
@@ -321,7 +324,7 @@ export function receiptResult(canonical: string, r: Receipt, state: string, quer
   const unavailable = !query && (r.instruction.action === "waive-and-advance" || r.instruction.action === "locate-repository") && r.state === "failed" && r.outcome === "check_unavailable";
   const errors = !query && r.state === "refused" ? [errorFact(r.outcome!, r.reason!, ["kiln", "status", canonical, "--json"])] : !query && r.state === "indeterminate" ? [errorFact("operation_indeterminate", r.reason ?? "Inspect the saved operation before issuing another instruction.", ["kiln", "command-status", canonical, "--command-id", r.command_id, "--json"])] : unavailable ? [errorFact("check_unavailable", r.reason ?? "The completion check could not finish.", ["kiln", "status", canonical, "--json"])] : [];
   // Canonical inputs and their digest stay private. Ordinary reply text is intentionally retrievable.
-  const operation: Partial<Receipt> & { action?: JournalAction } = { ...r, action: r.instruction.action }; delete operation.instruction; delete operation.digest;
+  const operation: Partial<Receipt> & { action?: JournalAction } = { ...r, action: r.instruction.action }; delete operation.instruction; delete operation.digest; delete operation.series_id; delete operation.launch_try;
   return result({ prd_path: canonical, execution_id: r.execution_id, command_id: r.command_id, operation, ...(r.message ? { message_receipt: messageReceiptLabel(r.message.delivery, r.message.agent) } : {}), ...(markComplete ? { mark_complete: markComplete } : {}), run_state: state }, errors);
 }
 export function lookupReceipt(directory: string, id: string): Receipt {
@@ -333,7 +336,9 @@ export function lookupReceipt(directory: string, id: string): Receipt {
 export class CommandJournal {
   private receipts: Receipt[];
   private applying: Receipt | undefined;
-  private workers = new Set<Promise<void>>();
+  /** Instructions whose launch failed and waits to be made again: under way, and holding nothing up meanwhile (Kiln Run It Again, "The series"). */
+  private deferred = new Set<Receipt>();
+  private workers = new Map<string, Promise<void>>();
   private automaticDispatch: Receipt | undefined;
   private indexed = false;
   private sequence = 0;
@@ -378,7 +383,9 @@ export class CommandJournal {
     if (existsSync(path)) checkedPath(dirname(dirname(this.directory)), path);
     writeDurableMetadata(path, { version: 1, sequence: this.sequence });
   }
-  get blocked(): boolean { return !!this.fault || this.receipts.some(r => pending(r) && r !== this.applying && !r.message); }
+  /** An instruction left unsettled that nothing here is carrying out. */
+  private unowned(r: Receipt): boolean { return pending(r) && r !== this.applying && !this.deferred.has(r) && !r.message; }
+  get blocked(): boolean { return !!this.fault || this.receipts.some(r => this.unowned(r)); }
   get busy(): boolean { return !!this.applying || this.blocked; }
   get active(): Receipt | undefined { return this.applying; }
   unsent(target: string): Receipt[] { return this.receipts.filter(r => r.execution_id === this.host.execution() && r.target === target && r.outcome === "phase_already_complete" && r.reply_text !== null && !r.acknowledged_by); }
@@ -428,8 +435,8 @@ export class CommandJournal {
   }
   finishAutomatic(receipt: Receipt): void {
     if (this.automaticDispatch !== receipt) return;
-    receipt.state = receipt.effects.session === "resumed" ? "completed" : receipt.effects.session === "not_started" ? "failed" : "indeterminate";
-    const failedOutcome = receipt.outcome === "spending_not_started" ? receipt.outcome : "dispatch_not_started";
+    receipt.state = receipt.effects.session === "resumed" ? "completed" : receipt.effects.session === "not_started" || receipt.outcome === "dispatch_unconfirmed" ? "failed" : "indeterminate";
+    const failedOutcome = receipt.outcome === "spending_not_started" || receipt.outcome === "dispatch_unconfirmed" ? receipt.outcome : "dispatch_not_started";
     receipt.outcome = receipt.state === "completed" ? "session_resumed" : receipt.state === "failed" ? failedOutcome : null;
     receipt.stage = receipt.state === "indeterminate" ? "dispatching" : "settled";
     try { this.save(receipt); } finally { this.automaticDispatch = undefined; this.applying = undefined; }
@@ -446,7 +453,7 @@ export class CommandJournal {
   lookup(id: string): Result {
     const r = this.find(id);
     if (!r) throw new ControlFailure("command_not_found", "No saved instruction has this command ID.", 2);
-    if (pending(r) && r !== this.applying && !r.message) this.reconcileOne(r);
+    if (this.unowned(r)) this.reconcileOne(r);
     return receiptResult(this.canonical, r, this.host.runState(), true, this.markCompleteFor(r));
   }
   /**
@@ -472,7 +479,7 @@ export class CommandJournal {
     const old = this.find(instruction.command_id);
     if (old) {
       if (old.digest !== digest) throw new ControlFailure("command_id_conflict", "Command ID already belongs to different inputs. Do not reuse it for a new instruction.", 2);
-      if (pending(old) && old !== this.applying && !old.message) this.reconcileOne(old);
+      if (this.unowned(old)) this.reconcileOne(old);
       return receiptResult(this.canonical, old, this.host.runState(), false, this.markCompleteFor(old));
     }
     const internal = INTERNAL_ACTIONS.includes(instruction.action as typeof INTERNAL_ACTIONS[number]) ? this.host.internalControl?.(instruction) : undefined;
@@ -481,7 +488,7 @@ export class CommandJournal {
       const r: Receipt = { source, version: 1, sequence: this.nextSequence(), id: randomUUID(), command_id: instruction.command_id, execution_id: instruction.execution_id, digest, instruction, target: view.target, accepted_at: at, updated_at: at, state: "completed", stage: "settled", outcome: "continuation_replayed", reason: null, effects: { reply: "not_applicable", session: "not_started", plan: "not_advanced" }, reply_text: null, acknowledged_by: null };
       this.save(r); this.receipts.push(r); return receiptResult(this.canonical, r, this.host.runState());
     }
-    for (const receipt of this.receipts.filter(r => pending(r) && r !== this.applying && !r.message)) this.reconcileOne(receipt);
+    for (const receipt of this.receipts.filter(r => this.unowned(r))) this.reconcileOne(receipt);
     const phase = instructionPhase(instruction);
     const view = this.host.view(phase);
     const control = INTERNAL_ACTIONS.includes(instruction.action as typeof INTERNAL_ACTIONS[number]) ? this.host.internalControl?.(instruction) ?? { available: false, reason: "Internal control unavailable." } : view.controls.find(c => c.name === instruction.action)!;
@@ -505,8 +512,7 @@ export class CommandJournal {
     this.save(r); this.receipts.push(r);
     if (!refusal) {
       this.applying = r;
-      const work = this.execute(r, unsent).finally(() => { this.workers.delete(work); this.host.changed(); });
-      this.workers.add(work);
+      this.workers.set(r.command_id, this.execute(r, unsent).finally(() => { this.workers.delete(r.command_id); this.host.changed(); }));
     }
     this.host.changed();
     return receiptResult(this.canonical, r, this.host.runState());
@@ -533,14 +539,30 @@ export class CommandJournal {
       r.state = "indeterminate"; r.reason = e instanceof ControlFailure ? e.message : "An effect could not be durably settled. Reconcile before another instruction.";
       uncertainEffects(r);
       try { this.save(r); } catch { /* fault retains the pending durable intent and blocks all dispatch */ }
-    } finally { this.applying = undefined; }
+    } finally {
+      this.deferred.delete(r);
+      if (this.applying === r) this.applying = undefined;
+    }
+  }
+  /** Gives up control while an instruction's launch waits to be made again; the instruction stays under way. */
+  defer(r: Receipt): void { if (this.applying === r) { this.deferred.add(r); this.applying = undefined; } }
+  /** Takes control back for an instruction's next launch; false while another instruction has it. */
+  resumeDeferred(r: Receipt): boolean {
+    if (!this.deferred.has(r)) return this.applying === r;
+    if (this.busy) return false;
+    this.deferred.delete(r); this.applying = r;
+    return true;
   }
   recordDelivery(id: string): void {
     const r = this.receipts.find(r => r.command_id === id)!;
     r.effects.reply = "delivered"; r.effects.session = "resumed"; r.state = "completed"; r.outcome = "session_resumed"; r.stage = "settled"; r.reason = null; this.save(r); this.host.changed();
   }
   checkpoint(receipt: Receipt): void { this.save(receipt); }
-  async settled(): Promise<void> { await Promise.all(this.workers); }
+  /**
+   * Resolves once every accepted instruction has settled, or the one named: another phase's launch
+   * may take its time to be made again (Kiln Run It Again, "Settling").
+   */
+  async settled(commandId?: string): Promise<void> { await (commandId === undefined ? Promise.all(this.workers.values()) : this.workers.get(commandId)); }
 }
 
 /** Whether two control targets name the same activity of the same execution (a recheck keeps its stop). */

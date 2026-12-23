@@ -1,7 +1,9 @@
 <script lang="ts">
   // What Kiln found (run restart AC-CASE-04): the latest launch never began a conversation, so the
-  // first card says what Kiln ran and the error it got.
+  // first card says what Kiln ran and the error it got, and that Kiln tried again by itself when it
+  // did (Kiln Run It Again AC-RETRY-03).
   import type { LaunchFailure } from "../../../src/engine/stopped-phase.js";
+  import { triedAgain } from "../../../src/engine/launch-wording.js";
   import CodeText from "./CodeText.svelte";
   import { clockTime } from "../lib/time.js";
 
@@ -12,6 +14,7 @@
   <span class="eyebrow">What Kiln found</span>
   <p class="sentence"><CodeText text={failure.sentence} /></p>
   <pre>{failure.error}</pre>
+  {#if failure.launches > 1}<p class="sentence" data-launches>{triedAgain(failure.launches)}</p>{/if}
   <span class="facts mono">Kiln · launch failed · {clockTime(failure.at, now)} · no conversation</span>
 </section>
 

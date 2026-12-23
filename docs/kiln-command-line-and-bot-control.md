@@ -83,6 +83,14 @@ Two commands start a new session for a stopped phase, where the browser offers t
 
 Neither reopens the earlier conversation. Each receipt's `operation.effects.session` reads `started` once the new session's prompt is submitted and it reports its start. Both take the command ID and status-token flags above.
 
+## When a session ends before it begins
+
+When a session's process fails to start, or ends before the agent has its instructions, Kiln starts it again by itself, up to three launches in all, waiting 5 and then 15 seconds between them. A usage limit, a billing hold, an agent that isn't installed or signed in, and an agent's own refusal keep their usual handling and are not tried again this way. Meanwhile `kiln status` reports the run as `implementing`, as for any start, with `working_sessions` not counting the step while Kiln waits for its next launch. The command that launched it stays `in_progress`: its receipt settles once, on the last launch's outcome. Commands that don't act on that step, such as settings, a pause request and exit, are taken between launches as usual.
+
+- When a launch gets through, `kiln status <PRD-path> --detail full` lists the ones before it under that session's `earlier_launches`, each with `at`, when it ended, and `found`, what Kiln found.
+- When the third launch ends this way too, the receipt fails with `dispatch_not_started` and the step stops at Needs you, saying what Kiln found on the last launch and that it tried again by itself. A preflight finishes as No report instead, and the run goes on.
+- When Claude Code ends without saying whether it had its instructions, Kiln never sends them again by itself. The receipt fails with `dispatch_unconfirmed`. If Kiln couldn't settle it from the session's processes and its saved conversation, the step's checks say so and it starts nothing else until `kiln check-again` can.
+
 ## Bringing an untouched branch up to date
 
 `kiln reply`, `kiln resume`, `kiln carry-on` and `kiln start-again` on a stopped phase first move a branch with no commits of its own and nothing uncommitted, that is behind its base, forward to the base's latest commit and push it, as the browser's ticked **Bring the branch up to date** box does. `--leave-branch-as-is` leaves the branch as it stands. A branch that doesn't qualify is left alone and the command goes on. Each receipt's `branch_catch_up` lists what moved, empty when nothing did; a catch-up that fails starts nothing and the command fails `branch_catch_up_failed`. A phase paused for takeover is never caught up.

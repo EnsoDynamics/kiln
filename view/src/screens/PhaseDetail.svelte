@@ -147,6 +147,10 @@
           <div><dt>Model and effort</dt><dd>{modelAndEffort(session.model, session.effort)}</dd></div>
           {#if stopped && "choiceSource" in stopped && stopped.choiceSource}<div><dt>Chosen from</dt><dd data-choice-source>{stopped.choiceSource}</dd></div>{/if}
           {#if session.startedAt}<div><dt>Started</dt><dd>{started(false)}</dd></div>{/if}
+          <!-- Each launch Kiln made again by itself before the session began (Kiln Run It Again AC-RETRY-02). -->
+          {#each identity?.earlierLaunches ?? [] as launch, index (index)}
+            <div data-earlier-launch><dt>Earlier launch</dt><dd>Ended before it began, {clockTime(launch.at, new Date(now), { afterWord: true })}. Kiln started the session again.<span class="mono found">{launch.found}</span></dd></div>
+          {/each}
         </dl>
         {#if identity}<CodexSessionFacts facts={identity} details />{/if}
         {#if !stopped}<p class="note">If the phase stops before it’s done, Kiln hands you the command that opens this exact session.</p>{/if}
@@ -204,6 +208,7 @@
   dt { font-size: 12.5px; color: var(--dim); }
   dd { margin: 0; font-size: 14.5px; color: var(--text); overflow-wrap: anywhere; }
   dd.id { font-size: 13px; }
+  .found { display: block; margin-top: 3px; font-size: 13px; line-height: 1.5; color: var(--dim); }
   .commits-none { margin: 0; font-size: 14px; color: var(--muted); line-height: 1.6; text-wrap: pretty; }
   .commits { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; color: var(--muted); }
   .commits li { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0 10px; }

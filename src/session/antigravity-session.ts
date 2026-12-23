@@ -20,7 +20,7 @@ import { readGate, recordStop, withGate, type GateState } from "../live/gate.js"
 import { operationLabel } from "../live/operation-label.js";
 import { OwnershipError } from "../live/ownership.js";
 import { endProcessTree, runHelper, spawnDetached } from "../platform/helper-process.js";
-import { isProcessLive, processStartTime } from "../platform/process-start-time.js";
+import { isProcessLive } from "../platform/process-start-time.js";
 import type { OptionalStep } from "../state/optional-steps.js";
 import { writeSessionRecord, type AccountIdentity, type AntigravityRunFacts, type LiveRunFacts, type RefusedAction, type SessionRecord, type SessionRun } from "../state/records.js";
 import type { CommandEvidence } from "../state/development-delivery.js";
@@ -29,9 +29,12 @@ import { parseChildren, PauseLedger, type ChildProcess } from "./antigravity-pau
 import { sessionFiles, type SessionControl } from "./claude-session.js";
 import { CodexOwnedProcesses, stopCodexOwnedProcesses } from "./codex-owned-processes.js";
 import { antigravityPrompt, antigravityRefusedPrompt } from "./prompts.js";
+import { endOwnedLaunch, LAUNCH_CONTROLS, launchedIdentity, launchErrorText, LaunchFailed, onceLaunchGone, spawnOwned, type LaunchControls, type LaunchSeries } from "./launch-end.js";
 import { sleepInterruption } from "./run-verdict.js";
 import { SessionOutputReader, type OutputLine, type StreamEvent } from "./session-output.js";
 
+/** The failures that are Antigravity's own refusal of a launch, by what it refused. */
+const REFUSED_LAUNCH: Partial<Record<NonNullable<AntigravityRunFacts["failure"]>["kind"], NonNullable<SessionRun["launchRefusal"]>["kind"]>> = { not_signed_in: "access", refused_setting: "selection", conversation: "reopen" };
 /** ACP's "authentication required": `agy` isn't signed in ("Whether the conversation still exists"). */
 const NOT_SIGNED_IN = -32000;
 /** How long a call that runs no model may take before the session fails. */
@@ -64,6 +67,8 @@ export interface AntigravitySessionOptions {
   followUpClosing?: string;
   /** A problem found before the program started, such as an unreadable skills list: the run ends as a failed session before any prompt. */
   launchProblem?: string;
+  series?: LaunchSeries;
+  launchControls?: LaunchControls;
   askedToSkip?: readonly OptionalStep[];
   note?: string;
   account?: AccountIdentity;
@@ -247,7 +252,8 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
   const prompt = antigravityPrompt(o.prompt);
   const facts: AntigravityRunFacts = { refusals: [], followUps: 0, commands: [], processOwner: randomUUID() };
   const startedAt = now();
-  const run: SessionRun = { startedAt, cause: o.cause, antigravity: facts,
+  const controls = o.launchControls ?? LAUNCH_CONTROLS;
+  const run: SessionRun = { startedAt, cause: o.cause, ...o.series, handoff: "preparing", antigravity: facts,
     ...(o.control ? { control: { ...o.control, promptDigest: createHash("sha256").update(prompt).digest("hex") } } : {}),
     ...(o.note === undefined ? {} : { note: o.note }), ...(o.account === undefined ? {} : { account: o.account }) };
   // The attempt is on record before the program starts or anything is written to it.
@@ -259,6 +265,7 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
     catch (error) {
       if (!(error instanceof OwnershipError)) throw error;
       facts.failure = { kind: "terminal", message: error.message };
+      run.handoff = "not_started"; run.launchRefusal = { kind: "reopen", message: error.message };
       run.result = { subtype: "antigravity_stop", isError: true, text: error.message };
       run.endedAt = now(); run.exitCode = 1; save();
       appendJsonLine(files.events, { at: run.endedAt, event: { type: "result", subtype: run.result.subtype, is_error: true, session_id: session.sessionId, result: error.message } });
@@ -267,16 +274,17 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
     }
   }
 
-  const child = spawnDetached(o.executable, ["acp", ...o.additionalRoots.flatMap(root => ["--add-dir", root])], { cwd: o.cwd, env: { ...o.env, ...ANTIGRAVITY_ENV, KILN_CODEX_PROCESS_OWNER: facts.processOwner }, stdin: "pipe" });
-  if (child.pid === undefined) {
-    const error = await new Promise<NodeJS.ErrnoException>(done => child.once("error", done));
-    run.endedAt = startedAt; run.spawnError = { code: error.code ?? "ERROR", message: error.message }; save();
+  const spawned = await spawnOwned(() => spawnDetached(o.executable, ["acp", ...o.additionalRoots.flatMap(root => ["--add-dir", root])], { cwd: o.cwd, env: { ...o.env, ...ANTIGRAVITY_ENV, KILN_CODEX_PROCESS_OWNER: facts.processOwner }, stdin: "pipe" }));
+  if ("error" in spawned) {
+    const { error } = spawned;
+    run.endedAt = startedAt; run.spawnError = { code: error.code ?? "ERROR", message: error.message }; run.handoff = "not_started"; run.launchError = launchErrorText(error, o.env); save();
     saveLines([reader.kilnLine("stderr", `Couldn't start agy in ${o.cwd}: ${error.message}`, startedAt)]);
     return run;
   }
-  const pid = child.pid; run.pid = pid;
+  const { child } = spawned;
+  const pid = child.pid!; run.pid = pid;
   const closed = new Promise<[number | null, NodeJS.Signals | null]>(done => child.once("close", (code, signal) => done([code, signal])));
-  try { save(); } catch (error) { void endProcessTree(pid, "SIGKILL"); await closed; throw error; }
+  try { save(); } catch (error) { await endOwnedLaunch(pid, closed, controls); throw error; }
   child.stdin!.on("error", () => { /* The program exited before reading its input; its exit is recorded below. */ });
 
   // JSON-RPC: Kiln's calls by ID, the program's notifications, and its requests.
@@ -702,13 +710,12 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
     watch.unref();
   };
 
-  const startTime = await processStartTime(pid, { timeoutMs: 5000 }).catch(() => undefined);
-  if (startTime !== undefined) { run.processStartTime = startTime; save(); }
   let trackerFailure: Error | undefined;
   const tracker = new CodexOwnedProcesses(run, save, error => { trackerFailure ??= error; });
   try {
-    if (o.launchProblem) throw new Error(o.launchProblem);
-    if (startTime !== undefined) await tracker.start();
+    if (o.launchProblem) throw new LaunchFailed(o.launchProblem);
+    run.processStartTime = await launchedIdentity(pid, "Antigravity CLI", controls); save();
+    await tracker.start();
     const initialized = await call("initialize", { protocolVersion: 1, clientCapabilities: {} }, SETUP_TIMEOUT_MS) as { agentInfo?: { version?: unknown } } | undefined;
     if (typeof initialized?.agentInfo?.version === "string") facts.version = initialized.agentInfo.version;
     let opened: { sessionId?: unknown } | undefined;
@@ -754,10 +761,12 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
         o.checkSpending?.();
         // The gate is made as the first prompt goes, so no hold comes before the session has work to stop.
         if (o.live) { run.live = o.live.create(conversationId!); save(); watchPause(); }
+        if (exited || child.stdin!.writableEnded) throw new LaunchFailed("Antigravity CLI ended before Kiln sent it anything.");
+        run.handoff = "send_intent"; save();
         writePrompt("launch", prompt);
         // A conversation began: the prompt is written, after its model, effort and mode were confirmed.
         prompted = true;
-        facts.promptedAt = now();
+        facts.promptedAt = now(); run.handoff = "confirmed";
         if (o.billing) run.billing = structuredClone(o.billing);
         if (run.control) run.control.submitted = true;
         save();
@@ -769,16 +778,31 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
     await observations.catch(() => undefined);
     if (!stopped()) fail("protocol", protocolFailure ?? (error as Error).message);
   }
+  if (!prompted) {
+    run.handoff = "not_started";
+    if (facts.failure) {
+      run.launchError = launchErrorText(facts.failure.message, o.env);
+      const refused = REFUSED_LAUNCH[facts.failure.kind];
+      if (refused) run.launchRefusal = { kind: refused, message: run.launchError };
+    }
+  }
 
   // The turn that answers the last prompt has ended: closing the program's input ends it.
   closeInput();
   child.stdin!.end();
+  // A launch that never had its prompt has nothing to finish, so it has only a moment to end by itself.
+  const unresolved = prompted ? undefined : await endOwnedLaunch(pid, closed, controls, controls.terminateMs);
+  if (unresolved) {
+    run.cleanupUnresolved = unresolved;
+    // What is left is still watched: its end settles the launch whenever it comes.
+    void onceLaunchGone(pid, closed, () => { delete run.cleanupUnresolved; save(); }).catch(() => undefined);
+  }
   let kill: NodeJS.Timeout | undefined;
   const grace = setTimeout(() => { void endProcessTree(pid, "SIGTERM"); kill = setTimeout(() => { void endProcessTree(pid, "SIGKILL"); }, 5000); }, EXIT_GRACE_MS);
-  const [code, signal] = await closed;
+  const [code, signal] = unresolved ? [child.exitCode, child.signalCode] : await closed;
   clearTimeout(grace); clearTimeout(kill); clearTimeout(cancelGrace); clearInterval(watch);
   if (stdout.trim()) readLine(stdout);
-  await drained;
+  if (!unresolved) await drained;
   await watching;
   await tracker.close();
   // A command still running as a pause releases the conversation is named before it is stopped ("What cancelling interrupts").

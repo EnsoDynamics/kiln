@@ -4,6 +4,7 @@ import { delimiter, join } from "node:path";
 import { createHarness, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { configureCursorOnly } from "../test-support/cursor-picker-fixture.js";
 import type { BillingSummary } from "../billing/inspection.js";
+import type { SessionRecord } from "../state/records.js";
 import { readPlanAt, recordedPlan } from "./plan-reading.js";
 import { buildSnapshot } from "./snapshot.js";
 
@@ -13,8 +14,10 @@ import { buildSnapshot } from "./snapshot.js";
 const launches = vi.hoisted(() => [] as unknown[]);
 vi.mock("../session/cursor-session.js", async importOriginal => ({
   ...await importOriginal<typeof import("../session/cursor-session.js")>(),
-  runCursorSession: async (o: { billing: unknown; onSubmitted(): void }) => {
+  runCursorSession: async (o: { billing: unknown; cause: "launch"; session: SessionRecord; control: { operationId: string; attemptId: string; promptDigest: string }; onSubmitted(): void }) => {
     launches.push(structuredClone(o.billing));
+    const at = new Date().toISOString();
+    o.session.runs.push({ startedAt: at, endedAt: at, cause: o.cause, control: { ...o.control, submitted: true }, handoff: "confirmed" });
     o.onSubmitted();
     throw new Error("The stand-in Cursor session ended.");
   },

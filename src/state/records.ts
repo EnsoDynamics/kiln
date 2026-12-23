@@ -20,7 +20,7 @@ import { writeDurableMetadata } from "../control/durable-file.js";
 import { readJson, writeJsonAtomically } from "./state-files.js";
 import type { AuditState } from "../audit/contracts.js";
 import { AuditStore } from "../audit/storage.js";
-import { assertPreflightState } from "../engine/preflight.js";
+import { assertPreflightState, type PreflightActivity } from "../engine/preflight.js";
 import { MERGE_KEY, preflightKey } from "./activity-keys.js";
 import type { ModelChoice } from "../models/model-defaults.js";
 import { migrateModelChoices, migratePreflightPrChoice, splitPreflightPrChoice, assertModelChoices } from "../models/keep.js";
@@ -35,7 +35,8 @@ import type { RequirementsOrigin, RequirementsState } from "../requirements/stag
 // Schema 29 had two meanings on two branches, Cursor CLI's agent and Kiln Requirements Stages' records; schema 30 reads both.
 // Schema 34: a PRD's model choices can name Antigravity CLI, which an older Kiln can't read (Kiln Antigravity CLI, "Data Models").
 // Schema 35: a PRD's Phases run setting and a run's holds per phase, which an older Kiln can't read (Kiln Parallel Phases, "Data Models").
-export const SCHEMA_VERSION = 35;
+// Schema 36: a run's place in a series of launches, what it knows of its handoff, and why it failed (Kiln Run It Again, "Data Models").
+export const SCHEMA_VERSION = 36;
 
 export type Effort = string;
 import { AGENT_IDS, type AgentId } from "./agent-ids.js";
@@ -626,7 +627,37 @@ export interface AntigravityRunFacts {
   messages?: { id: string; writtenAt: string; receivedAt?: string }[];
 }
 
+/** The most launches Kiln makes for one request before it stops (Kiln Run It Again AC-RETRY-01). */
+export const LAUNCH_TRIES = 3;
+
+/**
+ * What Kiln knows of whether a launch got its prompt (Kiln Run It Again, "Data Models"):
+ * `preparing` until Kiln is about to send it, `send_intent` from just before the write,
+ * `confirmed` once the agent took it, `not_started` once Kiln knows it never did, and
+ * `unconfirmed_cleared` when a later check found nothing of it in Claude Code's saved history.
+ */
+export type LaunchHandoff = "preparing" | "send_intent" | "confirmed" | "not_started" | "unconfirmed_cleared";
+
+/** Claude Code's saved conversation as it stood before a prompt was sent, which a later check compares. */
+export type PriorTranscript = { exists: false } | { exists: true; path: string; size: number; sha256: string; subagents: string[] };
+
 export interface SessionRun {
+  /** Which launch of its series this run was, from 1, and the series it belongs to: its first launch's attempt ID. */
+  launchTry?: number;
+  seriesId?: string;
+  handoff?: LaunchHandoff;
+  priorTranscript?: PriorTranscript;
+  /** Why the launch failed, in Kiln's words, with no credential in it. */
+  launchError?: string;
+  /**
+   * The agent refused the launch before any prompt: its sign-in or access, the model or settings
+   * asked for, the new session itself, or reopening the conversation. Never a launch to make again.
+   */
+  launchRefusal?: { kind: "access" | "selection" | "session" | "reopen"; message: string };
+  /** The processes of an ended launch Kiln couldn't confirm stopped; nothing else launches for the step until they are. */
+  cleanupUnresolved?: string;
+  /** Why Kiln can't tell whether an ended Claude Code run took its prompt; a safety problem until a check settles it. */
+  deliveryUnresolved?: string;
   antigravity?: AntigravityRunFacts;
   cursor?: CursorRunFacts;
   live?: LiveRunFacts;
@@ -777,8 +808,12 @@ export interface SessionRecord {
   initModel?: string;
   /** When the session got its first response from the model (Kiln Phase Model Tiers, "When an Activity Starts"). */
   firstResponseAt?: string;
-  /** The refused run a launch at the end of a wait follows (Kiln Phase Model Tiers, "A Wait Before the Start"). */
-  relaunchOf?: { sessionId: string; run: number; reason?: "next_slot" };
+  /**
+   * The refused run a launch at the end of a wait follows (Kiln Phase Model Tiers, "A Wait Before
+   * the Start"); `next_slot`: the run whose choice was refused, so the next one launched;
+   * `ended_before_began`: the launch that never got its work, launched again (Kiln Run It Again).
+   */
+  relaunchOf?: { sessionId: string; run: number; reason?: "next_slot" | "ended_before_began" };
   /**
    * The launch decision this session was launched on (Kiln Phase Model Tiers, "The launch
    * decision"; Kiln Model Modes, "Data Models"), saved before its process starts: where the choice
@@ -1062,6 +1097,56 @@ function assertWaivers(waivers: unknown): void {
   if (!Array.isArray(waivers) || !waivers.every(w => w && typeof w === "object" && typeof w.waiverId === "string" && Number.isFinite(Date.parse(w.at)) && typeof w.activityKey === "string" && ["completed", "continued"].includes(w.effect) && Array.isArray(w.items) && Array.isArray(w.checks) && w.source && ["browser", "command_line"].includes(w.source.via))) throw new Error("Malformed waiver record.");
 }
 
+/**
+ * The stop or wait a launch is about to end, and a preflight's items, held out of the live record
+ * while the launch starts (Kiln Run It Again, "One predicate"): every screen and command reads an
+ * ordinary start, and every save still writes them, so a Kiln that ends before the session has its
+ * work finds them again.
+ */
+export interface WithheldEnd extends Pick<PhaseFacts, "stop" | "wait"> { items?: { activity: PreflightActivity; result: NonNullable<PreflightActivity["result"]> } }
+const withheldEnds = new WeakMap<PhaseFacts, WithheldEnd>();
+
+/** What a starting launch holds back for these facts; a stop, wait or completion recorded since has taken its place. */
+export function withheldEnd(facts: PhaseFacts | undefined): WithheldEnd | undefined {
+  if (facts && (facts.stop || facts.wait || facts.doneAt)) withheldEnds.delete(facts);
+  return facts && withheldEnds.get(facts);
+}
+
+export function withholdEnd(facts: PhaseFacts, preflight?: PreflightActivity): void {
+  const items = preflight?.result?.outcome === "items" ? { activity: preflight, result: preflight.result } : undefined;
+  if (!facts.stop && !facts.wait && !items) return;
+  const { stop, wait } = facts;
+  delete facts.stop; delete facts.wait;
+  if (items) delete items.activity.result;
+  withheldEnds.set(facts, { ...withheldEnds.get(facts), ...(stop ? { stop } : {}), ...(wait ? { wait } : {}), ...(items ? { items } : {}) });
+}
+
+/** The launch began: the next save drops what it held back. */
+export function dropWithheldEnd(facts: PhaseFacts | undefined): boolean { return !!facts && withheldEnds.delete(facts); }
+
+/** The launch was called off: what it held back stands again as it was. Whether anything did. */
+export function restoreWithheldEnd(facts: PhaseFacts | undefined): boolean {
+  const held = withheldEnd(facts);
+  if (!facts || !held) return false;
+  withheldEnds.delete(facts);
+  const { items, ...end } = held;
+  Object.assign(facts, end);
+  if (items) items.activity.result ??= items.result;
+  return true;
+}
+
+/** The record as it is saved: with what each starting launch holds back. */
+function savedRecord(record: PrdRecord): PrdRecord {
+  const held = Object.entries(record.phases).flatMap(([key, facts]) => { const end = withheldEnd(facts); return end ? [{ key, facts, end }] : []; });
+  if (!held.length) return record;
+  const items = held.flatMap(({ end }) => end.items ?? []);
+  return {
+    ...record,
+    phases: { ...record.phases, ...Object.fromEntries(held.map(({ key, facts, end: { items: _items, ...end } }) => { void _items; return [key, { ...facts, ...end }]; })) },
+    ...(items.length && record.preflight ? { preflight: { ...record.preflight, activities: record.preflight.activities.map(activity => { const one = items.find(item => item.activity === activity); return one && !activity.result ? { ...activity, result: one.result } : activity; }) } } : {}),
+  };
+}
+
 export function writePrdRecord(stateDirectory: string, record: PrdRecord): void {
   assertContinuationState(record.continuation);
   assertPreflightState(record.preflight);
@@ -1069,7 +1154,21 @@ export function writePrdRecord(stateDirectory: string, record: PrdRecord): void 
   if (record.schemaVersion > SCHEMA_VERSION) throw new NewerSchemaError("Update Kiln before writing this record.");
   assertBillingState(record.billing, record.executionId);
   assertModelChoices(record.settings.modelChoices);
-  writeDurableMetadata(prdRecordPath(stateDirectory), record);
+  writeDurableMetadata(prdRecordPath(stateDirectory), savedRecord(record));
+}
+
+const HANDOFFS: readonly unknown[] = ["preparing", "send_intent", "confirmed", "not_started", "unconfirmed_cleared"];
+
+/** Refuses a record whose launch facts Kiln can't act on, so no launch is judged or repeated from them. */
+function assertLaunchFacts(record: SessionRecord): void {
+  const link = record.relaunchOf;
+  if (link && (typeof link.sessionId !== "string" || !link.sessionId || link.sessionId === record.sessionId || !Number.isSafeInteger(link.run) || link.run < 0 || link.reason !== undefined && link.reason !== "next_slot" && link.reason !== "ended_before_began")) throw new Error("Malformed relaunch link.");
+  for (const run of record.runs) {
+    if ((run.launchTry === undefined) !== (run.seriesId === undefined) || run.launchTry !== undefined && (!Number.isSafeInteger(run.launchTry) || run.launchTry < 1 || run.launchTry > LAUNCH_TRIES || typeof run.seriesId !== "string" || !run.seriesId)) throw new Error("Malformed launch series.");
+    if (run.handoff !== undefined && !HANDOFFS.includes(run.handoff)) throw new Error("Malformed launch handoff.");
+    const prior = run.priorTranscript;
+    if (prior && prior.exists !== false && (prior.exists !== true || typeof prior.path !== "string" || !Number.isSafeInteger(prior.size) || !/^[a-f0-9]{64}$/.test(prior.sha256) || !Array.isArray(prior.subagents))) throw new Error("Malformed saved-conversation baseline.");
+  }
 }
 
 export function readSessionRecord(stateDirectory: string, phaseKey: string, sessionId: string): SessionRecord | undefined {
@@ -1083,12 +1182,14 @@ export function readSessionRecord(stateDirectory: string, phaseKey: string, sess
     const control = run.control;
     if (control && (typeof control.operationId !== "string" || !control.operationId || typeof control.attemptId !== "string" || !control.attemptId || !/^[a-f0-9]{64}$/.test(control.promptDigest) || control.submitted !== undefined && typeof control.submitted !== "boolean" || control.delivered !== undefined && typeof control.delivered !== "boolean")) throw new Error("Malformed session control correlation.");
   }
+  assertLaunchFacts(record);
   record.schemaVersion = SCHEMA_VERSION;
   return record;
 }
 
 export function writeSessionRecord(stateDirectory: string, record: SessionRecord): void {
   if (record.schemaVersion > SCHEMA_VERSION) throw new NewerSchemaError("Update Kiln before writing this session.");
+  assertLaunchFacts(record);
   const phaseKey = sessionStorageKey(record);
   writeDurableMetadata(join(sessionDirectory(stateDirectory, phaseKey, record.sessionId), "session.json"), record);
 }

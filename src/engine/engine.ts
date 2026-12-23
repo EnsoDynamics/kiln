@@ -13,7 +13,7 @@ import { inspectSource } from "../requirements/source.js";
 import { dropUnmetFinish, expectedStage, feedbackProblem, FEEDBACK_LIMIT_BYTES, LIVE_LIMIT_CHARACTERS, nextStageKey, readStageReport, reviewDue, type FeedbackMessage, type RequirementsStage, type RequirementsState, type StageReport } from "../requirements/stages.js";
 import { gitText, locateWrittenPrd, prdFile, reviewPagesState } from "../requirements/git.js";
 import { startPath, writtenDirectory } from "../requirements/run-path.js";
-import { claudeReopenCheck, conversationBegan as sessionBegan, lastRecordedRun, readPhaseWork, type WorkRead } from "./stopped-phase.js";
+import { claudeReopenCheck, conversationBegan as sessionBegan, lastRecordedRun, readPhaseWork, reopenFailed, type WorkRead } from "./stopped-phase.js";
 import { reopenSentence, type ReopenCheck } from "./reopen-check.js";
 import { markReasonRows, sessionStorageKey } from "../state/records.js";
 import { itemEffect, itemLine, itemWaiver, keptFields, kindWords, outstandingLines, personItems } from "../audit/person-items.js";
@@ -81,6 +81,11 @@ import { isParallelMaximum, phasesRunChangeProblem, phasesRunOf, type ParallelMa
 import { estimateParallelPhases, type ParallelEstimate } from "./parallel-estimate.js";
 import { parallelHasStarted, phasesBesideNext, schedulePhases, startedLeafIds, type RunHold, type Schedule } from "./phase-schedule.js";
 import { Lane } from "./lane.js";
+import { endedBeforeItBegan, LAUNCH_BACKOFF_MS, launchesLeft, lastLaunchFound, type LaunchesUnderWay } from "./launch-again.js";
+import { cleanupProblem, reconcileClaudeHandoff } from "../session/claude-handoff.js";
+import { launchErrorText, LaunchRefused, type LaunchControls } from "../session/launch-end.js";
+import { writePendingLaunch } from "../state/pending-launch.js";
+import { dropWithheldEnd, restoreWithheldEnd, withheldEnd, withholdEnd } from "../state/records.js";
 import { changedStepsOff, inStepOrder, OPTIONAL_STEPS, optionalStepOf, phaseSkips, skippedStepsSentence, stepsOffOf, stepsOn, type OptionalStep, type PhaseSteps, type RowSkips } from "../state/optional-steps.js";
 import { appendLoop, closedKinds, closingAudits, limitFloor, limitsInForce, LOOP_STOP_LINE, loopSettings, REMOVED_LOOP_COMMAND, startedLedger, validLimit, type AuditLoopSettings } from "../state/audit-loops.js";
 import { nextStepsForecast } from "./next-steps.js";
@@ -387,6 +392,10 @@ export interface EngineOptions {
   stopWaitMs?: number;
   /** How long after SIGTERM to the session's group a stop sends SIGKILL: 5 seconds. */
   killGraceMs?: number;
+  /** How each launched process is identified and, when its launch fails, ended; the platform's own unless a test fails one. */
+  launchControls?: LaunchControls;
+  /** The waits before a launch that ended before it began is made again: 5 and 15 seconds. */
+  launchBackoffMs?: readonly [number, number];
   /** The wait before a session's end is handled; on Windows a Ctrl+C reaches the session too ([Windows]). */
   exitGraceMs?: number;
   /** The account and the model list, which arrive after startup (technical design, "Startup order"). */
@@ -736,6 +745,7 @@ export class Engine {
   private get catchUpRequest() { return this.lane.catchUpRequest; } private set catchUpRequest(value: Lane["catchUpRequest"]) { this.lane.catchUpRequest = value; }
   private get pendingTell() { return this.lane.pendingTell; } private set pendingTell(value: Lane["pendingTell"]) { this.lane.pendingTell = value; }
   private get billingLaunch() { return this.lane.billingLaunch; } private set billingLaunch(value: Lane["billingLaunch"]) { this.lane.billingLaunch = value; }
+  private get launchSeries() { return this.lane.launchSeries; } private set launchSeries(value: Lane["launchSeries"]) { this.lane.launchSeries = value; }
   private get launchClearedStop() { return this.lane.launchClearedStop; } private set launchClearedStop(value: Lane["launchClearedStop"]) { this.lane.launchClearedStop = value; }
   private get lastDoneCheck() { return this.lane.lastDoneCheck; } private set lastDoneCheck(value: Lane["lastDoneCheck"]) { this.lane.lastDoneCheck = value; }
   private get phaseCheckError() { return this.lane.phaseCheckError; } private set phaseCheckError(value: Lane["phaseCheckError"]) { this.lane.phaseCheckError = value; }
@@ -945,6 +955,7 @@ export class Engine {
       markCompleteOffer: phase => phase === undefined ? this.markCompleteOffer() : this.inNamed(phase, () => this.markCompleteOffer()),
       reconcile: receipt => this.reconcileControl(receipt), changed: () => { this.changed(); if (this.commands) this.takeHeldKicks(); if (this.commands && !this.commands.busy) this.autoMergeWhenDone(); },
     });
+    this.dropEndedEnds();
     this.recoverLiveMessages();
     // A phase decided on before Kiln stopped whose first session never started is decided on afresh (Kiln Parallel Phases, "Places").
     this.giveBackPlaces();
@@ -958,6 +969,21 @@ export class Engine {
     void this.refreshBilling().catch(() => this.changed());
     // The plan read starts when `kiln run` starts (AC-PLAN-03); Start never waits for it (AC-PLAN-05).
     if (this.requirementsOpen) { this.watchRequirementsPlan(); queueMicrotask(() => void this.refreshRequirementsPlan().catch(() => this.changed())); }
+  }
+
+  /**
+   * A stop or wait stays saved until the session launched from it has its work (Kiln Run It Again,
+   * "The series"). One whose latest launch got further than failing to start has ended, though Kiln
+   * stopped before it could save that.
+   */
+  private dropEndedEnds(): void {
+    for (const [key, facts] of Object.entries(this.record.phases)) {
+      const since = facts.stop?.at ?? facts.wait?.since;
+      if (since === undefined || facts.doneAt) continue;
+      const run = this.latestSession(key)?.runs.at(-1);
+      if (!run?.handoff || run.startedAt < since || run.endedAt !== undefined && run.handoff === "not_started") continue;
+      delete facts.stop; delete facts.wait;
+    }
   }
 
   async refreshCommand(id: string) {
@@ -1040,7 +1066,7 @@ export class Engine {
 
   controlRunState(): string {
     if (this.reviewStop) return `${this.reviewStop}_review`;
-    return this.lanes.some(lane => lane.current?.processRunning) ? "implementing" : this.stoppedPhaseKey() || this.record.billing?.hold ? "needs_you" : this.restartReview ? "paused" : this.waitingPhaseKey() ? "waiting" : this.record.pause.activeSince ? "paused" : this.currentlyComplete ? "complete" : this.isUnderway ? "implementing" : "not_started";
+    return this.lanes.some(lane => lane.current?.processRunning || lane.starting) ? "implementing" : this.stoppedPhaseKey() || this.record.billing?.hold ? "needs_you" : this.restartReview ? "paused" : this.waitingPhaseKey() ? "waiting" : this.record.pause.activeSince ? "paused" : this.currentlyComplete ? "complete" : this.isUnderway ? "implementing" : "not_started";
   }
 
   /** Inspection only: synchronous ownership after any awaited provider history read. */
@@ -1097,6 +1123,7 @@ export class Engine {
 
   /** What a phase in progress is at, in one word; `interrupted` has a conversation still to be picked up after a restart. */
   phaseState(key: string): "working" | "waiting" | "needs_you" | "interrupted" {
+    if (this.isStarting(key)) return "working";
     const facts = this.record.phases[key];
     if (facts?.stop || holdOn(this.record, key)) return "needs_you";
     if (facts?.wait) return "waiting";
@@ -1107,6 +1134,9 @@ export class Engine {
     const pickedUp = !pending || lane!.current?.processRunning === true;
     return pickedUp && !this.leftUnfinished(key) ? "working" : "interrupted";
   }
+
+  /** Whether a session of an activity is starting: its launch is under way, or Kiln waits to make it again (Kiln Run It Again, "One predicate"). */
+  isStarting(key: string): boolean { const { launchSeries, starting } = this.laneOf(key); return starting && launchSeries!.phaseKey === key; }
 
   /** The lane a phase in progress holds: its own, or the run's for the phase in the PRD's worktree. */
   private laneHolding(key: string): Lane | undefined {
@@ -1375,10 +1405,12 @@ export class Engine {
     }
     if (receipt.phase_key && receipt.session_id) {
       const session = this.sessionRecord(receipt.phase_key, receipt.session_id);
-      const run = session?.runs.find(r => r.control?.operationId === receipt.id);
-      if (run && (run.spawnError && !run.pid || session?.agentId === "codex" && codexNotDispatched(run))) return { ...receipt, state: "failed", stage: "settled", outcome: "dispatch_not_started", effects: { ...receipt.effects, session: "not_started", reply: receipt.reply_text === null ? "not_applicable" : "not_sent" } };
+      const run = session?.runs.find(r => r.control?.operationId === receipt.id && (receipt.attempt_id === undefined || r.control.attemptId === receipt.attempt_id));
+      if (run && (run.spawnError && !run.pid || run.endedAt && run.handoff === "not_started" && session?.agentId !== "codex" || session?.agentId === "codex" && codexNotDispatched(run))) return { ...receipt, state: "failed", stage: "settled", outcome: "dispatch_not_started", effects: { ...receipt.effects, session: "not_started", reply: receipt.reply_text === null ? "not_applicable" : "not_sent" } };
       const starting = isStartingReceipt(receipt);
-      if (session && run && (run.control?.delivered || run.control?.submitted && receipt.reply_text === null && (session.agentId === "cursor" || session.agentId === "antigravity" ? run.control?.submitted : session.agentId === "codex" ? run.codex?.turnId : runReportedInit(this.stateDirectory, session, session.runs.indexOf(run))))) return { ...receipt, state: "completed", stage: "settled", outcome: starting ? "session_started" : "session_resumed", effects: { ...receipt.effects, session: starting ? "started" : "resumed", reply: receipt.reply_text === null ? "not_applicable" : "delivered" } };
+      if (session && run && (run.control?.delivered || run.control?.submitted && receipt.reply_text === null && (session.agentId === "cursor" || session.agentId === "antigravity" ? run.control?.submitted : session.agentId === "codex" ? run.codex?.turnId : run.handoff === "confirmed" || runReportedInit(this.stateDirectory, session, session.runs.indexOf(run))))) return { ...receipt, state: "completed", stage: "settled", outcome: starting ? "session_started" : "session_resumed", effects: { ...receipt.effects, session: starting ? "started" : "resumed", reply: receipt.reply_text === null ? "not_applicable" : "delivered" } };
+      // Its run ended, and Kiln could never tell whether the agent had the prompt.
+      if (run?.endedAt && (run.handoff === "send_intent" || run.handoff === "unconfirmed_cleared") && (session?.agentId ?? "claude_code") === "claude_code") return { ...receipt, state: "failed", stage: "settled", outcome: "dispatch_unconfirmed", reason: run.deliveryUnresolved ?? "The session ended without saying whether it had the instruction. Inspect its output before starting again.", effects: { ...receipt.effects, session: "unknown", ...(receipt.reply_text === null ? {} : { reply: "unknown" as const }) } };
       // A carry-on or start-again whose run ended without beginning a conversation started nothing.
       if (starting && session && run?.endedAt && !(session.agentId === "cursor" ? run.cursor?.inputAttemptedAt : session.agentId === "antigravity" ? run.antigravity?.promptedAt : session.agentId === "codex" ? run.codex?.turnId : runReportedInit(this.stateDirectory, session, session.runs.indexOf(run)))) return { ...receipt, state: "failed", stage: "settled", outcome: "dispatch_not_started", effects: { ...receipt.effects, session: "not_started" } };
     }
@@ -1393,8 +1425,9 @@ export class Engine {
 
   // ---- Instructions and the phase they are for (Kiln Parallel Phases, "Phases in Progress") --
 
-  /** The lane an instruction is being applied in. */
-  private applyingIn: Lane | undefined;
+  /** The instruction being applied and the lane it is applied in; one whose launch waits to be made again gives it up meanwhile. */
+  private applyingTo: { receipt: Receipt; lane: Lane } | undefined;
+  private get applyingIn(): Lane | undefined { return this.applyingTo?.lane; }
   /** The lane whose launch has the journal's next turn: from its billing check until its receipt exists. */
   private launchTurn: Lane | undefined;
 
@@ -1466,7 +1499,7 @@ export class Engine {
   private async applyInLane(action: JournalAction, inputs: Record<string, unknown>, receipt: Receipt) {
     const lane = this.laneForInstruction(receipt.instruction);
     const beside = this.phaseLanes.size > 0;
-    this.applyingIn = lane;
+    this.applyingTo = { receipt, lane };
     // Another phase's delivery request or check may be under way; an instruction to this phase takes its turn after it.
     while (this.phaseLanes.size && this.deliveryPending) await this.deliveryPending;
     try {
@@ -1476,7 +1509,7 @@ export class Engine {
       if (HANDS_BACK.has(action) && receipt.source !== "automatic" && answer.ok && (answer as { outcome?: string }).outcome !== "completion_checks_failed") this.endRunPauseAtHandBack();
       return answer;
     } finally {
-      this.applyingIn = undefined;
+      if (this.applyingTo?.receipt === receipt) this.applyingTo = undefined;
       this.endEmptyReview();
       // An instruction that settled may change what the schedule starts beside the phases in progress; with none, it sets off what follows itself.
       if ((beside || this.phaseLanes.size) && this.isUnderway) this.askForPass();
@@ -1491,12 +1524,17 @@ export class Engine {
   private async takeLaunchTurn(): Promise<boolean> {
     const { lane } = this;
     if (!this.phaseLanes.size) return true;
-    while (this.launchTurn !== undefined && this.launchTurn !== lane || this.commands.busy && !this.commands.blocked && this.commands.active !== this.controlDispatch) {
+    while (!this.launchTurnFree) {
       await new Promise(resolve => setTimeout(resolve, 20));
       if (this.stopping || this.closed) return false;
     }
     this.launchTurn = lane;
     return true;
+  }
+
+  /** Whether no other lane's launch is under way and no other instruction is being applied. */
+  private get launchTurnFree(): boolean {
+    return (this.launchTurn === undefined || this.launchTurn === this.lane) && !(this.commands.busy && !this.commands.blocked && this.commands.active !== this.controlDispatch);
   }
 
   private endLaunchTurn(): void {
@@ -1509,7 +1547,7 @@ export class Engine {
     // Reset judges nothing and launches nothing, so no folder check runs before it (run restart "Availability").
     if (action === "reset") return this.applyReset(receipt);
     // Neither does Exit Kiln, which changes nothing but its receipt (Kiln After Delivery AC-EXIT-02).
-    if (action === "exit") return this.applyExit(inputs);
+    if (action === "exit") return this.applyExit(inputs, receipt);
     if (action === "cancel-exit") return this.applyCancelExit();
     // Commands that judge or start work rerun the folder check first; the live and settings controls
     // only refuse while the mode is set (The Folder Check). Kiln's own resume at the end of a usage
@@ -1607,6 +1645,7 @@ export class Engine {
           if (receipt.outcome === HELD_FOR_EXIT) { this.record.controlApplied = { operationId: receipt.id, outcome: HELD_FOR_EXIT }; this.save(); return { ok: true, outcome: HELD_FOR_EXIT }; }
           if (receipt.outcome === "phase_already_complete") { this.controlDispatch = undefined; return { ok: true, outcome: "phase_already_complete" }; }
           if (this.controlDispatch === receipt) { this.controlDispatch = undefined; return { ok: false, code: "dispatch_not_started", reason: "The existing launch checks did not start a session. Inspect status for recovery." }; }
+          if (receipt.outcome === "dispatch_unconfirmed") return { ok: false, code: receipt.outcome, reason: receipt.reason! };
           if (receipt.effects.session === "unknown") throw new Error("Dispatch outcome is uncertain.");
           if (receipt.outcome === "phase_already_complete") return { ok: true, outcome: "phase_already_complete" };
           if (receipt.effects.session !== "resumed") return { ok: false, code: receipt.outcome ?? "dispatch_not_started", reason: receipt.reason ?? "The provider did not start the recorded attempt. Inspect the current recovery state." };
@@ -1634,6 +1673,7 @@ export class Engine {
     this.lane.kickPending = false; this.kick();
     while (this.controlDispatch === receipt && (this.driving || this.checking)) await new Promise(resolve => setTimeout(resolve, 20));
     if (this.controlDispatch === receipt) { this.controlDispatch = undefined; return { ok: false, code: receipt.outcome ?? "dispatch_not_started", reason: receipt.reason ?? "The existing launch checks did not start a session. Inspect status for recovery." }; }
+    if (receipt.outcome === "dispatch_unconfirmed") return { ok: false, code: receipt.outcome, reason: receipt.reason! };
     if (receipt.effects.session === "unknown") throw new Error("Dispatch outcome is uncertain.");
     if (receipt.effects.session !== "started") return { ok: false, code: receipt.outcome ?? "dispatch_not_started", reason: receipt.reason ?? "The new session did not start. Inspect the current recovery state." };
     this.record.controlApplied = { operationId: receipt.id, outcome: "session_started" }; this.save();
@@ -1940,7 +1980,7 @@ export class Engine {
     const submitting = messages.some(r => r.message?.delivery === "submitting" && !r.message.waiting);
     const inputAvailable = !submitting && !!run?.live?.literalInput && !messageOff && !!this.control?.inputOpen?.() && !hold && !sealed && pending < 32;
     // Until a carry-on's run ends the hold, the hold is the live target and the new attempt is starting (AC-CARRY-06).
-    const starting = !!hold && this.returningTakeover && !!this.current?.processRunning;
+    const starting = !!hold && this.returningTakeover && (!!this.current?.processRunning || this.lane.starting);
     // While a launch from the paused page is starting, no Pause now state is projected (Kiln Pause Now, "The Pause Now State").
     const pauseNow = hold && hold.kind !== "delivery_recovery" && !starting ? this.pauseNowView(hold, label) : undefined;
     // During the requirements a message is feedback: POST /api/live/message adds it to the feedback list, which delivers it to this
@@ -2198,7 +2238,7 @@ export class Engine {
         rows.push({ activityKey, kind: "on_its_own", text: `${name(key)} is ${hold.releasedAt !== undefined ? "paused" : "pausing"} on its own.` });
       } else {
         const lane = this.phaseLanes.get(key);
-        if (lane && !lane.current?.processRunning && !this.record.phases[key]?.stop && (lane.pendingResume !== undefined || lane.resumeDue || this.record.phases[key]?.wait)) rows.push({ activityKey, kind: "starts_after", text: `${name(key)} starts again once the pause ends.` });
+        if (lane && !lane.current?.processRunning && !this.record.phases[key]?.stop && (lane.pendingResume !== undefined || lane.resumeDue || lane.launchSeries?.held || this.record.phases[key]?.wait)) rows.push({ activityKey, kind: "starts_after", text: `${name(key)} starts again once the pause ends.` });
       }
     }
     const first = run.finishing.find(one => !this.atRest(one.phase));
@@ -2234,7 +2274,7 @@ export class Engine {
     if (hold) return hold.releasedAt !== undefined || hold.state === "released" || this.inLane(this.laneOf(key), () => this.pauseNowView(hold, "").stopped);
     // A phase still in its session, its checks or its merge back is not at rest; one whose launch the run pause holds is.
     const lane = this.phaseLanes.get(key);
-    return !lane?.current && !lane?.driving && lane?.activeCheck === undefined;
+    return !!lane?.launchSeries?.held || !lane?.current && !lane?.driving && lane?.activeCheck === undefined;
   }
 
   /** The stop of the run's Pause now: every phase it acts on has come to rest or is done. */
@@ -2328,7 +2368,7 @@ export class Engine {
     const sameHold = () => this.heldHere?.takeover.operationId === operationId;
     const pauseNow = hold.kind !== "delivery_recovery";
     // A Resume or carry-on launched from the paused page is starting: its own `claude --resume` is not a terminal in use.
-    const launching = () => this.returningTakeover && !!this.current?.processRunning;
+    const launching = () => this.returningTakeover && (!!this.current?.processRunning || this.launchSeries !== undefined);
     let releaseEvidence: { directory: string; state: string } | undefined;
     let gateless = false; let exited = false;
     const firstRelease = pauseNow && hold.releasedAt === undefined;
@@ -4379,7 +4419,7 @@ export class Engine {
     const view = this.controlView();
     const answer = this.commands.submit({ command_id: id, execution_id: view.token.split(":")[0], status_token: view.token, action: "model", inputs: { audits: true, use_default: true } });
     if (!answer.ok) return { ok: false, unknown: false, reason: answer.errors[0]!.message };
-    await this.commands.settled();
+    await this.commands.settled(id);
     const operation = this.commands.lookup(id).operation as { state?: string; reason?: string | null } | undefined;
     if (operation?.state === "completed") return { ok: true };
     return { ok: false, unknown: operation?.state !== "failed" && operation?.state !== "refused", reason: operation?.reason ?? "" };
@@ -5351,7 +5391,7 @@ export class Engine {
     const lane = this.laneOf(hold.phaseKey);
     if (!this.record.phases[RUN_KEY]?.stop) return this.inLane(lane, () => this.checkAgain({}, hold.phaseKey));
     // The held phase waits for this instruction too, so the first recheck sets nothing off in it.
-    this.applyingIn = lane;
+    if (this.applyingTo) this.applyingTo.lane = lane;
     const answer = await this.checkAgain();
     if (!answer.ok || this.record.billing?.hold?.phaseKey !== hold.phaseKey) return answer;
     const held = await this.inLane(lane, () => this.checkAgain({}, hold.phaseKey));
@@ -5899,6 +5939,7 @@ export class Engine {
     const key = this.stoppedPhase();
     const session = key === undefined ? undefined : this.recoverySession(key);
     if (session?.agentId === "codex" && this.options.tools.codex) await this.readCodexAvailability(session);
+    else if (session) await this.reconcileEndedLaunch(session);
     if (key !== undefined) await this.refreshStoppedWork(key);
     this.changed();
   }
@@ -6006,7 +6047,7 @@ export class Engine {
       if (kind !== "selection" && kind !== "done_check" || this.record.billing?.hold?.phaseKey === key) return { offered: false, available: false };
     } else if (key === undefined || (activityKeyKind(key) === "requirements" ? !this.requirementsStageCanRetry(key) : this.conversationBegan(key))) return { offered: false, available: false };
     const safety = this.codexSafetyProblems(key, false);
-    const reason = this.exitHoldReason || this.launchBusy() || (safety.length ? `Kiln found ${this.cursorUnsettled(key) ? "a Cursor" : this.latestSession(key)?.agentId === "antigravity" ? "an Antigravity CLI" : "a Codex"} safety problem: ${safety.join(" ")}` : this.launchRestriction());
+    const reason = this.exitHoldReason || this.launchBusy() || (safety.length ? `Kiln found ${this.cursorUnsettled(key) ? "a Cursor" : { claude_code: "a Claude Code", codex: "a Codex", cursor: "a Cursor", antigravity: "an Antigravity CLI" }[this.latestSession(key)?.agentId ?? "claude_code"]} safety problem: ${safety.join(" ")}` : this.launchRestriction());
     return { offered: true, available: !reason, ...(reason ? { reason } : {}) };
   }
 
@@ -6084,7 +6125,7 @@ export class Engine {
    * interrupted as Ctrl+C does. `after_current_step` holds the run, which ends once it is no longer
    * working (`exitIfDone`). Nothing but the receipt is written.
    */
-  private applyExit(inputs: Record<string, unknown>): { ok: boolean; outcome?: string; reason?: string; code?: string; status?: number } {
+  private applyExit(inputs: Record<string, unknown>, receipt: Receipt): { ok: boolean; outcome?: string; reason?: string; code?: string; status?: number } {
     const control = this.exitControl(true);
     if (!control.available) return { ok: false, code: "exit_unavailable", reason: control.reason!, status: 409 };
     const mode = (inputs.mode ?? "nothing_working") as ExitMode;
@@ -6097,10 +6138,10 @@ export class Engine {
       this.exitHold = { by: "self", via };
       this.changed();
       // A run that holds or stops before anything settles still ends once its receipt is flushed.
-      void this.commands.settled().then(() => this.exitIfDone());
+      void this.commands.settled(receipt.command_id).then(() => this.exitIfDone());
       return { ok: true, outcome: "exit_waiting" };
     }
-    this.exitRun(via, mode === "now");
+    this.exitRun(via, mode === "now", receipt);
     return { ok: true, outcome: "exited" };
   }
 
@@ -6122,10 +6163,10 @@ export class Engine {
   }
 
   /** Ends the run as Exit Kiln does, with its notice told to every open page first. */
-  private exitRun(via: "browser" | "command_line", interrupting: boolean): void {
+  private exitRun(via: "browser" | "command_line", interrupting: boolean, receipt?: Receipt): void {
     const doing = interrupting && this.lanes.some(lane => lane.current?.processRunning) ? this.doingProbe?.() : undefined;
     const exit: ExitNotice = { at: this.now().toISOString(), via, command: this.reopenCommand, what: "run", name: this.paths.featureName, ...(interrupting && this.lanes.some(lane => lane.current?.processRunning) ? { interrupted: [{ title: this.paths.featureName, ...(doing ? { doing } : {}) }] } : {}) };
-    this.announceExit(exit);
+    this.announceExit(exit, receipt);
   }
 
   /**
@@ -6137,10 +6178,11 @@ export class Engine {
     this.announceExit(notice);
   }
 
-  private announceExit(exit: ExitNotice): void {
+  /** `receipt` is the instruction that asked for it, whose answer is saved first; another phase's launch being made again never holds it up. */
+  private announceExit(exit: ExitNotice, receipt?: Receipt): void {
     this.exiting = exit;
     this.changed();
-    void this.commands.settled().then(() => {
+    void (receipt ? this.commands.settled(receipt.command_id) : Promise.resolve()).then(() => {
       for (const listener of this.exitListeners) listener(exit);
       setTimeout(() => this.options.onExit?.(exit), EXIT_DELAY_MS).unref();
     });
@@ -7052,7 +7094,7 @@ export class Engine {
    * on, and released otherwise (usage-limit recovery AC-AUTO-03).
    */
   private updateKeepAwake(): void {
-    const working = this.lanes.some(lane => lane.current?.processRunning === true) || Object.values(this.record.phases).some(facts => facts.wait !== undefined);
+    const working = this.lanes.some(lane => lane.current?.processRunning === true || lane.starting) || Object.values(this.record.phases).some(facts => (facts.wait ?? withheldEnd(facts)?.wait) !== undefined);
     const on = !this.closed && this.stopping === undefined && this.record.settings.keepAwake && working;
     this.options.keepAwake?.set(on);
   }
@@ -7173,7 +7215,7 @@ export class Engine {
     try { target = normalizeMergeTarget(body.target); } catch (error) { return { ok: false, status: 400 as const, reason: (error as Error).message }; }
     const answer = this.commands.submitInternal({ command_id: body.commandId, execution_id: body.executionId, status_token: body.statusToken, action: "continuation-grant", inputs: { authorization_revision: body.authorizationRevision, proposal_id: body.proposalId, target } });
     if (!answer.ok) return { ok: false, status: 409 as const, reason: answer.errors[0]?.message ?? "The target grant was refused." };
-    await this.commands.settled();
+    await this.commands.settled(body.commandId);
     if (this.commands.fault) return { ok: false, status: 503 as const, code: "state_write_failed", reason: this.commands.fault };
     const receipt = this.commands.lookup(body.commandId).operation as Receipt;
     if (receipt.state !== "completed") return { ok: false, status: 409 as const, reason: receipt.reason ?? "The grant could not be settled.", code: receipt.outcome };
@@ -7223,7 +7265,7 @@ export class Engine {
     const replay = !!this.continuationReference(kind, inputs, body.executionId);
     const answer = this.commands.submitInternal({ command_id: body.commandId, execution_id: body.executionId, status_token: body.statusToken, action: kind, inputs });
     if (!answer.ok) return { ok: false, status: 409 as const, code: answer.errors[0]?.code ?? "wrong_state", reason: answer.errors[0]?.message ?? "The instruction was refused.", check: this.record.completedPlanCheck };
-    await this.commands.settled();
+    await this.commands.settled(body.commandId);
     const settled = this.commands.lookup(body.commandId).operation as Receipt;
     const row = this.record.continuation?.acceptances.find(one => one.id === settled.id) ?? this.continuationReference(kind, inputs, body.executionId);
     // Continue on an offer read from the main checkout pushes the plan first; the acceptance follows the push (AC-BACK-05).
@@ -8090,8 +8132,9 @@ export class Engine {
     if (this.stopping || this.closed) return "stopped";
     const proposal = check.result?.proposal;
     if (proposal && this.pushMatches(push, check)) {
-      const answer = this.commands.submitInternal({ command_id: `plan-push-accept-${randomUUID()}`, execution_id: this.record.executionId!, status_token: this.controlView().token, action: "continuation-accept", inputs: { proposal_id: proposal.id, plan_push: key } });
-      if (answer.ok) await this.commands.settled();
+      const commandId = `plan-push-accept-${randomUUID()}`;
+      const answer = this.commands.submitInternal({ command_id: commandId, execution_id: this.record.executionId!, status_token: this.controlView().token, action: "continuation-accept", inputs: { proposal_id: proposal.id, plan_push: key } });
+      if (answer.ok) await this.commands.settled(commandId);
       if (this.stopping) return "stopped";
     }
     // No acceptance followed: the push closes as the result is shown.
@@ -8456,7 +8499,7 @@ export class Engine {
     try { answer = this.commands.submitInternal({ command_id: body.commandId, execution_id: this.record.executionId, status_token: this.controlView().token, action: "folder-setup-start", inputs: { facts_id: body.factsId, preview_id: body.previewId, start: body.start, fields: body.fields } }); }
     catch (error) { return { ok: false, status: 400, code: "invalid_input", reason: (error as Error).message }; }
     if (!answer.ok) return { ok: false, status: 409, code: answer.errors[0]?.code ?? "busy", reason: answer.errors[0]?.message ?? "Start was refused." };
-    await this.commands.settled();
+    await this.commands.settled(body.commandId);
     const settled = this.commands.lookup(body.commandId).operation as Receipt;
     if (settled.state === "completed") return { ok: true, status: 200 };
     const code = settled.outcome ?? "not_applied";
@@ -9182,7 +9225,8 @@ export class Engine {
    * hold reads pausing until its phase comes to rest, then paused, ahead of what the hold made of it.
    */
   headerPhaseState(key: string): "needs_you" | "interrupted" | "running" | "pausing" | "paused" | "waiting" {
-    const hold = pauseHoldOn(this.record, key);
+    // A Resume or a new session from the pause is starting, its waits to launch again included.
+    const hold = this.isStarting(key) ? undefined : pauseHoldOn(this.record, key);
     // Reaching the gate ends the agent's work. The phase is still pausing until the pause is released, as today's header reads (Kiln Pause Now).
     if (hold) return hold.releasedAt !== undefined ? "paused" : "pausing";
     const state = this.phaseState(key);
@@ -9343,7 +9387,7 @@ export class Engine {
     if (beside) {
       this.wakeLanes();
       this.watchLimitResets();
-      if (this.exitHold && !this.lanesInPlanOrder.some(lane => lane.busy)) this.holdsHere();
+      if (this.exitHold && !this.lanesInPlanOrder.some(lane => lane.busy && !lane.launchSeries?.held)) this.holdsHere();
       this.askRemoval();
       // Origin is read only for a pass that would start a phase.
       if (this.runHold || this.recovering || !this.scheduleNow(this.scheduledPlan).starts.length) return wait;
@@ -11180,8 +11224,7 @@ export class Engine {
     this.save();
     const started = () => {
       if (launch.started && !launch.started()) return false;
-      delete facts.stop;
-      if (activity.result?.outcome === "items") delete activity.result;
+      withholdEnd(facts, activity);
       this.checking = false;
       return true;
     };
@@ -11201,6 +11244,7 @@ export class Engine {
     const runIndex = (session?.runs.length ?? 0) - 1;
     const run = session?.runs[runIndex];
     if (!session || !run) { this.finishPreflight(activity, { outcome: "no_report", reason: "No preflight session ran." }); return { kind: "done", judgedId: key }; }
+    if (endedBeforeItBegan(run)) { this.finishPreflight(activity, { outcome: "no_report", reason: lastLaunchFound(run) }); return { kind: "done", judgedId: key }; }
     if (run.spawnError && run.pid === undefined) { this.finishPreflight(activity, { outcome: "no_report", reason: run.spawnError.message }); return { kind: "done", judgedId: key }; }
     const safety = await this.preflightSafety(key);
     if (safety) { this.recordStop(key, "done_check", [safety]); return { kind: "stopped" }; }
@@ -11636,7 +11680,7 @@ export class Engine {
     if (requirements) {
       const facts = this.record.phases[key];
       // The fresh session clears the stop it carries on from, as a phase's launch at a stop does.
-      const started = launch.started ?? (() => { if (facts) delete facts.stop; this.checking = false; return true; });
+      const started = launch.started ?? (() => { if (facts) withholdEnd(facts); this.checking = false; return true; });
       return this.launchRequirementStage(requirements, { started, ...(request.kind === "carry_on" ? { carryOn: request.note ? { note: request.note } : {} } : { beforeFirstResponse: true }) });
     }
     if (isPreflightKey(key)) return this.launchPreflightAtStop(key);
@@ -11664,7 +11708,7 @@ export class Engine {
     if (this.stopping) { this.checking = false; return; }
     this.emit({ kind: "phase", at: this.now(), phaseId: key, title: this.titleOf(key), event: "started" });
     const started = launch.started ?? (() => {
-      delete facts.stop;
+      withholdEnd(facts);
       this.checking = false;
       this.stoppedWork = undefined;
       return true;
@@ -11854,7 +11898,7 @@ export class Engine {
         if (this.pauseDue || this.record.pause.activeSince || this.stopping) return false;
         // Its final dispatch hook holds too, on both routes that dispatch it.
         if (this.holdsHere()) return false;
-        delete this.record.phases[key]!.stop; return true;
+        withholdEnd(this.record.phases[key]!); return true;
       });
       if (session.runs.length <= state.implementationRun) return { kind: "stopped" };
       return this.settleSession(key);
@@ -12043,11 +12087,11 @@ export class Engine {
         continue;
       }
       // A session no run of which was dispatched has no history to read.
-      if (!session || session.firstResponseAt || !session.runs.some(run => run.cursor?.inputAttemptedAt || run.pid !== undefined && !codexNotDispatched(run))) continue;
+      if (!session || session.firstResponseAt || !session.runs.some(run => run.handoff !== "not_started" && (run.cursor?.inputAttemptedAt || run.pid !== undefined && !codexNotDispatched(run)))) continue;
       // Antigravity CLI's conversation is never opened to read: what its runs recorded is all there is, and it shows no response.
       if (session.agentId === "antigravity") continue;
       if (session.agentId === "cursor") {
-        const attempt = session.runs.at(-1)?.cursor;
+        const attempt = session.runs.findLast(run => run.handoff !== "not_started")?.cursor;
         if (attempt?.inputAttemptedAt && !attempt.terminal) unreadable ??= "Cursor input may have been delivered. Inspect the saved conversation before starting another session.";
         if (!attempt?.settled) unreadable ??= "Cursor work has not settled. Inspect its conversation and delegates.";
         continue;
@@ -12113,8 +12157,8 @@ export class Engine {
         this.changed();
         return false;
       }
-      delete facts.stop;
-      if (facts.wait !== undefined) { delete facts.wait; this.unwatchWait(); }
+      withholdEnd(facts);
+      this.unwatchWait();
       this.checking = false;
       this.stoppedWork = undefined;
       return true;
@@ -12252,7 +12296,9 @@ export class Engine {
     const facts = this.record.phases[phaseKey]!;
     const account = request === undefined || (session.agentId ?? "claude_code") !== "claude_code" ? undefined : await this.readAccountBeforeResume();
     if (this.stopping) return;
-    const runIndex = session.runs.length - 1;
+    // What the conversation is told of is how it last ran: a launch that ended before it began is no part of it.
+    const ran = session.runs.findLastIndex(one => one.handoff !== "not_started");
+    const runIndex = ran === -1 ? session.runs.length - 1 : ran;
     const run = session.runs[runIndex]!;
     const endedOnItsOwn = request !== undefined && facts.stop?.interrupted === undefined;
     const refusal = request === undefined ? undefined : run.limitRefusal;
@@ -12290,11 +12336,8 @@ export class Engine {
             return false;
           }
           this.emitSessionEvent(phaseKey, "resumed");
-          delete facts.stop;
-          if (facts.wait !== undefined) {
-            delete facts.wait;
-            this.unwatchWait();
-          }
+          withholdEnd(facts);
+          this.unwatchWait();
           this.checking = false;
           return true;
         }
@@ -12349,8 +12392,141 @@ export class Engine {
     started?: () => boolean,
     account?: AccountIdentity,
   ): Promise<void> {
-    try { await this.runProcessOnce(phaseKey, session, args, prompt, cause, cwd, note, started, account); }
-    finally { this.endLaunchTurn(); if (this.launchClearedStop === phaseKey) this.launchClearedStop = undefined; }
+    let opened = false;
+    const open = started && (() => opened ||= started());
+    const series: LaunchesUnderWay = { phaseKey, launchTry: 1 };
+    this.lane.launchCancelled = undefined;
+    try {
+      for (;;) {
+        const runs = session.runs.length;
+        await this.runProcessOnce(phaseKey, session, args, prompt, cause, cwd, series, note, open, account);
+        if (session.runs.length === runs) { this.endUnmadeLaunch(phaseKey, session, cause, series); return; }
+        if (!series.again || !await this.waitToLaunchAgain(phaseKey, session, cause, series, open)) return;
+        series.launchTry++;
+        if (cause === "launch") {
+          session = this.sessionLaunchedAgain(phaseKey, session);
+          args = launchArguments(session.sessionId, session.model, session.effort, this.addDirs(cwd, phaseKey));
+        } else this.moveToNextRun(session);
+      }
+    } finally {
+      this.launchSeries = undefined;
+      // Kept only where a Kiln started again would go on with the launches.
+      if (!(this.stopping && series.again && !series.caller)) series.removePending?.();
+      this.endLaunchTurn();
+      if (this.launchClearedStop === phaseKey) this.launchClearedStop = undefined;
+    }
+  }
+
+  /**
+   * Waits to make a launch again after one that ended before it began (Kiln Run It Again, "The
+   * series"): 5 seconds, then 15, holding nothing up meanwhile, then checks that nothing changed.
+   * False when the series ends here: called off, with what it was to end standing again, or left
+   * for the activity to be judged.
+   */
+  private async waitToLaunchAgain(phaseKey: string, session: SessionRecord, cause: SessionRun["cause"], series: LaunchesUnderWay, open: (() => boolean) | undefined): Promise<boolean> {
+    const { lane } = this; const facts = this.record.phases[phaseKey]!;
+    // Codex ends its stop or wait only as its session starts, so a launch that failed before then has still to.
+    if (open?.() === false) return this.callOffLaunch(phaseKey);
+    const caller = series.caller ? this.controlDispatch : undefined;
+    // A reopened conversation stays the one shown; a new session's failed record never is.
+    const current: CurrentPhase = { phaseKey, commits: [], processRunning: false, ...(cause === "launch" ? {} : { session }) };
+    this.launchSeries = series;
+    this.current = current;
+    this.markDispatched(phaseKey);
+    this.save(); this.updateKeepAwake(); this.changed();
+    const at = Date.now() + (this.options.launchBackoffMs ?? LAUNCH_BACKOFF_MS)[series.launchTry - 1]!;
+    for (;;) {
+      if (this.stopping || this.closed) return this.callOffLaunch(phaseKey, "Kiln stopped before it started the session again.");
+      const held = this.exitHold || this.exiting ? "exit" : this.runPause ? "pause" : undefined;
+      // An instruction isn't carried out later by itself: whoever gave it decides again.
+      if (held && caller) return this.callOffLaunch(phaseKey, held === "exit" ? "Kiln was asked to exit before it started the session again." : "The run was paused before Kiln started the session again.");
+      if (!!held !== !!series.held) {
+        series.held = !!held;
+        this.current = held ? undefined : current;
+        // The pass counts this lane as at rest now, so an exit waiting on the last of them goes on.
+        if (held === "exit" && lane.key === undefined) this.holdsHere(); else if (held) this.askForPass();
+        this.updateKeepAwake(); this.changed();
+      }
+      const wait = withheldEnd(facts)?.wait;
+      if (wait && !caller && !this.record.settings.resumeAfterUsageLimit) { this.callOffLaunch(phaseKey); this.waitToStop(phaseKey, wait.checks, wait.checkedAt); return false; }
+      if (!held && Date.now() >= at && this.launchTurnFree) break;
+      await new Promise(resolve => setTimeout(resolve, Math.min(20, Math.max(1, at - Date.now()))));
+    }
+    if (this.commands.blocked) return this.callOffLaunch(phaseKey, "Another instruction is unsettled, so Kiln did not start the session again.");
+    this.launchTurn = lane;
+    if (caller) { this.commands.resumeDeferred(caller); this.applyingTo = { receipt: caller, lane }; }
+    if (!await this.folderGuard({ mayLeave: false })) return this.callOffLaunch(phaseKey, FOLDER_MISSING_REASON);
+    if (facts.doneAt || activityKeyKind(phaseKey) === "phase" && this.cancelledInPlan(phaseKey)) return this.callOffLaunch(phaseKey, "The activity no longer needs a session.");
+    const problems = this.codexSafetyProblems(phaseKey, false);
+    if (!problems.length) return true;
+    if (caller) { caller.reason = problems.join(" "); this.controlDispatch = undefined; }
+    return false;
+  }
+
+  /** Ends a series without its next launch: what the launch was to end stands again as it was, and its instruction settles. */
+  private callOffLaunch(phaseKey: string, reason?: string): false {
+    this.lane.launchCancelled = phaseKey;
+    this.launchSeries = undefined;
+    this.current = undefined; this.checking = false;
+    if (this.controlDispatch) { this.controlDispatch.reason = reason ?? this.controlDispatch.reason; this.controlDispatch = undefined; }
+    this.restoreEnd(phaseKey);
+    this.updateKeepAwake(); this.changed();
+    return false;
+  }
+
+  /** A launch that ended before any process: held for billing, refused by a check, or stopped. What it was to end stands again. */
+  private endUnmadeLaunch(phaseKey: string, session: SessionRecord, cause: SessionRun["cause"], series: LaunchesUnderWay): void {
+    this.restoreEnd(phaseKey);
+    if (series.launchTry === 1) return;
+    const facts = this.record.phases[phaseKey]!;
+    if (this.record.preparation?.phaseId === phaseKey && this.record.preparation.implementationRun === session.runs.length) this.record.preparation.implementationRun = session.runs.length - 1;
+    if (facts.doneAt) return;
+    // Its last run is the failed launch before, which the held or refused one leaves nothing to say about.
+    this.lane.launchCancelled = phaseKey;
+    if (cause !== "launch" && this.lane.launchHeldByBilling && !facts.stop && !facts.wait) this.pendingResume = phaseKey;
+  }
+
+  private restoreEnd(phaseKey: string): void {
+    const facts = this.record.phases[phaseKey];
+    if (!restoreWithheldEnd(facts)) return;
+    this.save();
+    if (facts!.wait) this.watchWait();
+  }
+
+  /** The next record of a new session whose launch ended before it began: the same choice, folder and instructions, under an ID of its own. */
+  private sessionLaunchedAgain(phaseKey: string, failed: SessionRecord): SessionRecord {
+    const { sessionId, runs, codex: _codex, conversation: _conversation, initModel: _initModel, claudeVersion: _version, permissionMode: _mode, lastSkill: _skill, ...kept } = structuredClone(failed);
+    void [_codex, _conversation, _initModel, _version, _mode, _skill];
+    const session: SessionRecord = {
+      ...kept, sessionId: randomUUID(), outputGeneration: randomUUID(), createdAt: this.now().toISOString(), runs: [], sleeps: [], steps: [],
+      ...(kept.cursor ? { cursor: { launchSpec: kept.cursor.launchSpec } } : {}),
+      ...(kept.antigravity ? { antigravity: { family: kept.antigravity.family, base: kept.antigravity.base, group: kept.antigravity.group, skills: [] } } : {}),
+      ...(kept.deliveryBlock ? { deliveryBlock: { block: kept.deliveryBlock.block, run: 0 } } : {}),
+      relaunchOf: { sessionId, run: runs.length - 1, reason: "ended_before_began" },
+    };
+    writeSessionRecord(this.stateDirectory, session);
+    this.record.phases[phaseKey]!.sessionIds.push(session.sessionId);
+    this.auditActivity(phaseKey)?.sessionIds.push(session.sessionId);
+    this.save();
+    return session;
+  }
+
+  /** A reopened conversation is launched again as its next run, which takes over what was saved for the failed one. */
+  private moveToNextRun(session: SessionRecord): void {
+    const failed = session.runs.length - 1;
+    if (session.deliveryBlock?.run === failed) { session.deliveryBlock.run++; writeSessionRecord(this.stateDirectory, session); }
+    const { preparation } = this.record;
+    if (preparation?.phaseId === session.phaseId && preparation.implementationRun === failed) { preparation.implementationRun++; this.save(); }
+  }
+
+  /** Whether a launch that ended may be made again at once: it never began, and nothing here says the next would end the same way. */
+  private mayLaunchAgain(phaseKey: string, session: SessionRecord, run: SessionRun, launchTry: number, cwd: string): boolean {
+    const { claude, codex, cursor, antigravity = "agy" } = this.options.tools;
+    const executable = { claude_code: claude, codex, cursor, antigravity }[session.agentId ?? "claude_code"];
+    return endedBeforeItBegan(run) && launchesLeft(launchTry) && !this.stopping && !this.closed && !this.commands.blocked
+      && this.record.billing?.hold?.phaseKey !== phaseKey && !this.lane.launchHeldByBilling
+      && !(run.spawnError && !(existsSync(cwd) && executable !== undefined && executableAvailable(executable, this.options.env)))
+      && !this.codexSafetyProblems(phaseKey, false).length;
   }
 
   private async runProcessOnce(
@@ -12360,10 +12536,12 @@ export class Engine {
     prompt: string,
     cause: SessionRun["cause"],
     cwd: string,
+    series: LaunchesUnderWay,
     note?: string,
     started?: () => boolean,
     account?: AccountIdentity,
   ): Promise<void> {
+    series.again = false;
     if (this.stopping) return;
     this.watchSleep();
     await this.readSleep(true);
@@ -12399,8 +12577,13 @@ export class Engine {
     if (this.liveControlHere && this.returningTakeover && await this.takeoverBecameComplete(phaseKey)) return;
     // Both additions go at the end of every launch and resume prompt, after the billing check (run restart "Catching a Branch Up").
     // Awaited only when there is something to add, so an ordinary launch reaches dispatch without yielding.
-    const additions = this.hasPromptAdditions(phaseKey) ? await this.promptAdditions(session.sessionId, phaseKey) : (this.pendingTell = undefined, "");
-    if (additions) prompt = `${prompt}\n\n${additions}`;
+    // A launch made again sends the first one's prompt as it was.
+    if (series.prompt === undefined) {
+      const additions = this.hasPromptAdditions(phaseKey) ? await this.promptAdditions(session.sessionId, phaseKey) : (this.pendingTell = undefined, "");
+      series.prompt = additions ? `${prompt}\n\n${additions}` : prompt;
+      if (this.pendingTell) series.tell = this.pendingTell;
+    } else if (series.tell) this.pendingTell = { ...series.tell, sessionId: session.sessionId };
+    prompt = series.prompt;
     if (session.agentId !== "codex" && this.billingLaunch && !this.billing.stillPermitted(this.billingLaunch, this.sessionBillingTarget(session, cause))) {
       this.holdBilling(phaseKey, session, cause, this.billingLaunch, `The billing route changed. ${this.billingRemedy(this.billingLaunch, "before resuming")}`);
       return;
@@ -12413,8 +12596,14 @@ export class Engine {
     const dispatchedControl = this.controlDispatch;
     if (dispatchedControl) {
       dispatchedControl.stage = "dispatching"; dispatchedControl.session_id = session.sessionId; dispatchedControl.phase_key = phaseKey; dispatchedControl.attempt_id = randomUUID();
+      series.seriesId ??= dispatchedControl.attempt_id;
+      dispatchedControl.series_id = series.seriesId; dispatchedControl.launch_try = series.launchTry;
       dispatchedControl.effects.session = "starting";
-      try { this.commands.checkpoint(dispatchedControl); }
+      try {
+        series.caller ??= dispatchedControl.source === "caller";
+        if (series.launchTry === 1) series.removePending = writePendingLaunch(this.stateDirectory, session, { executionId: this.record.executionId!, seriesId: series.seriesId, phaseKey, cause, ...(note === undefined ? {} : { note }), prompt, target: dispatchedControl.target });
+        this.commands.checkpoint(dispatchedControl);
+      }
       catch (error) {
         // No provider was started. Retain the journal fault and report this
         // failed dispatch without letting its rejected write kill inspection.
@@ -12488,6 +12677,7 @@ export class Engine {
     }
     const current: CurrentPhase = { phaseKey, session, commits: [], processRunning: true };
     this.current = current;
+    this.launchSeries = series;
     this.interruptedKey = undefined;
     // Codex admits its billing after this point, so its dispatch is marked as its process starts.
     const placed = session.agentId !== "codex" && this.markDispatched(phaseKey);
@@ -12498,10 +12688,13 @@ export class Engine {
     mkdirSync(this.workspaceFolder, { recursive: true });
     const liveExitTarget = live ? readGate(live.gateDirectory).target : undefined;
     let dispatchFailed = false;
+    /** The launch ended for a reason that the next one would meet too. */
+    let settled = false;
+    const attemptRun = () => session.runs.find(r => r.control?.operationId === dispatchedControl?.id && r.control?.attemptId === dispatchedControl?.attempt_id);
     try {
       await this.recheckPreparationAdmission(phaseKey, session);
       if (session.agentId === "codex") {
-      await this.runCodexProcess(current, session, prompt, cause, cwd, note, started);
+      await this.runCodexProcess(current, session, prompt, cause, cwd, series, note, started);
     } else if (session.agentId === "cursor") {
       const billing = this.billingLaunch!;
       const target = this.sessionBillingTarget(session, cause);
@@ -12532,7 +12725,7 @@ export class Engine {
       if (cursorLive) prompt = cursorLivePrompt(prompt);
       // Cursor saves its prompt with whitespace normalized; Kiln sends that form, so the saved row matches it exactly.
       prompt = cursorPromptText(prompt);
-      await runCursorSession({ executable: this.options.tools.cursor!, cwd, additionalRoots: this.addDirs(cwd, phaseKey), env: launchEnv, prompt, stateDirectory: this.stateDirectory, session, cause, ...(note ? { note } : {}), billing, ...(cursorLive ? { live: cursorLive } : {}),
+      await runCursorSession({ executable: this.options.tools.cursor!, cwd, additionalRoots: this.addDirs(cwd, phaseKey), env: launchEnv, prompt, stateDirectory: this.stateDirectory, session, cause, ...(this.options.launchControls ? { launchControls: this.options.launchControls } : {}), series: { seriesId: series.seriesId!, launchTry: series.launchTry }, ...(note ? { note } : {}), billing, ...(cursorLive ? { live: cursorLive } : {}),
         control: { operationId: dispatchedControl!.id, attemptId: dispatchedControl!.attempt_id!, promptDigest: createHash("sha256").update(prompt).digest("hex") },
         checkSpending: () => { if (!this.billing.stillPermitted(billing, target)) throw new Error(`The Cursor billing route changed. ${this.billingRemedy(billing, "before resuming")}`); },
         onSubmitted: () => { this.record.billing!.lastLaunch = { ...this.record.billing!.lastLaunch, cursor: structuredClone(billing) }; this.save(); },
@@ -12577,7 +12770,7 @@ export class Engine {
         onEvent: (event: Record<string, unknown>, at: string) => { if (liveTarget) { this.observeLiveMessage(liveTarget, event, at); this.observeFeedbackReceipt(session.sessionId, event, at); } },
         onExit: () => { if (liveTarget) this.endLiveMessages(liveTarget); },
       } : undefined;
-      await runAntigravitySession({ executable, stateDirectory: this.stateDirectory, cwd, additionalRoots: this.addDirs(cwd, phaseKey), env, session, cause, prompt,
+      await runAntigravitySession({ executable, stateDirectory: this.stateDirectory, cwd, additionalRoots: this.addDirs(cwd, phaseKey), env, session, cause, prompt, ...(this.options.launchControls ? { launchControls: this.options.launchControls } : {}), series: { seriesId: series.seriesId!, launchTry: series.launchTry },
         model: session.antigravity!.base, ...(session.effort ? { effort: session.effort } : {}), ...(closing ? { followUpClosing: closing } : {}), ...(note === undefined ? {} : { note }), ...(skillsUnread ? { launchProblem: "Kiln couldn't read Antigravity CLI's skills list." } : {}),
         askedToSkip: this.record.phases[phaseKey]?.steps?.askedToSkip ?? [], billing, ...(antigravityLive ? { live: antigravityLive } : {}),
         control: { operationId: dispatchedControl!.id, attemptId: dispatchedControl!.attempt_id!, promptDigest: createHash("sha256").update(prompt).digest("hex") },
@@ -12627,6 +12820,7 @@ export class Engine {
       ...(account === undefined ? {} : { account }),
       stateDirectory: this.options.stateDirectory,
       record: session,
+      ...(this.options.launchControls ? { launchControls: this.options.launchControls } : {}), series: { seriesId: series.seriesId!, launchTry: series.launchTry },
       ...(live ? { live,
         onLiveEvent: async (event: Record<string, unknown>, at: string) => { if (await this.observeMessageContract(session, live, event)) { this.observeLiveMessage(readGate(live.gateDirectory).target, event, at); this.observeFeedbackReceipt(session.sessionId, event, at); } this.observeHookContract(session, live); },
         onLiveExit: () => { this.observeHookContract(session, live); this.endLiveMessages(liveExitTarget!); },
@@ -12675,10 +12869,12 @@ export class Engine {
       onRecordChange: () => { this.observeControlDispatch(session); this.markTold(session); this.noteStart(phaseKey, session); this.noteRanAnyway(phaseKey, session); this.changed(); },
     });
     } catch (error) {
+      settled = error instanceof BillingError || error instanceof OwnershipError || error instanceof TakeoverAlreadyComplete || error instanceof CompletionCheckUnavailable;
       if (error instanceof BillingError && error.code === "spending_withdrawn" && dispatchedControl) {
         dispatchedControl.effects.session = "not_started"; dispatchedControl.reason = error.message;
       } else if (error instanceof TakeoverAlreadyComplete) { this.controlDispatch = undefined; }
       else if (this.record.preparation?.phaseId === phaseKey && session.runs.length === this.record.preparation.implementationRun) {
+        settled = true;
         this.record.preparation.stage = "verification"; this.record.preparation.reason = (error as Error).message; this.recordStop(phaseKey, "done_check", [{ name: "Prepared checkpoint", passed: false, facts: [(error as Error).message] }]);
         if (dispatchedControl) { dispatchedControl.effects.session = "not_started"; dispatchedControl.reason = (error as Error).message; }
       }
@@ -12686,29 +12882,85 @@ export class Engine {
         dispatchedControl.effects.session = "not_started"; dispatchedControl.outcome = error.code; dispatchedControl.reason = error.message;
       } else {
       if (!dispatchedControl) throw error;
+      if (await this.saveLaunchEnd(session, attemptRun(), dispatchedControl, prompt, cause, series, note, error, launchEnv)) dispatchedControl.reason = launchErrorText(error, launchEnv);
+      else {
       dispatchFailed = true;
       dispatchedControl.effects.session = "unknown";
       if (dispatchedControl.reply_text !== null) dispatchedControl.effects.reply = "unknown";
       dispatchedControl.reason = "The correlated provider attempt could not be durably recorded. Inspect its receipt before continuing.";
       }
+      }
     }
     if (!dispatchFailed) this.observeControlDispatch(session);
     this.markTold(session);
     if (this.pendingTell?.sessionId === session.sessionId) this.pendingTell = undefined;
-    if (this.controlDispatch === dispatchedControl && dispatchedControl) {
-      const run = session.runs.find(r => r.control?.operationId === dispatchedControl.id);
-      const neverStarted = !run || !!run.spawnError && !run.pid || !dispatchFailed && !!run.endedAt && (session.agentId === "codex"
-        ? codexNotDispatched(run)
-        : session.agentId === "cursor" ? !run.cursor?.inputAttemptedAt : session.agentId === "antigravity" ? !run.antigravity?.promptedAt : !runReportedInit(this.stateDirectory, session, session.runs.indexOf(run)));
-      dispatchedControl.effects.session = neverStarted ? "not_started" : "unknown";
-      if (dispatchedControl.reply_text !== null) dispatchedControl.effects.reply = dispatchedControl.effects.session === "unknown" ? "unknown" : "not_sent";
-      try { this.finishAutomatic(dispatchedControl); } catch { /* Journal fault keeps dispatch blocked. */ }
-      this.controlDispatch = undefined;
-    }
+    const run = attemptRun();
+    series.again = !settled && !dispatchFailed && run !== undefined && this.launchSeries === series && this.mayLaunchAgain(phaseKey, session, run, series.launchTry, cwd);
+    if (this.controlDispatch === dispatchedControl && dispatchedControl) this.settleUnstartedLaunch(phaseKey, session, run, dispatchedControl, series, dispatchFailed);
     this.control = undefined;
     current.processRunning = false;
     this.updateKeepAwake();
     if (!this.stopping) await this.refreshCommits(current, true);
+  }
+
+  /**
+   * What an instruction says of its launch that never reported a start (Kiln Run It Again,
+   * "Settling"): not started, with why, or not known. One whose launch is made again stays under
+   * way and lets go of the journal meanwhile; one Kiln gave itself settles, and the next has its own.
+   */
+  private settleUnstartedLaunch(phaseKey: string, session: SessionRecord, run: SessionRun | undefined, receipt: Receipt, series: LaunchesUnderWay, dispatchFailed: boolean): void {
+    const neverStarted = !run || !dispatchFailed && this.launchNeverSent(session, run);
+    receipt.effects.session = neverStarted ? "not_started" : "unknown";
+    if (receipt.reply_text !== null) receipt.effects.reply = neverStarted ? "not_sent" : "unknown";
+    if (dispatchFailed) { /* Its run was never saved, so the instruction itself stays unsettled. */ }
+    else if (run?.endedAt && !neverStarted) { receipt.outcome = "dispatch_unconfirmed"; receipt.reason = run.deliveryUnresolved ?? run.launchRefusal?.message ?? "The session ended without saying whether it had the instruction. Inspect its output before starting again."; }
+    else if (run && endedBeforeItBegan(run) && !series.again) {
+      const found = lastLaunchFound(run);
+      receipt.reason = isPreflightKey(phaseKey) ? `The preflight could not start: ${found} It ended as No report and the run went on.` : found;
+    } else if (run && neverStarted) receipt.reason ??= run.launchError ?? null;
+    if (series.again && series.caller) {
+      // Kiln's own tries are quiet, so the instruction says nothing of one while another follows (AC-RETRY-02).
+      receipt.reason = null;
+      this.commands.defer(receipt);
+      if (this.applyingTo?.receipt === receipt) this.applyingTo = undefined;
+      queueMicrotask(() => this.takeHeldKicks());
+      return;
+    }
+    try { this.finishAutomatic(receipt); } catch { /* Journal fault keeps dispatch blocked. */ }
+    this.controlDispatch = undefined;
+  }
+
+  /** Whether a run's agent was never sent its instruction, by the run's own record of it or, from an earlier Kiln, by the agent's evidence. */
+  private launchNeverSent(session: SessionRecord, run: SessionRun): boolean {
+    if (run.handoff !== undefined) return run.handoff === "not_started";
+    if (run.spawnError && !run.pid) return true;
+    if (!run.endedAt) return false;
+    switch (session.agentId) {
+      case "codex": return codexNotDispatched(run);
+      case "cursor": return !run.cursor?.inputAttemptedAt;
+      case "antigravity": return !run.antigravity?.promptedAt;
+      default: return !runReportedInit(this.stateDirectory, session, session.runs.indexOf(run));
+    }
+  }
+
+  /**
+   * Saves how a launch that threw ended (AC-RETRY-04): the run its agent's own code left, or a run
+   * of its own when it failed before one was saved. False when no end can be saved, which leaves the
+   * launch unexplained.
+   */
+  private async saveLaunchEnd(session: SessionRecord, run: SessionRun | undefined, receipt: Receipt, prompt: string, cause: SessionRun["cause"], series: LaunchesUnderWay, note: string | undefined, error: unknown, env: NodeJS.ProcessEnv): Promise<boolean> {
+    if (run) {
+      if (run.endedAt === undefined) return false;
+      try { await this.reconcileEndedLaunch(session); writeSessionRecord(this.stateDirectory, session); return true; } catch { return false; }
+    }
+    const at = this.now().toISOString(); const message = launchErrorText(error, env);
+    session.runs.push({
+      startedAt: at, endedAt: at, cause, seriesId: series.seriesId!, launchTry: series.launchTry, handoff: "not_started", launchError: message, ...(note === undefined ? {} : { note }),
+      control: { operationId: receipt.id, attemptId: receipt.attempt_id!, promptDigest: createHash("sha256").update(prompt).digest("hex") },
+      ...(error instanceof LaunchRefused ? { launchRefusal: { kind: error.kind, message } } : {}),
+    });
+    try { writeSessionRecord(this.stateDirectory, session); return true; }
+    catch { session.runs.pop(); return false; }
   }
 
   /** Settles an automatic launch's receipt, which lets what waited for the journal go on. */
@@ -12720,8 +12972,12 @@ export class Engine {
   private observeControlDispatch(session: SessionRecord): void {
     const receipt = this.controlDispatch;
     if (!receipt) return;
-    const run = session.runs.find(r => r.control?.operationId === receipt.id);
-    if (!run?.control?.submitted || !(session.agentId === "cursor" || session.agentId === "antigravity" ? run.control?.submitted : session.agentId === "codex" ? run.codex?.turnId : runReportedInit(this.stateDirectory, session, session.runs.indexOf(run)))) return;
+    const run = session.runs.find(r => r.control?.operationId === receipt.id && r.control.attemptId === receipt.attempt_id);
+    if (!run?.control?.submitted || !(session.agentId === "cursor" || session.agentId === "antigravity" ? run.control?.submitted : session.agentId === "codex" ? run.codex?.turnId : run.handoff === "confirmed" || runReportedInit(this.stateDirectory, session, session.runs.indexOf(run)))) return;
+    // The session has its work: what the launch was to end has ended, in the write before its instruction settles.
+    if (dropWithheldEnd(this.record.phases[receipt.phase_key!])) this.save();
+    this.launchSeries?.removePending?.();
+    this.launchSeries = undefined;
     if (this.returningTakeover && this.liveControlHere) { this.resolveMessageHold(); this.dropHeldHere(); this.returningTakeover = false; this.save(); }
     receipt.effects.session = isStartingReceipt(receipt) ? "started" : "resumed";
     if (receipt.reply_text !== null) receipt.effects.reply = run.control.delivered ? "delivered" : "submitted";
@@ -12731,6 +12987,8 @@ export class Engine {
   }
 
   private holdBilling(phaseKey: string, session: SessionRecord, cause: SessionRun["cause"], observed: BillingSummary, reason: string): void {
+    // The hold stands beside what the launch was to end, whose rows it keeps.
+    this.restoreEnd(phaseKey);
     const standing = this.record.billing!.hold;
     if (standing && !this.laneHas(standing.phaseKey)) {
       // The run has one billing hold: this launch waits for that one's decision, its phase as it was (Kiln Parallel Phases, "A pending billing approval").
@@ -12781,20 +13039,22 @@ export class Engine {
    */
   private automaticAttempt(key: string, session: SessionRecord, cause: SessionRun["cause"]): { automaticAttempt?: { recovery: CodexUsageRecovery; refusalAt: string; save: () => void } } {
     if (cause !== "launch" || !session.relaunchOf || session.runs.length || this.startedSessionOf(key)) return {};
-    const predecessor = this.sessionRecord(key, session.relaunchOf.sessionId);
+    // A launch made again follows what the first of its series followed.
+    let link = session.relaunchOf; let predecessor = this.sessionRecord(key, link.sessionId);
+    while (link.reason === "ended_before_began" && predecessor?.relaunchOf) { link = predecessor.relaunchOf; predecessor = this.sessionRecord(key, link.sessionId); }
     // A later fallback of a person's or the loop's own launch isn't automatic recovery; one of the launch that ended a wait is.
-    if (session.relaunchOf.reason === "next_slot") {
+    if (link.reason) {
       let first = predecessor;
-      while (first?.relaunchOf?.reason === "next_slot") first = this.sessionRecord(key, first.relaunchOf.sessionId);
+      while (first?.relaunchOf?.reason) first = this.sessionRecord(key, first.relaunchOf.sessionId);
       if (!first?.relaunchOf) return {};
     }
-    const refused = predecessor?.runs[session.relaunchOf.run]?.limitRefusal;
+    const refused = predecessor?.runs[link.run]?.limitRefusal;
     const facts = this.record.phases[key];
     if (!refused || !facts) return {};
     return { automaticAttempt: { recovery: facts.codexUsageRecovery ??= { generation: 0 }, refusalAt: refused.at, save: () => this.save() } };
   }
 
-  private async runCodexProcess(current: CurrentPhase, session: SessionRecord, prompt: string, cause: SessionRun["cause"], cwd: string, note?: string, started?: () => boolean): Promise<void> {
+  private async runCodexProcess(current: CurrentPhase, session: SessionRecord, prompt: string, cause: SessionRun["cause"], cwd: string, series: LaunchesUnderWay, note?: string, started?: () => boolean): Promise<void> {
     const files = sessionFiles(this.options.stateDirectory, session);
     const previous = readJsonLines<OutputLine>(files.output);
     const reader = new CodexOutputReader(session, previous.length, previous, this.record.phases[current.phaseKey]?.steps?.askedToSkip ?? [], this.placeOf(current.phaseKey).own);
@@ -12810,7 +13070,7 @@ export class Engine {
     const priorRunCount = session.runs.length;
     try {
       await runCodexSession({
-        ...this.codexLaunchOptions(cwd, current.phaseKey), ...(this.controlDispatch ? { control: { operationId: this.controlDispatch.id, attemptId: this.controlDispatch.attempt_id!, promptDigest: createHash("sha256").update(prompt).digest("hex") } } : {}), record: session, stateDirectory: this.options.stateDirectory, prompt, cause, ...(note ? { note } : {}),
+        ...this.codexLaunchOptions(cwd, current.phaseKey), ...(this.controlDispatch ? { control: { operationId: this.controlDispatch.id, attemptId: this.controlDispatch.attempt_id!, promptDigest: createHash("sha256").update(prompt).digest("hex") } } : {}), record: session, stateDirectory: this.options.stateDirectory, prompt, cause, ...(this.options.launchControls ? { launchControls: this.options.launchControls } : {}), series: { seriesId: series.seriesId!, launchTry: series.launchTry }, ...(note ? { note } : {}),
         ...this.automaticAttempt(current.phaseKey, session, cause),
         beforeStart: async () => {
           await this.recheckPreparationAdmission(current.phaseKey, session);
@@ -12868,7 +13128,7 @@ export class Engine {
       // The runner's launch preflight creates no run. Preserve its refusal and the same
       // conversation, rather than leaking a rejected engine loop or selecting another agent.
       const at = this.now().toISOString();
-      const run: SessionRun = { startedAt: at, endedAt: at, cause, spawnError: { code: "CODEX_PREFLIGHT", message: (error as Error).message } };
+      const run: SessionRun = { startedAt: at, endedAt: at, cause, seriesId: series.seriesId!, launchTry: series.launchTry, handoff: "not_started", spawnError: { code: "CODEX_PREFLIGHT", message: (error as Error).message } };
       session.runs.push(run); save([reader.line("stderr", (error as Error).message, at)]);
     }
     const run = session.runs.at(-1)!;
@@ -12887,7 +13147,16 @@ export class Engine {
    * resumed, until a run ends on its own; that run is judged by its check alone.
    */
   private async settleSession(phaseKey: string): Promise<Verdict> {
+    const verdict = await this.settleEndedSession(phaseKey);
+    // Whatever judged the activity left what its launch was to end in place.
+    if (verdict.kind !== "stopping") this.restoreEnd(phaseKey);
+    return verdict;
+  }
+
+  private async settleEndedSession(phaseKey: string): Promise<Verdict> {
     for (;;) {
+      const calledOff = this.lane.launchCancelled === phaseKey;
+      this.lane.launchCancelled = undefined;
       if (this.liveControlHere) {
         // The pausing screen keeps the session while its process exit is being reconciled.
         if (!pauseHoldOn(this.record, phaseKey)) this.current = undefined;
@@ -12898,6 +13167,11 @@ export class Engine {
       }
       if (this.commands.blocked) return { kind: "stopped" };
       if (this.stopping) return { kind: "stopping" };
+      if (calledOff) {
+        const over = this.record.phases[phaseKey]?.doneAt !== undefined || this.dropCancelled(phaseKey);
+        this.current = undefined; this.changed();
+        return over ? { kind: "done", judgedId: phaseKey } : { kind: "stopped" };
+      }
       // A session whose folder went missing while it worked is judged only after recovery.
       if (!await this.folderGuard({ mayLeave: false })) { this.current = undefined; this.changed(); return { kind: "stopped" }; }
       if (this.record.billing?.hold?.phaseKey === phaseKey || this.lane.launchHeldByBilling) return { kind: "stopped" };
@@ -13019,7 +13293,7 @@ export class Engine {
         this.recordStop(phaseKey, "selection", [{ name: "Codex launch settings", passed: false, facts: [this.launchStopFact(phaseKey, run.codex.verificationFailure, session)] }]);
         return { kind: "stopped" };
       }
-      const notResumable = session !== undefined && run !== undefined && run.cause !== "launch" && run.pid !== undefined && (session.agentId === "codex" || session.agentId === "cursor" || session.agentId === "antigravity" ? this.transcriptMissing(session) : !runReportedInit(this.options.stateDirectory, session, runIndex));
+      const notResumable = session !== undefined && run !== undefined && run.cause !== "launch" && run.pid !== undefined && (session.agentId === "codex" || session.agentId === "cursor" || session.agentId === "antigravity" ? this.transcriptMissing(session) : reopenFailed(this.options.stateDirectory, session, runIndex));
       if (activityKeyKind(phaseKey) === "requirements") {
         if (session?.agentId === "antigravity" && !readStageReport(run?.result?.text ?? "", this.record.requirements!.stages.find(one => `req-${one.activityId}` === phaseKey)!.task)?.finished) await this.readAntigravityLimit(session, runIndex, "not_done");
         if (!notResumable && run?.limitRefusal && session) return this.settleRefused(phaseKey, session, runIndex, [{ name: "Requirements stage", passed: false, facts: ["The agent reached its usage limit."] }]);
@@ -13477,8 +13751,10 @@ export class Engine {
   private codexSafetyProblems(phaseKey: string, includeVerification = true): string[] {
     return (this.record.phases[phaseKey]?.sessionIds ?? []).flatMap(id => {
       const session = this.sessionRecord(phaseKey, id);
-      if (codexSessionNotDispatched(session)) return [];
       const run = session?.runs.at(-1);
+      const unresolved = [run?.cleanupUnresolved, run?.deliveryUnresolved].filter(problem => problem !== undefined);
+      if (unresolved.length) return unresolved;
+      if (codexSessionNotDispatched(session)) return [];
       if (run?.cursor) return run.cursor.settled ? [] : [run.cursor.failure ?? "Cursor work has not settled. Inspect the terminal and delegates before continuing."];
       if (run?.antigravity) return run.antigravity.cleanupFailure ? [run.antigravity.cleanupFailure] : [];
       if (!run?.codex) return [];
@@ -13513,7 +13789,17 @@ export class Engine {
     for (const id of this.record.phases[phaseKey]?.sessionIds ?? []) {
       const session = this.sessionRecord(phaseKey, id);
       if (session?.agentId === "codex" && !codexSessionNotDispatched(session)) await this.readCodexAvailability(session, true);
+      if (session) await this.reconcileEndedLaunch(session);
     }
+  }
+
+  /** Looks again at a launch whose end left something open: whether its processes have gone, and whether Claude Code took its prompt (Kiln Run It Again, "Claude Code post-intent reconciliation"). */
+  private async reconcileEndedLaunch(session: SessionRecord): Promise<void> {
+    const run = session.runs.at(-1);
+    if (run?.endedAt === undefined || run.cleanupUnresolved === undefined && ((session.agentId ?? "claude_code") !== "claude_code" || run.handoff !== "send_intent")) return;
+    if (run.cleanupUnresolved !== undefined && await cleanupProblem(run) === undefined) delete run.cleanupUnresolved;
+    if ((session.agentId ?? "claude_code") === "claude_code") await reconcileClaudeHandoff(this.stateDirectory, session, session.runs.indexOf(run), claudeConfigFolder(this.environment));
+    writeSessionRecord(this.stateDirectory, session);
   }
 
   private async readCodexAvailability(session: SessionRecord, hydrate = false): Promise<void> {
@@ -14356,7 +14642,7 @@ export class Engine {
    */
   private refusedAgain(session: SessionRecord, runIndex: number): boolean {
     const run = session.runs[runIndex]!;
-    const previous = session.runs[runIndex - 1]?.limitRefusal;
+    const previous = session.runs.slice(0, runIndex).findLast(one => one.seriesId === undefined || one.seriesId !== run.seriesId)?.limitRefusal;
     if (previous === undefined || run.limitRefusal === undefined) return false;
     if (eventsOfRun(this.options.stateDirectory, session, runIndex).some((saved) => isModelResponse(saved.event))) return false;
     return sameAccount(refusedAccount(run), previous.account) && run.limitRefusal.rateLimitType === previous.rateLimitType;
@@ -14374,7 +14660,7 @@ export class Engine {
     // A later fallback of the same dispatch has waited for nothing yet, so only refusals from before the wait this dispatch ended count.
     let waited = false;
     for (let link: SessionRecord["relaunchOf"] = session.relaunchOf; link;) {
-      if (link.reason !== "next_slot") waited = true;
+      if (!link.reason) waited = true;
       const earlier = this.sessionRecord(key, link.sessionId);
       const previous = earlier?.runs[link.run]?.limitRefusal;
       if (waited && previous && previous.agentId !== "codex" && sameAccount(refusedAccount(run), previous.account) && run.limitRefusal.rateLimitType === previous.rateLimitType) return true;
@@ -14496,7 +14782,7 @@ export class Engine {
       if (this.lane.key !== undefined && held) { this.lane.resumeDue = true; return; }
       if (this.commands.busy || this.checking || this.driving) return;
       const view = this.controlView();
-      this.commands.submit({ command_id: `auto-${createHash("sha256").update(view.target).digest("hex")}`, execution_id: this.record.executionId!, status_token: view.token, action: "resume", inputs: {}, ...(this.lane.key === undefined ? {} : { phase: this.lane.key }) }, "automatic");
+      this.commands.submit({ command_id: `auto-${createHash("sha256").update(`${view.target}:${this.phaseRunCount(phaseKey)}`).digest("hex")}`, execution_id: this.record.executionId!, status_token: view.token, action: "resume", inputs: {}, ...(this.lane.key === undefined ? {} : { phase: this.lane.key }) }, "automatic");
       return;
     }
     if (this.record.billing?.hold && cause === "limit_resume") return;
@@ -16291,6 +16577,8 @@ export class Engine {
       if (problems.length) return { state: "safety", problems };
       return this.antigravityReopenCheck(session);
     }
+    const problems = this.codexSafetyProblems(phaseKey, false);
+    if (problems.length) return { state: "safety", problems };
     // A held phase's check reads the saved file alone, as release does (run restart "Whether the conversation can be reopened", row 6).
     return claudeReopenCheck(this.options.env, this.stateDirectory, session, this.heldHere?.takeover.target.activityKey === phaseKey);
   }

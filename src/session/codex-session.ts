@@ -6,7 +6,6 @@ import { appendFileSync } from "node:fs";
 import { realpathSync } from "node:fs";
 import { isCodexModelItem, type CodexNotification } from "../models/start-line.js";
 import { createHash, randomUUID } from "node:crypto";
-import { processStartTime } from "../platform/process-start-time.js";
 import { readSessionRecord, writeSessionRecord, sessionStorageKey, type SessionRecord, type SessionRun, type CodexRunFacts } from "../state/records.js";
 import { appendJsonLine, ensurePrivateDirectory } from "../state/state-files.js";
 import { sessionFiles, type SessionControl } from "./claude-session.js";
@@ -17,6 +16,7 @@ import { CodexOwnedProcesses, stopCodexOwnedProcesses } from "./codex-owned-proc
 import { readCodexTurnExecutions } from "./codex-turn-provenance.js";
 import { CODEX_NATIVE_CLEANUP_WARNING, stopCodexBackgroundTerminals } from "./codex-background-terminals.js";
 import { codexSessionPrompt, requiredBackgroundWorkPrompt } from "./prompts.js";
+import { endOwnedLaunch, LAUNCH_CONTROLS, launchedIdentity, launchErrorText, LaunchFailed, type LaunchControls, type LaunchSeries } from "./launch-end.js";
 import { activityUsageRelease, CodexUsageRecoveryUnavailable, codexUsageRefusal, codexUsageRelease, consumeCodexUsage, recordCodexUsageProgress } from "./codex-usage.js";
 
 interface Turn { id: string; status: string; error?: unknown; items?: { type: string; phase?: string; text?: string }[] }
@@ -26,6 +26,8 @@ export interface CodexSessionOptions extends Omit<CodexLaunchOptions, "choice"> 
   record: SessionRecord; stateDirectory: string; prompt: string; cause: SessionRun["cause"];
   note?: string;
   control?: NonNullable<SessionRun["control"]>;
+  series?: LaunchSeries;
+  launchControls?: LaunchControls;
   onSpawned?(control: SessionControl): void;
   /** Provider-native messages; the output adapter must not fabricate Claude events. */
   onEvent?(event: CodexMessage, at: string): void;
@@ -84,7 +86,7 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
   if (options.signal?.aborted) throw new Error("Kiln is stopping.");
   // A launch at the end of a wait for an activity that hasn't started is bounded by the activity's own record (Kiln Phase Model Tiers, "A Wait Before the Start").
   const attempt = options.cause === "launch" ? options.automaticAttempt : undefined;
-  const releaseFor = (reading: typeof prepared.usage) => options.cause === "limit_resume" ? codexUsageRelease(record, previous!.limitRefusal!, reading) : attempt ? activityUsageRelease(attempt.recovery, { model: record.model, effort: record.effort }, attempt.refusalAt, reading) : undefined;
+  const releaseFor = (reading: typeof prepared.usage) => options.cause === "limit_resume" ? codexUsageRelease(record, record.runs.findLast(run => run.limitRefusal)!.limitRefusal!, reading) : attempt ? activityUsageRelease(attempt.recovery, { model: record.model, effort: record.effort }, attempt.refusalAt, reading) : undefined;
   let automaticRelease = releaseFor(prepared.usage);
   if (automaticRelease && automaticRelease.state !== "allowed") {
     writeSessionRecord(options.stateDirectory, record);
@@ -105,7 +107,7 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
   const now = () => new Date().toISOString();
   const facts: CodexRunFacts = { intentAt: now(), requested: prepared.choice, account: prepared.account, profile: prepared.profile, humanRequests: [], modelActivityAt: [], processOwner: randomUUID(), cleanupWarning: CODEX_NATIVE_CLEANUP_WARNING };
   options.checkBilling?.(billing);
-  const run: SessionRun = { ...(options.control ? { control: { ...options.control, promptDigest: createHash("sha256").update(prompt).digest("hex") } } : {}), startedAt: facts.intentAt, cause: options.cause, codex: facts, ...(options.note ? { note: options.note } : {}) };
+  const run: SessionRun = { ...(options.control ? { control: { ...options.control, promptDigest: createHash("sha256").update(prompt).digest("hex") } } : {}), startedAt: facts.intentAt, cause: options.cause, ...options.series, handoff: "preparing", codex: facts, ...(options.note ? { note: options.note } : {}) };
   record.runs.push(run); save(); // No child exists until this durable intent succeeds.
   const terminals = new Map<string, Turn>();
   const terminalTimes = new Map<string, string>();
@@ -191,11 +193,13 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
   const owned = new CodexOwnedProcesses(run, save, error => rpc.fail(error));
   const abort = () => interrupt();
   try {
-    if (!rpc.child.pid) throw new Error("Could not start Codex work server.");
+    if (!rpc.child.pid) {
+      const error = await rpc.failed as NodeJS.ErrnoException;
+      run.spawnError = { code: error.code ?? "ERROR", message: error.message };
+      throw new LaunchFailed(`Could not start Codex work server. ${error.message}`);
+    }
     run.pid = rpc.child.pid; save();
-    const startTime = await processStartTime(run.pid);
-    if (!startTime) throw new Error("Could not establish Codex process ownership before work.");
-    run.processStartTime = startTime; save(); await owned.start();
+    run.processStartTime = await launchedIdentity(run.pid, "Codex", options.launchControls ?? LAUNCH_CONTROLS); save(); await owned.start();
     options.onWarning?.(CODEX_NATIVE_CLEANUP_WARNING);
     options.onSpawned?.({ pid: run.pid, interrupt, endTree: () => rpc.fail(new Error("Codex process tree termination requested.")), closed: rpc.closed });
     options.signal?.addEventListener("abort", abort, { once: true });
@@ -241,11 +245,11 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
     if (stopping) throw new Error("Codex stopped before dispatch.");
     options.checkBilling?.(billing);
     if (automaticRelease) { facts.automaticUsageEvidence = consumeCodexUsage(attempt ? attempt.recovery : record, automaticRelease); attempt?.save(); }
-    facts.dispatch = { at: now(), previousTurnIds: prior.map(turn => turn.id) }; save();
+    facts.dispatch = { at: now(), previousTurnIds: prior.map(turn => turn.id) }; run.handoff = "send_intent"; save();
     const started = await rpc.call<{ turn: Turn }>("turn/start", { threadId: parentId, model: record.model, ...(record.effort ? { effort: record.effort } : {}), input: [{ type: "text", text: prompt }], clientUserMessageId: createHash("sha256").update(`${record.sessionId}:${record.runs.length}:${facts.dispatch.at}`).digest("hex") });
     run.billing = billing;
     if (!started.turn.id) throw new Error("Codex did not return a dispatched turn identity.");
-    facts.turnId = started.turn.id; if (run.control) run.control.submitted = true; save();
+    facts.turnId = started.turn.id; run.handoff = "confirmed"; if (run.control) run.control.submitted = true; save();
     options.onSubmitted?.(billing);
     if (TERMINAL.has(started.turn.status)) { terminals.set(`${parentId}:${started.turn.id}`, started.turn); if (!terminalTimes.has(`${parentId}:${started.turn.id}`)) terminalTimes.set(`${parentId}:${started.turn.id}`, now()); }
     else if (!terminals.has(`${parentId}:${started.turn.id}`)) active.set(parentId, started.turn.id);
@@ -303,8 +307,15 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
     }
   } catch (error) {
     facts.failure = error instanceof Error ? error.message : String(error);
+    if (!facts.dispatch) {
+      run.handoff = "not_started"; run.launchError = launchErrorText(error, env);
+      // The work server answered, or its conversation can't take work: only a launch whose server failed is one to make again.
+      if (!(error instanceof LaunchFailed) && error !== rpc.failure && error !== owned.failure && !stopping && initializedWork) run.launchRefusal = { kind: options.cause === "launch" ? "session" : "reopen", message: run.launchError };
+    }
   } finally {
     clearTimeout(stopTimer); options.signal?.removeEventListener("abort", abort);
+    // A process Kiln never identified can only be ended here, while it is still this launch's own child.
+    if (run.pid !== undefined && run.processStartTime === undefined) await endOwnedLaunch(run.pid, rpc.closed, options.launchControls ?? LAUNCH_CONTROLS);
     await owned.close();
     let cleanupError: unknown = owned.failure ?? (initializedWork && parentId ? rpc.failure : undefined);
     if (initializedWork && parentId && !rpc.failure) {

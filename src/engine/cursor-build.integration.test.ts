@@ -7,6 +7,8 @@ import { configureCursorOnly, installCursorPicker } from "../test-support/cursor
 import { findExecutable } from "../platform/helper-process.js";
 import { takeCursorCliLock } from "../billing/cursor-cli-lock.js";
 import { sessionFiles } from "../session/claude-session.js";
+import { LAUNCH_CONTROLS } from "../session/launch-end.js";
+import { expectedEarlier, expectLaunchedAgain, failingLaunches, processRunning, recordsOf } from "../test-support/launch-failures.js";
 import { buildSnapshot, sessionIdentity } from "./snapshot.js";
 import { cacheSnapshot, handoffProjection, inspectionSnapshot } from "../control/projection.js";
 import { readWork } from "../control/private-state.js";
@@ -152,7 +154,8 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
 });
 
 it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("stops at Needs you when Cursor never takes the launch prompt, instead of waiting", async () => {
-  h = await createHarness({ sessions: [] });
+  // Each of the three launches (Kiln Run It Again AC-RETRY-01) waits for its prompt to be taken.
+  h = await createHarness({ sessions: [], engineOptions: { launchControls: { ...LAUNCH_CONTROLS, submitMs: 3000 } } });
   writeFileSync(join(h.sandbox.root, "cursor-scenario.json"), JSON.stringify({ status: "success", launchSwallowEnter: 9 }));
   const engine = await configureCursorOnly(h);
   expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
@@ -163,7 +166,53 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   expect(engine.commands.blocked).toBe(false);
   expect(existsSync(join(h.sandbox.root, "cursor-turns.jsonl"))).toBe(false);
   expect(engine.record.phases["1"]?.stop, JSON.stringify(engine.record.phases["1"])).toBeDefined();
+  expect(engine.phaseSessions("1")).toHaveLength(3);
+  expect(buildSnapshot(engine).needsYou?.launchFailure).toMatchObject({ ran: "agent", launches: 3, error: expect.stringMatching(/never sent it/) });
 }, 60_000);
+
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("lists a launch that ended before it began as soon as the next one is working, and opens a conversation again the same way (AC-RETRY-01, AC-RETRY-02)", async () => {
+  const launches = failingLaunches(["fails", "ok", "fails"]);
+  h = await createHarness({ sessions: [], engineOptions: { launchControls: launches.controls } });
+  const release = join(h.sandbox.root, "release");
+  writeFileSync(join(h.sandbox.root, "cursor-scenario.json"), JSON.stringify({ live: { tools: [{ command: "first", waitFor: release }] } }));
+  const engine = await configureCursorOnly(h);
+  expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+  await waitFor(() => launches.pids.length === 2 && recordsOf(engine, "1").at(-1)?.runs[0]?.control?.submitted === true, 30_000);
+  expectLaunchedAgain(engine, "1");
+  expect(buildSnapshot(engine).activities!.find(one => one.id === "1")!.details!.earlierLaunches).toEqual(expectedEarlier(engine, "1"));
+  writeFileSync(release, "");
+  await engine.settled();
+  writeFileSync(join(h.sandbox.root, "cursor-scenario.json"), JSON.stringify({ status: "success" }));
+  expect(await engine.resume({ ...recoveryRequest(engine), note: "The orders table." })).toMatchObject({ ok: true });
+  await engine.settled();
+  expect(recordsOf(engine, "1")[1]!.runs.map(run => [run.launchTry, run.handoff])).toEqual([[2, "confirmed"], [1, "not_started"], [2, "confirmed"]]);
+  expect(cursorTurns(h.sandbox.root).filter(turn => turn.prompt.includes("The orders table."))).toHaveLength(1);
+  expect(launches.pids.filter(processRunning)).toEqual([]);
+}, 60_000);
+
+// Kiln refuses a launch it can't set up before Cursor's own facts are recorded, which leaves the conversation as it was.
+it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))("ends a resume it can't set up with the reason, once, and resumes the conversation afterwards (Kiln Run It Again AC-RETRY-04, AC-HOLD-01)", async () => {
+  h = await createHarness({ sessions: [] });
+  const scenario = join(h.sandbox.root, "cursor-scenario.json");
+  writeFileSync(scenario, JSON.stringify({ status: "error", error: "Usage limit reached. Check your plan." }));
+  const engine = await configureCursorOnly(h);
+  expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+  await engine.settled();
+  writeFileSync(scenario, JSON.stringify({ status: "success" }));
+  const path = h.env.PATH;
+  h.env.PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
+  await engine.resume(recoveryRequest(engine));
+  await engine.settled();
+  const [session, ...others] = recordsOf(engine, "1");
+  expect(others).toEqual([]);
+  expect(session!.runs).toHaveLength(2);
+  expect(session!.runs[1]).toMatchObject({ handoff: "not_started", endedAt: expect.any(String), launchError: "Install tmux to run Cursor sessions.", launchRefusal: { kind: "session" } });
+  expect(engine.commands.blocked).toBe(false);
+  h.env.PATH = path;
+  expect(await engine.resume(recoveryRequest(engine))).toMatchObject({ ok: true });
+  await engine.settled();
+  expect(recordsOf(engine, "1")[0]!.runs.at(-1)).toMatchObject({ exitCode: 0, handoff: "confirmed", cursor: { settled: true } });
+});
 
 // Cursor saves a prompt with its whitespace normalized, so a note with a tab or a run of blank
 // lines, or an embedded audit report ending in a newline, must not read as a different prompt.
@@ -519,6 +568,8 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   const chat = session.cursor!.chatId;
   expect(chat).toBeTruthy();
   expect(cursorTurns(root)).toHaveLength(0);
+  // Cursor refused it, so Kiln doesn't make the same launch again (Kiln Run It Again AC-RETRY-01).
+  expect(recordsOf(engine, "1").flatMap(one => one.runs)).toHaveLength(1);
   expect(engine.record.phases["1"]?.doneAt).toBeUndefined();
   expect(buildSnapshot(engine).phases.find(phase => phase.id === "1")?.details).toMatchObject({ agentId: "cursor", providerSessionId: chat, requested: { model: "composer-2.5[fast=false]" }, failure: expect.stringContaining(message) });
 });

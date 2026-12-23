@@ -188,6 +188,8 @@ export async function createHarness(options: HarnessOptions): Promise<Harness> {
       originRetryMs: 0,
       // No real sleep readings in tests unless one asks: a test machine that sleeps mid-run mustn't change a verdict.
       sleepReader: { next: () => Promise.resolve([]) },
+      // A launch that fails is made again after moments, not the 5 and 15 seconds a person's Kiln waits.
+      launchBackoffMs: [20, 20],
       ...options.engineOptions,
     });
     engines.add(engine);

@@ -219,6 +219,8 @@ A stage session's expected stage, for its row and its model, is the plan's entry
 
 ### How a stage ends (AC-STAGE-02, AC-PLAN-06)
 
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Launching Again (a requirements stage launch that ended before it began is launched again, up to three launches in all, before it goes to Needs you).
+
 When a requirements session ends, Kiln reads the report from its final message and runs Everything committed. The first row that fits:
 
 | What Kiln finds | Kiln |

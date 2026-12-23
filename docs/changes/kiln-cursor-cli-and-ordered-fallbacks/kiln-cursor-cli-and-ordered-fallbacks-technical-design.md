@@ -45,6 +45,8 @@ Superseded in part by: `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-u
 
 Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §The Schedule, Held back for an account, and §Thresholds, The figure (in a parallel run, a forecast is made before a phase starts in its own workspace and can hold it back; with In parallel chosen, each choice is read against a threshold that counts the phases on its account).
 
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Launching Again (a launch that ended before it began is launched again on the position it was on, and moves to no other).
+
 **AC-MODEL-06 · AC-ROUTE-01 to AC-ROUTE-05 · AC-USAGE-01 to AC-USAGE-03.** Resolve a started activity from its saved launch. For upcoming work, apply its override to the first choice and omit matching fallback CLIs. Use the five existing rows for implementation, audits and fixes, preflight, PR creation, merge and plan push. The same resolver returns a forecast for the run screen and an ordered set of positions for dispatch. A forecast carries the saved primary, predicted position, reasons and observation time. It reserves neither quota nor permission.
 
 | Policy | Initial choice and exhaustion |

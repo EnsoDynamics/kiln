@@ -254,6 +254,8 @@ Superseded in part by: `docs/changes/kiln-multi-repo-delivery/technical-design.m
 
 Superseded in part by: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-technical-design.md`, §The launch decision (each session's model and effort come from its activity's choice, not the settings).
 
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Launching Again (a launch that ended before it began is launched again, up to three in all, before any stop).
+
 ```
 claude -p --input-format stream-json
   --session-id <UUID Kiln generates and records first>

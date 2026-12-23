@@ -222,6 +222,8 @@ describe("a stop on Antigravity CLI", () => {
     expect(session(engine).runs.at(-1)!.result).toMatchObject({ isError: true, text: ANTIGRAVITY_NOT_SIGNED_IN });
     expect(session(engine).antigravity!.resumeError).toBeUndefined();
     expect(agy.prompts()).toHaveLength(1);
+    // Kiln doesn't make the refused launch again (Kiln Run It Again AC-RETRY-01).
+    expect(session(engine).runs).toHaveLength(2);
     expect(buildSnapshot(engine).needsYou!.finalMessage).toBe(ANTIGRAVITY_NOT_SIGNED_IN);
 
     // Signed in again, the same conversation resumes.

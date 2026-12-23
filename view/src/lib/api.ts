@@ -45,18 +45,33 @@ export function focusPhase(config: PageConfig, key: string | undefined): void {
   if (token !== undefined) config.phase = { key, token };
 }
 const pendingInstructions = new WeakMap<PageConfig, Map<string, { id: string; token: string; phase?: string }>>();
-const actionQueues = new WeakMap<PageConfig, Promise<void>>();
+const actionQueues = new WeakMap<PageConfig, Map<string, Promise<void>>>();
+/**
+ * What an action waits its turn behind: the others for its phase, else for the run. A launch is
+ * answered only once its session has begun or Kiln has stopped trying (Kiln Run It Again,
+ * "Settling"), so Exit Kiln waits for nothing and a pause only for another pause.
+ */
+function queueOf(path: string, phase: string | undefined): string | undefined {
+  if (path === "/api/exit" || path === "/api/exit/cancel") return undefined;
+  if (path === "/api/pause" || path === "/api/live/pause-run" || path === "/api/live/cancel-pause-run") return "pause";
+  return phase === undefined ? "run" : `phase ${phase}`;
+}
 /** `whole` sends a one-phase path for the whole run, naming no phase: Check again on a stop of the whole run. */
 export async function send(config: PageConfig, method: "POST" | "DELETE", path: string, body?: unknown, whole = false): Promise<CommandAnswer> {
-  const previous = actionQueues.get(config);
+  // The phase it was pressed for, whichever one the page shows when its turn comes.
+  const phase = ONE_PHASE_PATHS.includes(path) && !whole ? config.phase : undefined;
+  const queue = queueOf(path, phase?.key);
+  if (queue === undefined) return sendInstruction(config, method, path, body, phase);
+  let queues = actionQueues.get(config);
+  if (!queues) { queues = new Map(); actionQueues.set(config, queues); }
+  const previous = queues.get(queue);
   let release!: () => void;
-  const current = new Promise<void>(resolve => { release = resolve; }); actionQueues.set(config, current);
+  const current = new Promise<void>(resolve => { release = resolve; }); queues.set(queue, current);
   await previous;
-  try { return await sendInstruction(config, method, path, body, whole); }
-  finally { release(); if (actionQueues.get(config) === current) actionQueues.delete(config); }
+  try { return await sendInstruction(config, method, path, body, phase && { key: phase.key, token: config.phases?.[phase.key] ?? phase.token }); }
+  finally { release(); if (queues.get(queue) === current) queues.delete(queue); }
 }
-async function sendInstruction(config: PageConfig, method: "POST" | "DELETE", path: string, body: unknown, whole: boolean): Promise<CommandAnswer> {
-  const shown = ONE_PHASE_PATHS.includes(path) && !whole ? config.phase : undefined;
+async function sendInstruction(config: PageConfig, method: "POST" | "DELETE", path: string, body: unknown, shown: PageConfig["phase"]): Promise<CommandAnswer> {
   const key = JSON.stringify([method, path, body, shown?.key]);
   let instructions = pendingInstructions.get(config);
   if (!instructions) { instructions = new Map(); pendingInstructions.set(config, instructions); }

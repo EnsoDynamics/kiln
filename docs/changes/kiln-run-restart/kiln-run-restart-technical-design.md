@@ -210,6 +210,8 @@ Superseded in part by: [Kiln Parallel Phases technical design](../kiln-parallel-
 
 Superseded in part by: `docs/changes/kiln-find-repositories-anywhere/technical-design.md`, §Screens (a stopped phase's page gains the question about a repository a session asked for, below the card for how its session ended)
 
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §The last launch (`launchFailure` carries `launches`, is published for every stopped step and is read from the latest run).
+
 A **stopped phase** is an implementation leaf that is not held, one of whose sessions has a run, and that has a stop of kind `done_check` or `not_resumable` or a billing hold on a resume (`action: "resume"`). A billing hold on a launch (`action: "launch"`) is a launch hold. While it lasts, the phase is not a stopped phase and keeps today's page, **The next AI launch is held for review.**, whatever stop the phase also keeps. When it clears, the kept stop's page returns.
 
 | Billing hold | The phase also has | Page | Stopped phase |
@@ -473,6 +475,8 @@ liveControl.takeover: adds history?: ReopenCheck
 ### Command line
 
 Superseded in part by: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-technical-design.md`, §Command line (a fifth help group, `models`, headed **Choose models** and printed after **Message, pause or take over**).
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Settling (a `carry-on` or `start-again` receipt settles once on the outcome of its series of launches, or as failed with `dispatch_unconfirmed` when the session ended without saying whether it had its prompt).
 
 All three are changing commands under bot control's contract: a PRD path, `--only-if-status-matches`, `--command-id`, text and JSON results, the same exit classes, no prompt. Each has a command contract with examples and joins `kiln status`'s controls and the controller's advertised features (`carry_on`, `start_again`, `reset`).
 

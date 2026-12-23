@@ -11,6 +11,7 @@ import { isProcessLive, processStartTime } from "../platform/process-start-time.
 import { endProcessTree, spawnDetached } from "../platform/helper-process.js";
 import { CodexOwnedProcesses, stopCodexOwnedProcesses } from "./codex-owned-processes.js";
 import { waitFor } from "../test-support/engine-harness.js";
+import { failingLaunches, IDENTITY_FAILURE, processRunning } from "../test-support/launch-failures.js";
 
 const fixtures: ReturnType<typeof codexWorkFixture>[] = [];
 function fixture() { const f = codexWorkFixture(); fixtures.push(f); return f; }
@@ -18,6 +19,15 @@ afterEach(async () => { vi.unstubAllEnvs(); await Promise.all(fixtures.splice(0)
 
 // Real CLI pipes, records and processes. Live inference/protection is proved separately.
 describe("durable protected Codex attempts", () => {
+  it("ends and records a launch whose process it can't identify, having sent it nothing (Kiln Run It Again AC-RETRY-04)", async () => {
+    const f = fixture(); const launches = failingLaunches(["fails"]);
+    const run = await runCodexSession({ ...f.options, launchControls: launches.controls, series: { seriesId: "try-1", launchTry: 1 } });
+    expect(run).toMatchObject({ endedAt: expect.any(String), handoff: "not_started", seriesId: "try-1", launchTry: 1, launchError: expect.stringContaining(IDENTITY_FAILURE) });
+    expect(run.launchRefusal).toBeUndefined();
+    expect(readSessionRecord(f.options.stateDirectory, "1", f.record.sessionId)!.runs).toEqual([run]);
+    expect(f.calls().filter(call => /^(thread|turn)\//.test(call.method ?? ""))).toEqual([]);
+    expect(launches.pids.map(processRunning)).toEqual([false]);
+  });
   it.skipIf(process.platform === "win32")("ends a genuinely stalled ownership query within its five-second budget", async () => {
     const f = fixture(); const pidFile = join(f.root, "stalled-query.pid");
     const preload = join(f.root, "stalled-query-preload.mjs");

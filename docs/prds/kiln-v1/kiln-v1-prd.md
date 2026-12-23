@@ -159,6 +159,7 @@ When a phase fails the done check, Kiln stops and gives the person everything ne
   - Superseded in part by: AC-OUTSIDE-04 in `docs/changes/kiln-multi-repo-delivery/kiln-multi-repo-delivery-prd.md` (an interrupted session that worked outside the workspace goes to Needs you instead of being resumed, shown as interrupted with the resume command)
   - Superseded in part by: AC-AUTO-01 in `docs/changes/kiln-usage-limit-recovery/kiln-usage-limit-recovery-prd.md` (a session that hit a usage limit waits, rather than stopping at Needs you)
   - Superseded in part by: AC-STOP-01 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (with In parallel chosen, the phases beside a stopped one carry on, and only those that wait for it are held; one at a time is unchanged).
+  - Superseded in part by: AC-RETRY-01 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (a launch that ended before it began is launched again before any stop, up to three launches in all).
 - [ ] **AC-STOP-02 — The person sees how the session ended, word for word.** The Needs you screen shows:
   - the session's last assistant message, verbatim;
   - the exit code and the time the session stopped;
@@ -232,6 +233,7 @@ When every leaf is closed, Kiln finishes with a single pull request for the whol
   - Superseded in part by: AC-PRS-05 in `docs/changes/kiln-multi-repo-delivery/kiln-multi-repo-delivery-prd.md` (one pull request per repository that changed)
   - Superseded in part by: AC-PRS-06 in `docs/changes/kiln-multi-repo-delivery/kiln-multi-repo-delivery-prd.md` (its check includes Stayed in the workspace)
   - Superseded in part by: AC-AUTO-01 in `docs/changes/kiln-usage-limit-recovery/kiln-usage-limit-recovery-prd.md` (a pull-request session that fails its check after hitting a usage limit waits for usage rather than going to Needs you)
+  - Superseded in part by: AC-RETRY-01 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (a pull-request session whose launch ended before it began is launched again before it goes to Needs you).
 - [ ] **AC-PR-03 — Kiln stops at "PR ready for review".** Kiln doesn't merge the pull request, wait on CI to merge it, or deploy anything.
   - Superseded in part by: AC-PRS-03 and AC-PRS-05 in `docs/changes/kiln-multi-repo-delivery/kiln-multi-repo-delivery-prd.md` (truthful already-merged and mixed completion; no merge or deployment authority).
   - Superseded in part by: AC-MERGE-02 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (on the press of Merge with {agent} the merge session merges the delivery's pull requests; otherwise Kiln still merges and deploys only as AC-DEV-01 in Kiln Development Deployments allows)
@@ -249,6 +251,7 @@ When every leaf is closed, Kiln finishes with a single pull request for the whol
   - Superseded in part by: AC-LEFT-01 in `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-deliver-when-audit-loops-run-out-prd.md` (a pull request found already open no longer completes without a session, so its row and terminal lines show the session that wrote its description)
   - Superseded in part by: AC-MERGE-05 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (the pull-request session's row is no longer the last: the Merge row follows it)
   - Superseded in part by: AC-FALLBACK-03 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (a pull-request session whose launch decision recorded the fallback's facts shows Details on its row, and its phase detail keeps those facts)
+  - Superseded in part by: AC-RETRY-02 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (a pull-request session that was launched again shows Details on its row, and its details list the earlier launches; the rest remains).
 
   | | The pull-request session |
   |---|---|

@@ -3,6 +3,7 @@ import type { BillingSummary } from "../billing/inspection.js";
 import type { Receipt } from "../control/commands.js";
 import type { DoneCheckOutcome } from "./checks.js";
 import type { CurrentPhase, RepositoryCommits, ResumeRequest } from "./engine.js";
+import type { LaunchesUnderWay } from "./launch-again.js";
 import type { PhaseRecoveryTarget } from "./phase-recovery.js";
 import type { CatchUpOffer } from "./start-from.js";
 import type { WorkRead } from "./stopped-phase.js";
@@ -67,6 +68,10 @@ export class Lane {
   billingLaunch: BillingSummary | undefined;
   /** Set while a process run that cleared its phase's stop has not yet returned, so a takeover reconciliation doesn't record the stop again (run restart AC-CARRY-06). */
   launchClearedStop: string | undefined;
+  /** The launches being made until the agent has its work, the waits between them included (Kiln Run It Again). */
+  launchSeries: LaunchesUnderWay | undefined;
+  /** The activity whose launch was called off before it was made, so nothing about its last session is judged. */
+  launchCancelled: string | undefined;
   /** The latest completion check, for Mark complete's act after its rerun. */
   lastDoneCheck: { key: string; outcome: DoneCheckOutcome } | undefined;
   phaseCheckError: { target: PhaseRecoveryTarget; reason: string; attemptedAt: string } | undefined;
@@ -87,6 +92,9 @@ export class Lane {
   pauseNowProcesses: { operationId: string; entries: { pid: number; command?: string }[] } | undefined;
   /** The last thing the agent said before a Pause now stop, read once per hold from its saved events. */
   pauseNowSaid: { operationId: string; text: string | undefined } | undefined;
+
+  /** Whether this lane is starting a session: a launch under way, or the wait before it is made again. */
+  get starting(): boolean { return this.launchSeries !== undefined && !this.launchSeries.held; }
 
   /** Whether a phase's own controls wait on it: something is running, starting or being checked here. */
   get busy(): boolean { return this.checking || this.driving !== undefined; }

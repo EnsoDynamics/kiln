@@ -738,7 +738,7 @@ export async function handoffProjection(work: SavedWork, selector: string | unde
   else if (provider) {
     try {
       if (session.agentId === "cursor") {
-        available = !!session.cursor?.transcript && existsSync(session.cursor.transcript) && session.runs.at(-1)?.cursor?.settled === true;
+        available = !!session.cursor?.transcript && existsSync(session.cursor.transcript) && session.runs.findLast(run => run.cursor)?.cursor?.settled === true;
       } else if (session.agentId === "antigravity") {
         // The conversation's file is only checked for, never opened ("Whether the conversation still exists").
         available = antigravityConversationExists(env, provider);

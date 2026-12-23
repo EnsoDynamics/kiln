@@ -3,6 +3,7 @@ import { publicProvenance, publicBillingSummary, publicLegacyAccount } from "./p
 import { createHash } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { earlierLaunches } from "../engine/launch-again.js";
 import type { SessionRecord } from "../state/records.js";
 import { sessionStorageKey, SCHEMA_VERSION } from "../state/records.js";
 import { privateJson, privateEntries, safeSelector, deadlineCheck, type SavedWork } from "./private-state.js";
@@ -58,6 +59,9 @@ export function readHistory(work: SavedWork, activeId?: string, deadline = Date.
           identity_availability: provider ? "known" : "unknown", identity_reason: provider ? null : "Provider conversation ID was never observed.",
           working_directory: session.workingDirectory ?? record.settings.worktreePath, working_directory_provenance: session.workingDirectory ? "recorded" : "derived_legacy",
           created_at: session.createdAt, latest_attempt_at: attempt?.startedAt ?? null, controller_session_state: activeId === id ? "running" : "stopped",
+          // The launches that ended before this session began, which Kiln made again by itself (Kiln Run It Again AC-RETRY-02).
+          // One whose record can't be read is reported unavailable by its own entry.
+          earlier_launches: earlierLaunches(session, earlier => { try { return readInspectionSession(work, phase, earlier, deadline); } catch { return undefined; } }),
           provider_history: { state: "unknown", observed_at: null, reason: "Provider history has not been checked by this inventory." },
           attempts: session.runs.map((run, index) => ({ attempt_id: run.control?.attemptId ?? createHash("sha256").update(`${record.executionId}:${id}:${index}`).digest("hex"), started_at: run.startedAt, ended_at: run.endedAt ?? null, cause: run.cause,
             state: activeId === id && index === session.runs.length - 1 ? "running" : run.endedAt ? "stopped" : "unknown",

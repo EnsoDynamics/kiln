@@ -107,6 +107,7 @@ When the work is done, the person can ask Kiln to merge it. Kiln starts one more
   | The push session | The remote base branch | Kiln checks again and starts the build or shows what it found, as AC-BACK-05 says |
 
   - Replaces in part: AC-WAIVE-02 in `docs/changes/kiln-completion-waivers/kiln-completion-waivers-prd.md` (a stopped merge or push session offers no Mark complete; GitHub or the remote base branch decides whether the work is done)
+  - Superseded in part by: AC-RETRY-01 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (a merge or push session that ended before it began is launched again; one that began is still never replaced by a fresh session).
 
 ### Say Once That the Delivery Is Waiting to Merge
 

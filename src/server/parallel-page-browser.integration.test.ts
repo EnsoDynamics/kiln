@@ -422,7 +422,7 @@ function stoppedCards(): Snapshot {
   const message = needsYouMessageSnapshot().needsYou!;
   const work = { repositories: [{ name: "acme-shop", commits: [], uncommittedFiles: 0 }], builtNothing: true };
   const marked = recovery("2b", handBackSnapshot({ rechecked: true }).needsYou!);
-  const startAgain = recovery("3", { ...message, case: "could_not_start", launchFailure: { ran: "claude", folder: "/w", sentence: "Kiln ran `claude` in the worktree, and the computer couldn't start it.", error: "spawn claude EAGAIN", at: message.stoppedAt }, startAgain: { available: true }, nothingToCheck: true, resumeOffered: false, work, checks: [] } as NonNullable<Snapshot["needsYou"]>);
+  const startAgain = recovery("3", { ...message, case: "could_not_start", launchFailure: { ran: "claude", folder: "/w", sentence: "Kiln ran `claude` in the worktree, and the computer couldn't start it.", error: "spawn claude EAGAIN", at: message.stoppedAt, launches: 1 }, startAgain: { available: true }, nothingToCheck: true, resumeOffered: false, work, checks: [] } as NonNullable<Snapshot["needsYou"]>);
   delete startAgain.finalMessage; delete startAgain.resumeCommand;
   const carry = recovery("4", { ...message, case: "built_nothing", conversationRanMs: 120_000, nothingToCheck: true, resumeOffered: false, reopen: { state: "unavailable", reason: "missing" }, carryOn: { available: true }, work, checks: [] } as NonNullable<Snapshot["needsYou"]>);
   delete carry.resumeCommand;

@@ -1,5 +1,7 @@
 # Phase 1: Launch a session again when it never got its work
 
+**Closed:** 2026-12-22
+
 **Parent PRD:** [Kiln Run It Again](kiln-run-it-again-prd.md)
 **Technical design:** [Kiln Run It Again technical design](kiln-run-it-again-technical-design.md) — relevant sections: "Architecture" (items 1 and 3), "Design Decisions" (what permits a retry, what a retry reuses, where the count lives, spacing, a start-identity read that fails, a caller's instruction across Kiln's tries, a launch whose delivery is unknown), "Launching Again" (all of it), "One predicate" (the mask on a step that is starting), "Settling" (all but "At startup"), "Snapshot" (`launchFailure.launches`, `earlierLaunches`), "Command line" (`earlier_launches`), "Data Models" (Session run, Pending launch, the journal's dispatch checkpoints), "Delivery"
 **Model tier:** demanding — AC-RETRY-01 requires Kiln to launch a session again only when its prompt never reached the agent and the earlier process is gone (repeated work; a prompt handed over twice runs a merge twice or puts two sessions in one worktree, which damages the work there and running it again doesn't put right)
@@ -24,3 +26,6 @@ None.
 - The session's details row is mockup state 7.
 - Of the Delivery section's real-agent spend, the short sessions on each of the four agents (AC-RETRY-01, AC-RETRY-04) fall here, and so does the fake-agent harness's failure injection, which later phases reuse.
 - "Changes to Earlier Designs": the pointers for a launch that is launched again (Kiln v1 §Starting a phase's session, Requirements Stages §How a stage ends, Build Preflight, Completion Audits §Provider Sessions and Development Delivery, After Delivery's merge and push launch, Cursor CLI and Ordered Fallbacks) and Run Restart's (`launchFailure` for every step; carry-on and start-again receipts settle by "Settling").
+
+## Pending human actions
+- Someone signed in to Cursor CLI on a Pro plan runs `npm run build && node scripts/proof-run/launch-again-provider-proof.mjs cursor`. Kiln has qualified no other plan and holds the launch on any other, so no Cursor session has run this proof yet.

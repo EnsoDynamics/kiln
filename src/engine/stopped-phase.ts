@@ -7,6 +7,7 @@ import { claudeHistoryAvailability } from "../session/transcripts.js";
 import { readOutputLines, runReportedInit } from "../session/claude-session.js";
 import type { SessionRecord, SessionRun } from "../state/records.js";
 import { runGit, type GitContext } from "./git-reads.js";
+import { endedBeforeItBegan } from "./launch-again.js";
 import { fixCommandFor, type ReopenCheck } from "./reopen-check.js";
 
 /** A run began a conversation: Claude's stream reported `init`; for Codex, a turn was accepted or its dispatch is ambiguous. */
@@ -17,7 +18,13 @@ export function runBegan(stateDirectory: string, session: SessionRecord, runInde
   // Antigravity CLI: its first prompt was written, after its model, effort and mode were confirmed.
   if (session.agentId === "antigravity") return !!run.antigravity?.promptedAt;
   if (session.agentId === "codex") return !!run.codex?.turnId || run.codex?.reconciliation === "ambiguous";
-  return runReportedInit(stateDirectory, session, runIndex);
+  return run.handoff === "confirmed" || runReportedInit(stateDirectory, session, runIndex);
+}
+
+/** Whether a Claude Code run that reopened its conversation failed to: it ended without beginning, other than by a launch that failed before Claude Code was asked for anything. */
+export function reopenFailed(stateDirectory: string, session: SessionRecord, runIndex: number): boolean {
+  const run = session.runs[runIndex]!;
+  return !runBegan(stateDirectory, session, runIndex) && !(run.handoff === "not_started" && !run.launchRefusal);
 }
 
 /** Some run of the session began a conversation. */
@@ -101,20 +108,23 @@ export function workSummary(work: PhaseWork): string {
   return `${commits === 0 ? "No commits" : `${commits} ${commits === 1 ? "commit" : "commits"}`} · ${files === 0 ? "no uncommitted changes" : `${files} uncommitted ${files === 1 ? "file" : "files"}`}`;
 }
 
-export interface LaunchFailure { ran: "claude" | "codex" | "agent" | "agy"; folder: string; sentence: string; error: string; at: string }
+export interface LaunchFailure { ran: "claude" | "codex" | "agent" | "agy"; folder: string; sentence: string; error: string; at: string; /** How many launches in a row ended this way, this one included (Kiln Run It Again AC-RETRY-03). */ launches: number }
 
 const CAUSE_WORDS = { sigint: "Ctrl+C", sighup: "the terminal closed", sigterm: "Kiln was stopped", sleep: "the computer slept" } as const;
 
 /**
- * What Kiln found when the latest launch has a run and never began a conversation (AC-CASE-04):
- * the first matching row of the design's table.
+ * What Kiln found when the latest launch has a run and that run never began a conversation
+ * (AC-CASE-04), whether or not an earlier run of the session did: the first matching row of the
+ * design's table. `outputLines` reads the session's saved output, so a caller with a bounded reader
+ * (inspection) supplies it.
  */
-/** `outputLines` reads the session's saved output, so a caller with a bounded reader (inspection) supplies it. */
 export function launchFailure(stateDirectory: string, session: SessionRecord, folder: string, worktreePath: string, outputLines: (session: SessionRecord) => { text: string }[] = one => readOutputLines(stateDirectory, one)): LaunchFailure | undefined {
   const runIndex = session.runs.length - 1;
   const run = session.runs[runIndex];
-  if (!run || conversationBegan(stateDirectory, session)) return undefined;
+  if (!run || runBegan(stateDirectory, session, runIndex)) return undefined;
   const ran = session.agentId === "cursor" ? "agent" : session.agentId === "codex" ? "codex" : session.agentId === "antigravity" ? "agy" : "claude";
+  // On a conversation that had begun, an interruption, a usage limit and Claude Code refusing to reopen it each have words of their own.
+  if (conversationBegan(stateDirectory, session) && (run.interruptedBy || run.limitRefusal || ran === "claude" && !run.spawnError && reopenFailed(stateDirectory, session, runIndex))) return undefined;
   const where = folder === worktreePath ? "the worktree" : folder;
   const lastLines = () => {
     const lines = outputLines(session).slice(-10).map(line => line.text);
@@ -125,11 +135,11 @@ export function launchFailure(stateDirectory: string, session: SessionRecord, fo
   if (ran === "codex" && run.spawnError?.code === "CODEX_PREFLIGHT") { sentence = `Kiln ran \`codex\` in ${where}, and it couldn't start a session.`; error = run.spawnError.message; }
   else if (run.pid === undefined) { sentence = `Kiln ran \`${ran}\` in ${where}, and the computer couldn't start it.`; error = ran === "codex" ? codexFailure(run) ?? run.spawnError?.message ?? lastLines() : lastLines(); }
   else if (run.interruptedBy) { sentence = `Kiln ran \`${ran}\` in ${where}, and it was interrupted (${CAUSE_WORDS[run.interruptedBy]}) before beginning a conversation.`; error = ran === "codex" ? codexFailure(run) ?? lastLines() : lastLines(); }
-  else if (ran === "claude" && (run.exitCode !== undefined || run.signal !== undefined)) { sentence = `Kiln ran \`claude\` in ${where}, and it ${run.signal !== undefined ? `was ended by ${run.signal}` : `exited with code ${run.exitCode}`} before beginning a conversation.`; error = lastLines(); }
+  else if (ran === "claude" && (run.exitCode !== undefined || run.signal !== undefined)) { sentence = `Kiln ran \`claude\` in ${where}, and it ${run.launchError && (run.signal !== undefined || run.exitCode === 0) ? "stopped" : run.signal !== undefined ? `was ended by ${run.signal}` : `exited with code ${run.exitCode}`} before beginning a conversation.`; error = lastLines(); }
   else if (run.antigravity?.failure) { sentence = `Kiln ran \`agy\` in ${where}, and it stopped before beginning a conversation.`; error = run.antigravity.failure.message; }
   else if (ran === "codex" && codexFailure(run)) { sentence = `Kiln ran \`codex\` in ${where}, and it stopped before beginning a conversation.`; error = codexFailure(run)!; }
   else { sentence = `Kiln ran \`${ran}\` in ${where}, and it stopped before beginning a conversation.`; error = lastLines(); }
-  return { ran, folder, sentence, error, at: run.startedAt };
+  return { ran, folder, sentence, error: run.launchError ?? error, at: run.startedAt, launches: endedBeforeItBegan(run) ? run.launchTry ?? 1 : 1 };
 }
 
 /**
@@ -141,7 +151,7 @@ export function claudeReopenCheck(env: NodeJS.ProcessEnv, stateDirectory: string
   const runIndex = session.runs.length - 1;
   const run = session.runs[runIndex];
   // Only a run Kiln watched end (an exit code or signal) is known to have ended without `init`; a recovered run's observed exit is not.
-  if (!fromHold && run && run.cause !== "launch" && run.pid !== undefined && run.endedAt !== undefined && (run.exitCode !== undefined || run.signal !== undefined) && !runReportedInit(stateDirectory, session, runIndex)) return { state: "unavailable", reason: "reopen_failed" };
+  if (!fromHold && run && run.cause !== "launch" && run.pid !== undefined && run.endedAt !== undefined && (run.exitCode !== undefined || run.signal !== undefined) && reopenFailed(stateDirectory, session, runIndex)) return { state: "unavailable", reason: "reopen_failed" };
   const history = claudeHistoryAvailability(env, session.sessionId);
   if (history.available) return { state: "available" };
   const reason = history.code ?? "unreadable";

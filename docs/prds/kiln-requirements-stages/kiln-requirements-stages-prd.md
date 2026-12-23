@@ -106,6 +106,7 @@ Each requirements stage runs like a build phase: one fresh session, in the featu
 - [ ] **AC-STAGE-01 — One fresh session for each stage.** Kiln starts a new agent session in the worktree for each requirements stage, and the session uses the installed method to run it.
 - [ ] **AC-STAGE-02 — A stage is finished only when its work is on the feature branch.** Kiln acts on the first row of the table that fits, and whenever it moves on the branch is pushed: by the session, or by Kiln when the session has not pushed it.
   - Superseded in part by: AC-EXIT-04 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md` (while the home screen waits to exit, or a run started with `kiln run` waits on its own exit, a passing check pushes the stage's work and starts nothing more).
+  - Superseded in part by: AC-RETRY-01 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (a requirements stage launch that ended before it began is launched again before it goes to Needs you).
 
   | How the stage ends | What Kiln does |
   |---|---|

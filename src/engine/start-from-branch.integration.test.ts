@@ -589,12 +589,12 @@ describe("more of AC-CURRENT-01 at a stop and AC-FROM-02", () => {
         const response = await fetch(`${origin}/api/start-again`, { method: "POST", headers: { "X-Kiln-Token": h.engine.record.token, Origin: origin, "Content-Type": "application/json", "X-Kiln-Status": h.engine.controlView().token, "X-Kiln-Command-Id": `http-${bringUpToDate}` }, body: JSON.stringify({ bringUpToDate }) });
         await h.engine.commands.settled();
         await h.engine.settled();
-        // The stand-in exits before beginning a conversation, so each press answers dispatch_not_started once settled.
+        // The stand-in takes its prompt and exits before beginning a conversation, so each press answers dispatch_unconfirmed once settled (Kiln Run It Again AC-HOLD-01).
         return ((await response.json()) as { code?: string }).code;
       };
-      expect(await press(false)).toBe("dispatch_not_started");
+      expect(await press(false)).toBe("dispatch_unconfirmed");
       expect(git(h.sandbox, h.engine.worktreePath, "rev-parse", "HEAD").trim()).toBe(before);
-      expect(await press(true)).toBe("dispatch_not_started");
+      expect(await press(true)).toBe("dispatch_unconfirmed");
       expect(git(h.sandbox, h.engine.worktreePath, "rev-parse", "HEAD").trim()).toBe(developTip);
     } finally { await server.close(); }
   });

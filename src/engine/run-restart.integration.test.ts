@@ -191,7 +191,8 @@ describe("carrying on when the conversation can't be reopened (AC-CARRY-01, AC-C
     const earlier = h.engine.latestSession("1")!;
 
     const receipt = await submit(h.engine, "carry-on");
-    expect(receipt).toMatchObject({ state: "failed", outcome: "dispatch_not_started", effects: { session: "not_started" } });
+    // The prompt was written and Claude Code never said whether it had it, so Kiln doesn't claim it wasn't sent.
+    expect(receipt).toMatchObject({ state: "failed", outcome: "dispatch_unconfirmed", effects: { session: "unknown" } });
     expect(h.engine.stoppedPhase()).toBe("1");
     const stop = buildSnapshot(h.engine).needsYou!;
     // The latest launch is the failed carry-on; the latest conversation, which resume and the target read, is the earlier one.
@@ -294,8 +295,8 @@ describe("carrying on when the conversation can't be reopened (AC-CARRY-01, AC-C
   });
 });
 
-describe("the first card after a resume that couldn't spawn (AC-CASE-04)", () => {
-  it("gives the latest launch's last recorded final message, with today's spawn-error warning", async () => {
+describe("the first card after a resume that couldn't spawn (AC-CASE-04, Kiln Run It Again AC-RETRY-03)", () => {
+  it("gives What Kiln found on that launch, then the conversation's last recorded final message", async () => {
     harness = await createHarness({ sessions: [blocked("Blocked: the import work isn't on develop.")] });
     const h = harness;
     await h.engine.start({ refinementConfirmed: true });
@@ -307,7 +308,8 @@ describe("the first card after a resume that couldn't spawn (AC-CASE-04)", () =>
     writeSessionRecord(h.stateDirectory, session);
     expect(h.engine.stoppedPhase()).toBe("1");
     const stop = buildSnapshot(h.engine).needsYou!;
-    expect(stop.launchFailure).toBeUndefined();
+    expect(stop.launchFailure).toMatchObject({ sentence: "Kiln ran `claude` in the worktree, and the computer couldn't start it.", launches: 1 });
+    expect(stop.conversationMessage).toEqual({ finalMessage: "Blocked: the import work isn't on develop.", endedAt: session.runs[0]!.endedAt });
     expect(stop.finalMessage).toBe("Blocked: the import work isn't on develop.");
     expect(stop.lastLines).toBeUndefined();
     expect(stop.spawnError).toEqual({ code: "EACCES", message: "spawn claude EACCES" });

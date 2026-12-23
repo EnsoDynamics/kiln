@@ -48,6 +48,8 @@ describe("What Kiln found (AC-CASE-04)", () => {
     expect(found([run({ endedAt: "x", spawnError: { code: "EAGAIN", message: "spawn claude EAGAIN" } })])).toMatchObject({ sentence: "Kiln ran `claude` in the worktree, and the computer couldn't start it.", error: "No conversation found with session ID" });
     expect(found([run({ pid: 4, interruptedBy: "sleep", interruptedAt: "y" })])!.sentence).toBe("Kiln ran `claude` in the worktree, and it was interrupted (the computer slept) before beginning a conversation.");
     expect(found([run({ pid: 4, endedAt: "y", exitCode: 1 })])!.sentence).toBe("Kiln ran `claude` in the worktree, and it exited with code 1 before beginning a conversation.");
+    // Kiln closed its input because the launch failed, so how it exited is Kiln's doing.
+    expect(found([run({ pid: 4, endedAt: "y", exitCode: 0, launchError: "Kiln couldn't confirm the process." })])!.sentence).toBe("Kiln ran `claude` in the worktree, and it stopped before beginning a conversation.");
     expect(found([run({ pid: 4, endedAt: "y", signal: "SIGKILL" })])!.sentence).toBe("Kiln ran `claude` in the worktree, and it was ended by SIGKILL before beginning a conversation.");
     expect(found([run({ pid: 4, endedAt: "y", codex: { failure: "turn/start failed" } as NonNullable<SessionRun["codex"]> })], "codex")).toMatchObject({ sentence: "Kiln ran `codex` in the worktree, and it stopped before beginning a conversation.", error: "turn/start failed" });
     expect(found([run({ pid: 4 })])!.sentence).toBe("Kiln ran `claude` in the worktree, and it stopped before beginning a conversation.");
