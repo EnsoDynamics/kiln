@@ -20,6 +20,8 @@ it("accepts once from current bases, archives earlier completion and starts a fr
   await fixture();
   h.engine.record.requirementsBefore = [{ key: "phase-split#1", title: "Phase plan", skill: "phase-split" }];
   h.engine.record.journey = { furthest: 1 };
+  // Phase 7 was finished past a check its person waived.
+  h.engine.record.phases["7"] = { doneAt: h.engine.record.completedAt!, sessionIds: [], finishedByPerson: true, outsideConfirmations: [], repositories: {}, completionChecks: [{ name: "Closed", passed: true, facts: [] }, { name: "Pushed", passed: true, waived: true, facts: [] }] } as unknown as (typeof h.engine.record.phases)[string];
   const old = structuredClone(h.engine.record);
   let settingsChange: ReturnType<Engine["changeSettings"]> | undefined;
   const off = h.engine.onChange(() => { if (h.engine.settingUp && !settingsChange) settingsChange = h.engine.changeSettings({ keepAwake: !old.settings.keepAwake }); });
@@ -46,6 +48,9 @@ it("accepts once from current bases, archives earlier completion and starts a fr
   const drawn = buildSnapshot(h.engine);
   expect(drawn.plan!.sections[0]).toMatchObject({ done: true, rows: [{ title: "Phase plan", doneBefore: true }] });
   expect(drawn.journey!.fill).toBeLessThan(0.75);
+  // What was waived in the earlier run still stands on its row (AC-PLAN-04).
+  expect(drawn.phases.find(row => row.id === "7")).toMatchObject({ state: "done", waivedChecks: 1 });
+  expect(drawn.phases.find(row => row.id === "6")?.waivedChecks).toBeUndefined();
   expect(h.engine.record.phases["9"]?.sessionIds).toHaveLength(1);
   expect((await h.engine.continuationCommand("accept", body)).ok).toBe(true);
   expect((await h.engine.continuationCommand("accept", { ...body, commandId: "same-proposal-second-id" })).ok).toBe(true);
@@ -227,6 +232,8 @@ it("prepares every repository from its current base and retains a collision for 
   writeFileSync(join(h.repository, "unrelated-user-work.txt"), "Keep this unrelated user work.\n");
   const check = await h.engine.checkCompletedPlan(); expect(check.status, JSON.stringify(check)).toBe("available");
   expect(check.result!.proposal!.repositories).toHaveLength(2);
+  // Allow early merges asks about the run the new phases start, so it names the repository only they use (Kiln Follow Your Run UI AC-SETTINGS-04).
+  expect(h.engine.mergeBranches().map(one => [one.label, one.target?.baseBranch, one.setUp])).toEqual([["comet-library", "develop", true], ["lending-api", "develop", false]]);
   // Inject a real occupied path after durable acceptance, before setup. No Git result is faked.
   const { vi } = await import("vitest");
   const save = (h.engine as unknown as { save(): void }).save.bind(h.engine);

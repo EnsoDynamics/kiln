@@ -129,7 +129,7 @@
     <button type="button" class="button go" class:busy={pressing} aria-busy={pressing} data-action={action} disabled={!presses} onclick={press}>{waits?.button ?? card.button}</button>
   {/if}
   {#if (pressing || card.starting) && !waits && card.from !== "early_review"}<BusyStatus text={card.from === "final_review" ? `Starting the build and launching ${inUseAgent(snapshot)?.agent ?? "Claude Code"}.` : `Setting up the run and launching ${inUseAgent(snapshot)?.agent ?? "Claude Code"}.`} />{/if}
-  {#each waiting as hold (hold.key)}<p class="under" role="status" data-hold={hold.key}>{hold.text}</p>{/each}
+  {#each waiting as hold (hold.key + hold.text)}<p class="under" role="status" data-hold={hold.key}>{hold.text}</p>{/each}
   {#if unconfirmed && !checks.length && !others.length && !snapshot.settingsRows.unreadable?.holdsStart}<p class="under">Confirm the refinement to start.</p>{/if}
   {#if waits?.under}<p class="under" role="status">{waits.under}</p>{/if}
   {#if refused}<div class="box" role="alert" data-refused><strong>{card.from === "early_review" ? "Kiln didn’t carry on" : card.from === "final_review" ? "Kiln didn’t start the build" : "Kiln didn’t start"}</strong><p>{refused}</p></div>{/if}

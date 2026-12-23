@@ -3,6 +3,8 @@
 // start check on Documents found afterwards, `kiln reset` and `kiln status` from a bot, git left
 // exactly as it was, and a reset a step left unfinished being finished by the next `kiln run`.
 
+import { startCard } from "./engine/start-card.js";
+import type { Snapshot } from "./engine/snapshot.js";
 import { spawn, spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { createHash } from "node:crypto";
@@ -378,6 +380,11 @@ it("a run from source material reset after its draft continues as its PRD, on th
     expect(JSON.stringify(page)).not.toContain("was written from");
     expect(JSON.stringify(page)).not.toContain("\"checksFailed\":true");
     expect(JSON.stringify(page)).toContain(branch);
+    // The start card goes on from where the PRD stands (Kiln Follow Your Run UI AC-START-04).
+    const card = startCard(page as unknown as Snapshot);
+    expect((page as unknown as Snapshot).requirements!.standsAt).toMatch(/^PRD written, no technical design yet/);
+    expect(JSON.stringify(card)).toContain("Continue the requirements");
+    expect(JSON.stringify(card)).not.toContain("Start the requirements");
   } finally {
     if (exit === undefined) signals.emit("SIGINT");
     await done;

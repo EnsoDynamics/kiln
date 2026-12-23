@@ -211,6 +211,12 @@ it("holds at both reviews and refuses a build without phase documents, including
   writeFileSync(join(reopened.worktreePath, "stray.txt"), "left by a session\n");
   expect(await reopened.startRequirementsBuild(true)).toMatchObject({ ok: false, reason: expect.stringContaining("has uncommitted changes in 1 file: stray.txt.") });
   rmSync(join(reopened.worktreePath, "stray.txt"));
+  // A missing file is named with the folder it goes in, on the card too (Kiln Follow Your Run UI AC-START-07).
+  rmSync(join(reopened.worktreePath, dir, "technical-design.md"));
+  const missing = `Missing from ${dir}/: technical-design.md the technical design`;
+  expect(await reopened.startRequirementsBuild(true)).toMatchObject({ ok: false, reason: expect.stringContaining(missing) });
+  expect(buildSnapshot(reopened).requirements?.build?.checksFailed).toContainEqual(expect.stringContaining(missing));
+  writeFileSync(join(reopened.worktreePath, dir, "technical-design.md"), DESIGN);
   expect(h.claudeCalls()).toHaveLength(4);
   const server = await startLocalServer({ engine: reopened, folderName: folder, featureName: folder, port: 0, token: reopened.record.token });
   const chrome = await launchChrome();
@@ -268,6 +274,12 @@ it("holds at both reviews and refuses a build without phase documents, including
     expect(await page.evaluate<boolean>('document.querySelector(\'[data-action="start-build"]\')?.disabled')).toBe(true);
     // Commands and the control API say the same.
     expect(reopened.controlView().controls.find(c => c.name === "start-build")).toMatchObject({ available: false, reason: expect.stringContaining("Codex") });
+    // Separate charges are said while the audits' agent, which isn't ready, holds it too (Kiln Follow Your Run UI AC-START-07).
+    writeSettings(h.env, { rows: { audits: { first: { agentId: "codex", family: "sol", effort: "high" }, fallbacks: [] } }, fallback: { use: "never" } });
+    reopened.modelChoicesChanged();
+    h.env.ANTHROPIC_API_KEY = "build-route-canary";
+    expect(await reopened.startRequirementsBuild(true)).toMatchObject({ ok: false, reason: expect.stringContaining("Codex") });
+    expect(buildSnapshot(reopened).requirements?.build).toMatchObject({ routeHold: expect.stringContaining("Codex"), otherHolds: expect.arrayContaining([expect.stringContaining("Anthropic API card")]) });
     if (savedDefaults === undefined) rmSync(defaultsFile); else writeFileSync(defaultsFile, savedDefaults);
     reopened.modelChoicesChanged();
     // A metered route the build needs holds it until approved, and its billing card shows the build's activity.

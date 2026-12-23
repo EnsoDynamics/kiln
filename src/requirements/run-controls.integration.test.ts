@@ -500,6 +500,9 @@ it("moves the plan past the entries a feedback session's report at a stop puts b
   expect(h.engine.reviewStop).toBe("early");
   expect(h.engine.record.requirements!.stages.map(stage => stage.task)).toEqual(["stage", "feedback", "review"]);
   expect(view().notice?.changes).toContain("Kiln continues from Technical design, where the method found this PRD stands.");
+  // The run began from source material, so no stage it passed over was done before Kiln (Kiln Follow Your Run UI AC-PLAN-01).
+  expect(h.engine.record.requirementsBefore).toBeUndefined();
+  expect(buildSnapshot(h.engine).plan!.sections[0]!.rows.filter(row => row.doneBefore)).toEqual([]);
   // Write and Refine are behind the work: the early review lists only what comes after them.
   expect(view().rows.filter(row => row.state === "planned" || row.state === "next").map(row => row.key)).toEqual([
     "technical-design-writing-standards#1", "review-technical-design#1", "autonomous-design-refinement#1", "phase-split#1", "kiln:final", "build",

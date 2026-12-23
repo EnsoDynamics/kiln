@@ -128,6 +128,14 @@ it("reads the plan once, shows every stage with its model before Start and while
   expect(await post("model", { target: { stage: "review-technical-design#1" }, choice: { agentId: "claude_code", model: "sonnet", effort: "medium" }, remember: true })).toMatchObject({ status: 200 });
   expect(JSON.parse(readFileSync(modelDefaultsPath(h.env), "utf8")).skills).toEqual({ "review-technical-design": { agentId: "claude_code", family: "sonnet", effort: "medium" } });
   expect(model("review-technical-design#1")).toMatchObject({ from: "saved", choice: { model: "sonnet", effort: "medium" }, useDefault: true });
+  // An agent only a skill's saved model names counts as named, so its account is shown (Kiln Follow Your Run UI AC-ACCOUNTS-01).
+  const savedModels = readFileSync(modelDefaultsPath(h.env), "utf8");
+  expect(h.engine.accountsContext(undefined, false).named).not.toContain("codex");
+  writeFileSync(modelDefaultsPath(h.env), JSON.stringify({ ...JSON.parse(savedModels), skills: { "review-technical-design": { agentId: "codex", family: "sol", effort: "high" } } }));
+  h.engine.modelChoicesChanged();
+  expect(h.engine.accountsContext(undefined, false).named).toContain("codex");
+  writeFileSync(modelDefaultsPath(h.env), savedModels);
+  h.engine.modelChoicesChanged();
   try {
     expect(buildSnapshot(second).requirements!.rows.find(row => row.key === "review-technical-design#1")!.model)
       .toMatchObject({ from: "saved", choice: { agent: "Claude Code", model: "sonnet", effort: "medium" } });
@@ -316,6 +324,8 @@ it("starts while the plan is read, says what holds, and when it can't be read sa
   writeFileSync(join(signals, "release"), "");
   await waitFor(() => existsSync(join(signals, "refining")), 20_000);
   expect(rows()[0]).toEqual({ key: "prd-writing-standards#1", title: "Write the PRD", state: "done" });
+  // Kiln started this PRD, so a plan read after its first report calls no stage done before Kiln (Kiln Follow Your Run UI AC-PLAN-01).
+  expect(h.engine.record.requirementsBefore).toBeUndefined();
   // AC-PLAN-01: the running stage that reaches the early stop carries its mark, and the review follows it.
   expect(rows().slice(1, 3)).toEqual([{ key: "autonomous-prd-refinement#1", title: "Refine the PRD", state: "running", stop: "early" }, { key: "kiln:early", title: "Early stakeholder review", state: "planned", addedByKiln: "early" }]);
   // A method updated now is read before the next stage; this read fails, and the run goes on with the plan it last showed.

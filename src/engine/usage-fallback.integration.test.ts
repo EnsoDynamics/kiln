@@ -795,7 +795,8 @@ describe("the heads-up on a planned audit or Preflight row (AC-FALLBACK-04)", ()
     expect(h.engine.headsUp()).toEqual({ key: "preflight-planned", forecast: { observedAt: expect.any(String), slot: 1, choice: expect.objectContaining({ ...AUDITS_FALLBACK, agent: "Codex" }), limit: expect.objectContaining({ agent: "Claude Code", label: "Weekly", percent: 97 }), threshold: 95 } });
     const snapshot = buildSnapshot(h.engine);
     expect(snapshot.preflight?.planned?.model).toMatchObject({ choice: { agent: "Claude Code", model: "opus", effort: "high" }, forecast: { choice: { agent: "Codex", model: "gpt-6.1-sol", effort: "low" }, threshold: 95 } });
-    expect([...(snapshot.activities ?? []), ...snapshot.phases].filter(one => one.model?.forecast)).toEqual([]);
+    // The first phase carries its own beside it, before the start too (Kiln Follow Your Run UI AC-PLAN-02).
+    expect(snapshot.phases.filter(one => one.model?.forecast)).toMatchObject([{ id: "1", model: { forecast: { choice: { agentId: "codex" }, threshold: 95 } } }]);
   });
 });
 

@@ -10,13 +10,13 @@
   //   <Segments label="Use a fallback" options={[{ value: "never", name: "Never" }, …]} value="never" onpick={setUse} />
   import type { Snippet } from "svelte";
 
-  let { label, options, value, disabled = false, onpick, lead }: { label: string; options: readonly Segment<Value>[]; value: Value | undefined; disabled?: boolean; onpick: (value: Value) => void; lead?: Snippet } = $props();
+  let { label, options, value, disabled = false, again = false, onpick, lead }: { label: string; options: readonly Segment<Value>[]; value: Value | undefined; disabled?: boolean; /** Pressing the one in force is a pick too. */ again?: boolean; onpick: (value: Value) => void; lead?: Snippet } = $props();
 </script>
 
 <div class="segments" role="group" aria-label={label}>
   {@render lead?.()}
   {#each options as one (one.value)}
-    <button type="button" class:on={one.value === value} aria-pressed={one.value === value} data-value={String(one.value)} disabled={disabled || one.disabled} onclick={() => { if (one.value !== value) onpick(one.value); }}>
+    <button type="button" class:on={one.value === value} aria-pressed={one.value === value} data-value={String(one.value)} disabled={disabled || one.disabled} onclick={() => { if (again || one.value !== value) onpick(one.value); }}>
       {one.name}{#each one.notes ?? [] as note (note.text)}<small class:near={note.near}>{note.text}</small>{/each}
     </button>
   {/each}

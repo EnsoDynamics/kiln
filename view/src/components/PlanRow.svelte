@@ -32,8 +32,9 @@
   const { stage, phase } = $derived(rowSource(snapshot, row));
   // Before Start a phase is the documents' own.
   const found = $derived(row.source?.list === "documents" ? snapshot.documents?.plan?.phases.find(one => one.id === row.source!.id) : undefined);
+  const waived = $derived(row.waived ?? phase);
   // A completion with a waived check never reads as passed: Complete, its count beside it (waivers AC-WAIVE-10).
-  const report = $derived(row.state === "done" && phase ? preflightPill(phase) ?? (phase.waivedChecks ? { text: "Complete", warning: false } : undefined) : undefined);
+  const report = $derived(row.state === "done" && phase ? preflightPill(phase) ?? (waived?.waivedChecks ? { text: "Complete", warning: false } : undefined) : undefined);
   const look = $derived(report?.warning ? { circle: "amber" as const, pill: "amber-outline" as const, icon: "warning" as const, text: report.text, spin: undefined } : { ...planRowLook(row, connected), ...(report ? { text: report.text } : {}) });
   const times = $derived(rowTimes(row, now));
   const link = $derived(row.session ? `${phasePath(config.base, row.session)}${row.execution ? `?executionId=${encodeURIComponent(row.execution)}` : ""}` : undefined);
@@ -88,7 +89,7 @@
       {#if skips}<span class="line">{skips}</span>{/if}
       {#if stage}
         {#if stage.addedByKiln}<span class="line">{stage.addedByKiln === "early" ? "Added by Kiln: the method makes a review here only when asked" : "Added by Kiln: refreshed first only if the phase plan changed what the review is made from"}</span>{/if}
-        {#if stage.key === "kiln:next" && snapshot.requirements?.standsAt}<span class="line">The first session finds where the PRD stands and runs its next stage. When it reports, the rows before that stage drop away and Kiln says which stage it continues from.</span>{/if}
+        {#if stage.key === "kiln:next" && snapshot.requirements?.standsAt}<span class="line">The first session finds where the PRD stands and runs its next stage. When it reports, the rows before that stage are marked Done before Kiln, and Kiln says which stage it continues from.</span>{/if}
         {#if stage.savedChoiceUnmatched}<span class="line">A choice saved for <code>{stage.savedChoiceUnmatched.skill}</code> no longer applies, since the plan no longer runs it. This stage runs on its default.</span>{/if}
         {#each stage.feedback ?? [] as applied}<span class="line">Feedback sent at {clockTime(applied.sentAt, new Date(now))}. Worked in and pushed at {clockTime(applied.appliedAt, new Date(now))}, in <code>{applied.commit.slice(0, 7)}</code>.</span>{/each}
       {/if}
@@ -108,7 +109,7 @@
     <div class="state">
       {#if times.running && row.state !== "planned" && row.state !== "next"}<span class="time">{times.running}</span>{/if}
       <Pill tone={look.pill} icon={look.icon} spin={look.spin === true}>{look.text}</Pill>
-      {#if phase && (phase.waivedChecks || phase.warnings?.length)}<WaivedStatus row={phase} />{/if}
+      {#if waived && (waived.waivedChecks || waived.warnings?.length)}<WaivedStatus row={waived} />{/if}
     </div>
   </div>
   {#if editing && change && model}

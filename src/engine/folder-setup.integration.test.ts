@@ -24,6 +24,8 @@ import { folderSetupRuns, panelOf, seedLoops, text } from "../test-support/folde
 let harness: Harness | undefined;
 afterEach(() => harness?.cleanup());
 let commands = 0;
+/** Whether going on from here would run another preflight, which keeps the Models tab's Preflight row open (what the row does with it is in models-tab.test.ts). */
+const preflightAhead = (h: Harness) => (h.engine as unknown as { preflightAhead: boolean }).preflightAhead;
 const { start, landedThenStopped, twoRepositories, failingGit } = folderSetupRuns({ keep: h => { harness = h; }, nextCommand: () => ++commands });
 
 describe("Start from the base branch (AC-SETUP-02, AC-SETUP-03, AC-SETUP-04)", () => {
@@ -43,6 +45,8 @@ describe("Start from the base branch (AC-SETUP-02, AC-SETUP-03, AC-SETUP-04)", (
 
     expect(await h.engine.folderGuard({ gather: true })).toBe(false);
     const panel = panelOf(h);
+    // A start from the base branch runs its own preflight, so that row stays open (Kiln Follow Your Run UI AC-MODELS-04).
+    expect(preflightAhead(h)).toBe(true);
     // Nothing on the branch is missing from develop, so the base branch is suggested.
     expect(panel.suggested).toBe("base");
     expect(panel.fields.featureBranch).toBe("feature/customer-returns-2");
@@ -551,6 +555,18 @@ describe("more of Start's rules (AC-SETUP-02, 04, 05, AC-SAFE-01, 03)", () => {
     rmSync(h.engine.worktreePath, { recursive: true, force: true });
     await h.engine.folderGuard({ gather: true });
     expect(panelOf(h).selected).toBe("branch");
+    // Ending the pause runs a preflight; without one, this start goes on with the stopped phase alone (Kiln Follow Your Run UI AC-MODELS-04).
+    expect(preflightAhead(h)).toBe(true);
+    const { activeSince } = h.engine.record.pause;
+    delete h.engine.record.pause.activeSince;
+    expect(preflightAhead(h)).toBe(false);
+    // With no phase held at Needs you, and no preflight settled, this start runs one.
+    const stopped = h.engine.record.phases[h.engine.stoppedPhaseKey()!]!;
+    const { stop } = stopped;
+    delete stopped.stop;
+    expect(preflightAhead(h)).toBe(true);
+    stopped.stop = stop!;
+    h.engine.record.pause.activeSince = activeSince!;
     expect(await start(h)).toEqual({ ok: true, status: 200 });
     await h.engine.settled();
     expect(readPrdRecord(h.stateDirectory)!.pause.activeSince).toBeUndefined();

@@ -16,7 +16,7 @@
   const saves = new SettingsSaves(viewContext().config, () => snapshot);
   const uid = $props.id();
   let open = $state(false);
-  const buildAhead = $derived(snapshot.feature.state !== "complete" && !snapshot.requirements?.beforePrd && snapshot.settingsRows.rows.some(row => row.key === "phases_at_once" && row.canChange));
+  const buildAhead = $derived(snapshot.feature.state !== "complete" && snapshot.settingsRows.rows.some(row => row.key === "phases_at_once" && row.canChange));
   // A pause of the whole run stands here; a card alone has Pause on it.
   const pauses = $derived((snapshot.work?.length ?? 0) > 1 && pauseOffered(snapshot));
 </script>

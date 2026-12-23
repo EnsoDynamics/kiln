@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createHarness, landingSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
 import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
 import { prdDirectoryFiles } from "../test-support/fixture-documents.js";
-import { reviewCodexFixtureWarning, writeModelDefaults } from "../test-support/model-choices.js";
+import { reviewCodexFixtureWarning, writeModelDefaults, writeSettings } from "../test-support/model-choices.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
 import { prdTreeAtHead } from "./worktree-setup.js";
@@ -78,6 +78,13 @@ describe("Kiln checks every agent the run can use before Start (AC-AGENTS-01)", 
     expect(h.claudeCalls()).toEqual([]);
     expect(agentEntry(h.engine, "codex")).toMatchObject({ installed: false, neededBy: { activities: ["Phase 2b"], fallbackOnly: false }, readinessErrors: [expect.stringContaining("Codex is not on PATH")] });
     expect(buildSnapshot(h.engine).settings.models.problem).toBe((answer as { reason: string }).reason);
+    // Said once, not again for the row whose choice names it.
+    expect(buildSnapshot(h.engine).settings.models.otherHolds).toBeUndefined();
+    // A second agent that isn't ready is said beside the first (Kiln Follow Your Run UI AC-START-07).
+    writeSettings(h.env, { rows: { ...CODEX_MECHANICAL, audits: { first: { agentId: "cursor", model: "composer-2.5", parameters: {} }, fallback: { agentId: "claude_code", family: "opus", effort: "high" } } } });
+    h.engine.modelChoicesChanged();
+    const { problem, otherHolds } = buildSnapshot(h.engine).settings.models;
+    expect([problem, ...otherHolds ?? []]).toEqual([expect.stringMatching(/^Codex isn't ready: .* Needed by Phase 2b\.$/), expect.stringMatching(/^Cursor CLI isn't ready: .*Needed by the delivery audit/)]);
   });
 
   it("keeps Start available, with the warning, when only a fallback names an agent that isn't installed", async () => {

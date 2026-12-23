@@ -42,9 +42,9 @@ export function fixedRefusal(change: SettingsChange, fixed: FixedRows): string |
   return key && `${KEY_NAMES[key]} can’t be changed now: ${fixedReason(key, fixed)}.`;
 }
 
-/** The providers whose marks the table shows: every one a shown choice names. */
+/** The providers whose marks the table shows: every one a shown choice names, a row that is over by the choices kept for it. */
 export function namedProviders(own: Pick<ModelDefaults, "rows">, fixed: FixedRows = {}): AgentId[] {
-  const named = new Set(DEFAULTS_ROWS.flatMap(row => [own.rows[row].first, ...own.rows[row].fallbacks, ...(fixed[row]?.first ? [fixed[row].first] : []), ...(fixed[row]?.fallbacks ?? [])]).map(choice => choice.agentId));
+  const named = new Set(DEFAULTS_ROWS.flatMap(row => { const over = fixed[row]; return over?.first ? [over.first, ...(over.fallbacks ?? [])] : [own.rows[row].first, ...own.rows[row].fallbacks]; }).map(choice => choice.agentId));
   return THRESHOLD_AGENTS.filter(agentId => named.has(agentId));
 }
 

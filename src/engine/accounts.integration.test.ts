@@ -148,6 +148,11 @@ describe("each entry is tagged with its place in the run, the lead entry first (
     await applied(h);
     expect(order(h)).toEqual(["claude_code first_choice", "codex not_used", "cursor not_used", "antigravity not_used"]);
     expect(entry(h, "codex")).toMatchObject({ usage: "read", limits: [{ label: "5-hour", percent: 10 }, { label: "Weekly", percent: 10 }], headline: { label: "5-hour", percent: 10 } });
+    // The table names no other agent, so a choice made on the plan is what keeps its account in view (Kiln Follow Your Run UI AC-ACCOUNTS-01).
+    expect(entry(h, "codex").shown).toBe("other");
+    h.engine.record.settings.modelChoices.phases["3"] = { agentId: "codex", model: "gpt-6.1-sol", effort: "high" };
+    expect(entry(h, "codex").shown).toBe("named");
+    h.engine.record.settings.modelChoices.phases = {};
     // One model has no fallback, so no threshold is named (AC-NEXT-01).
     expect(accounts(h).entries.some(one => one.threshold !== undefined || one.limits.some(limit => limit.past))).toBe(false);
   });
@@ -279,7 +284,7 @@ describe("the accounts the next work would use say how close they are (Kiln Foll
     // Claude Code now reads past its threshold with Codex well under its own: a new launch decision would start phase 1 on Codex.
     await applied(h, claude, weekly(97));
     expect(h.engine.headsUp()).toBeUndefined();
-    expect(entry(h, "claude_code").closeness).toEqual({ state: "past", mark: 95, percent: 97, limit: "Weekly", activity: "phase 1", fallback: true });
+    expect(entry(h, "claude_code").closeness).toEqual({ state: "past", mark: 95, percent: 97, limit: "Weekly", activity: "phase 1", fallback: true, settled: true });
   });
 
   it("past: says the next activity stays when its launch decision is held, whatever the route preview would pick; the running activity's agent In use now, leading (AC-ACCT-02)", async () => {
@@ -296,7 +301,7 @@ describe("the accounts the next work would use say how close they are (Kiln Foll
     // with Codex well under its own: a new launch decision would start phase 1 on Codex, but the held one keeps it.
     await applied(h, claude, weekly(97));
     expect(h.engine.startedSessionOf("1")).toBeUndefined();
-    expect(entry(h, "claude_code").closeness).toEqual({ state: "past", mark: 95, percent: 97, limit: "Weekly", activity: "phase 1", fallback: true });
+    expect(entry(h, "claude_code").closeness).toEqual({ state: "past", mark: 95, percent: 97, limit: "Weekly", activity: "phase 1", fallback: true, settled: true });
     writeFileSync(release, "");
     await h.engine.settled();
   });
@@ -312,6 +317,9 @@ describe("the accounts the next work would use say how close they are (Kiln Foll
     expect(entry(h, "claude_code")).toMatchObject({ tag: "in_use", subject: "the pull request" });
     await applied(h, claude, weekly(97));
     expect(accounts(h).entries.some(one => one.closeness)).toBe(false);
+    // Merge automatically puts the merge after it, which Kiln then starts by itself (Kiln Follow Your Run UI AC-ACCOUNTS-02).
+    h.engine.record.settings.autoMerge = true;
+    expect(entry(h, "claude_code").closeness).toMatchObject({ state: "past", activity: "the merge", to: { agentId: "codex" } });
   });
 
   it("says nothing on an account in use that the next work would not start on, however close it is", async () => {

@@ -97,6 +97,16 @@ describe("a row before and after its moment (AC-SETTINGS-01)", () => {
     expect(row).not.toMatch(/<(button|input|select)\b/);
   });
 
+  it("keeps the Branch choices a failed Start had already settled in their place, each saying why it can't change", () => {
+    const snapshot = rowsAt(documentsFoundSnapshot(), { branchFixed: "names" });
+    snapshot.documents!.start = { from: "new", branches: ["develop"], repositories: [], problems: [], stamp: "s" } as unknown as NonNullable<NonNullable<Snapshot["documents"]>["start"]>;
+    snapshot.settings.fixed = { ...snapshot.settings.fixed, featureBranch: true, workspaceFolder: true };
+    const row = settingRow(draw(snapshot), "branch");
+    expect(text(/<div class="on[^>]*data-work-on[\s\S]*?<\/div>/.exec(row)![0])).toContain("Work on A new branch A branch that exists");
+    for (const button of row.match(/<button[^>]*data-value="(?:new|existing)"[^>]*>/g)!) expect(button).toMatch(/\sdisabled/);
+    expect([...row.matchAll(/data-(?:folder-)?fixed[^>]*>([^<]*)</g)].map(match => match[1])).toEqual(["Set when Kiln made the branch", "Set when Kiln made the branch"]);
+  });
+
   it("changes nothing while Kiln is away", () => {
     expect(tabOf(draw(documentsFoundSnapshot(), false), "settings")).toMatch(/data-settings-tab[^>]*><fieldset[^>]*\sdisabled/);
   });
@@ -142,6 +152,7 @@ describe("the button over the cards for how many phases build at once (AC-PARALL
     ["a phase at work", runningSnapshot, true],
     ["a paused run", pausedSnapshot, true],
     ["a stop", needsYouMessageSnapshot, true],
+    ["a stop before the PRD is written", () => { const snapshot = requirementsAt("needs_you", { requirements: AHEAD, runStarted: true }); snapshot.requirements!.beforePrd = { skill: "initiative-breakdown" } as unknown as NonNullable<RequirementsView["beforePrd"]>; return snapshot; }, true],
     ["the build over and the pull request being opened", () => rowsAt(runningSnapshot(), { runStarted: true, buildOver: true }), false],
     ["a delivered run", completeSnapshot, false],
     ["a PRD not started yet", documentsFoundSnapshot, false],

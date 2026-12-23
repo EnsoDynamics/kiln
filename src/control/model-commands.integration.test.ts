@@ -457,9 +457,9 @@ it("reads and saves one PRD's own settings with --prd on the same commands, and 
   // Restore with --prd empties the PRD's own settings, which remain its own.
   const restored = await cli(["model-defaults", "restore", "--prd", target(), "--json"]);
   expect(restored.code, restored.stdout).toBe(0);
-  // The rows whose work was done before Kiln can't change, so Restore leaves them out, and what now differs from the defaults is noted (Kiln Follow Your Run UI AC-MODELS-04, AC-DEFAULTS-03).
+  // The rows whose work was done before Kiln can't change, nor Preflight in a run whose method has no build preflight, so Restore leaves them out, and what now differs from the defaults is noted (Kiln Follow Your Run UI AC-MODELS-04, AC-DEFAULTS-03).
   expect(restored.json().data).toMatchObject({ source: "prd", mode: "recommended", fallback: { use: "never", threshold: 95 }, rows: { standard: { first: { familyName: "Opus", set: false } } } });
-  expect(json(own)).toEqual({ schemaVersion: 7, rows: { requirements: {}, refining_design: {} }, changedHere: ["standard", "fallback"] });
+  expect(json(own)).toEqual({ schemaVersion: 7, rows: { requirements: {}, refining_design: {}, preflight: {} }, changedHere: ["standard", "fallback"] });
   // The one model for this PRD alone, leaving it on the model for each kind of work (AC-CLI-01).
   const ownOneModel = await cli(["model-defaults", "one-model", "--agent", "claude_code", "--model", "sonnet", "--effort", "low", "--prd", target(), "--json"]);
   expect(ownOneModel.code, ownOneModel.stdout).toBe(0);

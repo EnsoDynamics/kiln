@@ -86,6 +86,10 @@ export interface RequirementsState {
   cursorLost?: true;
   /** Where a PRD started by hand stands, from its file names, until the first report (AC-BEGIN-04). */
   standsAt?: string;
+  /** The start checks found its technical design among those files. */
+  designFound?: true;
+  /** The PRD was written before this run started, by hand or before a reset, so the first report says which stages were done before it. */
+  begunBefore?: true;
   /** The unmerged branch that held the PRD's documents when Kiln read it, preselected under Start from (AC-BEGIN-08). */
   holdingBranch?: string;
   feedback: FeedbackMessage[];

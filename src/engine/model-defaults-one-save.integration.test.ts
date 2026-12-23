@@ -107,6 +107,13 @@ describe("one save writes one file, and its answer says where it was saved (AC-V
     expect(json(ownFile(h))).toMatchObject({ mode: "one_model" });
     expect(await post("/api/model-defaults", { useDefaults: true })).toMatchObject({ status: 200, body: { view: "this_prd", source: "defaults", follows: true, mode: "recommended", saved: { target: "this_prd", followsAgain: true } } });
     expect(existsSync(ownFile(h))).toBe(false);
+    // While the pull request session is being launched, the rows it closes keep what they ran with (Kiln Follow Your Run UI AC-DEFAULTS-02).
+    expect((await save("this_prd", { rows: { standard: { first: sonnet("low") } } })).status).toBe(200);
+    const moments = h.engine.settingMoments;
+    vi.spyOn(h.engine, "settingMoments", "get").mockReturnValue({ ...moments, launching: "pull_request" });
+    expect((await post("/api/model-defaults", { useDefaults: true })).status).toBe(200);
+    expect(existsSync(ownFile(h))).toBe(false);
+    expect(buildSnapshot(h.engine).modelsTab!.table!.rows.standard).toMatchObject({ canChange: false, first: { family: "sonnet", effort: "low" } });
   });
 
   it("saves one position of a row, its removal, or both positions of a swap in one save", async () => {

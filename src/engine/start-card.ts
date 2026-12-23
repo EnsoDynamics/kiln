@@ -67,13 +67,16 @@ const CARDS: Record<StartFrom, { heading: string; button: string }> = {
   finished_documents: { heading: "Ready to build?", button: "Start the build" },
 };
 
+/** Whether a PRD was written before this start, by hand or by a run of Kiln's that was reset: then the start goes on from where it stands, whatever the run's source material is. */
+export const requirementsBegun = (requirements: NonNullable<Snapshot["requirements"]>): boolean => requirements.origin.kind === "prd" || requirements.standsAt !== undefined;
+
 /** What a start would begin from, or nothing once the run is past every start. */
 export function startsFrom(snapshot: Snapshot): StartFrom | undefined {
   const { requirements, documents } = snapshot;
   const at = requirements?.review?.kind ?? requirements?.atReview;
   if (at) return at === "early" ? "early_review" : "final_review";
   if (snapshot.feature.state !== "not_started") return undefined;
-  if (requirements) return requirements.origin.kind === "prd" ? "requirements_begun" : "source_material";
+  if (requirements) return requirementsBegun(requirements) ? "requirements_begun" : "source_material";
   return documents ? "finished_documents" : undefined;
 }
 
@@ -111,8 +114,9 @@ function modelsLine({ modelsTab }: Snapshot): string {
     const { agent, familyName, effort } = table.oneModel;
     return `${[agent, familyName, effort].filter(Boolean).join(" ")}, for everything`;
   }
+  if (modelsTab.unreadable && !table) return modelsTab.unreadable.source === "prd" ? "This PRD’s own models, which Kiln can’t read" : "Your defaults, which Kiln can’t read";
   // The person's own defaults can't be read, so there is nothing to count this PRD's changes against.
-  if (modelsTab.unreadable?.source === "defaults") return "This PRD’s own choice for each kind of work";
+  if (modelsTab.unreadable) return "This PRD’s own choice for each kind of work";
   return changes ? `Your defaults, with ${count(changes, "change", "changes")} for this PRD` : "Your defaults for each kind of work";
 }
 
@@ -140,10 +144,10 @@ function settingsLines(snapshot: Snapshot, from: StartFrom): string[] {
 }
 
 /** Where Kiln waits for the person from this start on. */
-function waitsLine({ settingsRows }: Snapshot, from: StartFrom): string {
+function waitsLine({ settingsRows, requirements }: Snapshot, from: StartFrom): string {
   const early = settingsRows.rows.find(row => row.key === "early_review");
-  // Begun requirements may be past their early review.
-  const earlyAhead = (from === "source_material" || from === "requirements_begun") && early?.value !== false && early?.mark !== "done";
+  // Begun requirements may be past their early review: Kiln stops there only until the technical design is written.
+  const earlyAhead = (from === "source_material" || from === "requirements_begun") && early?.value !== false && early?.mark !== "done" && !requirements?.designWritten;
   const final = from !== "finished_documents" && from !== "final_review";
   const stops = [
     ...(final ? [earlyAhead ? "both stakeholder reviews" : "the final stakeholder review"] : []),
@@ -187,6 +191,8 @@ function builtLine(plan: NonNullable<NonNullable<Snapshot["documents"]>["plan"]>
 // ---- What holds it ------------------------------------------------------------------------------
 
 const FIELD_NAMES: Record<string, string> = { workspaceFolder: "Workspace folder", worktreePath: "Worktree", featureBranch: "Feature branch", baseBranch: "Base branch" };
+/** The start checks' line for the phase documents, which the missing phase plan already says. */
+const NO_PHASE_DOCUMENTS = "phase-*.md phase documents";
 const NO_PHASE_PLAN = "The requirements finished without a phase plan. Kiln builds only from phase documents.";
 const ended = (text: string) => /[.!?…]$/.test(text) ? text : `${text}.`;
 const needed = (agent: AgentView) => agent.neededBy.activities.length > 0 || agent.neededBy.fallbackOnly;
@@ -205,14 +211,20 @@ export function startHolds(snapshot: Snapshot, from: StartFrom): StartHold[] {
   if (from === "final_review") {
     const build = requirements?.build;
     if (build?.noPhasePlan) add({ key: "phase_plan", text: NO_PHASE_PLAN, settle: { tab: "review" } });
-    for (const text of build?.checksFailed ?? []) if (!text.startsWith("No phase documents")) add({ key: "check", text: ended(text), check: true, settle: { checkAgain: true } });
+    for (const text of build?.checksFailed ?? []) if (!build?.noPhasePlan || !text.startsWith("No phase documents") && !text.endsWith(NO_PHASE_DOCUMENTS)) add({ key: "check", text: ended(text), check: true, settle: { checkAgain: true } });
     if (build?.reviewStale) add({ key: "review", text: build.reviewStale, settle: { tab: "review" } });
-    if (build?.routeHold) add(routeHold(build.routeHold));
+    for (const text of [build?.routeHold, ...build?.otherHolds ?? []]) {
+      const hold = text ? routeHold(text) : undefined;
+      // One thing still being read is enough to say; the next shows once it is read.
+      if (hold && !(hold.waiting && holds.some(one => one.waiting))) add(hold);
+    }
     return holds;
   }
 
   const failed = documents?.checks.filter(check => !check.passed && !check.locate) ?? [];
   for (const check of failed) add({ key: "check", text: ended(check.text ?? check.name), check: true, settle: { checkAgain: true } });
+  // A page with no list of checks still says which failed.
+  for (const text of settings.startCheckFailures ?? []) add({ key: "check", text: ended(text), check: true, settle: { checkAgain: true } });
   if (settingsRows.unreadable?.holdsStart) add({ key: "settings_file", text: settingsRows.unreadable.reason, settle: { replaceSettings: true } });
   if (requirements?.sourceProblem) add({ key: "source", text: ended(requirements.sourceProblem), settle: { checkAgain: true } });
   const asking = repositories.filter(row => row.question);
@@ -227,11 +239,15 @@ export function startHolds(snapshot: Snapshot, from: StartFrom): StartHold[] {
   }
   for (const row of repositories) if (row.kind !== "prd" && row.fieldErrors.baseBranch) add({ key: `base_${row.name}`, text: `${row.label}’s base branch: ${ended(row.fieldErrors.baseBranch)}`, settle: { tab: "settings", checkAgain: true } });
 
-  const { problem, spendingHold } = settings.models;
+  const { problem, spendingHold, otherHolds = [] } = settings.models;
   if (problem) add(routeHold(problem));
   const reading = snapshot.agents.find(agent => needed(agent) && (agent.pending || agent.billing?.pending));
   if (reading && !holds.some(hold => hold.key === "agents")) add({ key: "agents", text: reading.agentId === "codex" ? "Checking Codex information…" : reading.billing?.pending && reading.agentId !== "antigravity" ? "Checking Claude settings…" : `Reading ${reading.agent} information…`, waiting: true });
-  if (spendingHold && !reading && !problem) add(routeHold(spendingHold));
+  for (const text of [...(spendingHold && !problem ? [spendingHold] : []), ...otherHolds]) {
+    const hold = routeHold(text);
+    // Billing is still being read because an agent is, or because it isn't ready: that is the thing to say.
+    if (!hold.waiting || !reading && !problem) add(hold);
+  }
   const checkingBases = snapshot.feature.multiRepository && repositories.some(row => row.baseCheck === "checking");
   if (settings.baseCheck === "checking" || checkingBases || requirements && settings.baseCheck === undefined) add({ key: "base", text: snapshot.feature.multiRepository ? "Checking the base branches on origin…" : `Checking ${settings.baseBranch || "the base branch"} on origin…`, waiting: true });
   return holds;

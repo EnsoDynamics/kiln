@@ -9,7 +9,7 @@ import { processStartTime } from "../platform/process-start-time.js";
 import { writeJsonAtomically } from "../state/state-files.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, it, onTestFinished } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { asRecordedBeforeQuestions } from "../test-support/recorded-prompts.js";
 import { createHarness, expectScriptedCheckpoints, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { ASSUMPTIONS, DESIGN, PHASES, PRD } from "../test-support/fixture-documents.js";
@@ -242,6 +242,9 @@ it("applies feedback across every document at any moment without stopping the ru
   expect(h.claudeCalls()[5]!.prompt).toContain("Message m-3:\nShow the date.");
   expect(buttons.splice(0)).toEqual(["feedback | Continues when your feedback is in | You can change the settings until then."]);
   expect(h.engine.reviewStop).toBeUndefined();
+  h.engine.record.settings.autoMerge = true;
+  expect(h.engine.accountsContext(h.engine.current!.phaseKey, false).next?.name).not.toBe("the merge");
+  delete h.engine.record.settings.autoMerge;
   expect(buildSnapshot(h.engine).requirements!.whatChanged).toEqual({ kind: "early", items: ["Shows the date."], commit: feedback()[2]!.appliedCommit });
   writeFileSync(join(signals, "design-go"), "");
   await h.engine.settled();
@@ -250,6 +253,16 @@ it("applies feedback across every document at any moment without stopping the ru
   expect(h.claudeCalls()).toHaveLength(7);
   expect(buildSnapshot(h.engine).requirements!.review?.whatChanged).toBeUndefined();
   expect(buildSnapshot(h.engine).phases.some(row => row.title === "Return intake")).toBe(true);
+  // The build is what Kiln launches next from here, so its first phase says so when it would start on a fallback (Kiln Follow Your Run UI AC-PLAN-02).
+  const forecast = vi.spyOn(h.engine as unknown as { forecastDecision(key: string): unknown }, "forecastDecision").mockImplementation(() => ({ choice: { agentId: "codex", model: "gpt-6.1-sol", modelName: "GPT-6.1 Sol" }, fallback: { used: true, limit: { agentId: "claude_code", label: "Weekly", percent: 97 }, threshold: 95 } }));
+  const marks = vi.spyOn(h.engine, "fallbackThresholds", "get").mockReturnValue({ claude_code: 95, codex: 95, cursor: 95, antigravity: 95 });
+  expect(buildSnapshot(h.engine).phases.find(row => row.title === "Return intake")!.model?.forecast).toMatchObject({ choice: { agent: "Codex" }, threshold: 95 });
+  // Merge automatically makes the merge follow the build, never the requirements work still going on (AC-ACCOUNTS-02).
+  const next = (key?: string) => h.engine.accountsContext(key, false).next?.name;
+  h.engine.record.settings.autoMerge = true;
+  expect(next()).toBe("phase 1");
+  delete h.engine.record.settings.autoMerge;
+  forecast.mockRestore(); marks.mockRestore();
   // AC-FINAL-02: the final review links the technical design overview beside the review, served under the review's sandbox,
   // and the feedback box takes feedback on either page (AC-FINAL-03).
   expect(buildSnapshot(h.engine).requirements!.review!.overviewFile).toBe(overview);

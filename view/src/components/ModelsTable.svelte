@@ -12,6 +12,7 @@
   import type { DefaultsSideView, ModelDefaultsView, RowStarts } from "../../../src/models/model-defaults-edit.js";
   import type { FallbackUse, ModelMode } from "../../../src/models/model-defaults.js";
   import { MODEL_GROUPS, POSITION_NAMES, ROW_HELP, ROW_NAMES, type DefaultsRow } from "../../../src/models/model-rows.js";
+  import { PLAN_ENTRIES } from "../../../src/models/plan-entries.js";
   import type { SettingsChange } from "../../../src/models/settings-change.js";
   import { validThreshold } from "../../../src/models/thresholds.js";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
@@ -25,10 +26,12 @@
   import Segments from "./Segments.svelte";
 
   type Saved = { ok: true } | { ok: false; reason: string };
-  let { table, agents, starts, snapshot, save }: {
+  let { table, agents, starts, snapshot, save, planned = false }: {
     table: ModelsTableView; agents: ModelDefaultsView["agents"]; starts: RowStarts; snapshot: Snapshot;
     /** Saves one change; called one at a time, in the order the changes were made. */
     save: (change: SettingsChange) => Promise<Saved>;
+    /** One PRD's own table: saving a first choice also gives up the one made on the plan for that row, so pressing the one shown is saved too (AC-PLAN-02). */
+    planned?: boolean;
   } = $props();
   const { router, connection } = viewContext();
 
@@ -229,7 +232,7 @@
               {@const at = editing.at}
               {@const choice = shownIn(row, at)}
               {#if choice}
-                <ModelEditor title={`${ROW_NAMES[row]}, ${POSITION_NAMES[at].toLowerCase()}`} agents={options} agentId={choice.agentId} value={choice.value} name={choice.text} effort={choice.effort} usage={{ ...usage, taken: takenBeside(row, at) }} startOf={startOf(row)} reason={refused?.key === keyOf(row, at) ? refused.reason : choice.problem} onpick={(next) => pick(row, at, next)}>
+                <ModelEditor title={`${ROW_NAMES[row]}, ${POSITION_NAMES[at].toLowerCase()}`} agents={options} agentId={choice.agentId} value={choice.value} name={choice.text} effort={choice.effort} usage={{ ...usage, taken: takenBeside(row, at) }} startOf={startOf(row)} again={planned && at === 0 && row in PLAN_ENTRIES} reason={refused?.key === keyOf(row, at) ? refused.reason : choice.problem} onpick={(next) => pick(row, at, next)}>
                   <button type="button" class="button small solid" onclick={close}>Done</button>
                   {#if at > 0}<button type="button" class="link" onclick={() => remove(row, at)}>Remove this fallback</button>{/if}
                 </ModelEditor>

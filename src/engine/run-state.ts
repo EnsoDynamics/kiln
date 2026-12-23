@@ -102,11 +102,14 @@ export const pullRequestsWait = (snapshot: Snapshot): boolean => {
   return pulls.length > 0 && !(read.length === pulls.length && read.every(pull => pull.state === "merged"));
 };
 
-/** Whether Kiln will merge without the person: chosen, and not held back or refused since. */
+/** Whether Kiln will merge without the person: chosen, not held back or refused since, and with no merge stopped on the way. */
 export function mergesByItself(snapshot: Snapshot): boolean {
-  const outcome = snapshot.afterDelivery?.autoMerge?.outcome;
-  return !!snapshot.settings.autoMerge?.on && (outcome === undefined || outcome === "started") && !waitingPulls(snapshot).closed;
+  const { autoMerge, merge } = snapshot.afterDelivery ?? {};
+  return !!snapshot.settings.autoMerge?.on && (autoMerge?.outcome === undefined || autoMerge.outcome === "started") && merge?.state !== "stopped" && !waitingPulls(snapshot).closed;
 }
+
+/** Whether Kiln stops at the early review once it is made: chosen, and the PRD has no technical design yet, after which Kiln never goes back to it. */
+export const stopsAtEarlyReview = ({ settings, requirements }: Snapshot): boolean => settings.waitAtEarlyReview?.value !== false && !requirements?.designWritten;
 
 /** Whether a finished run went on without a pull request Kiln could confirm (AC-WAIVE-01), rather than with all its work merged already. */
 export const unconfirmedPull = (snapshot: Snapshot): boolean => snapshot.feature.completedAt !== undefined && !snapshot.pullRequests?.length && !snapshot.mergedBranches?.length && !!snapshot.waivers?.some(waiver => activityKeyKind(waiver.activityKey) === "final_delivery");

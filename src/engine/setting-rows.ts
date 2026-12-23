@@ -58,6 +58,8 @@ export interface SettingMoments {
   launching?: "pull_request" | "merge";
   /** A finished run's offer of new phases: open to the person, or accepted and being started. */
   newPhases?: "offered" | "accepted";
+  /** A Start that failed partway had already set a repository up: the branch and its folders are fixed, and with `bases` every base too. */
+  branchFixed?: "names" | "bases";
   /** Kiln is setting the run up: nothing changes until it is done. */
   settingUp?: boolean;
   /** Keep this computer awake isn't shown on a cloud server. */
@@ -74,7 +76,7 @@ export interface SettingRowView {
   choices?: readonly (boolean | number | OptionalStep)[];
   minimum?: number;
   canChange: boolean;
-  /** Why it can't change, as the row shows it. */
+  /** Why it can't change, as the row shows it; on the Branch row that can change, why its branch and folders can't. */
   reason?: string;
   /** The mark beside the reason: a person for something waiting for them, a check for something done. */
   mark?: "person" | "done";
@@ -83,6 +85,8 @@ export interface SettingRowView {
 /** What every row says once the offer of new phases was accepted, and while Kiln sets a run up: neither says what was chosen. */
 export const NEW_PHASES_ACCEPTED = "Set until the new phases start";
 export const SETTING_RUN_UP = "Kiln is setting the run up";
+/** What the Branch row says of the branch and folders a Start that failed partway had already made. */
+export const BRANCH_MADE = "Set when Kiln made the branch";
 /** What the rows a launch closes say until it ends, on both tabs. */
 export const LAUNCHING: Record<NonNullable<SettingMoments["launching"]>, string> = { pull_request: "The final pull request is starting", merge: "The merge is starting" };
 const STEPS: readonly OptionalStep[] = ["deliverable_review", "test_hardening", "refactor_pass"];
@@ -135,7 +139,7 @@ export function settingRows(values: SettingValues, moments: SettingMoments): Set
     loop("test_audit_loops", values.auditLoops.testLimit, moments.loopFloor.test),
     { key: "resume_after_usage_limit", value: values.resumeAfterUsageLimit, choices: [true, false], ...running() },
     ...(moments.cloud ? [] : [{ key: "keep_awake" as const, value: values.keepAwake, choices: [true, false] as const, ...running() }]),
-    { key: "branch", ...(offer ? fixed("Start from, beside the new phases, decides it") : moments.runStarted ? fixed("Set when the run started") : { canChange: true }) },
+    { key: "branch", ...(offer ? fixed("Start from, beside the new phases, decides it") : moments.runStarted ? fixed("Set when the run started") : moments.branchFixed === "bases" ? fixed(BRANCH_MADE) : { canChange: true, ...(moments.branchFixed ? { reason: BRANCH_MADE } : {}) }) },
   ];
   return moments.settingUp ? rows.map(row => row.canChange ? { ...row, ...fixed(SETTING_RUN_UP) } : row) : rows;
 }

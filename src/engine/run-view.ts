@@ -5,9 +5,9 @@
 
 import type { ModelView, TierView } from "./activity-models.js";
 import { listed, phasesWord, planWaitLine, type PlanWaitView, type RunsAloneView } from "./parallel-view.js";
-import { countedStages, delivered, heldByPlan, mergesByItself, piecesInProgress, planNumber, pullRequestsWait, unconfirmedPull, reviewWaits, runState, stageKeyOf, stopOf, stageRow, waitingPulls, pullNumbers, refreshWords, reviewOf, workName, workNames, workTitle, type RunState, type RunStateName, type WorkItem, type WorkState } from "./run-state.js";
+import { countedStages, delivered, heldByPlan, mergesByItself, piecesInProgress, planNumber, pullRequestsWait, unconfirmedPull, reviewWaits, runState, stageKeyOf, stopOf, stopsAtEarlyReview, stageRow, waitingPulls, pullNumbers, refreshWords, reviewOf, workName, workNames, workTitle, type RunState, type RunStateName, type WorkItem, type WorkState } from "./run-state.js";
 import { runWords } from "./run-words.js";
-import { startCard } from "./start-card.js";
+import { requirementsBegun, startCard } from "./start-card.js";
 import type { Timing } from "../session/timing.js";
 import type { PhaseView, RequirementsRow, Snapshot } from "./snapshot.js";
 import { activityKeyKind } from "../state/activity-keys.js";
@@ -99,6 +99,8 @@ export interface PlanRowView {
   session?: string;
   /** The earlier run the session belongs to. */
   execution?: string;
+  /** What was waived on the final pull request, which its row keeps once the merge's session is the one it shows. */
+  waived?: Pick<PhaseView, "waivedChecks" | "warnings">;
   /** Not a piece of its section: no number, and left out of its count. */
   uncounted?: true;
   /** Where the page finds the row's own details: the list of the snapshot and the row's id there. */
@@ -203,7 +205,7 @@ function planSections(reading: Reading): PlanSection[] {
     Object.assign(section, standingOf(reading, section, sections));
     // A preflight or the push of the plan, still to run or under way, keeps a part open whose every piece is done.
     const beside = section.rows.some(row => row.uncounted && row.kind !== "split" && row.state !== "done" && row.state !== "skipped");
-    section.open = (!section.done || beside) && !(section.key === "requirements" && reading.snapshot.feature.state === "final_review");
+    section.open = (!section.done || beside) && !(section.key === "requirements" && (reading.snapshot.feature.state === "final_review" || reading.snapshot.requirements?.atReview === "final"));
   }
   return sections;
 }
@@ -230,7 +232,7 @@ function requirementsSection(reading: Reading): PlanSection {
     const number = pieces.includes(row) ? pieces.indexOf(row) + 1 : undefined;
     const reviewing = review !== undefined && review === at;
     const state: PlanRowState = latest.doneBefore ? "done" : reviewing && reviewWork ? reviewWork.state : reading.work.get(key) ?? (latest.state === "done" ? "done" : latest.state === "needs_you" || latest.state === "waiting" ? latest.state : "planned");
-    const waits = review === "final" || review === "early" && snapshot.settings.waitAtEarlyReview?.value !== false;
+    const waits = review === "final" || review === "early" && stopsAtEarlyReview(snapshot);
     const ahead = state === "planned";
     rows.push({
       key, kind: row.key === "requirements" ? "requirements" : review ? "review" : row.key === "kiln:next" || row.unnumbered ? "next_stage" : "stage",
@@ -378,6 +380,10 @@ function auditsSection(reading: Reading): PlanSection {
   const audits = [...activities, ...missing];
   const started = audits.filter(row => !row.plannedActivity || row.byHand);
   const ahead = audits.filter(row => row.plannedActivity && !row.byHand).sort((a, b) => Number(a.kind === "test_audit") - Number(b.kind === "test_audit"));
+  // A skipped delivery audit keeps its place before the test audit, also once that has started.
+  const skippedAt = ahead.findIndex(row => row.skippedByLimit && row.kind === "delivery_audit");
+  const before = started.findIndex(row => row.kind === "test_audit");
+  if (skippedAt >= 0 && before >= 0) started.splice(before, 0, ...ahead.splice(skippedAt, 1));
   const rows: PlanRowView[] = [];
   const added = (key: string) => phases.filter(row => addedByAudit(reading, row.id) === key);
   const open: PhaseView[] = [];
@@ -431,6 +437,7 @@ function mergeSection(reading: Reading): PlanSection {
   const row: PlanRowView = { key: "merge", kind: "merge", circle: "PR", title: pulls.length > 1 ? "Final pull requests" : complete && !pulls.length && !unconfirmed ? "Already merged" : "Final pull request", state, pill: "", line,
     ...(!pulls.length && !auto && !complete ? { tags: [{ text: "Waits for you" }] } : {}),
     ...(shown?.model ? { model: shown.model } : {}), ...(startedAt ? { startedAt } : {}), ...(shown?.timing && state !== "done" ? { timing: shown.timing } : {}), ...(merged && reading.facts.sectionMs?.merge !== undefined ? { runningMs: reading.facts.sectionMs.merge } : {}), ...(session ? { session: session.id } : {}),
+    ...(pull?.waivedChecks || pull?.warnings?.length ? { waived: { ...(pull.waivedChecks ? { waivedChecks: pull.waivedChecks } : {}), ...(pull.warnings?.length ? { warnings: pull.warnings } : {}) } } : {}),
     ...(shown ? { source: { list: "activities" as const, id: shown.id } } : {}) };
   return section("merge", "Merge", [row]);
 }
@@ -449,7 +456,7 @@ function markNext(reading: Reading, sections: PlanSection[]): void {
   const at = snapshot.requirements?.atReview;
   const reviewing = at ? snapshot.requirements!.returnsToReview : run.work.some(item => {
     const kind = item.kind === "review" ? reviewOf(stageRow(snapshot, item.key)) : undefined;
-    return kind === "final" || kind === "early" && snapshot.settings.waitAtEarlyReview?.value !== false;
+    return kind === "final" || kind === "early" && stopsAtEarlyReview(snapshot);
   });
   if (!reviewing) row.state = "next";
 }
@@ -473,12 +480,20 @@ function phaseWait(reading: Reading, id: string): PlanWaitView | undefined {
   return planPhases(reading).rows.find(row => row.id === id)?.waits ?? reading.facts.waits?.[id]?.waits;
 }
 
+/** What a part that is over says: **Done before Kiln** only when no session of Kiln's ran in it and everything it holds was finished before the run. */
+function doneWords({ snapshot, facts }: Reading, one: PlanSection): "Done" | "Done before Kiln" {
+  const over = counted(one.rows).filter(row => row.state === "done");
+  // An audit counted from work done by hand was run before Start, or before the person accepted the new phases.
+  const byHand = (row: PlanRowView) => !!snapshot.activities?.find(activity => activity.id === row.key)?.byHand;
+  return facts.sectionMs?.[one.key] === undefined && over.length > 0 && over.every(row => row.doneBefore || byHand(row)) ? "Done before Kiln" : "Done";
+}
+
 /** A section's right-hand side: its count, and its time once it is over or where its work stands. */
 function standingOf(reading: Reading, one: PlanSection, all: readonly PlanSection[]): Pick<PlanSection, "count" | "standing" | "runningMs"> {
   const { facts, run } = reading;
   const pieces = counted(one.rows);
   const done = pieces.filter(row => row.state === "done").length;
-  const time = () => facts.sectionMs?.[one.key] === undefined ? { standing: "Done before Kiln" } : { runningMs: facts.sectionMs[one.key]! };
+  const time = () => facts.sectionMs?.[one.key] === undefined ? { standing: doneWords(reading, one) } : { runningMs: facts.sectionMs[one.key]! };
   const inWork = one.rows.filter(row => isWork(row.state));
   const named = inWork.length ? { standing: workStanding(reading, inWork) } : undefined;
   const resumes = run.paused || run.resumeKiln ? nextRow(reading, all, true) : undefined;
@@ -587,7 +602,7 @@ function journeyOf(reading: Reading, sections: readonly PlanSection[]): JourneyV
 function partsOf(reading: Reading, sections: readonly PlanSection[]): JourneyPart[] {
   const { snapshot, facts } = reading;
   const [requirements, phases, audits, merge] = sections as [PlanSection, PlanSection, PlanSection, PlanSection];
-  const over = (one: PlanSection): JourneyPart => ({ key: one.key, title: one.title, done: true, ...(facts.sectionMs?.[one.key] === undefined ? { words: "Done before Kiln" } : { words: "Done", runningMs: facts.sectionMs[one.key]! }) });
+  const over = (one: PlanSection): JourneyPart => ({ key: one.key, title: one.title, done: true, words: doneWords(reading, one), ...(facts.sectionMs?.[one.key] === undefined ? {} : { runningMs: facts.sectionMs[one.key]! }) });
   const part = (one: PlanSection, words: string): JourneyPart => ({ key: one.key, title: one.title, words, done: false });
   const stages = counted(requirements.rows);
   const stagesDone = stages.filter(row => row.state === "done").length;
@@ -702,6 +717,8 @@ export function startHeldBy(snapshot: Snapshot): string | undefined {
   if (documents?.checksFailed) return "a check to settle";
   const asking = snapshot.repositories.filter(row => row.question).length;
   if (asking) return `${asking} ${asking === 1 ? "repository" : "repositories"} to choose`;
+  const checks = settings.startCheckFailures?.length;
+  if (checks) return checks === 1 ? "a check to settle" : `${checks} checks to settle`;
   if (settings.startBlockedBy) return "a repository to choose";
   if (requirements && settings.fieldErrors.featureBranch) return "a branch to choose";
   if (Object.values(settings.fieldErrors).some(Boolean) || snapshot.repositories.some(row => row.fieldErrors.baseBranch)) return "a setting to correct";
@@ -748,7 +765,7 @@ function mergeNeeded(snapshot: Snapshot): string {
 function startsFrom(snapshot: Snapshot, sections: readonly PlanSection[]): string {
   const { requirements } = snapshot;
   if (requirements) {
-    if (requirements.origin.kind === "prd") return "Requirements already begun";
+    if (requirementsBegun(requirements)) return "Requirements already begun";
     if (requirements.origin.kind === "planned_prd") return "A PRD planned in its initiative";
     const count = requirements.origin.files.length;
     return `Source material${count ? `, ${count} ${count === 1 ? "file" : "files"}` : ""}`;
@@ -848,7 +865,7 @@ function nextStop(reading: Reading, sections: readonly PlanSection[]): RunHeader
       return { label, value: `The ${kind} stakeholder review${number ? `, at stage ${number}` : ""}` };
     };
     const refined = reading.facts.milestones?.includes("prd_refined");
-    const early = at !== "early" && snapshot.settings.waitAtEarlyReview?.value !== false && !(refined && !planKnown(reading)) ? ahead("early") : undefined;
+    const early = at !== "early" && stopsAtEarlyReview(snapshot) && !(refined && !planKnown(reading)) ? ahead("early") : undefined;
     if (early) return early;
     if (at !== "final") return ahead("final") ?? { label, value: "The final stakeholder review" };
   }

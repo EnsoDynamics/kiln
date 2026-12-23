@@ -29,7 +29,7 @@
   const entries = $derived(defaults ? defaultsEntries(accounts.entries, defaults.thresholds) : accounts.entries);
   const launched = $derived(snapshot.feature.state !== "not_started");
   const billingStopAgent = $derived(snapshot.runStops?.find(stop => stop.kind === "billing")?.billingAgentId);
-  const kept = (entry: (typeof entries)[number]) => entry.shown !== "other" || !!entry.billing?.separate;
+  const kept = (entry: (typeof entries)[number]) => entry.shown !== "other" || !!entry.billing?.separate || !!entry.closeness;
   const more = $derived(!defaults && entries.some(entry => entry.shown !== "in_use" && !entry.billing?.separate));
   let pressing = $state(false);
   let reason = $state<string | undefined>();

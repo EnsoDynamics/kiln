@@ -21,6 +21,8 @@ export interface MomentFacts {
   newPhases?: "offered" | "accepted";
   settingUp: boolean;
   cloud: boolean;
+  /** A Start that failed partway fixed the branch and folders, or every base with them. */
+  branchFixed?: "names" | "bases";
   /** An earlier run of Kiln's on this PRD ran requirements stages. */
   requirementsByKiln?: boolean;
 }
@@ -87,6 +89,7 @@ export function settingMoments(record: PrdRecord, facts: MomentFacts): SettingMo
     ...(auto?.outcome === "held" || auto?.outcome === "refused" ? { mergeHeld: true as const } : {}),
     ...(facts.launching ? { launching: facts.launching } : {}),
     ...(facts.newPhases ? { newPhases: facts.newPhases } : {}),
+    ...(facts.branchFixed ? { branchFixed: facts.branchFixed } : {}),
     ...(facts.settingUp ? { settingUp: true as const } : {}),
     ...(facts.cloud ? { cloud: true as const } : {}),
     loopFloor: { delivery: limitFloor(record, "delivery"), test: limitFloor(record, "test") },

@@ -12,6 +12,7 @@ import { tabRows } from "../test-support/tab-rows.js";
 import { openTab } from "../test-support/prd-page.js";
 import { runKilnCommand } from "../kiln-command.js";
 import { buildSnapshot, type Snapshot } from "../engine/snapshot.js";
+import { startCard } from "../engine/start-card.js";
 import { createHarness, landingSession, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { DESIGN, PHASES, PRD } from "../test-support/fixture-documents.js";
 import { commitFiles, createGithubOrigin, createRepository, createSandbox, git, type Sandbox } from "../test-support/git-repositories.js";
@@ -30,9 +31,10 @@ afterEach(async () => { await h?.cleanup(); h = undefined; await sandbox?.cleanu
 
 const dir = "docs/prds/customer-returns";
 const prdFile = `${dir}/customer-returns-prd.md`;
-const report = (ran: string, next: string, milestones: string[]) => ({ result: "```kiln-report\n" + JSON.stringify({
+const report = (ran: string, next: string, milestones: string[], messages: string[] = []) => ({ result: "```kiln-report\n" + JSON.stringify({
   kilnReport: 1, ran: ran ? [{ skill: ran, title: ran }] : [], finished: true,
   next: { kind: "requirements", skill: next, title: next, reaches: [] }, milestones: milestones.map(name => ({ name, by: "earlier" })), prdDirectory: dir,
+  ...(messages.length ? { messages: messages.map(id => ({ id, outcome: "worked_in" })) } : {}),
 }) + "\n```" });
 
 function kilnEnv(harness: Harness): NodeJS.ProcessEnv {
@@ -348,7 +350,8 @@ it("won't start a PRD begun by hand from a base that holds another copy of it, o
 it("lists the stages finished by hand as done before Kiln, from finished documents and from a PRD whose design had begun (Kiln Follow Your Run UI AC-START-02, AC-PLAN-01)", async () => {
   const stages = [["prd-writing-standards", "Write the PRD"], ["autonomous-prd-refinement", "Refine the PRD", "prd_refined"], ["autonomous-design-refinement", "Refine the design", "design_ready"], ["phase-split", "Phase plan", "requirements_finished"]];
   const plan = "```kiln-plan\n" + JSON.stringify({ kilnPlan: 1, stages: stages.map(([skill, title, reaches]) => ({ skill, title, reaches: reaches ? [reaches] : [] })), reviewSkill: { skill: "stakeholder-review-package", title: "Stakeholder review" } }) + "\n```";
-  h = await createHarness({ planSessions: [{ actions: [{ result: plan }, { exit: 0 }] }], sessions: [{ actions: [{ result: "Not finished." }, { exit: 0 }] }, { actions: [report("autonomous-design-refinement", "phase-split", ["prd_refined", "design_ready"]), { exit: 0 }] }, { actions: [{ result: "Not finished." }, { exit: 0 }] }] });
+  h = await createHarness({ planSessions: [{ actions: [{ result: plan }, { exit: 0 }] }], sessions: [{ actions: [{ result: "Not finished." }, { exit: 0 }] }, { actions: [report("autonomous-design-refinement", "phase-split", ["prd_refined", "design_ready"]), { exit: 0 }] }, { actions: [{ result: "Not finished." }, { exit: 0 }] },
+    { actions: [report("", "autonomous-design-refinement", ["prd_refined"], ["m-1"]), { exit: 0 }] }, { actions: [{ result: "Not finished." }, { exit: 0 }] }] });
   installMethod(h);
   hostOnGithub(h);
   // No plan is saved on this computer yet: finished documents show the one row, and no session is started to read a plan.
@@ -385,6 +388,41 @@ it("lists the stages finished by hand as done before Kiln, from finished documen
     expect(running!.sections[0]!.rows.slice(0, 4).map(row => [row.title, row.pill, row.doneBefore ?? false])).toEqual([
       ["Write the PRD", "Done before Kiln", true], ["Refine the PRD", "Done before Kiln", true], ["Early stakeholder review", "Done before Kiln", true], ["autonomous-design-refinement", "Done", false],
     ]);
+  });
+
+  // The same when the first session worked in feedback, sent before a stage's session began, and ran no stage.
+  const sofar = h.claudeCalls().length;
+  commitFiles(h.sandbox, h.repository, "docs/prds/count-labels", { "count-labels-prd.md": PRD, "technical-design.md": DESIGN });
+  git(h.sandbox, h.repository, "push", "-q", "origin", "develop");
+  await kilnRun(h, ["docs/prds/count-labels"], async page => {
+    await waitFor(async () => (await page.snapshot()).requirements?.start !== undefined);
+    // A technical design written by hand is past the early review, so the start card and the plan promise only the final one (AC-START-04, AC-PLAN-04).
+    const before = await page.snapshot();
+    expect(before.requirements!.designWritten).toBe(true);
+    expect(JSON.stringify(startCard(before))).toContain("Waits for you at the final stakeholder review and the final pull request");
+  });
+  const saved = join(prdStateDirectory(stateRoot(h.env), h.repository, "acme-shop", "docs/prds/count-labels"), "prd.json");
+  const written = JSON.parse(readFileSync(saved, "utf8"));
+  written.requirements.feedback = [{ id: "m-1", text: "Labels are in English.", at: new Date().toISOString(), state: "waiting" }];
+  writeFileSync(saved, JSON.stringify(written));
+  await kilnRun(h, ["docs/prds/count-labels"], async page => {
+    await startRequirements(page);
+    await waitFor(() => h!.claudeCalls().length === sofar + 2);
+    const { plan: running } = await page.snapshot();
+    expect(running!.sections[0]!.rows.slice(0, 4).map(row => [row.title, row.doneBefore ?? false])).toEqual([["Write the PRD", true], ["Refine the PRD", true], ["Early stakeholder review", true], ["Refine the design", false]]);
+  });
+  // The same when that feedback finished before any plan was read: the plan, once read, marks what came before the stage that comes next.
+  const late = JSON.parse(readFileSync(saved, "utf8"));
+  const stageRuns = late.requirements.stages.filter((stage: { task: string }) => stage.task === "stage");
+  late.requirements.stages = late.requirements.stages.filter((stage: { task: string }) => stage.task === "feedback");
+  for (const stage of stageRuns) delete late.phases[`req-${stage.activityId}`];
+  delete late.requirements.planFingerprint;
+  delete late.requirementsBefore;
+  writeFileSync(saved, JSON.stringify(late));
+  await kilnRun(h, ["docs/prds/count-labels"], async page => {
+    await waitFor(async () => (await page.snapshot()).plan!.sections[0]!.rows.length > 1);
+    const { plan: read } = await page.snapshot();
+    expect(read!.sections[0]!.rows.slice(0, 4).map(row => [row.title, row.doneBefore ?? false])).toEqual([["Write the PRD", true], ["Refine the PRD", true], ["Early stakeholder review", true], ["Refine the design", false]]);
   });
 });
 

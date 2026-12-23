@@ -65,7 +65,7 @@
         {:else if tab.unreadable.canReplace}<p>To put Kiln’s own in their place, open Model defaults and press Restore Kiln’s defaults.</p>{/if}
       </div>
     {/if}
-    {#if tab.table}<ModelsTable table={tab.table} {agents} starts={tab.starts} {snapshot} {save} />{/if}
+    {#if tab.table}<ModelsTable table={tab.table} {agents} starts={tab.starts} {snapshot} {save} planned />{/if}
   </fieldset>
   {@render children?.()}
 </section>

@@ -2,6 +2,7 @@
 // entry is, tags and order, limit names, threshold marks, what happens next, a fallback in use and
 // the billing line, from contexts as the engine gathers them. The same rules through real engine
 // states: accounts.integration.test.ts.
+import { closenessWords } from "../../view/src/lib/accounts.js";
 import { describe, expect, it } from "vitest";
 import type { BillingCard } from "../billing/cards.js";
 import type { AccountReading, AccountReadingLimit } from "./account-readings.js";
@@ -257,6 +258,23 @@ describe("the line about the next work (Kiln Follow Your Run UI AC-ACCOUNTS-02)"
     expect(entryOf(view, "claude_code")).toMatchObject({ shown: "named", closeness: { state: "close" } });
     expect(entryOf(view, "codex")).toMatchObject({ shown: "in_use" });
     expect(entryOf(view, "codex").closeness).toBeUndefined();
+  });
+
+  it("names where new work goes after a choice settled already, and never says no other could take it", () => {
+    const pick = { pick: CLAUDE };
+    const settled = (percent: number, choices: (RoutePick & { usedUp?: true; unusable?: true })[]) => claude(nextWork(percent, {}, { next: { name: "phase 4", ...pick, choices, preview: () => choices.find(one => one !== choices[0] && !one.unusable) ?? CLAUDE } }));
+    expect(settled(90, [CLAUDE, CODEX])).toMatchObject({ state: "close", points: 5, to: { agent: "Codex" } });
+    expect(settled(97, [CLAUDE, CODEX])).toMatchObject({ state: "past", settled: true });
+    expect(closenessWords({ agent: "Claude Code", closeness: settled(97, [CLAUDE, CODEX])! })).toEqual({ headline: "Phase 4 still starts on Claude Code", detail: "Claude Code’s weekly limit is at 97%." });
+    // With no other choice that could, it says so.
+    expect(closenessWords({ agent: "Claude Code", closeness: settled(97, [CLAUDE, { ...CODEX, unusable: true }])! })!.detail).toContain("No other choice can take it.");
+  });
+
+  it("names the agent the limit hands work to while fallbacks are used for everything", () => {
+    const everything = { policy: "everything" as const, thresholds: undefined };
+    const view = (choices: (RoutePick & { unusable?: true })[]) => claude(nextWork(84, { starts: CLAUDE, then: CLAUDE, choices }, everything));
+    expect(view([CODEX, CLAUDE, CURSOR])).toMatchObject({ state: "close", points: 16, to: { agent: "Cursor CLI" } });
+    expect(view([CODEX, CLAUDE, { ...CURSOR, unusable: true }])).not.toHaveProperty("to");
   });
 
   it("has no line with no work next, or while Kiln can't tell whether it started", () => {

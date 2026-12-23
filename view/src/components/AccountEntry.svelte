@@ -60,6 +60,7 @@
     <div class="bill" data-no-account={entry.noAccount.reason}><span class="headline"><CodeText text={noAccountLine(entry.noAccount)} /></span>{#if entry.reading}<span class="quiet" role="status">Reading…</span>{/if}</div>
   {:else if oneLine}
     <div class="bill"><span class="headline">{headlineLine(entry, nowDate)}</span><button type="button" class="linkbtn" aria-expanded="false" onclick={() => (opened = true)}>Show usage</button></div>
+    {@render nearing()}
   {:else if short}
     <span class="headline" data-limits-line>{limitsLine(entry)}</span>
     {#if entry.problem}<p class="note problem" data-problem><CodeText text={entry.problem} /></p>{/if}

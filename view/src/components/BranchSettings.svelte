@@ -36,8 +36,10 @@
   const planned = $derived(documents?.start ?? written);
   const existing = $derived(planned?.from === "existing");
   const branchOpen = $derived(open && !settings.fixed.featureBranch);
-  /** Whether a new branch or an existing one is offered: once Kiln has read the branches. */
-  const choosing = $derived(branchOpen && !!planned);
+  /** Whether a new branch or an existing one is offered: once Kiln has read the branches, and still in its place once a Start that failed partway fixed the branch. */
+  const choosing = $derived(!!planned && snapshot.feature.state === "not_started");
+  /** Why the branch and its folders are fixed before the run has started. */
+  const made = $derived(choosing && !branchOpen ? row.reason : undefined);
   const startRepository = (name: string) => planned?.repositories.find(one => one.name === name);
   const prdRow = $derived(snapshot.repositories.find(one => one.kind === "prd"));
   const adopted = $derived(planned && existing ? startRepository(snapshot.feature.repositoryName)?.worktree : undefined);
@@ -88,10 +90,11 @@
 <section class="branch" aria-labelledby="{uid}-h" data-setting="branch" data-can-change={open}>
   <h3 id="{uid}-h">Branch</h3>
   {#if !open || choosing}
-    <div class="on">
+    <div class="on" data-work-on>
       <span class="name">Work on</span>
       {#if choosing}
-        <Segments label="Work on" options={[{ value: "new", name: "A new branch" }, { value: "existing", name: "A branch that exists" }]} value={existing ? "existing" : "new"} onpick={(from) => startFrom(from as "new" | "existing")} />
+        <Segments label="Work on" options={[{ value: "new", name: "A new branch" }, { value: "existing", name: "A branch that exists" }]} value={existing ? "existing" : "new"} disabled={!branchOpen} onpick={(from) => startFrom(from as "new" | "existing")} />
+        {#if made}<span class="fixed" data-fixed>{made}</span>{/if}
       {:else}<span class="fixed" data-fixed>{row.reason}</span>{/if}
     </div>
   {/if}
@@ -169,6 +172,7 @@
       {:else}<span class="value mono" id="{uid}-folder">{folder[0]}<wbr /><span class="end">{folder[1]}</span></span>{/if}
       {@render message(settings.fieldErrors.workspaceFolder)}
       {#if adoptedFolder}<span class="help">The branch’s worktrees are in this folder, so Kiln works here: {planned!.repositories.filter(one => one.worktree).map(one => `${repositoryLabel(snapshot, one.name)} with ${files(one.worktree!.uncommittedFiles)}`).join(", ")}. {setOnce("These are")}</span>
+      {:else if made}<span class="help" data-folder-fixed>{made}</span>
       {:else if finished}<span class="help">{repositoriesLine(snapshot.repositories)}. Kiln keeps the folder and its worktrees until you remove them.</span>
       {:else if !open}<span class="help">{repositoriesLine(snapshot.repositories)}</span>{/if}
     </div>
@@ -181,6 +185,7 @@
       {:else}<span class="value mono" id="{uid}-worktree">{settings.worktreePath}</span>{/if}
       {@render message(settings.fieldErrors.worktreePath)}
       {#if adopted}<span class="help">{adoptedWorktreeHelp(adopted.uncommittedFiles)}</span>
+      {:else if made}<span class="help" data-folder-fixed>{made}</span>
       {:else if finished}<span class="help">Kiln keeps it until you remove it.</span>{/if}
     </div>
   {/if}

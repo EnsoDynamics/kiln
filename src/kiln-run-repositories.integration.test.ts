@@ -390,6 +390,8 @@ describe("kiln run on a PRD across repositories", () => {
       ["returns-api", true],
       ["storefront", false],
     ]);
+    // The Branch row keeps the choices it still has, and says why the branch and folders aren't among them (Kiln Follow Your Run UI AC-SETTINGS-01).
+    expect(snapshot.settingsRows.rows.find((row) => row.key === "branch")).toEqual({ key: "branch", canChange: true, reason: "Set when Kiln made the branch" });
     expect(await api(address, token, "POST", "/api/settings", { featureBranch: "feature/other" })).toMatchObject({ status: 409 });
     expect(await api(address, token, "POST", "/api/settings", { bases: { "returns-api": "develop" } })).toMatchObject({ status: 409 });
     // storefront's add failed before git made its branch, so its base can still change.

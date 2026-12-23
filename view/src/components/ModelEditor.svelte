@@ -17,10 +17,10 @@
   import { viewContext } from "../lib/view-context.js";
   import Segments from "./Segments.svelte";
 
-  let { title, agents, agentId, value, name, effort, usage, startOf, disabled = false, reason, onpick, children }: {
+  let { title, agents, agentId, value, name, effort, usage, startOf, disabled = false, again = false, reason, onpick, children }: {
     title: string; agents: EditorAgent[]; agentId: string; value: string; /** What the chosen model reads as, shown when its provider doesn't offer it now. */ name?: string | undefined; effort: string | undefined; usage: PickerUsage;
     startOf: (agentId: string) => { value: string; effort?: string | undefined } | undefined;
-    disabled?: boolean; /** Why the last pick wasn't saved, or the shown choice can't run. */ reason?: string | undefined;
+    disabled?: boolean; /** Pressing the model or effort already shown is a pick too, where that sets something else back to it. */ again?: boolean; /** Why the last pick wasn't saved, or the shown choice can't run. */ reason?: string | undefined;
     onpick: (choice: PickedModel) => void; /** What closes or resets it, under the effort. */ children?: Snippet;
   } = $props();
 
@@ -121,7 +121,7 @@
         {#if searches}<input type="search" aria-label="Search Cursor’s models" placeholder="Search Cursor’s models" bind:value={search} {disabled} />{/if}
         {#each sections as section, index (index)}
           {#if section.heading}<span class="heading">{section.heading}</span>{/if}
-          <div class:long={searches}><Segments label={section.heading ? `Model, ${section.heading}` : "Model"} options={section.options.map(one => ({ value: one.value, name: one.name }))} {value} {disabled} onpick={pickModel} /></div>
+          <div class:long={searches}><Segments label={section.heading ? `Model, ${section.heading}` : "Model"} options={section.options.map(one => ({ value: one.value, name: one.name }))} {value} {disabled} {again} onpick={pickModel} /></div>
         {/each}
         {#if reading}<span class="heading" role="status">Reading named presets…</span>
         {:else if searches && search && !listed.length}<span class="heading" role="status">No model of Cursor’s matches.</span>{/if}
@@ -129,7 +129,7 @@
       </div>
     </div>
     {#if option?.efforts.length}
-      <div class="line"><span>Effort</span><Segments label="Effort" options={option.efforts.map(one => ({ value: one, name: effortWord(one).charAt(0).toUpperCase() + effortWord(one).slice(1) }))} value={effort} {disabled} onpick={(next) => onpick({ agentId, value, effort: next })} /></div>
+      <div class="line"><span>Effort</span><Segments label="Effort" options={option.efforts.map(one => ({ value: one, name: effortWord(one).charAt(0).toUpperCase() + effortWord(one).slice(1) }))} value={effort} {disabled} {again} onpick={(next) => onpick({ agentId, value, effort: next })} /></div>
     {/if}
   {/if}
   {#if reason && reason !== agent?.problem}<p class="problem" role="alert">{reason}</p>{/if}

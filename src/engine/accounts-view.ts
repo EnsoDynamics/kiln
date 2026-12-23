@@ -110,7 +110,7 @@ export interface HandedOver { activity: string; to: { agentId: AgentId; agent: s
  * meet there, or 100 with no fallback; `beside` is which phase in a row it would be on the account
  * when that lowers the mark. `to` is the agent the work starts on instead; without it, it stays.
  */
-export type Closeness = { mark: number; limit?: string; percent?: number; beside?: number; activity: string; to?: { agentId: AgentId; agent: string }; fallback: boolean } & (
+export type Closeness = { mark: number; limit?: string; percent?: number; beside?: number; activity: string; /** Kiln had already settled where the work starts, so other choices could take it and won't. */ settled?: true; to?: { agentId: AgentId; agent: string }; fallback: boolean } & (
   | { state: "close"; points: number }
   | { state: "past"; /** The other choices passed over because their accounts are used up. */ usedUp?: string[] });
 

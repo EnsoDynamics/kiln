@@ -60,7 +60,7 @@ import { runTiming, type Timing } from "../session/timing.js";
 import { stepStates, stopExcerpt, type OutputLine } from "../session/session-output.js";
 import { automaticResumeSchedule, blockingRow, limitRow, UNKNOWN_LIMIT_LABEL } from "../session/usage-limit.js";
 import { antigravityWaitSchedule, stoppingAndBlocking } from "./antigravity-limits.js";
-import type { StartCheckReport } from "../start-checks.js";
+import { missingDocumentLines, type StartCheckReport } from "../start-checks.js";
 import { deliveryWaiting, latestPlanPush, mergeOffer, openAfterDeliveryKey, type MergeOffer, type PlanPushActivity } from "./delivery-reading.js";
 import { closedOfferLine, mergeNote, unreadableLine } from "./merge-wording.js";
 import { baseBranchLines } from "./base-branch-sync.js";
@@ -501,6 +501,8 @@ export interface RequirementsView {
   origin: RequirementsOrigin;
   /** Where a PRD started by hand stands, until its first report (AC-BEGIN-04). */
   standsAt?: string;
+  /** The PRD has its technical design, after which Kiln doesn't stop at the early review. */
+  designWritten?: true;
   /** Before Start: where the run would start, the branches to choose from, and for a PRD whose documents may be on a branch of its own, which one holds them (AC-BEGIN-08). */
   start?: StartView & { holds?: string };
   /** The branch the source material was read on, which the run needn't start from (Kiln Follow Your Run UI AC-START-03). */
@@ -540,7 +542,7 @@ export interface RequirementsView {
   startError?: string;
   review?: { kind: "early" | "final"; file: string; overviewFile?: string; readySince: string; resumeAvailable?: boolean; refreshedAt?: string; whatChanged?: { items: string[]; commit: string }; openAssumptions: number; resumeCommand?: string; /** The conversation `resumeCommand` reopens, so an offline `kiln handoff` can stand by the judgment it was offered under (AC-SPEND-04). */ resumeSessionId?: string; freshSessionCommand: string; terminalSpendingReason?: string; /** What a terminal can do about the review (Kiln Follow Your Run UI AC-STOP-02). */ terminal?: TerminalAnswer };
   /** `routeHold`: why a build activity has no permitted route, which holds Start the build as it holds Start. */
-  build?: { noPhasePlan?: true; checksFailed?: string[]; routeHold?: string; /** The hold waits on an account reading that failed: Check again beside Start takes it again (AC-ROUTE-05). */ routeRecheck?: true; /** Why Start the build after final-review feedback was refused (AC-FINAL-03). */ startRefusal?: string; refinementConfirmation: "needed" | "not_needed"; /** Which of the two pages no longer matches the documents. */ reviewStale?: string };
+  build?: { noPhasePlan?: true; checksFailed?: string[]; routeHold?: string; /** Everything else about the agents, the models and their billing that holds it, beside `routeHold` (Kiln Follow Your Run UI AC-START-07). */ otherHolds?: string[]; /** The hold waits on an account reading that failed: Check again beside Start takes it again (AC-ROUTE-05). */ routeRecheck?: true; /** Why Start the build after final-review feedback was refused (AC-FINAL-03). */ startRefusal?: string; refinementConfirmation: "needed" | "not_needed"; /** Which of the two pages no longer matches the documents. */ reviewStale?: string };
 }
 export interface PhaseInProgressView {
   phaseId: string;
@@ -722,6 +724,8 @@ export interface Snapshot {
     autoMerge?: AutoMergeView;
     /** The reason under Start while a repository row asks (find repositories anywhere "Asking Before Start"). */
     startBlockedBy?: string;
+    /** What failed, when `startBlockedBy` asks for it to be fixed (Kiln Follow Your Run UI AC-START-07). */
+    startCheckFailures?: string[];
     /** After Start: the commit Kiln started from and what changed since Documents found was drawn (run restart AC-FROM-06). */
     startedFrom?: string;
     /** Models are chosen for each phase (Kiln Phase Model Tiers AC-KEEP-01): the phases carrying each tier, closed or not. */
@@ -730,6 +734,8 @@ export interface Snapshot {
       problem?: string;
       /** Why the choices' billing holds Start, naming the account's card and what to do there (Kiln Home Status and Navigation AC-BILL-01); the engine's own reading, which Start refuses with. */
       spendingHold?: string;
+      /** Everything else about the agents, the models and their billing that holds Start (Kiln Follow Your Run UI AC-START-07). */
+      otherHolds?: string[];
       /** Whose settings are in force for this PRD: its own, or Model defaults (Kiln Model Modes, "Settings in Force"). */
       source: "defaults" | "prd";
       /** Which way of picking models is in force (AC-MODE-01). */
@@ -1089,7 +1095,7 @@ export function requirementsView(engine: Engine): RequirementsView {
   const view: RequirementsView = { origin: engine.record.origin!, plan: engine.planView(), ...(state.notice ? { notice: { at: state.notice.at, ...(state.notice.methodUpdatedAt ? { methodUpdatedAt: state.notice.methodUpdatedAt } : {}), changes: state.notice.changes } } : {}), rows,
     feedback: state.feedback.map(m => ({ id: m.id, text: m.text, at: m.at, state: m.state, ...(m.readAt ? { readAt: m.readAt } : {}), ...(m.appliedAt ? { appliedAt: m.appliedAt } : {}), ...(m.appliedCommit ? { appliedCommit: m.appliedCommit } : {}) })),
     ...(state.draftNote && !state.review ? { draftNote: state.draftNote } : {}),
-    ...(state.standsAt ? { standsAt: state.standsAt } : {}),
+    ...(state.standsAt ? { standsAt: state.standsAt } : {}), ...(engine.hasRequirementsDesign() ? { designWritten: true as const } : {}),
     ...(atReview ? { atReview: atReview.kind, ...(atReview.returns ? { returnsToReview: true as const } : {}), ...optional("refreshing", atReview.refreshing),
       ...(atReview.refreshing === "feedback" && atReview.kind === "final" && engine.needsRefinementConfirmation && !state.afterFinalFeedbackConfirmed ? { refinementNeeded: true as const } : {}) } : {}),
     ...(engine.record.startedAt === undefined ? { ...optional("sourceProblem", engine.sourceProblem), ...optional("sourceBranch", engine.sourceMaterial?.shared ?? engine.sharedBranch), ...(engine.settingUp ? { starting: true as const } : {}), ...optional("startError", engine.startError) } : {}),
@@ -1130,8 +1136,8 @@ export function requirementsView(engine: Engine): RequirementsView {
       const plan = engine.requirementsBuildPlan;
       const failures = [...new Set([...(plan && !plan.ok ? [plan.problem] : []), ...engine.finalStartProblems])];
       // The build's activities need a permitted route before Start the build, as at Start (AC-ROUTE-05, AC-SPEND-02).
-      const routeHold = engine.buildRouteHold();
-      view.build = { ...(failures.length ? { checksFailed: failures } : {}), ...optional("routeHold", routeHold), ...(routeHold && engine.buildRouteRecheck() ? { routeRecheck: true as const } : {}), ...optional("startRefusal", state.finalBuildRefusal), refinementConfirmation: engine.needsRefinementConfirmation ? "needed" : "not_needed", ...(plan && !plan.ok ? { ...(plan.problem.startsWith("No phase documents") ? { noPhasePlan: true } : {}) } : {}), ...optional("reviewStale", engine.finalPagesStale) };
+      const [routeHold, ...otherHolds] = engine.buildRouteHolds();
+      view.build = { ...(failures.length ? { checksFailed: failures } : {}), ...optional("routeHold", routeHold), ...(otherHolds.length ? { otherHolds } : {}), ...(routeHold && engine.buildRouteRecheck() ? { routeRecheck: true as const } : {}), ...optional("startRefusal", state.finalBuildRefusal), refinementConfirmation: engine.needsRefinementConfirmation ? "needed" : "not_needed", ...(plan && !plan.ok ? { ...(plan.problem.startsWith("No phase documents") ? { noPhasePlan: true } : {}) } : {}), ...optional("reviewStale", engine.finalPagesStale) };
     }
   }
   return view;
@@ -1236,9 +1242,9 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
       ...optional("developmentDeployments", settings.developmentDeployments),
       ...optional("earlyMerges", earlyMergesView(engine)),
       autoMerge: autoMergeView(engine),
-      ...(state === "not_started" ? optional("startBlockedBy", engine.startBlockedBy) : {}),
+      ...(state === "not_started" ? { ...optional("startBlockedBy", engine.startBlockedBy), ...(engine.startCheckFailures.length ? { startCheckFailures: engine.startCheckFailures } : {}) } : {}),
       ...(record.startedAt !== undefined ? optional("startedFrom", record.startedFrom) : {}),
-      models: { tiers: tierCounts(engine), ...(state === "not_started" ? optional("problem", engine.modelsProblem) : {}), ...(state === "not_started" || state === "folder_missing" ? optional("spendingHold", engine.spendingHold()) : {}), ...settingsInForceView(engine), audits: auditsChoice(engine), revision: settingsRevision(engine.settingsPaths) },
+      models: { tiers: tierCounts(engine), ...modelHoldsView(engine, state), ...settingsInForceView(engine), audits: auditsChoice(engine), revision: settingsRevision(engine.settingsPaths) },
       keepAwake: settings.keepAwake,
       ...optional("keepAwakeError", engine.keepAwakeError),
       ...optional("keepAwakeNotNeeded", engine.keepAwakeNotNeeded),
@@ -1311,15 +1317,16 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
 }
 
 /**
- * The heads-up (Kiln Phase Model Tiers AC-FALLBACK-04): `model.forecast` on the one row Kiln
- * will launch next, while the decision on the latest readings would launch it on the fallback.
+ * The heads-up (Kiln Phase Model Tiers AC-FALLBACK-04): `model.forecast` on the row Kiln will
+ * launch next, and on the first phase while the preflight before it hasn't run, while the decision on the latest readings would launch it on the fallback.
  * A planned row stands for the audits and the pull request session, the planned Preflight row
  * for the preflight.
  */
 function placeHeadsUp(engine: Engine, snapshot: Snapshot): void {
-  const headsUp = engine.headsUp();
-  if (!headsUp) return;
-  const { key, forecast } = headsUp;
+  for (const { key, forecast } of engine.headsUps()) placeForecast(snapshot, key, forecast);
+}
+
+function placeForecast(snapshot: Snapshot, key: string, forecast: NonNullable<ModelView["forecast"]>): void {
   if (key === PLANNED_PREFLIGHT_KEY) { if (snapshot.preflight?.planned?.model) snapshot.preflight.planned.model.forecast = forecast; return; }
   // A requirements row stands for the key its model resolves under (Kiln Requirements Stages AC-MODEL-06).
   const stageRows = (snapshot.requirements?.rows ?? []).filter(row => row.key !== "build").map(row => ({ id: row.activityId ? `req-${row.activityId}` : row.key === "kiln:next" ? "req-next" : `${PLANNED_STAGE_PREFIX}${row.key}`, ...(row.model ? { model: row.model } : {}) }));
@@ -1447,6 +1454,17 @@ function livePanel(stored: import("./folder-setup.js").SetupPanel, engine: Engin
  * computer", or, while a row asks, the unpassed "<n> repository to locate" (AC-SEE-01). Each
  * phase's repositories are shown by label (AC-FOLDER-02).
  */
+/** What the agents, the models and their billing hold Start for: the reasons Start refuses with, then everything else that holds it. */
+function modelHoldsView(engine: Engine, state: Snapshot["feature"]["state"]): Pick<Snapshot["settings"]["models"], "problem" | "spendingHold" | "otherHolds"> {
+  if (state !== "not_started" && state !== "folder_missing") return {};
+  const spendingHold = engine.spendingHold();
+  if (state === "folder_missing") return optional("spendingHold", spendingHold);
+  const holds = engine.modelHolds();
+  const problem = engine.modelsProblem;
+  const others = holds.filter(one => one !== problem && (problem !== undefined || one !== spendingHold));
+  return { ...optional("problem", problem), ...optional("spendingHold", spendingHold), ...(others.length ? { otherHolds: others } : {}) };
+}
+
 function withRepositoriesCheck(found: DocumentsFound, engine: Engine): DocumentsFound {
   const asking = engine.locatingRepositories.length;
   // While a start check fails on a page a reset built, Kiln says nothing about a repository it would ask about (AC-ASK-01).
@@ -2227,6 +2245,7 @@ function phaseViews(engine: Engine, state: FeatureState, includeTiming: boolean)
     view.tier = engine.tierOf(phase.id);
     // A phase finished in an earlier execution has no facts in this one: its row reads the retained executions.
     view.model = key === undefined && view.state === "done" ? engine.earlierExecutionModel(phase.id) : rowModel(engine, key ?? phase.id, view.state === "done");
+    if (key === undefined && view.state === "done") Object.assign(view, engine.earlierExecutionWaived(phase.id));
     // What the phase skipped, is skipping or will skip, and any step it ran though asked to skip (AC-SHOW-03).
     const skips = engine.rowSkips(phase.id, key, view.state === "done");
     if (skips) view.skips = skips;
@@ -2460,7 +2479,7 @@ export function documentsFound(
  */
 export function startCheckDocuments(prdDirectory: string, folderName: string, report: StartCheckReport, repositoryName: string, prdDirectoryFromRoot: string, adoptsCheckout: boolean): DocumentsFound {
   const problems = report.problems.filter(problem => !(adoptsCheckout && problem === report.uncommitted));
-  const failed = [...report.missingDocuments.map(document => `Missing from ${prdDirectoryFromRoot}/: ${document.name} ${document.description}`), ...problems];
+  const failed = [...missingDocumentLines(report, prdDirectoryFromRoot), ...problems];
   const read = (name: string) => readFileSync(join(prdDirectory, name), "utf8");
   const prdFile = `${folderName}-prd.md`;
   let criteria: ReturnType<typeof countPrdCriteria> = { count: 0, labels: [] } as unknown as ReturnType<typeof countPrdCriteria>;
@@ -2990,7 +3009,18 @@ function markedBy(waivers: readonly Waiver[], waiver: Waiver): CheckResult[] {
  * readiness waiver shows the carried readiness row from the originating waiver.
  */
 function waivedFacts(engine: Engine, key: string, done: boolean, waivedResult?: AuditWaiverResult): Partial<PhaseView> {
-  const { record } = engine;
+  const { counted, facts } = waivedIn(engine.record, key, done, waivedResult);
+  const views = counted.map(waiver => waiverView(engine, waiver));
+  return { ...facts, ...(views.length ? { waivers: views } : {}) };
+}
+
+/**
+ * The same from any record, so a row an earlier run finished says what was waived on it too
+ * (Kiln Follow Your Run UI AC-PLAN-04), with the waivers it counted.
+ *
+ *   waivedIn(archived, "3", true).facts.waivedChecks  // 2
+ */
+export function waivedIn(record: PrdRecord, key: string, done: boolean, waivedResult?: AuditWaiverResult): { facts: Partial<PhaseView>; counted: Waiver[] } {
   const facts = record.phases[key];
   const all = record.waivers ?? [];
   const own = facts?.waiverId ? all.find(waiver => waiver.waiverId === facts.waiverId) : undefined;
@@ -3012,13 +3042,11 @@ function waivedFacts(engine: Engine, key: string, done: boolean, waivedResult?: 
   if (facts?.waiverWarning?.kind === "plan") warnings.push({ kind: "plan_problem_waived", text: PLAN_WARNING });
   if (facts?.waiverWarning?.kind === "audit") warnings.push({ kind: "audit_problem_waived", text: AUDIT_WARNING });
   if (waivedResult?.report === "none" || own?.audit?.report === "none") warnings.push({ kind: "no_audit_report", text: NO_REPORT_WARNING });
-  const views = [...counting, ...(origin ? [origin] : [])].map(waiver => waiverView(engine, waiver));
-  return {
+  return { counted: [...counting, ...(origin ? [origin] : [])], facts: {
     ...(done && waived > 0 ? { waivedChecks: waived, waivedCompletion: { checks: merged, counts: checkCounts(merged) } } : {}),
-    ...(views.length ? { waivers: views } : {}),
     ...(warnings.length ? { warnings } : {}),
     ...(facts?.skippedByWaiver && !done ? { skippedByWaiver: true as const } : {}),
-  };
+  } };
 }
 
 /** The items at a stop and, on a finished run, **For you**; left out when the audit history cannot be read. */

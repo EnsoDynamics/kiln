@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { SavedSettings } from "../state/settings-defaults.js";
-import { differentSettings, goBackChange, NEW_PHASES_ACCEPTED, savedChange, SETTING_ROWS, SETTING_RUN_UP, settingRows, settingsStanding, type SettingMoments, type SettingRowKey, type SettingValues } from "./setting-rows.js";
+import { BRANCH_MADE, differentSettings, goBackChange, NEW_PHASES_ACCEPTED, savedChange, SETTING_ROWS, SETTING_RUN_UP, settingRows, settingsStanding, type SettingMoments, type SettingRowKey, type SettingValues } from "./setting-rows.js";
 
 const SAVED: SavedSettings = { waitAtEarlyReview: true, phasesRun: { choice: "one_at_a_time" }, auditLoops: { deliveryLimit: 4, testLimit: 4 }, resumeAfterUsageLimit: true, keepAwake: true };
 const VALUES: SettingValues = { ...SAVED, autoMerge: false, stepsOff: [], earlyMerges: false };
@@ -41,6 +41,12 @@ describe("the rows of the Settings tab", () => {
     expect(row("pull_request", { mergeStarted: true }, {}, OPEN).reason).toBe("Done");
     expect(row("keep_awake", { mergeStarted: true }, {}, OPEN).reason).toBe("Set when the merge started");
     expect(rows({ mergeStarted: true }, {}, OPEN).map(one => one.key)).toEqual(SETTING_ROWS);
+  });
+
+  it("keep the branch a Start that failed partway made, with why, while a base can still change (AC-SETTINGS-01, AC-SAME-01)", () => {
+    expect(row("branch", { branchFixed: "names" })).toEqual({ key: "branch", canChange: true, reason: BRANCH_MADE });
+    expect(row("branch", { branchFixed: "bases" })).toEqual({ key: "branch", canChange: false, reason: BRANCH_MADE });
+    expect(row("branch", { branchFixed: "names", settingUp: true })).toEqual({ key: "branch", canChange: false, reason: SETTING_RUN_UP });
   });
 
   it("close while Kiln launches the session that ends their moment, and open again if the launch ends before it ran", () => {

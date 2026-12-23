@@ -18,7 +18,7 @@ import type { RunFacts, SectionKey } from "./run-view.js";
 import type { TerminalAnswer } from "./terminal-answer.js";
 import { finishedTerminals, ownScope, pullRequestTerminal, reviewTerminal, runAtRest, workTerminal } from "./terminal-view.js";
 import type { WorkFacts } from "./work-cards.js";
-import { planWait, ranStageRows, sessionSteps, stepsAhead, waitingView, type PhaseView, type RequirementsRow, type Snapshot } from "./snapshot.js";
+import { planWait, ranStageRows, sessionSteps, stepsAhead, waitingView, waivedIn, type PhaseView, type RequirementsRow, type Snapshot } from "./snapshot.js";
 
 /** A finished feedback session is no row of its own: what it applied is listed on the row before it (Kiln Requirements Stages AC-TALK-04). */
 export const shownStage = (stage: RequirementsStage): boolean => !stage.pushedSha || stage.task === "review" || stage.task === "stage" && stage.ran.length > 0;
@@ -58,8 +58,9 @@ export function recordedRequirementRows(record: PrdRecord, ran: (stage: Requirem
   return withRowsBefore(record.requirementsBefore, stages.map((stage): RequirementsRow => {
     const facts = record.phases[`req-${stage.activityId}`];
     const skill = stage.ran[0] ?? stage.expected;
+    const waived = facts?.waiverId ? waivedIn(record, `req-${stage.activityId}`, true).facts.waivedChecks : undefined;
     return { key: stage.key, activityId: stage.activityId, title: stageTitle(stage), ...(skill ? { skill: skill.skill } : {}), reaches: stage.reaches, ...(stage.key === "kiln:early" ? { addedByKiln: "early" as const } : stage.key === "kiln:final" ? { addedByKiln: "final" as const } : {}),
-      state: "done", startedAt: stage.startedAt, ...(facts?.doneAt ? { finishedAt: facts.doneAt } : {}), ...(stage.task === "review" && !facts?.sessionIds.length ? { noSession: true as const } : {}), ...ran(stage) };
+      state: "done", startedAt: stage.startedAt, ...(facts?.doneAt ? { finishedAt: facts.doneAt } : {}), ...(stage.task === "review" && !facts?.sessionIds.length ? { noSession: true as const } : {}), ...(waived ? { waivedChecks: waived } : {}), ...ran(stage) };
   }), plan);
 }
 

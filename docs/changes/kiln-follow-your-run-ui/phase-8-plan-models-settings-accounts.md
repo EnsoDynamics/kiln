@@ -1,5 +1,6 @@
 # Phase 8: The plan, the choices and the accounts match what the run will do
 
+**Closed:** 2026-12-23
 **Added by delivery audit:** 2026-12-23, after every planned phase closed. It builds what earlier phases left out of the criteria below.
 **Parent PRD:** docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md
 **Technical design:** docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md — relevant sections: "The Bar", "The Start Card", "Rows and When They Can Change", "Letting Kiln Merge", "Phases at Once", "What Is Saved and Who Follows It", "The Tab and Its Editor", "Rows That Are Over", "The Plan", "Accounts"

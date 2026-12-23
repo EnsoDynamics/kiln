@@ -44,6 +44,8 @@ describe("an older method under Codex is not an error (AC-PREFLIGHT-05)", () => 
     expect(turns(f)[0]).not.toContain("build preflight");
     expect(h.engine.record.preflight?.activities ?? []).toEqual([]);
     expect((buildSnapshot(h.engine).activities ?? []).some(row => row.kind === "preflight")).toBe(false);
+    // No installed agent's method has one, so the Models tab's row is over (Kiln Follow Your Run UI AC-MODELS-04).
+    expect(buildSnapshot(h.engine).modelsTab!.table!.rows.preflight).toMatchObject({ canChange: false, reason: "Done" });
     await h.engine.settled();
   });
 
@@ -167,5 +169,10 @@ describe("the installed method checked is the Preflight row's agent, not the Aud
     expect(h.engine.readers.codex.state.optionalSkills).toEqual({ buildPreflight: true });
     expect(buildSnapshot(h.engine).preflight).toBeUndefined();
     expect((buildSnapshot(h.engine).activities ?? []).some(row => row.kind === "preflight")).toBe(false);
+    // Codex's method has one, so the row stays open for a choice that would run it (Kiln Follow Your Run UI AC-MODELS-04).
+    h.engine.start({ refinementConfirmed: true }).catch(() => {});
+    await waitFor(() => turns(f!).length >= 1);
+    expect(buildSnapshot(h.engine).modelsTab!.table!.rows.preflight).toMatchObject({ canChange: true });
+    await h.engine.settled();
   });
 });

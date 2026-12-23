@@ -14,6 +14,7 @@ import type { Engine } from "../engine/engine.js";
 import { requirementsStatus } from "../control/waiver-facts.js";
 import { git } from "../test-support/git-repositories.js";
 import { checkCounts } from "../engine/waivers.js";
+import { recordedRequirementRows } from "../engine/run-facts.js";
 
 let h: Harness;
 afterEach(async () => { await h?.cleanup(); });
@@ -109,6 +110,8 @@ it("offers Mark complete once a recheck still fails at a stage's stop, keeps the
   expect(h.engine.record.phases[key]!.stop).toBeUndefined();
   const row = buildSnapshot(h.engine).requirements!.rows.find(one => `req-${one.activityId}` === key)!;
   expect(row).toMatchObject({ state: "done", waivedChecks: 1, pushedSha: expect.any(String) });
+  // Read from the record alone, as a later run shows this one's stages, the row still says it (Kiln Follow Your Run UI AC-PLAN-04).
+  expect(recordedRequirementRows(h.engine.record, () => ({})).find(one => `req-${one.activityId}` === key)).toMatchObject({ state: "done", waivedChecks: 1 });
   // Kiln pushed the feature branch, and took the row from the stage's report.
   expect(originTip()).toBe(row.pushedSha);
   expect(h.engine.record.requirements!.standing).toMatchObject({ next: { skill: "autonomous-prd-refinement" } });

@@ -124,17 +124,17 @@ const inSentence = (label: string) => `${label.charAt(0).toLowerCase()}${label.s
 export function closenessWords(entry: Pick<AccountEntry, "agent" | "closeness">): { headline: string; detail?: string } | undefined {
   const { closeness, agent } = entry;
   if (!closeness) return undefined;
-  const { activity, to, mark, limit, percent, beside, fallback } = closeness;
+  const { activity, to, mark, limit, percent, beside, fallback, settled } = closeness;
   if (closeness.state === "close") {
     const points = `${closeness.points} ${closeness.points === 1 ? "point" : "points"} from`;
     if (to) return { headline: `${points} falling back to ${to.agent}` };
-    return fallback ? { headline: `${points} its ${mark}% mark`, detail: `${capitalized(activity)} still starts there: no other choice can take it.` } : { headline: `${points} its usage limit` };
+    return fallback ? { headline: `${points} its ${mark}% mark`, ...(settled ? {} : { detail: `${capitalized(activity)} still starts there: no other choice can take it.` }) } : { headline: `${points} its usage limit` };
   }
   const reading = limit !== undefined ? `${agent}’s ${inSentence(limit)} is at ${percent}%.` : `${agent} is used up.`;
   const rule = !fallback || limit === undefined ? [] : [`${beside ? `A ${ORDINALS[beside] ?? `${beside}th`} phase` : "New work"} only starts there below ${mark}%.`];
   const usedUp = (closeness.usedUp ?? []).map(name => `${name} is used up.`);
   if (to) return { headline: `${capitalized(activity)} starts on ${to.agent}`, detail: [reading, ...rule, ...usedUp].join(" ") };
-  return { headline: `${capitalized(activity)} still starts on ${agent}`, detail: [reading, ...usedUp, ...(fallback ? ["No other choice can take it."] : [])].join(" ") };
+  return { headline: `${capitalized(activity)} still starts on ${agent}`, detail: [reading, ...usedUp, ...(fallback && !settled ? ["No other choice can take it."] : [])].join(" ") };
 }
 
 /** Whose account signs in, on the button that offers another (AC-ACCOUNTS-02): "Claude", "Codex". */

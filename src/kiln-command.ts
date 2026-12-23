@@ -357,6 +357,8 @@ function adoptStartedByHand(record: PrdRecord, report: Awaited<ReturnType<typeof
   // A committed round part-way through, which `kiln run` accepts, is named as the home screen names it (AC-BEGIN-04).
   const cancelled = report.plan ? structureOf(report.plan).filter(phase => phase.cancelled).map(phase => phase.fileName) : [];
   record.requirements.standsAt = standsWithRound(documentsStand(files, folder, cancelled), file => files.includes(file), folder);
+  if (files.some(file => file === "technical-design.md" || file === `${folder}-technical-design.md`)) record.requirements.designFound = true;
+  else delete record.requirements.designFound;
   const branch = report.startedByHand.branch;
   if (branch) record.requirements.holdingBranch = branch.name;
   else delete record.requirements.holdingBranch;

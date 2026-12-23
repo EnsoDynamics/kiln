@@ -264,6 +264,8 @@ While a delivered PRD offers new phases, the rows are judged as for the run it w
 - A plan that must be pushed first is pushed on the Final pull request row's choice. The rule above for a launch holds for that session too: the rows open again if its agent's process never ran, and otherwise it goes on in the same session, on the model it began with.
 - A change made here never makes the acceptance refuse as a changed plan, and never voids an early merge already authorized. The offer is bound to the branch, the bases and the folders, and the other settings are read when it is accepted.
 
+**A Start that failed partway** has already fixed the branch and the folders, but not the run. The Branch row can still change while some repository's base can. It keeps **Work on** and the fields it fixed in their place, turned off, with the reason **Set when Kiln made the branch**. Once every base is fixed too, the whole row is.
+
 A change to a fixed row is refused with `setting_fixed` and the row's reason, whether it comes from a page or from a script. An audit limit below the loops already run is refused with its field's error, as today. A change that is accepted is an instruction in the journal, as today.
 
 ### Letting Kiln Merge (AC-SETTINGS-04)
@@ -343,9 +345,9 @@ The table, the mode, the fallback rule and the marks are today's per-PRD models,
 
 ### Rows That Are Over (AC-MODELS-04)
 
-A row is over when no work that can still run would use it. That includes work the person can still ask for: feedback at a review keeps the two Requirements rows open until the build starts. Those two are kinds of work and never depend on the requirements plan. For finished documents both are over from the first page, and Start saves their choices. In a run that goes on after an earlier one, both are over from its start with the choices already saved for them, and every other row is open. The three kinds of phase and Audits are over when the build is, and the Final pull request row once the merge starts. Preflight is over once the latest one has reported ready or was marked done, or the build is over, and opens again while its plan row is one that hasn't started (§The Plan). The Final pull request row says **Running now** until the pull requests are merged, also while the merge is stopped or waiting, and then **Done**.
+A row is over when no work that can still run would use it. That includes work the person can still ask for: feedback at a review keeps the two Requirements rows open until the build starts. Those two are kinds of work and never depend on the requirements plan. For finished documents both are over from the first page, and Start saves their choices. In a run that goes on after an earlier one, both are over from its start with the choices already saved for them, and every other row is open. The three kinds of phase and Audits are over when the build is, and the Final pull request row once the merge starts. Preflight is over once the latest one has reported ready or was marked done, or the build is over, and opens again while its plan row is one that hasn't started (§The Plan). It is also over once the run starts when no installed agent's method has a build preflight, since none can run. On the Folder missing page it follows the start chosen there: one from the base branch is a new run, so the row is open as before any start, and one from the existing branch goes on as **Resume Kiln** does. The Final pull request row says **Running now** until the pull requests are merged, also while the merge is stopped or waiting, and then **Done**.
 
-When a row becomes over, the engine saves the choices in force at that moment, and the row shows those from then on. They are the tab's own; the plan row shows what the work ran on. Later changes to the saved models don't rewrite what a PRD ran with. A row that opens again shows the choices now in force. While a delivered PRD offers new phases, the ones saved when it was over stay until the new run starts, and show again if the offer goes.
+When a row becomes over, the engine saves the choices in force at that moment, and the row shows those from then on. They are the tab's own; the plan row shows what the work ran on. Later changes to the saved models don't rewrite what a PRD ran with. The rows a launch closes until its agent's process runs have no choices saved yet, so a save that would change them, such as **Go back to my defaults**, first saves what they hold. A row that opens again shows the choices now in force. While a delivered PRD offers new phases, the ones saved when it was over stay until the new run starts, and show again if the offer goes.
 
 How models are picked, the one model, the fallback setting and the marks can be changed until every row of the tab is over. They then close, and are saved and shown, by the same rules as the rows, and open again with the first row that does.
 
@@ -367,8 +369,10 @@ Where the Requirements rows come from depends on the run. Their count is the sec
 | Was started from finished documents by an earlier Kiln | The one row, with no lookup |
 
 - **Requirements begun by hand.** Kiln can't tell from the files which stages are behind the PRD, so until the first report nothing is marked done, and the running row is **Next stage**, which has no number and isn't counted.
+  - The first report counts whichever session gives it, a feedback session's included.
   - The entries that report passes without running stay as rows marked **Done before Kiln**, in the plan's order around the stage that ran, with no **Change** and no session. The early review is one of them when the PRD already has a technical design, since Kiln then doesn't stop there.
-  - If the plan is read only after that report, the entries before the first stage Kiln ran are saved then.
+  - If the plan is read only after that report, the entries before the first stage Kiln ran are saved then, or those before the stage that comes next when it ran none.
+  - This holds only for a PRD written before the run started, by hand or before a reset, which Start records. In any other run, a stage passed over was never done before Kiln.
   - The count and a stage's number use all these rows. Entries passed later in the run drop out, as today.
 - **A review** is one row, however often it is refreshed. A refresh puts that row in progress again, and it opens the latest session.
 - **What it runs on** is the started session's route, or for a row that hasn't started the route the launch would choose now. For the next phase the schedule's forecast already takes usage into account, so a fallback shows there and only there.
@@ -592,6 +596,8 @@ The line about closeness belongs to the next work, so it can stand on an account
 - **The first account it passes over for usage** says it is past its mark and where the work starts, and names any other account used up on the way. When no other choice can take the work, it says the work still starts there.
 - **The account the work would start on** has the line AC-ACCOUNTS-02 gives an account close to its fallback, from the point given there. Without a fallback, 80% stands.
 
+For work whose account was settled earlier, such as a launch being held, the line says where it starts and never that no other choice could take it. The merge counts as next work when Kiln starts it by itself, but not while the requirements are still open.
+
 For this line, the mark is the figure the next work would meet on that account. All of this comes from the route choice the launch uses.
 
 When the account's entry is one shown in a single line, the line about closeness stands under it with **Use another account**. Today's sentence that a phase started on a fallback stays on the first choice's entry, after this line when it has one. Every other entry only colors its limits. With no work next, no entry has the line.
@@ -708,6 +714,7 @@ Each takes `--json` and exits as the commands beside it do. `kiln model-defaults
 | `ownSettings` | Present when this PRD has settings of its own |
 | `settingsChangedHere` | The keys of the settings rows the person changed on this PRD. A run that goes on after an earlier one takes the list with it |
 | `requirementsBefore` | The key, title and skill of each Requirements row done before Kiln: every row at a start from finished documents, or those the first report passed when requirements were begun by hand. Absent at a start from finished documents when no plan was known, which gives the one row. A run that goes on after an earlier one has none of its own and reads that run's |
+| `requirements.begunBefore`, `requirements.designFound` | The PRD was written before this run started; the checks before Start found its technical design |
 | `modelRowsOver` | For each row that is over, its choices at that moment, and the time. Once every row is over, the same for how models are picked, the one model, the fallback setting and the marks. A run that goes on after an earlier one starts with the entries of the two Requirements rows |
 | A stop: `question` | The question's text, when the run whose end the stop records asked one, in a block or through its question tool. Older stops have none and show the list |
 | A stop's check run: `askedBy`, `unfinishedReason`, `nothingToGoOnWith`, `unchanged` | `person` or `kiln`; why the check couldn't finish, when it couldn't; that such a check read none of the phase plan, so there is nothing to go on with; that a finished check found the same things missing as the one before it |

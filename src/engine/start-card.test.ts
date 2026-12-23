@@ -32,6 +32,7 @@ describe("the heading and the button for what it starts from (AC-START-04)", () 
   it.each([
     ["source material", requirements(), "Ready to start?", "Start the requirements"],
     ["requirements already begun", requirements({ origin: { ...requirements().requirements!.origin, kind: "prd" }, standsAt: "PRD written" }), "Ready to start?", "Continue the requirements"],
+    ["source material whose PRD an earlier run wrote", requirements({ standsAt: "PRD refined" }), "Ready to start?", "Continue the requirements"],
     ["the early review", requirements(review("early")), "Happy with it?", "Continue to the technical design"],
     ["the final review", requirements(review("final")), "Happy with it?", "Start the build"],
     ["finished documents", documentsFoundSnapshot(), "Ready to build?", "Start the build"],
@@ -51,6 +52,12 @@ describe("what the run will use (AC-START-04)", () => {
     one.table = { ...one.table!, mode: "one_model" };
     expect(models(one)).toMatch(/^Claude Code \S+.*, for everything$/);
   });
+  it("says whose models can't be read", () => {
+    const unreadable = (source: "prd" | "defaults", table: boolean) => { const tab = sampleModelsTab(); if (!table) delete tab.table; return models({ ...tab, unreadable: { source, path: "models.json", reason: "It isn’t JSON.", canReplace: true } }); };
+    expect(unreadable("prd", false)).toBe("This PRD’s own models, which Kiln can’t read");
+    expect(unreadable("defaults", false)).toBe("Your defaults, which Kiln can’t read");
+    expect(unreadable("defaults", true)).toBe("This PRD’s own choice for each kind of work");
+  });
   const lines = (rows: Snapshot["settingsRows"]) => startCard(documentsFoundSnapshot({ settingsRows: rows }))!.settings;
   it("says phases at once with the time saved, the audits, the steps off, where Kiln waits, and that it may merge", () => {
     expect(lines(sampleSettingsRows())).toEqual(["One phase at a time", "Max 4 delivery and 4 test audit loops", "Waits for you at the final pull request"]);
@@ -68,6 +75,7 @@ describe("what the run will use (AC-START-04)", () => {
     const waits = (snapshot: Snapshot) => startCard(snapshot)!.settings.find(line => line.startsWith("Waits"));
     expect(waits(requirements())).toBe("Waits for you at both stakeholder reviews and the final pull request");
     expect(waits(requirements({}, { settingsRows: sampleSettingsRows({ requirements: { refined: false, early: "ahead", final: "ahead" } }, { waitAtEarlyReview: false }) }))).toBe("Waits for you at the final stakeholder review and the final pull request");
+    expect(waits(requirements({ standsAt: "Design written", designWritten: true }))).toBe("Waits for you at the final stakeholder review and the final pull request");
     expect(waits(requirements(review("early")))).toBe("Waits for you at the final stakeholder review and the final pull request");
     expect(waits(requirements(review("final")))).toBe("Waits for you at the final pull request");
   });
@@ -123,13 +131,32 @@ describe("what holds a start, with what settles each (AC-START-07)", () => {
     const spendingHold = "Billing holds the Final PR step. Allow separate charges in the Anthropic API card.";
     expect(holds(documentsFoundSnapshot({ settings: { models: { ...models, spendingHold } } }))).toEqual([{ text: spendingHold, settle: { accounts: true, checkAgain: true } }]);
   });
+  it("says every agent that isn't ready and every charge to allow together, but not billing that is only still being read", () => {
+    const { models } = documentsFoundSnapshot().settings;
+    const charges = "Billing holds the test audit. Allow separate charges in the Anthropic API card.";
+    const held = { ...models, problem: "Codex isn’t signed in.", spendingHold: "Billing holds Phase 1. Kiln is still checking how Codex is billed.", otherHolds: ["Cursor CLI isn’t installed.", "Billing holds Phase 1. Kiln is still checking how Codex is billed.", charges] };
+    const all = [{ text: "Codex isn’t signed in.", settle: { tab: "models", checkAgain: true } }, { text: "Cursor CLI isn’t installed.", settle: { tab: "models", checkAgain: true } }, { text: charges, settle: { accounts: true, checkAgain: true } }];
+    expect(holds(documentsFoundSnapshot({ settings: { models: held } }))).toEqual(all);
+    expect(holds(requirements({ ...review("final"), build: { refinementConfirmation: "not_needed", routeHold: held.problem, otherHolds: ["Cursor CLI isn’t installed.", charges] } }))).toEqual(all);
+  });
+  it("says one thing Kiln is still reading at the final review, however many agents and bills are being read", () => {
+    const build = (routeHold: string, ...otherHolds: string[]) => holds(requirements({ ...review("final"), build: { refinementConfirmation: "not_needed", routeHold, otherHolds } }));
+    const reading = "Reading Claude Code models and readiness…";
+    expect(build(reading, "Reading Codex models and readiness…", "Billing holds Phase 1. Kiln is still checking how Codex is billed.")).toEqual([{ text: reading, waiting: true }]);
+    expect(build(reading, "Cursor CLI isn’t installed.")).toEqual([{ text: reading, waiting: true }, { text: "Cursor CLI isn’t installed.", settle: { tab: "models", checkAgain: true } }]);
+  });
+  it("says what failed on a page with no list of checks, never only that something did", () => {
+    const failed = requirements({}); failed.settings.startBlockedBy = "Fix what failed, then reload."; failed.settings.startCheckFailures = ["Couldn’t reach acme-labs/storefront"];
+    expect(holds(failed)).toContainEqual({ text: "Couldn’t reach acme-labs/storefront.", settle: { checkAgain: true } });
+    expect(holds(failed).some(hold => hold.text.startsWith("Fix what failed"))).toBe(false);
+  });
   it("offers Kiln's own settings in place of a file it can't read, and names source material that isn't on the branch", () => {
     const unreadable = { reason: "Kiln can’t read your saved settings.", holdsStart: true } as unknown as NonNullable<Snapshot["settingsRows"]["unreadable"]>;
     expect(holds(documentsFoundSnapshot({ settingsRows: sampleSettingsRows({}, {}, { unreadable }) }))).toEqual([{ text: "Kiln can’t read your saved settings.", settle: { replaceSettings: true } }]);
     expect(holds(requirements({ sourceProblem: "source-material/count-boxes isn’t committed on develop" }))).toEqual([{ text: "source-material/count-boxes isn’t committed on develop.", settle: { checkAgain: true } }]);
   });
   it("at the final review, names a missing phase plan, each failed check and a page out of date, and none of them at the early one", () => {
-    const build = { refinementConfirmation: "not_needed" as const, noPhasePlan: true as const, checksFailed: ["No phase documents.", "phase-2.md cites no criteria"], reviewStale: "The review is older than the documents. Press Recheck the documents." };
+    const build = { refinementConfirmation: "not_needed" as const, noPhasePlan: true as const, checksFailed: ["No phase documents.", "Missing from docs/prds/count-boxes/: phase-*.md phase documents", "phase-2.md cites no criteria"], reviewStale: "The review is older than the documents. Press Recheck the documents." };
     expect(holds(requirements({ ...review("final"), build }))).toEqual([
       { text: "The requirements finished without a phase plan. Kiln builds only from phase documents.", settle: { tab: "review" } },
       { text: "phase-2.md cites no criteria.", settle: { checkAgain: true } },

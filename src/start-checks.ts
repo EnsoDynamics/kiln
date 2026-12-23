@@ -38,6 +38,10 @@ export interface MissingDocument {
   description: string;
 }
 
+/** Each missing document, as every failed check says it: "Missing from docs/prds/gift-cards/: technical-design.md the technical design, or …". */
+export const missingDocumentLines = (report: Pick<StartCheckReport, "missingDocuments">, prdDirectoryFromRoot: string): string[] =>
+  report.missingDocuments.map(document => `Missing from ${prdDirectoryFromRoot}/: ${document.name} ${document.description}`);
+
 export interface StartCheckReport {
   origin?: RequirementsOrigin;
   missingDocuments: MissingDocument[];

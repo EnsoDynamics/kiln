@@ -1024,6 +1024,8 @@ describe("after an interruption", () => {
     expect(engine.record.phases["1"]!.doneAt).toBeDefined();
     expect(engine.phasesInProgress()).toEqual(["2"]);
     expect(engine.restartReview?.phases).toEqual([{ activityKey: "3", action: "start" }]);
+    // Resume Kiln would go on with Phase 3 beside Phase 2's stop, so a preflight could still run (Kiln Follow Your Run UI AC-MODELS-04).
+    expect(engine.preflightAhead).toBe(true);
     // Phase 2's own Resume lands it and frees a place; Phase 3 waits for no phase, but the restart holds it.
     await submit(engine, "resume", "2");
     await done("2");

@@ -41,6 +41,13 @@ it("marks a phase passed over a waived check Complete, with its count, and never
   expect(row).not.toContain("Done");
 });
 
+it("says on the Merge row what was waived on the final pull request, while the merge runs (AC-PLAN-04)", () => {
+  const base = building(phases(3));
+  const pull = { id: "pr", kind: "final_delivery", title: "Final pull request", file: "", state: "done", finishedByPerson: false, waivedChecks: 2 } as PhaseView;
+  const merging = { ...base, activities: [...(base.activities ?? []).filter(one => one.kind !== "final_delivery"), pull], merge: { state: "running" } } as unknown as Snapshot;
+  expect(text(planRow(page(merging, DONE_STAGES), "merge"))).toContain("2 checks waived");
+});
+
 it("names a split phase's parts, which stand in its place", () => {
   const rows: PhaseView[] = [...phases(1), { id: "9", title: "Bundles", file: "", state: "split", splitInto: ["9a", "9b"], finishedByPerson: false }];
   const row = text(planRow(page(building(rows), DONE_STAGES), "9"));

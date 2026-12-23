@@ -14,6 +14,7 @@ import { AGENT_IDS, AGENT_NAMES, type AgentId } from "../state/records.js";
 import type { AccountReading, AccountReadingLimit } from "./account-readings.js";
 import type { AccountEntry, AccountLimit, AccountTag, AccountsView, Closeness } from "./accounts-view.js";
 import type { Engine } from "./engine.js";
+import type { ModelsTableView } from "./models-tab.js";
 
 /** A limit as the decision recorded it: the reader's own label. */
 export interface RecordedLimit { agentId: AgentId; label: string }
@@ -85,14 +86,14 @@ export interface AccountsContext {
     name: string;
     /** Kiln can't tell whether it started, so the heads-up names nothing. */
     unknown?: true;
-    /** A held launch decision's or a recovering attempt's pick, which no preview replaces. */
+    /** A held launch decision's or a recovering attempt's pick, which no preview replaces: the choices and the preview say where new work goes after it. */
     pick?: RoutePick;
     /** The route preview for it, with one agent's usage adjusted when given. */
     preview?: (adjust?: UsageAdjust) => RoutePick;
-    /** Its choices in order, each marked when the launch would pass its account over for usage. */
-    choices?: (RoutePick & { usedUp?: true })[];
+    /** Its choices in order, each marked when the launch would pass its account over for usage, or can't use it for another reason. */
+    choices?: (RoutePick & { usedUp?: true; unusable?: true })[];
   };
-  /** The agents the Models tab names, a row that is over included. */
+  /** The agents the PRD's choices name: what the Models tab's table shows, each choice made on the plan, and the model saved for a skill a stage still to run uses. */
   named: AgentId[];
   /** The agent the last work ran on, when nothing is in progress or next. */
   last?: AgentId;
@@ -100,7 +101,15 @@ export interface AccountsContext {
 
 /** The run's `accounts`, as the snapshot carries it. `currentKey`: the activity in Needs you, else waiting, else implementing. */
 export function accountsView(engine: Engine, currentKey: string | undefined, paused: boolean, cards: BillingCard[], models = engine.modelsTab.view()): AccountsView {
-  return buildAccounts({ ...engine.accountsContext(currentKey, paused), named: (models.table?.marks ?? []).map(mark => mark.agentId) }, cards);
+  const context = engine.accountsContext(currentKey, paused);
+  return buildAccounts({ ...context, named: [...new Set([...tableAgents(models.table), ...context.named])] }, cards);
+}
+
+/** The agents the Models tab's table shows: under One for everything the one model's, and those of the rows that are over, which stay in view. */
+export function tableAgents(table: ModelsTableView | undefined): AgentId[] {
+  if (!table) return [];
+  const rows = Object.values(table.rows).filter(row => table.mode === "recommended" || !row.canChange);
+  return [...new Set([...(table.mode === "one_model" ? [table.oneModel] : []), ...rows.flatMap(row => [row.first, ...row.fallbacks])].map(side => side.agentId))];
 }
 
 const TAG_ORDER: Record<AccountTag, number> = { in_use: 0, first_choice: 1, fallback: 2, used_later: 3, not_used: 4 };
@@ -429,10 +438,14 @@ function closenessOf(context: AccountsContext, groups: { agentId: AgentId; limit
     return { top, base: { mark, activity: next.name, fallback: context.thresholds !== undefined, ...(top ? { limit: top.shown.label, percent: top.shown.percent! } : {}), ...(beside ? { beside } : {}) } };
   };
   const agent = (pick: RoutePick) => ({ agentId: pick.agentId, agent: AGENT_NAMES[pick.agentId] });
-  const choices = next.pick ? [] : next.choices ?? [];
+  const choices = next.choices ?? [];
   const at = choices.findIndex(choice => choice.agentId === start.agentId && choice.model === start.model);
-  // Back on a used-up choice, every other was looked at first.
-  const passed = (at === -1 || choices[at]!.usedUp ? choices : choices.slice(0, at)).filter(choice => choice.usedUp);
+  // The choice after this one that could still take work. With fallbacks always used, a refusal at the limit sends the work there.
+  const after = choices.slice(at + 1).find(choice => choice.agentId !== start.agentId && !choice.unusable && !choice.usedUp);
+  const others = choices.some(choice => choice.agentId !== start.agentId && !choice.unusable && !choice.usedUp);
+  const settled = next.pick && others ? { settled: true as const } : {};
+  // Back on a used-up choice, every other was looked at first. A choice settled earlier passed over only those before it.
+  const passed = (next.pick ? choices.slice(0, Math.max(at, 0)) : at === -1 || choices[at]!.usedUp ? choices : choices.slice(0, at)).filter(choice => choice.usedUp);
   const first = passed[0];
   const lines: { agentId: AgentId; closeness: Closeness }[] = [];
   if (first) {
@@ -443,10 +456,11 @@ function closenessOf(context: AccountsContext, groups: { agentId: AgentId; limit
   const { top, base } = facts(start);
   if (!top) return lines;
   const percent = top.shown.percent!;
-  if (percent >= base.mark) return [...lines, { agentId: start.agentId, closeness: { state: "past", ...base } }];
+  const always = context.policy === "everything" && after ? { to: agent(after) } : {};
+  if (percent >= base.mark) return [...lines, { agentId: start.agentId, closeness: { state: "past", ...base, ...settled, ...always } }];
   if (percent < Math.min(NEAR, base.mark - WITHIN)) return lines;
   const then = context.thresholds && next.preview ? next.preview({ agentId: start.agentId, threshold: base.mark, past: { label: top.reading.label, kind: top.reading.kind } }) : start;
-  return [...lines, { agentId: start.agentId, closeness: { state: "close", points: base.mark - percent, ...base, ...(then.agentId === start.agentId ? {} : { to: agent(then) }) } }];
+  return [...lines, { agentId: start.agentId, closeness: { state: "close", points: base.mark - percent, ...base, ...settled, ...always, ...(then.agentId === start.agentId ? {} : { to: agent(then) }) } }];
 }
 
 /**

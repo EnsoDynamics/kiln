@@ -108,8 +108,10 @@ describe("phases in parallel on one account", () => {
     expect(fallsBackWords(claudeEntry!.rule!.own, claudeEntry!.rule)).toBe("Falls back at 90% while two phases are in progress on it · 95% for one");
     // Phase 4 would meet the lowered threshold on both accounts; Phase 2 names the figure it met.
     expect(closenessWords(claudeEntry!)).toEqual(next);
-    // Phase 3 waits for phase 1, so beside nothing on Claude Code it would meet 95%: no heads-up names a fallback for it.
-    expect(engine.headsUp()).toBeUndefined();
+    // Phase 3 waits for phase 1, so phase 4 is the one the schedule starts next, and its row carries the fallback (Kiln Follow Your Run UI AC-PLAN-02).
+    // With Codex at 92% too, nothing passes its first choice over for it.
+    expect(engine.headsUps()).toMatchObject(codexPercent === 92 ? [] : [{ key: "4", forecast: { choice: { agentId: "codex" }, limit: { agent: "Claude Code", percent: 92 }, threshold: 90 } }]);
+    expect(buildSnapshot(engine).phases.filter(row => row.model?.forecast).map(row => row.id)).toEqual(codexPercent === 92 ? [] : ["4"]);
     expect(claudeEntry!.phasesHandedOver!.map(one => handedOverLine(one, new Date()))).toEqual(["Phase 2 started on Codex: Weekly was past the 90% it met."]);
 
     // Chosen One at a time while both still run, each account's own threshold stands and the tags stay (AC-THRESH-01, AC-CARD-01).
@@ -247,6 +249,29 @@ describe("phases in parallel on one account", () => {
     await waitFor(() => engine.latestSession("3")?.runs.length === 1);
     expect(engine.latestSession("3")).toMatchObject({ agentId: "codex", launch: { fallback: { used: true, threshold: 85 } } });
     await gate.reached("1", "2");
+  });
+
+  it("with a later phase alone in progress, names the earlier one that starts next, and shows the later one's account in use after a restart (Kiln Follow Your Run UI AC-ACCOUNTS-01, AC-ACCOUNTS-02)", async () => {
+    const dependencies = ["None", "1", "None"];
+    const { h, gate, script, done } = await run(dependencies, 87, { files: planOf(dependencies, { 3: "**Model tier:** mechanical" }) });
+    const { engine } = h;
+    writeSettings(h.env, { rows: { mechanical: { first: { agentId: "codex", family: "sol", effort: "high" }, fallbacks: [] } }, fallback: { use: "threshold", threshold: 95 } });
+    engine.modelChoicesChanged();
+    script(Object.fromEntries(["1", "2", "3"].map(id => [id, [parallelSession(`src/${id}.txt`, { waits: gate.path(id) })]])));
+    expect(await engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+    await gate.reached("1");
+    await waitForStarts(engine, "1", "3");
+    expect(await engine.changeSettings({ phasesRun: { choice: "one_at_a_time" } })).toMatchObject({ ok: true });
+    gate.open("1"); await done("1");
+    await waitFor(() => engine.phasesInProgress().join() === "3");
+    expect(engine.accountsContext(undefined, false).next?.name).toBe("phase 2");
+    expect(closenessWords(buildSnapshot(engine).accounts.entries.find(entry => entry.agentId === "claude_code")!)).toEqual({ headline: "8 points from falling back to Codex" });
+    await engine.stop("sigint");
+    const reopened = h.reopenFromDisk();
+    await reopened.decide({ review: true });
+    expect(reopened.restartReview).toBeDefined();
+    expect(reopened.accountsContext(undefined, false).subject).toMatchObject({ name: "phase 3", inUse: true, agentId: "codex" });
+    expect(buildSnapshot(reopened).accounts.entries.filter(entry => entry.tag === "in_use").map(entry => entry.agentId)).toEqual(["codex"]);
   });
 
   it("orders tied accounts by plan order when the earlier phase started later", async () => {

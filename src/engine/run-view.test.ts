@@ -9,6 +9,7 @@ import { auditLoopsView, completeSnapshot, folderMissingSnapshot, needsYouMessag
 import { audits, bare, building, DONE_STAGES, HOUR, NAMES, phase, phases, requirements, stages } from "../test-support/run-states.js";
 import type { HeaderPhaseState, PlanWaitView } from "./parallel-view.js";
 import type { PhaseView, RequirementsRow, RequirementsView, Snapshot } from "./snapshot.js";
+import { mergesByItself } from "./run-state.js";
 import { withRunView, type PlanRowView, type RunFacts } from "./run-view.js";
 
 const drawn = (snapshot: Snapshot, facts: RunFacts = {}) => {
@@ -46,6 +47,9 @@ describe("the requirements", () => {
     expect([view.percent, view.parts[0], view.plan.count]).toEqual([4.2, "1 of 9 done", "1 of 9 stages"]);
     expect(view.sections.requirements).toMatchObject({ count: "1 of 9 stages done", standing: "Stage 2 running", open: true });
     expect(view.sections.requirements.rows.map(row => row.pill)).toEqual(["Done", "Running", "Next", ...Array(6).fill("Planned")]);
+    // With the technical design written Kiln won't stop at the early review, so nothing says it will (AC-PLAN-04).
+    const designed = drawn(requirements(stages(1, "running"), "implementing", { designWritten: true }));
+    expect([designed.row("s3").tags, designed.header.beside?.value]).toEqual([undefined, "The final stakeholder review, at stage 9"]);
     // Past the early review, the final one is the next stop.
     expect(drawn(requirements(stages(4, "running"), "implementing")).header.beside).toEqual({ label: "Next stop for you", value: "The final stakeholder review, at stage 9" });
   });
@@ -85,6 +89,11 @@ describe("the requirements", () => {
     // A review made again without feedback is refreshed, in the header and on the marker alike.
     const again = drawn(requirements(stages(8, "running").map((row, i) => i === 8 ? { ...row, refreshing: "recheck" as const } : row), "implementing", { atReview: "final", returnsToReview: true } as Partial<RequirementsView>));
     expect([again.header.words, again.marker.words]).toEqual(["Refreshing the review", "Now · refreshing the review"]);
+  });
+
+  it("keeps the stages closed on the plan while feedback on the final review is worked in, as at that review (AC-PLAN-01)", () => {
+    const working = (atReview?: "final") => drawn(requirements(stages(8, "running"), "implementing", atReview ? { atReview } : {}), { plannedPhases: phases(0) }).sections.requirements.open;
+    expect([working(), working("final")]).toEqual([true, false]);
   });
 
   it("between two stages, says the next one is starting, and on the bar that a plan is being read or isn't yet", () => {
@@ -229,6 +238,15 @@ describe("the build", () => {
     expect([off.parts[2], off.sections.audits.standing, off.sections.audits.rows.map(row => row.pill), off.header.beside?.value]).toEqual(["Skipped", "Skipped", ["Skipped", "Skipped"], "The final pull request, after the last phase"]);
   });
 
+  it("keeps a skipped delivery audit above the test audit once that has started (AC-PLAN-04)", () => {
+    const [delivery, test] = audits();
+    const running = { ...test!, id: "audit-t1", state: "implementing" as const, sessionStartedAt: "2026-12-16T14:00:00Z" };
+    delete running.plannedActivity;
+    const base = building(phases(8));
+    const view = drawn({ ...base, feature: { ...base.feature, currentPhaseId: "audit-t1" }, activities: [...phases(8), running, { ...delivery!, skippedByLimit: true as const }], current: { ...runningSnapshot().current!, phaseId: "audit-t1" } }, DONE_STAGES);
+    expect(view.sections.audits.rows.map(row => [row.title.replace(/, loop.*/, ""), row.pill])).toEqual([["Delivery audit", "Skipped"], ["Test audit", "Running"]]);
+  });
+
   it("lists one Preflight first, never counted, and leads to a phase's session when it ran or was done by hand", () => {
     const rows = phases(1, ["2"]).map(row => row.id === "1" ? { ...row, byHand: { commit: "abc1234", committedAt: "2026-12-15T15:00:00Z", subject: "Build it" } } : row);
     const view = drawn({ ...building(rows, { "2": "running" }), activities: [{ id: "preflight-1", kind: "preflight", title: "Preflight", file: "", state: "done", finishedByPerson: false, sessionStartedAt: "2026-12-15T13:00:00Z" } as PhaseView, ...rows, ...audits()] }, DONE_STAGES);
@@ -289,6 +307,18 @@ describe("the merge", () => {
     expect(drawn(finished({ pullRequests: read("closed") })).marker.words).toBe("Needs you · reopen #218");
   });
 
+  it("once a merge Kiln started by itself has stopped, needs the person and no longer says it merges by itself (AC-JOURNEY-02)", () => {
+    const auto = (state: string) => { const base = finished({ autoMerge: { at: "2026-10-17T20:00:00Z", outcome: "started" }, merge: { state } } as never); return { ...base, settings: { ...base.settings, autoMerge: { on: true } as NonNullable<Snapshot["settings"]["autoMerge"]> } }; };
+    expect([mergesByItself(auto("running")), mergesByItself(auto("stopped"))]).toEqual([true, false]);
+    const stopped = drawn(auto("stopped"));
+    expect([stopped.header.words, stopped.parts[3]]).toEqual(["Needs you", "Final pull request"]);
+  });
+
+  it("keeps what was waived on the final pull request on its row while the merge runs (AC-PLAN-04)", () => {
+    const waived = (after?: object) => { const base = finished(after as never); return drawn({ ...base, activities: [...(base.activities ?? []).filter(row => row.kind !== "final_delivery"), { id: "pr", kind: "final_delivery", title: "Final pull request", file: "", state: "done", finishedByPerson: false, waivedChecks: 2 } as PhaseView] }).row("merge").waived; };
+    expect([waived(), waived({ merge: { state: "running" } })]).toEqual([{ waivedChecks: 2 }, { waivedChecks: 2 }]);
+  });
+
   it("while Continue looks for new phases, pushes the plan or prepares the phases, says which and leads there", () => {
     const push = (state: string) => drawn(finished({ planPush: { key: "plan-push-1", state, proposalId: "p1" } } as never));
     const preparing = (state: string) => drawn({ ...finished(), continuation: { acceptance: { state } } as unknown as NonNullable<Snapshot["continuation"]> });
@@ -315,7 +345,10 @@ describe("the merge", () => {
   it("with nothing to merge, says the work was already there", () => {
     const rest = finished();
     delete rest.pullRequests;
-    expect(drawn({ ...rest, mergedBranches: [{ base: "main" }] as unknown as NonNullable<Snapshot["mergedBranches"]> })).toMatchObject({ marker: { words: "Merged · the work is in main" }, header: { beside: { value: "Into main" } } });
+    const view = drawn({ ...rest, mergedBranches: [{ base: "main" }] as unknown as NonNullable<Snapshot["mergedBranches"]> });
+    expect(view).toMatchObject({ marker: { words: "Merged · the work is in main" }, header: { beside: { value: "Into main" } } });
+    // Kiln found it merged during its own run, so no session's time is known, and it wasn't done before Kiln (AC-JOURNEY-02).
+    expect(view.parts[3]).toBe("Done");
   });
 });
 

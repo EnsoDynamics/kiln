@@ -87,6 +87,15 @@ it("changes a choice where it stands: each provider with its usage and the place
   expect(page.problems).toEqual([]);
 });
 
+it("gives up the choice made on the plan when the first choice its row already shows is pressed (AC-PLAN-02)", async () => {
+  const { h, page } = await opened(h => { h.engine.record.settings.modelChoices.pullRequest = { agentId: "codex", model: "gpt-6.2-sol", effort: "high" }; });
+  const row = await openCell(page, "pull_request", 0);
+  const { effort } = await editor(page, row);
+  await pick(page, row, effort);
+  await waitFor(() => h.engine.record.settings.modelChoices.pullRequest === "default");
+  expect(page.problems).toEqual([]);
+});
+
 it("offers Cursor CLI's own models, which the tab reads apart from the others, and saves the one picked for this PRD (AC-MODELS-01, AC-MODELS-02)", async () => {
   const { page, own, json } = await opened(h => { Object.assign(h.tools, { cursor: installCursorPicker(h.sandbox.root) }); });
   const standard = await openCell(page, "standard", 2);

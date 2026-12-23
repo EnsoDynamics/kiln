@@ -205,7 +205,7 @@ it("before Start, a PRD started by hand shows where it stands, the branch holdin
   expect(shown).toContain("PRD return-labels-prd.md Committed b83d1f60 on prd/return-labels, not merged yet");
   expect(shown).toContain("Branch Work on A new branch A branch that exists Feature branch prd/return-labels");
   expect(shown).toContain("The branch that holds this PRD’s documents and hasn’t merged. Every stage and phase lands on it");
-  expect(shown).toContain("The first session finds where the PRD stands and runs its next stage.");
+  expect(shown).toContain("The first session finds where the PRD stands and runs its next stage. When it reports, the rows before that stage are marked Done before Kiln, and Kiln says which stage it continues from.");
   expect(shown).toContain("Ready to start? Look over the models and settings first. PRD written, no technical design yet. Kiln continues from there.");
   expect(shown).toContain("Waits for you at both stakeholder reviews and the final pull request");
   expect(shown).toContain("Continue the requirements");

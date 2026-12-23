@@ -397,6 +397,12 @@ describe("the line about the next work (Kiln Follow Your Run UI AC-ACCOUNTS-02)"
     expect(words(entry(html(view, { every: false }), "Claude Code"))).toBe("Claude Code First choice Weekly 84% · Weekly · Fable 13% 11 points from falling back to Codex Use another Claude account");
   });
 
+  it("stands under an account the work named doesn't start on, which stays in view while it has something to say", () => {
+    const view = accountsSample("near_limit");
+    Object.assign(view.entries[0]!, { shown: "other", tag: "not_used" });
+    expect(words(entry(html(view, { every: false }), "Claude Code"))).toMatch(/Show usage 11 points from falling back to Codex Use another Claude account$/);
+  });
+
   it("counts to the limit itself with nowhere to fall back to", () => {
     expect(words(entry(sample("fallback_never"), "Claude Code"))).toContain("Waits for the reset at a usage limit 16 points from its usage limit Use another Claude account");
   });
