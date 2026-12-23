@@ -37,12 +37,13 @@ function kilnEnv(h: Harness): NodeJS.ProcessEnv {
 
 /**
  * A runner whose logind refuses keep-awake (Linux CI) adds Kiln's one honest error line for it;
- * these tests are about the other lines, so it is left out of what they compare.
+ * these tests are about the other lines, so it is left out of what they compare. The first
+ * line, which names Kiln's version, is left out too, and checked on its own where a stopped phase is checked again.
  */
 const withoutKeepAwakeError = (stdout: string) =>
   stdout
     .split("\n")
-    .filter((line) => !line.startsWith("✗ Can’t keep this computer awake"))
+    .filter((line, index) => !line.startsWith("✗ Can’t keep this computer awake") && !(index === 0 && /^Kiln \d+\.\d+\.\d+/.test(line)))
     .join("\n");
 
 function kilnRun(h: Harness) {
@@ -140,6 +141,8 @@ describe("kiln run on a feature underway", () => {
       h,
       (stdout) => stdout.includes("● Phase 1 still needs you."),
       async (stdout) => {
+        // The version comes before what the checks found (AC-START-09).
+        expect(stdout()).toMatch(/^Kiln \d+\.\d+\.\d+.*\nCustomer returns /);
         const address = /Opened (\S+)/.exec(stdout())![1]!;
         const page = (await fetch(address)).status;
         const abort = new AbortController();

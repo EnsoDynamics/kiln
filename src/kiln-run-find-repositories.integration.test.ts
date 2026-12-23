@@ -86,7 +86,7 @@ function startKiln(f: Feature, options: { colors?: boolean } = {}) {
     openBrowser: async () => ({ kind: "opened" as const }),
     onServing: resolveAddress,
   });
-  const lines = () => stdout.split("\n").filter((line) => line !== "" && !line.startsWith("✗ Can’t keep this computer awake"));
+  const lines = () => stdout.split("\n").filter((line, index) => line !== "" && !line.startsWith("✗ Can’t keep this computer awake") && !(index === 0 && /^Kiln \d+\.\d+\.\d+/.test(line)));
   return { done, lines, signals, address };
 }
 
