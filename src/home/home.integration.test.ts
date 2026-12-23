@@ -349,6 +349,8 @@ it("lists each item in one place by file names and Git, keeps the list current, 
     expect(opened).toMatch(/\/gift-card-balance$/);
     expect((await fetch(opened)).status).toBe(200);
     expect(output()).toContain("Gift card balance lookup · ");
+    // The home screen has said its own version, so a run it starts leaves its line out (AC-START-09).
+    expect(output()).not.toMatch(/Gift card balance lookup · Kiln \d/);
     // Opened again, it goes to the same Kiln rather than starting a second.
     expect((await page.open(gift.id)).body.address).toBe(opened);
     expect((await openedRun(opened).then(run => run.snapshot())).feature.state).toBe("not_started");

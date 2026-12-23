@@ -93,6 +93,9 @@ section to the new version.
 - **Mark phase N done anyway** stands beside **Check again** once a check still finds something
   missing or can't finish, says exactly what is passed over, and asks for no reason.
 - **Pause** acts as soon as you pick one of its two choices, without a further question.
+- `kiln run` prints its version first, as `kiln --version` gives it. While it checks where a run
+  stands, the line it shows says what it is checking and, after five seconds, counts them, so a slow
+  start no longer looks like a hang.
 - The home screen no longer slows to a crawl near the end of reading a folder of repositories. It
   asks Git about all of a repository's branches at once and reads documents that several branches
   share once, rather than reading every branch one by one.

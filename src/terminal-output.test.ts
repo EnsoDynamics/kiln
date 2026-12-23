@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { formatTerminalEvent } from "./kiln-command.js";
 import type { PrdRecord } from "./state/records.js";
 import { formatDocumentsFound, formatOpenedLine, formatPhaseLine, formatRepositoryLine, formatStartedLine, formatStartFailure, resetClock, terminalColors, TransientStatus } from "./terminal-output.js";
@@ -143,7 +143,7 @@ describe("the wait's terminal line (usage-limit recovery AC-LIMIT-05)", () => {
 describe("the terminal lines for several repositories (multi-repo technical design, Command line)", () => {
   const at = new Date(2026, 9, 22, 11, 31);
   const columns = { idWidth: 4, titleWidth: 19 };
-  it("counts the repositories on the first line and the Started line, only when there is more than one", () => {
+  it("counts the repositories on the line saying what Kiln found and the Started line, only when there is more than one", () => {
     const found = { designFile: "technical-design.md", assumptionsFile: "assumptions.md", phaseDocCount: 6 };
     expect(formatDocumentsFound("Customer returns", found, plain, 3)).toBe("Customer returns  ·  PRD, technical design, assumptions, 6 phase docs, 3 repositories  ·  all checks passed");
     expect(formatDocumentsFound("Customer returns", found, plain, 1)).toBe("Customer returns  ·  PRD, technical design, assumptions, 6 phase docs  ·  all checks passed");
@@ -259,12 +259,54 @@ describe("TransientStatus", () => {
     expect(out.written).toEqual(["Checking where things stand…", "\r\x1b[2K"]);
   });
 
+  it("counts the seconds on the same line once a check has taken five, and stops when cleared", () => {
+    vi.useFakeTimers();
+    try {
+      const out = stream(true);
+      const status = new TransientStatus(out, { NO_COLOR: "1" });
+      status.show("Checking what comes next…");
+      vi.advanceTimersByTime(4000);
+      expect(out.written).toEqual(["Checking what comes next…"]);
+      vi.advanceTimersByTime(2000);
+      expect(out.written.slice(1)).toEqual(["\r\x1b[2KChecking what comes next… 5s", "\r\x1b[2KChecking what comes next… 6s"]);
+      status.clear();
+      vi.advanceTimersByTime(5000);
+      expect(out.written.slice(3)).toEqual(["\r\x1b[2K"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops counting when held, and counts nothing on a terminal too narrow for it", () => {
+    vi.useFakeTimers();
+    try {
+      const out = stream(true);
+      const status = new TransientStatus(out, { NO_COLOR: "1" });
+      status.show("Checking what comes next…");
+      status.hold();
+      vi.advanceTimersByTime(10_000);
+      expect(out.written).toEqual(["Checking what comes next…"]);
+      const narrow = Object.assign(stream(true), { columns: 28 });
+      new TransientStatus(narrow, { NO_COLOR: "1" }).show("Checking what comes next…");
+      vi.advanceTimersByTime(10_000);
+      expect(narrow.written).toEqual(["Checking what comes next…"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("prints nothing when the output isn't a terminal", () => {
-    const out = stream(false);
-    const status = new TransientStatus(out, {});
-    status.show("Checking where things stand…");
-    status.clear();
-    expect(out.written).toEqual([]);
+    vi.useFakeTimers();
+    try {
+      const out = stream(false);
+      const status = new TransientStatus(out, {});
+      status.show("Checking where things stand…");
+      vi.advanceTimersByTime(10_000);
+      status.clear();
+      expect(out.written).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

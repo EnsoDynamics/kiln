@@ -32,7 +32,7 @@ function kilnEnv(h: Harness): NodeJS.ProcessEnv {
   const env = Object.fromEntries(Object.entries(h.env).filter(([key]) => key.toUpperCase() !== "PATH"));
   return { ...env, PATH: [join(h.sandbox.root, "bin"), h.env.PATH ?? h.env.Path ?? ""].join(delimiter), KILN_NO_BROWSER: "1", KILN_PORT_RANGE: ports };
 }
-const withoutKeepAwakeError = (stdout: string) => stdout.split("\n").filter(line => !line.startsWith("✗ Can’t keep this computer awake")).join("\n");
+const withoutKeepAwakeError = (stdout: string) => stdout.split("\n").filter((line, index) => !line.startsWith("✗ Can’t keep this computer awake") && !(index === 0 && /^Kiln \d+\.\d+\.\d+/.test(line))).join("\n");
 
 /** `kiln run` until its output shows `until`, `whileRunning` against its served page, then Ctrl+C. */
 async function kilnRunUntil(h: Harness, until: (stdout: string) => boolean, whileRunning?: (page: Page, stdout: () => string) => Promise<void>, resume = true) {
