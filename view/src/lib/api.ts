@@ -305,6 +305,24 @@ export async function resetPreview(config: PageConfig): Promise<import("../../..
     return response.ok ? await response.json() as import("../../../src/engine/reset.js").ResetPreview : { error: String(((await response.json()) as { reason?: string }).reason ?? response.statusText) };
   } catch (error) { return { error: (error as Error).message }; }
 }
+type ModelChoice = import("../../../src/models/model-defaults.js").ModelChoice;
+/** A choice as the picker holds it: Cursor with its parameters, any other agent by model and effort. */
+export type AuditChoice = Extract<ModelChoice, { agentId: "cursor" }> | { agentId: string; model: string; effort?: string };
+/**
+ * Run the delivery audit again or Run the test audit again (Kiln Run It Again AC-AGAIN-01), with the
+ * note and the choice Change holds, when there are any.
+ *
+ *   await runAuditAgain(config, { note: "The failing check is flaky.", choice: { agentId: "codex", model: "gpt-astra-1", effort: "high" } })
+ */
+export const runAuditAgain = (config: PageConfig, body: { note?: string; choice?: AuditChoice }) => send(config, "POST", "/api/run-audit-again", body);
+/** Whether a choice held on that card could launch now, and how Kiln names it (AC-PAGE-04). It changes nothing, so it carries no command id. */
+export async function previewAuditAgain(config: PageConfig, choice: AuditChoice): Promise<{ ok: true; choice?: import("../../../src/engine/activity-models.js").ChoiceView; available: boolean; reason?: string } | { ok: false; reason: string }> {
+  try {
+    const response = await fetch("/api/run-audit-again/preview", { method: "POST", headers: { "X-Kiln-Token": config.token, "Content-Type": "application/json" }, body: JSON.stringify({ choice }) });
+    const answer = await response.json();
+    return response.ok ? answer : { ok: false, reason: String(answer.reason ?? response.statusText) };
+  } catch (error) { return { ok: false, reason: (error as Error).message }; }
+}
 /** Reset Kiln for this PRD, against the page's status token; answered once the new engine is published. */
 export const reset = (config: PageConfig) => send(config, "POST", "/api/reset");
 /** Check again on the carry-on card (run restart AC-CARRY-02). */

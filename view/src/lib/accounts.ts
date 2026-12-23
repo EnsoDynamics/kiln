@@ -8,6 +8,7 @@ import type { Snapshot } from "../../../src/engine/snapshot.js";
 import { countedFor, recordedLimit } from "../../../src/models/counted-limits.js";
 import { AGENT_IDS, type AgentId } from "../../../src/state/agent-ids.js";
 import { PR_ID } from "../../../src/engine/run-words.js";
+import { thresholdInForce } from "./models.js";
 import { clockTime, resetsIn } from "./time.js";
 
 /** An entry's tag (AC-ACCT-02's table; Kiln Parallel Phases AC-CARD-01): "In use now", "In use by 2 phases", "Fallback 2", "Not used by this run". */
@@ -195,6 +196,16 @@ export interface PickerUsage {
   modelOf: (agentId: string, value: string) => string | undefined;
   thresholds?: Partial<Record<string, number>> | undefined;
   taken?: Partial<Record<string, string>> | undefined;
+}
+
+/** What the picker shows for an activity's Change: each option reads the chosen model's limits from the agent's own list, the one the launch reads. */
+export function pickerUsage(agents: Snapshot["agents"], accounts: Snapshot["accounts"] | undefined, settings: Pick<Snapshot["settings"]["models"], "mode" | "fallback"> | undefined): PickerUsage {
+  return {
+    entries: accounts?.entries ?? [],
+    models: Object.fromEntries(agents.map(agent => [agent.agentId, agent.models ?? []])),
+    modelOf: (agentId, value) => { const entry = agents.find(agent => agent.agentId === agentId)?.models?.find(one => one.value === value); return entry ? entry.model ?? entry.value : undefined; },
+    thresholds: settings ? Object.fromEntries(AGENT_IDS.flatMap(agentId => { const threshold = thresholdInForce(settings, agentId); return threshold === undefined ? [] : [[agentId, threshold]]; })) : undefined,
+  };
 }
 
 /** One agent's headline in the picker: the words, and the reading behind its meter when it has one. */

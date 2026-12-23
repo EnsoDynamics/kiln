@@ -362,7 +362,7 @@ describe("audit development owners", () => {
     f.record.developmentAuthorization = { revision: 1, enabled: false, grants: [] };
     f.record.developmentDelivery!.assessments = [];
     const sessionId = randomUUID(); const key = `audit-${f.activity.activityId}`;
-    const session: SessionRecord = { schemaVersion: SCHEMA_VERSION, sessionId, activityId: f.activity.activityId, phaseId: "", kind: "delivery_audit", agentId: "claude_code", createdAt: f.activity.createdAt, model: "sonnet", modelDisplayName: "Sonnet", firstResponseAt: f.activity.createdAt, runs: [{ cause: "launch", pid: 99999999, startedAt: f.activity.createdAt, endedAt: f.activity.createdAt }], sleeps: [], steps: [] };
+    const session: SessionRecord = { schemaVersion: SCHEMA_VERSION, sessionId, activityId: f.activity.activityId, phaseId: "", kind: "delivery_audit", agentId: "claude_code", createdAt: f.activity.createdAt, model: "sonnet", modelDisplayName: "Sonnet", initModel: "claude-sonnet-5-5", firstResponseAt: f.activity.createdAt, runs: [{ cause: "launch", pid: 99999999, startedAt: f.activity.createdAt, endedAt: f.activity.createdAt }], sleeps: [], steps: [] };
     f.record.phases[key]!.sessionIds = [sessionId]; f.activity.sessionIds = [sessionId]; writeSessionRecord(f.h.stateDirectory, session);
     // This case exercises a resumable conversation's authority prompt. Keep
     // actual usable provider history; a PID alone cannot establish resumption.

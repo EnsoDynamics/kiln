@@ -63,6 +63,7 @@ Nothing about the model is hidden or decided silently. Every row says what it ra
   - Superseded in part by: AC-MODELS-03 in `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md` (the planned Delivery audit and Test audit rows also show before Start, with no Change; the rest remains).
   - Superseded in part by: AC-ZERO-03 in `docs/changes/kiln-optional-implementation-steps/kiln-optional-implementation-steps-prd.md` (in a run under way and once it has finished, an audit whose limit is 0 keeps its planned row, which says skipped in place of a model choice; the rest remains)
   - Superseded in part by: AC-HAND-02 in `docs/changes/kiln-pick-up-work-built-by-hand/kiln-pick-up-work-built-by-hand-prd.md` (the same, in place of a model choice or **No model recorded**; the rest remains).
+  - Superseded in part by: AC-PAGE-04 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (a stopped audit run again on a different choice shows **Running on** that choice, not the one it started on).
 
   | The activity | Its row shows |
   |---|---|
@@ -85,6 +86,7 @@ Nothing about the model is hidden or decided silently. Every row says what it ra
 
 - [ ] **AC-PICK-04 — A started activity keeps its agent, model and effort.** Every session of an activity that has started runs on what it started on: a resume after a usage limit, a resume from Paused or Needs you, and a new session that carries the phase on when its conversation can't be reopened (PICK-001). Neither Model defaults, the tier line nor the fallback setting changes it, and its row offers no Change. A usage limit partway means waiting and resuming the same session, as today. When a session splits its phase, the child phase it goes on building belongs to that session and shows what it ran on.
   - Replaces in part: AC-MODEL-03 in `docs/prds/kiln-codex-support/kiln-codex-support-prd.md` (a new session for an activity already started uses what the activity started on, not the latest saved choices).
+  - Superseded in part by: AC-PAGE-04 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (a stopped audit that Kiln runs again can run on a different agent, model and effort from the one it started on).
 
 - [ ] **AC-PICK-05 — A phase's model can be changed from a terminal.** In a run underway, every change AC-PICK-03 and AC-OTHER-01 allow, including a return to the default, has a command. Like the other commands that change a run, it takes a command ID and the status token and is listed among the controls `kiln status` reports. It is refused for a phase that has started, and a change to the Audits choice reaches only activities that haven't started.
   - Replaces in part: AC-ACT-01 and AC-ACT-03 in `docs/prds/kiln-bot-control/kiln-bot-control-prd.md` (more commands join the controls for a run already started, and run detail lists them).
@@ -118,6 +120,7 @@ Nothing about the model is hidden or decided silently. Every row says what it ra
   - Replaces in part: AC-STOP-05 in `docs/prds/kiln-v1/kiln-v1-prd.md` (for an activity that hasn't started, Claude Code's copyable command that reopens its session is offered only while its current choice is the one that session ran on, otherwise the command for a fresh session on its current choice's agent; the rest remains).
   - Replaces in part: AC-PAUSE-06 in `docs/changes/kiln-pause-now/kiln-pause-now-prd.md` (for an activity that hasn't started, **Resume {activity}** launches a new session on its current choice and gives it any note, and the column no longer says it picks up the same conversation; the take-over column offers the command that reopens the saved conversation only while its current choice is the one that session ran on, otherwise the fresh-session command for its current choice's agent; the rest remains).
   - Superseded in part by: AC-ROUTE-03 in `docs/changes/kiln-cursor-cli-and-ordered-fallbacks/kiln-cursor-cli-and-ordered-fallbacks-prd.md` (an ambiguous provider exit retains the current conversation for recovery).
+  - Superseded in part by: AC-PAGE-02 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (on a stopped audit's page, Resume reopens a conversation from before the model's first response while its model choice still matches or its attempt is retained; after a change of choice the page offers **Have Kiln run the audit again**).
 
   Added in refinement.
 

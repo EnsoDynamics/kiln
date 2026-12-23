@@ -36,6 +36,7 @@ A tier groups activities that share model settings. Kiln’s build has five rows
   - Superseded in part by: AC-DEFAULTS-03 in `docs/changes/kiln-accounts-and-usage/kiln-accounts-and-usage-prd.md` (how a position is opened, where Remove is, and Discard, since the page keeps no draft to restore (AC-VIEW-02); the rest remains).
 - [ ] **AC-CHOICE-03 — Scopes and existing settings keep their meaning.** The browser, Kiln commands and control API can read and save the same provider, models and ordered fallbacks. Both computer and PRD settings retain an explicitly empty row of fallbacks. A rejected save leaves the previous choices intact in both scopes. Upgrading maps an existing fallback to Fallback 1 and leaves Fallback 2 empty. Existing Claude and Codex setups and saved run histories keep their meaning.
 - [ ] **AC-CHOICE-04 — An activity override changes only upcoming work.** An explicit choice replaces that activity’s first choice. Kiln omits any fallback that uses the same CLI as the override and retains the other fallback’s configured position. Settings edits do not redirect a started activity or rewrite its history.
+  - Superseded in part by: AC-PAGE-04 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (a pick on a stopped audit's run-again card binds that audit alone, also once it has started).
 
 ### Choose the next agent before starting work
 

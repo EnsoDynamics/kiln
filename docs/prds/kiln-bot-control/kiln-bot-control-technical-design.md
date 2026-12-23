@@ -135,6 +135,8 @@ Superseded in part by: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tie
 
 Superseded in part by: `docs/prds/kiln-requirements-stages/kiln-requirements-stages-technical-design.md` (Interfaces, Command line: `kiln new`, and `kiln` with no arguments).
 
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Command line (`kiln run-audit-again`).
+
 All new commands accept `--json`. Read commands need no safety arguments. Run mutations require both `--only-if-status-matches <status_token>` and `--command-id <id>`. Arguments use an argv array and HTTP JSON, never shell concatenation. Displayed commands use platform-safe quoting and also return `next_argv` arrays to bot clients.
 
 | Command after `kiln` | Inputs and response |
@@ -256,6 +258,8 @@ Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technic
 
 Superseded in part by: [Kiln Build Preflight technical design](../../changes/kiln-build-preflight/kiln-build-preflight-technical-design.md), §The Preflight Stop (`check-again` at a preflight stop launches a session and settles as `session_started`).
 
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Running the Audit Again (`run-audit-again` checks completion first, starts a new session of the audit and settles on that launch's outcome).
+
 A receipt records `id`, `command_id`, `execution_id`, action/target, accepted/updated times, `state: accepted | in_progress | completed | refused | failed | indeterminate`, stable outcome/reason and separate effects:
 
 ```text
@@ -309,6 +313,8 @@ Superseded in part by: `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tie
 Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Data Models (a receipt records its `origin`, a refusal keeps the `held_by` it was given, a released receipt fails with `not_finished`, and the run’s record can hold a `restartReviewBarrier`).
 
 Superseded in part by: [Kiln Run Restart technical design](../../changes/kiln-run-restart/kiln-run-restart-technical-design.md), §Reset, The receipt (a reset's receipt survives the discard of the journal it belongs to).
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Data Models (the journal's `run-audit-again`, with its optional note and choice).
 
 All state is local to this OS user; moving to another Mac is outside this feature. Private state loss means loss of receipts and retained output, reported explicitly, not silently reconstructed as a successful operation. History deletion is one execution-owned lifecycle operation: active or indeterminate effects must reconcile first; provider-owned conversations/credentials are not deleted with Kiln history. A later retention policy can remove one execution without changing another execution’s operation/session identity. No cloud backup or second credentials store is introduced.
 

@@ -24,6 +24,8 @@ section to the new version.
   no longer gets stuck on a session that is gone.
 - When Kiln can't tell whether an instruction finished, the run's page says which one it is waiting
   for and lets you stop waiting. **Exit Kiln** works meanwhile.
+- When an audit stops before it finishes and its conversation can't be reopened, one button has
+  Kiln run it again, on another agent or model if you like.
 
 ### Added
 
@@ -82,6 +84,13 @@ section to the new version.
   run again and shows where it stands, starting nothing. `kiln stop-waiting` does the same,
   `kiln status` reports `held_instruction`, and every button or command refused meanwhile says which
   instruction holds it back.
+- A stopped delivery audit or test audit whose conversation can't be reopened now has a **Have Kiln
+  run the audit again** card. Its button starts a new session of the same audit, which is told what
+  the earlier one said, committed and added to the plan, and carries on from there. **Change** picks
+  another agent, model or effort for that audit alone, and you can add a note. While the
+  conversation can be reopened, the page leads with **Resume** as before.
+- `kiln run-audit-again` does the same from the command line, with an optional note and
+  `--agent`, `--model` and `--effort`.
 
 ### Changed
 
@@ -91,6 +100,9 @@ section to the new version.
   shows **What Kiln found** and says that Kiln tried again by itself, whichever step it is. Only a
   stopped phase's page showed what Kiln found before. A preflight still doesn't stop the run: it ends
   as No report, and its row says the same.
+- A stopped audit's page shows why Kiln stopped above the audit's last message. The steps for a
+  terminal are in a closed section, **Or run it yourself in a terminal**, and **Check again** and
+  **Mark complete** are outline buttons, so the page has one main button.
 
 ### Fixed
 
@@ -109,6 +121,8 @@ section to the new version.
   including starting a session again that ended before the agent had its instructions.
 - **Exit Kiln** and `kiln exit` are no longer refused, or left waiting, because Kiln can't tell
   whether another instruction finished.
+- A Codex conversation whose saved file is gone no longer offers **Resume** again and again. The page
+  now says Codex no longer has it and offers what works without it.
 
 ## [1.7.1] - 2026-12-21
 

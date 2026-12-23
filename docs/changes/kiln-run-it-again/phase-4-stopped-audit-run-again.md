@@ -1,5 +1,7 @@
 # Phase 4: A stopped audit's page leads with having Kiln run the audit again
 
+**Closed:** 2026-12-23
+
 **Parent PRD:** [Kiln Run It Again](kiln-run-it-again-prd.md)
 **Technical design:** [Kiln Run It Again technical design](kiln-run-it-again-technical-design.md) — relevant sections: "Existing Code" (the test-fix page and the loop ledger, both kept), "Design Decisions" (where the card's Change is saved, the new session's prompt, command names), "A Stopped Audit's Page" (all of it), "Running the Audit Again" (all of it), "HTTP" (`/api/run-audit-again` and its preview), "Snapshot" (`needsYou.audit`), "Command line" (`run-audit-again`), "Data Models" (Audit `runOn`, `startedAs: run_again`, the journal's `run-audit-again`, the staged choice in the pending launch), "Delivery"
 **Model tier:** standard

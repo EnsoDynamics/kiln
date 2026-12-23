@@ -926,7 +926,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
 
   // Send reply & continue and Start Phase N again (run restart "Interfaces"): journal actions admitted
   // only against the page's own full status token, as Mark complete is, and answered once settled.
-  const startingControl = async (c: Context, action: "carry-on" | "start-again", inputs: Record<string, unknown>) => {
+  const startingControl = async (c: Context, action: "carry-on" | "start-again" | "run-audit-again", inputs: Record<string, unknown>) => {
     const status = c.req.header("X-Kiln-Status"); const id = c.req.header("X-Kiln-Command-Id");
     if (!status || !id) return c.json({ ok: false, code: "invalid_request", reason: "This action needs the page's status token and command id." }, 400);
     try {
@@ -964,6 +964,22 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     const body = await recoveryBody(c);
     if (body === undefined || Object.keys(body).some(k => k !== "bringUpToDate") || body.bringUpToDate !== undefined && typeof body.bringUpToDate !== "boolean") return c.json({ ok: false, code: "invalid_request", reason: "Start again takes only bringUpToDate." }, 400);
     return onPhase(c, "start-again", () => startingControl(c, "start-again", branchInputs(body.bringUpToDate as boolean | undefined)));
+  });
+  // Run the delivery audit again and Run the test audit again (Kiln Run It Again AC-AGAIN-01), and whether
+  // the choice Change holds could launch, which reads only and never enters the journal (AC-PAGE-04).
+  app.post("/api/run-audit-again", async (c) => {
+    const body = await recoveryBody(c);
+    const choice = body?.choice === undefined ? undefined : launchChoiceOf(body.choice);
+    if (body === undefined || Object.keys(body).some(k => k !== "note" && k !== "choice") || body.note !== undefined && typeof body.note !== "string") return c.json({ ok: false, code: "invalid_request", reason: "Run the audit again takes note and choice." }, 400);
+    if (typeof choice === "string") return c.json({ ok: false, code: "invalid_request", reason: choice }, 400);
+    const note = typeof body.note === "string" ? body.note.trim() : "";
+    return onPhase(c, "run-audit-again", () => startingControl(c, "run-audit-again", { ...(note ? { message: note } : {}), ...(choice ? choiceInputs(choice) : {}) }));
+  });
+  app.post("/api/run-audit-again/preview", async (c) => {
+    const body = await recoveryBody(c);
+    const choice = body === undefined || Object.keys(body).join() !== "choice" ? "The preview takes choice." : launchChoiceOf(body.choice);
+    if (typeof choice === "string") return c.json({ ok: false, code: "invalid_request", reason: choice }, 400);
+    return onPhase(c, "run-audit-again", async () => { const answer = await engine.previewAuditAgain(choice); return c.json(answer, answer.ok ? 200 : answer.status); });
   });
   // Check again on the carry-on card: Codex reads the thread once; a held page reruns takeover reconciliation (run restart "Interfaces").
   app.post("/api/reopen-check", (c) => onPhase(c, "carry-on", async () => {
@@ -1334,6 +1350,18 @@ function modelChange(body: Record<string, unknown>): { target: ModelTarget; choi
   }
   const choice = modelChoiceOf(body.choice, "model");
   return typeof choice === "string" ? choice : { target: parsedTarget, choice: { agentId: choice.agentId, model: choice.value, ...(choice.effort === undefined ? {} : { effort: choice.effort }) } };
+}
+
+/** The exact choice a launch takes, as `POST /api/model` takes one; a string is why it was refused. */
+function launchChoiceOf(raw: unknown): ModelChoice | string {
+  if (isRecord(raw) && raw.agentId === "cursor") return cursorChoice(raw) ?? "A Cursor choice takes model and parameters.";
+  const choice = modelChoiceOf(raw, "model");
+  return typeof choice === "string" ? choice : { agentId: choice.agentId, model: choice.value, ...(choice.effort === undefined ? {} : { effort: choice.effort }) };
+}
+
+/** A choice as an instruction's inputs carry it. */
+function choiceInputs(choice: ModelChoice): Record<string, unknown> {
+  return { agent_id: choice.agentId, model: choice.agentId === "cursor" ? cursorKey(choice) : choice.model, ...(choice.effort ? { effort: choice.effort } : {}) };
 }
 
 /** A choice in a body: `{ agentId, model | family, effort? }`, the effort never empty; a string is why it was refused. */

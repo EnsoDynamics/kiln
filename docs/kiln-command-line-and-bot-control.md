@@ -83,6 +83,18 @@ Two commands start a new session for a stopped phase, where the browser offers t
 
 Neither reopens the earlier conversation. Each receipt's `operation.effects.session` reads `started` once the new session's prompt is submitted and it reports its start. Both take the command ID and status-token flags above.
 
+## When an audit stops without finishing
+
+`kiln run-audit-again <PRD-path>` is the page's **Run the delivery audit again** or **Run the test audit again**. It starts a new session of the stopped audit, told what the earlier one left: its last message, its commits, the phases it added to the plan, and whether it wrote its report. The new session carries the same audit on, in the same loop, and Kiln judges its report against the plan as it stood when the audit began. The earlier conversation isn't reopened.
+
+It is available when that conversation can't be reopened, or none began. While it can be, use `kiln resume` or `kiln reply`; `kiln status <PRD-path> --json` lists all three among the controls, each with whether it is available and why not. It is also unavailable while a session runs, while billing would stop a launch, and while Kiln can't tell what the earlier session left; `kiln check-again` reads that again.
+
+- A note for the new session comes from at most one of `--message-file <path>` or `--message-from-stdin`.
+- `--agent <id> --model <value>`, with `--effort <value>` where the model has one, runs this audit on another choice, as `kiln model` takes them. It holds for this audit alone, and is kept only once a session on it has its instructions. Without them the audit runs on what its page shows.
+- The command ID and status-token flags above are required. Sending the same command ID again returns its receipt and starts nothing more.
+
+Kiln checks completion first. An audit whose report is already complete goes on from it: the receipt completes with `audit_already_complete`, no session starts, and the note stays unsent, listed in `unsent_replies`. Otherwise it completes with `session_started`, with `operation.effects.session` `started`. It fails with `check_unavailable` when the audit couldn't be checked, `choice_unavailable` when the choice can't run now, and `dispatch_not_started` or `dispatch_unconfirmed` as [below](#when-a-session-ends-before-it-begins). The audit is then still stopped, on the choice it had.
+
 ## When a session ends before it begins
 
 When a session's process fails to start, or ends before the agent has its instructions, Kiln starts it again by itself, up to three launches in all, waiting 5 and then 15 seconds between them. A usage limit, a billing hold, an agent that isn't installed or signed in, and an agent's own refusal keep their usual handling and are not tried again this way. Meanwhile `kiln status` reports the run as `implementing`, as for any start, with `working_sessions` not counting the step while Kiln waits for its next launch. The command that launched it stays `in_progress`: its receipt settles once, on the last launch's outcome. Commands that don't act on that step, such as settings, a pause request and exit, are taken between launches as usual.

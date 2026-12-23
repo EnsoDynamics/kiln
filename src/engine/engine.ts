@@ -20,7 +20,8 @@ import { itemEffect, itemLine, itemWaiver, keptFields, kindWords, outstandingLin
 import { deliveryBlock, forYou, isCritical, waivedTagText, type ForYou } from "../audit/for-you.js";
 import { descriptionRow } from "./description-check.js";
 import { readContinuationProposal, type ContinuationProposal } from "./continuation-readiness.js";
-import { preparationPrompt, preparationImplementationPrompt, carryOnPrompt, freshSessionPrompt } from "../session/prompts.js";
+import { readAuditWork, type AuditCard, type AuditLaunch, type AuditWork, type AuditWorkRead } from "./stopped-audit.js";
+import { auditRunAgainPrompt, preparationPrompt, preparationImplementationPrompt, carryOnPrompt, freshSessionPrompt } from "../session/prompts.js";
 import { newPreparationState, preparationAttemptNeedsReconciliation, preparationDigest, preparesPhase, type PreparationReference } from "./preparation-state.js";
 import { verifyPreparation, preparationCheckpoint, reconcilePreparationAttempt, samePreparedSource, preparationTestCommand } from "./preparation-verifier.js";
 import { bindExecutionAliases, bindLegacySessions, cacheSnapshot, inspectionSnapshot } from "../control/projection.js";
@@ -93,7 +94,7 @@ import { changedStepsOff, inStepOrder, OPTIONAL_STEPS, optionalStepOf, phaseSkip
 import { appendLoop, closedKinds, closingAudits, limitFloor, limitsInForce, LOOP_STOP_LINE, loopSettings, REMOVED_LOOP_COMMAND, startedLedger, validLimit, type AuditLoopSettings } from "../state/audit-loops.js";
 import { nextStepsForecast } from "./next-steps.js";
 import { assignAuditObligations } from "./development-owners.js";
-import type { AuditActivity, AuditKind, AuditReport, AuditResult } from "../audit/contracts.js";
+import type { AuditActivity, AuditKind, AuditPick, AuditReport, AuditResult, WorkSnapshot } from "../audit/contracts.js";
 import { orderedRecoveryOwners } from "./development-owners.js";
 import { ownerDocuments, ownerDeliveryCheck } from "./development-delivery.js";
 import { deliveryOwner, ownerKey, ownerFields, recoveryOwners, recoveryStopKey, type DeliveryOwner } from "../state/development-delivery.js";
@@ -123,9 +124,9 @@ import { AGENT_IDS, AGENT_NAMES, type AgentId, type CodexUsageRecovery, type Rec
 import { fallbackInForce, onThisComputer, thresholdsInForce, modelDefaultsPath, prdSettingsPath, readModelDefaults, settingsInForce, settingsRevision, type DefaultsRow, type ModelChoice, type ModelDefaultsRead, type SettingsInForce } from "../models/model-defaults.js";
 import { checkModelChoice, editSkillChoice, rememberedForm } from "../models/model-defaults-edit.js";
 import { continuedModelChoices } from "../models/keep.js";
-import { activityFallback, activityGroup, rowOfGroup, choiceOrigin, choiceView, launchMarks, launchSource, limitView, notStartedFallback, ranOnView, rowOfActivity, countedFor, launchDecisionView, type LaunchDecisionView, fallbackView, installRemedy, launchRecord, listWords, planReadRoute, PLANNED_AUDITS_KEY, PLANNED_PREFLIGHT_KEY, type AgentNeed, modelView, notStartedChoice, settingsNow, phaseFinished, ranOnChoice, startedSession, tierView, PLAN_READ_KEY, PLANNED_STAGE_PREFIX, requirementsSkill, type ChoiceStandingView, type ModelContext, type ModelView, type PlanReadRoute, type TierView } from "./activity-models.js";
+import { activityFallback, activityGroup, rowOfGroup, choiceOrigin, choiceView, type ChoiceView, launchMarks, launchSource, limitView, notStartedFallback, ranOnView, rowOfActivity, countedFor, launchDecisionView, type LaunchDecisionView, fallbackView, installRemedy, launchRecord, listWords, planReadRoute, PLANNED_AUDITS_KEY, PLANNED_PREFLIGHT_KEY, type AgentNeed, modelView, notStartedChoice, sessionsOnChoice, settingsNow, phaseFinished, ranOnChoice, startedSession, tierView, PLAN_READ_KEY, PLANNED_STAGE_PREFIX, requirementsSkill, type ChoiceStandingView, type ModelContext, type ModelView, type PlanReadRoute, type TierView } from "./activity-models.js";
 import { codexNotDispatched, firstResponseInSavedEvents, retainsAttempt } from "../models/start-line.js";
-import { configuredFallbacks, startChoice, type ActivityChoice, type ModelList, type ResolvedChoice } from "../models/resolver.js";
+import { configuredFallbacks, resolveModel, startChoice, type ActivityChoice, type ModelList, type ResolvedChoice } from "../models/resolver.js";
 import { chooseRoute, passedOver, toDecisionChoice, type RouteCandidate } from "../models/ordered-route.js";
 import { everyThreshold, thresholdsWithPhases, type Thresholds } from "../models/thresholds.js";
 import { choiceWords, fallbackReason, limitWords, type DecisionChoice, type LaunchFallback, type UsageSide } from "../models/launch-decision.js";
@@ -355,7 +356,9 @@ interface PlanBilling { env: NodeJS.ProcessEnv; summary: BillingSummary; target:
 
 interface SessionLaunchOptions {
   started?: () => boolean;
-  startedAs?: "carry_on";
+  startedAs?: SessionRecord["startedAs"];
+  /** What an audit run again is told around its ordinary prompt, which each agent the launch moves to has its own of (Kiln Run It Again AC-AGAIN-01). */
+  aroundAudit?: (auditSession: string) => string;
   deliveryBlock?: string;
   relaunchOf?: SessionRecord["relaunchOf"];
   beforeFirstResponse?: boolean;
@@ -501,7 +504,7 @@ const PROCESS_WATCH_MS = 5_000;
 const PROCESS_CHECK = "Agent process cleanup and dispatch";
 
 /** The instructions whose session is named on their receipt before it is sent, so one cut off before then sent nothing. */
-const LAUNCHING_ACTIONS: readonly string[] = ["resume", "reply", "verify-and-advance", "carry-on", "start-again"];
+const LAUNCHING_ACTIONS: readonly string[] = ["resume", "reply", "verify-and-advance", "carry-on", "start-again", "run-audit-again"];
 const SLEEP_CHECK_MS = 10_000;
 /** The first and the longest wait between rechecks of a launch held by a failed account reading. */
 const HELD_READING_MS = 60_000;
@@ -590,7 +593,7 @@ export type UnderwayDecision =
   | { kind: "folder_missing" };
 
 /** The journal actions that rerun the folder check before acting (AC-GONE-01). */
-const FOLDER_CHECKED_ACTIONS = new Set<string>(["reply", "resume", "verify-and-advance", "waive-and-advance", "check-again", "continue"]);
+const FOLDER_CHECKED_ACTIONS = new Set<string>(["reply", "resume", "verify-and-advance", "waive-and-advance", "check-again", "continue", "run-audit-again"]);
 const FOLDER_WAS_MISSING = "This run's folder was missing when Kiln went to check it.";
 /** The controls that stay as they are while the run couldn't be read again; Check again is offered for the whole run. */
 const AFTER_A_FAILED_CHECK: ReadonlySet<Action> = new Set(["exit", "cancel-exit", "reset", "stop-waiting", "message", "take-over", "message-review"]);
@@ -623,7 +626,8 @@ interface Recovered { decision?: UnderwayDecision | undefined; doneFirst?: DoneF
 const RUN_PAUSING_REASON = "The run is pausing or paused.";
 
 /** The instructions that hand a phase back or resume it: each ends the run's Pause now (Kiln Parallel Phases, "The run"). */
-const HANDS_BACK = new Set<JournalAction>(["reply", "resume", "verify-and-advance", "waive-and-advance", "carry-on", "start-again"]);
+const HANDS_BACK = new Set<JournalAction>(["reply", "resume", "verify-and-advance", "waive-and-advance", "carry-on", "start-again", "run-audit-again"]);
+const RUN_AGAIN_NOT_OFFERED = "Running the audit again isn't offered here.";
 
 export class Engine {
   readonly commands: CommandJournal;
@@ -777,6 +781,7 @@ export class Engine {
   private get stoppedCommitsReading() { return this.lane.stoppedCommitsReading; } private set stoppedCommitsReading(value: Lane["stoppedCommitsReading"]) { this.lane.stoppedCommitsReading = value; }
   private get lastCommitRefresh() { return this.lane.lastCommitRefresh; } private set lastCommitRefresh(value: Lane["lastCommitRefresh"]) { this.lane.lastCommitRefresh = value; }
   get stoppedWork() { return this.lane.stoppedWork; } set stoppedWork(value: Lane["stoppedWork"]) { this.lane.stoppedWork = value; }
+  private get stoppedAuditWork() { return this.lane.stoppedAuditWork; } private set stoppedAuditWork(value: Lane["stoppedAuditWork"]) { this.lane.stoppedAuditWork = value; }
   private get stoppedWorkspace() { return this.lane.stoppedWorkspace; } private set stoppedWorkspace(value: Lane["stoppedWorkspace"]) { this.lane.stoppedWorkspace = value; }
   get stoppedCatchUp() { return this.lane.stoppedCatchUp; } set stoppedCatchUp(value: Lane["stoppedCatchUp"]) { this.lane.stoppedCatchUp = value; }
   private get catchUpRequest() { return this.lane.catchUpRequest; } private set catchUpRequest(value: Lane["catchUpRequest"]) { this.lane.catchUpRequest = value; }
@@ -994,6 +999,8 @@ export class Engine {
         : instruction.action === "check-again" && instructionPhase(instruction) !== undefined && this.reviewCheckFailed ? this.reviewCheckFailedReason
         : instruction.action === "feedback" && instruction.inputs.start_build === true && this.reviewStop !== "final" ? "Start the build after feedback is offered only at the final review."
         : undefined,
+      admits: instruction => instruction.action === "run-audit-again" && instruction.inputs.agent_id !== undefined && !this.reviewCheckFailed
+        && this.inLane(this.laneForInstruction(instruction), () => this.runAuditAgainControl().choiceOnly === true),
       apply: (action, inputs, receipt) => this.applyInLane(action, inputs, receipt),
       markCompleteOffer: phase => phase === undefined ? this.markCompleteOffer() : this.inNamed(phase, () => this.markCompleteOffer()),
       reconcile: receipt => this.reconcileControl(receipt), awaitsSession: receipt => !this.sessionsChecked && launchDispatched(receipt) || receipt.instruction.action === "stop-waiting" && this.record.restartReviewBarrier?.releaseOperationId === receipt.id, changed: () => { this.changed(); if (this.commands) this.takeHeldKicks(); if (this.commands && !this.commands.busy) this.autoMergeWhenDone(); },
@@ -1022,6 +1029,7 @@ export class Engine {
   private dropEndedEnds(only?: string): void {
     for (const [key, facts] of Object.entries(this.record.phases)) {
       if (only !== undefined && key !== only) continue;
+      this.takeSettledAuditLaunch(key);
       const since = facts.stop?.at ?? facts.wait?.since;
       if (since === undefined || facts.doneAt) continue;
       const run = this.latestSession(key)?.runs.at(-1);
@@ -1029,6 +1037,14 @@ export class Engine {
       if (!run?.handoff || run.startedAt < since || run.endedAt === undefined && run.handoff !== "confirmed" || run.handoff === "not_started") continue;
       delete facts.stop; delete facts.wait;
     }
+  }
+
+  /** The latest session of an audit run again was found to have had its work, though Kiln had not saved what the audit took on with it. */
+  private takeSettledAuditLaunch(key: string): void {
+    const session = this.auditActivity(key) && this.latestSession(key);
+    if (!session?.auditLaunch || !session.runs.some(run => run.handoff === "confirmed") || !this.takeAuditLaunch(key, session)) return;
+    this.save();
+    this.settleAuditLaunch(session);
   }
 
   async refreshCommand(id: string) {
@@ -1137,7 +1153,7 @@ export class Engine {
     const receipt = this.heldReceipt;
     if (!receipt) return undefined;
     const held = heldBy(receipt);
-    return { receiptId: held.receipt_id, command: held.command, ...instructionWords(receipt.instruction), origin: held.origin, ...(held.by === undefined ? {} : { by: held.by }), at: held.accepted_at, stopWaiting: this.stopWaitingControl(receipt) };
+    return { receiptId: held.receipt_id, command: held.command, ...instructionWords(receipt.instruction, receipt.target), origin: held.origin, ...(held.by === undefined ? {} : { by: held.by }), at: held.accepted_at, stopWaiting: this.stopWaitingControl(receipt) };
   }
 
   /** Why a control waits on the instruction journal: the held instruction it is behind, or what Kiln is doing. */
@@ -1395,7 +1411,8 @@ export class Engine {
 
   private controlsNow(journalBusy: boolean, deliveryBusy: boolean, checkWholeRun: boolean) {
     const key = this.stoppedPhaseKey(); const wait = this.waitingPhaseKey();
-    const target = JSON.stringify(this.phaseRecoveryTarget() ?? { review: this.reviewStop && this.record.requirements?.review, live: this.liveTarget(), execution: this.record.executionId, key: key ?? wait ?? this.current?.phaseKey ?? this.record.nextActivityKey, stop: key ? this.record.phases[key]?.stop?.at : wait ? this.record.phases[wait]?.wait : null });
+    const audit = key !== undefined && this.stoppedAudit(key) ? this.stoppedAuditTarget(key) : undefined;
+    const target = JSON.stringify(this.phaseRecoveryTarget() ?? { ...(audit ? { audit } : {}), review: this.reviewStop && this.record.requirements?.review, live: this.liveTarget(), execution: this.record.executionId, key: key ?? wait ?? this.current?.phaseKey ?? this.record.nextActivityKey, stop: key ? this.record.phases[key]?.stop?.at : wait ? this.record.phases[wait]?.wait : null });
     // Once Exit Kiln is accepted nothing else starts (Kiln After Delivery AC-EXIT-02).
     const busy = !!(this.checking || this.driving || this.settingUp || deliveryBusy || this.stopping || this.exiting || journalBusy);
     const paused = !!this.record.pause.activeSince || !!this.restartReview;
@@ -1421,6 +1438,7 @@ export class Engine {
       "outside-confirmation": false,
       "carry-on": this.carryOnControl(true).available && !busy,
       "start-again": this.startAgainControl().available && !busy,
+      "run-audit-again": this.runAuditAgainControl().available && !busy,
       reset: this.resetControl().available,
       "locate-repository": !!key && !!this.questionHolder(key)?.locate?.length && !busy,
       merge: this.mergeControl().available,
@@ -1472,6 +1490,7 @@ export class Engine {
       "waive-and-advance": (() => { const offer = this.markCompleteOffer(); return offer.offered ? this.heldHere?.takeover.reason ?? "Wait for the current attempt and tracked work to be released." : offer.reason; })(),
       "carry-on": this.carryOnControl(true).reason ?? "Carry on isn't offered here.",
       "start-again": this.startAgainControl().reason ?? "Start again isn't offered here.",
+      "run-audit-again": this.runAuditAgainControl().reason ?? RUN_AGAIN_NOT_OFFERED,
       reset: this.resetControl().reason ?? "Reset isn't available.",
       "locate-repository": this.record.startedAt === undefined ? `${this.paths.featureName} hasn’t started. Tell Kiln where a repository is on Documents found, in the browser.` : "No stop is asking where a repository is.",
       merge: this.mergeControl().reason ?? "Merge with the agent isn't offered here.",
@@ -1489,7 +1508,7 @@ export class Engine {
     const fixedReason = (name: Action) => name === "reset" || name === "cancel-exit" || name === "stop-waiting" || name === "locate-repository" && !(key && this.questionHolder(key)?.locate?.length) || name === "merge" || name === "exit" || name === "model" || afterDeliveryRunning && (name === "take-over" || name === "message" || name === "request-pause") || preflightStop && ["reply", "resume", "carry-on", "start-again", "verify-and-advance"].includes(name) || preflightFirst && (LAUNCHES_PHASE as readonly string[]).includes(name) || preflightRunning && name === "request-pause" || !!this.runPause && (name === "request-pause" || name === "continue");
     // An exit hold withdraws each control whose own effect is launching a session or setting the run going, with its reason (technical design, "Exit after the current step", Controls).
     const holdReason = this.exitHoldReason;
-    const held = new Set<Action>(holdReason ? ["reply", "carry-on", "start-again", "merge", ...(key ? ["resume" as const] : []), ...(preflightStop ? ["check-again" as const] : []), ...(paused ? ["continue" as const] : [])] : []);
+    const held = new Set<Action>(holdReason ? ["reply", "carry-on", "start-again", "run-audit-again", "merge", ...(key ? ["resume" as const] : []), ...(preflightStop ? ["check-again" as const] : []), ...(paused ? ["continue" as const] : [])] : []);
     const exitModes = this.exitModes();
     // While the run couldn't be read again, only reading it again, leaving, and the controls of a session at work are offered (Kiln Run It Again, "Stop waiting and check the run").
     const unread = (name: Action): { name: Action; available: boolean; reason: string | null } | undefined => {
@@ -1619,10 +1638,10 @@ export class Engine {
     const completed = Object.values(persisted.phases).find(f => f.completedByOperation === receipt.id);
     // A Mark complete that crashed after its record write settles with its real outcome.
     if (completed && receipt.instruction.action === "waive-and-advance") return { ...receipt, state: "completed", stage: "settled", outcome: completed.waiverId ? "marked_complete" : "checks_passed", effects: { ...receipt.effects, plan: "advanced" } };
-    if (completed) return { ...receipt, state: "completed", stage: "settled", outcome: "advanced", effects: { ...receipt.effects, plan: "advanced" } };
+    if (completed) return { ...receipt, state: "completed", stage: "settled", outcome: receipt.instruction.action === "run-audit-again" ? "audit_already_complete" : "advanced", effects: { ...receipt.effects, plan: "advanced" } };
     if (persisted.controlApplied?.operationId === receipt.id) {
       const outcome = persisted.controlApplied.outcome;
-      return { ...receipt, ...(persisted.controlApplied.settings ? { settings: persisted.controlApplied.settings } : {}), state: "completed", stage: "settled", outcome, effects: { ...receipt.effects, ...(["advanced", "marked_complete", "continued", "checks_passed", "located_phase_starting"].includes(outcome) ? { plan: "advanced" as const } : {}), ...(outcome === "session_resumed" ? { session: "resumed" as const } : {}), ...(outcome === "session_started" ? { session: "started" as const } : {}) } };
+      return { ...receipt, ...(persisted.controlApplied.settings ? { settings: persisted.controlApplied.settings } : {}), state: "completed", stage: "settled", outcome, effects: { ...receipt.effects, ...(["advanced", "marked_complete", "continued", "checks_passed", "located_phase_starting", "audit_already_complete"].includes(outcome) ? { plan: "advanced" as const } : {}), ...(outcome === "session_resumed" ? { session: "resumed" as const } : {}), ...(outcome === "session_started" ? { session: "started" as const } : {}) } };
     }
     // Mark complete saves its waiver, completion and outcome in one write; with none of them saved and
     // the stop still in place, an interrupted one applied nothing and settles so control is released.
@@ -1874,6 +1893,10 @@ export class Engine {
       }
       case "carry-on": case "start-again":
         return this.dispatchStarting(receipt, () => action === "carry-on" ? this.carryOn({ ...(target ? { target } : {}), ...(typeof inputs.message === "string" ? { note: inputs.message } : {}) }) : this.startAgain());
+      case "run-audit-again": {
+        const choice = controlModelChoice(inputs);
+        return this.dispatchStarting(receipt, () => this.runAuditAgain({ ...(typeof inputs.message === "string" ? { note: inputs.message } : {}), ...(choice ? { choice } : {}) }));
+      }
       case "reply": case "resume":
         this.controlDispatch = receipt;
         answer = receipt.source === "automatic" ? (await this.resumeWait(this.waitingPhaseKey()!, "limit_resume") === "folder_missing" ? { ok: false, code: "folder_missing", reason: FOLDER_MISSING_REASON, status: 409 } : { ok: true }) : await this.resume({ ...(target ? { target } : {}), ...(action === "reply" ? { note: inputs.message } : {}) });
@@ -1913,6 +1936,7 @@ export class Engine {
     const answer = await request();
     if (answer.ok && answer.outcome === "already_complete") { this.controlDispatch = undefined; return { ok: true, outcome: "phase_already_complete" }; }
     if (!answer.ok) { this.controlDispatch = undefined; return answer; }
+    if (answer.outcome === "audit_already_complete") { this.controlDispatch = undefined; receipt.effects.plan = "advanced"; this.record.controlApplied = { operationId: receipt.id, outcome: answer.outcome }; this.save(); return { ok: true, outcome: answer.outcome }; }
     // A phase cancelled since it stopped starts no session: its stop cleared and the run moves on (Kiln Home Next Step AC-READ-01).
     if (answer.outcome === "advanced") { this.controlDispatch = undefined; receipt.effects.plan = "advanced"; this.record.controlApplied = { operationId: receipt.id, outcome: "advanced" }; this.save(); return { ok: true, outcome: "advanced" }; }
     this.lane.kickPending = false; this.kick();
@@ -3286,6 +3310,7 @@ export class Engine {
       session: (key, id) => this.sessionRecord(key, id),
       firstResponse: (key, id) => this.sessionFirstResponse(key, id),
       stageInfo: stageKey => this.stageInfo(stageKey),
+      pickedFor: key => this.auditLaunches.get(key)?.pick,
     };
   }
 
@@ -3535,10 +3560,23 @@ export class Engine {
 
   /** A dispatched attempt retains recovery ownership even when no assistant response was recorded. */
   private recoveringAttempt(key: string): SessionRecord | undefined {
-    const session = this.latestSession(key);
+    const session = this.stoppedAudit(key) ? this.latestSentAttempt(key) : this.latestSession(key);
     // A requirements stage whose session ended before a response starts a new session on the stage's current choice (Kiln Requirements Stages AC-MODEL-06).
     if (activityKeyKind(key) === "requirements" && session?.runs.at(-1)?.endedAt) return undefined;
     return retainsAttempt(session) ? session : undefined;
+  }
+
+  /**
+   * A stopped audit's latest attempt that was sent its prompt, as its runs that were left it: a
+   * launch that never began says nothing of what the audit goes on with (Kiln Run It Again AC-PAGE-04).
+   */
+  private latestSentAttempt(key: string): SessionRecord | undefined {
+    for (const id of [...this.record.phases[key]!.sessionIds].reverse()) {
+      const session = this.sessionRecord(key, id);
+      const runs = session?.runs.filter(run => run.handoff !== "not_started");
+      if (runs?.length) return { ...session!, runs };
+    }
+    return undefined;
   }
 
   /** The agent an activity runs on: a saved attempt takes precedence over a new forecast. */
@@ -3689,7 +3727,8 @@ export class Engine {
   private routesFor(key: string, context = this.modelContext, settings = settingsNow(context), figures?: Thresholds) {
     const resolved = notStartedChoice(context, key, settings);
     const first = resolved.everything?.first ?? resolved;
-    const policy = "defaults" in settings ? fallbackInForce(settings.defaults) : "never";
+    // A choice picked for one audit is that audit's alone, with no fallback behind it (Kiln Run It Again AC-PAGE-04).
+    const policy = resolved.forThisAudit ? "never" : "defaults" in settings ? fallbackInForce(settings.defaults) : "never";
     // The route reads each choice against its own agent's threshold (AC-THRESH-02); only the threshold setting reads them.
     const own = everyThreshold("defaults" in settings ? settings.defaults.fallback.thresholds : {});
     // With In parallel chosen, each agent's figure at a launch counts the phases on its account (Kiln Parallel Phases AC-THRESH-01).
@@ -3840,7 +3879,7 @@ export class Engine {
     // A position the provider refused before any work stays passed over after a restart: the decision continues from
     // that attempt, with its id and the slots already tried, as the launch loop would have (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-03).
     const refused = prior ? undefined : this.unfinishedDispatch(key);
-    const deciding: LaunchDecision = prior?.launch ? { launch: prior.launch, choice: { ...(prior.cursor ? { launchSpec: prior.cursor.launchSpec, parameters: parseCursorSpec(prior.cursor.launchSpec)!.parameters } : {}), agentId: prior.agentId ?? "claude_code", model: prior.model, modelName: prior.modelDisplayName, ...(prior.effort ? { effort: prior.effort } : {}) }, read: false } : await this.decideLaunch(key, endsWait, refused);
+    const deciding: LaunchDecision = prior?.launch ? { launch: prior.launch, choice: ranChoice(prior), read: false } : await this.decideLaunch(key, endsWait, refused);
     if (this.stopping) return false;
     // A continued dispatch with no later position left ends here, as the launch loop's would, and never relaunches the refused one.
     const ended = !!refused && (!!deciding.problem || !deciding.launch.fallback?.used);
@@ -3919,7 +3958,7 @@ export class Engine {
    * fails is the reason the fallback wasn't used. `forecast`: the heads-up's run, which reads
    * nothing and leaves out the checks that need a launch.
    */
-  private async fallbackLaunchChecks(key: string, fallback: ResolvedChoice, account: AgentAccount | undefined, endsWait: boolean, kind?: AuditKind): Promise<{ problem?: string; skill?: LaunchDecision["skill"] }> {
+  private async fallbackLaunchChecks(key: string, fallback: ResolvedChoice & { started?: true }, account: AgentAccount | undefined, endsWait: boolean, kind?: AuditKind): Promise<{ problem?: string; skill?: LaunchDecision["skill"] }> {
     const quick = this.fallbackReadyProblem(key, fallback, account, endsWait, kind);
     if (quick !== undefined) return { problem: quick };
     const choice = toDecisionChoice(fallback);
@@ -3949,11 +3988,12 @@ export class Engine {
   }
 
   /** Passive readiness for a candidate, including its activity's skill, spending decision and wait identity. */
-  private fallbackReadyProblem(key: string, fallback: ResolvedChoice, account: AgentAccount | undefined, endsWait: boolean, auditKind?: AuditKind, billing = true): string | undefined {
+  private fallbackReadyProblem(key: string, fallback: ResolvedChoice & { started?: true }, account: AgentAccount | undefined, endsWait: boolean, auditKind?: AuditKind, billing = true): string | undefined {
     const agent = this.agentProblem(fallback.agentId);
     if (agent) return agent;
     if (fallback.problem) return fallback.problem;
-    const listError = this.readers[fallback.agentId].state.modelListError;
+    // What an activity started on is no longer looked for in the list (AC-PICK-04).
+    const listError = fallback.started ? undefined : this.readers[fallback.agentId].state.modelListError;
     if (listError) return listError;
     if (fallback.agentId === "cursor" && !cursorParent(fallback.launchSpec)) return CURSOR_PARENT_UNQUALIFIED;
     if (!fallback.model) return `${AGENT_NAMES[fallback.agentId]}'s model list doesn't offer ${fallback.modelName}.`;
@@ -4526,8 +4566,10 @@ export class Engine {
    */
   private noteStart(key: string, session: SessionRecord): void {
     const facts = this.record.phases[key];
-    if (!facts || facts.startedSessionId || !session.firstResponseAt) return;
-    facts.startedSessionId = facts.sessionIds.find(id => id === session.sessionId || this.sessionFirstResponse(key, id)) ?? session.sessionId;
+    // An audit run again on another choice starts again on it: the start it had was its old choice's (Kiln Run It Again AC-PAGE-04).
+    const ids = facts ? sessionsOnChoice(this.record, key) : [];
+    if (!facts || facts.startedSessionId && ids.includes(facts.startedSessionId) || !ids.includes(session.sessionId) || !session.firstResponseAt) return;
+    facts.startedSessionId = ids.find(id => id === session.sessionId || this.sessionFirstResponse(key, id)) ?? session.sessionId;
     // Once the activity starts, on either agent, its one-attempt record goes; a later refusal uses the started session's own.
     delete facts.codexUsageRecovery;
     this.save();
@@ -5722,6 +5764,11 @@ export class Engine {
     try {
       verdict = await this.recheckStop(key);
     } finally {
+      // A stopped audit's page also shows its work and whether what it runs on can launch, read again whatever the check found (Kiln Run It Again AC-PAGE-02, AC-PAGE-03).
+      if (this.stoppedAudit(key) && !this.stopping) {
+        await this.refreshStoppedAuditWork(key);
+        if (this.auditCard(key) === "run_again") await this.readForAuditChoice(key, this.auditRunsOn(key).agentId as AgentId, true);
+      }
       this.checking = false;
       this.changed();
     }
@@ -6219,6 +6266,11 @@ export class Engine {
         this.changed();
       }
     }
+    if (verdict === "still_stopped" && !this.stopping && this.stoppedAudit(key) && this.auditCard(key) !== "reply") {
+      // The check just read the conversation again: one that can no longer be reopened is never replaced by a new session here.
+      this.checking = false; this.changed();
+      return refuse("The audit's conversation can't be reopened any more. Review the page before choosing again.");
+    }
     if (verdict === "still_stopped" && !this.stopping && isAfterDeliveryKey(key)) {
       // Resume at a merge or push stop is refused, naming the folder, when it is not ready (technical design, "Gates").
       const folder = await this.afterDeliveryOps(key).folder();
@@ -6271,6 +6323,8 @@ export class Engine {
     if (this.heldHere && this.heldHere.takeover.state !== "released") return false;
     // Kiln never resumes a preflight session with a person's words (The Preflight Stop).
     if (isPreflightKey(phaseKey)) return false;
+    // A stopped audit's page names its one card, and Resume is offered only on the reply card (Kiln Run It Again AC-PAGE-02).
+    if (this.stoppedAudit(phaseKey)) return this.auditCard(phaseKey) === "reply";
     const kind = this.record.phases[phaseKey]?.stop?.kind;
     if (kind !== "done_check" && kind !== "pull_request_check" && kind !== "merge_check" && kind !== "plan_push_check" && kind !== "not_resumable" && this.record.billing?.hold?.phaseKey !== phaseKey) return false;
     const session = this.recoverySession(phaseKey);
@@ -6292,7 +6346,11 @@ export class Engine {
     const session = this.startedSessionOf(activity) ?? this.recoveringAttempt(activity);
     const choice = session ? { agentId: session.agentId ?? "claude_code", model: session.cursor?.launchSpec ?? session.model } :
       this.decisions.get(activity)?.choice ?? this.previewRoute(activity).choice;
-    const view = this.billing.forTarget(this.billingTarget(choice.agentId, ("launchSpec" in choice && choice.launchSpec) || choice.model));
+    return this.billingRestriction(choice.agentId, ("launchSpec" in choice && choice.launchSpec) || choice.model);
+  }
+
+  private billingRestriction(agentId: AgentId, model: string): string | undefined {
+    const view = this.billing.forTarget(this.billingTarget(agentId, model));
     if (view.canLaunch) return undefined;
     return view.next?.readinessError ?? `Billing restrictions would stop a launch. ${this.billingRemedy(view.next, "first")}`;
   }
@@ -6641,6 +6699,294 @@ export class Engine {
     return { ok: true, outcome: "resume_requested" };
   }
 
+  // ---- Running a stopped audit again (Kiln Run It Again, "A Stopped Audit's Page") ----------------
+
+  /** What each audit being run again was picked to run on, and the skill for it, until its new session has its work. In memory: the session's record keeps it across a stop. */
+  /** The reads made for previews of a stopped audit's choices, by agent and the check they followed (`readForAuditPreview`). */
+  private readonly auditPreviewReads = new Map<AgentId, { checkedAt: string; read: Promise<void> }>();
+  private readonly auditLaunches = new Map<string, Pick<AuditLaunch, "pick" | "skill">>();
+
+  /**
+   * Whether the activity is a delivery audit or test audit whose session ended before its work was
+   * resolved, or never began: the stops this page leads. A session of test fixes, and every stop
+   * with a page of its own (billing, readiness, a usage limit, a pause), is not one.
+   */
+  stoppedAudit(key: string): boolean {
+    const stop = this.record.phases[key]?.stop;
+    return this.auditActivity(key)?.continuationIndex === 1 && (stop?.kind === "done_check" || stop?.kind === "not_resumable") && stop.limit === undefined
+      && this.record.billing?.hold?.phaseKey !== key && !this.heldHere && this.phaseRunCount(key) > 0;
+  }
+
+  stoppedAuditKey(): string | undefined {
+    const key = this.stoppedPhaseKey();
+    return key !== undefined && this.stoppedAudit(key) ? key : undefined;
+  }
+
+  /** The page's main card (AC-PAGE-02), which Resume, the terminal steps, `kiln handoff` and running the audit again all go by. */
+  auditCard(key: string): AuditCard {
+    if (this.codexSafetyProblems(key, false).length) return "none";
+    return this.conversationBegan(key) && this.reopenCheck(key).state === "available" && this.reopenMatchesChoice(key, this.recoverySession(key)!) ? "reply" : "run_again";
+  }
+
+  /** The stopped audit's work as last read; undefined before the first read finishes. */
+  auditWorkOf(key: string): AuditWorkRead | undefined {
+    return this.stoppedAuditWork?.phaseKey === key ? this.stoppedAuditWork.read : undefined;
+  }
+
+  private async refreshStoppedAuditWork(key: string): Promise<AuditWorkRead> {
+    const activity = this.auditActivity(key)!;
+    const facts = this.record.phases[key];
+    const read = await (async () => {
+      try {
+        const first = activity.snapshots[0];
+        return await readAuditWork(this.git, {
+          repositories: this.setUpRepositories.map(entry => ({ name: entry.name, label: this.labelOf(entry.name), worktreePath: expandHome(entry.worktreePath), baseBranch: entry.baseBranch, startCommit: facts?.repositories[entry.name]?.startCommit })),
+          branch: this.record.settings.featureBranch, prdWorktree: this.worktreePath, prdDirectory: this.paths.prdDirectoryFromRoot,
+          first: first === undefined ? undefined : new AuditStore(this.stateDirectory).read<WorkSnapshot>(first), reportPath: activity.reportPath,
+        });
+      } catch (error) { return { unknown: `Kiln couldn't read the audit's work: ${(error as Error).message}` }; }
+    })();
+    this.stoppedAuditWork = { phaseKey: key, read };
+    this.changed();
+    return read;
+  }
+
+  /** The choice a new session of the audit keeps to: what it started on, or a retained attempt's. Undefined while its choice is still open. */
+  private auditKeepsTo(key: string): SessionRecord | undefined { return this.startedSessionOf(key) ?? this.recoveringAttempt(key); }
+
+  /** What a new session of the stopped audit runs on when nothing else is picked (AC-PAGE-04), by the model list's own value. */
+  auditRunsOn(key: string): ChoiceView {
+    const kept = this.auditKeepsTo(key);
+    if (kept) return choiceView(ranChoice(kept));
+    const { choice, problem } = this.previewRoute(key);
+    if (!problem) return choiceView(choice);
+    const standing = this.standingChoice(key);
+    return choiceView({ ...standing, model: standing.model ?? "" });
+  }
+
+  /** What a status token on this page stands for: a press made on an older attempt, check, card or choice is stale. */
+  private stoppedAuditTarget(key: string) {
+    const latest = this.latestSession(key);
+    const { agentId, model, launchSpec, effort } = this.auditRunsOn(key);
+    return { kind: this.auditActivity(key)!.kind, run: this.record.phases[key]?.stop?.run?.id, attempt: latest && [latest.sessionId, latest.runs.length], card: this.auditCard(key), on: [agentId, launchSpec ?? model, effort] };
+  }
+
+  /** Why no session of the stopped audit can start now, whatever it runs on. `applying`: Kiln is already carrying out the press. */
+  private auditAgainBlocked(key: string, applying: boolean): string | undefined {
+    if (this.exitHoldReason) return this.exitHoldReason;
+    if (this.lanes.some(lane => lane.current?.processRunning || lane.starting)) return "A session for this PRD is running.";
+    const busy = applying ? undefined : this.launchBusy();
+    if (busy) return busy;
+    const work = this.auditWorkOf(key);
+    if (work && "unknown" in work) return `${work.unknown} Fix that, then press Check again.`;
+    const unknown = this.startedSessionOf(key) ? undefined : this.unknownStarts.get(key);
+    return unknown === undefined ? undefined : `Kiln can't tell whether this audit has started. ${unknown}`;
+  }
+
+  /** Why the audit can't be launched on what it runs on now: its agent, model, skill or billing. */
+  private auditChoiceProblem(key: string): string | undefined {
+    const kept = this.auditKeepsTo(key);
+    const problem = kept ? this.fallbackReadyProblem(key, { ...ranChoice(kept), started: true }, undefined, false, undefined, false)
+      : this.selectionIssue(key, true) ?? this.auditSkillProblem(key, this.previewRoute(key).choice.agentId);
+    return problem ?? this.launchRestriction(key);
+  }
+
+  private auditSkillProblem(key: string, agentId: AgentId): string | undefined {
+    const kind = this.auditActivity(key)!.kind;
+    return this.readers[agentId].state.auditSkills?.[kind] === false ? `Enable exactly one ${kind.replace("_", "-")} skill for ${AGENT_NAMES[agentId]}.` : undefined;
+  }
+
+  /**
+   * Run the audit again (AC-PAGE-02, AC-AGAIN-02): offered at a stopped audit whose conversation
+   * can't be reopened, unavailable with the reason while something else runs or its choice can't
+   * launch. `choiceOnly`: only the choice stands in the way, so a press that picks another goes on.
+   *
+   *   engine.runAuditAgainControl()  // { offered: true, available: false, reason: "Billing restrictions would stop a launch. …", choiceOnly: true }
+   */
+  runAuditAgainControl(): { offered: boolean; available: boolean; reason?: string; choiceOnly?: true } {
+    const key = this.stoppedAuditKey();
+    if (key === undefined || this.auditCard(key) !== "run_again") return { offered: false, available: false };
+    const blocked = this.auditAgainBlocked(key, false);
+    if (blocked) return { offered: true, available: false, reason: blocked };
+    const problem = this.auditChoiceProblem(key);
+    return problem ? { offered: true, available: false, reason: problem, choiceOnly: true } : { offered: true, available: true };
+  }
+
+  /** Reads what a choice's checks need and don't have yet: an agent the run hadn't needed, its models, and its billing. */
+  private async readForAuditChoice(key: string, agentId: AgentId, fresh: boolean): Promise<void> {
+    if (!this.installed(agentId)) return;
+    const reader = this.readers[agentId];
+    const unread = agentId === "claude_code" ? !this.isNeeded(agentId) || !reader.state.models : reader.state.pending || !reader.state.models;
+    if (unread || fresh && agentId !== "claude_code") await reader.refresh(this.agentFolders(key));
+    else if (fresh) await reader.refreshClaudeModels();
+  }
+
+  /**
+   * The same for a preview, once for an agent until the stop is checked again: a read publishes new
+   * facts, and a page holding a choice previews it again on new facts, so reading at each preview
+   * would never end.
+   */
+  private async readForAuditPreview(key: string, agentId: AgentId): Promise<void> {
+    const checkedAt = this.record.phases[key]!.stop!.checkedAt;
+    const before = this.auditPreviewReads.get(agentId);
+    if (before?.checkedAt === checkedAt) return before.read;
+    const read = this.readForAuditChoice(key, agentId, false);
+    this.auditPreviewReads.set(agentId, { checkedAt, read });
+    await read;
+  }
+
+  private async readAuditBilling(agentId: AgentId, model: string): Promise<void> {
+    const target = this.billingTarget(agentId, model);
+    if (this.installed(agentId) && !this.billing.forTarget(target).next) await this.billing.refresh(this.billingCwd, this.sessionEnv(), [], false, target);
+  }
+
+  /** A person's choice for the audit, checked against its agent's list and resolved as the Audits row's Change resolves one (AC-PAGE-04). */
+  private async auditPick(key: string, choice: ModelChoice, fresh: boolean): Promise<{ resolved: ResolvedChoice & { model: string }; pick: AuditPick } | { problem: string }> {
+    await (fresh ? this.readForAuditChoice(key, choice.agentId, true) : this.readForAuditPreview(key, choice.agentId));
+    const unlisted = await this.loadCursorChoices([choice]);
+    if (unlisted) return { problem: unlisted };
+    const lists = this.modelContext.lists;
+    const checked = checkModelChoice(choice, lists);
+    if (!checked.ok) return { problem: checked.reason };
+    const resolved = resolveModel(checked.choice, lists[checked.choice.agentId] ?? { pending: true });
+    if (resolved.problem || !resolved.model) return { problem: resolved.problem ?? `${AGENT_NAMES[choice.agentId]}'s model list doesn't offer ${resolved.modelName}.` };
+    await this.readAuditBilling(resolved.agentId, resolved.launchSpec ?? resolved.model);
+    return { resolved: { ...resolved, model: resolved.model }, pick: { ...checked.choice, modelName: resolved.modelName, ...(resolved.launchSpec ? { launchSpec: resolved.launchSpec } : {}) } };
+  }
+
+  /**
+   * Whether the audit could be run again on a choice, before it is pressed (AC-PAGE-04): it reads
+   * and changes nothing on the record.
+   *
+   *   await engine.previewAuditAgain({ agentId: "codex", model: "gpt-astra-1", effort: "high" })
+   *   // { ok: true, choice: { agent: "Codex", modelName: "GPT Astra 1", … }, available: true }
+   */
+  async previewAuditAgain(choice: ModelChoice): Promise<{ ok: true; choice?: ChoiceView; available: boolean; reason?: string } | { ok: false; status: 409; code: string; reason: string }> {
+    const refused = { ok: false as const, status: 409 as const, code: "control_unavailable", reason: RUN_AGAIN_NOT_OFFERED };
+    const key = this.stoppedAuditKey();
+    if (key === undefined || this.auditCard(key) !== "run_again") return refused;
+    const picked = await this.auditPick(key, choice, false);
+    if (this.stoppedAuditKey() !== key || this.auditCard(key) !== "run_again") return refused;
+    if ("problem" in picked) return { ok: true, available: false, reason: picked.problem };
+    const { resolved } = picked;
+    const reason = this.auditAgainBlocked(key, false) ?? this.fallbackReadyProblem(key, resolved, undefined, false, undefined, false) ?? this.billingRestriction(resolved.agentId, resolved.launchSpec ?? resolved.model);
+    return { ok: true, choice: choiceView(resolved), available: !reason, ...(reason ? { reason } : {}) };
+  }
+
+  /** The launch a press makes, with every check of it run now; a problem leaves the stop as it was. */
+  private async auditLaunchNow(key: string, choice: ModelChoice | undefined): Promise<AuditLaunch | { problem: string }> {
+    const picked = choice && await this.auditPick(key, choice, true);
+    if (picked && "problem" in picked) return picked;
+    // Confirming what the page already showed keeps the audit's own choice, with its fallbacks.
+    const shown = this.auditRunsOn(key);
+    if (picked && !(shown.agentId === picked.resolved.agentId && (shown.launchSpec ?? shown.model) === (picked.resolved.launchSpec ?? picked.resolved.model) && shown.effort === picked.resolved.effort)) {
+      const checks = await this.fallbackLaunchChecks(key, picked.resolved, undefined, false);
+      if (checks.problem) return { problem: checks.problem };
+      const decided = toDecisionChoice(picked.resolved);
+      const launch: NonNullable<SessionRecord["launch"]> = { ...launchRecord({ ...picked.resolved, from: "changed", forThisAudit: true }), ...(this.record.executionId ? { executionId: this.record.executionId } : {}), decisionId: randomUUID(), settingsRevision: settingsRevision(this.settingsPaths), candidates: [{ ...decided, slot: 0 }], attemptedSlots: [0] };
+      return { decision: { choice: decided, launch, read: true }, pick: picked.pick, ...(checks.skill ? { skill: checks.skill } : {}) };
+    }
+    const started = this.startedSessionOf(key);
+    const kept = started ?? this.recoveringAttempt(key);
+    if (kept) {
+      const on = ranChoice(kept);
+      await this.readForAuditChoice(key, on.agentId, true);
+      await this.readAuditBilling(on.agentId, on.launchSpec ?? on.model);
+      const checks = await this.fallbackLaunchChecks(key, { ...on, started: true }, undefined, false);
+      if (checks.problem) return { problem: checks.problem };
+      return { ...(started ? {} : { decision: { choice: on, launch: kept.launch!, read: true } }), ...(checks.skill ? { skill: checks.skill } : {}) };
+    }
+    const first = this.previewRoute(key).choice;
+    await this.readForAuditChoice(key, first.agentId, true);
+    await this.readAuditBilling(first.agentId, first.launchSpec ?? first.model);
+    const { problem, skill: fallbackSkill, ...decision } = await this.decideLaunch(key, false);
+    if (problem) return { problem };
+    const checks = fallbackSkill ? { skill: fallbackSkill } : await this.fallbackLaunchChecks(key, decision.choice, undefined, false);
+    return "problem" in checks && checks.problem ? { problem: checks.problem } : { decision, ...(checks.skill ? { skill: checks.skill } : {}) };
+  }
+
+  /** The first worktree a new session couldn't work in: gone, or no longer on the PRD's branch. */
+  private async auditWorktreeProblem(): Promise<string | undefined> {
+    const branch = this.record.settings.featureBranch;
+    for (const entry of this.setUpRepositories) {
+      const on = await runGit(this.git, expandHome(entry.worktreePath), ["symbolic-ref", "--quiet", "--short", "HEAD"]);
+      if (on.exitCode !== 0 || on.stdout.trim() !== branch) return `${this.labelOf(entry.name)}'s worktree isn't on ${branch}. Put it back on that branch, then press Check again.`;
+    }
+    return undefined;
+  }
+
+  /**
+   * Have Kiln run the audit again (AC-AGAIN-01): the audit's own check first, as Resume runs it, so
+   * a report already there is accepted and no session starts; then a new session of the same audit,
+   * told what the earlier one left. Everything the launch needs is checked before the stop is given up.
+   *
+   *   await engine.runAuditAgain({ note: "The export job is fixed.", choice: { agentId: "codex", model: "gpt-astra-1", effort: "high" } })
+   *   // { ok: true, outcome: "resume_requested" }, or { ok: true, outcome: "audit_already_complete" }
+   */
+  async runAuditAgain(options: { note?: string; choice?: ModelChoice } = {}): Promise<CommandResult> {
+    const unavailable = (reason: string): CommandResult => ({ ok: false, status: 409, code: "control_unavailable", reason });
+    const key = this.stoppedAuditKey();
+    if (key === undefined || this.auditCard(key) !== "run_again") return unavailable(RUN_AGAIN_NOT_OFFERED);
+    if (this.checking || this.driving || this.stopping || this.billing.busy || this.deliveryBusy) return unavailable("Kiln is checking or starting work. Try again when it has finished.");
+    this.checking = true;
+    this.changed();
+    let starting = false;
+    try {
+      let verdict: Awaited<ReturnType<Engine["recheckStop"]>>;
+      try { verdict = await this.recheckStop(key, { resuming: true }); }
+      catch (error) {
+        if (!(error instanceof CompletionCheckUnavailable)) throw error;
+        return { ok: false, status: 503, code: "check_unavailable", reason: error.message };
+      }
+      if (this.stopping) return unavailable("Kiln is stopping.");
+      if (verdict !== "still_stopped") return { ok: true, outcome: verdict === "cleared" ? "advanced" : "audit_already_complete" };
+      // The page was current when it was pressed; what the check found since decides.
+      if (!this.startedSessionOf(key)) await this.readStart(key);
+      const work = await this.refreshStoppedAuditWork(key);
+      if ("unknown" in work) return { ok: false, status: 503, code: "check_unavailable", reason: work.unknown };
+      if (this.stoppedAuditKey() !== key || this.auditCard(key) !== "run_again") return unavailable("The audit's conversation or its safety changed while Kiln checked it. Review the page before choosing again.");
+      const blocked = this.auditAgainBlocked(key, true) ?? await this.auditWorktreeProblem();
+      if (blocked) return unavailable(blocked);
+      const launch = await this.auditLaunchNow(key, options.choice);
+      if ("problem" in launch) return { ok: false, status: 409, code: "choice_unavailable", reason: launch.problem };
+      const changed = this.stopping ? "Kiln is stopping." : this.stoppedAuditKey() !== key || this.auditCard(key) !== "run_again" ? "The audit's stop changed while Kiln checked it. Review the page before choosing again." : this.auditAgainBlocked(key, true);
+      if (changed) return unavailable(changed);
+      this.requestedLaunch = { phaseKey: key, kind: "run_again", launch: { ...launch, work }, ...(options.note?.trim() ? { note: options.note.trim() } : {}) };
+      starting = true;
+      return { ok: true, outcome: "resume_requested" };
+    } finally {
+      // Held on through the launch, which lets go of it as the session starts.
+      if (!starting) this.checking = false;
+      this.changed();
+      this.kick();
+    }
+  }
+
+  /** Launches the new session of a stopped audit: on the same worktree, start commits, snapshot, round and report path as the audit had. */
+  private async launchAuditAgain(key: string, launch: AuditLaunch & { work: AuditWork }, note: string | undefined): Promise<void> {
+    const facts = this.record.phases[key]!;
+    const audit = this.auditActivity(key)!;
+    await this.additionChain;
+    await this.recordStartCommits(key);
+    if (this.stopping) { this.checking = false; return; }
+    this.dropCarried(key);
+    const earlier = this.conversationBegan(key) ? this.recoverySession(key) : undefined;
+    const lastMessage = earlier && lastRecordedRun(earlier)?.result?.text;
+    const refusal = this.lastAuditRefusal(audit);
+    const aroundAudit = (auditSession: string) => auditRunAgainPrompt({
+      auditSession, earlierSession: earlier !== undefined, work: launch.work.repositories, multiRepository: this.setUpRepositories.length > 1, completionPhases: launch.work.completionPhases,
+      deliveryAudit: audit.kind === "delivery_audit", reportPath: audit.reportPath, reportExists: launch.work.reportExists,
+      ...(note ? { note } : {}), ...(lastMessage ? { lastMessage } : {}), ...(refusal ? { lastRefusal: refusal } : {}),
+    });
+    this.auditLaunches.set(key, { ...(launch.pick ? { pick: launch.pick } : {}), ...(launch.skill ? { skill: launch.skill } : {}) });
+    if (launch.decision) this.decisions.set(key, launch.decision);
+    try {
+      const prompt = aroundAudit(this.auditPrompt(audit));
+      this.emitAudit(audit, "started");
+      await this.launchSession(key, audit.kind, prompt, { started: () => { withholdEnd(facts); this.checking = false; return true; }, startedAs: "run_again", aroundAudit });
+    } finally { this.auditLaunches.delete(key); }
+  }
+
   /** Saves the optional steps that are off; none off leaves the setting absent, as a new PRD has it (AC-STEPS-02). */
   private saveStepsOff(off: OptionalStep[]): void {
     if (off.length) this.record.settings.stepsOff = off; else delete this.record.settings.stepsOff;
@@ -6925,8 +7271,14 @@ export class Engine {
   auditRecoveryTask(key: string, folder: string): AuditRecoveryTask | undefined {
     const activity = this.record.completionAudits?.activities.find(one => `audit-${one.activityId}` === key);
     if (!activity) return undefined;
+    const refusal = this.lastAuditRefusal(activity);
+    return { label: activity.kind === "delivery_audit" ? "Delivery audit" : "Test audit", prdFile: this.pathFrom(folder, this.prdFile()), activityId: activity.activityId, round: activity.round, reportPath: activity.reportPath, skillPath: runnableSkill(activity).path, instructions: this.auditPrompt(activity), ...(refusal ? { lastRefusal: refusal } : {}) };
+  }
+
+  /** Kiln's latest refusal of the audit's report, as a new conversation is told it. */
+  private lastAuditRefusal(activity: AuditActivity): AuditRecoveryTask["lastRefusal"] {
     const refusal = latestAuditRefusal(this.stateDirectory, activity);
-    return { label: activity.kind === "delivery_audit" ? "Delivery audit" : "Test audit", prdFile: this.pathFrom(folder, this.prdFile()), activityId: activity.activityId, round: activity.round, reportPath: activity.reportPath, skillPath: runnableSkill(activity).path, instructions: this.auditPrompt(activity), ...(refusal ? { lastRefusal: { at: refusal.at, text: `${refusal.code}: ${refusal.reason}${refusal.criteria.length ? ` Criteria: ${refusal.criteria.join(", ")}.` : ""}` } } : {}) };
+    return refusal && { at: refusal.at, text: `${refusal.code}: ${refusal.reason}${refusal.criteria.length ? ` Criteria: ${refusal.criteria.join(", ")}.` : ""}` };
   }
 
   deliveryOwnerFor(key: string): DeliveryOwner {
@@ -10187,7 +10539,9 @@ export class Engine {
         // Start again, a carry-on and Check Preflight again on an activity that hasn't started run the
         // launch checks a new session's launch runs, so a choice that can't be used stops it on the
         // `selection` stop, naming the choice (Kiln Phase Model Tiers AC-PICK-06).
-        if (this.choiceActivity(request.phaseKey) && !this.startedSessionOf(request.phaseKey)) {
+        // An audit run again brings the decision its press made, on checks it has just run (Kiln Run It Again AC-AGAIN-01).
+        if (request.kind === "run_again") { this.current = { phaseKey: request.phaseKey, commits: [], processRunning: false }; this.changed(); }
+        else if (this.choiceActivity(request.phaseKey) && !this.startedSessionOf(request.phaseKey)) {
           this.current = { phaseKey: request.phaseKey, commits: [], processRunning: false };
           const beforeFirstResponse = request.kind === "start_again" && activityKeyKind(request.phaseKey) === "requirements";
           if (!await this.launchReadiness(request.phaseKey, { beforeFirstResponse })) { this.current = undefined; this.checking = false; this.returningTakeover = false; this.changed(); return; }
@@ -10429,6 +10783,9 @@ export class Engine {
     const preflight = audit ? undefined : this.preflightActivity(key);
     const activity = audit ?? preflight;
     if (!activity) return true;
+    const again = this.auditLaunches.get(key);
+    // An audit run again keeps the skill it has until a session on the new one has its work.
+    if (decided.skill && again) { again.skill = decided.skill; return true; }
     if (decided.skill) { activity.skill = decided.skill; this.save(); return true; }
     const sessions = (this.record.phases[key]?.sessionIds ?? []).map(id => this.sessionRecord(key, id));
     if (!activity.skill || !sessions.some(session => session && (session.agentId ?? "claude_code") !== decided.choice.agentId)) return true;
@@ -12173,7 +12530,8 @@ export class Engine {
     const history = this.record.completionAudits!.activities.filter(a => a.sequence < activity.sequence && hasEffectiveResult(a) && effectiveAudit(this.stateDirectory, a)?.reportBytes);
     const previous = [history.findLast(a => a.kind === "delivery_audit"), history.findLast(a => a.kind === "test_audit")].filter((a): a is AuditActivity => !!a).sort((a, b) => a.sequence - b.sequence);
     const nextSteps = nextStepsForecast({ kind: activity.kind, fixing: activity.continuationIndex > 1, closed: closedKinds(this.record), latestTestContinues: latestTestContinues(this.gateContext) });
-    return auditSessionPrompt({ label: auditLabel(activity.kind), skillName: runnableSkill(activity).name, skillPath: runnableSkill(activity).path, executionId: this.record.executionId!, activityId: activity.activityId, round: activity.round, continuationIndex: activity.continuationIndex, reportPath: activity.reportPath, prdFile: this.pathFrom(this.sessionFolder, this.prdFile()), repositories: this.promptRepositories(this.setUpRepositories), branch: this.record.settings.featureBranch, cli: `${JSON.stringify(process.execPath)} ${JSON.stringify(fileURLToPath(new URL("../cli.js", import.meta.url)))}`, deliveryAuthority: this.deliveryAuthority(), ...(previous.length ? { previous: previous.map(a => effectiveAudit(this.stateDirectory, a)!.reportBytes!).join("\n\n") } : {}), outstanding: outstandingLines(personItems(this.stateDirectory, this.record, activity.sequence).outstanding, this.record.waivers), nextSteps });
+    const skill = this.auditLaunches.get(`audit-${activity.activityId}`)?.skill ?? runnableSkill(activity);
+    return auditSessionPrompt({ label: auditLabel(activity.kind), skillName: skill.name, skillPath: skill.path, executionId: this.record.executionId!, activityId: activity.activityId, round: activity.round, continuationIndex: activity.continuationIndex, reportPath: activity.reportPath, prdFile: this.pathFrom(this.sessionFolder, this.prdFile()), repositories: this.promptRepositories(this.setUpRepositories), branch: this.record.settings.featureBranch, cli: `${JSON.stringify(process.execPath)} ${JSON.stringify(fileURLToPath(new URL("../cli.js", import.meta.url)))}`, deliveryAuthority: this.deliveryAuthority(), ...(previous.length ? { previous: previous.map(a => effectiveAudit(this.stateDirectory, a)!.reportBytes!).join("\n\n") } : {}), outstanding: outstandingLines(personItems(this.stateDirectory, this.record, activity.sequence).outstanding, this.record.waivers), nextSteps });
   }
 
   private emitAudit(activity: AuditActivity, event: "started" | "stopped" | "paused" | "done" | "interrupted" | "resumed" | "waiting", limit?: { label: string; resetsAt?: string }): void {
@@ -12185,10 +12543,11 @@ export class Engine {
     await this.deliveryPending; await this.additionChain; this.activeCheck = key;
     let before: PrdRecord | undefined;
     try {
+      // Whether its sessions ended safely and can be reopened is read whatever the check then finds (Kiln Run It Again AC-PAGE-02).
+      await this.refreshCodexConversations(key);
       const plan = await this.readPlan();
       if (!plan.ok && plan.unavailable) throw new CompletionCheckUnavailable(plan.problem);
       before = structuredClone(this.record);
-      await this.refreshCodexConversations(key);
       const activity = this.auditActivity(key)!; const context = this.admissionContext();
       // An audit counted from work done by hand owes no development evidence (AC-DEV-03).
       const owesDelivery = deliveryEnabled(this.record) && !activity.countedResult;
@@ -12306,6 +12665,7 @@ export class Engine {
    */
   private async launchAtStop(request: NonNullable<Engine["requestedLaunch"]>, launch: { started?: () => boolean; relaunchOf?: SessionRecord["relaunchOf"] } = {}): Promise<void> {
     const key = request.phaseKey;
+    if (request.kind === "run_again") return this.launchAuditAgain(key, request.launch, request.note);
     const requirements = this.record.requirements?.stages.find(stage => key === `req-${stage.activityId}`);
     if (requirements) {
       const facts = this.record.phases[key];
@@ -12581,7 +12941,7 @@ export class Engine {
         if (!await this.skillForDecision(phaseKey, next)) break;
         const audit = this.auditActivity(phaseKey);
         const preflight = this.preflightActivity(phaseKey);
-        if (audit) prompt = this.auditPrompt(audit);
+        if (audit) prompt = options.aroundAudit?.(this.auditPrompt(audit)) ?? this.auditPrompt(audit);
         if (preflight) prompt = this.preflightPrompt(preflight);
         options = { ...options, relaunchOf: { sessionId: previous.sessionId, run: previous.runs.length - 1, reason: "next_slot" } };
         delete options.started;
@@ -12678,6 +13038,12 @@ export class Engine {
       if (options.startedAs) session.startedAs = options.startedAs; else delete session.startedAs;
       writeSessionRecord(this.options.stateDirectory, session);
     }
+    // What an audit takes on once this session has its work, kept on the session so a stop part way through loses neither.
+    const again = this.auditLaunches.get(phaseKey);
+    if (again?.pick || again?.skill || session.auditLaunch) {
+      if (again?.pick || again?.skill) session.auditLaunch = { ...(again.pick ? { runOn: again.pick } : {}), ...(again.skill ? { skill: again.skill } : {}) }; else delete session.auditLaunch;
+      writeSessionRecord(this.options.stateDirectory, session);
+    }
     // A launch at the end of a wait records the refused run it follows (Kiln Phase Model Tiers, "A Wait Before the Start").
     if (options.relaunchOf || session.relaunchOf) {
       if (options.relaunchOf) session.relaunchOf = options.relaunchOf; else delete session.relaunchOf;
@@ -12693,7 +13059,7 @@ export class Engine {
   choiceActivity(key: string): boolean { return !isAfterDeliveryKey(key); }
 
   /** Whether the next session of an activity is a new one: it hasn't started, so nothing is reopened (AC-PICK-07). */
-  launchesNewSession(key: string): boolean { return this.choiceActivity(key) && !this.startedSessionOf(key) && !this.recoveringAttempt(key) && (this.record.phases[key]?.sessionIds.length ?? 0) > 0; }
+  launchesNewSession(key: string): boolean { return !this.stoppedAudit(key) && this.choiceActivity(key) && !this.startedSessionOf(key) && !this.recoveringAttempt(key) && (this.record.phases[key]?.sessionIds.length ?? 0) > 0; }
 
   /** Why an activity's start is unknown: a session's history exists but couldn't be read (Kiln Phase Model Tiers, "When an Activity Starts"). */
   readonly unknownStarts = new Map<string, string>();
@@ -12877,7 +13243,9 @@ export class Engine {
     const again = this.carriedFor(phaseKey);
     // The one place the engine dispatches a session: an activity that hasn't started has no
     // conversation to pick up, so it goes on in a new session on its current choice (AC-PICK-07).
-    if (this.choiceActivity(phaseKey) && !this.startedSessionOf(phaseKey)) {
+    // A stopped audit's Resume always reopens the conversation its page shows, a response or none (Kiln Run It Again AC-PAGE-02).
+    const reopens = request?.cause === "person_resume" && this.stoppedAudit(phaseKey);
+    if (!reopens && this.choiceActivity(phaseKey) && !this.startedSessionOf(phaseKey)) {
       if (this.heldHere) {
         try { await this.requireTakeoverReturn(); }
         catch (error) { this.checking = false; this.heldHere.takeover.reason = (error as Error).message; this.save(); return; }
@@ -13619,7 +13987,9 @@ export class Engine {
     const run = session.runs.find(r => r.control?.operationId === receipt.id && r.control.attemptId === receipt.attempt_id);
     if (!run?.control?.submitted || !(session.agentId === "cursor" || session.agentId === "antigravity" ? run.control?.submitted : session.agentId === "codex" ? run.codex?.turnId : run.handoff === "confirmed" || runReportedInit(this.stateDirectory, session, session.runs.indexOf(run)))) return;
     // The session has its work: what the launch was to end has ended, in the write before its instruction settles.
-    if (dropWithheldEnd(this.record.phases[receipt.phase_key!])) this.save();
+    const taken = this.takeAuditLaunch(receipt.phase_key!, session);
+    if (dropWithheldEnd(this.record.phases[receipt.phase_key!]) || taken) this.save();
+    if (taken) this.settleAuditLaunch(session);
     this.launchSeries?.removePending?.();
     this.launchSeries = undefined;
     if (this.returningTakeover && this.liveControlHere) { this.resolveMessageHold(); this.dropHeldHere(); this.returningTakeover = false; this.save(); }
@@ -13628,6 +13998,26 @@ export class Engine {
     this.commands.checkpoint(receipt);
     this.finishAutomatic(receipt);
     this.controlDispatch = undefined;
+  }
+
+  /**
+   * Gives a stopped audit the choice and skill the session that ran it again was launched with, once
+   * that session has its work (Kiln Run It Again AC-PAGE-04). The caller saves the record, then
+   * `settleAuditLaunch` lets go of the session's copy, so a stop between the two takes it again.
+   */
+  private takeAuditLaunch(key: string, session: SessionRecord): boolean {
+    const audit = this.auditActivity(key);
+    if (!audit || !session.auditLaunch) return false;
+    const { runOn, skill } = session.auditLaunch;
+    if (runOn) audit.runOn = { ...runOn, fromSession: session.sessionId };
+    if (skill) audit.skill = skill;
+    this.auditLaunches.delete(key);
+    return true;
+  }
+
+  private settleAuditLaunch(session: SessionRecord): void {
+    delete session.auditLaunch;
+    writeSessionRecord(this.stateDirectory, session);
   }
 
   private holdBilling(phaseKey: string, session: SessionRecord, cause: SessionRun["cause"], observed: BillingSummary, reason: string): void {
@@ -14446,6 +14836,7 @@ export class Engine {
     if (run.cleanupUnresolved !== undefined && await cleanupProblem(run) === undefined) delete run.cleanupUnresolved;
     if ((session.agentId ?? "claude_code") === "claude_code") await reconcileClaudeHandoff(this.stateDirectory, session, session.runs.indexOf(run), claudeConfigFolder(this.environment));
     writeSessionRecord(this.stateDirectory, session);
+    this.takeSettledAuditLaunch(sessionStorageKey(session));
   }
 
   private async readCodexAvailability(session: SessionRecord, hydrate = false): Promise<void> {
@@ -14456,6 +14847,10 @@ export class Engine {
       await rpc.initialize();
       const response = await rpc.call<{ thread: { id: string; path?: string | null } }>("thread/read", { threadId: session.conversation.threadId, includeTurns: false });
       if (response.thread.id !== session.conversation.threadId) throw new Error("Saved Codex conversation identity differs.");
+      // Codex answers that read from its own index after the conversation's file has gone, and only a
+      // read of its turns says so. The path can't: Codex names one it has since compressed.
+      await rpc.call("thread/turns/list", { threadId: session.conversation.threadId, cursor: null, limit: 1, itemsView: "summary" })
+        .catch((error: unknown) => { if (CODEX_CONVERSATION_GONE.test((error as Error).message)) throw new Error("Codex no longer has this conversation's file."); });
       session.codex.conversationUnavailable = false;
       delete session.codex.resumeError;
       if (hydrate) {
@@ -14865,6 +15260,7 @@ export class Engine {
     const facts = this.phaseFacts(phaseKey);
     this.keepUnlaunchedRoute(phaseKey);
     this.decisions.delete(phaseKey);
+    this.stoppedAuditWork = undefined;
     const alreadyStopped = facts.stop !== undefined || this.record.billing?.hold?.phaseKey === phaseKey;
     facts.stop = { kind, at, checks: markReasonRows(itemize(checks, phaseKey)), checkedAt: checkedAt ?? at, run: this.newRun("stop"), ...(interrupted === undefined ? {} : { interrupted }), ...(limit === undefined ? {} : { limit }), ...(locate?.length ? { locate } : {}), ...(ownStep ? { ownStep } : {}) };
     this.save();
@@ -15040,7 +15436,8 @@ export class Engine {
     return reads.find(read => read !== undefined);
   }
 
-  private async refreshStoppedWorkHere(phaseKey = this.stoppedPhase() ?? this.heldHistoryKey()): Promise<WorkRead | undefined> {
+  private async refreshStoppedWorkHere(phaseKey = this.stoppedPhase() ?? this.heldHistoryKey() ?? this.stoppedAuditKey()): Promise<WorkRead | undefined> {
+    if (phaseKey !== undefined && this.stoppedAudit(phaseKey)) { await this.refreshStoppedAuditWork(phaseKey); return undefined; }
     if (phaseKey === undefined || activityKeyKind(phaseKey) !== "phase" || this.stopping) return undefined;
     const facts = this.record.phases[phaseKey];
     const place = this.placeOf(phaseKey);
@@ -17629,14 +18026,14 @@ class AuditSkillUnresolved extends Error {}
 export function choiceStopFact(choice: ActivityChoice, key: string, title?: string): string {
   const group = activityGroup(key);
   const stage = key === PLAN_READ_KEY ? "The session reading the requirements plan" : title && title !== key ? title : "The next requirements stage";
-  const who = group === "requirements" ? stage : group === "phase" ? `Phase ${key}` : group === "audits" ? "The audits" : group === "preflight" ? "The preflight" : group === "pull_request" ? "The pull request session" : key === MERGE_KEY ? "The merge session" : "The push session";
+  const who = choice.forThisAudit ? "The audit" : group === "requirements" ? stage : group === "phase" ? `Phase ${key}` : group === "audits" ? "The audits" : group === "preflight" ? "The preflight" : group === "pull_request" ? "The pull request session" : key === MERGE_KEY ? "The merge session" : "The push session";
   const named = [AGENT_NAMES[choice.agentId], choice.modelName, choice.effort].filter(Boolean).join(" · ");
   // A choice taken from a row carries it; any other source names no row, and the activity's own stands in.
   const row = choice.row ?? (group === "phase" ? "standard" : rowOfGroup(group));
-  const origin = choiceOrigin({ key, from: choice.from, row, ownSettings: choice.ownSettings, fallback: choice.everything ? "everything" : undefined });
+  const origin = choiceOrigin({ key, from: choice.from, row, ownSettings: choice.ownSettings, fallback: choice.everything ? "everything" : undefined, ...(choice.forThisAudit ? { forThisAudit: true as const } : {}) });
   // Where the settings in force can't be read, the reason names the file and its remedy; changing the choice wouldn't help.
   const where = choice.settingsUnreadable ? "" : ` ${origin.where}`;
-  return `${who} ${group === "audits" ? "run" : "runs"} on ${named || "a choice"} from ${origin.from}: ${choice.problem}${where}`;
+  return `${who} ${group === "audits" && !choice.forThisAudit ? "run" : "runs"} on ${named || "a choice"} from ${origin.from}: ${choice.problem}${where}`;
 }
 
 /** How often a running Kiln reads the two settings files' revision, to notice either created, changed or removed. */
@@ -17670,6 +18067,8 @@ function stopLimit(refusal: LimitRefusal): StopLimit {
   };
 }
 
+/** Codex's own words for a conversation in its index whose file is gone. */
+const CODEX_CONVERSATION_GONE = /missing source rollout|no rollout found/;
 /** A finished check whose plan problem holds Resume back, reported as check_unavailable as before. */
 class ResumeHeld extends CompletionCheckUnavailable {}
 /** A catch-up before a session at a stop that could not happen; nothing starts (run restart AC-CURRENT-01). */
@@ -17684,6 +18083,11 @@ const START_CHECK = "Whether the activity has started";
 /** How a waived audit would count (AC-WAIVE-12). */
 function previewAuditWaiver(stateDirectory: string, activity: AuditActivity): { report: "accepted" | "valid" | "none"; countedOutcome: string } {
   return classifyAuditReport(stateDirectory, activity);
+}
+
+/** The choice a session was launched on, by its agent's model-list value, a Cursor one with its exact configuration. */
+function ranChoice(session: SessionRecord): DecisionChoice {
+  return { ...(session.cursor ? { launchSpec: session.cursor.launchSpec, parameters: parseCursorSpec(session.cursor.launchSpec)!.parameters } : {}), agentId: session.agentId ?? "claude_code", model: session.model, modelName: session.modelDisplayName, ...(session.effort ? { effort: session.effort } : {}) };
 }
 
 /** An audit that runs a session always resolved its skill; only one completed at once under a waived readiness problem has none. */

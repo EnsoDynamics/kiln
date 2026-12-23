@@ -12,6 +12,7 @@ import { planKeys } from "../requirements/plan.js";
 import type { PhaseRecoveryView } from "./phase-recovery.js";
 import { auditName, auditNameFacts, recordedAuditName } from "../audit/audit-names.js";
 import type { ReopenCheck } from "./reopen-check.js";
+import type { StoppedAuditView } from "./stopped-audit.js";
 import { conversationBegan, lastRecordedRun, launchFailure, runBegan, type LaunchFailure, type WorkRead } from "./stopped-phase.js";
 import { earlierLaunches, type EarlierLaunch } from "./launch-again.js";
 import { runLastOutputAt } from "../session/claude-session.js";
@@ -850,6 +851,8 @@ export interface Snapshot {
     carryOn?: { available: boolean; reason?: string; endsHold?: "takeover" | "message" };
     /** Start Phase N again (AC-CASE-02). */
     startAgain?: { available: boolean; reason?: string };
+    /** A delivery audit or test audit that ended before its work was resolved, or never began: its page's own facts (Kiln Run It Again AC-PAGE-01 to 06). */
+    audit?: StoppedAuditView;
     /** Bring the branch up to date first (run restart AC-CURRENT-01): read with work; absent until the first read finishes, when it fails, or when nothing qualifies. */
     catchUp?: CatchUpOffer;
     /** The stopped session hit a usage limit (usage-limit recovery AC-LIMIT-01 to 03); `refusedAgainAt` when Kiln's own resume was refused again (AC-AUTO-05). */
@@ -1809,7 +1812,7 @@ function needsYouView(engine: Engine, phaseKey: string, scope: "activity" | "pha
     const stoppedAt = interrupted?.interruptedAt ?? ended ?? (interrupted ? engine.runLastOutputAt(session, interruptedIndex) : undefined) ?? endedAt;
     // The run before the failed resume ended on its own unless Kiln was resuming an interruption, or one was recorded.
     const endedOnItsOwn = run?.cause !== "resume" && interrupted?.interruptedAt === undefined;
-    const messageRun = endedOnItsOwn && engine.stoppedPhase() === phaseKey ? lastRecordedRun(session) : undefined;
+    const messageRun = endedOnItsOwn && (engine.stoppedPhase() === phaseKey || engine.stoppedAudit(phaseKey)) ? lastRecordedRun(session) : undefined;
     const finalMessage = messageRun?.result?.text;
     return {
       ...base,
@@ -1954,13 +1957,34 @@ function launchFacts(engine: Engine, phaseKey: string): Partial<NonNullable<Snap
   const stop = engine.record.phases[phaseKey]?.stop;
   const latest = engine.latestSession(phaseKey);
   if (!stop || !latest?.runs.length || engine.stoppedPhase() !== phaseKey && (stop.kind === "selection" || stop.kind === "plan" || stop.limit)) return {};
-  const failure = launchFailure(engine.stateDirectory, latest, engine.workingDirectoryOf(latest), engine.placeOf(phaseKey).prdWorktree, one => engine.outputLines(one));
+  const audit = engine.stoppedAudit(phaseKey);
+  // Its page says such a launch ended before it began, which isn't known of one whose prompt may have been taken.
+  if (audit && latest.runs.at(-1)!.handoff === "send_intent") return {};
+  const refusedReopen = audit && engine.reopenCheck(phaseKey).reason === "reopen_failed";
+  const failure = launchFailure(engine.stateDirectory, latest, engine.workingDirectoryOf(latest), engine.placeOf(phaseKey).prdWorktree, one => engine.outputLines(one), refusedReopen);
   if (!failure) return {};
   const earlier = engine.recoverySession(phaseKey);
   if (!earlier || !conversationBegan(engine.stateDirectory, earlier)) return { launchFailure: failure };
   const message = lastRecordedRun(earlier)?.result?.text;
   const run = earlier.runs.findLast((_, index) => runBegan(engine.stateDirectory, earlier, index))!;
   return { launchFailure: failure, conversationMessage: { ...(message ? { finalMessage: message } : { lastLines: stopExcerpt(engine.outputLines(earlier)) }), endedAt: run.endedAt ?? run.startedAt } };
+}
+
+/** What a stopped audit's page shows beyond its stop: its work, its one main card and what running it again starts (Kiln Run It Again, "Snapshot"). */
+function stoppedAuditView(engine: Engine, phaseKey: string): StoppedAuditView {
+  const mainCard = engine.auditCard(phaseKey);
+  const latest = engine.latestSession(phaseKey)!;
+  const began = runBegan(engine.stateDirectory, latest, latest.runs.length - 1);
+  const everBegan = engine.conversationBegan(phaseKey);
+  const work = engine.auditWorkOf(phaseKey);
+  const control = engine.runAuditAgainControl();
+  return {
+    kind: engine.auditActivity(phaseKey)!.kind, began, mainCard,
+    ...optional("work", work),
+    ...(everBegan ? { reopen: engine.reopenCheck(phaseKey) } : {}),
+    ...optional("earlierMessage", !began && everBegan ? lastRecordedRun(engine.recoverySession(phaseKey)!)?.result?.text : undefined),
+    ...(mainCard === "run_again" ? { runAgain: { available: control.available, ...optional("reason", control.reason), startsFrom: everBegan ? "earlier_session" as const : "nothing" as const, runsOn: engine.auditRunsOn(phaseKey) } } : {}),
+  };
 }
 
 function restartFacts(engine: Engine, phaseKey: string, checkRun: CheckRun | undefined): Partial<NonNullable<Snapshot["needsYou"]>> {
@@ -1973,7 +1997,7 @@ function restartFacts(engine: Engine, phaseKey: string, checkRun: CheckRun | und
     const uncertain = engine.messageReceipts(hold.target).some(r => r.message?.delivery === "uncertain");
     return { ...optional("work", work), reopen: hold.history, ...(carryOn ? { carryOn: { ...carryOn, endsHold: hold.kind === "delivery_recovery" || uncertain ? "message" as const : "takeover" as const } } : {}) };
   }
-  if (engine.stoppedPhase() !== phaseKey) return launchFacts(engine, phaseKey);
+  if (engine.stoppedPhase() !== phaseKey) return { ...launchFacts(engine, phaseKey), ...(engine.stoppedAudit(phaseKey) ? { audit: stoppedAuditView(engine, phaseKey) } : {}) };
   const stoppedCase = engine.stoppedCase(phaseKey);
   const began = stoppedCase !== "could_not_start";
   const conversation = began ? engine.recoverySession(phaseKey) : undefined;

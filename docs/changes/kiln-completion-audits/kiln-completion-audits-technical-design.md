@@ -203,6 +203,8 @@ Superseded in part by: [Message Delivery and Attempt Settlement](../kiln-live-se
 
 Superseded in part by: `docs/changes/kiln-billing-safeguards/kiln-billing-safeguards-technical-design.md`, §Approval and Dispatch (Claude billing safeguards and additive private billing state only).
 
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Running the Audit Again (a person can have Kiln start a new session of a stopped audit, in the same loop and against its first snapshot).
+
 Persist activity intent, session association, submitted report attempts and accepted decision before their corresponding next action. On restart acquire the existing instance lock; settle or stop any owned live provider process before checking artifacts. Check completion first, then resume only the still-unfinished activity. For Codex retain dispatch/turn reconciliation and refuse ambiguous dispatch or cleanup; a private server exit is not proof of turn completion. For Claude retain session ID, run records, transcript and resume semantics. A valid report may be accepted after interruption even if the final process result was never saved, once current checks and workspace evidence pass.
 
 Automatic audit settlement converts an unavailable completion-evidence read into a durable Needs you check, preserving the activity and conversation. The controller and local server remain alive; no successor activity or automatic resume is dispatched from unknown evidence. Explicit hand-back still reports the read as unavailable rather than treating it as a completed failing check.

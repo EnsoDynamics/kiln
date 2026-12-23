@@ -840,6 +840,8 @@ export interface SessionRecord {
     from: "model_defaults" | "changed" | "one_model" | "saved";
     claudeCodeMissing?: true;
     ownSettings?: true;
+    /** Picked for this one audit when it was run again (Kiln Run It Again AC-PAGE-04). */
+    forThisAudit?: true;
     decisionId?: string;
     executionId?: string;
     reviewedTerms?: string[];
@@ -874,8 +876,14 @@ export interface SessionRecord {
    * leaves the earlier run's delivery unchanged.
    */
   deliveryBlock?: { block: string; run: number };
-  /** `carry_on`: the launch was a carry-on session for a stopped phase (run restart AC-CARRY-05); absent for an ordinary launch. */
-  startedAs?: "carry_on";
+  /**
+   * `carry_on`: the launch was a carry-on session for a stopped phase (run restart AC-CARRY-05).
+   * `run_again`: a person had Kiln run a stopped audit again (Kiln Run It Again AC-AGAIN-01).
+   * Absent for an ordinary launch.
+   */
+  startedAs?: "carry_on" | "run_again";
+  /** A run-again launch: the choice and skill its audit takes on once this session has its work, removed as it does (Kiln Run It Again, "Data Models"). */
+  auditLaunch?: { runOn?: import("../audit/contracts.js").AuditPick; skill?: { name: string; path: string; digest: string } };
 }
 
 export const PR_PHASE_KEY = "pr";

@@ -55,6 +55,8 @@
   import { carryOn, reopenCheckAgain, startAgain } from "../lib/api.js";
   import { caseHeadline } from "../lib/restart.js";
   import LaunchFound from "../components/LaunchFound.svelte";
+  import RunAuditAgainCard from "../components/RunAuditAgainCard.svelte";
+  import { neverBeganLine } from "../lib/audit-again.js";
   import StartAgainCard from "../components/StartAgainCard.svelte";
   import CarryOnCard from "../components/CarryOnCard.svelte";
   import CatchUpOffer from "../components/CatchUpOffer.svelte";
@@ -118,16 +120,22 @@
   let markChanges = $state<ItemChange[]>([]);
   let markError = $state<string | undefined>(undefined);
   const offer = $derived(stop.markComplete?.offered ? stop.markComplete : marking ? markOffer : undefined);
+  // For a Mark complete whose failing checks aren't above it on the page.
+  const besideChecks = (one: Extract<MarkCompleteOffer, { offered: true }>) => ({ ...one, sentence: one.sentence.map(line => line.replace(/ (failing checks?) above\b/, " $1")) });
   // Before a recheck the button shows, unusable, saying to check again first.
   const waiting = $derived(!offer && stop.markComplete && !stop.markComplete.offered ? stop.markComplete.awaitingRecheck : undefined);
   const connected = $derived(connection ? connection.connected : true);
   let restartPending = $state<"carry" | "start" | "reopen" | undefined>(undefined);
   // From a press of Resume, Check again or Mark complete until the session runs again or the
   // result is shown, none can be pressed (AC-RESUME-02, AC-WAIVE-06); a disconnected page submits nothing.
-  const busy = $derived(lock.on || pressing || resuming || marking || !!restartPending || stop.checking === true || !connected);
+  const busyBesidesAudit = $derived(lock.on || pressing || resuming || marking || !!restartPending || stop.checking === true || !connected);
+  let auditStarting = $state(false);
+  const busy = $derived(busyBesidesAudit || auditStarting);
   // Until a check of the completion checks has run, the failing rows saved at the stop read Why Kiln stopped and any passing ones sit beneath (AC-STOPCHECK-01 to 03).
-  const reasonRows = $derived(stop.rowsAreCompletionChecks ? stop.checks : stop.checks.filter(check => verdict(check) === "failed"));
-  const alsoRows = $derived(stop.rowsAreCompletionChecks ? [] : stop.checks.filter(check => verdict(check) !== "failed"));
+  const failedRows = $derived(stop.checks.filter(check => verdict(check) === "failed"));
+  const passedRows = $derived(stop.checks.filter(check => verdict(check) !== "failed"));
+  const reasonRows = $derived(stop.rowsAreCompletionChecks ? stop.checks : failedRows);
+  const alsoRows = $derived(stop.rowsAreCompletionChecks ? [] : passedRows);
   // On the standard page the failing rows lead the main card, before the session's last message, so a narrow window doesn't put them at the foot of the page (Kiln Home Status and Navigation AC-WHY-02).
   const reasonsFirst = $derived(!stop.rowsAreCompletionChecks && reasonRows.length > 0);
   const checkedText = $derived(stop.checking ? "Checking…" : stop.checkedAt ? `${stop.checkRun?.origin === "recheck" ? stop.checkRun.finished ? "Checked again" : "Checked" : "Checked when Kiln stopped,"} ${clockTime(stop.checkedAt, nowDate, { afterWord: true })}.` : "Not yet checked");
@@ -270,6 +278,65 @@
       </aside>
     </div>
   </div>
+  {:else if stop.audit}
+  <!-- A stopped delivery or test audit, whatever stopped it (Kiln Run It Again AC-PAGE-01 to AC-PAGE-06): how it ended, the one way Kiln can carry it on, then the terminal steps folded away. -->
+  <div class="columns-main" data-stopped-audit={stop.audit.mainCard}>
+    <div class="column-wide">
+      {#if stop.attended !== undefined}<AttendedCard text={stop.attended} />{/if}
+      <section class="card ended">
+        <div class="headline">
+          <h2>{itemsHeadline ?? copy.headline}</h2>
+          {#if stop.launchFailure}<p class="line" data-never-began>{neverBeganLine(stop.launchFailure.launches)}</p>{:else if !itemsHeadline}<p class="line">{copy.line}</p>{/if}
+          {#if stop.choiceSource}<p class="line" data-choice-source>{choiceSourceLine(stop.choiceSource, stop)}</p>{/if}
+        </div>
+        {#if failedRows.length}<div class="why" data-why-stopped><span class="eyebrow">Why Kiln stopped</span><CheckRows {snapshot} checks={failedRows} changes={markChanges} accountCheckFailed={!!stop.accountCheckFailed} /></div>{/if}
+        <PersonItems {snapshot} />
+        {#if failure}<p class="failure">{failure}</p>{/if}
+        <RefusedActions actions={stop.refusedActions} />
+        {#if stop.launchFailure}<LaunchFound failure={stop.launchFailure} now={nowDate} inside />
+        {:else}
+          {#if copy.showFacts && ending}
+            <div class="facts mono"><span>{ending}</span><span>{clockTime(stop.stoppedAt, nowDate)}</span>{#if stop.lastSkill}<span>last skill seen: {stop.lastSkill.name}, {earlier(stop.lastSkill.at, stop.stoppedAt)}</span>{/if}</div>
+          {/if}
+          {#if stop.finalMessage !== undefined}{@render lastMessage(stop.finalMessage)}
+          {:else if output.lines.length > 0}
+            <div class="lines mono">{#each output.lines as line (line.line)}<OutputRow {line} now={nowDate} />{/each}</div>
+            {#if output.hidden}<p class="excerpt-note">Excerpt shortened; full output is available below.</p>{/if}
+          {/if}
+          {#if stop.sessionId && stop.outputLineCount !== undefined}
+            <a class="arrow-link" href={outputLink} onclick={(event) => routedClick(event, router, outputLink)}>Full session output · {stop.outputLineCount.toLocaleString("en-US")} {stop.outputLineCount === 1 ? "line" : "lines"}<Icon name="arrow" /></a>
+          {/if}
+        {/if}
+        {#if stop.audit.earlierMessage !== undefined && (stop.launchFailure || stop.finalMessage === undefined)}{@render lastMessage(stop.audit.earlierMessage)}{/if}
+      </section>
+      <WorkspaceNote {snapshot} />
+      <CodexSessionFacts facts={stop} />
+      {@render requests()}
+      {#if stop.audit.mainCard === "reply" && stop.resumeOffered}{@render replyCard()}
+      {:else if stop.audit.mainCard === "run_again" && stop.audit.runAgain}
+        <RunAuditAgainCard {snapshot} audit={stop.audit} control={stop.audit.runAgain} disabled={busyBesidesAudit} bind:starting={auditStarting} />
+      {/if}
+      <section class="card pick" data-terminal-steps>
+        <details>
+          <summary><span class="chev"><Icon name="chevron" size={12} /></span>Or run it yourself in a terminal</summary>
+          {@render terminalSteps()}
+        </details>
+      </section>
+    </div>
+    <div class="column-side">
+      <aside class="card side">
+        {#if passedRows.length}<span class="eyebrow">Also checked when Kiln stopped</span><CheckRows {snapshot} checks={passedRows} changes={markChanges} accountCheckFailed={!!stop.accountCheckFailed} />{/if}
+        <div class="again">
+          <button type="button" class="button wide" class:busy={checkPressed} aria-busy={checkPressed} disabled={busy} onclick={pressCheckAgain}><Icon name="check-again" size={15} />Check again</button>
+          <span class="checked">{checkedText}</span>
+          {#if runsAll}<span class="checked">{runsAll}</span>{/if}
+          {#if reason}<span class="reason">{reason}</span>{/if}
+        </div>
+        {#if copy.footnote}<p class="footnote">{copy.footnote}</p>{/if}
+        {#if offer}<MarkComplete offer={besideChecks(offer)} pending={marking} disabled={busy} changes={markChanges} error={markError} onmark={pressMarkComplete} />{:else if waiting}<MarkComplete {waiting} />{/if}
+      </aside>
+    </div>
+  </div>
   {:else}
   <div class="columns-main">
     <div class="column-wide">
@@ -300,11 +367,7 @@
         {/if}
         {#if stop.bookkeeping}
           <!-- Only the record is out of date: no session ending to show. -->
-        {:else if stop.finalMessage !== undefined && stop.kind !== "not_resumable"}
-          <div class="message-block">
-            <span class="eyebrow">Last message from {ranOn}</span>
-            <div class="final">{@html finalMessageHtml(stop.finalMessage)}</div>
-          </div>
+        {:else if stop.finalMessage !== undefined && stop.kind !== "not_resumable"}{@render lastMessage(stop.finalMessage)}
         {:else if output.lines.length > 0}
           <div class="lines mono">{#each output.lines as line (line.line)}<OutputRow {line} now={nowDate} />{/each}</div>
           {#if output.hidden}<p class="excerpt-note">Excerpt shortened; full output is available below.</p>{/if}
@@ -327,7 +390,7 @@
       {:else if stop.bookkeeping}
         <section class="card lead-mark">
           <!-- Here the checks sit beside or below the card, not above it. -->
-          {#if offer}<MarkComplete offer={{ ...offer, sentence: offer.sentence.map(line => line.replace(/ (failing checks?) above\b/, " $1")) }} pending={marking} disabled={busy} changes={markChanges} error={markError} onmark={pressMarkComplete} />{:else if waiting}<MarkComplete {waiting} />{/if}
+          {#if offer}<MarkComplete offer={besideChecks(offer)} pending={marking} disabled={busy} changes={markChanges} error={markError} onmark={pressMarkComplete} />{:else if waiting}<MarkComplete {waiting} />{/if}
         </section>
       {:else}
       {#if stop.resumeOffered && stop.catchUp && !snapshot.liveControl && !(stop.case && (restart || stop.launchFailure || stop.startAgain || stop.carryOn))}<CatchUpOffer offer={stop.catchUp} where="stop" {activity} bind:ticked={catchUpTicked} disabled={busy} />{/if}
@@ -366,24 +429,7 @@
           {#if resumeReason}<span class="reason">{resumeReason}</span>{/if}
         </section>
       {:else if stop.resumeOffered}
-        <section class="card resume">
-          <span class="eyebrow">Let Kiln carry on</span>
-          <div class="resume-head">
-            <span class="step-title">Reply and continue in Kiln</span>
-            <p>{copy.resumeText}</p>
-          </div>
-          <label class="note-field">
-            <span class="note-label">Your reply to {accountAgent} <span class="optional">Optional</span></span>
-            <textarea rows="3" placeholder={copy.notePlaceholder} maxlength={4000} bind:value={note}></textarea>
-          </label>
-          <p class="hint">{#if stop.newSession}Your reply goes to a new {accountAgent} session on this activity’s model, with the last recorded message and the work so far, since it never got a response.{:else}Your reply goes to the same {accountAgent} session, with its full history.{/if} It continues unattended unless your reply calls for an answer before proceeding or it needs a material decision. For a longer conversation, open the session in your terminal below. {isStage ? "Kiln checks the stage first; if its work is already done, your reply goes in as feedback before the next stage." : "Kiln checks completion first; if the work is already done, it continues without sending your reply."}</p>
-          <div class="actions">
-            <button type="button" class="button solid" class:busy={resuming} aria-busy={resuming} disabled={busy || !!snapshot.exit?.holds || billingHolds(snapshot, next.agentId, stop.phaseId)} onclick={pressResume}><Icon name="play" size={15} />{note.trim() ? "Send and resume" : "Resume"}</button>
-            <span class="hint">Uses whichever {accountAgent} account is signed in now. Close the session first if you opened it in a terminal.</span>
-          </div>
-          {#if resuming}<BusyStatus text={stop.newSession ? `Checking the work, then starting a new ${accountAgent} session.` : `Checking the work, then reopening the ${accountAgent} session.`} />{/if}
-          {#if resumeReason}<span class="reason">{resumeReason}</span>{/if}
-        </section>
+        {@render replyCard()}
       {/if}
 
       {#if onPreflight}
@@ -419,42 +465,7 @@
       {:else}
       <section class="card pick">
         <span class="eyebrow">{stop.kind === "billing" ? "Continue this execution" : stop.resumeOffered ? "Or pick it up yourself" : "Pick it up yourself"}</span>
-        <ol>
-          {#each steps as step, index (step)}
-            <li>
-              <span class="number">{index + 1}</span>
-              <div class="step">
-                {#if step === "first" && copy.firstStep === "resume" && stop.resumeCommand}
-                  <span class="step-title">Open the same {ranOn} session in a terminal</span>
-                  <div class="block"><pre>{stop.resumeCommand}</pre><div class="actions"><CopyButton text={stop.resumeCommand} /><span class="hint">Full history, right where it stopped. Kiln stays out of it.</span></div></div>
-                {:else if step === "first" && stop.terminalSpendingReason}<p>{stop.terminalSpendingReason}</p>
-                {:else if step === "first"}
-                  <span class="step-title">Start a fresh {next.agent} session in the {snapshot.feature.multiRepository ? "workspace" : "worktree"}</span>
-                  {#if stop.limit}<p>{stop.limit.agentId === "codex" ? "Check usage in Codex before starting, or switch accounts." : "Start it after the reset, or after switching accounts."}</p><SwitchAccountCommand agentId={next.agentId} />{/if}
-                  <div class="block">
-                    <pre>{stop.freshSessionCommand}</pre>
-                    <pre class="prompt">{stop.freshSessionPrompt}</pre>
-                    <div class="actions"><CopyButton text={stop.freshSessionPrompt} label="Copy prompt" /><span class="hint">Points the new session at {stop.phaseId === PR_ID ? snapshot.developmentDelivery?.authorization.enabled ? "the remaining delivery finalization work" : "the pull request" : file}.</span></div>
-                  </div>
-                {:else if step === "finish"}
-                  <span class="step-title">{copy.finishTitle}</span>
-                  <p><CodeText text={copy.finishText} /></p>
-                {:else}
-                  <span class="step-title">Come back and check again</span>
-                  <p>{copy.checkAgainText}</p>
-                {/if}
-              </div>
-            </li>
-          {/each}
-        </ol>
-        {#if stop.limit && limitCopy && !stop.resumeOffered}
-          <LimitAccount limit={stop.limit} footnote={limitCopy.footnote} />
-          {#if atLimit}<span class="at-limit">{atLimit}</span>{/if}
-        {/if}
-        {#if copy.freshLink}
-          <button type="button" class="fresh-link" onclick={copyFreshPrompt}>Session can’t be opened? <span>{showPrompt ? "Prompt copied" : "Copy a prompt for a fresh session instead"}</span></button>
-          {#if showPrompt}<div class="block"><pre class="prompt">{stop.freshSessionPrompt}</pre><div class="actions"><CopyButton text={stop.freshSessionPrompt} label="Copy prompt" /></div></div>{/if}
-        {/if}
+        {@render terminalSteps()}
       </section>
       {/if}
       {/if}
@@ -487,6 +498,75 @@
 </svelte:element>
 
 {#snippet requests()}<RequestQuestions {snapshot} disabled={busy} />{/snippet}
+
+{#snippet lastMessage(message: string)}
+  <div class="message-block">
+    <span class="eyebrow">Last message from {ranOn}</span>
+    <div class="final">{@html finalMessageHtml(message)}</div>
+  </div>
+{/snippet}
+
+<!-- Today's reply card: Resume and an optional note, to the conversation Kiln can reopen. -->
+{#snippet replyCard()}
+        <section class="card resume">
+          <span class="eyebrow">Let Kiln carry on</span>
+          <div class="resume-head">
+            <span class="step-title">Reply and continue in Kiln</span>
+            <p>{copy.resumeText}</p>
+          </div>
+          <label class="note-field">
+            <span class="note-label">Your reply to {accountAgent} <span class="optional">Optional</span></span>
+            <textarea rows="3" placeholder={copy.notePlaceholder} maxlength={4000} bind:value={note}></textarea>
+          </label>
+          <p class="hint">{#if stop.newSession}Your reply goes to a new {accountAgent} session on this activity’s model, with the last recorded message and the work so far, since it never got a response.{:else}Your reply goes to the same {accountAgent} session, with its full history.{/if} It continues unattended unless your reply calls for an answer before proceeding or it needs a material decision. For a longer conversation, open the session in your terminal below. {isStage ? "Kiln checks the stage first; if its work is already done, your reply goes in as feedback before the next stage." : "Kiln checks completion first; if the work is already done, it continues without sending your reply."}</p>
+          <div class="actions">
+            <button type="button" class="button solid" class:busy={resuming} aria-busy={resuming} disabled={busy || !!snapshot.exit?.holds || billingHolds(snapshot, next.agentId, stop.phaseId)} onclick={pressResume}><Icon name="play" size={15} />{note.trim() ? "Send and resume" : "Resume"}</button>
+            <span class="hint">Uses whichever {accountAgent} account is signed in now. Close the session first if you opened it in a terminal.</span>
+          </div>
+          {#if resuming}<BusyStatus text={stop.newSession ? `Checking the work, then starting a new ${accountAgent} session.` : `Checking the work, then reopening the ${accountAgent} session.`} />{/if}
+          {#if resumeReason}<span class="reason">{resumeReason}</span>{/if}
+        </section>
+{/snippet}
+
+<!-- The three steps for finishing the work by hand. -->
+{#snippet terminalSteps()}
+        <ol>
+          {#each steps as step, index (step)}
+            <li>
+              <span class="number">{index + 1}</span>
+              <div class="step">
+                {#if step === "first" && copy.firstStep === "resume" && stop.resumeCommand}
+                  <span class="step-title">Open the same {ranOn} session in a terminal</span>
+                  <div class="block"><pre>{stop.resumeCommand}</pre><div class="actions"><CopyButton text={stop.resumeCommand} /><span class="hint">Full history, right where it stopped. Kiln stays out of it.</span></div></div>
+                {:else if step === "first" && stop.terminalSpendingReason}<p>{stop.terminalSpendingReason}</p>
+                {:else if step === "first"}
+                  <span class="step-title">Start a fresh {next.agent} session in the {snapshot.feature.multiRepository ? "workspace" : "worktree"}</span>
+                  {#if stop.limit}<p>{stop.limit.agentId === "codex" ? "Check usage in Codex before starting, or switch accounts." : "Start it after the reset, or after switching accounts."}</p><SwitchAccountCommand agentId={next.agentId} />{/if}
+                  <div class="block">
+                    <pre>{stop.freshSessionCommand}</pre>
+                    <pre class="prompt">{stop.freshSessionPrompt}</pre>
+                    <div class="actions"><CopyButton text={stop.freshSessionPrompt} label="Copy prompt" /><span class="hint">Points the new session at {stop.phaseId === PR_ID ? snapshot.developmentDelivery?.authorization.enabled ? "the remaining delivery finalization work" : "the pull request" : file ?? "the assigned audit"}.</span></div>
+                  </div>
+                {:else if step === "finish"}
+                  <span class="step-title">{copy.finishTitle}</span>
+                  <p><CodeText text={copy.finishText} /></p>
+                {:else}
+                  <span class="step-title">Come back and check again</span>
+                  <p>{copy.checkAgainText}</p>
+                {/if}
+              </div>
+            </li>
+          {/each}
+        </ol>
+        {#if stop.limit && limitCopy && !stop.resumeOffered}
+          <LimitAccount limit={stop.limit} footnote={limitCopy.footnote} />
+          {#if atLimit}<span class="at-limit">{atLimit}</span>{/if}
+        {/if}
+        {#if copy.freshLink}
+          <button type="button" class="fresh-link" onclick={copyFreshPrompt}>Session can’t be opened? <span>{showPrompt ? "Prompt copied" : "Copy a prompt for a fresh session instead"}</span></button>
+          {#if showPrompt}<div class="block"><pre class="prompt">{stop.freshSessionPrompt}</pre><div class="actions"><CopyButton text={stop.freshSessionPrompt} label="Copy prompt" /></div></div>{/if}
+        {/if}
+{/snippet}
 
 <style>
   .embedded { display: flex; flex-direction: column; gap: 20px; }
@@ -533,6 +613,7 @@
   .chev { display: inline-flex; transition: transform 150ms; }
   .pick details[open] .chev { transform: rotate(90deg); }
   .pick details[open] summary { margin-bottom: 22px; }
+  .pick details .fresh-link { margin-top: 18px; }
   ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 26px; }
   ol > li { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 0 16px; }
   .number { width: 36px; height: 36px; border-radius: 999px; border: 1px solid var(--line-stronger); display: inline-flex; align-items: center; justify-content: center; font-family: var(--serif); font-size: 20px; color: var(--text); box-sizing: border-box; }

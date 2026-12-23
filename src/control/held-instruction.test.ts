@@ -40,6 +40,9 @@ it("names the model or the phase an instruction was for, and leaves out a step t
   expect(instructionWords({ action: "model", inputs: { phase: "2b", use_default: true } }).label).toBe("Change Phase 2b’s model");
   expect(instructionWords({ action: "resume", inputs: {}, phase: "2b" }).label).toBe("Resume for Phase 2b");
   expect(instructionWords({ action: "resume", inputs: {}, phase: "pr" }).label).toBe("Resume");
+  // Run again reads as the button that was pressed (AC-PAGE-03).
+  expect(instructionWords({ action: "run-audit-again", inputs: {} }, JSON.stringify({ audit: { kind: "test_audit" } }))).toEqual({ label: "Run the test audit again", whether: "a session started" });
+  expect(heldRefusal(receipt({ action: "run-audit-again", inputs: {} }, { target: JSON.stringify({ audit: { kind: "delivery_audit" } }) }))).toContain("“Run the delivery audit again” finished");
 });
 
 it("says in kiln status what can be done about it: stop waiting, why not, or the next start when no Kiln is running", () => {

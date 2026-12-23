@@ -923,6 +923,8 @@ describe("automatic completion activities", () => {
     expect(activity.audit!.criteria).toEqual([]);
     expect(activity.audit!.blockers).toEqual(["Required evidence is unavailable. Restore the named evidence."]);
     expect(snapshot.needsYou!.checks.flatMap(c => c.facts).join(" ")).toContain("Restore the named evidence.");
+    // The items a person is needed for lead the stopped audit's own page (Kiln Run It Again AC-PAGE-01).
+    expect(snapshot.items).toHaveLength(1); expect(snapshot.needsYou!.audit).toMatchObject({ kind: "delivery_audit", began: true });
     expect(h.claudeCalls()).toHaveLength(1);
   });
 
@@ -961,6 +963,8 @@ describe("automatic completion activities", () => {
       expect(names(h)).toEqual(["Audit result recorded", "Everything committed", "Pushed"]);
       expect(rows(h, "Audit result recorded")[0]!.passed).toBe(false);
       expect(rows(h, "Everything committed")[0]!.passed).toBe(false);
+      // A refused report is still there for a new session of the audit (Kiln Run It Again AC-PAGE-03).
+      expect(buildSnapshot(h.engine).needsYou!.audit!.work).toMatchObject({ reportExists: true, nothingYet: false });
     });
 
     it("keeps a repository failure that only the later read saw", async () => {

@@ -305,7 +305,12 @@ it("shows independent work and cleanup failures in the browser and blocks contin
 
 it("removes resume actions for unavailable conversations while retaining the fresh prompt and failed evidence", async () => {
   await setup(); await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
-  set({ missingThread: true }); await h.engine.checkAgain(recoveryRequest(h.engine, "verify")); await h.engine.settled();
+  const check = async () => { await h.engine.checkAgain(recoveryRequest(h.engine, "verify")); await h.engine.settled(); return buildSnapshot(h.engine).needsYou; };
+  // A conversation Codex still lists after its file has gone can't be resumed either; put back, it can.
+  set({ lostThreadFile: true });
+  expect(await check()).toMatchObject({ resumeOffered: false, resumeError: expect.stringContaining("no longer has this conversation's file") });
+  set({}); expect(await check()).toMatchObject({ resumeOffered: true });
+  set({ missingThread: true }); await check();
   expect(buildSnapshot(h.engine).needsYou).toMatchObject({ resumeOffered: false, freshSessionCommand: expect.stringContaining("codex"), resumeError: expect.stringContaining("cannot be opened") });
   expect(buildSnapshot(h.engine).needsYou?.resumeCommand).toBeUndefined();
   expect(readPrdRecord(h.stateDirectory)!.completedAt).toBeUndefined();

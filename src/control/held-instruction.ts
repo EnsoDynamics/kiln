@@ -36,11 +36,19 @@ function modelWords(inputs: Record<string, unknown>): InstructionWords {
   return { label: "Change a requirements stage’s model", whether: "the stage’s model changed" };
 }
 
+/** The audit a receipt's saved target was about, as its page's button names it. */
+function auditIn(target: string | undefined): string {
+  const kind = target?.startsWith("{") ? (JSON.parse(target) as { audit?: { kind?: string } }).audit?.kind : undefined;
+  return kind === "delivery_audit" ? "delivery audit" : kind === "test_audit" ? "test audit" : "audit";
+}
+
 /**
+ * `target` is the receipt's, which names the audit a Run again was pressed for.
+ *
  *   instructionWords({ action: "model", inputs: { audits: true, use_default: true } })
  *   // { label: "Change the Audits model", whether: "the Audits model changed" }
  */
-export function instructionWords({ action, inputs, phase }: Pick<Instruction, "action" | "inputs" | "phase">): InstructionWords {
+export function instructionWords({ action, inputs, phase }: Pick<Instruction, "action" | "inputs" | "phase">, target?: string): InstructionWords {
   const step = phase !== undefined && /^\d/.test(phase) ? ` for Phase ${phase}` : "";
   const session = "a session started";
   switch (action) {
@@ -51,6 +59,7 @@ export function instructionWords({ action, inputs, phase }: Pick<Instruction, "a
     case "resume": return { label: `Resume${step}`, whether: session };
     case "carry-on": return { label: `Carry on in a new session${step}`, whether: session };
     case "start-again": return { label: `Start again${step}`, whether: session };
+    case "run-audit-again": return { label: `Run the ${auditIn(target)} again`, whether: session };
     case "check-again": return { label: `Check again${step}`, whether: "the step passed its check" };
     case "verify-and-advance": return { label: `Check and go on${step}`, whether: "the step passed its check" };
     case "continue": return { label: "Start the next step", whether: "the run went on" };
@@ -106,7 +115,7 @@ export const settlesItself = (behind: string) => `${behind} Kiln settles this in
 
 /** Why an instruction is refused while another is held. `behind` is why that one can't be released: a process that may still be carrying it out. */
 export function heldRefusal(receipt: Receipt, behind?: string): string {
-  return `Kiln can’t tell whether “${instructionWords(receipt.instruction).label}” finished (${givenWords(heldBy(receipt))}), and takes no other instruction that changes this run until that one is settled. ${behind ? settlesItself(behind) : "Stop waiting for it, on the run’s page or with kiln stop-waiting, and Kiln checks the run again."}`;
+  return `Kiln can’t tell whether “${instructionWords(receipt.instruction, receipt.target).label}” finished (${givenWords(heldBy(receipt))}), and takes no other instruction that changes this run until that one is settled. ${behind ? settlesItself(behind) : "Stop waiting for it, on the run’s page or with kiln stop-waiting, and Kiln checks the run again."}`;
 }
 
 /**

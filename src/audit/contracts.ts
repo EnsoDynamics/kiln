@@ -123,7 +123,17 @@ export interface AuditActivity {
    * "The Fix Plan on the Record"); absent on any other activity and on one recorded before it.
    */
   testWork?: { batches: FixBatch[]; changedImplementation: boolean };
+  /** What a person had this audit run again on, which every later session of it runs on (Kiln Run It Again AC-PAGE-04). */
+  runOn?: AuditRunOn;
 }
+/**
+ * The choice a person made on a stopped audit's own page (Kiln Run It Again, "Data Models"), kept
+ * once a session launched on it had its work. It answers for the sessions from `fromSession` on:
+ * the ones before it ran on what the audit had then.
+ */
+export type AuditRunOn = AuditPick & { fromSession: string };
+/** The choice itself, as it is held until a session on it has its work. */
+export type AuditPick = import("../models/model-defaults.js").ModelChoice & { modelName: string; launchSpec?: string };
 /**
  * An audit run by hand before Kiln started, counted as done (Kiln Pick Up Work Built by Hand
  * AC-HAND-01): the commit that says it ran, and the work it covers from here on. It has no session,

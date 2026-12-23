@@ -129,6 +129,8 @@ createInterface({ input: process.stdin }).on('line', async line => {
       break;
     }
     case 'thread/turns/list':
+      // Codex 0.179.0's answer for a conversation in its index whose file has gone, which thread/read still finds.
+      if (fixture.lostThreadFile) { send({ id: message.id, error: { code: -32600, message: `invalid paginated history lineage for ${params.threadId}: missing source rollout` } }); return; }
       if (fixture.pendingChild && params.threadId === 'required-reviewer') {
         writeFileSync(fixture.pendingChild + '.observed', 'child inventory read');
         result = { data: [{ id: 'review-turn', status: existsSync(fixture.pendingChild) ? 'completed' : 'inProgress', items: [] }], nextCursor: null };

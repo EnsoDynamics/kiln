@@ -1,0 +1,297 @@
+// Having Kiln run a stopped audit again (Kiln Run It Again AC-PAGE-02 to 05, AC-AGAIN-01 to 03): a new
+// session of the same audit that is told what the earlier one left, on the choice picked for it. Real
+// engine, journal, local server, Git and processes against the stand-in Claude Code; no paid model calls.
+
+import { spawn } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, expect, it, vi } from "vitest";
+import { auditKey } from "../audit/workflow.js";
+import type { LocalServer } from "../server/local-server.js";
+import { readPrdRecord, writePrdRecord, writeSessionRecord } from "../state/records.js";
+import { startFixtureController } from "../test-support/controller-server.js";
+import { createHarness, pullRequestSession, waitFor, type Harness, type HarnessOptions } from "../test-support/engine-harness.js";
+import { antigravityHarness } from "../test-support/antigravity-engine.js";
+import type { AgyStandIn } from "../test-support/agy-stand-in.js";
+import { introduceExternalBilling } from "../test-support/model-choices.js";
+import { git } from "../test-support/git-repositories.js";
+import { expectLaunchedAgain, failingLaunches, instruct, killedOutright, processRunning, recordsOf, submitTo, type IdentityOutcome } from "../test-support/launch-failures.js";
+import type { Receipt } from "../control/commands.js";
+import { buildSnapshot } from "./snapshot.js";
+
+let h: Harness; let server: LocalServer | undefined; let release: (() => void) | undefined;
+afterEach(async () => { await server?.close(); server = undefined; release?.(); release = undefined; await h.cleanup(); });
+
+const directory = "docs/prds/proof";
+const files = {
+  "proof-prd.md": "# PRD: Audit value\n\n## Acceptance Criteria\n- [ ] **AC-PROOF-01 — Return value.** The exported function returns 42.\n",
+  "technical-design.md": "# Design\nExport value from value.mjs. Test using node value.test.mjs.\n",
+  "phase-1-value.md": "# Phase 1: Return value\n\n**Closed:** 2026-10-24\n\n## Acceptance criteria covered\nAC-PROOF-01\n\n## Phase dependencies\nNone.\n",
+  "value.mjs": "export const value = () => 42;\n",
+  "value.test.mjs": "import {value} from './value.mjs'; import assert from 'node:assert/strict'; assert.equal(value(),42);\n",
+};
+const passes = (behavior: Record<string, unknown> = {}) => ({ actions: [{ auditReport: behavior }, { result: "Audit ended." }, { exit: 0 }] });
+/** An audit session that ends with no report and whose conversation Claude Code didn't keep. */
+const lost = (actions: Record<string, unknown>[] = [], message = "The staging job is blocked.") => ({ noTranscript: true, actions: [...actions, { result: message }, { exit: 0 }] });
+/** With `agySessions`, Antigravity is installed too, though nothing in the run needs it. */
+async function auditRun(auditSessions: unknown[], engineOptions: HarnessOptions["engineOptions"] = {}, agySessions?: Parameters<typeof antigravityHarness>[0]): Promise<AgyStandIn | undefined> {
+  const made = agySessions && await antigravityHarness(agySessions, {}, { folder: "proof", files, auditCycles: true, choose: false });
+  h = made?.h ?? await createHarness({ folder: "proof", files, sessions: [], auditCycles: true, engineOptions });
+  h.useGithubOrigin();
+  writeFileSync(join(h.repository, ".gitignore"), ".proof/\n"); git(h.sandbox, h.repository, "add", "--", ".gitignore"); git(h.sandbox, h.repository, "commit", "-m", "test(audit): ignore transient requests"); git(h.sandbox, h.repository, "push", "origin", "develop");
+  writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [pullRequestSession()], auditSessions }));
+  const hosted = await startFixtureController({ engine: h.engine, folderName: "proof", featureName: "Audit value", token: h.engine.record.token });
+  server = hosted.server; release = hosted.release;
+  if (made) await h.engine.refreshAgents();
+  expect(await h.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+  await h.engine.settled();
+  return made?.agy;
+}
+const audits = () => h.engine.record.completionAudits!.activities;
+const stop = () => buildSnapshot(h.engine).needsYou!;
+const page = () => stop().audit!;
+const post = async (path: string, body: unknown, id?: string) => {
+  const headers: Record<string, string> = { "Content-Type": "application/json", "X-Kiln-Token": h.engine.record.token, Origin: new URL(server!.address).origin, ...(id ? { "X-Kiln-Status": h.engine.controlView().token, "X-Kiln-Command-Id": id } : {}) };
+  const response = await fetch(new URL(path, server!.address), { method: "POST", headers, body: JSON.stringify(body) });
+  return { status: response.status, body: await response.json() as Record<string, unknown> };
+};
+const offered = () => h.engine.controlView().controls.filter(one => one.available).map(one => one.name);
+const refused = () => { const answer = h.engine.commands.submit({ command_id: `refused-${++refusals}`, execution_id: h.engine.record.executionId!, status_token: h.engine.controlView().token, action: "run-audit-again", inputs: {} }, "caller", true); return answer.ok ? undefined : answer.errors[0]!.message; };
+let refusals = 0;
+async function cli(args: string[], stdin = "") {
+  const child = spawn(process.execPath, [fileURLToPath(new URL("../../dist/cli.js", import.meta.url)), args[0]!, join(h.repository, h.engine.record.prdDirectory!), ...args.slice(1), "--json"], { cwd: h.sandbox.root, env: h.env, stdio: ["pipe", "pipe", "pipe"] });
+  let output = ""; let error = "";
+  child.stdout.on("data", part => { output += String(part); }); child.stderr.on("data", part => { error += String(part); });
+  child.stdin.end(stdin);
+  const code = await new Promise<number | null>((resolve, reject) => { child.once("error", reject); child.once("close", resolve); });
+  return { code, error, body: JSON.parse(output) as Record<string, unknown> };
+}
+const modelOf = (args: string[]) => ({ model: args[args.indexOf("--model") + 1], effort: args[args.indexOf("--effort") + 1] });
+
+it("starts one new session of a stopped delivery audit, told what the earlier one left, whose own conversation leads the page next", async () => {
+  await auditRun([
+    lost([{ write: { path: `${directory}/phase-2-repair.md`, content: "# Phase 2: Repair value\n\n## Acceptance criteria covered\nAC-PROOF-01\n\n## Summary\nReturn it.\n\n## Phase dependencies\nNone.\n" } }, { commit: "docs(proof): add completion phase 2" }, { write: { path: `${directory}/notes.md`, content: "half done\n" } }]),
+    { actions: [{ result: "Still looking." }, { exit: 0 }] },
+    { noInit: true, actions: [] },
+  ]);
+  const key = auditKey(audits()[0]!);
+  expect(page()).toMatchObject({ kind: "delivery_audit", began: true, mainCard: "run_again", reopen: { state: "unavailable", reason: "missing" }, work: { completionPhases: [{ id: "2", title: "Repair value" }], reportExists: false, nothingYet: false }, runAgain: { available: true, startsFrom: "earlier_session" } });
+  const left = { completionPhases: [{ id: "2", title: "Repair value" }], repositories: [{ commits: [{ subject: "docs(proof): add completion phase 2" }], uncommittedFiles: 1 }] };
+  expect(page().work).toMatchObject(left);
+  expect(stop()).toMatchObject({ resumeOffered: false, finalMessage: "The staging job is blocked." });
+  expect(offered()).toContain("run-audit-again");
+  expect(offered()).not.toContain("resume");
+  const first = recordsOf(h.engine, key)[0]!;
+
+  // A second press while the first is under way, on the token both pages held, starts nothing more.
+  const token = h.engine.controlView().token;
+  const press = (id: string) => h.engine.commands.submit({ command_id: id, execution_id: h.engine.record.executionId!, status_token: token, action: "run-audit-again", inputs: { message: "The staging job is fixed." } }, "caller", true);
+  expect(press("again-1").ok).toBe(true);
+  expect(press("again-1").ok).toBe(true);
+  expect(press("again-2").ok).toBe(false);
+  await h.engine.commands.settled("again-1");
+  expect(h.engine.commands.lookup("again-1").operation).toMatchObject({ state: "completed", outcome: "session_started", effects: { session: "started" } });
+  await h.engine.settled();
+
+  const calls = h.claudeCalls(); expect(calls).toHaveLength(2);
+  const prompt = calls[1]!.prompt;
+  for (const part of [`Pinned CLI:`, "delivery-audit", "do not start it over", "add none of them a second time", "docs(proof): add completion phase 2", "Phase 2", "The staging job is fixed.", "BEGIN EARLIER SESSION'S LAST MESSAGE\nThe staging job is blocked.\nEND"]) expect(prompt, part).toContain(part);
+  expect(calls[1]!.args).not.toContain("--resume");
+  // The same audit and loop, in the same worktree, with the earlier session kept in its history.
+  expect(calls[1]!.cwd).toBe(calls[0]!.cwd);
+  expect(audits()).toHaveLength(1);
+  const [kept, again] = recordsOf(h.engine, key);
+  expect(kept!.sessionId).toBe(first.sessionId); expect(kept!.runs).toEqual(first.runs);
+  expect(again).toMatchObject({ startedAs: "run_again" });
+  expect(audits()[0]!.sessionIds).toEqual([kept!.sessionId, again!.sessionId]);
+  expect(git(h.sandbox, h.engine.worktreePath, "log", "--format=%s", "--", `${directory}/phase-2-repair.md`).trim().split("\n")).toHaveLength(1);
+  // Its conversation can be reopened, so the page now leads with Resume and offers no other launch.
+  // The work is still counted from the audit's first session.
+  expect(page()).toMatchObject({ mainCard: "reply", reopen: { state: "available" }, work: left });
+  expect(page().runAgain).toBeUndefined();
+  expect(stop().resumeOffered).toBe(true);
+  expect(offered()).not.toContain("run-audit-again");
+  expect(refused()).toBe("Running the audit again isn't offered here.");
+  expect(h.claudeCalls()).toHaveLength(2);
+
+  // Claude Code refuses to reopen it: the page says what Kiln found, and offers to run the audit again (AC-PAGE-01, AC-PAGE-02).
+  await instruct(h.engine, "resume");
+  await h.engine.settled();
+  expect(recordsOf(h.engine, key)).toHaveLength(2);
+  expect(h.claudeCalls().at(-1)!.args).toContain("--resume");
+  expect(page()).toMatchObject({ began: false, mainCard: "run_again", reopen: { state: "unavailable", reason: "reopen_failed" }, earlierMessage: "Still looking.", runAgain: { available: true } });
+  expect(stop().launchFailure).toMatchObject({ launches: 1, sentence: expect.stringContaining("before beginning a conversation") });
+  // While Claude Code may have taken the prompt, nothing says the launch ended before it began.
+  const last = recordsOf(h.engine, key).at(-1)!; Object.assign(last.runs.at(-1)!, { handoff: "send_intent", deliveryUnresolved: "Claude Code may have received the prompt." }); writeSessionRecord(h.stateDirectory, last);
+  expect(page()).toMatchObject({ began: false, mainCard: "none" });
+  expect(stop().launchFailure).toBeUndefined();
+}, 60_000);
+
+it("runs each stopped audit again on its own choice, keeps the loop count, and leaves the Audits choice to the audits after it", async () => {
+  await auditRun([lost(), lost(), passes(), lost(), passes()]);
+  const delivery = auditKey(audits()[0]!);
+  const audited = modelOf(h.claudeCalls()[0]!.args);
+  expect(page()).toMatchObject({ mainCard: "run_again", work: { nothingYet: true }, runAgain: { runsOn: { agentId: "claude_code", effort: audited.effort } } });
+
+  // The preview names the pick and saves nothing.
+  const saved = JSON.stringify(h.engine.record);
+  expect((await post("/api/run-audit-again/preview", { choice: { agentId: "claude_code", model: "sonnet", effort: "low" } })).body).toMatchObject({ ok: true, available: true, choice: { agent: "Claude Code", effort: "low" } });
+  expect((await post("/api/run-audit-again/preview", { choice: { agentId: "claude_code", model: "no-such-model", effort: "low" } })).body).toMatchObject({ ok: true, available: false, reason: expect.stringMatching(/.+/) });
+  expect((await post("/api/run-audit-again/preview", { choice: { agentId: "claude_code" } })).status).toBe(400);
+  expect(JSON.stringify(h.engine.record)).toBe(saved);
+  expect(h.claudeCalls()).toHaveLength(1);
+
+  expect((await post("/api/run-audit-again", { choice: { agentId: "claude_code", model: "sonnet", effort: "low" } }, "press-1")).body).toMatchObject({ ok: true, outcome: "session_started" });
+  await h.engine.settled();
+  expect(modelOf(h.claudeCalls()[1]!.args)).toEqual({ model: "sonnet", effort: "low" });
+  // It stopped too, and the next session keeps to the pick with none made (AC-PAGE-04).
+  const picked = page().runAgain!.runsOn; expect(picked).toMatchObject({ agentId: "claude_code", effort: "low" }); expect(picked.modelName).toContain("Sonnet");
+  expect((await post("/api/run-audit-again", {}, "press-2")).body).toMatchObject({ ok: true, outcome: "session_started" });
+  await h.engine.settled();
+  expect(modelOf(h.claudeCalls()[2]!.args)).toEqual({ model: "claude-sonnet-5-5", effort: "low" });
+  // It passed on the pick, and the test audit after it ran on the PRD's Audits choice as before.
+  expect(audits()[0]).toMatchObject({ round: 1, runOn: { effort: "low" }, acceptedResult: expect.anything() });
+  expect(h.engine.record.phases[delivery]!.doneAt).toBeDefined();
+  expect(modelOf(h.claudeCalls()[3]!.args)).toEqual(audited);
+  expect(page()).toMatchObject({ kind: "test_audit", mainCard: "run_again", runAgain: { runsOn: { effort: audited.effort } } });
+  // The same through the command, with a note and a choice (AC-AGAIN-03).
+  const status = await cli(["status"]);
+  expect((status.body.controls as { name: string; available: boolean }[]).find(one => one.name === "run-audit-again")).toMatchObject({ available: true, reason: null });
+  const flags = ["--only-if-status-matches", String(status.body.status_token), "--command-id"];
+  expect(await cli(["run-audit-again", "--model", "sonnet", ...flags, "cli-1"])).toMatchObject({ code: 2 });
+  expect(await cli(["run-audit-again", "--only-if-status-matches", "stale:token", "--command-id", "cli-2"])).toMatchObject({ code: 3 });
+  expect(h.claudeCalls()).toHaveLength(4);
+  const started = await cli(["run-audit-again", "--message-from-stdin", "--agent", "claude_code", "--model", "sonnet", "--effort", "low", ...flags, "cli-3"], "Only the refund tests are left.");
+  expect(started.code, started.error).toBe(0);
+  await h.engine.commands.settled("cli-3");
+  expect(h.engine.commands.lookup("cli-3").operation).toMatchObject({ state: "completed", outcome: "session_started", effects: { session: "started" } });
+  await h.engine.settled();
+  expect(modelOf(h.claudeCalls()[4]!.args)).toEqual({ model: "sonnet", effort: "low" });
+  for (const part of ["test-audit", "Only the refund tests are left."]) expect(h.claudeCalls()[4]!.prompt).toContain(part);
+  expect(audits().map(one => [one.kind, one.round, one.sessionIds.length])).toEqual([["delivery_audit", 1, 3], ["test_audit", 1, 2]]);
+  expect(h.engine.record.completedAt).toBeDefined();
+}, 90_000);
+
+it("keeps the choice an audit had when a series on another never began, and tells the page so", async () => {
+  const failing: IdentityOutcome[] = ["fails", "fails", "fails"];
+  const launches = failingLaunches([...failing, ...failing, "fails", "ok"]);
+  await auditRun([passes(), passes()], { launchControls: launches.controls });
+  const key = auditKey(audits()[0]!);
+  expect(stop()).toMatchObject({ launchFailure: { launches: 3 } });
+  expect(page()).toMatchObject({ began: false, mainCard: "run_again", work: { nothingYet: true }, runAgain: { startsFrom: "nothing", available: true } });
+  expect(page().reopen).toBeUndefined();
+  const before = page().runAgain!.runsOn;
+
+  const choice = { agent_id: "claude_code", model: "sonnet", effort: "low" };
+  expect(await instruct(h.engine, "run-audit-again", choice)).toMatchObject({ state: "failed", effects: { session: "not_started" } });
+  await h.engine.settled();
+  expect(recordsOf(h.engine, key)).toHaveLength(6);
+  expect(audits()[0]!.runOn).toBeUndefined();
+  expect(page().runAgain!.runsOn).toEqual(before);
+  expect(stop()).toMatchObject({ launchFailure: { launches: 3 } });
+
+  // Kiln's own second try of a press keeps the choice pressed, and the audit takes it once its session has its work.
+  expect(await instruct(h.engine, "run-audit-again", choice)).toMatchObject({ state: "completed", effects: { session: "started" } });
+  await h.engine.settled();
+  expectLaunchedAgain(h.engine, key, recordsOf(h.engine, key).slice(6));
+  expect(modelOf(h.claudeCalls()[0]!.args)).toEqual({ model: "sonnet", effort: "low" });
+  expect(h.claudeCalls()[0]!.prompt).toContain("No earlier session of it began.");
+  expect(h.claudeCalls()[0]!.prompt).not.toContain("EARLIER SESSION'S LAST MESSAGE");
+  expect(audits()[0]).toMatchObject({ runOn: { effort: "low" } });
+  expect(launches.pids.filter(processRunning)).toEqual([]);
+}, 90_000);
+
+it("gives the audit its picked choice after Kiln was killed with it unsaved", async () => {
+  await auditRun([lost(), { noTranscript: true, actions: [{ waitForFile: "never-written" }] }]);
+  const key = auditKey(audits()[0]!);
+  submitTo(h.engine, "run-audit-again", { agent_id: "claude_code", model: "sonnet", effort: "low" });
+  await waitFor(() => audits()[0]!.runOn !== undefined && !h.engine.commands.all().some(one => one.state === "in_progress"));
+  const session = structuredClone(recordsOf(h.engine, key).at(-1)!);
+  expect(session).toMatchObject({ startedAs: "run_again" }); expect(session.auditLaunch).toBeUndefined();
+  // While it runs, nothing starts another.
+  expect(refused()).toMatch(/isn't offered here|Kiln is checking, dispatching/);
+  // Killed after the session had its work, before Kiln had saved what the audit took on with it.
+  const { fromSession, ...runOn } = audits()[0]!.runOn!; expect(fromSession).toBe(session.sessionId);
+  const engine = await killedOutright(h, () => {
+    const record = readPrdRecord(h.stateDirectory)!;
+    delete record.completionAudits!.activities[0]!.runOn;
+    writePrdRecord(h.stateDirectory, record);
+    writeSessionRecord(h.stateDirectory, { ...session, auditLaunch: { runOn } });
+  });
+  expect(await engine.prepare()).toEqual({ ok: true });
+  await engine.decide({ review: true });
+  expect(engine.record.completionAudits!.activities[0]!.runOn).toEqual({ ...runOn, fromSession: session.sessionId });
+  expect(recordsOf(engine, key).at(-1)!.auditLaunch).toBeUndefined();
+}, 60_000);
+
+it("offers nothing that launches under a safety problem or a running session, and moves the audit to another agent when billing holds its own", async () => {
+  const agy = (await auditRun([lost(), passes()], {}, [{ turns: [[{ auditReport: {} }, { text: "Audit ended." }]] }]))!;
+  const key = auditKey(audits()[0]!);
+  const session = recordsOf(h.engine, key)[0]!;
+  const run = session.runs.at(-1)!;
+  // A process of the audit's session Kiln can't account for: no launch until it clears (AC-PAGE-02).
+  run.cleanupUnresolved = "Process 4242 may still be this session's.";
+  writeSessionRecord(h.stateDirectory, session);
+  expect(page()).toMatchObject({ mainCard: "none" }); expect(page().runAgain).toBeUndefined();
+  expect(stop().resumeOffered).toBe(false);
+  expect(offered()).toEqual(expect.arrayContaining(["check-again"])); expect(offered()).not.toContain("run-audit-again"); expect(offered()).not.toContain("resume");
+  expect(refused()).toBe("Running the audit again isn't offered here.");
+  // Check again finds nothing left of it, and the card is back with no restart.
+  expect(await instruct(h.engine, "check-again")).toMatchObject({ state: "completed" });
+  await h.engine.settled();
+  expect(page()).toMatchObject({ mainCard: "run_again", runAgain: { available: true } });
+
+  // A session running for the PRD, with this stop still on record (AC-AGAIN-02).
+  const engine = h.engine as unknown as { current: unknown }; const current = engine.current; engine.current = { phaseKey: "1", commits: [], processRunning: true };
+  try { expect(page().runAgain).toMatchObject({ available: false, reason: "A session for this PRD is running." }); } finally { engine.current = current; }
+
+  // A choice on an agent the run doesn't otherwise need is read once, however often the page asks
+  // again on the facts that read publishes (AC-PAGE-04).
+  // Only Claude Code is read whenever the run doesn't need it, and this run does, so that one answer is stood in for.
+  const needed = vi.spyOn(h.engine as unknown as { isNeeded(agent: string): boolean }, "isNeeded").mockReturnValue(false);
+  const reads = vi.spyOn(h.engine.readers.claude_code, "refresh");
+  const sonnet = { agentId: "claude_code" as const, model: "sonnet", effort: "low" };
+  const neon = { agentId: "antigravity" as const, model: "gemini-neon", effort: "medium" };
+  for (let asked = 0; asked < 3; asked++) expect(await h.engine.previewAuditAgain(sonnet)).toMatchObject({ ok: true, choice: { agentId: "claude_code" } });
+  expect(reads).toHaveBeenCalledTimes(1);
+  needed.mockRestore(); reads.mockRestore();
+  expect(await h.engine.previewAuditAgain(neon)).toMatchObject({ ok: true, available: true, choice: { agentId: "antigravity" } });
+
+  // Billing that would stop the launch holds the button, with its reason (AC-AGAIN-02).
+  await introduceExternalBilling(h.engine);
+  expect(page().runAgain).toMatchObject({ available: false, reason: expect.stringMatching(/.+/) });
+  expect(refused()).toBe(page().runAgain!.reason);
+  expect(h.claudeCalls()).toHaveLength(1);
+  // An agent it doesn't hold still starts, with its own copy of the audit skill (AC-PAGE-04).
+  expect((await post("/api/run-audit-again", { choice: neon }, "move")).body).toMatchObject({ ok: true, outcome: "session_started" });
+  await h.engine.settled();
+  expect(agy.prompts()[0]).toMatchObject({ thought_level: expect.stringMatching(/medium/i), text: expect.stringContaining("agy-skills/delivery-audit/SKILL.md") });
+  expect(audits()[0]).toMatchObject({ runOn: { agentId: "antigravity", effort: "medium" }, skill: { path: expect.stringContaining("agy-skills") }, acceptedResult: expect.anything() });
+  expect(h.claudeCalls()).toHaveLength(1);
+}, 60_000);
+
+it("goes on from a report the earlier session's work left since the stop, without starting a session", async () => {
+  // A conversation with no response of the model's: the audit hasn't started, and Resume still reopens it (AC-PAGE-02).
+  const silent = { actions: [{ rawEvent: { type: "result", subtype: "success", is_error: false, result: "Still looking." } }, { exit: 0 }] };
+  await auditRun([silent, silent]);
+  expect(page()).toMatchObject({ mainCard: "reply", reopen: { state: "available" } });
+  await instruct(h.engine, "resume"); await h.engine.settled();
+  expect(recordsOf(h.engine, auditKey(audits()[0]!))).toHaveLength(1);
+  expect(h.claudeCalls()[1]!.args).toContain("--resume");
+  // A changed Audits choice moves it off that conversation, so the page offers a new session on the new one.
+  h.engine.record.settings.modelChoices.audits = { agentId: "claude_code", model: "sonnet", effort: "low" }; h.engine.modelChoicesChanged();
+  expect(page()).toMatchObject({ mainCard: "run_again", reopen: { state: "available" }, runAgain: { available: true, runsOn: { effort: "low" } } });
+  expect(stop().resumeOffered).toBe(false);
+  const audit = audits()[0]!; const cwd = h.engine.worktreePath;
+  mkdirSync(dirname(join(cwd, audit.reportPath)), { recursive: true });
+  writeFileSync(join(cwd, audit.reportPath), JSON.stringify({ schemaVersion: 2, executionId: h.engine.record.executionId, activityId: audit.activityId, kind: audit.kind, outcome: "passed", summary: "Nothing left.", completionPhases: [], needsYou: [] }, null, 2));
+  const token = h.engine.controlView().token;
+  git(h.sandbox, cwd, "add", "--", audit.reportPath); git(h.sandbox, cwd, "commit", "-qm", "docs(audit): record the audit"); git(h.sandbox, cwd, "push", "-q", "origin", "HEAD");
+  expect(h.engine.commands.submit({ command_id: "late", execution_id: h.engine.record.executionId!, status_token: token, action: "run-audit-again", inputs: { message: "Not needed." } }, "caller", true).ok).toBe(true);
+  await h.engine.commands.settled("late");
+  expect(h.engine.commands.lookup("late").operation as Receipt).toMatchObject({ state: "completed", outcome: "audit_already_complete", effects: { session: "not_started" }, reply_text: "Not needed." });
+  await h.engine.settled();
+  expect(audits()[0]!.acceptedResult).toBeDefined();
+  expect(recordsOf(h.engine, auditKey(audit))).toHaveLength(1);
+}, 60_000);

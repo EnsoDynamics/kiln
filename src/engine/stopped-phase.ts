@@ -116,15 +116,16 @@ const CAUSE_WORDS = { sigint: "Ctrl+C", sighup: "the terminal closed", sigterm: 
  * What Kiln found when the latest launch has a run and that run never began a conversation
  * (AC-CASE-04), whether or not an earlier run of the session did: the first matching row of the
  * design's table. `outputLines` reads the session's saved output, so a caller with a bounded reader
- * (inspection) supplies it.
+ * (inspection) supplies it. `refusedReopen`: say what was found for a reopening Claude Code refused
+ * too, for a page with no other words for it (a stopped audit's, Kiln Run It Again AC-PAGE-01).
  */
-export function launchFailure(stateDirectory: string, session: SessionRecord, folder: string, worktreePath: string, outputLines: (session: SessionRecord) => { text: string }[] = one => readOutputLines(stateDirectory, one)): LaunchFailure | undefined {
+export function launchFailure(stateDirectory: string, session: SessionRecord, folder: string, worktreePath: string, outputLines: (session: SessionRecord) => { text: string }[] = one => readOutputLines(stateDirectory, one), refusedReopen = false): LaunchFailure | undefined {
   const runIndex = session.runs.length - 1;
   const run = session.runs[runIndex];
   if (!run || runBegan(stateDirectory, session, runIndex)) return undefined;
   const ran = session.agentId === "cursor" ? "agent" : session.agentId === "codex" ? "codex" : session.agentId === "antigravity" ? "agy" : "claude";
   // On a conversation that had begun, an interruption, a usage limit and Claude Code refusing to reopen it each have words of their own.
-  if (conversationBegan(stateDirectory, session) && (run.interruptedBy || run.limitRefusal || ran === "claude" && !run.spawnError && reopenFailed(stateDirectory, session, runIndex))) return undefined;
+  if (conversationBegan(stateDirectory, session) && (run.interruptedBy || run.limitRefusal || ran === "claude" && !refusedReopen && !run.spawnError && reopenFailed(stateDirectory, session, runIndex))) return undefined;
   const where = folder === worktreePath ? "the worktree" : folder;
   const lastLines = () => {
     const lines = outputLines(session).slice(-10).map(line => line.text);

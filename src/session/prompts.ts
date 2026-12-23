@@ -289,16 +289,71 @@ export interface CarryOnPromptValues {
  *   carryOnPrompt({ freshSession, note: "The import work is merged now.", lastMessage: "Blocked before any code…", work: [{ name: "harbor-ledger", commits: [], uncommittedFiles: 0 }], multiRepository: false })
  */
 export function carryOnPrompt(values: CarryOnPromptValues): string {
-  const message = values.lastMessage === undefined || values.lastMessage.trim() === ""
-    ? "No final message was recorded."
-    : values.lastMessage.length > CARRY_ON_MESSAGE_LIMIT ? `${values.lastMessage.slice(0, CARRY_ON_MESSAGE_LIMIT)}\n\n[Kiln cut this message at ${CARRY_ON_MESSAGE_LIMIT.toLocaleString("en-US")} characters.]` : values.lastMessage;
-  const work = values.work.map(entry => {
-    const commits = entry.commits.length ? entry.commits.map(commit => `  - \`${commit.sha.slice(0, 7)}\` ${commit.subject}`).join("\n") : "  - No commits";
-    const files = `  - ${entry.uncommittedFiles === 0 ? "No" : entry.uncommittedFiles} uncommitted ${entry.uncommittedFiles === 1 ? "file" : "files"}`;
-    return values.multiRepository ? `- \`${entry.name}\`:\n${commits}\n${files}` : `${commits}\n${files}`.replace(/^ {2}/gm, "");
-  }).join("\n");
+  const message = earlierMessage(values.lastMessage) ?? "No final message was recorded.";
+  const work = workLines(values.work, values.multiRepository);
   const note = values.note?.trim();
   return [values.freshSession, ...(note ? [fill(template("resume-note.txt"), { note }), template("resume-reply-policy.txt")] : []), fill(template("carry-on.txt"), { lastMessage: message, work })].join("\n\n");
+}
+
+/** An earlier session's last message as a new session's prompt carries it: verbatim, cut at `CARRY_ON_MESSAGE_LIMIT` characters and saying so; undefined when there is none. */
+function earlierMessage(message: string | undefined): string | undefined {
+  if (message === undefined || message.trim() === "") return undefined;
+  return message.length > CARRY_ON_MESSAGE_LIMIT ? `${message.slice(0, CARRY_ON_MESSAGE_LIMIT)}\n\n[Kiln cut this message at ${CARRY_ON_MESSAGE_LIMIT.toLocaleString("en-US")} characters.]` : message;
+}
+
+/** Each repository's commits and uncommitted file count, as a prompt lists them; the repository is named only when there are several. */
+function workLines(repositories: CarryOnPromptValues["work"], multiRepository: boolean): string {
+  return repositories.map(entry => {
+    const commits = entry.commits.length ? entry.commits.map(commit => `  - \`${commit.sha.slice(0, 7)}\` ${commit.subject}`).join("\n") : "  - No commits";
+    const files = `  - ${entry.uncommittedFiles === 0 ? "No" : entry.uncommittedFiles} uncommitted ${entry.uncommittedFiles === 1 ? "file" : "files"}`;
+    return multiRepository ? `- \`${entry.name}\`:\n${commits}\n${files}` : `${commits}\n${files}`.replace(/^ {2}/gm, "");
+  }).join("\n");
+}
+
+export interface AuditRunAgainPromptValues {
+  /** The audit's ordinary session prompt: the task and its authority. */
+  auditSession: string;
+  /** Whether an earlier session of this audit began a conversation. */
+  earlierSession: boolean;
+  lastMessage?: string;
+  note?: string;
+  work: CarryOnPromptValues["work"];
+  multiRepository: boolean;
+  completionPhases: { id: string; title: string }[];
+  /** A delivery audit reconciles the phases already added; a test audit adds none. */
+  deliveryAudit: boolean;
+  reportPath: string;
+  reportExists: boolean;
+  /** Kiln's latest refusal of this audit's report. */
+  lastRefusal?: { at: string; text: string };
+}
+
+/**
+ * The first message of a session that runs a stopped audit again (Kiln Run It Again AC-AGAIN-01):
+ * the audit's ordinary prompt, that this session carries the same audit on, the work so far, the
+ * person's note, the earlier session's last message and any refusal of its report. With no earlier
+ * conversation it says nothing of an earlier session's work or message.
+ */
+export function auditRunAgainPrompt(values: AuditRunAgainPromptValues): string {
+  const phases = values.completionPhases.map(phase => `  - Phase ${phase.id}: ${phase.title}`).join("\n");
+  const work = [
+    workLines(values.work, values.multiRepository),
+    ...(values.deliveryAudit ? [phases ? `- Completion phases already added to the plan:\n${phases}` : "- No completion phase added to the plan"] : []),
+    `- ${values.reportExists ? "A report is" : "No report yet"} at \`${values.reportPath}\``,
+  ].join("\n");
+  const note = values.note?.trim();
+  const message = values.earlierSession ? earlierMessage(values.lastMessage) : undefined;
+  return [
+    values.auditSession,
+    fill(template("audit-run-again.txt"), {
+      earlier: values.earlierSession ? "An earlier session of this same audit ended before its work was resolved. Carry the same audit on from the work it has already done; do not start it over. " : "No earlier session of it began. ",
+      work,
+      reconcile: values.deliveryAudit && phases ? "Reconcile the completion phases already added with what you find, and add none of them a second time. " : "",
+    }),
+    ...(message === undefined ? [] : [fill(template("audit-run-again-message.txt"), { lastMessage: message })]),
+    ...(values.lastRefusal ? [fill(template("resume-audit-refusal.txt"), { at: values.lastRefusal.at, refusal: values.lastRefusal.text })] : []),
+    ...(note ? [fill(template("resume-note.txt"), { note }), template("resume-reply-policy.txt")] : []),
+  ].join("\n\n");
 }
 
 /** The cause in a resumed session's prompt, from the run's `interruptedBy`. */

@@ -57,6 +57,7 @@ A completion phase is ordinary implementation work added by an audit to finish a
 - [ ] **AC-LOOP-04 — A blocker is visible rather than treated as success.** A missing permission, unavailable required evidence, critical finding or decision the agent cannot resolve within its authority stops at Needs you. Kiln shows the affected criteria and the action needed. A session that ends without completing its assigned audit or producing an actionable continuation is a stop, not an automatic rerun of the same failed session. Normal usage-limit recovery remains available.
   - Superseded in part by: AC-NEUTRAL-03 in `docs/changes/kiln-method-neutral-audits/kiln-method-neutral-audits-prd.md` (the stop follows the report's outcome or its absence).
   - Superseded in part by: AC-RETRY-01 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (an audit session that ended before it began is launched again by Kiln; one that began and ended without completing its audit is still a stop).
+  - Superseded in part by: AC-AGAIN-01 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (the person can have Kiln run a stopped audit again in a new session; Kiln still doesn't do so by itself once the audit has begun).
 
 ### Prove the finished behavior with tests
 

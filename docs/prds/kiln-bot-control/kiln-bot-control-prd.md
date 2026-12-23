@@ -85,6 +85,7 @@ The command interface supports the common controls used after work starts. Each 
   - Superseded in part by: AC-CLI-01 in `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-prd.md` (the home screen's commands join the commands; the rest remains).
   - Superseded in part by: AC-CLI-01 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (a run's detail reports the choice and the maximum, every phase holding a place with its controls' availability, what each phase that hasn't started waits for, and the run's state, a stop of the whole run included, as the page's header does; the rest remains).
   - Superseded in part by: AC-HOLD-03 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (one more command joins the controls for a run already started).
+  - Superseded in part by: AC-AGAIN-03 in `docs/changes/kiln-run-it-again/kiln-run-it-again-prd.md` (one more command joins the controls for a run already started).
 
 - [ ] **AC-ACT-02 — Reply, resume and verify preserve the person's intention.** The CLI exposes the distinct actions from the prerequisite handoff change, with the same eligibility, completion evidence and remaining-plan behavior. A manual phase reply or resume must never silently become an advance.
   - Superseded in part by: AC-BOT-02 in `docs/changes/kiln-live-session-control/kiln-live-session-control-prd.md` (explicit phase/audit takeover hand-back and per-message uncertain-delivery review)

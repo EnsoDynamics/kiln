@@ -15,12 +15,11 @@
   // is in force, its threshold mark (Kiln Accounts and Usage AC-DEFAULTS-04, mockup 10 G). The
   // accounts and the settings in force are the live snapshot's unless given.
   import { parseCursorSpec, cursorKey } from "../../../src/models/cursor-choice.js";
-  import { AGENT_IDS } from "../../../src/state/agent-ids.js";
-  import type { PickerUsage } from "../lib/accounts.js";
+  import { pickerUsage } from "../lib/accounts.js";
   import type { LaunchDecisionView, ModelView } from "../../../src/engine/activity-models.js";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import { changeModel } from "../lib/api.js";
-  import { choiceLine, choicePosition, choicesShown, choiceStanding, codexStandInNote, fallbackNotUsedNote, forecastLine, launchDecisionNote, noFallbackNote, rowEditorAgents, rowModelLine, thresholdInForce, type ModelTarget } from "../lib/models.js";
+  import { choiceLine, choicePosition, choicesShown, choiceStanding, codexStandInNote, fallbackNotUsedNote, forecastLine, launchDecisionNote, noFallbackNote, rowEditorAgents, rowModelLine, type ModelTarget } from "../lib/models.js";
   import { instructionLock, viewContext } from "../lib/view-context.js";
   import ModelEditor from "./ModelEditor.svelte";
 
@@ -38,13 +37,7 @@
   const { config, connection } = viewContext();
   const shownAccounts = $derived(accounts ?? connection?.snapshot?.accounts);
   const inForce = $derived(settings ?? connection?.snapshot?.settings.models);
-  // Each option's headline reads the chosen model's limits from the agent's own list, the one the launch reads.
-  const usage = $derived<PickerUsage>({
-    entries: shownAccounts?.entries ?? [],
-    models: Object.fromEntries(agents.map(agent => [agent.agentId, agent.models ?? []])),
-    modelOf: (agentId, value) => { const entry = agents.find(agent => agent.agentId === agentId)?.models?.find(one => one.value === value); return entry ? entry.model ?? entry.value : undefined; },
-    thresholds: inForce ? Object.fromEntries(AGENT_IDS.flatMap(agentId => { const threshold = thresholdInForce(inForce, agentId); return threshold === undefined ? [] : [[agentId, threshold]]; })) : undefined,
-  });
+  const usage = $derived(pickerUsage(agents, shownAccounts, inForce));
   const line = $derived(unnamed && (model.state === "ran_on" || model.state === "running_on") ? undefined : rowModelLine(model, underway));
   const decided = $derived(launchDecisionNote(decision, model.state !== "ran_on" && model.state !== "running_on"));
   const offered = $derived(target !== undefined && model.change !== undefined);

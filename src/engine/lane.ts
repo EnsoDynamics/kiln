@@ -7,6 +7,7 @@ import type { LaunchesUnderWay } from "./launch-again.js";
 import type { PhaseRecoveryTarget } from "./phase-recovery.js";
 import type { CatchUpOffer } from "./start-from.js";
 import type { WorkRead } from "./stopped-phase.js";
+import type { AuditLaunch, AuditWork, AuditWorkRead } from "./stopped-audit.js";
 import type { SessionRun } from "../state/records.js";
 
 /**
@@ -41,8 +42,8 @@ export class Lane {
   recovering = false;
   /** A Resume, Resume now or end of a wait whose check failed: the loop resumes that session next, with any note. */
   requestedResume: ResumeRequest | undefined;
-  /** Carry on or Start again at a stopped phase: the loop launches a new session of the phase next (run restart "Starting a Session at a Stop"). */
-  requestedLaunch: { phaseKey: string; kind: "carry_on" | "start_again"; note?: string } | undefined;
+  /** Carry on or Start again at a stopped phase, or a stopped audit run again: the loop launches a new session next (run restart "Starting a Session at a Stop"; Kiln Run It Again AC-AGAIN-01). */
+  requestedLaunch: { phaseKey: string; kind: "carry_on" | "start_again"; note?: string } | { phaseKey: string; kind: "run_again"; launch: AuditLaunch & { work: AuditWork }; note?: string } | undefined;
   /** An interrupted session between its verdict and its resumed process, for the line a stop prints. */
   interruptedKey: string | undefined;
   /** The wait being watched in this run of Kiln: how many readings it has judged, and its reset timer. */
@@ -57,6 +58,8 @@ export class Lane {
   lastCommitRefresh = 0;
   /** A stopped or held phase's work, as last read from Git (run restart "Work"). */
   stoppedWork: { phaseKey: string; read: WorkRead } | undefined;
+  /** A stopped audit's work, as last read (Kiln Run It Again, "Work"). */
+  stoppedAuditWork: { phaseKey: string; read: AuditWorkRead } | undefined;
   /** What is left of a stopped parallel phase's workspace, read with its work (Kiln Parallel Phases AC-MERGE-03). */
   stoppedWorkspace: { phaseKey: string; gone: string[]; closedOnOrigin?: boolean | undefined } | undefined;
   /** A stopped phase's catch-up offer, read with its work; absent until the first read finishes (run restart "Catching a Branch Up"). */
