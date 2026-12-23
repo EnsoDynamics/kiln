@@ -6,7 +6,7 @@ process.env.TZ = "America/New_York";
 import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
-import { handBackSnapshot, needsYouCrashedSnapshot, needsYouMessageSnapshot, RUNNING_NOW } from "../../../src/test-support/sample-snapshots.js";
+import { needsYouCrashedSnapshot, needsYouMessageSnapshot, RUNNING_NOW } from "../../../src/test-support/sample-snapshots.js";
 import CodexSessionFacts from "../components/CodexSessionFacts.svelte";
 import OutputRow from "../components/OutputRow.svelte";
 import { detailRows } from "../lib/progress.js";
@@ -29,7 +29,7 @@ function refused(snapshot: Snapshot, change: Partial<NonNullable<Snapshot["needs
 }
 
 describe("the refused actions on a stop (AC-RUN-03, mockup state #phase-refused)", () => {
-  it("lists each refused action, in order, in its own block between the checks and the session's facts", () => {
+  it("lists each refused action, in order, in its own block after how the session ended and before the ways on", () => {
     const page = needsYou(refused(needsYouCrashedSnapshot()));
     const block = page.match(/<div class="refused[^"]*" data-refused-actions[^>]*>([\s\S]*?)<\/div>/)?.[1];
     expect(block).toBeDefined();
@@ -38,25 +38,14 @@ describe("the refused actions on a stop (AC-RUN-03, mockup state #phase-refused)
     // The block names the action, never the tool Antigravity CLI used for it.
     expect(block).not.toContain("run_command");
     const words = text(page);
-    expect(words).toContain("last skill seen");
-    expect(words.indexOf("Pushed")).toBeLessThan(words.indexOf(HEADING));
-    expect(words.indexOf(HEADING)).toBeLessThan(words.indexOf("last skill seen"));
+    expect(words.indexOf("Pushed Not yet")).toBeLessThan(words.indexOf(HEADING));
+    expect(words.indexOf(HEADING)).toBeLessThan(words.indexOf("Or finish it in a terminal"));
   });
 
   it("shows them on a stop whose session ended with a message, and on one that couldn't start again", () => {
     expect(text(needsYou(refused(needsYouMessageSnapshot())))).toContain(`${HEADING} git push origin prd/customer-returns`);
     const restart = refused(needsYouMessageSnapshot(), { case: "could_not_start", startAgain: { available: true }, resumeOffered: false });
     expect(text(needsYou(restart))).toContain(`${HEADING} git push origin prd/customer-returns`);
-  });
-
-  it("shows them on a phase's hand-back page, where a phase's done-check, not-resumable and billing stops go", () => {
-    const handBack = (snapshot: Snapshot) => strip(renderPage({ snapshot, now: RUNNING_NOW, page: { key: "2b", draft: "", choice: false, unsent: false } }).body);
-    const page = handBack(refused(handBackSnapshot()));
-    expect(page).toMatch(/<div class="refused[^"]*" data-refused-actions/);
-    const words = text(page);
-    expect(words).toContain(`${HEADING} git push origin prd/customer-returns gh pr create --fill`);
-    expect(words.indexOf("Last message from")).toBeLessThan(words.indexOf(HEADING));
-    expect(handBack(handBackSnapshot())).not.toContain("Refused by");
   });
 
   it("shows no block when nothing was refused", () => {

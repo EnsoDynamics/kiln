@@ -5,15 +5,15 @@
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import type { WorkCardView } from "../../../src/engine/work-cards.js";
   import { activityAgent, billingHolds } from "../lib/agents.js";
-  import { canBePaused, type CardEntry } from "../lib/phases-in-progress.js";
+  import { canBePaused } from "../lib/phases-in-progress.js";
   import { resumePaused, type PhaseRecoveryPage } from "../lib/phase-recovery-page.js";
   import { MESSAGE_FIRST, Pausing } from "../lib/pausing.svelte.js";
   import { capitalized, phaseName } from "../lib/progress.js";
   import { viewContext } from "../lib/view-context.js";
   import PauseBand from "./PauseBand.svelte";
 
-  // `snapshot` as this work sees it. `entry` and `page`: its hold and what was typed for it, once it is paused.
-  let { snapshot, card, entry, page, connected }: { snapshot: Snapshot; card: WorkCardView; entry?: CardEntry | undefined; page: PhaseRecoveryPage; connected: boolean } = $props();
+  // `snapshot` as this work sees it. `page`: what was typed for it, once it is paused.
+  let { snapshot, card, page, connected }: { snapshot: Snapshot; card: WorkCardView; page: PhaseRecoveryPage; connected: boolean } = $props();
   const { config } = viewContext();
   const alone = $derived(!!card.pauseAlone);
   const pausing = new Pausing(config, () => snapshot, () => alone);
@@ -30,7 +30,7 @@
 
 {#if card.state === "paused"}
   <section class="card side held" data-session-paused><p class="lead">{capitalized(name)} is paused. Nothing is running on it.</p>
-    {#if entry}<button type="button" class="button solid" class:busy={resuming} aria-busy={resuming} disabled={blocked} onclick={() => resumePaused(config, page, stop!.phaseRecovery!.target, () => snapshot.needsYou?.phaseRecovery?.target)}>Resume {name}</button>{/if}
+    {#if stop}<button type="button" class="button solid" class:busy={resuming} aria-busy={resuming} disabled={blocked} onclick={() => resumePaused(config, page, stop!.phaseRecovery!.target, () => snapshot.needsYou?.phaseRecovery?.target)}>Resume {name}</button>{/if}
     {#if page.feedback}<p role="status">{page.feedback}</p>{/if}</section>
 {:else if card.state === "running" || card.state === "pausing"}
   {#if card.state === "pausing" && alone && !ofRun}<PauseBand {snapshot} {connected} alone />{/if}

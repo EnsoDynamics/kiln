@@ -7,6 +7,7 @@ import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createHarness, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
+import { terminalOffer } from "../test-support/terminal-offers.js";
 import { git } from "../test-support/git-repositories.js";
 import { observePlan, retainBaseline } from "./plan-reconciliation.js";
 import { recordedPlan } from "./plan-reading.js";
@@ -341,6 +342,8 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
     // The terminal command opens that same session, and the stop offers no Continue (no fresh push session).
     const stopped = h!.engine.latestSession(key)!;
     expect(page.needsYou?.resumeCommand).toContain(`claude --resume ${stopped.sessionId}`);
+    // On its card, from the main checkout it works in (Kiln Follow Your Run UI AC-STOP-02).
+    expect(terminalOffer(h!.engine, key, page)).toMatchObject({ kind: "reopens", command: expect.stringMatching(new RegExp(`^cd ${h!.repository} && claude --resume ${stopped.sessionId}$`)) });
     expect(h!.engine.newPhaseControls().find(one => one.name === "continue-with-phases")).toMatchObject({ available: false });
     expect(afterDeliveryText(status().after_delivery, false)).toBe("Pushing the plan: the push session stopped before pushing the plan; it needs you.");
     // Check again reads origin and keeps the stop.
@@ -586,6 +589,8 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
     const page = buildSnapshot(h!.engine);
     expect(page.feature.state).toBe("needs_you");
     expect(page.afterDelivery!.planPush!.state).toBe("stopped");
+    // Billing that refuses the launch refuses a terminal session too, with the reason (Kiln Follow Your Run UI AC-STOP-02).
+    expect(terminalOffer(h!.engine, key, page)).toEqual({ kind: "withheld", line: expect.stringMatching(/API/) });
     expect(afterDeliveryText(status().after_delivery, false)).toBe("Pushing the plan: the push session stopped before pushing the plan; it needs you.");
 
     await h!.engine.billingCommand("approval", { executionId: h!.engine.record.executionId, readingId: h!.engine.billing.view.next!.readingId, kind: "paid", approved: true });

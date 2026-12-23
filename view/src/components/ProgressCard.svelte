@@ -1,40 +1,63 @@
 <script lang="ts">
   // One piece of work in progress, or the work that comes next (Kiln Follow Your Run UI AC-NOW-01,
-  // AC-NOW-02, AC-PAUSE-03; technical design, "One Card"): what it runs on, its steps or its skill,
-  // what its agent said last and is doing, and what a person can do about it. Alone it is large, with
-  // the last three actions and Pause; beside others it is compact, and Pause stands over the cards.
+  // AC-NOW-02, AC-PAUSE-03, AC-STOP-01, AC-STOP-04; technical design, "One Card"): what it runs on, its
+  // steps or its skill, what its agent said last and is doing, and what a person can do about it. Work
+  // that stops, waits or was interrupted keeps the card, with what it lacks or waits for and the ways
+  // on in the same place. Alone it is large, with the last three actions and Pause; beside others it is
+  // compact, and Pause stands over the cards.
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import type { WorkCardView } from "../../../src/engine/work-cards.js";
   import { bringingInHeading, bringingInLine } from "../../../src/engine/parallel-view.js";
   import { activityAgent, billingHolds } from "../lib/agents.js";
   import { start } from "../lib/api.js";
-  import { pauseOffered, stateWord, type CardEntry } from "../lib/phases-in-progress.js";
+  import { finalMessageHtml } from "../lib/markdown.js";
+  import { BILLING_LAUNCH_HOLD, pauseOffered, stateWord } from "../lib/phases-in-progress.js";
   import { capitalized, nextPhase, pausedAfter, pausedStages, phaseName } from "../lib/progress.js";
+  import { RecoveryPages } from "../lib/recovery-pages.svelte.js";
   import { phasePath, routedClick } from "../lib/router.svelte.js";
+  import { outputTail } from "../lib/session-view.js";
+  import { StopActions } from "../lib/stop-actions.svelte.js";
   import { ago, clockTime, seconds } from "../lib/time.js";
   import { viewContext } from "../lib/view-context.js";
   import AfterFinalFeedbackBar from "./AfterFinalFeedbackBar.svelte";
+  import AttendedCard from "./AttendedCard.svelte";
   import Icon from "./Icon.svelte";
+  import InterruptedHold from "./InterruptedHold.svelte";
   import MessageField from "./MessageField.svelte";
+  import OutputRow from "./OutputRow.svelte";
   import PauseBand from "./PauseBand.svelte";
+  import PausedHold from "./PausedHold.svelte";
   import PauseMenu from "./PauseMenu.svelte";
-  import PhaseCardStop from "./PhaseCardStop.svelte";
   import PhaseCircle from "./PhaseCircle.svelte";
   import Shortened from "./Shortened.svelte";
   import StepsRow from "./StepsRow.svelte";
+  import StopFound from "./StopFound.svelte";
+  import StopWays from "./StopWays.svelte";
+  import UsageWait from "./UsageWait.svelte";
   import WorkStrip from "./WorkStrip.svelte";
 
-  // `snapshot` as this work sees it (`phaseSnapshot`). `entry`: its hold, once it is paused. `ownPause`: a phase paused by itself has the band of that pause here.
-  let { snapshot, card, entry, bringingIn, connected, now, compact = false, ownPause = false }: { snapshot: Snapshot; card: WorkCardView; entry?: CardEntry | undefined; bringingIn?: string[] | undefined; connected: boolean; now: number; compact?: boolean; ownPause?: boolean } = $props();
-  const { config, router } = viewContext();
+  // `snapshot` as this work sees it (`phaseSnapshot`). `ownPause`: a phase paused by itself has the band of that pause here. `reading`: the card stands on the session's own page.
+  let { snapshot, card, bringingIn, connected, now, compact = false, ownPause = false, reading = false }: { snapshot: Snapshot; card: WorkCardView; bringingIn?: string[] | undefined; connected: boolean; now: number; compact?: boolean; ownPause?: boolean; reading?: boolean } = $props();
+  const { config, router, connection, recoveryPages } = viewContext();
+  const pages = recoveryPages ?? new RecoveryPages();
+  // What was typed and answered is kept by the work's key, so it is still there on the work's own page.
+  const page = $derived(pages.of(card.entryKey));
+  const stopped = $derived(snapshot.needsYou && (card.stop || card.state === "paused") ? snapshot.needsYou : undefined);
+  $effect(() => { if (stopped) pages.follow(card.entryKey, stopped); });
+  const actions = new StopActions(config, connection, () => ({ snapshot, page, connected }));
+
+  let width = $state(0);
   const nowDate = $derived(new Date(now));
   const moving = $derived(card.state === "running" || card.state === "pausing");
   /** "34s ago" within the last minute, then "2 min ago". */
   const since = (at: string) => { const ms = now - Date.parse(at); return ms < 60_000 ? `${seconds(ms)} ago` : ago(at, nowDate); };
-  const word = $derived(stateWord(card.state, connected));
+  const word = $derived(card.launchHeld && card.state === "running" ? "Waiting to launch" : stateWord(card.state, connected));
   const path = $derived(phasePath(config.base, card.key));
-  const doing = $derived(card.doing);
+  const doing = $derived(card.launchHeld ? undefined : card.doing);
   const step = $derived(card.next === "paused" ? "paused" : undefined);
+  const agent = $derived(stopped?.agent ?? card.strip.agent ?? activityAgent(snapshot, card.key).agent);
+  // A stop with no message and no question from the agent shows the last of its output instead (Kiln v1 AC-STOP-02).
+  const output = $derived(card.stop && !card.said && !card.stop.items && card.stop.question === undefined ? outputTail(stopped?.lastLines ?? stopped?.conversationMessage?.lastLines ?? []) : undefined);
 
   // The next work while the run is paused with nothing in progress (AC-PAUSE-03): why nothing is running, and Resume.
   const after = $derived(pausedAfter(snapshot));
@@ -50,28 +73,38 @@
     pressing = false;
     reason = answer.ok ? undefined : answer.reason;
   }
-  const NEXT_WORDS = { exiting: "Kiln is exiting after the current step, so this starts once it is open again.", starting: "Kiln starts this next." } as const;
+  const NEXT_WORDS = { resume_kiln: "Kiln starts this once you press Resume Kiln.", exiting: "Kiln is exiting after the current step, so this starts once it is open again.", starting: "Kiln starts this next." } as const;
   const requirements = $derived(snapshot.requirements);
   const delivery = $derived(snapshot.current?.phaseId === card.key ? snapshot.current.deliveryActivity : undefined);
 </script>
 
-<section class="nowcard {card.state}" class:compact class:lost={!connected} data-work-card={card.state} data-card-form={compact ? "compact" : "large"} aria-label="{capitalized(card.eyebrow)}, {word.toLowerCase()}">
-  <div class="top">
+<section class="nowcard {card.state}" class:compact class:roomy={width >= 600} class:lost={!connected} data-work-card={card.state} data-card-form={compact ? "compact" : "large"} aria-label="{capitalized(card.eyebrow)}, {word.toLowerCase()}">
+  <!-- Measured rather than a container query: Chrome 131 leaves a container's children undrawn when the card changes state. -->
+  <div class="top" bind:clientWidth={width}>
     <div class="name">
-      <PhaseCircle id={card.circle} tone={moving ? connected ? "implementing" : "amber" : "next"} />
-      <div class="words"><span class="eyebrow">{word} · {card.eyebrow}</span><h2>{card.title}</h2></div>
+      <PhaseCircle id={card.circle} tone={card.state === "needs_you" ? "amber" : moving ? connected ? "implementing" : "amber" : "next"} />
+      <div class="words"><span class="eyebrow" class:amber={card.state === "needs_you"}>{word} · {card.eyebrow}</span><h2>{card.title}</h2></div>
     </div>
-    <WorkStrip strip={card.strip} state={card.state} {now} tight={compact} />
+    <WorkStrip strip={card.strip} state={card.state} {now} tight={compact} {width} />
   </div>
   {#if card.steps}<StepsRow steps={card.steps} live={connected && moving} halted={!moving && card.state !== "next"} followUp={moving && snapshot.current?.followUp === true} />
   {:else if card.skill}<p class="skill"><span>Skill</span> <span class="mono">{card.skill}</span></p>{/if}
   <div class="middle">
+    {#if card.launchHeld}<p class="quiet" data-launch-held>{BILLING_LAUNCH_HOLD}</p>{/if}
+    {#if card.stop && stopped}
+      {#if stopped.attended !== undefined && card.state !== "paused"}<AttendedCard text={stopped.attended} />{/if}
+      <StopFound {snapshot} found={card.stop} limit={card.limit} {agent} changes={page.markChanges ?? []} {now} />
+    {/if}
     {#if card.said}
       {@const said = card.said}
-      <div class="said" data-said><span class="when">{said.by} said · {since(said.at)}</span>
-        <div class="say"><Shortened text={said.text} lines={compact ? 5 : 3} whole={said.cut ? () => router?.go(`${path}?line=${said.line}`) : undefined} /></div></div>
+      <div class="said" data-said><span class="when">{#if card.stop}{said.by} said last{:else}{said.by} said · {since(said.at)}{/if}</span>
+        <div class="say"><Shortened text={said.text} html={card.stop && finalMessageHtml(said.text)} lines={compact ? 5 : card.stop ? 8 : 3} whole={said.cut && !reading ? () => router?.go(`${path}?line=${said.line}`) : undefined} /></div></div>
+    {:else if output?.lines.length}
+      <div class="said" data-last-output><span class="when">The last lines of the session</span><div class="lines mono">{#each output.lines as line (line.line)}<OutputRow {line} now={nowDate} />{/each}</div></div>
     {/if}
-    {#if doing || card.lastActions.length && !compact || card.state === "paused"}
+    {#if card.wait}<UsageWait {snapshot} {card} wait={card.wait} {connected} {now} {reading} part="says" />
+    {:else if card.state === "interrupted"}<InterruptedHold {snapshot} {card} {reading} part="says" />{/if}
+    {#if doing || card.lastActions.length && !compact && !card.stop && !card.wait && card.state !== "interrupted" || card.state === "paused"}
       <div class="activity" data-activity>
         {#if card.state === "paused"}<div class="act"><span class="v halted">Paused</span></div>
         {:else if doing}
@@ -87,31 +120,37 @@
   </div>
   {#if ownPause && card.state === "pausing"}<PauseBand {snapshot} {connected} alone />{/if}
 
-  {#if card.state === "paused" && entry}
-    <div class="stopped"><PhaseCardStop {snapshot} {entry} {now} /></div>
+  {#if card.state === "paused" && snapshot.liveControl?.pauseNow}
+    <div class="stopped"><PausedHold {snapshot} {card} {page} {actions} {now} {reading} /></div>
+  {:else if card.stop && stopped}
+    <StopWays {snapshot} card={{ ...card, stop: card.stop }} {page} {actions} {connected} {now} {reading} />
+  {:else if card.wait}<UsageWait {snapshot} {card} wait={card.wait} {connected} {now} {reading} part="ways" />
+  {:else if card.state === "interrupted"}<InterruptedHold {snapshot} {card} {reading} part="ways" />
   {:else if card.state === "next"}
     {#if step}
       <div class="ahead" data-next-paused><strong>Paused before {nextName}</strong>
         <p>{#if finished}You asked Kiln to pause after {finished.name}. It finished{#if finished.doneAt}{" "}at {clockTime(finished.doneAt, nowDate, { afterWord: true })}{/if}, committed and pushed.{" "}{/if}Nothing is running.</p>
         {#if reason}<p class="problem" role="alert">{reason}</p>{/if}
         <button type="button" class="button solid" class:busy={pressing} aria-busy={pressing} disabled={!connected || pressing || !!snapshot.exit?.holds || billingHolds(snapshot, activityAgent(snapshot, nextRow?.id).agentId, nextRow?.id)} data-resume-run onclick={resume}>Resume</button></div>
-    {:else}<p class="quiet lead" data-next={card.next}>{requirements?.plan.status === "reading" ? "Kiln is reading the plan again." : NEXT_WORDS[card.next === "exiting" ? "exiting" : "starting"]}</p>{/if}
-    {#if card.message.feedback && !requirements?.beforePrd}<MessageField {snapshot} message={card.message} agent={card.strip.agent} {connected} />{/if}
+    {:else}<p class="quiet lead" data-next={card.next}>{requirements?.plan.status === "reading" && card.next !== "resume_kiln" ? "Kiln is reading the plan again." : NEXT_WORDS[card.next === "exiting" || card.next === "resume_kiln" ? card.next : "starting"]}</p>{/if}
   {:else}
     <div class="controls">
       <MessageField {snapshot} message={card.message} agent={card.strip.agent} {connected} />
       <div class="presses">
         {#if !compact && pauseOffered(snapshot)}<PauseMenu {snapshot} {connected} label="Pause" />{/if}
-        {#if card.session}<a class="button watch" class:solid={!compact} href={path} onclick={(event) => routedClick(event, router, path)}>Watch the session<Icon name="arrow" strokeWidth={1.9} /></a>{/if}
+        {#if card.session && !reading}<a class="button watch" class:solid={!compact} href={path} onclick={(event) => routedClick(event, router, path)}>Watch the session<Icon name="arrow" strokeWidth={1.9} /></a>{/if}
       </div>
     </div>
   {/if}
+  <!-- A stage takes feedback while it isn't running too; where Resume has a reply of its own, feedback has a field under the card. -->
+  {#if card.message.feedback && (card.state === "next" || card.state === "waiting" || card.state === "interrupted")}<MessageField {snapshot} message={card.message} agent={card.strip.agent} {connected} />{/if}
   {#if requirements?.afterFinalFeedback && !requirements.atReview && card.kind === "feedback"}<AfterFinalFeedbackBar after={requirements.afterFinalFeedback} hasOverview={requirements.afterFinalFeedbackHasOverview} needsConfirmation={requirements.afterFinalFeedbackNeedsConfirmation} {connected} />{/if}
 </section>
 
 <style>
-  .nowcard { padding: 22px clamp(16px, 4vw, 24px); border-radius: 18px; background: var(--deep); border: 1px solid rgba(226, 105, 79, 0.45); display: flex; flex-direction: column; gap: 16px; min-width: 0; box-sizing: border-box; container-type: inline-size; }
-  .nowcard.next, .nowcard.paused, .nowcard.lost { border-color: var(--line-stronger); }
+  .nowcard { padding: 22px clamp(16px, 4vw, 24px); border-radius: 18px; background: var(--deep); border: 1px solid rgba(226, 105, 79, 0.45); display: flex; flex-direction: column; gap: 16px; min-width: 0; box-sizing: border-box; }
+  .nowcard.next, .nowcard.paused, .nowcard.waiting, .nowcard.interrupted, .nowcard.lost { border-color: var(--line-stronger); }
+  .nowcard.needs_you { border-color: var(--amber-border); }
   .compact { padding: 20px; gap: 14px; }
   .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; }
   .compact .top { flex-direction: column; align-items: stretch; }
@@ -119,6 +158,7 @@
   .compact .name { gap: 12px; }
   .words { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
   .words .eyebrow { font-size: 11.5px; }
+  .words .amber { color: var(--amber); }
   h2 { margin: 0; font-size: 22px; line-height: 1.35; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
   .compact h2 { font-size: 18px; }
   .skill { margin: 0; font-size: 13.5px; color: var(--dim); overflow-wrap: anywhere; }
@@ -130,6 +170,8 @@
   .when { font-size: 13px; color: var(--dim); }
   .say { font-size: 16px; line-height: 1.55; color: var(--text); min-height: 3.1em; }
   .compact .say { font-size: 15px; min-height: 4.65em; }
+  .needs_you .say, .waiting .say, .interrupted .say { min-height: 0; font-size: 15px; }
+  .lines { font-size: 12.5px; line-height: 1.7; display: grid; grid-template-columns: minmax(0, max-content) minmax(0, max-content) minmax(0, 1fr); gap: 2px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; overflow-wrap: anywhere; }
   .activity { padding: 8px 14px; border-radius: 12px; background: var(--bg); display: flex; flex-direction: column; min-width: 0; }
   .act { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 0 12px; align-items: baseline; padding: 3px 0; font-size: 13px; line-height: 1.55; color: var(--muted); }
   .compact .act { grid-template-columns: auto minmax(0, 1fr) auto; }
@@ -142,12 +184,11 @@
   .w { font-size: 12px; color: var(--dim); white-space: nowrap; }
   .quiet { margin: 0; font-size: 13px; line-height: 1.5; color: var(--dim); }
   .quiet.lead { font-size: 14.5px; color: var(--muted); }
-  .problem { color: var(--amber); }
   .box { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(237, 232, 221, 0.2); font-size: 14px; }
   .box p { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--muted); }
   .controls { position: relative; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; }
   .presses { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
-  .controls > :global(p.quiet) { flex: 1 1 260px; align-self: center; }
+  .nowcard:not(.compact) .controls > :global(p.quiet) { flex: 1 1 260px; align-self: center; }
   .watch.solid { background: var(--red); border-color: var(--red); color: var(--bg); }
   .watch.solid:hover { background: var(--red-hover); }
   .compact .controls { flex-flow: column nowrap; align-items: stretch; }
@@ -161,11 +202,13 @@
   /* What a hold says sits in the card: its own cards lose their frame. */
   .stopped :global(.card) { padding: 0; border: 0; background: none; box-shadow: none; }
   .stopped :global(h2) { font-size: 19px; }
-  @container (min-width: 600px) { .compact .say { min-height: 1.55em; } }
+  .compact.roomy .say { min-height: 1.55em; }
   /* On a phone a message shows in full. */
   @media (max-width: 640px) {
     .say :global(.short) { display: block; overflow: visible; }
     .presses { flex: 1 1 100%; }
     .watch { flex: 1 1 auto; }
+    /* Check again, or Resume, and Read the session share one row. */
+    .nowcard :global(.button:not(.small)) { padding: 0 14px; }
   }
 </style>

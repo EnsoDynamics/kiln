@@ -5,12 +5,16 @@
 import { auditName } from "../audit/audit-names.js";
 import type { AgentActivityFacts } from "../session/agent-activity.js";
 import type { Timing } from "../session/timing.js";
+import { AGENT_NAMES } from "../state/agent-ids.js";
 import type { AgentId } from "../state/records.js";
 import type { TierView } from "./activity-models.js";
+import { messageBeside } from "../session/session-question.js";
 import { listed, phasesWord } from "./parallel-view.js";
 import type { PlanRowView } from "./run-view.js";
-import { auditWords, countedStages, planNumber, refreshWords, stageRow, workName, type RunState, type WorkItem, type WorkKind, type WorkState } from "./run-state.js";
-import type { PhaseInProgressView, PhaseView, Snapshot } from "./snapshot.js";
+import { auditWords, countedStages, planNumber, refreshWords, stageRow, stopOf, workName, type RunState, type WorkItem, type WorkKind, type WorkState } from "./run-state.js";
+import type { LimitView, PhaseInProgressView, PhaseView, Snapshot } from "./snapshot.js";
+import { nothingNewStarts, runStopFound, stopCard, type StopCardView } from "./stop-words.js";
+import type { TerminalAnswer } from "./terminal-answer.js";
 
 /** The longest last message a card holds; pressing a longer one opens the session page at it. */
 export const CARD_MESSAGE_LIMIT = 8_000;
@@ -21,6 +25,33 @@ export interface WorkFacts {
   /** `preparing` before its session starts, `checking` after it ended, `running` between them. */
   stage: "preparing" | "running" | "checking";
   activity?: AgentActivityFacts;
+  /** The work inside a sentence: "phase 3", "the delivery audit". */
+  name?: string;
+  /** How far the session of work a restart interrupted had got, which nothing else in the snapshot says. */
+  steps?: NonNullable<PhaseInProgressView["steps"]>;
+  /** Its wait for usage while the run as a whole waits for Resume Kiln, which the snapshot then names nowhere else. */
+  waiting?: NonNullable<Snapshot["waiting"]>;
+  /** What a terminal can do about it (AC-STOP-02, AC-SESSION-03). */
+  terminal?: TerminalAnswer;
+}
+
+/** A wait for an agent's usage to reset (AC-STOP-04). */
+export interface UsageWaitView {
+  /** The agent it waits for. */
+  agent: string;
+  /** The work's choice moved to that agent since the limit, which is then another agent's. */
+  moved?: true;
+  limit: LimitView;
+  since: string;
+  /** Resume now is offered; without it, `heldBy` says what the wait itself waits for. */
+  resumeNow: boolean;
+  heldBy?: "pause" | "restart" | "billing";
+}
+
+/** The card after a restart: how each piece of work goes on once the person presses Resume Kiln (AC-STOP-03). */
+export interface RestartView {
+  heading: string;
+  rows: { key: string; circle: string; action: "start" | "resume" | "wait"; /** The limit a waiting one waits for again. */ limit?: { agent: string; limit: LimitView } }[];
 }
 
 export interface WorkCardView {
@@ -50,7 +81,16 @@ export interface WorkCardView {
   /** Beside other phases: pausing this one alone, and which phases carry on and which wait for it (AC-SESSION-02). */
   pauseAlone?: PauseChoice;
   /** What the card of the next work says about when it starts. */
-  next?: "paused" | "exiting" | "starting";
+  next?: "resume_kiln" | "paused" | "exiting" | "starting";
+  /** What stopped work lacks and its two ways on (AC-STOP-01). */
+  stop?: StopCardView;
+  /** The usage limit stopped work ran into, when that is what stopped it. */
+  limit?: LimitView & { refusedAgainAt?: string };
+  wait?: UsageWaitView;
+  /** Its session waits for the run's billing decision, which has its own card. */
+  launchHeld?: true;
+  /** What a terminal can do about it, or when it will be able to. */
+  terminal?: TerminalAnswer;
 }
 
 export interface WorkHeading { heading: string; next?: string }
@@ -117,7 +157,7 @@ function cardOf(snapshot: Snapshot, item: WorkItem, facts: WorkFacts | undefined
   const entry: PhaseInProgressView | undefined = snapshot.inProgress?.find(one => one.phaseId === item.key);
   const current = entry ? entry.current : snapshot.current?.phaseId === item.key ? snapshot.current : undefined;
   const stop = entry ? entry.needsYou : snapshot.needsYou?.phaseId === item.key ? snapshot.needsYou : undefined;
-  const waiting = entry ? entry.waiting : snapshot.waiting?.phaseId === item.key ? snapshot.waiting : undefined;
+  const waiting = entry ? entry.waiting : snapshot.waiting?.phaseId === item.key ? snapshot.waiting : facts?.waiting;
   const live = entry ? entry.liveControl : snapshot.inProgress ? undefined : snapshot.liveControl;
   const row = rowOf(snapshot, item.key);
   const stage = stageRow(snapshot, item.key);
@@ -128,27 +168,69 @@ function cardOf(snapshot: Snapshot, item: WorkItem, facts: WorkFacts | undefined
   const tier = current?.tier ?? row?.tier;
   const startedAt = current?.startedAt ?? stop?.sessionStartedAt ?? waiting?.sessionStartedAt ?? stage?.startedAt ?? row?.sessionStartedAt;
   const timing = row?.timing ?? stage?.timing;
-  const steps = current?.steps ?? stop?.steps ?? waiting?.steps ?? entry?.steps;
-  const message = facts?.activity?.lastMessage;
-  const cut = message !== undefined && message.text.length > CARD_MESSAGE_LIMIT;
+  const steps = current?.steps ?? stop?.steps ?? waiting?.steps ?? entry?.steps ?? facts?.steps;
+  // A run whose only words are its result has no message of its own among its output, and one that couldn't be
+  // launched has none at all: then the earlier conversation's stands (Kiln Run Restart AC-CASE-04).
+  const earlier = stop?.conversationMessage;
+  const result = stop?.finalMessage !== undefined ? { text: stop.finalMessage, at: stop.sessionEndedAt ?? stop.stoppedAt, line: stop.outputLineCount ?? 1 } : earlier?.finalMessage !== undefined ? { text: earlier.finalMessage, at: earlier.endedAt, line: 1 } : undefined;
+  const message = facts?.activity?.lastMessage ?? (item.state === "needs_you" && !stop?.limit ? result : undefined);
   // A session a pause has already stopped is doing nothing; the pause's own line says what is left.
   const moving = item.state === "running" || item.state === "pausing" && !live?.pauseNow?.stopped;
   const stageOf = facts?.stage ?? "preparing";
   const running = facts?.activity?.running;
+  const said = message && saidOf(message, stop);
+  const agentName = agent ?? "Claude Code";
+  const held = item.state === "needs_you" && stop;
+  // Paused work lists nothing until the person tried to go on from it and Kiln found it unfinished (Kiln Pause Now AC-PAUSE-06).
+  const checked = item.state === "paused" && stop?.checkRun?.askedBy === "person" && (stop.checks.some(check => !check.passed) || !stop.checkRun.finished) ? stop : undefined;
   return {
     key: item.key, entryKey: entry?.key ?? item.key, kind: item.kind, state: item.state,
     circle: planRow?.circle ?? (item.kind === "preflight" ? "PF" : item.kind === "feedback" || item.kind === "refresh" ? "R" : item.key),
     eyebrow: `${placeOf(snapshot, item)}${item.kind === "phase" ? tierWord(tier) : ""}`,
     title: titleOf(snapshot, item, planRow),
     strip: { ...(agent ? { agent } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(tier && item.kind === "phase" ? { tier } : {}), ...(startedAt ? { startedAt } : {}), ...(timing ? { timing } : {}) },
-    ...(message ? { said: { by: facts!.agentId ? AGENT_SAYS[facts!.agentId] : "The agent", text: cut ? message.text.slice(0, CARD_MESSAGE_LIMIT) : message.text, at: message.at, line: message.line, ...(cut ? { cut: true as const } : {}) } } : {}),
+    ...(said ? { said: { by: facts?.agentId ? AGENT_SAYS[facts.agentId] : "The agent", at: message!.at, line: message!.line, ...said } } : {}),
     ...(moving ? { doing: stageOf !== "running" ? { kind: stageOf } : running ? { kind: "action" as const, ...running } : { kind: "thinking" as const } } : {}),
     lastActions: facts?.activity?.lastActions ?? [],
     ...(steps?.length && item.kind === "phase" ? { steps } : {}),
     ...(stage?.skill ? { skill: stage.skill } : {}),
     message: messageOf(item, facts, live),
     ...(startedAt || message ? { session: true as const } : {}),
+    ...(held ? { stop: stopCard(stop, stopContext(snapshot, item, facts, agentName)) } : {}),
+    ...(checked ? { stop: { heading: `${capital(facts?.name ?? workName(snapshot, item))} isn’t done yet`, ...runStopFound(checked), resume: false, checkAgain: true } } : {}),
+    ...(held && stop.limit ? { limit: stop.limit } : {}),
+    ...(waiting && item.state === "waiting" ? { wait: waitOf(snapshot, entry, waiting, agentName) } : {}),
+    ...(entry?.launchHeldByBilling && entry.resumeHeldBy?.reason !== "billing" ? { launchHeld: true as const } : {}),
+    ...(facts?.terminal ? { terminal: facts.terminal } : {}),
   };
+}
+
+/** The last message as its card gives it: cut when it is long, and without a question the card already shows (AC-STOP-01). A preflight's is the report its items come from. */
+function saidOf(message: { text: string }, stop: Snapshot["needsYou"]): { text: string; cut?: true } | undefined {
+  if (stop?.preflight) return undefined;
+  const text = stop?.question === undefined ? message.text : messageBeside(message.text, stop.question);
+  if (text === undefined) return undefined;
+  return text.length > CARD_MESSAGE_LIMIT ? { text: text.slice(0, CARD_MESSAGE_LIMIT), cut: true } : { text };
+}
+
+function stopContext(snapshot: Snapshot, item: WorkItem, facts: WorkFacts | undefined, agent: string): Parameters<typeof stopCard>[1] {
+  const { requirements, feature, settings } = snapshot;
+  const items = item.kind === "phase" ? 0 : snapshot.items?.length ?? 0;
+  const refreshing = stageRow(snapshot, item.key)?.refreshing;
+  return {
+    kind: item.kind, name: facts?.name ?? workName(snapshot, item), agent, baseBranch: settings.baseBranch,
+    ...(items ? { itemsForPerson: items } : {}), ...(refreshing ? { refreshing } : {}),
+    ...(snapshot.developmentDelivery?.authorization.enabled ? { developmentDelivery: true } : {}), ...(feature.multiRepository ? { multiRepository: true } : {}),
+    ...(requirements?.beforePrd ? { beforePrd: requirements.beforePrd } : {}),
+  };
+}
+
+function waitOf(snapshot: Snapshot, entry: PhaseInProgressView | undefined, waiting: NonNullable<Snapshot["waiting"]>, agent: string): UsageWaitView {
+  const heldBy = snapshot.restartReview ? "restart" as const : entry?.resumeHeldBy?.reason ?? (snapshot.pause.active ? "pause" as const : undefined);
+  // Work whose choice moved since waits for the agent it runs on now, whose limit it never met (Kiln Phase Model Tiers AC-AGENTS-04).
+  const watched = waiting.limit.agentId;
+  const moved = watched !== undefined && watched !== (waiting.agentId ?? "claude_code");
+  return { agent: moved ? AGENT_NAMES[watched] : waiting.agent ?? agent, ...(moved ? { moved: true as const } : {}), limit: waiting.limit, since: waiting.since, resumeNow: heldBy === undefined, ...(heldBy ? { heldBy } : {}) };
 }
 
 const ROW_KINDS: Partial<Record<PlanRowView["kind"], WorkKind>> = { stage: "stage", review: "review", next_stage: "stage", preflight: "preflight", phase: "phase", delivery_audit: "audit", test_audit: "audit", plan_push: "plan_push", merge: "pull_request" };
@@ -172,7 +254,7 @@ function nextCard(snapshot: Snapshot, row: PlanRowView, stepsAhead?: (phase: str
   const phase = rowOf(snapshot, row.key);
   const choice = row.model?.choice ?? phase?.model?.choice;
   const steps = kind === "phase" ? stepsAhead?.(row.key) : undefined;
-  const why = snapshot.feature.state === "paused" || snapshot.pause.active ? "paused" : snapshot.exit?.waiting ? "exiting" : "starting";
+  const why = snapshot.restartReview ? "resume_kiln" : snapshot.feature.state === "paused" || snapshot.pause.active ? "paused" : snapshot.exit?.waiting ? "exiting" : "starting";
   return {
     key: row.key, entryKey: row.key, kind, state: "next", circle: row.circle, title: row.title,
     eyebrow: `${kind === "stage" || kind === "phase" || kind === "audit" ? placeOf(snapshot, { key: row.key, kind }) : row.title.charAt(0).toLowerCase() + row.title.slice(1)}${kind === "phase" ? tierWord(phase?.tier) : ""}`,
@@ -190,16 +272,41 @@ function nextCard(snapshot: Snapshot, row: PlanRowView, stepsAhead?: (phase: str
  *   // [{ key: "4", state: "running", eyebrow: "phase 4 of 8 · Standard", doing: { kind: "action", verb: "Run", target: "npm test", … }, … }]
  */
 export function workCards(snapshot: Snapshot, run: RunState, facts: Readonly<Record<string, WorkFacts>>, rows: readonly PlanRowView[], next: PlanRowView | undefined, stepsAhead?: (phase: string) => WorkCardView["steps"]): WorkCardView[] {
-  // A finished run's merge, its push of the plan and its checks have their own places.
-  if (["complete", "not_started", "folder_missing"].includes(snapshot.feature.state)) return [];
+  if (["not_started", "folder_missing"].includes(snapshot.feature.state)) return [];
+  // A finished run's merge, its push of the plan and its checks have their own places, unless Kiln stopped part way through one.
+  if (snapshot.feature.state === "complete") return run.resumeKiln ? run.work.filter(item => item.state === "interrupted").map(item => cardOf(snapshot, item, facts[item.key], rows.find(row => row.key === item.key || row.session === item.key))) : [];
   const several = run.work.filter(item => item.kind === "phase").length > 1;
   if (run.work.length) return run.work.map(item => ({
     ...cardOf(snapshot, item, facts[item.key], rows.find(row => row.key === item.key || row.session === item.key)),
     ...(several && item.kind === "phase" ? { pauseAlone: pauseAlone(snapshot, run, item, facts[item.key]) } : {}),
   }));
-  if (run.runStop || run.resumeKiln || !next || snapshot.requirements?.beforePrd) return [];
+  if (run.runStop || !next || snapshot.requirements?.beforePrd) return [];
   const card = nextCard(snapshot, next, stepsAhead);
   return card ? [card] : [];
+}
+
+/**
+ * How each piece of work goes on once the person presses Resume Kiln, or what Kiln would start when
+ * nothing was in progress (AC-STOP-03).
+ *
+ *   restartView(reopened, run, rows, cards)
+ *   // { heading: "Kiln was stopped while two phases were in progress", rows: [{ key: "3", circle: "3", action: "resume" }, { key: "4", circle: "4", action: "wait", limit: … }] }
+ */
+export function restartView(snapshot: Snapshot, run: RunState, rows: readonly PlanRowView[], cards: readonly WorkCardView[]): RestartView | undefined {
+  const review = snapshot.restartReview;
+  if (!review || !run.resumeKiln && !run.runStop) return undefined;
+  const press = review.phases ?? [review];
+  const part = (key: string) => rows.find(row => row.key === key || row.session === key);
+  const interrupted = run.work.filter(item => press.some(one => one.activityKey === item.key && one.action !== "start"));
+  const phases = interrupted.filter(item => item.kind === "phase");
+  const first = part(press[0]!.activityKey);
+  const heading = interrupted.length > 1 && phases.length === interrupted.length ? `Kiln was stopped while ${COUNT[phases.length]?.toLowerCase() ?? phases.length} phases were in progress`
+    : interrupted.length ? `Kiln was stopped while ${listed(interrupted.map(item => workName(snapshot, item)))} ${interrupted.length > 1 ? "were" : "was"} in progress`
+    : `Kiln was stopped before ${first ? nextName(first).replace(/^(Phase|The) /, word => word.toLowerCase()) : "the next step"} started`;
+  return { heading, rows: press.map(one => {
+    const wait = one.action === "wait" ? cards.find(card => card.key === one.activityKey)?.wait : undefined;
+    return { key: one.activityKey, circle: part(one.activityKey)?.circle ?? one.activityKey, action: one.action, ...(wait ? { limit: { agent: wait.agent, limit: wait.limit } } : {}) };
+  }) };
 }
 
 /** What the next row is called where it starts a sentence: "Phase 5", "The delivery audit". */
@@ -217,7 +324,7 @@ export function workHeading(snapshot: Snapshot, run: RunState, next: PlanRowView
   const what = !work.length ? "Nothing is running" : phases.length ? `${COUNT[phases.length] ?? phases.length} ${phases.length === 1 ? "phase" : "phases"}${after}` : stages ? `Requirements${after}` : `${capital(workName(snapshot, work[0]!))}${after}`;
   const line = (words: string | undefined): WorkHeading => ({ heading: what, ...(words ? { next: words } : {}) });
   if (stages || !work.length && next && ["stage", "review", "next_stage", "requirements"].includes(next.kind) && snapshot.requirements) return line(!work.length && paused ? `${nextName(next!)} starts when you resume` : "The phases start after your final review");
-  if (run.runStop) return line(run.runStop === "plan" ? "Nothing new starts until the phase plan is fixed" : run.runStop === "billing" ? "Nothing new starts until billing is decided" : "Nothing new starts until it is fixed");
+  if (run.runStop) return line(nothingNewStarts(snapshot.runStops?.length ? snapshot.runStops.map(stop => stopOf(stop.title)) : [run.runStop]));
   if (run.resumeKiln) return line("Nothing starts until you resume");
   if (!work.length) return line(next ? `${nextName(next)} ${paused ? "starts when you resume" : "starts next"}` : undefined);
   const stopping = snapshot.pause.run?.phase === "pausing" || work.some(item => item.state === "pausing") && phases.length < 2;

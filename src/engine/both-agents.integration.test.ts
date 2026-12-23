@@ -15,7 +15,8 @@ import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-cla
 import { prdTreeAtHead } from "./worktree-setup.js";
 import { Engine, type EngineOptions } from "./engine.js";
 import { readPlanAt, recordedPlan } from "./plan-reading.js";
-import { buildSnapshot, claudeCommand, codexCommand, type PhaseView } from "./snapshot.js";
+import { buildSnapshot, type PhaseView } from "./snapshot.js";
+import { claudeCommand, codexCommand } from "./terminal-commands.js";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cacheSnapshot, handoffProjection, inspectionSnapshot, statusProjection } from "../control/projection.js";

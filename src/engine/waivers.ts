@@ -7,8 +7,7 @@
 
 import type { PhasePlan } from "../plan/phase-plan.js";
 import type { CheckResult, PrdRecord } from "../state/records.js";
-
-const joinNames = (names: string[]) => names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+import type { GoingOn } from "./going-on.js";
 
 export type CheckItemKind = "phase_closed" | "repository_work" | "development_requirement" | "known_problem" | "other";
 
@@ -271,58 +270,24 @@ export function effectiveRecordedClosed(record: Pick<PrdRecord, "waivers" | "pha
   return phase.closed || !!record.phases[phase.id]?.doneAt || !!record.phases[phase.id]?.skippedByWaiver || !!closedWaiver(record.waivers, phase.id);
 }
 
-export interface PreviewWording {
-  /** The activity's name in a sentence, such as "Phase 3", "Final delivery" or "Delivery audit". */
-  activity: string;
-  failingChecks: number;
-  /** What Kiln does next: "moves to the next step", "moves to Complete", "counts the audit as passed and moves on to the test audit". */
-  next: string;
-  resultingLabel: string;
-  /** Repositories with waived uncommitted or unpushed work (AC-WAIVE-03). */
-  repositoryWork: string[];
-  /** Where resuming is offered, the resume sentence's activity name. */
-  resumeOffered: boolean;
-  noReport: boolean;
-  continueInOrder: boolean;
-  /** The phase has built nothing: no commits and no uncommitted changes (run restart AC-CASE-03). */
-  builtNothing?: boolean;
-  /** At the hold stop: what Continue anyway leads to (Kiln Deliver When Audit Loops Run Out, "The hold stop"). */
-  hold?: "pull_request_session" | "complete";
-}
+/** The row a check that couldn't finish leaves on the waiver that went on without it (Kiln Follow Your Run UI AC-WAIVE-01). */
+export const UNFINISHED_CHECK = "Kiln’s check";
 
-/**
- * The sentence above Mark complete (AC-WAIVE-03), the same text the CLI prints.
- *
- *   previewSentence({ activity: "Phase 3", failingChecks: 1, next: "moves to the next step", resultingLabel: "Complete · 1 check waived", … })
- *   // "Mark it complete. Kiln skips the 1 failing check above, records it as waived, never as passed, and moves to the next step. Phase 3 will show as “Complete · 1 check waived”."
- */
-export function previewSentence(wording: PreviewWording): string[] {
-  const n = wording.failingChecks; const them = n === 1 ? "it" : "them";
-  const lines: string[] = [];
-  if (wording.noReport) lines.push("No audit report. Kiln couldn’t read a report from this audit, so it can’t tell what the audit found.");
-  if (wording.hold) {
-    lines.push(wording.hold === "complete"
-      ? "Continue anyway. Kiln records each item above as waived, never as settled, and completes the run, because the work is already delivered. The items stay open and are listed under For you, each marked Waived."
-      : "Continue anyway. Kiln records each item above as waived, never as settled, and starts the pull request session. The items stay open and are listed under For you, each marked Waived.");
-  } else if (wording.continueInOrder) {
-    lines.push(`Continue anyway. Kiln records the problem above as waived, never as passed, and follows its normal order. Each step it reaches this way shows a warning.`);
-  } else {
-    if (wording.builtNothing) lines.push(`${wording.activity} has built nothing: no commits and no uncommitted changes.`);
-    lines.push(`Mark it complete. Kiln skips the ${n} failing check${n === 1 ? "" : "s"} above, records ${them} as waived, never as passed, and ${wording.next}. ${wording.activity} will show as “${wording.resultingLabel}”${wording.noReport ? " with a warning: no audit report" : ""}.`);
-  }
-  if (wording.repositoryWork.length) {
-    lines.push(`${joinNames(wording.repositoryWork)} ${wording.repositoryWork.length === 1 ? "has" : "have"} work that is not committed and pushed. Work that is not committed and pushed will be missing from the final pull request.${wording.resumeOffered ? ` To push it instead, have Kiln resume ${wording.activity}.` : ""}`);
-  }
-  return lines;
-}
-
-/** What Mark complete would do at the current stop, from the one offered predicate the snapshot, CLI and server share (waivers "Check Runs"). */
+/** What going on without a fix would do at the current stop, from the one offered predicate the snapshot, CLI and server share (waivers "Check Runs"). */
 export type MarkCompleteOffer = {
   offered: true;
-  /** "Mark Phase 3 complete", or "Continue in normal order" for a plan or readiness stop on an activity that has not started. */
+  /** "Mark phase 3 done anyway", "Carry on without fixing it" for a plan or readiness stop on an activity that has not started, or "Continue anyway" at the hold stop. */
   label: string;
-  /** "Phase 3 is done, and Kiln’s check is wrong?", or "Kiln can’t work out the next step, and you want it to carry on?". */
+  /** "Phase 3", as a sentence about it starts. */
+  activity: string;
+  /** The question asked once before anything is waived: "Mark phase 3 done with 2 checks waived?". */
   heading: string;
+  /** What the question says, one sentence per entry (AC-WAIVE-02). */
+  sentence: string[];
+  /** The button that says yes. */
+  confirm: string;
+  /** The facts the question is worded from. */
+  goingOn: GoingOn;
   continueInOrder: boolean;
   checkRunId: string;
   /** Every unmet item the waiver would save. */
@@ -330,18 +295,14 @@ export type MarkCompleteOffer = {
   failingChecks: number;
   nextActivity: { kind: "phase" | "audit" | "final_delivery" | "complete"; key: string; title: string } | null;
   resultingLabel: string;
-  /** The sentence above the button, one paragraph per entry (AC-WAIVE-03). */
-  sentence: string[];
   noReport: boolean;
-  /** The phase has built nothing, so the sentence says so (run restart AC-CASE-03). */
+  /** The phase has built nothing, so the question says so (run restart AC-CASE-03). */
   builtNothing?: true;
   /** At the hold stop: what Continue anyway leads to. */
   hold?: "pull_request_session" | "complete";
 } | {
   offered: false;
   reason: string;
-  /** Set when only a finished recheck is missing: the page shows the button, unusable, saying to check again first (AC-WAIVE-02). */
-  awaitingRecheck?: { label: string; heading: string };
 };
 
 export type MarkCompleteOutcome = "marked_complete" | "continued" | "checks_passed" | "check_results_changed" | "check_unavailable";

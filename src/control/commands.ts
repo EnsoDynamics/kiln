@@ -464,15 +464,18 @@ export class CommandJournal {
     return receiptResult(this.canonical, r, this.host.runState(), true, this.markCompleteFor(r));
   }
   /**
-   * A recheck that settled as `completion_checks_failed` carries its stop's Mark complete preview,
-   * with a `next_argv` repeating it as `kiln waive-and-advance --confirm` (AC-WAIVE-05). Read from
+   * A recheck that settled as `completion_checks_failed`, or that couldn't finish and can be gone on
+   * past (Kiln Follow Your Run UI AC-WAIVE-01), carries its stop's Mark complete preview, with a `next_argv` repeating it as `kiln waive-and-advance --confirm` (AC-WAIVE-05). Read from
    * the current offer, so a stop that has moved on says why it is no longer offered.
    */
   private markCompleteFor(r: Receipt): Record<string, unknown> | undefined {
-    if (!RECHECKS.includes(r.instruction.action) || r.state !== "completed" || r.outcome !== "completion_checks_failed" || !this.host.markCompleteOffer) return undefined;
-    if (r.execution_id !== this.host.execution()) return { offered: false, reason: "This check belongs to an earlier execution." };
+    const unfinished = r.state === "failed" && r.outcome === "check_unavailable";
+    if (!RECHECKS.includes(r.instruction.action) || !unfinished && (r.state !== "completed" || r.outcome !== "completion_checks_failed") || !this.host.markCompleteOffer) return undefined;
     const phase = instructionPhase(r.instruction);
     const view = this.host.view(phase);
+    const earlier = r.execution_id !== this.host.execution();
+    if (unfinished && (earlier || !sameActivity(r.target, view.target) || !this.host.markCompleteOffer(phase).offered)) return undefined;
+    if (earlier) return { offered: false, reason: "This check belongs to an earlier execution." };
     if (!sameActivity(r.target, view.target)) return { offered: false, reason: "The stop this check ran on has changed. Refresh status." };
     return markCompletePreview(this.host.markCompleteOffer(phase), this.canonical, view.token, r.instruction.inputs.without_sending_reply === true, phase);
   }
@@ -506,7 +509,7 @@ export class CommandJournal {
     const unnamed = this.host.phaseRequired?.(instruction);
     const refusal = this.busy || this.host.reserved?.() ? ["busy", "Another accepted instruction owns control; inspect its receipt."] : unnamed !== undefined ? ["phase_required", unnamed] : instruction.execution_id !== this.host.execution() || (instruction.action === "feedback" && !instruction.inputs.start_build ? instruction.status_token.split(":")[0] !== this.host.execution() : matchStatusToken && instruction.status_token !== view.token || (["pause-run", "cancel-pause-run", "resume-all"].includes(instruction.action) ? false : ["take-over", "cancel-take-over", "message", "message-review"].includes(instruction.action) || instruction.inputs.live_target ? !sameLiveTarget((instruction.inputs.live_target ?? instruction.inputs.target) as import("../live/target.js").LiveTarget, (JSON.parse(view.target) as { live?: import("../live/target.js").LiveTarget }).live) : instruction.status_token !== view.token)) ? ["stale_status_token", "The observed execution or control state changed. Refresh status."]
       : waive && offer && !offer.offered ? ["mark_complete_not_offered", offer.reason]
-      : waive && offer?.offered && offer.checkRunId !== instruction.inputs.check_run_id ? ["stale_check_run", "Mark complete was offered on an earlier check run. Refresh status."]
+      : waive && offer?.offered && offer.checkRunId !== instruction.inputs.check_run_id ? ["stale_check_run", "The checks have run again since this was offered. Refresh status, then choose again."]
       : !control.available ? [waive && !offer ? "mark_complete_not_offered" : "control_unavailable", instruction.action === "locate-repository" ? this.host.admission?.(instruction) ?? control.reason! : control.reason!]
       // A mode that doesn't fit now is refused at once, never accepted and failed later (Kiln Home Status and Navigation AC-CLI-01).
       : exitModes && !exitModes.includes((instruction.inputs.mode ?? "nothing_working") as ExitMode) ? ["exit_unavailable", exitModeRefusal((instruction.inputs.mode ?? "nothing_working") as ExitMode, exitModes)]

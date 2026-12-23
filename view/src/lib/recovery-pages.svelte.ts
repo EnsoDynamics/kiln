@@ -14,13 +14,13 @@ export class RecoveryPages {
   of(key: string): PhaseRecoveryPage { return this.#pages[key] ?? empty(); }
 
   /**
-   * Follows the work's recovery target: a new stop starts an empty page (`recoveryPageFor`).
+   * Follows the work's stop: a new one starts an empty page (`recoveryPageFor`).
    *
-   *   pages.follow(entry.key, snapshot.needsYou?.phaseRecovery)  // in an effect, before `of`
+   *   pages.follow(card.entryKey, snapshot.needsYou)  // in an effect, before `of`
    */
-  follow(key: string, recovery: Pick<PhaseRecoveryView, "target" | "attemptStartedAt"> | undefined): void {
+  follow(key: string, stop: { stoppedAt: string; phaseRecovery?: Pick<PhaseRecoveryView, "target" | "attemptStartedAt"> } | undefined): void {
     const page = this.of(key);
-    const next = recoveryPageFor(page, recovery);
+    const next = recoveryPageFor(page, stop?.phaseRecovery, stop?.stoppedAt);
     if (next !== page) this.#pages[key] = next;
   }
 }

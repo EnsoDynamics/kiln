@@ -1,6 +1,6 @@
 // The Attended and Early merge marks on the screens (Kiln Build Preflight PRD, Phase 2; mockup
 // states 1, 3, 4 and 6): the Needs you there marker on Documents found and the run's phase plan,
-// the planned-as-needing-you card on every Needs you layout, and the warning beneath Allow early
+// the planned-as-needing-you card on stopped work, and the warning beneath Allow early
 // merges. Reading the lines and carrying them into the snapshot is proved in
 // attended-marks.integration.test.ts; pointing, focusing and pressing in a real browser in
 // attended-marks-browser.integration.test.ts.
@@ -8,9 +8,9 @@ process.env.TZ = "America/New_York";
 
 import { describe, expect, it } from "vitest";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
-import { documentsFoundSnapshot, handBackSnapshot, needsYouMessageSnapshot, RUNNING_NOW, runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
+import { documentsFoundSnapshot, needsYouMessageSnapshot, RUNNING_NOW, runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
 import { sampleSettingsRows } from "../../../src/test-support/sample-tabs.js";
-import { planRow, settingRow } from "../test-support/page-parts.js";
+import { planRow, settingRow, workCard } from "../test-support/page-parts.js";
 import { renderPage } from "../test-support/render-page.js";
 
 const strip = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
@@ -21,7 +21,6 @@ const ATTENDED = "Create the return-label template in the carrier's desktop cons
 const documentsFound = (snapshot: Snapshot) => strip(renderPage({ snapshot, config, connected: true }).body);
 const running = (snapshot: Snapshot) => strip(renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body);
 const needsYou = (snapshot: Snapshot) => strip(renderPage({ snapshot, now: RUNNING_NOW }).body);
-const handBack = (snapshot: Snapshot) => strip(renderPage({ snapshot, now: RUNNING_NOW, page: { key: "2b", draft: "", choice: false, unsent: false } }).body);
 /** The `<li>` that holds `marker`, from Documents found's plan list. */
 const itemWith = (html: string, marker: string) => {
   const at = html.indexOf(marker);
@@ -87,39 +86,18 @@ describe("the Needs you there marker (AC-ATTEND-01, mockup states 1 and 3)", () 
 });
 
 describe("the planned-as-needing-you card (AC-ATTEND-03, mockup state 4)", () => {
-  it("is the first card of the main column on the standard Needs you page, above how the session ended", () => {
-    const snapshot = needsYouMessageSnapshot();
-    snapshot.needsYou!.attended = ATTENDED;
-    const html = needsYou(snapshot);
-    const words = text(html);
-    expect(words).toContain(`This phase was planned as needing you ${ATTENDED}`);
-    const card = html.indexOf('aria-label="Planned as needing you"');
-    expect(card).toBeGreaterThan(-1);
-    expect(card).toBeLessThan(html.indexOf("card ended"));
-    expect(html.slice(html.indexOf("column-wide"), html.lastIndexOf("<section", card))).not.toContain("<section");
-  });
-
-  it("comes first on the stopped-phase page that offers Start again, above its headline", () => {
-    const snapshot = needsYouMessageSnapshot();
-    Object.assign(snapshot.needsYou!, { attended: ATTENDED, case: "could_not_start", startAgain: { available: true } });
-    const html = needsYou(snapshot);
-    const card = html.indexOf('aria-label="Planned as needing you"');
-    expect(card).toBeGreaterThan(html.indexOf('class="restart'));
-    expect(card).toBeLessThan(html.indexOf('class="headline'));
-  });
-
-  it("comes first on the hand-back page, above its headline", () => {
-    const snapshot = handBackSnapshot();
-    snapshot.needsYou!.attended = ATTENDED;
-    const html = handBack(snapshot);
-    expect(text(html)).toContain(`This phase was planned as needing you ${ATTENDED}`);
-    expect(html.indexOf('aria-label="Planned as needing you"')).toBeLessThan(html.indexOf("Phase 2b needs your input."));
-    expect(html.indexOf('aria-label="Planned as needing you"')).toBeLessThan(html.indexOf('aria-label="Stopped session"'));
+  it("comes first on the stopped work's card, above what stopped it, whichever kind of stop", () => {
+    for (const change of [{}, { case: "could_not_start", startAgain: { available: true } }]) {
+      const snapshot = needsYouMessageSnapshot();
+      Object.assign(snapshot.needsYou!, change, { attended: ATTENDED });
+      const card = workCard(needsYou(snapshot));
+      expect(text(card)).toContain(`This phase was planned as needing you ${ATTENDED}`);
+      expect(card.indexOf('aria-label="Planned as needing you"')).toBeLessThan(card.indexOf("data-stop-found"));
+    }
   });
 
   it("is absent for a phase whose document has no Attended line", () => {
     expect(needsYou(needsYouMessageSnapshot())).not.toContain("planned as needing you");
-    expect(handBack(handBackSnapshot())).not.toContain("planned as needing you");
   });
 });
 

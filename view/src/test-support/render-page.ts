@@ -4,6 +4,7 @@
 import { render } from "svelte/server";
 import { withRunView, type RunFacts } from "../../../src/engine/run-view.js";
 import type { PhaseInProgressView, Snapshot } from "../../../src/engine/snapshot.js";
+import { withSampleWork } from "../../../src/test-support/sample-work-facts.js";
 import type { PageConfig } from "../lib/api.js";
 import type { Connection } from "../lib/connection.svelte.js";
 import type { PhaseRecoveryPage } from "../lib/phase-recovery-page.js";
@@ -30,7 +31,7 @@ function draw(component: typeof RunPage | typeof StartPage | typeof SessionPage,
   const recoveryPages = new RecoveryPages();
   if (page) recoveryPages.of = () => page;
   const context = { config, recoveryPages, connection: { connected } as unknown as Connection };
-  return render(PageHost, { props: { component, context, page: { snapshot: withRunView(structuredClone(snapshot), facts), connected, now: connected ? now : lastSeenAt ?? now, lastSeenAt, config, ...rest } } });
+  return render(PageHost, { props: { component, context, page: { snapshot: withRunView(structuredClone(snapshot), withSampleWork(snapshot, facts)), connected, now: connected ? now : lastSeenAt ?? now, lastSeenAt, config, ...rest } } });
 }
 
 /**

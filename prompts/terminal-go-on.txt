@@ -1,0 +1,15 @@
+# {{title}}
+
+A person has opened this session in a terminal to go on with work that Kiln, which runs the Enso Method for them, has stopped. They are here, so ask them what you need to know and wait for their answer. The instructions below were written for a session Kiln runs by itself: where they say nobody is watching or can answer a question, or ask for a question in a block of its own, that does not apply here. Everything else in them does.
+
+## Where the work stands
+
+{{standing}}
+
+## The work's own instructions
+
+{{instructions}}
+
+## When you are finished
+
+{{finish}}

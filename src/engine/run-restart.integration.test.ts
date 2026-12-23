@@ -119,7 +119,7 @@ describe("a phase that stopped before building anything (AC-CASE-01, AC-CASE-03,
     expect(stop.checks.map(check => check.name)).toContain("Phase doc closed");
     const offer = h.engine.markCompleteOffer();
     expect(offer).toMatchObject({ offered: true, builtNothing: true });
-    expect(offer.offered && offer.sentence[0]).toBe("Phase 1 has built nothing: no commits and no uncommitted changes.");
+    expect(offer.offered && offer.sentence).toContain("Phase 1 has built nothing: no commits and no uncommitted changes.");
     expect(stop.case).toBe("built_nothing");
   });
 

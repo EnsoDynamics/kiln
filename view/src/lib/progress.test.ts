@@ -4,8 +4,8 @@ process.env.TZ = "America/New_York";
 
 import { describe, expect, it } from "vitest";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
-import { completeRepositoriesSnapshot, completeSnapshot, needsYouCrashedSnapshot, needsYouMessageSnapshot, pausedSnapshot, RUNNING_NOW, runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
-import { commitsAcross, detailRows, endingFact, folderShown, headerTotals, modelAndEffort, needsYouCopy, pausedAfter, phaseOfTotal, repositoriesLine, repositoryCommitsLine } from "./progress.js";
+import { completeRepositoriesSnapshot, completeSnapshot, needsYouMessageSnapshot, pausedSnapshot, RUNNING_NOW, runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
+import { commitsAcross, detailRows, endingFact, folderShown, headerTotals, modelAndEffort, pausedAfter, phaseOfTotal, repositoriesLine, repositoryCommitsLine } from "./progress.js";
 
 const now = new Date(RUNNING_NOW);
 type NeedsYou = NonNullable<Snapshot["needsYou"]>;
@@ -91,101 +91,10 @@ describe("Paused", () => {
   });
 });
 
-describe("the Needs you screen's copy", () => {
-  const settings = runningSnapshot().settings;
+it("says how a stopped session ended, on its own page (AC-STOP-02)", () => {
   const base = needsYouMessageSnapshot().needsYou!;
-  const copyOf = (change: Partial<NeedsYou>) => needsYouCopy({ ...base, ...change }, settings, now);
-
-  it("reads as drawn for a session that ended with a message, or crashed with none (AC-STOP-02)", () => {
-    expect(needsYouCopy(base, settings, now)).toMatchObject({ headline: "Phase 2b ended before it was done.", line: "Kiln doesn’t try to interpret why. This is how the session ended.", firstStep: "resume", freshLink: true, sideHeading: "Why Kiln stopped" });
-    expect(needsYouCopy({ ...base, phaseId: "pr" }, settings, now, true).finishText).toBe("Each changed repository needs a ready pull request from feature/customer-returns into its intended base, or proof that its current feature commit is already merged into that base.");
-    expect(needsYouCopy(needsYouCrashedSnapshot().needsYou!, settings, now).line).toBe("The session exited with an error and no final message. These are the last lines it wrote.");
-    expect(endingFact(base)).toBe("exit 0");
-  });
-
-  it("says how a session with no final message ended: exit 0, or a signal from something else", () => {
-    const noMessage = without(base, "finalMessage");
-    expect(needsYouCopy({ ...noMessage, exitCode: 0 }, settings, now).line).toBe("The session exited with no final message. These are the last lines it wrote.");
-    expect(needsYouCopy({ ...noMessage, exitCode: 0, stoppedByHook: true }, settings, now).line).toBe("A hook stopped the session before it gave a final message. These are the last lines it wrote, ending with the hook’s reason.");
-    const signalled = without(noMessage, "exitCode");
-    expect(needsYouCopy({ ...signalled, signal: "SIGKILL" }, settings, now).line).toBe("The session was ended by SIGKILL with no final message. These are the last lines it wrote.");
-    expect(endingFact({ ...signalled, signal: "SIGKILL" })).toBe("SIGKILL");
-  });
-
-  it("says no session ran when a check stops a phase no Kiln session worked on", () => {
-    const noSession = without(without(without(base, "finalMessage"), "exitCode"), "sessionId");
-    expect(needsYouCopy({ ...noSession, kind: "done_check" }, settings, now)).toMatchObject({ headline: "Phase 2b hasn’t passed its checks.", line: "No Kiln session ran this phase. Kiln checked it and found what’s under Why Kiln stopped.", showFacts: false, firstStep: "fresh", freshLink: false });
-    for (const phaseId of ["pr", "audit-a1"]) expect(needsYouCopy({ ...noSession, phaseId, kind: "done_check" }, settings, now).line).not.toContain("No Kiln session ran this phase");
-  });
-
-  it("says a phase stopped only on Kiln's record is done, naming the session that finished it", () => {
-    const noSession = without(without(without(base, "finalMessage"), "exitCode"), "sessionId");
-    expect(needsYouCopy({ ...noSession, phaseId: "2a", kind: "done_check", bookkeeping: { finishedBy: "2" } }, settings, now)).toMatchObject({ headline: "Phase 2a is done. Only Kiln’s record of it is out of date.", line: expect.stringMatching(/^Phase 2’s session built and closed it, and Kiln accepted it then\./), showFacts: false, firstStep: "none", freshLink: false });
-    // A phase whose own session finished it, with that session's ending on record.
-    expect(needsYouCopy({ ...base, kind: "done_check", bookkeeping: { finishedBy: "2b" } }, settings, now).line).toMatch(/^Its own session built and closed it/);
-  });
-
-  it("uses UI-007 item 1's lines for the pull request", () => {
-    expect(copyOf({ phaseId: "pr", kind: "pull_request_check", rowsAreCompletionChecks: true })).toMatchObject({
-      headline: "The pull-request session ended before it was done.",
-      finishTitle: "Open the pull request with Claude, the way you normally would",
-      finishText: "Kiln accepts a ready pull request from feature/customer-returns into develop, or proof that its current feature commit is already merged into that base.",
-      checkAgainText: "Kiln checks GitHub and the worktrees. When every changed repository has a ready pull request or verified prior integration, the feature is complete.",
-      sideHeading: "Completion checks",
-      footnote: "This is the check Kiln runs after the pull-request session.",
-    });
-  });
-
-  it("labels the rows saved at a stop Why Kiln stopped, and keeps wording that calls them the completion checks until they are (AC-STOPCHECK-01, 03)", () => {
-    const atStop = copyOf({});
-    expect(atStop).toMatchObject({ sideHeading: "Why Kiln stopped", footnote: "" });
-    expect(atStop.finishText).toBe("Finish it however you like. It doesn’t matter how the phase gets closed, committed and pushed.");
-    const checked = copyOf({ rowsAreCompletionChecks: true });
-    expect(checked).toMatchObject({ sideHeading: "Completion checks", footnote: "This is the same check Kiln runs after every phase. Later phases wait until it passes." });
-    expect(checked.finishText).toContain("Kiln only looks at the three checks this page lists");
-    expect(copyOf({ phaseId: "pr", kind: "pull_request_check" }).footnote).toBe("");
-    // Footnotes about Check again itself, not the rows, stay at the stop.
-    expect(copyOf({ phaseId: "audit-proof", resumeOffered: true }).footnote).toBe("Check again checks completion. To continue unfinished audit work, press Resume; your reply is optional.");
-    expect(copyOf({ kind: "selection" }).footnote).toBe("Check again refreshes the selected agent before starting a new session.");
-  });
-
-  it("distinguishes checking audit completion from resuming unfinished work without a reply", () => {
-    expect(copyOf({ phaseId: "audit-proof", resumeOffered: true }).footnote).toBe("Check again checks completion. To continue unfinished audit work, press Resume; your reply is optional.");
-    expect(copyOf({ phaseId: "audit-proof", resumeOffered: false }).footnote).toBe("A successful process exit does not establish an audit result.");
-  });
-
-  it("uses UI-007 item 2's lines for a session that can't be resumed: no facts row, the fresh session as step 1, no link", () => {
-    expect(copyOf({ kind: "not_resumable", stoppedAt: "2026-10-17T15:30:00Z" })).toMatchObject({
-      headline: "Phase 2b ended before it was done.",
-      line: "Kiln was interrupted at 11:30 AM while this session was working, and couldn’t resume it. These are the last lines it wrote.",
-      showFacts: false,
-      firstStep: "fresh",
-      freshLink: false,
-    });
-    expect(copyOf({ kind: "not_resumable", stoppedAt: "2026-10-17T15:30:00Z", stoppedAtIsLastOutput: true }).line).toBe(
-      "Kiln was interrupted while this session was working, and couldn’t resume it. Its last output was at 11:30 AM. These are the last lines it wrote.",
-    );
-  });
-
-  it("uses UI-007 item 3's lines for a broken plan: no session, steps to fix the plan and check again", () => {
-    expect(copyOf({ kind: "plan", phaseId: "3" })).toMatchObject({
-      headline: "Phase 3 hasn’t started.",
-      line: "Kiln read the phase plan and found the problem under Why Kiln stopped.",
-      showFacts: false,
-      firstStep: "none",
-      finishTitle: "Fix the phase plan",
-      checkAgainText: "Kiln reads the plan again. If it reads, Kiln starts phase 3, or pauses first if you pressed Pause.",
-    });
-    expect(copyOf({ kind: "plan", phaseId: "pr" }).headline).toBe("The pull request hasn’t started.");
-  });
-
-  it("uses UI-007 item 4's lines when claude couldn't be started or restarted", () => {
-    const neverRan = without(base, "resumeCommand", "finalMessage");
-    const spawnError = { code: "ENOENT", message: "spawn claude ENOENT" };
-    expect(needsYouCopy({ ...neverRan, spawnError }, settings, now)).toMatchObject({ line: "Kiln couldn’t start this session. This is the error it got.", firstStep: "fresh", freshLink: false });
-    expect(copyOf({ spawnError })).toMatchObject({ line: "Kiln couldn’t restart this session. These are the last lines it wrote, ending with the error it got.", firstStep: "resume", freshLink: true });
-    expect(endingFact({ ...base, spawnError })).toBe("ENOENT");
-  });
+  const signalled = without(base, "exitCode");
+  expect([base, { ...signalled, signal: "SIGKILL" }, { ...base, spawnError: { code: "ENOENT", message: "spawn claude ENOENT" } }].map(endingFact)).toEqual(["exit 0", "SIGKILL", "ENOENT"]);
 });
 
 describe("across repositories (multi-repo AC-PRS-03, AC-ADD-03, AC-SPACE-05)", () => {
@@ -205,9 +114,4 @@ describe("across repositories (multi-repo AC-PRS-03, AC-ADD-03, AC-SPACE-05)", (
     expect(repositoriesLine([...rows, { ...rows[3]!, name: "search" }])).toBe("5 repositories, two added in phase 2b");
     expect(folderShown("~/devel/acme/.worktrees/customer-returns")).toEqual(["~/devel/acme/.worktrees/", "customer-returns/"]);
   });
-});
-
-it("tells a stop of a run with early merges to finish with artifact evidence", () => {
-  const stop = needsYouMessageSnapshot().needsYou!;
-  expect(needsYouCopy(stop, completeSnapshot().settings, now, false, true).finishText).toContain("artifact verification evidence");
 });

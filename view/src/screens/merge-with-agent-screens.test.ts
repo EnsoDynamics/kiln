@@ -84,7 +84,7 @@ describe("the pull request card after delivery", () => {
 });
 
 describe("a stopped merge session (AC-MERGE-06, state 4)", () => {
-  it("is the Needs you page with the last message, Resume and Check again, and no fresh session or Mark complete", () => {
+  it("is a card like any other stop's, with the last message, Resume, a terminal command and Check again, and nothing to mark done (Kiln Follow Your Run UI AC-STOP-01)", () => {
     const snapshot = needsYouMessageSnapshot();
     snapshot.needsYou = { ...snapshot.needsYou!, phaseId: "merge", kind: "merge_check", resumeOffered: true, finalMessage: "The conflict in src/returns/refund-router.ts needs a decision from you.", checks: [{ name: "acme-shop #218", passed: false, facts: ["Open on GitHub and not merged into develop."] }], counts: { passed: 0, waived: 0, failed: 1 }, markComplete: { offered: false, reason: "GitHub decides whether the merge is done." } };
     snapshot.phases = [...snapshot.phases, { id: "merge", kind: "merge", title: "Merge", file: "Claude Code · Opus 5.5 · merging #218 into develop", state: "needs_you", finishedByPerson: false }];
@@ -92,39 +92,33 @@ describe("a stopped merge session (AC-MERGE-06, state 4)", () => {
     snapshot.pullRequests = completeSnapshot().pullRequests;
     const words = text(renderPage({ snapshot, now: RUNNING_NOW }).body);
     expect(header(snapshot)).toMatch(/^Needs you Waiting for you The merge, which /);
-    expect(words).toContain("The merge session stopped before merging.");
-    expect(words).toContain("The pull request is unchanged on GitHub.");
-    expect(words).toContain("The conflict in src/returns/refund-router.ts needs a decision from you.");
-    expect(words).toContain("Reply and continue in Kiln");
-    expect(words).toContain("Check again");
-    expect(words).toContain("GitHub shows each pull request merged into its base branch.");
-    expect(words).not.toContain("Copy a prompt for a fresh session instead");
-    expect(words).not.toContain("Mark ");
+    expect(words).toMatch(/It ended before the pull request was merged The pull request is unchanged on GitHub\. acme-shop #218 Not yet Open on GitHub and not merged into develop\. Claude said last The conflict in src\/returns\/refund-router\.ts needs a decision from you\. Resume Or finish it in a terminal, then check again .* Check again/);
+    expect(words).not.toContain("done anyway");
   });
 });
 
 // Phase 2b of Kiln After Delivery: the merge session held at the restart review, its usage wait, and the PRD's totals.
 describe("the merge session's waits and restart hold (AC-MERGE-05)", () => {
-  it("keeps the finished page after Ctrl+C: the Merge row reads Interrupted, the card offers Resume, the header reads Interrupted", () => {
+  it("keeps the finished page after Ctrl+C: the Merge row reads Interrupted, the restart card offers Resume Kiln, the header reads Interrupted", () => {
     const snapshot = finished({ merge: { state: "interrupted", startedAt: "2026-10-17T19:02:00Z", pullRequests: [{ repository: "acme-shop", number: 218 }], folder: "~/w" } });
     snapshot.phases = [...snapshot.phases, { id: "merge", kind: "merge", title: "Merge", file: "Claude Code · Opus 5.5 · merging #218 into develop", state: "next", finishedByPerson: false, interrupted: true }];
     snapshot.restartReview = { activityKey: "merge", action: "resume" };
     const words = page(snapshot);
     expect(text(planRow(renderPage({ snapshot, connected: true, now: RUNNING_NOW }).body, "merge"))).toContain("Interrupted");
-    expect(words).toContain("Resume Kiln was stopped while the merge session ran. Resume reads GitHub first; if a pull request is still to merge, it picks up the same session where it stopped.");
+    expect(words).toContain("Kiln was stopped while the merge session ran. Resume Kiln reads GitHub first; if a pull request is still to merge, it picks up the same session where it stopped.");
+    expect(words).toContain("Ready to resume · the whole run Kiln was stopped while the merge was in progress PR Carries its conversation on Resume Kiln");
     expect(words).not.toContain("Watch the session");
     expect(header(snapshot)).toBe("Interrupted Waiting for you Resume Kiln");
     // Held after Ctrl+C during a usage wait, Resume restarts the wait.
     snapshot.restartReview = { activityKey: "merge", action: "wait" };
-    expect(page(snapshot)).toContain("Kiln was stopped while the merge session waited for usage. Resume reads GitHub first; if a pull request is still to merge, it waits for usage again, then picks up the same session.");
+    expect(page(snapshot)).toContain("Kiln was stopped while the merge session waited for usage. Resume Kiln reads GitHub first; if a pull request is still to merge, it waits for usage again, then picks up the same session.");
   });
-  it("shows the Waiting screen for a merge session's usage wait, naming the activity as its row does, reading GitHub first", () => {
+  it("shows a merge session's usage wait on its card, with Resume now", () => {
     const snapshot = waitingSnapshot();
     snapshot.phases = [...snapshot.phases.map(row => ({ ...row, state: row.state === "waiting" ? "done" as const : row.state })), { id: "merge", kind: "merge", title: "Merge", file: "Claude Code · Opus 5.5 · merging #218 into develop", state: "waiting", finishedByPerson: false }];
     snapshot.waiting = { ...snapshot.waiting!, phaseId: "merge" };
     const words = text(renderPage({ snapshot, now: USAGE_LIMIT_NOW }).body);
-    expect(words).toContain("The merge session is waiting for");
-    expect(words).toContain("Kiln checks GitHub first, then picks up the same session.");
+    expect(words).toMatch(/PR Waiting for usage · the merge .*Claude Code’s 5-hour usage limit is used up\. It carries on by itself at 3:40 PM, in 1h 12m, when the limit resets\. Resume now/);
     expect(header(snapshot)).toMatch(/^Waiting for usage /);
   });
   it("keeps the PRD's totals counting while a merge activity is open, and stands still once it closed", () => {

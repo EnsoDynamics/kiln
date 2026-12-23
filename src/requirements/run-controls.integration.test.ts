@@ -3,12 +3,13 @@
 // Needs you is and pushes, a review with no plan runs under the key and skill its row shows, and a
 // PRD's first plan says a saved choice no longer applies. Real engine and disposable Git; the
 // scripted stand-in plays each session, the plan read included.
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { writeModelDefaults } from "../test-support/model-choices.js";
 import { afterEach, expect, it } from "vitest";
 import { createHarness, waitFor, type Harness } from "../test-support/engine-harness.js";
+import { terminalOffer } from "../test-support/terminal-offers.js";
 import { DESIGN, PHASES, PRD } from "../test-support/fixture-documents.js";
 import { buildSnapshot } from "../engine/snapshot.js";
 import { git } from "../test-support/git-repositories.js";
@@ -177,12 +178,20 @@ it("withholds the review's terminal resume for a separate API route or a sign-ou
   // The stage's own launch left the reading the review judges by; no refresh is needed.
   await waitFor(() => !!view().review!.resumeCommand);
   expect(view().review!.resumeCommand).toContain(`claude --resume ${session.sessionId}`);
+  // The review's own terminal command, for talking it through (Kiln Follow Your Run UI AC-REVIEW-01, AC-STOP-02).
+  expect(terminalOffer(engine, "review")).toEqual({ kind: "reopens", lead: "Or talk it through in a terminal", command: expect.stringContaining(`claude --resume ${session.sessionId}`) });
+  // With that conversation gone, a new session is told what waits and where to read it.
+  const conversation = join(h.sandbox.root, readdirSync(h.sandbox.root, { recursive: true, encoding: "utf8" }).find(path => path.endsWith(`${session.sessionId}.jsonl`) && path.includes("projects"))!);
+  renameSync(conversation, `${conversation}.kept`);
+  expect(terminalOffer(engine, "review")).toMatchObject({ kind: "starts_new", lead: "Or talk it through in a terminal", line: "Starts a new session that is told what is waiting, because the conversation that wrote it can’t be reopened.", told: expect.stringContaining(review) });
+  renameSync(`${conversation}.kept`, conversation);
   // An Anthropic API credential now in effect routes the conversation to separate API billing.
   h.env.ANTHROPIC_API_KEY = "review-api-route-canary";
   await engine.refreshBilling(true);
   expect(view().review!.resumeCommand).toBeUndefined();
   // Nor is a fresh session offered on it: the page gives the reason instead.
   expect(view().review).toMatchObject({ freshSessionCommand: "", terminalSpendingReason: expect.stringMatching(/API/) });
+  expect(terminalOffer(engine, "review")).toEqual({ kind: "withheld", line: view().review!.terminalSpendingReason });
   delete h.env.ANTHROPIC_API_KEY;
   // An actual sign-out withholds it.
   const authFile = join(h.sandbox.root, "review-auth.json");
@@ -367,7 +376,7 @@ it("carries a reply at Needs you into the new session of a stage whose session n
 
 it("gives a stage's Needs you its own prompt, and a stage whose conversation can't be reopened carry-on, with Check again judging it as a stage (AC-STAGE-04)", async () => {
   h = await createHarness({ sourceBrief: "# Count boxes\n", folder, sessions: [
-    { actions: [{ result: "Not finished." }, { exit: 0 }] },
+    { actions: [{ result: "Not finished.\n\n```kiln-question\nAre crates in scope?\n```" }, { exit: 0 }] },
     // Resume reopens nothing: the conversation can't be reopened.
     { noInit: true, actions: [] },
     // The carry-on's fresh session finishes the draft.
@@ -385,6 +394,9 @@ it("gives a stage's Needs you its own prompt, and a stage whose conversation can
   expect(stop).toMatchObject({ phaseId: key, sessionId, resumeOffered: true,
     resumeCommand: expect.stringContaining(`claude --resume ${sessionId}`) });
   expect(stop.resumeCommand).toContain(h.engine.worktreePath);
+  expect(terminalOffer(h.engine, key)).toMatchObject({ kind: "reopens", lead: "Or finish it in a terminal, then check again" });
+  // It asked before it gave a report, and its card asks it (Kiln Follow Your Run UI AC-STOP-01).
+  expect(buildSnapshot(h.engine).work).toMatchObject([{ kind: "stage", stop: { question: "Are crates in scope?" }, said: { text: "Not finished." } }]);
   const prompt = stop.freshSessionPrompt!;
   expect(prompt).toContain("run exactly its next requirements stage");
   expect(prompt).toContain("If the next step precedes PRD drafting, is the build, or the work already stands at one of these holds, run nothing and report where it stands.");

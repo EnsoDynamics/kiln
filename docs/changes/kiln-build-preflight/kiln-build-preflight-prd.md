@@ -62,6 +62,10 @@ The preflight runs once, at the start, while the person is still there. A clean 
   - Replaces in part: AC-STOPCHECK-01 in `docs/changes/kiln-checks-at-a-stop/kiln-checks-at-a-stop-prd.md` (a preflight stop shows no saved check rows)
   - Replaces in part: AC-ACT-02 in `docs/prds/kiln-bot-control/kiln-bot-control-prd.md` (at a preflight stop `kiln reply` and `kiln resume` are refused; the session is reopened in a terminal instead)
   - Superseded in part by: AC-PICK-03 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (the page also offers the Models card's Change for phases that haven't started and for the Audits choice; "no other control" covers the stop's own session controls)
+  - Superseded in part by: AC-STOP-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (a card on the run page, headed by the report's first line, in place of a page of its own, and **Check again** as the button's name; the rest remains)
+  - Superseded in part by: AC-STOP-02 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (when its conversation can't be reopened, a command starts a new session to settle the items; the rest remains)
+  - Superseded in part by: AC-WAIVE-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (the choice's name; the rest remains)
+  - Superseded in part by: AC-WAIVE-02 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (it asks once before going on; the rest remains)
 
 - AC-PREFLIGHT-04 — retired before the build. It was a setting to turn the preflight off; there is none (AC-PREFLIGHT-01).
 - [ ] **AC-PREFLIGHT-05 — An older method is not an error.** When the run's agent finds no `build-preflight` skill in the installed method, the plan shows no Preflight row and the run starts as it does today.
@@ -83,6 +87,7 @@ A phase marked as needing a person is not a surprise if it is shown before the r
 - [ ] **AC-ATTEND-03 — A stop in a marked phase says so.** When a marked phase stops at Needs you, a card at the top of the page's main column, above how the session ended, says the phase was planned as needing the person and gives the `**Attended:**` line's text.
   - Replaces in part: AC-CASE-04 and AC-LOOK-01 in `docs/changes/kiln-run-restart/kiln-run-restart-prd.md` (in a marked phase, this card comes first, above the latest launch's card)
   - Replaces in part: AC-LOOK-01 in `docs/prds/kiln-v1/kiln-v1-prd.md` (the card on both Needs you screens)
+  - Superseded in part by: AC-KEEP-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (where the page says that a phase was planned as needing the person; the rest remains)
 - [ ] **AC-ATTEND-04 — A marked phase runs like any other.** Kiln starts and runs a marked phase with the same session and instructions as any other phase, and never holds it back or pauses before it. The marker and AC-ATTEND-03's card are only a heads-up (RUN-001).
   - Superseded in part by: AC-ALONE-01 in `docs/changes/kiln-parallel-phases/kiln-parallel-phases-prd.md` (with In parallel chosen, a marked phase runs alone; the rest remains).
 

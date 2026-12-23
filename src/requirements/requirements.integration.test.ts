@@ -14,6 +14,7 @@ import { openTab } from "../test-support/prd-page.js";
 import { startLocalServer } from "../server/local-server.js";
 import { afterEach, expect, it } from "vitest";
 import { createHarness, landingSession, pullRequestSession, waitFor, type Harness } from "../test-support/engine-harness.js";
+import { terminalOffer } from "../test-support/terminal-offers.js";
 import { buildSnapshot } from "../engine/snapshot.js";
 import { cacheSnapshot, inspectionSnapshot } from "../control/projection.js";
 import { commitFiles, createGithubOrigin, createRepository, git } from "../test-support/git-repositories.js";
@@ -346,6 +347,11 @@ it("keeps an unfinished stage stopped across restart, then checks a hand-finishe
   expect(reopened.record.requirements?.standing).toMatchObject({ unknown: true });
   expect(reopened.record.requirements?.stages[1]?.key).toBe("kiln:next");
   expect(buildSnapshot(reopened).requirements?.beforePrd?.skill).toBe("initiative-breakdown");
+  // Its card runs that step in a new session, and stops there (Kiln Follow Your Run UI AC-STOP-02).
+  const page = buildSnapshot(reopened), step = terminalOffer(reopened, page.work![0]!.key, page)!;
+  expect([page.work!.length, page.work![0]!.stop]).toMatchObject([1, { resume: false, checkAgain: false }]);
+  expect(step).toMatchObject({ kind: "starts_new", lead: "Run it in a terminal, commit what it writes, then reset Kiln for this PRD" });
+  for (const part of ["Use the initiative-breakdown skill on `source-material/", "Run that skill only, commit what it writes, and don't write the PRD."]) expect(step.told).toContain(part);
   expect(reopened.controlView().controls.filter(c => c.available).map(c => c.name)).toEqual(["reset"]);
   const server = await startLocalServer({ engine: reopened, folderName: "initiative", featureName: "Initiative", port: 0, token: reopened.record.token });
   try {
@@ -353,7 +359,7 @@ it("keeps an unfinished stage stopped across restart, then checks a hand-finishe
     try {
       const page = await chrome.open(server.address);
       await page.waitFor('document.body.innerText.includes("Divide the initiative")');
-      expect(await page.evaluate<string>("document.body.innerText")).toContain("The Enso Method puts initiative-breakdown next for this work, and Kiln starts at the PRD. Run it in a session of your own, commit what it writes, then reset Kiln for this PRD below and start again.");
+      expect(await page.evaluate<string>("document.body.innerText")).toContain("The Enso Method puts initiative-breakdown next for this work, and Kiln starts at the PRD. Run it, commit what it writes, then reset Kiln for this PRD below and start again.");
     } finally { await chrome.close(); }
   } finally { await server.close(); }
 });

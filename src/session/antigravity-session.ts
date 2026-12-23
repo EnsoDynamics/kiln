@@ -30,6 +30,7 @@ import { sessionFiles, type SessionControl } from "./claude-session.js";
 import { CodexOwnedProcesses, stopCodexOwnedProcesses } from "./codex-owned-processes.js";
 import { antigravityPrompt, antigravityRefusedPrompt } from "./prompts.js";
 import { sleepInterruption } from "./run-verdict.js";
+import { toolQuestion } from "./session-question.js";
 import { AgentActivity } from "./agent-activity.js";
 import { SessionOutputReader, type OutputLine, type StreamEvent } from "./session-output.js";
 
@@ -469,6 +470,8 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
     else if (openQuestions.size > 0) {
       // The turn ended on a question nobody is here to answer: it is the session's result, and no follow-up is sent.
       facts.question = true;
+      const asked = toolQuestion([...openQuestions.values()].at(-1));
+      if (asked) run.question = asked;
       end({ subtype: "success", isError: false, text: result ?? questionText([...openQuestions.values()].at(-1)) });
     } else if (unansweredRefusal && !repeatedRefusal && facts.followUps < FOLLOW_UP_LIMIT && !(entry.kind === "message" && !entry.received) && !pausePending) {
       // Nothing of Kiln's own is written behind a message that never read Received, or under a pending Pause now.

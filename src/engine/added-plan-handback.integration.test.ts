@@ -51,14 +51,14 @@ it("rechecks the repaired plan and sends the same browser draft exactly once", a
   const chrome = await launchChrome();
   try {
     const page = await chrome.open(server.address);
-    const button = "document.querySelector('[id$=phase-reply]').closest('section').querySelector('button')";
+    const reply = "document.querySelector('[data-stop-ways] textarea')", button = "document.querySelector('[data-resume]')";
     const draft = "Continue with the revised open phase.";
-    await page.waitFor("document.querySelector('[id$=phase-reply]')");
-    await page.evaluate(`(() => { const input = document.querySelector('[id$=phase-reply]'); input.value = ${JSON.stringify(draft)}; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await page.waitFor(reply);
+    await page.evaluate(`(() => { const input = ${reply}; input.value = ${JSON.stringify(draft)}; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await page.waitFor(`!${button}.disabled`);
     await page.evaluate(`${button}.click()`);
-    await page.waitFor(`${button}.closest('section').innerText.includes('phase-1-return-intake.md')`);
-    expect(await page.evaluate("document.querySelector('[id$=phase-reply]').value")).toBe(draft);
+    await page.waitFor(`${reply}.closest('[data-stop-ways]').innerText.includes('phase-1-return-intake.md')`);
+    expect(await page.evaluate(`${reply}.value`)).toBe(draft);
     expect(h.claudeCalls()).toHaveLength(2);
 
     writeFileSync(file, accepted);

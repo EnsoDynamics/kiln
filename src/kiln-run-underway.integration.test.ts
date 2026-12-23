@@ -453,11 +453,12 @@ describe("restart review before model work", () => {
         const address = /Opened (\S+)/.exec(stdout())![1]!;
         const page = await chrome.open(address, { width: 1200, height: 1000 });
         try {
-          await page.waitFor("document.body.innerText.includes('READY TO RESUME')");
+          await page.waitFor("[...document.querySelectorAll('button')].some(e => e.textContent.includes('Resume Kiln'))");
           const words = await page.evaluate<string>("document.body.innerText");
           expect(words).toContain("2 of 4 done");
           expect(words).toContain("Store credit"); expect(words).toContain("Returns dashboard");
-          expect(words).toContain("Next: phase 2b");
+          // The card that resumes it names the phase that starts next (Kiln Follow Your Run UI AC-STOP-03).
+          expect(words).toContain("Kiln was stopped before phase 2b started");
           await page.waitFor("[...document.querySelectorAll('button')].some(e => e.textContent.includes('Resume Kiln') && !e.disabled)");
           expect(h.claudeCalls()).toHaveLength(1);
           writeFileSync("/tmp/kiln-restart-overview-desktop.png", await page.screenshot());
@@ -469,10 +470,8 @@ describe("restart review before model work", () => {
           } finally { await narrow.close(); }
           await page.evaluate("[...document.querySelectorAll('button')].find(e => e.textContent.includes('Resume Kiln')).click()");
           await waitFor(() => h.claudeCalls().length === 2);
-          // The resumed session asks a question and builds nothing, so once Kiln has read the phase's
-          // work the headline names that case (run restart AC-CASE-01); before the read lands it briefly
-          // reads "needs your input".
-          await page.waitFor("document.body.innerText.includes('Phase 2b stopped before building anything.')");
+          // The resumed session builds nothing, and its card says so once Kiln has read the phase's work (run restart AC-CASE-01).
+          await page.waitFor("document.body.innerText.includes('It has built nothing: no commits and no uncommitted changes.')");
           expect(page.problems).toEqual([]);
         } finally { await page.close(); }
       }, false);
@@ -524,6 +523,10 @@ describe("restart review before model work", () => {
       expect(await again.decide({ review: true })).toMatchObject({ kind: "waiting" });
       await again.continue();
       expect(buildSnapshot(again)).toMatchObject({ feature: { state: "paused" }, restartReview: { activityKey: "1", action: "wait" } });
+      // Until then its card and Resume Kiln's list still say what it waits for (Kiln Follow Your Run UI AC-STOP-03, AC-STOP-04).
+      const limit = { agent: "Claude Code", limit: { resetsAt: expect.any(String) } };
+      expect(buildSnapshot(again).work).toMatchObject([{ key: "1", state: "waiting", wait: { ...limit, heldBy: "restart", resumeNow: false }, terminal: { kind: "signs_in" } }]);
+      expect(buildSnapshot(again).restart!.rows).toMatchObject([{ key: "1", action: "wait", limit }]);
       await new Promise(resolve => setTimeout(resolve, 300));
       expect(h.claudeCalls()).toHaveLength(1);
       expect(await again.start()).toEqual({ ok: true }); await again.settled();

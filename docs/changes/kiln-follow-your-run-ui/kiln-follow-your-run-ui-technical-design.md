@@ -430,7 +430,7 @@ A question changes nothing else: whether the work is done is decided by the same
 
 ### What a Stop Lacks
 
-The list is the failed rows of the stop's latest check, each worded as what is missing with today's facts beneath it. When a session couldn't be started, the reason stands above the list, as today. **Check again** runs today's recheck and says when it ran and whether anything changed. **Resume** with an empty field resumes, and with text sends a reply, as today. The card draws **Resume**, the reply and **Check again** only where AC-STOP-01 says. Any other choice a stop offers, such as today's **Start again** or the reply that goes to a new session, stands below these two ways on.
+The list is the failed rows of the stop's latest check, each worded as what is missing with today's facts beneath it. When a session couldn't be started, the reason stands above the list, as today. A phase that built nothing lists only the rows that give the stop's own reason until a person has the checks run (AC-CASE-03 in Kiln Run Restart), and a launch that failed after an earlier conversation gives that conversation's last message (AC-CASE-04 there). **Check again** runs today's recheck and says when it ran and whether anything changed. **Resume** with an empty field resumes, and with text sends a reply, as today. The card draws **Resume**, the reply and **Check again** only where AC-STOP-01 says. Any other choice a stop offers, such as today's **Start again** or the reply that goes to a new session, stands below these two ways on.
 
 **A stop at a usage limit** has today's sentence, reset line and "refused it again" line above the list, whenever the stop carries a limit. The list stays: it is what is left for someone finishing by hand. With no reset time there is no reset line. The line beside **Resume** when the account is still at its limit stays. Each phase stopped on one account has its own card and its own **Resume**.
 
@@ -474,8 +474,8 @@ For each piece of work, each stop of the run and each waiting review or pull req
 | Reopens | Kiln has let go, and the conversation can be reopened | The command |
 | Starts a new session | Kiln has let go, and there is no conversation to reopen: Kiln found the problem itself, the work never started, or the conversation is gone. Also, whatever conversation there is, when the method puts a step before the PRD, when items for the person hold the run, or when an audit couldn't be made ready | The command, and a line saying it is a new session and why |
 | Signs in | The work waits for usage | The command that signs in to another account |
-| Signs in | The agent the command would run is signed out | That agent's sign-in command, and a line saying to press **Check again** afterwards, or **Refresh** on the Accounts card when the stop has no **Check again** |
-| Later | Kiln runs a session on the work, or will go on with it by itself. Also finished work, while the run isn't at rest | When the command will show: once it is paused, for a session Kiln can't pause once it needs the person, or for finished work once the run is at rest |
+| Signs in | The agent the command would run is signed out | That agent's sign-in command, and a line saying to press **Check again** afterwards, or **Refresh** on the Accounts card when the stop has no **Check again**. That **Check again** reads the accounts as **Refresh** does, beside its own checks |
+| Later | Kiln runs a session on the work, or will go on with it by itself, such as a stop whose accounts it reads again on its own. Also stopped or paused work while Kiln checks it or starts it on a press, and finished work while the run isn't at rest | When the command will show: once it is paused, for a session Kiln can't pause once it needs the person, for a check or a start under way if the work needs the person again, or for finished work once the run is at rest |
 | Withheld | The billing rules refuse a terminal session, or Kiln finds that agent not ready: not installed, too old, without a method skill, or set up in a way Kiln refuses | The reason, with today's remedy |
 | None | The run was paused with nothing in progress, only Kiln's record is out of date, the stop is one an older Kiln saved that **Check again** clears, or preparing accepted new phases has stopped, which Kiln does without a session. Also a finished phase whose folder is removed | For that preparation, today's reason and **Retry preparation**, in the offer's place. For that phase, the line below |
 
@@ -542,7 +542,7 @@ What can be waived stays as it is, and so does what is recorded, apart from a ch
 
 **A check that couldn't finish.** Today such a check is kept as unfinished with the earlier rows, and nothing can be waived on it. Now:
 
-- The check keeps its reason. The card gives it above the list, as "Kiln couldn't finish checking" and why, with the earlier rows below it and when they were read.
+- The check keeps its reason. The card gives it above the list, as "Kiln couldn't finish checking" and why, with the earlier rows below it and when they were read. Beside **Check again** stands when it tried.
 - An unexpected error in a check a person asked for counts as one that couldn't finish, with the error as its reason. A check cut short because Kiln is exiting doesn't count, and neither does one that never got to look because another stop now stands ahead of it.
 - A refusal that isn't the check's, such as a conversation still open in a terminal, a message to review or a failed save, still refuses, as today.
 - The choice isn't offered for the work today's rules exclude: a feature branch that isn't current, a merge, the push of new phases' plan or a step before the PRD. Nor is it when Kiln couldn't read any of the phase plan, because there is then no order to go on in. Otherwise it is offered even when the earlier rows hold nothing unmet.
@@ -557,7 +557,7 @@ What can be waived stays as it is, and so does what is recorded, apart from a ch
 | Work | Facts |
 |---|---|
 | Any | The checks passed over, by name with what each found, that Kiln couldn't finish checking and why, and what Kiln does next |
-| A phase | The phases that start without its work, from the schedule's dependencies. What the pull request will lack: commits not in the feature branch, uncommitted files, a document not closed. The folder or branch where that work stays, and that resuming would finish it |
+| A phase | The phases that wait for it, from the schedule's dependencies. They start without its work when that stays in its own folder or it built nothing, and otherwise from its work as it is now. What the pull request will lack: commits not in the feature branch, uncommitted files, a document not closed. The folder or branch where that work stays, and that resuming would finish it |
 | The preflight | The items as the session wrote them, and the work that starts or resumes |
 | A problem with the phase plan | For each phase in question, the document Kiln builds from and the ones it leaves out, from the order Kiln would use |
 
@@ -664,11 +664,12 @@ Fields the page's three pages are drawn from. Fields only the removed screens re
 | `start` | What it starts from, summary, checks, holds, Start anyway, and what comes next while feedback is worked in or a review is refreshed |
 | `settingsRows`, `modelsTab` | Rows as §Settings and §Models give them, the tab's standing, whether each button applies, and the revision |
 | `plan` | Four sections with rows |
-| `runStops` | The stops of the whole run, in order, each with its terminal answer |
+| `runStops`, `runStopLine` | The stops of the whole run, in order, each with its terminal answer; that nothing new starts and which phases carry on |
 | `restart` | The card after a restart |
 | `work` | One card for each piece of work in progress, or for what is next when none is, with its state, strip, last message, running action, last three actions, steps, question, missing list, usage limit (waited out or stopped at), terminal answer, message availability, going-on facts and controls |
 | `workHeading` | The heading over the cards and what comes next |
 | `sessions` | The sessions of each piece of work that had more than one, oldest first, by its key |
+| `sessionTerminals` | The terminal answer of each piece of work that has no card, by its key: finished work, and what runs after delivery |
 | `pause.words`, `pause.resumeAll` | What each pause choice does and where a chosen pause stands; the run's pause **Resume them all** goes on from, with the phases it still holds |
 | `accounts` | Today's entries, each with in use, named or other, and its closeness line if it has one |
 | `afterDelivery.pullRequests[].github` | Behind, checks, when it was opened, read at, last failure, beside today's state, conflicts and merge |
@@ -700,7 +701,7 @@ Each takes `--json` and exits as the commands beside it do. `kiln model-defaults
 | `requirementsBefore` | The key, title and skill of each Requirements row done before Kiln: every row at a start from finished documents, or those the first report passed when requirements were begun by hand. Absent at a start from finished documents when no plan was known, which gives the one row. A run that goes on after an earlier one has none of its own and reads that run's |
 | `modelRowsOver` | For each row that is over, its choices at that moment, and the time. Once every row is over, the same for how models are picked, the one model, the fallback setting and the marks. A run that goes on after an earlier one starts with the entries of the two Requirements rows |
 | A stop: `question` | The question's text, when the run whose end the stop records asked one, in a block or through its question tool. Older stops have none and show the list |
-| A stop's check run: `askedBy`, `unfinishedReason` | `person` or `kiln`; why the check couldn't finish, when it couldn't |
+| A stop's check run: `askedBy`, `unfinishedReason`, `nothingToGoOnWith`, `unchanged` | `person` or `kiln`; why the check couldn't finish, when it couldn't; that such a check read none of the phase plan, so there is nothing to go on with; that a finished check found the same things missing as the one before it |
 | A pull request's reading: `github` | The facts in §What GitHub Says and the last failure. For a merged pull request, of the checks, commits behind and conflicts, only the checks and their time; for one closed without merging, none of them |
 
 An output line gains `actionId`, and a line that starts an action gains its verb and target.

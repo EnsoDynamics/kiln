@@ -9,6 +9,7 @@ import { SCHEMA_VERSION, readPrdRecord, writePrdRecord } from "../state/records.
 import { createGithubOrigin, createRepository, git } from "../test-support/git-repositories.js";
 import { documentsDigest, finishedWhileOff, owesDevelopmentEvidence } from "./development-delivery.js";
 import { buildSnapshot } from "./snapshot.js";
+import { workInstructions } from "./terminal-view.js";
 let h: Harness | undefined;
 afterEach(async () => { await h?.cleanup(); h = undefined; });
 const target = { repository: "github.com/acme/acme-shop", baseBranch: "develop", environment: "test-development" };
@@ -202,6 +203,8 @@ it("updates the terminal handoff after a first grant without changing restricted
   expect(enabled.resumePrompt).toContain("phase-1-return-intake.md");
   expect(enabled.resumePrompt).toContain("activationRecovery");
   expect(enabled.resumePrompt).toContain("Never bypass protections");
+  // A new session in a terminal is told the same (Kiln Development Deployments AC-RECOVERY-01).
+  expect(workInstructions(h.engine, "1", h.engine.worktreePath, true)).toContain("replaces earlier blanket restrictions");
   expect(session.runs).toEqual(runs);
   const again = h.reopenFromDisk(); await again.refreshAgents();
   expect(buildSnapshot(again).needsYou?.resumePrompt).toBe(enabled.resumePrompt);

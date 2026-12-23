@@ -58,7 +58,8 @@ describe("agent selection before work", () => {
     await page.waitFor(`!!document.querySelector('[data-accounts] button[data-refresh]')`);
     const text = await page.evaluate<string>(`document.body.textContent`);
     expect(text).toContain("No new session has started");
-    expect(text).toContain("claude auth login");
+    // The account is signed in, so its card's command starts a session that is told the problem (Kiln Follow Your Run UI AC-STOP-02).
+    expect(text).toContain("Starts a new session that already knows the problem.");
     expect(text).not.toContain("Fix the phase plan");
     expect(text).not.toContain("Pick it up yourself");
     // The stop names where to change the choice; the person changes the row's Model default

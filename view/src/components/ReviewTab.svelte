@@ -13,7 +13,7 @@
   import { viewContext } from "../lib/view-context.js";
   import RunCards from "./RunCards.svelte";
   import Segments from "./Segments.svelte";
-  import TerminalCommand from "./TerminalCommand.svelte";
+  import TerminalWays from "./TerminalWays.svelte";
 
   let { snapshot, connected, now, refined }: { snapshot: Snapshot; connected: boolean; now: number; /** The start card's refinement confirmation, which goes with feedback that leads to the build. */ refined: boolean } = $props();
   const { config } = viewContext();
@@ -57,7 +57,6 @@
     } finally { draft.busy = false; }
   }
 
-  const command = $derived(review?.resumeCommand || review?.freshSessionCommand);
   // While Kiln works on these documents a session of the person's own would write over it.
   const card = $derived(working ? snapshot.work?.[0] : undefined);
   const away = $derived(!connected ? `Reconnect to see this command.`
@@ -115,7 +114,7 @@
     <h3>{unwritten ? "Write the phase plan in a terminal" : "Or talk it through in a terminal"}</h3>
     {#if review}
       {#if unwritten}<p class="quiet">The requirements finished without a phase plan, and Kiln builds only from phase documents. One phase document is enough for work that fits one session.</p>{/if}
-      {#if command}<TerminalCommand {command} />{:else if review.terminalSpendingReason}<p class="quiet" data-terminal-reason>{review.terminalSpendingReason}</p>{/if}
+      <TerminalWays answer={review.terminal} plain headed />
       <div class="recheck"><button type="button" class="button" data-resume disabled={!connected || busy || review.resumeAvailable === false} onclick={() => act(() => resumeNow(config))}>Recheck the documents</button><span class="quiet">Commit your changes first.</span></div>
     {:else}<p class="quiet" data-command-away>{away}</p>{/if}
     {#if reason}<p class="problem" role="alert">{reason}</p>{/if}

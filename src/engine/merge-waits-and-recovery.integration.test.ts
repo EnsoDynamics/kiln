@@ -12,7 +12,9 @@ import { createHarness, finalPhaseRun, pullRequestSession, waitFor, type Harness
 import { git } from "../test-support/git-repositories.js";
 import { recordedPullRequest } from "../test-support/recorded-pull-requests.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
+import { terminalOffer } from "../test-support/terminal-offers.js";
 import { buildSnapshot } from "./snapshot.js";
+import { STARTING } from "./terminal-view.js";
 import { statusProjection } from "../control/projection.js";
 import { afterDeliveryFacts, afterDeliveryText } from "../control/delivered-facts.js";
 import { readWork } from "../control/private-state.js";
@@ -297,6 +299,9 @@ describe("waits and holds (AC-MERGE-05)", () => {
     await control("merge");
     expect(h!.engine.record.billing?.hold).toMatchObject({ phaseKey: MERGE_KEY, action: "launch", reason: expect.stringContaining("couldn't check the Claude Code account") });
     expect(buildSnapshot(h!.engine).needsYou!.accountCheckFailed).toBe(true);
+    // Kiln goes on by itself, so neither the merge nor finished work gives a command (Kiln Follow Your Run UI AC-SESSION-03).
+    expect(terminalOffer(h!.engine, MERGE_KEY)).toEqual({ kind: "later", line: STARTING });
+    expect(Object.values(buildSnapshot(h!.engine).sessionTerminals!).map(answer => answer.kind)).not.toContain("reopens");
     // A recheck that fails too keeps the hold and starts nothing. Once its rows are the same, so is the check run a Mark complete names.
     let last = { id: "", at: "" };
     await waitFor(() => {
@@ -339,6 +344,7 @@ describe("waits and holds (AC-MERGE-05)", () => {
     await h!.engine.refreshBilling();
     await control("merge");
     expect(h!.engine.accountCheckFailed(MERGE_KEY)).toBe(false);
+    expect(terminalOffer(h!.engine, MERGE_KEY)!.kind).not.toBe("later");
     h!.env.KILN_STANDIN_VERSION_FAILS = "1"; delete h!.env.ANTHROPIC_API_KEY;
     await control("check-again");
     expect(h!.engine.record.billing!.hold!.observed.route).toBe("metered");

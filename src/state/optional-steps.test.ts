@@ -53,7 +53,8 @@ describe("the request's words (AC-PASS-01, AC-PASS-02, AC-PASS-03)", () => {
   it("restates the request when a phase conversation is resumed, and never for a pull-request session", () => {
     const resumed = resumePrompt({ cause: "sigint", time: "2026-12-07T15:00:00Z", phaseDoc: values.phaseDoc, skipSteps: ["deliverable_review"] });
     const paragraphs = resumed.split("\n\n");
-    expect(paragraphs.at(-1)).toBe("The person running this PRD has asked to skip deliverable review in this phase.");
+    // Last but for how the session gives Kiln its question, which ends every prompt (Kiln Follow Your Run UI AC-STOP-01).
+    expect(paragraphs).toContain("The person running this PRD has asked to skip deliverable review in this phase.");
     expect(resumePrompt({ cause: "sigint", time: "2026-12-07T15:00:00Z", skipSteps: ["deliverable_review"] })).not.toContain("asked to skip");
   });
 });

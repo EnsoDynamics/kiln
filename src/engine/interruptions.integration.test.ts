@@ -19,6 +19,8 @@ import type { Sleep } from "../platform/sleep-readings.js";
 import { buildSnapshot } from "./snapshot.js";
 
 const REQUIRED_WORK = readFileSync(new URL("../../prompts/required-background-work.txt", import.meta.url), "utf8").trimEnd();
+/** How to ask the person something, said again to a conversation that goes on (Kiln Follow Your Run UI AC-STOP-01). */
+const QUESTION = readFileSync(new URL("../../prompts/session-question.txt", import.meta.url), "utf8").trimEnd();
 
 let harness: Harness | undefined;
 afterEach(() => harness?.cleanup());
@@ -92,7 +94,7 @@ describe("Ctrl+C while a session works", () => {
     expect(resumed.args[resumed.args.indexOf("--effort") + 1]).toBe(session.effort);
     expect(resumed.prompt).toBe(
       `Kiln was interrupted at \`${run!.interruptedAt!.replace(/\.\d+Z$/, "Z")}\` (Ctrl+C) while this session was working, and has resumed it. ` +
-        "Carry on with `docs/prds/customer-returns/phase-1-return-intake.md` from where you stopped; check the worktree first, because work may have stopped partway through a step. Everything in the first message still applies." + `\n\n${REQUIRED_WORK}`,
+        "Carry on with `docs/prds/customer-returns/phase-1-return-intake.md` from where you stopped; check the worktree first, because work may have stopped partway through a step. Everything in the first message still applies." + `\n\n${QUESTION}\n\n${REQUIRED_WORK}`,
     );
     expect(engine.record.phases["1"]).toMatchObject({ sessionIds: [session.sessionId], doneAt: expect.any(String), finishedByPerson: false });
     expect(sessionOf(h, "1").runs.map((r) => r.cause)).toEqual(["launch", "resume"]);

@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { CodexOutputReader } from "./codex-output.js";
 import { stepStates } from "./session-output.js";
 import type { SessionRecord } from "../state/records.js";
-import { codexResumeCommand } from "../engine/snapshot.js";
+import { codexResumeCommand } from "../engine/terminal-commands.js";
 import { resolve } from "node:path";
 
 const at = "2026-10-23T18:00:00Z";

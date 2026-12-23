@@ -2,12 +2,12 @@
   // The session page (Kiln Follow Your Run UI AC-SAME-02, AC-SAME-03, AC-SESSION-02): one session closer
   // up, under the same header and bar as the run, which stay the whole run's, with a tab for each phase
   // in progress. Work that needs the person or waits while other phases run beside it shows its own card
-  // here too, above its session, with what they can do about it.
+  // here too, above its session, with what they can do about it. Alone it doesn't: its card is one press away.
   import type { PhaseInProgressView, Snapshot } from "../../../src/engine/snapshot.js";
   import PrdPage from "../components/PrdPage.svelte";
   import SessionBody from "../components/SessionBody.svelte";
-  import WorkCard from "../components/WorkCard.svelte";
-  import { onlyStop, phaseSnapshot, stateWord, withoutCommands } from "../lib/phases-in-progress.js";
+  import ProgressCard from "../components/ProgressCard.svelte";
+  import { phaseSnapshot, stateWord, withoutCommands } from "../lib/phases-in-progress.js";
   import { phasePath, routedClick } from "../lib/router.svelte.js";
   import { viewContext } from "../lib/view-context.js";
 
@@ -16,14 +16,13 @@
   const { config, router, recoveryPages } = viewContext();
   const id = $derived(progress?.phaseId ?? phaseId);
   const own = $derived.by(() => { const shown = progress ? phaseSnapshot(snapshot, progress) : snapshot; return connected ? shown : withoutCommands(shown); });
-  const stop = $derived.by(() => { const one = onlyStop(own) ?? (progress?.launchHeldByBilling && !progress.current ? progress : undefined); return one && one.phaseId === id ? progress ? { ...progress, ...(own.needsYou ? { needsYou: own.needsYou } : {}) } : one : undefined; });
-  // While it is still pausing with its session, the session itself stays on show.
-  const pausing = $derived(progress?.headerState === "pausing" && !!progress.current);
-  // Paused work has its note, its Resume and its command on the page itself, unless something has to be settled first.
-  const page = $derived(stop && recoveryPages?.of(stop.key));
+  const card = $derived(own.work?.find(one => one.key === id && one.state !== "next"));
+  const page = $derived(card && recoveryPages?.of(card.entryKey));
   const live = $derived(own.liveControl);
-  const settles = $derived(stop?.headerState !== "paused" || !!live?.reviewRequired?.length || !!live?.takeover?.history && !!stop.needsYou?.carryOn || !!page?.choice || !!page?.rechecked || !!stop.needsYou?.attended || !!stop.needsYou?.locate?.length);
-  const carded = $derived(!!stop && !pausing && settles && (!!progress || stop.headerState === "paused"));
+  const stop = $derived(own.needsYou);
+  // Paused work has its note, its Resume and its command on the page itself, unless something has to be settled first.
+  const settles = $derived(!!live?.reviewRequired?.length || !!live?.takeover?.history && !!stop?.carryOn || !!page?.choice || !!stop?.attended || !!stop?.locate?.length);
+  const carded = $derived(!execution && !!card && (card.state === "paused" ? settles : !!progress && (card.state === "needs_you" || card.state === "waiting" || !!card.launchHeld)));
 
   // A phase that ends keeps its tab until the person leaves the page.
   const inProgress = $derived((snapshot.work ?? []).filter(card => card.kind === "phase" && card.state !== "next").map(({ key, title, state }) => ({ key, title, state })));
@@ -40,8 +39,8 @@
     </nav>
   {/if}
   {#key id}
-    {#if carded}<fieldset disabled={!connected}><WorkCard snapshot={own} entry={stop!} {connected} {now} /></fieldset>{/if}
-    <SessionBody snapshot={own} phaseId={id} {execution} {progress} entry={stop} {carded} {connected} {now} {line} />
+    {#if carded}<fieldset disabled={!connected}><ProgressCard snapshot={own} card={card!} {connected} {now} reading /></fieldset>{/if}
+    <SessionBody snapshot={own} phaseId={id} {execution} {progress} {carded} {connected} {now} {line} />
   {/key}
 {/snippet}
 

@@ -12,7 +12,7 @@ import type { Snapshot } from "../../../src/engine/snapshot.js";
 import { needsYouMessageSnapshot, RUNNING_NOW } from "../../../src/test-support/sample-snapshots.js";
 import TopBar from "../components/TopBar.svelte";
 import { countsText, fetchWords, unreachableWords } from "../lib/home.js";
-import { needsYouCopy } from "../lib/progress.js";
+import { workCard } from "../test-support/page-parts.js";
 import { renderPage } from "../test-support/render-page.js";
 
 const strip = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
@@ -58,35 +58,28 @@ it("says origin is being fetched, how long ago it was fetched, and each reposito
 });
 
 it("heads a stage stopped only by Kiln's refused push with that step and what Git said, never the session ending early (AC-WHY-01)", () => {
-  const stop = refusedPush().needsYou!;
-  const copy = needsYouCopy(stop, refusedPush().settings, new Date(RUNNING_NOW));
-  expect(copy.headline).toBe("Kiln couldn’t push the feature branch.");
-  expect(copy.line).toBe(`Git said: ${GIT_SAID}`);
-  const page = needsYou(refusedPush());
-  const words = text(page);
+  const words = text(needsYou(refusedPush()));
   expect(words).toContain(`Kiln couldn’t push the feature branch. Git said: ${GIT_SAID}`);
   expect(words).not.toContain("ended before it was done");
   expect(words).not.toContain("doesn’t try to interpret why");
   // The session's last message still shows, after the reason.
   expect(words.indexOf("Kiln couldn’t push")).toBeLessThan(words.indexOf("The PRD is refined and committed."));
   // Without the own step (a stage finished by hand), the heading is today's.
-  expect(needsYouCopy(refusedPush(false).needsYou!, refusedPush().settings, new Date(RUNNING_NOW)).headline).not.toBe("Kiln couldn’t push the feature branch.");
+  expect(text(needsYou(refusedPush(false)))).not.toContain("Kiln couldn’t push the feature branch.");
 });
 
-it("shows the failing rows under Why Kiln stopped before the session's last message, and the passing ones in the side panel (AC-WHY-02)", () => {
-  for (const [snapshot, lastMessage] of [[needsYouMessageSnapshot(), "the reviewer found that develop"], [refusedPush(), "The PRD is refined and committed."]] as const) {
-    const page = needsYou(snapshot);
-    const main = text(page.slice(0, page.indexOf('class="card side')));
-    const why = main.indexOf("Why Kiln stopped");
-    const message = main.indexOf(lastMessage);
-    expect(why).toBeGreaterThanOrEqual(0);
-    expect(message).toBeGreaterThan(why);
-    for (const check of snapshot.needsYou!.checks.filter(one => !one.passed)) {
-      expect(main.indexOf(check.name, why)).toBeGreaterThan(why);
-      expect(main.indexOf(check.name, why)).toBeLessThan(message);
+it("shows what is missing before the session's last message, and no check that passed (AC-WHY-02, Kiln Follow Your Run UI AC-STOP-01)", () => {
+  for (const [snapshot, lastMessage] of [[needsYouMessageSnapshot(), "the reviewer found that develop"], [refusedPush(false), "The PRD is refined and committed."]] as const) {
+    const card = text(workCard(needsYou(snapshot)));
+    const message = card.indexOf(lastMessage);
+    expect(message).toBeGreaterThan(0);
+    for (const check of snapshot.needsYou!.checks) {
+      if (check.passed) expect(card).not.toContain(check.name);
+      else for (const fact of check.facts) {
+        expect(card).toContain(fact);
+        expect(card.indexOf(fact)).toBeLessThan(message);
+      }
     }
-    const side = text(page.slice(page.indexOf('class="card side')));
-    expect(side).not.toContain("Why Kiln stopped");
-    for (const check of snapshot.needsYou!.checks.filter(one => one.passed)) expect(side).toContain(check.name);
+    expect(card).not.toContain("Why Kiln stopped");
   }
 });

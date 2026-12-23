@@ -18,6 +18,7 @@ import { observeGate, readGate, recordStop, unsettled, withGate } from "../live/
 import { operationLabel } from "../live/operation-label.js";
 import { sleepInterruption } from "./run-verdict.js";
 import { toolLineText } from "./session-output.js";
+import { questionBlock, toolQuestion } from "./session-question.js";
 import { namedAction, type LineAction } from "./agent-activity.js";
 import { OwnershipError } from "../live/ownership.js";
 import { sessionFiles, type SessionControl } from "./claude-session.js";
@@ -333,6 +334,8 @@ export async function runCursorSession(o: Options): Promise<void> {
   const dir = sessionFiles(o.stateDirectory, session).directory;
   const facts: CursorRunFacts = { attemptId: o.control.attemptId, processOwner: randomUUID(), priorMessages: 0, priorDigest: cursorHistoryDigest([]), outstanding: {}, delegates: 0 };
   const run: SessionRun = { cause: o.cause, startedAt: new Date().toISOString(), cursor: facts, control: o.control, ...(o.note ? { note: o.note } : {}) };
+  /** What Cursor's question tool asked, which is what ended the run. */
+  let asked: Record<string, unknown> | undefined;
   const save = () => { writeSessionRecord(o.stateDirectory, session); o.changed(); };
   const now = () => new Date().toISOString();
   // Kiln names a fresh conversation, so its ID is saved before any process can open it.
@@ -550,7 +553,7 @@ export async function runCursorSession(o: Options): Promise<void> {
         o.output("tool", tool + " held", delegate ? undefined : { actionId: id });
         return deny(refusal);
       }
-      if (QUESTION.test(tool)) throw new Error(question(event.tool_input));
+      if (QUESTION.test(tool)) { asked = event.tool_input; throw new Error(question(event.tool_input)); }
       // Admission shares the gate's lock with Pause now and with an instruction's intent, so a
       // tool is either admitted before them and finishes, or refused.
       const refusal = run.live
@@ -853,7 +856,10 @@ export async function runCursorSession(o: Options): Promise<void> {
             if (block.type === "text" && block.text) o.output("cursor", clean(block.text));
             // 2.x saves a call to one of its own tools as CallDynamicTool, naming the tool in its input.
             const called = block.name === "CallDynamicTool" ? block.input?.toolName : block.name;
-            if (block.type === "tool_use" && typeof called === "string" && QUESTION.test(called)) throw new Error(question((block.name === "CallDynamicTool" ? block.input?.arguments : block.input) as Record<string, unknown> | undefined));
+            if (block.type === "tool_use" && typeof called === "string" && QUESTION.test(called)) {
+              asked = (block.name === "CallDynamicTool" ? block.input?.arguments : block.input) as Record<string, unknown> | undefined;
+              throw new Error(question(asked));
+            }
           }
           if (turn.blocks.length > shownBlocks && turn.blocks.at(-1)!.type === "text") modelActivityAt = now();
           shownBlocks = turn.blocks.length;
@@ -935,6 +941,12 @@ export async function runCursorSession(o: Options): Promise<void> {
     await o.beforeEnd?.();
     const sleep = run.interruptedBy || o.stopping() ? undefined : sleepInterruption(session.sleeps, session.runs.indexOf(run), modelActivityAt ? [modelActivityAt] : []);
     if (sleep) { run.interruptedBy = "sleep"; run.interruptedAt = sleep.at; delete run.limitRefusal; }
+    if (asked) {
+      // Kiln ended the run at the question, so its last text stands for the final message a block would be in.
+      const said = turn?.blocks.findLast(block => block.type === "text" && block.text)?.text;
+      const question = questionBlock(said ?? "") ?? toolQuestion(asked);
+      if (question) run.question = question;
+    }
     if (facts.failure) { run.result = { subtype: "cursor_stop", isError: true, text: facts.failure }; o.output("stderr", facts.failure); }
     run.endedAt = now(); run.exitCode = facts.failure || !facts.terminal ? 1 : 0;
     save();

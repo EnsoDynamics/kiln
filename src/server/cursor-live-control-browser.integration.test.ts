@@ -49,9 +49,9 @@ it("tells the person on the paused page to exit Cursor, then press Resume, and n
   const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot });
   const page = await chrome.open(server.address, { width: 1200, height: 1100 });
   try {
-    await page.waitFor(`document.querySelector('.paused-card')`);
+    await page.waitFor(`document.querySelector('.paused-hold')`);
     // What to do in the terminal is a press away.
-    await page.evaluate(`document.querySelectorAll('.paused-card details').forEach(one => (one.open = true))`);
+    await page.evaluate(`document.querySelectorAll('.paused-hold details').forEach(one => (one.open = true))`);
     const body = await page.evaluate<string>("document.body.innerText");
     expect(body).toContain("Exit Cursor, then press Resume.");
     expect(body).toContain("Kiln stopped after npm test -- src/refunds finished. Nothing is running.");

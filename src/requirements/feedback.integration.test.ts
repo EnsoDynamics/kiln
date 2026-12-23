@@ -10,6 +10,7 @@ import { writeJsonAtomically } from "../state/state-files.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, onTestFinished } from "vitest";
+import { asRecordedBeforeQuestions } from "../test-support/recorded-prompts.js";
 import { createHarness, expectScriptedCheckpoints, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { ASSUMPTIONS, DESIGN, PHASES, PRD } from "../test-support/fixture-documents.js";
 import { launchChrome } from "../test-support/headless-chrome.js";
@@ -563,7 +564,7 @@ it.skipIf(process.platform !== "darwin")("replays a recorded live message and th
     const call = h.claudeCalls()[0]!;
     const entry = join(h.env.CLAUDE_CONFIG_DIR!, "skills", "using-the-enso-method", "SKILL.md");
     const work = "Count cards\n" + briefFile + " at " + h.engine.record.origin!.commit;
-    expect(call.prompt.trim()).toBe(proof.prompt.replace("{entrySkill}", entry).replace("{work}", work).replace("{worktree}", call.cwd).trim());
+    expect(asRecordedBeforeQuestions(call.prompt).trim()).toBe(proof.prompt.replace("{entrySkill}", entry).replace("{work}", work).replace("{worktree}", call.cwd).trim());
     expect(git(h.sandbox, call.cwd, "show", "HEAD:" + briefFile)).toBe(proof.brief);
     expect(git(h.sandbox, call.cwd, "branch", "--show-current").trim()).toBe("feature/count-cards");
     const sent = await post("feedback", { text: "The page should also show how many boxes have been counted, beside the total." });

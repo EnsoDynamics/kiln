@@ -7,14 +7,17 @@ import type { PhasesAtOnceEstimate } from "./parallel-estimate.js";
 import { atMergeBack, HEADER_ORDER, isStoppedDependency, type HeaderAddition, type HeaderPhaseState, type HeaderView, type PlanWaitView, type RunsAloneView } from "./parallel-view.js";
 import { PLAN_CHECK } from "./waivers.js";
 import type { Schedule, ScheduleWait } from "./phase-schedule.js";
-import { cursorModelArguments } from "../session/cursor-admission.js";
+import { newSessionCommand, reopenCommand } from "./terminal-commands.js";
+import type { TerminalAnswer } from "./terminal-answer.js";
+import { runStopFound } from "./stop-words.js";
+import { freshBillingRefusal, resumeBillingPermits, reviewTerminal, stopTerminal, workInstructions } from "./terminal-view.js";
 import { expectedStage, nextStageKey, type FeedbackMessage, type RequirementsOrigin } from "../requirements/stages.js";
 import { plannedRows as planRows } from "../requirements/rows.js";
 import { planKeys } from "../requirements/plan.js";
 import type { PhaseRecoveryView } from "./phase-recovery.js";
 import { auditName, auditNameFacts, recordedAuditName } from "../audit/audit-names.js";
 import type { ReopenCheck } from "./reopen-check.js";
-import { lastRecordedRun, launchFailure, type LaunchFailure, type WorkRead } from "./stopped-phase.js";
+import { lastRecordedRun, launchFailure, planReadStop, type LaunchFailure, type WorkRead } from "./stopped-phase.js";
 import { runLastOutputAt } from "../session/claude-session.js";
 
 import type { BillingView } from "../billing/authority.js";
@@ -22,7 +25,6 @@ import type { BillingCard } from "../billing/cards.js";
 import { billingCards } from "./billing-cards.js";
 import { accountsView } from "./accounts.js";
 import type { AccountsView } from "./accounts-view.js";
-import { reviewedCodexHome } from "../billing/provider-terms.js";
 import { RESULT_CHECK } from "../audit/admission.js";
 import { activityHistory, acceptedAudit, auditKey as auditKeyOf, effectiveAudit, hasEffectiveResult, latestTestContinues } from "../audit/workflow.js";
 import { countedAudit } from "../audit/effective-result.js";
@@ -33,8 +35,8 @@ import { AuditStore } from "../audit/storage.js";
 import { personItems, settledLines } from "../audit/person-items.js";
 import type { WorkSnapshot } from "../audit/contracts.js";
 import { simpleCommands } from "../session/bash-command.js";
-import { DELIVERY_CHECK, deliveryEnabled, finishedBy } from "./development-delivery.js";
-import { sameOwner, type DevelopmentSettings } from "../state/development-delivery.js";
+import { bookkeepingStop, deliveryEnabled } from "./development-delivery.js";
+import { type DevelopmentSettings } from "../state/development-delivery.js";
 import { AGENT_IDS, AGENT_NAMES, type AgentId } from "../state/records.js";
 import { everyThreshold, type Thresholds } from "../models/thresholds.js";
 import { modelModeOf, namesAntigravity, readModelDefaults, settingsRevision, shippedDefaults, type FallbackUse, type ModelMode } from "../models/model-defaults.js";
@@ -52,7 +54,7 @@ import { join } from "node:path";
 import { overviewFile } from "../requirements/git.js";
 import { countAssumptions, countDesignCitations, countPrdCriteria } from "../plan/document-counts.js";
 import { leavesOf, phaseDocumentCount, type PhasePlan, type PlannedPhase } from "../plan/phase-plan.js";
-import { auditRecoveryPrompt, codexSessionPrompt, freshSessionPrompt, pullRequestSessionPrompt, resumePrompt } from "../session/prompts.js";
+import { codexSessionPrompt, resumePrompt } from "../session/prompts.js";
 import { readOutputLines } from "../session/claude-session.js";
 import { runTiming, type Timing } from "../session/timing.js";
 import { stepStates, stopExcerpt, type OutputLine } from "../session/session-output.js";
@@ -62,7 +64,7 @@ import type { StartCheckReport } from "../start-checks.js";
 import { deliveryWaiting, latestPlanPush, mergeOffer, openAfterDeliveryKey, type MergeOffer, type PlanPushActivity } from "./delivery-reading.js";
 import { closedOfferLine, mergeNote, unreadableLine } from "./merge-wording.js";
 import { baseBranchLines } from "./base-branch-sync.js";
-import { isAfterDeliveryKey, isPlanPushKey, MERGE_KEY, planPushKey } from "../state/activity-keys.js";
+import { isAfterDeliveryKey, MERGE_KEY, planPushKey } from "../state/activity-keys.js";
 import { readAcceptance } from "./continuation-state.js";
 import { applyWaivers, AUDIT_WARNING, checkCounts, effectiveRecordedClosed, KNOWN_PROBLEM_CHECKS, NO_REPORT_WARNING, PLAN_WARNING, type AuditWaiverResult, type MarkCompleteOffer, type WaivedItem, type Waiver, type WaiverSource } from "./waivers.js";
 import { activityLoops, auditLoopsView } from "./loop-view.js";
@@ -536,7 +538,7 @@ export interface RequirementsView {
   /** Before Start: Kiln is setting the run up, or why the last start didn't get past it. */
   starting?: true;
   startError?: string;
-  review?: { kind: "early" | "final"; file: string; overviewFile?: string; readySince: string; resumeAvailable?: boolean; refreshedAt?: string; whatChanged?: { items: string[]; commit: string }; openAssumptions: number; resumeCommand?: string; /** The conversation `resumeCommand` reopens, so an offline `kiln handoff` can stand by the judgment it was offered under (AC-SPEND-04). */ resumeSessionId?: string; freshSessionCommand: string; terminalSpendingReason?: string };
+  review?: { kind: "early" | "final"; file: string; overviewFile?: string; readySince: string; resumeAvailable?: boolean; refreshedAt?: string; whatChanged?: { items: string[]; commit: string }; openAssumptions: number; resumeCommand?: string; /** The conversation `resumeCommand` reopens, so an offline `kiln handoff` can stand by the judgment it was offered under (AC-SPEND-04). */ resumeSessionId?: string; freshSessionCommand: string; terminalSpendingReason?: string; /** What a terminal can do about the review (Kiln Follow Your Run UI AC-STOP-02). */ terminal?: TerminalAnswer };
   /** `routeHold`: why a build activity has no permitted route, which holds Start the build as it holds Start. */
   build?: { noPhasePlan?: true; checksFailed?: string[]; routeHold?: string; /** The hold waits on an account reading that failed: Check again beside Start takes it again (AC-ROUTE-05). */ routeRecheck?: true; /** Why Start the build after final-review feedback was refused (AC-FINAL-03). */ startRefusal?: string; refinementConfirmation: "needed" | "not_needed"; /** Which of the two pages no longer matches the documents. */ reviewStale?: string };
 }
@@ -569,9 +571,13 @@ export interface PhaseInProgressView {
 }
 /** A stop of the whole run while phases hold their places: what Needs you shows of it, less what is one session's. */
 export type RunStopView = Pick<NonNullable<Snapshot["needsYou"]>, typeof RUN_STOP_FIELDS[number]> & {
-  /** What this stop is, as its card's heading says it: "The phase plan doesn't read", "Billing needs a decision" (AC-PAGE-01). */
+  /** What this stop is, as its card's heading says it: "The phase plan needs fixing", "Billing needs a decision" (Kiln Follow Your Run UI AC-STOP-03). */
   title: string;
   billingAgentId?: AgentId;
+  /** What Kiln found, and where the last check a person asked for stands. */
+  found: Pick<import("./stop-words.js").StopCardView, "lines" | "missing" | "unfinished" | "checked">;
+  /** What a terminal can do about it (Kiln Follow Your Run UI AC-STOP-02). */
+  terminal: TerminalAnswer;
 };
 const RUN_STOP_FIELDS = ["phaseId", "kind", "stoppedAt", "checks", "counts", "checkedAt", "checkRun", "rowsAreCompletionChecks", "recheckRunsAll", "markComplete", "checking"] as const;
 export interface Snapshot {
@@ -611,8 +617,15 @@ export interface Snapshot {
    * filled, with the phase `shown`.
    */
   inProgress?: PhaseInProgressView[];
-  /** While the whole run is stopped and any phase holds a place: the run's own stop, then the billing hold. The fields below carry the first. */
+  /**
+   * The stops of the whole run, in order (Kiln Follow Your Run UI AC-STOP-03): the run's own stop,
+   * also when nothing is in progress, then a billing hold while a phase is. The fields below carry the first.
+   */
   runStops?: RunStopView[];
+  /** What their card says once: that nothing new starts, and which phases carry on. */
+  runStopLine?: string;
+  /** The card after a restart: how each piece of work goes on once the person presses Resume Kiln. */
+  restart?: import("./work-cards.js").RestartView;
   /** What `kiln status` and the home screen say while phases run side by side (Kiln Parallel Phases AC-PAGE-03); absent otherwise. */
   parallelHeader?: HeaderView;
   /** The bar, the header line and the plan (Kiln Follow Your Run UI, "Interfaces"), worked out by the run view from everything else here. */
@@ -623,6 +636,8 @@ export interface Snapshot {
   work?: import("./work-cards.js").WorkCardView[];
   /** The sessions of each activity that had more than one, oldest first, by its key: its page opens the latest and lists them (Kiln Follow Your Run UI, "The Session Page"). */
   sessions?: Record<string, { id: string; startedAt: string }[]>;
+  /** What a terminal can do with each activity's conversation that has no card now, because it finished or runs after delivery, by its key (Kiln Follow Your Run UI AC-SESSION-03). */
+  sessionTerminals?: Record<string, TerminalAnswer>;
   /** The heading over those cards and what comes next. */
   workHeading?: import("./work-cards.js").WorkHeading;
   /** Which page `/<PRD>` is (Kiln Follow Your Run UI, "Which Page"). */
@@ -799,6 +814,10 @@ export interface Snapshot {
     /** A `not_resumable` stop left by the person's Resume, not by Kiln resuming an interruption (usage-limit recovery AC-RESUME-04). */
     pressedResume?: true;
     finalMessage?: string;
+    /** What the session asked before it stopped, in its own words (Kiln Follow Your Run UI AC-STOP-01); never at a billing hold. */
+    question?: string;
+    /** A plan Kiln couldn't read, recorded on the next work of a run that does one thing at a time: a stop of the whole run, not of that work. */
+    planRead?: true;
     /** The actions Antigravity CLI asked permission for in this stop's session, which Kiln refused; never on a preflight's stop (Kiln Antigravity CLI AC-RUN-03). */
     refusedActions?: RefusedAction[];
     exitCode?: number;
@@ -1099,14 +1118,12 @@ export function requirementsView(engine: Engine): RequirementsView {
     const cwd = session && session.workingDirectory || engine.worktreePath;
     const model = session?.cursor?.launchSpec ?? session?.model ?? "";
     // A fresh session is judged as a new launch on the conversation's agent and model: when its billing can't launch, the page gives the reason, not a command that would bill a separate route (AC-SPEND-04).
-    const freshBilling = engine.billing.forTarget(engine.billingTarget(agent, model));
-    const freshPermitted = freshBilling.canLaunch && (agent !== "codex" || reviewedCodexHome(engine.record.billing, freshBilling.next, engine.environment));
-    const terminalSpendingReason = freshPermitted ? undefined : freshBilling.next?.readinessError ?? engine.billingRemedy(freshBilling.next, "before opening a terminal session");
+    const terminalSpendingReason = freshBillingRefusal(engine, agent, model);
     view.review = { kind: review.kind, file: review.file, ...(overview ? { overviewFile: overview } : {}), readySince: review.readySince, ...(review.refreshedAt ? { refreshedAt: review.refreshedAt } : {}), ...(review.whatChanged ? { whatChanged: review.whatChanged } : {}), openAssumptions,
-      freshSessionCommand: terminalSpendingReason ? "" : agent === "cursor" ? cursorCommand(cwd, model) : agent === "codex" ? codexCommand(cwd) : agent === "antigravity" ? antigravityCommand(cwd) : claudeCommand(cwd),
+      freshSessionCommand: terminalSpendingReason ? "" : newSessionCommand(agent, cwd, model), ...optional("terminal", reviewTerminal(engine)),
       ...optional("terminalSpendingReason", terminalSpendingReason),
       // The terminal hand-back is judged as a stopped phase's is: a separate API route now in effect or a sign-out withholds it, a failed optional account reading doesn't (AC-SPEND-04).
-      ...(latest && session && engine.reopenCheck(latest).state === "available" && resumeBillingPermits(engine, session) ? { resumeCommand: session.cursor ? cursorCommand(cwd, session.cursor.launchSpec, session) : agent === "codex" ? codexResumeCommand(cwd, session) : resumeCommand(cwd, session.sessionId), resumeSessionId: session.sessionId } : {}) };
+      ...(latest && session && engine.reopenCheck(latest).state === "available" && resumeBillingPermits(engine, session) ? { resumeCommand: reopenCommand(cwd, session), resumeSessionId: session.sessionId } : {}) };
     if (review.kind === "final") {
       const plan = engine.requirementsBuildPlan;
       const failures = [...new Set([...(plan && !plan.ok ? [plan.problem] : []), ...engine.finalStartProblems])];
@@ -1518,13 +1535,25 @@ function phasesInProgress(engine: Engine, reads: SnapshotReads, shown: string | 
 }
 
 function runStops(engine: Engine): RunStopView[] | undefined {
-  const keys = engine.wholeRunStops;
+  // With no phase in progress the run's own stop still stands above everything else; its billing hold is then on the held work's card.
+  const alone = engine.wholeRunStops.length ? undefined : engine.stoppedPhaseKey();
+  const keys = alone !== undefined && engine.record.billing?.hold === undefined && (alone === RUN_KEY || readsAsPlanStop(engine, alone)) ? [alone] : engine.wholeRunStops;
   if (!keys.length) return undefined;
   const billing = engine.record.billing?.hold;
   return keys.map(key => engine.forPhase(key, () => {
     const stop = needsYouView(engine, key, "run")!;
-    return { ...Object.fromEntries(RUN_STOP_FIELDS.flatMap(name => stop[name] === undefined ? [] : [[name, stop[name]]])), title: runStopTitle(engine, key, stop.checks), ...optional("billingAgentId", billing?.phaseKey === key ? billing.observed.agentId : undefined) } as RunStopView;
+    return { ...Object.fromEntries(RUN_STOP_FIELDS.flatMap(name => stop[name] === undefined ? [] : [[name, stop[name]]])), title: runStopHeading(key, stop), found: runStopFound(stop, key === RUN_KEY && stop.checks.some(check => !check.passed && check.name === PLAN_CHECK)), terminal: stopTerminal(engine, key), ...optional("billingAgentId", billing?.phaseKey === key ? billing.observed.agentId : undefined) } as RunStopView;
   }));
+}
+
+/** Whether this work carries the stop of a plan Kiln couldn't read rather than one of its own. */
+const readsAsPlanStop = (engine: Engine, key: string): boolean => { const facts = engine.record.phases[key]; return !!facts && planReadStop(facts); };
+
+/** What a stop of the whole run is, as its card's heading says it. */
+function runStopHeading(key: string, stop: NonNullable<Snapshot["needsYou"]>): string {
+  if (stop.kind === "billing") return "Billing needs a decision";
+  const failing = stop.checks.filter(check => !check.passed).map(check => check.name);
+  return key !== RUN_KEY || failing.includes(PLAN_CHECK) ? "The phase plan needs fixing" : failing.includes("Feature branch current") ? "The feature branch isn’t current" : "The run is stopped";
 }
 
 /**
@@ -1585,7 +1614,7 @@ function withScheduleLines(engine: Engine, views: PhaseView[], schedule: Schedul
   }
 }
 
-/** The title a stop of the whole run is named by in the state row (AC-PAGE-03, mockup 16). */
+/** The title a stop of the whole run is named by in the state row of the home screen and `kiln status` (AC-PAGE-03, mockup 16). */
 function runStopTitle(engine: Engine, key: string, checks: readonly CheckResult[]): string {
   if (key !== RUN_KEY) return "Billing needs a decision";
   const failing = checks.filter(check => !check.passed).map(check => check.name);
@@ -1768,6 +1797,8 @@ function needsYouView(engine: Engine, phaseKey: string, scope: "activity" | "pha
     ...optional("workspace", engine.workspaceAtStop(phaseKey)),
     // At a billing hold the hold's page is shown and its heading governs.
     ...optional("ownStep", hold ? undefined : retainedStop?.ownStep),
+    ...optional("question", hold ? undefined : retainedStop?.question),
+    ...optional("planRead", hold || !retainedStop || !readsAsPlanStop(engine, phaseKey) ? undefined : true as const),
   };
   const session = stop.kind === "plan" || stop.kind === "selection" ? undefined : sessionFor(engine, phaseKey);
   // Resume, reply and the terminal command read the latest conversation, or the latest launch when none began (run restart "A session record with no run").
@@ -1777,42 +1808,16 @@ function needsYouView(engine: Engine, phaseKey: string, scope: "activity" | "pha
   const folder = session ? engine.workingDirectoryOf(session) : place.folder;
   const auditTask = engine.auditRecoveryTask(phaseKey, folder);
   const preflight = engine.preflightActivity(phaseKey);
-  // A requirements session's fresh session gets that stage, feedback or review session's own prompt (AC-STAGE-04).
-  const requirementsStage = engine.requirementsStageOf(phaseKey);
-  const originalPrompts = (ran: boolean) =>
-      requirementsStage ? engine.requirementsStagePrompt(requirementsStage) :
-      phaseKey === MERGE_KEY ? engine.mergePrompt(folder) :
-      isPlanPushKey(phaseKey) ? engine.planPushPrompt(phaseKey) :
-      preflight ? engine.preflightPrompt(preflight, folder) :
-      auditTask ? auditRecoveryPrompt(auditTask, engine.deliveryAuthority()) :
-      isPr
-        ? pullRequestSessionPrompt({
-            deliveryAuthority: engine.deliveryAuthority(),
-            featureName: engine.paths.featureName,
-            prdFile: engine.pathFrom(folder, engine.prdFile()),
-            branch: record.settings.featureBranch,
-            repositories: engine.pullRequestRepositories().map((entry) => ({
-              name: entry.name,
-              github: entry.github,
-              worktreePath: expandHome(entry.worktreePath),
-              baseBranch: entry.baseBranch,
-              isPrd: entry.kind === "prd",
-            })),
-            deliveryBlock: engine.deliveryBlockNow(),
-          })
-        : freshSessionPrompt(engine.phasePromptValues(engine.fileOf(judged) ?? "", folder, phaseKey), ran);
-
   // The fresh-session command and its prompt name the agent the activity's next session runs on:
   // what it started on, or for one that hasn't started its current choice (Kiln Phase Model Tiers AC-PICK-07).
   const nextAgent = engine.agentOf(phaseKey);
   const started = engine.startedSessionOf(phaseKey);
   const choice = engine.standingChoice(phaseKey);
   const nextModel = started?.cursor?.launchSpec ?? started?.model ?? choice.launchSpec ?? choice.model ?? "";
-  const freshBilling = engine.billing.forTarget(engine.billingTarget(nextAgent, nextModel));
-  const freshPermitted = freshBilling.canLaunch && (nextAgent !== "codex" || reviewedCodexHome(record.billing, freshBilling.next, engine.environment));
-  const terminalSpendingReason = freshPermitted ? undefined : freshBilling.next?.readinessError ?? engine.billingRemedy(freshBilling.next, "before opening a terminal session");
+  const terminalSpendingReason = freshBillingRefusal(engine, nextAgent, nextModel);
+  const originalPrompts = (ran: boolean) => workInstructions(engine, phaseKey, folder, ran);
   const prompts = (ran: boolean) => terminalSpendingReason ? "" : nextAgent === "codex" && session?.agentId === "codex" && session.kind === "phase" && session.codex ? codexSessionPrompt(originalPrompts(ran), session.codex.launchIntent.skills) : originalPrompts(ran);
-  const freshSessionCommand = terminalSpendingReason ? "" : nextAgent === "cursor" ? cursorCommand(folder, nextModel) : nextAgent === "codex" ? codexCommand(folder) : nextAgent === "antigravity" ? antigravityCommand(folder) : claudeCommand(folder);
+  const freshSessionCommand = terminalSpendingReason ? "" : newSessionCommand(nextAgent, folder, nextModel);
   if (!session) return { ...base, ...optional("terminalSpendingReason", terminalSpendingReason), stoppedAt: stop.at, freshSessionPrompt: prompts(false), freshSessionCommand };
 
   const run = session.runs.at(-1);
@@ -1888,7 +1893,7 @@ function needsYouView(engine: Engine, phaseKey: string, scope: "activity" | "pha
     ...(finalMessage === undefined ? { lastLines: stopExcerpt(lines) } : {}),
     ...(finalMessage === undefined && interrupted === undefined && run?.hookStop ? { stoppedByHook: true as const } : {}),
     ...(resumable ? {
-      resumeCommand: recovery!.cursor ? cursorCommand(resumeFolder, recovery!.cursor.launchSpec, recovery!) : recovery!.agentId === "codex" ? codexResumeCommand(resumeFolder, recovery!) : recovery!.agentId === "antigravity" ? antigravityResumeCommand(resumeFolder, recovery!) : record.liveControl ? resumeCommand(resumeFolder, recovery!.sessionId, process.platform, true) : resumeCommand(resumeFolder, recovery!.sessionId),
+      resumeCommand: reopenCommand(resumeFolder, recovery!),
       ...(engine.deliveryAuthority() ? { resumePrompt: resumePrompt({
         deliveryAuthority: engine.deliveryAuthority(phaseKey),
         agentId: session.agentId ?? "claude_code",
@@ -1907,29 +1912,6 @@ function needsYouView(engine: Engine, phaseKey: string, scope: "activity" | "pha
   };
 }
 
-/**
- * A stopped phase's restart facts (run restart "A Stopped Phase's Facts"): its case, work, the
- * latest conversation's running time, What Kiln found, Nothing to check yet, the reopen check and
- * the two session-starting buttons. A held page whose conversation can't be reopened gets only
- * its work, the reopen check and the carry-on button (AC-CARRY-06).
- */
-/**
- * A done-check stop on a phase a Kiln session finished, its check passing then, whose only failing item asks for a
- * current assessment of the phase's own: the shared documents changed after the finish and no session is left to
- * assess them again, so only Kiln's record is out of date. Not when a person or a waiver finished it, when it never
- * had an assessment, or when it had a binding, which only a change to its own phase document ends; a material change to
- * a closed phase's document stops Kiln as a plan problem before this check.
- */
-function bookkeepingStop(record: PrdRecord, phaseId: string, checks: CheckResult[]): { finishedBy: string } | undefined {
-  const finished = finishedBy(record, phaseId);
-  const delivery = record.developmentDelivery;
-  if (!finished || finished[1].finishedByPerson || finished[1].waiverId || delivery?.accepted?.some(one => one.phaseId === phaseId)) return undefined;
-  if (!delivery?.assessments.some(one => sameOwner(one, { owner: { kind: "phase", phaseId } }))) return undefined;
-  const failing = checks.filter(check => !check.passed);
-  const assessmentOnly = failing.length > 0 && failing.every(check => check.name === DELIVERY_CHECK && check.facts.length > 0 && check.facts.every(fact => fact === `Phase ${phaseId} needs a current development-delivery assessment.`));
-  return assessmentOnly ? { finishedBy: finished[0] } : undefined;
-}
-
 /** What Resume meets at each of these activities that has a saved conversation to reopen. */
 function resumesView(engine: Engine, keys: (string | undefined)[]): Snapshot["resumes"] {
   const rows = [...new Set(keys)].flatMap(activityKey => {
@@ -1940,18 +1922,6 @@ function resumesView(engine: Engine, keys: (string | undefined)[]): Snapshot["re
     return [...new Set([activityKey!, judgedKeyFor(engine.record.plan ?? [], activityKey!)])].map(key => ({ activityKey: key, billingPermits }));
   });
   return rows.length ? rows : undefined;
-}
-
-/**
- * Whether a saved conversation's billing lets it be resumed, judged as Kiln's own
- * Resume judges it: an optional account reading that failed doesn't withhold it; a sign-out or a
- * separate API route now in effect does (AC-SPEND-04).
- */
-function resumeBillingPermits(engine: Engine, session: SessionRecord): boolean {
-  const target = engine.resumeBillingTarget(session);
-  const billing = engine.billing.forTarget(target);
-  const env = session.conversation?.codexHome ? { ...engine.environment, CODEX_HOME: session.conversation.codexHome } : engine.environment;
-  return billing.canLaunch && (session.agentId !== "codex" || reviewedCodexHome(engine.record.billing, billing.next, env, target.subscriptionContinuation));
 }
 
 /**
@@ -1978,6 +1948,12 @@ function preflightStopFacts(engine: Engine, phaseKey: string): Partial<NonNullab
   } };
 }
 
+/**
+ * A stopped phase's restart facts (run restart "A Stopped Phase's Facts"): its case, work, the
+ * latest conversation's running time, What Kiln found, Nothing to check yet, the reopen check and
+ * the two session-starting buttons. A held page whose conversation can't be reopened gets only
+ * its work, the reopen check and the carry-on button (AC-CARRY-06).
+ */
 function restartFacts(engine: Engine, phaseKey: string, checkRun: CheckRun | undefined): Partial<NonNullable<Snapshot["needsYou"]>> {
   const hold = holdOn(engine.record, phaseKey);
   const work = engine.workOf(phaseKey);
@@ -2017,7 +1993,7 @@ function restartFacts(engine: Engine, phaseKey: string, checkRun: CheckRun | und
  * The waiting screen's facts (usage-limit recovery AC-LIMIT-04): the limit, and how the refused
  * run ended as Needs you would show it, with Full session output's fields.
  */
-function waitingView(engine: Engine, phaseKey: string): Snapshot["waiting"] {
+export function waitingView(engine: Engine, phaseKey: string): Snapshot["waiting"] {
   const wait = engine.record.phases[phaseKey]!.wait!;
   const session = engine.sessionRecord(phaseKey, wait.sessionId);
   const run = session?.runs[wait.run];
@@ -2126,69 +2102,6 @@ function limitView(engine: Engine, phaseKey: string, stop: StopLimit | undefined
   }
   view.account = account;
   return view;
-}
-
-/**
- * The command that reopens a stopped session in a terminal (AC-STOP-05): `cd <worktree>` then
- * `claude --resume <id>`, the path shown under `~/` and quoted only where the shell needs it.
- * On Windows, the PowerShell form.
- */
-export function resumeCommand(worktreePath: string, sessionId: string, platform: NodeJS.Platform = process.platform, conditional = false): string {
-  return claudeCommand(worktreePath, `--resume ${sessionId}`, platform, conditional);
-}
-
-/** `cd <worktree>` then `claude`, with any arguments: the path quoted as `resumeCommand` gives. */
-export function claudeCommand(worktreePath: string, args?: string, platform: NodeJS.Platform = process.platform, conditional = false): string {
-  const claude = args === undefined ? "claude" : `claude ${args}`;
-  if (platform === "win32") return `cd '${worktreePath.replace(/'/g, "''")}'; ${claude}`;
-  const shown = displayPath(worktreePath);
-  const quote = (text: string) => (text === "" || /^[A-Za-z0-9_@%+=:,./-]+$/.test(text) ? text : `'${text.replace(/'/g, "'\\''")}'`);
-  const path = shown === "~" ? "~" : shown.startsWith("~/") ? `~/${quote(shown.slice(2))}` : quote(shown);
-  return `cd ${path}${conditional ? " && " : "\n"}${claude}`;
-}
-
-function shellArgument(value: string, platform: NodeJS.Platform): string {
-  if (platform === "win32") return `'${value.replaceAll("'", "''")}'`;
-  return /^[A-Za-z0-9_@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
-}
-
-/** `cd <worktree>` then the Cursor CLI on the session's saved model, resuming its conversation when it has one. */
-export function cursorCommand(folder: string, model: string, session?: SessionRecord): string {
-  const prefix = claudeCommand(folder, undefined, "darwin").replace(/claude$/, "");
-  const args = ["agent", ...cursorModelArguments(model), ...(session?.cursor?.chatId ? ["--resume", session.cursor.chatId] : [])];
-  return prefix + args.map(arg => shellArgument(arg, "darwin")).join(" ");
-}
-
-export function codexCommand(folder: string, args: string[] = [], platform: NodeJS.Platform = process.platform, codexHome?: string): string {
-  const prefix = claudeCommand(folder, undefined, platform).replace(/claude$/, "");
-  const home = codexHome ? platform === "win32" ? `$env:CODEX_HOME=${shellArgument(codexHome, platform)}; ` : `CODEX_HOME=${shellArgument(codexHome, platform)} ` : "";
-  return `${prefix}${home}codex${args.length ? ` ${args.map(arg => shellArgument(arg, platform)).join(" ")}` : ""}`;
-}
-
-export function codexResumeCommand(folder: string, session: SessionRecord, platform: NodeJS.Platform = process.platform): string {
-  if (!session.conversation?.threadId) throw new Error("Codex conversation identity is missing.");
-  return codexCommand(folder, ["resume", session.conversation.threadId, "--model", session.model, ...(session.effort ? ["-c", `model_reasoning_effort=${JSON.stringify(session.effort)}`] : [])], platform, session.conversation.codexHome);
-}
-
-/** `cd <worktree>` then `agy`, with any arguments: a fresh Antigravity CLI session in a terminal. */
-export function antigravityCommand(folder: string, args: string[] = [], platform: NodeJS.Platform = process.platform): string {
-  const prefix = claudeCommand(folder, undefined, platform).replace(/claude$/, "");
-  return `${prefix}agy${args.length ? ` ${args.map(arg => shellArgument(arg, platform)).join(" ")}` : ""}`;
-}
-
-/** The arguments that reopen a session's Antigravity CLI conversation on its model: the base model with its effort, as `agy models` lists it. */
-export function antigravityResumeArguments(session: SessionRecord): string[] {
-  if (!session.antigravity?.conversationId) throw new Error("Antigravity CLI conversation identity is missing.");
-  return ["--conversation", session.antigravity.conversationId, "--model", session.effort ? `${session.antigravity.base}-${session.effort}` : session.antigravity.base];
-}
-
-/**
- * `cd <worktree> && agy --conversation <id> --model <model with effort>` (Kiln Antigravity CLI, "Take over and hand back").
- *
- *   antigravityResumeCommand("/work/acme-shop", session)  // "cd /work/acme-shop\nagy --conversation 5f0c… --model gemini-4-neon-high"
- */
-export function antigravityResumeCommand(folder: string, session: SessionRecord, platform: NodeJS.Platform = process.platform): string {
-  return antigravityCommand(folder, antigravityResumeArguments(session), platform);
 }
 
 /** Timing is derived from saved runs; historical open runs stop at their last evidence. */
@@ -2717,7 +2630,7 @@ function observedDeliveryActivity(engine: Engine, session: SessionRecord, output
   return { label: "Implementing" };
 }
 
-function sessionSteps(engine: Engine, key: string, session: SessionRecord): StepView[] {
+export function sessionSteps(engine: Engine, key: string, session: SessionRecord): StepView[] {
   // A preflight session runs build-preflight alone: it has none of a phase's build steps.
   if (isPreflightKey(key)) return [];
   const audit = engine.auditActivity(key);

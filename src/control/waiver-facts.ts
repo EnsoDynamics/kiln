@@ -9,6 +9,7 @@ import { activityKeyKind } from "../state/activity-keys.js";
 import type { AuditActivity } from "../audit/contracts.js";
 import type { CheckResult, PrdRecord } from "../state/records.js";
 import { AUDIT_WARNING, checkCounts, checksWord, completeLabel, countsText, NO_REPORT_WARNING, PLAN_WARNING, READINESS_CHECK, type AuditWaiverResult, type CheckItem, type MarkCompleteOffer, type Waiver, type WaiverRef } from "../engine/waivers.js";
+import { checkTitle } from "../engine/going-on.js";
 import { commandText } from "./result.js";
 import { repositoryDetails } from "../engine/plan-repositories.js";
 import { terminalColors, type TerminalColors } from "../terminal-output.js";
@@ -295,8 +296,9 @@ export function markCompletePreview(offer: MarkCompleteOffer, canonical: string,
   // `phase`: one of several phases in progress, which the command names (Kiln Parallel Phases AC-CLI-01).
   const argv = token ? ["kiln", "waive-and-advance", canonical, "--confirm", ...(withoutSendingReply ? ["--without-sending-reply"] : []), ...(phase === undefined ? [] : ["--phase", phase]), "--only-if-status-matches", token, "--command-id", NEW_COMMAND_ID] : null;
   return {
-    offered: true, label: offer.label, heading: offer.heading, continue_in_order: offer.continueInOrder, ...(offer.hold ? { hold: offer.hold } : {}), check_run_id: offer.checkRunId,
+    offered: true, label: offer.label, activity: offer.activity, heading: offer.heading, continue_in_order: offer.continueInOrder, ...(offer.hold ? { hold: offer.hold } : {}), check_run_id: offer.checkRunId,
     failing_checks: offer.failingChecks, items: offer.items.map(item => ({ check: item.check, kind: item.kind, subject: item.subject, text: item.text })),
+    checks: offer.goingOn.checks, unfinished_reason: offer.goingOn.unfinished ?? null,
     next_activity: offer.nextActivity, resulting_label: offer.resultingLabel, sentence: offer.sentence, no_report: offer.noReport,
     next_argv: argv, next_command: argv ? commandText(argv) : null,
   };
@@ -304,52 +306,23 @@ export function markCompletePreview(offer: MarkCompleteOffer, canonical: string,
 /** The placeholder `next_argv` puts where a new command id goes; a bot replaces it, never reuses an old id. */
 export const NEW_COMMAND_ID = "<new-command-id>";
 
-/** The stopped activity's name, from the offer's label ("Mark Phase 3 complete" → "Phase 3"). */
-function offeredActivity(preview: Record<string, unknown>): string {
-  const label = String(preview.label ?? "");
-  return /^Mark (.+) complete$/.exec(label)?.[1] ?? "The activity";
-}
-
-function nextText(next: unknown): string {
-  const n = next as { kind: string; key: string; title: string } | null;
-  if (!n) return "follow its normal order";
-  if (n.kind === "complete") return "move to Complete";
-  if (n.kind === "final_delivery") return "start final delivery";
-  if (n.kind === "phase") return `start Phase ${n.key}${n.title ? ` · ${n.title}` : ""}`;
-  return `start the ${n.title ? n.title.charAt(0).toLowerCase() + n.title.slice(1) : "next audit"}`;
-}
-
 /**
- * What a recheck that still fails would let Mark complete waive, as the CLI prints it (the
- * mockup's "A bot doing it through the command line").
+ * What a recheck that still fails, or couldn't finish, would let the person go on past, as the CLI
+ * prints it: the page's question and its sentences, then what each check found (Kiln Follow Your Run
+ * UI AC-WAIVE-02).
  */
-export function previewLines(preview: Record<string, unknown>, checkedAt: string, label: (name: string) => string = (name) => name): string[] {
-  if (preview.offered !== true) return typeof preview.reason === "string" ? [`Mark complete is not offered: ${preview.reason}`] : [];
-  const activity = offeredActivity(preview);
-  const items = (preview.items ?? []) as { check: string; kind: string; subject: string; text: string }[];
-  const failing = Number(preview.failing_checks ?? 0);
-  const lines = [`Checked again ${terminalWhen(checkedAt)}: ${checksWord(failing)} failing.`];
-  lines.push(preview.continue_in_order === true ? "Continuing in normal order would waive:" : "Marking it complete would waive:");
-  const byCheck = new Map<string, typeof items>();
-  for (const item of items) byCheck.set(item.check, [...byCheck.get(item.check) ?? [], item]);
-  for (const [check, list] of byCheck) {
-    lines.push(`  ${check}`);
-    for (const item of list) {
-      if (item.kind === "development_requirement" || item.kind === "repository_work") lines.push(`    ${item.kind === "development_requirement" ? item.subject.split("/").join(" / ") : label(item.subject)}`);
-      lines.push(`    ${item.text}`);
-    }
-  }
-  const sentence = (preview.sentence ?? []) as string[];
-  for (const extra of sentence.filter(line => !/^(Mark it complete|Continue anyway)\./.test(line))) lines.push(extra);
-  lines.push(preview.hold === "complete" ? "Kiln would then complete the run, with each item under For you as still open and marked Waived."
-    : preview.hold === "pull_request_session" ? "Kiln would then start the pull request session, with each item under For you as still open and marked Waived."
-    : preview.continue_in_order === true
-    ? "Kiln would then follow its normal order, with a warning on each step it reaches this way."
-    : `${activity} would then show as ${String(preview.resulting_label)}, and Kiln would ${nextText(preview.next_activity)}.`);
+export function previewLines(preview: Record<string, unknown>, checkedAt: string): string[] {
+  if (preview.offered !== true) return typeof preview.reason === "string" ? [`Going on without a fix isn’t offered: ${preview.reason}`] : [];
+  const checks = (preview.checks ?? []) as { name: string; found: string[] }[];
+  const lines = [
+    `Checked again ${terminalWhen(checkedAt)}: ${typeof preview.unfinished_reason === "string" ? "Kiln couldn’t finish checking." : `${checksWord(checks.length)} failing.`}`,
+    String(preview.heading), ...((preview.sentence ?? []) as string[]).map(line => `  ${line}`),
+  ];
+  if (checks.length) lines.push("What each check found:", ...checks.flatMap(check => [`  ${checkTitle(check.name)}`, ...check.found.map(one => `    ${one}`)]));
   const argv = preview.next_argv as string[] | null;
   if (argv) {
     const token = argv[argv.indexOf("--only-if-status-matches") + 1]!;
-    lines.push(`To ${preview.continue_in_order === true ? "continue" : "mark it complete"}, run again with --confirm${argv.includes("--without-sending-reply") ? " --without-sending-reply" : ""} --only-if-status-matches ${commandText([token])} --command-id <a new id>.`);
+    lines.push(`To ${preview.continue_in_order === true ? "carry on" : "mark it done"}, run again with --confirm${argv.includes("--without-sending-reply") ? " --without-sending-reply" : ""} --only-if-status-matches ${commandText([token])} --command-id <a new id>.`);
   }
   return lines;
 }
@@ -390,12 +363,11 @@ export function receiptLines(answer: Record<string, unknown>, record?: PrdRecord
   if (op.state === "refused") return [refusalLine(op.outcome ?? "refused", op.reason ?? "Kiln refused this instruction.")];
   if (op.state === "accepted" || op.state === "in_progress") return [`Operation ${op.id} accepted.`];
   if (op.state === "indeterminate") return [`Operation ${op.id} is indeterminate. ${op.reason ?? "Inspect its receipt before retrying."}`];
-  if (op.state === "failed") return [op.outcome === "check_unavailable" ? `Operation ${op.id} failed: the check could not finish. ${op.reason ?? ""}`.trim() : `Operation ${op.id} failed: ${op.outcome ?? "failed"}. ${op.reason ?? ""}`.trim()];
+  if (op.state === "failed") return [op.outcome === "check_unavailable" ? `Operation ${op.id} failed: the check could not finish. ${op.reason ?? ""}`.trim() : `Operation ${op.id} failed: ${op.outcome ?? "failed"}. ${op.reason ?? ""}`.trim(), ...(preview?.offered === true ? previewLines(preview, op.updated_at) : [])];
   if (op.action === "locate-repository") return locatedLines(op);
   const label = receiptLabels(answer, record);
   if (preview) {
-    const activity = preview.offered === true ? offeredActivity(preview) : "The activity";
-    return [`Operation ${op.id} completed. ${activity} is still at Needs you.`, ...previewLines(preview, op.updated_at, label)];
+    return [`Operation ${op.id} completed. ${preview.offered === true ? String(preview.activity) : "The activity"} is still at Needs you.`, ...previewLines(preview, op.updated_at)];
   }
   const waiver = op.waiver_id ? record?.waivers?.find(w => w.waiverId === op.waiver_id) : undefined;
   const name = waiver ? activityName(record, waiver.activityKey) : "The activity";
@@ -408,8 +380,8 @@ export function receiptLines(answer: Record<string, unknown>, record?: PrdRecord
     case "checks_passed": return [`Operation ${op.id} completed. Every check passed when Kiln checked again, so nothing was waived and Kiln advanced.`];
     case "check_results_changed": return [
       `Operation ${op.id} completed. The results changed when Kiln checked again, so nothing was waived or advanced:`,
-      ...(op.changes ?? []).map(c => `  ${c.check} · ${label(c.subject)}: ${CHANGE_WORDS[c.change]}${c.after ? ` — ${c.after}` : c.before ? ` — was: ${c.before}` : ""}`),
-      "Read kiln status for the new check run; to mark it complete, run again with --confirm, the new status token and a new command id.",
+      ...(op.changes ?? []).map(c => `  ${c.check}${c.subject ? ` · ${label(c.subject)}` : ""}: ${CHANGE_WORDS[c.change]}${c.after ? ` — ${c.after}` : c.before ? ` — was: ${c.before}` : ""}`),
+      "Read kiln status for the new check run; to go on past it, run again with --confirm, the new status token and a new command id.",
     ];
     default: return [`Operation ${op.id} completed: ${op.outcome ?? "completed"}.`];
   }
@@ -434,7 +406,7 @@ export function locatedLines(op: { id: string; outcome: string | null; reason: s
 
 function refusalLine(code: string, message: string): string {
   const reason = message.replace(/\.?$/, ".");
-  const hint = code === "mark_complete_not_offered" && /^no check has run since/i.test(message) ? " Run without --confirm to check again first." : "";
+  const hint = code === "mark_complete_not_offered" && /^no check (you asked for )?has run since [^.]*\.?$/i.test(message) ? " Run without --confirm to check again first." : "";
   // "Refused: no check has run since Phase 3 stopped." keeps an activity's name capitalized.
   const lead = /^(No|Nothing|The|This|A|An|Another|Mark)\b/.test(reason) ? `${reason.charAt(0).toLowerCase()}${reason.slice(1)}` : reason;
   return `Refused: ${lead}${hint}`;
@@ -481,7 +453,7 @@ export function locateText(stop: Record<string, unknown> | null | undefined, col
   }
   const first = questions[0]!;
   const mark = stop?.mark_complete as { offered?: boolean; reason?: string } | undefined;
-  const waive = mark?.offered ? " · waive-and-advance (available)" : mark?.reason && /no check has run since/i.test(mark.reason) ? " · waive-and-advance (once a recheck still fails)" : "";
+  const waive = mark?.offered ? " · waive-and-advance (available)" : mark?.reason && /no check (you asked for )?has run since/i.test(mark.reason) ? " · waive-and-advance (once a recheck still fails)" : "";
   lines.push(colors.grey(`Controls: locate-repository (${first.available ? "available" : first.reason ?? "unavailable"})${waive}`));
   return lines;
 }

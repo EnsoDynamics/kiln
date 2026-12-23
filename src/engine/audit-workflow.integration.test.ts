@@ -891,10 +891,10 @@ describe("automatic completion activities", () => {
     const chrome = await launchChrome();
     try {
       const page = await chrome.open(server!.address, { clock: Date.parse("2026-10-26T09:30:00Z"), timeZone: "America/New_York" });
-      await page.waitFor(`document.body.innerText.includes('This audit is waiting for the weekly usage limit to reset.')`);
+      await page.waitFor(`document.body.innerText.includes('Claude Code’s weekly usage limit is used up.')`);
       const words = await page.evaluate<string>("document.body.innerText");
-      expect(words).toContain("Resets Wed 8:00 AM, in 2d 2h");
-      expect(words).toContain("Kiln resumes this session by itself");
+      // Which limit, when it resets and that the audit then goes on by itself (Kiln Follow Your Run UI AC-STOP-04).
+      expect(words).toContain("It carries on by itself Wed 8:00 AM, in 2d 2h, when the limit resets.");
       expect(words).not.toContain("Check again");
       expect(words).not.toContain("Phase audit-");
       if (process.env.KILN_SCREENSHOTS) {

@@ -87,12 +87,8 @@ describe("current PRD targets and grant browser controls", () => {
     expect(h.claudeCalls()).toHaveLength(calls); expect(engine.record.phases["1"]?.stop).toBeDefined();
     await page.waitFor(`document.querySelector('article[aria-label="Early merges for returns-late"]').innerText.includes('Authorized for this run')`);
     expect(await page.evaluate(`document.querySelector('.delivery input[type=text]') === null && !document.querySelector('.delivery').innerText.includes('non-production')`)).toBe(true);
-    const handoff = await page.evaluate<string>(`document.querySelector('.handoff details pre').textContent`);
-    expect(handoff).toContain("replaces earlier blanket restrictions");
-    expect(handoff).toContain("repository and baseBranch");
-    expect(handoff).toContain("Never bypass protections");
-    // Changed permissions retain fresh-session setup without adding a paste step to Resume.
-    expect(await page.evaluate(`document.querySelector('.handoff details').parentElement.querySelectorAll('pre').length`)).toBe(2);
+    // Permission given at a stop leaves nothing to paste into its reopened conversation (Kiln Needs You Handoff AC-TERMINAL-01).
+    expect(await text(page, "[data-stop-ways] [data-terminal=reopens]")).toContain("claude --resume");
     expect(await page.evaluate(`[...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Copy recovery prompt')`)).toBe(false);
     expect(page.problems).toEqual([]);
   });

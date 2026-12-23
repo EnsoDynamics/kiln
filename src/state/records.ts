@@ -137,6 +137,14 @@ export interface CheckRun {
   at: string;
   origin: "stop" | "recheck";
   finished: boolean;
+  /** Set on a finished recheck that found the same things missing as the check before it. */
+  unchanged?: true;
+  /** Who asked for it (Kiln Follow Your Run UI AC-WAIVE-01); absent on a check recorded before that change, which counts as Kiln's. */
+  askedBy?: "person" | "kiln";
+  /** Why it couldn't finish; absent when it finished, was cut short by an exit, or never looked because another stop stands ahead. */
+  unfinishedReason?: string;
+  /** Set when an unfinished check leaves nothing to go on with, so going on without a fix isn't offered: none of the phase plan could be read, or the feature branch couldn't be brought current. */
+  nothingToGoOnWith?: "plan" | "branch";
 }
 
 export interface PhaseStop {
@@ -177,6 +185,8 @@ export interface PhaseStop {
    * change to In parallel can make it the run's stop. Absent on a setup stop and on older records.
    */
   planRead?: true;
+  /** What the session asked the person, when the run whose end this stop records asked something (Kiln Follow Your Run UI AC-STOP-01). */
+  question?: string;
 }
 
 /** Kiln's own step that stopped a requirements stage. */
@@ -678,6 +688,8 @@ export interface SessionRun {
   hookStop?: string;
   /** `terminalReason`: Claude Code's `terminal_reason`, such as `hook_stopped`. */
   result?: { subtype: string; isError: boolean; text?: string; terminalReason?: string };
+  /** What the agent asked through its own question tool, when that is what ended the run (Kiln Follow Your Run UI AC-STOP-01). */
+  question?: string;
 }
 
 export interface CodexAccountProvenance {

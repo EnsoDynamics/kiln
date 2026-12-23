@@ -5,9 +5,10 @@
 
 import { claudeHistoryAvailability } from "../session/transcripts.js";
 import { readOutputLines, runReportedInit } from "../session/claude-session.js";
-import type { SessionRecord, SessionRun } from "../state/records.js";
+import type { PhaseFacts, SessionRecord, SessionRun } from "../state/records.js";
 import { runGit, type GitContext } from "./git-reads.js";
 import { fixCommandFor, type ReopenCheck } from "./reopen-check.js";
+import { PLAN_CHECK } from "./waivers.js";
 
 /** A run began a conversation: Claude's stream reported `init`; for Codex, a turn was accepted or its dispatch is ambiguous. */
 export function runBegan(stateDirectory: string, session: SessionRecord, runIndex: number): boolean {
@@ -52,6 +53,15 @@ export function latestLaunch(sessions: readonly SessionRecord[]): SessionRecord 
 /** The last session in the phase's list that began a conversation. */
 export function latestConversation(stateDirectory: string, sessions: readonly SessionRecord[]): SessionRecord | undefined {
   return sessions.findLast(session => conversationBegan(stateDirectory, session));
+}
+
+/**
+ * Whether a stop recorded on this work is a phase plan Kiln couldn't read, which is the whole run's
+ * and not the work's own. One an earlier Kiln saved has no mark: a plan stop that asks about no
+ * repository, on work no session ran for, is one.
+ */
+export function planReadStop({ stop, sessionIds }: Pick<PhaseFacts, "stop" | "sessionIds">): boolean {
+  return stop?.kind === "plan" && (!!stop.planRead || !stop.locate?.length && !sessionIds.length && stop.checks.every(check => check.name === PLAN_CHECK));
 }
 
 export interface PhaseWork {

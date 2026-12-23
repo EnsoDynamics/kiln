@@ -85,7 +85,7 @@ it.each([{ label: "Delivery audit loop 3", width: 1200 }, { label: "Delivery aud
   try {
     await page.waitFor(`document.body.innerText.includes(${JSON.stringify(`Resume ${name}`)})`);
     // What to do in the terminal is a press away.
-    await page.evaluate(`document.querySelectorAll('.paused-card details').forEach(one => (one.open = true))`);
+    await page.evaluate(`document.querySelectorAll('.paused-hold details').forEach(one => (one.open = true))`);
     const text = await page.evaluate<string>("document.querySelector('main').innerText");
     for (const expected of [
       `Paused in ${name}`, "Kiln stopped before Claude's next command. Nothing is running.",
@@ -95,9 +95,9 @@ it.each([{ label: "Delivery audit loop 3", width: 1200 }, { label: "Delivery aud
     ]) expect(text).toContain(expected);
     expect(await page.evaluate("document.querySelector('[data-work-card=paused] .eyebrow').textContent")).toBe(`Paused · ${name} loop ${round}`);
     expect(await page.evaluate(copy)).toBe(true);
-    expect(await page.evaluate("document.querySelector('.paused-card [data-command]').dataset.command")).toBe(stop.resumeCommand);
+    expect(await page.evaluate("document.querySelector('.paused-hold [data-command]').dataset.command")).toBe(stop.resumeCommand);
     // No checks on the paused page (PAUSE-004).
-    expect(await page.evaluate(`document.querySelector('ul.checks')`)).toBeNull();
+    expect(await page.evaluate(`document.querySelector('.missing')`)).toBeNull();
     expect(text).not.toMatch(/Needs you|Check .* again|Why Kiln stopped|Wait before opening Claude/);
     expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
     // A later reading that finds the conversation unreadable records an obstacle: the page stays paused, shows it, and keeps the command.
@@ -106,9 +106,9 @@ it.each([{ label: "Delivery audit loop 3", width: 1200 }, { label: "Delivery aud
     snapshot.liveControl.takeover!.obstacle = { code: "history_unavailable", reason: "The saved Claude conversation is missing or unreadable." };
     snapshot.liveControl.pauseNow!.obstacle = snapshot.liveControl.takeover!.obstacle;
     server.send("snapshot", snapshot);
-    await page.waitFor(`document.querySelector('.paused-card .warning')?.textContent==='The saved Claude conversation is missing or unreadable.'`);
+    await page.waitFor(`document.querySelector('.paused-hold .warning')?.textContent==='The saved Claude conversation is missing or unreadable.'`);
     const held = await page.evaluate<string>("document.querySelector('main').innerText");
-    expect(held).toContain(`Paused in ${name}`); expect(await page.evaluate("document.querySelector('.paused-card [data-command]').dataset.command")).toBe(stop.resumeCommand);
+    expect(held).toContain(`Paused in ${name}`); expect(await page.evaluate("document.querySelector('.paused-hold [data-command]').dataset.command")).toBe(stop.resumeCommand);
     expect(held).not.toContain("Wait before opening Claude");
     expect(await page.evaluate(copy)).toBe(true);
     writeFileSync(`/tmp/kiln-live-audit-pending-${label.startsWith("Delivery") ? "delivery" : "test"}-${width}.png`, await page.screenshot());
@@ -174,7 +174,7 @@ it.each(["Phase 2b", "Delivery audit loop 3", "Test audit loop 2"].flatMap(label
   const band = `document.querySelector('[data-pause-band=pending]')`;
   try {
     // Nothing runs, so no pause is offered; one already set still shows, with its own way back (Kiln Follow Your Run UI AC-PAUSE-02).
-    await page.waitFor(`document.querySelector('[data-card-kind]')`);
+    await page.waitFor(`document.querySelector('[data-work-card=needs_you]')`);
     expect(await page.evaluate(`document.querySelector('[data-pause], [data-pause-choice], [data-pause-band]')`)).toBeNull();
     expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
     snapshot.pause.pending = true; server.send("snapshot", snapshot);
@@ -207,7 +207,7 @@ it.each(["Phase 2b", "Delivery audit loop 3", "Test audit loop 2"].flatMap(label
   const page = await chrome.open(server.address, { width, height: 1100 });
   const card = `document.querySelector('[data-pause-band=pending]')`;
   try {
-    await page.waitFor(`document.querySelector('.paused-card')`);
+    await page.waitFor(`document.querySelector('.paused-hold')`);
     // Once paused, no pause is offered at all: no Pause now, no Pause after, no stopped-session explanation (AC-PAUSE-03).
     expect(await page.evaluate(`document.querySelector('[data-pause], [data-pause-choice]')`)).toBeNull();
     expect(await page.evaluate(`${card}`)).toBeNull();

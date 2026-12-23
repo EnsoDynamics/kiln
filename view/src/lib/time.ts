@@ -147,9 +147,9 @@ export function limitTime(iso: string, now: Date): string {
   return `${time.toLocaleDateString("en-US", { month: "short", day: "numeric" })}, ${clockOf(time)}`;
 }
 
-/** How long until a limit's reset, from its time rounded to the nearest minute: "1h 12m", "2d 4h", "45m". */
+/** How long until a limit's reset still to come, from its time rounded to the nearest minute: "1h 12m", "2d 4h", "45m", and "1m" to the end. */
 export function countdown(iso: string, now: Date): string {
-  const minutes = Math.max(0, Math.ceil((nearestMinute(iso).getTime() - now.getTime()) / 60_000));
+  const minutes = Math.max(1, Math.ceil((nearestMinute(iso).getTime() - now.getTime()) / 60_000));
   if (minutes < 24 * 60) return minutes < 60 ? `${minutes}m` : shortDuration(minutes * 60_000);
   const days = Math.floor(minutes / (24 * 60));
   const hours = Math.floor((minutes % (24 * 60)) / 60);

@@ -8,6 +8,8 @@ If you need a repository that isn't in this workspace, run `kiln add-repository 
 
 You are authorized, without asking, to commit to `{{branch}}`, land it on `{{featureBranch}}` on origin without forcing, and run refactor-pass after the feature commit. You are not authorized to open a pull request, merge, deploy, or touch any other branch.
 
-Nobody is watching this session and nobody can answer a question. If you need a decision you can't make, stop and put the question in your final message.
+Nobody is watching this session and nobody can answer a question while it runs. If you need a decision you can't make, stop.
+
+{{sessionQuestion}}
 
 You're finished when `{{phaseDoc}}` has its `**Closed:**` line, nothing is uncommitted, and your work is in `{{featureBranch}}` on origin in every repository you changed.

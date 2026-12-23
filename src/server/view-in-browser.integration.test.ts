@@ -45,7 +45,6 @@ import {
 const DEFAULTS_LINE = "These are your defaults. A change saves right away, for this PRD only.";
 const WHILE_IT_RUNS = "While it runs Resume after a usage limit Carries on by itself when the limit resets Keep this computer awake Closing the lid can still put it to sleep";
 const AMBER = "rgb(230, 180, 80)";
-const GREEN = "rgb(156, 196, 154)";
 const TIME_ZONE = "America/New_York";
 let chrome: HeadlessChrome;
 
@@ -131,20 +130,18 @@ it("keeps huge audit output compact, puts the recorded failure first and preserv
   ];
   const { server, page } = await openScreen(snapshot, "", RUNNING_NOW, stop.lastLines);
   try {
-    const facts = await page.evaluate<{ length: number; height: number; failureAbove: boolean; shortened: boolean }>(`(() => {
-      const excerpt = document.querySelector('.ended .lines');
-      const failure = document.querySelector('.ended .failure');
+    const facts = await page.evaluate<{ length: number; height: number; failureAbove: boolean }>(`(() => {
+      const excerpt = document.querySelector('[data-last-output] .lines');
+      const failure = document.querySelector('[data-stop-found] .note');
       return { length: excerpt.innerText.length, height: excerpt.getBoundingClientRect().height,
-        failureAbove: failure.getBoundingClientRect().bottom <= excerpt.getBoundingClientRect().top,
-        shortened: document.querySelector('.excerpt-note').innerText.includes('Excerpt shortened') };
+        failureAbove: failure.innerText.includes(${JSON.stringify(failure)}) && failure.getBoundingClientRect().bottom <= excerpt.getBoundingClientRect().top };
     })()`);
     expect(facts.length).toBeLessThan(3000);
     expect(facts.height).toBeLessThan(650);
     expect(facts.failureAbove).toBe(true);
-    expect(facts.shortened).toBe(true);
     const folder = process.env.KILN_SCREENSHOTS;
     if (folder) { mkdirSync(folder, { recursive: true }); writeFileSync(join(folder, "bounded-audit-failure.png"), await page.screenshot()); }
-    await page.evaluate(`document.querySelector('.ended .arrow-link').click()`);
+    await page.evaluate(`[...document.querySelectorAll('[data-work-card] a')].find(link => link.textContent.trim().startsWith('Read the session')).click()`);
     await page.waitFor(`document.body.innerText.includes('source-code-canary')`);
     // The output endpoint retains the exact saved record, not the shortened stop excerpt.
     const saved = await page.evaluate<string>(`fetch('/api/sessions/${stop.sessionId}').then(r => r.json()).then(v => v.lines[0].text)`);
@@ -259,17 +256,11 @@ const SCREENS: {
     copy: [
       "Customer returns Needs you Waiting for you Phase 2b, which ended early",
       "Needs you · phase 2b One phase in progress Phase 3 waits for phase 2b One phase at a time 2b Needs you · phase 2b of 5 Store credit",
-      "Phase 2b ended before it was done. Kiln doesn’t try to interpret why. This is how the session ended.",
-      // The failing rows sit between these since Kiln Home Status and Navigation AC-WHY-02.
-      "exit 0 11:52 AM last skill seen: deliverable-review, 8 min earlier",
-      "Last message from Claude Code Critical finding, stopping to surface: the reviewer found that develop has since added its own migration 0042 (gift cards), so this branch’s 0042_store_credits clashes with it.",
-      "Full session output · 612 lines",
-      "Let Kiln carry on Reply and continue in Kiln Kiln checks Git first. If the phase isn’t done, it picks up the same session, with its full history, and sends your reply before continuing with Phase 2b. Then the plan continues as usual. Your reply to Claude Optional Your reply goes to the same Claude session, with its full history. It continues unattended unless your reply calls for an answer before proceeding or it needs a material decision. For a longer conversation, open the session in your terminal below. Kiln checks completion first; if the work is already done, it continues without sending your reply. Resume Uses whichever Claude account is signed in now. Close the session first if you opened it in a terminal.",
-      "Or pick it up yourself 1 Open the same Claude Code session in a terminal cd ~/devel/acme-shop-kiln/customer-returns claude --resume 7c1e9f2a-4b6d-4e1a-9c3f-2d8b5a6e1f04 Copy command Full history, right where it stopped. Kiln stays out of it.",
-      "2 Finish the phase with Claude, the way you normally would Finish it however you like. It doesn’t matter how the phase gets closed, committed and pushed.",
-      "3 Come back and check again Kiln re-checks Git. If the phase is done, it starts the next one, or pauses first if you pressed Pause after this phase. Session can’t be opened? Copy a prompt for a fresh session instead",
-      "Why Kiln stopped Phase doc closed Not yet No Closed line in phase-2b-store-credit.md Everything committed Not yet 12 files changed, not committed",
-      "Also checked when Kiln stopped Pushed Yes Matches origin at 5d81b37 Check again Checked when Kiln stopped, 11:52 AM.",
+      // One card: what is missing, what the agent said last, then the two ways on (Kiln Follow Your Run UI AC-STOP-01).
+      "It ended before the phase was done Phase document closed Not yet No Closed line in phase-2b-store-credit.md Everything committed Not yet 12 files changed, not committed",
+      "Claude said last Critical finding, stopping to surface: the reviewer found that develop has since added its own migration 0042 (gift cards), so this branch’s 0042_store_credits clashes with it.",
+      "Nothing for 2b is committed yet. Resume Or finish it in a terminal, then check again cd ~/devel/acme-shop-kiln/customer-returns && claude --resume 7c1e9f2a-4b6d-4e1a-9c3f-2d8b5a6e1f04 Exit Claude there before you press Resume or Check again.",
+      "Check again Read the session Last checked 11:52 AM",
       "2b Store credit phase-2b-store-credit.md Needs you 3 Returns dashboard phase-3-returns-dashboard.md Planned",
     ],
   },
@@ -280,17 +271,11 @@ const SCREENS: {
     clock: USAGE_LIMIT_NOW,
     copy: [
       "Customer returns Needs you Waiting for you Phase 2b, which reached a usage limit",
-      "Phase 2b stopped at the 5-hour usage limit. Claude Code reported that this account’s 5-hour usage limit is used up. Resets at 3:40 PM, in 1h 12m.",
-      // The failing rows sit between these since Kiln Home Status and Navigation AC-WHY-02.
-      "exit 1 2:28 PM last skill seen: implement-from-requirements, 3 min earlier",
-      "Last message from Claude Code 5-hour limit reached · resets 3:40pm Full session output · 248 lines",
-      "Two ways to carry on 1 Wait for the reset The 5-hour usage limit resets at 3:40 PM, in 1h 12m. Come back after that and press Resume.",
-      "2 Or switch to another Claude account now In another terminal, sign in with an account that has usage left, then press Resume. The session picks up on that account. claude auth login To fill in the other account’s email, add it: claude auth login --email <address>",
-      "Signed in now alex@acme-shop.dev · Max plan 5-hour window 100% Usage updated 1 min ago. Switch accounts and this changes within 5 minutes. Close the session first if you opened it in a terminal.",
-      "Your reply to Claude Optional Your reply goes to the same Claude session, with its full history. It continues unattended unless your reply calls for an answer before proceeding or it needs a material decision. For a longer conversation, open the session in your terminal below. Kiln checks completion first; if the work is already done, it continues without sending your reply. Resume This account’s 5-hour usage limit is at 100% until 3:40 PM.",
-      "Or pick it up yourself 1 Open the same Claude Code session in a terminal cd ~/devel/acme-shop-kiln/customer-returns claude --resume 7c1e9f2a-4b6d-4e1a-9c3f-2d8b5a6e1f04 Copy command",
-      "Why Kiln stopped Phase doc closed Not yet No Closed line in phase-2b-store-credit.md Everything committed Not yet 3 files changed, not committed",
-      "Also checked when Kiln stopped Pushed Yes Matches origin at 5d81b37 Check again Checked when Kiln stopped, 2:28 PM.",
+      // The limit above what is missing, and a second command for another account (Kiln Follow Your Run UI AC-STOP-04).
+      "Claude Code reported that this account’s 5-hour usage limit is used up. Resets at 3:40 PM, in 1h 12m. It ended before the phase was done Phase document closed Not yet No Closed line in phase-2b-store-credit.md Everything committed Not yet 3 files changed, not committed",
+      "Claude said last 5-hour limit reached · resets 3:40pm Resume This account’s 5-hour usage limit is at 100% until 3:40 PM.",
+      "Or finish it in a terminal, then check again cd ~/devel/acme-shop-kiln/customer-returns && claude --resume 7c1e9f2a-4b6d-4e1a-9c3f-2d8b5a6e1f04",
+      "Or use another Claude Code account: sign in to it in a terminal, then press Resume claude auth login To fill in the other account’s email, add it: claude auth login --email <address> Check again Read the session Last checked 2:28 PM",
     ],
   },
   {
@@ -301,12 +286,8 @@ const SCREENS: {
     copy: [
       "Customer returns Waiting for usage Next stop for you The final pull request, after the audits",
       "Waiting for usage · phase 2b One phase in progress Phase 3 starts when it is done One phase at a time 2b Waiting for usage · phase 2b of 5 Store credit",
-      "Will resume automatically in 1h 13m No action needed. Kiln checks the 5-hour usage limit at 3:41 PM, including a 1-minute reset buffer.",
-      "Phase 2b is waiting for the 5-hour usage limit to reset. Claude Code reported that the account’s 5-hour usage limit was used up. Resets at 3:40 PM, in 1h 12m. Kiln resumes this session by itself at the first reading that shows usage left: after the reset, or sooner if you sign in to another account.",
-      "exit 1 2:28 PM last skill seen: implement-from-requirements, 3 min earlier Last message from Claude Code 5-hour limit reached · resets 3:40pm Full session output · 248 lines",
-      "Go sooner on another account 1 Sign in to another Claude account in a terminal Use an account that has usage left. claude auth login To fill in the other account’s email, add it: claude auth login --email <address>",
-      "2 Then press Resume now It resumes on whichever account is signed in, without waiting for Kiln’s next reading. Kiln checks Git first, then picks up the same session. If you don’t, Kiln resumes by itself at the first reading that shows usage left.",
-      "Signed in now alex@acme-shop.dev · Max plan 5-hour window 100% As of Kiln’s latest reading, 2:28 PM. Kiln reads again every 5 minutes and after the reset buffer. Resume now This account’s 5-hour usage limit is at 100% until 3:40 PM.",
+      // Which limit, when it resets and that the work then goes on by itself (Kiln Follow Your Run UI AC-STOP-04).
+      "Claude Code’s 5-hour usage limit is used up. It carries on by itself at 3:40 PM, in 1h 12m, when the limit resets. Resume now Read the session This account’s 5-hour usage limit is at 100% until 3:40 PM. Or use another Claude Code account: sign in to it in a terminal, then press Resume now claude auth login To fill in the other account’s email, add it: claude auth login --email <address>",
     ],
     tabs: { settings: [WHILE_IT_RUNS] },
   },
@@ -317,13 +298,9 @@ const SCREENS: {
     copy: [
       "Needs you Waiting for you Phase 3, which ended early",
       "Needs you · phase 3 One phase in progress Phase 4 waits for phase 3 One phase at a time 3 Needs you · phase 3 of 5 Returns dashboard",
-      "Phase 3 ended before it was done. The session exited with an error and no final message. These are the last lines it wrote.",
-      // The failing rows sit between these since Kiln Home Status and Navigation AC-WHY-02.
-      "exit 1 1:21 PM last skill seen: test-hardening, 6 min earlier",
-      "13:20:51 claude Running the dashboard Playwright suite. It needs the dev server on 5173; starting it. 13:20:52 tool Bash npm run dev & 13:20:55 stderr Error: listen EADDRINUSE: address already in use :::5173 13:21:03 exit Process exited with code 1",
-      "Full session output · 2,031 lines",
-      "Why Kiln stopped Phase doc closed Not yet No Closed line in phase-3-returns-dashboard.md Pushed Not yet a41c9e2 isn’t on origin yet",
-      "Also checked when Kiln stopped Everything committed Yes Latest commit a41c9e2, tree clean Check again Checked when Kiln stopped, 1:21 PM.",
+      "It ended before the phase was done The session exited with an error (exit code 1) and no final message. Phase document closed Not yet No Closed line in phase-3-returns-dashboard.md Pushed Not yet a41c9e2 isn’t on origin yet",
+      "The last lines of the session 13:20:51 claude Running the dashboard Playwright suite. It needs the dev server on 5173; starting it. 13:20:52 tool Bash npm run dev & 13:20:55 stderr Error: listen EADDRINUSE: address already in use :::5173 13:21:03 exit Process exited with code 1",
+      "Resume Or finish it in a terminal, then check again cd ~/devel/acme-shop-kiln/customer-returns && claude --resume e3b07d51-92c4-4f8e-a1d6-5c0f4e7b2a19", "Check again Read the session Last checked 1:21 PM",
     ],
   },
   {
@@ -736,7 +713,7 @@ describe("live output and the phase route", () => {
       await page.waitFor(`document.body.innerText.includes("Running deliverable review now.")`);
       await page.evaluate(`document.querySelectorAll(".progress details").forEach(step => { step.open = true; })`);
       const text = await words(page);
-      expect(text).toContain(flat("Needs you · phase 2b 2b Needs you · phase 2b of 5 Store credit Model Opus 5.5 Effort High Started 10:58 AM"));
+      expect(text).toContain(flat("Needs you · phase 2b 2b Needs you · phase 2b of 5 Store credit Agent Claude Code Model Opus 5.5 Effort High Started 10:58 AM"));
       expect(text).toContain(flat("Steps of this phase Build 10:58 AM implement-from-requirements skill started (skill call) Deliverable review 11:44 AM deliverable-review skill started (skill call)"));
       expect(text).toContain(flat("Session Session ID 7c1e9f2a-4b6d-4e1a-9c3f-2d8b5a6e1f04 Ended 11:52 AM"));
       expect(await page.evaluate<boolean>(`document.body.innerText.includes("LIVE")`)).toBe(false);
@@ -746,7 +723,7 @@ describe("live output and the phase route", () => {
       // The stopped step keeps the current-step drawing, without the spinner.
       expect(await page.evaluate<number>(`document.querySelectorAll(".progress .spin").length`)).toBe(0);
       await page.evaluate(`document.querySelector("[data-back]").click()`);
-      await page.waitFor(`location.pathname === "/customer-returns" && document.body.innerText.includes("Phase 2b ended before it was done.")`);
+      await page.waitFor(`location.pathname === "/customer-returns" && document.body.innerText.includes("It ended before the phase was done")`);
       expect(page.problems).toEqual([]);
     } finally {
       await page.close();
@@ -838,20 +815,21 @@ const branchField = (name: string) => `[data-setting=branch] [id$="-${name}"]`;
 const fill = (page: BrowserPage, name: string, value: string) => page.evaluate(`(() => { const field = document.querySelector(${JSON.stringify(branchField(name))}); field.focus(); field.value = ${JSON.stringify(value)}; field.dispatchEvent(new Event(field.tagName === "SELECT" ? "change" : "input", { bubbles: true })); field.blur(); return true; })()`);
 
 describe("the controls, in a real browser", () => {
-  it("copies the resume command, and reveals and copies the fresh-session prompt (AC-STOP-05, AC-STOP-06)", async () => {
-    const snapshot = needsYouMessageSnapshot();
-    const { server, page } = await openScreen(snapshot, "", Date.parse("2026-10-17T15:53:00Z"));
+  it("copies all of a stop's command with one press, whether it reopens the conversation or starts a new session (AC-STOP-05, AC-STOP-06; Kiln Follow Your Run UI AC-STOP-02)", async () => {
+    const reopens = needsYouMessageSnapshot(), startsNew = needsYouMessageSnapshot();
+    delete startsNew.needsYou!.resumeCommand;
+    const { server, page } = await openScreen(reopens, "", Date.parse("2026-10-17T15:53:00Z"));
     try {
-      await page.waitFor(`document.body.innerText.includes("Copy command")`);
+      await page.waitFor(`document.querySelector('[data-terminal="reopens"]')`);
       await recordClipboard(page);
-      await click(page, "Copy command");
+      await page.click("[data-terminal] .copy");
       await page.waitFor(`window.__copied.length === 1`);
-      expect(await copied(page)).toEqual([snapshot.needsYou!.resumeCommand]);
-      await page.evaluate(`[...document.querySelectorAll("button")].find((b) => b.textContent.includes("Copy a prompt for a fresh session instead")).click()`);
+      server.send("snapshot", startsNew);
+      await page.waitFor(`document.querySelector('[data-terminal="starts_new"]')`);
+      expect(await words(page)).toContain(flat("Starts a new session that is told where the work stands, because its conversation can’t be reopened."));
+      await page.click("[data-terminal] .copy");
       await page.waitFor(`window.__copied.length === 2`);
-      expect((await copied(page))[1]).toBe(snapshot.needsYou!.freshSessionPrompt);
-      // The prompt is shown too, with its own Copy prompt.
-      expect(await words(page)).toContain(flat(`Prompt copied ${snapshot.needsYou!.freshSessionPrompt} Copy prompt`));
+      expect(await copied(page)).toEqual([reopens.needsYou!.resumeCommand, expect.stringMatching(/^cd \S+ && claude '.*Read \S+\/terminal-sessions\/2b\.md first and follow it\.'$/)]);
     } finally {
       await page.close();
       await server.close();
@@ -920,10 +898,11 @@ describe("the controls, in a real browser", () => {
       try {
         await page.waitFor(`document.body.innerText.includes("claude auth login --email")`);
         await recordClipboard(page);
-        const block = `document.querySelector('[data-command="claude auth login"]').parentElement`;
-        // One copy control in the block, for `claude auth login`; the form with an email has none.
+        const block = `document.querySelector('[data-command="claude auth login"]')`;
+        // One copy control in the block, for `claude auth login`; the form with an email under it has none.
         expect(await page.evaluate<number>(`${block}.querySelectorAll("button").length`)).toBe(1);
-        expect(await page.evaluate<string>(`${block}.innerText`)).toContain("claude auth login --email <address>");
+        expect(await page.evaluate<string>(`${block}.nextElementSibling.innerText`)).toContain("claude auth login --email <address>");
+        expect(await page.evaluate<number>(`${block}.nextElementSibling.querySelectorAll("button").length`)).toBe(0);
         await page.evaluate(`${block}.querySelector("button").click()`);
         await page.waitFor(`window.__copied.length === 1`);
         expect(await copied(page)).toEqual(["claude auth login"]);
@@ -1079,7 +1058,7 @@ describe("the controls, in a real browser", () => {
     const hrefOf = (page: BrowserPage, label: string) => page.evaluate<string>(`[...document.querySelectorAll("a")].find((a) => a.textContent.trim().startsWith(${JSON.stringify(label)})).getAttribute("href")`);
     for (const [snapshot, label, href] of [
       [runningSnapshot(), "Watch the session", "/customer-returns/phase/2b"],
-      [needsYouMessageSnapshot(), "Full session output", "/customer-returns/phase/2b"],
+      [needsYouMessageSnapshot(), "Read the session", "/customer-returns/phase/2b"],
       [completeSnapshot(), "Open on GitHub", "https://github.com/acme/acme-shop/pull/218"],
     ] as const) {
       const { server, page } = await openScreen(snapshot);
@@ -1192,12 +1171,12 @@ describe("the look (AC-LOOK-04)", () => {
       await running.server.close();
     }
 
-    // Amber what needs the person, green what passed: Needs you and its checks.
+    // Amber what needs the person: Needs you, its card and what the card is headed by. Each thing missing is quiet beside it (Kiln Follow Your Run UI mockup 5.2).
     const stopped = await openScreen(needsYouMessageSnapshot(), "", Date.parse("2026-10-17T15:53:00Z"));
     try {
-      await stopped.page.waitFor(`document.querySelector(".verdict")`);
-      const verdicts = await stopped.page.evaluate<[string, string][]>(`[...document.querySelectorAll(".verdict")].map((v) => [v.textContent, getComputedStyle(v).color])`);
-      expect(verdicts).toEqual([["Not yet", AMBER], ["Not yet", AMBER], ["Yes", GREEN]]);
+      await stopped.page.waitFor(`document.querySelector("[data-stop-found]")`);
+      expect(await stopped.page.evaluate<string[]>(`["[data-stop-found] h3", "[data-work-card] .eyebrow"].map(one => getComputedStyle(document.querySelector(one)).color)`)).toEqual([AMBER, AMBER]);
+      expect(await stopped.page.evaluate<string[]>(`[...document.querySelectorAll("[data-stop-found] .verdict")].map(one => one.textContent)`)).toEqual(["Not yet", "Not yet"]);
       expect(await stopped.page.evaluate<string>(`getComputedStyle(document.querySelector("main .pill")).backgroundColor`)).toBe(AMBER);
     } finally {
       await stopped.page.close();
@@ -1265,14 +1244,14 @@ describe("the view against Kiln's own server and engine (AC-VIEW-04, AC-VIEW-06)
       git(harness.sandbox, harness.engine.worktreePath, "commit", "-qm", "test: finish phase by hand");
       git(harness.sandbox, harness.engine.worktreePath, "push", "-qu", "origin", "feature/customer-returns");
       await page.evaluate(`(() => { const box = document.querySelector("textarea"); box.value = "Explain before continuing."; box.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
-      await click(page, "Send reply & resume Phase 1");
+      await click(page, "Send and resume");
       await page.waitFor(`document.body.innerText.includes("Phase 1 is already complete")`);
       expect(harness.engine.record.phases["1"]!.doneAt).toBeUndefined();
       expect(harness.claudeCalls()).toHaveLength(1);
       expect(await words(page)).toContain(flat("Your reply has not been sent"));
-      await click(page, "Back to recovery page");
+      await click(page, "Go back");
       expect(await page.evaluate(`document.querySelector("textarea").value`)).toBe("Explain before continuing.");
-      await click(page, "Have Kiln resume Phase 1");
+      await click(page, "Send and resume");
       await page.waitFor(`document.body.innerText.includes("Phase 1 is already complete")`);
       await click(page, "Advance without sending reply");
       await page.waitFor(`document.body.innerText.includes("Running phase 2b") && !document.querySelector("textarea")`);

@@ -60,7 +60,7 @@ it("offers Mark complete once a recheck still fails at a stage's stop, keeps the
   const stoppedAt = h.engine.record.phases[key]!.stop!.at;
   expect(h.engine.record.phases[key]!.stop).toMatchObject({ kind: "done_check", run: { origin: "stop" }, checks: [expect.objectContaining({ name: "Everything committed", passed: false })] });
   // Before a recheck the button shows, unusable, saying to check again first.
-  expect(h.engine.markCompleteOffer()).toMatchObject({ offered: false, awaitingRecheck: { label: expect.stringMatching(/^Mark .+ complete$/) } });
+  expect(h.engine.markCompleteOffer()).toMatchObject({ offered: false });
 
   // Check again with the file still untracked keeps the stop and its time, with a recheck run.
   await new Promise(resolve => setTimeout(resolve, 5));
@@ -74,8 +74,8 @@ it("offers Mark complete once a recheck still fails at a stage's stop, keeps the
   expect(buildSnapshot(h.engine).needsYou?.markComplete).toMatchObject({ offered: true });
   // The sentence names the uncommitted work it leaves off the feature branch, and how the stage will show.
   const sentence = offer.offered ? offer.sentence.join(" ") : "";
-  expect(sentence).toContain(`${h.engine.record.repositories[0]!.name} has work that is not committed and pushed`);
-  expect(sentence).toContain("“Done · 1 check waived”");
+  expect(sentence).toContain(`${h.engine.record.repositories[0]!.name} has work that isn’t committed and pushed`);
+  expect(offer).toMatchObject({ resultingLabel: "Done · 1 check waived" });
 
   // Results that changed since that recheck are refused, as at a phase: nothing is waived.
   writeFileSync(join(h.engine.worktreePath, "more.md"), "More.\n");
@@ -125,7 +125,7 @@ it("offers Mark complete once a recheck still fails at a stage's stop, keeps the
   expect(committedRow.passed).toBe(false);
   expect(committedRow.items!.some(item => item.waiver)).toBe(false);
   expect(checkCounts(nextStop.checks).waived).toBe(0);
-  expect(h.engine.markCompleteOffer()).toMatchObject({ offered: false, awaitingRecheck: expect.any(Object) });
+  expect(h.engine.markCompleteOffer()).toMatchObject({ offered: false });
 });
 
 it("marks a stage whose conversation can't be reopened complete from the hand-back page, without pushing when the push is what it waives (AC-STAGE-04)", async () => {

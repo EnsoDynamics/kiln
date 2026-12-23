@@ -31,4 +31,6 @@ For each pull request, in order:
 
 If you cannot merge a pull request, end without merging the ones after it. Your last message names what is outstanding: a conflict to decide, a missing required review, a required check failing or never reported, or a pull request closed on GitHub.
 
+{{sessionQuestion}}
+
 When every pull request is merged, end with a short summary of what you did. Kiln shows it on the finished page once GitHub shows every pull request merged.

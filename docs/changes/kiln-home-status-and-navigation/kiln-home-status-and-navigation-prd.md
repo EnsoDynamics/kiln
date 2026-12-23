@@ -230,6 +230,7 @@ A page that blames the session when the session did its job sends the person loo
 - [ ] **AC-WHY-02 — The reason is in view before the session's last message.** On the standard Needs you page, the failing rows under **Why Kiln stopped** show without scrolling past the session's last message: above it, in the main card, at any width.
   - Replaces in part: AC-STOPCHECK-01 in `docs/changes/kiln-checks-at-a-stop/kiln-checks-at-a-stop-prd.md` (where the failing rows show: no longer in the side panel that a narrow window puts at the foot of the page; what they say is unchanged).
   - Replaces in part: AC-LOOK-01 in `docs/prds/kiln-v1/kiln-v1-prd.md` and AC-PLAN-01 in `docs/prds/kiln-requirements-stages/kiln-requirements-stages-prd.md` (the failing rows leave the side panel their Needs you mockups draw; the rest of the layout remains).
+  - Superseded in part by: AC-STOP-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (the card lists only what is missing, without the checks that passed, a count or the headings this criterion gives; the rest remains)
 
 ### Take the spending card off a run's pages
 

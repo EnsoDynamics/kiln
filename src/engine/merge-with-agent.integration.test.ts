@@ -11,6 +11,7 @@ import { delimiter, dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createHarness, finalPhaseRun, landingSession, pullRequestSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
+import { terminalOffer } from "../test-support/terminal-offers.js";
 import { createBareOrigin, createRepository, git } from "../test-support/git-repositories.js";
 import { recordedPullRequest } from "../test-support/recorded-pull-requests.js";
 import { buildSnapshot } from "./snapshot.js";
@@ -204,6 +205,9 @@ describe("Merge with the agent (Kiln After Delivery AC-MERGE-01 to AC-MERGE-04, 
     const stop = buildSnapshot(h!.engine).needsYou!;
     expect(stop).toMatchObject({ phaseId: MERGE_KEY, kind: "merge_check", finalMessage: message, resumeOffered: true, markComplete: { offered: false } });
     expect(stop.carryOn).toBeUndefined(); expect(stop.startAgain).toBeUndefined();
+    // The merge has a card like any other work (Kiln Follow Your Run UI AC-STOP-01, AC-STOP-02).
+    expect(buildSnapshot(h!.engine).work).toMatchObject([{ key: MERGE_KEY, kind: "merge", state: "needs_you", said: { text: message }, stop: { resume: true, checkAgain: true, missing: [{ facts: [expect.stringContaining("Open on GitHub")] }] } }]);
+    expect(terminalOffer(h!.engine, MERGE_KEY)).toMatchObject({ kind: "reopens", command: expect.stringContaining(`claude --resume ${h!.engine.latestSession(MERGE_KEY)!.sessionId}`) });
     expect(stop.checks).toEqual([expect.objectContaining({ name: "acme-shop #218", passed: false, facts: ["Open on GitHub and not merged into develop. GitHub shows it conflicts with develop."] })]);
     expect(buildSnapshot(h!.engine).afterDelivery?.merge?.state).toBe("stopped");
     expect(controlOf("carry-on").available).toBe(false); expect(controlOf("start-again").available).toBe(false);

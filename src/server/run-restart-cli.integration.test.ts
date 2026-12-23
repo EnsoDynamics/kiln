@@ -49,10 +49,11 @@ it("kiln start-again starts the first session again, is refused where the button
   // The real page, from the engine's own snapshot.
   const page = await chrome.open(server!.address, { width: 1200, height: 1000 });
   try {
-    await page.waitFor("document.body.innerText.includes(\"Kiln couldn't start Phase 1.\")");
+    await page.waitFor("document.body.innerText.includes('Kiln couldn’t start phase 1')");
     const body = await page.evaluate<string>("document.querySelector('main').innerText");
     expect(body).toContain("Start Phase 1 again");
-    expect(body).toContain("Nothing to check yet.");
+    // No completion check is listed, and nothing says that work is missing, until the person has them run (Kiln Run Restart AC-CASE-03).
+    expect(body).not.toContain("Not yet");
     expect(body).toContain("exited with code 1 before beginning a conversation");
     expect(page.problems).toEqual([]);
   } finally { await page.close(); }

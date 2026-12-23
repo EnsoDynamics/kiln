@@ -224,6 +224,8 @@ A stage session's expected stage, for its row and its model, is the plan's entry
 
 ### How a stage ends (AC-STAGE-02, AC-PLAN-06)
 
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §One Answer for Every Stop (a stop for a step before the PRD has a terminal command).
+
 When a requirements session ends, Kiln reads the report from its final message and runs Everything committed. The first row that fits:
 
 | What Kiln finds | Kiln |

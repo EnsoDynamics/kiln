@@ -75,12 +75,9 @@ it("offers a resumable requirements stage's reply, terminal command and Resume w
   snapshot.requirements = requirements();
   const body = renderPage({ snapshot, now: Date.parse("2026-11-27T16:00:00Z") }).body;
   expect(body).toMatch(/<textarea[^>]*maxlength="4000"/);
-  expect(body).toContain(stop.resumeCommand);
+  expect(text(body)).toContain(stop.resumeCommand);
   expect(buttons(body)).toContain("Resume");
   expect(buttons(body).filter(label => /^Pause (now|after)\b/i.test(label))).toEqual([]);
-  // A reply given when the stage's work is already done becomes feedback, never dropped as it is for a phase (AC-TALK-02).
-  expect(text(body)).toContain("Kiln checks the stage first; if its work is already done, your reply goes in as feedback before the next stage.");
-  expect(text(body)).not.toContain("continues without sending your reply");
 });
 
 it("takes a message over 4,000 characters to a requirements session as feedback a fresh session applies (AC-TALK-01)", () => {
@@ -115,11 +112,13 @@ it("gives the billing reason in place of a terminal command at the review when i
   const base = { kind: "early" as const, file: "docs/prds/count-boxes/count-boxes-stakeholder-review.html", readySince: "2026-11-27T15:00:00Z", openAssumptions: 2 };
   const shown = (review: NonNullable<RequirementsView["review"]>) => renderPage({ snapshot: withRequirements(requirements({ review }), "early_review"), config: { base: "", token: "t" } as never, connected: true, now: Date.parse("2026-11-27T16:00:00Z") }).body;
   const reason = "Separate API billing is in effect. Review it in the Claude Code account card before opening a terminal session.";
-  const held = shown({ ...base, freshSessionCommand: "", terminalSpendingReason: reason });
-  expect(held).toContain("data-terminal-reason");
+  const held = shown({ ...base, freshSessionCommand: "", terminalSpendingReason: reason, terminal: { kind: "withheld", line: reason } });
+  expect(held).toContain('data-terminal="withheld"');
   expect(text(held)).toContain(reason);
-  expect(held).not.toMatch(/<span class="mono">/);
-  const resumable = shown({ ...base, freshSessionCommand: "cd /work && claude", resumeCommand: "cd /work && claude --resume s-1" });
+  expect(held).not.toContain("data-command=");
+  const command = "cd /work && claude --resume s-1";
+  const resumable = shown({ ...base, freshSessionCommand: "cd /work && claude", resumeCommand: command, terminal: { kind: "reopens", lead: "Or talk it through in a terminal", command } });
+  expect(resumable).toContain('data-terminal="reopens"');
   expect(text(resumable)).toContain("claude --resume s-1");
-  expect(resumable).not.toContain("data-terminal-reason");
+  expect(text(resumable)).not.toContain(reason);
 });

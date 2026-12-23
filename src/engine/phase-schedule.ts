@@ -154,3 +154,14 @@ export function startedLeafIds(leaves: readonly SchedulePhase[], activityIds: re
 export function parallelHasStarted(record: PrdRecord): boolean {
   return Object.values(record.phases).some(facts => facts.parallel?.startedAt !== undefined && facts.parallel.executionId === record.executionId);
 }
+
+/**
+ * The phases still to build that wait for one, in plan order: the ones that start
+ * once a person goes on without it (Kiln Follow Your Run UI AC-WAIVE-02).
+ *
+ *   phasesWaitingFor([{ id: "3" }, { id: "4", waits: [] }, { id: "5", waits: ["3"] }], "3", new Set())  // ["5"]
+ */
+export function phasesWaitingFor(leaves: readonly SchedulePhase[], id: string, done: ReadonlySet<string>): string[] {
+  const at = leaves.findIndex(leaf => leaf.id === id);
+  return leaves.filter((leaf, index) => index > at && !done.has(leaf.id) && (leaf.waits === undefined || leaf.waits === "every_earlier" || leaf.waits.some(one => one === id || isAncestorOf(one, id)))).map(leaf => leaf.id);
+}

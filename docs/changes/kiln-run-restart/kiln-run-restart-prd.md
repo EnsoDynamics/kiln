@@ -107,6 +107,7 @@ A phase can stop in three different ways, and today's page treats them alike. Th
 
   - Replaces in part: AC-PAGE-02 in `docs/changes/kiln-needs-you-handoff/kiln-needs-you-handoff-prd.md` (the headline).
   - Superseded in part by: AC-PAUSE-06 in `docs/changes/kiln-pause-now/kiln-pause-now-prd.md` (the held page's header for a Pause now hold).
+  - Superseded in part by: AC-STOP-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (a card on the run page, with the headings and order given there, in place of a page of its own; the rest remains)
 - [ ] **AC-CASE-04 — The first card shows the latest launch.** On a stopped phase's page, the first card shows the phase's latest launch: when it began a conversation, today's **Last message from** the agent; when the agent's process didn't start or exited before beginning one, **What Kiln found**, saying what Kiln ran and the error it got, then any earlier conversation's **Last message from** card.
   - Replaces in part: AC-RESUME-04 in `docs/changes/kiln-usage-limit-recovery/kiln-usage-limit-recovery-prd.md` (after the person's Resume, or Kiln's own at the end of a usage-limit wait, of a session that ended on its own, the first card gives its last message, not its last lines).
   - Superseded in part by: AC-ATTEND-03 in `docs/changes/kiln-build-preflight/kiln-build-preflight-prd.md` (in a marked phase, the planned-as-needing-you card comes first, above the latest launch's card).
@@ -115,10 +116,12 @@ A phase can stop in three different ways, and today's page treats them alike. Th
   - Replaces in part: AC-STOP-08 in `docs/prds/kiln-v1/kiln-v1-prd.md` (another way for a session to start after a stop).
   - Replaces in part: AC-STOP-06 in `docs/prds/kiln-v1/kiln-v1-prd.md` and AC-COMPAT-01 in `docs/changes/kiln-needs-you-handoff/kiln-needs-you-handoff-prd.md` (a phase Kiln couldn't launch offers no fresh-session prompt).
   - Replaces in part: AC-VIEW-02 in `docs/prds/kiln-v1/kiln-v1-prd.md` (Start Phase N again joins the browser view's controls).
+  - Superseded in part by: AC-STOP-02 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (a phase Kiln couldn't start has a command too, except where the table gives none; the rest remains)
 - [ ] **AC-CASE-03 — A phase that built nothing shows no completion checks until asked.** While a stopped phase has built nothing and its completion checks haven't run since it stopped, the page shows **Nothing to check yet** in place of those checks only (a row giving the stop's own reason still shows), with **Check Phase N anyway** and a line saying Kiln checks only the PRD's worktree. Once the checks have run, today's section shows their results, with **Mark complete** offered as today once a check still fails (AC-WAIVE-02 in Kiln Completion Waivers), and the sentence above it says the phase has built nothing.
   - Replaces in part: AC-WAIVE-03 in `docs/changes/kiln-completion-waivers/kiln-completion-waivers-prd.md` (for a phase that built nothing, the sentence above Mark complete also says so).
   - Replaces in part: AC-STOP-03 in `docs/prds/kiln-v1/kiln-v1-prd.md` and AC-NEXT-02 in `docs/changes/kiln-completion-waivers/kiln-completion-waivers-prd.md` (no checks shown until asked).
   - Replaces in part: AC-VERIFY-02 in `docs/changes/kiln-needs-you-handoff/kiln-needs-you-handoff-prd.md` (no checks shown until asked).
+  - Superseded in part by: AC-STOP-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (the card lists only what is missing, without the checks that passed, a count or the headings this criterion gives; the rest remains)
 
 ### Always a Way for Kiln to Carry On
 
@@ -135,6 +138,7 @@ When Kiln can't reopen a phase's saved conversation, today's page offers only te
   - Replaces in part: the "A phase's conversation cannot be resumed" row of the Scope table in `docs/changes/kiln-needs-you-handoff/kiln-needs-you-handoff-prd.md` (the page offers a Kiln-run new session).
   - Replaces in part: AC-NEXT-01 in `docs/changes/kiln-completion-waivers/kiln-completion-waivers-prd.md` (row 2's terminal card has no resume-unavailable note).
   - Superseded in part by: AC-PICK-07 in `docs/changes/kiln-phase-model-tiers/kiln-phase-model-tiers-prd.md` (for a phase that hasn't started, the first row's reply and resume launch a new session on its current choice; the rest remains).
+  - Superseded in part by: AC-STOP-02 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (a command that starts the new session takes the place of a prompt to copy; the rest remains)
 - [ ] **AC-CARRY-05 — Carrying on starts a new session that knows what was done.** The carry-on card keeps the reply box, now optional. Its button, **Send reply & continue Phase N**, first checks completion as resuming does, with today's already-complete choice, and otherwise starts a new session for the phase in the same worktree and on the same branch, given the person's reply, the agent's last message, and the phase's work (AC-CASE-01), which the card also shows. The earlier session stays in the phase's history, and the new one is judged by the completion checks as before.
   - Replaces in part: AC-STOP-08 in `docs/prds/kiln-v1/kiln-v1-prd.md` (another way for a session to start after a stop).
   - Replaces in part: AC-VIEW-02 in `docs/prds/kiln-v1/kiln-v1-prd.md` (Send reply & continue Phase N joins the browser view's controls).
@@ -169,6 +173,7 @@ When Kiln can't reopen a phase's saved conversation, today's page offers only te
   In place of today's wait text and card, the page shows **Reply here and let Kiln carry on** (AC-CARRY-05, with AC-CARRY-02's reason and **Check again**) beside today's card for a fresh session in the terminal. Above them, each uncertain message shows with its acknowledgement (AC-MSG-05 in Kiln Live Session Control), and **Send reply & continue Phase N** is unavailable until each is acknowledged; the continue command takes the acknowledgements as `kiln resume` does. The button and the terminal card's copy buttons are unavailable, saying why, while Claude is open on that conversation or work the attempt started is still running (AC-TAKE-02 and AC-TAKE-04 there). Starting the carry-on session, or advancing from the button's already-complete choice, ends the hold; neither needs the hold released. An uncertain message reaches the new session only if the person's reply includes it.
   - Replaces in part: AC-LIVE-02, AC-TAKE-01, AC-TAKE-02, AC-MSG-05, AC-BACK-04 and AC-BOT-02 in `docs/changes/kiln-live-session-control/kiln-live-session-control-prd.md` (for a hold whose conversation can't be reopened, the page offers these two cards in place of the explanation that terminal use must wait, and starting a Kiln-run new session, or advancing from the carry-on button's already-complete choice, ends the hold without its release).
   - Superseded in part by: AC-PAUSE-06 in `docs/changes/kiln-pause-now/kiln-pause-now-prd.md` (the held page's header, layout and the hold's name for a Pause now hold).
+  - Superseded in part by: AC-STOP-02 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (a command that starts the new session takes the place of a prompt to copy; the rest remains)
 
 ### Reset Kiln for This PRD
 

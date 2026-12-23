@@ -43,14 +43,14 @@ it("Complete keeps the provider the PRD ran on in its Accounts card, in single a
 });
 
 // Documents found shows the account in the Accounts card, which writes only the fields the reading
-// holds (Kiln Accounts and Usage AC-ACCT-02); both recovery screens' "Signed in now" still labels
-// each missing Codex field.
-it("Documents found's Accounts card shows only the Codex fields read, and both recovery screens label each missing one", async () => {
+// holds (Kiln Accounts and Usage AC-ACCT-02), and so does the page of work waiting for usage or stopped
+// at a limit, whose own card no longer names the account (Kiln Follow Your Run UI AC-STOP-04).
+it("the Accounts card shows only the Codex fields read, on Documents found and beside work at a usage limit, whose own card names no account", async () => {
   const identities = [
-    { email: "display@example.test", expected: "display@example.test · Plan unavailable", card: "display@example.test" },
-    { plan: "pro", expected: "Account identity unavailable · pro", card: "pro" },
-    { expected: "Account identity unavailable · Plan unavailable", card: "" },
-    { email: "display@example.test", plan: "pro", expected: "display@example.test · pro", card: "display@example.test · pro" },
+    { email: "display@example.test", card: "display@example.test" },
+    { plan: "pro", card: "pro" },
+    { card: "" },
+    { email: "display@example.test", plan: "pro", card: "display@example.test · pro" },
   ];
   for (const width of [360, 1280]) {
     const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: codex(documentsFoundSnapshot()) });
@@ -58,23 +58,21 @@ it("Documents found's Accounts card shows only the Codex fields read, and both r
     try {
       await page.waitFor(`document.querySelector('[data-accounts]')`);
       for (const make of [documentsFoundSnapshot, waitingSnapshot, needsYouUsageLimitSnapshot]) {
-        for (const { email, plan, expected, card } of identities) {
+        for (const { email, plan, card } of identities) {
           const snapshot = codex(make());
           const account = { ...(email ? { email } : {}), ...(plan ? { plan } : {}), at: new Date(USAGE_LIMIT_NOW).toISOString() };
-          if (snapshot.feature.state === "not_started") {
-            snapshot.accounts.entries = [codexEntry({ tag: "first_choice", ...(email ? { identity: email } : {}), ...(plan ? { plan } : {}) })];
-            server.send("snapshot", snapshot);
-            const entry = `document.querySelector('[data-accounts] [data-account="codex:${email ?? ""}"]')`;
-            await page.waitFor(`${entry}?.querySelector('.aname')?.textContent === 'Codex' && (${entry}.querySelector('.aemail')?.textContent.trim() ?? '') === ${JSON.stringify(card)}`);
-            expect(await page.evaluate(`document.querySelectorAll('[data-accounts] [data-account]').length`)).toBe(1);
-            expect(await page.evaluate(`${entry}.textContent`)).not.toMatch(/unavailable/);
-          } else {
-            const recovery = snapshot.waiting ?? snapshot.needsYou!;
+          const recovery = snapshot.waiting ?? snapshot.needsYou;
+          if (recovery) {
             recovery.agent = "Codex"; recovery.agentId = "codex";
             recovery.limit = { ...recovery.limit!, agentId: "codex", account };
-            server.send("snapshot", snapshot);
-            await page.waitFor(`document.querySelector('.account .who')?.textContent.trim() === ${JSON.stringify(expected)}`);
           }
+          snapshot.accounts.entries = [codexEntry({ tag: recovery ? "in_use" : "first_choice", ...(email ? { identity: email } : {}), ...(plan ? { plan } : {}) })];
+          server.send("snapshot", snapshot);
+          const entry = `document.querySelector('[data-accounts] [data-account="codex:${email ?? ""}"]')`;
+          await page.waitFor(`${entry}?.querySelector('.aname')?.textContent === 'Codex' && (${entry}.querySelector('.aemail')?.textContent.trim() ?? '') === ${JSON.stringify(card)} && !!document.querySelector('[data-work-card]') === ${!!recovery}`);
+          expect(await page.evaluate(`document.querySelectorAll('[data-accounts] [data-account]').length`)).toBe(1);
+          expect(await page.evaluate(`${entry}.textContent`)).not.toMatch(/unavailable/);
+          if (recovery) expect(await page.evaluate(`document.querySelector('[data-work-card]').innerText`)).not.toMatch(/unavailable|display@example\.test/);
           expect(await page.evaluate(`document.documentElement.scrollWidth <= innerWidth`)).toBe(true);
         }
       }

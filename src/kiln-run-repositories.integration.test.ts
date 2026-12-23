@@ -560,7 +560,7 @@ describe("kiln run on a PRD across repositories", () => {
       ["Pushed", false, [expect.stringMatching(/^product: feature\/customer-returns isn't on origin yet$/)]],
     ]);
     // AC-SPACE-04: the resume command changes to the folder the session started in, the workspace.
-    expect(snapshot.needsYou!.resumeCommand).toMatch(new RegExp(`^cd ${displayPath(join(f.sandbox.root, ".worktrees", FOLDER)).replace(/[.]/g, "\\.")}\\nclaude --resume `));
+    expect(snapshot.needsYou!.resumeCommand).toMatch(new RegExp(`^cd ${displayPath(join(f.sandbox.root, ".worktrees", FOLDER)).replace(/[.]/g, "\\.")} && claude --resume `));
     const workspaceFolder = join(f.sandbox.root, ".worktrees", FOLDER);
     expect(snapshot.needsYou!.freshSessionPrompt).toContain(`Work only in this Kiln workspace, \`${workspaceFolder}\``);
     expect(snapshot.needsYou!.freshSessionPrompt).toContain(`- \`returns-api\` (\`acme/returns-api\`): \`${join(workspaceFolder, "returns-api")}\`, base \`develop\``);
@@ -757,7 +757,7 @@ describe("kiln run on a PRD across repositories", () => {
     expect(needsYou.freshSessionPrompt).toContain("check the workspace");
     // Paths are from the folder the session started in, which both commands change to.
     expect(needsYou.freshSessionPrompt).toContain(`\`docs/prds/${FOLDER}/phase-1-return-intake.md\``);
-    const cd = `cd ${displayPath(worktree)}\n`;
+    const cd = `cd ${displayPath(worktree)} && `;
     expect(needsYou.freshSessionCommand).toBe(`${cd}claude`);
     expect(needsYou.resumeCommand!.startsWith(`${cd}claude --resume `)).toBe(true);
     kiln.signals.emit("SIGINT");

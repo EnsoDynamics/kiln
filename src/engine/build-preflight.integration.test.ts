@@ -11,6 +11,7 @@ import { resolveSkill } from "../audit/workflow.js";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createHarness, finalPhaseRun, installPreflightSkill, landingSession, pullRequestSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
+import { terminalOffer } from "../test-support/terminal-offers.js";
 import { formatTerminalEvent } from "../kiln-command.js";
 import { readPrdRecord, SCHEMA_VERSION } from "../state/records.js";
 import { isPreflightKey } from "../state/activity-keys.js";
@@ -184,8 +185,10 @@ describe("items stop the run at Needs you (AC-PREFLIGHT-03)", () => {
         // Phase 2a is closed in the fixture plan, so the line does not open with "Nothing has been built."
         line: "Settle these and check again, and Kiln starts Phase 1.",
       },
-      markComplete: { offered: true, label: "Mark complete", heading: "", sentence: ["Check Preflight again runs a fresh preflight. Mark complete starts Phase 1 with the items as they are, and the Preflight row shows it was marked complete."] },
+      markComplete: { offered: true, label: "Mark the preflight done anyway", heading: "Mark the preflight done with 2 items still open?", sentence: ["Phase 1 starts with the items as they are, and the Preflight row shows it was marked done without them settled."] },
     });
+    // Its own conversation goes on in a terminal (Kiln Follow Your Run UI AC-STOP-02).
+    expect(terminalOffer(h.engine, key, snapshot)).toEqual({ kind: "reopens", lead: "Settle them in a terminal, then check again", command: expect.stringContaining(`claude --resume ${h.engine.latestSession(key)!.sessionId}`) });
     expect(snapshot.needsYou!.carryOn).toBeUndefined();
     expect(snapshot.needsYou!.startAgain).toBeUndefined();
     expect(snapshot.needsYou!.freshSessionPrompt.startsWith("Run the Enso Method's build preflight")).toBe(true);
@@ -447,7 +450,7 @@ describe("more entry points and the preflight stop across a restart (AC-PREFLIGH
       const address = new URL(hosted.server.address).origin;
       const response = await fetch(`${address}/api/control/v1/commands`, { method: "POST", headers: { Origin: address, "X-Kiln-Token": h.engine.record.token, "Content-Type": "application/json" }, body: JSON.stringify({ command_id: "offer-only", execution_id: h.engine.record.executionId, status_token: h.engine.controlView().token, action: "waive-and-advance", inputs: { confirm: false } }) });
       const answer = await response.json() as { mark_complete: { offered: boolean; label: string; sentence: string[] } };
-      expect(answer.mark_complete).toMatchObject({ offered: true, label: "Mark complete", sentence: [expect.stringContaining("Mark complete starts Phase 1")] });
+      expect(answer.mark_complete).toMatchObject({ offered: true, label: "Mark the preflight done anyway", sentence: [expect.stringContaining("Phase 1 starts with the items as they are")] });
       await h.engine.settled();
       expect(h.claudeCalls()).toHaveLength(1);
       expect(h.engine.commands.all().some(r => r.command_id === "offer-only")).toBe(false);
@@ -964,7 +967,7 @@ describe("test audit, second fixing chat: the preflight stop's terminal command,
     const h = await fixture([items]);
     await h.engine.start({ refinementConfirmed: true });
     await h.engine.settled();
-    expect(await submit(h.engine, "reply", { message: "Done." })).toMatchObject({ state: "refused", reason: "At a preflight stop, use Check Preflight again or Mark complete." });
+    expect(await submit(h.engine, "reply", { message: "Done." })).toMatchObject({ state: "refused", reason: "At a preflight stop, use Check again or Mark the preflight done anyway." });
   });
 });
 

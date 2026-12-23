@@ -3,6 +3,7 @@
 // phase's `current`, `needsYou`, `waiting` and live controls with the screens built for one phase.
 
 import type { PhaseInProgressView, Snapshot } from "../../../src/engine/snapshot.js";
+import type { TerminalAnswer } from "../../../src/engine/terminal-answer.js";
 import type { WorkCardView } from "../../../src/engine/work-cards.js";
 
 export const BILLING_LAUNCH_HOLD = "This phase’s launch waits for the run’s billing approval.";
@@ -12,21 +13,6 @@ export function showsCards(snapshot: Snapshot): boolean {
   const count = snapshot.inProgress?.length ?? 0;
   return count > 1 || count > 0 && !!snapshot.runStops?.length;
 }
-
-/** What a card of stopped, paused or waiting work is drawn from. */
-export type CardEntry = Pick<PhaseInProgressView, "phaseId" | "key" | "state" | "headerState"> & Partial<Pick<PhaseInProgressView, "needsYou" | "waiting" | "steps" | "launchHeldByBilling" | "resumeHeldBy">>;
-
-/** The stop, pause or wait of a run that does one thing at a time, as the entry its card is drawn from. */
-export function onlyStop(snapshot: Snapshot): CardEntry | undefined {
-  const { needsYou, waiting } = snapshot;
-  const pauseNow = snapshot.liveControl?.pauseNow;
-  if (needsYou) return { phaseId: needsYou.phaseId, key: needsYou.phaseId, state: "needs_you", headerState: pauseNow ? pauseNow.phase === "paused" && pauseNow.releasedAt ? "paused" : "pausing" : "needs_you", needsYou };
-  if (waiting) return { phaseId: waiting.phaseId, key: waiting.phaseId, state: "waiting", headerState: "waiting", waiting };
-  return undefined;
-}
-
-/** Whether work in this state has the card of work in progress; stopped, waiting and interrupted work has its own. */
-export const inProgressCard = (state: WorkCardView["state"]): boolean => state === "running" || state === "pausing" || state === "paused" || state === "next";
 
 const STATE_WORDS: Record<WorkCardView["state"], string> = { next: "Next", running: "Now", pausing: "Pausing", paused: "Paused", needs_you: "Needs you", waiting: "Waiting for usage", interrupted: "Interrupted" };
 const MOVES: ReadonlySet<WorkCardView["state"]> = new Set(["next", "running", "pausing", "waiting"]);
@@ -46,19 +32,26 @@ export const pauseOffered = (snapshot: Snapshot): boolean =>
 export const phaseInProgress = (snapshot: Snapshot, id: string): PhaseInProgressView | undefined =>
   snapshot.inProgress?.find(phase => phase.phaseId === id || phase.key === id);
 
+const RECONNECT = "Reconnect to see this command.";
+
 /**
  * A snapshot with its terminal commands taken out, for a page that has lost Kiln: Kiln may still have
- * the conversation open, and a second session on it would collide with Kiln's own.
+ * the conversation open, and a second session on it would collide with Kiln's own. What stopped, is
+ * paused or waits for a review is given by `kiln status` too.
+ *
+ *   withoutCommands(snapshot).work?.[0]?.terminal
+ *   // { kind: "withheld", line: "Reconnect to see this command. If Kiln is closed, `kiln status docs/changes/my-prd/` gives it." }
  */
 export function withoutCommands(snapshot: Snapshot): Snapshot {
-  const { needsYou, requirements } = snapshot;
-  const terminalSpendingReason = `Reconnect to see this command. If Kiln is closed, \`kiln status ${snapshot.feature.prdFolder}\` gives it.`;
-  const strip = <T extends { resumeCommand?: string; freshSessionCommand: string }>(stop: T) => ({ ...stop, resumeCommand: undefined, freshSessionCommand: "", terminalSpendingReason });
+  const { work, runStops, sessionTerminals, requirements } = snapshot;
+  const away = (answer: TerminalAnswer, saved: boolean): TerminalAnswer =>
+    "command" in answer ? { kind: "withheld", line: saved ? `${RECONNECT} If Kiln is closed, \`kiln status ${snapshot.feature.prdFolder}\` gives it.` : RECONNECT } : answer;
   return {
     ...snapshot,
-    ...(needsYou ? { needsYou: strip(needsYou) as NonNullable<Snapshot["needsYou"]> } : {}),
-    ...(snapshot.inProgress ? { inProgress: snapshot.inProgress.map(entry => entry.needsYou ? { ...entry, needsYou: strip(entry.needsYou) as NonNullable<Snapshot["needsYou"]> } : entry) } : {}),
-    ...(requirements?.review ? { requirements: { ...requirements, review: strip(requirements.review) as NonNullable<typeof requirements.review> } } : {}),
+    ...(work ? { work: work.map(card => card.terminal ? { ...card, terminal: away(card.terminal, card.state === "needs_you" || card.state === "paused") } : card) } : {}),
+    ...(runStops ? { runStops: runStops.map(stop => ({ ...stop, terminal: away(stop.terminal, true) })) } : {}),
+    ...(sessionTerminals ? { sessionTerminals: Object.fromEntries(Object.entries(sessionTerminals).map(([key, answer]) => [key, away(answer, false)])) } : {}),
+    ...(requirements?.review?.terminal ? { requirements: { ...requirements, review: { ...requirements.review, terminal: away(requirements.review.terminal, true) } } } : {}),
   };
 }
 

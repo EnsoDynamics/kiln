@@ -33,3 +33,12 @@ export const startButton = (page: string): string => /<button[^>]*data-action="(
 
 /** What one tab holds, open or not: "plan", "models", "settings" or "review". */
 export const tabOf = (page: string, tab: string): string => new RegExp(`<div[^>]*id="panel-${tab}"[\\s\\S]*?(?=<div[^>]*role="tabpanel"|</main>)`).exec(page)?.[0] ?? "";
+
+/** One card of work in progress, whole, by its place in the page: its words, facts and ways on. */
+export const workCard = (page: string, index = 0): string => cardsOf(page).split(/(?=<section class="nowcard)/)[index + 1]?.split('data-accounts')[0]!.replace(/<section[^>]*$/, "") ?? "";
+
+/** The card of the whole run's stops, and the one a restart leaves. */
+export const runStopCard = (page: string): string => /<section [^>]*data-run-stop="?[\s\S]*?(?=<section [^>]*data-(?:restart-review|accounts)|<section class="nowcard|<h2 [^>]*data-cards-heading)/.exec(page)?.[0] ?? "";
+
+/** A button of a page by its words: its tag and all it holds. */
+export const button = (page: string, label: string): string => new RegExp(`<button[^>]*>(?:(?!</button>)[\\s\\S])*${label}</button>`).exec(page)?.[0] ?? "";

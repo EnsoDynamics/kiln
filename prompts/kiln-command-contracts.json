@@ -3705,7 +3705,7 @@
         },
         "confirm": {
           "value": null,
-          "source": "Mark complete: waive every failing item of the latest check run since the stop and advance. Accepted only where status.stop.mark_complete.offered is true, after a recheck since the stop still failed. Without it the command is the stop's recheck (verify-and-advance at a hand-back stop, check-again otherwise) and never waives anything."
+          "source": "Go on without a fix: waive every failing item of the latest check run since the stop, or a check that couldn't finish, and advance. Accepted only where status.stop.mark_complete.offered is true, after a recheck asked for since the stop still failed or couldn't finish. Without it the command is the stop's recheck (verify-and-advance at a hand-back stop, check-again otherwise) and never waives anything."
         },
         "by": {
           "value": "name",
@@ -3722,8 +3722,8 @@
         "Command IDs: 1–128 ASCII characters [A-Za-z0-9_.-], preferably UUIDs. Retained for the saved execution history lifetime; receipts remain readable after completion/controller closure.",
         "HTTP body 64 KiB; response wait 5 seconds. Lost response is operation_indeterminate; inspect command-status before retrying.",
         "At a preflight stop, Mark complete is offered at once: without --confirm the command returns that offer and its sentence with no operation and runs nothing, and with --confirm it reruns nothing and saves the preflight's items as the waiver.",
-        "Without --confirm: journaled as the stop's recheck, chosen by the controller before admission (verify-and-advance while a hand-back recovery target exists, check-again otherwise). Its receipt, rules and command-status are that action's; a command ID that already has a receipt keeps its action. When the recheck settles as completion_checks_failed, the receipt and kiln status carry mark_complete: what Mark complete would waive and do next, with next_argv repeating this command with --confirm, the new status token and <new-command-id> to replace with a fresh ID.",
-        "With --confirm: Kiln reruns every completion check under the same exclusive checking boundary. Only when the failing items equal the offered check run's does it save the waiver and advance (marked_complete, or continued for a plan or audit-readiness stop on an activity that has not started or is already complete). When everything passes it advances without a waiver (checks_passed); when any item changed it saves nothing and the receipt lists the changes (check_results_changed); when the check cannot finish nothing changes (check_unavailable).",
+        "Without --confirm: journaled as the stop's recheck, chosen by the controller before admission (verify-and-advance while a hand-back recovery target exists, check-again otherwise). Its receipt, rules and command-status are that action's; a command ID that already has a receipt keeps its action. When the recheck settles as completion_checks_failed, or as check_unavailable where the work can go on without its check, the receipt and kiln status carry mark_complete: the question the page asks before going on (heading, sentence, checks), what it would waive and do next, with next_argv repeating this command with --confirm, the new status token and <new-command-id> to replace with a fresh ID.",
+        "With --confirm: Kiln reruns every completion check under the same exclusive checking boundary. Only when the failing items equal the offered check run's does it save the waiver and advance (marked_complete, or continued for a plan or audit-readiness stop on an activity that has not started or is already complete). When everything passes it advances without a waiver (checks_passed); when any item changed it saves nothing and the receipt lists the changes (check_results_changed); when the check cannot finish, an offer from a check that couldn't finish either goes on, one from a check that finished saves nothing and lists that under changes (check_results_changed), and otherwise nothing changes (check_unavailable).",
         "A waiver is never evidence of a deployment, verification, commit or push. Waived checks show as Waived, never Passed, in kiln status, the browser and the terminal summary."
       ],
       "result_fields": {
@@ -3753,7 +3753,7 @@
         "operation.waiver_id": "With --confirm: the saved waiver's ID for marked_complete or continued; absent otherwise.",
         "operation.changes": "With --confirm and check_results_changed: each item that newly fails, newly passes or changed text, as { check, subject, change, before, after }. Nothing was waived; read kiln status for the new check run.",
         "operation.action": "The journal action this instruction was recorded as: check-again or verify-and-advance without --confirm, waive-and-advance with it.",
-        "mark_complete": "On a recheck that settled as completion_checks_failed: the stop's Mark complete offer { offered, label, check_run_id, items, next_activity, resulting_label, sentence, next_argv }, or { offered: false, reason } when the stop has moved on."
+        "mark_complete": "On a recheck that settled as completion_checks_failed, or as check_unavailable where the work can go on without its check: the stop's Mark complete offer { offered, label, activity, heading, sentence, checks, unfinished_reason, check_run_id, items, next_activity, resulting_label, next_argv }, or { offered: false, reason } when the stop has moved on."
       },
       "errors": [
         "invalid_input",
@@ -3839,7 +3839,7 @@
         "operation_indeterminate": "Exit 4: on a mutation/lost response, acceptance or effects are unknown. Query command-status with the original ID before any retry. Receipt queries themselves exit 0 when retrieval succeeds, even for indeterminate operations.",
         "unsent_reply_acknowledgement_required": "Exit 3: this stop has preserved unsent replies. Read status/receipts; use --without-sending-reply only with explicit operator acknowledgement and a fresh ID/token.",
         "check_unavailable": "Exit 4: when reported as a command error, the rerun could not finish; nothing was waived or advanced. Receipt queries still exit 0.",
-        "mark_complete_not_offered": "Exit 3: Mark complete is not offered here: no check has run since the stop (run without --confirm first), a check is running, every check passed, or nothing is at Needs you. Read status.stop.mark_complete.reason.",
+        "mark_complete_not_offered": "Exit 3: Mark complete is not offered here: no check asked for has run since the stop (run without --confirm first), a check is running, every check passed, or nothing is at Needs you. Read status.stop.mark_complete.reason.",
         "stale_check_run": "Exit 3: Mark complete was offered on an earlier check run. Refresh status and decide again with a new command ID."
       }
     },

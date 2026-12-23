@@ -96,11 +96,11 @@ it.each([false, true])("offers Start again for the named requirements stage that
   snapshot.requirements = view({ rows: [row("prd-writing-standards#1", "Write the PRD", { activityId: "draft", state: "needs_you" })] });
   Object.assign(snapshot.needsYou!, { phaseId: "req-draft", case: "could_not_start", startAgain: { available: true }, resumeOffered });
   const markup = renderPage({ snapshot, now: RUNNING_NOW }).body;
-  expect(text(markup)).toContain("Write the PRD stopped before its first response.");
+  expect(text(markup)).toContain("Write the PRD Agent Claude Code Model Opus 5.5 Effort High Skill prd-writing-standards It stopped before its first response");
   expect(text(markup)).toContain("Kiln starts a fresh session on the stage's current model choice.");
   expect(markup).toContain("Start the requirements stage again</button>");
   expect(text(markup)).not.toContain("Reading…");
-  expect(markup.includes(">Your reply to")).toBe(resumeOffered);
+  expect(markup.includes('placeholder="Reply to Claude')).toBe(resumeOffered);
 });
 
 it("names the requirements stage running and where Kiln stops next in the header", () => {

@@ -16,6 +16,7 @@ import { statusProjection } from "../control/projection.js";
 import { readPrdRecord } from "../state/records.js";
 import { stateRoot } from "../state/state-files.js";
 import { createHarness, landingSession, pullRequestSession, waitFor, type Harness } from "../test-support/engine-harness.js";
+import { terminalOffer } from "../test-support/terminal-offers.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import { writeModelDefaults } from "../test-support/model-choices.js";
 import type { Engine } from "./engine.js";
@@ -99,10 +100,18 @@ describe("a waived broken plan: Kiln follows its normal order (AC-WAIVE-04)", ()
     await h.engine.settled();
     const problem = "phase-2-refunds.md lists 2b, which has no file.";
     expect(h.engine.record.phases["2b"]!.stop).toMatchObject({ kind: "plan", checks: [{ name: "Phase plan reads", passed: false, facts: [problem] }] });
+    // The run's own card gives a new session that already knows the problem and settles only that (Kiln Follow Your Run UI AC-STOP-02, AC-STOP-03).
+    const fix = buildSnapshot(h.engine);
+    expect([fix.work, fix.runStops!.length]).toEqual([[], 1]);
+    const offered = terminalOffer(h.engine, fix.runStops![0]!.phaseId, fix)!;
+    expect(offered).toMatchObject({ kind: "starts_new", lead: "Fix it in a terminal, then check again", command: expect.stringContaining("claude 'The phase plan needs fixing. Read "), line: "Starts a new session that already knows the problem. Kiln found this itself, so there’s no session to resume." });
+    for (const part of [problem, join(h.engine.worktreePath, "docs", "prds", "customer-returns"), "Don't start, redo or finish phase 2b", "**Check again**"]) expect(offered.told).toContain(part);
 
     // 2b never started: Continue in normal order, once a recheck still fails.
     const { offer, receipt } = await recheckAndMarkComplete(h.engine);
-    expect(offer).toMatchObject({ label: "Continue in normal order", heading: "Kiln can’t work out the next step, and you want it to carry on?", continueInOrder: true, items: [{ check: "Phase plan reads", kind: "known_problem", text: problem }] });
+    expect(offer).toMatchObject({ label: "Carry on without fixing it", heading: "Carry on without fixing it?", continueInOrder: true, items: [{ check: "Phase plan reads", kind: "known_problem", text: problem }] });
+    // The question names the document Kiln goes on without (Kiln Follow Your Run UI AC-WAIVE-02).
+    expect(offer.sentence).toEqual(["Kiln leaves phase 2b out: it has no document.", "The delivery audit can still find what that leaves missing.", "Kiln goes on in its normal order, and each step it reaches this way shows a warning."]);
     expect(receipt.outcome).toBe("continued");
     await h.engine.settled();
 
@@ -156,7 +165,7 @@ describe("a launch stop on a phase that has not run (AC-WAIVE-02, AC-WAIVE-04, A
 
     const { offer, receipt } = await recheckAndMarkComplete(h.engine, "command_line");
     // The recheck carries the phase's own completion rows beside the launch check.
-    expect(offer).toMatchObject({ label: "Mark phase 2b complete", continueInOrder: false });
+    expect(offer).toMatchObject({ label: "Mark phase 2b done anyway", continueInOrder: false });
     expect(offer.items).toEqual(expect.arrayContaining([
       expect.objectContaining({ check: "Agent selection and readiness", kind: "other", subject: expect.stringMatching(/^2b: /) }),
       expect.objectContaining({ check: "Phase doc closed", kind: "phase_closed", subject: "2b" }),
@@ -209,8 +218,8 @@ describe("final delivery marked complete (AC-WAIVE-10)", () => {
     expect(h.engine.record.phases.pr!.stop!.checks).toEqual([expect.objectContaining({ name: "Pull request open", passed: false })]);
 
     const { offer, receipt } = await recheckAndMarkComplete(h.engine, "command_line");
-    expect(offer).toMatchObject({ label: "Mark final delivery complete", nextActivity: { kind: "complete" }, resultingLabel: "Complete · 1 check waived" });
-    expect(offer.sentence[0]).toContain("moves to Complete");
+    expect(offer).toMatchObject({ label: "Mark the final pull request done anyway", nextActivity: { kind: "complete" }, resultingLabel: "Complete · 1 check waived" });
+    expect(offer).toMatchObject({ heading: "Mark the final pull request done with 1 check waived?", sentence: ["Kiln passes over one check: Pull request open.", "The run then completes."] });
     expect(receipt.outcome).toBe("marked_complete");
     await h.engine.settled();
 
@@ -259,12 +268,12 @@ describe("a recheck at the final delivery stop (AC-WAIVE-02, AC-WAIVE-05)", () =
     const offer = h.engine.markCompleteOffer();
     if (!offer.offered) throw new Error(`Mark complete not offered: ${offer.reason}`);
     const looked = h.engine.commands.lookup(recheck.command_id) as unknown as { mark_complete?: { offered: boolean; check_run_id: string; label: string; next_argv: string[] } };
-    expect(looked.mark_complete).toMatchObject({ offered: true, label: "Mark final delivery complete", check_run_id: offer.checkRunId });
+    expect(looked.mark_complete).toMatchObject({ offered: true, label: "Mark the final pull request done anyway", check_run_id: offer.checkRunId });
     expect(looked.mark_complete!.next_argv).toEqual(["kiln", "waive-and-advance", expect.any(String), "--confirm", "--only-if-status-matches", h.engine.controlView().token, "--command-id", "<new-command-id>"]);
     expect(h.engine.record.waivers ?? []).toEqual([]);
   });
 
-  it("records a recheck whose GitHub read fails as unfinished and withdraws Mark complete until GitHub reads again (AC-WAIVE-02)", async () => {
+  it("goes on past a GitHub read that keeps failing, once the question says the check couldn't finish (Kiln Follow Your Run UI AC-WAIVE-01)", async () => {
     harness = await createHarness({ sessions: [landingSession(), landingSession("src/credit.txt"), landingSession("src/dashboard.txt"), noPullRequestSession()] });
     const h = harness;
     await h.engine.start({ refinementConfirmed: true });
@@ -273,23 +282,43 @@ describe("a recheck at the final delivery stop (AC-WAIVE-02, AC-WAIVE-05)", () =
     const offer = h.engine.markCompleteOffer();
     if (!offer.offered) throw new Error(`Mark complete not offered: ${offer.reason}`);
 
-    // GitHub cannot be read at the next recheck: Check again settles as before, but the run is recorded unfinished, with no offer.
+    // GitHub can't be read when the choice is made: the question came from a check that finished, so it is asked again and nothing is waived.
     h.setPulls({ fail: "gh: could not reach api.github.com" });
+    const moved = await submit(h.engine, "waive-and-advance", { check_run_id: offer.checkRunId, via: "command_line" });
+    expect(moved).toMatchObject({ outcome: "check_results_changed", changes: [{ check: "Kiln’s check", change: "newly_failing", after: expect.stringContaining("could not reach api.github.com") }] });
+    expect(h.engine.record.waivers ?? []).toEqual([]);
+    const told = h.engine.markCompleteOffer();
+    expect(told).toMatchObject({ offered: true, heading: "Mark the final pull request done without Kiln’s check?", goingOn: { unfinished: expect.stringContaining("could not reach api.github.com"), checks: [{ name: "Pull request open" }] } });
+    expect(told.offered && told.sentence.at(-1)).toBe("Kiln couldn’t confirm the pull request, and the run completes without one confirmed.");
+
+    // Check again reads the same: an unfinished run of its own, which the earlier question no longer matches.
     const unreadable = await submit(h.engine, "check-again");
     expect(unreadable).toMatchObject({ state: "completed", outcome: "completion_checks_failed" });
     const run = h.engine.record.phases.pr!.stop!.run!;
     expect(run).toMatchObject({ origin: "recheck", finished: false });
     expect(run.id).not.toBe(offer.checkRunId);
-    expect(h.engine.markCompleteOffer()).toMatchObject({ offered: false });
-    const refused = await submit(h.engine, "waive-and-advance", { check_run_id: offer.checkRunId, via: "command_line" });
-    expect(refused.outcome).toBe("mark_complete_not_offered");
+    expect(await submit(h.engine, "waive-and-advance", { check_run_id: offer.checkRunId, via: "command_line" })).toMatchObject({ outcome: "stale_check_run" });
     expect(h.engine.record.waivers ?? []).toEqual([]);
     expect(h.engine.record.completedAt).toBeUndefined();
 
     // Once GitHub reads again, a finished failing recheck offers Mark complete again.
     h.setPulls([]);
     expect((await submit(h.engine, "check-again")).outcome).toBe("completion_checks_failed");
-    expect(h.engine.markCompleteOffer()).toMatchObject({ offered: true, label: "Mark final delivery complete" });
+    expect(h.engine.markCompleteOffer()).toMatchObject({ offered: true, heading: "Mark the final pull request done with 1 check waived?" });
+
+    // With GitHub unreadable for the question and again for the press, Kiln goes on: the waiver records that it couldn't
+    // finish checking beside what the last finished check found, and the run completes with no pull request confirmed.
+    h.setPulls({ fail: "gh: could not reach api.github.com" });
+    await submit(h.engine, "check-again");
+    const last = h.engine.markCompleteOffer();
+    if (!last.offered) throw new Error(`Going on not offered: ${last.reason}`);
+    expect((await submit(h.engine, "waive-and-advance", { check_run_id: last.checkRunId, via: "browser" })).outcome).toBe("marked_complete");
+    await h.engine.settled();
+    const { completedAt, pullRequests, phases, waivers } = h.engine.record;
+    expect(completedAt).toEqual(expect.any(String));
+    expect(pullRequests).toEqual([]);
+    expect(waivers).toMatchObject([{ activityKey: "pr", effect: "completed", items: [{ check: "Kiln’s check", text: expect.stringContaining("could not reach api.github.com") }, { check: "Pull request open" }] }]);
+    expect(phases.pr!.repositories["acme-shop"]!.waivedHead).toMatch(/^[0-9a-f]{40}$/);
   });
 });
 
@@ -303,6 +332,29 @@ const proofFiles = {
 const reportlessAudit = () => ({ actions: [{ result: "Audit ended without a report." }, { exit: 0 }] });
 
 describe("an audit with no usable report marked complete (AC-WAIVE-12, AC-WAIVE-10)", () => {
+  it("counts it as passed past a check that can't finish (Kiln Follow Your Run UI AC-WAIVE-01)", async () => {
+    harness = await createHarness({ folder: "proof", files: proofFiles, auditCycles: true, sessions: [] });
+    const h = harness;
+    const release = join(h.sandbox.root, "release"), next = reportlessAudit();
+    writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [], auditSessions: [reportlessAudit(), { ...next, actions: [{ waitForFile: release }, ...next.actions] }] }));
+    await h.engine.start({ refinementConfirmed: true });
+    await h.engine.settled();
+    const delivery = h.engine.record.completionAudits!.activities[0]!, key = auditKey(delivery);
+    const origin = git(h.sandbox, h.engine.worktreePath, "remote", "get-url", "origin").trim();
+    git(h.sandbox, h.engine.worktreePath, "remote", "set-url", "origin", join(h.sandbox.root, "missing.git"));
+    await expect(h.engine.checkAgain(recoveryRequest(h.engine, "verify"))).rejects.toThrow("missing.git");
+    const offer = h.engine.markCompleteOffer();
+    if (!offer.offered) throw new Error(`Going on not offered: ${offer.reason}`);
+    expect(offer).toMatchObject({ noReport: true, goingOn: { unfinished: expect.stringContaining("missing.git") } });
+    expect((await submit(h.engine, "waive-and-advance", { check_run_id: offer.checkRunId, via: "browser" })).outcome).toBe("marked_complete");
+    git(h.sandbox, h.engine.worktreePath, "remote", "set-url", "origin", origin);
+    writeFileSync(release, "");
+    await h.engine.settled();
+    expect(h.engine.record.phases[key]).toMatchObject({ doneAt: expect.any(String), sessionIds: [expect.any(String)] });
+    const settled = h.engine.record.completionAudits!.activities[0]!;
+    expect(new AuditStore(h.stateDirectory).read<AuditWaiverResult>(settled.waivedResult!)).toMatchObject({ report: "none", countedOutcome: "passed", snapshotRef: settled.snapshots.at(-1) });
+  });
+
   it("counts the delivery audit as passed and runs the test audit; final delivery then meets Current completion audits as Waived", { timeout: 120_000 }, async () => {
     harness = await createHarness({ folder: "proof", files: proofFiles, auditCycles: true, sessions: [pullRequestSession()] });
     const h = harness;
@@ -312,11 +364,12 @@ describe("an audit with no usable report marked complete (AC-WAIVE-12, AC-WAIVE-
     const delivery = h.engine.record.completionAudits!.activities[0]!;
     expect(delivery.kind).toBe("delivery_audit");
     expect(h.engine.stoppedPhaseKey()).toBe(auditKey(delivery));
+    // Its card has the same actions, list and command as any other work's (Kiln Follow Your Run UI AC-STOP-05).
+    expect(buildSnapshot(h.engine).work).toMatchObject([{ kind: "audit", state: "needs_you", session: true, stop: { heading: "It ended before the audit was done", missing: [{ name: "Audit result recorded" }, { name: "Pushed" }], resume: true, checkAgain: true }, terminal: { kind: "reopens", lead: "Or finish it in a terminal, then check again" } }]);
 
     const first = await recheckAndMarkComplete(h.engine);
-    expect(first.offer).toMatchObject({ label: "Mark delivery audit complete", noReport: true, nextActivity: { kind: "audit", title: "Test audit" } });
-    expect(first.offer.sentence[0]).toMatch(/^No audit report\./);
-    expect(first.offer.sentence[1]).toContain("counts the audit as passed and moves on to the test audit");
+    expect(first.offer).toMatchObject({ label: "Mark the delivery audit done anyway", noReport: true, nextActivity: { kind: "audit", title: "Test audit" } });
+    expect(first.offer.sentence).toEqual(["Kiln passes over two checks: Audit result recorded and Pushed.", "Kiln can’t read a report from this audit, so it can’t tell what the audit found, and counts it as passed.", "acme-shop has work that isn’t committed and pushed. It will be missing from the final pull request.", "Kiln then runs the test audit."]);
     // No report, and the feature branch Kiln set up was never pushed: both are waived.
     expect(first.offer.items.map(item => item.check)).toEqual(["Audit result recorded", "Pushed"]);
     expect(first.receipt.outcome).toBe("marked_complete");
@@ -384,7 +437,7 @@ describe("a Mark complete whose act fails after admission (design §Interfaces, 
     const failed = await submit(h.engine, "waive-and-advance", { check_run_id: offer.checkRunId, via: "browser" });
     readHead.mockRestore();
     expect(failed).toMatchObject({ state: "failed", stage: "settled", outcome: "mark_complete_failed", effects: { plan: "not_advanced" } });
-    expect(failed.reason).toMatch(/^Nothing was marked complete: Cannot record settled audit head/);
+    expect(failed.reason).toMatch(/^Nothing was passed over: Cannot record settled audit head/);
 
     // Nothing was saved or left behind in memory: no waiver, no completion, no waiver result on the audit.
     for (const record of [h.engine.record, readPrdRecord(h.stateDirectory)!]) {
@@ -421,6 +474,9 @@ describe("a readiness stop raised by audit allocation (AC-WAIVE-02, AC-WAIVE-04)
     const key = h.engine.stoppedPhaseKey()!;
     expect(h.engine.record.phases[key]!.stop).toMatchObject({ kind: "selection", checks: [{ name: "Completion audit readiness", passed: false, facts: [unreadable] }] });
     expect(h.engine.record.completionAudits?.activities ?? []).toEqual([]);
+    const ready = terminalOffer(h.engine, key)!;
+    expect(ready).toMatchObject({ kind: "starts_new", lead: "Fix it in a terminal, then check again" });
+    for (const part of [unreadable, "Settle only this"]) expect(ready.told).toContain(part);
 
     // The skill still resolves, but the recheck also proves the audit could be allocated: it stays stopped on the same item.
     expect(await h.engine.checkAgain()).toMatchObject({ ok: true, outcome: "still_stopped" });
@@ -503,7 +559,7 @@ describe("final delivery under a waived plan problem (AC-WAIVE-04, AC-WAIVE-09)"
 
     // Continue in normal order: nothing is left to build, both audits pass, and the final-delivery session changes the work after them.
     const { offer, receipt } = await recheckAndMarkComplete(h.engine);
-    expect(offer).toMatchObject({ label: "Continue in normal order", continueInOrder: true });
+    expect(offer).toMatchObject({ label: "Carry on without fixing it", continueInOrder: true });
     expect(receipt.outcome).toBe("continued");
     await h.engine.settled();
     // The plan problem stays waived, yet the audits are still judged at final delivery: the change after them made them stale,
@@ -553,7 +609,7 @@ describe("a later phase under a waived plan problem that writes no Closed line (
 
     // Mark complete on that stop waives only the Closed item; Kiln then finishes without stopping on either problem again.
     const { offer, receipt } = await recheckAndMarkComplete(h.engine);
-    expect(offer).toMatchObject({ label: "Mark phase 3 complete", continueInOrder: false });
+    expect(offer).toMatchObject({ label: "Mark phase 3 done anyway", continueInOrder: false });
     expect(offer.items).toEqual([expect.objectContaining({ check: "Phase doc closed", kind: "phase_closed", subject: "3" })]);
     expect(receipt.outcome).toBe("marked_complete");
     await h.engine.settled();
@@ -577,7 +633,7 @@ describe("a billing hold on a phase that has not run (AC-WAIVE-04)", () => {
     expect(h.claudeCalls()).toHaveLength(0);
 
     const { offer, receipt } = await recheckAndMarkComplete(h.engine);
-    expect(offer).toMatchObject({ label: "Mark phase 1 complete", continueInOrder: false });
+    expect(offer).toMatchObject({ label: "Mark phase 1 done anyway", continueInOrder: false });
     expect(offer.items).toEqual(expect.arrayContaining([
       expect.objectContaining({ check: "Phase doc closed", kind: "phase_closed", subject: "1" }),
       expect.objectContaining({ check: "Billing approval", kind: "other" }),

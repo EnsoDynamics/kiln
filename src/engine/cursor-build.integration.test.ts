@@ -404,6 +404,7 @@ it.skipIf(process.platform !== "darwin" || !findExecutable("tmux", process.env))
   await engine.settled();
   const run = engine.latestSession("1")!.runs[0]!;
   expect(run).toMatchObject({ exitCode: 1, result: { isError: true, text: expect.stringContaining("Cursor needs an answer. Which database should the import use?") } });
+  expect(run.question).toContain("Which database should the import use?");
   expect(engine.record.phases["1"]?.doneAt).toBeUndefined();
   expect(engine.record.phases["1"]?.stop, JSON.stringify(engine.record.phases["1"])).toBeDefined();
   expect(buildSnapshot(engine).needsYou).toMatchObject({ phaseId: "1", agentId: "cursor", providerSessionId: engine.latestSession("1")!.cursor!.chatId, finalMessage: expect.stringContaining("Which database should the import use?"), resumeOffered: true });

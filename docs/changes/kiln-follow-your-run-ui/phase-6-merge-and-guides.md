@@ -22,3 +22,11 @@ The product owner's own run through the new pages, which comes after the build a
 ## What Phase 3 hands this phase
 - Resuming every phase a pause stopped is built: the engine's `resume-all` instruction, `POST /api/live/resume-all`, and `pause.resumeAll` in the snapshot, which says when it can be offered. It is an internal action of `src/control/commands.ts` with no command and no `resume_all` feature yet; both are this phase's.
 - The pull request's and the merge's sessions already have the new card while they run (`ProgressCard.svelte`), without a message field or Pause.
+
+## What Phase 5 hands this phase
+- What a person can run in a terminal is worked out in one place: `src/engine/terminal-answer.ts` (the rule) and `src/engine/terminal-view.ts` (the facts behind it). The snapshot carries it as `work[].terminal`, `runStops[].terminal`, `requirements.review.terminal` and `sessionTerminals`, the last for work that is finished or running, by the row's key. The snapshot Kiln saves for reading while it is closed holds all of them, so `kiln status` can show each stop's command from it.
+- A pull request that waits for the person has no terminal answer yet. `terminalReviewPrompt` in `src/session/terminal-prompts.ts` already takes `pull_request`, and `reviewTerminal` shows how a review's is made. The instructions of a new session go to `terminal-sessions/<key>.md` in the run's state directory, through `engine.sessionInstructions`.
+- `TerminalWays.svelte` draws an answer, with its line for a lost connection. `terminalOffer` in `src/test-support/terminal-offers.ts` reads one from a real engine in a test.
+- A merge or a push of the plan that stopped or was interrupted has its card (`work[]`), which stands above `Delivered.svelte`. The pull request that waits, merges or is merged is still drawn by `Delivered.svelte`, and its card is this phase's.
+- A run that goes on without a confirmed pull request (AC-WAIVE-01) completes with `pullRequests: []`. Its card must not say that a pull request waits or is merged.
+- Cards that change state while the page is open can't be sized by CSS container queries: Chrome 131 leaves a container's children undrawn. `ProgressCard.svelte` measures its width instead.

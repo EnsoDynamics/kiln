@@ -185,7 +185,8 @@ describe("the session page while pausing and once paused", () => {
     expect(html).toMatch(/<span class="circle mono implementing[^"]*">2b<\/span>/);
     // Said once, whichever pause it is.
     expect(text(html).split("Pausing — Claude has stopped; Kiln is checking nothing is still running.")).toHaveLength(2);
-    expect(text(html)).toContain("Pause it first. The command shows here once the session has stopped");
+    expect(text(html)).toContain("The command shows here once the session has stopped, so two sessions never work on it at once.");
+    expect(text(html)).not.toContain("claude --resume");
     expect(html).not.toMatch(/>Needs you</);
     expect(text(detail(pausingSnapshot(), false))).toContain("Last known: pausing · phase 2b of 5");
   });
@@ -226,20 +227,18 @@ describe("the paused page (AC-PAUSE-05, AC-PAUSE-06)", () => {
       "Paused by you. Nothing is running, and the conversation is kept.",
       "2b Paused · phase 2b of 5 Store credit",
       "Kiln stopped after npm test -- src/refunds finished. Nothing is running. Last thing Claude said: “Running the refund tests, then I’ll wire store credit into the receipt email.”",
-      "Note for Claude (optional)",
       "Resume phase 2b Read the session",
       "Or carry it on in a terminal, then resume",
       "claude --resume 7c1e9f2a-4b6d-4e1a-9c3f-2d8b5a6e1f04",
       "Exit Claude, then press Resume . If you finished phase 2b there, Kiln sees that and offers to move on instead.",
-      "Changed the plan? Ask Claude to record those decisions in the requirements before you exit. No special handoff phrase is needed.",
-      "Session won’t open? Start a fresh one");
-    expect(html).toContain('placeholder="Add a note for when it resumes, if you want to"');
+      "Changed the plan? Ask Claude to record those decisions in the requirements before you exit. No special handoff phrase is needed.");
+    expect(html).toContain('aria-label="Note for Claude (optional)" placeholder="Add a note for when it resumes, if you want to"');
     expect(html).toMatch(/<span class="pill strong-outline[^"]* large"><svg[\s\S]*?<\/svg>Paused in phase 2b<\/span>/);
     for (const gone of [...NO_CHECKS, "Reply here and let Kiln finish", "Send reply & resume", "Have Kiln resume"]) expect(words).not.toContain(gone);
   });
 
   it("says Kiln stopped before Claude's next command with no last command, and the gateless sentence", () => {
-    expect(text(held(pausedHoldSnapshot({ lastCommand: undefined, lastSaid: undefined })))).toContain("Kiln stopped before Claude's next command. Nothing is running. Note for Claude");
+    expect(text(held(pausedHoldSnapshot({ lastCommand: undefined, lastSaid: undefined })))).toContain("Kiln stopped before Claude's next command. Nothing is running. Resume phase 2b");
     expect(text(held(pausedHoldSnapshot({ gateless: true })))).toContain("The session ended on its own. Nothing is running.");
   });
 
@@ -305,20 +304,20 @@ describe("the paused page (AC-PAUSE-05, AC-PAUSE-06)", () => {
     for (const gone of [...NO_CHECKS, "claude --resume", "Resume phase 2b", "Or carry it on in a terminal", "Wait before opening Claude"]) expect(words).not.toContain(gone);
   });
 
-  it("puts uncertain messages to acknowledge first, in place of the card", () => {
+  it("puts uncertain messages to acknowledge first, in place of Resume, and keeps the terminal command (Kiln Follow Your Run UI AC-STOP-02)", () => {
     const snapshot = pausedHoldSnapshot();
     snapshot.liveControl!.reviewRequired = ["receipt-1"];
     const words = text(held(snapshot));
-    expect(words).toContain("Review each uncertain message in the conversation before resuming phase 2b.");
-    expect(words).not.toContain("Or carry it on in a terminal");
+    order(words, "Review each uncertain message in the conversation before resuming phase 2b.", "Or carry it on in a terminal", "claude --resume");
   });
 
-  it("shows the carry-on and fresh-terminal cards under the Paused header when the conversation can't be reopened", () => {
+  it("shows the reply to a new session, then a terminal's new session, when the conversation can't be reopened (AC-PAUSE-06, Kiln Follow Your Run UI AC-STOP-02)", () => {
     const snapshot = pausedHoldSnapshot({}, { history: { state: "unavailable", reason: "missing" } });
     Object.assign(snapshot.needsYou!, { reopen: { state: "unavailable", reason: "missing" }, carryOn: { available: true, endsHold: "takeover" } });
+    delete snapshot.needsYou!.resumeCommand;
     const words = text(held(snapshot));
-    order(words, "Paused in phase 2b", "Reply here and let Kiln carry on", "Starting it ends the pause.", "Start a fresh session in your terminal");
-    for (const gone of ["Or carry it on in a terminal", "Needs you", "takeover"]) expect(text(cardsOf(held(snapshot)))).not.toContain(gone);
+    order(words, "Paused in phase 2b", "Reply here and let Kiln carry on", "Starting it ends the pause.", "Or carry it on in a terminal, then resume", "claude ", "Starts a new session that is told where the work stands, because its conversation can’t be reopened.");
+    for (const gone of ["claude --resume", "When you’re done there", "Copy a prompt", "Needs you", "takeover"]) expect(text(cardsOf(held(snapshot)))).not.toContain(gone);
   });
 
   it("keeps the planned-for-you card first once paused", () => {
@@ -340,17 +339,20 @@ describe("the paused page (AC-PAUSE-05, AC-PAUSE-06)", () => {
     snapshot.phases = snapshot.phases.map(row => row.id === "2b" ? { ...row, model: { state: "will_run_on", choice: { agentId: "codex", agent: "Codex", model: "gpt-6-astra", modelName: "GPT-6-Astra", effort: "high" } } } : row);
     const html = held(snapshot, page({ pending: "resume" }));
     const words = text(html);
-    order(words, "Agent Claude Code Model Opus 5.5", "Note for Codex (optional)", "Resume starts a new Codex session on this activity’s model, since it never got a response.", "Resume phase 2b", "Checking the work, then starting a new Codex session.");
-    for (const gone of ["Note for Claude", "reopening the"]) expect(words).not.toContain(gone);
+    expect(html).toContain('aria-label="Note for Codex (optional)"');
+    order(words, "Agent Claude Code Model Opus 5.5", "Resume starts a new Codex session on this activity’s model, since it never got a response.", "Resume phase 2b", "Checking the work, then starting a new Codex session.");
+    expect(html).not.toContain("Note for Claude");
+    expect(words).not.toContain("reopening the");
     // A session that did get a response reopens the same Claude conversation, so its labels stay Claude's.
     delete snapshot.needsYou!.newSession;
     const reopened = held(snapshot, page({ pending: "resume" }));
-    order(text(reopened), "Note for Claude (optional)", "Checking the work, then reopening the Claude Code conversation.");
+    expect(reopened).toContain('aria-label="Note for Claude (optional)"');
+    order(text(reopened), "Resume phase 2b", "Checking the work, then reopening the Claude Code conversation.");
   });
 
-  it("names Pause now on the recovery page Resume's already-complete answer leads to", () => {
+  it("keeps the pause's own words where Resume finds the phase already complete", () => {
     const words = text(strip(renderPage({ snapshot: pausedHoldSnapshot(), now: RUNNING_NOW, page: page({ choice: true }) }).body));
-    expect(words).toContain("Paused in Phase 2b.");
+    expect(words).toContain("Paused · phase 2b of 5 Store credit");
     expect(words).toContain("Phase 2b is already complete.");
     expect(words).not.toContain("terminal takeover");
   });

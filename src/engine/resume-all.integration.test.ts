@@ -3,12 +3,14 @@
 // itself needs macOS, so the holds it leaves are set on the record here; the whole path, from the
 // press that pauses, is proved on macOS in ../live/parallel-pausing.integration.test.ts.
 
+import { renameSync } from "node:fs";
 import { afterEach, expect, it, vi } from "vitest";
 import { holdOn, setHold } from "../live/holds.js";
 import * as ownership from "../live/ownership.js";
 import { startFixtureController } from "../test-support/controller-server.js";
 import { waitFor as poll, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
 import { drivenRun, LAND } from "../test-support/parallel-run.js";
+import { terminalOffer } from "../test-support/terminal-offers.js";
 import type { Receipt } from "../control/commands.js";
 import type { Engine } from "./engine.js";
 import { buildSnapshot } from "./snapshot.js";
@@ -52,6 +54,8 @@ const causes = (engine: Engine, id: string) => engine.latestSession(id)!.runs.ma
 it("goes on with every phase the pause holds, in the sessions they had, ends the run's pause, and does it once however often the press is sent", async () => {
   const { engine, done } = await paused({ 1: [stopped, finishing("1")], 2: [stopped, finishing("2")] });
   expect(buildSnapshot(engine).pause.resumeAll).toEqual({ pauseInstructionId: "run-1", phases: ["1", "2"] });
+  // Each paused phase's own conversation can be carried on in a terminal (AC-STOP-02).
+  expect(terminalOffer(engine, "2")).toEqual({ kind: "reopens", lead: "Or carry it on in a terminal, then resume", command: expect.stringContaining(`claude --resume ${engine.latestSession("2")!.sessionId}`) });
   const pressed = await resumeAll(engine, "all-1");
   expect(pressed, JSON.stringify(pressed.body)).toMatchObject({ status: 202, body: { ok: true, outcome: "run_resumed", receipt: { resume_all: { phases: ["1", "2"], released: ["1", "2"], refused: [] } } } });
   expect(engine.record.liveControl).toBeUndefined();
@@ -67,6 +71,12 @@ it("goes on with every phase the pause holds, in the sessions they had, ends the
 
 it("leaves a phase that can't go on stopped with its reason, and goes on with the other", async () => {
   const { engine, done } = await paused({ 1: [{ ...stopped, noTranscript: true }], 2: [stopped, finishing("2")] });
+  // Its command starts a new session told where the work stands, in the phase's folder; with that folder gone, one that settles it.
+  const folder = engine.placeOf("1").folder;
+  expect(terminalOffer(engine, "1")).toMatchObject({ kind: "starts_new", lead: "Or carry it on in a terminal, then resume", command: expect.stringContaining(`cd ${folder} && claude 'Phase 1 was paused part way. Read `), told: expect.stringContaining("> Stopped where it was.") });
+  renameSync(folder, `${folder}-moved`);
+  expect(terminalOffer(engine, "1")).toMatchObject({ kind: "starts_new", lead: "Fix it in a terminal, then resume", command: expect.stringContaining(`cd ${engine.worktreePath} && claude 'The folder phase 1 is built in is missing. Read `), told: expect.stringContaining(folder) });
+  renameSync(`${folder}-moved`, folder);
   const pressed = await resumeAll(engine, "all-1");
   expect(pressed, JSON.stringify(pressed.body)).toMatchObject({ status: 202, body: { ok: true, receipt: { resume_all: { released: ["2"], refused: [{ phase: "1" }] } } } });
   expect(pressed.body.receipt!.resume_all!.refused[0]!.reason).toMatch(/\S/);

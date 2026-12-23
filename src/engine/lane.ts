@@ -6,6 +6,10 @@ import type { CurrentPhase, RepositoryCommits, ResumeRequest } from "./engine.js
 import type { PhaseRecoveryTarget } from "./phase-recovery.js";
 import type { CatchUpOffer } from "./start-from.js";
 import type { WorkRead } from "./stopped-phase.js";
+import type { SessionRun } from "../state/records.js";
+
+/** Whose check a stop's recheck is: the person's own Check again, Kiln's, or a Resume's, which leaves the last asker standing. */
+export type CheckAsker = "person" | "kept" | "kiln";
 
 /**
  * What the engine holds for one activity in progress (Kiln Parallel Phases, "A lane"): its session,
@@ -28,6 +32,10 @@ export class Lane {
   passAsked = false;
   /** True while Check again's check runs. */
   checking = false;
+  /** Whose check runs here (Kiln Follow Your Run UI AC-WAIVE-01); absent, Kiln's own. */
+  checkAsker: CheckAsker | undefined;
+  /** The run whose end is being judged, so a stop recorded from it keeps what the session asked (Kiln Follow Your Run UI AC-STOP-01). */
+  endedRun: { phaseKey: string; run: SessionRun } | undefined;
   driving: Promise<void> | undefined;
   /** The phase whose check is running, for the line a stop prints. */
   activeCheck: string | undefined;
@@ -90,4 +98,7 @@ export class Lane {
 
   /** Whether a phase's own controls wait on it: something is running, starting or being checked here. */
   get busy(): boolean { return this.checking || this.driving !== undefined; }
+
+  /** Whether a check runs here, or a press is starting a session: `checking` lasts from the press until the session runs or the result is recorded. */
+  get startsSession(): boolean { return this.checking || this.returningTakeover || this.controlDispatch !== undefined || this.requestedResume !== undefined || this.requestedLaunch !== undefined; }
 }

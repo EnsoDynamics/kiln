@@ -14,6 +14,8 @@ import type { Engine } from "./engine.js";
 import { buildSnapshot } from "./snapshot.js";
 
 const REQUIRED_WORK = readFileSync(new URL("../../prompts/required-background-work.txt", import.meta.url), "utf8").trimEnd();
+/** How to ask the person something, said again to a conversation that goes on (Kiln Follow Your Run UI AC-STOP-01). */
+const QUESTION = readFileSync(new URL("../../prompts/session-question.txt", import.meta.url), "utf8").trimEnd();
 
 let harness: Harness | undefined;
 afterEach(() => harness?.cleanup());
@@ -60,7 +62,7 @@ describe("Resume at Needs you (AC-RESUME-01 to 03)", () => {
     // The same session, resumed with its own concrete model, its note first, in the person's words, trimmed.
     const calls = h.claudeCalls();
     expect(calls[1]!.args).toEqual(expect.arrayContaining(["--resume", session.sessionId, "--model", "claude-opus-5-5"]));
-    expect(calls[1]!.prompt.split("\n\nThis session runs unattended.")[0]).toBe(`The person running Kiln says:\n\nUse the fields in the returns form mockup.\n\n${stoppedOpening(endedAt)} ${CARRY_ON}`);
+    expect(calls[1]!.prompt.split("\n\nWhen you stop because you need an answer from the person")[0]).toBe(`The person running Kiln says:\n\nUse the fields in the returns form mockup.\n\n${stoppedOpening(endedAt)} ${CARRY_ON}`);
     const runs = h.engine.latestSession("1")!.runs;
     expect(runs).toHaveLength(2);
     expect(runs[1]).toMatchObject({ cause: "person_resume", note: "Use the fields in the returns form mockup." });
@@ -128,7 +130,7 @@ describe("Resume at Needs you (AC-RESUME-01 to 03)", () => {
     expect(working.current?.phaseId).toBe("1");
     expect(working.phases.find((phase) => phase.id === "1")!.state).toBe("implementing");
     expect(h.engine.checking).toBe(false);
-    expect(h.claudeCalls()[1]!.prompt).toBe(`${stoppedOpening(endedAt)} ${CARRY_ON}\n\n${REQUIRED_WORK}`);
+    expect(h.claudeCalls()[1]!.prompt).toBe(`${stoppedOpening(endedAt)} ${CARRY_ON}\n\n${QUESTION}\n\n${REQUIRED_WORK}`);
     expect(h.engine.latestSession("1")!.runs[1]!.note).toBeUndefined();
 
     writeFileSync(release, "");
@@ -209,25 +211,36 @@ describe("where Resume isn't offered (AC-RESUME-01)", () => {
 
 describe("a session that can't be picked up (AC-RESUME-04)", () => {
   it("comes back to Needs you with the fresh-session prompt and no Resume, its first card giving the last message (run restart AC-CASE-04)", async () => {
-    harness = await createHarness({ sessions: [askingSession(), { noInit: true, actions: [] } as ScenarioSession] });
+    const question = "Which fields does the intake form need?";
+    harness = await createHarness({ sessions: [{ actions: [{ result: `The form is drawn.\n\n\`\`\`kiln-question\n${question}\n\`\`\`` }] }, { noInit: true, actions: [] } as ScenarioSession] });
     const h = harness;
     await h.engine.start({ refinementConfirmed: true });
     await h.engine.settled();
+    expect(buildSnapshot(h.engine).work![0]!.stop).toMatchObject({ question });
     expect(await h.engine.resume({ ...recoveryRequest(h.engine), note: "Carry on." })).toMatchObject({ ok: true });
     await h.engine.settled();
 
     expect(h.engine.record.phases["1"]!.stop!.kind).toBe("not_resumable");
+    // The question no longer stands in place of what Kiln found (Kiln Follow Your Run UI AC-STOP-01).
+    const card = () => buildSnapshot(h.engine).work![0]!.stop!;
+    expect(card().question).toBeUndefined();
+    expect(card().heading).toBe("Kiln couldn’t pick the session up again");
     const needsYou = buildSnapshot(h.engine).needsYou!;
     // Nothing was interrupted: the session had stopped at its first run's end, and the person pressed Resume.
     expect(needsYou).toMatchObject({ kind: "not_resumable", resumeOffered: false, pressedResume: true, stoppedAt: h.engine.latestSession("1")!.runs[0]!.endedAt });
     expect(needsYou.stoppedAtIsLastOutput).toBeUndefined();
     expect(needsYou.resumeCommand).toBeUndefined();
     // The session had ended on its own before the Resume, so the first card gives its last message (run restart AC-CASE-04).
-    expect(needsYou.finalMessage).toBe("Which fields does the intake form need?");
+    expect(needsYou.finalMessage).toContain(question);
     expect(needsYou.lastLines).toBeUndefined();
     expect(needsYou.freshSessionPrompt).toContain("A previous session stopped partway through this phase");
     expect(phaseEvents(h)).toEqual(["prd_started", "1 started", "1 stopped", "1 resumed", "1 stopped"]);
     expect(await h.engine.resume(recoveryRequest(h.engine))).toMatchObject({ ok: false, status: 409 });
+    // Nothing was built, so the list waits for a person's own check (run restart AC-CASE-03).
+    expect(card().missing).toBeUndefined();
+    await h.engine.checkAgain(recoveryRequest(h.engine, "verify"));
+    expect(card().question).toBeUndefined();
+    expect(card().missing!.map(row => row.name)).toEqual(["Phase document closed", "Pushed"]);
   });
 });
 
@@ -251,7 +264,7 @@ describe("the pull-request session (AC-RESUME-01, AC-RESUME-02)", () => {
     const block = h.engine.latestSession("pr")!.deliveryBlock!;
     expect(block.run).toBe(1);
     expect(call.prompt).toBe(
-      `${stoppedOpening(session.runs[0]!.endedAt!)} Carry on opening the pull request from where you stopped; check GitHub first, because the pull request may already be open. Everything in the first message still applies.\n\nUse this block in place of the one in the first message:\n\n${block.block}\n\n${REQUIRED_WORK}`,
+      `${stoppedOpening(session.runs[0]!.endedAt!)} Carry on opening the pull request from where you stopped; check GitHub first, because the pull request may already be open. Everything in the first message still applies.\n\nUse this block in place of the one in the first message:\n\n${block.block}\n\n${QUESTION}\n\n${REQUIRED_WORK}`,
     );
     expect(h.engine.record.completedAt).toBeDefined();
     const completed = buildSnapshot(h.engine);

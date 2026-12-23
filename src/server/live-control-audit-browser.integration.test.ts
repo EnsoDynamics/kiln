@@ -35,13 +35,13 @@ it.each(cases)("pins the paused page's header, eyebrow, last command and last me
   const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot });
   const page = await chrome.open(server.address, { width, height: 1100 });
   try {
-    await page.waitFor(`document.querySelector('.paused-card')`);
+    await page.waitFor(`document.querySelector('.paused-hold')`);
     const body = await page.evaluate<string>("document.querySelector('main').innerText");
     expect(body).toContain(`Paused in ${name}`);
     expect(await page.evaluate("document.querySelector('[data-work-card=paused] .eyebrow').textContent")).toBe(audit ? `Paused · ${name} loop ${round}` : `Paused · phase 2b of ${snapshot.feature.phasesTotal}`);
-    expect(await page.evaluate("document.querySelector('.paused-card > p').textContent")).toBe(`Kiln stopped after npm test finished. Nothing is running. Last thing Claude said: “${stop.finalMessage}”`);
+    expect(await page.evaluate("document.querySelector('.paused-hold > p').textContent")).toBe(`Kiln stopped after npm test finished. Nothing is running. Last thing Claude said: “${stop.finalMessage}”`);
     // The way on comes before the terminal (Kiln Follow Your Run UI AC-PAUSE-03).
-    expect(await page.evaluate<string[]>(`Array.from(document.querySelectorAll('.paused-card h3')).map(h=>h.textContent)`)).toEqual(["Or carry it on in a terminal, then resume"]);
+    expect(await page.evaluate<string[]>(`Array.from(document.querySelectorAll('.paused-hold h3')).map(h=>h.textContent)`)).toEqual(["Or carry it on in a terminal, then resume"]);
     expect(await page.evaluate(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()===${JSON.stringify(`Resume ${name}`)})?.disabled`)).toBe(false);
     expect(await page.evaluate(`Array.from(document.querySelectorAll('a')).find(a=>a.textContent.trim()==='Read the session').getAttribute('href')`)).toBe(`/customer-returns/phase/${key}`);
     // The paused page shows no checks and never says Needs you (AC-PAUSE-05, PAUSE-004).
@@ -104,7 +104,7 @@ it("sends the Note for Claude with Resume only when the box has text (AC-PAUSE-0
     await page.waitFor(`${resume} && !${resume}.disabled`);
     await page.evaluate(`${resume}.click()`);
     await page.waitFor(`document.body.innerText.includes('Resume requested')`);
-    await page.evaluate(`(() => { const box = document.querySelector('[id$=paused-note]'); box.value = 'Use the new receipt template.'; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await page.evaluate(`(() => { const box = document.querySelector('.paused-hold textarea'); box.value = 'Use the new receipt template.'; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await page.evaluate(`${resume}.click()`);
     const until = Date.now() + 5000; while (server.commands.filter(c => c.startsWith("POST /api/resume")).length < 2 && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 50));
     const bodies = server.commands.filter(c => c.startsWith("POST /api/resume")).map(c => JSON.parse(c.slice(c.indexOf("{"))) as { note?: string });
@@ -129,7 +129,7 @@ it.each([1200, 390])("lays the paused card out with the kept panels, honours lau
   let server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: restricted });
   let page = await chrome.open(server.address, { width, height: 1400 });
   try {
-    await page.waitFor(`document.querySelector('.paused-card') && document.querySelector('main [data-accounts] [data-account^="claude_code:"]')?.innerText.includes('Claude subscription.')`);
+    await page.waitFor(`document.querySelector('.paused-hold') && document.querySelector('main [data-accounts] [data-account^="claude_code:"]')?.innerText.includes('Claude subscription.')`);
     expect(await page.evaluate(`${resume}.disabled`)).toBe(true);
   } finally { await page.close(); await server.close(); }
 
@@ -140,8 +140,8 @@ it.each([1200, 390])("lays the paused card out with the kept panels, honours lau
     // Neither way on is behind a disclosure, and Resume comes before the terminal (Kiln Follow Your Run UI AC-PAUSE-03).
     const main = await page.evaluate<string>("document.querySelector('main').innerText");
     expect(main).toContain("Or carry it on in a terminal, then resume");
-    expect(await page.evaluate("document.querySelector('.paused-card [data-command]').dataset.command")).toBe(snapshot.needsYou!.resumeCommand);
-    expect(await page.evaluate(`document.querySelector('.paused-card .ways').getBoundingClientRect().bottom <= document.querySelector('.paused-card .terminal').getBoundingClientRect().top`)).toBe(true);
+    expect(await page.evaluate("document.querySelector('.paused-hold [data-command]').dataset.command")).toBe(snapshot.needsYou!.resumeCommand);
+    expect(await page.evaluate(`document.querySelector('.paused-hold .ways').getBoundingClientRect().bottom <= document.querySelector('.paused-hold .terminal').getBoundingClientRect().top`)).toBe(true);
     // The way to its session, then the Accounts card with the account's billing (Kiln Accounts and Usage
     // AC-ACCT-01, in place of the billing panel) and the reset line stay, with the early merges setting on the Settings tab.
     expect(await page.evaluate(`!!document.querySelector('main [data-accounts] [data-account^="claude_code:"]')`)).toBe(true);
@@ -151,57 +151,52 @@ it.each([1200, 390])("lays the paused card out with the kept panels, honours lau
     expect(await page.evaluate(`!!document.querySelector('#panel-settings [data-setting=early_merges]')`)).toBe(true);
 
     // Resume finds the work complete: the advance choice in place of resuming, the note kept unsent.
-    await page.evaluate(`(() => { const box = document.querySelector('[id$=paused-note]'); box.value = 'Use the new receipt template.'; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await page.evaluate(`(() => { const box = document.querySelector('.paused-hold textarea'); box.value = 'Use the new receipt template.'; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await page.evaluate(`${resume}.click()`);
     await page.waitFor(`document.body.innerText.includes('Phase 2b is already complete.')`);
     const choice = await page.evaluate<string>("document.querySelector('main').innerText");
     expect(choice).toContain("Your reply has not been sent. It is preserved when you return. Advancing proceeds without sending it.");
-    expect(await page.evaluate(`Array.from(document.querySelectorAll('button')).map(b=>b.textContent.trim())`)).toEqual(expect.arrayContaining(["Advance without sending reply", "Back to recovery page"]));
+    expect(await page.evaluate(`Array.from(document.querySelectorAll('button')).map(b=>b.textContent.trim())`)).toEqual(expect.arrayContaining(["Advance without sending reply", "Go back"]));
     expect(choice).not.toContain("Or carry it on in a terminal");
     const sent = server.commands.filter(c => c.startsWith("POST /api/resume")).map(c => JSON.parse(c.slice(c.indexOf("{"))) as { note?: string });
     expect(sent.map(one => one.note)).toEqual(["Use the new receipt template."]);
-    await page.evaluate(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==='Back to recovery page').click()`);
-    await page.waitFor(`document.querySelector('[id$=paused-note]')`);
-    expect(await page.evaluate("document.querySelector('[id$=paused-note]').value")).toBe("Use the new receipt template.");
+    await page.evaluate(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==='Go back').click()`);
+    await page.waitFor(`document.querySelector('.paused-hold textarea')`);
+    expect(await page.evaluate("document.querySelector('.paused-hold textarea').value")).toBe("Use the new receipt template.");
     expect(await page.evaluate<string>("document.querySelector('main').innerText")).toContain("Your note has not been sent.");
     expect(page.problems, JSON.stringify(page.problems)).toEqual([]);
   } finally { await page.close(); await server.close(); }
 });
 
-// AC-PAUSE-06: from Resume's already-complete answer, Advance that still finds failing checks hands the
-// page to today's recovery rules: the checks, Check again and Mark complete, not back to the paused page.
-it("takes Resume's already-complete advance to the checks, Check again and Mark complete when the advance still stops", async () => {
-  const { pausedHoldSnapshot } = await import("../test-support/sample-snapshots.js");
+// AC-PAUSE-06: from Resume's already-complete answer, Advance that still finds something missing keeps
+// the paused card, which then lists it with Check again and going on without a fix.
+it("lists what is missing on the paused card, with Check again and going on without a fix, when Resume's already-complete advance still stops", async () => {
+  const { pausedHoldSnapshot, offerSample } = await import("../test-support/sample-snapshots.js");
   const snapshot = pausedHoldSnapshot();
   const stop = snapshot.needsYou!;
   const target = stop.phaseRecovery!.target;
   const failing = "No Closed line in phase-2b-store-credit.md";
-  Object.assign(stop, {
-    checks: [{ name: "Phase doc closed", passed: false, facts: [failing] }], counts: { passed: 0, waived: 0, failed: 1 }, checkedAt: "2026-10-17T15:46:00Z", rowsAreCompletionChecks: true,
-    markComplete: {
-      offered: true, label: "Mark Phase 2b complete", heading: "Phase 2b is done, and Kiln’s check is wrong?", continueInOrder: false, checkRunId: "run-2b-recheck",
-      items: [{ check: "Phase doc closed", kind: "other", subject: failing, text: failing, against: "documents:8638ec13" }],
-      failingChecks: 1, nextActivity: { kind: "complete", key: "complete", title: "Complete" }, resultingLabel: "Complete · 1 check waived", noReport: false,
-      sentence: ["Mark it complete. Kiln skips the 1 failing check above, records it as waived, never as passed, and moves to Complete."],
-    },
-  });
   const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot, respond: async command => command.startsWith("POST /api/resume") ? { status: 200, body: { ok: true, outcome: "already_complete", target } } : command.startsWith("POST /api/check-again") ? { status: 200, body: { ok: true, outcome: "still_stopped", target } } : command === "GET /api/live/messages" ? { status: 200, body: { ok: true, receipts: [] } } : null });
   const page = await chrome.open(server.address, { width: 1200, height: 1400 });
   const button = (label: string) => `Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()===${JSON.stringify(label)})`;
   try {
     await page.waitFor(`${button("Resume phase 2b")} && !${button("Resume phase 2b")}.disabled`);
+    // Until the person goes on from it, a paused card lists nothing and has no check of its own.
+    expect(await page.evaluate(`!!${button("Check again")} || !!document.querySelector('.missing')`)).toBe(false);
     await page.evaluate(`${button("Resume phase 2b")}.click()`);
     await page.waitFor(`!!${button("Advance to the next step")}`);
+    Object.assign(stop, { checks: [{ name: "Phase doc closed", passed: false, facts: [failing] }], checkedAt: "2026-10-17T15:46:00Z", rowsAreCompletionChecks: true,
+      checkRun: { id: "check-2", at: "2026-10-17T15:46:00Z", origin: "recheck", finished: true, askedBy: "person" }, markComplete: offerSample({ kind: "phase", name: "phase 2b", checks: [{ name: "Phase doc closed", found: [failing] }], resume: true }, { checkRunId: "check-2", activity: "Phase 2b", items: [], nextActivity: null }) });
     await page.evaluate(`${button("Advance to the next step")}.click()`);
-    await page.waitFor(`document.body.innerText.includes('still has 1 failing check')`);
+    server.send("snapshot", snapshot);
+    await page.waitFor(`!!${button("Check again")} && !${button("Check again")}.disabled`);
     const advance = server.commands.filter(c => c.startsWith("POST /api/check-again")).map(c => JSON.parse(c.slice(c.indexOf("{"))) as { intent?: string });
     expect(advance.map(one => one.intent)).toEqual(["advance"]);
-    // The recovery page's checks section, not the paused page: the failing row, Check again and a usable Mark complete.
-    expect(await page.evaluate("!!document.querySelector('.paused-card')")).toBe(false);
-    const main = await page.evaluate<string>("document.querySelector('main').innerText");
-    expect(main).toContain("Phase doc closed"); expect(main).toContain(failing);
-    expect(await page.evaluate(`!!${button("Check Phase 2b again")} && !${button("Check Phase 2b again")}.disabled`)).toBe(true);
-    expect(await page.evaluate(`!!${button("Mark Phase 2b complete")} && !${button("Mark Phase 2b complete")}.disabled`)).toBe(true);
+    const card = await page.evaluate<string>("document.querySelector('[data-work-card=paused]').innerText");
+    expect(card).toMatch(/Phase 2b isn’t done yet\s+Phase document closed\s+Not yet\s+No Closed line in phase-2b-store-credit\.md/);
+    expect(card).toMatch(/Resume phase 2b[\s\S]*Or carry it on in a terminal, then resume[\s\S]*Check again/);
+    await page.evaluate(`document.querySelector('[data-work-card=paused] [data-go-on]').click()`);
+    await page.waitFor(`document.querySelector('[role=alertdialog]')`);
     expect(page.problems, JSON.stringify(page.problems)).toEqual([]);
   } finally { await page.close(); await server.close(); }
 });
@@ -215,14 +210,14 @@ it("shows a refused Resume's reason beside Resume and keeps the note unsent", as
   try {
     const resume = `Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==='Resume phase 2b')`;
     await page.waitFor(`${resume} && !${resume}.disabled`);
-    await page.evaluate(`(() => { const box = document.querySelector('[id$=paused-note]'); box.value = 'Use the new receipt template.'; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await page.evaluate(`(() => { const box = document.querySelector('.paused-hold textarea'); box.value = 'Use the new receipt template.'; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await page.evaluate(`${resume}.click()`);
     await page.waitFor(`document.body.innerText.includes(${JSON.stringify(reason)})`);
     // The reason sits with Resume, and the note is kept with its unsent warning.
     expect(await page.evaluate<string>(`${resume}.closest('.ways').innerText`)).toContain(reason);
-    const column = await page.evaluate<string>(`document.querySelector('.paused-card .ways').innerText`);
+    const column = await page.evaluate<string>(`document.querySelector('.paused-hold .ways').innerText`);
     expect(column).toContain("Your note has not been sent.");
-    expect(await page.evaluate("document.querySelector('[id$=paused-note]').value")).toBe("Use the new receipt template.");
-    expect(await page.evaluate("!!document.querySelector('.paused-card')")).toBe(true);
+    expect(await page.evaluate("document.querySelector('.paused-hold textarea').value")).toBe("Use the new receipt template.");
+    expect(await page.evaluate("!!document.querySelector('.paused-hold')")).toBe(true);
   } finally { await page.close(); await server.close(); }
 });

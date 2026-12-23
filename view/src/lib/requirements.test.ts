@@ -1,12 +1,12 @@
 // What the requirements screens say about a stage (Kiln Requirements Stages AC-PLAN-01,
-// AC-STAGE-03): its place in the plan, its skill line, and the Needs you and paused copy that names
+// AC-STAGE-03): its place in the plan, its skill line, and the paused copy that names
 // a stage as a stage, never as a phase.
 process.env.TZ = "America/New_York";
 
 import { expect, it } from "vitest";
 import type { RequirementsRow, RequirementsView, Snapshot } from "../../../src/engine/snapshot.js";
-import { needsYouCrashedSnapshot, runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
-import { activityInSentence, needsYouCopy, pausedStages, phaseOfTotal } from "./progress.js";
+import { runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
+import { activityInSentence, pausedStages, phaseOfTotal } from "./progress.js";
 import { skillVerb, stageMark, stageOfTotal, stagePosition } from "./requirements.js";
 
 const ID = "6680a260-0000-4000-8000-000000000002";
@@ -22,7 +22,6 @@ const snapshotWith = (change: Partial<RequirementsView> = {}, state: Snapshot["f
   ...base, feature: { ...base.feature, state, phasesTotal: 0, phasesDone: 0 },
   requirements: { origin: { kind: "brief", path: "source-material/count-boxes", title: "Count boxes", files: [], commit: "a".repeat(40), committedAt: "2026-11-27T13:00:00Z" }, plan: { status: "read", agent: "Claude Code", canReadAgain: true }, rows: rows(), feedback: [], ...change },
 });
-const now = Date.parse("2026-11-27T16:20:00Z");
 
 it("places a stage in the plan by its activity, counting stages and never the build", () => {
   const snapshot = snapshotWith();
@@ -43,16 +42,6 @@ it("places a stage in the plan by its activity, counting stages and never the bu
 it("says what a stage's skill did, does or will do", () => {
   const [done, running, early] = rows();
   expect([done!, running!, early!].map(skillVerb)).toEqual(["Ran", "Running", "Will run"]);
-});
-
-it("names a stopped stage as a stage in the stop's own words", () => {
-  const stopped = needsYouCrashedSnapshot();
-  const stop = { ...stopped.needsYou!, phaseId: `req-${ID}` };
-  const needsYou = snapshotWith({ rows: rows().map(one => one.activityId === ID ? { ...one, state: "needs_you" as const } : one) }, "needs_you", { ...stopped, needsYou: stop });
-  const copy = needsYouCopy(stop, needsYou.settings, new Date(now), false, false, "Claude Code", "Refine the PRD");
-  expect(JSON.stringify(copy)).not.toMatch(/phase|Phase req-/);
-  expect(copy.finishTitle).toBe("Finish this stage with Claude, the way you normally would");
-  expect(copy.footnote).toBe("Later stages wait until this passes.");
 });
 
 it("names the stages a run paused in its requirements stands between", () => {

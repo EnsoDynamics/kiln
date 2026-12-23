@@ -6,6 +6,7 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { waitFor as poll, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
+import { terminalOffer } from "../test-support/terminal-offers.js";
 import { drivenRun, FEATURE, homeItem, LAND, parallelSession } from "../test-support/parallel-run.js";
 import { cacheSnapshot, parallelFacts, PLANNED_CONTROLS, statusProjection } from "../control/projection.js";
 import { readWork } from "../control/private-state.js";
@@ -422,7 +423,7 @@ describe("a phase at Needs you", () => {
 describe("a stop of the whole run", () => {
   it("lets the running phase land and a waiting one go on at its reset, and starts nothing new; then a billing approval joins it: both are shown in order, Check again rechecks both, and the approval alone still holds every start", async () => {
     const account = usage();
-    const { h, prd, gate, script, doing, done } = await parallelRun(["None", "None", "None", "None"], { atMost: 3, engineOptions: account.options });
+    const { h, prd, run, gate, script, doing, done } = await parallelRun(["None", "None", "None", "None"], { atMost: 3, engineOptions: account.options });
     const { engine } = h;
     h.env.KILN_STANDIN_API_ORG = "test-api-organization";
     const blocks = parallelSession("src/1.txt", { waits: gate.path("1") });
@@ -449,6 +450,12 @@ describe("a stop of the whole run", () => {
     expect(stopped.feature.state).toBe("needs_you");
     expect(stopped.needsYou!.phaseId).toBe("run");
     expect(stopped.runStops).toMatchObject([{ phaseId: "run", kind: "plan", checks: [{ name: "Feature branch current", passed: false }] }]);
+    // Kiln found it itself, so its command starts a session that brings the branch up to date and nothing more (Kiln Follow Your Run UI AC-STOP-02).
+    const bring = terminalOffer(engine, "run", stopped)!;
+    expect(bring).toMatchObject({ kind: "starts_new", lead: "Fix it in a terminal, then check again" });
+    for (const part of [FEATURE, `origin/${FEATURE}`, "Don't start, redo or finish any phase"]) expect(bring.told).toContain(part);
+    // Phase 1 is merged back and Kiln removes its folder, so no command reopens it (AC-SESSION-03).
+    expect(stopped.sessionTerminals!["1"]).toEqual({ kind: "none", line: "This phase’s work is merged back, and Kiln removes the folder it was built in, so its conversation can’t be reopened." });
     // Its row says what it waits on (AC-PAGE-04).
     expect(stopped.phases.find(row => row.id === "4")!.waits).toEqual({ reason: "run_held", hold: "run_stop" });
     for (const name of ["freshSessionPrompt", "freshSessionCommand", "resumeCommand", "sessionId"]) expect(stopped.runStops![0]).not.toHaveProperty(name);
@@ -482,6 +489,16 @@ describe("a stop of the whole run", () => {
     expect(buildSnapshot(engine).inProgress!.map(one => one.key)).toEqual(["3"]);
     // Without a phase, Resume would act on the run's stop, which has nothing to resume.
     expect(await submit(engine, "resume")).toMatchObject({ state: "refused" });
+
+    // A check of the first that can't finish still has the second looked at again, and clears neither (Kiln Follow Your Run UI AC-STOP-03).
+    const looked = engine.record.billing!.hold!.run!.id;
+    const origin = run(prd, "remote", "get-url", "origin").trim();
+    run(prd, "remote", "set-url", "origin", join(h.sandbox.root, "missing.git"));
+    await submit(engine, "check-again");
+    run(prd, "remote", "set-url", "origin", origin);
+    expect(buildSnapshot(engine).runStops!.map(stop => stop.phaseId)).toEqual(["run", "3"]);
+    expect(engine.record.phases["run"]!.stop!.run).toMatchObject({ finished: false, unfinishedReason: expect.stringContaining("missing.git") });
+    expect(engine.record.billing!.hold!.run!.id).not.toBe(looked);
 
     // One Check again rechecks both. Only the approval is left, and by itself it still starts nothing, even once it is given.
     rmSync(join(prd, "src/1.txt"));
@@ -541,6 +558,15 @@ describe("a plan that stops reading while a phase runs", () => {
     expect(alone.feature.state).toBe("needs_you");
     expect(alone.needsYou!.phaseId).toBe("run");
     expect(JSON.stringify(alone.needsYou!.checks)).toContain("phase-4-part.md depends on phase 9, which has no phase document.");
+
+    // A plan Kiln couldn't read any of leaves nothing to go on with, so the card says why and offers no way past it (Kiln Follow Your Run UI AC-WAIVE-01).
+    const origin = run(prd, "remote", "get-url", "origin").trim();
+    run(prd, "remote", "set-url", "origin", join(h.sandbox.root, "missing.git"));
+    await submit(engine, "check-again");
+    run(prd, "remote", "set-url", "origin", origin);
+    expect(engine.markCompleteOffer()).toEqual({ offered: false, reason: "Kiln couldn’t read any of the phase plan, so there’s no order to go on in. Check again when it can be read." });
+    expect(buildSnapshot(engine).runStops).toMatchObject([{ phaseId: "run", found: { unfinished: { reason: expect.stringContaining("missing.git") } } }]);
+    expect(buildSnapshot(engine).runStops![0]).not.toHaveProperty("goingOn");
 
     // The person mends Phase 4's document on the feature branch, and by mistake rewrites Phase 1's too:
     // the plan reads again, but Phase 1's document no longer matches what it completed.
@@ -661,6 +687,8 @@ describe("after an interruption", () => {
     await waitFor(() => h.engine.record.phases["2"]?.stop !== undefined);
     h.env.KILN_STANDIN_API_ORG = "test-api-organization";
     h.env.ANTHROPIC_AUTH_TOKEN = "changed-credential-canary";
+    // Until the start command has let go, Kiln refuses Resume as busy.
+    await waitFor(() => !h.engine.commands.busy);
     await submit(h.engine, "resume", "2");
     await waitFor(() => h.engine.record.billing?.hold?.phaseKey === "2");
     if (mode === "restart") {
@@ -747,6 +775,8 @@ describe("after an interruption", () => {
     await waitFor(() => engine.record.phases["2"]?.stop !== undefined);
     h.env.KILN_STANDIN_API_ORG = "test-api-organization";
     h.env.ANTHROPIC_AUTH_TOKEN = "changed-credential-canary";
+    // Until the start command has let go, Kiln refuses Resume as busy.
+    await waitFor(() => !engine.commands.busy);
     await submit(engine, "resume", "2");
     await waitFor(() => engine.record.billing?.hold?.phaseKey === "2");
     await engine.refreshBilling();
@@ -825,6 +855,8 @@ describe("after an interruption", () => {
     expect(interruptedCard.needsYou).toBeUndefined();
     expect(review.restartReview).toEqual({ activityKey: "1", action: "resume", phases: [{ activityKey: "1", action: "resume" }, { activityKey: "3", action: "wait" }] });
     expect(states(engine)).toEqual({ 1: "interrupted", 2: "needs_you", 3: "waiting" });
+    // Until Resume Kiln, the interrupted phase's own conversation can be carried on in a terminal (Kiln Follow Your Run UI AC-STOP-02, AC-SESSION-03).
+    expect(terminalOffer(engine, "1", review)).toMatchObject({ kind: "reopens", lead: "Or carry it on in a terminal, then resume", command: expect.stringContaining(`claude --resume ${engine.latestSession("1")!.sessionId}`) });
     const accounts = engine.accountsContext(undefined, false);
     expect(accounts.phasesOn?.claude_code?.count).toBe(3);
     expect(accounts.thresholds?.claude_code).toBe(85);

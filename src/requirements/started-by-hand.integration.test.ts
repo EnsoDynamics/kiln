@@ -16,6 +16,7 @@ import { createHarness, landingSession, waitFor, type Harness } from "../test-su
 import { DESIGN, PHASES, PRD } from "../test-support/fixture-documents.js";
 import { commitFiles, createGithubOrigin, createRepository, createSandbox, git, type Sandbox } from "../test-support/git-repositories.js";
 import { reservePortRange } from "../test-support/os-ports.js";
+import { asRecordedBeforeQuestions } from "../test-support/recorded-prompts.js";
 import { branchesHolding, documentsStand, partWayProblems } from "./branches.js";
 import { prdStateDirectory, stateRoot } from "../state/state-files.js";
 import { readPlanForHome } from "../home/home-plan.js";
@@ -184,7 +185,7 @@ it("replays a recorded first-stage request and refinement from a hand-drafted PR
     // Only replay the provider's response for the actual prompt, documents and branch it saw.
     const entry = realpathSync(join(h!.sandbox.root, "claude-config", "skills", "using-the-enso-method", "SKILL.md"));
     try {
-      expect(first!.prompt.trim()).toBe(proof.prompt.replace("{entrySkill}", entry).replace("{worktree}", first!.cwd).trim());
+      expect(asRecordedBeforeQuestions(first!.prompt).trim()).toBe(proof.prompt.replace("{entrySkill}", entry).replace("{worktree}", first!.cwd).trim());
       expect(git(h!.sandbox, first!.cwd, "branch", "--show-current").trim()).toBe(branch);
       expect(git(h!.sandbox, first!.cwd, "show", "HEAD:" + document)).toBe(proof.draft);
       expect(proof.invokedSkills[0]).toBe("enso-method:autonomous-prd-refinement");

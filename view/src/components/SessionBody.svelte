@@ -14,12 +14,12 @@
   import { activityKeyKind } from "../../../src/state/activity-keys.js";
   import { inUseAgent } from "../lib/agents.js";
   import { codexStandInNote, fallbackNotUsedNote, fallbackStory, launchDecisionNote } from "../lib/models.js";
-  import { stateWord, type CardEntry } from "../lib/phases-in-progress.js";
+  import { stateWord } from "../lib/phases-in-progress.js";
   import { relatedSessions, sessionRow } from "../lib/plan.js";
-  import { addedLabel, commitsByRepository, phaseOfTotal, preflightPill, PR_ID } from "../lib/progress.js";
+  import { addedLabel, commitsByRepository, endingFact, phaseOfTotal, preflightPill, PR_ID } from "../lib/progress.js";
   import { RecoveryPages } from "../lib/recovery-pages.svelte.js";
   import { phasePath, routedClick } from "../lib/router.svelte.js";
-  import { clockTime, shortDuration, timingAt } from "../lib/time.js";
+  import { clockTime, earlier, shortDuration, timingAt } from "../lib/time.js";
   import { viewContext } from "../lib/view-context.js";
   import CodexSessionFacts from "./CodexSessionFacts.svelte";
   import LiveMessages from "./LiveMessages.svelte";
@@ -28,21 +28,23 @@
   import ProgressSteps from "./ProgressSteps.svelte";
   import SessionOutput from "./SessionOutput.svelte";
   import SessionPause from "./SessionPause.svelte";
-  import TerminalCommand from "./TerminalCommand.svelte";
+  import TerminalWays from "./TerminalWays.svelte";
   import WaivedCompletion from "./WaivedCompletion.svelte";
   import WaivedStatus from "./WaivedStatus.svelte";
   import WorkStrip from "./WorkStrip.svelte";
 
-  // `line`: where to open the output. `entry`: the work's stop, pause or wait. `carded`: its own card stands above, with what the person can do about it.
-  let { snapshot, phaseId, progress, entry, carded = false, connected, now, execution, line }: { snapshot: Snapshot; phaseId: string; progress?: PhaseInProgressView | undefined; entry?: CardEntry | undefined; carded?: boolean; connected: boolean; now: number; execution?: string | undefined; line?: number | undefined } = $props();
+  // `line`: where to open the output. `carded`: its own card stands above, with what the person can do about it.
+  let { snapshot, phaseId, progress, carded = false, connected, now, execution, line }: { snapshot: Snapshot; phaseId: string; progress?: PhaseInProgressView | undefined; carded?: boolean; connected: boolean; now: number; execution?: string | undefined; line?: number | undefined } = $props();
   const { config, router, recoveryPages } = viewContext();
   const pages = recoveryPages ?? new RecoveryPages();
-  const page = $derived(pages.of(entry?.key ?? phaseId));
-  $effect(() => { if (entry) pages.follow(entry.key, snapshot.needsYou?.phaseRecovery); });
   const related = $derived(relatedSessions(snapshot, phaseId));
   const nowDate = $derived(new Date(now));
+  let width = $state(0);
 
   const card = $derived(execution ? undefined : snapshot.work?.find(one => one.key === phaseId && one.state !== "next"));
+  // What was typed for stopped work is kept by its key, so it is still there on the run's card.
+  const page = $derived(pages.of(card?.entryKey ?? phaseId));
+  $effect(() => { if (card && snapshot.needsYou?.phaseId === phaseId) pages.follow(card.entryKey, snapshot.needsYou); });
   const waiting = $derived(snapshot.waiting?.phaseId === phaseId ? snapshot.waiting : undefined);
   const stopped = $derived(snapshot.needsYou?.phaseId === phaseId ? snapshot.needsYou : waiting);
   const current = $derived(stopped || snapshot.current?.phaseId !== phaseId ? undefined : snapshot.current);
@@ -101,21 +103,25 @@
     return `${next.title}${next.addedByKiln === "final" || next.addedByKiln === "early" && snapshot.settings.waitAtEarlyReview?.value !== false ? ", where Kiln waits for you" : next.addedByKiln ? ", without waiting for you" : ""}`;
   });
   const unit = $derived(isStage ? "stage" : isAudit ? "audit" : activityKeyKind(phaseId) === "phase" ? "phase" : undefined);
-  const pausable = $derived(!!unit && card?.strip.agent !== "Codex");
+  // What a terminal can do: the card's, or a finished activity's own. An earlier turn of an activity has none.
+  const terminal = $derived(card ? card.terminal : execution ? undefined : snapshot.sessionTerminals?.[phaseId]);
+  const terminalAfter = $derived(card?.state === "needs_you" ? `Finish ${unit ? `the ${unit}` : "it"} there, then press Check again on the run page.` : card?.state === "interrupted" ? "Then press Resume Kiln on the run page." : undefined);
+  const ending = $derived(stopped && "signal" in stopped && stopped.signal !== undefined ? stopped.signal : stopped && snapshot.needsYou === stopped ? endingFact(snapshot.needsYou) : waiting?.exitCode === undefined ? undefined : `exit ${waiting.exitCode}`);
+  const lastSkill = $derived(stopped?.lastSkill);
   const ownBranch = $derived(!!current?.branch && current.branch !== snapshot.settings.featureBranch);
   const steps = $derived(progress?.steps ?? (session.steps.length ? session.steps : card?.steps ?? []));
   const waitedMs = $derived(timing ? timingAt(timing, now).waiting : 0);
 </script>
 
 <div class="detail" data-session-state={card?.state ?? row?.state ?? "interrupted"}>
-  <section class="phase">
+  <section class="phase" bind:clientWidth={width}>
     <div class="top">
       <div class="name">
         <PhaseCircle id={card?.circle ?? (isAudit ? (row?.kind === "delivery_audit" ? "DA" : row?.fixing ? "FT" : "TA") : isPreflight ? "PF" : isMerge ? "M" : row?.kind === "plan_push" ? "P" : isStage ? "R" : phaseId)} tone={moving ? connected ? "implementing" : "amber" : row?.state === "done" && !card ? "done" : card?.state === "paused" || card?.state === "waiting" ? "next" : "amber"} />
         <div class="words"><span class="eyebrow">{word} · {card?.eyebrow ?? phaseOfTotal(snapshot, phaseId)}{#if loopLabel} · {loopLabel}{/if}</span><h2>{isPreflight ? PREFLIGHT_HEADING : card?.title ?? row?.title ?? ""}</h2></div>
         {#if row?.state === "done" && (row.waivedChecks || row.warnings?.length)}<WaivedStatus {row} />{/if}
       </div>
-      {#if byHand}<p class="quiet">{byHandText(byHand)}</p>{:else}<WorkStrip {strip} state={card?.state ?? (moving ? "running" : "done")} {now} started />{/if}
+      {#if byHand}<p class="quiet">{byHandText(byHand)}</p>{:else}<WorkStrip {strip} state={card?.state ?? (moving ? "running" : "done")} {now} started {width} />{/if}
     </div>
     {#if chosen}<p class="fallback-note" data-launch-decision>{chosen}</p>{/if}
     {#if standIn}<p class="fallback-note">{standIn}</p>{/if}
@@ -151,7 +157,7 @@
               {#if stageRow.reaches?.length}<div><dt>Leaves behind</dt><dd>{stageRow.reaches.map(one => LEAVES[one] ?? one).join(". ")}</dd></div>{/if}
               {#if then}<div><dt>Then</dt><dd>{then}</dd></div>{/if}</dl></section>
         {/if}
-        {#if card && entry && !carded || card && moving}<SessionPause {snapshot} card={card!} {entry} {page} {connected} />{/if}
+        {#if card && (moving || !carded)}<SessionPause {snapshot} {card} {page} {connected} />{/if}
         {#if !isPr && !isPreflight}
           <section class="card side" aria-labelledby="commits-h" data-session-commits>
             <h2 id="commits-h" class="eyebrow">Commits</h2>
@@ -171,13 +177,10 @@
             {#if ownBranch}<p class="quiet">On a branch of its own until it merges back.</p>{/if}
           </section>
         {/if}
-        {#if card && !carded}
+        {#if terminal && !carded && (terminal.kind !== "none" || terminal.line)}
           <section class="card side" aria-labelledby="terminal-h" data-take-over>
             <h2 id="terminal-h" class="eyebrow">Take it over in a terminal</h2>
-            {#if !moving && snapshot.needsYou?.resumeCommand}<TerminalCommand command={snapshot.needsYou.resumeCommand} label="Copy the command" />
-            {:else if !moving && snapshot.needsYou}<p class="quiet">{snapshot.needsYou.terminalSpendingReason ?? "This work has no conversation to reopen. Its card on the run says how to go on."}</p>
-            {:else if card.state === "waiting"}<p class="quiet">Kiln goes on with it by itself once usage resets. The command shows here if it stops for you.</p>
-            {:else}<p class="quiet">{pausable ? "Pause it first. The command shows here once the session has stopped" : `The command shows here once the ${unit ?? "work"} needs you`}, so two sessions never work on it at once.</p>{/if}
+            <TerminalWays answer={terminal} after={terminalAfter} plain headed={terminal.kind === "reopens" && terminalAfter !== undefined} />
           </section>
         {/if}
         <!-- One piece of work can have run several sessions (Kiln Follow Your Run UI, "The Session Page"). -->
@@ -190,7 +193,8 @@
           <dl>
             {#if shownId}<div><dt>Session ID</dt><dd class="mono id">{shownId}</dd></div>{/if}
             {#if stopped && "choiceSource" in stopped && stopped.choiceSource}<div><dt>Chosen from</dt><dd data-choice-source>{stopped.choiceSource}</dd></div>{/if}
-            {#if latest && session.endedAt}<div><dt>Ended</dt><dd>{clockTime(session.endedAt, nowDate)}</dd></div>{/if}
+            {#if latest && session.endedAt}<div><dt>Ended</dt><dd>{clockTime(session.endedAt, nowDate)}{#if ending}{" "}· {ending}{/if}</dd></div>{/if}
+            {#if latest && lastSkill && stopped}<div><dt>Last skill</dt><dd>{lastSkill.name}, {earlier(lastSkill.at, stopped.stoppedAt)}</dd></div>{/if}
             {#if waitedMs >= 60_000}<div><dt>Waiting for usage</dt><dd>{shortDuration(waitedMs)}</dd></div>{/if}
           </dl>
           {#if identity && latest}<CodexSessionFacts facts={identity} details />{/if}
@@ -207,7 +211,7 @@
 </div>
 
 {#snippet foot()}
-  {#if card?.state === "paused" && entry}<textarea class="note" rows="1" maxlength="4000" aria-label="Note for when it resumes" placeholder="Add a note for when it resumes, if you want to" bind:value={page.draft}></textarea>
+  {#if card?.state === "paused" && snapshot.needsYou}<textarea class="note" rows="1" maxlength="4000" aria-label="Note for when it resumes" placeholder="Add a note for when it resumes, if you want to" bind:value={page.draft}></textarea>
   {:else if card}<MessageField {snapshot} message={card.message} agent={card.strip.agent} {connected} />
   {:else}<p class="quiet">{mergeRunning ? MERGE_LIVE_REASON : PLAN_PUSH_LIVE_REASON}</p>{/if}
 {/snippet}
@@ -222,7 +226,7 @@
   .fallback strong { font-size: 14px; color: var(--text); }
   .fallback p, .fallback-note { margin: 0; font-size: 13.5px; color: var(--muted); line-height: 1.5; }
   .detail { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
-  .phase { display: flex; flex-direction: column; gap: 12px; container-type: inline-size; }
+  .phase { display: flex; flex-direction: column; gap: 12px; }
   .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; }
   .name { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-width: 0; }
   .words { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1 1 200px; }

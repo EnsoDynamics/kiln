@@ -261,6 +261,8 @@ The page shows every phase working, and the plan says why each phase that hasn't
   - Replaces in part: AC-LIMIT-02 in `docs/changes/kiln-usage-limit-recovery/kiln-usage-limit-recovery-prd.md` (a waiting phase's card says action is required while the run's pause, a pending billing approval or the restart review holds it; the rest remains).
   - Replaces in part: AC-RUN-03 in `docs/changes/kiln-billing-safeguards/kiln-billing-safeguards-prd.md` and AC-AUTO-02 in `docs/changes/kiln-usage-limit-recovery/kiln-usage-limit-recovery-prd.md` (in a parallel run, the run's pause or a pending billing approval holds every waiting phase's automatic resume, whatever that phase's own agent or billing; the rest remains).
   - Superseded in part by: AC-NOW-02 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (what a card holds, and **Watch the session** in place of **Control live session**; the rest remains)
+  - Superseded in part by: AC-STOP-02 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (a stop of the whole run and a pull request waiting for the person have a command; the rest remains)
+  - Superseded in part by: AC-STOP-03 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (for a phase plan or a feature branch, the same card shows when no phase is in progress; the rest remains)
 
 - [ ] **AC-PAGE-02 — A phase bringing in another's work says so.** While a phase is at Merge back and another phase has merged back since it started, its card names the phases whose work it is bringing in and says it re-runs the tests before it merges back (mockup 7).
 

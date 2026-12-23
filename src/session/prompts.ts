@@ -73,13 +73,13 @@ export function codexSessionPrompt(prompt: string, skills: { name: string; path:
   return `${fill(template("codex-session.txt"), { skillPath: skill.path, skillName: name, taskName: name === "implement-from-requirements" ? "the phase" : "the assigned audit" })}\n\n${prompt}`;
 }
 
-function template(name: string): string {
+export function template(name: string): string {
   return readFileSync(new URL(name, PROMPTS), "utf8").replace(/\s+$/, "");
 }
 
-function fill(text: string, values: Record<string, string>): string {
+export function fill(text: string, values: Record<string, string>): string {
   return text.replace(/\{\{(\w+)\}\}/g, (whole: string, key: string) => {
-    const value = values[key];
+    const value = key === "sessionQuestion" ? template("session-question.txt") : values[key];
     if (value === undefined) throw new Error(`Prompt placeholder ${whole} has no value.`);
     return value;
   });
@@ -397,7 +397,9 @@ export function resumePrompt(values: ResumePromptValues): string {
   const block = values.deliveryBlock !== undefined && values.phaseDoc === undefined && !values.auditTask && !values.preflightTask && !values.mergeTask && !values.planPushTask ? [fill(template("resume-delivery-block.txt"), { block: values.deliveryBlock }).trimEnd()] : [];
   // A resumed phase conversation is told its skip request again: its first message may have been compacted away (AC-PASS-03).
   const skip = values.phaseDoc !== undefined && !values.requirementsStage && !values.auditTask && !values.preflightTask && !values.mergeTask && !values.planPushTask ? skipRequest(values.skipSteps) : undefined;
-  return [...before, ...(values.deliveryAuthority && !values.auditTask?.instructions && !values.mergeTask && !values.planPushTask ? [authorityBlock(values.deliveryAuthority)] : []), `${opening} ${carryOn}`, ...(skip === undefined ? [] : [skip]), ...block, ...(values.note === undefined ? [] : [template("resume-reply-policy.txt")])].join("\n\n");
+  // How to ask the person something, said again for a conversation whose first message may be older or compacted away; a preflight reports its items in its own form.
+  const question = values.preflightTask || values.auditTask?.instructions ? [] : [`${template("session-question.txt")}${values.requirementsStage ? " The question goes before the kiln-report block." : ""}`];
+  return [...before, ...(values.deliveryAuthority && !values.auditTask?.instructions && !values.mergeTask && !values.planPushTask ? [authorityBlock(values.deliveryAuthority)] : []), `${opening} ${carryOn}`, ...(skip === undefined ? [] : [skip]), ...block, ...question, ...(values.note === undefined ? [] : [template("resume-reply-policy.txt")])].join("\n\n");
 }
 
 /** A checkout outside the workspace that a session changed, as the prompt names it. */

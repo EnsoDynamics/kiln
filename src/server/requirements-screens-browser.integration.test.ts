@@ -219,14 +219,16 @@ it("shows Needs you for a requirements stage that ended without its report", asy
   const started = await h.engine.start();
   expect(started, JSON.stringify(started)).toMatchObject({ ok: true });
   await waitFor(() => state() === "needs_you", 60_000);
-  await page.waitFor(`document.body.innerText.includes("ended before it was done")`);
+  await page.waitFor(`document.querySelector("[data-stop-found]")?.innerText.includes("It ended before the stage was done")`);
   await shot(page, "6-needs-you-stage");
   expect(page.problems).toEqual([]);
   const stopped = await shown(page);
   expect(stopped).toContain("needs you waiting for you stage 1, which ended early");
-  expect(stopped).toContain("write the prd ended before it was done.");
-  expect(stopped).toContain("finish this stage with claude, the way you normally would");
-  expect(stopped).toContain("mark write the prd complete");
+  // What it lacks, what its agent said last and its two ways on are on the stage's one card (Kiln Follow Your Run UI AC-STOP-01, AC-STOP-02).
+  expect(stopped).toMatch(/it ended before the stage was done.* not yet .*claude said last i can't finish the prd: the brief doesn't say who counts the boxes\./);
+  expect(stopped).toMatch(/ resume or finish it in a terminal, then check again .*claude --resume .* check again read the session/);
+  // Going on without a fix waits until the person has had it checked again (AC-WAIVE-01).
+  expect(stopped).not.toContain("done anyway");
   expect(stopped).not.toMatch(PHASE_WORDING);
   expect(stopped).not.toMatch(/finish the phase|requirements stage ended before/);
   // Feedback is part of the page, not appended below it.

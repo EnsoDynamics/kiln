@@ -43,7 +43,8 @@ import type { SessionRecord } from "../state/records.js";
 import { antigravityConversationExists } from "../agents/antigravity-conversation.js";
 import type { OutputLine } from "../session/session-output.js";
 import type { Engine } from "../engine/engine.js";
-import { buildSnapshot, cursorCommand, codexResumeCommand, resumeCommand, codexCommand, claudeCommand, antigravityCommand, antigravityResumeArguments, antigravityResumeCommand, refusedActionsOf, type AgentView, type PhaseView, type Snapshot, type LimitView } from "../engine/snapshot.js";
+import { antigravityResumeArguments, newSessionCommand, reopenCommand } from "../engine/terminal-commands.js";
+import { buildSnapshot, refusedActionsOf, type AgentView, type PhaseView, type Snapshot, type LimitView } from "../engine/snapshot.js";
 import { freshSessionPrompt, resumePrompt, auditRecoveryPrompt, pullRequestSessionPrompt, codexSessionPrompt } from "../session/prompts.js";
 import { claudeHistoryAvailability } from "../session/transcripts.js";
 import { CodexHistoryRpc } from "../session/codex-history-rpc.js";
@@ -88,7 +89,7 @@ function instructionsFor(engine: Engine, selected: Conversation, view: Snapshot)
   const providerFresh = fresh && session.agentId === "codex" && session.kind === "phase" && session.codex ? codexSessionPrompt(fresh, session.codex.launchIntent.skills) : fresh;
   return {
     continuation_prompt: resumePrompt({ agentId: session.agentId ?? "claude_code", endedOnItsOwn: !!run?.endedAt, ...(run?.interruptedBy ? { cause: run.interruptedBy } : {}), time: run?.endedAt ?? run?.startedAt ?? session.createdAt, deliveryAuthority: engine.deliveryAuthority(selected.phase), ...(session.kind === "requirements" ? { requirementsStage: true } : task ? { auditTask: task } : plan ? { phaseDoc: engine.pathFrom(cwd, `${writtenDirectory(engine.record)}/${plan.file}`, engine.placeOf(selected.phase).prdWorktree), skipSteps: engine.skipStepsOf(selected.phase), ...engine.parallelResume(selected.phase) } : {}) }),
-    fresh_session_instructions: providerFresh ? { command: session.cursor ? cursorCommand(cwd, session.cursor.launchSpec) : session.agentId === "codex" ? codexCommand(cwd) : session.agentId === "antigravity" ? antigravityCommand(cwd) : claudeCommand(cwd), prompt: providerFresh } : null,
+    fresh_session_instructions: providerFresh ? { command: newSessionCommand(session.agentId ?? "claude_code", cwd, session.cursor?.launchSpec ?? ""), prompt: providerFresh } : null,
   };
 }
 /** Reuse the browser's presentation/eligibility without loading whole transcripts for status. */
@@ -546,7 +547,8 @@ export function parallelFacts(record: SavedWork["record"], view: Snapshot | unde
     };
   });
   const phases_waiting = (view?.phases ?? []).filter(row => row.waits).map(row => ({ phase_id: row.id, title: row.title, next: row.state === "next", waits: row.waits, line: planWaitLine(row.waits!), runs_alone: row.runsAlone ? runsAloneWhy(row.runsAlone) : null }));
-  const run_stops = (view?.runStops ?? []).map(stop => ({ reason: stop.kind, title: stop.title, phase_id: stop.phaseId ?? null, agent: stop.billingAgentId ?? null, stopped_at: stop.stoppedAt, checks: (stop.checks ?? []).map(projectCheck), failed_checks: (stop.checks ?? []).filter(c => !c.passed).map(projectCheck), checked_at: stop.checkedAt ?? null }));
+  // A stop recorded with nothing in progress is reported as `needs_you`, as it always was; the page alone lists it here.
+  const run_stops = (view?.inProgress ? view.runStops ?? [] : []).map(stop => ({ reason: stop.kind, title: stop.title, phase_id: stop.phaseId ?? null, agent: stop.billingAgentId ?? null, stopped_at: stop.stoppedAt, checks: (stop.checks ?? []).map(projectCheck), failed_checks: (stop.checks ?? []).filter(c => !c.passed).map(projectCheck), checked_at: stop.checkedAt ?? null }));
   return { phases_run, header, phases_in_progress, phases_waiting, run_stops };
 }
 /** Whether a command's contract takes --phase, so a phase's control names it only where it is accepted. */
@@ -726,7 +728,7 @@ export async function handoffProjection(work: SavedWork, selector: string | unde
       phase_key: stop?.phaseId ?? null, working_directory: cwd, resumable: false, reason: stop && !mayOpen ? "No saved session. Open Kiln and check the account's billing card before starting a terminal session." : "No saved session.", active_under_kiln: false,
       provider_history: { state: "unavailable", observed_at: null, reason: "No saved session." },
       resume_command: null, resume_argv: null, environment: {}, continuation_prompt: null,
-      fresh_session_instructions: mayOpen && stop?.freshSessionCommand ? { command: offline && cwd ? (offline === "cursor" ? cursorCommand(cwd, choice?.launchSpec ?? "") : offline === "codex" ? codexCommand(cwd) : offline === "antigravity" ? antigravityCommand(cwd) : claudeCommand(cwd)) : stop.freshSessionCommand, prompt: stop.freshSessionPrompt } : null,
+      fresh_session_instructions: mayOpen && stop?.freshSessionCommand ? { command: offline && cwd ? newSessionCommand(offline, cwd, choice?.launchSpec ?? "") : stop.freshSessionCommand, prompt: stop.freshSessionPrompt } : null,
     } }, history.errors);
   }
   const session = selected.record; const cwd = session.workingDirectory ?? work.record.settings.worktreePath;
@@ -777,7 +779,7 @@ export async function handoffProjection(work: SavedWork, selector: string | unde
   const freshChoice = choiceMoved ? engine?.standingChoice(selected.phase) ?? (view && offlineChoice(work, view, selected.phase, env, session)) : undefined;
   if (movedTo && instructions.fresh_session_instructions) {
     // The fresh session runs on the activity's current choice, so its command names that agent.
-    instructions.fresh_session_instructions = { ...instructions.fresh_session_instructions, command: movedTo === "cursor" ? cursorCommand(cwd, freshChoice?.launchSpec ?? "") : movedTo === "codex" ? codexCommand(cwd) : movedTo === "antigravity" ? antigravityCommand(cwd) : claudeCommand(cwd) };
+    instructions.fresh_session_instructions = { ...instructions.fresh_session_instructions, command: newSessionCommand(movedTo, cwd, freshChoice?.launchSpec ?? "") };
   }
   if (available && movedTo) {
     available = false;
@@ -797,7 +799,7 @@ export async function handoffProjection(work: SavedWork, selector: string | unde
     takeover: heldSession ? hold : null, terminal_readiness: requiresRelease ? { ready: available, observed_at: heldSession ? hold.observedAt : view?.liveControl?.observedAt ?? null, reason } : null,
     working_directory: cwd, resumable: available, reason, active_under_kiln: owned,
     provider_history: { state: historyAvailable ? "available" : owned ? "unknown" : "unavailable", observed_at: new Date().toISOString(), reason },
-    resume_command: available ? currentStop?.resumeCommand ?? (session.cursor ? cursorCommand(cwd, session.cursor.launchSpec, session) : session.agentId === "codex" ? codexResumeCommand(cwd, session) : session.agentId === "antigravity" ? antigravityResumeCommand(cwd, session) : resumeCommand(cwd, session.sessionId)) : null,
+    resume_command: available ? currentStop?.resumeCommand ?? reopenCommand(cwd, session) : null,
     resume_argv: available ? argv : null, environment: session.conversation?.codexHome ? { CODEX_HOME: session.conversation.codexHome } : {}, instructions_availability: { state: instructionReason ? "unavailable" : "available", reason: instructionReason, continuation: instructions.continuation_prompt ? "available" : instructionsRecorded ? "not_required" : "unavailable" }, continuation_prompt: instructions.continuation_prompt, fresh_session_instructions: !freshPermitted || requiresRelease && !available && !heldFresh && !choiceMoved ? null : instructions.fresh_session_instructions } }, [...history.errors, ...(instructionReason ? [errorFact("state_unavailable", instructionReason)] : []), ...(!available ? [errorFact("provider_unavailable", reason)] : [])]);
   } finally { history.dispose(); }
 }

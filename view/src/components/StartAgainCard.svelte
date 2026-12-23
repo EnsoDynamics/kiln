@@ -3,7 +3,7 @@
   // launch, with the phase's work so far, and no reply box or terminal instructions.
   import BusyStatus from "./BusyStatus.svelte";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
-  import { workLine } from "../lib/restart.js";
+  import { workLine } from "../../../src/engine/stop-words.js";
 
   type NeedsYou = NonNullable<Snapshot["needsYou"]>;
   let { activity, requirementsStage = false, work, control, pending, disabled, reason, onpress }: { activity: string; requirementsStage?: boolean; work: NeedsYou["work"]; control: NonNullable<NeedsYou["startAgain"]>; pending: boolean; disabled: boolean; reason?: string | undefined; onpress: () => void } = $props();

@@ -62,6 +62,8 @@ export interface DoneCheckOutcome {
   judgedLeafId: string;
   /** Each repository's branch tip where Pushed passed for it: matched on origin, or its base commit when it has no commits of its own. */
   pushedShas?: Record<string, string>;
+  /** Going on past a check that couldn't finish: a repository without a pushed commit here is one Kiln couldn't confirm (Kiln Follow Your Run UI AC-WAIVE-01). */
+  unconfirmed?: true;
 }
 
 /**
@@ -196,7 +198,7 @@ async function mergedBackCheck(input: ParallelDoneCheckInput, repository: Parall
 }
 
 /** A Closed-line item matches by its phase whatever its text (waivers AC-WAIVE-09). */
-const closedItem = (phaseId: string, text: string): CheckItem => ({ kind: "phase_closed", subject: phaseId, text, against: phaseId });
+export const closedItem = (phaseId: string, text: string): CheckItem => ({ kind: "phase_closed", subject: phaseId, text, against: phaseId });
 
 function closedCheck(plan: PlanRead, launchedLeafId: string, orderSource?: PlannedPhase[], where = ""): { check: CheckResult; judgedLeafId: string } {
   const name = CHECK_NAMES.closed;

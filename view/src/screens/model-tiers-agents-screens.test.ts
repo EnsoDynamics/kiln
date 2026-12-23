@@ -159,20 +159,19 @@ describe("the Accounts card on Running (Kiln Accounts and Usage AC-ACCT-01, AC-A
 });
 
 describe("a stop on an activity that hasn't started (AC-AGENTS-04, AC-PICK-07)", () => {
-  it("offers a fresh session on the row's current choice, Codex, and no reopen card, though the session ran on Claude Code", () => {
+  it("keeps the last message under the agent that sent it, Claude Code, though the row now runs on Codex", () => {
     const snapshot = needsYouMessageSnapshot();
     const stop = snapshot.needsYou!;
     stop.agent = "Claude Code";
     stop.agentId = "claude_code";
     stop.resumeOffered = false;
     delete stop.resumeCommand;
-    stop.freshSessionCommand = "cd ~/devel/acme-shop-kiln/customer-returns\ncodex";
     snapshot.phases = snapshot.phases.map(row => row.id === "2b" ? { ...row, model: { state: "will_run_on", choice: { agentId: "codex", agent: "Codex", model: "gpt-6-astra", modelName: "GPT-6-Astra", effort: "high" } } } : row);
     snapshot.agents = [claudeAgent(snapshot.agents[0]!.account, { inUse: undefined }), codexAgent({ inUse: true, neededBy: { activities: ["2b"], fallbackOnly: false } })];
     const words = text(needsYou(snapshot));
-    expect(words).toContain("Start a fresh Codex session in the worktree");
-    expect(words).not.toContain("Open the same");
-    expect(words).toContain("Last message from Claude Code");
+    expect(words).toContain("Agent Claude Code");
+    expect(words).toContain("Claude said last");
+    expect(words).not.toContain("claude --resume");
   });
 
   it("says the reply goes to a new session on the current choice when the activity hasn't started (AC-PICK-07)", () => {
@@ -182,8 +181,8 @@ describe("a stop on an activity that hasn't started (AC-AGENTS-04, AC-PICK-07)",
     snapshot.phases = snapshot.phases.map(row => row.id === "2b" ? { ...row, model: { state: "will_run_on", choice: { agentId: "codex", agent: "Codex", model: "gpt-6-astra", modelName: "GPT-6-Astra", effort: "high" } } } : row);
     snapshot.agents = [claudeAgent(snapshot.agents[0]!.account, { inUse: undefined }), codexAgent({ inUse: true, neededBy: { activities: ["2b"], fallbackOnly: false } })];
     const words = text(needsYou(snapshot));
-    expect(words).toContain("Your reply goes to a new Codex session");
-    expect(words).not.toContain("Your reply goes to the same");
+    expect(words).toContain("Resume goes to a new Codex session on this activity’s model, since it never got a response.");
+    expect(words).not.toContain("same Claude session");
   });
 
   it("labels the current card by the activity's own agent, Codex, while Claude Code is also listed (AC-AGENTS-04)", () => {
@@ -195,16 +194,14 @@ describe("a stop on an activity that hasn't started (AC-AGENTS-04, AC-PICK-07)",
     expect(words).not.toMatch(/Agent Claude Code Model GPT/);
   });
 
-  it("words a wait on an activity that hasn't started, moved to Codex, by Codex and a new session (AC-PICK-07, AC-AGENTS-04)", () => {
+  it("words a wait on an activity that hasn't started, moved to Codex, by Codex (AC-PICK-07, AC-AGENTS-04)", () => {
     const snapshot = waitingSnapshot();
-    snapshot.waiting = { ...snapshot.waiting!, newSession: true, agent: "Claude Code", agentId: "claude_code" };
+    snapshot.waiting = { ...snapshot.waiting!, newSession: true, agent: "Claude Code", agentId: "claude_code", limit: { ...snapshot.waiting!.limit, agentId: "codex" } };
     snapshot.phases = snapshot.phases.map(row => row.id === "2b" ? { ...row, model: { state: "will_run_on", choice: { agentId: "codex", agent: "Codex", model: "gpt-6.2-sol", modelName: "GPT-6.2-Sol", effort: "high" } } } : row);
     snapshot.agents = [claudeAgent(snapshot.agents[0]!.account, { inUse: undefined }), codexAgent({ inUse: true, neededBy: { activities: ["2b"], fallbackOnly: false } })];
     const words = text(waitingScreen(snapshot));
-    expect(words).toContain("Sign in to another Codex account");
-    expect(words).toContain("starts a new Codex session");
-    expect(words).toContain("when fresh provider permission allows an attempt");
-    expect(words).not.toContain("picks up the same session");
+    expect(words).toContain("This now runs on Codex, which has no usage left. It carries on by itself once Codex has usage left.");
+    expect(words).not.toContain("Claude Code’s 5-hour usage limit");
   });
 });
 

@@ -1,6 +1,5 @@
 // What the progress screens say, worked out from the snapshot: the bar's times (time totals
-// AC-TOTAL-01), how a phase is named (AC-PR-05), a row's Details (AC-WATCH-01), and the Needs
-// you screen's copy for every kind of stop (AC-STOP-02, AC-STOP-03; assumptions UI-007).
+// AC-TOTAL-01), how a phase is named (AC-PR-05) and a row's Details (AC-WATCH-01).
 // A disconnected view retains last-known activity facts; transport loss is not interruption evidence.
 
 import type { PhaseView, RepositoryDetails, RepositoryRow, Snapshot } from "../../../src/engine/snapshot.js";
@@ -8,18 +7,12 @@ import type { Effort } from "../../../src/state/records.js";
 import { EFFORT_LABELS, joinAnd, plural } from "./documents-found.js";
 import { clockTime, shortDuration, timeSpan, timingAt } from "./time.js";
 import { activityKeyKind } from "../../../src/state/activity-keys.js";
-import { auditName, type AuditName } from "../../../src/audit/audit-names.js";
 import { stageOfTotal, stagePosition, stageRows } from "./requirements.js";
 
 export { PR_ID, namedActivity, phaseName } from "../../../src/engine/run-words.js";
 import { phasesWord } from "../../../src/engine/parallel-view.js";
 import { PR_ID, namedActivity, phaseName } from "../../../src/engine/run-words.js";
 
-/** An audit row's name, its title, line and sentence, from the facts the row carries (Kiln After Delivery AC-AUDIT-01). */
-export function rowAuditName(row: Pick<PhaseView, "kind" | "loops" | "fixing">): AuditName {
-  const loop = row.loops?.at(-1);
-  return auditName({ kind: row.kind === "delivery_audit" ? "delivery_audit" : "test_audit", ...(loop ? { loop: { number: loop.number, limit: loop.limit } } : {}), ...(row.fixing ? { fixing: row.fixing } : {}) });
-}
 type NeedsYou = NonNullable<Snapshot["needsYou"]>;
 
 /** A Preflight row's pill once finished: Ready, or No report as a warning (AC-PREFLIGHT-02, AC-PREFLIGHT-06). */
@@ -234,227 +227,15 @@ export function pausedStages(snapshot: Snapshot): { after?: { title: string; don
   return { ...(after ? { after: { title: after.title, ...(after.finishedAt ? { doneAt: after.finishedAt } : {}) } } : {}), ...(next ? { next: { title: next.title, key: next.key } } : {}) };
 }
 
-export interface NeedsYouCopy {
-  headline: string;
-  /** The line under the headline. */
-  line: string;
-  /** The facts row: the exit, the time it stopped, the last skill seen. Absent when no session ran or it can't be resumed. */
-  showFacts: boolean;
-  /** Step 1: the resume command, a fresh session in its place, or nothing at a broken plan. */
-  firstStep: "resume" | "fresh" | "none";
-  /** The "Session can't be opened?" link, left out where step 1 already offers the fresh session. */
-  freshLink: boolean;
-  finishTitle: string;
-  finishText: string;
-  checkAgainText: string;
-  sideHeading: string;
-  /** The line under Check again; empty when the stop shows none. */
-  footnote: string;
-  /** What Resume does, and the note's placeholder, when Resume is offered (usage-limit recovery AC-RESUME-01 to 03). */
-  resumeText: string;
-  notePlaceholder: string;
-}
-
-/** `agent` is the activity's own agent (AC-AGENTS-04), for a stop whose session identity names none; `stageTitle` names a stopped requirements stage as its row does. */
-export function needsYouCopy(stop: NeedsYou, settings: Snapshot["settings"], now: Date, multiRepository = false, developmentDelivery = false, agent = "Claude Code", stageTitle?: string): NeedsYouCopy {
-  const copy = stopCopy(stop, settings, now, multiRepository, developmentDelivery, agent, stageTitle);
-  if (stop.rowsAreCompletionChecks) return activityKeyKind(stop.phaseId) === "merge" || activityKeyKind(stop.phaseId) === "plan_push" ? copy : { ...copy, sideHeading: "Completion checks" };
-  // Rows saved at the stop read Why Kiln stopped, and wording that calls them the completion checks waits until they are (AC-STOPCHECK-01).
-  const rowsAsChecks = new Set(["This is the same check Kiln runs after every phase. Later phases wait until it passes.", "This is the check Kiln runs after the pull-request session.", "These are the current delivery finalization checks."]);
-  return {
-    ...copy,
-    sideHeading: "Why Kiln stopped",
-    footnote: rowsAsChecks.has(copy.footnote) ? "" : copy.footnote,
-    finishText: copy.finishText.replace(/ Kiln only looks at the (three|four) checks this page lists, so it doesn’t matter how/, " It doesn’t matter how"),
-  };
-}
-
 /** "Phase 3", "delivery audit", "final delivery": the stopped activity mid-sentence, as the hand-back page names it. */
 export function activityInSentence(id: string, snapshot: Snapshot): string {
-  if (activityKeyKind(id) === "requirements") return stagePosition(snapshot, id)?.row.title ?? "this requirements stage";
+  const kind = activityKeyKind(id);
+  if (kind === "requirements") return stagePosition(snapshot, id)?.row.title ?? "this requirements stage";
+  if (kind === "merge" || kind === "plan_push") return kind === "merge" ? "the merge" : "the push of the plan";
   return namedActivity(id) ? phaseName(id, snapshot) : id === PR_ID ? "final delivery" : `Phase ${id}`;
 }
 
-function stopCopy(stop: NeedsYou, settings: Snapshot["settings"], now: Date, multiRepository: boolean, developmentDelivery: boolean, activityAgent: string, stageTitle?: string): NeedsYouCopy {
-  const by = (stop.agent ?? activityAgent) === "Claude Code" ? "Claude" : stop.agent ?? activityAgent;
-  const isPr = stop.phaseId === PR_ID;
-  const isStage = activityKeyKind(stop.phaseId) === "requirements";
-  const name = activityKeyKind(stop.phaseId) === "audit" ? "This audit" : activityKeyKind(stop.phaseId) === "preflight" ? "The preflight" : isStage ? stageTitle ?? "This requirements stage" : capitalized(phaseName(stop.phaseId));
-  const copy: NeedsYouCopy = {
-    headline: isPr ? developmentDelivery ? "The delivery finalization session ended before it was done." : "The pull-request session ended before it was done." : `${name} ended before it was done.`,
-    line: "",
-    showFacts: true,
-    firstStep: "resume",
-    freshLink: true,
-    finishTitle: isPr && developmentDelivery ? "Finish the remaining delivery and review work" : isPr ? `Open the pull request with ${by}, the way you normally would` : `Finish the phase with ${by}, the way you normally would`,
-    finishText: developmentDelivery ? "Use the saved target authority and current checks this page lists. Confirm required merge, deployment and artifact verification evidence; finalization accounts for every repository’s delivered and remaining review work." : isPr
-      ? multiRepository
-        ? `Each changed repository needs a ready pull request from ${settings.featureBranch} into its intended base, or proof that its current feature commit is already merged into that base.`
-        : `Kiln accepts a ready pull request from ${settings.featureBranch} into ${settings.baseBranch}, or proof that its current feature commit is already merged into that base.`
-      : `Finish it however you like. Kiln only looks at the ${stop.checks.length === 4 ? "four" : "three"} checks this page lists, so it doesn’t matter how the phase gets closed, committed and pushed.`,
-    checkAgainText: developmentDelivery ? "Kiln rechecks current Git, GitHub and required artifact evidence before advancing or completing. Unresolved evidence keeps this execution stopped." : isPr
-      ? "Kiln checks GitHub and the worktrees. When every changed repository has a ready pull request or verified prior integration, the feature is complete."
-      : "Kiln re-checks Git. If the phase is done, it starts the next one, or pauses first if you pressed Pause after this phase.",
-    sideHeading: isPr ? "Kiln finishes when" : "Kiln continues when",
-    footnote: isPr ? developmentDelivery ? "These are the current delivery finalization checks." : "This is the check Kiln runs after the pull-request session." : "This is the same check Kiln runs after every phase. Later phases wait until it passes.",
-    // The pull-request session carries on opening the pull request in place of the phase (usage-limit recovery technical design, "Screens").
-    resumeText: isPr
-      ? developmentDelivery
-        ? "Kiln checks current delivery evidence first. If work remains, it picks up the same session with its full history and sends your reply before resolving the outstanding evidence, branch synchronization, review work or description links. Confirmed deliveries stay recorded; a review PR is needed only where work remains. Finalization does not authorize merging remaining review work."
-        : `Kiln checks delivery first, including whether the work is already merged. If delivery is incomplete, it picks up the same session, with its full history, and sends your reply before continuing to open ${multiRepository ? "the remaining pull requests" : "the pull request"}.`
-      : `Kiln checks Git first. If the phase isn’t done, it picks up the same session, with its full history, and sends your reply before continuing with ${name}. Then the plan continues as usual.`,
-    notePlaceholder: "Give instructions, answer its question, or ask what you need to know before it continues.",
-  };
-
-  // A requirements stage is finished, checked and carried on as a stage, never as a phase (Kiln Requirements Stages AC-STAGE-04, mockup 13).
-  if (isStage) Object.assign(copy, {
-    finishTitle: `Finish this stage with ${by}, the way you normally would`,
-    finishText: "Finish it however you like. Kiln only looks at the checks this page lists.",
-    checkAgainText: "Kiln re-checks Git. Once everything is committed, it pushes the branch and goes on. The next stage’s session finds where the PRD stands from the documents, so commit this stage’s work only when it is finished.",
-    footnote: "Later stages wait until this passes.",
-    resumeText: "Kiln first checks the work, as Check again does. If anything is not committed, it picks up the same session, with its full history, and sends your reply before it carries on with this stage. If everything is committed, it goes on, and a fresh session applies your reply as feedback before the next stage starts.",
-  });
-  // The session finished and only a step Kiln takes itself failed: the page is headed by that step, with what Git said (Kiln Home Status and Navigation AC-WHY-01).
-  if (stop.ownStep) return { ...copy, headline: "Kiln couldn’t push the feature branch.", line: `Git said: ${stop.ownStep.detail}` };
-  // A stopped merge session (Kiln After Delivery AC-MERGE-06, mockup state 4): GitHub decides, and nothing starts a fresh merge session.
-  if (activityKeyKind(stop.phaseId) === "merge" && stop.kind !== "selection" && stop.kind !== "billing") {
-    const closed = stop.checks.filter(check => !check.passed && check.facts.some(fact => fact.includes("was closed on GitHub without merging")));
-    return {
-      ...copy,
-      headline: "The merge session stopped before merging.",
-      line: closed.length ? closed.flatMap(check => check.facts).join(" ") : `${multiRepository ? "The pull requests not yet merged are" : "The pull request is"} unchanged on GitHub.`,
-      freshLink: false,
-      finishTitle: `Merge with ${by}, the way you normally would`,
-      finishText: "GitHub decides: once every pull request shows merged into its base branch, the merge is done.",
-      checkAgainText: "Kiln reads each pull request on GitHub. Once every one shows merged, Kiln shows Merged and checks for new phases.",
-      sideHeading: "Kiln shows Merged when",
-      footnote: "GitHub shows each pull request merged into its base branch.",
-      resumeText: "Kiln reads GitHub first. If a pull request is still to merge, it picks up the same session, with its full history, and sends your reply before it carries on: the merge where it stopped, the tests, the push, the required checks and the merge.",
-    };
-  }
-  // A stopped push session (Kiln After Delivery AC-BACK-05, AC-MERGE-06): origin decides, and nothing starts a fresh push session.
-  if (activityKeyKind(stop.phaseId) === "plan_push" && stop.kind !== "selection" && stop.kind !== "billing") {
-    const base = `origin/${settings.baseBranch}`;
-    return {
-      ...copy,
-      headline: "The push session stopped before pushing the plan.",
-      line: `Nothing Kiln can see was pushed to ${base}.`,
-      freshLink: false,
-      finishTitle: "Push the plan yourself, the way you normally would",
-      finishText: `${base} decides: once it holds this PRD’s documents, the push is done.`,
-      checkAgainText: `Kiln reads ${base}. Once it holds the plan, Kiln checks for new phases again and starts the build when the same phases are still ready.`,
-      sideHeading: "Kiln goes on when",
-      footnote: `${base} holds this PRD’s documents.`,
-      resumeText: `Kiln reads ${base} first. If the plan is still to push, it picks up the same session, with its full history, and sends your reply before it carries on. A reply can tell it to push the other commits too, or how to combine the documents.`,
-    };
-  }
-  if (activityKeyKind(stop.phaseId) === "audit") {
-    Object.assign(copy, { headline: "The audit ended before its work was resolved.", finishTitle: "Finish the assigned audit", finishText: "Kiln checks the audit's report, the plan and Git again. Resume continues the audit in its original conversation so it can finish or correct its report.", checkAgainText: "Kiln validates the report, current work and retained delivery obligations before continuing automatically.", footnote: stop.resumeOffered ? "Check again checks completion. To continue unfinished audit work, press Resume; your reply is optional." : "A successful process exit does not establish an audit result.", resumeText: "Kiln checks the audit first. If it is unfinished, Resume sends your reply and the saved audit task to the same conversation." });
-  }
-  // Only Kiln's record stops a finished phase: say so, and Needs you leads with Mark complete (AC-WAIVE-02 in Kiln Completion Waivers).
-  if (stop.bookkeeping) {
-    const builder = stop.bookkeeping.finishedBy === stop.phaseId ? "Its own session" : `${capitalized(phaseName(stop.bookkeeping.finishedBy))}’s session`;
-    return { ...copy, headline: `${name} is done. Only Kiln’s record of it is out of date.`, line: `${builder} built and closed it, and Kiln accepted it then. The documents its delivery assessment was made against have changed since, and no session is left to assess it again. Kiln found nothing else missing: mark it complete to carry on.`, showFacts: false, firstStep: "none", freshLink: false };
-  }
-  // Nothing to approve: the account couldn't be checked (AC-ROUTE-05).
-  if (stop.accountCheckFailed) {
-    return {
-      ...copy,
-      headline: "Kiln couldn’t check your Claude Code account.",
-      line: "This usually means the computer was busy, not that anything is wrong with your subscription. Your work is saved. Kiln keeps checking and carries on by itself once it gets an answer.",
-      showFacts: false, firstStep: "none", freshLink: false, sideHeading: "Why Kiln stopped",
-      footnote: "When the check passes, Kiln carries on with the run.",
-    };
-  }
-  if (stop.kind === "billing") return { ...copy, headline: "The next AI launch is held for review.", line: "Your recorded session and completed work are saved. Review billing below, then explicitly continue.", showFacts: true, firstStep: "none", freshLink: false, finishTitle: "Review billing above", finishText: "Approve the detected billing route, or change its source and recheck. Use Resume for a saved conversation; use Check again if no AI run has started.", sideHeading: "Billing and continuation", checkAgainText: "Local completion checks remain available. Any AI work still requires current billing eligibility.", footnote: "Approval and rechecking do not resume AI work." };
-  if (stop.kind === "selection") {
-    return {
-      ...copy,
-      headline: `${isPr ? developmentDelivery ? "The delivery finalization session" : "The pull-request session" : name} hasn’t started.`,
-      line: "Check the selected agent’s model, effort and sign-in below, then press Check again. No new session has started.",
-      showFacts: false,
-      firstStep: "none",
-      freshLink: false,
-      sideHeading: "Agent selection and readiness",
-      footnote: "Check again refreshes the selected agent before starting a new session.",
-    };
-  }
-  if (stop.kind === "plan" && activityKeyKind(stop.phaseId) === "run") {
-    const branch = stop.checks.some(check => !check.passed && check.name === "Feature branch current");
-    return {
-      ...copy,
-      headline: branch ? "Kiln can’t bring the feature branch up to date." : "Kiln can’t read the phase plan.",
-      line: "No new phase starts until this is fixed. What Kiln found is under Why Kiln stopped.",
-      showFacts: false,
-      firstStep: "none",
-      freshLink: false,
-      finishTitle: branch ? "Fix the feature branch" : "Fix the phase plan",
-      finishText: branch
-        ? "Fix the feature branch named under Why Kiln stopped, then Check again."
-        : "Kiln reads the plan from the feature branch, so commit the fix there. It checks that every phase file has its own phase number, every `## Split into` row has a file, and every phase file is listed.",
-      sideHeading: "Kiln continues when",
-      footnote: "",
-      checkAgainText: "Kiln brings the feature branch up to date and reads the plan again. If both work, it carries on with the next phase, or pauses first if you pressed Pause.",
-    };
-  }
-  if (stop.kind === "plan") {
-    return {
-      ...copy,
-      headline: `${name} hasn’t started.`,
-      line: "Kiln read the phase plan and found the problem under Why Kiln stopped.",
-      showFacts: false,
-      firstStep: "none",
-      finishTitle: "Fix the phase plan",
-      finishText: "Kiln only checks that the plan reads: every phase file has its own phase number, every `## Split into` row has a file, and every phase file is listed.",
-      // Nothing ran, so the screen shows only the plan problem, the fresh-session link and Check again (UI-007 item 3).
-      sideHeading: "Kiln continues when",
-      footnote: "",
-      checkAgainText: `Kiln reads the plan again. If it reads, Kiln starts ${phaseName(stop.phaseId)}, or pauses first if you pressed Pause.`,
-    };
-  }
-  // A session that ran with no resume command has no transcript for `claude --resume`: step 1 is the fresh session (OUT-003).
-  if (stop.sessionId !== undefined && stop.resumeCommand === undefined && !stop.spawnError && stop.kind !== "not_resumable") {
-    copy.firstStep = "fresh";
-    copy.freshLink = false;
-  }
-  if (stop.interrupted) {
-    const when = clockTime(stop.stoppedAt, now, { afterWord: true });
-    return {
-      ...copy,
-      line: `Kiln was interrupted ${stop.stoppedAtIsLastOutput ? "" : `at ${when} `}while this session was working, and needs recovery before it can continue.${stop.stoppedAtIsLastOutput ? ` Its last output was at ${when}.` : ""} These are the last lines it wrote.`,
-      showFacts: false,
-    };
-  }
-  if (stop.kind === "not_resumable") {
-    const when = clockTime(stop.stoppedAt, now, { afterWord: true });
-    // After the person's Resume nothing need have been interrupted (usage-limit recovery AC-RESUME-04).
-    const line = stop.pressedResume
-      ? `Kiln couldn’t resume this session when you pressed Resume. ${stop.stoppedAtIsLastOutput ? "Its last output was" : "It had stopped"} at ${when}. These are the last lines it wrote.`
-      : `Kiln was interrupted ${stop.stoppedAtIsLastOutput ? "" : `at ${when} `}while this session was working, and couldn’t resume it.${stop.stoppedAtIsLastOutput ? ` Its last output was at ${when}.` : ""} These are the last lines it wrote.`;
-    return {
-      ...copy,
-      line,
-      showFacts: false,
-      firstStep: "fresh",
-      freshLink: false,
-    };
-  }
-  if (stop.spawnError) {
-    if (stop.resumeCommand === undefined) {
-      return { ...copy, line: "Kiln couldn’t start this session. This is the error it got.", firstStep: "fresh", freshLink: false };
-    }
-    return { ...copy, line: "Kiln couldn’t restart this session. These are the last lines it wrote, ending with the error it got." };
-  }
-  // A check stopped an implementation phase no Kiln session worked on: there is no session ending to describe.
-  if (!isPr && !namedActivity(stop.phaseId) && stop.sessionId === undefined && stop.finalMessage === undefined && stop.exitCode === undefined && stop.signal === undefined) return { ...copy, headline: `${name} hasn’t passed its checks.`, line: "No Kiln session ran this phase. Kiln checked it and found what’s under Why Kiln stopped.", showFacts: false, firstStep: "fresh", freshLink: false };
-  if (stop.finalMessage !== undefined) return { ...copy, line: "Kiln doesn’t try to interpret why. This is how the session ended." };
-  if (stop.stoppedByHook) return { ...copy, line: "A hook stopped the session before it gave a final message. These are the last lines it wrote, ending with the hook’s reason." };
-  if (stop.signal !== undefined) return { ...copy, line: `The session was ended by ${stop.signal} with no final message. These are the last lines it wrote.` };
-  if (stop.exitCode !== undefined && stop.exitCode !== 0) return { ...copy, line: "The session exited with an error and no final message. These are the last lines it wrote." };
-  return { ...copy, line: "The session exited with no final message. These are the last lines it wrote." };
-}
-
-/** The facts row's first part: `exit <n>`, the signal's name, or the spawn error's code. */
+/** How a stopped session ended, beside when: `exit <n>`, the signal's name, or the spawn error's code. */
 export function endingFact(stop: NeedsYou): string | undefined {
   if (stop.spawnError) return stop.spawnError.code;
   if (stop.signal !== undefined) return stop.signal;

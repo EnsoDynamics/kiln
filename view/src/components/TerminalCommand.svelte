@@ -24,7 +24,7 @@
 
 <style>
   .cmd { display: flex; align-items: flex-start; gap: 10px; min-width: 0; padding: 8px 6px 8px 14px; border-radius: 10px; background: var(--deep); border: 1px solid var(--line-strong); }
-  .lines { flex: 1 1 auto; min-width: 0; padding: 4px 0; display: flex; flex-direction: column; font-size: 12.5px; line-height: 1.55; color: var(--text); }
+  .lines { flex: 1 1 auto; align-self: center; min-width: 0; padding: 4px 0; display: flex; flex-direction: column; font-size: 12.5px; line-height: 1.55; color: var(--text); }
   .copy { flex: 0 0 auto; width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; }
   .copy:hover { color: var(--text); background: rgba(237, 232, 221, 0.08); }
   .copy.copied { color: var(--green); }

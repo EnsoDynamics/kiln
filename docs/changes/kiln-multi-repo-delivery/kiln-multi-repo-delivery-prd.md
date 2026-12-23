@@ -83,6 +83,7 @@ Kiln sets up everything the sessions need before the first phase starts, so ever
   - Replaces in part: AC-START-04 in `docs/prds/kiln-v1/kiln-v1-prd.md` (one line added to a one-repository PRD's Documents found)
 - [ ] **AC-SPACE-04 — A stopped session can be reopened where it worked.** At Needs you, the resume command changes to the folder the session started in, and the fresh-session prompt names the workspace and the PRD's repositories, so a person picking up the phase by hand works where the session did.
   - Replaces in part: AC-STOP-05 and AC-STOP-06 in `docs/prds/kiln-v1/kiln-v1-prd.md` (the workspace in place of the one worktree)
+  - Superseded in part by: AC-STOP-02 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (a command that starts the new session takes the place of a prompt to copy; the rest remains)
 - [ ] **AC-SPACE-05 — The workspace is kept.** Kiln leaves the workspace folder and every one of the workspace's worktrees in place after the last phase, and says they are there until the person removes them.
   - Replaces in part: AC-GIT-04 and AC-PR-04 in `docs/prds/kiln-v1/kiln-v1-prd.md` (the workspace in place of the one worktree, including Complete's note that Kiln keeps it)
 

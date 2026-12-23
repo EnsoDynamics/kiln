@@ -121,6 +121,8 @@ Two released refusals are lifted: a `passed` report may list new items, and a te
 
 ### What each kind does
 
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §One Answer for Every Stop (the hold stop has a terminal command, which starts a new session; it still has no reply).
+
 | Kind | Effect | How Kiln applies it |
 |---|---|---|
 | `critical_next_step` | Stops | Arrives only on a `needs_you` report, which is the ordinary Needs you stop; once that audit is marked complete, the item is waived (below) and goes on |

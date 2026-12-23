@@ -115,6 +115,8 @@ Otherwise, wherever Kiln would run an activity's done check on a preflight key (
 
 ## The Preflight Stop (AC-PREFLIGHT-03)
 
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §One Card, §Going On Without a Fix and §A New Session's Instructions (a card on the run page, the names of its two buttons, a question before going on, and a new session when its conversation is gone).
+
 An `items` outcome records a stop of a new kind, `preflight`, carrying one failing check, **Preflight**, whose items are the extracted items in the session's order (kind `other`, keyed by item text). The check is marked as the stop's reason, so the page shows no completion checks and the existing "nothing to check yet" rules apply.
 
 The two controls reuse existing journal actions; only their effect at this stop kind is new.

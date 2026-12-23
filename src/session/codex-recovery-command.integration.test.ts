@@ -4,7 +4,7 @@ import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync 
 import { delimiter, join } from "node:path";
 import { tmpdir } from "node:os";
 import { expect, it } from "vitest";
-import { codexResumeCommand } from "../engine/snapshot.js";
+import { codexResumeCommand } from "../engine/terminal-commands.js";
 import type { SessionRecord } from "../state/records.js";
 
 it("executes the saved directory, home, thread and original pair literally in the native terminal command", () => {

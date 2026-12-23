@@ -13,9 +13,11 @@ import { activityKeyKind } from "../state/activity-keys.js";
 import type { PrdRecord } from "../state/records.js";
 import { tierView } from "./activity-models.js";
 import type { Engine } from "./engine.js";
+import { runState, type WorkItem } from "./run-state.js";
 import type { RunFacts, SectionKey } from "./run-view.js";
+import { finishedTerminals, runAtRest, workTerminal } from "./terminal-view.js";
 import type { WorkFacts } from "./work-cards.js";
-import { planWait, ranStageRows, stepsAhead, type PhaseView, type RequirementsRow, type Snapshot } from "./snapshot.js";
+import { planWait, ranStageRows, sessionSteps, stepsAhead, waitingView, type PhaseView, type RequirementsRow, type Snapshot } from "./snapshot.js";
 
 /** A finished feedback session is no row of its own: what it applied is listed on the row before it (Kiln Requirements Stages AC-TALK-04). */
 export const shownStage = (stage: RequirementsStage): boolean => !stage.pushedSha || stage.task === "review" || stage.task === "stage" && stage.ran.length > 0;
@@ -118,10 +120,11 @@ function plannedPhases(engine: Engine): PhaseView[] | undefined {
   });
 }
 
-/** What each piece of work in progress says and does. A phase its session split goes by the part's id, as its card does. */
-function workFacts(engine: Engine): NonNullable<RunFacts["work"]> {
+/** What each piece of work in progress says and does, and what a terminal can do about it. A phase its session split goes by the part's id, as its card does. */
+function workFacts(engine: Engine, snapshot: Snapshot, work: readonly WorkItem[]): NonNullable<RunFacts["work"]> {
   const facts: Record<string, WorkFacts> = {};
-  const keys = new Set([...engine.phasesInProgress(), ...[engine.current?.phaseKey, engine.stoppedPhaseKey(), engine.waitingPhaseKey()].filter(key => key !== undefined)]);
+  const review = engine.restartReview;
+  const keys = new Set([...engine.phasesInProgress(), ...[engine.current?.phaseKey, engine.stoppedPhaseKey(), engine.waitingPhaseKey(), review?.activityKey].filter(key => key !== undefined)]);
   for (const key of keys) {
     engine.forPhase(activityKeyKind(key) === "phase" ? key : undefined, () => {
       const current = engine.current?.phaseKey === key ? engine.current : undefined;
@@ -131,8 +134,16 @@ function workFacts(engine: Engine): NonNullable<RunFacts["work"]> {
         ...(agentId ? { agentId } : {}),
         stage: current?.processRunning ? "running" : current && session?.runs.at(-1)?.endedAt ? "checking" : "preparing",
         ...(session ? { activity: engine.agentActivity(session) } : {}),
+        name: engine.nameInSentence(key),
+        ...(session && !current && activityKeyKind(key) === "phase" ? { steps: sessionSteps(engine, key, session) } : {}),
+        // A snapshot that reads as paused for Resume Kiln names no wait of its own (AC-STOP-04).
+        ...(review?.activityKey === key && engine.record.phases[key]?.wait ? { waiting: waitingView(engine, key)! } : {}),
       };
     });
+  }
+  for (const item of work) {
+    const terminal = workTerminal(engine, snapshot, item);
+    if (terminal) facts[item.key] = { ...(facts[item.key] ?? { stage: "preparing" }), terminal };
   }
   return facts;
 }
@@ -160,7 +171,12 @@ export function runFacts(engine: Engine, snapshot: Snapshot, { includeTiming, au
   if (Object.keys(added).length) facts.addedBy = added;
   facts.sectionMs = sectionMs(engine, snapshot, added);
   if (includeTiming) for (const row of facts.requirementRows ?? []) if (row.activityId && row.runningMs === undefined) { const { runs } = engine.sessionRuns([`req-${row.activityId}`]); if (runs.length) row.runningMs = runTiming(runs, row.startedAt!, row.finishedAt ?? new Date().toISOString()).runningMs; }
-  facts.work = workFacts(engine);
+  const run = runState(snapshot);
+  facts.work = workFacts(engine, snapshot, run.work);
+  const uncarded = finishedTerminals(engine, runAtRest(engine, snapshot, run), new Set(run.work.map(item => item.key)));
+  // A finished run's merge, or its push of the plan, runs without a card of its own.
+  if (snapshot.feature.state === "complete") for (const item of run.work) { const terminal = facts.work[item.key]?.terminal; if (terminal && item.state === "running") uncarded[item.key] = terminal; }
+  if (Object.keys(uncarded).length) facts.sessionTerminals = uncarded;
   facts.stepsAhead = phase => stepsAhead(engine, phase);
   const sessions = severalSessions(engine);
   if (Object.keys(sessions).length) facts.sessions = sessions;

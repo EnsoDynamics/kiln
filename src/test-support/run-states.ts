@@ -6,6 +6,7 @@ import type { HeaderPhaseState } from "../engine/parallel-view.js";
 import type { RunFacts } from "../engine/run-view.js";
 import type { PhaseView, RequirementsRow, RequirementsView, Snapshot } from "../engine/snapshot.js";
 import { auditLoopsView, runningSnapshot } from "./sample-snapshots.js";
+import { sampleTerminal } from "./sample-work-facts.js";
 
 export const HOUR = 3_600_000;
 const STAGES = ["Write the PRD", "Refine the PRD", "Early stakeholder review", "Write the technical design", "Review the technical design", "Technical design overview", "Refine the design", "Split into phases", "Final stakeholder review"];
@@ -34,9 +35,10 @@ export const requirements = (rows: RequirementsRow[], state: Snapshot["feature"]
 /** What the engine publishes at a review it waits at, whose pages came at `readySince`. */
 export const atReview = (kind: "early" | "final", more: Partial<RequirementsView> = {}): Partial<RequirementsView> => {
   const [readySince, openAssumptions] = ["2026-12-14T21:40:00Z", 2];
+  const resumeCommand = "cd '/home/sam/devel/.worktrees/customer-returns/acme-shop' && claude --resume 11111111-2222-3333-4444-555555555555";
   return {
     atReview: kind, reviewPages: { kind, readySince, openAssumptions, ...(kind === "final" ? { overview: true as const } : {}) },
-    review: { kind, file: "customer-returns-stakeholder-review.html", readySince, openAssumptions, resumeAvailable: true, resumeCommand: "cd '/home/sam/devel/.worktrees/customer-returns/acme-shop' && claude --resume 11111111-2222-3333-4444-555555555555", freshSessionCommand: "" },
+    review: { kind, file: "customer-returns-stakeholder-review.html", readySince, openAssumptions, resumeAvailable: true, resumeCommand, freshSessionCommand: "", terminal: sampleTerminal(`review-${kind}`, { resumeCommand }, "talk") },
     ...(kind === "final" ? { build: { refinementConfirmation: "not_needed" as const } } : {}), ...more,
   };
 };

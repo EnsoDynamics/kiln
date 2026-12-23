@@ -102,7 +102,9 @@ describe("the engine from Start to the pull request", () => {
         "",
         "You are authorized, without asking, to commit to `feature/customer-returns`, push it to origin (`git push -u origin feature/customer-returns`), and run refactor-pass after the feature commit. You are not authorized to open a pull request, merge, deploy, or touch any other branch.",
         "",
-        "Nobody is watching this session and nobody can answer a question. If you need a decision you can't make, stop and put the question in your final message.",
+        "Nobody is watching this session and nobody can answer a question while it runs. If you need a decision you can't make, stop.",
+        "",
+        readFileSync(new URL("../../prompts/session-question.txt", import.meta.url), "utf8").trimEnd(),
         "",
         "You're finished when `docs/prds/customer-returns/phase-1-return-intake.md` has its `**Closed:**` line and everything is committed and pushed to `origin/feature/customer-returns`.",
         "",
@@ -342,7 +344,7 @@ describe("a phase that doesn't land", () => {
     expect(snapshot.feature.stoppedAt).toBe(session.runs[0]!.endedAt);
     // AC-STOP-05: the command changes to this PRD's worktree and reopens this session.
     expect(snapshot.needsYou!.resumeCommand).toBe(
-      process.platform === "win32" ? `cd '${h.engine.worktreePath}'; claude --resume ${session.sessionId}` : `cd ${h.engine.worktreePath}\nclaude --resume ${session.sessionId}`,
+      process.platform === "win32" ? `cd '${h.engine.worktreePath}'; claude --resume ${session.sessionId}` : `cd ${h.engine.worktreePath} && claude --resume ${session.sessionId}`,
     );
     expect(snapshot.needsYou!.lastLines).toBeUndefined();
     // AC-STOP-06: the fresh-session prompt points at the stopped phase's document.
@@ -356,7 +358,7 @@ describe("a phase that doesn't land", () => {
     // The stopped row's Details, drawn on the Disconnected layout, has the same commits (AC-WATCH-01).
     expect(snapshot.phases.find((phase) => phase.id === "1")?.details).toMatchObject({ commitCount: 1, latestCommit: head });
     // A fresh session starts in the worktree (UI-007): the path needs no quoting here, and isn't under the home folder.
-    expect(snapshot.needsYou!.freshSessionCommand).toBe(process.platform === "win32" ? `cd '${h.engine.worktreePath}'; claude` : `cd ${h.engine.worktreePath}\nclaude`);
+    expect(snapshot.needsYou!.freshSessionCommand).toBe(process.platform === "win32" ? `cd '${h.engine.worktreePath}'; claude` : `cd ${h.engine.worktreePath} && claude`);
 
     // The person finishes it outside Kiln (AC-RUN-07); Check again finds it done, finished by them (AC-STOP-07).
     git(h.sandbox, h.engine.worktreePath, "push", "-q", "-u", "origin", "feature/customer-returns");
@@ -1024,11 +1026,11 @@ describe("the done check's facts", () => {
     expect(h.engine.record.planReconciliation?.check?.status).toBe("failed");
     git(h.sandbox, worktree, "remote", "set-url", "origin", join(h.sandbox.root, "missing.git"));
     expect(await h.engine.checkAgain(recoveryRequest(h.engine, "verify"))).toMatchObject({ ok: false, code: "check_unavailable", reason: expect.stringMatching(/^Couldn't reach origin: /) });
-    // A check that could not finish keeps the earlier rows and records an unfinished run, so Mark complete
-    // is not offered, but shows unusable, waiting for a recheck (waivers AC-WAIVE-02).
+    // A check that could not finish keeps the earlier rows and records an unfinished run with its reason, which going on
+    // says and waives beside them (Kiln Follow Your Run UI AC-WAIVE-01).
     expect(h.engine.record.phases["1"]!.stop!.checks).toEqual(after.checks);
     expect(h.engine.record.phases["1"]!.stop!.run).toMatchObject({ origin: "recheck", finished: false });
-    expect(h.engine.markCompleteOffer()).toMatchObject({ offered: false, reason: expect.stringMatching(/could not finish/), awaitingRecheck: { label: "Mark phase 1 complete" } });
+    expect(h.engine.markCompleteOffer()).toMatchObject({ offered: true, goingOn: { unfinished: expect.stringMatching(/^Couldn't reach origin: /) } });
   });
 
   it("saves every event as received with its arrival time, leaving out partial-message deltas", async () => {

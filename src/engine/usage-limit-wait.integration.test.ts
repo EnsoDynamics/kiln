@@ -14,6 +14,7 @@ import type { Sleep } from "../platform/sleep-readings.js";
 import { claudeConfigFolder, findTranscripts } from "../session/transcripts.js";
 import { readPrdRecord } from "../state/records.js";
 import { createHarness, landingSession, pullRequestSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
+import { terminalOffer } from "../test-support/terminal-offers.js";
 import { git } from "../test-support/git-repositories.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
 import type { Engine, EngineOptions } from "./engine.js";
@@ -21,6 +22,8 @@ import { readFileSync } from "node:fs";
 import { buildSnapshot } from "./snapshot.js";
 
 const REQUIRED_WORK = readFileSync(new URL("../../prompts/required-background-work.txt", import.meta.url), "utf8").trimEnd();
+/** How to ask the person something, said again to a conversation that goes on (Kiln Follow Your Run UI AC-STOP-01). */
+const QUESTION = readFileSync(new URL("../../prompts/session-question.txt", import.meta.url), "utf8").trimEnd();
 
 let harness: Harness | undefined;
 afterEach(() => harness?.cleanup());
@@ -218,6 +221,9 @@ describe("waiting out a usage limit (AC-AUTO-01, AC-AUTO-02)", () => {
     expect(readPrdRecord(h.stateDirectory)!.phases["1"]!.wait).toBeDefined();
     const shown = buildSnapshot(h.engine);
     expect(shown.feature.state).toBe("waiting");
+    // Its card offers Resume now, and another account to sign in to (Kiln Follow Your Run UI AC-STOP-04).
+    expect(shown.work).toMatchObject([{ key: "1", state: "waiting", wait: { agent: "Claude Code", resumeNow: true, limit: { label: "5-hour window" } } }]);
+    expect(terminalOffer(h.engine, "1", shown)).toEqual({ kind: "signs_in", lead: "Or use another Claude Code account: sign in to it in a terminal, then press Resume now", command: "claude auth login" });
     expect(shown.phases.find((phase) => phase.id === "1")!.state).toBe("waiting");
     expect(shown.waiting).toMatchObject({ phaseId: "1", limit: { label: "5-hour window", resetsAt: resetIso(reset), resetPassed: false }, finalMessage: "You've hit your limit" });
     // How the session ended, as Needs you shows it (AC-LIMIT-04, Kiln v1 AC-STOP-02).
@@ -254,7 +260,7 @@ describe("waiting out a usage limit (AC-AUTO-01, AC-AUTO-02)", () => {
     const session = h.engine.latestSession("1")!;
     const calls = h.claudeCalls();
     expect(calls[1]!.args).toEqual(expect.arrayContaining(["--resume", session.sessionId, "--model", "claude-opus-5-5"]));
-    expect(calls[1]!.prompt).toBe(`${limitOpening(session.runs[0]!.endedAt!)} ${CARRY_ON}\n\n${REQUIRED_WORK}`);
+    expect(calls[1]!.prompt).toBe(`${limitOpening(session.runs[0]!.endedAt!)} ${CARRY_ON}\n\n${QUESTION}\n\n${REQUIRED_WORK}`);
     expect(session.runs[1]).toMatchObject({ cause: "limit_resume", account: { email: "alex@acme-shop.dev", orgId: "org-alex" } });
     expect(h.engine.record.phases["1"]).toMatchObject({ doneAt: expect.any(String), finishedByPerson: false });
     expect(h.engine.record.phases["1"]!.wait).toBeUndefined();
@@ -556,7 +562,7 @@ describe("Resume now (AC-LIMIT-02, AC-RESUME-02)", () => {
     const runs = h.engine.latestSession("1")!.runs;
     expect(runs[1]).toMatchObject({ cause: "person_resume", account: { email: "alex@acme-shop.dev" } });
     expect(runs[1]!.note).toBeUndefined();
-    expect(h.claudeCalls()[1]!.prompt).toBe(`${limitOpening(runs[0]!.endedAt!)} ${CARRY_ON}\n\n${REQUIRED_WORK}`);
+    expect(h.claudeCalls()[1]!.prompt).toBe(`${limitOpening(runs[0]!.endedAt!)} ${CARRY_ON}\n\n${QUESTION}\n\n${REQUIRED_WORK}`);
     // A Resume now refused again starts a new wait, not Needs you.
     expect(h.engine.record.phases["1"]!.wait).toMatchObject({ run: 1 });
   });
@@ -679,6 +685,8 @@ describe("the setting (AC-AUTO-04)", () => {
     expect(claude.waiting).toBe(true);
     claude.deliver(signedIn([usageRow("session", 100, resetIso(s.reset))]));
     expect(buildSnapshot(h.engine).needsYou!.limit).toMatchObject({ account: { percent: 100, atLimitUntil: resetIso(s.reset) } });
+    // Its own conversation comes first, and another account second (Kiln Follow Your Run UI AC-STOP-02).
+    expect(terminalOffer(h.engine, "1")).toMatchObject({ kind: "reopens", command: expect.stringContaining("claude --resume "), also: { lead: "Or use another Claude Code account: sign in to it in a terminal, then press Resume", command: "claude auth login" } });
 
     // Switched on at Needs you, it changes the setting only.
     await h.engine.changeSettings({ resumeAfterUsageLimit: true });
@@ -689,7 +697,7 @@ describe("the setting (AC-AUTO-04)", () => {
     expect(await h.engine.resume(recoveryRequest(h.engine))).toMatchObject({ ok: true });
     await h.engine.settled();
     const runs = h.engine.latestSession("1")!.runs;
-    expect(h.claudeCalls()[1]!.prompt).toBe(`${limitOpening(runs[0]!.endedAt!)} ${CARRY_ON}\n\n${REQUIRED_WORK}`);
+    expect(h.claudeCalls()[1]!.prompt).toBe(`${limitOpening(runs[0]!.endedAt!)} ${CARRY_ON}\n\n${QUESTION}\n\n${REQUIRED_WORK}`);
   });
 
   it("switched off during a wait, turns it into Needs you and lets keep-awake go", async () => {
@@ -739,6 +747,8 @@ describe("the pull-request session (AC-AUTO-01, AC-LIMIT-05)", () => {
     await h.engine.settled();
     expect(h.engine.waitingPhaseKey()).toBe("pr");
     expect(buildSnapshot(h.engine).feature.state).toBe("waiting");
+    // Kiln goes on by itself at the reset, so no finished phase's conversation is offered until then (Kiln Follow Your Run UI AC-SESSION-03).
+    expect(buildSnapshot(h.engine).sessionTerminals!["1"]).toMatchObject({ kind: "later" });
     expect(h.events.find((event) => event.kind === "pull_request" && event.event === "waiting")).toMatchObject({ limit: { label: "5-hour window", resetsAt: resetIso(s.reset) } });
     // Supply the post-refusal allowance and the fresh reading before the same-session resume.
     claude.queue(signedIn([usageRow("session", 40)]), signedIn([usageRow("session", 3)]), signedIn([usageRow("session", 3)]));
@@ -771,6 +781,7 @@ describe("what keeps a usage-limit stop from waiting (multi-repo seam)", () => {
     expect(s.h.engine.waitingPhaseKey()).toBeUndefined();
     expect(s.h.engine.record.phases["1"]!.stop!.limit).toMatchObject({ label: "5-hour window" });
     expect(buildSnapshot(s.h.engine).needsYou!.resumeOffered).toBe(false);
+    expect(terminalOffer(s.h.engine, "1")).toMatchObject({ kind: "starts_new", line: expect.stringMatching(/ Run it after the reset, or after switching accounts\.$/), also: { command: "claude auth login" } });
   });
 
   it("resumes normally after an outside edit was recorded during the wait", async () => {

@@ -1,0 +1,7 @@
+When you stop because you need an answer from the person, put the question in your final message, alone in a block fenced as `kiln-question`:
+
+```kiln-question
+<the question, with the choices you see and the one you recommend>
+```
+
+Kiln shows that block to the person, who answers when they return. Write exactly one, with nothing in it but the question, and only when you are stopping for an answer. Everything else you have to say goes outside it.

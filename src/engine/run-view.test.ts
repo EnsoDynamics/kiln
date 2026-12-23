@@ -140,6 +140,15 @@ describe("the build", () => {
     expect([view.header.state, view.marker.words, view.sections.phases.standing]).toEqual(["needs_you", "Needs you · phase 3", "Phases 3 and 6 in progress"]);
     expect(view.header.beside?.label).toBe("Waiting for you");
     expect(view.row("5").waits).toBe("After phase 3, which needs you");
+    // The header says how the work came to need them.
+    const said = (stop: Partial<NonNullable<Snapshot["needsYou"]>>, drop: (keyof NonNullable<Snapshot["needsYou"]>)[] = []) => {
+      const base = building(rows, { "3": "needs_you", "6": "running" }); const needsYou = { ...needsYouMessageSnapshot().needsYou!, phaseId: "3", ...stop };
+      for (const key of drop) delete needsYou[key];
+      base.inProgress![0]!.needsYou = needsYou;
+      return drawn(base, DONE_STAGES).header.beside?.value;
+    };
+    expect([said({}), said({ bookkeeping: { finishedBy: "3" } as never }), said({ ownStep: { step: "push", detail: "rejected" } }), said({}, ["sessionId", "finalMessage", "exitCode", "signal"])])
+      .toEqual(["Phase 3, which ended early", "Phase 3, which is done, with Kiln's record of it out of date", "Phase 3, which Kiln couldn't push", "Phase 3, which hasn't passed its checks"]);
     expect(view.marker.lastKnown).toBeUndefined();
   });
 
@@ -178,12 +187,13 @@ describe("the build", () => {
 
   it("at a stop of the whole run, names the stop and leads to its card", () => {
     const stopped = needsYouMessageSnapshot();
-    const view = drawn(building(phases(2), {}, { feature: stopped.feature, needsYou: { ...stopped.needsYou!, phaseId: "3", kind: "plan" } }), DONE_STAGES);
+    const view = drawn(building(phases(2), {}, { feature: stopped.feature, needsYou: { ...stopped.needsYou!, phaseId: "3", kind: "plan", planRead: true } }), DONE_STAGES);
     expect([view.says, view.marker.words, view.marker.target]).toEqual(["Needs you / Waiting for you: Fix the phase plan", "Needs you · the phase plan needs fixing", { place: "stop" }]);
     const behind = drawn(building(phases(2), {}, { feature: stopped.feature, needsYou: { ...stopped.needsYou!, phaseId: "run", checks: [{ name: "Feature branch current", passed: false }] } as NonNullable<Snapshot["needsYou"]> }), DONE_STAGES);
     expect([behind.marker.words, behind.marker.target]).toEqual(["Needs you · the feature branch isn't current", { place: "stop" }]);
     const billing = drawn(building(phases(2, ["3"]), {}, { feature: stopped.feature, needsYou: { ...stopped.needsYou!, phaseId: "3", kind: "billing" } }), DONE_STAGES);
-    expect([billing.marker.words, billing.marker.target]).toEqual(["Needs you · billing needs a decision", { place: "stop" }]);
+    // With one phase at a time, billing holds that phase alone, so its own card says it (Kiln Follow Your Run UI AC-STOP-03).
+    expect([billing.says, billing.marker.words, billing.marker.target]).toEqual(["Needs you / Waiting for you: Phase 3, which needs a billing decision", "Needs you · phase 3", { place: "work", key: "3" }]);
   });
 
   it("lists what an audit added under the audit, counts it with the audits, and keeps the finished phases done", () => {

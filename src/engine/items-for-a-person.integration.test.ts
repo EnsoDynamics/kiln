@@ -19,6 +19,7 @@ import { readWork } from "../control/private-state.js";
 import { stateRoot } from "../state/state-files.js";
 import { ownerDocuments, type DeliveryContext } from "./development-delivery.js";
 import type { DeliveryCheckpoint, DeliveryOwner } from "../state/development-delivery.js";
+import { terminalOffer } from "../test-support/terminal-offers.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import type { Receipt } from "../control/commands.js";
 import type { LocalServer } from "../server/local-server.js";
@@ -101,16 +102,20 @@ describe("only an item the work cannot go on without stops the run (AC-ITEM-01, 
     expect(held.header).toMatchObject({ words: "Needs you", beside: { value: "Resolve what stopped the run" } });
     // At this Needs you stop after the audits, the latest audit is test audit loop 1 · max 1 (AC-STOP-05).
     expect(held.auditLoops!.position).toEqual({ audit: "test", loop: 1, limit: 1 });
+    // Its terminal command starts a session that settles the items and nothing else, whatever conversation there is (Kiln Follow Your Run UI AC-STOP-02).
+    const settle = terminalOffer(current.engine, "pr", held)!;
+    expect(settle).toMatchObject({ kind: "starts_new", lead: "Settle them in a terminal, then check again", command: expect.stringContaining("claude 'Items for you hold this run. Read ") });
+    for (const part of [blocker.problem, "What to do: Still open.", `What waits on it: ${blocker.waitsOn}`, "Don't start, redo or finish the final pull request", "Don't open or edit a pull request.", "**Continue anyway**"]) expect(settle.told).toContain(part);
     // The relisting kept the kind and what waits on it (AC-ITEM-02).
     expect(buildSnapshot(current.engine).items).toEqual([{ id: "item-1", kind: "blocker", words: "Blocker", problem: expect.stringContaining(blocker.problem), action: "Still open.", waitsOn: blocker.waitsOn, effect: "holds" }]);
-    // Continue anyway is offered with its own heading, unusable until a Check again (AC-WAIVE-02 as AC-ITEM-01 replaces it).
+    // Continue anyway is offered once a Check again still finds the item.
     const before = current.engine.markCompleteOffer();
-    expect(before).toMatchObject({ offered: false, awaitingRecheck: { label: "Continue anyway", heading: "You’ve provided what’s listed above, and want Kiln to deliver?" } });
+    expect(before).toMatchObject({ offered: false });
     await control(current, "check-again");
     expect(current.engine.stoppedPhaseKey()).toBe("pr");
     const offer = current.engine.markCompleteOffer();
     expect(offer).toMatchObject({ offered: true, label: "Continue anyway", continueInOrder: true, hold: "pull_request_session", nextActivity: null,
-      sentence: ["Continue anyway. Kiln records each item above as waived, never as settled, and starts the pull request session. The items stay open and are listed under For you, each marked Waived."] });
+      sentence: ["Kiln records each item as waived, never as settled. The items stay open and are listed under For you, each marked Waived.", "Kiln then opens the final pull request."] });
     if (!offer.offered) throw new Error("not offered");
     const receipt = await control(current, "waive-and-advance", { check_run_id: offer.checkRunId, via: "command_line", by: "ops-bot" });
     expect(receipt).toMatchObject({ outcome: "continued" });
@@ -140,7 +145,7 @@ describe("Continue anyway when the work is already delivered (AC-ITEM-01)", () =
     await control(current, "check-again");
     const offer = current.engine.markCompleteOffer();
     expect(offer).toMatchObject({ offered: true, label: "Continue anyway", hold: "complete",
-      sentence: ["Continue anyway. Kiln records each item above as waived, never as settled, and completes the run, because the work is already delivered. The items stay open and are listed under For you, each marked Waived."] });
+      sentence: ["Kiln records each item as waived, never as settled. The items stay open and are listed under For you, each marked Waived.", "The work is already delivered, so the run then completes."] });
     if (!offer.offered) throw new Error(offer.reason);
     expect((await control(current, "waive-and-advance", { check_run_id: offer.checkRunId, via: "browser" })).outcome).toBe("continued");
     expect(current.engine.record.completedAt).toBeTruthy();
@@ -210,7 +215,7 @@ describe("Continue anyway when the work is already delivered (AC-ITEM-01)", () =
     expect(h.engine.record.developmentDelivery!.repositoryResults).toMatchObject([{ state: "delivered", deliveredCheckpointIds: [checkpoint.id] }]);
     const offer = h.engine.markCompleteOffer();
     expect(offer).toMatchObject({ offered: true, label: "Continue anyway", hold: "complete",
-      sentence: ["Continue anyway. Kiln records each item above as waived, never as settled, and completes the run, because the work is already delivered. The items stay open and are listed under For you, each marked Waived."] });
+      sentence: ["Kiln records each item as waived, never as settled. The items stay open and are listed under For you, each marked Waived.", "The work is already delivered, so the run then completes."] });
     if (!offer.offered) throw new Error(offer.reason);
     expect((await control(h, "waive-and-advance", { check_run_id: offer.checkRunId, via: "browser" })).outcome).toBe("continued");
     expect(h.engine.record.completedAt).toBeTruthy();

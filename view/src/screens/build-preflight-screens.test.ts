@@ -5,8 +5,8 @@ process.env.TZ = "America/New_York";
 
 import { describe, expect, it } from "vitest";
 import type { PhaseView, Snapshot } from "../../../src/engine/snapshot.js";
-import { documentsFoundSnapshot, needsYouMessageSnapshot, RUNNING_NOW, runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
-import { cardsOf, headerOf, planKeys, planRow, tabOf } from "../test-support/page-parts.js";
+import { documentsFoundSnapshot, needsYouMessageSnapshot, offerSample, RUNNING_NOW, runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
+import { cardsOf, headerOf, planKeys, planRow, tabOf, workCard } from "../test-support/page-parts.js";
 import { renderPage, renderSession } from "../test-support/render-page.js";
 
 const strip = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
@@ -115,30 +115,20 @@ describe("the preflight stop (AC-PREFLIGHT-03, mockup state 2)", () => {
         nextActivity: { kind: "phase", key: "1", title: "Phase 1 · Return intake" },
         line: "Nothing has been built. Settle these and check again, and Kiln starts Phase 1.",
       },
-      markComplete: { offered: true, label: "Mark complete", heading: "", continueInOrder: false, checkRunId: "run-1", items: [], failingChecks: 1, nextActivity: { kind: "phase", key: "1", title: "Phase 1 · Return intake" }, resultingLabel: "Complete · 1 check waived", noReport: false, sentence: ["Check Preflight again runs a fresh preflight. Mark complete starts Phase 1 with the items as they are, and the Preflight row shows it was marked complete."] },
+      markComplete: offerSample({ kind: "preflight", name: "the preflight", checks: [{ name: "Preflight", found: ["one", "two"] }], next: "Kiln starts phase 1 with the items as they are.", resume: false }, { activity: "Preflight", checkRunId: "run-1", items: [], nextActivity: { kind: "phase", key: "1", title: "Phase 1 · Return intake" } }),
     };
     return snapshot;
   }
 
-  it("shows the headline, the numbered items with inline code, the terminal command, then the two controls and the sentence", () => {
+  it("shows the report's first line and its items on the card, then the terminal, Check again and going on (Kiln Follow Your Run UI AC-STOP-01, AC-WAIVE-01)", () => {
     const page = strip(renderPage({ snapshot: preflightStop(), now: RUNNING_NOW }).body);
-    const words = text(page);
-    expect(words).toContain("Preflight: 2 items need you");
-    expect(words).toContain("Nothing has been built. Settle these and check again, and Kiln starts Phase 1.");
-    expect(words).toContain("1. The cloud sign-in for the development account expires in 8 hours.");
-    expect(page).toContain('<span class="code-inline">aws sso login --profile app-dev-longlived</span>');
-    expect(words).toContain("Open the preflight session in a terminal to work through an item with it:");
-    expect(words).toContain("claude --resume 7c41e2d0-5b9a-4f3e-a1c8-0e6d2b9f4a17");
-    expect(words).toContain("When you're done there, press Check Preflight again.");
-    expect(words.indexOf("Check Preflight again runs")).toBeGreaterThan(words.indexOf("Mark complete"));
-    expect(words).toMatch(/Check Preflight again\s+Mark complete/);
-    expect(words).toContain("Mark complete starts Phase 1 with the items as they are, and the Preflight row shows it was marked complete.");
-    // No reply field, no check rows, no stop lines and no pick-it-up card.
-    expect(page).not.toContain("<textarea");
-    expect(words).not.toContain("Pick it up yourself");
-    expect(words).not.toContain("Why Kiln stopped");
-    expect(words).not.toContain("Copy a prompt for a fresh session");
-    expect(words).not.toContain("The build will stop");
+    const card = workCard(page);
+    const words = text(card);
+    expect(words).toMatch(/Preflight: 2 items need you Nothing has been built\. Settle these and check again, and Kiln starts Phase 1\. The cloud sign-in for the development account expires in 8 hours\. Run aws sso login --profile app-dev-longlived The repository's instructions .* authorizes that\. Settle them in a terminal, then check again cd \S+ && claude --resume 7c41e2d0-5b9a-4f3e-a1c8-0e6d2b9f4a17 Exit Claude there before you press Check again\. Check again Read the session Mark the preflight done anyway$/);
+    expect(card).toContain('<span class="code-inline">aws sso login --profile app-dev-longlived</span>');
+    // No reply, no Resume, no line about what an earlier check found, and no last message, which is the report itself.
+    expect(card).not.toContain("<textarea");
+    expect(words).not.toMatch(/Resume|Checked|Last checked|said last|The build will stop/);
     expect(headerOf(page)).toBe("Needs you Waiting for you Preflight, which found something for you");
   });
 
@@ -157,12 +147,13 @@ describe("the preflight stop (AC-PREFLIGHT-03, mockup state 2)", () => {
     expect(prRow).toContain("Sonnet 5.5 · low Claude Code");
     expect(prRow).toContain("Change");
     // The preflight's own controls are unchanged: no reply field, no session controls.
-    expect(page).not.toContain("<textarea");
+    expect(workCard(page)).not.toContain("<textarea");
   });
 
-  it("leaves out the terminal block when the session cannot be reopened", () => {
-    const words = text(strip(renderPage({ snapshot: preflightStop(false), now: RUNNING_NOW }).body));
-    expect(words).not.toContain("Open the preflight session in a terminal");
-    expect(words).toContain("Check Preflight again");
+  it("starts a new session with the items when its own cannot be reopened", () => {
+    const words = text(workCard(strip(renderPage({ snapshot: preflightStop(false), now: RUNNING_NOW }).body)));
+    expect(words).toContain("Settle them in a terminal, then check again");
+    expect(words).not.toContain("claude --resume");
+    expect(words).toContain("Check again");
   });
 });

@@ -5,13 +5,16 @@
 
 import type { ModelView, TierView } from "./activity-models.js";
 import { listed, phasesWord, planWaitLine, type PlanWaitView, type RunsAloneView } from "./parallel-view.js";
-import { countedStages, planNumber, runState, stageKeyOf, stageRow, waitingPulls, pullNumbers, refreshWords, reviewOf, workName, workNames, workTitle, type RunState, type RunStateName, type WorkItem, type WorkState } from "./run-state.js";
+import { countedStages, heldByPlan, planNumber, runState, stageKeyOf, stopOf, stageRow, waitingPulls, pullNumbers, refreshWords, reviewOf, workName, workNames, workTitle, type RunState, type RunStateName, type WorkItem, type WorkState } from "./run-state.js";
 import { runWords } from "./run-words.js";
 import { startCard } from "./start-card.js";
 import type { Timing } from "../session/timing.js";
 import type { PhaseView, RequirementsRow, Snapshot } from "./snapshot.js";
 import { activityKeyKind } from "../state/activity-keys.js";
-import { pauseWords, workCards, workHeading, type WorkCardView, type WorkFacts } from "./work-cards.js";
+import { runStopLine } from "./stop-words.js";
+import { ranNoSession } from "./stop-words.js";
+import { HOLD_CHECK } from "./waivers.js";
+import { pauseWords, restartView, workCards, workHeading, type WorkCardView, type WorkFacts } from "./work-cards.js";
 
 export type SectionKey = "requirements" | "phases" | "audits" | "merge";
 export type RunPage = "start" | "run";
@@ -38,6 +41,8 @@ export interface RunFacts {
   stepsAhead?: (phase: string) => WorkCardView["steps"];
   /** The sessions of each activity that had more than one, oldest first, by its key. */
   sessions?: Snapshot["sessions"];
+  /** What a terminal can do with each activity's conversation that has no card now, by its key. */
+  sessionTerminals?: Snapshot["sessionTerminals"];
 }
 
 export interface JourneyPart {
@@ -167,6 +172,10 @@ export function withRunView(snapshot: Snapshot, facts: RunFacts = {}): Snapshot 
   snapshot.work = workCards(snapshot, run, facts.work ?? {}, sections.flatMap(one => one.rows), next, facts.stepsAhead);
   const heading = workHeading(snapshot, run, next);
   if (heading) snapshot.workHeading = heading;
+  const restart = restartView(snapshot, run, sections.flatMap(one => one.rows), snapshot.work);
+  if (restart) snapshot.restart = restart;
+  if (snapshot.runStops?.length) snapshot.runStopLine = runStopLine(snapshot.runStops.map(stop => stopOf(stop.title)), (snapshot.inProgress ?? []).map(one => ({ id: one.phaseId, state: one.launchHeldByBilling ? "held" : one.resumeHeldBy ? "held" : one.headerState, mergesBack: one.workspace.branch !== snapshot.settings.featureBranch })));
+  if (facts.sessionTerminals) snapshot.sessionTerminals = facts.sessionTerminals;
   const words = pauseWords(snapshot, run, facts.work ?? {});
   if (words) snapshot.pause.words = words;
   return snapshot;
@@ -277,7 +286,7 @@ function aloneTag(alone: RunsAloneView): { text: string; why?: string }[] {
 function phaseRowView(reading: Reading, row: PhaseView, list: "activities" | "documents", addedBy?: PhaseView): PlanRowView {
   const { facts } = reading;
   const working = reading.work.get(row.id);
-  const state: PlanRowState = row.state === "split" ? "split" : row.state === "done" ? "done" : working ?? (row.interrupted ? "interrupted" : row.state === "needs_you" || row.state === "waiting" ? row.state : row.state === "implementing" ? "running" : "planned");
+  const state: PlanRowState = row.state === "split" ? "split" : row.state === "done" ? "done" : working ?? (heldByPlan(reading.snapshot, row.id) ? "planned" : row.interrupted ? "interrupted" : row.state === "needs_you" || row.state === "waiting" ? row.state : row.state === "implementing" ? "running" : "planned");
   const ahead = state === "planned";
   const early = facts.waits?.[row.id];
   const waits = ahead ? row.waits ?? early?.waits : undefined;
@@ -376,7 +385,7 @@ function auditsSection(reading: Reading): PlanSection {
     const phasesAdded = row.plannedActivity ? [] : added(row.id).filter(one => one.state !== "split");
     const skipped = !!row.skippedByLimit;
     const working = reading.work.get(row.id);
-    const state: PlanRowState = skipped ? "skipped" : row.state === "done" ? "done" : working ?? (row.state === "needs_you" || row.state === "waiting" ? row.state : row.state === "implementing" ? "running" : "planned");
+    const state: PlanRowState = skipped ? "skipped" : row.state === "done" ? "done" : working ?? (heldByPlan(reading.snapshot, row.id) ? "planned" : row.state === "needs_you" || row.state === "waiting" ? row.state : row.state === "implementing" ? "running" : "planned");
     const limit = limitOf(kind);
     const number = row.loops?.at(-1)?.number ?? (row.plannedActivity && !row.fixing && !skipped && limit && limit.used > 0 ? limit.used + 1 : undefined);
     const most = row.loops?.at(-1)?.limit ?? limit?.limit;
@@ -770,20 +779,29 @@ function neededFor(reading: Reading, stopped: readonly WorkItem[]): string {
   if (snapshot.requirements?.beforePrd) return `${snapshot.requirements.beforePrd.title}, which comes before the PRD`;
   if (item.kind === "preparing") return "Retry preparation";
   if (item.kind === "merge" && (snapshot.afterDelivery?.merge === undefined || snapshot.afterDelivery.merge.state === "done")) { const wait = waitingPulls(snapshot); return `${wait.closed ? "Reopen" : "Merge"} ${pullNumbers(wait.numbers)}`; }
+  const asked = stopped.filter(one => stopAt(snapshot, one)?.question !== undefined);
+  if (asked.includes(item)) return `${asked.length > 1 ? "Questions" : "A question"} from ${workNames(snapshot, asked)}`;
+  if (stopAt(snapshot, item)?.checks.some(check => check.name === HOLD_CHECK && !check.passed)) return "Resolve what stopped the run";
   const hows = new Set(stopped.map(one => endedHow(snapshot, one)));
   const names = stopped.filter(one => endedHow(snapshot, one) === endedHow(snapshot, item));
   return `${capital(workNames(snapshot, hows.size === 1 ? stopped : names))}, which ${endedHow(snapshot, item)}`;
 }
 
+const stopAt = (snapshot: Snapshot, item: WorkItem) => snapshot.inProgress?.find(one => one.phaseId === item.key)?.needsYou ?? (snapshot.needsYou?.phaseId === item.key ? snapshot.needsYou : undefined);
+
 /** How stopped work came to need the person. */
 function endedHow(snapshot: Snapshot, item: WorkItem): string {
-  const stop = snapshot.inProgress?.find(one => one.phaseId === item.key)?.needsYou ?? (snapshot.needsYou?.phaseId === item.key ? snapshot.needsYou : undefined);
+  const stop = stopAt(snapshot, item);
   if (!stop) return "ended early";
+  if (stop.kind === "billing") return stop.accountCheckFailed ? "waits for an account check" : "needs a billing decision";
   if (stop.attended !== undefined) return "needs you there";
   if (stop.kind === "loop_limit") return "stopped at a loop limit";
   if (stop.kind === "preflight") return "found something for you";
+  if (stop.bookkeeping) return "is done, with Kiln's record of it out of date";
+  if (stop.ownStep) return "Kiln couldn't push";
   if (stop.limit) return "reached a usage limit";
-  if (stop.case === "could_not_start" || stop.launchFailure || stop.newSession) return "couldn't start";
+  if (stop.case === "could_not_start" || stop.launchFailure || stop.newSession || stop.kind === "plan" || stop.kind === "selection") return "couldn't start";
+  if (ranNoSession(item.kind, stop)) return "hasn't passed its checks";
   return "ended early";
 }
 

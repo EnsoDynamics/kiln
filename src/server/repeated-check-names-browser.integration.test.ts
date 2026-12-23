@@ -4,7 +4,7 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import type { Snapshot } from "../engine/snapshot.js";
 import type { CheckResult } from "../state/records.js";
 import { launchChrome, type HeadlessChrome } from "../test-support/headless-chrome.js";
-import { handBackSnapshot, needsYouMessageSnapshot, noReportAuditSnapshot } from "../test-support/sample-snapshots.js";
+import { needsYouMessageSnapshot, noReportAuditSnapshot } from "../test-support/sample-snapshots.js";
 import { serveViewFixture } from "../test-support/view-fixture-server.js";
 
 let chrome: HeadlessChrome;
@@ -29,17 +29,11 @@ async function rowsShown(snapshot: Snapshot, path: string, heading: string, sele
   } finally { await page.close(); await server.close(); }
 }
 
-it("renders the standard Needs you page with every saved row", async () => {
+it("lists every check a stop still misses, though a name is repeated (Kiln Follow Your Run UI AC-STOP-01)", async () => {
   const snapshot = needsYouMessageSnapshot();
-  snapshot.needsYou = { ...snapshot.needsYou!, checks: repeated };
-  delete snapshot.needsYou.phaseRecovery;
-  expect(await rowsShown(snapshot, "", "Check again", "ul.checks li")).toBe(repeated.length);
-});
-
-it("renders the hand-back page with every saved row", async () => {
-  const snapshot = handBackSnapshot();
-  snapshot.needsYou = { ...snapshot.needsYou!, checks: repeated };
-  expect(await rowsShown(snapshot, "", "already done?", "ul.checks li")).toBe(repeated.length);
+  const missing = repeated.map(check => ({ ...check, passed: false }));
+  snapshot.needsYou = { ...snapshot.needsYou!, checks: missing };
+  expect(await rowsShown(snapshot, "", "Check again", ".missing li")).toBe(missing.length);
 });
 
 it("renders a waived completion with every saved row", async () => {

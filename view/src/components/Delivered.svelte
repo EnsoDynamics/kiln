@@ -7,7 +7,7 @@
   import CompletedPlanCheck from "./CompletedPlanCheck.svelte";
   import { awaitingMergeText, checkNowLead } from "../../../src/engine/awaiting-merge.js";
   import { offerHeading, offersContinue } from "../../../src/engine/new-phases-wording.js";
-  import { checkForNewPhases, merge as pressMerge, start } from "../lib/api.js";
+  import { checkForNewPhases, merge as pressMerge } from "../lib/api.js";
   import { phasePath, routedClick } from "../lib/router.svelte.js";
   import { viewContext } from "../lib/view-context.js";
   import { MERGE_LIVE_REASON, PLAN_PUSH_LIVE_REASON } from "../../../src/engine/merge-wording.js";
@@ -60,6 +60,8 @@
   // After delivery (Kiln After Delivery AC-MERGE-01, AC-MERGE-04, AC-MERGE-07): each pull request as GitHub last showed it, the offer and the merge activity.
   const after = $derived(snapshot.afterDelivery);
   const mergeActivity = $derived(after?.merge);
+  // A merge Kiln stopped part way through has its own card above, which the bar leads to.
+  const mergeCardId = $derived(after?.merge?.state === "interrupted" ? undefined : "work-merge");
   const mergeOpen = $derived(!!mergeActivity && mergeActivity.state !== "done");
   const allMerged = $derived(!!after && pullRequests.length > 0 && pullRequests.every(pull => readingOf(pull)?.state === "merged"));
   // Once merged, the check's answer shows in the card beside Exit Kiln, not in a panel of its own (AC-WAIT-03, mockup state 3).
@@ -90,15 +92,6 @@
     try { const answer = await pressMerge(config); if (!answer.ok) mergeProblem = answer.reason; }
     finally { merging = false; }
   }
-  // Resume for a merge session held at the restart review (Kiln After Delivery, "Ctrl+C and restart"): the review's Resume.
-  let resuming = $state(false);
-  let resumeProblem = $state<string>();
-  async function pressResume() {
-    if (!config || !connected || resuming) return;
-    resuming = true; resumeProblem = undefined;
-    try { const answer = await start(config, false); if (!answer.ok) resumeProblem = answer.reason; }
-    finally { resuming = false; }
-  }
   // The page's one request when it loads, which reads GitHub first; an event-stream reconnect makes none.
   onMount(() => { void checkNow(false); });
   const tagFor = (repository: string) => {
@@ -123,9 +116,7 @@
       {#if mergeRow?.model}<RowModel model={mergeRow.model} underway={true} unnamed={true} decision={mergeRow.launchDecision ?? mergeRow.details} />{/if}
       {#if mergeActivity.startedAt}<p class="note">Started {clockTime(mergeActivity.startedAt, new Date(now), { afterWord: true })} in <span class="mono">{mergeActivity.folder}</span></p>{/if}
       {#if mergeActivity.state === "interrupted"}
-        <div class="open"><button class="button solid" type="button" disabled={!connected || !config || resuming || !!snapshot.exit?.holds} onclick={pressResume}>{resuming ? "Resuming…" : "Resume"}</button></div>
-        <p class="note">{snapshot.restartReview?.action === "wait" ? "Kiln was stopped while the merge session waited for usage. Resume reads GitHub first; if a pull request is still to merge, it waits for usage again, then picks up the same session." : "Kiln was stopped while the merge session ran. Resume reads GitHub first; if a pull request is still to merge, it picks up the same session where it stopped."}</p>
-        {#if resumeProblem}<p class="history-gap" role="alert">{resumeProblem}</p>{/if}
+        <p class="note">{snapshot.restartReview?.action === "wait" ? "Kiln was stopped while the merge session waited for usage. Resume Kiln reads GitHub first; if a pull request is still to merge, it waits for usage again, then picks up the same session." : "Kiln was stopped while the merge session ran. Resume Kiln reads GitHub first; if a pull request is still to merge, it picks up the same session where it stopped."}</p>
       {:else}
       <div class="open">{#if mergeLink && mergeRow?.details}<a class="button solid" href={mergeLink} onclick={(event) => routedClick(event, router, mergeLink)}>Watch the session</a>{/if}</div>
       {/if}
@@ -186,14 +177,12 @@
 <div class="delivered">
   {#if criticalFirst}<ForYou {snapshot} />{/if}
   {#if planPush}
-    <section class="pr" id="work-{planPush.key}" aria-label="Push the plan">
+    <section class="pr" id={planPush.state === "interrupted" ? undefined : `work-${planPush.key}`} aria-label="Push the plan">
       <h2>Push the plan</h2>
       {#if pushRow?.file}<p class="note">{pushRow.file}</p>{/if}
       {#if pushRow?.model}<RowModel model={pushRow.model} underway={true} unnamed={true} decision={pushRow.launchDecision ?? pushRow.details} />{/if}
       {#if planPush.state === "interrupted"}
-        <div class="open"><button class="button solid" type="button" disabled={!connected || !config || resuming || !!snapshot.exit?.holds} onclick={pressResume}>Resume</button></div>
-        <p class="note">Kiln was stopped while the push session ran. Resume reads origin first; if the plan is still to push, it picks up the same session where it stopped.</p>
-        {#if resumeProblem}<p class="history-gap" role="alert">{resumeProblem}</p>{/if}
+        <p class="note">Kiln was stopped while the push session ran. Resume Kiln reads origin first; if the plan is still to push, it picks up the same session where it stopped.</p>
       {:else if planPush.state === "accepting"}
         <p class="note">The plan is pushed. Kiln is checking for new phases again, and starts the build when the same phases are still ready.</p>
       {:else}
@@ -205,7 +194,7 @@
   {#if panelShown && !planPush && !checkInCard}<div id="new-phases"><CompletedPlanCheck holds={snapshot.exit?.holds} loading={checking} acceptance={snapshot.continuation?.acceptance} paused={snapshot.continuation?.paused} pushModel={after?.planPushModel} labels={labelOf} {check} {config} {connected} prdDirectory={snapshot.feature.prdFolder.replace(/\/$/, "")} /></div>{/if}
   <DevelopmentDelivery {snapshot} {connected} {config} />
   {#if multi && pullRequests.length > 0}
-    <section class="pr" id="work-merge">
+    <section class="pr" id={mergeCardId}>
       <div class="which"><Icon name="pull-request" size={20} strokeWidth={1.6} /><span class="mono number">{pullRequests.length} {pullRequests.length === 1 ? "pull request" : "pull requests"}</span><span class="dot" aria-hidden="true">·</span><span class="mono branches">{snapshot.settings.featureBranch}</span></div>
       <h2>{snapshot.developmentDelivery?.authorization.enabled ? "Remaining work ready for review" : mergedBranches.length ? "Pull requests still ready for review" : "One in each repository that changed"}</h2>
       <ul class="prs">
@@ -225,7 +214,7 @@
       {@render waitingLine()}
     </section>
   {:else if pr}
-    <section class="pr" id="work-merge">
+    <section class="pr" id={mergeCardId}>
       <div class="which"><Icon name="pull-request" size={20} strokeWidth={1.6} /><span class="mono number">Pull request #{pr.number}</span><span class="dot" aria-hidden="true">·</span><span class="mono branches">{pr.head} → {pr.base}</span></div>
       <h2>{pr.title}</h2>
       <div class="size"><span>{commitCount(pr)}</span><span class="dot" aria-hidden="true">·</span><span>+{number(pr.additions)} −{number(pr.deletions)}</span>{#if readingOf(pr)?.state === "merged" || readingOf(pr)?.state === "closed" || readingOf(pr)?.conflicts}<span class="dot" aria-hidden="true">·</span>{@render pullFacts(pr)}{/if}</div>

@@ -171,6 +171,8 @@ describe("the session's result and questions", () => {
     const f = fixture([{ turns: [[{ text: "Checking." }, { ask: { question: "Which registry should I publish to?", options: ["npm", "GitHub Packages"] } }], [{ text: "never reached" }]] }]);
     const run = await f.run();
     expect(run.antigravity).toMatchObject({ question: true, followUps: 0 });
+    // What its card shows as the question (Kiln Follow Your Run UI AC-STOP-01).
+    expect(run.question).toBe("Which registry should I publish to?\n1. npm\n2. GitHub Packages");
     expect(run.result).toEqual({ subtype: "success", isError: false, text: "Which registry should I publish to?\n1. npm\n2. GitHub Packages" });
     expect(f.agy.prompts()).toHaveLength(1);
   });

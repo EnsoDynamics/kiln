@@ -4,6 +4,7 @@
 import type { AgentView, PhaseView, RepositoryDetails, RepositoryRow, Snapshot, WaiverView } from "../engine/snapshot.js";
 import { billingHeading, cardReading, type BillingCard } from "../billing/cards.js";
 import type { CheckItem, MarkCompleteOffer, WaiverRef } from "../engine/waivers.js";
+import { goingOnWords, type GoingOn } from "../engine/going-on.js";
 import type { CheckResult } from "../state/records.js";
 import type { OutputLine } from "../session/session-output.js";
 import { outsideWorkspacePrompt } from "../session/prompts.js";
@@ -314,9 +315,9 @@ export function needsYouMessageSnapshot(): Snapshot {
         { name: "Pushed", passed: true, facts: ["Matches origin at 5d81b37"] },
       ],
       checkedAt: "2026-10-17T15:52:00Z",
-      resumeCommand: `cd ${WORKTREE}\nclaude --resume ${SESSION_2B}`,
+      resumeCommand: `cd ${WORKTREE} && claude --resume ${SESSION_2B}`,
       freshSessionPrompt: "Use the implement-from-requirements skill to implement `docs/prds/customer-returns/phase-2b-store-credit.md` …",
-      freshSessionCommand: `cd ${WORKTREE}\nclaude`,
+      freshSessionCommand: `cd ${WORKTREE} && claude`,
       outputLineCount: 612,
       sessionEndedAt: "2026-10-17T15:52:00Z",
       steps: [
@@ -369,9 +370,9 @@ export function needsYouCrashedSnapshot(): Snapshot {
         { name: "Refactor pass", state: "unreached" },
         { name: "Push", state: "unreached" },
       ],
-      resumeCommand: `cd ${WORKTREE}\nclaude --resume ${SESSION_3}`,
+      resumeCommand: `cd ${WORKTREE} && claude --resume ${SESSION_3}`,
       freshSessionPrompt: "Use the implement-from-requirements skill to implement `docs/prds/customer-returns/phase-3-returns-dashboard.md` …",
-      freshSessionCommand: `cd ${WORKTREE}\nclaude`,
+      freshSessionCommand: `cd ${WORKTREE} && claude`,
       outputLineCount: 2031,
       sessionEndedAt: "2026-10-17T17:21:03Z",
       sessionId: SESSION_3,
@@ -621,8 +622,8 @@ export function needsYouOutsideWorkspaceSnapshot(): Snapshot {
         { name: "Stayed in the workspace", passed: false, facts: [...changes, "Kiln changed nothing in that checkout, since it may hold other work too."] },
       ],
       checkedAt: "2026-10-17T17:20:00Z",
-      resumeCommand: `cd ${WORKSPACE}\nclaude --resume ${OUTSIDE_SESSION}`,
-      freshSessionCommand: `cd ${WORKSPACE}\nclaude`,
+      resumeCommand: `cd ${WORKSPACE} && claude --resume ${OUTSIDE_SESSION}`,
+      freshSessionCommand: `cd ${WORKSPACE} && claude`,
       outputLineCount: 1148,
       sessionEndedAt: "2026-10-17T17:20:00Z",
       sessionId: OUTSIDE_SESSION,
@@ -725,9 +726,9 @@ export function needsYouUsageLimitSnapshot(): Snapshot {
         { name: "Pushed", passed: true, facts: ["Matches origin at 5d81b37"] },
       ],
       checkedAt: "2026-10-17T18:28:00Z",
-      resumeCommand: `cd ${WORKTREE}\nclaude --resume ${SESSION_2B}`,
+      resumeCommand: `cd ${WORKTREE} && claude --resume ${SESSION_2B}`,
       freshSessionPrompt: "Use the implement-from-requirements skill to implement `docs/prds/customer-returns/phase-2b-store-credit.md` …",
-      freshSessionCommand: `cd ${WORKTREE}\nclaude`,
+      freshSessionCommand: `cd ${WORKTREE} && claude`,
       outputLineCount: 248,
       sessionEndedAt: "2026-10-17T18:28:00Z",
       steps: LIMIT_STEPS,
@@ -781,18 +782,26 @@ function handBackChecks(mixed: boolean): CheckResult[] {
   ];
 }
 
-/** The offer on phase 2b once a recheck still fails (AC-WAIVE-02, AC-WAIVE-03). */
-export function markCompleteOfferSample(mixed = false): Extract<MarkCompleteOffer, { offered: true }> {
-  const failing = mixed ? 3 : 1;
+/** A going-on offer worded from its facts, as the engine words it. */
+export function offerSample(goingOn: GoingOn, rest: Pick<Extract<MarkCompleteOffer, { offered: true }>, "checkRunId" | "items" | "nextActivity" | "activity"> & Partial<Extract<MarkCompleteOffer, { offered: true }>>): Extract<MarkCompleteOffer, { offered: true }> {
+  const { title, lines, confirm } = goingOnWords(goingOn);
+  const failing = goingOn.checks.length;
   return {
-    offered: true, label: "Mark Phase 2b complete", heading: "Phase 2b is done, and Kiln’s check is wrong?", continueInOrder: false, checkRunId: "run-2b-recheck",
-    items: handBackChecks(mixed).filter(check => !check.passed).flatMap(check => check.items!.map(item => ({ check: check.name, kind: item.kind, subject: item.subject, text: item.text, against: item.against }))),
-    failingChecks: failing, nextActivity: { kind: "phase", key: "3", title: "Returns dashboard" }, resultingLabel: `Complete · ${failing} check${failing === 1 ? "" : "s"} waived`, noReport: false,
-    sentence: [
-      `Mark it complete. Kiln skips the ${failing} failing check${failing === 1 ? "" : "s"} above, records ${failing === 1 ? "it" : "them"} as waived, never as passed, and moves to the next step. Phase 2b will show as “Complete · ${failing} check${failing === 1 ? "" : "s"} waived”.`,
-      ...(mixed ? ["acme-shop has work that is not committed and pushed. Work that is not committed and pushed will be missing from the final pull request. To push it instead, have Kiln resume Phase 2b."] : []),
-    ],
+    offered: true, label: `Mark ${goingOn.name} done anyway`, goingOn, heading: title, sentence: lines, confirm, continueInOrder: false,
+    failingChecks: failing, resultingLabel: `Complete · ${failing} check${failing === 1 ? "" : "s"} waived`, noReport: false, ...rest,
   };
+}
+
+/** The offer on phase 2b once a recheck the person asked for still fails (AC-WAIVE-02, AC-WAIVE-03). */
+export function markCompleteOfferSample(mixed = false): Extract<MarkCompleteOffer, { offered: true }> {
+  const failing = handBackChecks(mixed).filter(check => !check.passed);
+  return offerSample({
+    kind: "phase", name: "phase 2b", checks: failing.map(check => ({ name: check.name, found: check.facts })), resume: true,
+    phase: { waiting: ["3"], commits: 0, notPushed: mixed, uncommittedFiles: 0, notClosed: mixed, built: "something", place: "prd_folder" },
+  }, {
+    activity: "Phase 2b", checkRunId: "run-2b-recheck", nextActivity: { kind: "phase", key: "3", title: "Returns dashboard" },
+    items: failing.flatMap(check => check.items!.map(item => ({ check: check.name, kind: item.kind, subject: item.subject, text: item.text, against: item.against }))),
+  });
 }
 
 /**
@@ -811,9 +820,9 @@ export function handBackSnapshot(options: { resumeOffered?: boolean; rechecked?:
     checks,
     counts: { passed: checks.length - failed, waived: 0, failed },
     checkedAt: rechecked ? "2026-10-17T15:56:05Z" : "2026-10-17T15:52:00Z",
-    checkRun: rechecked ? { id: "run-2b-recheck", at: "2026-10-17T15:56:05Z", origin: "recheck", finished: true } : { id: "run-2b-stop", at: "2026-10-17T15:52:00Z", origin: "stop", finished: true },
+    checkRun: rechecked ? { id: "run-2b-recheck", at: "2026-10-17T15:56:05Z", origin: "recheck", finished: true, askedBy: "person" } : { id: "run-2b-stop", at: "2026-10-17T15:52:00Z", origin: "stop", finished: true },
     ...(rechecked ? { rowsAreCompletionChecks: true as const } : { recheckRunsAll: true as const }),
-    markComplete: rechecked && !checking ? markCompleteOfferSample(mixed) : checking ? { offered: false, reason: "Kiln is checking." } : { offered: false, reason: "No check has run since Phase 2b stopped.", awaitingRecheck: { label: "Mark Phase 2b complete", heading: "Phase 2b is done, and Kiln’s check is wrong?" } },
+    markComplete: rechecked && !checking ? markCompleteOfferSample(mixed) : { offered: false, reason: checking ? "Kiln is checking." : "No check has run since Phase 2b stopped." },
     ...(checking ? { checking: true as const } : {}),
     phaseRecovery: { target: { executionId: "display-execution", phaseKey: "2b", sessionId: SESSION_2B, stoppedAt: "2026-10-17T15:52:00Z" }, completion: "incomplete" },
   };
@@ -859,13 +868,11 @@ export function finalDeliveryNeedsYouSnapshot(): Snapshot {
   snapshot.waivers = [WAIVER];
   snapshot.needsYou = {
     ...stop, phaseId: "pr", resumeOffered: true, checks, counts: { passed: 0, waived: 0, failed: 1 },
-    checkedAt: "2026-10-17T16:41:00Z", checkRun: { id: "run-pr-recheck", at: "2026-10-17T16:41:00Z", origin: "recheck", finished: true }, rowsAreCompletionChecks: true,
-    markComplete: {
-      offered: true, label: "Mark final delivery complete", heading: "Final delivery is done, and Kiln’s check is wrong?", continueInOrder: false, checkRunId: "run-pr-recheck",
+    checkedAt: "2026-10-17T16:41:00Z", checkRun: { id: "run-pr-recheck", at: "2026-10-17T16:41:00Z", origin: "recheck", finished: true, askedBy: "person" }, rowsAreCompletionChecks: true,
+    markComplete: offerSample({ kind: "pull_request", name: "the final pull request", checks: [{ name: checks[0]!.name, found: [checks[0]!.facts[1]!] }], next: "The run then completes.", resume: true }, {
+      activity: "Final delivery", checkRunId: "run-pr-recheck", nextActivity: { kind: "complete", key: "complete", title: "Complete" },
       items: [{ check: checks[0]!.name, kind: "other", subject: "acme-shop", text: checks[0]!.facts[1]!, against: "acme-shop=9e04c7d2" }],
-      failingChecks: 1, nextActivity: { kind: "complete", key: "complete", title: "Complete" }, resultingLabel: "Complete · 1 check waived", noReport: false,
-      sentence: ["Mark it complete. Kiln skips the 1 failing check above, records it as waived, never as passed, and moves to Complete. Final delivery will show as “Complete · 1 check waived”."],
-    },
+    }),
   };
   return snapshot;
 }
@@ -884,13 +891,11 @@ export function bookkeepingNeedsYouSnapshot(): Snapshot {
   snapshot.feature = { ...snapshot.feature, currentPhaseId: "2a" };
   snapshot.needsYou = {
     ...stop, phaseId: "2a", kind: "done_check", resumeOffered: false, bookkeeping: { finishedBy: "2" }, checks, counts: { passed: 0, waived: 0, failed: 1 },
-    checkedAt: "2026-10-17T16:41:00Z", checkRun: { id: "run-2a-recheck", at: "2026-10-17T16:41:00Z", origin: "recheck", finished: true }, rowsAreCompletionChecks: true,
-    markComplete: {
-      offered: true, label: "Mark Phase 2a complete", heading: "Phase 2a is done, and Kiln’s check is wrong?", continueInOrder: false, checkRunId: "run-2a-recheck",
+    checkedAt: "2026-10-17T16:41:00Z", checkRun: { id: "run-2a-recheck", at: "2026-10-17T16:41:00Z", origin: "recheck", finished: true, askedBy: "person" }, rowsAreCompletionChecks: true,
+    markComplete: offerSample({ kind: "phase", name: "phase 2a", checks: [{ name: DELIVERY_CHECK, found: [stale] }], next: "Kiln then goes on with the run.", resume: false, phase: { waiting: [], commits: 0, notPushed: false, uncommittedFiles: 0, notClosed: false, built: "something", place: "merged_back", done: true } }, {
+      activity: "Phase 2a", checkRunId: "run-2a-recheck", nextActivity: { kind: "phase", key: "2b", title: "Store credit" },
       items: [{ check: DELIVERY_CHECK, kind: "other", subject: stale, text: stale, against: "documents:8638ec13" }],
-      failingChecks: 1, nextActivity: { kind: "phase", key: "2b", title: "Store credit" }, resultingLabel: "Complete · 1 check waived", noReport: false,
-      sentence: ["Mark it complete. Kiln skips the 1 failing check above, records it as waived, never as passed, and moves on to Phase 2b. Phase 2a will show as “Complete · 1 check waived”."],
-    },
+    }),
   };
   return snapshot;
 }
@@ -1073,7 +1078,7 @@ export function storedLoopStopSnapshot(): Snapshot {
   for (const key of ["finalMessage", "exitCode", "lastSkill", "steps"] as const) delete stop[key];
   const audit: PhaseView = { id: "audit-ta4", activityId: "ta4", kind: "test_audit", title: "Test audit", file: "Loop 4 · max 4", round: 4, continuationIndex: 1, state: "needs_you", finishedByPerson: false, loops: [{ kind: "test", number: 4, limit: 4 }] };
   snapshot.feature = { ...snapshot.feature, currentPhaseId: audit.id, phasesDone: 5 };
-  snapshot.needsYou = { ...stop, phaseId: audit.id, kind: "loop_limit", checks: [], counts: { passed: 0, waived: 0, failed: 0 }, resumeOffered: false, resumeCommand: `cd ${WORKTREE}\nclaude --resume ${TEST_SESSION}`, sessionId: TEST_SESSION, markComplete: { offered: false, reason: "Kiln no longer stops at a loop limit. Check again to go on." } };
+  snapshot.needsYou = { ...stop, phaseId: audit.id, kind: "loop_limit", checks: [], counts: { passed: 0, waived: 0, failed: 0 }, resumeOffered: false, resumeCommand: `cd ${WORKTREE} && claude --resume ${TEST_SESSION}`, sessionId: TEST_SESSION, markComplete: { offered: false, reason: "Kiln no longer stops at a loop limit. Check again to go on." } };
   snapshot.auditLoops = auditLoopsView({ delivery: { used: 2, limit: 4, closed: false, floor: 2, skipped: false }, test: { used: 4, limit: 4, closed: true, floor: 4, skipped: false }, position: { audit: "test", loop: 4, limit: 4 } });
   snapshot.activities = [audit];
   return snapshot;

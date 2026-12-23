@@ -13,6 +13,7 @@ import type { HomeList } from "../home/home.js";
 import type { KilnUpdateView } from "../kiln-update.js";
 import { SECURITY_HEADERS } from "../server/local-server.js";
 import type { OutputLine } from "../session/session-output.js";
+import { withSampleWork } from "./sample-work-facts.js";
 
 const VIEW = fileURLToPath(new URL("../../dist/view/", import.meta.url));
 const TYPES: Record<string, string> = { ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".woff2": "font/woff2", ".woff": "font/woff", ".svg": "image/svg+xml" };
@@ -34,7 +35,7 @@ export async function serveViewFixture(options: {
   port: number;
   folder: string;
   snapshot: Snapshot;
-  /** What the bar and the plan need beside the snapshot, as `runFacts` reads it from a real run. */
+  /** What the bar, the plan and the cards need beside the snapshot, as `runFacts` reads it from a real run; the work of a sample stop has its own (`withSampleWork`). */
   facts?: RunFacts;
   output?: OutputLine[];
   /** How often heartbeats go out; 0 sends none, as a Kiln that hangs with the stream still open. */
@@ -50,7 +51,7 @@ export async function serveViewFixture(options: {
 }): Promise<ViewFixtureServer> {
   if (!existsSync(join(VIEW, "index.html"))) throw new Error("The view isn't built; run npm run build first.");
   /** With its bar, header and plan worked out, as the engine publishes one. */
-  const published = (one: Snapshot): Snapshot => withRunView(structuredClone(one), options.facts);
+  const published = (one: Snapshot): Snapshot => withRunView(structuredClone(one), withSampleWork(one, options.facts));
   // A test may change its snapshot between pages, so each page that opens gets it as it stands then.
   let snapshot = options.snapshot;
   const streams = new Set<ServerResponse>();

@@ -646,7 +646,7 @@ it("shows on the page the checkout on another branch, uncommitted documents, an 
         // A press made while the offer is re-read is refused and pressed again; an accepted one opens the push within seconds.
         await waitFor(() => !!h.engine.record.afterDelivery?.planPushes?.length, 10_000).catch(() => undefined);
       }
-      await page.waitFor("document.body.innerText.includes('The push session stopped before pushing the plan.') && document.body.innerText.includes('Nothing Kiln can see was pushed to origin/develop.')");
+      await page.waitFor("document.body.innerText.includes('It ended before the plan was pushed') && document.body.innerText.includes('Nothing Kiln can see was pushed to origin/develop.')");
       expect(h.engine.record.continuation?.acceptances ?? []).toEqual([]);
     } finally { await page.close(); }
   } finally { await chrome.close(); }

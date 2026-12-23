@@ -78,6 +78,6 @@ it("names the stage waiting for usage, and never a phase (AC-STAGE-03, AC-STAGE-
   const body = renderPage({ snapshot, now: USAGE_LIMIT_NOW }).body;
   const shown = text(body);
   expect(shown).not.toMatch(AS_A_PHASE);
-  expect(body).toContain("data-feedback");
+  expect(body).toMatch(/data-work-card="waiting"[\s\S]*data-message-field="feedback"/);
   expect(headerOf(body)).toMatch(/^Waiting for usage /);
 });

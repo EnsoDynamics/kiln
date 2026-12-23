@@ -24,15 +24,15 @@ describe("a launch held at the account check", () => {
     expect(words).toContain("Account check");
     expect(words).toContain(REASON);
     expect(words).toContain("Check again");
-    for (const gone of ["held for review", "Billing approval", "Review billing", "do not resume AI work"]) expect(words).not.toContain(gone);
+    for (const gone of ["Billing needs a decision", "Billing approval", "Review billing", "do not resume AI work"]) expect(words).not.toContain(gone);
     // What to try is there, closed until asked for.
-    expect(markup).toMatch(/data-account-help[\s\S]*<details(?![^>]*\bopen\b)[^>]*>/);
+    expect(markup).toMatch(/<details(?![^>]*\bopen\b)[^>]*data-account-help/);
     for (const step of ["claude --version", "claude auth status", "claude auth login", "Restart Kiln"]) expect(words).toContain(step);
   });
 
   it("keeps the billing review for a hold that does need a decision", () => {
     const { words } = held();
-    expect(words).toContain("The next AI launch is held for review.");
+    expect(words).toContain("Billing needs a decision");
     expect(words).toContain("Billing approval");
     expect(words).not.toContain("Still stuck?");
   });

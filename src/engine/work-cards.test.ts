@@ -5,9 +5,10 @@
 
 import { describe, expect, it } from "vitest";
 import { bare, building, phases, requirements, stages } from "../test-support/run-states.js";
+import { needsYouMessageSnapshot } from "../test-support/sample-snapshots.js";
 import type { HeaderAddition, HeaderPhaseState } from "./parallel-view.js";
 import { withRunView } from "./run-view.js";
-import type { Snapshot } from "./snapshot.js";
+import type { LimitView, Snapshot } from "./snapshot.js";
 import { CARD_MESSAGE_LIMIT, type WorkFacts } from "./work-cards.js";
 
 const AT = "2026-12-05T21:41:00.000Z";
@@ -64,6 +65,101 @@ describe("the cards", () => {
     const steps = [{ name: "Build", state: "unreached" as const }, { name: "Test hardening", state: "skipped" as const }];
     const ahead = withRunView(structuredClone(base), { stepsAhead: phase => phase === "4" ? steps : undefined }).work!;
     expect(ahead[0]!.steps).toEqual(steps);
+  });
+});
+
+describe("the card of stopped work (AC-STOP-01)", () => {
+  const stop = (more: Partial<NonNullable<Snapshot["needsYou"]>> = {}) => ({ ...needsYouMessageSnapshot().needsYou!, phaseId: "4", ...more });
+  const stopped = (more: Partial<NonNullable<Snapshot["needsYou"]>> = {}, work: Record<string, WorkFacts> = {}) => drawn(bare({ state: "needs_you", currentPhaseId: "4" }, { phases: phases(3, ["4"]), needsYou: stop(more) }), work).work![0]!;
+  const terminal = { kind: "reopens" as const, lead: "Or finish it in a terminal, then check again", command: "cd ~/work && claude --resume 7f3a" };
+  const recheck = (more = {}) => ({ checkRun: { id: "check-2", at: AT, origin: "recheck" as const, finished: true, current: true, askedBy: "person" as const, ...more } });
+
+  it("gives what is missing, the agent's last words and the terminal's answer, for a stop with no output of its own too", () => {
+    const card = stopped({ finalMessage: "I stopped before the tests.", sessionEndedAt: AT, outputLineCount: 40 }, { 4: { stage: "checking", agentId: "claude_code", terminal } });
+    expect(card).toMatchObject({ key: "4", state: "needs_you", said: { by: "Claude", text: "I stopped before the tests.", at: AT, line: 40 }, stop: { missing: [{}, {}], resume: true, checkAgain: true }, terminal });
+    expect(card.doing).toBeUndefined();
+  });
+
+  it("gives the earlier conversation's last message when the latest session never began one (Kiln Run Restart AC-CASE-04)", () => {
+    const launchFailure = { sentence: "Kiln ran `claude` and it exited.", error: "spawn claude ENOENT", at: AT } as NonNullable<NonNullable<Snapshot["needsYou"]>["launchFailure"]>;
+    const base = bare({ state: "needs_you", currentPhaseId: "4" }, { phases: phases(3, ["4"]), needsYou: stop({ launchFailure, case: "built_nothing", conversationMessage: { finalMessage: "Blocked before any code.", endedAt: AT } }) });
+    delete base.needsYou!.finalMessage;
+    expect(drawn(base).work![0]!.said).toMatchObject({ text: "Blocked before any code.", at: AT });
+  });
+
+  it("gives its question once: apart from the message, which then holds only what stands beside it", () => {
+    const question = "Card or store credit?";
+    const message = (text: string) => ({ 4: working("claude_code", { stage: "checking", activity: { lastActions: [], lastMessage: { text, at: AT, line: 12 } } }) });
+    expect(stopped({ question }, message(`The form saves.\n\n\`\`\`kiln-question\n${question}\n\`\`\``))).toMatchObject({ stop: { question }, said: { text: "The form saves." } });
+    expect(stopped({ question }, message(`\`\`\`kiln-question\n${question}\n\`\`\``)).said).toBeUndefined();
+  });
+
+  it("carries the limit that stopped it, whose sentence stands in the message's place", () => {
+    const limit: LimitView = { label: "5-hour window", resetPassed: false, resetsAt: AT };
+    const card = stopped({ limit, finalMessage: "You’ve hit your limit." });
+    expect([card.limit, card.said]).toEqual([limit, undefined]);
+  });
+
+  it("lists nothing on paused work until the person has checked it and Kiln found it unfinished", () => {
+    const paused = (more: Partial<NonNullable<Snapshot["needsYou"]>> = {}) => {
+      const base = side({ 3: "paused", 4: "running" });
+      base.inProgress![0]!.needsYou = stop({ phaseId: "3", ...more });
+      return drawn(base).work![0]!;
+    };
+    expect(paused().stop).toBeUndefined();
+    expect(paused(recheck({ askedBy: "kiln" })).stop).toBeUndefined();
+    expect(paused(recheck()).stop).toMatchObject({ heading: "Phase 3 isn’t done yet", missing: [{}, {}], checked: { at: AT }, resume: false, checkAgain: true });
+    expect(paused({ ...recheck(), checks: [{ name: "Everything committed", passed: true, facts: [] }] }).stop).toBeUndefined();
+  });
+
+  it("gives a plan that couldn't be read to the run's own card, never to the work it is recorded on (AC-STOP-03)", () => {
+    const { work, line } = drawn(bare({ state: "needs_you", currentPhaseId: "4" }, { phases: phases(3), needsYou: stop({ kind: "plan", planRead: true }) }));
+    expect([work, line]).toEqual([[], ["Nothing is running", "Nothing new starts until the phase plan is fixed"]]);
+    const beside = side({ 3: "running" }); Object.assign(beside.inProgress![0]!, { workspace: { branch: "wt/customer-returns-phase-3" } });
+    const held = (...titles: string[]) => drawn({ ...beside, runStops: titles.map(title => ({ title })) as unknown as NonNullable<Snapshot["runStops"]> }).line[1];
+    expect([held("The feature branch isn’t current"), held("The phase plan needs fixing", "Billing needs a decision")]).toEqual(["Nothing new starts until the feature branch is up to date", "Nothing new starts until both are settled"]);
+  });
+});
+
+describe("the card of work waiting for usage (AC-STOP-04)", () => {
+  const limit: LimitView = { label: "5-hour window", resetPassed: false, resetsAt: AT, agentId: "claude_code" };
+  const waiting = (more: Partial<NonNullable<Snapshot["waiting"]>> = {}, rest: Partial<Snapshot> = {}, entry: object = {}) => {
+    const base = side({ 3: "waiting", 4: "running" }, undefined, rest);
+    Object.assign(base.inProgress![0]!, { waiting: { phaseId: "3", agent: "Claude Code", agentId: "claude_code", since: AT, limit, ...more }, ...entry });
+    return drawn(base).work![0]!.wait;
+  };
+  it("offers Resume now, unless a pause, a restart or billing holds the wait itself", () => {
+    expect(waiting()).toEqual({ agent: "Claude Code", limit, since: AT, resumeNow: true });
+    expect(waiting({}, {}, { resumeHeldBy: { reason: "billing" } })).toMatchObject({ resumeNow: false, heldBy: "billing" });
+    expect(waiting({}, { pause: { pending: false, active: true } })).toMatchObject({ resumeNow: false, heldBy: "pause" });
+    expect(waiting({}, { restartReview: { activityKey: "3", action: "wait" } as never }, { resumeHeldBy: { reason: "pause" } })).toMatchObject({ resumeNow: false, heldBy: "restart" });
+  });
+  it("names the agent it waits for since its choice moved to another", () => {
+    expect(waiting({ limit: { ...limit, agentId: "codex" } })).toMatchObject({ agent: "Codex", moved: true });
+  });
+});
+
+describe("after Kiln restarts (AC-STOP-03)", () => {
+  const limit: LimitView = { label: "5-hour window", resetPassed: false, resetsAt: AT };
+  const review = (...phases: { activityKey: string; action: "start" | "resume" | "wait" }[]) => ({ restartReview: { ...phases[0]!, ...(phases.length > 1 ? { phases } : {}) } as never });
+  it("lists how each piece of work goes on, with the limit a waiting one waits for again", () => {
+    const base = side({ 3: "interrupted", 4: "waiting" }, undefined, review({ activityKey: "3", action: "resume" }, { activityKey: "4", action: "wait" }));
+    base.inProgress![1]!.waiting = { phaseId: "4", agent: "Codex", since: AT, limit } as never;
+    expect(drawn(base).restart).toEqual({ heading: "Kiln was stopped while two phases were in progress", rows: [{ key: "3", circle: "3", action: "resume" }, { key: "4", circle: "4", action: "wait", limit: { agent: "Codex", limit } }] });
+  });
+
+  it("says what Kiln would start when nothing was in progress, whose card waits for Resume Kiln", () => {
+    const view = drawn(bare({ state: "implementing" }, { phases: phases(3), ...review({ activityKey: "4", action: "start" }) }));
+    expect(view.restart).toEqual({ heading: "Kiln was stopped before phase 4 started", rows: [{ key: "4", circle: "4", action: "start" }] });
+    expect(view.work).toMatchObject([{ key: "4", state: "next", next: "resume_kiln" }]);
+  });
+
+  it("gives one stage by its name, and a merge its card though the run is finished", () => {
+    const stage = drawn(requirements(stages(1, "running"), "implementing", {}, review({ activityKey: "req-a2", action: "resume" })));
+    expect(stage.restart).toMatchObject({ heading: "Kiln was stopped while stage 2 was in progress", rows: [{ key: "req-a2", circle: "R2", action: "resume" }] });
+    const merge = drawn(bare({ state: "complete" }, { phases: phases(8), ...review({ activityKey: "merge", action: "resume" }), afterDelivery: { pullRequests: [], merge: { state: "interrupted" } } as never }));
+    expect(merge.restart!.heading).toBe("Kiln was stopped while the merge was in progress");
+    expect(merge.work).toMatchObject([{ key: "merge", kind: "merge", state: "interrupted" }]);
   });
 });
 

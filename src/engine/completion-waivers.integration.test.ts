@@ -46,18 +46,20 @@ async function stoppedOnPush(): Promise<Harness> {
 describe("Mark complete after a failed recheck (AC-WAIVE-01 to 04)", () => {
   it("is not offered before a recheck, is offered after one fails, and checking again never waives anything", async () => {
     const h = await stoppedOnPush();
-    expect(h.engine.markCompleteOffer()).toEqual({ offered: false, reason: expect.stringMatching(/No check has run since Phase 1 stopped/), awaitingRecheck: { label: "Mark phase 1 complete", heading: "Phase 1 is done, and Kiln’s check is wrong?" } });
+    expect(h.engine.markCompleteOffer()).toEqual({ offered: false, reason: expect.stringMatching(/No check has run since Phase 1 stopped/) });
     const refused = await submit(h.engine, "waive-and-advance", { check_run_id: h.engine.record.phases["1"]!.stop!.run!.id, via: "command_line" });
     expect(refused).toMatchObject({ state: expect.stringMatching(/refused|failed/) });
     expect(refused.outcome).toBe("mark_complete_not_offered");
+    // Nor after a check Kiln ran by itself (Kiln Follow Your Run UI AC-WAIVE-01).
+    expect(await h.engine.checkAgain(recoveryRequest(h.engine, "verify"), undefined, "kiln")).toMatchObject({ ok: true, outcome: "still_stopped" });
+    expect(h.engine.markCompleteOffer()).toEqual({ offered: false, reason: expect.stringMatching(/No check you asked for has run since Phase 1 stopped/) });
 
     expect(await h.engine.checkAgain(recoveryRequest(h.engine, "verify"))).toMatchObject({ ok: true, outcome: "still_stopped" });
     const offer = h.engine.markCompleteOffer();
-    expect(offer).toMatchObject({ offered: true, label: "Mark phase 1 complete", heading: "Phase 1 is done, and Kiln’s check is wrong?", failingChecks: 1, resultingLabel: "Complete · 1 check waived" });
+    expect(offer).toMatchObject({ offered: true, label: "Mark phase 1 done anyway", heading: "Mark phase 1 done with 1 check waived?", failingChecks: 1, resultingLabel: "Complete · 1 check waived" });
     if (!offer.offered) throw new Error("not offered");
     expect(offer.items).toEqual([expect.objectContaining({ check: "Pushed", kind: "repository_work" })]);
-    expect(offer.sentence[0]).toBe("Mark it complete. Kiln skips the 1 failing check above, records it as waived, never as passed, and moves to the next step. Phase 1 will show as “Complete · 1 check waived”.");
-    expect(offer.sentence[1]).toMatch(/will be missing from the final pull request\. To push it instead, have Kiln resume Phase 1\.$/);
+    expect(offer.sentence).toEqual(["Kiln passes over one check: Pushed.", "Phases 2b and 3 start from phase 1’s work as it is now.", "That work stays on the feature branch, in the PRD’s folder.", "The final pull request will be missing commits that aren’t pushed.", "To finish it instead, resume phase 1."]);
     // Rechecking is not waiving (AC-WAIVE-01).
     expect(h.engine.record.waivers ?? []).toEqual([]);
   });
@@ -93,6 +95,22 @@ describe("Mark complete after a failed recheck (AC-WAIVE-01 to 04)", () => {
     expect(checkCounts(waiver.checks)).toMatchObject({ waived: 1, failed: 0 });
     // Kiln moved on to the next phase.
     expect(h.claudeCalls()[1]!.prompt).toContain("phase-2b-store-credit.md");
+  });
+
+  it("goes on past a phase's check that can't finish, waiving what the last finished one found, and never starts the phase again (Kiln Follow Your Run UI AC-WAIVE-01)", async () => {
+    const h = await stoppedOnPush();
+    git(h.sandbox, h.engine.worktreePath, "remote", "set-url", "origin", join(h.sandbox.root, "missing.git"));
+    expect(await h.engine.checkAgain(recoveryRequest(h.engine, "verify"))).toMatchObject({ ok: false, code: "check_unavailable" });
+    const offer = h.engine.markCompleteOffer();
+    expect(offer).toMatchObject({ offered: true, heading: "Mark phase 1 done without Kiln’s check?", goingOn: { unfinished: expect.stringMatching(/^Couldn't reach origin: /), checks: [{ name: "Pushed" }] } });
+    if (!offer.offered) throw new Error("not offered");
+    // The press checks once more, which fails the same way.
+    expect((await submit(h.engine, "waive-and-advance", { check_run_id: offer.checkRunId, via: "browser" })).outcome).toBe("marked_complete");
+    await h.engine.settled();
+    const { phases, waivers } = readPrdRecord(h.stateDirectory)!;
+    expect(waivers![0]!.items.map(item => item.check)).toEqual(["Kiln’s check", "Pushed"]);
+    expect(phases["1"]).toMatchObject({ doneAt: expect.any(String), waiverId: waivers![0]!.waiverId });
+    expect(phases["1"]!.sessionIds).toHaveLength(1);
   });
 
   it("repeats Mark complete in status with --without-sending-reply while a reply was kept unsent at the stop (AC-WAIVE-05)", async () => {

@@ -6,7 +6,7 @@
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import type { ReopenCheck } from "../../../src/engine/reopen-check.js";
   import { defectWords, reopenSentence } from "../../../src/engine/reopen-check.js";
-  import { workLine } from "../lib/restart.js";
+  import { workLine } from "../../../src/engine/stop-words.js";
 
   type NeedsYou = NonNullable<Snapshot["needsYou"]>;
   let { agent, activity, work, reopen, control, draft = $bindable(""), pending, checking, disabled, reason, onpress, oncheck, unique = false }: {

@@ -115,9 +115,9 @@ describe("a pull request already open gets this run's block before the run compl
     await control(current, "check-again");
     const offer = current.engine.markCompleteOffer();
     expect(offer).toMatchObject({ offered: true, label: "Continue anyway", hold: "pull_request_session",
-      sentence: ["Continue anyway. Kiln records each item above as waived, never as settled, and starts the pull request session. The items stay open and are listed under For you, each marked Waived."] });
+      sentence: ["Kiln records each item as waived, never as settled. The items stay open and are listed under For you, each marked Waived.", "Kiln then opens the final pull request."] });
     const preview = previewLines((status(current).stop as { mark_complete: Record<string, unknown> }).mark_complete, new Date().toISOString());
-    expect(preview).toContain("Kiln would then start the pull request session, with each item under For you as still open and marked Waived.");
+    expect(preview).toContain("  Kiln records each item as waived, never as settled. The items stay open and are listed under For you, each marked Waived.");
     if (!offer.offered) throw new Error(offer.reason);
     expect(pullRequestPrompts(current)).toEqual([]);
     expect((await control(current, "waive-and-advance", { check_run_id: offer.checkRunId, via: "browser" })).outcome).toBe("continued");
@@ -145,7 +145,7 @@ describe("a pull request session that did not deliver its block (AC-LEFT-01)", (
   it("offers Mark final delivery complete on the stop's own check, leaves out the line by Check again, and Check again starts a new session", { timeout: 180_000 }, async () => {
     const current = await stoppedOnDescription();
     const offer = current.engine.markCompleteOffer();
-    expect(offer).toMatchObject({ offered: true, label: "Mark final delivery complete", checkRunId: current.engine.record.phases.pr!.stop!.run!.id });
+    expect(offer).toMatchObject({ offered: true, label: "Mark the final pull request done anyway", checkRunId: current.engine.record.phases.pr!.stop!.run!.id });
     expect(current.engine.record.phases.pr!.stop!.run!.origin).not.toBe("recheck");
     expect(buildSnapshot(current.engine).needsYou?.recheckRunsAll).toBeUndefined();
     await control(current, "check-again");
@@ -223,7 +223,7 @@ describe("a hold stop after a pull request session already ran (AC-ITEM-01, AC-L
     expect(current.engine.stoppedPhaseKey()).toBe("pr");
     expect(current.engine.record.completedAt).toBeUndefined();
     expect(current.engine.record.phases.pr!.stop!.checks.map(check => check.name)).toEqual([HOLD_CHECK]);
-    expect(current.engine.markCompleteOffer()).toMatchObject({ offered: false, awaitingRecheck: { label: "Continue anyway" } });
+    expect(current.engine.markCompleteOffer()).toMatchObject({ offered: false });
     await control(current, "check-again");
     const offer = current.engine.markCompleteOffer();
     expect(offer).toMatchObject({ offered: true, label: "Continue anyway", hold: "pull_request_session" });

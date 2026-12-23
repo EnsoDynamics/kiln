@@ -290,10 +290,10 @@ it("once Kiln is lost at a review, keeps its pages and what was typed, holds wha
   await page.evaluate(`(() => { const box = document.querySelector("#panel-review textarea"); box.value = "Gift cards too"; box.dispatchEvent(new Event("input", { bubbles: true })); })()`);
   await server.close();
   servers.splice(0);
-  await page.waitFor(`document.querySelector("[data-terminal-reason]")`, 30_000);
+  await page.waitFor(`document.querySelector("[data-own-session] [data-terminal=withheld]")`, 30_000);
   expect(await page.evaluate(`document.querySelector("#panel-review textarea").value`)).toBe("Gift cards too");
   expect(await page.evaluate(`["#panel-review textarea", "[data-action=send-feedback]", "[data-resume]", "#start-card .go"].map(selector => document.querySelector(selector).matches(":disabled"))`)).toEqual([true, true, true, true]);
-  expect(await page.evaluate(`document.querySelector("[data-terminal-reason]").innerText`)).toBe("Reconnect to see this command. If Kiln is closed, `kiln status docs/prds/customer-returns/` gives it.");
+  expect(await page.evaluate(`document.querySelector("[data-own-session] [data-terminal]").innerText`)).toBe("Reconnect to see this command. If Kiln is closed, kiln status docs/prds/customer-returns/ gives it.");
 }, 60_000);
 
 it("once Kiln is lost, says what was last known, stops every spinner and holds what needs Kiln, while tabs and the plan still open", async () => {

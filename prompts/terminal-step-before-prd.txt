@@ -1,0 +1,13 @@
+# {{title}}
+
+A person has opened this session in a terminal to run a step that comes before the PRD Kiln was writing. They are here, so ask them what you need to know and wait for their answer.
+
+## Where the work stands
+
+Kiln started from {{startedFrom}}. The requirements stage that ran on it reported that the method takes another step first: {{step}}, with the {{skill}} skill.
+
+## What to do
+
+Use the {{skill}} skill on {{startedFrom}}. Run that skill only, commit what it writes, and don't write the PRD.
+
+When it is committed, tell the person to reset Kiln for this PRD on Kiln's page, and then to start again from what this step wrote.

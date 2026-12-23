@@ -68,18 +68,20 @@ function kindOf(snapshot: Snapshot, key: string): WorkKind {
 }
 
 /** Which stop of the whole run a title names; the engine gives each stop its title. */
-function stopOf(title: string): NonNullable<RunState["runStop"]> {
+export function stopOf(title: string): NonNullable<RunState["runStop"]> {
   return /billing/i.test(title) ? "billing" : /phase plan/i.test(title) ? "plan" : /feature branch/i.test(title) ? "branch" : "other";
 }
 
-/** A stop that holds the whole run though one activity carries it: a billing hold, a plan that doesn't read, or the run's own. */
+/** The stop of the whole run that `needsYou` is: the run's own, or a plan that couldn't be read, which a run doing one thing at a time records on its next work. */
 function wholeRunStop(needsYou: NonNullable<Snapshot["needsYou"]>): RunState["runStop"] {
-  if (needsYou.kind === "billing") return "billing";
+  if (needsYou.planRead) return "plan";
+  if (activityKeyKind(needsYou.phaseId) !== "run") return undefined;
   const failing = needsYou.checks.filter(check => !check.passed).map(check => check.name);
-  if (needsYou.kind === "plan" || failing.includes("Phase plan reads") && activityKeyKind(needsYou.phaseId) === "run") return "plan";
-  if (activityKeyKind(needsYou.phaseId) !== "run" && needsYou.kind !== "selection") return undefined;
-  return failing.includes("Feature branch current") ? "branch" : "other";
+  return failing.includes("Phase plan reads") ? "plan" : failing.includes("Feature branch current") ? "branch" : "other";
 }
+
+/** The work a plan that couldn't be read is recorded on: it hasn't started, so it is no work in progress. */
+export const heldByPlan = (snapshot: Snapshot, key: string): boolean => !!snapshot.needsYou?.planRead && snapshot.needsYou.phaseId === key;
 
 /** Whether any of the PRD's pull requests isn't read as merged. */
 export const pullRequestsWait = (snapshot: Snapshot): boolean => {
@@ -111,8 +113,11 @@ export function workInProgress(snapshot: Snapshot): WorkItem[] {
   }
   const pauseNow = snapshot.liveControl?.pauseNow;
   if (pauseNow && (feature.state === "implementing" || feature.state === "needs_you")) return [item(pauseNow.activityKey, pauseNow.phase === "paused" && pauseNow.releasedAt ? "paused" : "pausing")];
-  if (snapshot.restartReview) return (snapshot.restartReview.phases ?? [snapshot.restartReview]).map(one => item(one.activityKey, one.action === "wait" ? "waiting" : "interrupted"));
-  if (snapshot.needsYou) return activityKeyKind(snapshot.needsYou.phaseId) === "run" ? [] : [item(snapshot.needsYou.phaseId, "needs_you")];
+  // What Resume Kiln would only then start is no work in progress yet.
+  const interrupted = snapshot.restartReview ? (snapshot.restartReview.phases ?? [snapshot.restartReview]).filter(one => one.action !== "start") : [];
+  if (interrupted.length) return interrupted.map(one => item(one.activityKey, one.action === "wait" ? "waiting" : "interrupted"));
+  if (snapshot.needsYou) return wholeRunStop(snapshot.needsYou) ? [] : [item(snapshot.needsYou.phaseId, "needs_you")];
+  if (snapshot.restartReview) return [];
   if (snapshot.waiting) return [item(snapshot.waiting.phaseId, "waiting")];
   if (feature.state === "early_review" || feature.state === "final_review") {
     const kind = feature.state === "early_review" ? "early" : "final";

@@ -208,10 +208,11 @@ it.skipIf(process.platform !== "darwin").each(["intent", "write_started", "write
         const take = `Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==='Pause now')`;
         await page.waitFor(`${take} && !${take}.disabled`);
         expect(await page.evaluate("document.body.innerText")).toContain("Input connection lost");
-        expect(await page.evaluate(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Send message').disabled`)).toBe(true);
+        // Nothing can be sent from it (Kiln Follow Your Run UI AC-MESSAGE-01).
+        expect(await page.evaluate("document.querySelector('[data-message-field=\"none\"]') !== null")).toBe(true);
         await page.evaluate(`${take}.click()`);
-        // The pause panel turns to its pausing wording with Cancel, and Pause now is no longer offered (Kiln Pause Now AC-PAUSE-03).
-        await page.waitFor(`/^Pausing — /.test(document.querySelector('.pausing .title')?.textContent ?? '') && Array.from(document.querySelectorAll('button')).some(b=>b.textContent.trim()==='Cancel pause and keep going') && !${take}`);
+        // The page says what the pause waits for, with Cancel, and Pause now is no longer offered (Kiln Pause Now AC-PAUSE-03).
+        await page.waitFor(`document.body.innerText.includes('Pausing — Claude') && Array.from(document.querySelectorAll('button')).some(b=>b.textContent.trim()==='Cancel') && !${take}`);
         writeFileSync("/tmp/kiln-phase8-restarted-uncertain-390.png", await page.screenshot());
         expect(page.problems).toEqual([]);
       } finally { await page.close(); await browser.close(); await server.close(); server = undefined; }
