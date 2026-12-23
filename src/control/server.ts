@@ -13,7 +13,7 @@ import { startFromChoice } from "../engine/finished-start-from.js";
 import { readHistory, chooseOutputSession } from "./history.js";
 import { outputPage } from "./logs.js";
 import { ControlFailure, failed, exitFor, result, errorFact, type Result } from "./result.js";
-import { instructionPhase, NO_CHECK_RUN } from "./commands.js";
+import { instructionPhase, NO_CHECK_RUN, type Receipt } from "./commands.js";
 import { markCompletePreview } from "./waiver-facts.js";
 import { ResponseSpool } from "./spool.js";
 import { requirementsStatus, progressHeading, progressText, statusLabels, statusPause, type ProgressRow } from "./waiver-facts.js";
@@ -49,7 +49,7 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
     app.get(`/api/control/v1/${path}`, async c => { try { query(c, allowed); return send(c, await handler(c)); } catch (e) { return send(c, { ...failed(e), prd_path: resolve(current().record.repository.mainCheckoutPath, startPath(current().record)), execution_id: current().record.executionId! }); } });
   };
   app.get("/api/control/v1/capabilities", c => c.json({ protocol_major: 1, protocol_minor: 3, kiln_version: "1.0.0", execution_id: current().record.executionId,
-    prd_path: resolve(current().record.repository.mainCheckoutPath, startPath(current().record)), instance: { pid: process.pid, process_start_time: processTime ?? null, epoch }, features: ["start-build", "feedback", "final_review_after_feedback", "status", "logs", "handoff", "account", "account_refresh", "settings", "commands", "command_status", "message", "take_over", "message_review", "waive_and_advance", "carry_on", "start_again", "reset", "loop_limits_move_on", "locate_repository", "after_delivery", "model", "home", "optional_steps", "parallel_phases", ...(saveModelDefaults ? ["model_defaults"] : [])] }));
+    prd_path: resolve(current().record.repository.mainCheckoutPath, startPath(current().record)), instance: { pid: process.pid, process_start_time: processTime ?? null, epoch }, features: ["start-build", "feedback", "final_review_after_feedback", "status", "logs", "handoff", "account", "account_refresh", "settings", "commands", "command_status", "message", "take_over", "message_review", "waive_and_advance", "carry_on", "start_again", "reset", "loop_limits_move_on", "locate_repository", "after_delivery", "model", "home", "optional_steps", "parallel_phases", "settings_defaults", "resume_all", ...(saveModelDefaults ? ["model_defaults"] : [])] }));
   route("status", ["detail", "format"], c => {
     const format = c.req.query("format"); if (format && !["text", "json"].includes(format)) throw new ControlFailure("invalid_input", "Format must be text or json.", 2);
     const detail = c.req.query("detail"); if (detail && detail !== "full") throw new ControlFailure("invalid_input", "Detail must be full.", 2);
@@ -243,6 +243,17 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
           return c.json(...await continueWithPhases(current(), command));
         }
         const old = current().commands.all().find(r => r.command_id === command.command_id);
+        // `kiln resume --all` is the page's Resume them all, for the pause it is offered for now (Kiln Follow Your Run UI AC-CLI-01).
+        if (command.action === "resume" && command.inputs && typeof command.inputs === "object" && "all" in command.inputs) {
+          const answer = resumeEveryPhase(current(), command, old);
+          return c.json(answer, answer.ok ? 202 : exitFor(answer) === 4 ? 503 : exitFor(answer) === 3 ? 409 : 400);
+        }
+        // A save as the defaults, or going back to them, is for the settings as they stand now; a repeated command keeps the ones it was sent for.
+        if (command.action === "settings" && command.inputs && typeof command.inputs === "object" && "defaults" in command.inputs && !("revision" in command.inputs)) {
+          const nothing = old ? undefined : current().settingsTab.nothingToSave();
+          if (nothing) throw new ControlFailure("nothing_to_save", nothing.reason, 3);
+          Object.assign(command.inputs, { revision: old?.instruction.inputs.revision ?? current().settingsTab.view().revision });
+        }
         if (old && old.instruction.action !== command.action) throw new ControlFailure("command_id_conflict", "Command ID already belongs to a different action. Use a new ID for a new instruction.", 2);
         // Deduplication precedes current eligibility. Never reconstruct an old target from a successor.
         if (command.inputs && typeof command.inputs === "object" && !Array.isArray(command.inputs)) {
@@ -264,6 +275,19 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
     } catch (error) { return send(c, withPhases({ ...failed(error), prd_path: resolve(current().record.repository.mainCheckoutPath, startPath(current().record)), execution_id: current().record.executionId!, command_id: commandId }, action, given)); }
   });
   app.all("/api/control/*", c => send(c, result({}, [{ code: "control_unavailable", message: "Unknown command API route or unsupported protocol.", retryable: false, next_command: null, next_argv: null }])));
+}
+
+/**
+ * `kiln resume --all` (Kiln Follow Your Run UI AC-CLI-01): one instruction that resumes every phase
+ * the run's pause still holds, the caller naming no pause. A repeated command replays the one it was sent for.
+ */
+function resumeEveryPhase(engine: Engine, command: Record<string, unknown>, old: Receipt | undefined): Result {
+  const inputs = command.inputs as Record<string, unknown>;
+  if (inputs.all !== true || Object.keys(inputs).length > 1 || command.phase !== undefined) throw new ControlFailure("invalid_input", "--all resumes every phase the pause stopped and takes no phase and nothing else.", 2);
+  if (old && old.instruction.action !== "resume-all") throw new ControlFailure("command_id_conflict", "Command ID already belongs to a different action. Use a new ID for a new instruction.", 2);
+  const pause = old?.instruction.inputs.pause_instruction_id ?? engine.resumeAllOffer(1)?.pauseInstructionId;
+  if (pause === undefined) throw new ControlFailure("control_unavailable", "No pause of the run holds a stopped phase now, or it is still taking hold. Read kiln status, and resume a paused phase with kiln resume.", 3);
+  return engine.commands.submitInternal({ command_id: command.command_id, execution_id: command.execution_id, status_token: command.status_token, action: "resume-all", inputs: { pause_instruction_id: pause } });
 }
 
 /**

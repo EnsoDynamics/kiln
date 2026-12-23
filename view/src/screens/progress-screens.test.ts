@@ -263,14 +263,14 @@ describe("the progress screens across repositories (multi-repo AC-PRS-03, AC-PRS
   it("lists every pull request on Complete with its repository, branches, size and link, and the workspace kept", () => {
     const page = strip(renderPage({ snapshot: completeRepositoriesSnapshot(), connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body);
     const words = text(page);
-    expect(words).toContain("4 pull requests · feature/customer-returns One in each repository that changed product #12 PRD’s repository Customer returns: phase documents feature/customer-returns → main · 5 commits · +5 −0 Open on GitHub");
-    expect(words).toContain("returns-api #57 Customer returns: intake, refunds, store credit and restock feature/customer-returns → develop · 9 commits · +1,402 −201 Open on GitHub");
-    expect(words).toContain("notifications #9 added in phase 2b Customer returns: store credit emails");
+    expect(words).toContain("product PRD’s repository Pull request #12 · feature/customer-returns → main Customer returns: phase documents 5 commits · +5 −0");
+    expect(words).toContain("returns-api Pull request #57 · feature/customer-returns → develop Customer returns: intake, refunds, store credit and restock 9 commits · +1,402 −201");
+    expect(words).toContain("notifications added in phase 2b Pull request #9 · feature/customer-returns → main Customer returns: store credit emails");
     expect(words).toContain("PR Final pull requests #12 into main in product, then #57 into develop in returns-api, then #218 into develop in storefront, then #9 into main in notifications Needs you");
     expect(words).toContain("Workspace folder, with a worktree of each repository ~/devel/acme/.worktrees/ customer-returns/ 4 repositories, one added in phase 2b. Kiln keeps the folder and its worktrees until you remove them.");
     expect(words).toContain("Every phase is done. Ctrl+C in the terminal closes Kiln; the pull requests and workspace stay.");
     expect(page).toMatch(/href="https:\/\/github\.com\/acme\/storefront\/pull\/218"/);
-    for (const absent of ["Worktree", "Pull request #"]) expect(words).not.toContain(absent);
+    expect(words).not.toContain("Worktree");
   });
 
   it("shows a Done phase's repositories in place of its pushed commit, and its commits by repository in its Details", () => {
@@ -333,11 +333,11 @@ describe("truthful completion after prior integration", () => {
     snapshot.mergedBranches = [{ repository: "pricing", head: "feature/customer-returns", base: "develop", featureCommit: "a".repeat(40), baseCommit: "b".repeat(40), url: "https://github.com/acme/pricing/commit/" + "a".repeat(40) }];
     const page = strip(renderPage({ snapshot, connected: true, now: RUNNING_NOW, lastSeenAt: RUNNING_NOW }).body);
     const words = text(page);
-    expect(words).toContain("Already merged into develop");
+    expect(words).toContain(mixed ? "Already merged into develop" : "pricing: feature/customer-returns is already merged into develop.");
     expect(words).toContain("pricing"); expect(words).toContain("feature/customer-returns");
     expect(page).not.toContain(snapshot.mergedBranches[0]!.url);
-    if (mixed) { expect(words).toContain("Some work is already merged"); expect(words).toContain("Human review is next"); }
-    else { expect(words).not.toContain("Human review is next"); expect(words).not.toContain("PR ready for review"); expect(words).not.toContain("Pull request #"); }
+    if (mixed) { expect(words).toContain("Some work is already merged"); expect(words).toContain("#12 is ready to merge"); }
+    else { expect(words).toContain("The work is already merged into develop"); expect(words).not.toContain("ready to merge"); expect(words).not.toContain("PR ready for review"); expect(words).not.toContain("Pull request #"); }
   });
 });
 

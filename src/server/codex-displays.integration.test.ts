@@ -29,7 +29,7 @@ it("Complete keeps the provider the PRD ran on in its Accounts card, in single a
         ranOnCodex.accounts.entries = [codexEntry({ tag: "in_use", identity: "display@example.test" })];
         for (const [snapshot, agent] of [[claude, "Claude Code"], [ranOnCodex, "Codex"]] as const) {
           server.send("snapshot", snapshot);
-          await page.waitFor(`document.querySelector(".pr") && ${NAMED} === ${JSON.stringify(agent)}`);
+          await page.waitFor(`document.querySelector("[data-pull-request]") && ${NAMED} === ${JSON.stringify(agent)}`);
           expect(await page.evaluate(`(() => { const card = document.querySelector("[data-accounts]"); return card.scrollWidth <= card.clientWidth && card.getBoundingClientRect().right <= innerWidth; })()`)).toBe(true);
         }
       }

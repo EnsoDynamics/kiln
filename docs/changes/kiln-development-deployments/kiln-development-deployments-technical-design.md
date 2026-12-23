@@ -213,7 +213,7 @@ Superseded in part by: `docs/changes/kiln-deliver-when-audit-loops-run-out/kiln-
 Superseded in part by: [Kiln Build Preflight technical design](../kiln-build-preflight/kiln-build-preflight-technical-design.md), §Display Contract (the early-merge warning beneath Allow early merges).
 
 Superseded in part by: `docs/changes/kiln-after-delivery/kiln-after-delivery-technical-design.md`, §Display Contract (the Merged header once GitHub shows every pull request merged).
-Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §What Today's Pages Hold (a run's early merges stand on the Settings tab, not on a session's page).
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §What Today's Pages Hold (a run's early merges stand on the Settings tab, then under the pull request, and not on a session's page).
 
 The snapshot adds effective authorization, candidate settings for this PRD before Start, per-repository results, checkpoints with separate merge/deploy/verification outcomes, missing-target grant requests and last-check/error facts. The view renders these facts; it never computes completion from PR state.
 

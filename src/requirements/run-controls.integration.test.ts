@@ -10,6 +10,9 @@ import { writeModelDefaults } from "../test-support/model-choices.js";
 import { afterEach, expect, it } from "vitest";
 import { createHarness, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { terminalOffer } from "../test-support/terminal-offers.js";
+import { readWork } from "../control/private-state.js";
+import { statusProjection } from "../control/projection.js";
+import { stateRoot } from "../state/state-files.js";
 import { DESIGN, PHASES, PRD } from "../test-support/fixture-documents.js";
 import { buildSnapshot } from "../engine/snapshot.js";
 import { git } from "../test-support/git-repositories.js";
@@ -180,6 +183,8 @@ it("withholds the review's terminal resume for a separate API route or a sign-ou
   expect(view().review!.resumeCommand).toContain(`claude --resume ${session.sessionId}`);
   // The review's own terminal command, for talking it through (Kiln Follow Your Run UI AC-REVIEW-01, AC-STOP-02).
   expect(terminalOffer(engine, "review")).toEqual({ kind: "reopens", lead: "Or talk it through in a terminal", command: expect.stringContaining(`claude --resume ${session.sessionId}`) });
+  // kiln status gives the same command with the review (Kiln Follow Your Run UI AC-CLI-01).
+  expect(statusProjection(readWork(stateRoot(h.env), h.stateDirectory), engine).requirements).toMatchObject({ review: { kind: "early", terminal_command: { kind: "reopens", state: "current", command: (terminalOffer(engine, "review") as { command: string }).command } } });
   // With that conversation gone, a new session is told what waits and where to read it.
   const conversation = join(h.sandbox.root, readdirSync(h.sandbox.root, { recursive: true, encoding: "utf8" }).find(path => path.endsWith(`${session.sessionId}.jsonl`) && path.includes("projects"))!);
   renameSync(conversation, `${conversation}.kept`);

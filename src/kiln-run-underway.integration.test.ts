@@ -285,11 +285,12 @@ describe("kiln run on a feature underway", () => {
     expect(lines[2]).toBe("Kiln stopped. Customer returns is complete.");
     expect(result.exitCode).toBe(130);
     expect(h.claudeCalls()).toHaveLength(modelCalls);
-    // One reading of the pull request, then the delivery history's three commit reads.
+    // One reading of the pull request, with its checks and how far behind it is, then the delivery history's three commit reads.
     const calls = h.ghCalls().slice(ghCalls);
-    expect(calls.filter(args => args[0] === "pr" && args[1] === "view")).toEqual([["pr", "view", "218", "--repo", "github.com/acme/acme-shop", "--json", "number,state,mergedAt,mergeCommit,headRefOid,baseRefName,mergeable,mergeStateStatus,body"]]);
+    expect(calls.filter(args => args[0] === "pr" && args[1] === "view")).toEqual([["pr", "view", "218", "--repo", "github.com/acme/acme-shop", "--json", "number,state,mergedAt,mergeCommit,headRefOid,baseRefName,mergeable,mergeStateStatus,body,createdAt"], ["pr", "view", "218", "--repo", "github.com/acme/acme-shop", "--json", "statusCheckRollup"]]);
+    expect(calls.filter(args => args[0] === "api" && args.some(arg => arg.includes("/compare/")))).toHaveLength(1);
     expect(calls.filter(args => args[0] === "api" && args.some(arg => arg.includes("/commits/") && arg.endsWith("/pulls?per_page=100")))).toHaveLength(3);
-    expect(calls).toHaveLength(4);
+    expect(calls).toHaveLength(6);
   });
 });
 

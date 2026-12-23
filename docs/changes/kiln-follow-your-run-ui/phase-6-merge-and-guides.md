@@ -1,5 +1,6 @@
 # Phase 6: The merge on the same page, and the new commands and guides
 
+**Closed:** 2026-12-23
 **Parent PRD:** docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md
 **Technical design:** docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md — relevant sections: "The Merge"; in "What Today's Pages Hold", early merges, delivery history and earlier deliveries; in "Data Models", a pull request's `github`; in "Interfaces", "Command Line" and the snapshot's `afterDelivery.pullRequests[].github`; in "Verification", the pages, a lost connection and the guides; in "Delivery", the changelog
 **Model tier:** standard

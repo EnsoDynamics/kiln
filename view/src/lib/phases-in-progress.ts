@@ -14,7 +14,7 @@ export function showsCards(snapshot: Snapshot): boolean {
   return count > 1 || count > 0 && !!snapshot.runStops?.length;
 }
 
-const STATE_WORDS: Record<WorkCardView["state"], string> = { next: "Next", running: "Now", pausing: "Pausing", paused: "Paused", needs_you: "Needs you", waiting: "Waiting for usage", interrupted: "Interrupted" };
+const STATE_WORDS: Record<WorkCardView["state"], string> = { next: "Next", running: "Now", pausing: "Pausing", paused: "Paused", needs_you: "Needs you", waiting: "Waiting for usage", interrupted: "Interrupted", done: "Finished" };
 const MOVES: ReadonlySet<WorkCardView["state"]> = new Set(["next", "running", "pausing", "waiting"]);
 /** The word before a card's place in the plan. A state that can move on by itself is only the last known one on a page that has lost Kiln. */
 export const stateWord = (state: WorkCardView["state"], connected: boolean): string =>
@@ -46,11 +46,13 @@ export function withoutCommands(snapshot: Snapshot): Snapshot {
   const { work, runStops, sessionTerminals, requirements } = snapshot;
   const away = (answer: TerminalAnswer, saved: boolean): TerminalAnswer =>
     "command" in answer ? { kind: "withheld", line: saved ? `${RECONNECT} If Kiln is closed, \`kiln status ${snapshot.feature.prdFolder}\` gives it.` : RECONNECT } : answer;
+  // The merge that waits is in what `kiln status` gives, under the pull request it waits for.
+  const pullWaits = !!work?.some(card => card.merge?.stage === "waiting");
   return {
     ...snapshot,
     ...(work ? { work: work.map(card => card.terminal ? { ...card, terminal: away(card.terminal, card.state === "needs_you" || card.state === "paused") } : card) } : {}),
     ...(runStops ? { runStops: runStops.map(stop => ({ ...stop, terminal: away(stop.terminal, true) })) } : {}),
-    ...(sessionTerminals ? { sessionTerminals: Object.fromEntries(Object.entries(sessionTerminals).map(([key, answer]) => [key, away(answer, false)])) } : {}),
+    ...(sessionTerminals ? { sessionTerminals: Object.fromEntries(Object.entries(sessionTerminals).map(([key, answer]) => [key, away(answer, pullWaits && (key === "pr" || key === "merge"))])) } : {}),
     ...(requirements?.review?.terminal ? { requirements: { ...requirements, review: { ...requirements.review, terminal: away(requirements.review.terminal, true) } } } : {}),
   };
 }

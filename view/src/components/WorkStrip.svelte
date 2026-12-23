@@ -6,7 +6,7 @@
   import { clockTime, shortDuration, timingAt } from "../lib/time.js";
 
   // `width`: the room it has, once that is measured.
-  let { strip, state, now, started = false, tight = false, width = 0 }: { strip: WorkCardView["strip"]; state: WorkCardView["state"] | "done"; now: number; started?: boolean; tight?: boolean; width?: number } = $props();
+  let { strip, state, now, started = false, tight = false, width = 0 }: { strip: WorkCardView["strip"]; state: WorkCardView["state"]; now: number; started?: boolean; tight?: boolean; width?: number } = $props();
   const moving = $derived(state === "running" || state === "pausing");
   const ran = $derived(strip.timing ? timingAt(strip.timing, now).running : strip.startedAt && moving ? Math.max(0, now - Date.parse(strip.startedAt)) : undefined);
   const cells = $derived([
@@ -14,7 +14,7 @@
     ...(strip.model ? [["Model", strip.model]] : []),
     ...(strip.effort ? [["Effort", capitalized(strip.effort)]] : []),
     ...(started && strip.startedAt ? [["Started", clockTime(strip.startedAt, new Date(now))]] : []),
-    ...(ran !== undefined ? [[moving ? "Running" : "Ran for", shortDuration(ran)]] : state === "next" || moving ? [["Time", "Not started"]] : []),
+    ...(strip.waitingSince ? [["Waiting", shortDuration(Math.max(0, now - Date.parse(strip.waitingSince)))]] : ran !== undefined ? [[moving ? "Running" : "Ran for", shortDuration(ran)]] : state === "next" || moving ? [["Time", "Not started"]] : []),
   ] as [string, string][]);
 </script>
 

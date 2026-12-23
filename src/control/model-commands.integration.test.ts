@@ -193,10 +193,10 @@ it("prints and changes Model defaults with no PRD path and no running Kiln, refu
   const path = modelDefaultsPath(h.env);
   const read = await cli(["model-defaults"]);
   expect(read.code, read.stdout).toBe(0);
-  expect(read.stdout).toMatch(/^Model defaults, for every PRD on this computer\nHow Kiln picks a model: Model for each kind of work\nDemanding: Claude Code · Fable · high \(Fable 5\.1\), Kiln's default; fallback Codex · GPT Astra · high \(GPT-6\.2-ASTRA\), Kiln's default\n/);
+  expect(read.stdout).toMatch(/^Model defaults, for every PRD on this computer\nHow models are picked: By kind of work\nDemanding: Claude Code · Fable · high \(Fable 5\.1\), Kiln's default; fallback Codex · GPT Astra · high \(GPT-6\.2-ASTRA\), Kiln's default\n/);
   // What the page shows: how models are picked, each row, the fallback setting, and the one model kept for the other choice.
-  expect(read.stdout).toContain("\nHow Kiln picks a model: Model for each kind of work\n");
-  expect(read.stdout).toContain("\nUse the fallback: never (threshold 95%)\nFallback threshold for each agent: Claude Code 95% (Kiln's default) · Codex 95% (Kiln's default) · Cursor CLI 95% (Kiln's default) · Antigravity CLI 95% (Kiln's default)\nOne model for everything, not selected: Claude Code · Opus · high (Opus 5.5), Kiln's default\n");
+  expect(read.stdout).toContain("\nHow models are picked: By kind of work\n");
+  expect(read.stdout).toContain("\nUse a fallback: never (threshold 95%)\nFallback threshold for each agent: Claude Code 95% (Kiln's default) · Codex 95% (Kiln's default) · Cursor CLI 95% (Kiln's default) · Antigravity CLI 95% (Kiln's default)\nOne model for everything, not selected: Claude Code · Opus · high (Opus 5.5), Kiln's default\n");
 
   const set = await cli(["model-defaults", "set", "--row", "mechanical", "--first-agent", "claude_code", "--first-model", "haiku", "--first-effort", "medium", "--json"]);
   expect(set.code, set.stdout).toBe(0);
@@ -261,10 +261,10 @@ it("prints and changes Model defaults with no PRD path and no running Kiln, refu
   // The three settings by name. The threshold setting is saved with the threshold in force, as the page saves it.
   const everything = await cli(["model-defaults", "fallback", "--for-everything"]);
   expect(everything.code, everything.stdout).toBe(0);
-  expect(everything.stdout).toContain("\nUse the fallback: for everything, until you change this (threshold 90%)\n");
+  expect(everything.stdout).toContain("\nUse a fallback: always, until you change this (threshold 90%)\n");
   expect(saved()).toEqual({ schemaVersion: 6, rows, fallback: { use: "everything", thresholds: { claude_code: 90, codex: 90, cursor: 90, antigravity: 90 } } });
   const atThreshold = await cli(["model-defaults", "fallback", "--at-threshold", "--threshold", "85"]);
-  expect(atThreshold.stdout).toContain("\nUse the fallback: when the first choice's usage reaches 85% of a limit\n");
+  expect(atThreshold.stdout).toContain("\nUse a fallback: near a usage limit, when the first choice's usage reaches 85% of a limit\n");
   expect(saved()).toEqual({ schemaVersion: 6, rows, fallback: { use: "threshold", thresholds: { claude_code: 85, codex: 85, cursor: 85, antigravity: 85 } } });
 
   // Each agent's threshold (Kiln Accounts and Usage AC-CLI-01): --agent sets that agent's alone, installed or not, and the
@@ -275,7 +275,7 @@ it("prints and changes Model defaults with no PRD path and no running Kiln, refu
   const cursorData = cursorAt80.json().data as { fallback: Record<string, unknown> };
   expect(cursorData.fallback).toEqual({ use: "threshold", enabled: true, thresholds: { claude_code: { percent: 85, set: true }, codex: { percent: 85, set: true }, cursor: { percent: 80, set: true }, antigravity: { percent: 85, set: true } } });
   const apart = await cli(["model-defaults"]);
-  expect(apart.stdout).toContain("\nUse the fallback: when a choice's usage reaches its agent's threshold\nFallback threshold for each agent: Claude Code 85% · Codex 85% · Cursor CLI 80% · Antigravity CLI 85%\n");
+  expect(apart.stdout).toContain("\nUse a fallback: near a usage limit, when a choice's usage reaches its agent's threshold\nFallback threshold for each agent: Claude Code 85% · Codex 85% · Cursor CLI 80% · Antigravity CLI 85%\n");
   // --agent without --threshold, or naming an agent Kiln doesn't have, is malformed and changes nothing.
   const agentAlone = await cli(["model-defaults", "fallback", "--agent", "codex", "--json"]);
   expect([agentAlone.code, agentAlone.json().errors]).toEqual([2, [expect.objectContaining({ code: "invalid_input", message: "--agent goes with --threshold: give the percent to set for that agent." })]]);
@@ -296,7 +296,7 @@ it("prints and changes Model defaults with no PRD path and no running Kiln, refu
   // One model for everything: without an agent and model it saves the one model the command would print, decided when read.
   const oneModel = await cli(["model-defaults", "mode", "--one-model"]);
   expect(oneModel.code, oneModel.stdout).toBe(0);
-  expect(oneModel.stdout).toMatch(/^Model defaults, for every PRD on this computer\nHow Kiln picks a model: One model for everything\nOne model: Claude Code · Opus · high \(Opus 5\.5\)\nKept for Model for each kind of work, and not used while one model runs everything:\nDemanding: /);
+  expect(oneModel.stdout).toMatch(/^Model defaults, for every PRD on this computer\nHow models are picked: One for everything\nOne model: Claude Code · Opus · high \(Opus 5\.5\)\nKept for By kind of work, and not used while one model runs everything:\nDemanding: /);
   expect(saved()).toEqual({ schemaVersion: 6, mode: "one_model", oneModel: { agentId: "claude_code", family: "opus", effort: "high" }, rows, fallback: { use: "threshold", thresholds: { claude_code: 85, codex: 85, cursor: 85, antigravity: 85 } } });
   const picked = await cli(["model-defaults", "mode", "--one-model", "--agent", "codex", "--model", "sol", "--effort", "low", "--json"]);
   expect(picked.json().data).toMatchObject({ mode: "one_model", oneModel: { agent: "Codex", familyName: "GPT Sol", modelName: "GPT-6.2-SOL", effort: "low", set: true } });
@@ -406,7 +406,7 @@ it("prints and changes Model defaults with no PRD path and no running Kiln, refu
   }
   expect(readFileSync(path, "utf8")).toBe(beforeOrchestrator);
   const help = await cli(["--help"]);
-  expect(help.stdout).toMatch(/Message, pause or take over\n(?: {2}.*\n)+Choose models\n {2}model, model-defaults, model-defaults set, model-defaults remember,\n {2}model-defaults forget, model-defaults restore, model-defaults fallback,\n {2}model-defaults mode, model-defaults one-model, model-defaults use-defaults\nLook closer/);
+  expect(help.stdout).toMatch(/Message, pause or take over\n(?: {2}.*\n)+Choose models\n {2}model, model-defaults, model-defaults set, model-defaults remember,\n {2}model-defaults forget, model-defaults restore, model-defaults fallback,\n {2}model-defaults mode, model-defaults one-model,\n {2}model-defaults save-as-defaults, model-defaults use-defaults\nLook closer/);
   expect((await cli(["model-defaults", "--help"])).stdout).toContain("Subcommand: kiln model-defaults set --help");
 });
 
@@ -421,7 +421,7 @@ it("reads and saves one PRD's own settings with --prd on the same commands, and 
   // A PRD that follows the defaults prints them and says so.
   const follows = await cli(["model-defaults", "--prd", target()]);
   expect(follows.code, follows.stdout).toBe(0);
-  expect(follows.stdout).toMatch(/^Models for Customer returns: it follows Model defaults, for every PRD on this computer\.\nHow Kiln picks a model: Model for each kind of work\n/);
+  expect(follows.stdout).toMatch(/^Models for Customer returns: it follows Model defaults, for every PRD on this computer\.\nHow models are picked: By kind of work\n/);
   expect(existsSync(own)).toBe(false);
 
   // A save with --prd is This PRD only: the PRD gets its own settings, starting from what Model defaults holds, and the defaults are unchanged.
@@ -436,7 +436,7 @@ it("reads and saves one PRD's own settings with --prd on the same commands, and 
   expect(h.engine.notStartedChoice("3")).toMatchObject({ agentId: "codex", ownSettings: true });
   const printed = await cli(["model-defaults", "--prd", target()]);
   expect(printed.stdout).toMatch(/^Models for Customer returns: this PRD has its own settings\. Every other PRD keeps your defaults\.\n/);
-  expect(printed.stdout).toContain("\nUse the fallback: for everything, until you change this (threshold 95%)\n");
+  expect(printed.stdout).toContain("\nUse a fallback: always, until you change this (threshold 95%)\n");
   // Without --prd the command still reads and changes Model defaults and no PRD's own settings.
   // The threshold setting named alone is saved with the threshold the command would print, as the page saves it with the one it shows.
   expect((await cli(["model-defaults", "fallback", "--at-threshold", "--json"])).json().data).toMatchObject({ source: "defaults", fallback: { use: "threshold", threshold: 95 } });
@@ -545,11 +545,11 @@ it("chooses Model for each kind of work with --each-kind-of-work, keeps --recomm
   expect(each.code, each.stdout).toBe(0);
   // The stored value stays `recommended`; what a person reads is the new name.
   expect(mode()).toBe("recommended");
-  expect(each.stdout).toContain("\nHow Kiln picks a model: Model for each kind of work\n");
+  expect(each.stdout).toContain("\nHow models are picked: By kind of work\n");
   expect(each.stdout).not.toMatch(/Recommended model for each phase/i);
   expect((await cli(["model-defaults", "mode", "--one-model", "--json"])).code).toBe(0);
   const printed = await cli(["model-defaults"]);
-  expect(printed.stdout).toContain("\nKept for Model for each kind of work, and not used while one model runs everything:\n");
+  expect(printed.stdout).toContain("\nKept for By kind of work, and not used while one model runs everything:\n");
   const second = await cli(["model-defaults", "mode", "--recommended", "--json"]);
   expect(second.code, second.stdout).toBe(0);
   expect(second.json().data).toMatchObject({ mode: "recommended" });

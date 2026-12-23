@@ -563,19 +563,19 @@ it("ends the wait on a rebase merge, whose copies of the delivery's commits are 
   pullRequest("merged", rebased);
   expect(await h.engine.checkCompletedPlan()).toMatchObject({ status: "available", errors: [], result: { added: [{ id: "9" }], problems: [] } });
 });
-it("says once, in the pull request card, that the delivery waits to merge, with Check now, in the real browser (AC-WAIT-02)", async () => {
+it("says once, under the pull request, that the delivery waits to merge, and on its card, with Check now, in the real browser (AC-WAIT-02)", async () => {
   await deliveredOnOpenBranch();
   writeFileSync(join(h.repository, directory, "phase-9-lending.md"), newPhase); publish();
   const { launchChrome } = await import("../test-support/headless-chrome.js");
   server = await startLocalServer({ engine: h.engine, port: 0, folderName: folder, featureName: "Comet library", token: h.engine.record.token });
   const chrome = await launchChrome();
-  const card = "(document.querySelector('.new-phases')?.innerText ?? '')";
+  const line = "(document.querySelector('[data-awaiting-merge]')?.innerText ?? '')"; const card = "(document.querySelector('#work-merge')?.innerText ?? '')";
   try {
     for (const width of [1200, 390]) {
       pullRequest("open");
       const page = await chrome.open(server.address, { width, height: 900 });
       try {
-        await page.waitFor(`${card}.includes('${waitingLine} Merged it yourself? Check now')`);
+        await page.waitFor(`${line} === '${waitingLine}' && ${card}.includes('Merged it yourself? Check now')`);
         await waitFor(() => !h.engine.checking && h.engine.record.completedPlanCheck?.status === "awaiting_merge");
         expect(await page.evaluate("!!document.querySelector('[aria-label=\"Current plan check\"]')")).toBe(false);
         // The header follows the event stream, which reaches the page after the check's own answer has updated the card.
@@ -589,7 +589,7 @@ it("says once, in the pull request card, that the delivery waits to merge, with 
         writeFileSync(`/tmp/kiln-after-delivery-waiting-${width}.png`, await page.screenshot());
         // Closed on GitHub: the link reads Check now, and pressing it checks for new phases.
         pullRequest("closed");
-        await page.evaluate("[...document.querySelectorAll('.new-phases button')].find(b => b.textContent.includes('Check now')).click()");
+        await page.evaluate("document.querySelector('[data-check-now]').click()");
         await page.waitFor("!!document.querySelector('[aria-label=\"Current plan check\"]')");
         await waitFor(() => !h.engine.checking && h.engine.record.completedPlanCheck?.status === "blocked");
         await page.waitFor("(document.querySelector('[aria-label=\"Current plan check\"]')?.innerText ?? '').includes('Pull request #12 in acme-shop was closed without merging')");
@@ -599,10 +599,10 @@ it("says once, in the pull request card, that the delivery waits to merge, with 
         // Read open again: the delivery waits again, and the line is back.
         pullRequest("open");
         await page.navigate("location.reload()");
-        await page.waitFor(`${card}.includes('${waitingLine}')`);
+        await page.waitFor(`${line} === '${waitingLine}'`);
         pullRequest("closed");
         await h.engine.checkCompletedPlan();
-        await page.waitFor(`${card}.includes('New phases: Kiln can check for them once #12 has merged into develop. Check now') && !${card}.includes('Merged it yourself')`);
+        await page.waitFor(`${line} === 'New phases: Kiln can check for them once #12 has merged into develop.' && ${card}.includes('Check now') && !${card}.includes('Merged it yourself')`);
       } finally { await page.close(); }
     }
     expect(h.claudeCalls()).toEqual([]);

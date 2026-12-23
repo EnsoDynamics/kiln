@@ -14,7 +14,8 @@
   import { terminalLine } from "../lib/progress.js";
 
   let { snapshot, config, connected, now, lastSeenAt }: { snapshot: Snapshot; config: PageConfig; connected: boolean; now: number; lastSeenAt?: number | undefined } = $props();
-  const complete = $derived(snapshot.feature.state === "complete");
+  // A finished run has its earlier deliveries last of what was delivered, above the tabs.
+  const finished = $derived(snapshot.feature.completedAt !== undefined);
 </script>
 
 {#snippet runCards()}<RunCards {snapshot} {config} {connected} {now} />{/snippet}
@@ -29,7 +30,7 @@
 {/snippet}
 
 {#snippet below()}
-  {#if !complete}{#key snapshot.continuation?.acceptance?.newExecutionId}<ExecutionHistory {snapshot} {config} {connected} />{/key}{/if}
+  {#if !finished}{#key snapshot.continuation?.acceptance?.newExecutionId}<ExecutionHistory {snapshot} {config} {connected} />{/key}{/if}
 {/snippet}
 
 <PrdPage {snapshot} {connected} {now} {lastSeenAt} page="run" cards={runCards} models={modelsTab} settings={settingsTab} accounts={accountsCard} {below} />

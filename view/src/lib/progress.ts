@@ -249,6 +249,10 @@ export function endingFact(stop: NeedsYou): string | undefined {
  */
 export function terminalLine(snapshot: Snapshot): string {
   const { state, multiRepository } = snapshot.feature;
+  const after = snapshot.afterDelivery;
+  // The merge and the push of the plan run after the last phase, and closing Kiln interrupts them as it does any session.
+  const last = after?.planPush?.state === "running" ? "the push of the plan" : after?.merge?.state === "running" ? "the merge" : undefined;
+  if (last) return `Kiln is running in your terminal. Keep it open: Ctrl+C there interrupts ${last}, and kiln run picks up where it left off.`;
   if (state === "complete") {
     const stays = snapshot.developmentDelivery?.authorization.enabled || snapshot.mergedBranches?.length ? "the workspace and recorded delivery results stay" : multiRepository ? "the pull requests and workspace stay" : "the pull request and worktree stay";
     return `Every phase is done. Ctrl+C in the terminal closes Kiln; ${stays}.`;

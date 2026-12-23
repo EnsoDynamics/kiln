@@ -641,6 +641,8 @@ describe("pausing between phases", () => {
     expect(h.engine.current).toBeUndefined();
     expect(statusProjection(readWork(stateRoot(h.env), h.stateDirectory), h.engine).last_activity).toMatchObject({ observed_at: h.engine.record.pause.activeSince, description: "Run paused." });
     expect(snapshot.pause).toEqual({ pending: false, active: true });
+    // Nothing is part way, so kiln status says why there is no terminal command (Kiln Follow Your Run UI AC-CLI-01).
+    expect(statusProjection(readWork(stateRoot(h.env), h.stateDirectory), h.engine).pause).toMatchObject({ activeSince: expect.any(String) as string, terminal_command: null, terminal_command_reason: "The pause holds no work that a terminal could carry on." });
     expect(snapshot.phases.find((phase) => phase.id === "2b")?.state).toBe("next");
     // Its card waits with every step still ahead (Kiln Follow Your Run UI AC-PAUSE-03).
     const [ahead] = snapshot.work!;

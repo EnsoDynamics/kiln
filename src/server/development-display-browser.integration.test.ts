@@ -51,7 +51,7 @@ it("renders saved authority and observed activity, then distinct merged and revi
     ],
   };
   server.send("snapshot", complete);
-  await page.waitFor(`document.body.innerText.includes('Remaining work ready for review')`);
+  await page.waitFor(`Boolean(document.querySelector('[data-pull-request="218"]'))`);
   expect(await page.evaluate<string>(`document.querySelector(".header .state").innerText.replace(/\\s+/g, " ")`)).toBe("Needs you Waiting for you Merge #218");
   const result = await page.evaluate<string>("document.body.innerText");
   expect(result).toContain("github.com/acme/returns-api · develop · returns-api-dev: 1 merged · latest #41");
@@ -60,7 +60,6 @@ it("renders saved authority and observed activity, then distinct merged and revi
   expect(result).toContain("returns-api: delivered");
   expect(result).toContain("storefront: review");
   expect(result).toContain("Review #218");
-  expect(result).toContain("Remaining work ready for review");
   expect(result).toContain("Kiln keeps the folder and its worktrees until you remove them");
   expect(result).toContain(inUse(complete).agent);
   expect(result).not.toContain("Finalize delivery");

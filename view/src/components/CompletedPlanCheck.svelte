@@ -2,7 +2,7 @@
   // The check for new phases on a finished run, once the delivery has merged (Kiln After Delivery
   // AC-BACK-01, AC-BACK-03, AC-BACK-04; mockup state 5): one of two answers, no new phases or the
   // phases added after Kiln finished, with where they came from and Continue. While the delivery
-  // waits to merge the page shows no panel; the pull request card carries the one line (AC-WAIT-02).
+  // waits to merge the page shows no panel; one line stands under the pull request (AC-WAIT-02).
   // When a branch holds later work, Start from chooses between those branches and, where the base
   // holds unfinished phases, a new branch from it; a branch's offer lists what is closed there and
   // each audit run by hand, says how the work ends, and Continue names the step it goes on to (Kiln
@@ -16,7 +16,7 @@
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import type { ModelView } from "../../../src/engine/activity-models.js";
   import RowModel from "./RowModel.svelte";
-  // inCard: once every pull request has merged, the answer sits in the pull request card beside Exit Kiln (AC-WAIT-03, mockup state 3).
+  // inCard: once every pull request has merged, no new phases is a quiet line under the pull request (AC-WAIT-03).
   // `holds`: an exit hold's reason, which keeps Continue and Retry unavailable (Kiln Home Status and Navigation, "Exit after the current step").
   let { check, config, connected, acceptance, prdDirectory, inCard = false, now, loading = false, holds, paused, pushModel, labels = name => name }: { holds?: string | undefined; paused?: StartPause | undefined; /** What the push Continue makes first would run on now. */ pushModel?: ModelView | undefined; labels?: (repository: string) => string; check?: CompletedPlanCheck; config?: PageConfig; connected: boolean; acceptance?: NonNullable<Snapshot["continuation"]>["acceptance"]; prdDirectory: string; inCard?: boolean; now?: number; loading?: boolean } = $props();
   // loading: the page's own check as it opens (AC-FIND-01), which the screen starts; it reads as checking here until it answers.
@@ -31,7 +31,7 @@
   const earlier = $derived(pending || !!refreshFailure || check?.status === "failed" || check?.status === "checking");
   const result = $derived(earlier ? check?.earlierResult ?? check?.result : check?.result);
   const external = $derived(result?.leaves?.filter(row => row.classification === "externally_verified" || row.classification === "externally_unverified") ?? []);
-  // In the Merged card, no new phases is one line with its check time, as mockup state 3 shows it.
+  // Once everything is merged, no new phases is one line with its check time.
   const cardLine = $derived(inCard && !earlier && check?.status === "unchanged" && result ? noNewPhasesInCardLine(result.source.branch, check.attemptedAt, now === undefined ? undefined : new Date(now)) : undefined);
   const notes = $derived(result ? [notReadLine(result), uncommittedLine(result, prdDirectory)].filter((line): line is string => !!line) : []);
   const offers = $derived(offersContinue(result));

@@ -41,7 +41,7 @@
   const nowDate = $derived(new Date(now));
   let width = $state(0);
 
-  const card = $derived(execution ? undefined : snapshot.work?.find(one => one.key === phaseId && one.state !== "next"));
+  const card = $derived(execution ? undefined : snapshot.work?.find(one => one.key === phaseId && one.state !== "next" && one.state !== "done" && one.merge?.stage !== "waiting"));
   // What was typed for stopped work is kept by its key, so it is still there on the run's card.
   const page = $derived(pages.of(card?.entryKey ?? phaseId));
   $effect(() => { if (card && snapshot.needsYou?.phaseId === phaseId) pages.follow(card.entryKey, snapshot.needsYou); });
@@ -89,7 +89,7 @@
   // A launch held or stopped before its session started nothing, so it has no story of where the activity began.
   const told = $derived(row?.details ?? row?.launchDecision ?? stageRow?.launchDecision);
   const chosen = $derived(told?.unlaunched ? launchDecisionNote(told, true) : undefined);
-  const story = $derived(chosen ? undefined : fallbackStory(decision, stageRow ? "stage" : isPreflight ? "preflight" : isAudit ? "audit" : isPr ? "session" : "phase", row?.model?.choice?.agent ?? stageRow?.model?.choice?.agent ?? identity?.agent));
+  const story = $derived(chosen ? undefined : fallbackStory(decision, stageRow ? "stage" : isPreflight ? "preflight" : isAudit ? "audit" : isPr || isMerge || row?.kind === "plan_push" ? "session" : "phase", row?.model?.choice?.agent ?? stageRow?.model?.choice?.agent ?? identity?.agent));
   const standIn = $derived(chosen ? undefined : codexStandInNote(told, true));
   const notUsed = $derived(chosen ? undefined : fallbackNotUsedNote(decision));
 

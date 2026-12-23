@@ -37,7 +37,7 @@ describe("kiln settings --phases-run and --at-most", () => {
   });
 
   it("refuse One at a time with --at-most, and any other value, before anything is sent", () => {
-    expect(() => phasesRunSettingInputs({ "phases-run": "one-at-a-time", "at-most": "2" })).toThrow(/--at-most applies to In parallel/);
+    expect(() => phasesRunSettingInputs({ "phases-run": "one-at-a-time", "at-most": "2" })).toThrow(/--at-most goes with --phases-run in-parallel/);
     expect(() => phasesRunSettingInputs({ "phases-run": "parallel" })).toThrow(/one-at-a-time or in-parallel/);
     expect(() => phasesRunSettingInputs({ "at-most": "1" })).toThrow(/2 or 3/);
     expect(() => phasesRunSettingInputs({ "at-most": "4" })).toThrow(/2 or 3/);
@@ -46,8 +46,8 @@ describe("kiln settings --phases-run and --at-most", () => {
   it("show the choice as the page's Settings line does", () => {
     const record = (phasesRun?: { max: 2 | 3 }) => ({ settings: phasesRun ? { phasesRun } : {} }) as unknown as SavedWork["record"];
     expect(phasesRunLine(record())).toBe("One at a time");
-    expect(phasesRunLine(record({ max: 2 }))).toBe("In parallel, up to 2 at once");
-    expect(phasesRunLine(record({ max: 3 }))).toBe("In parallel, up to 3 at once");
+    expect(phasesRunLine(record({ max: 2 }))).toBe("Up to 2 at once");
+    expect(phasesRunLine(record({ max: 3 }))).toBe("Up to 3 at once");
   });
 });
 

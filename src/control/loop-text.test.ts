@@ -75,7 +75,7 @@ describe("the optional steps on the command line (Kiln Optional Implementation S
   });
 
   it("prints each optional step as on or off", () => {
-    expect(stepsSettingLine({ deliverable_review: true, test_hardening: false, refactor_pass: true })).toBe("Each implementation phase runs: Deliverable review on · Test hardening off · Refactor pass on");
+    expect(stepsSettingLine({ deliverable_review: true, test_hardening: false, refactor_pass: true })).toBe("Extra steps in each phase: Deliverable review on · Test hardening off · Refactor pass on");
   });
 
   it("names the steps that are off, the current steps when one is skipped or asked to skip, each row's line and an audit skipped at 0", () => {

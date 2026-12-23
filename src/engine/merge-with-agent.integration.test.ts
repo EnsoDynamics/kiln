@@ -12,12 +12,13 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createHarness, finalPhaseRun, landingSession, pullRequestSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
 import { terminalOffer } from "../test-support/terminal-offers.js";
+import { pullRequestTerminal } from "./terminal-view.js";
 import { createBareOrigin, createRepository, git } from "../test-support/git-repositories.js";
 import { recordedPullRequest } from "../test-support/recorded-pull-requests.js";
 import { buildSnapshot } from "./snapshot.js";
 import { configureCursorOnly } from "../test-support/cursor-picker-fixture.js";
 import { findExecutable } from "../platform/helper-process.js";
-import { statusProjection } from "../control/projection.js";
+import { cacheSnapshot, statusProjection } from "../control/projection.js";
 import { afterDeliveryText } from "../control/delivered-facts.js";
 import { readWork } from "../control/private-state.js";
 import { writeSessionRecord } from "../state/records.js";
@@ -84,6 +85,10 @@ describe("Merge with the agent (Kiln After Delivery AC-MERGE-01 to AC-MERGE-04, 
     // kiln status lists the control and says what the card says (AC-BOT-01, AC-BOT-02).
     expect(status().controls.find(one => one.name === "merge")).toMatchObject({ available: true, reason: null });
     expect(afterDeliveryText(status().after_delivery, false)).toMatch(/^Merge with the agent: Merge with Claude Code starts one more session/);
+    // The conversation that opened the pull request can be reopened in a terminal (Kiln Follow Your Run UI AC-MERGE-01).
+    expect(pullRequestTerminal(h!.engine, page)).toMatchObject({ kind: "reopens", command: expect.stringContaining(`claude --resume ${h!.engine.latestSession("pr")!.sessionId}`) as string });
+    // kiln status gives that command and what GitHub said beside it (Kiln Follow Your Run UI AC-CLI-01).
+    expect(status().after_delivery).toMatchObject({ terminal_command: { kind: "reopens", state: "current", command: (pullRequestTerminal(h!.engine, page) as { command: string }).command }, pullRequests: [{ number: 218, github: { conflicts: expect.any(Boolean) as boolean, checks: { rows: [] } } }] });
     const phasesDone = page.feature.phasesDone;
     // The run's effort changed after the build: the merge session takes the run's model and effort as they are now (AC-MERGE-05).
     // It runs on the Pull request choice (Kiln Preflight and Pull Request Models AC-SPLIT-01), changed here the way the page changes it.
@@ -237,12 +242,18 @@ describe("Merge with the agent (Kiln After Delivery AC-MERGE-01 to AC-MERGE-04, 
     await finished([stopping("A required review is missing on #218.")]);
     await control("merge");
     expect(h!.engine.stoppedPhaseKey()).toBe(MERGE_KEY);
+    // As an open Kiln does with each snapshot it publishes.
+    cacheSnapshot(h!.engine, buildSnapshot(h!.engine));
     await h!.engine.stop("sigterm");
     const cli = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "dist", "cli.js");
     const env = { ...h!.env, PATH: [join(h!.sandbox.root, "bin"), h!.env.PATH ?? ""].join(delimiter) };
     const run = (json: boolean) => { const child = spawnSync(process.execPath, [cli, "status", join(h!.repository, "docs/prds", FOLDER), ...(json ? ["--json"] : [])], { cwd: h!.sandbox.root, env, encoding: "utf8" }); expect(child.stdout, `${child.status} ${child.stderr}`).not.toBe(""); return child.stdout; };
     expect(run(false).split("\n")).toContain("Merging: the merge session stopped before merging; it needs you.");
-    expect(JSON.parse(run(true)).after_delivery).toMatchObject({ waiting: true, pullRequests: [{ number: 218, state: "open" }], merge: { state: "stopped", pullRequests: [{ repository: "acme-shop", number: 218 }] } });
+    // With Kiln closed, what GitHub last said and the stop's command are the last known (Kiln Follow Your Run UI AC-CLI-01).
+    expect(run(false)).toMatch(/\nWhat GitHub says of #218, read .+:\n {2}Up to date with develop: /);
+    expect(run(false)).toMatch(/\nIn a terminal, .*merge.* \(reopens its conversation, last known .+\):\n {2}cd /);
+    expect(JSON.parse(run(true)).stop).toMatchObject({ terminal_command: { kind: "reopens", state: "stale", command: expect.stringContaining("claude --resume ") } });
+    expect(JSON.parse(run(true)).after_delivery).toMatchObject({ waiting: true, pullRequests: [{ number: 218, state: "open", github: { checks: { rows: [] } } }], merge: { state: "stopped", pullRequests: [{ repository: "acme-shop", number: 218 }] } });
   });
 
   it("resumes the same session with the reply after reading GitHub, and saves the resumed run's summary, not the stop's message (AC-MERGE-06, AC-MERGE-04)", async () => {
@@ -662,13 +673,39 @@ describe("a delivery of two pull requests (AC-MERGE-01, AC-MERGE-02, AC-MERGE-04
     expect(h!.engine.record.afterDelivery!.merge!.closedAt).toBeUndefined();
   });
 
+  it("finds a closed one reopened when the page's own check arrives during Kiln's timed reading, which leaves closed ones alone (Kiln Follow Your Run UI AC-MERGE-03)", async () => {
+    await finished([]);
+    withApi();
+    views({ state: "open" }, { state: "open" });
+    const answers = () => (JSON.parse(readFileSync(h!.ghStatePath, "utf8")) as { views: Record<string, object> }).views;
+    h!.setPullRequestViews({ ...answers(), [API_KEY]: recordedPullRequest("closed", { number: 57, base: "develop", url: "https://github.com/acme/acme-api/pull/57", head: apiHead() }) } as never);
+    await h!.engine.checkCompletedPlan();
+    expect(buildSnapshot(h!.engine).afterDelivery!.offer.kind).toBe("closed");
+    views({ state: "open" }, { state: "open" });
+    // A page that connects more than 3 minutes after the last reading starts a timed one, and its own check follows at once.
+    (h!.engine as unknown as { githubReadAt: number }).githubReadAt -= 4 * 60_000;
+    const leave = h!.engine.pageConnected();
+    expect((h!.engine as unknown as { readingTimed: boolean; afterDeliveryReading?: unknown })).toMatchObject({ readingTimed: true, afterDeliveryReading: expect.anything() as unknown });
+    await h!.engine.checkCompletedPlan();
+    expect(h!.engine.record.afterDelivery!.pullRequests.map(row => row.state)).toEqual(["open", "open"]);
+    expect(buildSnapshot(h!.engine).afterDelivery!.offer).toMatchObject({ kind: "offered", available: true });
+    leave();
+  });
+
   it("merges only the one still open when the other is already merged, shows the merged one beside the press, and is not Merged while one is open", async () => {
     await finished([{ actions: [mergeShop, { result: SUMMARY }, { exit: 0 }] }]);
     withApi();
     // acme-api #57 merged on GitHub by hand before the press.
     git(h!.sandbox, apiWorktree, "push", "-q", "origin", "HEAD:develop");
     views({ state: "open" }, { state: "merged" });
+    // Each has its own checks on GitHub (Kiln Follow Your Run UI AC-MERGE-03).
+    const answers = (JSON.parse(readFileSync(h!.ghStatePath, "utf8")) as { views: Record<string, object> }).views;
+    const check = (name: string, conclusion: string) => ({ __typename: "CheckRun", workflowName: "CI", name, status: "COMPLETED", conclusion, startedAt: "2026-12-16T00:50:00Z", detailsUrl: "https://github.com/acme/acme-shop/actions/runs/1" });
+    h!.setPullRequestViews({ [KEY]: { ...answers[KEY], behindBy: 2, statusCheckRollup: [check("shop tests", "FAILURE")] }, [API_KEY]: { ...answers[API_KEY], statusCheckRollup: [check("api tests", "SUCCESS")] } } as never);
     expect((await h!.engine.checkCompletedPlan()).status).toBe("awaiting_merge");
+    const facts = buildSnapshot(h!.engine).afterDelivery!.pullRequests;
+    expect(facts.find(row => row.repository === "acme-shop")!.github).toMatchObject({ behind: { commits: 2 }, checks: { rows: [{ name: "shop tests", state: "failed" }] } });
+    expect(facts.find(row => row.repository === "acme-api")!.github).toMatchObject({ checks: { rows: [{ name: "api tests", state: "passed" }] } });
     const card = buildSnapshot(h!.engine).afterDelivery!;
     expect(card.pullRequests.find(row => row.repository === "acme-api")).toMatchObject({ number: 57, state: "merged", mergeCommit: apiHead() });
     expect(card.pullRequests.find(row => row.repository === "acme-shop")).toMatchObject({ number: 218, state: "open" });

@@ -9,6 +9,7 @@ import { AGENT_NAMES } from "../state/agent-ids.js";
 import type { AgentId } from "../state/records.js";
 import type { TierView } from "./activity-models.js";
 import { messageBeside } from "../session/session-question.js";
+import { mergeCard, type MergeCardView } from "./merge-card.js";
 import { listed, phasesWord } from "./parallel-view.js";
 import type { PlanRowView } from "./run-view.js";
 import { auditWords, countedStages, planNumber, refreshWords, stageRow, stopOf, workName, type RunState, type WorkItem, type WorkKind, type WorkState } from "./run-state.js";
@@ -60,12 +61,13 @@ export interface WorkCardView {
   /** What an action on it is sent with: a split phase keeps the key it was launched as. */
   entryKey: string;
   kind: WorkKind;
-  state: WorkState | "next";
+  /** `done` is the merge's alone: a finished run keeps its card. */
+  state: WorkState | "next" | "done";
   circle: string;
   /** What it is and where it stands in the plan, "phase 4 of 8 · Standard"; the page puts the state before it. */
   eyebrow: string;
   title: string;
-  strip: { agent?: string; model?: string; effort?: string; tier?: TierView; startedAt?: string; timing?: Timing };
+  strip: { agent?: string; model?: string; effort?: string; tier?: TierView; startedAt?: string; timing?: Timing; /** Since when it has waited for the person. */ waitingSince?: string };
   /** The agent's last message; `cut` when the rest is only on the session page. */
   said?: { by: string; text: string; at: string; line: number; cut?: true };
   /** What it is doing now, while it runs or a pause finishes its step. */
@@ -91,6 +93,8 @@ export interface WorkCardView {
   launchHeld?: true;
   /** What a terminal can do about it, or when it will be able to. */
   terminal?: TerminalAnswer;
+  /** What the merge waits for, does or did, and what GitHub says of each pull request (AC-MERGE-01 to AC-MERGE-03). */
+  merge?: MergeCardView;
 }
 
 export interface WorkHeading { heading: string; next?: string }
@@ -134,16 +138,17 @@ function placeOf(snapshot: Snapshot, item: Pick<WorkItem, "key" | "kind">): stri
 const TIERS: Record<TierView["value"], string> = { demanding: "Demanding", standard: "Standard", mechanical: "Mechanical" } as Record<TierView["value"], string>;
 const tierWord = (tier: TierView | undefined) => tier && TIERS[tier.value] ? ` · ${TIERS[tier.value]}` : "";
 
-function titleOf(snapshot: Snapshot, item: WorkItem, row: PlanRowView | undefined): string {
+function titleOf(snapshot: Snapshot, item: CardItem, row: PlanRowView | undefined): string {
   if (item.kind === "feedback") return "Working your feedback in";
-  if (item.kind === "refresh") return capital(refreshWords(snapshot, item));
-  return row?.title ?? stageRow(snapshot, item.key)?.title ?? rowOf(snapshot, item.key)?.title ?? capital(workName(snapshot, item));
+  if (item.kind === "refresh") return capital(refreshWords(snapshot, { ...item, state: "running" }));
+  return row?.title ?? stageRow(snapshot, item.key)?.title ?? rowOf(snapshot, item.key)?.title ?? capital(workName(snapshot, { ...item, state: "running" }));
 }
 
 /** Why this work can't be sent a message, by the kind of work and the agent. */
-function messageOf(item: WorkItem, facts: WorkFacts | undefined, live: Snapshot["liveControl"]): WorkCardView["message"] {
+function messageOf(item: CardItem, facts: WorkFacts | undefined, live: Snapshot["liveControl"]): WorkCardView["message"] {
   if (isStage(item.kind)) return { available: true, feedback: true };
-  const never = item.kind === "preflight" ? "The preflight" : item.kind === "pull_request" ? "The pull request’s session" : item.kind === "merge" ? "The merge" : item.kind === "plan_push" ? "The push of the plan" : undefined;
+  if (item.kind === "merge") return { available: false, ...(item.state === "running" ? { reason: "The merge can’t be messaged or paused while it runs." } : {}) };
+  const never = item.kind === "preflight" ? "The preflight" : item.kind === "pull_request" ? "The pull request’s session" : item.kind === "plan_push" ? "The push of the plan" : undefined;
   if (never) return { available: false, reason: `${never} can’t be messaged or paused.` };
   if (facts?.agentId === "codex") return { available: false, reason: "Codex can’t be messaged while it runs." };
   if (facts?.stage === "preparing") return { available: false, reason: "It can be messaged once its session has started." };
@@ -153,7 +158,10 @@ function messageOf(item: WorkItem, facts: WorkFacts | undefined, live: Snapshot[
   return live.input?.available ? { available: true } : { available: false, reason: live.input?.reason ?? live.reason ?? "This session can’t be messaged." };
 }
 
-function cardOf(snapshot: Snapshot, item: WorkItem, facts: WorkFacts | undefined, planRow: PlanRowView | undefined): WorkCardView {
+/** Work with a card: in progress, or the merge of a finished run. */
+type CardItem = Omit<WorkItem, "state"> & { state: WorkState | "done" };
+
+function cardOf(snapshot: Snapshot, item: CardItem, facts: WorkFacts | undefined, planRow: PlanRowView | undefined): WorkCardView {
   const entry: PhaseInProgressView | undefined = snapshot.inProgress?.find(one => one.phaseId === item.key);
   const current = entry ? entry.current : snapshot.current?.phaseId === item.key ? snapshot.current : undefined;
   const stop = entry ? entry.needsYou : snapshot.needsYou?.phaseId === item.key ? snapshot.needsYou : undefined;
@@ -197,7 +205,7 @@ function cardOf(snapshot: Snapshot, item: WorkItem, facts: WorkFacts | undefined
     message: messageOf(item, facts, live),
     ...(startedAt || message ? { session: true as const } : {}),
     ...(held ? { stop: stopCard(stop, stopContext(snapshot, item, facts, agentName)) } : {}),
-    ...(checked ? { stop: { heading: `${capital(facts?.name ?? workName(snapshot, item))} isn’t done yet`, ...runStopFound(checked), resume: false, checkAgain: true } } : {}),
+    ...(checked ? { stop: { heading: `${capital(facts?.name ?? workName(snapshot, { ...item, state: "paused" }))} isn’t done yet`, ...runStopFound(checked), resume: false, checkAgain: true } } : {}),
     ...(held && stop.limit ? { limit: stop.limit } : {}),
     ...(waiting && item.state === "waiting" ? { wait: waitOf(snapshot, entry, waiting, agentName) } : {}),
     ...(entry?.launchHeldByBilling && entry.resumeHeldBy?.reason !== "billing" ? { launchHeld: true as const } : {}),
@@ -213,12 +221,12 @@ function saidOf(message: { text: string }, stop: Snapshot["needsYou"]): { text: 
   return text.length > CARD_MESSAGE_LIMIT ? { text: text.slice(0, CARD_MESSAGE_LIMIT), cut: true } : { text };
 }
 
-function stopContext(snapshot: Snapshot, item: WorkItem, facts: WorkFacts | undefined, agent: string): Parameters<typeof stopCard>[1] {
+function stopContext(snapshot: Snapshot, item: CardItem, facts: WorkFacts | undefined, agent: string): Parameters<typeof stopCard>[1] {
   const { requirements, feature, settings } = snapshot;
   const items = item.kind === "phase" ? 0 : snapshot.items?.length ?? 0;
   const refreshing = stageRow(snapshot, item.key)?.refreshing;
   return {
-    kind: item.kind, name: facts?.name ?? workName(snapshot, item), agent, baseBranch: settings.baseBranch,
+    kind: item.kind, name: facts?.name ?? workName(snapshot, { ...item, state: "needs_you" }), agent, baseBranch: settings.baseBranch,
     ...(items ? { itemsForPerson: items } : {}), ...(refreshing ? { refreshing } : {}),
     ...(snapshot.developmentDelivery?.authorization.enabled ? { developmentDelivery: true } : {}), ...(feature.multiRepository ? { multiRepository: true } : {}),
     ...(requirements?.beforePrd ? { beforePrd: requirements.beforePrd } : {}),
@@ -265,6 +273,23 @@ function nextCard(snapshot: Snapshot, row: PlanRowView, stepsAhead?: (phase: str
 }
 
 /**
+ * The merge's card, which stands in the same place from the moment the build is over: while the pull
+ * request waits, while it merges, once it is merged, and while its session is stopped.
+ */
+function mergeCardOf(snapshot: Snapshot, item: WorkItem | undefined, facts: WorkFacts | undefined, planRow: PlanRowView | undefined): WorkCardView {
+  const card = cardOf(snapshot, item ?? { key: "merge", kind: "merge", state: "done" }, facts, planRow);
+  // Until its session starts, what the Models tab has it run on now.
+  const next = snapshot.afterDelivery?.mergeModel;
+  const choice = next?.forecast?.choice ?? next?.choice;
+  // `mergeAgent` is the one Kiln launches it on, never the agent in use now (Kiln Model Modes AC-ROW-01).
+  const launches = (Object.keys(AGENT_NAMES) as AgentId[]).find(id => AGENT_NAMES[id] === snapshot.mergeAgent);
+  const agentId = facts?.agentId ?? choice?.agentId ?? rowOf(snapshot, "merge")?.model?.choice?.agentId ?? launches ?? "claude_code";
+  const { title, waitingSince, eyebrow, merge } = mergeCard(snapshot, AGENT_SAYS[agentId]);
+  return { ...card, title, eyebrow, merge,
+    strip: { ...(merge.stage === "merged" ? {} : { agent: AGENT_NAMES[agentId] }), ...card.strip, ...(choice ? { agent: choice.agent, model: choice.modelName, ...(choice.effort ? { effort: choice.effort } : {}) } : {}), ...(waitingSince ? { waitingSince } : {}) } };
+}
+
+/**
  * One card for each piece of work in progress, in the order it is listed, or the next work's when
  * there is none.
  *
@@ -273,11 +298,15 @@ function nextCard(snapshot: Snapshot, row: PlanRowView, stepsAhead?: (phase: str
  */
 export function workCards(snapshot: Snapshot, run: RunState, facts: Readonly<Record<string, WorkFacts>>, rows: readonly PlanRowView[], next: PlanRowView | undefined, stepsAhead?: (phase: string) => WorkCardView["steps"]): WorkCardView[] {
   if (["not_started", "folder_missing"].includes(snapshot.feature.state)) return [];
-  // A finished run's merge, its push of the plan and its checks have their own places, unless Kiln stopped part way through one.
-  if (snapshot.feature.state === "complete") return run.resumeKiln ? run.work.filter(item => item.state === "interrupted").map(item => cardOf(snapshot, item, facts[item.key], rows.find(row => row.key === item.key || row.session === item.key))) : [];
+  const planRow = (key: string) => rows.find(row => row.key === key || row.session === key);
+  // Once the run is over its merge keeps a card, with the push of a new plan above it. Checking for new phases and making them ready show in the offer's place.
+  if (snapshot.feature.state === "complete" || run.work.some(item => item.kind === "merge" || item.kind === "plan_push")) return [
+    ...run.work.filter(item => item.kind === "plan_push").map(item => cardOf(snapshot, item, facts[item.key], planRow(item.key))),
+    mergeCardOf(snapshot, run.work.find(item => item.kind === "merge"), facts.merge, planRow("merge")),
+  ];
   const several = run.work.filter(item => item.kind === "phase").length > 1;
   if (run.work.length) return run.work.map(item => ({
-    ...cardOf(snapshot, item, facts[item.key], rows.find(row => row.key === item.key || row.session === item.key)),
+    ...cardOf(snapshot, item, facts[item.key], planRow(item.key)),
     ...(several && item.kind === "phase" ? { pauseAlone: pauseAlone(snapshot, run, item, facts[item.key]) } : {}),
   }));
   if (run.runStop || !next || snapshot.requirements?.beforePrd) return [];

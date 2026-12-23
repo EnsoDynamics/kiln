@@ -469,7 +469,7 @@ async function afterReset(run: KilnRun, receipt: Receipt): Promise<ResetOutcome>
     terminalWriter(run)(formatResetLine(new Date(), terminalColors(run.context.stdout, run.context.env)));
     return { ok: true, controlToken: engine.controlView().token };
   } catch (error) {
-    return fail(`Kiln was reset but couldn't open Documents found: ${error instanceof Error ? error.message : String(error)}. Run kiln run again.`);
+    return fail(`Kiln was reset but couldn't open the start page: ${error instanceof Error ? error.message : String(error)}. Run kiln run again.`);
   }
 }
 

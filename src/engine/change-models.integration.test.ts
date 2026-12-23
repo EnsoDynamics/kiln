@@ -99,7 +99,7 @@ describe("a phase that hasn't started can be changed and returned to its default
     expect(await post("/api/model", { target: { phase: "1" }, choice: { agentId: "claude_code", model: "opus" } })).toEqual({ status: 422, body: { ok: false, reason: "Choose an effort for Opus 5.5; no supported default was reported." } });
     expect(await post("/api/model", { target: { phase: "1" }, choice: { ...opus, effort: "" } })).toEqual({ status: 400, body: { ok: false, reason: "effort can't be empty; leave it out to use the agent's default." } });
     // Before Start, kiln model has nothing to change: the control says to use Documents found.
-    expect(h.engine.controlView().controls.find(control => control.name === "model")).toEqual({ name: "model", available: false, reason: "No run is underway. Change models on Documents found." });
+    expect(h.engine.controlView().controls.find(control => control.name === "model")).toEqual({ name: "model", available: false, reason: "No run is underway. Change models on the start page." });
     expect(await post("/api/model", { target: { phase: "1" }, choice: { ...opus, model: "claude-opus-4-1" } })).toEqual({ status: 422, body: { ok: false, reason: "Claude Code doesn't offer claude-opus-4-1 on this account." } });
     expect(await post("/api/model", { target: { phase: "1" }, choice: { ...opus, effort: "ultra" } })).toEqual({ status: 422, body: { ok: false, reason: "Opus 5.5 doesn't offer ultra effort." } });
     // Codex isn't installed here, so its list can't be read and Change offers no choices on it.

@@ -1,10 +1,11 @@
 // Closing audits and For you on the finished page (Kiln Deliver When Audit Loops Run Out AC-LEFT-02,
 // AC-ITEM-03, mockup screens 3 and 3b): each kind's loops used and limit after the pull request
 // section; each item still open at delivery as Kiln built its line, kind words bold, Waived tags,
-// then the after-delivery actions; a critical finding moves For you below the state header.
+// then the after-delivery actions; a critical finding moves For you above the pull request.
 import { describe, expect, it } from "vitest";
 import type { ForYou } from "../../../src/audit/for-you.js";
-import { closingAuditsSnapshot, completeSnapshot, RUNNING_NOW } from "../../../src/test-support/sample-snapshots.js";
+import { mergedSnapshot } from "../../../src/test-support/merge-samples.js";
+import { closingAuditsSnapshot, completeDeliveryHistorySnapshot, completeSnapshot, RUNNING_NOW } from "../../../src/test-support/sample-snapshots.js";
 import { headerOf } from "../test-support/page-parts.js";
 import { renderPage } from "../test-support/render-page.js";
 
@@ -35,8 +36,8 @@ describe("For you on the finished page (AC-ITEM-03)", () => {
     expect(block.indexOf("Release to production.")).toBeGreaterThan(block.indexOf("Behavior changed"));
     expect(html).not.toContain("Remaining human actions");
     // After the pull request section, before the plan.
-    expect(html).toContain('<section class="pr');
-    expect(html.indexOf('id="for-you"')).toBeGreaterThan(html.indexOf('<section class="pr'));
+    expect(html).toContain('data-pull-request');
+    expect(html.indexOf('id="for-you"')).toBeGreaterThan(html.indexOf('data-pull-request'));
   });
 
   it("names an audit that waived an item by what it does, never by round or continuation (Kiln After Delivery AC-AUDIT-01)", () => {
@@ -47,9 +48,10 @@ describe("For you on the finished page (AC-ITEM-03)", () => {
     expect(block).toMatch(/Waived[\s\S]*waived at Fixing tests,[\s\S]*browser · alex/);
     expect(block).not.toMatch(/Round|Continuation/);
   });
-  it("moves For you directly below the state header when it lists a critical finding (mockup screen 3b)", () => {
+  it("moves For you between the merge's card and the pull request when it lists a critical finding (Kiln Follow Your Run UI AC-KEEP-01)", () => {
     const html = page({ items: [item("item-1", "critical", "Critical finding", "Card numbers are logged.")], afterDelivery: [] });
-    expect(html.indexOf('id="for-you"')).toBeLessThan(html.indexOf('<section class="pr'));
+    expect(html.indexOf('id="for-you"')).toBeLessThan(html.indexOf('data-pull-request'));
+    expect(html.indexOf('id="for-you"')).toBeGreaterThan(html.indexOf('data-merge-stage'));
     expect(section(html)).toContain("<strong>Critical finding:</strong> Card numbers are logged.");
   });
 
@@ -65,14 +67,24 @@ describe("Closing audits on the finished page (AC-LEFT-02)", () => {
     const block = closing(html)!;
     expect(block).toMatch(/Delivery audit<\/dt><dd[^>]*>4 loops \(max 4\)<\/dd>/);
     expect(block).toMatch(/Test audit<\/dt><dd[^>]*>2 loops \(max 4\)<\/dd>/);
-    expect(html.indexOf('id="closing-audits"')).toBeGreaterThan(html.indexOf('<section class="pr'));
+    expect(html.indexOf('id="closing-audits"')).toBeGreaterThan(html.indexOf('data-pull-request'));
     expect(html.indexOf('id="closing-audits"')).toBeLessThan(html.indexOf('id="for-you"'));
-    if (html.includes('id="delivery-history"')) expect(html.indexOf('id="closing-audits"')).toBeLessThan(html.indexOf('id="delivery-history"'));
+  });
+
+  it("stands with everything else a finished run shows, in one order under the merge's card (Kiln Follow Your Run UI AC-KEEP-01)", () => {
+    const snapshot = mergedSnapshot({ baseBranches: [{ repository: "acme-shop", line: "Your local develop is up to date with origin." }] });
+    snapshot.delivered = { loops: LOOPS, forYou: { items: [item("item-2", "test", "Test gap", "AC-RET-04 has no test.")], afterDelivery: [] }, pullRequests: [] };
+    const { mergedBranches, deliveryHistory } = completeDeliveryHistorySnapshot();
+    Object.assign(snapshot, { mergedBranches, deliveryHistory, continuation: { executions: [{ executionId: "earlier-1", completedAt: "2026-11-01T12:00:00Z", branch: "feature/x", deliveries: [] }] } });
+    const html = renderComplete(snapshot);
+    const at = ['data-merge-stage="merged"', "data-pull-request", 'aria-label="Already merged repositories"', 'id="closing-audits"', "data-base-branches", 'id="for-you"', 'id="delivery-history"', ">Earlier deliveries<", 'role="tablist"'].map(one => html.indexOf(one));
+    expect(at).not.toContain(-1);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
   });
 
   it("keeps its place, and shows with nothing for a person, when a critical finding moves For you up", () => {
     const critical = page({ items: [item("item-1", "critical", "Critical finding", "Card numbers are logged.")], afterDelivery: [] });
-    expect(critical.indexOf('id="closing-audits"')).toBeGreaterThan(critical.indexOf('<section class="pr'));
+    expect(critical.indexOf('id="closing-audits"')).toBeGreaterThan(critical.indexOf('data-pull-request'));
     expect(critical.indexOf('id="for-you"')).toBeLessThan(critical.indexOf('id="closing-audits"'));
     expect(closing(page({ items: [], afterDelivery: [] }))).toContain("4 loops (max 4)");
   });

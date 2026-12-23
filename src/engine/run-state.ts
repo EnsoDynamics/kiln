@@ -4,7 +4,7 @@
 
 import { activityKeyKind } from "../state/activity-keys.js";
 import { listed, phasesWord, type HeaderPhaseState } from "./parallel-view.js";
-import type { PhaseView, RequirementsRow, Snapshot } from "./snapshot.js";
+import type { AfterDeliveryView, PhaseView, RequirementsRow, Snapshot } from "./snapshot.js";
 
 /** What one piece of work in progress is. A `feedback` or `refresh` session belongs to the review it is for. */
 export type WorkKind = "stage" | "feedback" | "refresh" | "review" | "phase" | "audit" | "preflight" | "pull_request" | "merge" | "plan_push" | "checking" | "preparing";
@@ -90,6 +90,15 @@ export const pullRequestsWait = (snapshot: Snapshot): boolean => {
   return pulls.length > 0 && !(read.length === pulls.length && read.every(pull => pull.state === "merged"));
 };
 
+/** Whether Kiln will merge without the person: chosen, and not held back or refused since. */
+export function mergesByItself(snapshot: Snapshot): boolean {
+  const outcome = snapshot.afterDelivery?.autoMerge?.outcome;
+  return !!snapshot.settings.autoMerge?.on && (outcome === undefined || outcome === "started") && !waitingPulls(snapshot).closed;
+}
+
+/** Whether a finished run went on without a pull request Kiln could confirm (AC-WAIVE-01), rather than with all its work merged already. */
+export const unconfirmedPull = (snapshot: Snapshot): boolean => snapshot.feature.completedAt !== undefined && !snapshot.pullRequests?.length && !snapshot.mergedBranches?.length && !!snapshot.waivers?.some(waiver => activityKeyKind(waiver.activityKey) === "final_delivery");
+
 /** Every piece of work in progress, from the moment Kiln chooses it until its check has passed. */
 export function workInProgress(snapshot: Snapshot): WorkItem[] {
   const { feature } = snapshot;
@@ -108,7 +117,8 @@ export function workInProgress(snapshot: Snapshot): WorkItem[] {
     if (acceptance === "preparing") return [{ key: "preparing", kind: "preparing", state: "running" }];
     if (acceptance === "blocked") return [{ key: "preparing", kind: "preparing", state: "needs_you" }];
     if (after?.merge && after.merge.state !== "done") return [item("merge", afterState(after.merge.state))];
-    if (pullRequestsWait(snapshot)) return [{ key: "merge", kind: "merge", state: "needs_you" }];
+    // Between the end of the build and the merge Kiln starts by itself, nothing waits for the person.
+    if (pullRequestsWait(snapshot)) return [item("merge", mergesByItself(snapshot) ? "running" : "needs_you")];
     return [];
   }
   const pauseNow = snapshot.liveControl?.pauseNow;
@@ -166,12 +176,21 @@ export function runState(snapshot: Snapshot): RunState {
   return { state: "nothing_in_progress", named: [], work, ...(feature.state === "paused" ? { paused: true as const } : {}) };
 }
 
-/** The pull requests that still wait, as "Merge #42 and #118" names them. */
-export function waitingPulls(snapshot: Snapshot): { numbers: number[]; closed: boolean } {
+/** Whether two name the same pull request. */
+export const samePull = (one: { repository: string; number: number }) => (other: { repository: string; number: number }): boolean => one.repository === other.repository && one.number === other.number;
+
+/** The run's pull requests with their readings, in the order they merge: the stated positions first, then as recorded. */
+export function pullsInOrder(snapshot: Pick<Snapshot, "pullRequests" | "afterDelivery">): { pull: NonNullable<Snapshot["pullRequests"]>[number]; reading?: AfterDeliveryView["pullRequests"][number] }[] {
   const read = snapshot.afterDelivery?.pullRequests ?? [];
-  const pulls = (snapshot.pullRequests ?? []).filter(pull => !read.some(one => one.repository === pull.repository && one.number === pull.number && one.state === "merged"));
-  const closed = pulls.filter(pull => read.some(one => one.repository === pull.repository && one.number === pull.number && one.state === "closed"));
-  return closed.length ? { numbers: closed.map(pull => pull.number), closed: true } : { numbers: pulls.map(pull => pull.number), closed: false };
+  return (snapshot.pullRequests ?? []).map(pull => { const reading = read.find(samePull(pull)); return { pull, ...(reading ? { reading } : {}) }; })
+    .sort((a, b) => (a.reading?.order?.position ?? Number.MAX_SAFE_INTEGER) - (b.reading?.order?.position ?? Number.MAX_SAFE_INTEGER));
+}
+
+/** The pull requests that still wait, in the order they merge, as "Merge #42 and #118" names them. */
+export function waitingPulls(snapshot: Snapshot): { numbers: number[]; closed: boolean } {
+  const waiting = pullsInOrder(snapshot).filter(one => one.reading?.state !== "merged");
+  const closed = waiting.filter(one => one.reading?.state === "closed");
+  return { numbers: (closed.length ? closed : waiting).map(one => one.pull.number), closed: closed.length > 0 };
 }
 export const pullNumbers = (numbers: readonly number[]) => listed(numbers.map(number => `#${number}`));
 

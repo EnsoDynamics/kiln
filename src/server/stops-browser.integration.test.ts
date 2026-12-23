@@ -48,7 +48,7 @@ it.each([1280, 390])("draws every part of the card as its work changes state, wi
     server.send("snapshot", snapshot);
     await page.waitFor(`document.querySelector('[data-work-card="${state}"]')`);
     await shot(page, `${state}-${width}`);
-    expect(await page.evaluate(`[...document.querySelectorAll("[data-work-card] > *, [data-strip]")].filter(one => one.childElementCount && !one.getBoundingClientRect().height).map(one => one.className)`), state).toEqual([]);
+    expect(await page.evaluate(`[...document.querySelectorAll("[data-work-card] > *, [data-work-card] > .body > *, [data-work-card] .own > *, [data-strip]")].filter(one => one.childElementCount && getComputedStyle(one).display !== "contents" && !one.getBoundingClientRect().height).map(one => one.className)`), state).toEqual([]);
     expect(await page.evaluate(`document.documentElement.scrollWidth <= innerWidth`), state).toBe(true);
   }
 });
@@ -111,7 +111,8 @@ it.each([1280, 390])("draws each kind of stop and wait in the mockups' order, in
       page ??= await open(server.address, width, clock);
       server.send("snapshot", snapshot());
       const cards = `document.querySelector("#run-cards")?.innerText.replace(/\\s+/g, " ") ?? ""`;
-      await page.waitFor(`(${cards}).toLowerCase().includes(${JSON.stringify(says[0]!.toLowerCase())})`);
+      // All of it, since two states can open with the same words. What never comes is named below, in the order it was due.
+      await page.waitFor(`(shown => ${JSON.stringify(says.map(one => one.toLowerCase()))}.every(one => shown.includes(one)))((${cards}).toLowerCase())`).catch(() => undefined);
       await shot(page, `stop-${name}-${width}`);
       const shown = (await page.evaluate<string>(cards)).toLowerCase();
       let at = -1;

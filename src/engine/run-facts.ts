@@ -10,12 +10,12 @@ import type { RequirementsPlan } from "../requirements/plan.js";
 import type { RequirementsStage } from "../requirements/stages.js";
 import { runTiming } from "../session/timing.js";
 import { activityKeyKind } from "../state/activity-keys.js";
-import type { PrdRecord } from "../state/records.js";
+import { PR_PHASE_KEY, type PrdRecord } from "../state/records.js";
 import { tierView } from "./activity-models.js";
 import type { Engine } from "./engine.js";
 import { runState, type WorkItem } from "./run-state.js";
 import type { RunFacts, SectionKey } from "./run-view.js";
-import { finishedTerminals, runAtRest, workTerminal } from "./terminal-view.js";
+import { finishedTerminals, pullRequestTerminal, runAtRest, workTerminal } from "./terminal-view.js";
 import type { WorkFacts } from "./work-cards.js";
 import { planWait, ranStageRows, sessionSteps, stepsAhead, waitingView, type PhaseView, type RequirementsRow, type Snapshot } from "./snapshot.js";
 
@@ -174,8 +174,9 @@ export function runFacts(engine: Engine, snapshot: Snapshot, { includeTiming, au
   const run = runState(snapshot);
   facts.work = workFacts(engine, snapshot, run.work);
   const uncarded = finishedTerminals(engine, runAtRest(engine, snapshot, run), new Set(run.work.map(item => item.key)));
-  // A finished run's merge, or its push of the plan, runs without a card of its own.
-  if (snapshot.feature.state === "complete") for (const item of run.work) { const terminal = facts.work[item.key]?.terminal; if (terminal && item.state === "running") uncarded[item.key] = terminal; }
+  // While the pull request waits, its own session's page gives what the merge's card does: it isn't finished work.
+  const waits = pullRequestTerminal(engine, snapshot);
+  if (waits) uncarded[PR_PHASE_KEY] = waits;
   if (Object.keys(uncarded).length) facts.sessionTerminals = uncarded;
   facts.stepsAhead = phase => stepsAhead(engine, phase);
   const sessions = severalSessions(engine);

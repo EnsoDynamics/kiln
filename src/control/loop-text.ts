@@ -14,7 +14,7 @@ import { loopCountLine, positionText } from "../audit/audit-names.js";
 export type { AuditLoopsView };
 
 /** Every `kiln settings` flag that changes a setting; any one makes the command a changing one. */
-export const SETTING_FLAGS = ["phases-run", "at-most", "keep-awake", "resume-after-usage-limit", "wait-at-early-review", "delivery-audit-loops", "test-audit-loops", "deliverable-review", "test-hardening", "refactor-pass"];
+export const SETTING_FLAGS = ["phases-run", "at-most", "keep-awake", "resume-after-usage-limit", "wait-at-early-review", "delivery-audit-loops", "test-audit-loops", "deliverable-review", "test-hardening", "refactor-pass", "save-as-defaults", "back-to-defaults"];
 
 /** The optional step flags of `kiln settings`, each on or off (Kiln Optional Implementation Steps AC-BOT-01). */
 export const STEP_FLAGS = { "deliverable-review": "deliverable_review", "test-hardening": "test_hardening", "refactor-pass": "refactor_pass" } as const;
@@ -58,10 +58,10 @@ const STEP_TITLES: Record<string, string> = { deliverable_review: "Deliverable r
  * `kiln settings`' line for the optional steps (Kiln Optional Implementation Steps AC-BOT-01).
  *
  *   stepsSettingLine({ deliverable_review: true, test_hardening: false, refactor_pass: true })
- *   // "Each implementation phase runs: Deliverable review on · Test hardening off · Refactor pass on"
+ *   // "Extra steps in each phase: Deliverable review on · Test hardening off · Refactor pass on"
  */
 export function stepsSettingLine(on: Record<string, boolean>): string {
-  return `Each implementation phase runs: ${Object.keys(STEP_TITLES).map(step => `${STEP_TITLES[step]} ${on[step] === false ? "off" : "on"}`).join(" · ")}`;
+  return `Extra steps in each phase: ${Object.keys(STEP_TITLES).map(step => `${STEP_TITLES[step]} ${on[step] === false ? "off" : "on"}`).join(" · ")}`;
 }
 
 /**

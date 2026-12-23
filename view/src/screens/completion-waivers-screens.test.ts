@@ -36,6 +36,11 @@ const order = (words: string, ...parts: string[]) => {
 };
 
 describe("Check again on a stop's card (Kiln Follow Your Run UI AC-STOP-01)", () => {
+  it("lists replies that were not sent on the stop's card, with going on without them (Kiln Follow Your Run UI AC-KEEP-01)", () => {
+    const snapshot = handBackSnapshot();
+    snapshot.unsentReplies = [{ id: "r1", text: "Keep the old column names." }];
+    expect(card(handBack(snapshot))).toMatch(/Replies that were not sent .* Keep the old column names\. Go on without sending them/);
+  });
   it("lists only what failed, says Check again runs every completion check, and offers no going on before a recheck (AC-STOPCHECK-02, AC-WAIVE-01)", () => {
     const words = card(handBack(handBackSnapshot()));
     order(words, "It ended before the phase was done", "Required development delivery verified Not yet api-checkpoint / verify: /deployed_sha does not match", "Claude said last", "Resume", "Or finish it in a terminal, then check again", "Check again", "Last checked 11:52 AM", "Check again runs all of Phase 2b’s completion checks.");

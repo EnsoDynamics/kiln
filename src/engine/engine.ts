@@ -32,7 +32,7 @@ import { newAcceptance, prepareWorkspaces, validatePreparedWorkspace } from "./c
 import { authorityForApproval, changesContinuationScope, readPendingAuthority, writePendingAuthority, pendingForProposal, reserveAuthority, type ContinuationInputObservation } from "./continuation-authority.js";
 import { acceptanceSummary, executionDeliveries, readAcceptance, writeAcceptance, readExecution, retainExecution, sourceBranch, type ContinuationAcceptance, type ContinuationState, type ExecutionSummary } from "./continuation-state.js";
 import { continueLabel, DiscoveryWriteFailure, discoverCompletedPlan, type CompletedPlanCheck, type DeliveryDecision } from "./completed-plan-discovery.js";
-import { deliveryWaiting, findMainCheckout, latestPlanPush, mergeOffer, openAfterDeliveryKey, openMerge, openPlanPush, orderedForMerge, prdPullRequest, readDelivery, type AutoMergeDecision, type MergeActivity, type PlanPushActivity } from "./delivery-reading.js";
+import { deliveryWaiting, findMainCheckout, latestPlanPush, mergeOffer, openAfterDeliveryKey, openMerge, openPlanPush, orderedForMerge, prdPullRequest, readDelivery, readOnTime, type AutoMergeDecision, type MergeActivity, type PlanPushActivity } from "./delivery-reading.js";
 import { syncBaseBranch, type BaseBranchEntry } from "./base-branch-sync.js";
 import { closedAtStopLine, closedOfferLine, MERGE_LIVE_REASON, PLAN_PUSH_LIVE_REASON, unreadableLine } from "./merge-wording.js";
 import { captureOwnedProcesses } from "../live/owned-processes.js";
@@ -504,6 +504,9 @@ const KILL_GRACE_MS = 5_000;
 /** Well inside the command's own limit, so a long run's status still reaches the session that asked. */
 const DELIVERY_EVIDENCE_WAIT_MS = DELIVERY_REQUEST_LIMIT_MS - 35_000;
 const SLEEP_CHECK_MS = 10_000;
+/** How often Kiln reads the delivery's pull requests by itself (Kiln Follow Your Run UI AC-MERGE-03). */
+const GITHUB_WHILE_MERGING_MS = 3 * 60_000;
+const GITHUB_WHILE_WAITING_MS = 10 * 60_000;
 /** The first and the longest wait between rechecks of a launch held by a failed account reading. */
 const HELD_READING_MS = 60_000;
 const HELD_READING_MAX_MS = 15 * 60_000;
@@ -824,6 +827,13 @@ export class Engine {
   private deliveryReading: Promise<void> | undefined;
   /** The delivery reading in flight (Kiln After Delivery, "The Delivery Reading"): one at a time, joined by every occasion. */
   private afterDeliveryReading: Promise<{ failed: { repository: string; number: number }[] }> | undefined;
+  /** Whether the reading in flight is only Kiln's own timed one. An occasion of today's that joins it makes it one of its own. */
+  private readingTimed = false;
+  private githubTimer: { due: number; timer: NodeJS.Timeout } | undefined;
+  /** When the latest reading of GitHub began, by the engine's clock. */
+  private githubReadAt: number | undefined;
+  /** A timed reading found every pull request merged, and Kiln hasn't acted on it yet. */
+  private mergeNoticed = false;
   /** Aborted when a stop begins: every git and gh call still running ends, and new ones fail at once. */
   private readonly abort = new AbortController();
   /**
@@ -1275,11 +1285,11 @@ export class Engine {
       "carry-on": this.carryOnControl(true).reason ?? "Carry on isn't offered here.",
       "start-again": this.startAgainControl().reason ?? "Start again isn't offered here.",
       reset: this.resetControl().reason ?? "Reset isn't available.",
-      "locate-repository": this.record.startedAt === undefined ? `${this.paths.featureName} hasn’t started. Tell Kiln where a repository is on Documents found, in the browser.` : "No stop is asking where a repository is.",
+      "locate-repository": this.record.startedAt === undefined ? `${this.paths.featureName} hasn’t started. Tell Kiln where a repository is on the start page, in the browser.` : "No stop is asking where a repository is.",
       merge: this.mergeControl().reason ?? "Merge with the agent isn't offered here.",
       exit: this.exitControl().reason ?? "Exit Kiln isn't offered here.",
       "cancel-exit": this.exiting ? "Kiln is exiting." : "Kiln is stopping.",
-      model: !this.isUnderway ? "No run is underway. Change models on Documents found." : this.record.completedAt ? RUN_COMPLETE_REASON : this.folderMissing ? FOLDER_MISSING_REASON : "Kiln is checking, dispatching or reconciling an instruction.",
+      model: !this.isUnderway ? "No run is underway. Change models on the start page." : this.record.completedAt ? RUN_COMPLETE_REASON : this.folderMissing ? FOLDER_MISSING_REASON : "Kiln is checking, dispatching or reconciling an instruction.",
       ...(afterDeliveryRunning ? { "take-over": liveReason, message: liveReason, "request-pause": liveReason } : {}),
       ...(preflightStop ? { reply: PREFLIGHT_STOP_REASON, resume: PREFLIGHT_STOP_REASON, "carry-on": PREFLIGHT_STOP_REASON, "start-again": PREFLIGHT_STOP_REASON, "verify-and-advance": PREFLIGHT_STOP_REASON } : {}),
       ...(preflightRunning ? { "request-pause": PREFLIGHT_PAUSE_REASON } : {}),
@@ -2361,12 +2371,13 @@ export class Engine {
   /**
    * Resume them all, as the page offers it: while a pause of the run that has taken hold still holds
    * more than one phase, whether or not a phase resumed on its own has already ended the run's pause.
+   * `kiln resume --all` needs only one (`least`).
    */
-  resumeAllOffer(): { pauseInstructionId: string; phases: string[] } | undefined {
+  resumeAllOffer(least = 2): { pauseInstructionId: string; phases: string[] } | undefined {
     const ids = new Set(this.lanesInPlanOrder.flatMap(lane => holdOn(this.record, lane.key!)?.instructionId ?? []));
     for (const id of ids) {
       const phases = this.heldByRunPause(id);
-      if (phases.length > 1 && this.resumeAllControl(id).available) return { pauseInstructionId: id, phases };
+      if (phases.length >= least && this.resumeAllControl(id).available) return { pauseInstructionId: id, phases };
     }
     return undefined;
   }
@@ -4166,6 +4177,7 @@ export class Engine {
    */
   pageConnected(): () => void {
     this.pagesConnected++;
+    this.followGithub(true);
     if (!this.accountSchedule && !this.closed) {
       this.accountSchedule = setInterval(() => this.scheduledAccountReads(), ACCOUNT_REFRESH_MS);
       this.accountSchedule.unref();
@@ -6889,7 +6901,7 @@ export class Engine {
       const problem = phasesRunChangeProblem(phasesRun);
       if (problem) return { ok: false, status: 400, reason: problem };
       const current = this.record.settings.phasesRun;
-      if (phasesRun.choice === undefined && !current) return { ok: false, status: 400, reason: "At most, at once applies only to In parallel. Choose In parallel first." };
+      if (phasesRun.choice === undefined && !current) return { ok: false, status: 400, reason: "One phase runs at a time, so there is no number to change. Choose more than one at once first." };
       if (phasesRun.choice === "one_at_a_time") {
         delete this.record.settings.phasesRun;
         // With no parallel phase the plan is read from the working files again, so a stop from reading it at a commit no longer holds.
@@ -7647,6 +7659,7 @@ export class Engine {
     this.offUsage?.();
     for (const id of AGENT_IDS) this.readers[id].close();
     if (this.accountSchedule) clearInterval(this.accountSchedule);
+    this.clearGithubTimer();
     if (this.sleepTimer) clearInterval(this.sleepTimer);
     this.sleepTimer = undefined;
     clearTimeout(this.heldReadingTimer);
@@ -8169,23 +8182,89 @@ export class Engine {
     // The merge activity's own occasions (the press, the session's end, its stop's controls) need a
     // reading started after them: one already in flight may predate the session's merge.
     if (fresh) while (this.afterDeliveryReading) await this.afterDeliveryReading.catch(() => undefined);
-    if (this.afterDeliveryReading) return this.afterDeliveryReading;
+    if (this.afterDeliveryReading) {
+      // A timed reading leaves closed pull requests alone and is nobody's press, so an occasion that needs either reads after it.
+      if (this.readingTimed && (press || this.record.afterDelivery?.pullRequests.some(row => row.state === "closed"))) {
+        await this.afterDeliveryReading.catch(() => undefined);
+        return this.readDeliveryNow(press, signal);
+      }
+      this.readingTimed = false;
+      return this.afterDeliveryReading;
+    }
     return this.startDeliveryReading(press, signal);
   }
 
-  private startDeliveryReading(press: boolean, signal?: AbortSignal): Promise<{ failed: { repository: string; number: number }[] }> {
+  private startDeliveryReading(press: boolean, signal?: AbortSignal, timed = false): Promise<{ failed: { repository: string; number: number }[] }> {
+    const { executionId } = this.record;
+    this.readingTimed = timed;
+    this.githubReadAt = this.now().getTime();
     const reading = (async () => {
       const abort = signal ?? AbortSignal.any([this.abort.signal, AbortSignal.timeout(120_000)]);
-      const read = await readDelivery({ record: this.record, git: { ...this.git, signal: abort }, gh: this.options.tools.gh, now: () => this.now().toISOString(), signal: abort, press });
-      // The merge activity may have changed while GitHub was read; the reading never replaces it.
-      const merge = this.record.afterDelivery?.merge;
-      this.record.afterDelivery = { ...read.state, ...(merge ? { merge } : {}) };
-      if (!merge) delete this.record.afterDelivery.merge;
+      const read = await readDelivery({ record: this.record, git: { ...this.git, signal: abort }, gh: this.options.tools.gh, now: () => this.now().toISOString(), signal: abort, press, timed: () => this.readingTimed });
+      // A reading that ended with Kiln says nothing of GitHub, and one of an earlier execution nothing of this one's delivery.
+      if (this.closed || this.stopping && this.readingTimed || this.record.executionId !== executionId) return { failed: read.failed };
+      // The rest of the delivery may have changed while GitHub was read; the reading replaces only what it read.
+      const { pullRequests, readError, checkedWhileClosedAt } = read.state;
+      const next = { ...this.record.afterDelivery, pullRequests, ...(readError ? { readError } : {}), ...(checkedWhileClosedAt ? { checkedWhileClosedAt } : {}) };
+      if (!readError) delete next.readError;
+      if (!checkedWhileClosedAt) delete next.checkedWhileClosedAt;
+      this.record.afterDelivery = next;
       this.save();
       return { failed: read.failed };
     })().finally(() => { this.afterDeliveryReading = undefined; this.changed(); });
     this.afterDeliveryReading = reading;
     return reading;
+  }
+
+  /**
+   * When GitHub is next read by itself (Kiln Follow Your Run UI AC-MERGE-03): every 3 minutes while a
+   * merge session runs, and every 10 while the pull request waits for the person with a page open. None
+   * once every pull request reads merged or closed.
+   */
+  private githubDue(connecting = false): number | undefined {
+    const { record } = this;
+    if (!this.finished || this.stopping || this.closed || this.settingUp || !record.afterDelivery) return undefined;
+    const readings = (record.pullRequests ?? []).map(pull => record.afterDelivery!.pullRequests.find(row => row.repository === pull.repository && row.number === pull.number)).filter(readOnTime);
+    if (!readings.length) return undefined;
+    const merging = !!openMerge(record) && this.current?.phaseKey === MERGE_KEY && this.current.processRunning;
+    if (!merging && this.pagesConnected === 0) return undefined;
+    // A restart keeps the time of the last reading, and of one that failed.
+    const last = this.githubReadAt ?? Math.min(...readings.map(row => row ? Math.max(Date.parse(row.readAt), Date.parse(row.github?.failure?.at ?? row.readAt)) : 0));
+    return last + (merging || connecting ? GITHUB_WHILE_MERGING_MS : GITHUB_WHILE_WAITING_MS);
+  }
+
+  /** Sets the next timed reading, or takes it when it is due; called whenever anything changes. */
+  private followGithub(connecting = false): void {
+    if (this.mergeNoticed) this.actOnNoticedMerge();
+    const due = this.afterDeliveryReading ? undefined : this.githubDue(connecting);
+    const now = this.now().getTime();
+    if (due !== undefined && due <= now) {
+      this.clearGithubTimer();
+      void this.startDeliveryReading(false, undefined, true).then(() => {
+        if (openMerge(this.record) || mergeOffer(this.record).kind !== "all_merged") return;
+        this.mergeNoticed = true;
+        this.actOnNoticedMerge();
+      }).catch(() => undefined);
+      return;
+    }
+    // What a page's connection alone would read sooner isn't due any sooner once it has connected.
+    const next = connecting ? this.githubDue() : due;
+    if (next === this.githubTimer?.due) return;
+    this.clearGithubTimer();
+    if (next !== undefined) this.githubTimer = { due: next, timer: setTimeout(() => { this.githubTimer = undefined; this.followGithub(); }, Math.max(0, next - now)).unref() };
+  }
+
+  private clearGithubTimer(): void {
+    if (this.githubTimer) clearTimeout(this.githubTimer.timer);
+    this.githubTimer = undefined;
+  }
+
+  /** The person merged it on GitHub: what Check now does on finding that, once nothing else is under way. */
+  private actOnNoticedMerge(): void {
+    if (!this.currentlyComplete || mergeOffer(this.record).kind !== "all_merged") { this.mergeNoticed = false; return; }
+    if (this.commands.busy || this.commands.blocked || this.completedPlanReading || this.mergeBusy(false)) return;
+    this.mergeNoticed = false;
+    void this.checkCompletedPlan({ press: true }).catch(() => undefined);
   }
 
   /**
@@ -15769,7 +15848,7 @@ export class Engine {
     // A failing start check on a page a reset built is reported first; the question waits until it passes (AC-ASK-01).
     if (this.resetCheckFailing) return { ok: false, status: 409, reason: FIX_WHAT_FAILED };
     const row = this.locatingRepositories.find((one) => sameAddressPath(one.question!.repository, repository));
-    if (!row) return { ok: false, status: 409, reason: `Documents found isn’t asking where ${repository} is.` };
+    if (!row) return { ok: false, status: 409, reason: `The start page isn’t asking where ${repository} is.` };
     const question = row.question!;
     const key = question.repository.toLowerCase();
     const check = await checkAnswer(this.git, folder, question.repository);
@@ -16610,7 +16689,7 @@ export class Engine {
 
   /** Why `locate-repository` for this address path is refused at admission, or undefined (find repositories anywhere, "The command"). */
   private locateAdmission(repository: string): string | undefined {
-    if (this.record.startedAt === undefined) return `${this.paths.featureName} hasn’t started. Tell Kiln where ${repository} is on Documents found, in the browser.`;
+    if (this.record.startedAt === undefined) return `${this.paths.featureName} hasn’t started. Tell Kiln where ${repository} is on the start page, in the browser.`;
     const key = this.stoppedPhaseKey();
     const asks = key !== undefined && this.questionHolder(key)?.locate?.some((question) => sameAddressPath(question.repository, repository));
     return asks ? undefined : `No stop is asking where ${repository} is.`;
@@ -17535,7 +17614,7 @@ export class Engine {
     this.workingCache = undefined;
     // A listener reads the whole run, whichever lane's work changed it.
     // Listeners read the run as a whole: neither the lane nor the phase this change was made for carries into them.
-    this.asRun(() => { for (const listener of this.listeners) listener(); });
+    this.asRun(() => { this.followGithub(); for (const listener of this.listeners) listener(); });
   }
 
   private emit(event: TerminalEvent): void {

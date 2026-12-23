@@ -311,7 +311,7 @@ const SCREENS: {
     press: ["#plan-phases .head"],
     copy: [
       "Customer returns Needs you Waiting for you Merge #218 Overall progress for this PRD 5h 37m running · 1m waiting · started 9:17 AM Requirements Done before Kiln Phases Done · 5h 28m Audits Skipped Merge Final pull request Needs you · merge #218",
-      "Pull request #218 · feature/customer-returns → develop Customer returns: intake, refund routing, dashboard and restock 17 commits · +2,184 −312 Open on GitHub Human review is next. Kiln stops at “PR ready” and doesn’t merge.",
+      "Pull request #218 · feature/customer-returns → develop Customer returns: intake, refund routing, dashboard and restock 17 commits · +2,184 −312",
       "2b Store credit phase-2b-store-credit.md finished by you · pushed 7f3a91c Details 1h 19m Done",
       "4 Restock check-in phase-4-restock-check-in.md pushed 0c4d8a2 Details 58m Done",
       "Merge Waiting for you PR Final pull request Into develop · #218 Needs you",
@@ -327,8 +327,8 @@ const SCREENS: {
     press: ["#plan-phases .head"],
     copy: [
       "Customer returns Needs you Waiting for you Merge #12, #57, #218 and #9",
-      "4 pull requests · feature/customer-returns One in each repository that changed product #12 PRD’s repository Customer returns: phase documents feature/customer-returns → main · 5 commits · +5 −0 Open on GitHub returns-api #57",
-      "notifications #9 added in phase 2b Customer returns: store credit emails feature/customer-returns → main · 2 commits · +88 −8 Open on GitHub Human review is next. The pull requests say which to merge first. Kiln stops at “PR ready” and doesn’t merge.",
+      "product PRD’s repository Pull request #12 · feature/customer-returns → main Customer returns: phase documents 5 commits · +5 −0",
+      "notifications added in phase 2b Pull request #9 · feature/customer-returns → main Customer returns: store credit emails 2 commits · +88 −8",
       "1 Return intake phase-1-return-intake.md pushed to 2 repositories Details 52m Done",
       "2b Store credit phase-2b-store-credit.md finished by you · pushed to 4 repositories Details 1h 19m Done",
       "PR Final pull requests #12 into main in product, then #57 into develop in returns-api, then #218 into develop in storefront, then #9 into main in notifications Needs you",
@@ -1059,7 +1059,7 @@ describe("the controls, in a real browser", () => {
     for (const [snapshot, label, href] of [
       [runningSnapshot(), "Watch the session", "/customer-returns/phase/2b"],
       [needsYouMessageSnapshot(), "Read the session", "/customer-returns/phase/2b"],
-      [completeSnapshot(), "Open on GitHub", "https://github.com/acme/acme-shop/pull/218"],
+      [completeSnapshot(), "#218 on GitHub", "https://github.com/acme/acme-shop/pull/218"],
     ] as const) {
       const { server, page } = await openScreen(snapshot);
       try {
@@ -1121,7 +1121,7 @@ describe("what the screens never claim (AC-WATCH-11)", () => {
           while (walker.nextNode()) {
             const node = walker.currentNode;
             const claim = /AC-[A-Z]+-\\d+/.test(node.textContent) || /\\bcriteri(on|a)\\b.*\\b(met|tested|pass(ed|es|ing)?|covered|proven)\\b/i.test(node.textContent);
-            if (claim && !node.parentElement.closest(".lines, [data-said], [data-activity], .final, .pr h2, .pr-title")) found.push(node.textContent.trim());
+            if (claim && !node.parentElement.closest(".lines, [data-said], [data-activity], .final, .pull h2, .pr-title")) found.push(node.textContent.trim());
           }
           return found;
         })()`);

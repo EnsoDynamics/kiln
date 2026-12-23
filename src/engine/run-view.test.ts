@@ -273,7 +273,7 @@ describe("the build", () => {
 });
 
 describe("the merge", () => {
-  const finished = (after?: Partial<NonNullable<Snapshot["afterDelivery"]>>): Snapshot => ({ ...completeSnapshot(), ...(after ? { afterDelivery: { pullRequests: [], ...after } as NonNullable<Snapshot["afterDelivery"]> } : {}) });
+  const finished = (after?: Partial<NonNullable<Snapshot["afterDelivery"]>>): Snapshot => ({ ...completeSnapshot(), ...(after ? { afterDelivery: { pullRequests: [], offer: { kind: "offered", available: true }, ...after } as NonNullable<Snapshot["afterDelivery"]> } : {}) });
   const read = (state: string) => [{ repository: "acme-shop", number: 218, state, ...(state === "merged" ? { mergedAt: "2026-10-17T22:34:00Z" } : {}) }] as unknown as NonNullable<Snapshot["afterDelivery"]>["pullRequests"];
 
   it("waits for the person's press, is merging, then is merged with where and when", () => {

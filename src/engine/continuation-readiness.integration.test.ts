@@ -74,7 +74,9 @@ it.skipIf(process.platform !== "darwin")("offers seven phases with local prepara
         const text = await page.evaluate<string>("document.body.innerText");
         expect(text).toContain("First phase to run: Phase 9");
         expect(text).toContain("7 phases were added to this PRD after Kiln finished it");
-        expect(text.indexOf("Readiness: Ready")).toBeLessThan(text.indexOf("Earlier catalog delivery"));
+        // The offer stands under the pull request, above the rest of what was delivered (Kiln Follow Your Run UI AC-KEEP-01).
+        expect(text.indexOf("Earlier catalog delivery")).toBeLessThan(text.indexOf("Readiness: Ready"));
+        expect(text.indexOf("Readiness: Ready")).toBeLessThan(text.indexOf("Closing audits"));
         expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
         writeFileSync(`/tmp/kiln-comet-readiness-${width}.png`, await page.screenshot());
       } finally { await page.close(); }

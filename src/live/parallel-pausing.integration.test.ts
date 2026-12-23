@@ -181,7 +181,7 @@ darwin("Resume them all goes on with every phase the run's Pause now paused, eac
   expect((await post("live/resume-all", { instructionId: "early", pauseInstructionId: "run-1" })).body).toMatchObject({ ok: false, reason: "Kiln is still pausing the run. Resume them all once it has paused." });
   gate.open("1"); gate.open("2");
   // Offered once every session has ended, and pressed once Kiln has read what each left: a phase it is still reading keeps its own Resume.
-  await waitFor(async () => { await settle(engine); return buildSnapshot(engine).pause.resumeAll !== undefined && ["1", "2"].every(id => !engine.forPhase(id, () => engine.checking)); });
+  await waitFor(async () => { await settle(engine); return buildSnapshot(engine).pause.resumeAll !== undefined && ["1", "2"].every(id => !engine.forPhase(id, () => engine["lane"].busy)); });
   const resumed = await post("live/resume-all", { instructionId: "all-1", pauseInstructionId: "run-1" });
   expect(resumed.body, JSON.stringify(resumed.body)).toMatchObject({ ok: true, outcome: "run_resumed", receipt: { resume_all: { released: ["1", "2"], refused: [] } } });
   expect(engine.record.liveControl).toBeUndefined();

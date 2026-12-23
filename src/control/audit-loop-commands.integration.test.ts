@@ -71,7 +71,7 @@ it("reads and changes the two limits during a run, refusing a limit below the ru
   expect(read.code, read.stdout).toBe(0);
   expect(read.json().data).toMatchObject({ keep_awake: expect.any(Boolean), resume_after_usage_limit: expect.any(Boolean), delivery_audit_loops: 4, test_audit_loops: 4 });
   expect(read.json().data).not.toHaveProperty("after_last_test_audit_loop");
-  expect((await cli(["settings", target()])).stdout).toMatch(/^Phases run: One at a time\nEach implementation phase runs: Deliverable review on · Test hardening on · Refactor pass on\nMax delivery audit loops: 4 · Max test audit loops: 4\n/);
+  expect((await cli(["settings", target()])).stdout).toMatch(/^How many phases to build at once: One at a time\nExtra steps in each phase: Deliverable review on · Test hardening on · Refactor pass on\nMax delivery audit loops: 4 · Max test audit loops: 4\n/);
 
   // A loop flag makes settings a changing command, and a limit that isn't a whole number of 0 or more is invalid_input with nothing sent.
   expect((await cli(["settings", target(), "--test-audit-loops", "2", "--json"])).code).toBe(2);
@@ -245,7 +245,7 @@ it("reads and changes the optional steps with kiln settings, one at a time, and 
   await stopped();
   const read = await cli(["settings", target(), "--json"]);
   expect(read.json().data).toMatchObject({ deliverable_review: true, test_hardening: true, refactor_pass: true });
-  expect((await cli(["settings", target()])).stdout).toMatch(/^Phases run: One at a time\nEach implementation phase runs: .*Test hardening on/);
+  expect((await cli(["settings", target()])).stdout).toMatch(/^How many phases to build at once: One at a time\nExtra steps in each phase: .*Test hardening on/);
   // A value other than on or off is invalid_input with nothing sent.
   const bad = await cli(["settings", target(), "--test-hardening", "no", "--only-if-status-matches", await token(), "--command-id", "bad-step", "--json"]);
   expect(bad.code).toBe(2); expect(bad.json().errors).toEqual([expect.objectContaining({ code: "invalid_input" })]);

@@ -79,7 +79,7 @@ it("saves and redraws the plan estimate before Start and edits the remaining pla
         for (const limit of [1, 4]) {
           const refused = await post({ atMost: limit });
           expect(refused.status).toBe(400);
-          expect(await refused.json()).toMatchObject({ reason: "At most, at once takes 2 or 3." });
+          expect(await refused.json()).toMatchObject({ reason: "The number of phases at once is 2 or 3." });
           expect(readPrdRecord(harness.stateDirectory)?.settings.phasesRun).toEqual({ max: 2 });
         }
         await page.click(`${ROW} [data-value="3"]`);
@@ -119,7 +119,7 @@ it("saves and redraws the plan estimate before Start and edits the remaining pla
         expect(echo?.at_most).toBeUndefined();
         const refused = await post({ atMost: 3 }, "phase-run-refused-maximum");
         expect(refused.ok).toBe(false);
-        expect(await refused.json()).toMatchObject({ reason: expect.stringContaining("Choose In parallel first") });
+        expect(await refused.json()).toMatchObject({ reason: expect.stringContaining("One phase runs at a time") });
         expect(readPrdRecord(harness.stateDirectory)?.settings.phasesRun).toBeUndefined();
         expect(harness.claudeCalls()).toHaveLength(1);
         await page.waitFor(picked(1));

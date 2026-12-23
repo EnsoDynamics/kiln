@@ -20,6 +20,7 @@ import { parallelFacts, statusProjection } from "../control/projection.js";
 import { readWork } from "../control/private-state.js";
 import { stateRoot } from "../state/state-files.js";
 import { parallelStatusText } from "../control/client.js";
+import { terminalFields } from "../control/terminal-facts.js";
 import { runKilnCommand } from "../kiln-command.js";
 import { commandContracts, parseCommand } from "../control/help.js";
 
@@ -482,6 +483,8 @@ describe("several phases in progress at once", () => {
     const held = await readStatus();
     expect(held).toMatchObject({ header: { state: "needs_you", subject: "Billing needs a decision" }, run_stops: [{ reason: "billing", title: "Billing needs a decision", stopped_at: expect.any(String) as string }] });
     expect(held.run_stops).toHaveLength(1);
+    // It says what a terminal can do about it, as its card does (Kiln Follow Your Run UI AC-CLI-01).
+    expect(held.run_stops).toMatchObject([terminalFields(buildSnapshot(engine).runStops![0]!.terminal)]);
     // The header names the stop and when it stopped, and adds that nothing new starts; the terminal and the home screen's Needs you line say the same (AC-PAGE-03).
     const runStoppedAt = (held.run_stops as { stopped_at: string }[])[0]!.stopped_at;
     expect(held.header).toEqual({ state: "needs_you", label: "Needs you", phases: [], subject: "Billing needs a decision", stopped_at: runStoppedAt, additions: ["up to 2 at once", "nothing new starts until it is resolved"] });

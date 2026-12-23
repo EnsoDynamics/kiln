@@ -32,7 +32,7 @@ it("says where a finished phase's work is kept, and that an old run has no autom
   const kept = done({ workspaceKept: { folder: "/work/customer-returns-1", branch: "kiln/customer-returns-1", reason: "It has uncommitted changes." } });
   expect(kept).toContain("/work/customer-returns-1");
   expect(kept).toContain("It has uncommitted changes.");
-  expect(text(page({ ...building(phases(1, ["2"]), { "2": "running" }), auditHistoryUnavailable: true }, DONE_STAGES))).toContain("Automatic audit history is unavailable for this historical completion.");
+  expect(text(/<section[^>]*id="plan-audits"[\s\S]*?<\/section>/.exec(page({ ...building(phases(1, ["2"]), { "2": "running" }), auditHistoryUnavailable: true }, DONE_STAGES))![0])).toContain("Automatic audit history is unavailable for this historical completion.");
 });
 
 it("marks a phase passed over a waived check Complete, with its count, and never Done", () => {

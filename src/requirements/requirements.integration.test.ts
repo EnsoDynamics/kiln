@@ -193,10 +193,10 @@ it("holds at both reviews and refuses a build without phase documents, including
     const freshToken = async () => { log = ""; expect(await runKilnCommand(["status", dir, "--json"], liveContext)).toBe(0); return JSON.parse(log).status_token as string; };
     log = "";
     expect(await runKilnCommand(["settings", dir, "--phases-run", "in-parallel", "--at-most", "2", "--only-if-status-matches", await freshToken(), "--command-id", "final-phases-run"], liveContext), log).toBe(0);
-    expect(await settingsText()).toMatch(/^Phases run: In parallel, up to 2 at once\n/);
+    expect(await settingsText()).toMatch(/^How many phases to build at once: Up to 2 at once\n/);
     log = "";
     expect(await runKilnCommand(["settings", dir, "--phases-run", "one-at-a-time", "--only-if-status-matches", await freshToken(), "--command-id", "final-one-at-a-time"], liveContext), log).toBe(0);
-    expect(await settingsText()).toMatch(/^Phases run: One at a time\n/);
+    expect(await settingsText()).toMatch(/^How many phases to build at once: One at a time\n/);
   } finally { if (exit === undefined) signals.emit("SIGINT"); await controller; }
   const reopened = h.reopenFromDisk();
   await reopened.prepare();

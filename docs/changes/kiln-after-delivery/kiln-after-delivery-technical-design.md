@@ -89,6 +89,7 @@ A pull request closed on GitHub is not done, so it never closes the merge activi
 
 ## The Delivery Reading (AC-MERGE-04, AC-MERGE-07, AC-WAIT-01)
 
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §What GitHub Says (what is read and how often).
 Superseded in part by: `docs/changes/kiln-pick-up-work-built-by-hand/kiln-pick-up-work-built-by-hand-technical-design.md`, §Data Models (a `merged` reading without its head commit is read once more).
 
 One engine operation reads each of the delivery's pull requests from GitHub and saves the result. The delivery's pull requests are the ones the run recorded at completion; repositories recorded as already merged then are shown as today.
@@ -362,7 +363,7 @@ Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-s
 
 ## Display Contract
 
-Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §The Header Line (a header that reads **Needs you** while the pull request waits).
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §The Header Line and §The Merge (the merge's card, and a header that reads **Needs you** while the pull request waits).
 
 **Header of a finished run**, first match:
 

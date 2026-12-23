@@ -50,12 +50,6 @@ export function shortAgentName(agent: string): string {
   return agent === "Claude Code" ? "Claude" : agent;
 }
 
-/** The merge session's agent: the one it ran on, else the one Kiln launches it on (AC-ROW-01), never the in-use agent. */
-export function mergeAgent(snapshot: Snapshot): string {
-  const row = (snapshot.activities ?? snapshot.phases).find((one) => one.kind === "merge");
-  return row?.details?.agent ?? snapshot.mergeAgent;
-}
-
 /**
  * A stop's line naming the choice that could not run, where it came from and where to change it
  * (Kiln Phase Model Tiers AC-PICK-06), from the snapshot's `choiceSource` and the stopped

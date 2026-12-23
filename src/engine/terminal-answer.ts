@@ -24,7 +24,7 @@ export type TerminalAnswer =
   | { kind: "none"; line?: string };
 
 /** What the person does in the terminal, which words the line above the command. */
-export type TerminalPurpose = "finish" | "fix" | "settle" | "run_step" | "carry_on" | "talk" | "finished";
+export type TerminalPurpose = "finish" | "fix" | "settle" | "run_step" | "carry_on" | "talk" | "talk_first" | "finished";
 
 /** The button that goes on once the terminal's work is done; without one, the page has nothing to press. */
 export type TerminalButton = "Check again" | "Resume" | "Resume Kiln" | "Resume now" | "Continue" | "Send reply & continue";
@@ -57,6 +57,7 @@ const LEADS: Record<TerminalPurpose, (button: TerminalButton | undefined) => str
   run_step: () => "Run it in a terminal, commit what it writes, then reset Kiln for this PRD",
   carry_on: button => `Or carry it on in a terminal, then ${pressed(button)}`,
   talk: () => "Or talk it through in a terminal",
+  talk_first: () => "Or talk it through in a terminal first",
   finished: () => "Go back to this conversation in a terminal",
 };
 /** A button as the end of a sentence says it: "then check again", "then resume". */

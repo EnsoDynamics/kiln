@@ -158,7 +158,7 @@ export function formatDecisionLine(decision: UnderwayDecision, engine: Engine, c
 
 /**
  * One retained observation supplies startup and later browser-triggered terminal notices: while the
- * delivery waits, the pull request card's sentence (Kiln After Delivery AC-WAIT-02); otherwise one of
+ * delivery waits, the line under the pull request (Kiln After Delivery AC-WAIT-02); otherwise one of
  * the two answers (AC-BACK-01, AC-BACK-04). Never "Plan needs reconciliation" on a finished run.
  */
 export function formatCompletedPlanCheck(check: CompletedPlanCheck, prdDirectory = ""): string {

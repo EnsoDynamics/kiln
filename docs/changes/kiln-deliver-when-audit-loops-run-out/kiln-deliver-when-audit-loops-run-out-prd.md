@@ -103,6 +103,7 @@ Any Kiln session that cannot finish already stops the run. An audit can also lis
   - Replaces in part: AC-NEUTRAL-03 in `docs/changes/kiln-method-neutral-audits/kiln-method-neutral-audits-prd.md` (only an item that stops or holds the run under AC-ITEM-01 stops it, a test audit that changed only tests no longer waits for every item to be settled, and actions placed after Kiln's delivery are listed under **For you**, in the pull request description as well as at Complete)
   - Replaces in part: AC-TEST-04 in `docs/changes/kiln-completion-audits/kiln-completion-audits-prd.md` (behavior changed outside the requirements and a pending human action not holding the run no longer keep it from completing)
   - Replaces in part: AC-TEST-02 in `docs/changes/kiln-audit-loop-limits/kiln-audit-loop-limits-prd.md` (once no test loop is left, only an item that stops or holds the run under AC-ITEM-01 stops it)
+  - Superseded in part by: AC-KEEP-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (with a critical finding, **For you** stands directly under the merge's card, not first; the rest remains)
 
 ### No Stop at a Loop Limit
 

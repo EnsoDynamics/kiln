@@ -212,6 +212,35 @@ it("keeps the header, the bar and the way back on a session's page, and every pa
   expect(await page.evaluate(`[document.documentElement.scrollWidth > innerWidth, document.querySelectorAll("[data-back]").length]`)).toEqual([false, 0]);
 }, 60_000);
 
+// A running card and a stop are in work-in-progress-cards-browser and stops-browser.
+it("holds back commands and controls on a review and a finished session once Kiln is lost, and gives them back with the text still there", async () => {
+  const command = { kind: "reopens" as const, lead: "Or talk it through in a terminal", command: "cd ~/work/acme-shop && claude --resume 7f3a" };
+  const review = finalReview();
+  review.requirements!.review!.terminal = command;
+  const finished = runningSnapshot();
+  finished.sessionTerminals = { 1: command };
+  const [reviewServer, finishedServer] = [await serve(review, planned, 500), await serve(finished, undefined, 500)];
+  const [page, session] = [await open(reviewServer.address), await open(`${finishedServer.address}/phase/1`)];
+  const shows = (text: string) => `document.querySelector("main").innerText.replace(/\\s+/g, " ").includes(${JSON.stringify(text)})`;
+  const pressable = `[...document.querySelectorAll("#start-card button, [data-feedback] button, [data-feedback] textarea")].filter(one => !one.matches(":disabled")).map(one => one.innerText)`;
+  await Promise.all([page, session].map(one => one.waitFor(shows("claude --resume 7f3a"))));
+  await page.evaluate(`(() => { const field = document.querySelector("[data-feedback] textarea"); field.value = "Leave out shipping."; field.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  const ports = [reviewServer, finishedServer].map(one => Number(new URL(one.address).port));
+  await Promise.all([reviewServer.close(), finishedServer.close()]);
+  await Promise.all([page, session].map(one => one.waitFor(`document.body.innerText.includes("Disconnected from Kiln")`, 20_000)));
+  // `kiln status` gives a review's command, and not a finished session's.
+  expect(await page.evaluate(shows(`Reconnect to see this command. If Kiln is closed, kiln status ${review.feature.prdFolder} gives it.`))).toBe(true);
+  expect(await session.evaluate(shows("Reconnect to see this command."))).toBe(true);
+  expect(await session.evaluate(shows("If Kiln is closed, kiln status"))).toBe(false);
+  for (const one of [page, session]) expect(await one.evaluate(shows("claude --resume 7f3a"))).toBe(false);
+  expect(await page.evaluate(pressable)).toEqual([]);
+  // The review, what it says and what was typed stay where they were.
+  expect(await page.evaluate(`[${openedTab}, document.querySelector("[data-feedback] textarea").value]`)).toEqual(["review", "Leave out shipping."]);
+  servers.push(await serveViewFixture({ port: ports[0]!, folder: "customer-returns", snapshot: review, facts: planned }));
+  await page.waitFor(shows("claude --resume 7f3a"), 30_000);
+  expect(await page.evaluate(`document.querySelector("[data-feedback] textarea").value`)).toBe("Leave out shipping.");
+}, 90_000);
+
 describe("moving around", () => {
   it("makes each tab and page one step of the browser's history, and leads back to a fixed place from a link", async () => {
     const server = await serve(running(), DONE_STAGES);

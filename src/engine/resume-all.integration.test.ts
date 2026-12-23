@@ -12,6 +12,7 @@ import { waitFor as poll, type Harness, type ScenarioSession } from "../test-sup
 import { drivenRun, LAND } from "../test-support/parallel-run.js";
 import { terminalOffer } from "../test-support/terminal-offers.js";
 import type { Receipt } from "../control/commands.js";
+import { cliRunner } from "../test-support/built-cli.js";
 import type { Engine } from "./engine.js";
 import { buildSnapshot } from "./snapshot.js";
 
@@ -67,6 +68,40 @@ it("goes on with every phase the pause holds, in the sessions they had, ends the
   expect([causes(engine, "1"), causes(engine, "2")]).toEqual([["launch", "person_resume"], ["launch", "person_resume"]]);
   // Another press finds no phase of that pause left.
   expect(await resumeAll(engine, "all-2")).toMatchObject({ status: 409, body: { ok: false, reason: "No phase of that pause is left to resume." } });
+});
+
+it("does the same for kiln resume --all, which names no pause, once however often it is sent, and is refused once nothing is left (AC-CLI-01)", async () => {
+  const { engine, done } = await paused({ 1: [stopped, finishing("1")], 2: [stopped, finishing("2")] });
+  const cli = cliRunner(h!);
+  const target = `${h!.repository}/${engine.record.prdDirectory}`;
+  const status = (await cli(["status", target, "--json"])).json();
+  // Each paused phase has its own command (AC-CLI-01), the one its card shows.
+  expect((status.phases_in_progress as object[])).toMatchObject(["1", "2"].map(id => ({ phase_id: id, terminal_command: { kind: "reopens", state: "current", command: (terminalOffer(engine, id) as { command: string }).command } })));
+  const token = status.status_token as string;
+  const sent = (id: string, ...flags: string[]) => ["resume", target, "--all", "--command-id", id, "--only-if-status-matches", token, ...flags, "--json"];
+  for (const flags of [["--phase", "1"], ["--note", "Go on."]]) expect((await cli(sent("with-more", ...flags))).code, flags.join(" ")).toBe(2);
+  const first = await cli(sent("cli-all"));
+  expect(first.code, first.stdout).toBe(0);
+  const receipt = first.json().operation as Receipt;
+  await engine.commands.settled();
+  const again = await cli(sent("cli-all"));
+  expect((again.json().operation as Receipt)).toMatchObject({ id: receipt.id, outcome: "run_resumed", resume_all: { phases: ["1", "2"], released: ["1", "2"], refused: [] } });
+  await done("1"); await done("2");
+  expect([causes(engine, "1"), causes(engine, "2")]).toEqual([["launch", "person_resume"], ["launch", "person_resume"]]);
+  const late = await cli(sent("cli-late"));
+  expect([late.code, late.json().errors], late.stdout).toEqual([3, [expect.objectContaining({ code: "control_unavailable" })]]);
+});
+
+it("goes on with the one phase a pause still holds when kiln resume --all is sent, though the page offers only its own Resume (AC-CLI-01)", async () => {
+  const { engine, done } = await paused({ 1: [stopped, finishing("1")], 2: [stopped, finishing("2")] });
+  delete engine.record.liveControl!.holds["1"];
+  expect(buildSnapshot(engine).pause.resumeAll).toBeUndefined();
+  const cli = cliRunner(h!), target = `${h!.repository}/${engine.record.prdDirectory}`;
+  const token = (await cli(["status", target, "--json"])).json().status_token as string;
+  const sent = await cli(["resume", target, "--all", "--command-id", "cli-one", "--only-if-status-matches", token, "--json"]);
+  expect(sent.code, sent.stdout).toBe(0);
+  await done("2");
+  expect(causes(engine, "2")).toEqual(["launch", "person_resume"]);
 });
 
 it("leaves a phase that can't go on stopped with its reason, and goes on with the other", async () => {

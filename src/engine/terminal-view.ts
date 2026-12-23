@@ -18,7 +18,7 @@ import { CHECK_NAMES } from "./checks.js";
 import { bookkeepingStop } from "./development-delivery.js";
 import type { Engine } from "./engine.js";
 import { reopenSentence } from "./reopen-check.js";
-import type { WorkItem } from "./run-state.js";
+import { mergesByItself, pullRequestsWait, type WorkItem } from "./run-state.js";
 import type { Snapshot } from "./snapshot.js";
 import { lastRecordedRun } from "./stopped-phase.js";
 import { agentStanding, terminalAnswer, type AgentStanding, type TerminalAnswer, type TerminalButton, type TerminalFacts, type TerminalPurpose } from "./terminal-answer.js";
@@ -282,7 +282,7 @@ export function workTerminal(engine: Engine, snapshot: Snapshot, item: WorkItem)
   if (item.kind === "review" || item.kind === "checking" || item.kind === "preparing") return undefined;
   const key = snapshot.inProgress?.find(one => one.phaseId === item.key)?.key ?? engine.factsKeyOf(item.key);
   return engine.forPhase(activityKeyKind(key) === "phase" ? key : undefined, () => {
-    if (item.state === "needs_you") return engine.record.phases[key]?.stop || engine.record.billing?.hold?.phaseKey === key || holdOn(engine.record, key) ? stopTerminal(engine, key) : undefined;
+    if (item.state === "needs_you") return engine.record.phases[key]?.stop || engine.record.billing?.hold?.phaseKey === key || holdOn(engine.record, key) ? stopTerminal(engine, key) : item.kind === "merge" ? pullRequestTerminal(engine, snapshot) : undefined;
     // Once a billing decision is made, the Check again of its own card is what goes on.
     if (item.state === "waiting") return terminalAnswer({ purpose: "finish", waitsFor: engine.waitAgent(key), button: snapshot.restartReview ? "Resume Kiln" : WAIT_BUTTONS[engine.automaticResumeHeldBy(key)?.reason ?? "itself"] });
     if (item.state === "paused" || item.state === "interrupted" && snapshot.restartReview) {
@@ -325,6 +325,22 @@ export function reviewTerminal(engine: Engine): TerminalAnswer | undefined {
     fresh: freshOf(engine, key, folder, { file: "review", opening: `The ${kind} is waiting.`,
       line: conversation ? "Starts a new session that is told what is waiting, because the conversation that wrote it can’t be reopened." : "Starts a new session that is told what is waiting. No session of Kiln’s wrote it.",
       text: terminalReviewPrompt({ title: `The ${kind}`, kind: "review", branch: record.settings.featureBranch, waiting: [`The review page: ${join(engine.worktreePath, review.file)}`, `The documents it is made from: ${documents}`] }) }) });
+}
+
+/** A pull request that waits for the person to merge it: the conversation that opened it, or a new session told which it is. */
+export function pullRequestTerminal(engine: Engine, snapshot: Snapshot): TerminalAnswer | undefined {
+  const { record } = engine;
+  if (snapshot.feature.state !== "complete" || record.afterDelivery?.merge || !pullRequestsWait(snapshot) || mergesByItself(snapshot)) return undefined;
+  const opened = engine.latestSession(PR_PHASE_KEY);
+  const conversation = opened && conversationOf(engine, PR_PHASE_KEY);
+  if (conversation && "unsafe" in conversation) return { kind: "withheld", line: conversation.gone };
+  const folder = opened && existsSync(engine.workingDirectoryOf(opened)) ? engine.workingDirectoryOf(opened) : engine.worktreePath;
+  const pulls = record.pullRequests ?? [];
+  const several = pulls.length > 1;
+  return terminalAnswer({ purpose: "talk_first", ...(conversation && "open" in conversation ? { conversation: conversation.open } : {}),
+    fresh: freshOf(engine, PR_PHASE_KEY, folder, { file: "pull-request", opening: several ? "The pull requests are waiting." : `Pull request ${pulls[0]!.number} is waiting.`,
+      line: conversation ? "Starts a new session that is told what is waiting, because the conversation that opened it can’t be reopened." : "Starts a new session that is told what is waiting. No session of Kiln’s opened it.",
+      text: terminalReviewPrompt({ title: several ? "The pull requests" : "The pull request", kind: "pull_request", branch: record.settings.featureBranch, waiting: pulls.map(pull => `${engine.labelOf(pull.repository)} #${pull.number}, ${pull.head} into ${pull.base}: ${pull.url}`) }) }) });
 }
 
 const AT_WORK = "Kiln is still working on this PRD. The command shows here once the run stops, pauses, finishes or waits for you.";

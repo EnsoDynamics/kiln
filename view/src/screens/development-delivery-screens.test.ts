@@ -227,7 +227,8 @@ it("renders mixed repositories with separate historical merges and current revie
   expect(text).toContain("Review #57");
   expect(text).toContain("Review #218");
   for (const url of [mergeUrl, api.url, web.url]) expect(html).toContain(`href="${url}"`);
-  expect(text).toContain("Remaining work ready for review");
+  // The pull requests follow what the card says of the merge, and the early merges follow them.
+  for (const number of [57, 218]) { expect(html).toContain(`data-pull-request="${number}"`); expect(html.indexOf(`data-pull-request="${number}"`)).toBeLessThan(html.indexOf('<details class="merge-details')); }
   expect(text).toContain("Final pull requests #57 into develop in returns-api, then #218 into develop in storefront");
   expect(text).toContain("Claude Code");
   expect(text).toContain("Store credit");

@@ -275,6 +275,7 @@ A script or a chat bot can see and set what a person can.
 ### Explain it where people install Kiln
 
 - [ ] **AC-GUIDE-01 — The public guide describes the Accounts card, the thresholds and where settings are changed.** Kiln's installation and usage documentation, and its command line guide, describe the Accounts card and what an account the run doesn't use shows, and say that each agent has its own threshold and how to set it in the browser and from a terminal. They say that how models are picked is changed on Model defaults, that the switch there chooses between every PRD on this computer and this PRD only, and that a change there is saved as it is made. They use the name Model for each kind of work, and no longer describe a Save button or a switch on a PRD's page.
+  - Superseded in part by: AC-GUIDE-01 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (one PRD's models are changed on its Models tab, with no switch on Model defaults; the rest remains)
 
 ## Design to Build
 

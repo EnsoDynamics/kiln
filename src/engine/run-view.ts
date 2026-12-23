@@ -5,7 +5,7 @@
 
 import type { ModelView, TierView } from "./activity-models.js";
 import { listed, phasesWord, planWaitLine, type PlanWaitView, type RunsAloneView } from "./parallel-view.js";
-import { countedStages, heldByPlan, planNumber, runState, stageKeyOf, stopOf, stageRow, waitingPulls, pullNumbers, refreshWords, reviewOf, workName, workNames, workTitle, type RunState, type RunStateName, type WorkItem, type WorkState } from "./run-state.js";
+import { countedStages, heldByPlan, mergesByItself, planNumber, unconfirmedPull, runState, stageKeyOf, stopOf, stageRow, waitingPulls, pullNumbers, refreshWords, reviewOf, workName, workNames, workTitle, type RunState, type RunStateName, type WorkItem, type WorkState } from "./run-state.js";
 import { runWords } from "./run-words.js";
 import { startCard } from "./start-card.js";
 import type { Timing } from "../session/timing.js";
@@ -418,22 +418,17 @@ function mergeSection(reading: Reading): PlanSection {
   const auto = mergesByItself(snapshot);
   const state: PlanRowState = merged ? "done" : work ? work.kind === "merge" && work.state === "running" ? "merging" : work.state : "planned";
   const base = snapshot.settings.baseBranch;
-  const line = pulls.length > 1 ? capital(pulls.map(one => `#${one.number} into ${one.base} in ${one.label ?? one.repository}`).join(", then "))
+  const unconfirmed = unconfirmedPull(snapshot);
+  const line = unconfirmed ? "None confirmed, and you went on without one" : pulls.length > 1 ? capital(pulls.map(one => `#${one.number} into ${one.base} in ${one.label ?? one.repository}`).join(", then "))
     : pulls.length ? `Into ${pulls[0]!.base} · #${pulls[0]!.number}` : complete ? `Into ${snapshot.mergedBranches?.[0]?.base ?? base}` : `Into ${base} · ${auto ? "Kiln opens it, then merges it by itself" : "Kiln opens it, then waits for you to press Merge"}`;
   const shown = merge ?? pull;
   const startedAt = pull?.sessionStartedAt ?? merge?.sessionStartedAt;
   const session = [merge, pull].find(row => row?.sessionStartedAt || row && reading.work.has(row.id));
-  const row: PlanRowView = { key: "merge", kind: "merge", circle: "PR", title: pulls.length > 1 ? "Final pull requests" : complete && !pulls.length ? "Already merged" : "Final pull request", state, pill: "", line,
+  const row: PlanRowView = { key: "merge", kind: "merge", circle: "PR", title: pulls.length > 1 ? "Final pull requests" : complete && !pulls.length && !unconfirmed ? "Already merged" : "Final pull request", state, pill: "", line,
     ...(!pulls.length && !auto && !complete ? { tags: [{ text: "Waits for you" }] } : {}),
     ...(shown?.model ? { model: shown.model } : {}), ...(startedAt ? { startedAt } : {}), ...(shown?.timing && state !== "done" ? { timing: shown.timing } : {}), ...(merged && reading.facts.sectionMs?.merge !== undefined ? { runningMs: reading.facts.sectionMs.merge } : {}), ...(session ? { session: session.id } : {}),
     ...(shown ? { source: { list: "activities" as const, id: shown.id } } : {}) };
   return section("merge", "Merge", [row]);
-}
-
-/** Whether Kiln will merge without the person: chosen, and not held back or refused since. */
-export function mergesByItself(snapshot: Snapshot): boolean {
-  const outcome = snapshot.afterDelivery?.autoMerge?.outcome;
-  return !!snapshot.settings.autoMerge?.on && (outcome === undefined || outcome === "started");
 }
 
 /**
@@ -660,6 +655,7 @@ function markerOf(reading: Reading, sections: readonly PlanSection[]): JourneyMa
   if (run.state === "setting_up") return { words: "Now · setting up the worktree", lastKnown: "Last known: setting up the worktree", state: run.state, target: { place: "start" } };
   if (run.state === "folder_missing") return { words: "Needs you · folder missing", state: run.state, target: { place: "stop" } };
   if (run.state === "merged") {
+    if (unconfirmedPull(snapshot)) return { words: "Finished · no confirmed pull request", state: run.state, target: { place: "work", key: "merge" } };
     const pulls = pullTarget(snapshot);
     const base = pulls[0]?.base ?? snapshot.mergedBranches?.[0]?.base ?? snapshot.settings.baseBranch;
     return { words: pulls.length ? `Merged · ${pulls.length > 1 ? `${pullNumbers(pulls.map(pull => pull.number))} are merged` : `#${pulls[0]!.number} is in ${base}`}` : `Merged · the work is in ${base}`, state: run.state, target: { place: "work", key: "merge" } };
@@ -723,7 +719,7 @@ function besideOf(reading: Reading, sections: readonly PlanSection[]): RunHeader
   const { snapshot, run } = reading;
   if (run.state === "folder_missing") return undefined;
   if (run.state === "not_started" || run.state === "setting_up") return { label: "Starting from", value: startsFrom(snapshot, sections) };
-  if (run.state === "merged") return mergedInto(snapshot);
+  if (run.state === "merged") return unconfirmedPull(snapshot) ? { value: "Without a confirmed pull request" } : mergedInto(snapshot);
   const waiting = waitingFor(reading);
   if (waiting) return { label: "Waiting for you", value: waiting };
   const stop = chosenPause(reading) ?? nextStop(reading, sections);

@@ -426,12 +426,12 @@ export interface RepositoryRow {
 /** A finished run's delivery as GitHub last showed it, the merge offer and the merge activity (Kiln After Delivery "Interfaces"). */
 export interface AfterDeliveryView {
   pullRequests: Omit<import("./delivery-reading.js").PullRequestReading, "headSha">[];
-  readError?: { at: string; problem: string };
+  readError?: { at: string; problem: string; pullRequests?: { repository: string; number: number }[] };
   waiting: boolean;
   /** What the pull request card offers (AC-MERGE-07): the note beside Merge with {agent}, or the line saying why it is not offered. */
   offer: { kind: MergeOffer["kind"]; available: boolean; reason?: string; note?: string; line?: string };
   merge?: MergeView;
-  /** What an offered merge would run on now: its first choice, its fallbacks and where each stands (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04). */
+  /** What a merge of the pull request that waits would run on now: its first choice, its fallbacks and where each stands (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04). */
   mergeModel?: ModelView;
   /** The same for the push of the plan Continue makes first when the plan isn't pushed. */
   planPushModel?: ModelView;
@@ -2368,6 +2368,7 @@ export function afterDeliveryView(engine: Engine): AfterDeliveryView {
   const agent = AGENT_NAMES[engine.forecastAgent(MERGE_KEY)];
   const base = (row: { repository: string; number: number }) => record.pullRequests?.find(pull => pull.repository === row.repository && pull.number === row.number)?.base ?? "";
   const merge = mergeState(engine);
+  const pullsWait = !!record.pullRequests?.length && offer.kind !== "all_merged";
   const offerView: AfterDeliveryView["offer"] = {
     kind: offer.kind, available: control.available, ...optional("reason", control.available ? undefined : control.reason),
     ...(offer.kind === "offered" && control.offered && !control.noEligibleRoute ? { note: mergeNote({ agent, multi, toMerge: offer.toMerge.map(row => ({ repository: row.repository, number: row.number, base: base(row), ordered: !!row.order })), merged: offer.merged }) } : {}),
@@ -2376,10 +2377,10 @@ export function afterDeliveryView(engine: Engine): AfterDeliveryView {
   };
   return {
     pullRequests: state.pullRequests.map(({ headSha: _head, ...row }) => { void _head; return row; }),
-    ...(state.readError ? { readError: { at: state.readError.at, problem: state.readError.problem } } : {}),
+    ...(state.readError ? { readError: { at: state.readError.at, problem: state.readError.problem, ...optional("pullRequests", state.readError.pullRequests) } } : {}),
     waiting: deliveryWaiting(record) === true,
     offer: offerView,
-    ...(offerView.note ? { mergeModel: engine.activityModel(MERGE_KEY, { finished: false }) } : {}),
+    ...(pullsWait && !merge ? { mergeModel: engine.activityModel(MERGE_KEY, { finished: false }) } : {}),
     planPushModel: engine.activityModel(planPushKey("next"), { finished: false }),
     ...(merge ? { merge } : {}),
     ...optional("autoMerge", state.autoMerge),

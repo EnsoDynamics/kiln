@@ -151,9 +151,10 @@ export class SettingsTab {
    */
   async useDefaults(action: "save" | "go_back", revision: string): Promise<CommandResult> {
     const shown = this.view();
-    if (shown.unreadable) return { ok: false, status: 409, code: "nothing_to_save", reason: shown.unreadable.reason };
+    const nothing = this.nothingToSave(shown);
+    if (shown.unreadable) return nothing!;
     if (revision !== shown.revision) return STALE;
-    if (!shown.canSave) return { ok: false, status: 409, code: "nothing_to_save", reason: "Nothing here differs from your defaults." };
+    if (nothing) return nothing;
     const read = this.read();
     const values = settingValues(this.record);
     if (action === "save") {
@@ -169,6 +170,12 @@ export class SettingsTab {
     this.host.save();
     this.host.changed();
     return { ok: true };
+  }
+
+  /** Why neither button has anything to do now, if it hasn't; `kiln settings` asks before it accepts one of them. */
+  nothingToSave(shown: SettingsTabView = this.view()): Extract<CommandResult, { ok: false }> | undefined {
+    const reason = shown.unreadable?.reason ?? (shown.canSave ? undefined : "Nothing here differs from your defaults.");
+    return reason === undefined ? undefined : { ok: false, status: 409, code: "nothing_to_save", reason };
   }
 
   /** The start card's control over saved settings that can't be read: Kiln's own values take their place (AC-DEFAULTS-01). */

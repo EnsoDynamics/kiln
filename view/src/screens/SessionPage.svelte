@@ -16,7 +16,7 @@
   const { config, router, recoveryPages } = viewContext();
   const id = $derived(progress?.phaseId ?? phaseId);
   const own = $derived.by(() => { const shown = progress ? phaseSnapshot(snapshot, progress) : snapshot; return connected ? shown : withoutCommands(shown); });
-  const card = $derived(own.work?.find(one => one.key === id && one.state !== "next"));
+  const card = $derived(own.work?.find(one => one.key === id && one.state !== "next" && one.state !== "done" && one.merge?.stage !== "waiting"));
   const page = $derived(card && recoveryPages?.of(card.entryKey));
   const live = $derived(own.liveControl);
   const stop = $derived(own.needsYou);

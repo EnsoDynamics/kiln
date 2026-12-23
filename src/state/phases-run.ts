@@ -16,7 +16,7 @@ export function phasesRunChangeProblem(change: { choice?: unknown; atMost?: unkn
   const { choice, atMost } = change;
   if (choice === undefined && atMost === undefined) return "Set choice, atMost, or both.";
   if (choice !== undefined && choice !== "one_at_a_time" && choice !== "in_parallel") return "Phases run takes one_at_a_time or in_parallel.";
-  if (atMost !== undefined && !isParallelMaximum(atMost)) return "At most, at once takes 2 or 3.";
-  if (choice === "one_at_a_time" && atMost !== undefined) return "At most, at once applies only to In parallel.";
+  if (atMost !== undefined && !isParallelMaximum(atMost)) return "The number of phases at once is 2 or 3.";
+  if (choice === "one_at_a_time" && atMost !== undefined) return "Only more than one phase at once takes a number.";
   return undefined;
 }

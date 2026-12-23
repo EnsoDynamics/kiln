@@ -8,6 +8,7 @@
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import type { WorkCardView } from "../../../src/engine/work-cards.js";
   import { bringingInHeading, bringingInLine } from "../../../src/engine/parallel-view.js";
+  import type { NewPhasesCheck } from "../lib/new-phases-check.svelte.js";
   import { activityAgent, billingHolds } from "../lib/agents.js";
   import { start } from "../lib/api.js";
   import { finalMessageHtml } from "../lib/markdown.js";
@@ -23,6 +24,8 @@
   import AttendedCard from "./AttendedCard.svelte";
   import Icon from "./Icon.svelte";
   import InterruptedHold from "./InterruptedHold.svelte";
+  import GithubFacts from "./GithubFacts.svelte";
+  import MergeWays from "./MergeWays.svelte";
   import MessageField from "./MessageField.svelte";
   import OutputRow from "./OutputRow.svelte";
   import PauseBand from "./PauseBand.svelte";
@@ -36,8 +39,8 @@
   import UsageWait from "./UsageWait.svelte";
   import WorkStrip from "./WorkStrip.svelte";
 
-  // `snapshot` as this work sees it (`phaseSnapshot`). `ownPause`: a phase paused by itself has the band of that pause here. `reading`: the card stands on the session's own page.
-  let { snapshot, card, bringingIn, connected, now, compact = false, ownPause = false, reading = false }: { snapshot: Snapshot; card: WorkCardView; bringingIn?: string[] | undefined; connected: boolean; now: number; compact?: boolean; ownPause?: boolean; reading?: boolean } = $props();
+  // `snapshot` as this work sees it (`phaseSnapshot`). `ownPause`: a phase paused by itself has the band of that pause here. `reading`: the card stands on the session's own page. `newPhases`: a finished run's check, which the merge's Check now makes again.
+  let { snapshot, card, bringingIn, newPhases, connected, now, compact = false, ownPause = false, reading = false }: { snapshot: Snapshot; card: WorkCardView; bringingIn?: string[] | undefined; newPhases?: NewPhasesCheck | undefined; connected: boolean; now: number; compact?: boolean; ownPause?: boolean; reading?: boolean } = $props();
   const { config, router, connection, recoveryPages } = viewContext();
   const pages = recoveryPages ?? new RecoveryPages();
   // What was typed and answered is kept by the work's key, so it is still there on the work's own page.
@@ -53,6 +56,11 @@
   const since = (at: string) => { const ms = now - Date.parse(at); return ms < 60_000 ? `${seconds(ms)} ago` : ago(at, nowDate); };
   const word = $derived(card.launchHeld && card.state === "running" ? "Waiting to launch" : stateWord(card.state, connected));
   const path = $derived(phasePath(config.base, card.key));
+  // The merge says its own part unless its session stopped, waits or was interrupted, when it has the same ways on as any work.
+  const merge = $derived(!stopped && (card.state === "running" || card.state === "needs_you" || card.state === "done") ? card.merge : undefined);
+  const says = $derived(!merge || merge.stage === "merging");
+  const facts = $derived(card.merge?.pulls.length ? card.merge.pulls : undefined);
+  const two = $derived(!!facts && width >= 700);
   const doing = $derived(card.launchHeld ? undefined : card.doing);
   const step = $derived(card.next === "paused" ? "paused" : undefined);
   const agent = $derived(stopped?.agent ?? card.strip.agent ?? activityAgent(snapshot, card.key).agent);
@@ -78,17 +86,20 @@
   const delivery = $derived(snapshot.current?.phaseId === card.key ? snapshot.current.deliveryActivity : undefined);
 </script>
 
-<section class="nowcard {card.state}" class:compact class:roomy={width >= 600} class:lost={!connected} data-work-card={card.state} data-card-form={compact ? "compact" : "large"} aria-label="{capitalized(card.eyebrow)}, {word.toLowerCase()}">
+<section class="nowcard {card.state}" class:compact class:roomy={width >= 600} class:lost={!connected} data-work-card={card.state} data-card-form={compact ? "compact" : "large"} aria-label={card.state === "done" ? capitalized(card.eyebrow) : `${capitalized(card.eyebrow)}, ${word.toLowerCase()}`}>
   <!-- Measured rather than a container query: Chrome 131 leaves a container's children undrawn when the card changes state. -->
   <div class="top" bind:clientWidth={width}>
     <div class="name">
-      <PhaseCircle id={card.circle} tone={card.state === "needs_you" ? "amber" : moving ? connected ? "implementing" : "amber" : "next"} />
-      <div class="words"><span class="eyebrow" class:amber={card.state === "needs_you"}>{word} · {card.eyebrow}</span><h2>{card.title}</h2></div>
+      <PhaseCircle id={card.circle} tone={card.state === "done" ? "done" : card.state === "needs_you" ? "amber" : moving ? connected ? "implementing" : "amber" : "next"} />
+      <div class="words"><span class="eyebrow" class:amber={card.state === "needs_you"}>{card.state === "done" ? capitalized(card.eyebrow) : `${word} · ${card.eyebrow}`}</span><h2>{card.title}</h2></div>
     </div>
     <WorkStrip strip={card.strip} state={card.state} {now} tight={compact} {width} />
   </div>
   {#if card.steps}<StepsRow steps={card.steps} live={connected && moving} halted={!moving && card.state !== "next"} followUp={moving && snapshot.current?.followUp === true} />
   {:else if card.skill}<p class="skill"><span>Skill</span> <span class="mono">{card.skill}</span></p>{/if}
+  <div class="body" class:two>
+  <div class="own">
+  {#if says}
   <div class="middle">
     {#if card.launchHeld}<p class="quiet" data-launch-held>{BILLING_LAUNCH_HOLD}</p>{/if}
     {#if card.stop && stopped}
@@ -118,9 +129,11 @@
     {#if delivery}<p class="quiet" data-delivery-activity>{delivery.label}{#if delivery.repository} · {delivery.repository} · {delivery.environment}{/if}</p>{/if}
     {#if bringingIn?.length}<div class="box" data-bringing-in><strong>{bringingInHeading(bringingIn)}</strong><p>{bringingInLine(bringingIn)}</p></div>{/if}
   </div>
+  {/if}
   {#if ownPause && card.state === "pausing"}<PauseBand {snapshot} {connected} alone />{/if}
 
-  {#if card.state === "paused" && snapshot.liveControl?.pauseNow}
+  {#if merge}<MergeWays {snapshot} {card} {merge} check={newPhases} {connected} {now} {reading} />
+  {:else if card.state === "paused" && snapshot.liveControl?.pauseNow}
     <div class="stopped"><PausedHold {snapshot} {card} {page} {actions} {now} {reading} /></div>
   {:else if card.stop && stopped}
     <StopWays {snapshot} card={{ ...card, stop: card.stop }} {page} {actions} {connected} {now} {reading} />
@@ -144,6 +157,9 @@
   {/if}
   <!-- A stage takes feedback while it isn't running too; where Resume has a reply of its own, feedback has a field under the card. -->
   {#if card.message.feedback && (card.state === "next" || card.state === "waiting" || card.state === "interrupted")}<MessageField {snapshot} message={card.message} agent={card.strip.agent} {connected} />{/if}
+  </div>
+  {#if facts}<GithubFacts pulls={facts} {now} />{/if}
+  </div>
   {#if requirements?.afterFinalFeedback && !requirements.atReview && card.kind === "feedback"}<AfterFinalFeedbackBar after={requirements.afterFinalFeedback} hasOverview={requirements.afterFinalFeedbackHasOverview} needsConfirmation={requirements.afterFinalFeedbackNeedsConfirmation} {connected} />{/if}
 </section>
 
@@ -151,6 +167,7 @@
   .nowcard { padding: 22px clamp(16px, 4vw, 24px); border-radius: 18px; background: var(--deep); border: 1px solid rgba(226, 105, 79, 0.45); display: flex; flex-direction: column; gap: 16px; min-width: 0; box-sizing: border-box; }
   .nowcard.next, .nowcard.paused, .nowcard.waiting, .nowcard.interrupted, .nowcard.lost { border-color: var(--line-stronger); }
   .nowcard.needs_you { border-color: var(--amber-border); }
+  .nowcard.done { border-color: rgba(156, 196, 154, 0.45); }
   .compact { padding: 20px; gap: 14px; }
   .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; }
   .compact .top { flex-direction: column; align-items: stretch; }
@@ -163,6 +180,11 @@
   .compact h2 { font-size: 18px; }
   .skill { margin: 0; font-size: 13.5px; color: var(--dim); overflow-wrap: anywhere; }
   .skill .mono { font-size: 12.5px; color: var(--text); }
+  /* Only a card with GitHub's facts beside it has columns; any other lays its parts out itself. */
+  .body, .own { display: contents; }
+  .body.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 320px); gap: 32px; align-items: start; }
+  .two .own { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .two .middle { border-top: 0; padding-top: 0; }
   .middle { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--line); padding-top: 14px; }
   .middle:empty { display: none; }
   .compact .middle { flex: 1 1 auto; }

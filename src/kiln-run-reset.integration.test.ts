@@ -138,7 +138,7 @@ it("the open page resets through its confirmation, returns to Documents found wi
       expect(await page.evaluate<string>(`document.querySelector("[data-checks-failed]").innerText`)).toMatch(/^Kiln can’t start from these yet\s+docs\/prds\/customer-returns\/ has uncommitted changes in 1 file: scratch\.md\. Commit or discard them\.\s+Check again$/);
       expect(await page.evaluate<boolean>(`document.querySelector("[data-start] .go").disabled`)).toBe(true);
       expect(await page.evaluate<string>(text)).toContain("Connected to Kiln");
-      expect(stdout()).toMatch(/ Reset {2}· {2}back to Documents found\n/);
+      expect(stdout()).toMatch(/ Reset {2}· {2}back to the start page\n/);
       // Fixed, Check again finds every check passing (Kiln Follow Your Run UI AC-START-07).
       rmSync(join(h.repository, PRD, "scratch.md"));
       await page.click("[data-action=check-start]");
@@ -366,13 +366,13 @@ it("a run from source material reset after its draft continues as its PRD, on th
     const reset = await kiln(["reset", "--only-if-status-matches", token, "--command-id", "reset-after-draft"]);
     expect(reset.code, reset.error + JSON.stringify(reset.body)).toBe(0);
     // The run's Reset line comes once the not-started engine is built over the fresh record.
-    await waitFor(() => / Reset {2}· {2}back to Documents found\n/.test(log) || log.includes("couldn't open Documents found"), 30_000);
+    await waitFor(() => / Reset {2}· {2}back to the start page\n/.test(log) || log.includes("couldn't open the start page"), 30_000);
     // The reset run starts as the PRD it wrote, with the branch holding it selected under Start from, and its start checks pass.
     const after = readPrdRecord(h.stateDirectory)!;
     expect(after).toMatchObject({ prdDirectory: dir, origin: { kind: "brief", path: source }, settings: { featureBranch: branch }, requirements: { holdingBranch: branch } });
     // Selected by default, never saved as a person's choice (Kiln Pick Up Work Built by Hand AC-PICKUP-06).
     expect(after).not.toHaveProperty("start");
-    expect(log).not.toContain("couldn't open Documents found");
+    expect(log).not.toContain("couldn't open the start page");
     // The page the reset built holds no failed start check: the written PRD's checks ran, not the source material's.
     const page = await (await fetch(new URL("/api/snapshot", address!), { headers: { "X-Kiln-Token": after.token } })).json() as Record<string, unknown>;
     expect(JSON.stringify(page)).not.toContain("was written from");

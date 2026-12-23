@@ -18,14 +18,18 @@
   import RestartCard from "./RestartCard.svelte";
   import RunStops from "./RunStops.svelte";
   import type { PageConfig } from "../lib/api.js";
+  import { NewPhasesCheck } from "../lib/new-phases-check.svelte.js";
   import { showsCards, withoutCommands } from "../lib/phases-in-progress.js";
 
   let { snapshot, config, connected, now, inReview = false }: { snapshot: Snapshot; config: PageConfig; connected: boolean; now: number; /** On the Review tab the card stands alone, and the tab says itself what was sent. */ inReview?: boolean } = $props();
   // The cards alone hold terminal commands, which a page that has lost Kiln doesn't offer.
   const shown = $derived(connected ? snapshot : withoutCommands(snapshot));
-  const complete = $derived(snapshot.feature.state === "complete");
+  // Set once the build is over, whatever its merge or the push of a new plan is doing.
+  const finished = $derived(snapshot.feature.completedAt !== undefined);
+  const newPhases = new NewPhasesCheck(() => ({ config, snapshot, connected }));
   const cards = $derived(showsCards(snapshot));
-  // The one thing in progress, or the next one.
+  // The one thing in progress, or the next one; a finished run has its merge, with the push of a new plan above it.
+  const alone = $derived(cards ? [] : finished ? shown.work ?? [] : shown.work?.slice(0, 1) ?? []);
   const card = $derived(cards ? undefined : shown.work?.[0]);
   // What a final review's feedback leads to is on that feedback's card, or stands alone between its sessions.
   const afterFinal = $derived(card?.kind === "feedback" || snapshot.requirements?.atReview ? undefined : snapshot.requirements?.afterFinalFeedback);
@@ -39,12 +43,13 @@
 <PauseBand {snapshot} {connected} />
 {#if cards}
   <PhaseCards snapshot={shown} {connected} {now} />
-{:else if card}
-  {#key card.key}<div id="work-{card.key}" class="work"><ProgressCard snapshot={shown} {card} bringingIn={snapshot.current?.bringingIn} {connected} {now} /></div>{/key}{/if}
-{#if complete}<Delivered {snapshot} {connected} {now} {config} />{/if}
-{#if afterFinal && !complete}<section class="card" aria-label="After your feedback"><AfterFinalFeedbackBar after={afterFinal} hasOverview={snapshot.requirements?.afterFinalFeedbackHasOverview} needsConfirmation={snapshot.requirements?.afterFinalFeedbackNeedsConfirmation} {connected} standalone /></section>{/if}
+{:else}
+  {#each alone as one (one.key)}<div id="work-{one.key}" class="work"><ProgressCard snapshot={shown} card={one} bringingIn={snapshot.current?.bringingIn} {newPhases} {connected} {now} /></div>{/each}
+{/if}
+{#if finished}<Delivered {snapshot} {connected} {now} {config} {newPhases} />{/if}
+{#if afterFinal && !finished}<section class="card" aria-label="After your feedback"><AfterFinalFeedbackBar after={afterFinal} hasOverview={snapshot.requirements?.afterFinalFeedbackHasOverview} needsConfirmation={snapshot.requirements?.afterFinalFeedbackNeedsConfirmation} {connected} standalone /></section>{/if}
 <!-- The permission stopped work asks for stands with it, whichever tab is open. -->
-{#if !complete}<DevelopmentDelivery {snapshot} {config} {connected} part="request" />{/if}
+{#if !finished}<DevelopmentDelivery {snapshot} {config} {connected} part="request" />{/if}
 <!-- Feedback is taken at every state of the requirements (Kiln Requirements Stages AC-TALK-02), except before a step Kiln doesn't run. -->
 {#if !inReview && snapshot.requirements && !snapshot.requirements.beforePrd}<RequirementsFeedback {snapshot} {connected} {carried} />{/if}
 

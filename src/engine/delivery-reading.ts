@@ -1,7 +1,7 @@
 // The delivery reading (Kiln After Delivery technical design, "The Delivery Reading"): each of a
 // finished run's pull requests as GitHub shows it, read with `gh` from the repository's main
 // checkout, and whether the delivery still waits to merge. GitHub is read only on the occasions
-// the engine names; nothing here watches it.
+// the engine names (Kiln Follow Your Run UI, "What GitHub Says"); nothing here watches it.
 
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { parseGithubOrigin } from "../github-origin.js";
@@ -9,6 +9,7 @@ import { runHelper } from "../platform/helper-process.js";
 import type { PrdRecord } from "../state/records.js";
 import { MERGE_KEY, planPushKey } from "../state/activity-keys.js";
 import { gitError, runGit, type GitContext } from "./git-reads.js";
+import { githubChecks, type GithubFacts } from "./github-facts.js";
 import { expandHome } from "./worktree-setup.js";
 
 export interface PullRequestReading {
@@ -23,6 +24,8 @@ export interface PullRequestReading {
   /** The description's `Merge order: N of M` line, when it has one. */
   order?: { position: number; of: number };
   readAt: string;
+  /** What else GitHub says of it (Kiln Follow Your Run UI AC-MERGE-03). None on one read before Kiln read them. */
+  github?: GithubFacts;
 }
 /**
  * The merge activity (Kiln After Delivery, "After-Delivery Activities"): opened by the one accepted
@@ -171,19 +174,33 @@ export async function findMainCheckout(git: GitContext, savedPath: string, githu
   return { ok: true, path };
 }
 
-export interface ReadingInput { record: PrdRecord; git: GitContext; gh: string; now: () => string; signal?: AbortSignal; press: boolean }
+export interface ReadingInput {
+  record: PrdRecord; git: GitContext; gh: string; now: () => string; signal?: AbortSignal; press: boolean;
+  /**
+   * Kiln's own timed reading, which only informs the page: a closed pull request isn't read, and a
+   * failure is kept with its facts and never withdraws the merge. Asked once everything is read,
+   * since an occasion of today's may have joined the reading meanwhile.
+   */
+  timed?: () => boolean;
+}
+
+/** A pull request a timed reading still reads: not one read as merged, or closed, which only today's occasions read again. */
+export const readOnTime = (reading: PullRequestReading | undefined): boolean => reading?.state !== "merged" && reading?.state !== "closed";
 
 const ORDER = /^\s*Merge order:\s*(\d+)\s+of\s+(\d+)\s*$/im;
 
 /**
  * Reads each of the delivery's pull requests not already `merged`, and one `merged` without its head
- * commit, and returns the new state. A read that fails keeps the previous reading and records the failure; it never infers a state.
+ * commit, with what else GitHub says of each, and returns the new state. A read that fails keeps the
+ * previous reading and records the failure; it never infers a state.
  */
 export async function readDelivery(input: ReadingInput): Promise<{ state: AfterDeliveryState; failed: { repository: string; number: number }[] }> {
   const { record } = input;
   const previous = record.afterDelivery;
-  const next: AfterDeliveryState = { pullRequests: [...(previous?.pullRequests ?? [])], ...(previous?.checkedWhileClosedAt ? { checkedWhileClosedAt: previous.checkedWhileClosedAt } : {}), ...(previous?.merge ? { merge: previous.merge } : {}), ...(previous?.autoMerge ? { autoMerge: previous.autoMerge } : {}), ...(previous?.planPushes ? { planPushes: previous.planPushes } : {}), ...(previous?.baseBranches ? { baseBranches: previous.baseBranches } : {}) };
+  const next: AfterDeliveryState = { ...previous, pullRequests: [...(previous?.pullRequests ?? [])] };
+  delete next.readError;
   const problems: string[] = [];
+  const timedAtStart = !!input.timed?.();
   const fresh = new Set<PullRequestReading>();
   const failed: { repository: string; number: number }[] = [];
   for (const pull of record.pullRequests ?? []) {
@@ -197,27 +214,35 @@ export async function readDelivery(input: ReadingInput): Promise<{ state: AfterD
       }
       continue;
     }
+    if (timedAtStart && !readOnTime(before)) continue;
     try {
-      const reading = await readOne(input, pull);
+      const reading = await readOne(input, pull, before);
       fresh.add(reading);
       if (index < 0) next.pullRequests.push(reading); else next.pullRequests[index] = reading;
-    } catch (error) { problems.push((error as Error).message); failed.push({ repository: pull.repository, number: pull.number }); }
+    } catch (error) {
+      problems.push((error as Error).message); failed.push({ repository: pull.repository, number: pull.number });
+      if (before) next.pullRequests[index] = { ...before, github: { ...before.github, failure: { at: input.now(), problem: (error as Error).message, of: ["state"] } } };
+    }
   }
   const prd = prdPullRequest(record);
   const prdReading = prd && next.pullRequests.find(row => row.repository === prd.repository && row.number === prd.number);
   // Recorded only for a person's press; it stops counting once the pull request reads open again.
   if (prdReading?.state === "closed" && input.press && fresh.has(prdReading)) next.checkedWhileClosedAt = prdReading.readAt;
   if (prdReading?.state === "open") delete next.checkedWhileClosedAt;
-  if (problems.length) next.readError = { at: input.now(), problem: problems.join(" "), pullRequests: failed };
+  if (input.timed?.()) {
+    // The merge stays as it was: only a pull request that could be read again is no longer one that couldn't.
+    const still = previous?.readError?.pullRequests?.filter(row => failed.some(one => one.repository === row.repository && one.number === row.number)) ?? [];
+    if (still.length) next.readError = { ...previous!.readError!, pullRequests: still };
+  } else if (problems.length) next.readError = { at: input.now(), problem: problems.join(" "), pullRequests: failed };
   return { state: next, failed };
 }
 
-async function readOne(input: ReadingInput, pull: NonNullable<PrdRecord["pullRequests"]>[number]): Promise<PullRequestReading> {
+async function readOne(input: ReadingInput, pull: NonNullable<PrdRecord["pullRequests"]>[number], before?: PullRequestReading): Promise<PullRequestReading> {
   const { record, git } = input;
   const repository = record.repositories.find(entry => entry.name === pull.repository);
-  const github = repository?.github ?? (pull.repository === record.repository.name ? record.repository.github : undefined);
-  if (!github) throw new Error(`Kiln has no GitHub repository recorded for ${pull.repository}.`);
-  const found = await findMainCheckout(git, repository?.mainCheckoutPath ?? record.repository.mainCheckoutPath, github);
+  const repo = repository?.github ?? (pull.repository === record.repository.name ? record.repository.github : undefined);
+  if (!repo) throw new Error(`Kiln has no GitHub repository recorded for ${pull.repository}.`);
+  const found = await findMainCheckout(git, repository?.mainCheckoutPath ?? record.repository.mainCheckoutPath, repo);
   if (!found.ok) throw new Error(found.problem);
   const gh = async (args: string[]) => {
     const answer = await runHelper(input.gh, args, { cwd: found.path, env: git.env, timeoutMs: 30_000, ...(input.signal ? { signal: input.signal } : {}) });
@@ -225,22 +250,44 @@ async function readOne(input: ReadingInput, pull: NonNullable<PrdRecord["pullReq
     try { return JSON.parse(answer.stdout) as Record<string, unknown>; }
     catch { throw new Error(`GitHub gave an unreadable answer for ${pull.repository} #${pull.number}.`); }
   };
-  const view = await gh(["pr", "view", String(pull.number), "--repo", `github.com/${github}`, "--json", "number,state,mergedAt,mergeCommit,headRefOid,baseRefName,mergeable,mergeStateStatus,body"]);
+  const view = await gh(["pr", "view", String(pull.number), "--repo", `github.com/${repo}`, "--json", "number,state,mergedAt,mergeCommit,headRefOid,baseRefName,mergeable,mergeStateStatus,body,createdAt"]);
   const readAt = input.now();
   const order = typeof view.body === "string" ? ORDER.exec(view.body) : null;
   const base = { repository: pull.repository, number: pull.number, readAt, ...(order && Number(order[1]) >= 1 && Number(order[1]) <= Number(order[2]) ? { order: { position: Number(order[1]), of: Number(order[2]) } } : {}) };
+  const openedAt = typeof view.createdAt === "string" ? { openedAt: view.createdAt } : {};
+  /** The facts are read apart from the state: GitHub can refuse them to a sign-in that may read and merge the pull request. */
+  const facts = async (kept: GithubFacts, reads: Partial<Record<"behind" | "checks", () => Promise<Partial<GithubFacts>>>>): Promise<GithubFacts> => {
+    const answers = await Promise.all((["behind", "checks"] as const).flatMap(of => reads[of] ? [reads[of]().then(read => ({ of, read }), (error: unknown) => ({ of, problem: (error as Error).message }))] : []));
+    const missed = answers.flatMap(answer => "problem" in answer ? [answer] : []);
+    return { ...kept, ...Object.assign({}, ...answers.map(answer => "read" in answer ? answer.read : {})) as Partial<GithubFacts>,
+      ...(missed.length ? { failure: { at: input.now(), problem: [...new Set(missed.map(one => one.problem))].join(" "), of: missed.map(one => one.of) } } : {}) };
+  };
+  const checks = async () => ({ checks: { rows: githubChecks((await gh(["pr", "view", String(pull.number), "--repo", `github.com/${repo}`, "--json", "statusCheckRollup"])).statusCheckRollup), readAt: input.now() } });
+  const held = before?.github;
   if (view.state === "OPEN") {
     if (typeof view.headRefOid !== "string") throw new Error(`GitHub gave no head for ${pull.repository} #${pull.number}.`);
-    const conflicts = view.mergeable === "CONFLICTING" || view.mergeStateStatus === "DIRTY";
-    return { ...base, state: "open", headSha: view.headRefOid, ...(conflicts ? { conflicts: true as const } : {}) };
+    const head = view.headRefOid;
+    // While GitHub still works it out, its last answer for the same commit stands.
+    const conflicts = view.mergeable === "CONFLICTING" || view.mergeStateStatus === "DIRTY" ? true : view.mergeable === "MERGEABLE" ? false : before?.headSha === head ? held?.conflicts : undefined;
+    const github = await facts({ ...openedAt, ...(conflicts === undefined ? {} : { conflicts }), ...(held?.behind ? { behind: held.behind } : {}), ...(held?.checks ? { checks: held.checks } : {}) }, {
+      checks,
+      behind: async () => {
+        const commits = (await gh(["api", "--hostname", "github.com", `repos/${repo}/compare/${encodeURIComponent(pull.base)}...${head}`])).behind_by;
+        if (typeof commits !== "number") throw new Error(`GitHub gave no comparison with ${pull.base} for ${pull.repository} #${pull.number}.`);
+        return { behind: { commits, readAt: input.now() } };
+      },
+    });
+    return { ...base, state: "open", headSha: head, ...(conflicts ? { conflicts: true as const } : {}), github };
   }
-  if (view.state === "CLOSED") return { ...base, state: "closed" };
+  if (view.state === "CLOSED") return { ...base, state: "closed", ...(view.createdAt ? { github: openedAt } : {}) };
   if (view.state !== "MERGED") throw new Error(`GitHub gave an unknown state for ${pull.repository} #${pull.number}: ${String(view.state)}.`);
   const mergeCommit = (view.mergeCommit as { oid?: unknown } | null)?.oid;
   if (typeof mergeCommit !== "string" || typeof view.mergedAt !== "string") throw new Error(`GitHub shows ${pull.repository} #${pull.number} merged without its merge commit and time.`);
   if (view.baseRefName !== pull.base) throw new Error(`${pull.repository} #${pull.number} merged into ${String(view.baseRefName)}, not ${pull.base}.`);
   // The base branch must contain the merge commit: compare reads "behind" or "identical" when it does.
-  const comparison = await gh(["api", "--hostname", "github.com", `repos/${github}/compare/${encodeURIComponent(pull.base)}...${mergeCommit}`]);
+  const comparison = await gh(["api", "--hostname", "github.com", `repos/${repo}/compare/${encodeURIComponent(pull.base)}...${mergeCommit}`]);
   if (!["behind", "identical"].includes(String(comparison.status))) throw new Error(`${pull.base} does not contain the merge commit ${mergeCommit.slice(0, 7)} of ${pull.repository} #${pull.number}.`);
-  return { ...base, state: "merged", mergedAt: view.mergedAt, mergeCommit, ...(typeof view.headRefOid === "string" ? { mergedHead: view.headRefOid } : {}) };
+  // GitHub no longer answers for commits behind or conflicts. The checks are read this once, on the commit that was merged, whether or not an earlier reading saw it.
+  const github = await facts({ ...openedAt, ...(held?.checks ? { checks: held.checks } : {}) }, { checks });
+  return { ...base, state: "merged", mergedAt: view.mergedAt, mergeCommit, ...(typeof view.headRefOid === "string" ? { mergedHead: view.headRefOid } : {}), github };
 }

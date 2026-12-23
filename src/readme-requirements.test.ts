@@ -2,6 +2,7 @@
 // minimum, and the package's engines field agrees. The minimums module is the one source.
 
 import { readFileSync } from "node:fs";
+import { SAVABLE_ROWS, SETTING_ROW_NAMES } from "./engine/setting-rows.js";
 import { describe, expect, it } from "vitest";
 import { displayMinimum, TOOLING_MINIMUMS, toolName, type Tool } from "./agents/tooling-minimums.js";
 import { GROUPS } from "./home/place.js";
@@ -19,6 +20,16 @@ function section(heading: string): string {
   expect(start, heading).toBeGreaterThanOrEqual(0);
   const end = readme.indexOf("\n## ", start + 1);
   return readme.slice(start, end < 0 ? undefined : end);
+}
+
+const guide = readFileSync(new URL("../docs/kiln-command-line-and-bot-control.md", import.meta.url), "utf8");
+
+/** A `###` subsection of the README, up to the next heading of any level from 2 to 3. */
+function subsection(heading: string): string {
+  const start = readme.indexOf(`\n### ${heading}\n`);
+  expect(start, heading).toBeGreaterThanOrEqual(0);
+  const end = readme.slice(start + 1).search(/\n##+ /);
+  return readme.slice(start, end < 0 ? undefined : start + 1 + end);
 }
 
 /** Every "<tool> <version>" in the text, with what follows it. */
@@ -62,7 +73,7 @@ describe("the README's requirements", () => {
     expect(row).toMatch(/\[Cursor CLI\]\([^)]+\) signed in \(`agent login`\), on macOS with `tmux` on the PATH/);
     expect(row).toContain(`tested with CLI ${tested}`);
     const control = readme.split("\n").find(line => line.startsWith("- **Message or pause now.**"));
-    expect(control).toMatch(/\*\*Message Cursor\*\* with Cursor CLI and `tmux` on your PATH/);
+    expect(control).toMatch(/on Cursor CLI with `tmux` on your PATH, or on Antigravity CLI has a message field on its card/);
     expect(control).toMatch(/\*\*Pause now\*\*/);
     expect(readme).toContain("[Cursor CLI prerequisites and validation](docs/release/kiln-cursor-macos-validation.md)");
   });
@@ -97,14 +108,6 @@ describe("the 1.0.0 release notes", () => {
 // AC-GUIDE-01: the README and the command-line guide say where the tier comes from, how to change a
 // phase's model and Model defaults in the browser and from a terminal, and what the usage fallback does.
 describe("the guide to model tiers, Model defaults and the usage fallback", () => {
-  const guide = readFileSync(new URL("../docs/kiln-command-line-and-bot-control.md", import.meta.url), "utf8");
-  /** A `###` subsection of the README, up to the next heading of any level from 2 to 3. */
-  function subsection(heading: string): string {
-    const start = readme.indexOf(`\n### ${heading}\n`);
-    expect(start, heading).toBeGreaterThanOrEqual(0);
-    const end = readme.slice(start + 1).search(/\n##+ /);
-    return readme.slice(start, end < 0 ? undefined : start + 1 + end);
-  }
   const choosing = subsection("Choosing models");
   const fallback = subsection("The usage fallback");
   const terminal = subsection("Driving Kiln from the terminal or a bot");
@@ -118,7 +121,7 @@ describe("the guide to model tiers, Model defaults and the usage fallback", () =
 
   it("say how to change a phase's model in the browser and from a terminal", () => {
     expect(choosing).toMatch(/press \*\*Change\*\* on a phase that hasn't started/);
-    expect(choosing).toContain("until you press **Use the default**");
+    expect(choosing).toContain("until you press **Use the model from the Models tab**");
     expect(terminal).toContain("`kiln model` changes a phase's model, or the Audits, Preflight or Pull request choice, in a run underway.");
     expect(guide.indexOf("\n## Choosing models\n")).toBeGreaterThanOrEqual(0);
     expect(guideModels).toContain("kiln model <PRD-path> --phase 3 --agent codex");
@@ -126,8 +129,8 @@ describe("the guide to model tiers, Model defaults and the usage fallback", () =
   });
 
   it("say how to change Model defaults in the browser and from a terminal", () => {
-    expect(choosing).toContain("It has one button, **Change models**, and no controls of its own.");
-    expect(choosing).toContain("the **Model defaults** page, with both ways to pick models, each row's first choice and fallbacks, the fallback setting with each agent's threshold");
+    expect(choosing).toContain("Press a choice to change it where it stands.");
+    expect(choosing).toContain("**Open Model defaults** on the tab opens the page that holds them, with the same table and");
     expect(choosing).toContain("**Restore Kiln's defaults**");
     expect(terminal).toContain("`kiln model-defaults` prints and saves everything the Model defaults page does, for every PRD or, with `--prd`, for one");
     for (const command of ["kiln model-defaults set --row mechanical", "kiln model-defaults restore", "kiln model-defaults fallback --at-threshold --threshold 90"]) {
@@ -139,23 +142,23 @@ describe("the guide to model tiers, Model defaults and the usage fallback", () =
     expect(fallback).toContain("- **Never**, the default");
     expect(fallback).toContain("It is decided only at launch, never partway through an activity");
     expect(fallback).toContain("**The fallback spends your other agent's account**");
-    expect(guideModels).toContain("`--at-threshold`, when a limit on the first choice's account reads at or above the threshold");
+    expect(guideModels).toContain("`--at-threshold`, the page's **Near a usage limit**, when a limit on the first choice's account reads at or above the threshold");
     expect(guideModels).toContain("The fallback spends the other agent's account.");
   });
 
   // Kiln Model Modes AC-GUIDE-01.
   it("say how to choose one model for everything or for one PRD, in the browser and from a terminal", () => {
-    expect(choosing).toContain("- **One model for everything**: every phase, both audits, the preflight, and the pull request, merge and push sessions run on one agent, model and effort that you pick");
-    expect(choosing).toContain("- **Model for each kind of work**, the default");
-    expect(choosing).toContain("How models are picked is changed in one place: the **Model defaults** page");
+    expect(choosing).toContain("- **One for everything**: every phase, both audits, the preflight, and the pull request, merge and push sessions run on one agent, model and effort that you pick");
+    expect(choosing).toContain("- **By kind of work**, the default");
+    expect(choosing).toContain("Each change is saved as you make it, for this PRD only, and reaches everything that hasn't started.");
     expect(guideModels).toContain("kiln model-defaults mode --one-model --agent codex --model sol --effort high");
     expect(guideModels).toContain("kiln model-defaults mode --each-kind-of-work --prd <PRD-path>");
   });
 
   it("say what the three fallback settings do and what For everything is for", () => {
-    for (const setting of ["- **Never**", "- **When an account reaches its threshold.**", "- **Always use configured fallbacks**"]) expect(fallback, setting).toContain(setting);
+    for (const setting of ["- **Never**", "- **Near a usage limit.**", "- **Always**"]) expect(fallback, setting).toContain(setting);
     expect(fallback).toContain("- **Never**, the default: at a usage limit the run waits and picks up again.");
-    expect(fallback).toContain("- **Always use configured fallbacks**: every activity that hasn't started launches on its row's fallback without reading usage.");
+    expect(fallback).toContain("- **Always**: every activity that hasn't started launches on its row's fallback without reading usage.");
     expect(fallback).toContain("This is how you keep a run off an account you want to spare");
     expect(guideModels).toContain("kiln model-defaults fallback --for-everything --prd <PRD-path>");
     expect(guideModels).toContain("`--on` and `--off` still work and mean `--at-threshold` and `--never`");
@@ -167,7 +170,7 @@ describe("the guide to model tiers, Model defaults and the usage fallback", () =
     expect(choosing).toContain("| Preflight | Claude Code · Opus · medium | Codex · GPT Sol · medium |");
     expect(choosing).toContain("| Pull request, and the merge and push sessions after delivery | Claude Code · Opus · high | Codex · GPT Sol · high |");
     expect(choosing).not.toContain("Preflight and pull request");
-    expect(choosing).toContain("**Change** on the Preflight row changes its Preflight choice, and **Change** on the pull request row its Pull request choice.");
+    expect(choosing).toContain("**Change** on the Preflight row its Preflight choice, and **Change** on the Final pull request row its Pull request choice.");
     expect(guideModels).toContain("kiln model-defaults set --row pull-request");
     expect(guideModels).toContain("its Preflight choice (`--preflight`), or its Pull request choice (`--pull-request`)");
     expect(guideModels).toContain("`--preflight-pr`, from before the preflight and the pull request had a row each, is refused.");
@@ -177,26 +180,26 @@ describe("the guide to model tiers, Model defaults and the usage fallback", () =
   });
 
   it("say a change is saved for every PRD or for one PRD, in the browser and from a terminal", () => {
-    expect(choosing).toContain("chooses between **Every PRD on this computer** and **This PRD only**, the PRD you opened the page from");
-    expect(choosing).toContain("**Use my defaults here** returns it at once");
-    expect(guideModels).toContain("without `--prd`, Model defaults, as **Every PRD on this computer** does on the page; with `--prd <PRD-path>`, that PRD only, as **This PRD only** does");
+    expect(choosing).toContain("**Save as my defaults** makes this PRD's models the ones every PRD follows, and **Go back to my defaults** drops its changes.");
+    expect(choosing).toContain("A change there never reaches a PRD with models of its own.");
+    expect(guideModels).toContain("without `--prd`, Model defaults, as that page does; with `--prd <PRD-path>`, that PRD only, as its **Models** tab does");
     expect(guideModels).toContain("kiln model-defaults use-defaults --prd <PRD-path>");
   });
 
   // Kiln Accounts and Usage AC-GUIDE-01, AC-NAME-01.
-  it("describe the Accounts card, each agent's threshold and where settings are changed, under the name Model for each kind of work", () => {
+  it("describe the Accounts card, each agent's threshold and where settings are changed, under the names the pages use", () => {
     const accounts = subsection("The Accounts card");
     // The card, and what an account the run doesn't use shows.
-    expect(accounts).toContain("Every page of a run has one **Accounts** card, which lists each signed-in agent account, Cursor CLI's included with its two usage pools and Antigravity CLI's with its four limits.");
+    expect(accounts).toContain("It lists each signed-in agent account this PRD's choices name, Cursor CLI's included with its two usage pools and Antigravity CLI's with its four limits.");
     for (const tag of ["**In use now**", "**First choice**", "**Fallback 1** or **Fallback 2**", "**Used later**", "**Not used by this run**"]) expect(accounts, tag).toContain(tag);
-    expect(accounts).toContain("An account the run doesn't use is one line: its highest reading and when that limit resets, that its usage is unknown, or that it is charged separately from a subscription. **Show usage** opens it in full.");
+    expect(accounts).toContain("The PRD's other choices are one line each: the account's highest reading and when that limit resets, that its usage is unknown, or that it is charged separately from a subscription. **Show every limit** opens them in full, and adds a line for an account that none of the PRD's choices name");
     expect(accounts).toContain("A limit Kiln couldn't read says **Unknown**, never 0%.");
-    expect(accounts).toContain("**Refresh** in the card's heading rereads every account's sign-in, usage and billing");
+    expect(accounts).toContain("**Refresh** rereads every account's sign-in, usage and billing");
     expect(guideModels).toContain("`kiln account <PRD-path>` reports the run's accounts.");
     expect(guideModels).toContain("lists every signed-in account as the Accounts card shows it");
     // Each agent has its own threshold, set in the browser and from a terminal.
     expect(fallback).toContain("Each agent has its own threshold, a whole-number percent of a limit from 1 to 100, 95 until you change it.");
-    expect(fallback).toContain("The option lists one field for each installed agent, beside what its account reads now; a percentage is saved when you leave its field or press Enter.");
+    expect(fallback).toContain("The setting lists one field for each installed agent, beside what its account reads now; a percentage is saved when you leave its field or press Enter.");
     expect(fallback).toContain("measures each choice against its own agent's threshold");
     expect(guideModels).toContain("kiln model-defaults fallback --threshold 80 --agent cursor");
     expect(guideModels).toContain("`--threshold <1..100>` sets every agent's, and with `--agent <claude_code|codex|cursor|antigravity>` only that agent's");
@@ -209,16 +212,14 @@ describe("the guide to model tiers, Model defaults and the usage fallback", () =
     const validation = readFileSync(new URL("../docs/release/kiln-antigravity-macos-validation.md", import.meta.url), "utf8");
     expect(validation).toContain("- **Pause after the activity, taking effect.** **Not observed live**");
     expect(validation).toMatch(/\| Google Cloud project \| \*\*Simulated\*\*.*The plan read on a Cloud sign-in is simulated and was never observed live \(ACCT-001\)/);
-    // How models are picked is changed on Model defaults, whose switch chooses the settings, and a change is saved as it is made.
-    expect(choosing).toContain("The switch at the top, **Show and save settings for**, chooses between **Every PRD on this computer** and **This PRD only**");
-    expect(choosing).toContain("Each change is saved as you make it, to the settings in view, and the panel says where it was saved.");
-    expect(choosing).toContain("When a PRD's settings come to match your defaults it follows them again by itself");
+    // One PRD's models are changed on its Models tab, and Model defaults has no switch (Kiln Follow Your Run UI AC-GUIDE-01).
+    expect(choosing).toContain("The **Models** tab, on the start page and the run's page, lists every kind of work in three groups");
     expect(guideModels).toContain("they are removed and the PRD follows the defaults again");
-    expect(guideModels).toContain("`mode` chooses the model for each kind of work (`--each-kind-of-work`; `--recommended`, its earlier spelling, still works)");
+    expect(guideModels).toContain("`mode` chooses how models are picked: by kind of work (`--each-kind-of-work`; `--recommended`, its earlier spelling, still works)");
     // The old name, the Save button and the switch on a PRD's page are gone from both.
     for (const text of [readme, guide]) {
       expect(text).not.toMatch(/recommended model for each phase/i);
-      expect(text).not.toMatch(/press \*\*Save\*\*|\*\*Discard\*\*|Models block|One model for this PRD|Audits line/);
+      expect(text).not.toMatch(/press \*\*Save\*\*|\*\*Discard\*\*|Models block|One model for this PRD|Audits line|Show and save settings for|This PRD only|Every PRD on this computer|Use my defaults here|Documents found|Phases run\b|Auto merge when done|Show usage/);
       // The reread controls the pages no longer have: the Accounts card's Refresh replaces them (AC-ACCT-06).
       // The review's Recheck the documents (Kiln Requirements Stages AC-EARLY-03) is not one of them.
       expect(text).not.toMatch(/recheck(?! the documents)|refresh (codex|cursor|agent) information/i);
@@ -375,7 +376,6 @@ describe("the guides to Why is this here? (Kiln Home Why Is This Here AC-GUIDE-0
 });
 
 describe("the guides to Antigravity CLI (Kiln Antigravity CLI AC-GUIDE-01)", () => {
-  const guide = readFileSync(new URL("../docs/kiln-command-line-and-bot-control.md", import.meta.url), "utf8");
   const FOLDERS = "`.agents/skills` in the repository, `~/.agents/skills` and `~/.gemini/config/skills`";
 
   it("say in the README which version it needs, how to sign in and which folders it reads skills from", () => {
@@ -387,11 +387,11 @@ describe("the guides to Antigravity CLI (Kiln Antigravity CLI AC-GUIDE-01)", () 
   });
 
   it("say in both guides which controls it supports", () => {
-    expect(readme).toContain("**Message Antigravity** with Antigravity CLI");
+    expect(readme).toContain("or on Antigravity CLI has a message field on its card and on its session's page");
     expect(readme).toContain("Antigravity takes one at a time, holding the next until the one before reads Received.");
-    expect(readme).toContain("On Antigravity CLI, a command the agent left running in the background is stopped at the release, and the paused page names it. You can cancel before release. Once paused, press **Resume** or open the same conversation in your terminal.");
+    expect(readme).toContain("On Antigravity CLI, a command the agent left running in the background is stopped at the release, and the paused card names it. You can cancel before release. Once paused, press **Resume** or open the same conversation in your terminal.");
     expect(guide).toContain("For a running Claude Code, Cursor CLI or Antigravity CLI phase or audit, `kiln message <PRD-path>` sends exact text");
-    expect(guide).toContain("Its paused page gives two lines, `cd <worktree>` and `agy --conversation <id> --model <model with effort>`");
+    expect(guide).toContain("Its paused card gives one command, `cd <worktree> && agy --conversation <id> --model <model with effort>`");
     expect(guide).toContain("Kiln won't resume the conversation while it sees it open in a terminal");
   });
 
@@ -482,5 +482,31 @@ describe("the guides to finding work and where Kiln is running (Kiln Home Find Y
       expect(text, name).not.toMatch(/\b(?:says|shows|tells|with) how (?:it|the line|the work) was built/i);
       expect(text, name).not.toMatch(/\bFinished line[^.]*?\b(?:built in \d|built in phases|built in one|phases built)/i);
     }
+  });
+});
+
+// Kiln Follow Your Run UI AC-GUIDE-01.
+describe("the guides on the new pages", () => {
+  const settings = section("Quick start");
+  it("the README names the start page's tabs, the run's page and what the person's defaults hold and don't", () => {
+    expect(settings).toContain("opens the **start page**. Its **Plan**, **Models** and **Settings** tabs");
+    expect(settings).toContain("from **Requirements** through **Phases** and **Audits** to **Merge**");
+    expect(settings).toContain("**Save as my defaults** makes this PRD's settings the ones new PRDs start with. **Go back to my defaults** returns the rows that can still change.");
+    for (const row of SAVABLE_ROWS) expect(settings, row).toContain(`**${SETTING_ROW_NAMES[row]}**`);
+    expect(settings).toContain("**Final pull request** starts at **Wait for me**, **Extra steps in each phase** with all three on, and **Allow early merges** off.");
+  });
+
+  it("the README keeps the list of what Kiln may do with a person's code", () => {
+    const may = subsection("What Kiln may do with your code");
+    for (const one of ["- **Commit and push to feature branches**", "- **Merge the final pull request** when you press **Merge with Claude**", "- **Merge it by itself**, only with **Final pull request** set to **Merge automatically**", "- **Merge during the build**, only with **Allow early merges** on", "- **Push the PRD's documents to its base branch**, only when you press **Continue**"]) expect(may, one).toContain(one);
+    expect(may).toContain("Required checks and reviews still apply to every merge. Other branches, separate release workflows and destructive actions stay unauthorized.");
+  });
+
+  it("the README and the command line guide name the new commands and what kiln status adds", () => {
+    const terminal = subsection("Driving Kiln from the terminal or a bot");
+    for (const text of [terminal, guide.replace(/\s+/g, " ")]) for (const command of ["--save-as-defaults", "--back-to-defaults", "kiln model-defaults save-as-defaults --prd"]) expect(text, command).toContain(command);
+    expect(guide).toContain("`kiln resume <PRD-path> --all`"); expect(terminal).toMatch(/`kiln resume[^`]* --all`/);
+    expect(terminal).toContain("what GitHub last said of each pull request");
+    for (const field of ["`terminal_command`", "`reopens`", "`starts_new`", "`signs_in`", "`terminal_command_reason`", "`after_delivery.pullRequests[].github`"]) expect(guide, field).toContain(field);
   });
 });

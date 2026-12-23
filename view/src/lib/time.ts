@@ -45,6 +45,17 @@ export function clockTime(iso: string, now: Date, options: { afterWord?: boolean
 }
 
 /**
+ * The same with its "at", for the middle of a sentence.
+ *
+ *   atTime("2026-10-17T15:52:00Z", now)   // "at 11:52 AM", "yesterday at 11:52 PM", "Dec 15 at 5:13 AM"
+ */
+export function atTime(iso: string, now: Date): string {
+  const time = new Date(iso);
+  const day = dayPrefix(time, now, true).replace(/,? $/, "");
+  return `${day ? `${day} ` : ""}at ${clockOf(time)}`;
+}
+
+/**
  * "9:17 to 10:09 AM": each end follows the day rule on its own, and the day and the AM or PM a
  * span's ends share are given once.
  *

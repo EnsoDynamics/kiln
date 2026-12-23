@@ -8,7 +8,7 @@ import { activityKeyKind } from "../state/activity-keys.js";
 import { positionText } from "../audit/audit-names.js";
 import type { PhaseView, RequirementsRow, Snapshot } from "./snapshot.js";
 import { BUILD_SKILL, DELIVERY_AUDIT, TEST_AUDIT } from "../home/next-step.js";
-import { planNumber, pullRequestsWait, stageRow } from "./run-state.js";
+import { mergesByItself, planNumber, pullRequestsWait, stageRow, unconfirmedPull } from "./run-state.js";
 import { headerAdditions, headerLabel, headerSubject, phasesWord, type HeaderPhaseState } from "./parallel-view.js";
 import { phasesAdded } from "./new-phases-wording.js";
 
@@ -118,7 +118,8 @@ function completeWords(snapshot: Snapshot): { kind: RunWordsKind; label: string 
   const pulls = snapshot.pullRequests ?? [];
   const found = planCheckWords(snapshot);
   if (found) return { kind: pulls.length && pullRequestsWait(snapshot) ? "needs_you" : "complete", label: found };
-  if (pulls.length) return pullRequestsWait(snapshot) ? { kind: "needs_you", label: "Needs you" } : { kind: "complete", label: "Merged" };
+  if (pulls.length) return !pullRequestsWait(snapshot) ? { kind: "complete", label: "Merged" } : mergesByItself(snapshot) ? { kind: "implementing", label: "Merging" } : { kind: "needs_you", label: "Needs you" };
+  if (unconfirmedPull(snapshot)) return { kind: "complete", label: "Finished" };
   return { kind: "complete", label: snapshot.developmentDelivery?.authorization.enabled ? "Development delivered" : "Already merged" };
 }
 
