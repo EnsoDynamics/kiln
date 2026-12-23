@@ -19,6 +19,7 @@ import * as ownedProcesses from "./owned-processes.js";
 import * as identities from "../platform/process-start-time.js";
 import { withGate } from "./gate.js";
 import { soleHold } from "../test-support/holds.js";
+import { failingLaunches } from "../test-support/launch-failures.js";
 /** An activity's name mid-sentence, as the hand-back page writes it: "Phase 2b", "delivery audit · Round 3". */
 const inSentence = (label: string) => /^Phase /.test(label) ? label : label.charAt(0).toLowerCase() + label.slice(1);
 
@@ -321,6 +322,14 @@ describe.skipIf(process.platform !== "darwin").each(["phase", "delivery_audit", 
       const scenario = JSON.parse(readFileSync(h.scenarioPath, "utf8")) as { sessions: unknown[] };
       scenario.sessions.push({ actions: [{ close: true }, { commit: "feat: carried on" }, { push: true }, { result: "Carried on and landed." }, { exit: 0 }] });
       writeFileSync(h.scenarioPath, JSON.stringify(scenario));
+      // Three launches that end before they begin leave the hold as it was, with what happened (Kiln Run It Again AC-RETRY-03).
+      const { launchControls } = h.engine["options"];
+      Object.assign(h.engine["options"], { launchControls: failingLaunches(["fails", "fails", "fails"]).controls });
+      expect((await carryOn("held-carry-fails", { target: h.engine.phaseRecoveryTarget(), note: "Carry on from the hold." })).body).toMatchObject({ operation: { state: "failed", effects: { session: "not_started" } } });
+      await h.engine.settled();
+      Object.assign(h.engine["options"], { launchControls });
+      expect(soleHold(h.engine.record)).toMatchObject({ history: { state: "unavailable", reason: "missing" } });
+      expect(buildSnapshot(h.engine).needsYou).toMatchObject({ launchFailure: { launches: 3 }, carryOn: { available: true, endsHold: "takeover" }, reopen: { reason: "missing" } });
       const started = await carryOn("held-carry-start", { target: h.engine.phaseRecoveryTarget(), note: "Carry on from the hold." });
       expect(started.body, JSON.stringify(started)).toMatchObject({ ok: true, outcome: "session_started", operation: { effects: { session: "started" } } });
       await h.engine.settled();

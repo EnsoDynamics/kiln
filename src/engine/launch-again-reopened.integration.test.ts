@@ -4,12 +4,20 @@
 // before; and an exit, the run's Pause now or a stop ends the wait at once. Real engine, real Git
 // and real processes; no paid model calls.
 
-import { readFileSync, writeFileSync } from "node:fs";
-import { afterEach, describe, expect, it } from "vitest";
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Receipt } from "../control/commands.js";
+import { readWork } from "../control/private-state.js";
+import { statusProjection } from "../control/projection.js";
 import { readPendingLaunch } from "../state/pending-launch.js";
+import { stateRoot } from "../state/state-files.js";
+import { processStartTime } from "../platform/process-start-time.js";
+import type { SessionRun } from "../state/records.js";
 import { createHarness, landingSession, pullRequestSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
-import { expectedEarlier, failingLaunches, IDENTITY_FAILURE, instruct, processRunning, recordsOf, submitTo, type IdentityOutcome } from "../test-support/launch-failures.js";
+import { expectedEarlier, failingLaunches, IDENTITY_FAILURE, instruct, processRunning, recordsOf, slowTerminalChecks, stuckFirstLaunch, submitTo, type IdentityOutcome } from "../test-support/launch-failures.js";
+import { soleHold } from "../test-support/holds.js";
 import { introduceExternalBilling } from "../test-support/model-choices.js";
 import { drivenRun, parallelSession } from "../test-support/parallel-run.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
@@ -18,7 +26,7 @@ import { buildSnapshot } from "./snapshot.js";
 
 let h: Harness;
 let launches: ReturnType<typeof failingLaunches>;
-afterEach(async () => { await h.cleanup(); });
+afterEach(async () => { vi.restoreAllMocks(); await h.cleanup(); });
 
 const TRIED = "Kiln tried again by itself: 3 launches ended before they began.";
 /** Long enough that only an interruption ends the wait within a test. */
@@ -62,6 +70,20 @@ describe("a conversation Kiln reopens", () => {
     expect(launches.pids.filter(processRunning)).toEqual([]);
   });
 
+  // No agent's own code is known to throw without ending its run, so the run it would leave is made by hand.
+  it("has a launch that threw without an end ended by Kiln, with what it threw and its process stopped", async () => {
+    await harness([], [asking]);
+    await start(); await h.engine.settled();
+    const child = spawn("/bin/sleep", ["600"], { detached: true, stdio: "ignore" });
+    const session = recordsOf(h.engine, "1")[0]!; const series = { launchTry: 1, seriesId: "series" };
+    const run: SessionRun = { startedAt: new Date().toISOString(), cause: "person_resume", handoff: "preparing", ...series, pid: child.pid!, processStartTime: (await processStartTime(child.pid!))! };
+    session.runs.push(run);
+    const last = h.engine.commands.all().at(-1)!;
+    expect(await h.engine["saveLaunchEnd"](session, run, last, "prompt", "person_resume", { phaseKey: "1", ...series }, undefined, new Error("The disk is full."), h.env)).toBe(true);
+    expect(recordsOf(h.engine, "1")[0]!.runs.at(-1)).toMatchObject({ ...series, handoff: "not_started", endedAt: expect.any(String), launchError: "The disk is full." });
+    await waitFor(() => !processRunning(child.pid!));
+  });
+
   it("keeps its earlier message, its Resume and the unsent reply when the third launch fails too, then takes the next instruction", async () => {
     await harness(["ok", "fails", "fails", "fails"], [asking, landingSession("src/one.txt"), ...rest]);
     await start(); await h.engine.settled();
@@ -75,6 +97,38 @@ describe("a conversation Kiln reopens", () => {
     await h.engine.settled();
     expect(h.engine.record.completedAt, JSON.stringify(needsYou())).toBeDefined();
   });
+});
+
+it.skipIf(process.platform !== "darwin")("keeps a step's hold and its page when it is resumed and no launch begins, and says there and in kiln status what Kiln found (AC-RETRY-03)", async () => {
+  await harness(["ok", "fails", "fails", "fails"], []);
+  h.env.KILN_STANDIN_VERSION = "2.1.311";
+  mkdirSync(join(h.env.CLAUDE_CONFIG_DIR!, "sessions"), { recursive: true });
+  const [ready, release] = [join(h.sandbox.root, "ready"), join(h.sandbox.root, "release")];
+  writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: [{ touch: ready }, { waitForFile: release }, { result: "Yielded with unfinished work." }] }, { actions: [{ result: "Continued the same activity." }] }] }));
+  await start(); await waitFor(() => existsSync(ready) && !!h.engine.liveView()?.available && !h.engine.commands.busy);
+  const target = h.engine.liveTarget()!;
+  expect(h.engine.commands.submit({ command_id: "take-over-1", execution_id: target.executionId, status_token: JSON.stringify(target), action: "take-over", inputs: { target } })).toMatchObject({ ok: true });
+  writeFileSync(release, ""); await h.engine.settled();
+  await waitFor(async () => { await h.engine.reconcileTakeover(); return soleHold(h.engine.record)?.state === "released"; }, 10_000);
+  const held = needsYou()!;
+  expect(held).not.toHaveProperty("launchFailure");
+
+  expect(await instruct(h.engine, "resume")).toMatchObject({ state: "failed", effects: { session: "not_started" }, reason: expect.stringContaining(TRIED) });
+  await h.engine.settled();
+  expect(soleHold(h.engine.record)).toMatchObject({ state: "released", target });
+  const launchFailure = { launches: 3, error: expect.stringContaining(IDENTITY_FAILURE) };
+  expect(needsYou()).toMatchObject({ phaseId: "1", kind: held.kind, resumeCommand: held.resumeCommand, launchFailure });
+  expect(statusProjection(readWork(stateRoot(h.env), h.stateDirectory), h.engine)).toMatchObject({ stop: { launchFailure } });
+
+  // Not being able to tell whether a terminal has the conversation open refuses nothing: that launch is made again (AC-RETRY-01).
+  const latest = () => recordsOf(h.engine, "1").at(-1)!.runs.at(-1)!;
+  const slow = slowTerminalChecks(() => latest().launchTry === 1 && latest().processStartTime !== undefined && !latest().endedAt);
+  expect(await instruct(h.engine, "resume")).toMatchObject({ state: "completed", effects: { session: "resumed" } });
+  await h.engine.settled();
+  expect(slow.count).toBeGreaterThan(0);
+  expect(recordsOf(h.engine, "1").at(-1)!.runs.slice(-2)).toMatchObject([{ launchTry: 1, handoff: "not_started", launchError: expect.stringContaining("process inventory is unavailable") }, { launchTry: 2, handoff: "confirmed" }]);
+  expect(soleHold(h.engine.record)).toBeUndefined();
+  expect(needsYou()).not.toHaveProperty("launchFailure");
 });
 
 describe("a session waiting on a usage limit", () => {
@@ -122,6 +176,48 @@ describe("the wait before the next launch", () => {
     expect(first!.runs).toMatchObject([{ launchTry: 1, handoff: "not_started", spawnError: { code: "ENOENT" } }]);
     expect(second!.runs).toMatchObject([{ launchTry: 2, handoff: "confirmed" }]);
     expect(needsYou()).toMatchObject({ phaseId: "1", finalMessage: "Which table?" });
+  });
+
+  it.skipIf(process.platform !== "darwin")("follows a launch Kiln couldn't set up: the workspace folder, then the folder of its live control (AC-RETRY-04, AC-HOLD-01)", async () => {
+    await harness([], [asking]);
+    // A file where each folder would go, taken away once the launch it stopped has ended.
+    const inTheWay = [join(h.sandbox.root, "blocked"), join(h.stateDirectory, "live-attempts")];
+    for (const file of inTheWay) writeFileSync(file, "");
+    h.engine.record.settings.workspaceFolder = join(inTheWay[0]!, "beside");
+    let cleared = 0;
+    h.engine.onChange(() => { if (cleared < 2 && h.engine.record.phases["1"]?.sessionIds[cleared] && recordsOf(h.engine, "1")[cleared]?.runs[0]?.endedAt) rmSync(inTheWay[cleared++]!); });
+    await start(); await h.engine.settled();
+    const runs = recordsOf(h.engine, "1").flatMap(one => one.runs);
+    expect(runs, JSON.stringify(needsYou())).toMatchObject([
+      { launchTry: 1, handoff: "not_started", endedAt: expect.any(String), launchError: expect.stringContaining("beside") },
+      { launchTry: 2, handoff: "not_started", endedAt: expect.any(String), launchError: expect.stringContaining("live-attempts") },
+      { launchTry: 3, handoff: "confirmed" },
+    ]);
+    // Each instruction was settled with what Kiln found, so none was left held.
+    for (const run of runs.slice(0, 2)) expect(h.engine.commands.all().find(one => one.id === run.control!.operationId)).toMatchObject({ state: "failed", reason: expect.stringContaining(run.launchError!) });
+    expect(buildSnapshot(h.engine).needsYou!.earlierLaunches).toHaveLength(2);
+    expect(launches.pids).toHaveLength(1);
+  });
+
+  it.skipIf(process.platform === "win32")("comes once nothing the failed launch left is running, and shows that session as one Kiln can't say has ended until then", async () => {
+    await harness(["fails"], [landingSession("src/one.txt"), ...rest], { processWatchMs: 50 });
+    const stuck = stuckFirstLaunch(h, launches);
+    try {
+      await start(); await waitFor(() => h.engine.unconfirmedSessions.length === 1);
+      const [first] = recordsOf(h.engine, "1");
+      expect(first!.runs).toMatchObject([{ launchTry: 1, handoff: "not_started", endedAt: expect.any(String), launchError: expect.stringContaining(IDENTITY_FAILURE), cleanupUnresolved: expect.stringContaining(`Process ${launches.pids[0]}`) }]);
+      await new Promise(resolve => setTimeout(resolve, 300));
+      expect(launches.pids).toHaveLength(1);
+      expect(processRunning(launches.pids[0]!)).toBe(true);
+      expect(h.engine.workingSessions).toBe(0);
+      expect(needsYou()).toBeUndefined();
+    } finally { stuck.end(); }
+    await waitFor(() => h.engine.record.phases["1"]?.doneAt !== undefined);
+    const [first, second, ...more] = recordsOf(h.engine, "1");
+    expect(more).toEqual([]);
+    expect(first!.runs[0]!.cleanupUnresolved).toBeUndefined();
+    expect(second!.runs).toMatchObject([{ launchTry: 2, seriesId: first!.runs[0]!.seriesId, handoff: "confirmed" }]);
+    expect(h.engine.unconfirmedSessions).toEqual([]);
   });
 
   it("ends when billing no longer allows a launch, with the reply unsent and nothing more started", async () => {

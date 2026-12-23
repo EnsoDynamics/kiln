@@ -145,6 +145,11 @@ export class BillingAuthority {
     if (!scoped.summary.spending?.unavailable) return undefined;
     return (scoped.evidence ?? providerTerms(scoped)).unavailableAbout ?? "account";
   }
+  /** Whether a target's reading gives a reason only because the agent never answered it. */
+  unanswered(target: Target): boolean {
+    const reading = this.readings.get(keyFor(target));
+    return !!reading && this.valid(reading) && reading.inspection.unanswered === true;
+  }
   /** Keep the strict observation in the shared panel/cache. Admission for an existing
    * subscription conversation may use the same facts without proof of identity or plan. */
   private forDispatch(read: Inspection, target: Target): Inspection {

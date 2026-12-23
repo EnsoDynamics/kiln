@@ -266,7 +266,9 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
     catch (error) {
       if (!(error instanceof OwnershipError)) throw error;
       facts.failure = { kind: "terminal", message: error.message };
-      run.handoff = "not_started"; run.launchRefusal = { kind: "reopen", message: error.message };
+      run.handoff = "not_started"; run.launchError = error.message;
+      // Kiln not being able to tell refuses nothing: the same check may answer the next time.
+      if (error.code === "terminal_in_use") run.launchRefusal = { kind: "reopen", message: error.message };
       run.result = { subtype: "antigravity_stop", isError: true, text: error.message };
       run.endedAt = now(); run.exitCode = 1; save();
       appendJsonLine(files.events, { at: run.endedAt, event: { type: "result", subtype: run.result.subtype, is_error: true, session_id: session.sessionId, result: error.message } });

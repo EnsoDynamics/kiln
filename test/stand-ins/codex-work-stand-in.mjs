@@ -85,6 +85,8 @@ createInterface({ input: process.stdin }).on('line', async line => {
     if (claimed) while (!existsSync(gate)) await new Promise(resolve => setTimeout(resolve, 25));
   }
   const fixture = read(); const params = message.params ?? {};
+  // `endsAt`: the server ends instead of answering this method: the one Kiln checks Codex with (`check`), or the one that does the work (`work`).
+  if (fixture.endsAt?.[workServer ? 'work' : 'check'] === message.method) process.exit(1);
   let result;
   const model = { model: 'gpt-6.1-sol', displayName: 'GPT-6.1-Sol', description: 'Verified contract fixture', supportedReasoningEfforts: [{ reasoningEffort: 'high' }, { reasoningEffort: 'low' }], defaultReasoningEffort: 'low' };
   switch (message.method) {

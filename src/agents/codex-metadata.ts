@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import type { ModelEntry } from "../account/model-list.js";
 import type { AgentAccount } from "./metadata.js";
 import { runHelper } from "../platform/helper-process.js";
-import { CodexMetadataRpc } from "./codex-metadata-rpc.js";
+import { CodexMetadataRpc, MetadataUnanswered } from "./codex-metadata-rpc.js";
 
 import { wholePercent } from "./usage-figures.js";
 import { belowMinimumProblem, compareToMinimum, requirement } from "./tooling-minimums.js";
@@ -17,7 +17,7 @@ interface Window { usedPercent?: number | null; windowDurationMins?: number | nu
 interface Bucket { normalModelSlug?: string | null; credits?: { balance?: string | null; hasCredits?: boolean; unlimited?: boolean } | null; limitId?: string | null; limitName?: string | null; primary?: Window | null; secondary?: Window | null; spendControlReached?: boolean | null; rateLimitReachedType?: string | null }
 export interface CodexLimits { accountId?: string; ordinaryUsageAllowed?: boolean | null; rateLimitsByLimitId?: Record<string, Bucket> | null; rateLimits?: Bucket | null }
 interface Skill { name: string; path: string; enabled: boolean }
-export interface CodexMetadata { models?: ModelEntry[]; modelListError?: string; account: AgentAccount; blockers: string[]; /** As Codex reported it: the parsed version, or `unrecognised`. */ version?: string; /** The raw `--version` output. */ versionOutput?: string; skills: { cwd: string; entries: Skill[] }[] }
+export interface CodexMetadata { models?: ModelEntry[]; modelListError?: string; account: AgentAccount; blockers: string[]; /** Why Codex never answered, when that alone is what `blockers` and a missing model list come from: nothing it did answer refuses a launch. */ unanswered?: string; /** As Codex reported it: the parsed version, or `unrecognised`. */ version?: string; /** The raw `--version` output. */ versionOutput?: string; skills: { cwd: string; entries: Skill[] }[] }
 
 export function codexModels(data: CodexModel[]): ModelEntry[] {
   return data.filter((m) => !m.hidden && m.selectable !== false).map((m) => ({
@@ -156,8 +156,9 @@ export async function readCodexMetadata(options: { executable: string | undefine
   result.versionOutput = version.stdout.trim();
   result.version = reading.version ?? "unrecognised";
   if (reading.state === "below_minimum") { result.account = unavailable(belowMinimumProblem("codex", reading.version!)); result.blockers.push(result.account.error!); return result; }
-  const rpc = new CodexMetadataRpc(options.executable, options.cwd, options.env, options.signal, Math.max(1, deadline - Date.now()));
+  let server: CodexMetadataRpc | undefined;
   try {
+    const rpc = server = new CodexMetadataRpc(options.executable, options.cwd, options.env, options.signal, Math.max(1, deadline - Date.now()));
     await rpc.initialize();
     const collectModels = async () => {
       const models: CodexModel[] = []; let cursor: string | null = null; const seen = new Set<string>();
@@ -176,11 +177,18 @@ export async function readCodexMetadata(options: { executable: string | undefine
       rpc.call<{ data: { cwd: string; skills: Skill[] }[] }>("skills/list", { cwds: options.cwds, forceReload: true }),
       rpc.call<{ config: { model_provider: string | null; forced_login_method?: string | null; hooks?: unknown } }>("config/read", { includeLayers: false }),
     ]);
-    if (models.status === "fulfilled") result.models = models.value; else result.modelListError = "Could not read Codex models. Press Refresh in the Accounts card before starting a session.";
+    const lost: string[] = [];
+    const unread: string[] = [];
+    /** What a read that failed is reported as, noted when Codex never answered it. */
+    const failed = (read: PromiseRejectedResult, reason: string) => {
+      if (read.reason instanceof MetadataUnanswered) { lost.push(read.reason.message); unread.push(reason); }
+      return reason;
+    };
+    if (models.status === "fulfilled") result.models = models.value; else result.modelListError = failed(models, "Could not read Codex models. Press Refresh in the Accounts card before starting a session.");
     if (account.status === "fulfilled") result.account = account.value;
-    else result.account = unavailable("Could not read Codex account. Check codex login in a terminal.");
+    else result.account = unavailable(failed(account, "Could not read Codex account. Check codex login in a terminal."));
     if (result.account.error) result.blockers.push(result.account.error);
-    if (requirements.status === "rejected") result.blockers.push("Could not read Codex managed requirements. Check Codex in a terminal.");
+    if (requirements.status === "rejected") result.blockers.push(failed(requirements, "Could not read Codex managed requirements. Check Codex in a terminal."));
     else if (requirements.value.requirements !== null) {
       const req = requirements.value.requirements;
       const expected: Record<string, string> = { allowedApprovalPolicies: "on-request", allowedApprovalsReviewers: "auto_review", allowedSandboxModes: "workspace-write" };
@@ -191,7 +199,7 @@ export async function readCodexMetadata(options: { executable: string | undefine
         result.blockers.push(`Codex managed requirement ${key} needs compatibility validation. Resolve policy requirements in Codex; Kiln will not bypass them.`);
       }
     }
-    if (configuration.status === "rejected") result.blockers.push("Could not inspect Codex provider and hooks. Resolve configuration in Codex before starting work.");
+    if (configuration.status === "rejected") result.blockers.push(failed(configuration, "Could not inspect Codex provider and hooks. Resolve configuration in Codex before starting work."));
     else {
       // In the pinned profile, unset/null uses built-in OpenAI (also verified by gate-1 effective settings).
       const provider = configuration.value.config.model_provider;
@@ -200,7 +208,7 @@ export async function readCodexMetadata(options: { executable: string | undefine
       const hooks = configuration.value.config.hooks;
       if (hooks !== undefined && hooks !== null && (typeof hooks !== "object" || Object.keys(hooks).length > 0)) result.blockers.push("This Codex hook configuration has not been qualified for unattended work. Resolve interactive hook or trust requirements in a terminal; Kiln will not bypass them.");
     }
-    if (skills.status === "rejected") result.blockers.push("Could not inspect enabled Enso Method skills for the launch directories.");
+    if (skills.status === "rejected") result.blockers.push(failed(skills, "Could not inspect enabled Enso Method skills for the launch directories."));
     else for (const cwd of options.cwds) {
       const entries = skills.value.data.find((d) => d.cwd === cwd)?.skills ?? [];
       result.skills.push({ cwd, entries });
@@ -211,7 +219,10 @@ export async function readCodexMetadata(options: { executable: string | undefine
         try { readFileSync(matches[0]!.path, "utf8"); } catch { result.blockers.push(`Enso Method ${required} is unreadable at ${matches[0]!.path}. Reinstall that skill.`); }
       }
     }
-  } catch { result.account = unavailable("Codex metadata failed. Check Codex installation and sign-in in a terminal."); result.blockers.push(result.account.error!); }
-  finally { await rpc.close(); }
+    if (lost.length && [...result.blockers, ...(result.modelListError ? [result.modelListError] : [])].every(reason => unread.includes(reason))) result.unanswered = lost[0]!;
+  } catch (error) {
+    result.account = unavailable("Codex metadata failed. Check Codex installation and sign-in in a terminal."); result.blockers.push(result.account.error!);
+    if (error instanceof MetadataUnanswered) result.unanswered = error.message;
+  } finally { await server?.close(); }
   return result;
 }

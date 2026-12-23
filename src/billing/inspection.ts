@@ -40,6 +40,8 @@ export interface Inspection {
   readinessError?: string;
   /** Set where the reason is written, when it is about the selected model and not the account (Kiln Home Status and Navigation BILL-002). Never saved. */
   reasonAbout?: "model";
+  /** The agent never answered this read, so its reason refuses nothing (Kiln Run It Again technical design, "Ended before it began"). Never saved. */
+  unanswered?: true;
   /** This saved subscription conversation can proceed with an incomplete account observation. */
   canContinueSubscription?: boolean;
   /** The terms a saved subscription conversation continues on when this observation fell short, where `providerTerms` can't derive them (a Cursor identity read that failed). */

@@ -13,6 +13,8 @@ createInterface({ input: process.stdin }).on('line', async line => {
   if (message.id === undefined) return;
   const fixture = read();
   if (message.method === 'model/list' && fixture.modelDelayMs) await new Promise(resolve => setTimeout(resolve, fixture.modelDelayMs));
+  // `endsAt`: the server ends instead of answering this method.
+  if (fixture.endsAt === message.method) process.exit(1);
   if (fixture.delayMs) await new Promise(resolve => setTimeout(resolve, fixture.delayMs));
   let result;
   switch (message.method) {

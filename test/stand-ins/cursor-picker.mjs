@@ -36,6 +36,10 @@ if (process.argv[2] === "--trust" && process.argv[3] === "--cwd" && process.argv
   mkdirSync(home, { recursive: true });
   // A scenario's `trustNothing` leaves the folder untrusted, as when the person's settings keep it so.
   const scenario = process.env.KILN_CURSOR_TEST_ROOT && existsSync(join(process.env.KILN_CURSOR_TEST_ROOT, "cursor-scenario.json")) ? JSON.parse(readFileSync(join(process.env.KILN_CURSOR_TEST_ROOT, "cursor-scenario.json"), "utf8")) : {};
+  // `trustCrashes` ends it before it answers, saying nothing.
+  if (scenario.trustCrashes) process.exit(1);
+  // `trustSays` has it refuse in those words.
+  if (scenario.trustSays) { console.error(scenario.trustSays); process.exit(1); }
   if (!scenario.trustNothing) appendFileSync(join(home, "trusted_folders.toml"), `[folders.${JSON.stringify(realpathSync(process.argv[4]))}]\ntrusted = true\n`);
   process.argv.splice(2, 3);
 }

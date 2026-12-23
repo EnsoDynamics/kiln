@@ -1,11 +1,12 @@
 // Ways to make an agent's launch fail before it has its work, for the tests of what Kiln does next
 // (Kiln Run It Again): an identity read that fails, and a stand-in agent that is a script.
 
-import { chmodSync, cpSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect } from "vitest";
+import { expect, vi } from "vitest";
 import type { Receipt } from "../control/commands.js";
 import type { Engine } from "../engine/engine.js";
+import * as helperProcess from "../platform/helper-process.js";
 import { processStartTime } from "../platform/process-start-time.js";
 import { LAUNCH_CONTROLS, type LaunchControls } from "../session/launch-end.js";
 import type { SessionRecord } from "../state/records.js";
@@ -37,6 +38,69 @@ export function failingLaunches(outcomes: IdentityOutcome[]): { controls: Launch
 
 export function processRunning(pid: number): boolean {
   try { process.kill(pid, 0); return true; } catch { return false; }
+}
+
+/**
+ * Has Kiln's checks for another terminal with a conversation open time out while `fails` says so:
+ * how many did. A slow computer is the only real cause, which a test can't bring about.
+ */
+export function slowTerminalChecks(fails: () => boolean): { count: number } {
+  const slow = { count: 0 }; const { runHelper } = helperProcess;
+  vi.spyOn(helperProcess, "runHelper").mockImplementation((executable, args, options) => {
+    if (executable !== "/bin/ps" || !args.some(arg => arg.endsWith("uid=,command=")) || !fails()) return runHelper(executable, args, options);
+    slow.count++;
+    return runHelper(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { ...options, timeoutMs: 50 });
+  });
+  return slow;
+}
+
+/**
+ * Has phase 1's first launch start a program that ends neither when its input closes nor when Kiln
+ * ends it, as one stuck in the kernel does, and shortens Kiln's wait for it. Give it an identity
+ * read that fails, so that launch is one Kiln ends; `end` then ends the program.
+ *
+ *   await harness(["fails"], sessions, { processWatchMs: 50 });
+ *   const stuck = stuckFirstLaunch(h, launches);
+ */
+export function stuckFirstLaunch(h: Harness, launches: ReturnType<typeof failingLaunches>): { end: () => void } {
+  Object.assign(launches.controls, { terminateMs: 100, cleanupMs: 200 });
+  const { claude } = h.tools; const working = readFileSync(claude);
+  h.engine.onChange(() => {
+    const [first] = h.engine.record.phases["1"]?.sessionIds.length ? recordsOf(h.engine, "1") : [];
+    if (first?.runs[0]) writeFileSync(claude, first.runs[0].endedAt ? working : "#!/bin/sh\nexec /bin/sleep 600\n");
+  });
+  const { endProcessTree } = helperProcess;
+  const ending = vi.spyOn(helperProcess, "endProcessTree").mockImplementation((pid, signal) => pid === launches.pids[0] ? Promise.resolve() : endProcessTree(pid, signal));
+  return { end: () => { ending.mockRestore(); void endProcessTree(launches.pids[0], "SIGKILL"); } };
+}
+
+/**
+ * After each launch whose identity read fails, has Kiln's looks for what that launch left running
+ * fail too, until the fifth one after Kiln says it can't tell. Too many open files is the real
+ * cause, which a test can't bring about. `couldLook` is when each such launch could be checked
+ * again. Give the engine a short `processWatchMs`.
+ */
+export function blindToLeftovers(engine: Engine, launches: ReturnType<typeof failingLaunches>): { couldLook: number[] } {
+  const couldLook: number[] = []; let blind = false, looks = 0;
+  const { readIdentity } = launches.controls;
+  launches.controls.readIdentity = async (pid, options) => {
+    try { return await readIdentity(pid, options); }
+    catch (error) { blind = true; looks = 0; throw error; }
+  };
+  const { spawnPiped } = helperProcess;
+  vi.spyOn(helperProcess, "spawnPiped").mockImplementation((executable, args, options) => {
+    if (!blind || !args[0]?.endsWith("codex-process-owners.mjs")) return spawnPiped(executable, args, options);
+    if (engine.unconfirmedSessions.length && ++looks === 5) { blind = false; couldLook.push(Date.now()); }
+    throw Object.assign(new Error("spawn EMFILE"), { code: "EMFILE" });
+  });
+  return { couldLook };
+}
+
+/** Checks phase 1's new session and its reopened conversation, each launched once more after `blindToLeftovers`: neither was until Kiln could look again. */
+export function expectWaitedToLook(engine: Engine, couldLook: number[]): void {
+  const { runs } = recordsOf(engine, "1")[1]!;
+  expect(couldLook).toHaveLength(2);
+  for (const [index, run] of [runs[0]!, runs[2]!].entries()) expect(Date.parse(run.startedAt), `launch ${index}`).toBeGreaterThanOrEqual(couldLook[index]!);
 }
 
 /** Every record an activity has, in the order they were launched. */

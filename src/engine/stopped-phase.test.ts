@@ -45,6 +45,9 @@ describe("What Kiln found (AC-CASE-04)", () => {
   const found = (runs: SessionRun[], agentId: "claude_code" | "codex" = "claude_code", folder = "/w/acme-shop") => { const directory = state(); return launchFailure(directory, session(directory, runs, agentId), folder, "/w/acme-shop"); };
   it("words each kind of failed launch by the first matching row", () => {
     expect(found([run({ endedAt: "x", spawnError: { code: "CODEX_PREFLIGHT", message: "codex refused the profile" } })], "codex")).toMatchObject({ ran: "codex", sentence: "Kiln ran `codex` in the worktree, and it couldn't start a session.", error: "codex refused the profile" });
+    // A check Codex gave no answer to, and any failure before Codex was started at all.
+    expect(found([run({ endedAt: "x", launchError: "Kiln's check of Codex before the launch got no answer." })], "codex")).toMatchObject({ sentence: "Kiln ran `codex` in the worktree, and it couldn't start a session.", error: "Kiln's check of Codex before the launch got no answer." });
+    expect(found([run({ endedAt: "x", spawnError: { code: "EMFILE", message: "spawn codex EMFILE" }, codex: {} as NonNullable<SessionRun["codex"]> })], "codex")).toMatchObject({ sentence: "Kiln ran `codex` in the worktree, and the computer couldn't start it.", error: "spawn codex EMFILE" });
     expect(found([run({ endedAt: "x", spawnError: { code: "EAGAIN", message: "spawn claude EAGAIN" } })])).toMatchObject({ sentence: "Kiln ran `claude` in the worktree, and the computer couldn't start it.", error: "No conversation found with session ID" });
     expect(found([run({ pid: 4, interruptedBy: "sleep", interruptedAt: "y" })])!.sentence).toBe("Kiln ran `claude` in the worktree, and it was interrupted (the computer slept) before beginning a conversation.");
     expect(found([run({ pid: 4, endedAt: "y", exitCode: 1 })])!.sentence).toBe("Kiln ran `claude` in the worktree, and it exited with code 1 before beginning a conversation.");
@@ -61,6 +64,7 @@ describe("What Kiln found (AC-CASE-04)", () => {
     expect(found([run({ ...series, launchTry: 3, handoff: "not_started", interruptedBy: "sigint" })])!.launches).toBe(3);
     expect(found([run({ ...series, launchTry: 2, handoff: "not_started", preWorkRefusal: { kind: "selection", reason: "That model isn't offered." } })])!.launches).toBe(2);
     expect(found([run({ ...series, launchTry: 3, handoff: "not_started" })])!.launches).toBe(3);
+    expect(found([run({ ...series, launchTry: 3, handoff: "not_started", cleanupUnresolved: "Process 4 is still running." })])!.launches).toBe(3);
     expect(found([run({ ...series, launchTry: 2, handoff: "send_intent" })])!.launches).toBe(1);
     expect(found([run({ pid: 4, endedAt: "y", exitCode: 1 })])!.launches).toBe(1);
   });

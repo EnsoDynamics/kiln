@@ -2,12 +2,13 @@
 import { realpathSync } from "node:fs";
 import { readCodexMetadata } from "../agents/codex-metadata.js";
 import { belowMinimumProblem, compareToMinimum, POWERSHELL_MISSING } from "../agents/tooling-minimums.js";
-import { CodexMetadataRpc } from "../agents/codex-metadata-rpc.js";
+import { CodexMetadataRpc, MetadataUnanswered } from "../agents/codex-metadata-rpc.js";
 import { comparable } from "../engine/worktree-setup.js";
-import { findExecutable, runHelper } from "../platform/helper-process.js";
+import { findExecutable, runHelper, type HelperResult } from "../platform/helper-process.js";
 import type { AgentChoice, CodexAccountProvenance, CodexExecutionProfile } from "../state/records.js";
 import { codexWindowsJob } from "../platform/codex-windows-job.js";
 import type { AgentAccount } from "../agents/metadata.js";
+import { LaunchFailed } from "./launch-end.js";
 
 export interface PreparedCodexLaunch { profile: CodexExecutionProfile; account: CodexAccountProvenance; choice: AgentChoice; usage: AgentAccount }
 export interface CodexLaunchOptions {
@@ -23,6 +24,11 @@ export function codexAccountProvenance(account: AgentAccount): CodexAccountProve
   return { at: account.updatedAt, ...(account.accountId ? { accountId: account.accountId } : {}), ...(account.email ? { email: account.email } : {}), ...(account.plan ? { plan: account.plan } : {}) };
 }
 
+/** A check that got no answer: nothing was refused, so the launch may be made again (Kiln Run It Again technical design, "Ended before it began"). */
+const noAnswer = (found: string) => new LaunchFailed(`Kiln's check of Codex before the launch got no answer. ${found}`);
+/** A helper's result, unless it couldn't start or ran out of time. */
+const answered = (what: string, result: HelperResult): HelperResult => { if (result.failure !== undefined) throw noAnswer(`${what}: ${result.failure}.`); return result; };
+
 export async function prepareCodexLaunch(options: CodexLaunchOptions, subscriptionContinuation = false): Promise<PreparedCodexLaunch> {
   const cwd = realpathSync(options.cwd);
   const writableRoots = [...new Set(options.writableRoots.map(path => realpathSync(path)))];
@@ -32,6 +38,7 @@ export async function prepareCodexLaunch(options: CodexLaunchOptions, subscripti
   if (paths.some(path => !writableRoots.some(root => contains(root, path))) || !writableRoots.some(root => contains(root, cwd))) throw new Error("Codex launch directory and every assigned worktree must be inside the granted roots.");
   if (options.repositories.some(repository => !repository.branch.trim())) throw new Error("Every Codex worktree needs its assigned branch.");
   const metadata = await readCodexMetadata({ subscriptionContinuation, executable: options.executable, cwd, cwds: [...new Set([cwd, ...paths])], env: options.env, ...(options.signal ? { signal: options.signal } : {}), ...(options.planRead ? { methodSkillsFor: [] } : {}) });
+  if (metadata.unanswered) throw noAnswer(metadata.unanswered);
   if (metadata.blockers.length) throw new Error(metadata.blockers.join("\n"));
   const model = metadata.models?.find(model => model.value === options.choice.model);
   if (!model || metadata.modelListError) throw new Error("Codex's requested model is unavailable. Press Refresh in the Accounts card and confirm a valid choice.");
@@ -40,17 +47,19 @@ export async function prepareCodexLaunch(options: CodexLaunchOptions, subscripti
   const profile: CodexExecutionProfile = { version: metadata.version!, cwd, writableRoots, repositories: options.repositories.map((repository, i) => ({ ...repository, path: paths[i]! })), skills: metadata.skills.find(entry => entry.cwd === cwd)!.entries.filter(skill => skill.enabled).map(({ name, path }) => ({ name, path })) };
   if (process.platform === "win32") {
     const deadline = Date.now() + 30_000;
-    const rpc = new CodexMetadataRpc(options.executable, cwd, options.env, options.signal, 30_000, codexServerArguments());
+    let rpc: CodexMetadataRpc | undefined;
     try {
+      rpc = new CodexMetadataRpc(options.executable, cwd, options.env, options.signal, 30_000, codexServerArguments());
       await rpc.initialize();
       const ready = await rpc.call<{ status: string }>("windowsSandbox/readiness", null);
       if (ready.status !== "ready") throw new Error(`Codex Windows MXC sandbox is ${ready.status}. Complete Codex sandbox setup/update in a terminal; Kiln will not provision or bypass it.`);
-    } finally { await rpc.close(); }
-    const startup = await runHelper(options.executable, ["-c", "windows.sandbox=mxc", "sandbox", "--include-managed-config", "--permission-profile", ":workspace", "--", "cmd.exe", "/d", "/c", "echo", "MXC_OK"], { cwd, env: options.env, ...(options.signal ? { signal: options.signal } : {}), timeoutMs: Math.max(1, deadline - Date.now()) });
+    } catch (error) { throw error instanceof MetadataUnanswered ? noAnswer(error.message) : error; }
+    finally { await rpc?.close(); }
+    const startup = answered("Codex's Windows sandbox", await runHelper(options.executable, ["-c", "windows.sandbox=mxc", "sandbox", "--include-managed-config", "--permission-profile", ":workspace", "--", "cmd.exe", "/d", "/c", "echo", "MXC_OK"], { cwd, env: options.env, ...(options.signal ? { signal: options.signal } : {}), timeoutMs: Math.max(1, deadline - Date.now()) }));
     if (startup.exitCode !== 0 || !startup.stdout.split(/\r?\n/).includes("MXC_OK")) throw new Error("Codex Windows MXC startup check failed. Resolve sandbox readiness in Codex before starting Kiln work.");
     const { executable, version: powerShellVersion } = await readPowerShellForCodex({ cwd, env: options.env, ...(options.signal ? { signal: options.signal } : {}), timeoutMs: Math.max(1, deadline - Date.now()) });
     const job = codexWindowsJob(options.executable, ["--version"], cwd, executable, options.env);
-    const supervised = await runHelper(job.executable, job.args, { cwd, env: job.env, ...(options.signal ? { signal: options.signal } : {}), timeoutMs: Math.max(1, deadline - Date.now()) });
+    const supervised = answered("Codex's Windows Job Object", await runHelper(job.executable, job.args, { cwd, env: job.env, ...(options.signal ? { signal: options.signal } : {}), timeoutMs: Math.max(1, deadline - Date.now()) }));
     if (supervised.exitCode !== 0 || supervised.stdout.trim() !== metadata.versionOutput) throw new Error("Codex Windows Job Object startup failed. Resolve PowerShell/application restrictions in a terminal before work; Kiln will not bypass them.");
     profile.powerShell = { executable, version: powerShellVersion };
   }

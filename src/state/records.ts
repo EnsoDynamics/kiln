@@ -595,6 +595,8 @@ export interface CursorRunFacts {
   terminal?: boolean;
   settled?: boolean;
   failure?: string;
+  /** Why the attempt's processes couldn't be shown to have stopped, until a later look shows it. */
+  cleanupFailure?: string;
 }
 
 /** An action Antigravity CLI asked permission for, which Kiln refused (Kiln Antigravity CLI, "The refusal record"). */

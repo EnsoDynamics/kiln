@@ -1,5 +1,5 @@
 // Work-only private stdio transport. Metadata and evidence retain their separate allowlists.
-import { endProcessTree, spawnDetached } from "../platform/helper-process.js";
+import { endProcessTree, spawnPiped, type PipedChild } from "../platform/helper-process.js";
 import { codexWindowsJob } from "../platform/codex-windows-job.js";
 import { outputDrained } from "./child-end.js";
 
@@ -14,8 +14,18 @@ export function codexRequestDecision(method: string): { result?: unknown; error?
   return { error: { code: -32601, message: "Kiln cannot supply a human answer. Resume this conversation in a terminal." }, stop: true };
 }
 
+export interface CodexWorkServer { executable: string; args?: string[]; cwd: string; env: NodeJS.ProcessEnv }
+
+/** Starts Codex's work server, under Kiln's own supervisor on Windows. Throws when the computer couldn't. */
+export function spawnCodexWorkServer(options: CodexWorkServer): PipedChild {
+  const args = options.args ?? ["app-server", "--listen", "stdio://"];
+  if (process.platform === "win32" && !options.env.KILN_CODEX_JOB_POWERSHELL) throw new Error("The qualified Windows PowerShell supervisor is unavailable.");
+  const command = process.platform === "win32" ? codexWindowsJob(options.executable, args, options.cwd, options.env.KILN_CODEX_JOB_POWERSHELL!, options.env) : { executable: options.executable, args, env: options.env };
+  return spawnPiped(command.executable, command.args, { cwd: options.cwd, env: command.env, stdin: "pipe" });
+}
+
 export class CodexWorkRpc {
-  readonly child;
+  readonly child: PipedChild;
   readonly closed: Promise<void>;
   /** The server is known to have ended: what it wrote is read, then its work is over. */
   readonly gone: () => void;
@@ -26,14 +36,12 @@ export class CodexWorkRpc {
   private closing = false;
   private pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void; timer: NodeJS.Timeout }>();
 
-  constructor(options: { executable: string; args?: string[]; cwd: string; env: NodeJS.ProcessEnv; onMessage(message: CodexMessage): void; onStderr(text: string): void; timeoutMs?: number; optionalAccountReads?: boolean }) {
+  /** `child`: a work server already started, for a caller that has to know why one couldn't be. */
+  constructor(options: CodexWorkServer & { child?: PipedChild; onMessage(message: CodexMessage): void; onStderr(text: string): void; timeoutMs?: number; optionalAccountReads?: boolean }) {
     this.timeoutMs = options.timeoutMs ?? 30_000;
     this.optionalAccountReads = options.optionalAccountReads === true;
     this.failed = new Promise(resolve => { this.failPromise = resolve; });
-    const args = options.args ?? ["app-server", "--listen", "stdio://"];
-    if (process.platform === "win32" && !options.env.KILN_CODEX_JOB_POWERSHELL) throw new Error("The qualified Windows PowerShell supervisor is unavailable.");
-    const command = process.platform === "win32" ? codexWindowsJob(options.executable, args, options.cwd, options.env.KILN_CODEX_JOB_POWERSHELL!, options.env) : { executable: options.executable, args, env: options.env };
-    this.child = spawnDetached(command.executable, command.args, { cwd: options.cwd, env: command.env, stdin: "pipe" });
+    this.child = options.child ?? spawnCodexWorkServer(options);
     const disconnected = () => { if (!this.closing) this.fail(new Error("Codex work server disconnected before cleanup.")); };
     this.closed = new Promise(resolve => this.child.once("close", () => { disconnected(); resolve(); }));
     // A tool can hold the pipes open after the server has exited. The work ends there; `close` still waits for the pipes.

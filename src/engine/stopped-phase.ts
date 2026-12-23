@@ -132,7 +132,8 @@ export function launchFailure(stateDirectory: string, session: SessionRecord, fo
   };
   const codexFailure = (run: SessionRun) => run.codex?.failure;
   let sentence: string; let error: string;
-  if (ran === "codex" && run.spawnError?.code === "CODEX_PREFLIGHT") { sentence = `Kiln ran \`codex\` in ${where}, and it couldn't start a session.`; error = run.spawnError.message; }
+  // A run with none of Codex's own facts failed at Kiln's check of it or before, not at starting the program.
+  if (ran === "codex" && run.pid === undefined && !run.codex) { sentence = `Kiln ran \`codex\` in ${where}, and it couldn't start a session.`; error = run.spawnError?.message ?? lastLines(); }
   else if (run.pid === undefined) { sentence = `Kiln ran \`${ran}\` in ${where}, and the computer couldn't start it.`; error = ran === "codex" ? codexFailure(run) ?? run.spawnError?.message ?? lastLines() : lastLines(); }
   else if (run.interruptedBy) { sentence = `Kiln ran \`${ran}\` in ${where}, and it was interrupted (${CAUSE_WORDS[run.interruptedBy]}) before beginning a conversation.`; error = ran === "codex" ? codexFailure(run) ?? lastLines() : lastLines(); }
   else if (ran === "claude" && (run.exitCode !== undefined || run.signal !== undefined)) { sentence = `Kiln ran \`claude\` in ${where}, and it ${run.launchError && (run.signal !== undefined || run.exitCode === 0) ? "stopped" : run.signal !== undefined ? `was ended by ${run.signal}` : `exited with code ${run.exitCode}`} before beginning a conversation.`; error = lastLines(); }

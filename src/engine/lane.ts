@@ -99,8 +99,8 @@ export class Lane {
   /** The last thing the agent said before a Pause now stop, read once per hold from its saved events. */
   pauseNowSaid: { operationId: string; text: string | undefined } | undefined;
 
-  /** Whether this lane is starting a session: a launch under way, or the wait before it is made again. */
-  get starting(): boolean { return this.launchSeries !== undefined && !this.launchSeries.held; }
+  /** Whether this lane is starting a session: a launch under way, or the wait before it is made again, but not while Kiln waits for what the last one left running. */
+  get starting(): boolean { return this.launchSeries !== undefined && !this.launchSeries.held && this.launchSeries.leftover === undefined; }
 
   /**
    * Whether this lane is shown as working (Kiln Run It Again, "One predicate"): a session is being

@@ -7,8 +7,9 @@ import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
 import type { LaunchFailure } from "../../../src/engine/stopped-phase.js";
-import { finalDeliveryNeedsYouSnapshot, needsYouMessageSnapshot, RUNNING_NOW, runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
+import { finalDeliveryNeedsYouSnapshot, needsYouMessageSnapshot, pausedHoldSnapshot, RUNNING_NOW, runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
 import NeedsYou from "./NeedsYou.svelte";
+import PausedHold from "./PausedHold.svelte";
 import PhaseDetail from "./PhaseDetail.svelte";
 
 const strip = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
@@ -41,6 +42,13 @@ describe("the stop after the last launch", () => {
     ];
     for (const page of pages) expect(page).toMatch(new RegExp(`What Kiln found .*${FOUND} ${TRIED}`));
     for (const page of pages) expect(page.split(TRIED)).toHaveLength(2);
+  });
+  it("says it above the choices of a step held by Pause now, which keeps its page", () => {
+    const held = (snapshot: Snapshot) => {
+      Object.assign(snapshot.needsYou!, { launchFailure: failure(3) });
+      return text(render(PausedHold, { props: { snapshot, now: RUNNING_NOW, page: { key: "2b", draft: "", choice: false, unsent: false } } }).body);
+    };
+    expect(held(pausedHoldSnapshot())).toMatch(new RegExp(`What Kiln found .*${FOUND} ${TRIED}.*Let Kiln carry on`));
   });
   it("says nothing of trying again when there was one launch", () => {
     const page = stopped(finalDeliveryNeedsYouSnapshot(), failure(1));

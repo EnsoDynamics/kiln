@@ -14,7 +14,7 @@ import { auditName, auditNameFacts, recordedAuditName } from "../audit/audit-nam
 import type { ReopenCheck } from "./reopen-check.js";
 import type { StoppedAuditView } from "./stopped-audit.js";
 import { conversationBegan, lastRecordedRun, launchFailure, runBegan, type LaunchFailure, type WorkRead } from "./stopped-phase.js";
-import { earlierLaunches, type EarlierLaunch } from "./launch-again.js";
+import { earlierLaunches, failedUnsent, type EarlierLaunch } from "./launch-again.js";
 import { runLastOutputAt } from "../session/claude-session.js";
 
 import type { BillingView } from "../billing/authority.js";
@@ -1955,11 +1955,14 @@ function preflightStopFacts(engine: Engine, phaseKey: string): Partial<NonNullab
  * What Kiln found when a step's latest launch never began a conversation, and the last message of
  * the conversation before it (Kiln Run It Again AC-RETRY-03), on any step's stop. A step other than
  * a phase leaves them out where its page already says why: a choice or plan to change, a usage limit.
+ * A held step keeps its hold and its page when what it was resumed with never began, so it says so there.
  */
 function launchFacts(engine: Engine, phaseKey: string): Partial<NonNullable<Snapshot["needsYou"]>> {
   const stop = engine.record.phases[phaseKey]?.stop;
   const latest = engine.latestSession(phaseKey);
-  if (!stop || !latest?.runs.length || engine.stoppedPhase() !== phaseKey && (stop.kind === "selection" || stop.kind === "plan" || stop.limit)) return {};
+  if (!latest?.runs.length) return {};
+  if (holdOn(engine.record, phaseKey)) { if (!failedUnsent(latest.runs.at(-1)!)) return {}; }
+  else if (!stop || engine.stoppedPhase() !== phaseKey && (stop.kind === "selection" || stop.kind === "plan" || stop.limit)) return {};
   const audit = engine.stoppedAudit(phaseKey);
   // Its page says such a launch ended before it began, which isn't known of one whose prompt may have been taken.
   if (audit && latest.runs.at(-1)!.handoff === "send_intent") return {};
@@ -1996,9 +1999,10 @@ function restartFacts(engine: Engine, phaseKey: string, checkRun: CheckRun | und
   const carry = engine.carryOnControl();
   const carryOn = carry.offered ? { available: carry.available, ...optional("reason", carry.reason) } : undefined;
   if (hold) {
-    if (!hold.history || engine.heldHistoryKey() !== phaseKey) return {};
+    const found = launchFacts(engine, phaseKey);
+    if (!hold.history || engine.heldHistoryKey() !== phaseKey) return found;
     const uncertain = engine.messageReceipts(hold.target).some(r => r.message?.delivery === "uncertain");
-    return { ...optional("work", work), reopen: hold.history, ...(carryOn ? { carryOn: { ...carryOn, endsHold: hold.kind === "delivery_recovery" || uncertain ? "message" as const : "takeover" as const } } : {}) };
+    return { ...found, ...optional("work", work), reopen: hold.history, ...(carryOn ? { carryOn: { ...carryOn, endsHold: hold.kind === "delivery_recovery" || uncertain ? "message" as const : "takeover" as const } } : {}) };
   }
   if (engine.stoppedPhase() !== phaseKey) return { ...launchFacts(engine, phaseKey), ...(engine.stoppedAudit(phaseKey) ? { audit: stoppedAuditView(engine, phaseKey) } : {}) };
   const stoppedCase = engine.stoppedCase(phaseKey);

@@ -14,9 +14,23 @@ export const LAUNCH_BACKOFF_MS: readonly [number, number] = [5_000, 15_000];
  * nothing it started is left running, and neither a person nor the agent itself is why. A usage
  * limit, a sign-in, a refused model or setting and an interruption each have an answer of their own.
  */
-export function endedBeforeItBegan(run: SessionRun): boolean {
-  return run.endedAt !== undefined && run.handoff === "not_started" && !run.interruptedBy && !run.cleanupUnresolved
+export const endedBeforeItBegan = (run: SessionRun): boolean => failedUnsent(run) && leftRunning(run) === undefined;
+
+/** The same of a launch whatever it left running, which Kiln waits to see gone before it makes another ("The series"). */
+export function failedUnsent(run: SessionRun): boolean {
+  return run.endedAt !== undefined && run.handoff === "not_started" && !run.interruptedBy
     && !run.limitRefusal && !run.preWorkRefusal && !run.launchRefusal && !run.codex?.verificationFailure && run.spawnError?.code !== "CODEX_PREFLIGHT";
+}
+
+/**
+ * What an ended launch left running, or may have, by its run's own record: a process that outlasted
+ * its cleanup, or one Kiln couldn't account for. Undefined once nothing is.
+ *
+ *   leftRunning(run)  // "Process 4242, which Kiln started for this launch, is still running or has left processes running. …"
+ */
+export function leftRunning({ cleanupUnresolved, codex, cursor, antigravity }: SessionRun): string | undefined {
+  return cleanupUnresolved ?? cursor?.cleanupFailure ?? antigravity?.cleanupFailure
+    ?? (codex && codex.cleanup !== "tracked_processes_stopped" ? `Codex cleanup unresolved: ${codex.cleanupFailure ?? "tracked process cleanup is unknown"}` : undefined);
 }
 
 /**
@@ -38,6 +52,8 @@ export interface LaunchesUnderWay {
   again?: boolean;
   /** An exit or the run's Pause now holds the next launch. */
   held?: boolean;
+  /** What the launch just made left running, which Kiln waits to see gone before it makes the next. */
+  leftover?: string;
   /** Removes the saved copy of what the launch sends. */
   removePending?: () => void;
 }
@@ -53,23 +69,33 @@ export const launchFound = (run: SessionRun): string => run.launchError ?? run.s
 
 /**
  * The launches Kiln made before each run of a session that began, in the order they were made
- * (AC-RETRY-02): earlier runs of the same conversation, and the records a new session followed.
+ * (AC-RETRY-02): earlier runs of the same conversation, and those of the sessions a new one followed.
  *
  *   earlierLaunches(session, id => engine.sessionRecord(key, id))
  *   // [{ at: "2026-12-22T14:03:16.000Z", found: "Claude Code ended before Kiln sent it anything." }]
  */
 export function earlierLaunches(session: SessionRecord, recordOf: (sessionId: string) => SessionRecord | undefined): EarlierLaunch[] {
   return session.runs.flatMap((run, index) => {
-    if (run.seriesId === undefined || (run.launchTry ?? 1) < 2 || run.handoff !== "confirmed") return [];
-    const inSeries = (one: SessionRun) => one.seriesId === run.seriesId && one.launchTry! < run.launchTry!;
-    const found = session.runs.slice(0, index).filter(inSeries);
-    let from: SessionRecord | undefined = session;
-    for (let left = LAUNCH_TRIES - 1; left > 0 && from?.relaunchOf?.reason === "ended_before_began"; left--) {
-      from = recordOf(from.relaunchOf.sessionId);
-      found.unshift(...(from?.runs.filter(inSeries) ?? []));
-    }
+    if (run.handoff !== "confirmed") return [];
+    const found = index === 0 ? launchesBefore(session, recordOf) : session.runs.slice(0, index).filter(one => one.seriesId !== undefined && one.seriesId === run.seriesId && one.launchTry! < run.launchTry!);
     return found.map(one => ({ at: one.endedAt ?? one.startedAt, found: launchFound(one) }));
   });
+}
+
+/**
+ * The launches that ended before they began ahead of a new session's first, back to where its step
+ * was started: made again on the same choice, or moved to the next one when a choice was refused.
+ * The refused launch itself is left out, since it didn't end before it began.
+ */
+function launchesBefore(session: SessionRecord, recordOf: (sessionId: string) => SessionRecord | undefined): SessionRun[] {
+  const found: SessionRun[] = []; const seen = new Set([session.sessionId]);
+  for (let link = session.relaunchOf; (link?.reason === "ended_before_began" || link?.reason === "next_slot") && !seen.has(link.sessionId);) {
+    seen.add(link.sessionId);
+    const before = recordOf(link.sessionId);
+    found.unshift(...(before?.runs.slice(0, link.run + 1).filter(failedUnsent) ?? []));
+    link = before?.relaunchOf;
+  }
+  return found;
 }
 
 /** What Kiln found on the last launch of a series and, when there was more than one, that it tried again. */

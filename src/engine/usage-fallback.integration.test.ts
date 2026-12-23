@@ -14,6 +14,7 @@ import { createHarness, landingSession, pullRequestSession, waitFor, type Harnes
 import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
 import { prdDirectoryFiles } from "../test-support/fixture-documents.js";
 import { reviewCodexFixtureWarning, writeModelDefaults, writeSettings } from "../test-support/model-choices.js";
+import { failingLaunches, IDENTITY_FAILURE } from "../test-support/launch-failures.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import { ScriptedClaude, signedIn, usageRow, type ScriptedReading } from "../test-support/scripted-claude.js";
 import type { AccountView } from "../account/claude-account.js";
@@ -876,8 +877,8 @@ describe("ordered dispatch through Start", () => {
     expect(codex!.calls().filter(call => call.method === "turn/start")).toHaveLength(0);
   });
 
-  it("advances past a settled Codex fallback that rejected the requested model without a turn", async () => {
-    const h = await fixture([{ actions: [{ text: "Running the fallback." }, { exit: 0 }] }], new SetClaude(weekly(10)), { withCodex: true });
+  it("advances past a settled Codex fallback that rejected the requested model without a turn, listing the launch of it that ended before it began (Kiln Run It Again AC-RETRY-02)", async () => {
+    const h = await fixture([{ actions: [{ text: "Running the fallback." }, { exit: 0 }] }], new SetClaude(weekly(10)), { withCodex: true, engineOptions: { launchControls: failingLaunches(["fails"]).controls, launchBackoffMs: [20, 20] } });
     codex!.set({ dynamicRecord: true, stateDirectory: h.stateDirectory, mismatch: true, usage: codexUsage(10) });
     const path = writeModelDefaults(h.env, {});
     const spec = { first: { agentId: "cursor", model: "composer-2.5", parameters: { fast: false } },
@@ -888,12 +889,38 @@ describe("ordered dispatch through Start", () => {
     expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
     await h.engine.settled();
     const ids = h.engine.record.phases["1"]?.sessionIds ?? [];
-    expect(ids, JSON.stringify(buildSnapshot(h.engine).needsYou?.checks)).toHaveLength(2);
-    const refused = h.engine.sessionRecord("1", ids[0]!)!;
-    expect(refused.runs[0]).toMatchObject({ preWorkRefusal: { kind: "selection" }, codex: { cleanup: "tracked_processes_stopped" } });
-    expect(h.engine.sessionRecord("1", ids[1]!)).toMatchObject({ agentId: "claude_code", launch: { decisionId: refused.launch!.decisionId, attemptedSlots: [1, 2], fallback: { slot: 2, skipped: [expect.stringContaining("different-model")] } } });
+    expect(ids, JSON.stringify(buildSnapshot(h.engine).needsYou?.checks)).toHaveLength(3);
+    const [failed, refused] = [h.engine.sessionRecord("1", ids[0]!)!, h.engine.sessionRecord("1", ids[1]!)!];
+    expect(failed.runs).toMatchObject([{ launchTry: 1, handoff: "not_started", launchError: expect.stringContaining(IDENTITY_FAILURE) }]);
+    expect(refused.runs[0]).toMatchObject({ launchTry: 2, preWorkRefusal: { kind: "selection" }, codex: { cleanup: "tracked_processes_stopped" } });
+    expect(h.engine.sessionRecord("1", ids[2]!)).toMatchObject({ agentId: "claude_code", launch: { decisionId: refused.launch!.decisionId, attemptedSlots: [1, 2], fallback: { slot: 2, skipped: [expect.stringContaining("different-model")] } } });
+    // The refused launch didn't end before it began, so only the one before it is listed.
+    const earlier = [{ at: failed.runs[0]!.endedAt, found: expect.stringContaining(IDENTITY_FAILURE) }];
+    expect(buildSnapshot(h.engine).needsYou!.earlierLaunches).toEqual(earlier);
+    const { session_history: history } = statusProjection(readWork(stateRoot(h.env), h.stateDirectory), h.engine, true) as unknown as { session_history: { phases: { phase_key: string; conversations: { session_id: string; earlier_launches: unknown }[] }[] } };
+    expect(history.phases.find(one => one.phase_key === "1")!.conversations.map(one => one.earlier_launches)).toContainEqual(earlier);
     expect(codex!.calls().filter(call => call.method === "turn/start")).toHaveLength(0);
     expect(h.claudeCalls()).toHaveLength(1);
+  });
+
+  it("launches on the only fallback though Codex's check of it got no answer, and again once that launch has failed (Kiln Run It Again AC-RETRY-01)", async () => {
+    const h = await fixture([], new SetClaude(weekly(10)), { withCodex: true, engineOptions: { launchBackoffMs: [20, 20] } });
+    const answering = { dynamicRecord: true, stateDirectory: h.stateDirectory, usage: codexUsage(10) };
+    const spec = { first: { agentId: "cursor", model: "composer-2.5", parameters: { fast: false } }, fallbacks: [{ agentId: "codex", family: "sol", effort: "high" }] };
+    writeFileSync(writeModelDefaults(h.env, {}), JSON.stringify({ schemaVersion: 4, fallback: { use: "everything" }, rows:
+      Object.fromEntries(["demanding", "standard", "mechanical", "audits", "preflight", "pull_request"].map(row => [row, spec])) }));
+    await applyChoices(h.engine);
+    // From the run's setup until the first launch has ended, Codex ends whenever Kiln checks it.
+    const runs = () => (h.engine.record.phases["1"]?.sessionIds ?? []).flatMap(id => h.engine.sessionRecord("1", id)?.runs ?? []);
+    let failing: boolean | undefined;
+    h.engine.onChange(() => {
+      if (failing === undefined && h.engine.record.startedAt) { failing = true; codex!.set({ ...answering, endsAt: { check: "config/read" } }); }
+      if (failing && runs()[0]?.endedAt) { failing = false; codex!.set(answering); }
+    });
+    expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+    await h.engine.settled();
+    expect(runs(), JSON.stringify(buildSnapshot(h.engine).needsYou?.checks)).toMatchObject([{ launchTry: 1, handoff: "not_started", launchError: expect.stringContaining("got no answer") }, { launchTry: 2, handoff: "confirmed" }]);
+    expect(h.engine.latestSession("1")).toMatchObject({ agentId: "codex", launch: { attemptedSlots: [1], fallback: { slot: 1 } } });
   });
 
   /** A Codex fallback refuses the model before work; Kiln dies as it decides the next position, and is reopened at the stop. */

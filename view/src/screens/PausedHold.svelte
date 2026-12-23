@@ -18,6 +18,7 @@
   import CopyButton from "../components/CopyButton.svelte";
   import DevelopmentDelivery from "../components/DevelopmentDelivery.svelte";
   import FreshTerminalCard from "../components/FreshTerminalCard.svelte";
+  import LaunchFound from "../components/LaunchFound.svelte";
   import LiveMessages from "../components/LiveMessages.svelte";
   import PhasePlan from "../components/PhasePlan.svelte";
   import PausePanel from "../components/PausePanel.svelte";
@@ -102,6 +103,8 @@
 <svelte:element this={embedded ? "div" : "main"} class={embedded ? "paused-hold embedded" : "page-main roomy paused-hold"}>
   {#if !embedded}<StateHeader {snapshot} {connected} {now} />{/if}
   {#if stop.attended !== undefined}<AttendedCard text={stop.attended} />{/if}
+  <!-- What the session it was resumed with came to, when no launch of it began (Kiln Run It Again AC-RETRY-03). -->
+  {#if shown !== "pausing" && stop.launchFailure}<LaunchFound failure={stop.launchFailure} now={new Date(now)} />{/if}
   {#if shown === "review"}
     <section class="card" aria-label="Messages to review">
       <LiveMessages sessionId={stop.sessionId!} {connected} view={live} review />

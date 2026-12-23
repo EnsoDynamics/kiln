@@ -138,6 +138,8 @@ export interface MetadataState {
   modelListError?: string | undefined;
   account?: AgentAccount | undefined;
   blockers: string[];
+  /** Why Codex never answered the last read, when nothing it did answer refuses a launch: a launch goes ahead and asks again (Kiln Run It Again technical design, "Ended before it began"). */
+  unanswered?: string | undefined;
   /**
    * Optional skills, never readiness blockers: whether `build-preflight` is enabled in every read
    * launch directory (build preflight "Interfaces"). Absent until a read finished.
@@ -301,13 +303,16 @@ export class AgentInfo {
       } else if (state.agentId === "codex") {
         const result = await readCodexMetadata({ executable: this.options.executable.codex, cwd: this.options.cwd, cwds, env: this.options.env, signal: this.abort.signal });
         if (this.state !== state || this.abort.signal.aborted) return;
-        state.models = result.models; state.modelListError = result.modelListError;
-        state.blockers = result.blockers;
+        // The last list Codex gave still names the models a launch can ask for, and its skills still say what it can run.
+        state.models = result.models ?? (result.unanswered ? state.models : undefined); state.modelListError = result.modelListError;
+        state.blockers = result.blockers; state.unanswered = result.unanswered;
         state.account = result.account;
-        const enabled = result.skills.map(one => one.entries.filter(entry => entry.enabled).map(entry => entry.name));
-        state.auditSkills = auditSkills(enabled);
-        state.entrySkill = entrySkill(enabled);
-        state.optionalSkills = { buildPreflight: result.skills.length > 0 && result.skills.every(one => one.entries.some(entry => entry.enabled && (entry.name === "build-preflight" || entry.name === "enso-method:build-preflight"))) };
+        if (!result.unanswered || result.skills.length) {
+          const enabled = result.skills.map(one => one.entries.filter(entry => entry.enabled).map(entry => entry.name));
+          state.auditSkills = auditSkills(enabled);
+          state.entrySkill = entrySkill(enabled);
+          state.optionalSkills = { buildPreflight: result.skills.length > 0 && result.skills.every(one => one.entries.some(entry => entry.enabled && (entry.name === "build-preflight" || entry.name === "enso-method:build-preflight"))) };
+        }
       } else {
         const [, , versionBlocker] = await Promise.all([this.claude.refreshAccount(), this.claude.refreshModels?.(), claudeVersionBlocker(this.options.executable.claude, this.options.cwd, this.options.env, this.abort.signal)]);
         if (this.state !== state || this.abort.signal.aborted) return;
@@ -337,7 +342,7 @@ export class AgentInfo {
       }
     };
     const pending = read().catch(() => {
-      if (this.state === state) { if (state.account) { delete state.account.credits; state.account.stale = true; state.account.codexUsageStale = true; } state.models = undefined; state.modelListError = "Could not refresh agent metadata."; state.blockers = ["Could not refresh agent readiness. Check the selected agent in a terminal."]; }
+      if (this.state === state) { if (state.account) { delete state.account.credits; state.account.stale = true; state.account.codexUsageStale = true; } state.models = undefined; state.unanswered = undefined; state.modelListError = "Could not refresh agent metadata."; state.blockers = ["Could not refresh agent readiness. Check the selected agent in a terminal."]; }
     }).finally(() => {
       if (this.state === state && !this.abort.signal.aborted) {
         state.pending = false; this.reading = undefined;

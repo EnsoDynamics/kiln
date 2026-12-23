@@ -14,10 +14,10 @@ describe.skipIf(process.platform === "win32")("Codex process-inventory diagnosti
     { result: { exitCode: null, stdout: "", stderr: "", failure: "ended by SIGTERM" }, details: ["SIGTERM"] },
     { result: { exitCode: null, stdout: "", stderr: "", failure: "spawn /bin/ps EAGAIN" }, details: ["EAGAIN"] },
   ])("retains $details instead of the generic failure", async ({ result, details }) => {
-    const spawn = helpers.spawnDetached;
+    const spawn = helpers.spawnPiped;
     // Inject only the helper's failing OS-query result; use real Node pipes and exit.
     const program = `process.stdin.resume(); process.stdin.on('end',()=>{ process.stdout.write(${JSON.stringify(result.stdout)}); process.stderr.write(${JSON.stringify(result.stderr || result.failure || "")},()=>process.exit(1)); });`;
-    vi.spyOn(helpers, "spawnDetached").mockImplementation((_executable, _args, options) => spawn(process.execPath, ["-e", program], options));
+    vi.spyOn(helpers, "spawnPiped").mockImplementation((_executable, _args, options) => spawn(process.execPath, ["-e", program], options));
     const monitor = new CodexOwnedProcesses({ pid: 123, codex: { processOwner: "00000000-0000-4000-8000-000000000000" } } as SessionRun, () => undefined, () => undefined);
     const error = await monitor.start().catch(error => error as Error);
     expect(error).toBeInstanceOf(Error);

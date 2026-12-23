@@ -84,10 +84,10 @@ import { estimateParallelPhases, type ParallelEstimate } from "./parallel-estima
 import { parallelHasStarted, phasesBesideNext, schedulePhases, startedLeafIds, type RunHold, type Schedule } from "./phase-schedule.js";
 import { Lane, processConfirmed } from "./lane.js";
 import type { HeaderPhaseState } from "./parallel-view.js";
-import { endedBeforeItBegan, LAUNCH_BACKOFF_MS, launchesLeft, lastLaunchFound, type LaunchesUnderWay } from "./launch-again.js";
+import { endedBeforeItBegan, failedUnsent, LAUNCH_BACKOFF_MS, launchesLeft, lastLaunchFound, leftRunning, type LaunchesUnderWay } from "./launch-again.js";
 import { firstOfSeries, launchDispatched, lostLaunch, pendingOf, processInDoubt, savedProcess, settleGoneRun, KILN_STOPPED_FIRST, type CarriedSeries } from "./saved-sessions.js";
 import { cleanupProblem, reconcileClaudeHandoff } from "../session/claude-handoff.js";
-import { launchErrorText, LaunchRefused, unresolvedProcess, type LaunchControls } from "../session/launch-end.js";
+import { launchErrorText, LaunchFailed, LaunchRefused, unresolvedProcess, type LaunchControls } from "../session/launch-end.js";
 import { removePendingLaunch, writePendingLaunch } from "../state/pending-launch.js";
 import { dropWithheldEnd, restoreWithheldEnd, withheldEnd, withholdEnd } from "../state/records.js";
 import { changedStepsOff, inStepOrder, OPTIONAL_STEPS, optionalStepOf, phaseSkips, skippedStepsSentence, stepsOffOf, stepsOn, type OptionalStep, type PhaseSteps, type RowSkips } from "../state/optional-steps.js";
@@ -127,7 +127,7 @@ import { continuedModelChoices } from "../models/keep.js";
 import { activityFallback, activityGroup, rowOfGroup, choiceOrigin, choiceView, type ChoiceView, launchMarks, launchSource, limitView, notStartedFallback, ranOnView, rowOfActivity, countedFor, launchDecisionView, type LaunchDecisionView, fallbackView, installRemedy, launchRecord, listWords, planReadRoute, PLANNED_AUDITS_KEY, PLANNED_PREFLIGHT_KEY, type AgentNeed, modelView, notStartedChoice, sessionsOnChoice, settingsNow, phaseFinished, ranOnChoice, startedSession, tierView, PLAN_READ_KEY, PLANNED_STAGE_PREFIX, requirementsSkill, type ChoiceStandingView, type ModelContext, type ModelView, type PlanReadRoute, type TierView } from "./activity-models.js";
 import { codexNotDispatched, firstResponseInSavedEvents, retainsAttempt } from "../models/start-line.js";
 import { configuredFallbacks, resolveModel, startChoice, type ActivityChoice, type ModelList, type ResolvedChoice } from "../models/resolver.js";
-import { chooseRoute, passedOver, toDecisionChoice, type RouteCandidate } from "../models/ordered-route.js";
+import { chooseRoute, passedOver, toDecisionChoice, type RouteCandidate, type RouteResult } from "../models/ordered-route.js";
 import { everyThreshold, thresholdsWithPhases, type Thresholds } from "../models/thresholds.js";
 import { choiceWords, fallbackReason, limitWords, type DecisionChoice, type LaunchFallback, type UsageSide } from "../models/launch-decision.js";
 import { claudeHistoryStart, codexHistoryStart } from "../models/history-start.js";
@@ -948,7 +948,7 @@ export class Engine {
           const metadata = await readCodexMetadata({ executable: this.options.tools.codex, cwd, cwds: [cwd], env, signal: this.abort.signal, subscriptionContinuation: true });
           const summary = codexBillingSummary(metadata.account);
           const readinessError = metadata.blockers.join(" ") || (metadata.account.accountReadFailed ? "Could not read Codex account. Check codex login in a terminal." : undefined);
-          return { summary, identity: codexCredential(summary, env), launchEnv: env, canContinueSubscription: !metadata.blockers.length, ...(readinessError ? { readinessError } : {}) };
+          return { summary, identity: codexCredential(summary, env), launchEnv: env, canContinueSubscription: !metadata.blockers.length, ...(readinessError ? { readinessError } : {}), ...(metadata.unanswered ? { unanswered: true as const } : {}) };
         }
         const began = new Date().toISOString();
         const read = await readInventory({ executable: this.options.tools.claude, cwd, env, args, signal: this.abort.signal });
@@ -1134,7 +1134,7 @@ export class Engine {
     const lane = this.lanes.find(({ current }) => current?.processRunning && its(current.session, current.phaseKey));
     if (lane) return { confirmed: lane.working, reason: lane.unconfirmed ? `${SESSION_UNCONFIRMED} ${lane.unconfirmed.reason}` : "A session is running for this instruction." };
     const left = [...this.leftAlone.values()].find(session => its(session, sessionStorageKey(session)));
-    return left && { confirmed: false, reason: left.runs.at(-1)?.cleanupUnresolved ?? SESSION_UNCONFIRMED };
+    return left && { confirmed: false, reason: leftRunning(left.runs.at(-1)!) ?? SESSION_UNCONFIRMED };
   }
 
   /** Stop waiting and check the run: only while nothing carries out the held instruction, or may. */
@@ -3839,13 +3839,24 @@ export class Engine {
       if (!passed) return { choice: toDecisionChoice(first!), launch: prior, read, problem: refusal?.reason ?? "The prior attempt requires recovery." };
       refused = passed;
     }
-    let result = chooseRoute(plan.policy, plan.thresholds, first!, alternatives, refused);
-    while (result.fallback?.used) {
-      const picked = result.choice;
-      const checks = await this.fallbackLaunchChecks(key, picked, picked.usage.account, endsWait, kind);
-      if (!checks.problem) { skill = checks.skill; break; }
-      picked.problem = checks.problem;
-      result = chooseRoute(plan.policy, plan.thresholds, first!, alternatives, refused);
+    /** The fallbacks whose Codex check got no answer: what stands against them is that alone, until it is asked again. */
+    const unanswered = new Set(alternatives.filter(one => one.agentId === "codex" && (this.readers.codex.state.unanswered !== undefined || this.billing.unanswered(this.billingTarget(one.agentId, one.launchSpec ?? one.model)))).map(one => one.slot));
+    const choose = async (lastResort: boolean): Promise<RouteResult> => {
+      for (;;) {
+        const route = chooseRoute(plan.policy, plan.thresholds, first!, alternatives, refused);
+        if (!route.fallback?.used) return route;
+        const picked = route.choice;
+        const checks = await this.fallbackLaunchChecks(key, picked, picked.usage.account, endsWait, kind, lastResort);
+        if (!checks.problem) { skill = checks.skill; return route; }
+        picked.problem = checks.problem;
+        if (checks.unanswered) unanswered.add(picked.slot);
+      }
+    };
+    let result = await choose(false);
+    // With no fallback ready the activity would stop, so one that refused nothing is launched on instead (Kiln Run It Again AC-RETRY-01).
+    if (result.problem && !result.fallback && (previous || plan.policy === "everything") && [...unanswered].some(slot => !refused.has(slot))) {
+      for (const one of alternatives) if (unanswered.has(one.slot)) one.problem = this.fallbackReadyProblem(key, plan.alternatives.find(({ slot }) => slot === one.slot)!, one.usage.account, endsWait, kind, true, true);
+      result = await choose(true);
     }
     const choice = toDecisionChoice(result.choice);
     const reviewed = this.billing.forTarget(this.billingTarget(choice.agentId, choice.launchSpec ?? choice.model)).next?.spending;
@@ -3957,11 +3968,12 @@ export class Engine {
    * this launch: the agent is ready, its model list offers the model and effort, Claude Code's
    * billing approval is given, the activity's own skill resolves on that agent, Codex's launch
    * settings pass. The first that
-   * fails is the reason the fallback wasn't used. `forecast`: the heads-up's run, which reads
-   * nothing and leaves out the checks that need a launch.
+   * fails is the reason the fallback wasn't used; `unanswered` says Codex's settings check got no
+   * answer. `lastResort`: no fallback is ready, so one whose check got no answer passes, and its
+   * launch asks again.
    */
-  private async fallbackLaunchChecks(key: string, fallback: ResolvedChoice & { started?: true }, account: AgentAccount | undefined, endsWait: boolean, kind?: AuditKind): Promise<{ problem?: string; skill?: LaunchDecision["skill"] }> {
-    const quick = this.fallbackReadyProblem(key, fallback, account, endsWait, kind);
+  private async fallbackLaunchChecks(key: string, fallback: ResolvedChoice & { started?: true }, account: AgentAccount | undefined, endsWait: boolean, kind?: AuditKind, lastResort = false): Promise<{ problem?: string; unanswered?: true; skill?: LaunchDecision["skill"] }> {
+    const quick = this.fallbackReadyProblem(key, fallback, account, endsWait, kind, true, lastResort);
     if (quick !== undefined) return { problem: quick };
     const choice = toDecisionChoice(fallback);
     let skill: LaunchDecision["skill"];
@@ -3979,29 +3991,32 @@ export class Engine {
       const resolved = await resolveSkill({ ...skillOptions, name: METHOD_ENTRY_SKILL, ...(key === PLAN_READ_KEY ? { cwd: this.paths.mainCheckoutPath } : {}) });
       if (resolved.kind !== "found") return { problem: resolved.message };
     }
-    if (fallback.agentId === "codex") {
+    if (fallback.agentId === "codex" && !lastResort) {
       // The plan is read before the run's worktree exists and without assigned repositories, so its check runs in the PRD's checkout.
       const main = this.paths.mainCheckoutPath;
       const options = key === PLAN_READ_KEY ? { ...this.codexLaunchOptions(main, undefined), writableRoots: [main], repositories: [], planRead: true as const } : this.codexLaunchOptions(this.placeOf(key).folder, key);
       try { await prepareCodexLaunch({ ...options, choice }); }
-      catch (error) { return { problem: (error as Error).message }; }
+      catch (error) { return { problem: (error as Error).message, ...(error instanceof LaunchFailed ? { unanswered: true as const } : {}) }; }
     }
     return skill ? { skill } : {};
   }
 
-  /** Passive readiness for a candidate, including its activity's skill, spending decision and wait identity. */
-  private fallbackReadyProblem(key: string, fallback: ResolvedChoice & { started?: true }, account: AgentAccount | undefined, endsWait: boolean, auditKind?: AuditKind, billing = true): string | undefined {
-    const agent = this.agentProblem(fallback.agentId);
+  /** Passive readiness for a candidate, including its activity's skill, spending decision and wait identity. `launching`: as `agentProblem` has it. */
+  private fallbackReadyProblem(key: string, fallback: ResolvedChoice & { started?: true }, account: AgentAccount | undefined, endsWait: boolean, auditKind?: AuditKind, billing = true, launching = false): string | undefined {
+    const agent = this.agentProblem(fallback.agentId, false, launching);
     if (agent) return agent;
     if (fallback.problem) return fallback.problem;
+    const unanswered = launching && this.readers[fallback.agentId].state.unanswered !== undefined;
     // What an activity started on is no longer looked for in the list (AC-PICK-04).
-    const listError = fallback.started ? undefined : this.readers[fallback.agentId].state.modelListError;
+    const listError = fallback.started || unanswered ? undefined : this.readers[fallback.agentId].state.modelListError;
     if (listError) return listError;
     if (fallback.agentId === "cursor" && !cursorParent(fallback.launchSpec)) return CURSOR_PARENT_UNQUALIFIED;
     if (!fallback.model) return `${AGENT_NAMES[fallback.agentId]}'s model list doesn't offer ${fallback.modelName}.`;
-    const spending = billing ? this.billing?.routeView(this.billingTarget(fallback.agentId, fallback.launchSpec ?? fallback.model)) : undefined;
+    const target = this.billingTarget(fallback.agentId, fallback.launchSpec ?? fallback.model);
+    const spending = billing ? this.billing?.routeView(target) : undefined;
     if (billing && !spending?.next) return `${AGENT_NAMES[fallback.agentId]}'s billing setup hasn't been read yet.`;
-    if (spending?.next && !spending.canLaunch) return spending.next.readinessError ?? `${AGENT_NAMES[fallback.agentId]}'s billing setup isn't approved.`;
+    // The launch reads who pays again before it spends anything.
+    if (spending?.next && !spending.canLaunch && !unanswered && !(launching && this.billing.unanswered(target))) return spending.next.readinessError ?? `${AGENT_NAMES[fallback.agentId]}'s billing setup isn't approved.`;
     // No attempt could be saved for a Codex fallback whose reading names no stable account (Kiln Phase Model Tiers, "A Wait Before the Start").
     if (endsWait && fallback.agentId === "codex" && !account?.accountId?.trim()) return "Codex's reading names no stable account, so no automatic attempt could be saved for it.";
     const kind = auditKind ?? this.auditActivity(key)?.kind;
@@ -4474,13 +4489,15 @@ export class Engine {
 
   /**
    * Why the agent keeps an activity on it from launching (AC-AGENTS-01, AC-AGENTS-02): still being
-   * read, not installed, a readiness problem, or a missing Claude Code billing approval.
+   * read, not installed, a readiness problem, or a missing Claude Code billing approval. `launching`:
+   * leaves out what a check only failed to ask, which the launch itself asks again (Kiln Run It
+   * Again technical design, "Ended before it began").
    */
-  agentProblem(agentId: AgentId, ignorePending = false): string | undefined {
+  agentProblem(agentId: AgentId, ignorePending = false, launching = false): string | undefined {
     if (!this.installed(agentId)) return installRemedy(agentId);
     const metadata = this.readers[agentId].state;
     if (metadata.pending && !ignorePending && !metadata.models) return `Reading ${AGENT_NAMES[agentId]} models and readiness…`;
-    if (metadata.blockers.length) return metadata.blockers.join(" ");
+    if (metadata.blockers.length && !(launching && metadata.unanswered)) return metadata.blockers.join(" ");
     return undefined;
   }
 
@@ -4830,15 +4847,16 @@ export class Engine {
    * used, known before launch"): the agent it launches on isn't ready, or, for an activity with no
    * start, its choice names a model or effort its agent doesn't offer. A started activity skips the
    * model-list and effort checks, like a resume (AC-PICK-04). With no key, the activity Kiln launches next.
+   * `launching`: as `agentProblem` has it.
    */
-  private selectionIssue(key: string | undefined, ignorePending = false): string | undefined {
+  private selectionIssue(key: string | undefined, ignorePending = false, launching = false): string | undefined {
     const target = key ?? this.current?.phaseKey ?? this.unfinishedActivityKeys()[0]?.key;
     if (target !== undefined && !this.decisions.has(target) && !this.startedSessionOf(target)) {
       const preview = this.previewRoute(target);
       if (preview.fallback?.used) return preview.problem;
     }
     const agentId = target === undefined ? (this.claudeCodeInstalled ? "claude_code" : "codex") : this.agentOf(target);
-    const problem = this.agentProblem(agentId, ignorePending);
+    const problem = this.agentProblem(agentId, ignorePending, launching);
     if (problem) return problem;
     if (target === undefined || this.startedSessionOf(target)) return undefined;
     const decided = this.decisions.get(target);
@@ -7704,7 +7722,13 @@ export class Engine {
     } finally {
       this.orphanStop = undefined;
     }
-    if (!cutOff) return;
+    if (!cutOff) {
+      const key = sessionStorageKey(session);
+      if (this.leftAlone.get(key)?.sessionId !== session.sessionId) return;
+      await this.reconcileEndedLaunch(session);
+      if (leftRunning(run!) === undefined) this.leftAlone.delete(key);
+      return;
+    }
     // Its end is saved only once its process has gone (Kiln Run It Again AC-LIVE-02).
     const left = await this.probe(run);
     if (left.state !== "gone") { this.leaveProcess(session, left.state === "alive" ? unresolvedProcess(run.pid!) : processInDoubt(run, left.reason)); return; }
@@ -7726,7 +7750,8 @@ export class Engine {
     if (run?.cursor) {
       if (run.cursor.settled) return;
       try {
-        await stopCodexOwnedProcesses(run);
+        delete run.cursor.cleanupFailure;
+        await stopCodexOwnedProcesses(run).catch((error: Error) => { run.cursor!.cleanupFailure = error.message; throw error; });
         disarmCursorPlugin(this.stateDirectory, session);
         // Its controller died with the attempt, so an unfinished delegate was cut off with it.
         const unresolved = cursorSettlement(session, run.cursor, this.stateDirectory, cursorHome(this.environment), true);
@@ -9486,6 +9511,10 @@ export class Engine {
     if (run.endedAt !== undefined) {
       if (run.handoff === undefined ? asked : run.handoff === "preparing") await settleGoneRun({ stateDirectory: this.stateDirectory, session, configFolder: claudeConfigFolder(this.environment), cutOff: false });
       else await this.reconcileEndedLaunch(session);
+      // A launch the last Kiln was to make again waits for what the one before left running, here as there.
+      if (leftRunning(run) === undefined || !this.seriesGoesOn(key, session, run)) return;
+      await this.settleLeftover(session);
+      if (leftRunning(run) !== undefined) this.watchLeft(session);
       return;
     }
     // Only a Claude Code session is watched to its end by a Kiln that didn't start it, and never one that was sent nothing.
@@ -9525,6 +9554,12 @@ export class Engine {
 
   /** Launch series this Kiln goes on with where the last one stopped, by activity, until the next launch or until something takes their place. */
   private readonly carriedSeries = new Map<string, CarriedSeries>();
+
+  /** Whether an activity's last launch was one Kiln made by itself, with another to follow it. */
+  private seriesGoesOn(key: string, session: SessionRecord, run: SessionRun): boolean {
+    return failedUnsent(run) && run.launchTry !== undefined && launchesLeft(run.launchTry) && !this.record.phases[key]?.doneAt && this.latestSession(key)?.sessionId === session.sessionId
+      && this.commands.all().some(receipt => receipt.id === run.control?.operationId && receipt.source === "automatic");
+  }
 
   /**
    * Finds the launches Kiln was making by itself when it stopped, with one left to make: the next
@@ -9601,6 +9636,10 @@ export class Engine {
     // It never had its instructions, whatever its process does now.
     if (run.handoff === "preparing") { run.handoff = "not_started"; run.launchError ??= KILN_STOPPED_FIRST; }
     writeSessionRecord(this.stateDirectory, session);
+    this.watchLeft(session);
+  }
+
+  private watchLeft(session: SessionRecord): void {
     this.leftAlone.set(sessionStorageKey(session), session);
     this.leftTimer ??= setInterval(() => { void this.lookAtLeftProcesses(); }, this.options.processWatchMs ?? PROCESS_WATCH_MS);
     this.leftTimer.unref();
@@ -9608,7 +9647,7 @@ export class Engine {
 
   private stopForProcess(key: string, session: SessionRecord): void {
     const facts = this.record.phases[key];
-    if (facts && !facts.stop && !facts.wait) this.recordStop(key, "done_check", [{ name: PROCESS_CHECK, passed: false, facts: [session.runs.at(-1)!.cleanupUnresolved!] }]);
+    if (facts && !facts.stop && !facts.wait) this.recordStop(key, "done_check", [{ name: PROCESS_CHECK, passed: false, facts: [leftRunning(session.runs.at(-1)!)!] }]);
   }
 
   /** Takes back the stop that held a step on a process left alone, now that it is accounted for; a usage wait it took the place of stands again. */
@@ -10754,17 +10793,19 @@ export class Engine {
       else { void this.claude?.refreshAccount(); await reader.refreshClaudeModels(); }
     }
     if (this.stopping) return false;
-    const selectionError = this.selectionIssue(nextKey, agentId === "claude_code");
+    const selectionError = this.selectionIssue(nextKey, agentId === "claude_code", true);
     if (selectionError) {
       this.current = undefined;
       this.recordStop(nextKey, "selection", [{ name: "Agent selection and readiness", passed: false, facts: [this.launchStopFact(nextKey, selectionError)] }]);
       return false;
     }
     if (agentId === "codex") {
-      if (!openPlanPush(this.record)) mkdirSync(this.workspaceFolder, { recursive: true });
+      if (!openPlanPush(this.record) && !this.tryWorkspaceFolder()) return true;
       try { await prepareCodexLaunch({ ...this.codexLaunchOptions(this.placeOf(nextKey).folder, nextKey), choice: this.launchChoice(nextKey) }); }
       catch (error) {
         if (this.stopping) return false;
+        // Nothing was refused: the launch asks again, and Kiln makes it again when that fails too.
+        if (error instanceof LaunchFailed) return true;
         this.current = undefined;
         this.recordStop(nextKey, "selection", [{ name: "Agent selection and readiness", passed: false, facts: [this.launchStopFact(nextKey, (error as Error).message)] }]);
         return false;
@@ -13469,17 +13510,19 @@ export class Engine {
   /**
    * Waits to make a launch again after one that ended before it began (Kiln Run It Again, "The
    * series"): 5 seconds, then 15, holding nothing up meanwhile, then checks that nothing changed.
-   * False when the series ends here: called off, with what it was to end standing again, or left
-   * for the activity to be judged.
+   * One that left something running is waited for first, however long that takes. False when the
+   * series ends here: called off, with what it was to end standing again, or left for the activity
+   * to be judged.
    */
   private async waitToLaunchAgain(phaseKey: string, session: SessionRecord, cause: SessionRun["cause"], series: LaunchesUnderWay, open: (() => boolean) | undefined): Promise<boolean> {
     const { lane } = this; const facts = this.record.phases[phaseKey]!;
     // Codex ends its stop or wait only as its session starts, so a launch that failed before then has still to.
     if (open?.() === false) return this.callOffLaunch(phaseKey);
     const caller = series.caller ? this.controlDispatch : undefined;
-    // A reopened conversation stays the one shown; a new session's failed record never is.
-    const current: CurrentPhase = { phaseKey, commits: [], processRunning: false, ...(cause === "launch" ? {} : { session }) };
     this.launchSeries = series;
+    if (!await this.leftoverGone(phaseKey, session, series)) return this.callOffLaunch(phaseKey, "Kiln stopped before it started the session again.");
+    // A reopened conversation stays the one shown; a new session's failed record isn't once nothing of it is left.
+    const current: CurrentPhase = { phaseKey, commits: [], processRunning: false, ...(cause === "launch" ? {} : { session }) };
     this.current = current;
     this.markDispatched(phaseKey);
     this.save(); this.updateKeepAwake(); this.changed();
@@ -13510,6 +13553,36 @@ export class Engine {
     if (!problems.length) return true;
     if (caller) { caller.reason = problems.join(" "); this.controlDispatch = undefined; }
     return false;
+  }
+
+  /**
+   * Waits until nothing a failed launch left is running. Its session is the one shown meanwhile, as
+   * one Kiln can't say has ended, and an exit after the step or a pause takes effect once it has.
+   * False when Kiln stops first.
+   */
+  private async leftoverGone(phaseKey: string, session: SessionRecord, series: LaunchesUnderWay): Promise<boolean> {
+    const run = session.runs.at(-1)!; const since = run.endedAt!;
+    let looked = Date.now();
+    for (let reason = leftRunning(run); reason !== undefined; reason = leftRunning(run)) {
+      if (this.stopping || this.closed) return false;
+      if (series.leftover !== reason) {
+        series.leftover = reason;
+        this.current = { phaseKey, session, commits: [], processRunning: true, livenessUnconfirmed: { since, reason, lastConfirmedAt: since } };
+        this.markDispatched(phaseKey);
+        this.save(); this.updateKeepAwake(); this.changed();
+      }
+      if (Date.now() - looked < (this.options.processWatchMs ?? PROCESS_WATCH_MS)) { await new Promise(resolve => setTimeout(resolve, 20)); continue; }
+      try { await this.settleLeftover(session); } catch { /* It couldn't be saved, so the next look tries again. */ }
+      looked = Date.now();
+    }
+    delete series.leftover;
+    return !this.stopping && !this.closed;
+  }
+
+  /** Ends what an ended launch left running where Kiln can name it, and saves whether anything still is. */
+  private async settleLeftover(session: SessionRecord): Promise<void> {
+    this.orphanStop = this.stopLeftOverProcess(session).then(() => this.reconcileEndedLaunch(session));
+    try { await this.orphanStop; } finally { this.orphanStop = undefined; }
   }
 
   /** Ends a series without its next launch: what the launch was to end stands again as it was, and its instruction settles. */
@@ -13572,10 +13645,11 @@ export class Engine {
   private mayLaunchAgain(phaseKey: string, session: SessionRecord, run: SessionRun, launchTry: number, cwd: string): boolean {
     const { claude, codex, cursor, antigravity = "agy" } = this.options.tools;
     const executable = { claude_code: claude, codex, cursor, antigravity }[session.agentId ?? "claude_code"];
-    return endedBeforeItBegan(run) && launchesLeft(launchTry) && !this.stopping && !this.closed && !this.commands.blocked
+    return failedUnsent(run) && launchesLeft(launchTry) && !this.stopping && !this.closed && !this.commands.blocked
       && this.record.billing?.hold?.phaseKey !== phaseKey && !this.lane.launchHeldByBilling
       && !(run.spawnError && !(existsSync(cwd) && executable !== undefined && executableAvailable(executable, this.options.env)))
-      && !this.codexSafetyProblems(phaseKey, false).length;
+      // What this launch left running is waited for; anything else unsettled isn't for a launch to settle.
+      && !this.codexSafetyProblems(phaseKey, false, leftRunning(run) === undefined ? undefined : session.sessionId).length;
   }
 
   private async runProcessOnce(
@@ -13602,7 +13676,7 @@ export class Engine {
       if (held && this.controlDispatch?.source === "caller") { this.controlDispatch.outcome = "run_held"; this.controlDispatch.reason = held; }
       return;
     }
-    mkdirSync(this.workspaceFolder, { recursive: true });
+    this.tryWorkspaceFolder();
     let launchEnv = this.sessionEnv();
     if (session.agentId !== "codex") {
       try {
@@ -13664,40 +13738,6 @@ export class Engine {
         return;
       }
     }
-    let live: SessionRun["live"];
-    if ((session.agentId ?? "claude_code") === "claude_code" && phaseKey !== PR_PHASE_KEY && process.platform === "darwin") {
-      // Live control eligibility: every Claude Code at or above the minimum on macOS. The
-      // version is recorded for diagnostics and notices, never compared for equality.
-      const version = await runHelper(this.options.tools.claude, ["--version"], { cwd, env: launchEnv, timeoutMs: 5000 });
-      const reading = version.exitCode === 0 ? compareToMinimum("claudeCode", version.stdout) : undefined;
-      if (reading?.state === "supported") {
-        const agentVersion = reading.version!;
-        const message = liveContractAtLaunch(this.record, "live_messages", agentVersion);
-        const hook = liveContractAtLaunch(this.record, "takeover", agentVersion);
-        if (message.changed || hook.changed) { this.save(); this.changed(); }
-        const attemptId = dispatchedControl!.attempt_id!;
-        const activity = activityHistory(this.record, this.stateDirectory).findLast(a => a.key === phaseKey)!;
-        const target: LiveTarget = { executionId: this.record.executionId!, activityId: activity.activityId, activityKey: phaseKey, sessionId: session.sessionId, providerSessionId: session.sessionId, attemptId };
-        const directory = gateDirectory(this.stateDirectory, attemptId);
-        createGate(directory, target);
-        live = { attemptId, gateDirectory: directory, configRoot: claudeConfigFolder(launchEnv), profile: `claude-code-${agentVersion}/darwin`, agentVersion, literalInput: message.contract === "unproven", messageContract: message.contract, hookContract: hook.contract };
-        // A contract a notice already names for this version launches without its argument.
-        if (message.contract === "unproven") args = [...args, "--replay-user-messages"];
-        if (hook.contract === "unproven") {
-          const hooks = Object.fromEntries(["PreToolUse", "PostToolUse", "PostToolUseFailure", "PostToolBatch"].map(event => [event, [{ hooks: [{ type: "command", command: process.execPath, args: [fileURLToPath(new URL("../live/checkpoint-hook.js", import.meta.url)), directory], timeout: 10, onFailure: "block" }] }]]));
-          args = [...args, "--settings", JSON.stringify({ hooks })];
-        }
-      } else if (reading?.state !== "below_minimum") {
-        // Version comparison: a version Kiln can't read turns live control off for this attempt
-        // with a notice for each feature, giving the version as `unrecognised` (AC-AGENT-04).
-        const detail = version.exitCode === 0 ? "its --version output is not a version Kiln recognises" : "claude --version failed";
-        const unread = { agentVersion: "unrecognised", attemptId: dispatchedControl!.attempt_id! };
-        const observedAt = this.now().toISOString();
-        let changed = false;
-        for (const feature of ["live_messages", "takeover"] as const) changed = writeNotice(this.record, liveNotice(unread, feature, detail, observedAt)) || changed;
-        if (changed) { this.save(); this.changed(); }
-      }
-    }
     if (this.heldHere && this.liveControlHere) {
       const carryOn = !!this.heldHere.takeover.history;
       try { await (carryOn ? this.requireCarryOnOwnership() : this.requireTakeoverReturn()); }
@@ -13734,15 +13774,17 @@ export class Engine {
     if (placed || started && session.agentId !== "codex") this.save();
     this.updateKeepAwake();
     this.changed();
-    // A missing folder given with --add-dir is silently dropped, so the workspace folder is made first; it is outside every checkout.
-    mkdirSync(this.workspaceFolder, { recursive: true });
-    const liveExitTarget = live ? readGate(live.gateDirectory).target : undefined;
     let dispatchFailed = false;
     /** The launch ended for a reason that the next one would meet too. */
     let settled = false;
+    let admitted = false;
     const attemptRun = () => session.runs.find(r => r.control?.operationId === dispatchedControl?.id && r.control?.attemptId === dispatchedControl?.attempt_id);
+    // Everything from here on that fails is this launch's end, saved with what Kiln found (Kiln Run It Again AC-RETRY-04).
     try {
       await this.recheckPreparationAdmission(phaseKey, session);
+      admitted = true;
+      // A missing folder given with --add-dir is silently dropped, so the workspace folder is made first; it is outside every checkout.
+      mkdirSync(this.workspaceFolder, { recursive: true });
       if (session.agentId === "codex") {
       await this.runCodexProcess(current, session, prompt, cause, cwd, series, note, started);
     } else if (session.agentId === "cursor") {
@@ -13850,9 +13892,12 @@ export class Engine {
         now: this.now,
       });
       await this.readAntigravityLimit(session, session.runs.length - 1, "ended");
-    } else await runSessionProcess({
+    } else {
+    const { live, args: sent } = await this.claudeLiveGate(phaseKey, session, args, cwd, launchEnv, dispatchedControl!.attempt_id!);
+    const liveExitTarget = live && readGate(live.gateDirectory).target;
+    await runSessionProcess({
       claude: this.options.tools.claude,
-      args,
+      args: sent,
       cwd,
       env: launchEnv,
       ...(this.billingLaunch ? { billing: this.billingLaunch, onSubmitted: () => {
@@ -13883,10 +13928,11 @@ export class Engine {
         // Only a launch that reopens the conversation reads its history; a fresh session for an
         // activity that hasn't started has none before its first prompt, so it checks the held
         // conversation for a terminal instead, as a carry-on does (AC-PICK-07).
-        const reopens = args.includes("--resume");
+        const reopens = sent.includes("--resume");
         const conversation = carryOn || !reopens ? this.heldHere!.takeover.target.providerSessionId : session.sessionId;
         try { await requireNoTerminal(launchEnv, conversation, identity); }
-        catch (error) { if (carryOn && error instanceof OwnershipError && error.code !== "terminal_in_use") throw new OwnershipError("ownership_unknown", error.message); throw error; }
+        // A conversation found open holds the launch; not being able to tell refuses nothing.
+        catch (error) { throw error instanceof OwnershipError && error.code === "terminal_in_use" ? error : new LaunchFailed((error as Error).message); }
         if (local !== this.takeoverLocalMaterial(phaseKey)) {
           if (await this.takeoverBecameComplete(phaseKey)) throw new TakeoverAlreadyComplete();
           throw new CompletionCheckUnavailable("Activity material changed before the first prompt. Retry hand-back.");
@@ -13918,12 +13964,13 @@ export class Engine {
       mergesBack: this.placeOf(phaseKey).own,
       onRecordChange: () => { this.observeControlDispatch(session); this.markTold(session); this.noteStart(phaseKey, session); this.noteRanAnyway(phaseKey, session); this.changed(); },
     });
+    }
     } catch (error) {
       settled = error instanceof BillingError || error instanceof OwnershipError || error instanceof TakeoverAlreadyComplete || error instanceof CompletionCheckUnavailable;
       if (error instanceof BillingError && error.code === "spending_withdrawn" && dispatchedControl) {
         dispatchedControl.effects.session = "not_started"; dispatchedControl.reason = error.message;
       } else if (error instanceof TakeoverAlreadyComplete) { this.controlDispatch = undefined; }
-      else if (this.record.preparation?.phaseId === phaseKey && session.runs.length === this.record.preparation.implementationRun) {
+      else if (!admitted && this.record.preparation?.phaseId === phaseKey && session.runs.length === this.record.preparation.implementationRun) {
         settled = true;
         this.record.preparation.stage = "verification"; this.record.preparation.reason = (error as Error).message; this.recordStop(phaseKey, "done_check", [{ name: "Prepared checkpoint", passed: false, facts: [(error as Error).message] }]);
         if (dispatchedControl) { dispatchedControl.effects.session = "not_started"; dispatchedControl.reason = (error as Error).message; }
@@ -13955,6 +14002,46 @@ export class Engine {
   }
 
   /**
+   * Live control eligibility: every Claude Code at or above the minimum on macOS. Makes the gate a
+   * launch is driven through and gives the arguments that use it. The version is recorded for
+   * diagnostics and notices, never compared for equality.
+   */
+  private async claudeLiveGate(phaseKey: string, session: SessionRecord, args: string[], cwd: string, env: NodeJS.ProcessEnv, attemptId: string): Promise<{ args: string[]; live?: NonNullable<SessionRun["live"]> }> {
+    if (phaseKey === PR_PHASE_KEY || process.platform !== "darwin") return { args };
+    const version = await runHelper(this.options.tools.claude, ["--version"], { cwd, env, timeoutMs: 5000 });
+    const reading = version.exitCode === 0 ? compareToMinimum("claudeCode", version.stdout) : undefined;
+    if (reading?.state === "supported") {
+      const agentVersion = reading.version!;
+      const message = liveContractAtLaunch(this.record, "live_messages", agentVersion);
+      const hook = liveContractAtLaunch(this.record, "takeover", agentVersion);
+      if (message.changed || hook.changed) { this.save(); this.changed(); }
+      const activity = activityHistory(this.record, this.stateDirectory).findLast(a => a.key === phaseKey)!;
+      const target: LiveTarget = { executionId: this.record.executionId!, activityId: activity.activityId, activityKey: phaseKey, sessionId: session.sessionId, providerSessionId: session.sessionId, attemptId };
+      const directory = gateDirectory(this.stateDirectory, attemptId);
+      createGate(directory, target);
+      const live = { attemptId, gateDirectory: directory, configRoot: claudeConfigFolder(env), profile: `claude-code-${agentVersion}/darwin`, agentVersion, literalInput: message.contract === "unproven", messageContract: message.contract, hookContract: hook.contract };
+      // A contract a notice already names for this version launches without its argument.
+      if (message.contract === "unproven") args = [...args, "--replay-user-messages"];
+      if (hook.contract === "unproven") {
+        const hooks = Object.fromEntries(["PreToolUse", "PostToolUse", "PostToolUseFailure", "PostToolBatch"].map(event => [event, [{ hooks: [{ type: "command", command: process.execPath, args: [fileURLToPath(new URL("../live/checkpoint-hook.js", import.meta.url)), directory], timeout: 10, onFailure: "block" }] }]]));
+        args = [...args, "--settings", JSON.stringify({ hooks })];
+      }
+      return { args, live };
+    }
+    if (reading?.state !== "below_minimum") {
+      // Version comparison: a version Kiln can't read turns live control off for this attempt
+      // with a notice for each feature, giving the version as `unrecognised` (AC-AGENT-04).
+      const detail = version.exitCode === 0 ? "its --version output is not a version Kiln recognises" : "claude --version failed";
+      const unread = { agentVersion: "unrecognised", attemptId };
+      const observedAt = this.now().toISOString();
+      let changed = false;
+      for (const feature of ["live_messages", "takeover"] as const) changed = writeNotice(this.record, liveNotice(unread, feature, detail, observedAt)) || changed;
+      if (changed) { this.save(); this.changed(); }
+    }
+    return { args };
+  }
+
+  /**
    * What an instruction says of its launch that never reported a start (Kiln Run It Again,
    * "Settling"): not started, with why, or not known. One whose launch is made again stays under
    * way and lets go of the journal meanwhile; one Kiln gave itself settles, and the next has its own.
@@ -13965,9 +14052,9 @@ export class Engine {
     if (receipt.reply_text !== null) receipt.effects.reply = neverStarted ? "not_sent" : "unknown";
     if (dispatchFailed) { /* Its run was never saved, so the instruction itself stays unsettled. */ }
     else if (run?.endedAt && !neverStarted) { receipt.outcome = "dispatch_unconfirmed"; receipt.reason = run.deliveryUnresolved ?? run.launchRefusal?.message ?? "The session ended without saying whether it had the instruction. Inspect its output before starting again."; }
-    else if (run && endedBeforeItBegan(run) && !series.again) {
+    else if (run && failedUnsent(run) && !series.again) {
       const found = lastLaunchFound(run);
-      receipt.reason = isPreflightKey(phaseKey) ? `The preflight could not start: ${found} It ended as No report and the run went on.` : found;
+      receipt.reason = isPreflightKey(phaseKey) && endedBeforeItBegan(run) ? `The preflight could not start: ${found} It ended as No report and the run went on.` : found;
     } else if (run && neverStarted) receipt.reason ??= run.launchError ?? null;
     if (series.again && series.caller) {
       // Kiln's own tries are quiet, so the instruction says nothing of one while another follows (AC-RETRY-02).
@@ -13995,16 +14082,27 @@ export class Engine {
   }
 
   /**
-   * Saves how a launch that threw ended (AC-RETRY-04): the run its agent's own code left, or a run
-   * of its own when it failed before one was saved. False when no end can be saved, which leaves the
-   * launch unexplained.
+   * Saves how a launch that threw ended (AC-RETRY-04): the run its agent's own code left, with an
+   * end when that code never reached its own handling of one, or a run of its own when it failed
+   * before one was saved. False when no end can be saved, which leaves the launch unexplained.
    */
   private async saveLaunchEnd(session: SessionRecord, run: SessionRun | undefined, receipt: Receipt, prompt: string, cause: SessionRun["cause"], series: LaunchesUnderWay, note: string | undefined, error: unknown, env: NodeJS.ProcessEnv): Promise<boolean> {
+    const message = launchErrorText(error, env);
     if (run) {
-      if (run.endedAt === undefined) return false;
-      try { await this.reconcileEndedLaunch(session); writeSessionRecord(this.stateDirectory, session); return true; } catch { return false; }
+      try {
+        if (run.endedAt === undefined) {
+          // Once anything may have been sent, only the agent's own code can say how it ended.
+          if (run.handoff !== "preparing" && run.handoff !== "not_started") return false;
+          await this.stopLeftOverProcess(session);
+          const left = await this.probe(run);
+          if (left.state !== "gone") run.cleanupUnresolved ??= left.state === "alive" ? unresolvedProcess(run.pid!) : processInDoubt(run, left.reason);
+          run.endedAt ??= this.now().toISOString(); run.handoff = "not_started"; run.launchError ??= message;
+          if (error instanceof LaunchRefused) run.launchRefusal ??= { kind: error.kind, message };
+        }
+        await this.reconcileEndedLaunch(session); writeSessionRecord(this.stateDirectory, session); return true;
+      } catch { return false; }
     }
-    const at = this.now().toISOString(); const message = launchErrorText(error, env);
+    const at = this.now().toISOString();
     session.runs.push({
       startedAt: at, endedAt: at, cause, seriesId: series.seriesId!, launchTry: series.launchTry, handoff: "not_started", launchError: message, ...(note === undefined ? {} : { note }),
       control: { operationId: receipt.id, attemptId: receipt.attempt_id!, promptDigest: createHash("sha256").update(prompt).digest("hex") },
@@ -14089,6 +14187,11 @@ export class Engine {
     void this.refreshRequestQuestions(phaseKey);
     if (!alreadyNeedsYou) this.emitSessionEvent(phaseKey, "stopped");
     this.emit({ kind: "message", text: `Billing hold: ${reason} Open Kiln's browser address above to review billing and continue.` });
+  }
+
+  /** Makes the workspace folder before a check that reads it. When it can't be made, the launch tries again itself and records why. */
+  private tryWorkspaceFolder(): boolean {
+    try { mkdirSync(this.workspaceFolder, { recursive: true }); return true; } catch { return false; }
   }
 
   private codexLaunchOptions(cwd: string, key: string | undefined) {
@@ -14200,8 +14303,13 @@ export class Engine {
       }
       // The runner's launch preflight creates no run. Preserve its refusal and the same
       // conversation, rather than leaking a rejected engine loop or selecting another agent.
-      const at = this.now().toISOString();
-      const run: SessionRun = { startedAt: at, endedAt: at, cause, seriesId: series.seriesId!, launchTry: series.launchTry, handoff: "not_started", spawnError: { code: "CODEX_PREFLIGHT", message: (error as Error).message } };
+      const at = this.now().toISOString(); const receipt = this.controlDispatch;
+      const run: SessionRun = {
+        startedAt: at, endedAt: at, cause, seriesId: series.seriesId!, launchTry: series.launchTry, handoff: "not_started", launchError: launchErrorText(error, this.options.env),
+        ...(receipt ? { control: { operationId: receipt.id, attemptId: receipt.attempt_id!, promptDigest: createHash("sha256").update(prompt).digest("hex") } } : {}),
+        // A check Codex answered refuses the launch, as does a conversation Kiln won't reopen as it stands; a check that got no answer may be made again.
+        ...(error instanceof LaunchFailed ? {} : { spawnError: { code: "CODEX_PREFLIGHT", message: (error as Error).message } }),
+      };
       session.runs.push(run); save([reader.line("stderr", (error as Error).message, at)]);
     }
     const run = session.runs.at(-1)!;
@@ -14824,8 +14932,10 @@ export class Engine {
     return this.carriedFor(phaseKey)?.cause === "launch" || session?.agentId !== "codex" || !this.transcriptMissing(session);
   }
 
-  private codexSafetyProblems(phaseKey: string, includeVerification = true): string[] {
+  /** What of an activity's sessions isn't settled, so nothing starts for it; `except` leaves one session out. */
+  private codexSafetyProblems(phaseKey: string, includeVerification = true, except?: string): string[] {
     return (this.record.phases[phaseKey]?.sessionIds ?? []).flatMap(id => {
+      if (id === except) return [];
       const session = this.sessionRecord(phaseKey, id);
       const run = session?.runs.at(-1);
       const unresolved = [run?.cleanupUnresolved, run?.deliveryUnresolved].filter(problem => problem !== undefined);
@@ -14836,7 +14946,7 @@ export class Engine {
       if (!run?.codex) return [];
       return [
         ...(includeVerification && run.codex.verificationFailure ? [run.codex.verificationFailure] : []),
-        ...(run.codex.cleanup !== "tracked_processes_stopped" ? [`Codex cleanup unresolved: ${run.codex.cleanupFailure ?? "tracked process cleanup is unknown"}`] : []),
+        ...[leftRunning(run)].filter(left => left !== undefined),
         ...(run.codex.reconciliation === "ambiguous" ? ["Codex dispatch is ambiguous; inspect authoritative history before resuming."] : []),
       ];
     });

@@ -9,14 +9,14 @@ import { createHash, randomUUID } from "node:crypto";
 import { readSessionRecord, writeSessionRecord, sessionStorageKey, type SessionRecord, type SessionRun, type CodexRunFacts } from "../state/records.js";
 import { appendJsonLine, ensurePrivateDirectory } from "../state/state-files.js";
 import { sessionFiles, type SessionControl } from "./claude-session.js";
-import { CodexWorkRpc, codexRequestDecision, type CodexMessage } from "./codex-work-rpc.js";
+import { CodexWorkRpc, codexRequestDecision, spawnCodexWorkServer, type CodexMessage, type CodexWorkServer } from "./codex-work-rpc.js";
 import { assertCodexEffective, codexAccountProvenance, codexServerArguments, codexThreadParameters, prepareCodexLaunch, type CodexEffectiveSettings, type CodexLaunchOptions } from "./codex-launch-profile.js";
 import { CodexHistoryRpc, type HistoryRpc } from "./codex-history-rpc.js";
-import { CodexOwnedProcesses, stopCodexOwnedProcesses } from "./codex-owned-processes.js";
+import { CodexOwnedProcesses, OwnershipUnread, stopCodexOwnedProcesses } from "./codex-owned-processes.js";
 import { readCodexTurnExecutions } from "./codex-turn-provenance.js";
 import { CODEX_NATIVE_CLEANUP_WARNING, stopCodexBackgroundTerminals } from "./codex-background-terminals.js";
 import { codexSessionPrompt, requiredBackgroundWorkPrompt } from "./prompts.js";
-import { endOwnedLaunch, LAUNCH_CONTROLS, launchedIdentity, launchErrorText, LaunchFailed, type LaunchControls, type LaunchSeries } from "./launch-end.js";
+import { endOwnedLaunch, LAUNCH_CONTROLS, launchedIdentity, launchErrorText, LaunchFailed, spawnOwned, type LaunchControls, type LaunchSeries } from "./launch-end.js";
 import { activityUsageRelease, CodexUsageRecoveryUnavailable, codexUsageRefusal, codexUsageRelease, consumeCodexUsage, recordCodexUsageProgress } from "./codex-usage.js";
 
 interface Turn { id: string; status: string; error?: unknown; items?: { type: string; phase?: string; text?: string }[] }
@@ -79,7 +79,10 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
   if (options.cause === "launch" && record.runs.length) throw new Error("A Codex conversation cannot be silently replaced by a launch.");
   const previous = record.runs.at(-1);
   if (previous?.codex?.reconciliation === "ambiguous") throw new Error("Codex's prior dispatch is ambiguous. Check its authoritative history before resuming.");
-  if (previous) await stopCodexOwnedProcesses(previous);
+  // A launch that failed before Codex was started left a run with none of its facts, so the last run with any says what may still be running.
+  // Not being able to look refuses nothing, and the next launch looks again; a process that is still there holds the conversation.
+  const started = record.runs.findLast(run => run.codex);
+  if (started) await stopCodexOwnedProcesses(started).catch((error: Error) => { throw error instanceof OwnershipUnread ? new LaunchFailed(error.message) : error; });
   const env = { ...options.env, ...(record.conversation?.codexHome ? { CODEX_HOME: record.conversation.codexHome } : {}) };
   const subscriptionContinuation = options.cause !== "launch";
   const prepared = await prepareCodexLaunch({ ...options, env, choice: { model: record.model, ...(record.effort ? { effort: record.effort } : {}) } }, subscriptionContinuation);
@@ -189,16 +192,23 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
       if (questions.length) { facts.humanRequests.push({ at, method: message.method!, request: params, decision: { interrupted: true }, stopped: true }); save(); interrupt(); }
     }
   };
-  const rpc = new CodexWorkRpc({ optionalAccountReads: subscriptionContinuation, executable: options.executable, args: codexServerArguments(facts.processOwner), cwd: prepared.profile.cwd, env: { ...env, KILN_CODEX_PROCESS_OWNER: facts.processOwner, ...(prepared.profile.powerShell ? { KILN_CODEX_JOB_POWERSHELL: prepared.profile.powerShell.executable } : {}) }, onMessage: receive, onStderr: text => { appendFileSync(files.stderr, text, { mode: 0o600 }); options.onStderr?.(text, now()); } });
+  const server: CodexWorkServer = { executable: options.executable, args: codexServerArguments(facts.processOwner), cwd: prepared.profile.cwd, env: { ...env, KILN_CODEX_PROCESS_OWNER: facts.processOwner, ...(prepared.profile.powerShell ? { KILN_CODEX_JOB_POWERSHELL: prepared.profile.powerShell.executable } : {}) } };
+  const spawned = await spawnOwned(() => spawnCodexWorkServer(server));
+  if ("error" in spawned) {
+    const { error } = spawned;
+    run.spawnError = { code: error.code ?? "ERROR", message: error.message };
+    facts.failure = `Could not start Codex work server. ${error.message}`;
+    facts.cleanup = "tracked_processes_stopped";
+    run.handoff = "not_started"; run.launchError = launchErrorText(facts.failure, env);
+    await options.beforeEnd?.();
+    run.endedAt = now(); save();
+    return run;
+  }
+  const rpc = new CodexWorkRpc({ ...server, child: spawned.child, optionalAccountReads: subscriptionContinuation, onMessage: receive, onStderr: text => { appendFileSync(files.stderr, text, { mode: 0o600 }); options.onStderr?.(text, now()); } });
   const owned = new CodexOwnedProcesses(run, save, error => rpc.fail(error));
   const abort = () => interrupt();
   try {
-    if (!rpc.child.pid) {
-      const error = await rpc.failed as NodeJS.ErrnoException;
-      run.spawnError = { code: error.code ?? "ERROR", message: error.message };
-      throw new LaunchFailed(`Could not start Codex work server. ${error.message}`);
-    }
-    run.pid = rpc.child.pid; save();
+    run.pid = rpc.child.pid!; save();
     run.processStartTime = await launchedIdentity(run.pid, "Codex", options.launchControls ?? LAUNCH_CONTROLS); save(); await owned.start();
     options.onWarning?.(CODEX_NATIVE_CLEANUP_WARNING);
     options.onSpawned?.({ pid: run.pid, interrupt, endTree: () => rpc.fail(new Error("Codex process tree termination requested.")), closed: rpc.closed, gone: rpc.gone });
@@ -232,6 +242,8 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
     if (prior.some(turn => !TERMINAL.has(turn.status))) throw new Error("Codex conversation still has unsettled work. Check it before resuming.");
     if (options.admitBilling || automaticRelease) {
       const workAccount = await readCodexAccount(rpc, now(), subscriptionContinuation);
+      // A reopened conversation goes on without an account it can't read, but never on a server that has gone.
+      if (rpc.failure) throw rpc.failure;
       if (workAccount.error) throw new Error(workAccount.error);
       facts.account = codexAccountProvenance(workAccount);
       const observed = codexBillingSummary(workAccount);
@@ -243,6 +255,7 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
       }
     }
     if (stopping) throw new Error("Codex stopped before dispatch.");
+    if (rpc.failure) throw rpc.failure;
     options.checkBilling?.(billing);
     if (automaticRelease) { facts.automaticUsageEvidence = consumeCodexUsage(attempt ? attempt.recovery : record, automaticRelease); attempt?.save(); }
     facts.dispatch = { at: now(), previousTurnIds: prior.map(turn => turn.id) }; run.handoff = "send_intent"; save();
@@ -317,7 +330,8 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
     // A process Kiln never identified can only be ended here, while it is still this launch's own child.
     if (run.pid !== undefined && run.processStartTime === undefined) await endOwnedLaunch(run.pid, rpc.closed, options.launchControls ?? LAUNCH_CONTROLS);
     await owned.close();
-    let cleanupError: unknown = owned.failure ?? (initializedWork && parentId ? rpc.failure : undefined);
+    // A server lost before it was given any work left none to account for: its own end below settles the cleanup.
+    let cleanupError: unknown = owned.failure ?? (facts.dispatch && initializedWork && parentId ? rpc.failure : undefined);
     if (initializedWork && parentId && !rpc.failure) {
       const cleanupController = new AbortController();
       const cleanupTimer = setTimeout(() => { const error = new Error("Codex background cleanup exceeded its deadline."); cleanupController.abort(error); rpc.fail(error); }, 10_000);

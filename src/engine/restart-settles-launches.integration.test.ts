@@ -20,7 +20,7 @@ import { writeSessionRecord, type PrdRecord, type SessionRun } from "../state/re
 import { startFixtureController } from "../test-support/controller-server.js";
 import { createHarness, landingSession, pullRequestSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
 import { git } from "../test-support/git-repositories.js";
-import { failingLaunches, IDENTITY_FAILURE, instruct, killedOutright, processRunning, recordsOf, submitTo, type IdentityOutcome } from "../test-support/launch-failures.js";
+import { failingLaunches, IDENTITY_FAILURE, instruct, killedOutright, processRunning, recordsOf, stuckFirstLaunch, submitTo, type IdentityOutcome } from "../test-support/launch-failures.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
 import type { Engine, EngineOptions } from "./engine.js";
 import { savedProcess } from "./saved-sessions.js";
@@ -130,6 +130,27 @@ describe("killed between two launches of its own", () => {
     expect(second!.runs[0]!.seriesId).toBe(first!.runs[0]!.seriesId);
     expect(second!.runs[0]!.control!.promptDigest).toBe(first!.runs[0]!.control!.promptDigest);
     expect(readPendingLaunch(h.stateDirectory, first!)).toBeUndefined();
+  });
+
+  it.skipIf(process.platform === "win32")("exits at once while something the failed launch left is running, and makes the next only once that has gone", async () => {
+    await harness(["fails"], [landingSession("src/one.txt"), ...rest]);
+    const stuck = stuckFirstLaunch(h, launches);
+    try {
+      await start(); await waitFor(() => h.engine.unconfirmedSessions.length === 1);
+      const before = Date.now();
+      await h.engine.stop("sigterm");
+      expect(Date.now() - before).toBeLessThan(5_000);
+      await startedAgain(h.reopenFromDisk());
+      expect(view().needsYou!.checks!.flatMap(check => check.facts).join(" ")).toContain(`Process ${launches.pids[0]}`);
+      expect(processRunning(launches.pids[0]!)).toBe(true);
+    } finally { stuck.end(); }
+    await waitFor(() => view().restartReview !== undefined);
+    expect(view().needsYou).toBeUndefined();
+    expectNothingUnderWay();
+    expect(launches.pids).toHaveLength(1);
+    expect(await h.engine.start()).toEqual({ ok: true });
+    await phaseOneDone();
+    expect(recordsOf(h.engine, "1").map(one => one.runs.map(run => [run.launchTry, run.handoff]))).toEqual([[[1, "not_started"]], [[2, "confirmed"]]]);
   });
 
   it("goes on at once with --resume, and stops after the third launch in all", async () => {

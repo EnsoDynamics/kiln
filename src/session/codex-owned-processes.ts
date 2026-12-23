@@ -1,7 +1,6 @@
 // Remember descendant identities while the parent exists, including detached tool groups.
 import { fileURLToPath } from "node:url";
-import { spawnDetached } from "../platform/helper-process.js";
-import { endProcessTree, HELPER_TIMEOUT_MS, type HelperResult } from "../platform/helper-process.js";
+import { endProcessTree, HELPER_TIMEOUT_MS, spawnPiped, type HelperResult, type PipedChild } from "../platform/helper-process.js";
 import { isProcessLive, processStartTime } from "../platform/process-start-time.js";
 import type { SessionRun } from "../state/records.js";
 
@@ -9,6 +8,9 @@ import type { SessionRun } from "../state/records.js";
 const ownerFacts = (run: SessionRun) => run.codex ?? run.cursor ?? run.antigravity;
 /** The agent a message names. */
 const agentOf = (run: SessionRun) => run.antigravity ? "Antigravity CLI" : run.cursor ? "Cursor CLI" : "Codex";
+
+/** The look for a run's processes couldn't start, failed or ran out of time, which says nothing of whether one is left: the same look may answer later. */
+export class OwnershipUnread extends Error {}
 
 export class CodexOwnedProcesses {
   private timer: NodeJS.Timeout | undefined;
@@ -90,14 +92,17 @@ export async function stopCodexOwnedProcesses(run: SessionRun, graceMs = 5000): 
 interface ProcessInventory { processes: [number, number][]; owned: number[] }
 async function processInventory(run: SessionRun): Promise<ProcessInventory> {
   if (!ownerFacts(run)?.processOwner) throw new Error(`${agentOf(run)} process owner is missing.`);
-  const child = spawnDetached(process.execPath, [fileURLToPath(new URL("../../prompts/codex-process-owners.mjs", import.meta.url))], { cwd: process.cwd(), env: process.env, stdin: "pipe" });
+  let child: PipedChild;
+  try { child = spawnPiped(process.execPath, [fileURLToPath(new URL("../../prompts/codex-process-owners.mjs", import.meta.url))], { cwd: process.cwd(), env: process.env, stdin: "pipe" }); }
+  catch (error) { throw new OwnershipUnread(`Could not establish ${agentOf(run)} process ownership. ${(error as Error).message}`); }
   return new Promise<ProcessInventory>((resolve, reject) => {
     let stdout = "", stderr = "";
     const timer = setTimeout(() => { void endProcessTree(child.pid, "SIGKILL"); reject(processCheckFailure(`${agentOf(run)} ownership helper did not respond within its startup/transport deadline.`, "Ownership helper", { exitCode: null, failure: "timeout", stderr })); }, HELPER_TIMEOUT_MS);
-    child.stdout!.setEncoding("utf8"); child.stderr!.setEncoding("utf8");
-    child.stderr!.on("data", (text: string) => { stderr = (stderr + text).slice(0, 2048); });
-    child.stdout!.on("data", (text: string) => { stdout += text; if (stdout.length > 2 * 1024 * 1024) { void endProcessTree(child.pid, "SIGKILL"); reject(new Error(`${agentOf(run)} ownership query exceeds its bound.`)); } });
-    child.on("error", reject); child.stdin!.on("error", reject);
+    child.stdout.setEncoding("utf8"); child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (text: string) => { stderr = (stderr + text).slice(0, 2048); });
+    child.stdout.on("data", (text: string) => { stdout += text; if (stdout.length > 2 * 1024 * 1024) { void endProcessTree(child.pid, "SIGKILL"); reject(new Error(`${agentOf(run)} ownership query exceeds its bound.`)); } });
+    const unread = (error: Error) => reject(new OwnershipUnread(`Could not establish ${agentOf(run)} process ownership. ${error.message}`));
+    child.on("error", unread); child.stdin!.on("error", unread);
     child.on("close", (code, signal) => { clearTimeout(timer); if (code !== 0) reject(processCheckFailure(`Could not establish ${agentOf(run)} process ownership.`, "Ownership helper", { exitCode: code, stderr, ...(signal ? { failure: `ended by ${signal}` } : {}) })); else { try {
       const value = JSON.parse(stdout) as ProcessInventory;
       if (!value || Object.keys(value).length !== 2 || !Array.isArray(value.processes) || !value.processes.length || value.processes.length > 65536 || !value.processes.every(row => Array.isArray(row) && row.length === 2 && Number.isInteger(row[0]) && row[0] > 0 && Number.isInteger(row[1]) && row[1] >= 0) || new Set(value.processes.map(row => row[0])).size !== value.processes.length || !Array.isArray(value.owned) || value.owned.length > 4096 || new Set(value.owned).size !== value.owned.length || !value.owned.every(id => Number.isInteger(id) && id > 0 && value.processes.some(row => row[0] === id))) throw new Error("Invalid process ownership result.");
@@ -116,8 +121,8 @@ async function markedProcesses(run: SessionRun, observed?: number[]): Promise<{ 
 }
 
 /** Never include ps stdout: the ownership query reads other processes' environments. */
-function processCheckFailure(message: string, command: string, result: Pick<HelperResult, "exitCode" | "failure" | "stderr">): Error {
+function processCheckFailure(message: string, command: string, result: Pick<HelperResult, "exitCode" | "failure" | "stderr">): OwnershipUnread {
   const status = result.exitCode === null ? result.failure ?? "no exit status" : `exit ${result.exitCode}`;
   const stderr = result.stderr.slice(0, 2048).replace(/\p{Cc}/gu, " ").trim();
-  return new Error(`${message} ${command}: ${status}${stderr ? `; ${stderr}` : "."}`);
+  return new OwnershipUnread(`${message} ${command}: ${status}${stderr ? `; ${stderr}` : "."}`);
 }

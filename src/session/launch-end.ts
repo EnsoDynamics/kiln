@@ -55,8 +55,8 @@ export async function launchedIdentity(pid: number, agentName: string, controls:
 }
 
 /** Starts a process, or gives why the computer couldn't, whichever way Node reports it. */
-export async function spawnOwned(start: () => ChildProcess): Promise<{ child: ChildProcess } | { error: NodeJS.ErrnoException }> {
-  let child: ChildProcess;
+export async function spawnOwned<Child extends ChildProcess>(start: () => Child): Promise<{ child: Child } | { error: NodeJS.ErrnoException }> {
+  let child: Child;
   try { child = start(); } catch (error) { return { error: error as NodeJS.ErrnoException }; }
   if (child.pid !== undefined) return { child };
   return { error: await new Promise<NodeJS.ErrnoException>(resolve => { child.once("error", resolve); }) };

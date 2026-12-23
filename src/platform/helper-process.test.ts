@@ -1,8 +1,11 @@
+import childProcess from "node:child_process";
+import { EventEmitter } from "node:events";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync, chmodSync, mkdirSync, existsSync, readFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { findExecutable, runHelper, STOPPING_FAILURE } from "./helper-process.js";
+import { findExecutable, runHelper, spawnPiped, STOPPING_FAILURE } from "./helper-process.js";
 
 const root = realpathSync.native(mkdtempSync(join(tmpdir(), "kiln-helper-")));
 // Windows holds a folder while a process killed in it is still exiting, so removal retries.
@@ -56,6 +59,17 @@ describe("runHelper", () => {
     expect(result.exitCode).toBeNull();
     expect(result.failure).toMatch(/ENOENT/);
   });
+});
+
+// Only a computer out of file handles makes Node give a child like this one, so its spawn is replaced.
+it("throws at once when Node gives a child with no pipes, and takes the error Node reports for it later", () => {
+  const { spawn } = childProcess; const child = new EventEmitter();
+  try {
+    childProcess.spawn = (() => child) as unknown as typeof spawn; syncBuiltinESMExports();
+    expect(() => spawnPiped("codex", ["app-server"], { cwd: root, env: {}, stdin: "pipe" })).toThrow(expect.objectContaining({ code: "EMFILE" }));
+  } finally { childProcess.spawn = spawn; syncBuiltinESMExports(); }
+  // An error nothing listens for would end Kiln.
+  expect(() => child.emit("error", new Error("spawn codex EMFILE"))).not.toThrow();
 });
 
 describe("a helper call when Kiln stops", () => {

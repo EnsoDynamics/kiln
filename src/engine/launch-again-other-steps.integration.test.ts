@@ -4,10 +4,12 @@
 // engine, real Git and real processes; no paid model calls. Claude Code's build steps are in
 // launch-again.integration.test.ts, and Cursor in cursor-build.integration.test.ts.
 
-import { writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
+import { ANTIGRAVITY_OWNERSHIP_UNKNOWN } from "../agents/antigravity-conversation.js";
 import { auditKey } from "../audit/workflow.js";
+import * as helperProcess from "../platform/helper-process.js";
 import type { LocalServer } from "../server/local-server.js";
 import { planPushKey } from "../state/activity-keys.js";
 import { writePrdRecord } from "../state/records.js";
@@ -17,7 +19,7 @@ import { startFixtureController } from "../test-support/controller-server.js";
 import { createHarness, pullRequestSession, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { PRD } from "../test-support/fixture-documents.js";
 import { git } from "../test-support/git-repositories.js";
-import { expectedEarlier, expectLaunchedAgain, failingLaunches, IDENTITY_FAILURE, instruct, killedOutright, processRunning, recordsOf, type IdentityOutcome } from "../test-support/launch-failures.js";
+import { blindToLeftovers, expectedEarlier, expectLaunchedAgain, expectWaitedToLook, failingLaunches, IDENTITY_FAILURE, instruct, killedOutright, processRunning, recordsOf, slowTerminalChecks, type IdentityOutcome } from "../test-support/launch-failures.js";
 import { runPrdOn } from "../test-support/model-choices.js";
 import { recordedPullRequest } from "../test-support/recorded-pull-requests.js";
 import { Engine } from "./engine.js";
@@ -31,6 +33,7 @@ let launches: ReturnType<typeof failingLaunches>;
 let server: LocalServer | undefined; let release: (() => void) | undefined;
 let codex: ReturnType<typeof codexWorkFixture> | undefined;
 afterEach(async () => {
+  vi.restoreAllMocks();
   await server?.close(); server = undefined; release?.(); release = undefined;
   await h.cleanup(); await codex?.sandbox.cleanup(); codex = undefined;
 });
@@ -150,7 +153,8 @@ async function replyLaunchedAgain(): Promise<void> {
   expect(runs[2]!.control!.promptDigest).toBe(runs[1]!.control!.promptDigest);
 }
 
-it("launches a phase on Codex again, and a reply that reopens its conversation", async () => {
+/** Phase 1 on Codex, not yet started. */
+async function onCodex(outcomes: IdentityOutcome[]): Promise<void> {
   h = await createHarness({ sessions: [], claude: join("missing", "claude") });
   codex = codexWorkFixture();
   Object.assign(h.tools, { codex: codex.options.executable });
@@ -158,27 +162,95 @@ it("launches a phase on Codex again, and a reply that reopens its conversation",
   codex.set({ dynamicRecord: true, stateDirectory: h.stateDirectory });
   h.engine.close();
   const prdTree = await prdTreeAtHead({ git: h.tools.git, env: h.env }, h.repository, h.engine.paths.prdDirectoryFromRoot);
-  h.engine = new Engine({ prdTree: prdTree!, paths: h.engine.paths, record: h.engine.record, tools: h.tools, env: h.env, stateDirectory: h.stateDirectory, originRetryMs: 0, sleepReader: { next: () => Promise.resolve([]) }, launchControls: failing([...again, ...again]), launchBackoffMs: [20, 20] });
+  h.engine = new Engine({ prdTree: prdTree!, paths: h.engine.paths, record: h.engine.record, tools: h.tools, env: h.env, stateDirectory: h.stateDirectory, originRetryMs: 0, sleepReader: { next: () => Promise.resolve([]) }, launchControls: failing(outcomes), launchBackoffMs: [20, 20], processWatchMs: 50 });
   await runPrdOn(h.engine);
+}
+
+it("launches a phase on Codex again, and a reply that reopens its conversation, each once Kiln can tell that nothing is left running", async () => {
+  await onCodex([...again, ...again]);
+  const { couldLook } = blindToLeftovers(h.engine, launches);
   expect(await h.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
   await h.engine.settled();
   expectLaunchedAgain(h.engine, "1");
-  expect(codex.calls().filter(call => call.method === "turn/start")).toHaveLength(1);
+  expect(codex!.calls().filter(call => call.method === "turn/start")).toHaveLength(1);
   await replyLaunchedAgain();
-  const turns = codex.calls().filter(call => call.method === "turn/start");
+  const turns = codex!.calls().filter(call => call.method === "turn/start");
   expect(turns).toHaveLength(2);
   expect(JSON.stringify(turns[1]!.params)).toContain("The orders table.");
+  expectWaitedToLook(h.engine, couldLook);
   expect(launches.pids.filter(processRunning)).toEqual([]);
 }, 60_000);
 
-it("launches a phase on Antigravity again, and a reply that reopens its conversation", async () => {
-  const made = await antigravityHarness([{ turns: [[{ text: "Which table?" }], [{ text: "Looked at the plan." }]] }], {}, { engine: { launchControls: failing([...again, ...again]), launchBackoffMs: [20, 20] } });
+it("launches a phase on Codex again after its workspace folder couldn't be made", async () => {
+  await onCodex([]);
+  const blocked = join(h.sandbox.root, "blocked"); writeFileSync(blocked, "");
+  h.engine.record.settings.workspaceFolder = join(blocked, "beside");
+  const runs = () => (h.engine.record.phases["1"]?.sessionIds.length ? recordsOf(h.engine, "1") : []).flatMap(one => one.runs);
+  let freed = false;
+  h.engine.onChange(() => { if (!freed && runs()[0]?.endedAt) { freed = true; rmSync(blocked); } });
+  expect(await h.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+  await h.engine.settled();
+  expect(runs(), JSON.stringify(buildSnapshot(h.engine).needsYou)).toMatchObject([{ launchTry: 1, handoff: "not_started", endedAt: expect.any(String), launchError: expect.stringContaining("ENOTDIR") }, { launchTry: 2, handoff: "confirmed" }]);
+}, 60_000);
+
+it("launches again after Codex's check got no answer, its server couldn't start or it was lost before the prompt, but not after a refusal", async () => {
+  await onCodex([]);
+  const fixture = codex!; const ready = { dynamicRecord: true, stateDirectory: h.stateDirectory };
+  const runs = () => (h.engine.record.phases["1"]?.sessionIds.length ? recordsOf(h.engine, "1") : []).flatMap(one => one.runs);
+  const spawnPiped = helperProcess.spawnPiped; let starts = 0;
+  // Only the work server's first start fails, which no setting of the computer's could do alone.
+  vi.spyOn(helperProcess, "spawnPiped").mockImplementation((executable, args, options) => {
+    if (options.env.KILN_CODEX_PROCESS_OWNER && ++starts === 1) throw Object.assign(new Error("spawn EMFILE"), { code: "EMFILE" });
+    return spawnPiped(executable, args, options);
+  });
+  // From the run's setup until its first launch has ended, Codex ends whenever Kiln checks it.
+  let lostLaunch = 0;
+  h.engine.onChange(() => {
+    if (lostLaunch === 0 && h.engine.record.startedAt) { lostLaunch = 1; fixture.set({ ...ready, endsAt: { check: "model/list" } }); }
+    if (lostLaunch > 0 && runs()[lostLaunch - 1]?.endedAt) { lostLaunch = -1; fixture.set(ready); }
+  });
+  expect(await h.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+  await h.engine.settled();
+  expect(runs(), JSON.stringify(buildSnapshot(h.engine).needsYou)).toMatchObject([
+    { launchTry: 1, handoff: "not_started", launchError: expect.stringContaining("Kiln's check of Codex before the launch got no answer.") },
+    { launchTry: 2, handoff: "not_started", launchError: expect.stringContaining("spawn EMFILE") },
+    { launchTry: 3, handoff: "confirmed" },
+  ]);
+  expect(new Set(runs().map(run => run.seriesId)).size).toBe(1);
+  expect(detailsOf("1")!.earlierLaunches).toEqual(runs().slice(0, 2).map(run => ({ at: run.endedAt, found: expect.stringContaining(run.launchError!) })));
+  // A reply reopens the conversation, whose server is lost before the prompt.
+  lostLaunch = 4; fixture.set({ ...ready, endsAt: { work: "thread/resume" } });
+  expect(await instruct(h.engine, "reply", { message: "The orders table." })).toMatchObject({ state: "completed", outcome: "session_resumed", effects: { session: "resumed", reply: "submitted" } });
+  await h.engine.settled();
+  expect(runs().slice(3)).toMatchObject([{ launchTry: 1, handoff: "not_started", launchError: expect.stringContaining("disconnected"), codex: { cleanup: "tracked_processes_stopped" } }, { launchTry: 2, handoff: "confirmed" }]);
+  // Codex's own answer refuses the launch, which is made once and gives the instruction its reason.
+  fixture.set({ ...ready, signedOut: true });
+  expect(await instruct(h.engine, "resume")).toMatchObject({ state: "failed", reason: expect.stringMatching(/sign in/i), effects: { session: "not_started" } });
+  await h.engine.settled();
+  expect(h.engine.commands.blocked).toBe(false);
+  expect(runs().filter(run => run.launchTry! > 1)).toHaveLength(3);
+  expect(fixture.calls().filter(call => call.method === "turn/start")).toHaveLength(2);
+}, 60_000);
+
+it("launches a phase on Antigravity again, and a reply that reopens its conversation, each once Kiln can tell that nothing is left running", async () => {
+  const made = await antigravityHarness([{ turns: [[{ text: "Which table?" }], [{ text: "Looked at the plan." }], [{ text: "Looked again." }]] }], {}, { engine: { launchControls: failing([...again, ...again]), launchBackoffMs: [20, 20], processWatchMs: 50 } });
   h = made.h;
+  const { couldLook } = blindToLeftovers(h.engine, launches);
   expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
   await h.engine.settled();
   expectLaunchedAgain(h.engine, "1");
   await replyLaunchedAgain();
   expect(made.agy.prompts()).toHaveLength(2);
   expect(made.agy.prompts()[1]).toMatchObject({ resumed: true, text: expect.stringContaining("The orders table.") });
+  expectWaitedToLook(h.engine, couldLook);
+  if (process.platform === "darwin") {
+    // Not being able to tell whether a terminal has the conversation open refuses nothing.
+    const runs = () => recordsOf(h.engine, "1")[1]!.runs;
+    const slow = slowTerminalChecks(() => runs().length === 4 && !runs()[3]!.endedAt);
+    expect(await instruct(h.engine, "resume")).toMatchObject({ state: "completed", outcome: "session_resumed" });
+    await h.engine.settled();
+    expect(slow.count).toBe(1);
+    expect(runs().slice(3)).toMatchObject([{ launchTry: 1, handoff: "not_started", launchError: ANTIGRAVITY_OWNERSHIP_UNKNOWN }, { launchTry: 2, handoff: "confirmed" }]);
+  }
   expect(launches.pids.filter(processRunning)).toEqual([]);
 }, 60_000);

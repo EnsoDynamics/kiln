@@ -3,10 +3,10 @@
 
 import { describe, expect, it } from "vitest";
 import type { SessionRecord, SessionRun } from "../state/records.js";
-import { earlierLaunches, endedBeforeItBegan, lastLaunchFound, launchesLeft } from "./launch-again.js";
+import { earlierLaunches, endedBeforeItBegan, failedUnsent, lastLaunchFound, launchesLeft, leftRunning } from "./launch-again.js";
 
 const run = (fields: Partial<SessionRun> = {}): SessionRun => ({ startedAt: "2026-12-22T17:04:00Z", endedAt: "2026-12-22T17:04:05Z", cause: "launch", handoff: "not_started", ...fields });
-const session = (sessionId: string, runs: SessionRun[], after?: string) => ({ sessionId, runs, ...(after ? { relaunchOf: { sessionId: after, run: 0, reason: "ended_before_began" } } : {}) }) as unknown as SessionRecord;
+const session = (sessionId: string, runs: SessionRun[], after?: string, reason: "ended_before_began" | "next_slot" | "none" = "ended_before_began") => ({ sessionId, runs, ...(after ? { relaunchOf: { sessionId: after, run: 0, ...(reason === "none" ? {} : { reason }) } } : {}) }) as unknown as SessionRecord;
 
 describe("which ended launch is made again", () => {
   it("is one whose prompt never reached the agent", () => {
@@ -29,6 +29,21 @@ describe("which ended launch is made again", () => {
   ])("isn't one that %s", (_, fields) => {
     expect(endedBeforeItBegan(run(fields))).toBe(false);
   });
+  it("is one Codex's check gave no answer to, which only a check Codex answered isn't", () => {
+    expect(endedBeforeItBegan(run({ launchError: "Kiln's check of Codex before the launch got no answer. The server ended." }))).toBe(true);
+  });
+  it("waits for what it left running, whichever agent left it", () => {
+    const codex = (cleanup: string, cleanupFailure?: string) => run({ codex: { cleanup, cleanupFailure } as unknown as NonNullable<SessionRun["codex"]> });
+    const left: [SessionRun, string][] = [
+      [run({ cleanupUnresolved: "Process 74410 is still running." }), "Process 74410 is still running."],
+      [run({ cursor: { cleanupFailure: "Process 9 won't end." } as unknown as NonNullable<SessionRun["cursor"]> }), "Process 9 won't end."],
+      [run({ antigravity: { cleanupFailure: "Process 8 won't end." } as unknown as NonNullable<SessionRun["antigravity"]> }), "Process 8 won't end."],
+      [codex("unknown", "Process 7 won't end."), "Codex cleanup unresolved: Process 7 won't end."],
+      [codex("unknown"), "Codex cleanup unresolved: tracked process cleanup is unknown"],
+    ];
+    for (const [one, reason] of left) { expect(leftRunning(one)).toBe(reason); expect(failedUnsent(one)).toBe(true); expect(endedBeforeItBegan(one)).toBe(false); }
+    expect([run(), codex("tracked_processes_stopped")].map(leftRunning)).toEqual([undefined, undefined]);
+  });
   it("is made at most three times", () => {
     expect([1, 2, 3].map(launchesLeft)).toEqual([true, true, false]);
   });
@@ -44,6 +59,17 @@ describe("the launches a session's details list", () => {
     expect(earlierLaunches(session("s3", [began(3)], "s2"), id => records.get(id))).toEqual(rows(1, 2));
     // One whose record is gone leaves the others.
     expect(earlierLaunches(session("s3", [began(3)], "s2"), id => id === "s2" ? records.get(id) : undefined)).toEqual(rows(2));
+  });
+  it("are those before a move to the next choice too, without the launch that was refused", () => {
+    const refused = { ...failed(2), preWorkRefusal: { reason: "model not offered" } as unknown as NonNullable<SessionRun["preWorkRefusal"]> };
+    const records = new Map([session("s1", [failed(1)]), session("s2", [refused], "s1"), session("s3", [{ ...failed(1, "b"), endedAt: "2026-12-22T17:03:00Z", launchError: "Failure 3" }], "s2", "next_slot")].map(one => [one.sessionId, one]));
+    expect(earlierLaunches(session("s4", [began(2, "b")], "s3"), id => records.get(id))).toEqual(rows(1, 3));
+    // The first launch on the next choice lists them as well.
+    expect(earlierLaunches(session("s4", [began(1, "b")], "s2", "next_slot"), id => records.get(id))).toEqual(rows(1));
+    // A session started at the end of a usage wait starts the step anew.
+    expect(earlierLaunches(session("s4", [began(1, "b")], "s1", "none"), id => records.get(id))).toEqual([]);
+    // One that left a process running, which Kiln waited for, is among them.
+    expect(earlierLaunches(session("s3", [began(2)], "s1"), () => session("s1", [{ ...failed(1), cleanupUnresolved: "Process 74410 is still running." }]))).toEqual(rows(1));
   });
   it("are a reopened conversation's own runs, and stay with the run that began through later resumes", () => {
     const reopened = session("s1", [began(1, "first"), failed(1), failed(2), began(3), began(1, "later")]);

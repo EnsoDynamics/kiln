@@ -20,7 +20,7 @@ import { toolLineText } from "./session-output.js";
 import { OwnershipError } from "../live/ownership.js";
 import { sessionFiles, type SessionControl } from "./claude-session.js";
 import { CodexOwnedProcesses, stopCodexOwnedProcesses } from "./codex-owned-processes.js";
-import { endOwnedLaunch, LAUNCH_CONTROLS, launchedIdentity, launchErrorText, LaunchRefused, untilGone, type LaunchControls, type LaunchSeries } from "./launch-end.js";
+import { endOwnedLaunch, LAUNCH_CONTROLS, launchedIdentity, launchErrorText, LaunchFailed, LaunchRefused, untilGone, type LaunchControls, type LaunchSeries } from "./launch-end.js";
 import { askedCursorModel, checkAskedCursorModel, cursorHome, cursorParent, CURSOR_PARENT_UNQUALIFIED, type CursorHook } from "./cursor-admission.js";
 import type { BillingSummary } from "../billing/inspection.js";
 import { takeCursorCliLock } from "../billing/cursor-cli-lock.js";
@@ -355,10 +355,21 @@ export async function runCursorSession(o: Options): Promise<void> {
     save();
     o.onSubmitted();
   };
-  // Keep a startup refusal readable even when the CLI immediately exits.
-  const temporary = mkdtempSync("/tmp/kiln-cr-");
+  let temporary = "";
+  try {
+    temporary = mkdtempSync("/tmp/kiln-cr-");
+    // Keep a startup refusal readable even when the CLI immediately exits.
+    writeFileSync(join(temporary, "tmux.conf"), "set-window-option -g remain-on-exit on\n");
+  } catch (error) {
+    // Nothing has started, so nothing is left to settle.
+    if (temporary) rmSync(temporary, { recursive: true, force: true });
+    facts.failure = (error as Error).message; facts.settled = true;
+    run.handoff = "not_started"; run.launchError = launchErrorText(error, o.env);
+    run.result = { subtype: "cursor_stop", isError: true, text: facts.failure }; run.endedAt = now(); run.exitCode = 1;
+    o.output("stderr", facts.failure); save();
+    return;
+  }
   const terminalConfig = join(temporary, "tmux.conf");
-  writeFileSync(terminalConfig, "set-window-option -g remain-on-exit on\n");
   const terminal = (args: string[]) => runHelper(tmux, ["-L", name, "-f", terminalConfig, ...args], { cwd: o.cwd, env: environment, timeoutMs: 5000 });
   const cmd = async (args: string[]) => {
     const res = await terminal(args);
@@ -714,7 +725,8 @@ export async function runCursorSession(o: Options): Promise<void> {
   const closed = new Promise<void>(resolve => { finish = resolve; });
   let turn: Turn | undefined;
   try {
-    if (resume) try { await requireNoCursorTerminal(chat, o.cwd); } catch (error) { throw new LaunchRefused("reopen", (error as Error).message); }
+    // Kiln not being able to tell whether a terminal has it open refuses nothing: the same check may answer the next time.
+    if (resume) try { await requireNoCursorTerminal(chat, o.cwd); } catch (error) { throw error instanceof OwnershipError && error.code === "terminal_in_use" ? new LaunchRefused("reopen", error.message) : new LaunchFailed((error as Error).message); }
     await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(sock, resolve); });
     // Cursor CLI 2.x binds a conversation to the plugin folder it was created with and ignores the one a resume names,
     // so each conversation keeps one folder and every attempt rewrites its hooks.
@@ -747,7 +759,10 @@ export async function runCursorSession(o: Options): Promise<void> {
     // and a resumed conversation keeps the folders it was created with.
     if (!resume) for (const root of added) {
       const trusted = await runHelper(o.executable, ["--trust", "--cwd", root, "status", "--format", "json"], { cwd: root, env: environment, timeoutMs: 20_000 });
-      if (trusted.exitCode !== 0) throw new LaunchRefused("access", "Cursor CLI could not trust " + root + ", a folder this session works in. Open Cursor CLI there once with agent --trust, then press Resume.");
+      if (trusted.exitCode === 0) continue;
+      const untrusted = "Cursor CLI could not trust " + root + ", a folder this session works in. Open Cursor CLI there once with agent --trust, then press Resume.";
+      // Only what Cursor CLI says itself is a refusal; one that crashed or never answered may answer the next time.
+      throw !trusted.failure && REFUSED_AT_START.test(trusted.stderr + trusted.stdout) ? new LaunchRefused("access", untrusted) : new LaunchFailed(untrusted);
     }
     // No usage read may run while the terminal starts, here or in another Kiln.
     started = await takeCursorCliLock(environment, o.stopping);
@@ -931,14 +946,14 @@ export async function runCursorSession(o: Options): Promise<void> {
       if (last) await observeInputs(last);
     } catch { /* The attempt's own failure, or settlement below, reports an unreadable conversation. */ }
     try {
-      await stopCodexOwnedProcesses(run);
+      await stopCodexOwnedProcesses(run).catch((error: Error) => { facts.cleanupFailure = error.message; throw error; });
       // A person who resumes this conversation in their own terminal runs no hook of Kiln's, whose guards would refuse them.
       disarmCursorPlugin(o.stateDirectory, session);
       const held = run.live ? (() => { try { return !!readGate(run.live!.gateDirectory).held; } catch { return false; } })() : false;
       const unsettledWork = cursorSettlement(session, facts, o.stateDirectory, home, held || interrupted || o.stopping() || !!facts.failure);
       if (unsettledWork) facts.failure = facts.failure ? facts.failure + " " + unsettledWork : unsettledWork;
       else facts.settled = true;
-    } catch (error) { facts.failure = (error as Error).message; }
+    } catch (error) { facts.failure = (facts.failure ? facts.failure + " " : "") + (error as Error).message; }
     try { await closeCursorGate(run); }
     catch (error) { facts.failure ??= (error as Error).message; }
     if (facts.terminal && !facts.failure && (!cursor.transcript || !existsSync(cursor.transcript))) facts.failure = "Cursor's saved conversation is missing.";

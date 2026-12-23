@@ -1,5 +1,7 @@
 # Phase 5: Complete launching a session again and recording every launch
 
+**Closed:** 2026-12-23
+
 **Added by delivery audit:** 2026-12-23, after every planned phase closed. It builds what earlier phases left out of the criteria below, confirmed in the whole-PRD audit at `02428124`.
 **Parent PRD:** [Kiln Run It Again](kiln-run-it-again-prd.md)
 **Technical design:** [Kiln Run It Again technical design](kiln-run-it-again-technical-design.md) — relevant sections: "Launching Again" (Ended before it began; Every launch leaves an ended run; The series; Quiet tries and the session's details; The last launch), "Held Instructions" (Settling)

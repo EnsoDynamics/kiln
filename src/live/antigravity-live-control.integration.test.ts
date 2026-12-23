@@ -362,7 +362,7 @@ it.skipIf(!supported)("with no hold, a Resume that finds the conversation open i
   await engine.settled();
   // The attempt failed before `agy` started, and the stop says why.
   expect(acpRuns()).toBe(1);
-  expect(run()).toMatchObject({ cause: "person_resume", antigravity: { failure: { kind: "terminal", message: ANTIGRAVITY_TERMINAL_IN_USE } } });
+  expect(run()).toMatchObject({ cause: "person_resume", launchTry: 1, launchRefusal: { kind: "reopen" }, antigravity: { failure: { kind: "terminal", message: ANTIGRAVITY_TERMINAL_IN_USE } } });
   expect(JSON.stringify(buildSnapshot(engine).needsYou)).toContain(ANTIGRAVITY_TERMINAL_IN_USE);
   expect(engine.record.phases["1"]?.doneAt).toBeUndefined();
   await exitTerminal();
