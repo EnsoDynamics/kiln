@@ -197,7 +197,7 @@ export function formatRepositoryLine(at: Date, text: string, colors: TerminalCol
 }
 
 /**
- * The first line for a feature not started, as drawn:
+ * What Kiln found for a feature not started, as drawn:
  *
  *   Customer returns  ·  PRD, technical design, assumptions, 6 phase docs  ·  all checks passed
  */
@@ -212,28 +212,54 @@ export function formatDocumentsFound(featureName: string, found: StartCheckRepor
   return featureName + colors.grey(`  ·  ${documents.join(", ")}  ·  `) + (locatingCount === 0 ? colors.grey(outcome) : colors.amber(outcome));
 }
 
+/** Back to the line's start, erasing it. */
+const ERASE_LINE = "\r\x1b[2K";
+
+/** How long a status shows before it counts its seconds, so a quick check never does. */
+const STATUS_SECONDS_AFTER = 5;
+
+/** The room the seconds take: " 9999s". */
+const STATUS_SECONDS_WIDTH = 6;
+
 /**
  * A grey line shown only on a terminal while Kiln works quietly, erased before the next line is
  * written so the output reads the same once the work is done:
  *
  *   const status = new TransientStatus(stdout, env);
- *   status.show("Checking where things stand…");  // shown until clear()
+ *   status.show("Checking what comes next…");  // shown until clear()
+ *   // after 5 seconds, and every second from then: "Checking what comes next… 5s"
  *   status.clear();
  */
 export class TransientStatus {
   private shown = false;
-  constructor(private readonly stream: { isTTY?: boolean; write(text: string): unknown }, private readonly env: NodeJS.ProcessEnv) {}
+  private timer: NodeJS.Timeout | undefined;
+  constructor(private readonly stream: { isTTY?: boolean; columns?: number; write(text: string): unknown }, private readonly env: NodeJS.ProcessEnv) {}
 
   show(text: string): void {
     if (!this.stream.isTTY) return;
     this.clear();
-    this.stream.write(terminalColors(this.stream, this.env).grey(text));
+    const { grey } = terminalColors(this.stream, this.env);
+    this.stream.write(grey(text));
     this.shown = true;
+    // A line that wraps can't be erased whole, so a terminal too narrow for the seconds shows none.
+    if (this.stream.columns && text.length + STATUS_SECONDS_WIDTH > this.stream.columns) return;
+    const since = Date.now();
+    this.timer = setInterval(() => {
+      const seconds = Math.round((Date.now() - since) / 1000);
+      if (seconds >= STATUS_SECONDS_AFTER) this.stream.write(`${ERASE_LINE}${grey(`${text} ${seconds}s`)}`);
+    }, 1000);
+    this.timer.unref();
+  }
+
+  /** Stops the seconds and writes nothing, for a stop under way: a closed terminal can't be written to. */
+  hold(): void {
+    clearInterval(this.timer);
   }
 
   clear(): void {
+    this.hold();
     if (!this.shown) return;
-    this.stream.write("\r\x1b[2K");
+    this.stream.write(ERASE_LINE);
     this.shown = false;
   }
 }

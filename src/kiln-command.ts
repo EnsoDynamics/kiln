@@ -132,6 +132,7 @@ class StopControl {
   exit(): void {
     if (this.cause !== undefined) return;
     this.cause = "EXIT";
+    this.status.hold();
     this.engine?.closeReaders();
     const stopped = this.engine ? this.engine.stop("sigterm") : Promise.resolve(this.fallback);
     void stopped.then(async (report) => {
@@ -149,6 +150,7 @@ class StopControl {
       return;
     }
     this.cause = signal;
+    this.status.hold();
     this.engine?.closeReaders();
     const stopped = this.engine ? this.engine.stop(cause) : Promise.resolve(this.fallback);
     void stopped.then(async (report) => {
@@ -285,6 +287,8 @@ export async function runKilnCommand(args: string[], context: CommandContext): P
       return EXIT_START_CHECKS_FAILED;
     }
     if (resumeImmediately && record?.startedAt === undefined) return usageError(context, "kiln: --resume requires an already-started execution. Run without --resume and press Start first.");
+    // Which Kiln this is, before any check that takes a while (AC-START-09). A home screen that starts a run has said its own.
+    if (!startingHome(context.env)) context.stdout.write(`${terminalColors(context.stdout, context.env).grey(`Kiln ${versionLine(KILN_VERSION, readBuildInfo(new URL("./build-info.json", import.meta.url)))}`)}\n`);
     const work = record?.startedAt === undefined ? notStarted(run, record) : underway(run, record);
     return await Promise.race([work, stop.done]);
   } finally {
@@ -528,8 +532,12 @@ function terminalWriter(run: KilnRun): (line: string) => void {
   };
 }
 
-/** Shown on a terminal while `kiln run` checks things before its first lines (erased once they print). */
-const STARTUP_STATUS = "Checking where things stand…";
+/** Shown on a terminal while `kiln run` checks things, each erased once the line it waits for prints. */
+const STARTUP_STATUS = {
+  startChecks: "Checking the documents and repositories…",
+  reading: "Reading the plan and repositories…",
+  deciding: "Checking what comes next; this can take a minute…",
+};
 
 /** One update state per `kiln run` process, however many times it serves the view (Kiln Update Notice, "One Update State per Kiln Process"). */
 let kilnUpdate: KilnUpdate | undefined;
@@ -577,7 +585,7 @@ async function serveAndOpen(run: KilnRun, engine: Engine, documents?: Parameters
 async function notStarted(run: KilnRun, record: PrdRecord | undefined, startError?: string): Promise<number> {
   const { location, tools, context, stop } = run;
   const errColors = terminalColors(context.stderr, context.env);
-  stop.status.show(STARTUP_STATUS);
+  stop.status.show(STARTUP_STATUS.startChecks);
   const report = await runStartChecks(location, tools, context.env, undefined, startContext(run, record));
   // On Windows a Ctrl+C ends the checks' git and gh calls too, possibly before Kiln's handler
   // runs; a moment's wait lets the stop be seen before a failure is reported.
@@ -650,7 +658,7 @@ async function underway(run: KilnRun, record: PrdRecord): Promise<number> {
   const colors = terminalColors(context.stdout, context.env);
   const write = terminalWriter(run);
   const engine = makeEngine(run, record, write);
-  stop.status.show(STARTUP_STATUS);
+  stop.status.show(STARTUP_STATUS.reading);
   {
     const prepared = await engine.prepare();
     if (stop.stopping) return await stop.done;
@@ -672,8 +680,8 @@ async function underway(run: KilnRun, record: PrdRecord): Promise<number> {
     return stop.done;
   }
   write(formatSummaryLine(engine, colors));
-  // Judging a stopped or interrupted phase reruns its checks, which can take a while; say so.
-  stop.status.show(STARTUP_STATUS);
+  // Judging a stopped or interrupted phase reruns its checks, and choosing an agent can read each one's usage; say it takes a while.
+  stop.status.show(STARTUP_STATUS.deciding);
   const decision = await engine.decide({ review: !run.resumeImmediately, resume: run.resumeImmediately });
   if (stop.stopping) return await stop.done;
   const { address, opening } = await serveAndOpen(run, engine);

@@ -127,7 +127,7 @@ function startKiln(f: Feature, folder = FOLDER, openBrowser?: (address: string) 
     onServing: resolveAddress,
   }).finally(() => (finished = true));
   // A runner whose logind refuses keep-awake adds Kiln's one honest error line for it; these tests aren't about it.
-  const lines = () => stdout.split("\n").filter((line) => line !== "" && !line.startsWith("✗ Can’t keep this computer awake"));
+  const lines = () => stdout.split("\n").filter((line, index) => line !== "" && !line.startsWith("✗ Can’t keep this computer awake") && !(index === 0 && /^Kiln \d+\.\d+\.\d+/.test(line)));
   return { done, stdout: () => stdout, lines, signals, address, opened, finished: () => finished };
 }
 
