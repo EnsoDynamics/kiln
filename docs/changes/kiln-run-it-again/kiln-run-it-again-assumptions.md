@@ -65,7 +65,7 @@ A stopped batch of test fixes, preflight, final delivery, requirements stage, me
 
 ### MODEL-001. Does a change of agent or model on the run-again card apply to this audit only?
 
-**Assumption**: **Yes: this audit only.** The agent, model and effort picked on the card are what the new session runs on, and any later session of the same audit. The PRD's **Audits** setting and later unstarted audits stay as they are.
+**Assumption**: **Yes: this audit only.** The agent, model and effort picked on the card are what the new session runs on and, once a session has begun on them, any later session of the same audit. The PRD's **Audits** setting and later unstarted audits stay as they are.
 
 **Example**: a delivery audit that started on Claude Code is stopped, and the person picks Codex on the card. This delivery audit carries on with Codex. The test audit that follows still runs on Claude Code unless the person changes it on **Model defaults** (via **Change models** on the run page) or with **Change** on that audit's row in the plan.
 
