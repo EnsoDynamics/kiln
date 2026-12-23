@@ -121,3 +121,17 @@ it("names the row the phase plan marks Next as what follows the phases being imp
   const last = { ...running, phases: [...running.phases.map(row => row.id === "3" ? { ...row, state: "implementing" } : row.id === "4" || row.id === "2b" ? { ...row, state: "done" } : row), audit], inProgress: [card("3"), card("2b")] } as unknown as Snapshot;
   expect(runSteps(last).following).toEqual({ title: "Delivery audit", skill: "delivery-audit" });
 });
+
+// Catches a run whose session Kiln can't check still named by what it was doing (Kiln Run It Again AC-LIVE-01).
+it("says Checking session, which isn't working, while the run's one session can't be checked", () => {
+  const unconfirmed = { since: "2026-10-17T15:47:00Z", reason: "ps timed out" };
+  const running = runningSnapshot();
+  const checking = { ...running, current: { ...running.current!, unconfirmed } };
+  expect(runWords(checking)).toEqual({ kind: "unconfirmed", label: "Checking session" });
+  const pauseNow = { activityKey: "2b", phase: "pausing" };
+  expect(runWords({ ...checking, liveControl: { pauseNow } } as unknown as Snapshot).label).toBe("Checking session");
+  // The hold is released: the conversation is the person's, whatever is known of its process.
+  expect(runWords({ ...checking, liveControl: { pauseNow: { ...pauseNow, phase: "paused", releasedAt: "2026-10-17T15:48:00Z" } } } as unknown as Snapshot).label).toBe("Paused in phase 2b");
+  for (const after of [{ merge: { state: "unconfirmed" } }, { planPush: { state: "unconfirmed" } }]) expect(runWords({ ...running, feature: { ...running.feature, state: "complete" }, afterDelivery: { pullRequests: [], ...after } } as unknown as Snapshot).label).toBe("Checking session");
+  expect(wordsAreWorking("unconfirmed")).toBe(false);
+});

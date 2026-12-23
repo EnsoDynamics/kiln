@@ -5,7 +5,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { runHelper } from "./helper-process.js";
+import { runHelper, type HelperResult } from "./helper-process.js";
 
 /**
  * The process's start time as the operating system reports it, or undefined when the process
@@ -56,12 +56,63 @@ export function linuxStartTimeFromStat(stat: string): string | undefined {
   return afterName[19];
 }
 
+/**
+ * Whether the process has exited and its parent hasn't collected it yet, as in a container whose
+ * first process never does: field 3 is Z or X, and the entry stays with its start time.
+ *
+ *   endedFromStat("42 (claude) Z 1 42 42 0 -1 ...")  // true
+ */
+export function endedFromStat(stat: string): boolean {
+  return /^[ZXx]$/.test(stat.slice(stat.lastIndexOf(")") + 1).trim().split(/\s+/)[0] ?? "");
+}
+
 function linuxStartTime(pid: number): string | undefined {
   try {
     return linuxStartTimeFromStat(readFileSync(`/proc/${pid}/stat`, "utf8"));
   } catch {
     return undefined;
   }
+}
+
+/** What one bounded look at a process found (Kiln Run It Again technical design, "The process watch"). */
+export type ProcessProbe = { state: "alive" } | { state: "gone" } | { state: "inconclusive"; reason: string };
+
+/**
+ * Whether the process Kiln recorded is still running. A read that failed or timed out says neither:
+ * a caller never takes it for a process that has ended.
+ *
+ *   await probeProcess(4242, "Tue Dec 22 14:03:11 2026", { timeoutMs: 5000 })  // { state: "alive" }
+ */
+export async function probeProcess(pid: number, startTime: string, options: { signal?: AbortSignal; timeoutMs: number }): Promise<ProcessProbe> {
+  options.signal?.throwIfAborted();
+  if (process.platform === "linux") {
+    try {
+      const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+      return endedFromStat(stat) ? { state: "gone" } : processState(linuxStartTimeFromStat(stat), startTime);
+    }
+    catch (error) {
+      const { code, message } = error as NodeJS.ErrnoException;
+      return code === "ENOENT" || code === "ESRCH" ? { state: "gone" } : { state: "inconclusive", reason: message };
+    }
+  }
+  const command = startTimeCommand(pid);
+  const result = await runHelper(command.executable, command.args, { cwd: process.cwd(), env: command.env, ...options });
+  options.signal?.throwIfAborted();
+  return probeOf(result, startTime);
+}
+
+/** What the start-time command's own answer says about the process. `ps` finds no process by exiting 1 with nothing written; PowerShell names the error it found none with. Any other failure is the command's own. */
+export function probeOf(result: HelperResult, startTime: string, platform: NodeJS.Platform = process.platform): ProcessProbe {
+  if (result.failure !== undefined) return { state: "inconclusive", reason: `The computer's process list couldn't be read: ${result.failure}.` };
+  const said = result.stderr.trim();
+  if (result.exitCode !== 0) return (platform === "win32" ? said.includes("NoProcessFoundForGivenId") : result.exitCode === 1 && !said) ? { state: "gone" }
+    : { state: "inconclusive", reason: `The computer's process list couldn't be read: ${said.slice(0, 300).replace(/\.$/, "") || `the command that reads it ended with exit code ${result.exitCode}`}.` };
+  return processState(parsedStartTime(result.stdout), startTime);
+}
+
+function processState(found: string | undefined, startTime: string): ProcessProbe {
+  if (found === undefined) return { state: "inconclusive", reason: "The computer's answer about the process couldn't be read." };
+  return { state: found === startTime ? "alive" : "gone" };
 }
 
 /** True when the process with this PID is running and started at `startTime`. */

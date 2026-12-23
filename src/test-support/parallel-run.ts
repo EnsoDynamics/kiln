@@ -102,8 +102,11 @@ export async function markComplete(engine: Engine) {
  */
 export async function homeItem(h: Harness, engine: Engine = h.engine) {
   const hosted = await startFixtureController({ engine, folderName: "customer-returns", featureName: "Customer returns", token: engine.record.token });
-  try {
-    const work = readWork(stateRoot(h.env), h.stateDirectory);
-    return (await scanRepository({ git: { git: "git", env: h.env }, repository: { name: "acme-shop", path: h.repository }, works: [work], probe: probeRun, setAside: { schemaVersion: 1, repositories: {} } })).items[0]!;
-  } finally { hosted.release(); await hosted.server.close(); }
+  try { return await homeLine(h); } finally { hosted.release(); await hosted.server.close(); }
+}
+
+/** The home screen's line for a run whose controller already answers. */
+export async function homeLine(h: Harness) {
+  const work = readWork(stateRoot(h.env), h.stateDirectory);
+  return (await scanRepository({ git: { git: "git", env: h.env }, repository: { name: "acme-shop", path: h.repository }, works: [work], probe: probeRun, setAside: { schemaVersion: 1, repositories: {} } })).items[0]!;
 }

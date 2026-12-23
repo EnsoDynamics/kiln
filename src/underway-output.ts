@@ -46,9 +46,7 @@ function standsAlone(engine: Engine): string {
   const stopped = engine.stoppedPhaseKey();
   if (stopped !== undefined) return `${phaseName(engine.judgedId(stopped), engine)} needs you`;
   for (const [key, facts] of Object.entries(record.phases)) {
-    const session = engine.latestSession(key);
-    const run = session?.runs.at(-1);
-    if (!engine.isPhaseDone(key) && facts.stop === undefined && run && (run.endedAt === undefined || run.interruptedBy !== undefined)) {
+    if (!engine.isPhaseDone(key) && facts.stop === undefined && engine.cutOff(key)) {
       return `${phaseName(engine.judgedId(key), engine)} was interrupted`;
     }
   }

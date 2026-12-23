@@ -8,8 +8,8 @@ import { atMergeBack, bringingInHeading, bringingInLine, HEADER_ORDER, headerAdd
 
 describe("the header (AC-PAGE-03)", () => {
   // Catches the state row picking a later state over an earlier one: the engine takes the first of these any phase in progress is in.
-  it("ranks Needs you, then Interrupted, Running, Pausing, Paused and Waiting for usage", () => {
-    expect(HEADER_ORDER).toEqual(["needs_you", "interrupted", "running", "pausing", "paused", "waiting"]);
+  it("ranks Needs you, then Interrupted, Running, Pausing, Paused, Waiting for usage and, last, a session it can't check", () => {
+    expect(HEADER_ORDER).toEqual(["needs_you", "interrupted", "running", "pausing", "paused", "waiting", "unconfirmed"]);
   });
 
   it("counts the phases being implemented and names those pausing or paused", () => {

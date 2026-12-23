@@ -179,6 +179,15 @@ describe("Merge with the agent (Kiln After Delivery AC-MERGE-01 to AC-MERGE-04, 
     expect(running.afterDelivery?.merge?.sessionId).toBe(h!.engine.latestSession(MERGE_KEY)!.sessionId);
     expect(status().after_delivery).toMatchObject({ merge: { state: "running" } });
     expect(afterDeliveryText(status().after_delivery, false)).toBe("Merging: the merge session is running.");
+    // While Kiln can't check its process, nothing says the merge is running (Kiln Run It Again AC-LIVE-01).
+    const current = h!.engine.current!; const unconfirmed = { since: "2026-12-23T10:00:00.000Z", reason: "ps took longer than 5 seconds." };
+    await waitFor(() => !h!.engine.isStarting(MERGE_KEY));
+    current.livenessUnconfirmed = { ...unconfirmed, lastConfirmedAt: "2026-12-23T09:59:55.000Z" };
+    const checking = buildSnapshot(h!.engine);
+    expect(checking.afterDelivery?.merge).toMatchObject({ state: "unconfirmed", unconfirmed });
+    expect(checking.phases.at(-1)).toMatchObject({ id: MERGE_KEY, unconfirmed });
+    expect(status()).toMatchObject({ working_sessions: 0, unconfirmed_sessions: [{ activity_key: MERGE_KEY, ...unconfirmed }] });
+    delete current.livenessUnconfirmed;
     // No message box, pause or takeover, and the reason says so (AC-MERGE-05's part for a running session).
     for (const name of ["take-over", "message", "request-pause"]) expect(controlOf(name)).toMatchObject({ available: false, reason: "Like the pull request session, the merge session can’t be messaged, paused or taken over while it runs." });
     expect(h!.engine.liveView()).toBeUndefined();

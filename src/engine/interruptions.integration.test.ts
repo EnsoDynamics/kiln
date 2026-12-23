@@ -375,6 +375,7 @@ describe("resuming", () => {
     // As if a later Kiln had resumed the session and then been killed outright, leaving its process running.
     const session = sessionOf(h, "1");
     const standIn = fileURLToPath(new URL("../../test/stand-ins/claude-stand-in.mjs", import.meta.url));
+    const startedAt = new Date().toISOString();
     const orphan = spawn(process.execPath, [standIn, "-p", "--resume", session.sessionId, "--model", "claude-opus-5-5"], {
       cwd: h.engine.worktreePath,
       env: h.env,
@@ -384,7 +385,7 @@ describe("resuming", () => {
     orphan.stdin!.write(`${JSON.stringify({ type: "user", message: { role: "user", content: "resume" } })}\n`);
     await waitFor(() => existsSync(orphanWorking));
     const startTime = await processStartTime(orphan.pid!);
-    session.runs.push({ pid: orphan.pid!, ...(startTime ? { processStartTime: startTime } : {}), startedAt: new Date().toISOString(), cause: "resume" });
+    session.runs.push({ pid: orphan.pid!, ...(startTime ? { processStartTime: startTime } : {}), startedAt, cause: "resume" });
     writeSessionRecord(h.stateDirectory, session);
 
     const engine = h.reopenFromDisk();

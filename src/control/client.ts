@@ -169,6 +169,7 @@ export function parallelStatusText(answer: Record<string, unknown>, now = new Da
   // A phase whose launch waits on the run's billing approval isn't running: it says so, and which phase the approval is pending on, as its card does.
   const state = (one: typeof phases[number]) => {
     const held = one.launch_held_by;
+    if (one.header_state === "unconfirmed") return "checking session";
     if (!held) return one.header_state.replace("_", " ");
     const on = held.pending_on === one.phase_id ? " on this phase" : held.pending_on ? ` pending on phase ${held.pending_on}` : "";
     const wait = `launch waits for the billing approval${on}`;

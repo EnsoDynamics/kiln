@@ -1,7 +1,7 @@
 // Ways to make an agent's launch fail before it has its work, for the tests of what Kiln does next
 // (Kiln Run It Again): an identity read that fails, and a stand-in agent that is a script.
 
-import { chmodSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "vitest";
 import type { Receipt } from "../control/commands.js";
@@ -9,6 +9,7 @@ import type { Engine } from "../engine/engine.js";
 import { processStartTime } from "../platform/process-start-time.js";
 import { LAUNCH_CONTROLS, type LaunchControls } from "../session/launch-end.js";
 import type { SessionRecord } from "../state/records.js";
+import type { Harness } from "./engine-harness.js";
 
 export const IDENTITY_FAILURE = "Process identity lookup failed: it took longer than 5 seconds";
 
@@ -80,4 +81,26 @@ export function scriptedAgent(folder: string, name: string, source: string): str
   writeFileSync(executable, process.platform === "win32" ? `@"${process.execPath}" "${script}" %*\r\n` : `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`);
   if (process.platform !== "win32") chmodSync(executable, 0o755);
   return executable;
+}
+
+/**
+ * Leaves an engine's saved state as Kiln being killed outright at this moment would, whose
+ * sessions ended with it: what it had saved by now, and nothing of what it saves as it stops.
+ * `edit` changes that state before the next Kiln reads it.
+ *
+ *   const engine = await killedOutright(h);  // the Kiln started next, not yet prepared
+ */
+export async function killedOutright(h: Harness, edit?: () => void): Promise<Engine> {
+  const saved = join(h.sandbox.root, "state-when-killed");
+  cpSync(h.stateDirectory, saved, { recursive: true });
+  // Ended first, so nothing the stop sends reaches one.
+  for (const key of Object.keys(h.engine.record.phases)) {
+    const run = recordsOf(h.engine, key).at(-1)?.runs.at(-1);
+    if (run?.pid !== undefined && run.endedAt === undefined && processRunning(run.pid)) process.kill(run.pid, "SIGKILL");
+  }
+  await h.engine.stop("sigint");
+  rmSync(h.stateDirectory, { recursive: true });
+  renameSync(saved, h.stateDirectory);
+  edit?.();
+  return h.reopenFromDisk();
 }

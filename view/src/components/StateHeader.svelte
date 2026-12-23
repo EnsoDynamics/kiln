@@ -23,6 +23,8 @@
     // Nothing is needed from the person while Kiln waits, so it is styled as Paused is (usage-limit recovery AC-LIMIT-04).
     waiting: { tone: "strong-outline", icon: "clock" },
     complete: { tone: "green", icon: "pull-request" },
+    // Kiln can't tell whether the session still runs (Kiln Run It Again AC-LIVE-01): nothing spins until it can.
+    unconfirmed: { tone: "amber-outline" },
     // Held until the home screen exits (Kiln Home Status and Navigation, "Its header"): quiet, since nothing is running.
     held: { tone: "outline" },
   };

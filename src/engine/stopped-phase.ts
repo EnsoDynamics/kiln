@@ -110,7 +110,7 @@ export function workSummary(work: PhaseWork): string {
 
 export interface LaunchFailure { ran: "claude" | "codex" | "agent" | "agy"; folder: string; sentence: string; error: string; at: string; /** How many launches in a row ended this way, this one included (Kiln Run It Again AC-RETRY-03). */ launches: number }
 
-const CAUSE_WORDS = { sigint: "Ctrl+C", sighup: "the terminal closed", sigterm: "Kiln was stopped", sleep: "the computer slept" } as const;
+const CAUSE_WORDS = { sigint: "Ctrl+C", sighup: "the terminal closed", sigterm: "Kiln was stopped", sleep: "the computer slept", kiln_stopped: "Kiln had stopped" } as const;
 
 /**
  * What Kiln found when the latest launch has a run and that run never began a conversation

@@ -21,6 +21,7 @@
   import type { DeliveryEvent, PullRequestFacts } from "../../../src/state/records.js";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import DisconnectedBanner from "../components/DisconnectedBanner.svelte";
+  import CheckingSession from "../components/CheckingSession.svelte";
   import Icon from "../components/Icon.svelte";
   import KilnPanel from "../components/KilnPanel.svelte";
   import PhasePlan from "../components/PhasePlan.svelte";
@@ -134,7 +135,8 @@
         <p class="note">{snapshot.restartReview?.action === "wait" ? "Kiln was stopped while the merge session waited for usage. Resume reads GitHub first; if a pull request is still to merge, it waits for usage again, then picks up the same session." : "Kiln was stopped while the merge session ran. Resume reads GitHub first; if a pull request is still to merge, it picks up the same session where it stopped."}</p>
         {#if resumeProblem}<p class="history-gap" role="alert">{resumeProblem}</p>{/if}
       {:else}
-      <div class="open">{#if mergeLink && mergeRow?.details}<a class="button solid" href={mergeLink} onclick={(event) => routedClick(event, router, mergeLink)}>Watch the session</a>{/if}</div>
+      {#if mergeActivity.unconfirmed && connected}<CheckingSession unconfirmed={mergeActivity.unconfirmed} />{/if}
+      <div class="open">{#if mergeLink && mergeRow?.details}<a class="button solid" href={mergeLink} onclick={(event) => routedClick(event, router, mergeLink)}>{mergeActivity.unconfirmed && connected ? "Open the session" : "Watch the session"}</a>{/if}</div>
       {/if}
       <p class="note">{MERGE_LIVE_REASON} It waits for the required checks before each merge. If it stops before merging, Kiln shows Needs you with its last message. Kiln shows Merged once GitHub shows {pullRequests.length > 1 ? "every pull request" : `#${pullRequests[0]?.number}`} merged.</p>
     </div>
@@ -205,7 +207,8 @@
       {:else if planPush.state === "accepting"}
         <p class="note">The plan is pushed. Kiln is checking for new phases again, and starts the build when the same phases are still ready.</p>
       {:else}
-        <div class="open">{#if pushLink && pushRow?.details}<a class="button solid" href={pushLink} onclick={(event) => routedClick(event, router, pushLink)}>Watch the session</a>{/if}</div>
+        {#if planPush.unconfirmed && connected}<CheckingSession unconfirmed={planPush.unconfirmed} />{/if}
+        <div class="open">{#if pushLink && pushRow?.details}<a class="button solid" href={pushLink} onclick={(event) => routedClick(event, router, pushLink)}>{planPush.unconfirmed && connected ? "Open the session" : "Watch the session"}</a>{/if}</div>
         <p class="note">{PLAN_PUSH_LIVE_REASON} Once {snapshot.settings.baseBranch} holds the documents, the build starts. If the push session stops, Kiln shows Needs you with its last message.</p>
       {/if}
     </section>

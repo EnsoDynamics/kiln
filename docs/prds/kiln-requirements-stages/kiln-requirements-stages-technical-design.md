@@ -429,6 +429,8 @@ Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-s
 
 ### Snapshot
 
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Snapshot (`RequirementsRow` adds `unconfirmed`).
+
 Superseded in part by: `docs/changes/kiln-home-status-and-navigation/kiln-home-status-and-navigation-technical-design.md`, §Interfaces, The home list (the list's groups and each line's fields, in place of `underWay`, `folded`, `line` and `startedByHand`).
 
 ```

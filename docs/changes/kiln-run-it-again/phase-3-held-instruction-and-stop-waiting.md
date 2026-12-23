@@ -21,3 +21,10 @@ The stopped audit's page and running an audit again (Phase 4).
 - `docs/kiln-command-line-and-bot-control.md` gains `stop-waiting`, run-scope `kiln check-again`, `held_instruction`, `held_by` and `check_unavailable` here.
 - The design's list of controls disabled while the fresh read has failed names `run-audit-again`, which doesn't exist yet. Phase 4 adds it to that list with the command.
 - "Changes to Earlier Designs": the pointers for the held instruction and Stop waiting (Kiln v1 §HTTP API and §Snapshot, and `restartReviewBarrier` under §Interruptions, sleep and resume; Requirements Stages' `restartReviewCheckFailed` ahead of `requirements.beforePrd`; After Delivery's `start_merge` and `start_plan_push` in the restart review; Bot Control's command grammar and durable data; Home Status and Navigation §A run's own Exit Kiln; Parallel Phases' run-scope `check-again` and failed-review card; Live Session Control §Uncertainty recovery).
+
+## Carried forward from Phase 2
+- A restarted Kiln settles instructions in `settleInstructions` (`src/engine/engine.ts`), once per process, before the first page is served. An instruction still unresolved after it is what the card names.
+- An instruction whose step has a process Kiln leaves alone (design, "A process Kiln leaves alone") also stays unresolved, and its step is at Needs you naming the process. `leftAlone` in `engine.ts` lists those steps. Such a process may still be the instruction's own, so **Stop waiting and check the run** isn't offered for it: Kiln settles it by itself once the process has ended.
+- Once such a process ends, `judgeAgain` in `engine.ts` calls `decide` by itself, and after `--resume` or Resume Kiln it goes on without a review (`resumeWhenCleared`). A saved `restartReviewBarrier` has to hold both.
+- With no Kiln running, `kiln status` rewrites the last saved answer in `src/control/offline-view.ts`. `heldInstruction`, `feature.underlyingState` and `restartReviewCheckFailed` pass through it unchanged today.
+- Failures that were there before this PRD's work: the last item of "Carried forward from Phase 1" in the [Phase 2 document](phase-2-working-only-while-alive.md).

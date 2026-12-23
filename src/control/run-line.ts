@@ -5,6 +5,7 @@
 
 import type { Engine } from "../engine/engine.js";
 import { headerLine, nextWords, runSteps, runWords, wordsAreWorking, type NamedStep } from "../engine/run-words.js";
+import type { UnconfirmedView } from "../engine/parallel-view.js";
 import type { Snapshot } from "../engine/snapshot.js";
 
 export interface RunLine {
@@ -25,6 +26,15 @@ export interface RunLine {
    * line says the same.
    */
   header?: { label: string; subject?: string; stopped_at?: string; additions: string[] };
+  /** Kiln can't tell whether the run's one session, or any of them, still runs (Kiln Run It Again AC-LIVE-01): it isn't working, and it may be. */
+  unconfirmed?: UnconfirmedView;
+}
+
+/** The session the line's words are about: the run's own current one or, while Kiln can't check that one, the first of the phases beside it that is running. */
+function sessionOnShow(engine: Engine, view: Snapshot) {
+  const { current } = engine;
+  const beside = current && engine.unconfirmed(current.phaseKey) ? view.inProgress?.find(phase => phase.headerState === "running") : undefined;
+  return beside ? engine.forPhase(beside.key, () => engine.current)?.session : current?.session;
 }
 
 /**
@@ -46,6 +56,8 @@ export function runLine(engine: Engine, view: Snapshot): RunLine {
   if (next) line.next = next;
   const steps = words.kind === "setting_up" || engine.settingUp || folderMissing ? {} : runSteps(view);
   if (steps.following) line.following = steps.following;
+  const unchecked = engine.workingSessions || folderMissing ? undefined : engine.unconfirmedSessions[0]?.unconfirmed;
+  if (!working && unchecked) line.unconfirmed = { since: unchecked.since, reason: unchecked.reason };
   if (!working) return line;
   if (steps.current) line.current = steps.current;
   // Preparing a continuation's work: the page's words, since preparation began.
@@ -53,7 +65,7 @@ export function runLine(engine: Engine, view: Snapshot): RunLine {
   const since = view.waiting?.since ?? (preparing ? engine.preparingSince ?? view.continuation!.acceptance!.acceptedAt
     : engine.settingUp || words.kind === "setting_up" ? engine.record.startedAt
     // Pausing after the session's process ended: the start of the paused activity's latest session run.
-    : engine.current?.session?.runs.at(-1)?.startedAt ?? (words.kind === "pausing" && view.liveControl?.pauseNow ? engine.latestSession(view.liveControl.pauseNow.activityKey)?.runs.at(-1)?.startedAt : undefined));
+    : sessionOnShow(engine, view)?.runs.at(-1)?.startedAt ?? (words.kind === "pausing" && view.liveControl?.pauseNow ? engine.latestSession(view.liveControl.pauseNow.activityKey)?.runs.at(-1)?.startedAt : undefined));
   line.doing = { text: engine.settingUp && words.kind !== "setting_up" ? (view.feature.multiRepository ? "Setting up the worktrees…" : "Setting up the worktree…") : [words.label, ...header?.subject ? [header.subject] : [], ...header?.additions ?? []].join(" · "), ...(since ? { since } : {}) };
   if (view.waiting && words.kind === "waiting") line.limit = { label: view.waiting.limit.label, ...(view.waiting.limit.resetsAt ? { resets_at: view.waiting.limit.resetsAt } : {}) };
   return line;

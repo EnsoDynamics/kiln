@@ -1,7 +1,7 @@
 import { holdOn } from "../live/holds.js";
 import { phasesRunOf, type PhasesRunView, type ParallelMaximum } from "../state/phases-run.js";
 import type { ParallelEstimate } from "./parallel-estimate.js";
-import { atMergeBack, HEADER_ORDER, isStoppedDependency, type HeaderAddition, type HeaderPhaseState, type HeaderView, type PlanWaitView, type RunsAloneView } from "./parallel-view.js";
+import { atMergeBack, HEADER_ORDER, isStoppedDependency, type HeaderAddition, type HeaderPhaseState, type HeaderView, type PlanWaitView, type RunsAloneView, type UnconfirmedView } from "./parallel-view.js";
 import { PLAN_CHECK } from "./waivers.js";
 import type { Schedule, ScheduleWait } from "./phase-schedule.js";
 import { editorKey } from "../models/cursor-choice.js";
@@ -68,6 +68,7 @@ import { activityLoops, auditLoopsView } from "./loop-view.js";
 import { closedKinds, closingAudits, limitOf, limitsInForce, LOOP_STOP_LINE } from "../state/audit-loops.js";
 import { PR_PHASE_KEY, type CheckRun, type CheckResult, type PrdRecord, type Effort, type PullRequestFacts, type MergedBranchFacts, type DeliveryHistory, type RecordedPlanPhase, type RepositoryKind, type SessionRecord, type StopKind, type StopLimit } from "../state/records.js";
 import type { Engine, RepositoryCommits } from "./engine.js";
+import { processConfirmed } from "./lane.js";
 import type { ExecutionSummary } from "./continuation-state.js";
 import { judgedPhase, recordedLeaves } from "./plan-reading.js";
 import { baseFor, displayPath, expandHome, type FieldErrors } from "./worktree-setup.js";
@@ -284,6 +285,8 @@ export interface PhaseView {
   title: string;
   file: string;
   state: "planned" | "next" | "implementing" | "needs_you" | "waiting" | "done" | "split";
+  /** Kiln can't tell whether its session still runs (Kiln Run It Again AC-LIVE-01): the row reads Checking session and its clock stands still. */
+  unconfirmed?: UnconfirmedView;
   /** A row for an audit or the pull request session Kiln hasn't allocated yet (AC-PICK-02): no steps, timing or details. */
   plannedActivity?: true;
   splitInto?: string[];
@@ -443,12 +446,16 @@ export interface AfterDeliveryView {
 }
 export interface PlanPushView {
   key: string;
-  state: "running" | "stopped" | "waiting" | "interrupted" | "accepting" | "done";
+  state: "running" | "unconfirmed" | "stopped" | "waiting" | "interrupted" | "accepting" | "done";
+  /** Set with `unconfirmed` (Kiln Run It Again AC-LIVE-01). */
+  unconfirmed?: UnconfirmedView;
   sessionId?: string;
   proposalId: string;
 }
 export interface MergeView {
-  state: "running" | "stopped" | "waiting" | "interrupted" | "done";
+  state: "running" | "unconfirmed" | "stopped" | "waiting" | "interrupted" | "done";
+  /** Set with `unconfirmed` (Kiln Run It Again AC-LIVE-01). */
+  unconfirmed?: UnconfirmedView;
   /** `auto`: Kiln started it, with Auto merge when done on (AC-MERGE-11). */
   via?: "browser" | "command_line" | "auto";
   sessionId?: string; startedAt?: string; doneAt?: string; summary?: string;
@@ -460,6 +467,10 @@ export interface MergeView {
 
 export interface RequirementsRow {
   key: string; title: string; skill?: string; otherSkills?: string[]; activityId?: string; state: "done" | "running" | "needs_you" | "waiting" | "next" | "planned";
+  /** Kiln can't tell whether its session still runs (Kiln Run It Again AC-LIVE-01). */
+  unconfirmed?: UnconfirmedView;
+  /** It was running when Kiln stopped: `kiln status` with no Kiln running says so of a `next` row. */
+  interrupted?: true;
   startedAt?: string; pushedSha?: string; model?: ModelView;
   /** Why the stage last launched, or tried to launch, where it did (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04). */
   launchDecision?: LaunchDecisionView;
@@ -731,6 +742,8 @@ export interface Snapshot {
     /** The tool call the running session has waited on longest (Kiln Phase Progress Steps AC-PROG-02); the view shows it after a minute. */
     runningToolCall?: { text: string; since: string };
     followUp?: boolean;
+    /** Kiln can't tell whether its session still runs (Kiln Run It Again AC-LIVE-01): its card reads Checking session, with why, and nothing on it moves. */
+    unconfirmed?: UnconfirmedView;
   };
   needsYou?: SessionIdentityView & {
     phaseId: string;
@@ -936,6 +949,7 @@ export function requirementsView(engine: Engine): RequirementsView {
       reaches: stage.reaches, ...(stage.key === "kiln:early" ? { addedByKiln: "early" as const } : stage.key === "kiln:final" ? { addedByKiln: "final" as const } : {}),
       ...(stage.task === "review" && stage.pushedSha && !facts?.sessionIds.length ? { noSession: true as const } : {}),
       state: stage.pushedSha ? "done" : facts?.stop ? "needs_you" : facts?.wait ? "waiting" : "running",
+      ...(!stage.pushedSha && !facts?.stop && !facts?.wait ? unconfirmedField(engine, key) : {}),
       startedAt: stage.startedAt, ...(stage.pushedSha ? { pushedSha: stage.pushedSha } : {}), ...(stage.pushedSha && facts?.doneAt ? { finishedAt: facts.doneAt } : {}),
       ...(stage.pushedSha && facts?.waiverId ? optional("waivedChecks", waivedFacts(engine, key, true).waivedChecks) : {}),
       ...(stage.pushedSha ? {} : unmatchedOn(stage.key, model)), model,
@@ -1616,9 +1630,21 @@ function currentView(engine: Engine, reads: SnapshotReads): Snapshot["current"] 
     ...optional("seenInSession", seen),
     ...optional("latestLine", current.latestLine),
     repositories: labelled(engine, current.commits),
-    ...(current.processRunning && current.reader?.reviewerWorking ? { reviewerWorking: true } : {}),
-    ...optional("runningToolCall", current.processRunning ? current.reader?.runningToolCall : undefined),
+    ...(processConfirmed(current) && current.reader?.reviewerWorking ? { reviewerWorking: true } : {}),
+    ...optional("runningToolCall", processConfirmed(current) ? current.reader?.runningToolCall : undefined),
+    ...unconfirmedField(engine, current.phaseKey),
   };
+}
+
+/** Why, and since when, Kiln can't tell whether an activity's session still runs; nothing while it can. */
+function unconfirmedField(engine: Engine, key: string): { unconfirmed?: UnconfirmedView } {
+  const found = engine.unconfirmed(key);
+  return found ? { unconfirmed: { since: found.since, reason: found.reason } } : {};
+}
+
+/** The rows with each one under way whose session Kiln can't check saying so. */
+function checkedRows(engine: Engine, rows: PhaseView[]): PhaseView[] {
+  return rows.map(row => row.state === "implementing" && !row.unconfirmed ? { ...row, ...unconfirmedField(engine, row.id) } : row);
 }
 
 /**
@@ -2142,8 +2168,9 @@ function completeUntil(engine: Engine): string | undefined {
 
 function timingFor(engine: Engine, keys: string[], from?: string, doneAt?: string): Timing | undefined {
   if (!from) return undefined;
-  const { runs, running } = engine.sessionRuns(keys);
-  return runTiming(runs, from, doneAt ?? new Date().toISOString(), doneAt ? undefined : running ? "running" : "waiting");
+  const { runs, running, stoppedAt } = engine.sessionRuns(keys);
+  // A session Kiln can't check stops the clock where it was last known to run: neither count goes on (Kiln Run It Again AC-LIVE-01).
+  return runTiming(runs, from, doneAt ?? stoppedAt ?? new Date().toISOString(), doneAt || stoppedAt ? undefined : running ? "running" : "waiting");
 }
 
 /**
@@ -2202,6 +2229,8 @@ function phaseViews(engine: Engine, state: FeatureState, includeTiming: boolean)
     else if (phase.closed) view.state = "done";
     else if (key !== undefined && engine.phasesInProgress().includes(key) && engine.phaseState(key) === "interrupted") Object.assign(view, { state: "next", interrupted: true });
     else if (state === "paused" && nextLeaf?.id === phase.id) view.state = "next";
+    // Asked by the key it was launched under: a phase its session split shows on its first part's row.
+    if (key !== undefined && view.state === "implementing") Object.assign(view, unconfirmedField(engine, key));
     const firstSession = key === undefined ? undefined : engine.sessionRecord(key, facts!.sessionIds[0] ?? "");
     const startedAt = firstSession?.runs[0]?.startedAt;
     if (startedAt && session) {
@@ -2274,7 +2303,7 @@ function phaseViews(engine: Engine, state: FeatureState, includeTiming: boolean)
     const { beforeId: _before, ...row } = push; void _before;
     if (before >= 0) rows.splice(before, 0, row); else rows.push(row);
   }
-  return rows;
+  return checkedRows(engine, rows);
 }
 
 /**
@@ -2340,7 +2369,13 @@ function planPushState(engine: Engine, push: PlanPushActivity): PlanPushView {
   const facts = record.phases[key];
   const session = engine.latestSession(key);
   const state: PlanPushView["state"] = push.closedAt ? "done" : push.doneAt ? "accepting" : facts?.stop || record.billing?.hold?.phaseKey === key ? "stopped" : engine.restartReview?.activityKey === key ? "interrupted" : facts?.wait ? "waiting" : "running";
-  return { key, state, ...optional("sessionId", session?.sessionId), proposalId: push.proposalId };
+  return { key, ...checkedState(engine, key, state), ...optional("sessionId", session?.sessionId), proposalId: push.proposalId };
+}
+
+/** An after-delivery activity's state, `unconfirmed` in place of running while Kiln can't check its session (Kiln Run It Again AC-LIVE-01). */
+function checkedState<State extends string>(engine: Engine, key: string, state: State): { state: State | "unconfirmed"; unconfirmed?: UnconfirmedView } {
+  const field = state === "running" ? unconfirmedField(engine, key) : {};
+  return field.unconfirmed ? { state: "unconfirmed", ...field } : { state };
 }
 
 /**
@@ -2381,7 +2416,7 @@ function mergeState(engine: Engine): MergeView | undefined {
   const facts = record.phases[MERGE_KEY];
   const session = engine.latestSession(MERGE_KEY);
   const state: MergeView["state"] = merge.closedAt ? "done" : facts?.stop || record.billing?.hold?.phaseKey === MERGE_KEY ? "stopped" : engine.restartReview?.activityKey === MERGE_KEY ? "interrupted" : facts?.wait ? "waiting" : "running";
-  return { state, via: merge.via, ...optional("sessionId", session?.sessionId), ...optional("startedAt", session?.runs[0]?.startedAt), ...optional("doneAt", merge.doneAt), ...optional("summary", merge.summary), pullRequests: merge.pullRequests, folder: displayPath(session ? engine.workingDirectoryOf(session) : engine.sessionFolder) };
+  return { ...checkedState(engine, MERGE_KEY, state), via: merge.via, ...optional("sessionId", session?.sessionId), ...optional("startedAt", session?.runs[0]?.startedAt), ...optional("doneAt", merge.doneAt), ...optional("summary", merge.summary), pullRequests: merge.pullRequests, folder: displayPath(session ? engine.workingDirectoryOf(session) : engine.sessionFolder) };
 }
 
 /** The pull request card's facts (AC-MERGE-01, AC-MERGE-04, AC-MERGE-07, AC-WAIT-02). */
@@ -2777,7 +2812,7 @@ function activityViews(engine: Engine, state: FeatureState, phases: PhaseView[],
     const above = ordered.findIndex(one => one.id === target);
     ordered.splice(above === -1 ? at : above, 0, row!);
   }
-  return ordered;
+  return checkedRows(engine, ordered);
 }
 
 /**

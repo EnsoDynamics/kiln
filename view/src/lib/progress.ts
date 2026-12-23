@@ -14,6 +14,7 @@ import { stageOfTotal, stagePosition, stageRows, stagesDone } from "./requiremen
 
 export { PR_ID, namedActivity, phaseName } from "../../../src/engine/run-words.js";
 import { PR_ID, headerLine, namedActivity, phaseName, runWords } from "../../../src/engine/run-words.js";
+import { CHECKING_SESSION } from "../../../src/engine/parallel-view.js";
 
 /** An audit row's name, its title, line and sentence, from the facts the row carries (Kiln After Delivery AC-AUDIT-01). */
 export function rowAuditName(row: Pick<PhaseView, "kind" | "loops" | "fixing">): AuditName {
@@ -63,7 +64,7 @@ export function modelAndEffort(model: string, effort: Effort | undefined): strin
   return effort === undefined ? model : `${model} · ${(EFFORT_LABELS[effort] ?? effort).toLowerCase()} effort`;
 }
 
-export type HeaderKind = "implementing" | "pausing" | "interrupted" | "paused" | "needs_you" | "waiting" | "complete" | "review" | "held";
+export type HeaderKind = "implementing" | "pausing" | "interrupted" | "paused" | "needs_you" | "waiting" | "complete" | "review" | "held" | "unconfirmed";
 
 /** The header's PRD total line: the whole PRD's running and waiting time, and since when (time totals AC-TOTAL-01). */
 export interface HeaderTotals {
@@ -94,26 +95,27 @@ export function headerState(snapshot: Snapshot, connected: boolean, now: Date): 
   const state = headerStateOnly(snapshot, connected, now);
   // A missing folder replaces where the PRD stands (missing-worktree recovery AC-GONE-02).
   if (snapshot.feature.state === "folder_missing") return state;
-  const totals = headerTotals(snapshot.feature, now);
+  const totals = headerTotals(snapshot.feature, now, state.kind === "unconfirmed");
   return totals ? { ...state, totals } : state;
 }
 
 /**
  * Every session's running time and the rest of the time since the PRD started (AC-TOTAL-02),
  * with the counter the snapshot's timing marks as advancing carried on to `now` (AC-TOTAL-03).
- * Complete's timing advances neither, and gives the span instead of "since".
+ * Complete's timing advances neither, and gives the span instead of "since". `checking`: neither
+ * advances because Kiln can't check the session under way, not because the work is over.
  */
-export function headerTotals(feature: Snapshot["feature"], now: Date): HeaderTotals | undefined {
+export function headerTotals(feature: Snapshot["feature"], now: Date, checking = false): HeaderTotals | undefined {
   // Earlier executions count too, from the first start (time totals AC-TOTAL-02).
   const start = feature.timingSince ?? feature.startedAt;
   if (!feature.timing || !start) return undefined;
   const { running, waiting } = timingAt(feature.timing, now.getTime());
   // An open after-delivery activity keeps the totals counting on a finished run; once it closes, the span ends there (Kiln After Delivery AC-MERGE-05).
-  const since = feature.state === "complete" && feature.completedAt && !feature.timing.advancing ? timeSpan(start, feature.completeUntil ?? feature.completedAt, now) : `since ${clockTime(start, now, { afterWord: true })}`;
+  const since = feature.state === "complete" && feature.completedAt && !feature.timing.advancing && !checking ? timeSpan(start, feature.completeUntil ?? feature.completedAt, now) : `since ${clockTime(start, now, { afterWord: true })}`;
   return { running: shortDuration(running), waiting: shortDuration(waiting), since };
 }
 
-const PARALLEL_KINDS = { needs_you: "needs_you", interrupted: "interrupted", running: "implementing", pausing: "pausing", paused: "paused", waiting: "waiting" } as const;
+const PARALLEL_KINDS = { needs_you: "needs_you", interrupted: "interrupted", running: "implementing", pausing: "pausing", paused: "paused", waiting: "waiting", unconfirmed: "unconfirmed" } as const;
 
 /**
  * While phases run side by side (Kiln Parallel Phases AC-PAGE-03): the state row the run's
@@ -138,9 +140,11 @@ function headerStateToday(snapshot: Snapshot, connected: boolean, now: Date): He
   const done = snapshot.requirements && feature.phasesTotal === 0 ? stagesDone(snapshot) : `${feature.phasesDone} of ${feature.phasesTotal} phases done`;
   const current = feature.currentPhaseId ?? snapshot.current?.phaseId;
   // The pill's words for a connected run are the run's own, which its status answer also gives the home screen (Kiln Home Status and Navigation AC-GROUP-03).
-  const words = runWords(snapshot).label;
+  const { kind, label: words } = runWords(snapshot);
   // A run held by its home screen's Exit after the current step says so in place of the step it would start next (Kiln Home Status and Navigation, "Its header").
   if (snapshot.home?.held && connected) return { kind: "held", label: "Home screen exiting", facts: [done, "The home screen is exiting after the current step; Keep Kiln open there carries on"] };
+  // Its one session can't be checked: nothing is said to work, whatever the session was doing (Kiln Run It Again AC-LIVE-01).
+  if (kind === "unconfirmed" && connected) return { kind, label: words, facts: [done] };
   // Pause now reads Pausing, then Paused, never Needs you, while the feature state underneath stays needs_you (Kiln Pause Now, "The Pause Now State").
   const pauseNow = snapshot.liveControl?.pauseNow;
   if (pauseNow && (feature.state === "implementing" || feature.state === "needs_you")) {
@@ -223,7 +227,7 @@ function mergingFact(snapshot: Snapshot): string {
   return `Merging ${pulls.map(pull => `${pull.repository} #${pull.number}`).join(" and ")}`;
 }
 
-export type RowState = PhaseView["state"] | "interrupted" | "paused";
+export type RowState = PhaseView["state"] | "interrupted" | "paused" | "unconfirmed";
 
 /**
  * The interrupted visual tone marks a stale row while disconnected. Its words retain the
@@ -234,6 +238,7 @@ export type RowState = PhaseView["state"] | "interrupted" | "paused";
 export function rowState(row: PhaseView, connected: boolean, pauseNow?: PauseNowView): RowState {
   // The merge row of a session held at the restart review reads Interrupted (Kiln After Delivery "Display Contract").
   if (row.interrupted) return "interrupted";
+  if (row.unconfirmed) return connected ? "unconfirmed" : "interrupted";
   if (pauseNow && row.id === pauseNow.activityKey) return pauseNow.phase === "paused" ? "paused" : connected ? "implementing" : "interrupted";
   return (row.state === "implementing" || row.state === "waiting") && !connected ? "interrupted" : row.state;
 }
@@ -290,11 +295,13 @@ export function rowPill(row: PhaseView, state: RowState, opened: string | undefi
       return row.kind === "preflight" ? "Checking" : row.kind?.endsWith("audit") ? "Auditing" : "Implementing";
     case "interrupted":
       if (row.interrupted) return "Interrupted";
-      return `Last known: ${row.state === "waiting" ? "Waiting for usage" : row.kind === "preflight" ? "Checking" : row.kind?.endsWith("audit") ? "Auditing" : "Implementing"}`;
+      return `Last known: ${row.unconfirmed ? CHECKING_SESSION : row.state === "waiting" ? "Waiting for usage" : row.kind === "preflight" ? "Checking" : row.kind?.endsWith("audit") ? "Auditing" : "Implementing"}`;
     case "needs_you":
       return "Needs you";
     case "paused":
       return "Paused";
+    case "unconfirmed":
+      return CHECKING_SESSION;
     case "waiting":
       return "Waiting for usage";
     case "next":
@@ -326,10 +333,18 @@ export function rowFacts(row: PhaseView, state: RowState, now: number): string |
     } else if (row.pushedSha) parts.push(`pushed ${row.pushedSha.slice(0, 7)}`);
     return parts.join(" · ");
   }
-  if ((state === "implementing" || state === "interrupted") && row.sessionStartedAt !== undefined) {
-    return row.timing ? timingText(row.timing, now) : shortDuration(now - Date.parse(row.sessionStartedAt));
+  if ((state === "implementing" || state === "unconfirmed" || state === "interrupted") && row.sessionStartedAt !== undefined) {
+    return row.timing ? timingText(row.timing, now) : shortDuration(sessionClock(row, now) - Date.parse(row.sessionStartedAt));
   }
   return undefined;
+}
+
+/**
+ * The time a session's own clock has reached: `now`, or where it stood when Kiln stopped being
+ * able to tell whether the session runs (Kiln Run It Again AC-LIVE-01).
+ */
+export function sessionClock(activity: { unconfirmed?: { since: string } } | undefined, now: number): number {
+  return activity?.unconfirmed ? Math.min(now, Date.parse(activity.unconfirmed.since)) : now;
 }
 
 /** The phase's commits in one repository, as a current-phase panel lists them. */

@@ -5,11 +5,20 @@
 
 import type { ParallelMaximum } from "../state/phases-run.js";
 
-/** A phase in progress, as the header ranks it. */
-export type HeaderPhaseState = "needs_you" | "interrupted" | "running" | "pausing" | "paused" | "waiting";
+/** A phase in progress, as the header ranks it. `unconfirmed`: Kiln can't tell whether its session still runs (Kiln Run It Again AC-LIVE-01). */
+export type HeaderPhaseState = "needs_you" | "interrupted" | "running" | "pausing" | "paused" | "waiting" | "unconfirmed";
+
+/** Why Kiln can't tell whether an activity's session still runs, and since when. */
+export interface UnconfirmedView { since: string; reason: string }
+/** The pill of an activity, a phase or a run whose session Kiln can't check. */
+export const CHECKING_SESSION = "Checking session";
+/** What a card says while its session can't be checked, above why. */
+export const CHECKING_WHETHER_RUNNING = "Checking whether the session is still running…";
+/** Why nothing takes the session's place meanwhile, below that. */
+export const NOT_REPLACED_WHILE_CHECKING = "Kiln starts nothing in its place while it rechecks every 5 seconds. Exit now is still available.";
 
 /** The order the header picks its state in (AC-PAGE-03): the first that any phase in progress is in. */
-export const HEADER_ORDER: readonly HeaderPhaseState[] = ["needs_you", "interrupted", "running", "pausing", "paused", "waiting"];
+export const HEADER_ORDER: readonly HeaderPhaseState[] = ["needs_you", "interrupted", "running", "pausing", "paused", "waiting", "unconfirmed"];
 
 /** Why a phase that runs alone does (AC-PAGE-04). */
 export type RunsAloneView =
@@ -93,6 +102,7 @@ export function headerLabel(state: NonNullable<HeaderView["state"]>): string {
     case "pausing": return `Pausing ${phasesWord(state.phases)}`;
     case "paused": return `Paused in ${phasesWord(state.phases)}`;
     case "waiting": return "Waiting for usage";
+    case "unconfirmed": return CHECKING_SESSION;
   }
 }
 

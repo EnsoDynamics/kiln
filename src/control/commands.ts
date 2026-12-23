@@ -105,6 +105,8 @@ export interface ControlHost {
   /** The one Mark complete predicate the snapshot, CLI and server share (AC-WAIVE-02). */
   markCompleteOffer?(phase?: string): MarkCompleteOffer;
   reconcile(receipt: Receipt): Receipt | undefined;
+  /** Whether what an unsettled instruction came to waits on a session not yet looked at, as every launch's does while Kiln starts (Kiln Run It Again, "A Kiln that is started again"). */
+  awaitsSession?(receipt: Receipt): boolean;
   changed(): void;
 }
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -384,7 +386,7 @@ export class CommandJournal {
     writeDurableMetadata(path, { version: 1, sequence: this.sequence });
   }
   /** An instruction left unsettled that nothing here is carrying out. */
-  private unowned(r: Receipt): boolean { return pending(r) && r !== this.applying && !this.deferred.has(r) && !r.message; }
+  unowned(r: Receipt): boolean { return pending(r) && r !== this.applying && !this.deferred.has(r) && !r.message; }
   get blocked(): boolean { return !!this.fault || this.receipts.some(r => this.unowned(r)); }
   get busy(): boolean { return !!this.applying || this.blocked; }
   get active(): Receipt | undefined { return this.applying; }
@@ -414,9 +416,12 @@ export class CommandJournal {
       this.save(r); return;
     }
     if (r.stage === "intent") { r.state = "failed"; r.outcome = "not_applied"; r.reason = "Controller stopped before applying this instruction."; }
+    else if (this.host.awaitsSession?.(r)) return;
     else { r.state = "indeterminate"; uncertainEffects(r); r.reason = "Controller stopped during an effect. Reconcile the recorded attempt; this instruction will not be dispatched again."; }
     this.save(r);
   }
+  /** Settles what the saved sessions, once looked at, say of each instruction left unsettled. */
+  reconcileUnsettled(): void { for (const r of this.receipts.filter(r => this.unowned(r))) this.reconcileOne(r); }
   /** Automatic launches share durable ownership with browser and CLI instructions. */
   beginAutomatic(eventId: string, phase?: string): Receipt {
     if (this.busy) throw new ControlFailure("operation_indeterminate", "An unresolved instruction prevents automatic dispatch.");
@@ -424,8 +429,8 @@ export class CommandJournal {
     let commandId = `auto-${hash(eventId)}`;
     for (const prior of this.receipts) {
       if (prior.command_id !== commandId) continue;
-      if (prior.state !== "failed" || prior.outcome !== "spending_not_started" || prior.effects.session !== "not_started") throw new ControlFailure("operation_indeterminate", "This automatic attempt already has a receipt; it cannot be dispatched twice.");
-      // A spending check before the provider attempt left the same conversation and run number.
+      if (prior.state !== "failed" || prior.outcome !== "spending_not_started" && prior.session_id !== undefined || prior.effects.session !== "not_started") throw new ControlFailure("operation_indeterminate", "This automatic attempt already has a receipt; it cannot be dispatched twice.");
+      // A spending check before the provider attempt, or a Kiln that stopped before it, left the same conversation and run number.
       commandId = `auto-${hash(prior.id)}`;
     }
     const instruction: Instruction = { command_id: commandId, execution_id: this.host.execution(), status_token: view.token, action: "resume", inputs: {}, ...(phase === undefined ? {} : { phase }) };
@@ -488,7 +493,7 @@ export class CommandJournal {
       const r: Receipt = { source, version: 1, sequence: this.nextSequence(), id: randomUUID(), command_id: instruction.command_id, execution_id: instruction.execution_id, digest, instruction, target: view.target, accepted_at: at, updated_at: at, state: "completed", stage: "settled", outcome: "continuation_replayed", reason: null, effects: { reply: "not_applicable", session: "not_started", plan: "not_advanced" }, reply_text: null, acknowledged_by: null };
       this.save(r); this.receipts.push(r); return receiptResult(this.canonical, r, this.host.runState());
     }
-    for (const receipt of this.receipts.filter(r => this.unowned(r))) this.reconcileOne(receipt);
+    this.reconcileUnsettled();
     const phase = instructionPhase(instruction);
     const view = this.host.view(phase);
     const control = INTERNAL_ACTIONS.includes(instruction.action as typeof INTERNAL_ACTIONS[number]) ? this.host.internalControl?.(instruction) ?? { available: false, reason: "Internal control unavailable." } : view.controls.find(c => c.name === instruction.action)!;

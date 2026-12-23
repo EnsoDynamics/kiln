@@ -318,6 +318,12 @@ it("starts while the plan is read, says what holds, and when it can't be read sa
   expect(rows()[0]).toEqual({ key: "prd-writing-standards#1", title: "Write the PRD", state: "done" });
   // AC-PLAN-01: the running stage that reaches the early stop carries its mark, and the review follows it.
   expect(rows().slice(1, 3)).toEqual([{ key: "autonomous-prd-refinement#1", title: "Refine the PRD", state: "running", stop: "early" }, { key: "kiln:early", title: "Early stakeholder review", state: "planned", addedByKiln: "early" }]);
+  // While Kiln can't check a stage's process, its row says so (Kiln Run It Again AC-LIVE-01).
+  const unconfirmed = { since: "2026-12-23T10:00:00.000Z", reason: "ps took longer than 5 seconds." };
+  await waitFor(() => !h.engine.isStarting(h.engine.current!.phaseKey));
+  h.engine.current!.livenessUnconfirmed = { ...unconfirmed, lastConfirmedAt: "2026-12-23T09:59:55.000Z" };
+  expect(view().rows[1]).toMatchObject({ key: "autonomous-prd-refinement#1", unconfirmed });
+  delete h.engine.current!.livenessUnconfirmed;
   // A method updated now is read before the next stage; this read fails, and the run goes on with the plan it last showed.
   writeFileSync(methodSkill(), readFileSync(methodSkill(), "utf8") + "\nUpdated.\n");
   writeFileSync(join(signals, "go"), "");

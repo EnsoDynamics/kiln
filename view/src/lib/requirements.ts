@@ -3,6 +3,7 @@
 // mark, state pill, skill line and facts. A stage is never named as a phase.
 
 import type { RequirementsRow, Snapshot } from "../../../src/engine/snapshot.js";
+import { CHECKING_SESSION } from "../../../src/engine/parallel-view.js";
 import { clockTime, shortDuration } from "./time.js";
 import { checksWord } from "./waivers.js";
 
@@ -61,7 +62,7 @@ export function stageCount(snapshot: Snapshot): number {
 }
 
 /** The circle tone, pill tone and icon are names the PhaseCircle, Pill and Icon components take. */
-export interface RowLook { circle: "done" | "implementing" | "planned" | "next" | "amber"; pill: "red" | "amber" | "green-tint" | "strong-outline" | "dashed"; icon?: "check" | "spinner" | "warning" | "clock"; spin?: boolean; text: string }
+export interface RowLook { circle: "done" | "implementing" | "planned" | "next" | "amber"; pill: "red" | "amber" | "amber-outline" | "green-tint" | "strong-outline" | "dashed"; icon?: "check" | "spinner" | "warning" | "clock"; spin?: boolean; text: string }
 
 /**
  * A row's circle and state pill. The review a run waits at reads Waiting for you on its own row;
@@ -72,6 +73,7 @@ export function rowLook(row: RequirementsRow, snapshot: Snapshot): RowLook {
   const state = snapshot.feature.state;
   if (row.key === "build") return state === "final_review" ? { circle: "next", pill: "strong-outline", text: "Next" } : { circle: "planned", pill: "dashed", text: "After the plan" };
   if (review && row.state === "done" && reviewRow(snapshot)?.key === row.key) return { circle: "implementing", pill: "red", text: "Waiting for you" };
+  if (row.unconfirmed) return { circle: "amber", pill: "amber-outline", text: CHECKING_SESSION };
   switch (row.state) {
     case "done": return { circle: "done", pill: "green-tint", icon: "check", text: "Done" };
     case "running": return { circle: "implementing", pill: "red", icon: "spinner", spin: true, text: "Running" };
@@ -88,9 +90,9 @@ export function reviewRow(snapshot: Snapshot): RequirementsRow | undefined {
   return stageRows(snapshot).filter(row => row.state === "done").at(-1);
 }
 
-/** "Ran", "Running" or "Will run", before the row's skill. */
+/** "Ran", "Running" or "Will run", before the row's skill; "Started" while Kiln can't tell whether it still runs. */
 export function skillVerb(row: RequirementsRow): string {
-  return row.state === "done" ? "Ran" : row.state === "running" || row.state === "needs_you" || row.state === "waiting" ? "Running" : "Will run";
+  return row.unconfirmed ? "Started" : row.state === "done" ? "Ran" : row.state === "running" || row.state === "needs_you" || row.state === "waiting" ? "Running" : "Will run";
 }
 
 /**
@@ -108,7 +110,7 @@ export function rowFacts(row: RequirementsRow, now: number): string | undefined 
     const waived = row.waivedChecks ? `${checksWord(row.waivedChecks)} waived` : undefined;
     return [took, pushed, waived].filter(Boolean).join(" · ") || undefined;
   }
-  if (row.state === "running" && row.startedAt) return `Started ${clockTime(row.startedAt, new Date(now), { afterWord: true })} · ${shortDuration(Math.max(0, now - Date.parse(row.startedAt)))}`;
+  if (row.state === "running" && row.startedAt) return `Started ${clockTime(row.startedAt, new Date(now), { afterWord: true })} · ${shortDuration(Math.max(0, (row.unconfirmed ? Date.parse(row.unconfirmed.since) : now) - Date.parse(row.startedAt)))}`;
   return undefined;
 }
 

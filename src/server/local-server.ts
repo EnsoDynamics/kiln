@@ -49,6 +49,7 @@ import { AuditRefusal } from "../audit/contracts.js";
 import { RESULT_CHECK } from "../audit/admission.js";
 import { homeMessageOf, type HomeLink } from "../home/home-link.js";
 import { runLine } from "../control/run-line.js";
+import { CHECKING_SESSION } from "../engine/parallel-view.js";
 import { strictJson, REPORT_LIMIT } from "../audit/storage.js";
 
 export interface LocalServerOptions {
@@ -135,7 +136,8 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     const home = link && link.startedHere && options.homeLink!.exitWaiting ? { ...link, exiting: true as const, ...(engine.heldForExit ? { held: true as const } : {}) } : link;
     // The run's own exit page names what it is doing and since when, as its status `line.doing` gives them (AC-EXIT-08).
     const line = runLine(engine, view);
-    const exit = view.exit ? { ...view.exit, working: line.working || engine.phaseWorking, modes: view.exit.available ? engine.exitModes() : [], ...(line.doing ? { doing: line.doing } : {}) } : undefined;
+    const doing = line.doing ?? (line.unconfirmed ? { text: CHECKING_SESSION } : undefined);
+    const exit = view.exit ? { ...view.exit, working: line.working || !!line.unconfirmed || engine.phaseWorking, modes: view.exit.available ? engine.exitModes() : [], ...(doing ? { doing } : {}) } : undefined;
     return { ...view, ...(exit ? { exit } : {}), controlToken: controls.token, unsentReplies: engine.commands.unsent(controls.target).map(r => ({ id: r.id, text: r.reply_text! })), ...(home ? { home } : {}) };
   };
   /** The engine's readings of whether the run is working and what it is doing, from the run's status `line`, so the exit page, its modes and the home agree. */

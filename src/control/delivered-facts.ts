@@ -86,6 +86,7 @@ interface AfterDeliveryJson { pullRequests: { repository: string; number: number
 /** `kiln status` text for Continue's push of the plan while it is open (Kiln After Delivery AC-BOT-02). */
 const PUSH_TEXT: Record<string, string> = {
   running: "Pushing the plan: the push session is running.",
+  unconfirmed: "Pushing the plan: Kiln is checking whether the push session is still running.",
   stopped: "Pushing the plan: the push session stopped before pushing the plan; it needs you.",
   interrupted: "Pushing the plan, interrupted: resume with kiln continue.",
   waiting: "Pushing the plan: the push session is waiting for usage.",
@@ -104,7 +105,7 @@ export function afterDeliveryText(after: AfterDeliveryJson | null | undefined, m
   if (after.merge?.state === "done" || after.pullRequests.length > 0 && merged.length === after.pullRequests.length) {
     return [`Merged: ${merged.map(pull => `${name(pull)} at ${pull.mergedAt} (merge ${pull.mergeCommit?.slice(0, 7)})`).join(" · ")}`, ...(after.merge?.summary ? [`The merge session's summary: ${after.merge.summary}`] : []), ...(after.baseBranches ?? []).map(baseBranchText)].join("\n");
   }
-  if (after.merge) return after.merge.state === "stopped" ? "Merging: the merge session stopped before merging; it needs you." : after.merge.state === "interrupted" ? "Merging, interrupted: resume with kiln continue." : after.merge.state === "waiting" ? "Merging: the merge session is waiting for usage." : "Merging: the merge session is running.";
+  if (after.merge) return after.merge.state === "stopped" ? "Merging: the merge session stopped before merging; it needs you." : after.merge.state === "interrupted" ? "Merging, interrupted: resume with kiln continue." : after.merge.state === "waiting" ? "Merging: the merge session is waiting for usage." : after.merge.state === "unconfirmed" ? "Merging: Kiln is checking whether the merge session is still running." : "Merging: the merge session is running.";
   if (after.offer?.note) return `Merge with the agent${after.offer.available ? "" : ` (unavailable: ${after.offer.reason})`}: ${after.offer.note} Run kiln merge to start it.`;
   if (after.offer?.line) return after.offer.line;
   return undefined;

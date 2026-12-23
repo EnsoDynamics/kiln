@@ -102,6 +102,8 @@ Superseded in part by: `docs/changes/kiln-public-release-readiness/kiln-public-r
 
 ### Command grammar
 
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Command line (`kiln status` counts in `working_sessions` only the sessions whose process it has confirmed, and adds `unconfirmed_sessions` and the state `unconfirmed`).
+
 Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Command line (`kiln status --detail full` adds `earlier_launches`, the launches that ended before a session began).
 
 Superseded in part by: [Kiln Parallel Phases technical design](../../changes/kiln-parallel-phases/kiln-parallel-phases-technical-design.md), §Interfaces, Command line (`--phase` on every command that acts on one phase, `phase_required` listing the phases with their tokens, and `kiln settings --phases-run` and `--at-most`).
@@ -245,6 +247,8 @@ Under engine serialization: resolve ownership and instruction identity; look up 
 The deduplication key is OS-user context + saved PRD identity + command ID, retained across execution replacement. Canonical input includes protocol/action, bound execution and target revision, supplied setting/confirmation values and exact normalized message contents; file path versus stdin is not part of message identity. A repeated ID with different effective inputs is refused before acting. Old receipts clearly identify their original execution. A saved path reused for a new execution cannot apply the old mutation; it can only return an earlier receipt or reject a conflicting reuse.
 
 ### Operations, dispatch and crash reconciliation
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Settling (a launch's instruction settles once the session's process is gone, whoever finds it gone: the launch itself, the check every five seconds, or a Kiln started again).
 
 Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Settling (a launch Kiln makes again keeps its receipt `in_progress` until the last one's outcome, and a Claude Code launch that ended without saying whether it had its prompt settles as failed with `dispatch_unconfirmed`, not `indeterminate`).
 

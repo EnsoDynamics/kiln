@@ -20,6 +20,8 @@ section to the new version.
   screen with "No phase documents" once its plan is split into phases.
 - When a session ends before the agent has its instructions, which can happen on a busy computer,
   Kiln starts it again by itself instead of stopping the run.
+- A step shows as working only while its session is running, and a Kiln started again after a crash
+  no longer gets stuck on a session that is gone.
 
 ### Added
 
@@ -67,6 +69,11 @@ section to the new version.
   page shows an ordinary start meanwhile. The session's details, and `earlier_launches` in
   `kiln status --detail full`, list the launches that didn't get through and what Kiln found. A
   usage limit, a billing hold or an agent that isn't installed or signed in is handled as before.
+- When the computer is too busy to say whether a session is still running, its step reads
+  **Checking session** on the run's page, the home screen and in `kiln status` instead of a running
+  timer, and says why. Kiln checks again every five seconds and starts nothing in its place
+  meanwhile. `kiln status --json` lists these under `unconfirmed_sessions`, and `working_sessions`
+  counts only the sessions Kiln has confirmed.
 
 ### Changed
 
@@ -86,6 +93,12 @@ section to the new version.
   which held back every later instruction. When Claude Code ends without saying whether it had its
   instructions, Kiln says so, doesn't send them again by itself, and **Check again** settles it from
   the saved conversation.
+- A step no longer shows as working, with its timer running, after its session has ended. Kiln now
+  checks every five seconds that each session is still running, so an open page changes by itself
+  within a few seconds.
+- A Kiln started again after a crash no longer shows a session that is gone as working, or refuses
+  every button and command because of it. It records the session as ended and goes on from there,
+  including starting a session again that ended before the agent had its instructions.
 
 ## [1.7.1] - 2026-12-21
 

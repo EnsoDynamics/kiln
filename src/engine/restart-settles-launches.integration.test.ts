@@ -1,0 +1,409 @@
+// A Kiln started again on a launch the last one never saw to its end (Kiln Run It Again, Phase 2;
+// AC-LIVE-02, AC-HOLD-04): killed outright between launches, during one, or while its session
+// worked. Each saved session's process is looked at before anything is shown or started, every
+// instruction a record or a process can answer is settled, and what goes on is what an ordinary
+// restart would go on with. Real engine, real Git and real processes; no paid model calls.
+
+import { spawn, type ChildProcess } from "node:child_process";
+import { createHash } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { auditKey } from "../audit/workflow.js";
+import { readReceipts, type Receipt } from "../control/commands.js";
+import { readWork } from "../control/private-state.js";
+import { handoffProjection } from "../control/projection.js";
+import { processStartTime, type ProcessProbe } from "../platform/process-start-time.js";
+import type { LaunchControls } from "../session/launch-end.js";
+import { readPendingLaunch } from "../state/pending-launch.js";
+import { writeSessionRecord, type PrdRecord, type SessionRun } from "../state/records.js";
+import { startFixtureController } from "../test-support/controller-server.js";
+import { createHarness, landingSession, pullRequestSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
+import { git } from "../test-support/git-repositories.js";
+import { failingLaunches, IDENTITY_FAILURE, instruct, killedOutright, processRunning, recordsOf, submitTo, type IdentityOutcome } from "../test-support/launch-failures.js";
+import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
+import type { Engine, EngineOptions } from "./engine.js";
+import { savedProcess } from "./saved-sessions.js";
+import { buildSnapshot } from "./snapshot.js";
+
+/** A PRD whose one phase is closed, so the run starts at what comes after the build. */
+const BUILT = { folder: "proof", files: {
+  "proof-prd.md": "# PRD: Audit value\n\n## Acceptance Criteria\n- [ ] **AC-PROOF-01 — Return value.** The exported function returns 42.\n",
+  "technical-design.md": "# Design\nExport value from value.mjs. Test using node value.test.mjs.\n",
+  "phase-1-value.md": "# Phase 1: Return value\n\n**Closed:** 2026-10-24\n\n## Acceptance criteria covered\nAC-PROOF-01\n\n## Phase dependencies\nNone.\n",
+  "value.mjs": "export const value = () => 42;\n",
+  "value.test.mjs": "import {value} from './value.mjs'; import assert from 'node:assert/strict'; assert.equal(value(),42);\n",
+} };
+
+let h: Harness;
+let launches: ReturnType<typeof failingLaunches>;
+let hosted: Awaited<ReturnType<typeof startFixtureController>> | undefined;
+const others: ChildProcess[] = [];
+afterEach(async () => { await hosted?.server.close(); hosted?.release(); hosted = undefined; await h.cleanup(); for (const one of others.splice(0)) one.kill("SIGKILL"); });
+
+/** Long enough that Kiln is killed while it waits. */
+const LONG_WAIT: [number, number] = [60_000, 60_000];
+const rest = [landingSession("src/two-b.txt"), landingSession("src/three.txt"), pullRequestSession()];
+const asking: ScenarioSession = { actions: [{ skill: "enso-method:implement-from-requirements" }, { text: "Which table?" }, { result: "Which table?" }, { exit: 0 }] };
+
+async function harness(outcomes: IdentityOutcome[], sessions: ScenarioSession[], options: { engineOptions?: Partial<EngineOptions>; controls?: (own: LaunchControls) => LaunchControls; preflight?: boolean; folder?: string; files?: Record<string, string> } = {}): Promise<void> {
+  launches = failingLaunches(outcomes);
+  h = await createHarness({ sessions, ...(options.preflight ? { preflight: true } : {}), ...(options.folder ? { folder: options.folder, files: options.files! } : {}), engineOptions: { launchControls: options.controls?.(launches.controls) ?? launches.controls, processWatchMs: 50, ...options.engineOptions } });
+}
+const start = async () => expect(await h.engine.start({ refinementConfirmed: true })).toEqual({ ok: true });
+/** The Kiln started next, as `kiln run` starts it: with the restart review, or with --resume. */
+async function startedAgain(engine: Engine, resume = false): Promise<void> {
+  expect(await engine.prepare()).toEqual({ ok: true });
+  await engine.decide(resume ? { resume: true } : { review: true });
+  if (resume) await engine.continue();
+  await engine.settled();
+}
+const view = () => buildSnapshot(h.engine);
+const lastRun = (key = "1"): SessionRun => recordsOf(h.engine, key).at(-1)!.runs.at(-1)!;
+/** Waits until Kiln has ended launch number `count` and is waiting to make the next. */
+const waitingAfter = (count: number, key: () => string = () => "1") => waitFor(() => {
+  if (launches.pids.length !== count || !h.engine.record.phases[key()]?.sessionIds.length) return false;
+  const run = lastRun(key());
+  return run.launchError !== undefined && run.endedAt !== undefined && !h.engine.commands.all().some(one => one.source === "automatic" && one.state === "in_progress");
+}, 30_000);
+const phaseOneDone = () => waitFor(() => h.engine.record.phases["1"]!.doneAt !== undefined, 30_000);
+/** What a restart may never leave: a page that says a session works, or an instruction nothing settles. */
+function expectNothingUnderWay(): void {
+  expect(h.engine.workingSessions).toBe(0);
+  expect(h.engine.unconfirmedSessions).toEqual([]);
+  expect(h.engine.commands.blocked).toBe(false);
+  expect(h.engine.commands.all().filter(one => ["in_progress", "indeterminate"].includes(one.state))).toEqual([]);
+  expect(view().feature.timing!.advancing).not.toBe("running");
+}
+/** A process of the test's own, for a saved run to name. */
+function otherProcess(): ChildProcess {
+  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+  others.push(child);
+  return child;
+}
+/** Changes the latest run an activity has on disk. */
+function editRun(change: (run: SessionRun) => void, key = "1"): void {
+  const session = recordsOf(h.engine, key).at(-1)!;
+  change(session.runs.at(-1)!);
+  writeSessionRecord(h.stateDirectory, session);
+}
+
+/** Holds the identity read of launch number `count`, as a slow computer does, until its process is gone. */
+const slowAt = (count: number) => (own: LaunchControls): LaunchControls => ({ ...own, readIdentity: async (pid, options) => {
+  const read = own.readIdentity(pid, options);
+  if (launches.pids.length !== count) return read;
+  await read;
+  while (processRunning(pid)) await new Promise(resolve => setTimeout(resolve, 20));
+  return undefined;
+} });
+const launching = (count: number, key = "1") => waitFor(() => launches.pids.length === count && lastRun(key).pid === launches.pids.at(-1) && lastRun(key).endedAt === undefined);
+
+/** What Claude Code answers when Kiln asks how much usage is left. */
+const usageLeft = (percent: number, times: number) => Array.from({ length: times }, () => signedIn([usageRow("session", percent)]));
+/** Starts a run whose session a usage limit refuses, up to its wait. */
+async function toWait(outcomes: IdentityOutcome[], options: Parameters<typeof harness>[2] = {}): Promise<ScriptedClaude> {
+  const claude = new ScriptedClaude(() => new Date());
+  claude.queue(...usageLeft(40, 3));
+  const refused: ScenarioSession = { actions: [{ skill: "enso-method:implement-from-requirements" }, { text: "Building the intake form." }, { refuse: { rateLimitType: "five_hour", resetsAt: Math.floor(Date.now() / 1000) + 3_600 } }, { exit: 1 }] };
+  await harness(outcomes, [refused, landingSession("src/one.txt"), ...rest], { ...options, engineOptions: { ...options.engineOptions, claude } });
+  await start(); await h.engine.settled();
+  expect(h.engine.waitingPhaseKey()).toBe("1");
+  return claude;
+}
+
+describe("killed between two launches of its own", () => {
+  it("counts the launch that failed, waits for Resume Kiln, and makes the next with the same instructions", async () => {
+    await harness(["fails"], [landingSession("src/one.txt"), ...rest], { engineOptions: { launchBackoffMs: LONG_WAIT } });
+    await start(); await waitingAfter(1);
+    await startedAgain(await killedOutright(h));
+    expectNothingUnderWay();
+    expect(view().feature.state).toBe("paused");
+    expect(view().restartReview).toMatchObject({ activityKey: "1" });
+    expect(view().needsYou).toBeUndefined();
+    expect(launches.pids).toHaveLength(1);
+    expect(await h.engine.start()).toEqual({ ok: true });
+    await phaseOneDone();
+    const [first, second, ...more] = recordsOf(h.engine, "1");
+    expect(more).toEqual([]);
+    expect([first!, second!].map(one => one.runs.map(run => [run.launchTry, run.handoff]))).toEqual([[[1, "not_started"]], [[2, "confirmed"]]]);
+    expect(second!.relaunchOf).toEqual({ sessionId: first!.sessionId, run: 0, reason: "ended_before_began" });
+    expect(second!.runs[0]!.seriesId).toBe(first!.runs[0]!.seriesId);
+    expect(second!.runs[0]!.control!.promptDigest).toBe(first!.runs[0]!.control!.promptDigest);
+    expect(readPendingLaunch(h.stateDirectory, first!)).toBeUndefined();
+  });
+
+  it("goes on at once with --resume, and stops after the third launch in all", async () => {
+    await harness(["fails", "fails", "fails"], [landingSession("src/one.txt"), ...rest], { engineOptions: { launchBackoffMs: LONG_WAIT } });
+    await start(); await waitingAfter(1);
+    const engine = await killedOutright(h);
+    engine["options"].launchBackoffMs = [20, 20];
+    await startedAgain(engine, true);
+    expect(launches.pids).toHaveLength(3);
+    expect(recordsOf(h.engine, "1").map(one => one.runs[0]!.launchTry)).toEqual([1, 2, 3]);
+    expect(view().needsYou).toMatchObject({ phaseId: "1", launchFailure: { launches: 3, error: expect.stringContaining(IDENTITY_FAILURE) } });
+    expect(view().restartReview).toBeUndefined();
+    expectNothingUnderWay();
+  });
+
+  it("counts on the launches of the conversation it was reopening at the end of a usage wait, with the same prompt", async () => {
+    const claude = await toWait(["ok", "fails", "fails", "fails"], { engineOptions: { launchBackoffMs: [20, 60_000] } });
+    claude.queue(...usageLeft(12, 3));
+    await waitingAfter(3);
+    const engine = await killedOutright(h);
+    engine["options"].launchBackoffMs = [20, 20];
+    claude.queue(...usageLeft(12, 10));
+    await startedAgain(engine, true);
+    await waitFor(() => view().needsYou !== undefined);
+    const [session, ...more] = recordsOf(h.engine, "1");
+    expect(more).toEqual([]);
+    const reopened = session!.runs.slice(1);
+    expect(reopened.map(run => [run.launchTry, run.handoff])).toEqual([[1, "not_started"], [2, "not_started"], [3, "not_started"]]);
+    expect(new Set(reopened.map(run => run.seriesId)).size).toBe(1);
+    expect(new Set(reopened.map(run => run.control!.promptDigest)).size).toBe(1);
+    expect(view().needsYou).toMatchObject({ phaseId: "1", launchFailure: { launches: 3 } });
+    expect(h.engine.waitingPhaseKey()).toBeUndefined();
+    expectNothingUnderWay();
+  });
+});
+
+it("never sends a person's reply it was killed in the middle of launching: its stop is back, the reply unsent, and the next instruction is taken", async () => {
+  await harness(["ok", "fails"], [asking, landingSession("src/one.txt"), ...rest], { engineOptions: { launchBackoffMs: LONG_WAIT } });
+  await start(); await h.engine.settled();
+  const reply = submitTo(h.engine, "reply", { message: "The orders table." });
+  await waitingAfter(2);
+  await startedAgain(await killedOutright(h), true);
+  expect(h.engine.commands.lookup(reply).operation).toMatchObject({ state: "failed", outcome: "dispatch_not_started", reply_text: "The orders table.", effects: { session: "not_started", reply: "not_sent" } });
+  expect(view().needsYou).toMatchObject({ phaseId: "1", resumeOffered: true });
+  expect(view().needsYou!.conversationMessage!.finalMessage).toBe("Which table?");
+  expectNothingUnderWay();
+  expect(readPendingLaunch(h.stateDirectory, recordsOf(h.engine, "1")[0]!)).toBeUndefined();
+  expect(launches.pids).toHaveLength(2);
+  expect(await instruct(h.engine, "resume")).toMatchObject({ state: "completed", outcome: "session_resumed" });
+  await phaseOneDone();
+  expect(h.claudeCalls().filter(call => call.prompt.includes("The orders table."))).toEqual([]);
+});
+
+describe("killed during a launch, before the agent had anything", () => {
+  it("shows the stop at once when that was the third launch, with nothing left to review", async () => {
+    await harness(["fails", "fails"], [landingSession("src/one.txt"), ...rest], { controls: slowAt(3) });
+    await start(); await launching(3);
+    await startedAgain(await killedOutright(h));
+    expect(lastRun()).toMatchObject({ launchTry: 3, handoff: "not_started", endedAt: expect.any(String), launchError: "Kiln stopped before it sent this session anything." });
+    expect(view().needsYou).toMatchObject({ phaseId: "1", launchFailure: { launches: 3 } });
+    expect(view().restartReview).toBeUndefined();
+    expectNothingUnderWay();
+  });
+
+  it("ends a preflight as No report when that was its third launch", async () => {
+    await harness(["fails", "fails"], [landingSession("src/one.txt"), ...rest], { controls: slowAt(3), preflight: true });
+    await start();
+    const key = () => h.engine.record.activities!.find(one => one.kind === "preflight")!.key;
+    await waitFor(() => h.engine.record.activities?.some(one => one.kind === "preflight") === true);
+    await launching(3, key());
+    await startedAgain(await killedOutright(h));
+    expect(view().activities!.find(one => one.kind === "preflight")).toMatchObject({ state: "done", preflight: { outcome: "no_report" } });
+    expect(view().needsYou).toBeUndefined();
+    expect(view().feature.state).toBe("paused");
+    expectNothingUnderWay();
+  });
+
+  it("leaves alone a process it can't tell from a later one, says which, and goes on once that has ended", async () => {
+    await harness([], [landingSession("src/one.txt"), ...rest], { controls: slowAt(1) });
+    await start(); await launching(1);
+    const other = otherProcess();
+    await startedAgain(await killedOutright(h, () => editRun(run => { run.pid = other.pid!; })));
+    const { needsYou } = view();
+    expect(needsYou).toMatchObject({ phaseId: "1" });
+    expect(needsYou!.checks!.flatMap(check => check.facts).join(" ")).toContain(`Process ${other.pid} is running`);
+    expect(processRunning(other.pid!)).toBe(true);
+    expect(h.engine.workingSessions).toBe(0);
+    expect(launches.pids).toHaveLength(1);
+    other.kill("SIGKILL");
+    await waitFor(() => view().restartReview !== undefined);
+    expect(view().needsYou).toBeUndefined();
+    expectNothingUnderWay();
+    h.engine["options"].launchControls = launches.controls;
+    expect(await h.engine.start()).toEqual({ ok: true });
+    await phaseOneDone();
+    expect(recordsOf(h.engine, "1").map(one => one.runs[0]!.launchTry)).toEqual([1, 2]);
+  });
+
+  it("waits for usage again, behind the review, once the process that held that wait at Needs you has ended, though Kiln was started again meanwhile", async () => {
+    const claude = await toWait([], { controls: slowAt(2) });
+    claude.queue(...usageLeft(100, 1), ...usageLeft(2, 3));
+    const { since } = h.engine.record.phases["1"]!.wait!;
+    const resume = submitTo(h.engine, "resume");
+    await launching(2);
+    const other = otherProcess();
+    await startedAgain(await killedOutright(h, () => editRun(run => { run.pid = other.pid!; })));
+    expect(view().needsYou!.checks!.flatMap(check => check.facts).join(" ")).toContain(`Process ${other.pid} is running`);
+    expect(h.engine.waitingPhaseKey()).toBeUndefined();
+    const engine = await killedOutright(h, () => { other.kill("SIGKILL"); });
+    await waitFor(() => !processRunning(other.pid!));
+    await startedAgain(engine);
+    expect(view().restartReview).toMatchObject({ activityKey: "1", action: "wait" });
+    expect(view().needsYou).toBeUndefined();
+    expect(h.engine.record.phases["1"]!.wait).toMatchObject({ since });
+    expect(h.engine.commands.lookup(resume).operation).toMatchObject({ state: "failed", outcome: "dispatch_not_started" });
+    expect(launches.pids).toHaveLength(2);
+    expectNothingUnderWay();
+  });
+});
+
+describe("killed while a session worked", () => {
+  const working = (): ScenarioSession => ({ actions: [{ skill: "enso-method:implement-from-requirements" }, { text: "Building the intake form." }, { waitForFile: join(h.sandbox.root, "go-on") }, ...landingSession("src/one.txt").actions] });
+  let answer: ProcessProbe | undefined;
+  async function toWork(): Promise<void> {
+    answer = undefined;
+    await harness([], [], { engineOptions: { probeProcess: run => answer ? Promise.resolve(answer) : savedProcess(run) } });
+    writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [working(), landingSession("src/one.txt"), ...rest] }));
+    await start();
+    await waitFor(() => h.engine.current?.latestLine?.text?.includes("Building the intake form.") === true);
+  }
+
+  it("records it as ended though its process number is another program's now, and offers to pick it up", async () => {
+    await toWork();
+    const other = otherProcess();
+    await startedAgain(await killedOutright(h, () => {
+      editRun(run => { run.pid = other.pid!; run.processStartTime = "Tue Dec 22 09:00:00 2026"; });
+      // The stop this session answered, which its Kiln was killed before it cleared.
+      const at = "2026-01-01T00:00:00.000Z"; const path = join(h.stateDirectory, "prd.json");
+      const record = JSON.parse(readFileSync(path, "utf8")) as PrdRecord;
+      record.phases["1"]!.stop = { kind: "done_check", at, checkedAt: at, checks: [{ name: "Phase doc closed", passed: false, facts: ["Not closed."] }] };
+      writeFileSync(path, JSON.stringify(record));
+    }));
+    expect(processRunning(other.pid!)).toBe(true);
+    expect(lastRun()).toMatchObject({ endedAt: expect.any(String), handoff: "confirmed", interruptedBy: "kiln_stopped" });
+    expect(view().restartReview).toMatchObject({ activityKey: "1", action: "resume" });
+    expect(view().activities!.find(one => one.id === "1")!.state).not.toBe("implementing");
+    expect(view().current).toBeUndefined();
+    expectNothingUnderWay();
+    expect(await h.engine.start()).toEqual({ ok: true });
+    await phaseOneDone();
+    expect(recordsOf(h.engine, "1")).toHaveLength(1);
+  });
+
+  it("never says one still running works until it has seen it run, starts nothing beside it, and settles it once it ends", async () => {
+    await toWork();
+    const other = otherProcess(); const started = await processStartTime(other.pid!);
+    answer = { state: "inconclusive", reason: "The computer's process list couldn't be read: it took longer than 5 seconds." };
+    await startedAgain(await killedOutright(h, () => editRun(run => { run.pid = other.pid!; run.processStartTime = started!; })));
+    const calls = h.claudeCalls().length;
+    await waitFor(() => h.engine.unconfirmed("1") !== undefined);
+    expect(h.engine.workingSessions).toBe(0);
+    expect(view().current!.unconfirmed).toMatchObject({ reason: answer.reason });
+    expect(view().feature.timing!.advancing).toBeUndefined();
+    answer = undefined;
+    await waitFor(() => h.engine.workingSessions === 1);
+    expect(view().current!.unconfirmed).toBeUndefined();
+    expect(h.claudeCalls()).toHaveLength(calls);
+    other.kill("SIGKILL");
+    await waitFor(() => h.engine.workingSessions === 0 && !h.engine.current?.processRunning);
+    await h.engine.settled();
+    expect(lastRun().endedAt).toBeDefined();
+    expect(view().needsYou).toMatchObject({ phaseId: "1", checks: expect.arrayContaining([expect.objectContaining({ name: "Recovered conversation", passed: false })]) });
+    expectNothingUnderWay();
+  });
+});
+
+// The pull request's session is one a restarted Kiln never watches to its end, so a process it can't look at is left alone.
+describe("killed while a session it won't watch worked, when it can't look at the process", () => {
+  const REASON = "The computer's process list couldn't be read: it took longer than 5 seconds.";
+  /** How many more looks tell Kiln nothing. */
+  let blind = 0;
+  async function toPullRequest(engineOptions: Partial<EngineOptions> = {}, controls?: (own: LaunchControls) => LaunchControls): Promise<Engine> {
+    // One phase to build before the pull request.
+    const files = { ...BUILT.files, "phase-1-value.md": BUILT.files["phase-1-value.md"].replace("**Closed:** 2026-10-24\n\n", "") };
+    await harness([], [], { ...BUILT, files, ...(controls ? { controls } : {}), engineOptions: { ...engineOptions, probeProcess: run => blind-- > 0 ? Promise.resolve({ state: "inconclusive", reason: REASON }) : savedProcess(run) } });
+    h.useGithubOrigin();
+    writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [landingSession("src/one.txt"), { actions: [{ text: "Preparing the pull request." }, { waitForFile: join(h.sandbox.root, "never") }] }, pullRequestSession()] }));
+    await start();
+    await waitFor(() => h.engine.current?.latestLine?.text?.includes("Preparing the pull request.") === true);
+    return killedOutright(h);
+  }
+  /** One conversation, cut off by Kiln's stop and picked up once. */
+  function expectPickedUpOnce(): void {
+    expect(h.engine.record.completedAt, JSON.stringify(view().needsYou)).toBeDefined();
+    expect(recordsOf(h.engine, "pr").map(one => one.runs.map(run => [run.cause, run.handoff, run.interruptedBy, run.endedAt !== undefined, run.cleanupUnresolved]))).toEqual([[["launch", "confirmed", "kiln_stopped", true, undefined], ["resume", "confirmed", undefined, true, undefined]]]);
+    expect(launches.pids).toHaveLength(3);
+    expectNothingUnderWay();
+  }
+
+  it("says what it holds, offers no Reset or handoff meanwhile, and after --resume picks the session up by itself once it can look", async () => {
+    blind = 0;
+    const engine = await toPullRequest();
+    blind = Infinity;
+    await startedAgain(engine, true);
+    const { pid } = lastRun("pr");
+    const { needsYou } = view();
+    expect(needsYou!.checks!.flatMap(check => check.facts).join(" ")).toContain(`Kiln can't tell whether process ${pid}, which it started for this session, is still running. Kiln leaves it alone and starts nothing else for this step until it knows it has ended. ${REASON}`);
+    expect(engine.resetControl()).toEqual({ available: false, reason: expect.stringContaining("can't tell whether a session's process is still running") });
+    const handoff = (await handoffProjection(readWork(dirname(dirname(h.stateDirectory)), h.stateDirectory), undefined, h.env, engine)).data as Record<string, unknown>;
+    expect(handoff).toMatchObject({ resumable: false, resume_command: null, fresh_session_instructions: null, reason: expect.stringContaining(`process ${pid}`) });
+    expect(launches.pids).toHaveLength(2);
+    blind = 0;
+    await waitFor(() => h.engine.record.completedAt !== undefined, 30_000);
+    await h.engine.settled();
+    expectPickedUpOnce();
+  });
+
+  it("never settles that launch for lost, or writes over it, while the restart that picked it up is making it", async () => {
+    blind = 0;
+    let during: unknown;
+    const engine = await toPullRequest({ processWatchMs: 60_000 }, own => ({ ...own, readIdentity: async (pid, options) => {
+      // The restart's own launch, the third, is about to be read.
+      if (launches.pids.length === 2) {
+        await h.engine["lookAtLeftProcesses"]();
+        during = [recordsOf(h.engine, "pr").at(-1)!.runs.map(run => run.handoff), h.engine.commands.all().at(-1)!.state];
+      }
+      return own.readIdentity(pid, options);
+    } }));
+    // The look at startup tells it nothing, and the one its --resume takes does.
+    blind = 2;
+    await startedAgain(engine, true);
+    expect(during).toEqual([["confirmed", "preparing"], "in_progress"]);
+    expectPickedUpOnce();
+  });
+});
+
+// The state a person's Kiln was left in on 2026-12-18, before launches counted their tries: an audit
+// whose process identity took too long to read, with no end saved and an instruction in doubt.
+it("opens an earlier Kiln's stuck audit, twice, with nothing working and every instruction settled, and Resume Kiln runs the audit", async () => {
+  launches = failingLaunches(["fails"]);
+  h = await createHarness({ ...BUILT, sessions: [], auditCycles: true, engineOptions: { launchControls: launches.controls, launchBackoffMs: LONG_WAIT } });
+  h.useGithubOrigin();
+  writeFileSync(join(h.repository, ".gitignore"), ".proof/\n");
+  git(h.sandbox, h.repository, "add", "--", ".gitignore"); git(h.sandbox, h.repository, "commit", "-qm", "test(audit): ignore transient requests"); git(h.sandbox, h.repository, "push", "-q", "origin", "develop");
+  const audit = { actions: [{ auditReport: {} }, { result: "Audit ended." }, { exit: 0 }] };
+  writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [pullRequestSession()], auditSessions: [audit, audit] }));
+  await start();
+  await waitFor(() => (h.engine.record.completionAudits?.activities.length ?? 0) > 0, 30_000);
+  const key = auditKey(h.engine.record.completionAudits!.activities[0]!);
+  await waitingAfter(1, () => key);
+  const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+  await killedOutright(h, () => {
+    editRun(run => { for (const field of ["launchTry", "seriesId", "handoff", "launchError", "priorTranscript", "endedAt", "exitCode", "signal", "cleanupUnresolved"] as const) delete run[field]; }, key);
+    const [receipt] = readReceipts(h.stateDirectory).filter(one => one.phase_key === key);
+    const older: Receipt = { ...receipt!, state: "indeterminate", stage: "dispatching", outcome: null, reason: "The session may have started.", effects: { ...receipt!.effects, session: "unknown" } };
+    delete older.series_id; delete older.launch_try;
+    writeFileSync(join(h.stateDirectory, "controls", hash(older.execution_id), `${hash(older.command_id)}.json`), JSON.stringify({ checksum: hash(older), receipt: older }));
+    const path = join(h.stateDirectory, "prd.json");
+    writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")) as object, schemaVersion: 35 }));
+  });
+  for (const time of ["first", "second"]) {
+    if (time === "second") await killedOutright(h);
+    await startedAgain(h.engine);
+    expectNothingUnderWay();
+    expect(view().needsYou, time).toBeUndefined();
+    expect(view().restartReview, time).toMatchObject({ activityKey: key });
+    expect(recordsOf(h.engine, key).map(one => one.runs), time).toMatchObject([[{ launchTry: 1, handoff: "not_started", endedAt: expect.any(String) }]]);
+    expect(h.engine.commands.all().find(one => one.phase_key === key), time).toMatchObject({ state: "failed", outcome: "dispatch_not_started" });
+  }
+  expect(launches.pids).toHaveLength(1);
+  // The audit's own command reports to the Kiln that is open now.
+  hosted = await startFixtureController({ engine: h.engine, folderName: "proof", featureName: "Audit value", token: h.engine.record.token });
+  expect(await h.engine.start()).toEqual({ ok: true });
+  await h.engine.settled();
+  expect(recordsOf(h.engine, key).map(one => one.runs.map(run => [run.launchTry, run.handoff]))).toEqual([[[1, "not_started"]], [[2, "confirmed"]]]);
+  expect(h.engine.record.completedAt, JSON.stringify(view().needsYou)).toBeDefined();
+}, 60_000);

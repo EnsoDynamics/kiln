@@ -708,6 +708,8 @@ export async function runCursorSession(o: Options): Promise<void> {
   const readTurn = () => cursor!.transcript && existsSync(cursor!.transcript) ? cursorTurn(cursor!.transcript, prior, o.prompt, attempted().map(input => input.digest)) : undefined;
   const tracker = new CodexOwnedProcesses(run, save, fail);
   const plugin = join(dir, "cursor-plugin"); const pluginHooks = join(plugin, "hooks/hooks.json");
+  /** The watch found the terminal's process gone. */
+  let gone = false;
   let finish!: () => void;
   const closed = new Promise<void>(resolve => { finish = resolve; });
   let turn: Turn | undefined;
@@ -780,7 +782,7 @@ export async function runCursorSession(o: Options): Promise<void> {
     catch (error) { const failure = await startupFailure((error as Error).message); throw failure instanceof LaunchRefused ? failure : error; }
     save();
     o.onSpawned({
-      pid: run.pid, closed, interrupt: () => { interrupted = true; }, endTree: () => { interrupted = true; },
+      pid: run.pid, closed, interrupt: () => { interrupted = true; }, endTree: () => { interrupted = true; }, gone: () => { gone = true; },
       ...(o.live ? { inputOpen: () => sent && !!run.live && !!run.control!.submitted && !inputClosed && !writing && !taking(), sendMessage } : {}),
     });
     await tracker.start();
@@ -887,7 +889,7 @@ export async function runCursorSession(o: Options): Promise<void> {
         }
       } else if (ended && await seal(false, settledOn)) finishTurn(end);
       if (facts.terminal) break;
-      if (await cmd(["display-message", "-p", "#{pane_dead}"]) === "1") {
+      if (gone || await cmd(["display-message", "-p", "#{pane_dead}"]) === "1") {
         throw await startupFailure("Cursor exited before reporting a terminal result. Inspect the saved conversation before resuming.");
       }
       const shown = stripVTControlCharacters(screen);

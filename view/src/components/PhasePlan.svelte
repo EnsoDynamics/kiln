@@ -45,6 +45,8 @@
     split: { circle: "split", pill: "outline" },
     implementing: { circle: "implementing", pill: "red", icon: "spinner" },
     interrupted: { circle: "amber", pill: "amber-outline" },
+    // Kiln can't tell whether its session still runs (Kiln Run It Again AC-LIVE-01).
+    unconfirmed: { circle: "amber", pill: "amber-outline" },
     needs_you: { circle: "amber", pill: "amber", icon: "warning" },
     // Paused by Pause now (Kiln Pause Now AC-PAUSE-05): the neutral outline, as mockup frame 3 draws it.
     paused: { circle: "next", pill: "strong-outline" },
@@ -83,7 +85,7 @@
         {#if row.preflight?.reason}<p class="found"><span class="term">Why</span>{row.preflight.reason}</p>{/if}
         <!-- A finished phase's own worktree that Kiln couldn't remove (Kiln Parallel Phases AC-TREE-02). -->
         {#if row.workspaceKept}<p class="found"><span class="term">Kept</span>{workspaceKeptLine(row.workspaceKept)}</p>{/if}
-        {#if details.length && state !== "implementing" && state !== "interrupted"}<DetailsList rows={details} indent />{/if}
+        {#if details.length && state !== "implementing" && state !== "unconfirmed" && state !== "interrupted"}<DetailsList rows={details} indent />{/if}
       </li>
     {/each}
   </ol>

@@ -144,12 +144,34 @@ export function reopenRefusal(result: Record<string, unknown> | undefined, stder
   return Array.isArray(result.errors) && typeof result.errors[0] === "string" ? result.errors[0] : "Claude Code couldn't reopen the conversation.";
 }
 
-/** The run's saved events hold nothing of a conversation: none at all, Claude Code's own notices before a start, or its zero-turn error. */
-function noConversationEvents(stateDirectory: string, session: SessionRecord, runIndex: number): boolean {
-  return eventsOfRun(stateDirectory, session, runIndex).every(({ event }) => {
+/** Whether the run's saved events hold anything of a conversation, beyond Claude Code's own notices before a start and its zero-turn error. */
+export function startedWorking(stateDirectory: string, session: SessionRecord, runIndex: number): boolean {
+  return eventsOfRun(stateDirectory, session, runIndex).some(({ event }) => {
     const row = event as Record<string, unknown>;
-    return row.type === "system" && row.subtype !== "init" || reopenRefusal(row, "") !== undefined;
+    return !(row.type === "system" && row.subtype !== "init") && reopenRefusal(row, "") === undefined;
   });
+}
+
+/** What Claude Code saved of a new session, whose ID no earlier conversation had: nothing at all, its prompt, or something Kiln can't tell from either. */
+export function freshConversation(configRoot: string, sessionId: string, promptDigest: string | undefined): "absent" | "taken" | "unclear" {
+  try { return promptInHistory(configRoot, sessionId, { exists: false }, promptDigest) === "taken" ? "taken" : "absent"; }
+  catch { return "unclear"; }
+}
+
+/** Whether the saved conversation holds anything the person's or the agent's side added since `since`. One that can't be read says nothing. */
+export function conversedSince(configRoot: string, sessionId: string, since: string): boolean {
+  try {
+    const { path } = savedConversation(configRoot, sessionId);
+    if (path === undefined) return false;
+    const from = Math.max(0, lstatSync(path).size - RECORD_BYTES);
+    const latest: Buffer[] = [];
+    readChunks(path, (chunk, at) => { if (at + chunk.length > from) latest.push(Buffer.from(chunk.subarray(Math.max(0, from - at)))); });
+    return Buffer.concat(latest).toString("utf8").split("\n").some(line => {
+      let row: SavedRow & { timestamp?: unknown };
+      try { row = JSON.parse(line) as typeof row; } catch { return false; }
+      return (row.type === "assistant" || row.type === "user") && row.sessionId === sessionId && typeof row.timestamp === "string" && Date.parse(row.timestamp) >= Date.parse(since);
+    });
+  } catch { return false; }
 }
 
 /** Why an ended run's processes can't be said to have stopped, or undefined once they all have. */
@@ -188,7 +210,7 @@ export async function reconcileClaudeHandoff(stateDirectory: string, session: Se
   try {
     const history = promptInHistory(run.live?.configRoot ?? configFolder, session.sessionId, run.priorTranscript, run.control?.promptDigest);
     if (history === "taken") run.handoff = "confirmed";
-    else if (noConversationEvents(stateDirectory, session, runIndex)) run.handoff = "unconfirmed_cleared";
+    else if (!startedWorking(stateDirectory, session, runIndex)) run.handoff = "unconfirmed_cleared";
     else return unresolved("Claude Code's output shows it had started working.");
   } catch (error) { return unresolved((error as Error).message); }
   delete run.deliveryUnresolved;

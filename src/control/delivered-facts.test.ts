@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import type { CompletedPlanCheck } from "../engine/completed-plan-discovery.js";
 import { branchOffer, OFFER_BRANCH } from "../test-support/branch-offer-fixture.js";
-import { continuationFacts, continuationText, deliveredFacts, deliveredText } from "./delivered-facts.js";
+import { afterDeliveryText, continuationFacts, continuationText, deliveredFacts, deliveredText } from "./delivered-facts.js";
 import { appendLoop, startedLedger } from "../state/audit-loops.js";
 
 const loops = { delivery: { used: 4, limit: 4 }, test: { used: 2, limit: 4 } };
@@ -103,4 +103,11 @@ describe("the offer to continue in kiln status text (AC-BOT-02)", () => {
     expect(unpushed.summary).toContain("committed on this machine's develop and not pushed; Continue pushes them first");
     expect(continuationText(unpushed as unknown as Parameters<typeof continuationText>[0])).toContain("committed on this machine's develop and not pushed; Continue pushes them first");
   });
+});
+
+// Catches a merge or a push of the plan said to be running while Kiln can't check its session (Kiln Run It Again AC-LIVE-01).
+it("says a merge or a push of the plan is being checked while its session can't be", () => {
+  const after = (state: Record<string, unknown>) => ({ pullRequests: [{ repository: "acme-shop", number: 218, state: "open" }], ...state }) as unknown as Parameters<typeof afterDeliveryText>[0];
+  expect(afterDeliveryText(after({ merge: { state: "unconfirmed" } }), false)).toBe("Merging: Kiln is checking whether the merge session is still running.");
+  expect(afterDeliveryText(after({ planPush: { state: "unconfirmed" } }), false)).toBe("Pushing the plan: Kiln is checking whether the push session is still running.");
 });

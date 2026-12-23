@@ -37,9 +37,13 @@ export function writePendingLaunch(stateDirectory: string, session: SessionRecor
     ...(session.effort === undefined ? {} : { effort: session.effort }), ...(session.cursor ? { launchSpec: session.cursor.launchSpec } : {}),
   };
   writeDurableMetadata(path, pending);
-  return () => rmSync(path, { force: true });
+  return () => removePendingLaunch(stateDirectory, session);
 }
 
+export function removePendingLaunch(stateDirectory: string, session: SessionRecord): void { rmSync(pathOf(stateDirectory, session), { force: true }); }
+
+/** What a series was to send, or undefined when there is no copy or its text is no longer what was saved. */
 export function readPendingLaunch(stateDirectory: string, session: SessionRecord): PendingLaunch | undefined {
-  return readJson<PendingLaunch>(pathOf(stateDirectory, session));
+  const pending = readJson<PendingLaunch>(pathOf(stateDirectory, session));
+  return pending?.version === 1 && pending.promptSha256 === createHash("sha256").update(String(pending.prompt)).digest("hex") ? pending : undefined;
 }

@@ -22,3 +22,7 @@ Nothing later; this is the last planned phase. A stopped batch of test fixes, wh
 - `docs/kiln-command-line-and-bot-control.md` gains `run-audit-again` and its outcomes here.
 - Of the Delivery section's real-agent spend, the run-again sessions on Claude Code and Codex (AC-AGAIN-01) fall here.
 - "Changes to Earlier Designs": the pointers for the page and the pick (Needs You Handoff §Needs you Layout; Completion Audits §Recovery and Upgrade; Phase Model Tiers; Cursor CLI and Ordered Fallbacks' run-again pick; Accounts and Usage §The Accounts Card; Kiln v1 §HTTP API and §Snapshot for the new routes and the stopped audit's facts; Bot Control's `run-audit-again`).
+
+## Carried forward from Phase 2
+- No launch saves a staged audit choice yet, so nothing commits one after a crash. At startup `carrySeriesOn` (`src/engine/engine.ts`) removes the pending launch of any run it doesn't carry on, a confirmed one included. A choice this phase keeps in `pending-launch.json` has to be applied there before the file is removed when the run's `handoff` is `confirmed`, and dropped when the launch never began.
+- The card and the page read a stop whose failing check is **Agent process cleanup and dispatch** when Kiln leaves an earlier audit session's process alone. No new session may start for the audit until that check clears, which it does by itself.

@@ -190,7 +190,7 @@
   // The command that starts the person's agent in the repository, when the home process could build one (AC-HOME-06).
   const command = $derived(list?.scope.sessionCommand);
   // A line waiting for the person takes the accent; one working is outlined; one quiet is dashed.
-  const STATE_TONES: Record<NonNullable<HomeItem["state"]>["kind"], PillTone> = { folder_missing: "red", review: "red", needs_you: "red", ready_to_merge: "red", working: "strong-outline", usage_limit: "outline", paused: "outline", not_started: "dashed", held: "outline", not_running: "dashed", unreadable: "dashed" };
+  const STATE_TONES: Record<NonNullable<HomeItem["state"]>["kind"], PillTone> = { folder_missing: "red", review: "red", needs_you: "red", ready_to_merge: "red", working: "strong-outline", usage_limit: "outline", paused: "outline", not_started: "dashed", held: "outline", not_running: "dashed", unreadable: "dashed", unconfirmed: "dashed" };
   const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
   async function readAgain() {

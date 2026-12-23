@@ -28,6 +28,7 @@ import type { Effort } from "../state/records.js";
 import { activityKeyKind, RUN_KEY } from "../state/activity-keys.js";
 import { auditSentenceStart, recordedAuditName } from "../audit/audit-names.js";
 import { AuditStore, hashBytes } from "../audit/storage.js";
+import { offlineView } from "./offline-view.js";
 import { pausingStatusText } from "../live/pause-now.js";
 import { messageReceiptLabel } from "../live/target.js";
 import { expandHome } from "../engine/worktree-setup.js";
@@ -42,6 +43,7 @@ import { sessionStorageKey } from "../state/records.js";
 import type { SessionRecord } from "../state/records.js";
 import { antigravityConversationExists } from "../agents/antigravity-conversation.js";
 import type { OutputLine } from "../session/session-output.js";
+import type { Timing } from "../session/timing.js";
 import type { Engine } from "../engine/engine.js";
 import { buildSnapshot, cursorCommand, codexResumeCommand, resumeCommand, codexCommand, claudeCommand, antigravityCommand, antigravityResumeArguments, antigravityResumeCommand, refusedActionsOf, type AgentView, type PhaseView, type Snapshot, type LimitView } from "../engine/snapshot.js";
 import { freshSessionPrompt, resumePrompt, auditRecoveryPrompt, pullRequestSessionPrompt, codexSessionPrompt } from "../session/prompts.js";
@@ -87,7 +89,7 @@ function instructionsFor(engine: Engine, selected: Conversation, view: Snapshot)
     : plan ? freshSessionPrompt(engine.phasePromptValues(plan.file, cwd, session.phaseId), true) : null;
   const providerFresh = fresh && session.agentId === "codex" && session.kind === "phase" && session.codex ? codexSessionPrompt(fresh, session.codex.launchIntent.skills) : fresh;
   return {
-    continuation_prompt: resumePrompt({ agentId: session.agentId ?? "claude_code", endedOnItsOwn: !!run?.endedAt, ...(run?.interruptedBy ? { cause: run.interruptedBy } : {}), time: run?.endedAt ?? run?.startedAt ?? session.createdAt, deliveryAuthority: engine.deliveryAuthority(selected.phase), ...(session.kind === "requirements" ? { requirementsStage: true } : task ? { auditTask: task } : plan ? { phaseDoc: engine.pathFrom(cwd, `${writtenDirectory(engine.record)}/${plan.file}`, engine.placeOf(selected.phase).prdWorktree), skipSteps: engine.skipStepsOf(selected.phase), ...engine.parallelResume(selected.phase) } : {}) }),
+    continuation_prompt: resumePrompt({ agentId: session.agentId ?? "claude_code", endedOnItsOwn: !!run?.endedAt && run.interruptedBy !== "kiln_stopped", ...(run?.interruptedBy && run.interruptedBy !== "kiln_stopped" ? { cause: run.interruptedBy } : {}), time: run?.endedAt ?? run?.startedAt ?? session.createdAt, deliveryAuthority: engine.deliveryAuthority(selected.phase), ...(session.kind === "requirements" ? { requirementsStage: true } : task ? { auditTask: task } : plan ? { phaseDoc: engine.pathFrom(cwd, `${writtenDirectory(engine.record)}/${plan.file}`, engine.placeOf(selected.phase).prdWorktree), skipSteps: engine.skipStepsOf(selected.phase), ...engine.parallelResume(selected.phase) } : {}) }),
     fresh_session_instructions: providerFresh ? { command: session.cursor ? cursorCommand(cwd, session.cursor.launchSpec) : session.agentId === "codex" ? codexCommand(cwd) : session.agentId === "antigravity" ? antigravityCommand(cwd) : claudeCommand(cwd), prompt: providerFresh } : null,
   };
 }
@@ -296,6 +298,8 @@ function billingFacts(view: BillingView | undefined, account: AgentAccount | und
 function publicAccount(a: AgentAccount, stale = false): unknown {
   return { agent: a.agentId ?? null, email: a.email ?? null, account_id: a.accountId ?? a.routingAccountId ?? null, plan: a.plan ?? null, error: a.error ?? null, orgId: a.orgId ?? null, provider: null, credits: publicCredits(a.credits, stale), availability: fieldAvailability({ email: a.email ?? null, account_id: a.accountId ?? a.routingAccountId ?? null, orgId: a.orgId ?? null, plan: a.plan ?? null, credits: a.credits ?? null, provider: null }), identity_availability: a.email || a.accountId || a.routingAccountId ? "known" : "unknown", identity_reason: a.email || a.accountId || a.routingAccountId ? null : "Provider did not report identity; separately known plan and route remain available." };
 }
+/** Under Pause now with no Kiln running: nothing is being stopped now. */
+const PAUSE_UNFINISHED = "Pausing, interrupted: Kiln stopped before the pause finished.";
 /** Pure retained projection: nested usage facts cannot stay current after disconnect. */
 function retainedLimit(limit: LimitView): LimitView {
   const observation = limit.allowancesObservation;
@@ -341,7 +345,7 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
   catch { statusErrors.push(errorFact("state_unavailable", "The current browser projection could not be assembled; collected saved records remain available below.")); }
   const record = engine?.record ?? work.record;
   const reachable = !!engine;
-  if (!reachable && view) view = { ...view,
+  if (!reachable && view) view = { ...offlineView(view),
     ...(view.waiting ? { waiting: { ...view.waiting, limit: retainedLimit(view.waiting.limit) } } : {}),
     ...(view.needsYou?.limit ? { needsYou: { ...view.needsYou, limit: retainedLimit(view.needsYou.limit) } } : {}),
   };
@@ -381,7 +385,7 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
   const takeover = view?.liveControl?.takeover;
   const pauseNow = view?.liveControl?.pauseNow;
   // Under Pause now: "Pausing — …" with its running commands or processes, or "Paused."; with no projection, a launch from the paused page is starting (Kiln Pause Now, "The Pause Now State").
-  const takeoverStatus = takeover ? takeover.kind === "delivery_recovery" ? "Delivery uncertain. Review the conversation before explicit hand-back." : pauseNow ? pauseNow.phase === "paused" ? "Paused." : pausingStatusText(pauseNow) : "The new session is starting." : record.pause.activeSince ? `${pauseLabel} finished. Paused before the next activity.` : record.pause.requestedAt ? `Will pause after ${pauseLabel} finishes. Current work continues.` : null;
+  const takeoverStatus = takeover ? takeover.kind === "delivery_recovery" ? "Delivery uncertain. Review the conversation before explicit hand-back." : pauseNow ? pauseNow.phase === "paused" ? "Paused." : reachable ? pausingStatusText(pauseNow) : PAUSE_UNFINISHED : "The new session is starting." : record.pause.activeSince ? `${pauseLabel} finished. Paused before the next activity.` : record.pause.requestedAt ? `Will pause after ${pauseLabel} finishes. Current work continues.` : null;
   const pauseStatus = takeover && record.pause.requestedAt && !record.pause.activeSince ? `${takeoverStatus} Will pause after ${pauseLabel} finishes. Current work continues.` : takeoverStatus;
   const retainedInstructions = sessionId ? cache?.handoffs?.[sessionId] : undefined;
   if (savedStop && !stop && !retainedInstructions) statusErrors.push(errorFact("state_unavailable", "Saved inspection stop details are unavailable; readable stop facts are retained, but no matching recovery instructions were saved."));
@@ -393,7 +397,7 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
       session_id: sessionId ?? null, sessionId: sessionId ?? null, activity: savedActivity, agent: modelSession ? modelSession.agentId ?? "claude_code" : null,
       recovery: retainedInstructions ? { state: "stale", observed_at: cache!.observed_at, reason: "Controller disconnected; last-known recovery instructions.", ...retainedInstructions } : { state: "unavailable", observed_at: null, reason: "Saved recovery instructions are unavailable without a matching inspection sidecar.", resume_command: null, continuation_prompt: null, fresh_session_instructions: null } } : null;
   let progress: ProgressRow[] = [];
-  try { progress = progressRows(record, engine?.current?.phaseKey, auditWaiverReader(engine ? dirname(dirname(engine.stateDirectory)) : work.root, engine?.stateDirectory ?? work.directory, deadline)); }
+  try { progress = progressRows(record, engine?.current?.phaseKey, auditWaiverReader(engine ? dirname(dirname(engine.stateDirectory)) : work.root, engine?.stateDirectory ?? work.directory, deadline), engine?.unconfirmedSessions.map(one => one.key)); }
   catch { statusErrors.push(errorFact("state_unavailable", "Waiver facts could not be read completely.")); }
   const waived = (key: string | null | undefined) => {
     const row = key ? progress.find(r => r.key === key) : undefined;
@@ -418,18 +422,19 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
       check_run: run ? { id: run.id, at: run.at, origin: run.origin, finished: run.finished, counts: checkCounts(checks) } : null,
       mark_complete: markComplete };
   };
-  const activityFacts = (activity: Record<string, unknown> | null | undefined) => activity && { ...activity, ...waived(keyOf(activity)) };
+  const activityFacts = (activity: Record<string, unknown> | null | undefined) => activity && { ...activity, ...(activity.unconfirmed ? { state: "unconfirmed" } : {}), ...(activity.timing && !reachable ? { timing: stoppedClock(activity.timing as Timing) } : {}), ...waived(keyOf(activity)) };
   // The activity status reports: the current one, else the next (Kiln Phase Model Tiers, "Command line").
-  const reportedRow = view?.activities?.find(a => a.state === "implementing" || a.state === "needs_you" || a.state === "waiting") ?? view?.activities?.find(a => a.state === "next" || a.state === "planned");
+  const underWayRow = view?.activities?.find(a => a.state === "implementing" || a.state === "needs_you" || a.state === "waiting" || !reachable && a.interrupted);
+  const reportedRow = underWayRow ?? view?.activities?.find(a => a.state === "next" || a.state === "planned");
   const reportedChoice = reportedRow?.model?.choice;
   // A live run says what the home screen shows for it (Kiln Home Status and Navigation, "Interfaces").
   const line = engine && view ? runLine(engine, view) : undefined;
   const answer = result({ ...(line ? { line } : {}), ...(view?.requirements ? { requirements: view.requirements } : {}), prd_path: work.canonical, execution_id: record.executionId!, prd: { name: record.featureName, path: work.canonical, directory: record.prdDirectory }, document_state: existsSync(work.canonical) ? "available" : "document_unavailable",
     repositories: record.repositories.length ? record.repositories.map(r => r.name) : [record.repository.name],
     repository_details: repositoryDetails(record),
-    controller: reachable ? "reachable" : "stopped", working_sessions: active ? 1 : 0, facts: { state: reachable ? "current" : "stale", observed_at: reachable ? new Date().toISOString() : cache?.observed_at ?? work.observedAt, reason: reachable ? null : "Controller disconnected; only last-known facts are available." },
+    controller: reachable ? "reachable" : "stopped", working_sessions: engine?.workingSessions ?? 0, unconfirmed_sessions: unconfirmedFacts(engine), facts: { state: reachable ? "current" : "stale", observed_at: reachable ? new Date().toISOString() : cache?.observed_at ?? work.observedAt, reason: reachable ? null : "Controller disconnected; only last-known facts are available." },
     state, phases: { completed: view?.feature.phasesDone ?? leaves.filter(p => effectiveRecordedClosed(record, p)).length, total: view?.feature.phasesTotal ?? leaves.length },
-    activity: activityFacts((view?.activities?.find(a => a.state === "implementing" || a.state === "needs_you" || a.state === "waiting") ?? savedActivity) as Record<string, unknown>),
+    activity: activityFacts((underWayRow ?? savedActivity) as Record<string, unknown>),
     // The current activity's progress steps, a skipped one and one run though asked to skip included (Kiln Optional Implementation Steps AC-BOT-02).
     steps: stepFacts(view?.current?.steps ?? view?.needsYou?.steps) ?? null,
     // Which optional steps each implementation phase runs, on or off (AC-BOT-02).
@@ -516,7 +521,7 @@ export function parallelFacts(record: SavedWork["record"], view: Snapshot | unde
     const stopLimit = stop?.limit && !engine ? retainedLimit(stop.limit) : stop?.limit;
     const pauseNow = entry.liveControl?.pauseNow;
     const takeover = entry.liveControl?.takeover;
-    const pause_status = takeover ? takeover.kind === "delivery_recovery" ? "Delivery uncertain. Review the conversation before explicit hand-back." : pauseNow ? pauseNow.phase === "paused" ? "Paused." : pausingStatusText(pauseNow) : "The new session is starting." : null;
+    const pause_status = takeover ? takeover.kind === "delivery_recovery" ? "Delivery uncertain. Review the conversation before explicit hand-back." : pauseNow ? pauseNow.phase === "paused" ? "Paused." : engine ? pausingStatusText(pauseNow) : PAUSE_UNFINISHED : "The new session is starting." : null;
     const unsent_replies = engine && own ? engine.commands.unsent(own.target).map(r => ({ command_id: r.command_id, text: r.reply_text, delivery: r.effects.reply })) : (entry.unsentReplies ?? []).map(r => ({ command_id: null, text: r.text, delivery: null }));
     const markComplete = engine && own ? engine.forPhase(entry.key, () => markCompletePreview(engine.markCompleteOffer(), canonical, own.token, engine.commands.unsent(own.target).length > 0, entry.phaseId)) : { offered: false, reason: "Controller is disconnected; no executable controls." };
     const run = stop?.checkRun;
@@ -527,7 +532,7 @@ export function parallelFacts(record: SavedWork["record"], view: Snapshot | unde
       check_run: run ? { id: run.id, at: run.at, origin: run.origin, finished: run.finished, counts: checkCounts(stop.checks) } : null,
       mark_complete: markComplete, locate: locateFacts(record, canonical, own, { key: entry.key, id: entry.phaseId }) } : null;
     return {
-      phase_id: entry.phaseId, key: entry.key, state: entry.state, header_state: entry.headerState, title,
+      phase_id: entry.phaseId, key: entry.key, state: entry.headerState === "unconfirmed" ? "unconfirmed" : entry.state, header_state: entry.headerState, ...(entry.current?.unconfirmed ? { unconfirmed: entry.current.unconfirmed } : {}), title,
       activity: { phase_id: entry.phaseId, kind: "implementation", title, agent: session?.agentId ?? latest?.agentId ?? choice?.agentId ?? null, model, effort, session_id: sessionId ?? null,
         started_at: entry.current?.startedAt ?? stop?.sessionStartedAt ?? entry.waiting?.sessionStartedAt ?? latest?.runs[0]?.startedAt ?? null, last_activity: lastActivityFacts(last, !!engine),
         tier: row?.tier ?? null, ...(saved?.waived(entry.key) ?? {}) },
@@ -565,6 +570,12 @@ function sessionModels(session: SessionRecord | undefined, choice: { model: stri
     effective_model: run?.cursor?.confirmedModel ? { model: run.cursor.confirmedModel } : run?.codex?.effective ?? (session?.initModel ? { model: session.initModel } : null),
   };
 }
+/** Each session Kiln can't tell the state of, and why (Kiln Run It Again AC-LIVE-01); none with no controller, which checks nothing. */
+function unconfirmedFacts(engine: Engine | undefined): { activity_key: string; phase_id: string | null; session_id: string; since: string; reason: string }[] {
+  return (engine?.unconfirmedSessions ?? []).map(({ key, sessionId, unconfirmed: { since, reason } }) => ({ activity_key: key, phase_id: activityKeyKind(key) === "phase" ? engine!.judgedId(key) : null, session_id: sessionId, since, reason }));
+}
+/** A saved clock with no Kiln running to carry it on: it stands where it was saved (Kiln Run It Again AC-LIVE-02). */
+function stoppedClock({ advancing: _advancing, ...timing }: Timing): Timing { void _advancing; return timing; }
 /** The latest activity with whether it is current, stale (controller disconnected) or unavailable (not read completely). */
 function lastActivityFacts(last: { activity: ActivityObservation; errors: unknown[] }, reachable: boolean): Record<string, unknown> {
   return { ...last.activity, state: last.errors.length ? "unavailable" : reachable ? "current" : "stale", ...(last.errors.length ? { reason: "Latest activity could not be read completely; dated known facts are retained." } : {}) };
@@ -610,7 +621,7 @@ function folderMissingStatus(work: SavedWork, engine: Engine | undefined, folder
   return result({ prd_path: work.canonical, execution_id: record.executionId!, prd: { name: record.featureName, path: work.canonical, directory: record.prdDirectory }, document_state: existsSync(work.canonical) ? "available" : "document_unavailable",
     repositories: record.repositories.length ? record.repositories.map(r => r.name) : [record.repository.name],
     repository_details: repositoryDetails(record),
-    controller: reachable ? "reachable" : "stopped", working_sessions: engine?.current?.processRunning ? 1 : 0, facts: { state: "current", observed_at: folders.checkedAt, reason: null },
+    controller: reachable ? "reachable" : "stopped", working_sessions: engine?.workingSessions ?? 0, unconfirmed_sessions: unconfirmedFacts(engine), facts: { state: "current", observed_at: folders.checkedAt, reason: null },
     state: "folder_missing", folder_missing: folderFacts(folders, work.canonical, record), phases: null, activity: null, stop: null, usage_wait: null, live_control: null, pause: record.pause, pause_status: null,
     progress: [], started_at: record.startedAt ?? null, completion: { completed_at: null, pull_requests: [], merged_branches: [] },
     // Reset is the one control left while a folder is missing (run restart "Availability"), so a running Kiln returns its status token.
@@ -646,8 +657,15 @@ function handoffControl(work: SavedWork, history: History, engine: Engine | unde
   if (typeof provider !== "string" || !safeSelector(provider)) return control(false, "Provider conversation identity is unknown.");
   const hold = heldConversation(engine?.record ?? work.record, selected.record.sessionId);
   const liveRun = selected.record.runs.at(-1);
+  const inDoubt = processInDoubtOf(selected.record);
+  if (inDoubt) return control(false, inDoubt);
   if ((hold?.target.sessionId === selected.record.sessionId || !!liveRun?.live && !liveRun.endedAt) && (!engine || hold?.state !== "released")) return control(false, !engine ? "Controller disconnected; reconnect to establish safe terminal release." : hold?.reason ?? "This conversation is still running.");
   return control(true, null);
+}
+/** Why a saved conversation can't be opened by hand yet: a restarted Kiln couldn't tell whether its process still runs, and left it alone. */
+function processInDoubtOf(session: SessionRecord): string | undefined {
+  const run = session.runs.at(-1);
+  return run?.endedAt === undefined ? run?.cleanupUnresolved : undefined;
 }
 /** A disconnected handoff reads the cached inspection alongside the current private ledger,
  * so a historical withdrawal takes effect even if the inspection sidecar predates it.
@@ -762,13 +780,14 @@ export async function handoffProjection(work: SavedWork, selector: string | unde
   const hold = heldConversation(engine?.record ?? work.record, session.sessionId);
   const heldSession = hold?.target.sessionId === session.sessionId;
   const liveRun = session.runs.at(-1);
-  const requiresRelease = heldSession || !!liveRun?.live && !liveRun.endedAt;
+  const inDoubt = processInDoubtOf(session);
+  const requiresRelease = heldSession || !!liveRun?.live && !liveRun.endedAt || inDoubt !== undefined;
   // A hold whose saved conversation can't be reopened is never released, yet once the carry-on
   // ownership check passes its fresh-session instructions are usable, with no resume command (run restart AC-CARRY-06).
   const heldFresh = !!engine && heldSession && !!hold?.history && !hold.carryOnObstacle;
   if (requiresRelease && (!engine || hold?.state !== "released")) {
     available = false;
-    reason = !engine ? "Controller disconnected; reconnect to establish safe terminal release." : hold?.reason ?? reason;
+    reason = inDoubt ?? (!engine ? "Controller disconnected; reconnect to establish safe terminal release." : hold?.reason ?? reason);
   }
   // An activity that hasn't started reopens a saved conversation only while its current choice is the one that session ran on (Kiln Phase Model Tiers AC-PICK-07).
   // With Kiln not running, the choice is resolved now from the saved record, Model defaults and the plan on disk.

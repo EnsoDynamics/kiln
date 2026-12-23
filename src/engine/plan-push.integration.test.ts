@@ -293,6 +293,13 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
     expect(page.feature.state).toBe("complete");
     expect(page.afterDelivery?.planPush).toMatchObject({ key, state: "running", proposalId: proposal.id });
     expect(page.phases.at(-1)).toMatchObject({ id: key, kind: "plan_push", title: "Push the plan", state: "implementing" });
+    // While Kiln can't check its process, nothing says the push is running (Kiln Run It Again AC-LIVE-01).
+    const unconfirmed = { since: "2026-12-23T10:00:00.000Z", reason: "ps took longer than 5 seconds." };
+    h!.engine.current!.livenessUnconfirmed = { ...unconfirmed, lastConfirmedAt: "2026-12-23T09:59:55.000Z" };
+    const checking = buildSnapshot(h!.engine);
+    expect(checking.afterDelivery?.planPush).toMatchObject({ key, state: "unconfirmed", unconfirmed });
+    expect(headerState(checking, true, new Date())).toMatchObject({ label: "Checking session" });
+    delete h!.engine.current!.livenessUnconfirmed;
     // The row names the running session, so the card's Watch the session opens its live output (AC-MERGE-05).
     const session = h!.engine.latestSession(key)!;
     expect(page.phases.at(-1)!.details?.sessionId).toBe(session.sessionId);

@@ -8,7 +8,7 @@ import { createSandbox } from "../test-support/git-repositories.js";
 import type { RunProbe } from "../control/client.js";
 import type { RunLine } from "../control/run-line.js";
 import type { PrdRecord } from "../state/records.js";
-import { composeHomeList, ctrlCQuestion, homeExit, homeScope, interruptingLine, shownPath, SLOW_RUN_HOLD_MS, steadyProbe, terminalTitle, type HomeScope } from "./home.js";
+import { composeHomeList, ctrlCQuestion, homeExit, homeScope, interruptingLine, setAsideRefusal, shownPath, SLOW_RUN_HOLD_MS, steadyProbe, terminalTitle, type HomeScope } from "./home.js";
 import { homeScreensLead, type HomeScreenRow } from "./home-screens.js";
 import { placeWork, type PlaceFacts } from "./place.js";
 import { linePath, runActivity, type HomeItem, type RepositoryScan } from "./scan.js";
@@ -16,16 +16,17 @@ import { linePath, runActivity, type HomeItem, type RepositoryScan } from "./sca
 const prd = { prdDirectory: "docs/prds/store-credit", startedAt: "2026-12-15T14:00:00Z" } as unknown as PrdRecord;
 const line = (change: Partial<RunLine>): RunLine => ({ working: false, held: false, paused: false, ...change });
 const live = (feature: string, change?: Partial<RunLine>): RunProbe => ({ state: "working", feature, ...(change ? { line: line(change) } : {}) });
-const quiet: PlaceFacts = { unreadable: false, everyPhaseBuilt: false, merged: false, working: false, stoppedAtNeedsYou: false, reviewReady: false, onlyMergeLeft: false, folderMissing: false, roundPartWay: false, setAside: false };
+const quiet: PlaceFacts = { unreadable: false, unconfirmed: false, everyPhaseBuilt: false, merged: false, working: false, stoppedAtNeedsYou: false, reviewReady: false, onlyMergeLeft: false, folderMissing: false, roundPartWay: false, setAside: false };
 
 // Catches a press naming a run the scan doesn't put under Working now, or missing one it does.
 it("reads a run as the scan places it: merging, setting up, waiting for usage or an older Kiln implementing is working; held or waiting for a review is not; no answer can't be read; source material not started has no line", () => {
-  const cases: [string, PrdRecord | undefined, RunProbe | undefined, "working" | "unreadable" | "neither", boolean][] = [
+  const cases: [string, PrdRecord | undefined, RunProbe | undefined, "working" | "unconfirmed" | "unreadable" | "neither", boolean][] = [
     ["merging", prd, live("merging", { working: true, doing: { text: "Merging into develop" } }), "working", true],
     ["setting up after Start", prd, live("implementing", { working: true, doing: { text: "Setting up the worktree…" } }), "working", true],
     ["waiting for usage", prd, live("waiting", { working: true, doing: { text: "Implementing phase 2" }, limit: { label: "Claude Code limit" } }), "working", true],
     ["an older Kiln implementing", prd, live("implementing"), "working", true],
     ["an older Kiln waiting for usage", prd, live("waiting"), "working", true],
+    ["checking its session", prd, live("implementing", { working: false, unconfirmed: { since: "2026-12-22T14:00:00Z", reason: "ps timed out" } }), "unconfirmed", true],
     ["held until the home exits", prd, live("implementing", { working: false, held: true }), "neither", true],
     ["waiting for a review", prd, live("early_review", { working: false }), "neither", true],
     ["an older Kiln at its review", prd, live("early_review"), "neither", true],
@@ -38,7 +39,7 @@ it("reads a run as the scan places it: merging, setting up, waiting for usage or
     const read = runActivity(record, probe);
     expect([name, read.state, read.ownLine]).toEqual([name, state, ownLine]);
     // The scan places a run under Working now exactly when this reading says working.
-    expect([name, placeWork({ ...quiet, working: read.state === "working", unreadable: read.state === "unreadable" }) === "workingNow"]).toEqual([name, state === "working"]);
+    expect([name, placeWork({ ...quiet, working: read.state === "working", unconfirmed: read.state === "unconfirmed", unreadable: read.state === "unreadable" }) === "workingNow"]).toEqual([name, state === "working"]);
   }
   expect(runActivity(prd, live("waiting", { working: true, doing: { text: "Implementing phase 2", since: "2026-12-15T14:00:00Z" }, limit: { label: "Claude Code limit" } })).doing)
     .toMatchObject({ kind: "usage_limit", words: expect.stringMatching(/^Waiting for /), since: "2026-12-15T14:00:00Z" });
@@ -104,6 +105,14 @@ it("lists a run by its own latest answer over its line, and leaves out a run tha
     { id: "unlisted", title: "Opened unlisted", unreadable: true },
   ]);
   expect(exit.keepsRunning.map(run => run.id)).toEqual(["elsewhere"]);
+});
+
+// Catches an exit that would interrupt a run without naming it, or a run hidden, while its session can't be checked (Kiln Run It Again AC-LIVE-01).
+it("lists a run whose session can't be checked among those an exit stops, and won't set it aside", () => {
+  const line = { id: "returns", title: "Customer returns", group: "idle", state: { kind: "unconfirmed", words: "Checking session" }, startedHere: true } as HomeItem;
+  expect(homeExit([line], "open").stops).toEqual([{ id: "returns", title: "Customer returns", doing: { text: "Checking session" } }]);
+  expect(homeExit([line], "open", new Map([["returns", { id: "returns", title: "Customer returns", activity: { state: "unconfirmed", doing: { kind: "unconfirmed", words: "Checking session" } } }]])).stops).toEqual([{ id: "returns", title: "Customer returns", doing: { text: "Checking session" } }]);
+  expect(setAsideRefusal(line)).toBe("Kiln is checking whether this run's session is still running; it can't be set aside.");
 });
 
 it("asks with each run by name and what it is in the middle of, or that its state can't be read, says nothing has stopped and gives the seconds (AC-STOP-01)", () => {

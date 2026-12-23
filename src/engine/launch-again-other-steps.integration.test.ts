@@ -17,7 +17,7 @@ import { startFixtureController } from "../test-support/controller-server.js";
 import { createHarness, pullRequestSession, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { PRD } from "../test-support/fixture-documents.js";
 import { git } from "../test-support/git-repositories.js";
-import { expectedEarlier, expectLaunchedAgain, failingLaunches, IDENTITY_FAILURE, instruct, processRunning, recordsOf, type IdentityOutcome } from "../test-support/launch-failures.js";
+import { expectedEarlier, expectLaunchedAgain, failingLaunches, IDENTITY_FAILURE, instruct, killedOutright, processRunning, recordsOf, type IdentityOutcome } from "../test-support/launch-failures.js";
 import { runPrdOn } from "../test-support/model-choices.js";
 import { recordedPullRequest } from "../test-support/recorded-pull-requests.js";
 import { Engine } from "./engine.js";
@@ -80,10 +80,10 @@ it("stops an audit whose three launches ended before they began, with what Kiln 
   expect(h.engine.commands.blocked).toBe(false);
 }, 60_000);
 
-it("launches a push of the plan again", async () => {
+it("launches a push of the plan again, though Kiln is killed before the second launch", async () => {
   const directory = "docs/prds/comet-library";
   h = await createHarness({
-    folder: "comet-library", auditCycles: true, engineOptions: { launchControls: failing(["fails", "ok"]) },
+    folder: "comet-library", auditCycles: true, engineOptions: { launchControls: failing(["fails", "ok"]), launchBackoffMs: [60_000, 60_000] },
     sessions: [{ actions: [{ bash: "git push -q origin develop" }, { result: "Pushed." }, { exit: 0 }] }, { actions: [{ result: "Started phase 9." }, { exit: 0 }] }],
     files: { "comet-prd.md": "# PRD: Comet\n\n## Acceptance Criteria\n\n- [ ] **AC-COMET-01** Find books.\n", "comet-technical-design.md": "# Design\nCatalog.\n", "phase-1-catalog.md": "# Phase 1: Catalog\n\n**Closed:** 2026-10-01\n\n## Acceptance criteria covered\nAC-COMET-01\n" },
   });
@@ -106,6 +106,13 @@ it("launches a push of the plan again", async () => {
   const answer = await h.engine.continuationCommand("accept", { proposalId: check.result!.proposal!.id, executionId: execution, commandId: "continue-1", statusToken: h.engine.controlView().token });
   const { planPush } = answer as { planPush: string };
   expect(planPush.startsWith(planPushKey("")), JSON.stringify(answer)).toBe(true);
+  await waitFor(() => launches.pids.length === 1 && recordsOf(h.engine, planPush).at(-1)?.runs[0]?.endedAt !== undefined && !h.engine.commands.all().some(one => one.state === "in_progress"));
+  // The next Kiln makes that launch once Resume Kiln is pressed (Kiln Run It Again AC-HOLD-04).
+  const again = await killedOutright(h);
+  expect(await again.prepare()).toEqual({ ok: true });
+  await again.decide({ review: true });
+  expect(buildSnapshot(again).restartReview).toMatchObject({ activityKey: planPush });
+  expect(await again.start()).toEqual({ ok: true });
   await waitFor(() => launches.pids.length >= 2 && recordsOf(h.engine, planPush).at(-1)?.runs[0]?.handoff === "confirmed");
   expectLaunchedAgain(h.engine, planPush);
   await waitFor(() => git(h.sandbox, h.origin, "rev-parse", "refs/heads/develop").trim() === git(h.sandbox, h.repository, "rev-parse", "HEAD").trim());

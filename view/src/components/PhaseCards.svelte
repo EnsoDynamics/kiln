@@ -47,7 +47,9 @@
     return entry.state;
   };
   /** Running, or pausing with no stop yet: the card is today's running card. */
-  const running = (entry: PhaseInProgressView) => !!entry.current && (entry.state === "working" || entry.headerState === "pausing");
+  const running = (entry: PhaseInProgressView) => !!entry.current && (entry.state === "working" || pausing(entry));
+  /** A Pause now is finishing this card's step, its session checked or not (Kiln Run It Again AC-LIVE-01). */
+  const pausing = (entry: PhaseInProgressView) => entry.headerState === "pausing" || (entry.headerState === "unconfirmed" && phaseSnapshot(snapshot, entry).liveControl?.pauseNow?.phase === "pausing");
   /** A Pause now of its own, not the run's, whose Cancel is on its card; the run's pause has its panel above the cards. */
   const pausingOnItsOwn = (entry: PhaseInProgressView) => !snapshot.pause.run || snapshot.pause.run.rows.some(row => row.activityKey === entry.phaseId && row.kind === "on_its_own");
 
@@ -125,7 +127,7 @@
       {#if running(entry)}
         <!-- Running, or still pausing: today's running card, with the pausing panel while a Pause now of its own finishes its step. -->
         <CurrentPhase snapshot={one} {connected} {now} bringingIn={entry.bringingIn} pausing={entry.headerState === "pausing"} />
-        {#if connected && entry.headerState === "pausing" && pausingOnItsOwn(entry)}<PausePanel snapshot={one} {connected} />{/if}
+        {#if connected && pausing(entry) && pausingOnItsOwn(entry)}<PausePanel snapshot={one} {connected} />{/if}
       {:else}
         <section class="card-now" class:stop={kind === "needs_you"} class:rest={kind !== "needs_you"} aria-label="Phase {entry.phaseId}, {STATE_WORDS[kind].toLowerCase()}">
           <div class="top">

@@ -10,7 +10,7 @@ import type { Snapshot } from "../engine/snapshot.js";
 import { runLine } from "./run-line.js";
 
 const pausing = { feature: { state: "implementing", currentPhaseId: "3" }, phases: [{ id: "3", state: "implementing" }, { id: "4", state: "planned" }], liveControl: { pauseNow: { activityKey: "3", phase: "pausing" } } } as unknown as Snapshot;
-const engine = (current: Engine["current"]) => ({ settingUp: false, heldForExit: false, exitHoldBy: undefined, record: { startedAt: "2026-11-20T09:00:00Z" }, current,
+const engine = (current: Engine["current"]) => ({ settingUp: false, heldForExit: false, exitHoldBy: undefined, record: { startedAt: "2026-11-20T09:00:00Z" }, current, workingSessions: 0, unconfirmedSessions: [], unconfirmed: () => undefined,
   latestSession: (key: string) => key === "3" ? { runs: [{ startedAt: "2026-12-03T10:00:00Z" }, { startedAt: "2026-12-04T08:15:00Z" }] } : undefined }) as unknown as Engine;
 
 // Catches a "Pausing phase 3" line with no time once the session's process ended.
@@ -82,4 +82,21 @@ it("names Working in your feedback and the chosen next step while final-review f
     current: { title: "Working in your feedback" },
     following: { title: "Final stakeholder review" },
   });
+});
+
+// Catches a line that says a run works, or on what, when no session of it can be checked, and one that says it doesn't while another can (Kiln Run It Again AC-LIVE-01).
+it("says why it can't check a run's session, without what it does, unless another of its sessions is confirmed", () => {
+  const unconfirmed = { since: "2026-12-04T09:00:00Z", reason: "ps timed out", lastConfirmedAt: "2026-12-04T08:59:55Z" };
+  const session = { runs: [{ startedAt: "2026-12-04T08:15:00Z" }] };
+  const unchecked = (working: number) => ({ ...engine({ phaseKey: "3", session } as unknown as Engine["current"]), workingSessions: working, unconfirmedSessions: [{ key: "3", sessionId: "s-3", unconfirmed }], unconfirmed: (key: string) => key === "3" ? unconfirmed : undefined,
+    forPhase: () => ({ session: { runs: [{ startedAt: "2026-12-04T08:40:00Z" }] } }) }) as unknown as Engine;
+  const alone = { feature: { state: "implementing", currentPhaseId: "3" }, current: { phaseId: "3", unconfirmed }, phases: [{ id: "3", state: "implementing" }, { id: "4", state: "planned" }], settings: {} } as unknown as Snapshot;
+  const line = runLine(unchecked(0), alone);
+  expect(line).toMatchObject({ working: false, paused: false, unconfirmed: { since: unconfirmed.since, reason: "ps timed out" } });
+  expect([line.doing, line.current]).toEqual([undefined, undefined]);
+  const beside = { ...alone, phases: [{ id: "3", state: "implementing" }, { id: "4", state: "implementing" }], inProgress: [{ key: "3", phaseId: "3", headerState: "unconfirmed" }, { key: "4", phaseId: "4", headerState: "running" }],
+    header: { state: { kind: "running", phases: ["4"], inProgress: 2 }, maximum: 2 } } as unknown as Snapshot;
+  const other = runLine(unchecked(1), beside);
+  expect(other).toMatchObject({ working: true, doing: { text: "Implementing phase 4 · up to 2 at once", since: "2026-12-04T08:40:00Z" } });
+  expect(other.unconfirmed).toBeUndefined();
 });

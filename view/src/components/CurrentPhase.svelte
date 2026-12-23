@@ -7,10 +7,11 @@
   // draw them (multi-repo AC-SHOW-01).
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import { PREFLIGHT_HEADING } from "../../../src/engine/preflight.js";
-  import { commitsAcross, commitsByRepository, commitsLine, modelAndEffort, phaseOfTotal, PR_ID, type DetailRow } from "../lib/progress.js";
+  import { commitsAcross, commitsByRepository, commitsLine, modelAndEffort, phaseOfTotal, PR_ID, sessionClock, type DetailRow } from "../lib/progress.js";
   import { phasePath, routedClick } from "../lib/router.svelte.js";
   import { ago, clockTime, elapsed, timingText } from "../lib/time.js";
   import { viewContext } from "../lib/view-context.js";
+  import CheckingSession from "./CheckingSession.svelte";
   import DetailsList from "./DetailsList.svelte";
   import AfterFinalFeedbackBar from "./AfterFinalFeedbackBar.svelte";
   import Icon from "./Icon.svelte";
@@ -21,7 +22,7 @@
   import { inUseAgent } from "../lib/agents.js";
   import { stageOfTotal, stagePosition } from "../lib/requirements.js";
   import { activityKeyKind } from "../../../src/state/activity-keys.js";
-  import { bringingInHeading, bringingInLine } from "../../../src/engine/parallel-view.js";
+  import { bringingInHeading, bringingInLine, CHECKING_SESSION } from "../../../src/engine/parallel-view.js";
 
   // `bringingIn`: at Merge back, the phases done since it started whose work it brings in (Kiln Parallel Phases AC-PAGE-02).
   // `pausing`: a Pause now is finishing its current step, so its card reads Pausing (AC-PAGE-01, Kiln Pause Now AC-PAUSE-05).
@@ -29,6 +30,9 @@
   const { config, router } = viewContext();
 
   const current = $derived(snapshot.current!);
+  // Kiln can't tell whether the session still runs (Kiln Run It Again AC-LIVE-01): the card says so, and nothing on it moves until it can.
+  const checking = $derived(connected ? current.unconfirmed : undefined);
+  const live = $derived(connected && !checking);
   const bringingIn = $derived(given ?? current.bringingIn);
   const row = $derived((snapshot.activities ?? snapshot.phases).find((phase) => phase.id === current.phaseId));
   const isPr = $derived(current.phaseId === PR_ID);
@@ -64,25 +68,26 @@
   const story = $derived(fallbackStory(current.fallback, isPreflight ? "preflight" : row?.kind?.endsWith("audit") ? "audit" : isPr ? "session" : "phase", current.choice?.agent));
 </script>
 
-<section class="now" class:lost={!connected} aria-labelledby="now-h-{current.phaseId}">
+<section class="now" class:lost={!connected} class:checking={!!checking} aria-labelledby="now-h-{current.phaseId}">
   <div class="top">
     <div class="name">
-      <PhaseCircle id={isStage ? stage?.mark ?? "R" : row?.kind === "delivery_audit" ? "DA" : row?.kind === "test_audit" ? "TA" : isPreflight ? "PF" : current.phaseId} tone={connected ? "implementing" : "amber"} />
-      <div class="words"><span class="eyebrow">{isFinalFeedback ? (connected ? "Feedback from the final review" : "Last seen · feedback from the final review") : `${connected ? pausing ? "Pausing" : isStage ? "Now" : isPreflight ? "Now checking" : row?.kind?.endsWith("audit") ? "Now auditing" : "Now implementing" : "Last seen"}${isPreflight ? "" : ` · ${isStage ? stageOfTotal(stage).toLowerCase() : phaseOfTotal(snapshot, current.phaseId)}`}`}</span><h2 id="now-h-{current.phaseId}">{isFinalFeedback ? "A fresh session is working in your feedback" : isStage ? stage?.row.title ?? "Requirements stage" : isPreflight ? PREFLIGHT_HEADING : row?.title ?? ""}</h2></div>
+      <PhaseCircle id={isStage ? stage?.mark ?? "R" : row?.kind === "delivery_audit" ? "DA" : row?.kind === "test_audit" ? "TA" : isPreflight ? "PF" : current.phaseId} tone={live ? "implementing" : "amber"} />
+      <div class="words"><span class="eyebrow">{isFinalFeedback && !checking ? (connected ? "Feedback from the final review" : "Last seen · feedback from the final review") : `${checking ? CHECKING_SESSION : connected ? pausing ? "Pausing" : isStage ? "Now" : isPreflight ? "Now checking" : row?.kind?.endsWith("audit") ? "Now auditing" : "Now implementing" : "Last seen"}${isPreflight ? "" : ` · ${isStage ? stageOfTotal(stage).toLowerCase() : phaseOfTotal(snapshot, current.phaseId)}`}`}</span><h2 id="now-h-{current.phaseId}">{isFinalFeedback ? "A fresh session is working in your feedback" : isStage ? stage?.row.title ?? "Requirements stage" : isPreflight ? PREFLIGHT_HEADING : row?.title ?? ""}</h2></div>
     </div>
     <!-- The row's choice and, for a phase, its tier (Kiln Phase Model Tiers AC-PICK-02). -->
-    <span class="meta">{current.choice?.agent ?? current.agent ?? inUseAgent(snapshot)?.agent} · {modelAndEffort(current.choice?.modelName ?? current.model, current.choice ? current.choice.effort : current.effort)}{#if current.tier || current.startedAt}<br />{#if current.tier}{TIER_LABELS[current.tier.value]} phase{#if current.startedAt}{" · "}{/if}{/if}{#if current.startedAt}{current.tier ? "started" : "Started"} {clockTime(current.startedAt, nowDate, { afterWord: true })} · {row?.timing ? timingText(row.timing, now) : elapsed(now - Date.parse(current.startedAt))}{/if}{/if}{#if stage?.row.skill}<br />running <span class="mono skill">{stage.row.skill}</span>{/if}</span>
+    <span class="meta">{current.choice?.agent ?? current.agent ?? inUseAgent(snapshot)?.agent} · {modelAndEffort(current.choice?.modelName ?? current.model, current.choice ? current.choice.effort : current.effort)}{#if current.tier || current.startedAt}<br />{#if current.tier}{TIER_LABELS[current.tier.value]} phase{#if current.startedAt}{" · "}{/if}{/if}{#if current.startedAt}{current.tier ? "started" : "Started"} {clockTime(current.startedAt, nowDate, { afterWord: true })} · {row?.timing ? timingText(row.timing, now) : elapsed(sessionClock(current, now) - Date.parse(current.startedAt))}{/if}{/if}{#if stage?.row.skill}<br />{checking ? "started" : "running"} <span class="mono skill">{stage.row.skill}</span>{/if}</span>
   </div>
+  {#if checking}<CheckingSession unconfirmed={checking} />{/if}
   {#if bringingIn?.length}<div class="fallback" data-bringing-in><strong>{bringingInHeading(bringingIn)}</strong><p>{bringingInLine(bringingIn)}</p></div>{/if}
   {#if story}<div class="fallback" data-fallback-story><strong>{story.heading}</strong><p>{story.body}</p></div>{/if}
-  {#if !isPr && !isPreflight && !isStage}<StepsRow steps={current.steps} live={connected} followUp={current.followUp} />{/if}
+  {#if !isPr && !isPreflight && !isStage}<StepsRow steps={current.steps} {live} followUp={current.followUp} />{/if}
   {#if current.seenInSession || connected}
     <div class="seen">
       {#if current.seenInSession}<span class="seen-text">{current.followUp ? "Previously seen" : "Seen in the session"}: <strong>{current.seenInSession.text}</strong> · {ago(current.seenInSession.at, nowDate)}</span>{:else}<span></span>{/if}
-      {#if connected}<a class="watch" href={link} onclick={(event) => routedClick(event, router, link)}>{isPr ? "Watch live" : "Control live session"}<Icon name="arrow" strokeWidth={1.9} /></a>{/if}
+      {#if connected}<a class="watch" href={link} onclick={(event) => routedClick(event, router, link)}>{checking ? "Open the session" : isPr ? "Watch live" : "Control live session"}<Icon name="arrow" strokeWidth={1.9} /></a>{/if}
     </div>
   {/if}
-  {#if connected && runningFor}<p class="running seen-text" data-running-tool-call>Running for {runningFor}: <span class="mono call">{current.runningToolCall?.text}</span></p>{/if}
+  {#if live && runningFor}<p class="running seen-text" data-running-tool-call>Running for {runningFor}: <span class="mono call">{current.runningToolCall?.text}</span></p>{/if}
   {#if current.deliveryActivity}<p class="seen-text">{current.deliveryActivity.label}{#if current.deliveryActivity.repository} · {current.deliveryActivity.repository} · {current.deliveryActivity.environment}{/if}</p>{/if}
   {#if current.latestLine}<div class="latest mono"><TerminalOutputRow line={current.latestLine} now={nowDate} previewOnly /></div>{/if}
   <DetailsList rows={details} />
@@ -94,6 +99,7 @@
   .fallback strong { font-size: 14px; color: var(--text); }
   .fallback p { margin: 0; font-size: 13.5px; color: var(--muted); line-height: 1.5; }
   .now { padding: 24px 28px; border-radius: 18px; background: var(--deep); border: 1px solid rgba(226, 105, 79, 0.45); display: flex; flex-direction: column; gap: 16px; }
+  .now.checking { border-color: var(--line-strong); }
   .now.lost { border-color: var(--line-strong); opacity: 0.6; }
   .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
   .name { display: flex; align-items: center; gap: 14px; min-width: 0; }

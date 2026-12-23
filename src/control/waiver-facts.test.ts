@@ -279,3 +279,13 @@ describe("kiln status names each closing audit for what it does (Kiln After Deli
     })).toContain("Start the build refused: No phase documents.");
   });
 });
+
+// Catches a status that calls a step running while Kiln can't check its session (Kiln Run It Again AC-LIVE-01).
+it("prints checking session for a step whose session can't be checked, and running for the one beside it", () => {
+  const rows = progressRows(record(), "4", undefined, ["4"]);
+  expect(rows.find(row => row.key === "4")!.state).toBe("unconfirmed");
+  expect(progressText("Example feature", rows)).toMatch(/Phase 4 .*checking session/);
+  expect(progressText("Example feature", progressRows(record(), "4"))).toMatch(/Phase 4 .*running/);
+  // A step that has ended says how it ended, whatever was known of its session.
+  expect(progressRows(record(), undefined, undefined, ["3"]).find(row => row.key === "3")!.state).toBe("complete");
+});

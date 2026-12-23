@@ -292,10 +292,10 @@ describe("a stop on Antigravity CLI", () => {
     await reopened.decide();
     await reopened.continue();
     // Nothing was sent to the conversation, the process was left alone, and the stop says what to do.
-    const problem = "Antigravity CLI process ownership was not persisted. Stop that process in a terminal before resuming.";
+    const problem = `Process ${left.pid} is running, and Kiln can't tell whether it is the one it started for this session. Kiln leaves it alone and starts nothing else for this step until it has ended.`;
     await waitFor(() => reopened.record.phases["1"]?.stop !== undefined, 60_000);
     expect(reopened.record.phases["1"]!.stop!.checks).toContainEqual(expect.objectContaining({ name: "Agent process cleanup and dispatch", passed: false, facts: [problem] }));
-    expect(session(reopened).runs[0]!.antigravity!.cleanupFailure).toBe(problem);
+    expect(session(reopened).runs[0]!.cleanupUnresolved).toBe(problem);
     expect(agy.prompts()).toHaveLength(1);
     expect(left.exitCode).toBeNull();
 
@@ -303,7 +303,7 @@ describe("a stop on Antigravity CLI", () => {
     expect(await reopened.resume(recoveryRequest(reopened))).toMatchObject({ ok: false, code: "recovery_unavailable" });
     left.kill(); await gone;
     expect(await reopened.checkAgain(recoveryRequest(reopened, "verify"))).toMatchObject({ ok: true, outcome: "still_stopped" });
-    expect(session(reopened).runs[0]!.antigravity!.cleanupFailure).toBeUndefined();
+    expect(session(reopened).runs[0]!.cleanupUnresolved).toBeUndefined();
     expect(await reopened.resume(recoveryRequest(reopened))).toMatchObject({ ok: true });
     await waitFor(() => reopened.record.phases["1"]?.doneAt !== undefined, 60_000);
     expect(agy.prompts()[1]).toMatchObject({ conversation: stopped.antigravity!.conversationId, resumed: true });

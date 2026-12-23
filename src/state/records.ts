@@ -173,6 +173,11 @@ export interface PhaseStop {
    * change to In parallel can make it the run's stop. Absent on a setup stop and on older records.
    */
   planRead?: true;
+  /**
+   * The usage wait this stop took the place of while Kiln couldn't tell whether the session's process
+   * was still running, waited on again once it can (Kiln Run It Again, "A process Kiln leaves alone").
+   */
+  heldWait?: PhaseWait;
 }
 
 /** Kiln's own step that stopped a requirements stage. */
@@ -684,7 +689,8 @@ export interface SessionRun {
   account?: AccountIdentity;
   /** The note the person sent with Resume, trimmed, as the session got it (AC-RESUME-03). */
   note?: string;
-  interruptedBy?: InterruptCause;
+  /** `kiln_stopped`: its process ended while no Kiln ran, and a restarted Kiln found it gone, so when it was cut off isn't known. */
+  interruptedBy?: InterruptCause | "kiln_stopped";
   interruptedAt?: string;
   /** Result sidecars retain per-result cost deltas; this is the final cumulative observation, never their sum. */
   claudeResults?: { count: number; cumulativeCostUsd?: number };

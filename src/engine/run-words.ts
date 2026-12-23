@@ -8,7 +8,7 @@ import { activityKeyKind } from "../state/activity-keys.js";
 import { positionText } from "../audit/audit-names.js";
 import type { PhaseView, RequirementsRow, Snapshot } from "./snapshot.js";
 import { BUILD_SKILL, DELIVERY_AUDIT, TEST_AUDIT } from "../home/next-step.js";
-import { headerAdditions, headerLabel, headerSubject, phasesWord, type HeaderPhaseState } from "./parallel-view.js";
+import { CHECKING_SESSION, headerAdditions, headerLabel, headerSubject, phasesWord, type HeaderPhaseState } from "./parallel-view.js";
 
 export const PR_ID = "pr";
 /** The pull request row's title, when development delivery is off. */
@@ -31,7 +31,7 @@ export function phaseName(id: string, snapshot?: Snapshot): string {
   return namedActivity(id) ? ((snapshot?.activities?.find(r => r.id === id)?.title ?? (activityKeyKind(id) === "preflight" ? "Preflight" : "This audit")).toLowerCase()) : id === PR_ID ? "the pull request" : `phase ${id}`;
 }
 
-export type RunWordsKind = "implementing" | "pausing" | "paused" | "needs_you" | "waiting" | "complete" | "review" | "interrupted" | "setting_up" | "not_started";
+export type RunWordsKind = "implementing" | "pausing" | "paused" | "needs_you" | "waiting" | "complete" | "review" | "interrupted" | "setting_up" | "not_started" | "unconfirmed";
 
 /**
  * The header pill's words and kind for a connected run. A run setting up after Start says what
@@ -54,8 +54,11 @@ export function runWords(snapshot: Snapshot): { kind: RunWordsKind; label: strin
   const pauseNow = snapshot.liveControl?.pauseNow;
   if (pauseNow && (feature.state === "implementing" || feature.state === "needs_you")) {
     const name = phaseName(pauseNow.activityKey, snapshot);
-    return pauseNow.phase === "paused" && pauseNow.releasedAt ? { kind: "paused", label: `Paused in ${name}` } : { kind: "pausing", label: `Pausing ${name}` };
+    if (pauseNow.phase === "paused" && pauseNow.releasedAt) return { kind: "paused", label: `Paused in ${name}` };
+    return snapshot.current?.unconfirmed ? CHECKING : { kind: "pausing", label: `Pausing ${name}` };
   }
+  // Its one session can't be checked: the run doesn't say it works, or on what (Kiln Run It Again AC-LIVE-01).
+  if (feature.state === "implementing" && snapshot.current?.unconfirmed) return CHECKING;
   const requirements = snapshot.requirements;
   if (requirements && ["implementing", "early_review", "final_review"].includes(feature.state)) {
     if (feature.state === "early_review") return { kind: "review", label: "Waiting for your review" };
@@ -71,6 +74,7 @@ export function runWords(snapshot: Snapshot): { kind: RunWordsKind; label: strin
     case "folder_missing": return { kind: "needs_you", label: "Folder missing" };
     case "complete": {
       const after = snapshot.afterDelivery;
+      if (after?.merge?.state === "unconfirmed" || after?.planPush?.state === "unconfirmed") return CHECKING;
       if (after?.merge && after.merge.state !== "done") return { kind: after.merge.state === "interrupted" ? "interrupted" : "implementing", label: "Merging" };
       if (after?.planPush && after.planPush.state !== "done" && after.planPush.state !== "accepting") return { kind: after.planPush.state === "interrupted" ? "interrupted" : "implementing", label: "Pushing the plan" };
       if (after?.planPush?.state === "accepting") return { kind: "implementing", label: "Checking for new phases" };
@@ -84,7 +88,8 @@ export function runWords(snapshot: Snapshot): { kind: RunWordsKind; label: strin
   }
 }
 
-const HEADER_KINDS: Record<HeaderPhaseState, RunWordsKind> = { needs_you: "needs_you", interrupted: "interrupted", running: "implementing", pausing: "pausing", paused: "paused", waiting: "waiting" };
+const CHECKING = { kind: "unconfirmed", label: CHECKING_SESSION } as const;
+const HEADER_KINDS: Record<HeaderPhaseState, RunWordsKind> = { needs_you: "needs_you", interrupted: "interrupted", running: "implementing", pausing: "pausing", paused: "paused", waiting: "waiting", unconfirmed: "unconfirmed" };
 
 /**
  * The header's words beyond the pill while phases run side by side (Kiln Parallel Phases

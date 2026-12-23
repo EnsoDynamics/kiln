@@ -2,11 +2,12 @@ import type { SessionControl } from "../session/claude-session.js";
 import type { BillingSummary } from "../billing/inspection.js";
 import type { Receipt } from "../control/commands.js";
 import type { DoneCheckOutcome } from "./checks.js";
-import type { CurrentPhase, RepositoryCommits, ResumeRequest } from "./engine.js";
+import type { CurrentPhase, LivenessUnconfirmed, RepositoryCommits, ResumeRequest } from "./engine.js";
 import type { LaunchesUnderWay } from "./launch-again.js";
 import type { PhaseRecoveryTarget } from "./phase-recovery.js";
 import type { CatchUpOffer } from "./start-from.js";
 import type { WorkRead } from "./stopped-phase.js";
+import type { SessionRun } from "../state/records.js";
 
 /**
  * What the engine holds for one activity in progress (Kiln Parallel Phases, "A lane"): its session,
@@ -84,6 +85,8 @@ export class Lane {
   /** A session a killed Kiln left running, which this one only observes. */
   recoveredLive = false;
   recoveredTimer: NodeJS.Timeout | undefined;
+  /** The run whose process is being looked at now. */
+  lookingAt: SessionRun | undefined;
   /** The reading of this lane's takeover hold under way. */
   takeoverReading: Promise<void> | undefined;
   /** A Resume or carry-on from this lane's hold is starting its session. */
@@ -96,6 +99,24 @@ export class Lane {
   /** Whether this lane is starting a session: a launch under way, or the wait before it is made again. */
   get starting(): boolean { return this.launchSeries !== undefined && !this.launchSeries.held; }
 
+  /**
+   * Whether this lane is shown as working (Kiln Run It Again, "One predicate"): a session is being
+   * started, or its process was found running the last time Kiln looked. A process Kiln can't check,
+   * or has found gone, still holds the lane (`current.processRunning`) until its runner returns.
+   */
+  get working(): boolean { return this.starting || processConfirmed(this.current); }
+
+  /** Kiln can't tell whether this lane's process still runs: since when, why, and when it last knew. */
+  get unconfirmed(): LivenessUnconfirmed | undefined {
+    const { current } = this;
+    return this.starting || !current?.processRunning || current.goneAt !== undefined ? undefined : current.livenessUnconfirmed;
+  }
+
   /** Whether a phase's own controls wait on it: something is running, starting or being checked here. */
   get busy(): boolean { return this.checking || this.driving !== undefined; }
+}
+
+/** Whether an activity's process was running the last time Kiln looked at it. */
+export function processConfirmed(current: CurrentPhase | undefined): boolean {
+  return current?.processRunning === true && current.goneAt === undefined && current.livenessUnconfirmed === undefined;
 }

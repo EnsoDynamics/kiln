@@ -25,6 +25,7 @@ import type { OptionalStep } from "../state/optional-steps.js";
 import { writeSessionRecord, type AccountIdentity, type AntigravityRunFacts, type LiveRunFacts, type RefusedAction, type SessionRecord, type SessionRun } from "../state/records.js";
 import type { CommandEvidence } from "../state/development-delivery.js";
 import { appendJsonLine, readJsonLines } from "../state/state-files.js";
+import { childEnd } from "./child-end.js";
 import { parseChildren, PauseLedger, type ChildProcess } from "./antigravity-pause.js";
 import { sessionFiles, type SessionControl } from "./claude-session.js";
 import { CodexOwnedProcesses, stopCodexOwnedProcesses } from "./codex-owned-processes.js";
@@ -283,7 +284,7 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
   }
   const { child } = spawned;
   const pid = child.pid!; run.pid = pid;
-  const closed = new Promise<[number | null, NodeJS.Signals | null]>(done => child.once("close", (code, signal) => done([code, signal])));
+  const { closed, gone } = childEnd(child);
   try { save(); } catch (error) { await endOwnedLaunch(pid, closed, controls); throw error; }
   child.stdin!.on("error", () => { /* The program exited before reading its input; its exit is recorded below. */ });
 
@@ -689,6 +690,7 @@ export async function runAntigravitySession(o: AntigravitySessionOptions): Promi
     },
     endTree: signal => { stopRequested = true; closeInput(); void endProcessTree(pid, signal); },
     closed: closed.then(() => undefined),
+    gone,
   });
 
   /** The program's direct children: a command a subagent runs never reaches the stream ("Pause now", step 2). */

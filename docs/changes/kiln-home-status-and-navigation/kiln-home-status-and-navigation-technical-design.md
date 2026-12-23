@@ -73,6 +73,8 @@ Superseded in part by: `docs/changes/kiln-home-next-step/kiln-home-next-step-tec
 
 ## The Home List
 
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Command line (a run whose only session Kiln can't check leaves **Working now**, reads **Checking session**, and can't be set aside until the check settles).
+
 ### Placing (AC-GROUP-01, AC-GROUP-05, AC-DONE-02)
 
 The scan reads what it reads today and hands one set of facts for each piece of work to a placing function with no Git or network access of its own. The function returns the group. It applies the rows of AC-GROUP-01's table in order, from these facts:
@@ -227,6 +229,8 @@ The home posts a stop request to the run's control API with the exit notice. The
 The home's last terminal line says it was exited from the page or the command line and gives the command that opens it again.
 
 ### A run's own Exit Kiln (AC-EXIT-08)
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §One predicate and §Command line (a run whose session Kiln can't check stays among the runs an exit stops; **Exit after the current step** waits for the check to settle, and **Exit now** stays available).
 
 On a run a live home started, the run's `exit` control is unavailable, with a reason that says to exit the home screen. Its header's Exit Kiln leads to that home's exit page, and `kiln exit` for that run is refused with the same reason and the home command as its next step.
 

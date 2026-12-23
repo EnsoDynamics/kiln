@@ -201,7 +201,7 @@ async function execute(options: CodexSessionOptions): Promise<SessionRun> {
     run.pid = rpc.child.pid; save();
     run.processStartTime = await launchedIdentity(run.pid, "Codex", options.launchControls ?? LAUNCH_CONTROLS); save(); await owned.start();
     options.onWarning?.(CODEX_NATIVE_CLEANUP_WARNING);
-    options.onSpawned?.({ pid: run.pid, interrupt, endTree: () => rpc.fail(new Error("Codex process tree termination requested.")), closed: rpc.closed });
+    options.onSpawned?.({ pid: run.pid, interrupt, endTree: () => rpc.fail(new Error("Codex process tree termination requested.")), closed: rpc.closed, gone: rpc.gone });
     options.signal?.addEventListener("abort", abort, { once: true });
     if (options.signal?.aborted) interrupt();
     const initialized = await rpc.initialize();

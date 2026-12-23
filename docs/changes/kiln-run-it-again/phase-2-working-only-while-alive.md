@@ -1,5 +1,7 @@
 # Phase 2: Show a session as working only while it is, in a running Kiln and a restarted one
 
+**Closed:** 2026-12-23
+
 **Parent PRD:** [Kiln Run It Again](kiln-run-it-again-prd.md)
 **Technical design:** [Kiln Run It Again technical design](kiln-run-it-again-technical-design.md) — relevant sections: "Architecture" (item 2), "Design Decisions" (a recorded pid with no start identity at startup, how often the process watch runs), "Showing Working Only While It Is" (all of it; the mask on a step that is starting is Phase 1's), "Settling" ("At startup"), "Snapshot" (`unconfirmed` on `current` and on the rows, and the paragraph under the block on what the view shows for it), "Command line" (`working_sessions`, `unconfirmed_sessions`, the home screen), "Data Models" (Older runs)
 **Model tier:** demanding — AC-LIVE-02 and AC-HOLD-04 require a session to be recorded as ended only once its process is gone, and a launch settled at restart to count once and never be carried out again by itself (concurrent and repeated work; a live session taken for ended gets a second session in its worktree, which damages the work there and running it again doesn't put right)

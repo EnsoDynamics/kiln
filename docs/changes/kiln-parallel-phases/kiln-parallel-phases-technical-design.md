@@ -326,6 +326,8 @@ The snapshot carries the estimate for 2 and for 3, so the block changes at once.
 
 ### Snapshot
 
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Snapshot (an `inProgress` entry and a header phase add the state `unconfirmed`, which comes last in the header's order).
+
 | Field | Holds |
 |---|---|
 | `settings.phasesRun` | The choice and the maximum |
@@ -341,6 +343,8 @@ The snapshot carries the estimate for 2 and for 3, so the block changes at once.
 With one phase holding a place and the whole run not stopped, the existing single fields are filled as today and `inProgress` and `runStops` are absent. While `runStops` is present, the existing single fields carry the first of them.
 
 ### Command line (AC-CLI-01)
+
+Superseded in part by: `docs/changes/kiln-run-it-again/kiln-run-it-again-technical-design.md`, §Command line (an entry of `phases_in_progress` can have the state `unconfirmed`, with since when and why).
 
 - **`kiln status` and a run's detail** add `phases_run` (the choice and the maximum), `phases_in_progress[]` (each as today's report for one phase: activity, steps, stop, usage wait, controls with their availability, and its own `status_token`), `phases_waiting[]` (each phase that hasn't started with what it waits for), `run_stops[]` (as the snapshot's `runStops`, each as today's report of a stop) and the run's state as the header gives it. The existing single-phase fields stay, filled for the first of the run's stops while the whole run is stopped and otherwise for the first phase the header names, apart from `status_token`, which is the run's, so a script written for one phase still reads a true report.
 - **`--phase <id>`** on every command that acts on one phase: `message`, `reply`, `resume`, `carry-on`, `start-again`, `verify-and-advance`, `waive-and-advance`, `check-again`, `take-over`, `locate-repository`, `logs` and `handoff`. With one phase holding a place it may be left out. With more, a command without it changes nothing and fails with `phase_required`, listing each phase it can act on now with its status token. While the whole run is stopped, `check-again` and `waive-and-advance` without it act on the run's stops in the order of stops (§The Schedule, What holds the run; AC-CLI-01); `resume` without it is refused while the run's stop stands, and `locate-repository` without it is refused as today, since the run's stop asks for no repository. `--only-if-status-matches` takes the named phase's token.

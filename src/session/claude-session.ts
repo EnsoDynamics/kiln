@@ -17,6 +17,7 @@ import { appendJsonLine, readJsonLines } from "../state/state-files.js";
 import { isPartialDelta, SessionOutputReader, type OutputLine, type PartialText, type StreamEvent } from "./session-output.js";
 import { isModelResponse, sleepInterruption, type SavedEvent } from "./run-verdict.js";
 import { usageLimitRefusal } from "./usage-limit.js";
+import { childEnd } from "./child-end.js";
 import { ClaudeBackgroundWork } from "./claude-background-work.js";
 import { requiredBackgroundWorkPrompt } from "./prompts.js";
 import { endOwnedLaunch, LAUNCH_CONTROLS, launchedIdentity, launchErrorText, LaunchFailed, onceLaunchGone, spawnOwned, type LaunchControls, type LaunchSeries } from "./launch-end.js";
@@ -169,6 +170,8 @@ export interface SessionControl {
   endTree(signal: NodeJS.Signals): void;
   /** Resolves once the process has closed. */
   closed: Promise<void>;
+  /** The process is known to have ended: the runner stops waiting to hear it from the process, and finishes the run with what output is left. */
+  gone(): void;
 }
 
 export interface SessionFiles {
@@ -275,7 +278,7 @@ export async function runSessionProcess(options: SessionProcessOptions): Promise
     return run;
   }
   const { child } = spawned;
-  const closed = new Promise<[number | null, NodeJS.Signals | null]>((resolve) => child.once("close", (exitCode, exitSignal) => resolve([exitCode, exitSignal])));
+  const { closed, gone } = childEnd(child);
   const pid = child.pid!; run.pid = pid;
   try { saveRecord(); } catch (error) { await endOwnedLaunch(pid, closed, controls); throw error; }
 
@@ -304,6 +307,7 @@ export async function runSessionProcess(options: SessionProcessOptions): Promise
     },
     endTree: (signal) => endProcessTree(pid, signal),
     closed: closed.then(() => undefined),
+    gone,
   });
 
   let observations = Promise.resolve();
@@ -505,7 +509,7 @@ export async function runSessionProcess(options: SessionProcessOptions): Promise
     const at = now().toISOString();
     Object.assign(options.live!, { literalInput: false, messageContract: "unrecognised", hookContract: "unrecognised", rejectedLaunch: { argument: rejected, exitCode: code, at } });
     args = withoutLiveArguments(args);
-    run.handoff = "preparing"; delete run.launchError; delete run.priorTranscript; launchStderr = "";
+    run.handoff = "preparing"; delete run.pid; delete run.processStartTime; delete run.launchError; delete run.priorTranscript; launchStderr = "";
     if (run.control) delete run.control.submitted;
     saveRecord();
     options.onLiveArgumentRejected?.(rejected);

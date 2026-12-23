@@ -204,6 +204,7 @@ export function withUnknownNextStep(why: LineWhy, before: NextStep, after: NextS
 
 function runClause(state: NonNullable<HomeItem["state"]>): string {
   if (state.kind === "unreadable") return "is running, but Kiln can't read its state";
+  if (state.kind === "unconfirmed") return "is open, and Kiln is checking whether its session is still running";
   if (state.kind === "not_started") return "is open, and Start hasn't been pressed";
   if (state.kind === "held") return "finished its step, and ends when the home screen exits";
   return `is ${state.words.charAt(0).toLowerCase()}${state.words.slice(1)}`;
@@ -211,6 +212,7 @@ function runClause(state: NonNullable<HomeItem["state"]>): string {
 
 function idleMove(input: IdleFacts, open: string[], phased: boolean, onShared: boolean, notMerged: boolean): string {
   if (input.state?.kind === "unreadable") return "Kiln places it once it can read its run's state.";
+  if (input.state?.kind === "unconfirmed") return "Kiln places it once it knows whether the session is still running.";
   const closure = !input.prdWritten ? "its PRD is written and built (a Closed line on the PRD or on each of its phases)"
     : input.builtWhole || phased && !open.length ? undefined
     : !phased ? "its PRD, or each of its phases, has a Closed line"

@@ -296,8 +296,8 @@ function ownedLines(items: HomeItem[], startedHere: (line: HomeItem) => boolean,
 
 /**
  * What Exit Kiln stops (AC-EXIT-02, AC-EXIT-03; technical design, "The exit page"): the runs this
- * home started that are under Working now, and those it started whose state can't be read, which
- * count as working; the working runs it didn't start keep running. The token is made from exactly
+ * home started that are under Working now, and those it started whose state can't be read, or whose
+ * session its Kiln can't check, which count as working; the working runs it didn't start keep running. The token is made from exactly
  * the runs it stops, so a press against a list that has changed is refused.
  *
  * `owned`: this home's live runs. A run's latest answer decides whether it is stopped, over a line that a slow or failed scan
@@ -306,14 +306,14 @@ function ownedLines(items: HomeItem[], startedHere: (line: HomeItem) => boolean,
  *   homeExit(lines, "open").stops  // [{ id: "…", title: "Store credit", doing: { text: "Implementing phase 3", since: "…" } }]
  */
 export function homeExit(lines: HomeItem[], state: HomeExit["state"], owned: ReadonlyMap<string, OwnedRun> = new Map(), ended: Pick<ReadonlySet<string>, "has"> = new Set<string>()): HomeExit {
-  const doing = (line: HomeItem) => line.state && (line.state.kind === "working" || line.state.kind === "usage_limit") ? { doing: { text: line.state.words, ...(line.state.since ? { since: line.state.since } : {}) } } : {};
+  const doing = (line: HomeItem) => line.state && (line.state.kind === "working" || line.state.kind === "usage_limit" || line.state.kind === "unconfirmed") ? { doing: { text: line.state.words, ...(line.state.since ? { since: line.state.since } : {}) } } : {};
   // A run still starting can't answer yet: it counts as a run whose state can't be read.
   const unread = (line: HomeItem) => line.state?.kind === "unreadable" || !!line.starting;
   const byId = new Map<string, Interrupted>();
   for (const line of lines) {
     const run = owned.get(line.id);
     const stop = run?.activity ? interruptedRun(run, line.title)
-      : line.startedHere && (line.group === "workingNow" || unread(line)) ? { id: line.id, title: line.title, ...(unread(line) ? { unreadable: true as const } : doing(line)) } : undefined;
+      : line.startedHere && (line.group === "workingNow" || line.state?.kind === "unconfirmed" || unread(line)) ? { id: line.id, title: line.title, ...(unread(line) ? { unreadable: true as const } : doing(line)) } : undefined;
     if (stop) byId.set(line.id, stop);
   }
   const listed = new Set(lines.map(line => line.id));
@@ -1486,6 +1486,7 @@ export function setAsideRefusal(item: HomeItem): string {
   if (item.group === "finished") return "A finished line can't be set aside.";
   if (item.starting) return "Kiln is still starting this run and can't read its state yet; it can't be set aside.";
   if (item.state?.kind === "unreadable") return "Kiln can't read this run's state, so it may be working; it can't be set aside.";
+  if (item.state?.kind === "unconfirmed") return "Kiln is checking whether this run's session is still running; it can't be set aside.";
   return "This line can't be set aside.";
 }
 

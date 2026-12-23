@@ -79,7 +79,7 @@ it.each(["not_dispatched", "dispatched", "cleanup_unknown"])("reconciles an olde
   await h.engine.start({ refinementConfirmed: true }); await h.engine.settled();
   const session = h.engine.latestSession("1")!;
   const run = session.runs[0]!;
-  if (mode === "dispatched") run.codex!.dispatch = { at: run.startedAt, previousTurnIds: [] };
+  if (mode === "dispatched") { run.codex!.dispatch = { at: run.startedAt, previousTurnIds: [] }; run.handoff = "send_intent"; }
   if (mode === "cleanup_unknown") run.codex!.cleanup = "unknown";
   writeSessionRecord(h.stateDirectory, session);
   // Reproduce the older version's saved implementing state and uncertain receipt.
@@ -101,6 +101,13 @@ it.each(["not_dispatched", "dispatched", "cleanup_unknown"])("reconciles an olde
     expect(buildSnapshot(h.engine).feature.state).toBe("needs_you");
   }
   expect(conversation()).toHaveLength(calls);
+  if (mode === "dispatched") {
+    // Its process is gone, so the instruction holds nothing up, and Kiln never says it had or hadn't arrived (Kiln Run It Again AC-HOLD-01).
+    expect(await h.engine.prepare()).toEqual({ ok: true });
+    expect(h.engine.commands.all().at(-1)).toMatchObject({ state: "failed", outcome: "dispatch_unconfirmed", effects: { session: "unknown" } });
+    expect(h.engine.commands.blocked).toBe(false);
+    expect(f.calls().filter(call => call.method === "turn/start")).toEqual([]);
+  }
 });
 
 

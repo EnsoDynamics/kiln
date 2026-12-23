@@ -38,8 +38,8 @@ export interface ProgressRow extends ActivityWaivers {
    * Fix Batches AC-BOT-01).
    */
   fixing?: { loop?: number; session: number; batch?: { number: number; of: number; gaps: number } };
-  /** `planned`: a batch of test fixes a test audit planned that has not started. */
-  state: "complete" | "running" | "needs_you" | "waiting" | "skipped" | "not_finished" | "planned";
+  /** `planned`: a batch of test fixes a test audit planned that has not started. `unconfirmed`: Kiln can't tell whether its session still runs (Kiln Run It Again AC-LIVE-01). */
+  state: "complete" | "running" | "unconfirmed" | "needs_you" | "waiting" | "skipped" | "not_finished" | "planned";
   status_label: string | null;
 }
 
@@ -143,8 +143,8 @@ function rowLabel(record: PrdRecord, key: string, kind: string): { label: string
  * each batch of test fixes a test audit planned that has not started, in batch order (Kiln Planned
  * Test Fix Batches AC-BOT-01). Phases that have not started stay out.
  */
-export function progressRows(record: PrdRecord, runningKey: string | undefined, readAudit?: AuditWaiverReader): ProgressRow[] {
-  return [...reachedRows(record, runningKey, readAudit), ...plannedBatchRows(record)];
+export function progressRows(record: PrdRecord, runningKey: string | undefined, readAudit?: AuditWaiverReader, unconfirmed: readonly string[] = []): ProgressRow[] {
+  return [...reachedRows(record, runningKey, readAudit, unconfirmed), ...plannedBatchRows(record)];
 }
 
 /** The batches that have not started, named as the page names them; a finished run lists none. */
@@ -159,13 +159,13 @@ function plannedBatchRows(record: PrdRecord): ProgressRow[] {
   });
 }
 
-function reachedRows(record: PrdRecord, runningKey: string | undefined, readAudit?: AuditWaiverReader): ProgressRow[] {
+function reachedRows(record: PrdRecord, runningKey: string | undefined, readAudit: AuditWaiverReader | undefined, unconfirmed: readonly string[]): ProgressRow[] {
   const activities = (record.activities ?? []).map(a => ({ key: a.key, kind: a.kind as string }));
   for (const [key, facts] of Object.entries(record.phases)) if (!activities.some(a => a.key === key) && (facts.skippedByWaiver || facts.doneAt || facts.stop)) activities.push({ key, kind: activityRowKind(key) });
   return activities.map(({ key, kind }) => {
     const facts = record.phases[key];
     const waived = activityWaivers(record, key, readAudit);
-    const state: ProgressRow["state"] = facts?.doneAt ? "complete" : facts?.skippedByWaiver ? "skipped" : facts?.stop ? "needs_you" : facts?.wait ? "waiting" : key === runningKey ? "running" : "not_finished";
+    const state: ProgressRow["state"] = facts?.doneAt ? "complete" : facts?.skippedByWaiver ? "skipped" : facts?.stop ? "needs_you" : facts?.wait ? "waiting" : unconfirmed.includes(key) ? "unconfirmed" : key === runningKey ? "running" : "not_finished";
     return { key, kind, ...rowLabel(record, key, kind), state, status_label: state === "complete" ? completeLabel(waived.waived_checks) : state === "skipped" ? "Skipped" : null, ...waived };
   });
 }
@@ -225,7 +225,7 @@ export function waiverDetailLines(row: Pick<ActivityWaivers, "warnings" | "count
   return lines;
 }
 
-const STATE_WORDS: Record<ProgressRow["state"], string> = { complete: "complete", running: "running", needs_you: "needs you", waiting: "waiting", skipped: "skipped", not_finished: "not finished", planned: "planned" };
+const STATE_WORDS: Record<ProgressRow["state"], string> = { complete: "complete", running: "running", unconfirmed: "checking session", needs_you: "needs you", waiting: "waiting", skipped: "skipped", not_finished: "not finished", planned: "planned" };
 
 /** "Example feature · example-app · docs/prds/example-feature", from a status result. */
 export function requirementsStatus(answer: Record<string, unknown>): string | undefined {
@@ -235,7 +235,7 @@ export function requirementsStatus(answer: Record<string, unknown>): string | un
   const after = requirements.afterFinalFeedback ? [`When feedback is in: ${requirements.afterFinalFeedback === "build" ? "Kiln starts the build." : "Kiln shows the final review again."}`] : [];
   const refusal = requirements.build?.startRefusal ? [`Start the build refused: ${requirements.build.startRefusal}`] : [];
   const feedback = (requirements.feedback ?? []).map(m => `Feedback ${m.id} · ${m.state}${m.appliedCommit ? ` in ${m.appliedCommit.slice(0, 7)}` : ""} · ${m.text.split("\n")[0]!.slice(0, 80)}`);
-  return [heading, ...after, ...refusal, ...requirements.rows.map(row => `${row.title} · ${row.state.replaceAll("_", " ")}${row.waivedChecks ? ` · ${checksWord(row.waivedChecks)} waived` : ""}`), ...feedback].join("\n");
+  return [heading, ...after, ...refusal, ...requirements.rows.map(row => `${row.title} · ${row.unconfirmed ? STATE_WORDS.unconfirmed : row.interrupted ? "interrupted" : row.state.replaceAll("_", " ")}${row.waivedChecks ? ` · ${checksWord(row.waivedChecks)} waived` : ""}`), ...feedback].join("\n");
 }
 
 export function progressHeading(answer: Record<string, unknown>): string {
@@ -260,17 +260,18 @@ export function statusLabels(answer: Record<string, unknown>): (name: string) =>
  * the progress rows are keyed by the activity Kiln launched, while `pauseNow.activityKey` names the
  * leaf a split phase works on (Kiln Pause Now AC-PAUSE-03).
  */
-export function statusPause(liveControl: unknown): { activityKey: string; phase: "pausing" | "paused" } | undefined {
-  const live = liveControl as { pauseNow?: { phase: "pausing" | "paused" }; takeover?: { target?: { activityKey?: string } } } | null | undefined;
+export function statusPause(liveControl: unknown): { activityKey: string; phase: "pausing" | "paused" | "interrupted" } | undefined {
+  const live = liveControl as { state?: "current" | "stale"; pauseNow?: { phase: "pausing" | "paused" }; takeover?: { target?: { activityKey?: string } } } | null | undefined;
   const key = live?.takeover?.target?.activityKey;
-  return live?.pauseNow && key ? { activityKey: key, phase: live.pauseNow.phase } : undefined;
+  // With no Kiln running, nothing is being paused now (Kiln Run It Again AC-LIVE-01).
+  return live?.pauseNow && key ? { activityKey: key, phase: live.state === "stale" && live.pauseNow.phase === "pausing" ? "interrupted" : live.pauseNow.phase } : undefined;
 }
 
 /**
  * The progress block `kiln status` prints first in text mode (the mockup's `kiln status` blocks).
  * An activity under Pause now reads "pausing" or "paused" where it says "needs you"; its JSON state stays `needs_you`.
  */
-export function progressText(heading: string, rows: readonly ProgressRow[], pauseNow?: { activityKey: string; phase: "pausing" | "paused" }, stopLines: readonly string[] | ((row: ProgressRow) => readonly string[]) = [], label: (name: string) => string = (name) => name): string {
+export function progressText(heading: string, rows: readonly ProgressRow[], pauseNow?: { activityKey: string; phase: "pausing" | "paused" | "interrupted" }, stopLines: readonly string[] | ((row: ProgressRow) => readonly string[]) = [], label: (name: string) => string = (name) => name): string {
   const labelWidth = Math.max(0, ...rows.map(r => r.label.length)) + 3;
   const titleWidth = rows.some(r => r.title) ? Math.max(...rows.map(r => r.title.length)) + 3 : 0;
   const indent = " ".repeat(labelWidth + titleWidth);

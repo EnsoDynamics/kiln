@@ -228,15 +228,9 @@ it.skipIf(process.platform !== "darwin").each(["intent", "write_started", "write
       h.engine = h.reopenFromDisk(); await h.engine.prepare();
       expect(h.engine.liveView()?.reviewRequired).toHaveLength(2); expect(h.claudeCalls()).toHaveLength(1);
     }
-    if (boundary === "resume_dispatch_review") {
-      expect(receipt("review-crash")).toMatchObject({ state: "indeterminate", stage: "dispatching", effects: { session: "unknown" } });
-      expect(receipt(`crash-${boundary}`).message?.reviewedAt).toBeDefined();
-      expect(h.engine.commands.blocked).toBe(true); expect(h.engine.record.liveControl).toBeDefined();
-      expect(h.claudeCalls()).toHaveLength(1); return;
-    }
     if (boundary.endsWith("review")) {
       expect(receipt("review-crash").state).toBe(boundary === "review" ? "completed" : "failed");
-      if (boundary.startsWith("resume_") || boundary.startsWith("verify_")) expect(receipt("review-crash").outcome).toBe("hand_back_not_started");
+      if (boundary.startsWith("resume_") || boundary.startsWith("verify_")) expect(receipt("review-crash")).toMatchObject({ outcome: boundary === "resume_dispatch_review" ? "dispatch_not_started" : "hand_back_not_started", effects: { session: "not_started" } });
       if (boundary.includes("partial_review")) {
         expect(receipt("crash-second").message?.reviewedAt).toBeUndefined();
         expect(await h.engine.resume({ target: h.engine.phaseRecoveryTarget()! })).toMatchObject({ ok: false });
