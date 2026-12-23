@@ -12,7 +12,6 @@
   import { activityInSentence, capitalized } from "../lib/progress.js";
   import { phasePath, routedClick } from "../lib/router.svelte.js";
   import type { StopActions } from "../lib/stop-actions.svelte.js";
-  import { atLimitLine } from "../lib/usage-limit.js";
   import { viewContext } from "../lib/view-context.js";
   import { workspaceNote } from "../lib/workspace.js";
   import AlreadyComplete from "./AlreadyComplete.svelte";
@@ -29,6 +28,7 @@
   import RequestQuestions from "./RequestQuestions.svelte";
   import StartAgainCard from "./StartAgainCard.svelte";
   import StopHelp from "./StopHelp.svelte";
+  import StopReply from "./StopReply.svelte";
   import TerminalWays from "./TerminalWays.svelte";
 
   // `snapshot` as this work sees it, so `needsYou` is its own stop. `reading`: the card is on the session's own page, which the link would lead to.
@@ -36,18 +36,12 @@
   const { config, router } = viewContext();
   const stop = $derived(snapshot.needsYou!);
   const found = $derived(card.stop);
-  const nowDate = $derived(new Date(now));
   const inSentence = $derived(activityInSentence(stop.phaseId, snapshot));
   const name = $derived(capitalized(inSentence));
-  // What Resume launches on; the session that ran is `stop.agent`.
-  const next = $derived(activityAgent(snapshot, stop.phaseId));
-  const agent = $derived(stop.agent ?? next.agent);
-  const said = $derived(shortAgentName(stop.newSession ? next.agent : agent));
+  // The session that ran, else what Resume launches on.
+  const agent = $derived(stop.agent ?? activityAgent(snapshot, stop.phaseId).agent);
   const path = $derived(phasePath(config.base, card.key));
   const preflight = $derived(card.kind === "preflight");
-  const typed = $derived(!!page.draft.trim());
-  const resuming = $derived(page.pending === "resume" || page.pending === "reply");
-  const atLimit = $derived(stop.limit ? atLimitLine(stop.limit, nowDate) : undefined);
   const work = $derived(stop.workspace ? workspaceNote(stop.workspace, `Phase ${stop.phaseId}`, snapshot.feature.multiRepository) : undefined);
   // A repository Kiln couldn't place, named by the plan rather than asked for by a session.
   const places = $derived(stop.kind === "plan" ? (stop.locate ?? []).filter(question => question.phaseFile !== undefined) : []);
@@ -94,15 +88,7 @@
     {#if stop.bookkeeping}{@render goOn(true)}{/if}
     {#if actions.offersCatchUp && (found.resume || stop.startAgain || stop.carryOn)}<CatchUpOffer offer={stop.catchUp!} where="stop" activity={inSentence} bind:ticked={actions.catchUp} disabled={actions.busy} />{/if}
     {#if found.resume}
-      <div class="reply">
-        <textarea class="field" rows="1" maxlength="4000" aria-label="Your reply to {said}" placeholder="Reply to {said}, if you want to" bind:value={page.draft} disabled={!connected}></textarea>
-        {#if typed || stop.newSession}<p class="quiet">{stop.newSession ? `${typed ? "Your reply" : "Resume"} goes to a new ${said} session on this activity’s model, since it never got a response.` : `Your reply goes to the same ${said} session, with its full history.`}</p>{/if}
-        {#if page.unsent && page.draft && !page.pending}<p class="problem">Your reply has not been sent.</p>{/if}
-        <div class="row"><button type="button" class="button solid" class:busy={resuming} aria-busy={resuming} disabled={actions.resumeBlocked} data-resume onclick={actions.resume}>{typed ? "Send and resume" : "Resume"}</button>
-          {#if atLimit}<span class="problem">{atLimit}</span>{/if}</div>
-        {#if resuming}<BusyStatus text={stop.newSession ? `Checking the work, then starting a new ${next.agent} session.` : `Checking the work, then reopening the ${agent} conversation.`} />{/if}
-        {#if feedback("resume", "reply")}<p class="problem" role="status">{feedback("resume", "reply")}</p>{/if}
-      </div>
+      <StopReply {snapshot} {found} {page} {actions} {connected} {now} />
     {:else if stop.resumeError}<p class="quiet">{stop.resumeError}</p>{/if}
 
     <TerminalWays answer={card.terminal} {after} />
@@ -134,15 +120,12 @@
 </div>
 
 <style>
-  .ways, .reply, .unsent, .other { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-  .reply, .unsent, .other { gap: 8px; }
+  .ways, .unsent, .other { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .unsent, .other { gap: 8px; }
   .other { border-top: 1px solid var(--line); padding-top: 14px; }
   /* These have a card of their own elsewhere; here they stand in the work's. */
   .frameless :global(.card) { padding: 0; border: 0; background: none; box-shadow: none; }
   .frameless :global(h2) { font-size: 16px; }
-  .field { width: 100%; box-sizing: border-box; min-height: 44px; max-height: 320px; padding: 10px 16px; border-radius: 22px; border: 1px solid var(--line-stronger); background: var(--field); color: var(--text); font: inherit; font-size: 14px; line-height: 22px; resize: none; field-sizing: content; }
-  .field::placeholder { color: var(--dim); opacity: 1; }
-  .field:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
   .read { flex: 1 1 auto; justify-content: center; }
   h3 { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.45; color: var(--text); }

@@ -311,6 +311,35 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
     await buildStarted(finishedExecution);
   });
 
+  it("keeps the waiting pull request's command beside the push: when it will show while the push runs, and the command at its stop (Kiln Follow Your Run UI AC-STOP-02, AC-SESSION-03)", async () => {
+    const gate = join(tmpdir(), `kiln-push-gate-${process.pid}-${Date.now()}`);
+    await finished([{ actions: [{ waitForFile: gate }, ...stopping("I stopped before pushing.").actions] }]);
+    // Closed without merging, and the person checked for new phases all the same: it isn't merged, so it still waits for them.
+    h!.setPullRequestViews({ "acme/acme-shop#12": recordedPullRequest("closed", { number: 12, base: "develop", url: "https://github.com/acme/acme-shop/pull/12" }) });
+    const { result } = await h!.engine.checkCompletedPlan({ press: true });
+    // The pull request's session page and the merge's card give the same answer.
+    const waiting = () => { const page = buildSnapshot(h!.engine); expect(page.work!.find(card => card.kind === "merge")!.terminal).toEqual(page.sessionTerminals!.pr); return page.sessionTerminals!.pr; };
+    const alone = waiting();
+    expect(alone).toMatchObject({ kind: "starts_new", command: expect.stringContaining("claude") });
+    // The bar and the plan stay the delivered run's beside the push, with the pull request still the person's (AC-JOURNEY-03).
+    const place = () => { const { journey, plan } = buildSnapshot(h!.engine); return { fill: journey!.fill, done: journey!.parts.map(part => part.done), audits: plan!.sections[2]!.rows.length, merge: plan!.sections[3]!.rows[0]!.pill }; };
+    const before = place();
+    expect(before).toMatchObject({ audits: 0, merge: "Needs you" });
+    const answer = await pressContinue(result!.proposal!.id);
+    const key = (answer as { planPush: string }).planPush;
+    try {
+      await waitFor(() => pushCalls().length === 1);
+      expect(waiting()).toEqual({ kind: "later", line: "Kiln is still working on this PRD. The command shows here once the run stops, pauses, finishes or waits for you." });
+      expect(place()).toEqual(before);
+      expect(buildSnapshot(h!.engine).header).toMatchObject({ words: "Pushing the plan", beside: { label: "Waiting for you", value: "Reopen #12" } });
+    } finally { writeFileSync(gate, ""); }
+    await waitFor(() => h!.engine.stoppedPhaseKey() === key);
+    expect(waiting()).toMatchObject({ kind: "starts_new", command: expect.stringContaining("claude") });
+    expect(place()).toEqual(before);
+    // Nothing planned lies ahead of a delivered run (AC-PARALLEL-02).
+    expect(buildSnapshot(h!.engine).workHeading).toBeUndefined();
+  });
+
   it("stops at Needs you when the local base holds another commit, then a reply pushes it too and the build starts", async () => {
     const message = "develop on this machine holds another commit that would be pushed along, c93e1b4 “wip: gift card copy”. Nothing was pushed. Reply to push it too, and the session pushes it with the plan.";
     await finished([stopping(message), pushing(), building]);
@@ -563,7 +592,9 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
     const page = buildSnapshot(h!.engine);
     expect(page.feature.state).toBe("waiting");
     expect(page.waiting).toMatchObject({ phaseId: key });
-    expect(page.header).toMatchObject({ state: "waiting", words: "Waiting for usage", beside: { value: "The final pull request, after the audits" } });
+    expect(page.header).toMatchObject({ state: "waiting", words: "Waiting for usage", beside: { value: "Nothing needed from you" } });
+    // Nothing planned lies ahead of the delivered run (Kiln Follow Your Run UI AC-JOURNEY-03, AC-PARALLEL-02).
+    expect([page.workHeading, page.plan!.sections[2]!.rows]).toEqual([undefined, []]);
     expect(afterDeliveryText(status().after_delivery, false)).toBe("Pushing the plan: the push session is waiting for usage.");
     // The Waiting screen of a push session's wait offers Exit Kiln (Kiln After Delivery AC-EXIT-01).
     expect(page.exit).toMatchObject({ available: true });
@@ -632,15 +663,20 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
   });
 
   it("refuses Resume at a push stop while the main checkout is on another branch, naming it", async () => {
-    await finished([stopping("Waiting for you.")]);
+    await finished([stopping("Waiting for you.\n\n```kiln-question\nShall I push it?\n```")]);
     const proposal = await offer();
     const key = ((await pressContinue(proposal.id)) as { planPush: string }).planPush;
     await waitFor(() => h!.engine.stoppedPhaseKey() === key);
+    const stop = () => buildSnapshot(h!.engine).work!.find(card => card.key === key)!.stop!;
+    expect(stop()).toMatchObject({ question: "Shall I push it?" });
     git(h!.sandbox, h!.repository, "checkout", "-qb", "feature/gift-cards");
     const answer = await h!.engine.resume({});
     expect(answer).toMatchObject({ ok: false, code: "plan_push_folder_not_ready", reason: `Kiln can't push the plan from the main checkout at ${h!.engine.record.repository.mainCheckoutPath}: it is on feature/gift-cards, not develop. Switch it back to develop, then press Resume.` });
     expect(h!.claudeCalls().filter(call => call.args.includes("--resume"))).toEqual([]);
     expect(h!.engine.stoppedPhaseKey()).toBe(key);
+    // The question has had its turn: the card now lists what the push lacks (Kiln Follow Your Run UI AC-STOP-01).
+    expect(stop().question).toBeUndefined();
+    expect(stop().missing!.length).toBeGreaterThan(0);
   });
 
   it("pushes first through kiln continue-with-phases too, and a later press after the first push closed opens a new key with the first push's facts unchanged", async () => {

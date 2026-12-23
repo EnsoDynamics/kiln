@@ -18,7 +18,7 @@ import { CHECK_NAMES } from "./checks.js";
 import { bookkeepingStop } from "./development-delivery.js";
 import type { Engine } from "./engine.js";
 import { reopenSentence } from "./reopen-check.js";
-import { mergesByItself, pullRequestsWait, type WorkItem } from "./run-state.js";
+import { mergesByItself, piecesInProgress, pullRequestsWait, reviewWaits, type WorkItem } from "./run-state.js";
 import type { Snapshot } from "./snapshot.js";
 import { lastRecordedRun } from "./stopped-phase.js";
 import { agentStanding, terminalAnswer, type AgentStanding, type TerminalAnswer, type TerminalButton, type TerminalFacts, type TerminalPurpose } from "./terminal-answer.js";
@@ -132,12 +132,14 @@ interface Settlement {
   concerns: string[];
   waiting: string;
   purpose: TerminalPurpose;
-  /** A new session whatever conversation there is. */
+  /** A new session whatever conversation there is: the problem isn't that session's to settle. */
   always?: true;
   line: string;
 }
 
 const FOUND = "Starts a new session that already knows the problem. Kiln found this itself, so there’s no session to resume.";
+/** The same where the work has a session of its own, which its card may resume. */
+const FOUND_AFTER_SESSION = "Starts a new session that already knows the problem. Kiln found this itself, so the work’s own session doesn’t know of it.";
 
 function settlementOf(engine: Engine, key: string, checks: readonly CheckResult[], noFolder: boolean): Settlement | undefined {
   const failing = (name: string) => checks.some(check => check.name === name && !check.passed);
@@ -145,11 +147,14 @@ function settlementOf(engine: Engine, key: string, checks: readonly CheckResult[
   const waiting = key === RUN_KEY ? "any phase" : engine.nameInSentence(key);
   const documents = `The PRD's documents: ${join(engine.worktreePath, engine.paths.prdDirectoryFromRoot)}`;
   const branch = `The branch: ${settings.featureBranch}, in ${engine.worktreePath}`;
+  const found = engine.latestSession(key)?.runs.length ? FOUND_AFTER_SESSION : FOUND;
   if (failing(HOLD_CHECK)) return { title: "Settle what holds the run", opening: "Items for you hold this run.", concerns: [documents, branch], waiting: "the final pull request", purpose: "settle", always: true,
     line: "Starts a new session that already knows the items. They hold the run, not one session’s work, so there’s none to resume." };
-  if (failing(READINESS_CHECK)) return { title: `Get ${waiting} ready`, opening: `Kiln could not get ${waiting} ready.`, concerns: [documents, branch], waiting, purpose: "fix", always: true, line: FOUND };
-  if (failing(PLAN_CHECK)) return { title: "Fix the phase plan", opening: "The phase plan needs fixing.", concerns: [documents, branch], waiting, purpose: "fix", line: FOUND };
-  if (failing(CHECK_NAMES.featureBranch)) return { title: "Bring the feature branch up to date", opening: `The feature branch ${settings.featureBranch} is not current.`, concerns: [branch, `Its copy on GitHub: origin/${settings.featureBranch}`], waiting, purpose: "fix", line: FOUND };
+  if (failing(READINESS_CHECK)) return { title: `Get ${waiting} ready`, opening: `Kiln could not get ${waiting} ready.`, concerns: [documents, branch], waiting, purpose: "fix", always: true, line: found };
+  // Beside something the session itself left undone, its own conversation still goes on.
+  const always = checks.every(check => check.passed || check.name === PLAN_CHECK || check.name === CHECK_NAMES.featureBranch) ? { always: true as const } : {};
+  if (failing(PLAN_CHECK)) return { title: "Fix the phase plan", opening: "The phase plan needs fixing.", concerns: [documents, branch], waiting, purpose: "fix", ...always, line: found };
+  if (failing(CHECK_NAMES.featureBranch)) return { title: "Bring the feature branch up to date", opening: `The feature branch ${settings.featureBranch} is not current.`, concerns: [branch, `Its copy on GitHub: origin/${settings.featureBranch}`], waiting, purpose: "fix", ...always, line: found };
   if (noFolder) {
     const { folder } = engine.placeOf(key);
     return { title: `Settle the missing folder of ${waiting}`, opening: `The folder ${waiting} is built in is missing.`, concerns: [`The folder that should be there: ${folder}`, `Its branch: ${engine.placeOf(key).branch}`, `The PRD's own worktree: ${engine.worktreePath}`], waiting, purpose: "fix",
@@ -180,11 +185,11 @@ function freshOf(engine: Engine, key: string, folder: string, { opening, file, t
 
 // ---- A stop ------------------------------------------------------------------------------
 
-/** What the stopped activity's latest session said, with a saved question left out of it. */
-function lastSaid(session: SessionRecord | undefined): string | undefined {
+/** What the stopped activity's latest session said, without the question when that is given beside it. */
+function lastSaid(session: SessionRecord | undefined, asked?: string): string | undefined {
   const text = session && lastRecordedRun(session)?.result?.text;
-  const question = text && questionBlock(text);
-  return question ? messageBeside(text, question) : text;
+  const question = asked === undefined ? undefined : text && questionBlock(text);
+  return question ? messageBeside(text!, question) : text;
 }
 
 /** Stopped, paused or interrupted work whose folder something else is about to use, or still uses; undefined when nothing is (AC-SESSION-03). */
@@ -229,7 +234,9 @@ export function stopTerminal(engine: Engine, key: string): TerminalAnswer {
   // Kiln can't tell that its own process has ended, so nothing else may work there yet.
   if (conversation && "unsafe" in conversation) return { kind: "withheld", line: conversation.gone };
   const open = conversation && "open" in conversation ? conversation.open : undefined;
-  const limit = stop?.limit ? { limit: open?.agentId ?? engine.agentOf(key) } : {};
+  // Kiln goes on from a usage limit with what the stop offers: Resume, or what it has in its place.
+  const afterLimit = (): TerminalButton => engine.resumeOffered(key) ? "Resume" : engine.carryOnControl().offered ? "Send reply & continue" : engine.startAgainControl().offered ? "Start again" : "Check again";
+  const limit = stop?.limit ? { limit: open?.agentId ?? engine.agentOf(key), afterLimit: afterLimit() } : {};
   const settlement = settlementOf(engine, key, checks, missing);
   const why = conversation && "moved" in conversation ? `Starts a new session on ${AGENT_NAMES[conversation.moved]}, which this work is set to run on now.`
     : conversation && "gone" in conversation ? "Starts a new session that is told where the work stands, because its conversation can’t be reopened." : FOUND;
@@ -237,7 +244,7 @@ export function stopTerminal(engine: Engine, key: string): TerminalAnswer {
     const held = checks.find(check => check.name === HOLD_CHECK && !check.passed)?.items?.map(item => item.subject) ?? [];
     const items = held.length ? personItems(engine.stateDirectory, record).outstanding.filter(item => held.includes(item.id)) : [];
     return terminalAnswer({ purpose: open && !settlement.always ? "finish" : settlement.purpose, button, ...(open ? { conversation: open } : {}), ...(settlement.always ? { settles: true as const } : {}), ...limit,
-      fresh: freshOf(engine, key, folder, { file: key, opening: settlement.opening, line: conversation ? why : settlement.line,
+      fresh: freshOf(engine, key, folder, { file: key, opening: settlement.opening, line: conversation && !settlement.always ? why : settlement.line,
         text: terminalSettlePrompt({ title: settlement.title, checks, concerns: settlement.concerns, waiting: settlement.waiting, button, ...(items.length ? { items } : {}) }) }, key === RUN_KEY ? engine.heldBackKey() ?? key : key) });
   }
   const preflight = engine.preflightActivity(key);
@@ -251,8 +258,10 @@ export function stopTerminal(engine: Engine, key: string): TerminalAnswer {
   // A preflight that never started is settled like any problem Kiln found: the preflight itself is Kiln's to run.
   if (preflight && !conversation) return terminalAnswer({ purpose: "fix", button, fresh: freshOf(engine, key, folder, { file: key, opening: "Kiln could not start the preflight.", line: FOUND,
     text: terminalSettlePrompt({ title: "Get the preflight started", checks, concerns: [`The PRD's documents: ${join(engine.worktreePath, engine.paths.prdDirectoryFromRoot)}`, `The worktree: ${engine.worktreePath}`], waiting: "the preflight or the build", button }) }) });
+  // One asked through the agent's own tool is in no message, so it is given also once a Resume that couldn't start put the list in its place.
+  const asked = stop?.question ?? (session && lastRecordedRun(session)?.question);
   return terminalAnswer({ purpose: "finish", button, ...(open ? { conversation: open } : {}), ...limit,
-    fresh: freshOf(engine, key, folder, goOn(engine, key, folder, { began: !!conversation, checks, question: stop?.question, said: lastSaid(session), button, line: why, opening: `${capital(name)} ${conversation ? "stopped before it was done" : "could not be started"}.` })) });
+    fresh: freshOf(engine, key, folder, goOn(engine, key, folder, { began: !!conversation, checks, question: asked, said: lastSaid(session, asked), button, line: why, opening: `${capital(name)} ${conversation ? "stopped before it was done" : "could not be started"}.` })) });
 }
 
 /** Instructions to take the work itself up where it stands. */
@@ -272,17 +281,24 @@ export const WAIT_BUTTONS = { itself: "Resume now", pause: "Resume", restart: "R
 export const STARTING = "Kiln is checking this work or about to go on with it. The command shows here if it needs you again.";
 /** Under a session that is being paused. */
 export const STOPPING = "The command shows here once the session has stopped, so two sessions never work on it at once.";
+/** Under work whose launch waits for the decision that the card of the whole run asks for. */
+const HELD_BY_BILLING = "This waits for your billing decision, and Kiln then goes on with it. The command shows here if it needs you.";
 /** A session that runs, by whether Kiln can pause it. */
 const heldLine = (state: WorkItem["state"], pausable: boolean): string => state === "pausing" ? STOPPING : state === "interrupted" ? STARTING
   : pausable ? "Pause it first. The command shows here once the session has stopped, so two sessions never work on it at once."
   : "Kiln can’t pause this session. The command shows here once it needs you, so two sessions never work on it at once.";
 
-/** One piece of work in progress, by its state on the page; undefined for a review, which has its own, and for what has no session. */
+/** The scope an activity is read in: a phase's own, or that of the preflight beside phases; any other work is the run's. */
+export const ownScope = (engine: Engine, key: string): string | undefined => activityKeyKind(key) === "phase" || key === engine.preflightBeside ? key : undefined;
+
+/** One piece of work in progress, by its state on the page; undefined for a review or a pull request that waits, which have their own, and for what has no session. */
 export function workTerminal(engine: Engine, snapshot: Snapshot, item: WorkItem): TerminalAnswer | undefined {
-  if (item.kind === "review" || item.kind === "checking" || item.kind === "preparing") return undefined;
-  const key = snapshot.inProgress?.find(one => one.phaseId === item.key)?.key ?? engine.factsKeyOf(item.key);
-  return engine.forPhase(activityKeyKind(key) === "phase" ? key : undefined, () => {
-    if (item.state === "needs_you") return engine.record.phases[key]?.stop || engine.record.billing?.hold?.phaseKey === key || holdOn(engine.record, key) ? stopTerminal(engine, key) : item.kind === "merge" ? pullRequestTerminal(engine, snapshot) : undefined;
+  if (reviewWaits(snapshot, item) || item.kind === "checking" || item.kind === "preparing") return undefined;
+  const key = piecesInProgress(snapshot).find(one => one.phaseId === item.key)?.key ?? engine.factsKeyOf(item.key);
+  return engine.forPhase(ownScope(engine, key), () => {
+    const decides = engine.record.billing?.hold?.phaseKey === key;
+    if (item.state === "needs_you") return engine.record.phases[key]?.stop || decides || holdOn(engine.record, key) ? stopTerminal(engine, key) : undefined;
+    if (item.state === "running" && engine.launchHeldByBilling(key)) return decides ? stopTerminal(engine, key) : terminalAnswer({ purpose: "carry_on", held: HELD_BY_BILLING });
     // Once a billing decision is made, the Check again of its own card is what goes on.
     if (item.state === "waiting") return terminalAnswer({ purpose: "finish", waitsFor: engine.waitAgent(key), button: snapshot.restartReview ? "Resume Kiln" : WAIT_BUTTONS[engine.automaticResumeHeldBy(key)?.reason ?? "itself"] });
     if (item.state === "paused" || item.state === "interrupted" && snapshot.restartReview) {
@@ -302,7 +318,7 @@ export function workTerminal(engine: Engine, snapshot: Snapshot, item: WorkItem)
         fresh: freshOf(engine, key, folder, goOn(engine, key, folder, { began: !!conversation, checks: [], said: lastSaid(engine.latestSession(key)), button, line, opening: `${capital(engine.requirementsStageOf(key) ? "the requirements stage" : engine.nameInSentence(key))} was ${item.state} part way.` })) });
     }
     const agentId = engine.latestSession(key)?.agentId ?? engine.agentOf(key);
-    const never = item.kind === "preflight" || item.kind === "pull_request" || item.kind === "merge" || item.kind === "plan_push" || agentId === "codex" || process.platform !== "darwin";
+    const never = item.kind === "preflight" || item.kind === "pull_request" || item.kind === "merge" || item.kind === "plan_push" || agentId === "codex" || process.platform !== "darwin" || engine.liveView()?.pauses === "never";
     return terminalAnswer({ purpose: "carry_on", held: heldLine(item.state, !never) });
   });
 }
@@ -327,10 +343,12 @@ export function reviewTerminal(engine: Engine): TerminalAnswer | undefined {
       text: terminalReviewPrompt({ title: `The ${kind}`, kind: "review", branch: record.settings.featureBranch, waiting: [`The review page: ${join(engine.worktreePath, review.file)}`, `The documents it is made from: ${documents}`] }) }) });
 }
 
-/** A pull request that waits for the person to merge it: the conversation that opened it, or a new session told which it is. */
-export function pullRequestTerminal(engine: Engine, snapshot: Snapshot): TerminalAnswer | undefined {
+/** A pull request that waits for the person to merge it: the conversation that opened it, or a new session told which it is. Until Kiln has let go of the run, as while it prepares new phases, when that will show. */
+export function pullRequestTerminal(engine: Engine, snapshot: Snapshot, atRest = true): TerminalAnswer | undefined {
   const { record } = engine;
-  if (snapshot.feature.state !== "complete" || record.afterDelivery?.merge || !pullRequestsWait(snapshot) || mergesByItself(snapshot)) return undefined;
+  // A push of the plan that needs the person takes the run out of Complete, and the pull request waits on.
+  if (!record.completedAt || record.afterDelivery?.merge || !pullRequestsWait(snapshot) || mergesByItself(snapshot)) return undefined;
+  if (!atRest) return terminalAnswer({ purpose: "talk_first", held: AT_WORK });
   const opened = engine.latestSession(PR_PHASE_KEY);
   const conversation = opened && conversationOf(engine, PR_PHASE_KEY);
   if (conversation && "unsafe" in conversation) return { kind: "withheld", line: conversation.gone };
@@ -349,9 +367,14 @@ const REMOVED = "This phase’s work is merged back, and Kiln removes the folder
 /** Whether nothing in the run works or will start by itself (AC-SESSION-03). */
 export function runAtRest(engine: Engine, snapshot: Snapshot, run: { work: readonly WorkItem[]; runStop?: unknown; resumeKiln?: true }): boolean {
   const { state } = snapshot.feature;
-  if (state === "not_started" || snapshot.documents?.starting || snapshot.current || engine.phaseWorking) return false;
+  if (state === "not_started" || snapshot.documents?.starting || snapshot.current || engine.phaseRunning) return false;
   if (engine.scheduleView()?.starts.length || engine.anythingStartsSoon) return false;
-  if (run.work.length) return run.work.every(item => item.state === "needs_you" || item.state === "paused" || run.resumeKiln && (item.state === "interrupted" || item.state === "waiting") || item.state === "waiting" && !!engine.automaticResumeHeldBy(engine.factsKeyOf(item.key)));
+  // What the person has to press or decide for first starts nothing by itself: a restart, a pause, or a billing decision.
+  const rests = (item: WorkItem) => item.state === "needs_you" || item.state === "paused" || run.resumeKiln && (item.state === "interrupted" || item.state === "waiting")
+    || item.state === "waiting" && !!engine.automaticResumeHeldBy(engine.factsKeyOf(item.key)) || item.state === "running" && engine.launchHeldByBilling(engine.factsKeyOf(item.key));
+  // Phases interrupted behind a preflight go on by themselves only once it is over.
+  const preflight = run.work.find(item => item.kind === "preflight");
+  if (run.work.length) return run.work.every(item => rests(item) || item.state === "interrupted" && !!preflight && rests(preflight));
   return state === "complete" || state === "paused" || state === "needs_you" || run.runStop !== undefined || !!run.resumeKiln;
 }
 

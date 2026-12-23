@@ -258,6 +258,7 @@ export function terminalLine(snapshot: Snapshot): string {
     return `Every phase is done. Ctrl+C in the terminal closes Kiln; ${stays}.`;
   }
   const running = (snapshot.inProgress ?? []).filter(one => one.current).map(one => one.phaseId);
+  if (snapshot.inProgress && snapshot.preflightBeside?.current) return `Kiln is running in your terminal. Keep it open: Ctrl+C there interrupts ${["the preflight", ...(running.length ? [phasesWord(running)] : [])].join(" and ")}, and kiln run picks up where it left off.`;
   if (!snapshot.current && !running.length) return "Kiln is waiting in your terminal. Keep it open; Ctrl+C there closes Kiln, and kiln run picks up where it left off.";
   const what = !snapshot.current || running.length > 1 ? phasesWord(running) : snapshot.current.phaseId === PR_ID ? "the pull-request session" : activityKeyKind(snapshot.current.phaseId) === "requirements" ? "the current stage" : "the current phase";
   return `Kiln is running in your terminal. Keep it open: Ctrl+C there interrupts ${what}, and kiln run picks up where it left off.`;

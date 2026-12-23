@@ -63,6 +63,10 @@ describe("text-mode status", () => {
     expect(terminalText({ activity: { phase_id: "merge", title: "Merge" }, stop: fields })).toMatch(/^In a terminal, merge \(/);
     // Side by side, the stop above the phases repeats one of theirs.
     expect(terminalText({ activity: { phase_id: "4" }, stop: fields, phases_in_progress: [{ phase_id: "4", header_state: "needs_you", ...fields }, { phase_id: "5", header_state: "running", ...fields }], run_stops: [] })).toBe(`In a terminal, phase 4 (reopens its conversation):\n  ${COMMAND}`);
+    // A preflight stopped beside them has no other entry; one of the phases by its part's id has.
+    const phase5 = { phase_id: "5", key: "5a", header_state: "running", ...fields };
+    expect(terminalText({ activity: { phase_id: "preflight-1", title: "Preflight" }, stop: fields, phases_in_progress: [phase5], run_stops: [] })).toBe(`In a terminal, preflight (reopens its conversation):\n  ${COMMAND}`);
+    expect(terminalText({ activity: { phase_id: "5a" }, stop: fields, phases_in_progress: [phase5], run_stops: [] })).toBeUndefined();
     expect(terminalText({ requirements: { review: { kind: "final", ...terminalFields({ kind: "starts_new", lead: "", command: "claude", line: "" }) } }, after_delivery: fields })).toBe(`In a terminal, the final review (starts a new session):\n  claude\nIn a terminal, the pull request (reopens its conversation):\n  ${COMMAND}`);
     expect(terminalText({ stop: null, pause: { requested_at: null } })).toBeUndefined();
   });

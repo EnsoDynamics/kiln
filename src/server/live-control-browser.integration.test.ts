@@ -145,7 +145,8 @@ it("explains Claude-only live controls for running Codex while preserving deferr
     await page.waitFor(`document.querySelector('[data-session-pause]')`);
     const text = await page.evaluate<string>("document.body.innerText");
     expect(text).toContain("Codex can’t be messaged while it runs.");
-    expect(text).toContain("Phase 2b is on Codex, which can’t be paused part way, so it finishes and merges back first.");
+    // In the PRD's own folder it has nothing to merge back into (Kiln Follow Your Run UI AC-PAUSE-01).
+    expect(text).toContain("Phase 2b is on Codex, which can’t be paused part way, so it finishes first.");
     expect(await page.evaluate(`document.querySelector('[data-message-field=live]')`)).toBeNull();
     // Codex can only be paused once the phase is done, so that is the one choice (Kiln Follow Your Run UI AC-PAUSE-01).
     expect(await page.evaluate(`document.querySelector('[data-pause-choice=now]')`)).toBeNull();

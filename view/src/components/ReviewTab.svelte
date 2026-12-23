@@ -11,6 +11,7 @@
   import { feedbackLine } from "../lib/requirements.js";
   import { clockTime } from "../lib/time.js";
   import { viewContext } from "../lib/view-context.js";
+  import MessageField from "./MessageField.svelte";
   import RunCards from "./RunCards.svelte";
   import Segments from "./Segments.svelte";
   import TerminalWays from "./TerminalWays.svelte";
@@ -59,6 +60,8 @@
 
   // While Kiln works on these documents a session of the person's own would write over it.
   const card = $derived(working ? snapshot.work?.[0] : undefined);
+  // A feedback session that is paused or stopped has a note or a reply on its card, so more feedback has its field here (AC-MESSAGE-01).
+  const more = $derived(card?.kind === "feedback" && (card.state === "paused" || card.state === "needs_you") ? card : undefined);
   const away = $derived(!connected ? `Reconnect to see this command.`
     : card?.state === "running" || card?.state === "pausing" ? `${card.strip.agent ? shortAgentName(card.strip.agent) : "The agent"} is working on these documents now. The command shows here again once Kiln waits for you.`
     : card?.state === "paused" || card?.state === "needs_you" || card?.state === "waiting" ? "The command to carry this session on is on its card, above. The one for the review shows here again once Kiln waits for you."
@@ -92,6 +95,7 @@
       <div class="sent" role="status" data-after-feedback-working={requirements.returnsToReview ? "review" : "build"}>
         <h2>Your feedback</h2>
         <ul>{#each sent as message (message.id)}<li data-feedback-state={message.state}><span class="quiet">You · {time(message.at)}</span><span class="text">{message.text}</span><span class="quiet">{feedbackLine(message)}</span></li>{/each}</ul>
+        {#if more}<MessageField {snapshot} message={more.message} agent={more.strip.agent} {connected} />{/if}
         {#if then}<div class="then"><span>{then}</span>{#if !early && !requirements.returnsToReview}<button type="button" class="link" data-action="switch-after-feedback" disabled={busy} onclick={() => act(() => switchAfterFinalFeedback(config, "review"))}>Show me the review instead</button>{/if}</div>{/if}
       </div>
     {/if}

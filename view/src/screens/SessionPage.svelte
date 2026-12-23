@@ -20,9 +20,9 @@
   const page = $derived(card && recoveryPages?.of(card.entryKey));
   const live = $derived(own.liveControl);
   const stop = $derived(own.needsYou);
-  // Paused work has its note, its Resume and its command on the page itself, unless something has to be settled first.
+  // Paused work has its note, its Resume and its command on the page itself, and so has a stop with a reply, unless something has to be settled first.
   const settles = $derived(!!live?.reviewRequired?.length || !!live?.takeover?.history && !!stop?.carryOn || !!page?.choice || !!stop?.attended || !!stop?.locate?.length);
-  const carded = $derived(!execution && !!card && (card.state === "paused" ? settles : !!progress && (card.state === "needs_you" || card.state === "waiting" || !!card.launchHeld)));
+  const carded = $derived(!execution && !!card && (card.state === "paused" ? settles : card.state === "needs_you" && (!!page?.choice || !!live?.reviewRequired?.length) || !!progress && (card.state === "needs_you" || card.state === "waiting" || !!card.launchHeld)));
 
   // A phase that ends keeps its tab until the person leaves the page.
   const inProgress = $derived((snapshot.work ?? []).filter(card => card.kind === "phase" && card.state !== "next").map(({ key, title, state }) => ({ key, title, state })));

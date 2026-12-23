@@ -25,6 +25,8 @@ describe("marking a phase done anyway", () => {
     ["one waiting phase", { waiting: ["5"] }, ["Phase 5 starts from phase 3’s work as it is now.", "That work stays on the feature branch, in the PRD’s folder."]],
     ["work on the feature branch", { notPushed: true, uncommittedFiles: 1, notClosed: true }, ["Phase 3’s work stays on the feature branch, in the PRD’s folder.", "The final pull request will be missing commits that aren’t pushed and 1 uncommitted file.", "Its document stays without a Closed line."]],
     ["work already merged back", { place: "merged_back", waiting: ["5", "7"] }, ["Phases 5 and 7 start from phase 3’s work as it is now.", "That work is merged back into the feature branch."]],
+    ["part of it merged back", { place: "own_folder", partMerged: true, commits: 1 }, ["Part of phase 3’s work is merged back into the feature branch.", "The rest stays in phase 3’s own folder and will be missing from the final pull request (1 commit)."]],
+    ["part of it merged back and a phase waiting", { place: "own_folder", partMerged: true, uncommittedFiles: 2, waiting: ["5"] }, ["Phase 5 starts with only the part of phase 3’s work that is merged back.", "The rest stays in phase 3’s own folder and will be missing from the final pull request (2 uncommitted files)."]],
     ["nothing built", { built: "nothing", waiting: ["5"] }, ["Phase 5 starts without phase 3’s work.", "Phase 3 has built nothing: no commits and no uncommitted changes."]],
     ["work Kiln couldn't read", { built: "unknown", place: "own_folder" }, ["Phase 3’s work stays in phase 3’s own folder and will be missing from the final pull request.", "Kiln couldn’t read what phase 3 has built."]],
     ["a phase that is done", { done: true, waiting: ["5"] }, ["Phase 3 stays done."]],
@@ -62,6 +64,13 @@ describe("each other kind of work", () => {
       "The delivery audit can still find what that leaves missing.", "Phase 4 starts next."] });
     // Nothing is left out, so nothing can be missing for it.
     expect(words({ kind: "plan", name: "the phase plan", plan: [{ id: "4", from: "phase-4.md", leftOut: [] }] }).lines).toEqual(["Kiln builds phase 4 from phase-4.md as it is."]);
+  });
+
+  it("names the phases a repository Kiln can't add leaves out, and the check itself when no document is", () => {
+    const plan = (rows: NonNullable<GoingOn["plan"]>) => words({ kind: "plan", name: "the phase plan", checks: one, plan: rows }).lines;
+    expect(plan([{ id: "4", leftOut: [], repository: true }])).toEqual(["Kiln leaves phase 4 out and counts it as closed, because it can’t add a repository the phase needs.", "The delivery audit can still find what that leaves missing."]);
+    expect(plan([{ id: "4", leftOut: [], repository: true }, { id: "5", leftOut: [], repository: true }, { id: "6", leftOut: [] }])).toEqual(["Kiln leaves phases 4 and 5 out and counts them as closed, because it can’t add a repository they need.", "Kiln leaves phase 6 out: it has no document.", "The delivery audit can still find what that leaves missing."]);
+    expect(plan([])).toEqual(["Kiln passes over one check: Report present."]);
   });
 
   it("says an audit that couldn't be made ready counts as passed without running, and that held items stay open", () => {

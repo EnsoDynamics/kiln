@@ -6,7 +6,7 @@ import { reviewSwitchedClaudeAccount } from "../test-support/model-choices.js";
 // stopping, resumes the same session at the first reading with usage left, and goes to Needs
 // you when the wait can't free the account or the person switches it off.
 
-import { appendFileSync, existsSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { NOT_SIGNED_IN } from "../account/claude-account.js";
@@ -687,6 +687,12 @@ describe("the setting (AC-AUTO-04)", () => {
     expect(buildSnapshot(h.engine).needsYou!.limit).toMatchObject({ account: { percent: 100, atLimitUntil: resetIso(s.reset) } });
     // Its own conversation comes first, and another account second (Kiln Follow Your Run UI AC-STOP-02).
     expect(terminalOffer(h.engine, "1")).toMatchObject({ kind: "reopens", command: expect.stringContaining("claude --resume "), also: { lead: "Or use another Claude Code account: sign in to it in a terminal, then press Resume", command: "claude auth login" } });
+    // With that conversation gone the stop has no Resume, so it names what goes on instead.
+    const file = findTranscripts(claudeConfigFolder(h.env), h.engine.latestSession("1")!.sessionId).main!;
+    renameSync(file, `${file}.kept`);
+    expect(buildSnapshot(h.engine).needsYou).toMatchObject({ resumeOffered: false, carryOn: { available: true } });
+    expect(terminalOffer(h.engine, "1")).toMatchObject({ kind: "starts_new", also: { lead: "Or use another Claude Code account: sign in to it in a terminal, then press Send reply & continue" } });
+    renameSync(`${file}.kept`, file);
 
     // Switched on at Needs you, it changes the setting only.
     await h.engine.changeSettings({ resumeAfterUsageLimit: true });
@@ -804,8 +810,8 @@ describe("what keeps a usage-limit stop from waiting (multi-repo seam)", () => {
   });
 });
 
-describe("a pending pause through a wait (AC-LIMIT-04)", () => {
-  it("stays pending, can't be cancelled while waiting, and takes effect after the resumed phase is Done", async () => {
+describe("a pending pause through a wait (AC-LIMIT-04, in part superseded by Kiln Follow Your Run UI AC-PAUSE-02)", () => {
+  it.each(["stays pending and takes effect after the resumed phase is Done", "can be taken back while waiting, and the run goes on past the phase"])("%s", async (what) => {
     const clock = testClock();
     const claude = scriptedClaude(clock);
     harness = await createHarness({ sessions: [], engineOptions: { claude, now: clock.now } });
@@ -822,11 +828,18 @@ describe("a pending pause through a wait (AC-LIMIT-04)", () => {
     await h.engine.settled();
     expect(h.engine.waitingPhaseKey()).toBe("1");
     expect(buildSnapshot(h.engine).pause).toEqual({ pending: true, active: false, words: expect.anything() });
-    expect(h.engine.cancelPause()).toMatchObject({ ok: false, status: 409 });
+    // Kiln goes on by itself after the reset, so what the person chose can still be taken back (Kiln Follow Your Run UI AC-PAUSE-02).
+    expect(h.engine.controlView().controls.find(control => control.name === "cancel-pause")).toMatchObject({ available: true });
+    const back = what.startsWith("can be taken back");
+    if (back) {
+      expect(h.engine.cancelPause()).toEqual({ ok: true });
+      expect(buildSnapshot(h.engine).pause).toMatchObject({ pending: false, active: false });
+      expect(h.engine.waitingPhaseKey()).toBe("1");
+    }
     claude.queue(signedIn([usageRow("session", 3)]), signedIn([usageRow("session", 3)]));
-    await untilSettled(h.engine, () => h.engine.isPhaseDone("1"));
-    expect(h.engine.record.pause.activeSince).toBeDefined();
-    expect(h.claudeCalls()).toHaveLength(2);
+    await untilSettled(h.engine, () => h.engine.isPhaseDone("1") && (!back || h.claudeCalls().length === 3));
+    expect(h.engine.record.pause.activeSince !== undefined).toBe(!back);
+    expect(h.claudeCalls()).toHaveLength(back ? 3 : 2);
   });
 });
 

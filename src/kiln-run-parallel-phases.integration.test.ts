@@ -133,7 +133,9 @@ it("gives each phase a workspace of its own, adds a repository to it, lands ever
     expect(await page.evaluate<string>(text)).toContain("Marking it done keeps that workspace and starts the phases that wait for phase 2 without its work.");
     const checked = (await snapshot()).needsYou!;
     expect(checked.markComplete).toMatchObject({ offered: true, sentence: [
-      "Kiln passes over one check: Merged back.", "Phase 2’s work stays in phase 2’s own folder and will be missing from the final pull request (2 commits).",
+      "Kiln passes over one check: Merged back.", "Part of phase 2’s work is merged back into the feature branch.",
+      // Its Closed line landed, so only the commit that didn't is missing.
+      "The rest stays in phase 2’s own folder and will be missing from the final pull request (1 commit).",
       "To finish it instead, resume phase 2.", "Kiln then runs the delivery audit.",
     ] });
 

@@ -613,10 +613,12 @@ export interface Snapshot {
   unsentReplies?: { id: string; text: string }[];
   /**
    * Each phase holding a place, in plan order, while more than one does, or while one does and the
-   * whole run is stopped (Kiln Parallel Phases, "Snapshot"): the view the fields below give for one phase, each phase's own. Those fields stay
+   * whole run is stopped or a preflight stands beside it (Kiln Parallel Phases, "Snapshot"): the view the fields below give for one phase, each phase's own. Those fields stay
    * filled, with the phase `shown`.
    */
   inProgress?: PhaseInProgressView[];
+  /** The unfinished preflight beside those phases, in the same view: running, stopped, waiting for usage or interrupted (Kiln Follow Your Run UI AC-STOP-01, AC-STOP-03). */
+  preflightBeside?: PhaseInProgressView;
   /**
    * The stops of the whole run, in order (Kiln Follow Your Run UI AC-STOP-03): the run's own stop,
    * also when nothing is in progress, then a billing hold while a phase is. The fields below carry the first.
@@ -949,7 +951,7 @@ export interface Snapshot {
     /** On the run's Pause card: whether its After choice, or that choice's Cancel while one is requested, is offered now, and why not. */
     after?: { available: boolean; reason?: string };
     /** In a parallel run, Pause now on the run's page is the run's: offered with the live targets it would hold. */
-    runOffer?: { available: boolean; reason?: string; targets: import("../live/target.js").LiveTarget[] };
+    runOffer?: { available: boolean; reason?: string; targets: import("../live/target.js").LiveTarget[]; /** Each running phase it would let finish instead, with why. */ finishing?: { phase: string; reason: string }[] };
     /** The run's Pause now, while it stands. */
     run?: import("../live/pause-now.js").RunPauseView;
     /** Resume them all: the pause of the run it goes on from, and the phases that pause still holds (Kiln Follow Your Run UI AC-PAUSE-03). */
@@ -1273,6 +1275,7 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
     ...optional("needsYou", needsYou),
     ...optional("waiting", waiting),
     ...(folderMissing ? {} : optional("inProgress", phasesInProgress(engine, reads, needsYou?.phaseId ?? waiting?.phaseId ?? current?.phaseId))),
+    ...(folderMissing || engine.preflightBeside === undefined ? {} : { preflightBeside: inProgressView(engine, reads, engine.preflightBeside, needsYou?.phaseId ?? waiting?.phaseId ?? current?.phaseId) }),
     ...(folderMissing ? {} : optional("runStops", runStops(engine))),
     ...optional("parallelHeader", header),
     ...(folderMissing ? { folderMissing: folderMissingSnapshot(folderMissing, engine) } : {}),
@@ -1501,8 +1504,13 @@ function judgedKeyFor(plan: RecordedPlanPhase[], launchedKey: string): string {
 /** Each phase in progress as the run's screens show one, read as that phase's own, while there is more than one. */
 function phasesInProgress(engine: Engine, reads: SnapshotReads, shown: string | undefined): PhaseInProgressView[] | undefined {
   const keys = engine.phasesInProgress();
-  if (keys.length < 2 && !engine.wholeRunStops.length) return undefined;
-  return keys.map(key => engine.forPhase(key, () => {
+  if (keys.length < 2 && !engine.wholeRunStops.length && engine.preflightBeside === undefined) return undefined;
+  return keys.map(key => inProgressView(engine, reads, key, shown));
+}
+
+/** One piece of work in progress beside others, read in its own scope. */
+function inProgressView(engine: Engine, reads: SnapshotReads, key: string, shown: string | undefined): PhaseInProgressView {
+  return engine.forPhase(key, () => {
     const state = engine.phaseState(key);
     const phaseId = judgedKeyFor(engine.record.plan ?? [], key);
     const place = engine.placeOf(key);
@@ -1531,7 +1539,7 @@ function phasesInProgress(engine: Engine, reads: SnapshotReads, shown: string | 
       controlToken: controls.token,
       ...(unsent.length ? { unsentReplies: unsent } : {}),
     };
-  }));
+  });
 }
 
 function runStops(engine: Engine): RunStopView[] | undefined {
@@ -1593,13 +1601,23 @@ export function planWait(engine: Engine, plan: RecordedPlanPhase[], wait: Schedu
 /**
  * Each plan row's line and Runs alone tag with In parallel chosen (Kiln Parallel Phases AC-PAGE-04):
  * the schedule's reason on a phase that hasn't started, and the earliest phase waiting only for a
- * place marked Next. Every other running phase's row reads as today's.
+ * place marked Next. Every other running phase's row reads as today's. Once One at a time is chosen
+ * with several still in progress, whatever hasn't started waits for all of them (Kiln Follow Your Run
+ * UI AC-SESSION-02).
  */
 function withScheduleLines(engine: Engine, views: PhaseView[], schedule: Schedule & { alone?: string }): void {
-  if (engine.chosenMaximum === undefined) return;
+  const inTurn = engine.chosenMaximum === undefined;
+  if (inTurn && !engine.severalInProgress) return;
   const plan = engine.record.plan ?? [];
   const leaves = new Map(recordedLeaves(plan).map(leaf => [leaf.id, leaf]));
   const states = new Map(engine.phasesInProgress().map(key => [engine.judgedId(key), engine.headerPhaseState(key)]));
+  if (inTurn) {
+    for (const row of views) {
+      const wait = row.state === "done" || row.state === "split" ? undefined : schedule.waits.get(row.id);
+      if (wait) row.waits = planWait(engine, plan, wait.reason === "run_held" ? wait : { reason: "waits_for", phases: [...new Set([...states.keys(), ...(wait.reason === "waits_for" ? wait.phases : [])])] }, states);
+    }
+    return;
+  }
   let marked = false;
   for (const row of views) {
     const leaf = leaves.get(row.id);
@@ -1662,7 +1680,9 @@ function headerAddition(engine: Engine, phases: { id: string; state: HeaderPhase
   if (runStopped) return { kind: "run_stopped" };
   if (!schedule) return undefined;
   const waits = [...schedule.waits];
-  for (const stopped of phases.filter(phase => phase.state === "needs_you")) {
+  // One the person has to go on with holds up what waits for it: at Needs you, then one paused on its own rather than with the run; so does one a preflight still holds back after a restart (Kiln Follow Your Run UI AC-PARALLEL-02).
+  const own = engine.runPause ? [] : phases.filter(phase => phase.state === "paused" || phase.state === "interrupted");
+  for (const stopped of [...phases.filter(phase => phase.state === "needs_you"), ...own]) {
     const waiting = waits.filter(([, wait]) => wait.reason === "waits_for" && wait.phases.includes(stopped.id)).map(([id]) => id);
     if (waiting.length) return { kind: "wait_for_stopped", phases: waiting, stopped: stopped.id };
   }
@@ -1797,7 +1817,8 @@ function needsYouView(engine: Engine, phaseKey: string, scope: "activity" | "pha
     ...optional("workspace", engine.workspaceAtStop(phaseKey)),
     // At a billing hold the hold's page is shown and its heading governs.
     ...optional("ownStep", hold ? undefined : retainedStop?.ownStep),
-    ...optional("question", hold ? undefined : retainedStop?.question),
+    // Under a billing hold the question isn't what the work waits for, whichever card the hold is on (Kiln Follow Your Run UI, "A Session's Question").
+    ...optional("question", billing ? undefined : retainedStop?.question),
     ...optional("planRead", hold || !retainedStop || !readsAsPlanStop(engine, phaseKey) ? undefined : true as const),
   };
   const session = stop.kind === "plan" || stop.kind === "selection" ? undefined : sessionFor(engine, phaseKey);
@@ -3152,7 +3173,7 @@ function pauseView(engine: Engine): Snapshot["pause"] {
   return {
     pending: record.pause.requestedAt !== undefined && record.pause.activeSince === undefined, active: record.pause.activeSince !== undefined,
     ...(offer || run ? { after: afterControl(engine, record.pause.requestedAt !== undefined ? "cancel-pause" : "request-pause") } : {}),
-    ...(offer ? { runOffer: { available: offer.available, ...optional("reason", offer.reason ?? undefined), targets: engine.runPauseTargetsSeen() } } : {}),
+    ...(offer ? { runOffer: { available: offer.available, ...optional("reason", offer.reason ?? undefined), ...engine.runPauseTargetsSeen() } } : {}),
     ...optional("run", run),
     ...optional("resumeAll", engine.resumeAllOffer()),
   };

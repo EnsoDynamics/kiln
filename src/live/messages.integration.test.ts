@@ -196,7 +196,8 @@ it.skipIf(process.platform !== "darwin").each(["intent", "write_started", "write
     expect(await isProcessLive(run.pid!, run.processStartTime)).toBe(!boundary.endsWith("review")); expect(h.claudeCalls()).toHaveLength(1);
     if (boundary === "write_completed") {
       await h.engine.decide();
-      expect(h.engine.liveView()).toMatchObject({ available: true, input: { available: false } });
+      // Kiln can still ask it to pause, which takes hold once the session ends by itself (Kiln Follow Your Run UI AC-PAUSE-01).
+      expect(h.engine.liveView()).toMatchObject({ available: true, pauses: "at_end", input: { available: false } });
       // The recovered attempt's reasons name Pause now (Kiln Pause Now AC-PAUSE-02).
       expect(h.engine.liveView()?.input?.reason).toBe("Input connection lost. Your unsent draft is retained; use Pause now to recover.");
       expect(h.engine.controlView().controls.find(c => c.name === "verify-and-advance")).toMatchObject({ available: false, reason: expect.any(String) });

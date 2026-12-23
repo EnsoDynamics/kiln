@@ -1,5 +1,6 @@
 # Phase 7: Stops, pauses and restarts say what is true and always give a way on
 
+**Closed:** 2026-12-23
 **Added by delivery audit:** 2026-12-23, after every planned phase closed. It builds what earlier phases left out of the criteria below.
 **Parent PRD:** docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md
 **Technical design:** docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md — relevant sections: "One Card", "A Session's Question", "What a Stop Lacks", "Stops of the Whole Run, and After a Restart", "Messages", "Terminal Commands" with "One Answer for Every Stop", "Pausing", "Resume Them All", "Going On Without a Fix", "The Session Page"; in "The Plan", what a phase waits for

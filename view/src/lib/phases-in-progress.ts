@@ -2,15 +2,16 @@
 // shows the cards, and one phase's view of the snapshot, so a card or a phase page reads its own
 // phase's `current`, `needsYou`, `waiting` and live controls with the screens built for one phase.
 
+import { piecesInProgress } from "../../../src/engine/run-state.js";
 import type { PhaseInProgressView, Snapshot } from "../../../src/engine/snapshot.js";
 import type { TerminalAnswer } from "../../../src/engine/terminal-answer.js";
 import type { WorkCardView } from "../../../src/engine/work-cards.js";
 
 export const BILLING_LAUNCH_HOLD = "This phase’s launch waits for the run’s billing approval.";
 
-/** Whether the run's page shows a card per phase: more than one phase holds a place, or one does while the whole run is stopped. */
+/** Whether the run's page shows a card per piece of work: more than one phase holds a place, or one does beside a preflight or while the whole run is stopped. */
 export function showsCards(snapshot: Snapshot): boolean {
-  const count = snapshot.inProgress?.length ?? 0;
+  const count = piecesInProgress(snapshot).length;
   return count > 1 || count > 0 && !!snapshot.runStops?.length;
 }
 
@@ -28,9 +29,9 @@ export const canBePaused = (card: WorkCardView): boolean => !NEVER_PAUSED.has(ca
 export const pauseOffered = (snapshot: Snapshot): boolean =>
   !!snapshot.pause.words && !snapshot.pause.pending && !snapshot.pause.run && !!snapshot.work?.some(card => card.state === "running" && canBePaused(card));
 
-/** The phase in progress a phase page is about, by its id or its key. */
+/** The phase in progress a phase page is about, or the preflight beside them, by its id or its key. */
 export const phaseInProgress = (snapshot: Snapshot, id: string): PhaseInProgressView | undefined =>
-  snapshot.inProgress?.find(phase => phase.phaseId === id || phase.key === id);
+  piecesInProgress(snapshot).find(piece => piece.phaseId === id || piece.key === id);
 
 const RECONNECT = "Reconnect to see this command.";
 

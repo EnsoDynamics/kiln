@@ -5,7 +5,7 @@
 
 import type { ModelView, TierView } from "./activity-models.js";
 import { listed, phasesWord, planWaitLine, type PlanWaitView, type RunsAloneView } from "./parallel-view.js";
-import { countedStages, heldByPlan, mergesByItself, planNumber, unconfirmedPull, runState, stageKeyOf, stopOf, stageRow, waitingPulls, pullNumbers, refreshWords, reviewOf, workName, workNames, workTitle, type RunState, type RunStateName, type WorkItem, type WorkState } from "./run-state.js";
+import { countedStages, delivered, heldByPlan, mergesByItself, piecesInProgress, planNumber, pullRequestsWait, unconfirmedPull, reviewWaits, runState, stageKeyOf, stopOf, stageRow, waitingPulls, pullNumbers, refreshWords, reviewOf, workName, workNames, workTitle, type RunState, type RunStateName, type WorkItem, type WorkState } from "./run-state.js";
 import { runWords } from "./run-words.js";
 import { startCard } from "./start-card.js";
 import type { Timing } from "../session/timing.js";
@@ -39,6 +39,8 @@ export interface RunFacts {
   work?: Readonly<Record<string, WorkFacts>>;
   /** The steps a phase that hasn't started will go through, the ones it skips marked. */
   stepsAhead?: (phase: string) => WorkCardView["steps"];
+  /** With no phase in progress, the phases that would start together, when there is more than one. */
+  startsTogether?: string[];
   /** The sessions of each activity that had more than one, oldest first, by its key. */
   sessions?: Snapshot["sessions"];
   /** What a terminal can do with each activity's conversation that has no card now, by its key. */
@@ -170,7 +172,7 @@ export function withRunView(snapshot: Snapshot, facts: RunFacts = {}): Snapshot 
   const next = nextRow(reading, sections, snapshot.feature.state === "paused" || snapshot.pause.active || !!run.resumeKiln);
   if (facts.sessions) snapshot.sessions = facts.sessions;
   snapshot.work = workCards(snapshot, run, facts.work ?? {}, sections.flatMap(one => one.rows), next, facts.stepsAhead);
-  const heading = workHeading(snapshot, run, next);
+  const heading = workHeading(snapshot, run, next, facts.startsTogether);
   if (heading) snapshot.workHeading = heading;
   const restart = restartView(snapshot, run, sections.flatMap(one => one.rows), snapshot.work);
   if (restart) snapshot.restart = restart;
@@ -320,7 +322,7 @@ function preflightRow(reading: Reading, phases: readonly PhaseView[]): PlanRowVi
     return `phase ${(leaves.find(row => row.sessionStartedAt) ?? leaves.find(row => row.state !== "done") ?? leaves[0])?.id ?? "1"}`;
   };
   const open = latest && latest.state !== "done";
-  if (planned && !open && snapshot.feature.state !== "complete") {
+  if (planned && !open && !delivered(snapshot)) {
     const held = reading.held && (!!run.resumeKiln || snapshot.feature.state === "paused" || !!snapshot.pause.run);
     return { key: "planned-preflight", kind: "preflight", circle: "PF", title: "Preflight", state: "planned", pill: "", uncounted: true, ...(held ? { waits: "Waits for you to resume" } : {}), line: `Checks access before ${place(planned.before)}`, ...(planned.model ? { model: planned.model } : {}), ...session, ...(latest ? { source: { list: "activities" as const, id: latest.id } } : {}) };
   }
@@ -371,7 +373,7 @@ function auditsSection(reading: Reading): PlanSection {
   const activities = (snapshot.activities ?? snapshot.phases).filter(isAudit);
   const listedKinds = new Set(activities.map(row => row.kind));
   // Before the engine lists the audits (a run still in its requirements), both have their row all the same.
-  const missing: PhaseView[] = snapshot.feature.state === "complete" ? [] : (["delivery_audit", "test_audit"] as const).filter(kind => !listedKinds.has(kind) && !snapshot.auditHistoryUnavailable && !(kind === "delivery_audit" ? loops?.delivery.closed : loops?.test.closed))
+  const missing: PhaseView[] = delivered(snapshot) ? [] : (["delivery_audit", "test_audit"] as const).filter(kind => !listedKinds.has(kind) && !snapshot.auditHistoryUnavailable && !(kind === "delivery_audit" ? loops?.delivery.closed : loops?.test.closed))
     .map(kind => ({ id: kind === "delivery_audit" ? "planned-delivery-audit" : "planned-test-audit", kind, title: kind === "delivery_audit" ? "Delivery audit" : "Test audit", file: "", state: "planned", plannedActivity: true, finishedByPerson: false, ...((kind === "delivery_audit" ? loops?.delivery.skipped : loops?.test.skipped) ? { skippedByLimit: true as const } : {}) }));
   const audits = [...activities, ...missing];
   const started = audits.filter(row => !row.plannedActivity || row.byHand);
@@ -400,7 +402,7 @@ function auditsSection(reading: Reading): PlanSection {
     for (const phase of added(row.id)) if (phase.state !== "split") rows.push(phaseRowView(reading, phase, list, row));
     open.push(...phasesAdded.filter(one => one.state !== "done"));
   }
-  return section("audits", "Audits", rows, rows.every(row => row.state === "done" || row.state === "skipped") && (rows.some(row => row.state === "done") || snapshot.feature.state === "complete"));
+  return section("audits", "Audits", rows, rows.every(row => row.state === "done" || row.state === "skipped") && (rows.some(row => row.state === "done") || delivered(snapshot)));
 }
 
 /** Where a pull request goes, as the merge row says it: "#118 into develop in acme-shop". */
@@ -413,10 +415,12 @@ function mergeSection(reading: Reading): PlanSection {
   const merge = activities.find(row => row.kind === "merge") ?? snapshot.phases.find(row => row.kind === "merge");
   const pulls = pullTarget(snapshot);
   const work = run.work.find(item => item.kind === "merge" || item.kind === "pull_request");
-  const complete = snapshot.feature.state === "complete";
-  const merged = complete && !run.work.some(item => item.kind === "merge");
+  const complete = delivered(snapshot);
+  // A pull request can wait beside a push of the plan, which is then the only work in progress.
+  const waits = complete && pullRequestsWait(snapshot);
+  const merged = complete && !waits && !run.work.some(item => item.kind === "merge");
   const auto = mergesByItself(snapshot);
-  const state: PlanRowState = merged ? "done" : work ? work.kind === "merge" && work.state === "running" ? "merging" : work.state : "planned";
+  const state: PlanRowState = merged ? "done" : work ? work.kind === "merge" && work.state === "running" ? "merging" : work.state : !waits ? "planned" : auto ? "merging" : "needs_you";
   const base = snapshot.settings.baseBranch;
   const unconfirmed = unconfirmedPull(snapshot);
   const line = unconfirmed ? "None confirmed, and you went on without one" : pulls.length > 1 ? capital(pulls.map(one => `#${one.number} into ${one.base} in ${one.label ?? one.repository}`).join(", then "))
@@ -531,7 +535,8 @@ const rowName = (row: PlanRowView) => row.kind === "phase" ? `Phase ${row.key}` 
 function workStanding(reading: Reading, rows: readonly PlanRowView[]): string {
   const states = new Set(rows.map(row => row.state as WorkState | "merging"));
   // While the run waits for Resume Kiln, a phase that waits for usage waits for the person too.
-  const words = states.size === 1 || reading.run.resumeKiln ? reading.run.resumeKiln ? "waiting for you" : STANDING[[...states][0]!] : "in progress";
+  const waits = reading.run.resumeKiln && !states.has("running") && !states.has("pausing");
+  const words = waits ? "waiting for you" : states.size === 1 ? STANDING[[...states][0]!] : "in progress";
   const ids = rows.filter(row => row.kind === "phase").map(row => row.key);
   if (ids.length === rows.length) return `${capital(phasesWord(ids))} ${words}`;
   if (rows.length === 1) return `${rowName(rows[0]!)} ${states.has("needs_you") && (rows[0]!.kind === "stage" || rows[0]!.kind === "review") ? "needs you" : words}`;
@@ -567,8 +572,8 @@ function partFills(reading: Reading, sections: readonly PlanSection[]): [number,
   const second = built.length ? share(built.map(row => piece(row.state))) : buildStarted(snapshot) && planPhases(reading).rows.length ? first : 0;
   const kinds = auditKinds(audits.rows);
   const third = kinds.length ? share(kinds.map(kind => kind.done ? 1 : kind.begun ? 0.5 : 0)) : second === 1 ? 1 : 0;
-  const opened = snapshot.feature.state === "complete" ? 1 : run.work.some(item => item.kind === "pull_request") ? 0.5 : 0;
-  const mergedPiece = merge.done ? 1 : snapshot.feature.state === "complete" && run.work.some(item => item.kind === "merge") ? 0.5 : 0;
+  const opened = delivered(snapshot) ? 1 : run.work.some(item => item.kind === "pull_request") ? 0.5 : 0;
+  const mergedPiece = merge.done ? 1 : delivered(snapshot) ? 0.5 : 0;
   return [first, second, third, merge.done ? 1 : (opened + mergedPiece) / 2];
 }
 
@@ -633,6 +638,7 @@ function markerNames(reading: Reading, items: readonly WorkItem[]): string {
   if (items.length === 1) {
     const item = items[0]!;
     if (item.kind === "stage" && item.state === "running") return workTitle(snapshot, item);
+    if (item.kind === "review" && item.state !== "running" && !reviewWaits(snapshot, item)) return workName(snapshot, item);
     if (item.kind === "review") return item.state === "running" ? workTitle(snapshot, item) : `your ${snapshot.requirements?.atReview ?? snapshot.requirements?.review?.kind ?? reviewOf(stageRow(snapshot, item.key)) ?? "stakeholder"} review`;
     if (item.kind === "feedback" || item.kind === "refresh") return item.state === "running" ? refreshWords(snapshot, item) : workName(snapshot, item);
     if (item.kind === "merge") {
@@ -646,7 +652,7 @@ function markerNames(reading: Reading, items: readonly WorkItem[]): string {
 function markerOf(reading: Reading, sections: readonly PlanSection[]): JourneyMarker {
   const { snapshot, run } = reading;
   const target = (): JourneyMarker["target"] => {
-    if (run.runStop || run.resumeKiln) return { place: "stop" };
+    if (run.runStop || run.resumeKiln && run.state === "interrupted") return { place: "stop" };
     const first = run.named[0];
     if (!first) return { place: "work", key: "next" };
     return first.kind === "checking" || first.kind === "preparing" ? { place: "offer" } : { place: "work", key: first.key };
@@ -728,7 +734,14 @@ function besideOf(reading: Reading, sections: readonly PlanSection[]): RunHeader
     const next = nextRow(reading, sections, true);
     if (next) return { label: "Next", value: capital(lowerName(next)) };
   }
-  return { value: "Nothing needed from you" };
+  // A pull request that waits beside a push of the plan is still the person's to merge or reopen.
+  return delivered(snapshot) && !run.work.some(item => item.kind === "merge") && pullRequestsWait(snapshot) && !mergesByItself(snapshot) ? { label: "Waiting for you", value: mergeNeeded(snapshot) } : { value: "Nothing needed from you" };
+}
+
+/** What a waiting pull request needs of the person: "Merge #42 and #118". */
+function mergeNeeded(snapshot: Snapshot): string {
+  const { closed, numbers } = waitingPulls(snapshot);
+  return `${closed ? "Reopen" : "Merge"} ${pullNumbers(numbers)}`;
 }
 
 /** What the run starts from, as the person handed it over. */
@@ -771,10 +784,10 @@ function waitingFor(reading: Reading): string | undefined {
 function neededFor(reading: Reading, stopped: readonly WorkItem[]): string {
   const { snapshot } = reading;
   const item = stopped[0]!;
-  if (item.kind === "review") return `Your ${snapshot.requirements?.atReview ?? snapshot.requirements?.review?.kind ?? reviewOf(stageRow(snapshot, item.key)) ?? "final"} stakeholder review`;
+  if (reviewWaits(snapshot, item)) return `Your ${snapshot.requirements?.atReview ?? snapshot.requirements?.review?.kind ?? reviewOf(stageRow(snapshot, item.key)) ?? "final"} stakeholder review`;
   if (snapshot.requirements?.beforePrd) return `${snapshot.requirements.beforePrd.title}, which comes before the PRD`;
   if (item.kind === "preparing") return "Retry preparation";
-  if (item.kind === "merge" && (snapshot.afterDelivery?.merge === undefined || snapshot.afterDelivery.merge.state === "done")) { const wait = waitingPulls(snapshot); return `${wait.closed ? "Reopen" : "Merge"} ${pullNumbers(wait.numbers)}`; }
+  if (item.kind === "merge" && (snapshot.afterDelivery?.merge === undefined || snapshot.afterDelivery.merge.state === "done")) return mergeNeeded(snapshot);
   const asked = stopped.filter(one => stopAt(snapshot, one)?.question !== undefined);
   if (asked.includes(item)) return `${asked.length > 1 ? "Questions" : "A question"} from ${workNames(snapshot, asked)}`;
   if (stopAt(snapshot, item)?.checks.some(check => check.name === HOLD_CHECK && !check.passed)) return "Resolve what stopped the run";
@@ -783,7 +796,7 @@ function neededFor(reading: Reading, stopped: readonly WorkItem[]): string {
   return `${capital(workNames(snapshot, hows.size === 1 ? stopped : names))}, which ${endedHow(snapshot, item)}`;
 }
 
-const stopAt = (snapshot: Snapshot, item: WorkItem) => snapshot.inProgress?.find(one => one.phaseId === item.key)?.needsYou ?? (snapshot.needsYou?.phaseId === item.key ? snapshot.needsYou : undefined);
+const stopAt = (snapshot: Snapshot, item: WorkItem) => piecesInProgress(snapshot).find(one => one.phaseId === item.key)?.needsYou ?? (snapshot.needsYou?.phaseId === item.key ? snapshot.needsYou : undefined);
 
 /** How stopped work came to need the person. */
 function endedHow(snapshot: Snapshot, item: WorkItem): string {
@@ -816,7 +829,7 @@ function chosenPause({ snapshot, run }: Reading): RunHeaderView["beside"] {
 }
 
 /** Whether the work is delivered, its merge at most still to finish: nothing planned lies ahead. */
-const prOpened = ({ snapshot, run }: Reading) => snapshot.feature.state === "complete" || run.work.some(item => item.kind === "merge");
+const prOpened = ({ snapshot, run }: Reading) => delivered(snapshot) || run.work.some(item => item.kind === "merge");
 
 /** The next planned stop for the person that still lies ahead (AC-JOURNEY-04). */
 function nextStop(reading: Reading, sections: readonly PlanSection[]): RunHeaderView["beside"] {

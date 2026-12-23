@@ -15,6 +15,7 @@ import { startFixtureController } from "../test-support/controller-server.js";
 import { runKilnCommand } from "../kiln-command.js";
 import { whereItStands } from "../underway-output.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
+import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import { startLocalServer } from "../server/local-server.js";
 import type { Receipt } from "../control/commands.js";
 import { Engine } from "./engine.js";
@@ -70,13 +71,33 @@ function usage() {
   return { claude, now, reset, fill: () => { full = true; }, to: (ms: number) => { offset += ms - now().getTime(); }, options: { claude, now } };
 }
 
+describe("going on from a phase in its own folder (Kiln Follow Your Run UI AC-WAIVE-02)", () => {
+  it("says uncommitted files stay in that folder though its commits are merged back", async () => {
+    const { h, script } = await parallelRun(["None"]);
+    const { engine } = h;
+    const left = parallelSession("src/1.txt");
+    left.actions.splice(left.actions.indexOf(LAND) + 1, 0, { write: { path: "src/late.txt", content: "late\n" } });
+    script({ 1: [left] });
+    await engine.start({ refinementConfirmed: true });
+    await engine.settled();
+    expect(await engine.checkAgain(recoveryRequest(engine, "verify"))).toMatchObject({ ok: true });
+    await engine.settled();
+    const offer = engine.markCompleteOffer();
+    expect(offer.offered && offer.sentence).toEqual([
+      "Kiln passes over one check: Everything committed.", "Part of phase 1’s work is merged back into the feature branch.",
+      "The rest stays in phase 1’s own folder and will be missing from the final pull request (1 uncommitted file).",
+      "To finish it instead, resume phase 1.", expect.any(String),
+    ]);
+  });
+});
+
 describe("a phase waiting for usage", () => {
   it("keeps its place while the phase beside it lands, holds back one that would start on the same account, and goes on at its reset under a Pause after", async () => {
     const account = usage();
-    const { h, gate, script, doing, done } = await parallelRun(["None", "None", "None", "None"], { atMost: 3, engineOptions: account.options });
+    const { h, gate, script, doing, done } = await parallelRun(["None", "None", "None", "None", "None"], { atMost: 3, engineOptions: account.options });
     const { engine } = h;
     const refused = (id: string): ScenarioSession => ({ actions: [{ touch: `${gate.path(id)}.here` }, { waitForFile: gate.path(id) }, { write: { path: `src/${id}.txt`, content: "half\n" } }, { refuse: { rateLimitType: "five_hour", resetsAt: account.reset } }, { exit: 1 }] });
-    script({ 1: [refused("1"), wholePhase("1")], 3: [refused("3"), wholePhase("3")], ...Object.fromEntries(["2", "4"].map(id => [id, [parallelSession(`src/${id}.txt`, { waits: gate.path(id) })]])) });
+    script({ 1: [refused("1"), wholePhase("1")], 3: [refused("3"), wholePhase("3")], ...Object.fromEntries(["2", "4"].map(id => [id, [parallelSession(`src/${id}.txt`, { waits: gate.path(id) })]])), 5: [parallelSession("src/5.txt")] });
     await engine.start({ refinementConfirmed: true });
     await gate.reached("1", "2", "3");
     account.fill(); gate.open("1");
@@ -139,10 +160,33 @@ describe("a phase waiting for usage", () => {
     expect(h.claudeCalls()).toHaveLength(5);
     // Taken effect, it is the pause in force that holds it.
     expect(row4()).toEqual({ reason: "run_held", hold: "pause" });
+    // Both phases that will start together are named, not only the first (Kiln Follow Your Run UI AC-PARALLEL-02).
+    expect(buildSnapshot(engine).workHeading).toEqual({ heading: "Nothing is running", next: "Phases 4 and 5 start when you resume" });
     expect(await engine.start()).toMatchObject({ ok: true });
     await gate.reached("4"); gate.open("4");
     await engine.settled();
     expect(engine.record.completedAt).toBeDefined();
+  });
+
+  it("becomes a stop with its limit when Resume after a usage limit is turned off, each of several alike (Kiln Follow Your Run UI AC-STOP-04)", async () => {
+    const account = usage();
+    const { h, gate, script } = await parallelRun(["None", "None"], { engineOptions: account.options });
+    const { engine } = h;
+    const refused = (id: string): ScenarioSession => ({ actions: [{ touch: `${gate.path(id)}.here` }, { waitForFile: gate.path(id) }, { refuse: { rateLimitType: "five_hour", resetsAt: account.reset } }, { exit: 1 }] });
+    script({ 1: [refused("1")], 2: [refused("2")] });
+    await engine.start({ refinementConfirmed: true });
+    await gate.reached("1", "2");
+    account.fill(); gate.open("1"); gate.open("2");
+    await waitFor(() => ["1", "2"].every(id => states(engine)[id] === "waiting"));
+    expect(await submit(engine, "settings", undefined, { resume_after_usage_limit: false })).toMatchObject({ state: "completed" });
+    const snapshot = buildSnapshot(engine);
+    expect(states(engine)).toEqual({ 1: "needs_you", 2: "needs_you" });
+    expect(["1", "2"].map(id => engine.record.phases[id]!.wait)).toEqual([undefined, undefined]);
+    for (const card of snapshot.work!) {
+      expect(card.stop).toMatchObject({ resume: true });
+      expect(card.limit).toMatchObject({ resetsAt: new Date(account.reset * 1000).toISOString() });
+      expect(card.terminal).toMatchObject({ kind: "reopens", also: { command: "claude auth login", lead: expect.stringContaining("then press Resume") } });
+    }
   });
 
   it("holds a phase that waits for it until it is done, though a place is free (AC-STOP-01)", async () => {
@@ -737,6 +781,10 @@ describe("after an interruption", () => {
     expect(engine.restartReview).toBeUndefined();
     expect(first()).toMatchObject({ state: "working", steps: expect.any(Array) });
     expect(first()?.needsYou).toBeUndefined();
+    // Phase 1 is stopped only by phase 2's decision, so its command waits for that, and the decision's own card says what to decide first (Kiln Follow Your Run UI AC-SESSION-03).
+    const terminalOf = (key: string) => buildSnapshot(engine).work!.find(card => card.key === key)!.terminal;
+    expect(terminalOf("1")).toEqual({ kind: "later", line: expect.stringContaining("waits for your billing decision") });
+    expect(terminalOf("2")).toEqual({ kind: "withheld", line: "Allow separate charges in the Anthropic API card before opening a terminal session." });
     expect(h.claudeCalls()).toHaveLength(2);
     expect(engine.record.phases["3"]).toBeUndefined();
 
@@ -863,6 +911,13 @@ describe("after an interruption", () => {
     expect(tagText(review.accounts.entries[0]!)).toBe("In use by 3 phases");
     expect(review.inProgress!.find(one => one.key === "3")!.resumeHeldBy).toEqual({ reason: "restart" });
     expect(review.phases.find(row => row.id === "1")).toMatchObject({ interrupted: true });
+    // One Resume Kiln stands beside the stop, over the phases it goes on with: the page says they wait for it, no row is Next, and the header reads the stop first (Kiln Follow Your Run UI AC-STOP-03, AC-JOURNEY-03, AC-PLAN-03, AC-PARALLEL-02).
+    expect(review.journey!.marker).toMatchObject({ words: "Needs you · phase 2", target: { place: "work", key: "2" } });
+    expect(review.restart).toMatchObject({ heading: "Kiln was stopped while two phases were in progress", rows: [{ key: "1", action: "resume" }, { key: "3", action: "wait", limit: { agent: "Claude Code", limit: { resetsAt: new Date(account.reset * 1000).toISOString() } } }] });
+    expect(review.workHeading).toEqual({ heading: "Three phases in progress", next: "Phases 1 and 3 wait for Resume Kiln" });
+    expect(review.plan!.sections.find(section => section.key === "phases")!.rows.map(row => [row.key, row.state, row.waits])).toEqual([["1", "interrupted", undefined], ["2", "needs_you", undefined], ["3", "waiting", undefined], ["4", "planned", "Waits for you to resume"]]);
+    expect(review.work!.map(card => [card.key, card.state])).toEqual([["1", "interrupted"], ["2", "needs_you"], ["3", "waiting"]]);
+    expect(review.work![1]!.stop).toMatchObject({ resume: true, checkAgain: true });
     // A listed phase has no Resume of its own; the stopped one keeps its controls, and using them doesn't end the review.
     const control = (phase: string) => engine.controlView(phase).controls.find(one => one.name === "resume")!.available;
     expect([control("1"), control("2"), control("3")]).toEqual([false, true, false]);
@@ -1018,9 +1073,11 @@ describe("after an interruption", () => {
   it("the preflight Resume Kiln asks for runs with nothing beside it, under a billing hold too, and no instruction on a phase launches until it has finished", async () => {
     const { h, gate, script } = await parallelRun(["None", "None", "None"], { preflight: true, engineOptions: STOPPED_AT_A_GATE });
     const report = (words: string, before: ScenarioSession["actions"] = []): ScenarioSession => ({ actions: [{ skill: "enso-method:build-preflight" }, ...before, { result: words }, { exit: 0 }] });
+    const asking = parallelSession("src/2.txt", { land: false });
+    asking.actions.splice(-2, 1, { result: "The form saves.\n\n```kiln-question\nCard or store credit?\n```" });
     script({
       1: [parallelSession("src/1.txt", { waits: gate.path("1") }), wholePhase("1")],
-      2: [parallelSession("src/2.txt", { land: false }), landed],
+      2: [asking, landed],
       3: [parallelSession("src/3.txt")],
     }, { preflightSessions: [report("I ran out of time."), report("Preflight: ready\n\n3 phases.", [{ touch: `${gate.path("check")}.here` }, { waitForFile: gate.path("check") }])] });
     await h.engine.start({ refinementConfirmed: true });
@@ -1028,16 +1085,27 @@ describe("after an interruption", () => {
     await waitFor(() => h.engine.record.phases["2"]?.stop !== undefined);
     // Phase 2 can stop while the instruction that launches phase 1 is still settling, and Kiln takes one instruction at a time.
     await waitFor(() => !h.engine.commands.busy);
-    // Phase 2's Resume meets a changed account, which the person then approves.
+    // Phase 2's Resume meets a changed account, which the person then approves. Its session didn't start, so its card lists what the phase lacks in place of the question (Kiln Follow Your Run UI AC-STOP-01).
+    const asked = () => buildSnapshot(h.engine).work!.find(card => card.key === "2")!.stop!;
+    expect(asked()).toMatchObject({ question: "Card or store credit?" });
+    expect(asked().missing).toBeUndefined();
     h.env.KILN_STANDIN_API_ORG = "test-api-organization"; h.env.ANTHROPIC_AUTH_TOKEN = "changed-credential-canary";
     await submit(h.engine, "resume", "2");
     await waitFor(() => h.engine.record.billing?.hold?.phaseKey === "2");
+    await waitFor(() => !h.engine.commands.busy);
+    expect(h.engine.record.phases["2"]!.stop!.question).toBeUndefined();
+    expect(asked().question).toBeUndefined();
+    expect(asked().missing!.map(one => one.name)).toEqual(["Phase document closed", "Merged back"]);
     await approveBilling(h.engine);
     await h.engine.stop("sigint");
     const engine = h.reopenFromDisk();
     await engine.refreshAgents();
     await approveBilling(engine);
     await engine.decide({ review: true });
+    // Beside a stop, nothing of Kiln's runs until Resume Kiln: the finished preflight's conversation can be opened (Kiln Follow Your Run UI AC-SESSION-03).
+    const reopened = buildSnapshot(engine);
+    expect(reopened.restart!.rows).toMatchObject([{ key: "1", action: "resume" }]);
+    expect(Object.values(reopened.sessionTerminals!)).toMatchObject([{ kind: "reopens", lead: "Go back to this conversation in a terminal" }]);
     const launched = h.claudeCalls().length;
     expect(await engine.start()).toMatchObject({ ok: true });
     await gate.reached("check");
@@ -1046,6 +1114,11 @@ describe("after an interruption", () => {
     // Phase 1 keeps its place and its conversation to pick up; nothing but the preflight runs.
     expect(h.claudeCalls()).toHaveLength(launched + 1);
     expect(states(engine)).toEqual({ 1: "interrupted", 2: "needs_you" });
+    // The preflight has its own card and row beside the phases', and the page still opens on the billing decision (Kiln Follow Your Run UI AC-STOP-01, AC-STOP-03).
+    const beside = buildSnapshot(engine);
+    expect(beside.work!.map(card => [card.kind, card.state])).toEqual([["preflight", "running"], ["phase", "interrupted"], ["phase", "needs_you"]]);
+    expect(beside.journey!.marker.words).toBe("Needs you · billing needs a decision");
+    expect(beside.restart).toBeUndefined();
     expect(await submit(engine, "resume", "2")).toMatchObject({ state: "refused", reason: "The preflight comes first. Wait for its result, or settle its stop." });
     expect(await submit(engine, "verify-and-advance", "2")).toMatchObject({ outcome: "completion_checks_failed" });
     expect(engine.record.billing?.hold?.phaseKey).toBe("2");
@@ -1060,5 +1133,44 @@ describe("after an interruption", () => {
     const ended = Date.parse(engine.record.phases[`preflight-${preflight.activityId}`]!.doneAt!);
     expect(Date.parse(engine.latestSession("1")!.runs.at(-1)!.startedAt)).toBeGreaterThanOrEqual(ended);
     expect(engine.record.completedAt).toBeDefined();
+  });
+
+  it.each(["finds items", "reaches a usage limit"])("a preflight beside one phase that %s has its own card, and the phase keeps its own (Kiln Follow Your Run UI AC-STOP-01, AC-STOP-04, AC-WAIVE-01)", async what => {
+    const account = usage();
+    const { h, gate, script } = await parallelRun(["None", "1"], { preflight: true, engineOptions: { ...STOPPED_AT_A_GATE, ...account.options } });
+    const second: ScenarioSession = { actions: [{ skill: "enso-method:build-preflight" }, ...(what === "finds items" ? [{ result: "Preflight: 1 item needs you\n\n1. The cloud sign-in expires in 8 hours." }, { exit: 0 }] : [{ refuse: { rateLimitType: "five_hour", resetsAt: account.reset } }, { exit: 1 }]) as ScenarioSession["actions"]] };
+    script({ 1: [parallelSession("src/1.txt", { waits: gate.path("1") }), wholePhase("1")], 2: [parallelSession("src/2.txt")] }, { preflightSessions: [{ actions: [{ skill: "enso-method:build-preflight" }, { result: "I ran out of time." }, { exit: 0 }] }, second] });
+    await h.engine.start({ refinementConfirmed: true });
+    await gate.reached("1");
+    await h.engine.stop("sigint");
+    const engine = h.reopenFromDisk();
+    await engine.decide({ review: true });
+    if (what !== "finds items") account.fill();
+    expect(await engine.start()).toMatchObject({ ok: true });
+    const latest = () => `preflight-${engine.record.preflight!.activities.at(-1)!.activityId}`;
+    await waitFor(() => engine.record.preflight!.activities.length === 2 && (engine.record.phases[latest()]?.stop ?? engine.record.phases[latest()]?.wait) !== undefined && !engine.commands.busy);
+    const snapshot = buildSnapshot(engine);
+    const [preflight, phase] = snapshot.work!;
+    expect(snapshot.work!.map(card => [card.kind, card.state])).toEqual([["preflight", what === "finds items" ? "needs_you" : "waiting"], ["phase", "interrupted"]]);
+    // Kiln goes on with phase 1 by itself once the preflight is over, so its page gives no command.
+    expect(phase!.terminal).toMatchObject({ kind: "later" });
+    // Phase 2 waits for the interrupted phase 1, not for nothing in particular (AC-PARALLEL-02).
+    expect(snapshot.workHeading).toEqual({ heading: "One phase in progress", next: "Phase 2 waits for phase 1" });
+    if (what === "finds items") {
+      // Nothing goes on by itself until the person settles the items, so the first preflight's conversation can be opened (AC-SESSION-03).
+      expect(Object.values(snapshot.sessionTerminals!)).toMatchObject([{ kind: "reopens", lead: "Go back to this conversation in a terminal" }]);
+      expect(snapshot.journey!.marker).toMatchObject({ words: "Needs you · preflight", target: { place: "work", key: latest() } });
+      const { goingOn } = preflight!.stop!;
+      expect(preflight!.stop).toMatchObject({ items: ["The cloud sign-in expires in 8 hours."], resume: false, checkAgain: true, goingOn: { label: "Mark the preflight done anyway" } });
+      expect(preflight!.terminal).toMatchObject({ kind: "reopens", command: expect.stringContaining(`claude --resume ${engine.latestSession(latest())!.sessionId}`) });
+      // Going on without settling them, from its own card, takes phase 1 up again.
+      expect(await submit(engine, "waive-and-advance", undefined, { check_run_id: goingOn!.checkRunId, via: "browser" })).toMatchObject({ state: "completed" });
+      await waitFor(() => engine.record.phases["2"]?.doneAt !== undefined);
+      expect(engine.latestSession("1")!.runs.map(run => run.cause)).toEqual(["launch", "resume"]);
+    } else {
+      expect([snapshot.header!.words, snapshot.journey!.marker.words]).toEqual(["Waiting for usage", "Waiting for usage · preflight"]);
+      expect(preflight!.wait).toMatchObject({ resumeNow: true, limit: { resetsAt: new Date(account.reset * 1000).toISOString() } });
+      expect(preflight!.terminal).toMatchObject({ kind: "signs_in", command: "claude auth login" });
+    }
   });
 });

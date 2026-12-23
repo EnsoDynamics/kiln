@@ -35,6 +35,9 @@ describe("what a person can run in a terminal", () => {
     const also = { lead: "Or use another Claude Code account: sign in to it in a terminal, then press Resume", command: signInCommand("claude_code") };
     expect(stopped({ limit: "claude_code" })).toMatchObject({ kind: "reopens", command: conversation.command, also });
     expect(stopped({ limit: "claude_code", conversation: undefined })).toMatchObject({ kind: "starts_new", line: `${LINE} Run it after the reset, or after switching accounts.`, also });
+    // Where the stop has no Resume, it names what the stop has in its place.
+    const lead = (afterLimit: TerminalFacts["afterLimit"]) => (stopped({ limit: "claude_code", conversation: undefined, afterLimit }) as { also: { lead: string } }).also.lead;
+    expect((["Send reply & continue", "Start again", "Check again"] as const).map(lead)).toEqual(["press Send reply & continue", "start it again", "press Check again"].map(end => `Or use another Claude Code account: sign in to it in a terminal, then ${end}`));
   });
 
   it("signs in to a signed-out agent first, naming what shows the command afterwards", () => {

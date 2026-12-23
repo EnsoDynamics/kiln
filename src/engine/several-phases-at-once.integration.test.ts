@@ -13,6 +13,7 @@ import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import { readReceipts } from "../control/commands.js";
 import { readPrdRecord, writeSessionRecord } from "../state/records.js";
 import { auditKey } from "../audit/workflow.js";
+import { readPhasePlan } from "../plan/phase-plan.js";
 import { buildSnapshot } from "./snapshot.js";
 import { runLine } from "../control/run-line.js";
 import { whereItStands } from "../underway-output.js";
@@ -51,9 +52,18 @@ describe("several phases in progress at once", () => {
   it("starts each phase as soon as what it waits for is done and a place is free, in plan order, and shows each one's own view", async () => {
     // Phases 1 and 2 both change the same file, which Kiln doesn't look at: their documents say None (AC-START-02).
     const touches = "This phase changes `src/shared.txt`.";
-    const { h, own, gate, script, doing, done } = await parallelRun(["None", "None", "None", "1"], { files: planOf(["None", "None", "None", "1"], { 1: touches, 2: touches }) });
+    const files = planOf(["None", "None", "None", "1"], { 1: touches, 2: touches });
+    const startPlan = readPhasePlan(Object.entries(files).map(([fileName, markdown]) => ({ fileName, markdown })));
+    const { h, own, gate, script, doing, done } = await parallelRun(["None", "None", "None", "1"], { files, engineOptions: { startPlan } });
     script(Object.fromEntries(["1", "2", "3", "4"].map(id => [id, [parallelSession(Number(id) <= 2 ? "src/shared.txt" : `src/${id}.txt`, { waits: gate.path(id) })]])));
+    // From the press until the worktree is ready, the plan already says what each phase will wait for (Kiln Follow Your Run UI AC-PLAN-03).
+    const settingUp: unknown[] = [];
+    const planned = () => buildSnapshot(h.engine).plan!.sections.flatMap(section => section.rows).filter(row => row.kind === "phase").map(row => row.waits);
+    const off = h.engine.onChange(() => { if (h.engine.record.startedAt !== undefined && !h.engine.isUnderway) settingUp.push(planned()); });
     await h.engine.start({ refinementConfirmed: true });
+    off();
+    expect(settingUp.length).toBeGreaterThan(0);
+    for (const waits of settingUp) expect(waits).toEqual([undefined, undefined, "Starts when a phase in progress finishes", "After phase 1"]);
     await gate.reached("1", "2");
     // Phase 3 waits for nothing, and Phase 4 for Phase 1: with two places taken, neither starts.
     expect(doing()).toEqual(["1", "2"]);

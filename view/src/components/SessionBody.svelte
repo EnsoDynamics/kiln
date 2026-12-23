@@ -10,17 +10,20 @@
   import { MERGE_LIVE_REASON, PLAN_PUSH_LIVE_REASON } from "../../../src/engine/merge-wording.js";
   import { PREFLIGHT_HEADING } from "../../../src/engine/preflight.js";
   import type { PhaseInProgressView, Snapshot } from "../../../src/engine/snapshot.js";
+  import type { TerminalAnswer } from "../../../src/engine/terminal-answer.js";
   import type { WorkCardView } from "../../../src/engine/work-cards.js";
   import { activityKeyKind } from "../../../src/state/activity-keys.js";
   import { inUseAgent } from "../lib/agents.js";
   import { codexStandInNote, fallbackNotUsedNote, fallbackStory, launchDecisionNote } from "../lib/models.js";
   import { stateWord } from "../lib/phases-in-progress.js";
   import { relatedSessions, sessionRow } from "../lib/plan.js";
-  import { addedLabel, commitsByRepository, endingFact, phaseOfTotal, preflightPill, PR_ID } from "../lib/progress.js";
+  import { activityInSentence, addedLabel, commitsByRepository, endingFact, phaseOfTotal, preflightPill, PR_ID } from "../lib/progress.js";
   import { RecoveryPages } from "../lib/recovery-pages.svelte.js";
   import { phasePath, routedClick } from "../lib/router.svelte.js";
+  import { StopActions } from "../lib/stop-actions.svelte.js";
   import { clockTime, earlier, shortDuration, timingAt } from "../lib/time.js";
   import { viewContext } from "../lib/view-context.js";
+  import CatchUpOffer from "./CatchUpOffer.svelte";
   import CodexSessionFacts from "./CodexSessionFacts.svelte";
   import LiveMessages from "./LiveMessages.svelte";
   import MessageField from "./MessageField.svelte";
@@ -28,6 +31,7 @@
   import ProgressSteps from "./ProgressSteps.svelte";
   import SessionOutput from "./SessionOutput.svelte";
   import SessionPause from "./SessionPause.svelte";
+  import StopReply from "./StopReply.svelte";
   import TerminalWays from "./TerminalWays.svelte";
   import WaivedCompletion from "./WaivedCompletion.svelte";
   import WaivedStatus from "./WaivedStatus.svelte";
@@ -35,7 +39,7 @@
 
   // `line`: where to open the output. `carded`: its own card stands above, with what the person can do about it.
   let { snapshot, phaseId, progress, carded = false, connected, now, execution, line }: { snapshot: Snapshot; phaseId: string; progress?: PhaseInProgressView | undefined; carded?: boolean; connected: boolean; now: number; execution?: string | undefined; line?: number | undefined } = $props();
-  const { config, router, recoveryPages } = viewContext();
+  const { config, router, connection, recoveryPages } = viewContext();
   const pages = recoveryPages ?? new RecoveryPages();
   const related = $derived(relatedSessions(snapshot, phaseId));
   const nowDate = $derived(new Date(now));
@@ -45,6 +49,8 @@
   // What was typed for stopped work is kept by its key, so it is still there on the run's card.
   const page = $derived(pages.of(card?.entryKey ?? phaseId));
   $effect(() => { if (card && snapshot.needsYou?.phaseId === phaseId) pages.follow(card.entryKey, snapshot.needsYou); });
+  // A stop whose card is not on this page takes its reply here, with Resume, as the card does.
+  const actions = new StopActions(config, connection, () => ({ snapshot, page, connected }));
   const waiting = $derived(snapshot.waiting?.phaseId === phaseId ? snapshot.waiting : undefined);
   const stopped = $derived(snapshot.needsYou?.phaseId === phaseId ? snapshot.needsYou : waiting);
   const current = $derived(stopped || snapshot.current?.phaseId !== phaseId ? undefined : snapshot.current);
@@ -103,9 +109,13 @@
     return `${next.title}${next.addedByKiln === "final" || next.addedByKiln === "early" && snapshot.settings.waitAtEarlyReview?.value !== false ? ", where Kiln waits for you" : next.addedByKiln ? ", without waiting for you" : ""}`;
   });
   const unit = $derived(isStage ? "stage" : isAudit ? "audit" : activityKeyKind(phaseId) === "phase" ? "phase" : undefined);
-  // What a terminal can do: the card's, or a finished activity's own. An earlier turn of an activity has none.
-  const terminal = $derived(card ? card.terminal : execution ? undefined : snapshot.sessionTerminals?.[phaseId]);
-  const terminalAfter = $derived(card?.state === "needs_you" ? `Finish ${unit ? `the ${unit}` : "it"} there, then press Check again on the run page.` : card?.state === "interrupted" ? "Then press Resume Kiln on the run page." : undefined);
+  // What a terminal can do: the card's, or a finished activity's own. Kiln answers only for the run it is on.
+  const EARLIER_RUN: TerminalAnswer = { kind: "none", line: "An earlier run of this PRD did this work. Kiln gives a terminal command only for work of the run it is on now." };
+  // A waiting review's card has none of its own: the session that wrote it gives what the Review tab does.
+  const terminal = $derived(card?.terminal ?? (execution ? EARLIER_RUN : snapshot.sessionTerminals?.[phaseId]));
+  // A phase whose launch a billing decision holds has a card here that gives no command.
+  const answersHere = $derived(!carded || card?.launchHeld && card.state === "running");
+  const terminalAfter = $derived(!card?.terminal ? undefined : card.state === "needs_you" ? `Finish ${unit ? `the ${unit}` : "it"} there, then press Check again on the run page.` : card.state === "interrupted" ? "Then press Resume Kiln on the run page." : undefined);
   const ending = $derived(stopped && "signal" in stopped && stopped.signal !== undefined ? stopped.signal : stopped && snapshot.needsYou === stopped ? endingFact(snapshot.needsYou) : waiting?.exitCode === undefined ? undefined : `exit ${waiting.exitCode}`);
   const lastSkill = $derived(stopped?.lastSkill);
   const ownBranch = $derived(!!current?.branch && current.branch !== snapshot.settings.featureBranch);
@@ -177,7 +187,7 @@
             {#if ownBranch}<p class="quiet">On a branch of its own until it merges back.</p>{/if}
           </section>
         {/if}
-        {#if terminal && !carded && (terminal.kind !== "none" || terminal.line)}
+        {#if terminal && answersHere && (terminal.kind !== "none" || terminal.line)}
           <section class="card side" aria-labelledby="terminal-h" data-take-over>
             <h2 id="terminal-h" class="eyebrow">Take it over in a terminal</h2>
             <TerminalWays answer={terminal} after={terminalAfter} plain headed={terminal.kind === "reopens" && terminalAfter !== undefined} />
@@ -212,7 +222,13 @@
 
 {#snippet foot()}
   {#if card?.state === "paused" && snapshot.needsYou}<textarea class="note" rows="1" maxlength="4000" aria-label="Note for when it resumes" placeholder="Add a note for when it resumes, if you want to" bind:value={page.draft}></textarea>
+  {:else if card?.state === "needs_you" && card.stop?.resume && snapshot.needsYou}
+    <div class="answer">
+      {#if actions.offersCatchUp}<CatchUpOffer offer={snapshot.needsYou.catchUp!} where="stop" activity={activityInSentence(phaseId, snapshot)} bind:ticked={actions.catchUp} disabled={actions.busy} />{/if}
+      <StopReply {snapshot} found={card.stop} {page} {actions} {connected} {now} /></div>
   {:else if card}<MessageField {snapshot} message={card.message} agent={card.strip.agent} {connected} />
+    <!-- A stop with no conversation to reply to: its card has what goes on from it. -->
+    {#if card.state === "needs_you" && card.stop && !carded}<p class="quiet" data-ways-on-card>The ways to go on are on <a href={config.base} onclick={(event) => routedClick(event, router, config.base)}>its card on the run page</a>.</p>{/if}
   {:else}<p class="quiet">{mergeRunning ? MERGE_LIVE_REASON : PLAN_PUSH_LIVE_REASON}</p>{/if}
 {/snippet}
 
@@ -253,6 +269,7 @@
   .group { display: flex; flex-direction: column; gap: 8px; }
   .repo { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
   .repo-name { font-size: 13px; color: var(--text); }
+  .answer { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
   .note { width: 100%; box-sizing: border-box; min-height: 44px; max-height: 320px; padding: 10px 16px; border: 1px solid var(--line-stronger); border-radius: 22px; background: var(--field); color: var(--text); font: inherit; font-size: 14px; line-height: 22px; resize: none; field-sizing: content; }
   .note::placeholder { color: var(--dim); opacity: 1; }
 </style>

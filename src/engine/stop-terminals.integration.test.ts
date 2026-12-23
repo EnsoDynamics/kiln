@@ -3,7 +3,7 @@
 // the conversation Kiln let go of, a new session told where the work stands, or signing in first.
 // The stops of a plan, a branch, an audit, the items that hold a run, a preflight, a step before the
 // PRD, a merge and a push are proved where each is made, in its own tests.
-import { existsSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createHarness, landingSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
@@ -54,6 +54,16 @@ describe("a phase that stopped", () => {
     expect(terminalOffer(current.engine, "1")).toEqual(reopens);
     // The person's own check brought the list out under the question.
     expect(buildSnapshot(current.engine).work![0]!.stop).toMatchObject({ question: QUESTION, missing: expect.arrayContaining([expect.objectContaining({ name: "Phase document closed" })]) });
+
+    // A Resume that can't read the plan starts no session: the question has had its turn, and the list stands alone.
+    const plan = join(current.engine.worktreePath, "docs/prds/customer-returns/phase-1-return-intake.md");
+    chmodSync(plan, 0o000);
+    expect(await current.engine.resume(recoveryRequest(current.engine)).then(answer => answer.ok, () => false)).toBe(false);
+    chmodSync(plan, 0o644);
+    expect(current.engine.latestSession("1")!.runs).toHaveLength(1);
+    const after = buildSnapshot(current.engine).work![0]!.stop!;
+    expect(after.question).toBeUndefined();
+    expect(after.missing!.map(one => one.name)).toContain("Phase document closed");
   });
 
   it("starts a new session told where it stands once its conversation is gone, from a private file outside the repository, or says why it can't", async () => {
@@ -92,6 +102,24 @@ describe("a phase that stopped", () => {
   });
 });
 
+describe("a stop over the phase plan or the feature branch", () => {
+  it("starts a new session told what Kiln found, though the phase it stands on has a conversation", async () => {
+    const landing = landingSession();
+    const current = await stoppedAt({ ...landing, actions: [{ bash: "rm docs/prds/customer-returns/phase-2b-store-credit.md" }, ...landing.actions] });
+    // Resume still goes on with the phase's own conversation; the terminal settles the plan.
+    expect(buildSnapshot(current.engine).work).toMatchObject([{ key: "1", state: "needs_you", stop: { resume: true, checkAgain: true, missing: [{ name: "Phase plan reads" }] } }]);
+    const offer = terminalOffer(current.engine, "1")!;
+    expect(offer).toMatchObject({ kind: "starts_new", lead: "Fix it in a terminal, then check again", line: "Starts a new session that already knows the problem. Kiln found this itself, so the work’s own session doesn’t know of it." });
+    expect(offer.told).toContain("phase-2-refunds.md lists 2b, which has no file.");
+
+    // Beside work its own session left undone, that conversation is the one to go on with.
+    writeFileSync(join(current.engine.worktreePath, "left-behind.txt"), "half\n");
+    await recheck(current);
+    expect(buildSnapshot(current.engine).work![0]!.stop!.missing!.map(one => one.name)).toContain("Phase plan reads");
+    expect(terminalOffer(current.engine, "1")).toMatchObject({ kind: "reopens", command: expect.stringContaining(`claude --resume ${current.engine.latestSession("1")!.sessionId}`) });
+  });
+});
+
 describe("work Kiln still has, and work that is finished (AC-SESSION-03)", () => {
   it("says when a running phase's command will show, and holds a finished one's back until the run is at rest", async () => {
     h = await createHarness({ sessions: [] });
@@ -120,6 +148,7 @@ describe("one phase after a restart (AC-STOP-03)", () => {
     writeFileSync(current.scenarioPath, JSON.stringify({ sessions: [{ actions: [{ skill: "enso-method:implement-from-requirements" }, { skill: "enso-method:deliverable-review" }, { touch: reached }, { waitForFile: join(current.sandbox.root, "never") }] }] }));
     await current.engine.start({ refinementConfirmed: true });
     await waitFor(() => existsSync(reached) && buildSnapshot(current.engine).current!.steps.some(step => step.name === "Deliverable review" && step.state === "current"));
+    expect(current.engine.pause()).toEqual({ ok: true });
     await current.engine.stop("sigint");
     const engine = current.reopenFromDisk();
     await engine.decide({ review: true });
@@ -128,6 +157,11 @@ describe("one phase after a restart (AC-STOP-03)", () => {
     expect(snapshot.work).toMatchObject([{ key: "1", state: "interrupted" }]);
     expect(snapshot.work![0]!.steps!.slice(0, 2).map(step => [step.name, step.state])).toEqual([["Build", "finished"], ["Deliverable review", "current"]]);
     expect(terminalOffer(engine, "1", snapshot)).toMatchObject({ kind: "reopens", lead: "Or carry it on in a terminal, then resume" });
+    // The pause chosen before the restart can still be taken back while the run waits for Resume Kiln (AC-PAUSE-02).
+    expect(snapshot.pause).toMatchObject({ pending: true });
+    expect(engine.controlView().controls.find(one => one.name === "cancel-pause")).toMatchObject({ available: true });
+    expect(engine.cancelPause()).toEqual({ ok: true });
+    expect(buildSnapshot(engine)).toMatchObject({ pause: { pending: false }, work: [{ key: "1", state: "interrupted" }] });
     engine.close();
   });
 });

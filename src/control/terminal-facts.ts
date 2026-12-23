@@ -86,7 +86,7 @@ function told(name: string, facts: Told | null | undefined): string[] {
  *     cd /work/shop && claude --resume 7f3a
  */
 export function terminalText(answer: Record<string, unknown>): string | undefined {
-  const phases = (answer.phases_in_progress ?? []) as (Told & { phase_id: string; header_state: string })[];
+  const phases = (answer.phases_in_progress ?? []) as (Told & { key?: string; phase_id: string; header_state: string })[];
   const runStops = (answer.run_stops ?? []) as (Told & { title: string })[];
   const review = (answer.requirements as { review?: Told & { kind: string } } | undefined)?.review;
   const activity = answer.activity as { id?: string; phase_id?: string | null; title?: string | null } | null | undefined;
@@ -94,9 +94,10 @@ export function terminalText(answer: Record<string, unknown>): string | undefine
   const id = activity?.phase_id ?? activity?.id;
   const phase = id && activityKeyKind(id) === "phase" ? id : undefined;
   const alone = phase ? `phase ${phase}` : activity?.title ? activity.title.charAt(0).toLowerCase() + activity.title.slice(1) : answer.stop ? "the stopped work" : "the paused run";
-  // With phases side by side each has its own entry, and the stop above them repeats one of those or the run's.
+  // With phases side by side each has its own entry, and the stop above them repeats one of those or the run's, except for a preflight beside them, which has no other.
+  const beside = answer.stop && id && phases.length && !runStops.length && !phases.some(one => one.key === id || one.phase_id === id) ? told(alone, answer.stop as Told) : [];
   const lines = phases.length || runStops.length
-    ? [...runStops.flatMap(stop => told(stop.title.charAt(0).toLowerCase() + stop.title.slice(1), stop)), ...phases.filter(phase => phase.header_state !== "running").flatMap(phase => told(`phase ${phase.phase_id}`, phase))]
+    ? [...beside, ...runStops.flatMap(stop => told(stop.title.charAt(0).toLowerCase() + stop.title.slice(1), stop)), ...phases.filter(phase => phase.header_state !== "running").flatMap(phase => told(`phase ${phase.phase_id}`, phase))]
     : [...told(alone, answer.stop as Told | null), ...(answer.stop ? [] : told(alone, answer.pause as Told | null))];
   lines.push(...(review ? told(`the ${review.kind} review`, review) : []), ...told("the pull request", answer.after_delivery as Told | null));
   return lines.length ? lines.join("\n") : undefined;

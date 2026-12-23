@@ -89,13 +89,15 @@ The marker and the header show the same state, worked out once. It is the first 
 
 A later pause that is only set changes nothing until it takes hold.
 
+After **Resume Kiln**, the preflight it starts comes before the work that was interrupted. Until that preflight is done, the interrupted work ranks last, below **Waiting for usage**: Kiln goes on with it by itself, so it waits for nobody.
+
 The marker says **Now** for running and **Ready to resume** for interrupted. It names every piece of work in that state, with three exceptions:
 
 - A stop of the whole run is named by what is wrong, the first when several stand: "the phase plan needs fixing", "the feature branch isn't current" or "billing needs a decision".
 - While the run waits for **Resume Kiln**, it names all the work that press goes on with or starts.
 - While the whole run is pausing or paused, it names all the work in progress, including work that has already stopped or waits for usage.
 
-When a person accepts new phases, the bar and the plan stay the delivered run's until the new run starts, apart from the row for the push (§The Plan), and the fill doesn't move. The marker reads "Now · pushing the plan", "Now · checking for new phases" or "Now · preparing the new phases", and at a stop "Needs you · pushing the plan" or "Needs you · preparing the new phases". It leads to the push's card, otherwise to the offer's place.
+When a person accepts new phases, the bar and the plan stay the delivered run's until the new run starts, apart from the row for the push (§The Plan), and the fill doesn't move, also while the push stops or waits for usage. No audit or pull request lies ahead of it, and a pull request that still waits stays the person's to merge or reopen, in its row and the header. The marker reads "Now · pushing the plan", "Now · checking for new phases" or "Now · preparing the new phases", and at a stop "Needs you · pushing the plan" or "Needs you · preparing the new phases". It leads to the push's card, otherwise to the offer's place.
 
 The bar of a run that goes on after an earlier one starts with Requirements over and the phases already built counted as done. Audits and Merge start again, since the earlier audits and pull request don't cover the new work. An audit run by hand that Kiln counted when the person accepted is done.
 
@@ -114,6 +116,7 @@ The state is the one §The Bar works out. Work under way reads **Running** and w
 | The pull request's session runs | Opening the pull request |
 | A review, or a pull request, waits for the person | Needs you |
 | Work waits for **Resume Kiln**, one piece or several | Interrupted |
+| A preflight stands beside phases that keep their places | The state of both together, as the marker names it: Running preflight and phase 3 |
 | Between pieces of work | Starting phase 4; Starting the next requirements stage. While Kiln is exiting after the current step, today's words |
 
 **Pausing** and **Paused in** keep naming the phases, or the stage by its number. For feedback, and for the review being refreshed, they stand alone. An audit keeps its loop, as in "Delivery audit loop 2 · max 4". Making accepted new phases ready keeps **Pushing the plan**, **Checking for new phases** and **Preparing additional work**. When the preparation has stopped, the header reads **Needs you** with "Retry preparation" beside it.
@@ -369,7 +372,7 @@ Where the Requirements rows come from depends on the run. Their count is the sec
   - The count and a stage's number use all these rows. Entries passed later in the run drop out, as today.
 - **A review** is one row, however often it is refreshed. A refresh puts that row in progress again, and it opens the latest session.
 - **What it runs on** is the started session's route, or for a row that hasn't started the route the launch would choose now. For the next phase the schedule's forecast already takes usage into account, so a fallback shows there and only there.
-- **What it waits for** is the schedule's reason for that phase. The schedule is asked as soon as the phases are planned, with nothing in progress.
+- **What it waits for** is the schedule's reason for that phase. The schedule is asked as soon as the phases are planned, with nothing in progress. Once **One at a time** is chosen with several still in progress, whatever hasn't started waits for all of them.
 - **Next** goes to the row Kiln starts next, in any section. Among the phases that is only one the schedule would start when a place frees. No row has it while anything holds the run, or while everything in progress needs the person.
 - **Preflight** has the one row AC-PLAN-01 gives it. It shows the latest preflight, and its session page lists the sessions of them all. While another is due, or going on from a pause or a restart would run one, the row is one that hasn't started: it shows the model the next one would use, with **Change**, and while the run is held it says that it waits for the person to resume.
 - **An audit's phases** are rows below the audit that added them, a split one as its sub-phases. The recorded plan doesn't say who added a phase, so the engine takes it from this execution's audits and hands it to the run view: the phases named in the audit's result, whether Kiln accepted that result or the audit was marked done. Until an audit has a result, they are the phases the plan holds beyond the audit's first snapshot, so they never show under Phases first. Every other phase is a row of Phases, whatever its document says: one from an earlier run, from an audit done by hand, or from feedback.
@@ -396,7 +399,7 @@ When a person accepts new phases whose plan must be pushed first, the push is wo
 
 A card's state is one of next, running, pausing, paused, needs you, waiting for usage, interrupted, waiting for the merge, merging and merged. The state picks what stands in the card's middle and which controls it has. The strip, the last message and the steps stand in the same place in all of them. A phase's steps are today's. A stage names its skill in their place.
 
-A preflight that runs again while phases keep their places has its own card, before theirs. The page draws the large form for one card and the compact form when there are more. The heading over the cards (AC-PARALLEL-02) comes from the schedule.
+A preflight that runs again while phases keep their places has its own card, before theirs, from its launch until it is done: also while it needs the person, waits for usage or was interrupted. The page draws the large form for one card and the compact form when there are more. The heading over the cards (AC-PARALLEL-02) comes from the schedule.
 
 ### What the Agent Said and Is Doing
 
@@ -424,7 +427,7 @@ A question asked through the agent's own question tool counts too, when it is wh
 - The person answers with **Resume** and a reply, or in the terminal, as at any stop.
 - A Codex approval request is declined and stops nothing, so it is never a question. A request Kiln doesn't know stops the run and isn't one either: the card keeps today's line naming it, above the list. **Codex conversation details** stay on the session page.
 
-Any other stop saves no question and shows the list, as does a billing hold. A **Resume** that couldn't start is one: the earlier message, with its question, is then still the agent's last message.
+Any other stop saves no question and shows the list, as does a billing hold. A **Resume** that couldn't start is one: the earlier message, with its question, is then still the agent's last message. A new session's instructions still carry the question, because one asked through the agent's tool is in no message.
 
 A question changes nothing else: whether the work is done is decided by the same checks, and work that passes them carries on. The preflight reports its items in its own form, so it doesn't get the paragraph and never saves a question: one that ends on its question tool without a report counts as no report, and the run goes on, as today.
 
@@ -451,9 +454,9 @@ The stops of the whole run are published apart from the cards, in this order:
 
 One card shows each of these stops, with what Kiln found and its terminal answer, which for billing is the held work's. It says once that nothing new starts and which phases carry on, if any. One **Check again** rechecks them all, in order. Going on without a fix acts on the first. A repository to choose, a model that isn't offered, a launch that failed and an audit that can't be made ready aren't among them: each is on its own work's card.
 
-After a restart, a card lists how each session goes on, or the next work as starting when nothing is in progress, with **Resume Kiln** for all of it. It stands below the stops' card when both show. Both stand where the work's cards do, so while feedback is worked in or a review is refreshed, in the Review tab.
+After a restart, a card lists how each session goes on, or the next work as starting when nothing is in progress, with **Resume Kiln** for all of it. It stands below the stops' card when both show, above the cards of the work. The heading over the cards then names what waits for **Resume Kiln**, since the rest isn't its to resume. Both stand where the work's cards do, so while feedback is worked in or a review is refreshed, in the Review tab.
 
-A usage wait gives its limit, its reset time and the sign-in command for that agent. The countdown and what it says when the reset has passed or isn't known are today's. While the run is paused or waits for **Resume Kiln**, the card gets the sentence AC-STOP-04 asks for and no **Resume now**.
+A usage wait gives its limit, its reset time and the sign-in command for that agent. A merge or a push of new phases' plan that was waiting when Kiln closed keeps them until **Resume Kiln** starts the wait again. Turning **Resume after a usage limit** off makes a stop of each piece of work that waits, every phase in progress included. The countdown and what it says when the reset has passed or isn't known are today's. While the run is paused or waits for **Resume Kiln**, the card gets the sentence AC-STOP-04 asks for and no **Resume now**.
 
 ### Messages (AC-MESSAGE-01)
 
@@ -461,7 +464,9 @@ Whether work can be sent a message is the gate's answer today. The snapshot adds
 
 A stage's field sends feedback, and takes several lines, as today. It is one line high when empty and grows as the person types or pastes. It is there whenever the engine takes feedback today, not only when the gate would deliver a message. So it stays while the stage is next, pausing, waiting for usage or interrupted, with today's line saying whether the running session or a fresh one will read it.
 
-When the stage is paused or needs the person, the card's own field is the note or reply that goes with **Resume**. The feedback field then stands under the card, with the feedback already sent, and sending from it resumes nothing. Text typed as feedback moves with that field and never becomes the reply. A stop for a step before the PRD has no feedback field.
+When the stage is paused or needs the person, the card's own field is the note or reply that goes with **Resume**. The feedback field then stands under the card, with the feedback already sent, and sending from it resumes nothing. The Review tab does the same for a feedback session, and has no field while a review is refreshed. Text typed as feedback moves with that field and never becomes the reply. A stop for a step before the PRD has no feedback field.
+
+The session page of work that stopped has the card's reply with **Resume**, unless the card itself is shown there. What is typed is kept with the stop, so it is the same text on both pages. A stop with no **Resume** says it can't be messaged, and leads to its card for the ways to go on.
 
 ## Terminal Commands
 
@@ -472,20 +477,20 @@ For each piece of work, each stop of the run and each waiting review or pull req
 | Answer | When | It carries |
 |---|---|---|
 | Reopens | Kiln has let go, and the conversation can be reopened | The command |
-| Starts a new session | Kiln has let go, and there is no conversation to reopen: Kiln found the problem itself, the work never started, or the conversation is gone. Also, whatever conversation there is, when the method puts a step before the PRD, when items for the person hold the run, or when an audit couldn't be made ready | The command, and a line saying it is a new session and why |
+| Starts a new session | Kiln has let go, and there is no conversation to reopen: Kiln found the problem itself, the work never started, or the conversation is gone. Also, whatever conversation there is, when the method puts a step before the PRD, when items for the person hold the run, when an audit couldn't be made ready, or when the stop is only over the phase plan or the feature branch, which no session of the work's knows of | The command, and a line saying it is a new session and why |
 | Signs in | The work waits for usage | The command that signs in to another account |
 | Signs in | The agent the command would run is signed out | That agent's sign-in command, and a line saying to press **Check again** afterwards, or **Refresh** on the Accounts card when the stop has no **Check again**. That **Check again** reads the accounts as **Refresh** does, beside its own checks |
-| Later | Kiln runs a session on the work, or will go on with it by itself, such as a stop whose accounts it reads again on its own. Also stopped or paused work while Kiln checks it or starts it on a press, and finished work while the run isn't at rest | When the command will show: once it is paused, for a session Kiln can't pause once it needs the person, for a check or a start under way if the work needs the person again, or for finished work once the run is at rest |
+| Later | Kiln runs a session on the work, or will go on with it by itself, such as a stop whose accounts it reads again on its own. Also stopped or paused work while Kiln checks it or starts it on a press, and finished work, or a pull request that waits, while the run isn't at rest. Also work whose launch waits for a billing decision, unless the decision stands on that work: it then has the answer of its stop | When the command will show: once it is paused, for a session Kiln can't pause once it needs the person, for a check or a start under way if the work needs the person again, or for finished work and a waiting pull request once the run is at rest |
 | Withheld | The billing rules refuse a terminal session, or Kiln finds that agent not ready: not installed, too old, without a method skill, or set up in a way Kiln refuses | The reason, with today's remedy |
-| None | The run was paused with nothing in progress, only Kiln's record is out of date, the stop is one an older Kiln saved that **Check again** clears, or preparing accepted new phases has stopped, which Kiln does without a session. Also a finished phase whose folder is removed | For that preparation, today's reason and **Retry preparation**, in the offer's place. For that phase, the line below |
+| None | The run was paused with nothing in progress, only Kiln's record is out of date, the stop is one an older Kiln saved that **Check again** clears, or preparing accepted new phases has stopped, which Kiln does without a session. Also a finished phase whose folder is removed, and work an earlier run of the PRD did | For that preparation, today's reason and **Retry preparation**, in the offer's place. For that phase, the line below. For the earlier run's work, that Kiln gives a command only for the run it is on |
 
 **Work stopped at a usage limit** isn't waiting for usage. Its answer is the one its conversation gives, normally Reopens, before and after the reset. The sign-in command stands below as a second one, with "then press **Resume**", or the button that stop has. With Starts a new session, the line adds today's "after the reset, or after switching accounts".
 
 Kiln has let go when no process of its own is on the work, no resume or wait is set to start one, and the takeover gate has released it. The test for reopening is today's reopen check.
 
-**Finished work** is offered only Reopens, never a new session. If its conversation can't be reopened, today's reason stands in the command's place. A review or pull request that waits for the person isn't finished work.
+**Finished work** is offered only Reopens, never a new session. If its conversation can't be reopened, today's reason stands in the command's place. A review or pull request that waits for the person isn't finished work: the page of the session that wrote the review, or opened the pull request, gives the same answer as the Review tab or the merge's card. The pull request keeps its answer beside a push of new phases' plan, or a preparation, that stopped.
 
-- In the PRD's worktree it is Later until the run is at rest: no session is running, and no launch, resume or usage wait is set to start one. The folder alone isn't the test, because a parallel phase's landing and Kiln's own fast-forward also write there. The line reads "Kiln is still working on this PRD. The command shows here once the run stops, pauses, finishes or waits for you."
+- In the PRD's worktree it is Later until the run is at rest: no session is running, and no launch, resume or usage wait is set to start one. What only a press or a decision of the person's would start, such as **Resume Kiln** or a billing decision, isn't set to start. The folder alone isn't the test, because a parallel phase's landing and Kiln's own fast-forward also write there. The line reads "Kiln is still working on this PRD. The command shows here once the run stops, pauses, finishes or waits for you."
 - A parallel phase whose folder is removed, or due to be, gets None: "This phase's work is merged back, and Kiln removes the folder it was built in, so its conversation can't be reopened." If the folder stays, because the phase was marked done or the removal was refused, its command shows.
 
 **A stop whose own folder isn't there**, because it couldn't be made or has gone, starts a new session in the PRD's worktree. The path is saved before the folder is made, so the check is whether the folder exists.
@@ -519,7 +524,10 @@ An agent may ask the person once for permission to read a file outside the folde
 
 ### Pausing (AC-PAUSE-01, AC-PAUSE-02)
 
-Both choices are today's instructions, sent when chosen. The line under each comes from the engine, which knows for each session whether it can be stopped at a safe point or only when it finishes. The two waiting states come from the pause that is set and from each session's hold: what has stopped, and what is still finishing. **Pause now** while a later pause is set leaves that pause in force and in view. **Keep going instead** and **Cancel** are today's two cancellations, and each cancels only its own pause.
+Both choices are today's instructions, sent when chosen. The line under each comes from the engine, which knows for each session whether it can be stopped at a safe point or only when it finishes. With several phases it promises a stop within seconds only when a running phase has one, and names each running phase that doesn't stop at once. The two waiting states come from the pause that is set and from each session's hold: what has stopped, and what is still finishing. **Pause now** while a later pause is set leaves that pause in force and in view. **Keep going instead** and **Cancel** are today's two cancellations, and each cancels only its own pause, until that pause has taken hold, also while the work waits for usage or the run waits for **Resume Kiln**.
+
+- A session Kiln can't stop part way is one of two kinds, and the engine gives its reason. For one whose stop Kiln lost its hold on, the pause takes hold once the session ends by itself. Any other finishes its work first.
+- A phase whose session has ended while Kiln still checks it or merges it back is still finishing: the pause names it, and hasn't taken hold until that is done.
 
 ### Resume Them All (AC-PAUSE-03)
 
@@ -545,9 +553,9 @@ What can be waived stays as it is, and so does what is recorded, apart from a ch
 - The check keeps its reason. The card gives it above the list, as "Kiln couldn't finish checking" and why, with the earlier rows below it and when they were read. Beside **Check again** stands when it tried.
 - An unexpected error in a check a person asked for counts as one that couldn't finish, with the error as its reason. A check cut short because Kiln is exiting doesn't count, and neither does one that never got to look because another stop now stands ahead of it.
 - A refusal that isn't the check's, such as a conversation still open in a terminal, a message to review or a failed save, still refuses, as today.
-- The choice isn't offered for the work today's rules exclude: a feature branch that isn't current, a merge, the push of new phases' plan or a step before the PRD. Nor is it when Kiln couldn't read any of the phase plan, because there is then no order to go on in. Otherwise it is offered even when the earlier rows hold nothing unmet.
+- The choice isn't offered for the work today's rules exclude: a feature branch that isn't current, a merge, the push of new phases' plan or a step before the PRD. Nor is it when Kiln couldn't read any of the phase plan, because there is then no order to go on in. When some of its documents did read, Kiln goes on in the order they give with the plan it last read, and a phase it stopped before starting is still built. Otherwise it is offered even when the earlier rows hold nothing unmet.
 - Pressing it checks once more, as today. If that check finishes, today's rules apply: work that passes goes on, and a result that differs from the question's draws the question again. If the question came from a check that couldn't finish and this one can't either, Kiln goes on. If the question came from a check that finished and this one can't, the question is drawn again, now saying so, and the next press goes on.
-- The waiver then records one item, that Kiln couldn't finish checking, with the reason, beside the unmet items of the earlier rows. For a phase whose document doesn't read as closed, it also records the missing Closed line, so that Kiln never starts the phase again, and the question lists it. The waiver covers only this work's own check. Anything a later check finds missing, the final pull request's included, is reported there as new.
+- The waiver then records one item, that Kiln couldn't finish checking, with the reason, beside the unmet items of the earlier rows. For a phase that ran and whose document doesn't read as closed, it also records the missing Closed line, so that Kiln never starts the phase again, and the question lists it. The waiver covers only this work's own check. Anything a later check finds missing, the final pull request's included, is reported there as new.
 - The completion is written without a check result. A repository Kiln couldn't confirm records its branch's head as waived, never as pushed, or nothing when the head can't be read. An audit counts by its report when that can be read, otherwise as passed with today's no-report warning, and is measured from its last saved snapshot when a new one can't be taken. A requirements stage moves on without its committed check, but a push that fails still refuses, as today.
 - For the final pull request, the question says that Kiln couldn't confirm the pull request, and the run then completes without one confirmed.
 - `kiln waive-and-advance` follows the same rules.
@@ -557,9 +565,9 @@ What can be waived stays as it is, and so does what is recorded, apart from a ch
 | Work | Facts |
 |---|---|
 | Any | The checks passed over, by name with what each found, that Kiln couldn't finish checking and why, and what Kiln does next |
-| A phase | The phases that wait for it, from the schedule's dependencies. They start without its work when that stays in its own folder or it built nothing, and otherwise from its work as it is now. What the pull request will lack: commits not in the feature branch, uncommitted files, a document not closed. The folder or branch where that work stays, and that resuming would finish it |
+| A phase | The phases that wait for it, from the schedule's dependencies. They start without its work when that stays in its own folder or it built nothing, and otherwise from its work as it is now. What the pull request will lack: commits not yet in the feature branch, counted against it here and on GitHub, uncommitted files, a document not closed. When only part of the work is merged back, that too. The folder or branch where that work stays, and that resuming would finish it |
 | The preflight | The items as the session wrote them, and the work that starts or resumes |
-| A problem with the phase plan | For each phase in question, the document Kiln builds from and the ones it leaves out, from the order Kiln would use |
+| A problem with the phase plan | For each phase in question, the document Kiln builds from and the ones it leaves out, from the order Kiln would use. The phases Kiln leaves out and counts as closed: each that needs a repository Kiln can't add, and each of the last plan read that no document is left for |
 
 The press names the check the question was drawn from, as today. If another has run since, it is refused and the question is drawn again.
 
@@ -667,10 +675,11 @@ Fields the page's three pages are drawn from. Fields only the removed screens re
 | `runStops`, `runStopLine` | The stops of the whole run, in order, each with its terminal answer; that nothing new starts and which phases carry on |
 | `restart` | The card after a restart |
 | `work` | One card for each piece of work in progress, or for what is next when none is, with its state, strip, last message, running action, last three actions, steps, question, missing list, usage limit (waited out or stopped at), terminal answer, message availability, going-on facts and controls |
+| `preflightBeside` | The unfinished preflight beside phases that keep their places, in the same view as each of `inProgress`, which then lists even one phase |
 | `workHeading` | The heading over the cards and what comes next |
 | `sessions` | The sessions of each piece of work that had more than one, oldest first, by its key |
 | `sessionTerminals` | The terminal answer of each piece of work that has no card, by its key: finished work, and what runs after delivery |
-| `pause.words`, `pause.resumeAll` | What each pause choice does and where a chosen pause stands; the run's pause **Resume them all** goes on from, with the phases it still holds |
+| `pause.words`, `pause.runOffer.finishing`, `pause.resumeAll` | What each pause choice does and where a chosen pause stands; each phase the run's **Pause now** would let finish, with why; the run's pause **Resume them all** goes on from, with the phases it still holds |
 | `accounts` | Today's entries, each with in use, named or other, and its closeness line if it has one |
 | `afterDelivery.pullRequests[].github` | Behind, checks, when it was opened, read at, last failure, beside today's state, conflicts and merge |
 

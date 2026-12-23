@@ -8,7 +8,7 @@ process.env.TZ = "America/New_York";
 import { render } from "svelte/server";
 import { expect, it } from "vitest";
 import type { RequirementsView, Snapshot } from "../../../src/engine/snapshot.js";
-import { runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
+import { needsYouMessageSnapshot, pausedHoldSnapshot, runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
 import RequirementsFeedback from "../components/RequirementsFeedback.svelte";
 import MessageField from "../components/MessageField.svelte";
 import PageHost from "../test-support/PageHost.svelte";
@@ -218,4 +218,33 @@ it("shows the working card with When it's in and the switch button while final-r
   expect(reviewNeedsConfirm).toMatch(/<button[^>]*data-action="switch-after-feedback"[^>]*disabled[^>]*>/);
   const buildNeedsConfirm = text(renderPage({ snapshot: makeSnapshot("build", false, true, true), connected: true, now: Date.parse("2026-11-27T15:13:00Z"), lastSeenAt: undefined }).body);
   expect(buildNeedsConfirm).toContain("Refinement confirmation has not been ticked, so Kiln will stop at the final review to ask for it unless confirmed.");
+});
+
+it("keeps a feedback field in the Review tab while a feedback session is stopped or paused, and none while a review is refreshed (Kiln Follow Your Run UI AC-MESSAGE-01)", () => {
+  const base = runningSnapshot();
+  const tab = (row: Partial<RequirementsView["rows"][number]>, stopped = true): string => {
+    const view = requirements({ rows: [{ key: "kiln:feedback#1", activityId: "fb-1", title: "Applying your feedback", state: stopped ? "needs_you" : "running", startedAt: "2026-11-27T15:10:00Z", ...row }, { key: "build", title: "Build", state: "planned" }],
+      atReview: "early", reviewPages: { kind: "early", readySince: "2026-11-27T15:00:00Z", openAssumptions: 2 }, feedback: [{ id: "m1", text: "Boxes, not items.", at: "2026-11-27T15:09:00Z", state: "waiting" }] });
+    const rest = { ...base };
+    delete rest.current;
+    const snapshot = { ...rest, feature: { ...base.feature, state: stopped ? "needs_you" : "implementing", currentPhaseId: "req-fb-1" }, requirements: view,
+      ...(stopped ? { needsYou: { ...needsYouMessageSnapshot().needsYou!, phaseId: "req-fb-1" } } : { current: { ...base.current!, phaseId: "req-fb-1" } }) } as Snapshot;
+    return tabOf(renderPage({ snapshot, config: { token: "t", base: "/count-boxes" }, now: Date.parse("2026-11-27T15:13:00Z") }).body, "review");
+  };
+  // Paused by the person, the session's card holds the note that goes with Resume.
+  const paused = (): string => {
+    const held = pausedHoldSnapshot({ activityKey: "req-fb-1", label: "your feedback" });
+    const view = requirements({ rows: [{ key: "kiln:feedback#1", activityId: "fb-1", title: "Applying your feedback", state: "needs_you", startedAt: "2026-11-27T15:10:00Z", task: "feedback" }, { key: "build", title: "Build", state: "planned" }], atReview: "early", reviewPages: { kind: "early", readySince: "2026-11-27T15:00:00Z", openAssumptions: 2 } });
+    const snapshot = { ...held, feature: { ...held.feature, currentPhaseId: "req-fb-1" }, requirements: view, needsYou: { ...held.needsYou!, phaseId: "req-fb-1" } } as Snapshot;
+    return tabOf(renderPage({ snapshot, config: { token: "t", base: "/count-boxes" }, now: Date.parse("2026-11-27T15:13:00Z") }).body, "review");
+  };
+  const fields = (markup: string) => [...markup.matchAll(/<textarea[^>]*aria-label="([^"]*)"/g)].map(match => match[1]);
+  // The card's own field is the reply that goes with Resume, and the one with what was sent resumes nothing.
+  const stopped = tab({ task: "feedback" });
+  expect(fields(stopped)).toEqual(["Your reply to Claude", "Your feedback"]);
+  expect(text(/data-after-feedback-working[\s\S]*/.exec(stopped)![0])).toMatch(/Your feedback You · .*Boxes, not items\..*Send Kiln applies it in a fresh session before the next stage\. Nothing stops\./);
+  expect(fields(paused())).toEqual(["Note for Claude (optional)", "Your feedback"]);
+  // While the session runs the card's own field is the feedback field, and there is no second one.
+  expect(fields(tab({ task: "feedback" }, false))).toEqual(["Your feedback"]);
+  expect(fields(tab({ refreshing: "recheck" } as never))).not.toContain("Your feedback");
 });

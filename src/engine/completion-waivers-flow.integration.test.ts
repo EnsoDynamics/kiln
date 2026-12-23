@@ -3,7 +3,7 @@
 // stop on an unstarted phase marked complete, final delivery marked complete, and a delivery
 // audit with no report marked complete before the test audit runs.
 
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { git } from "../test-support/git-repositories.js";
@@ -83,6 +83,55 @@ describe("a waived broken plan: Kiln follows its normal order (AC-WAIVE-04)", ()
     expect(h.engine.record.phases["3"]?.doneAt).toBeUndefined();
   });
 
+  it("goes on past a phase document it can't read, in the order the others give, and never stops on it again (Kiln Follow Your Run UI AC-WAIVE-01, AC-WAIVE-02)", async () => {
+    harness = await createHarness({ sessions: [] });
+    const h = harness;
+    const release = join(h.sandbox.root, "release");
+    writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: [{ waitForFile: release }, ...landingSession().actions] }, landingSession("src/credit.txt"), pullRequestSession()] }));
+    await h.engine.start({ refinementConfirmed: true });
+    await waitFor(() => h.claudeCalls().length === 1);
+    h.engine.pause();
+    writeFileSync(release, "");
+    await h.engine.settled();
+
+    const unreadable = join(h.engine.worktreePath, "docs", "prds", "customer-returns", "phase-3-returns-dashboard.md");
+    // Git leaves the document out of its own reading, so only the plan can't be read.
+    git(h.sandbox, h.engine.worktreePath, "update-index", "--assume-unchanged", unreadable);
+    chmodSync(unreadable, 0o000);
+    await h.engine.start();
+    await h.engine.settled();
+    expect(await submit(h.engine, "check-again")).toMatchObject({ state: "failed", outcome: "check_unavailable" });
+    const offer = h.engine.markCompleteOffer();
+    if (!offer.offered) throw new Error(`Carry on not offered: ${offer.reason}`);
+    expect(offer).toMatchObject({ label: "Carry on without fixing it", continueInOrder: true });
+    // The document it can't read is left out, and phase 2b, where the run stopped, is still to build.
+    expect(offer.sentence).toEqual([expect.stringMatching(/^Kiln couldn’t finish checking: .*phase-3-returns-dashboard\.md/), "It passes over that check, and what the one before it found missing: Phase plan reads.", "Kiln leaves phase-3-returns-dashboard.md out.", "The delivery audit can still find what that leaves missing.", "Kiln goes on in its normal order, and each step it reaches this way shows a warning."]);
+    expect(await submit(h.engine, "waive-and-advance", { check_run_id: offer.checkRunId, via: "browser" })).toMatchObject({ state: "completed", outcome: "continued" });
+    await h.engine.settled();
+    expect(h.claudeCalls().map(call => /phase-[\w-]+\.md/.exec(call.prompt)?.[0])).toEqual(["phase-1-return-intake.md", "phase-2b-store-credit.md", undefined]);
+    const { phases, completedAt } = h.engine.record;
+    expect([phases["2b"]!.doneAt, phases["3"]!.doneAt, completedAt]).toEqual([expect.any(String), undefined, expect.any(String)]);
+    expect(phases["3"]!.skippedByWaiver).toBeDefined();
+  });
+
+  it("says it leaves out each phase that needs a repository it can't add, and counts them as closed (Kiln Follow Your Run UI AC-WAIVE-02)", async () => {
+    // Phase 1's work names a repository this computer doesn't have in both phases still to build.
+    const naming = "cd docs/prds/customer-returns && for f in phase-2b-store-credit.md phase-3-returns-dashboard.md; do { head -n 1 $f; printf '\n**Repositories:** lending-api\n'; tail -n +2 $f; } > named && mv named $f; done";
+    const first = landingSession();
+    first.actions.splice(1, 0, { bash: naming });
+    harness = await createHarness({ sessions: [first, pullRequestSession()] });
+    const h = harness;
+    await h.engine.start({ refinementConfirmed: true });
+    await h.engine.settled();
+    const { offer, receipt } = await recheckAndMarkComplete(h.engine);
+    await h.engine.settled();
+    expect(offer.sentence).toEqual(["Kiln leaves phases 2b and 3 out and counts them as closed, because it can’t add a repository they need.", "The delivery audit can still find what that leaves missing.", "Kiln goes on in its normal order, and each step it reaches this way shows a warning."]);
+    expect(receipt.outcome).toBe("continued");
+    const { phases, completedAt } = h.engine.record;
+    for (const id of ["2b", "3"]) expect(phases[id]).toMatchObject({ skippedByWaiver: expect.any(String), sessionIds: [] });
+    expect([h.claudeCalls().length, completedAt]).toEqual([2, expect.any(String)]);
+  });
+
   it("skips the phase whose document is missing, completes the next with the plan warning, and never stops on the same problem again", async () => {
     harness = await createHarness({ sessions: [] });
     const h = harness;
@@ -106,6 +155,14 @@ describe("a waived broken plan: Kiln follows its normal order (AC-WAIVE-04)", ()
     const offered = terminalOffer(h.engine, fix.runStops![0]!.phaseId, fix)!;
     expect(offered).toMatchObject({ kind: "starts_new", lead: "Fix it in a terminal, then check again", command: expect.stringContaining("claude 'The phase plan needs fixing. Read "), line: "Starts a new session that already knows the problem. Kiln found this itself, so there’s no session to resume." });
     for (const part of [problem, join(h.engine.worktreePath, "docs", "prds", "customer-returns"), "Don't start, redo or finish phase 2b", "**Check again**"]) expect(offered.told).toContain(part);
+
+    // With phase 3's document gone too, which no other document lists, the question names it as well: the plan last read has it (Kiln Follow Your Run UI AC-WAIVE-02).
+    const third = join(h.engine.worktreePath, "docs", "prds", "customer-returns", "phase-3-returns-dashboard.md");
+    renameSync(third, join(h.sandbox.root, "phase-3.md"));
+    await submit(h.engine, "check-again");
+    const wider = h.engine.markCompleteOffer();
+    expect(wider.offered && wider.sentence).toEqual(["Kiln leaves phase 2b out: it has no document.", "Kiln leaves phase 3 out: it has no document.", "The delivery audit can still find what that leaves missing.", expect.any(String)]);
+    renameSync(join(h.sandbox.root, "phase-3.md"), third);
 
     // 2b never started: Continue in normal order, once a recheck still fails.
     const { offer, receipt } = await recheckAndMarkComplete(h.engine);

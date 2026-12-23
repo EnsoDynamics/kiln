@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import type { AfterDeliveryView, Snapshot } from "../../../src/engine/snapshot.js";
 import { completeSnapshot, needsYouMessageSnapshot, RUNNING_NOW, USAGE_LIMIT_NOW, waitingSnapshot } from "../../../src/test-support/sample-snapshots.js";
+import { terminalAnswer } from "../../../src/engine/terminal-answer.js";
 import { headerTotals, terminalLine } from "../lib/progress.js";
 import type { PhaseView } from "../../../src/engine/snapshot.js";
 import type { ChoiceView, FallbackView } from "../../../src/engine/activity-models.js";
@@ -129,9 +130,13 @@ describe("the merge session's waits and restart hold (AC-MERGE-05)", () => {
     expect(words).toContain("Ready to resume · the whole run Kiln was stopped while the merge was in progress PR Carries its conversation on Resume Kiln");
     expect(words).not.toContain("Watch the session");
     expect(header(snapshot)).toBe("Interrupted Waiting for you Resume Kiln");
-    // Held after Ctrl+C during a usage wait, Resume restarts the wait.
+    // Held after Ctrl+C during a usage wait, it keeps its limit, its reset and the sign-in command, and Resume Kiln starts the wait again (Kiln Follow Your Run UI AC-STOP-04).
     snapshot.restartReview = { activityKey: "merge", action: "wait" };
-    expect(page(snapshot)).toContain("Interrupted when Kiln stopped. Resume Kiln starts its wait for usage again.");
+    const waits = { stage: "preparing" as const, agentId: "claude_code" as const, waiting: { ...waitingSnapshot().waiting!, phaseId: "merge" }, terminal: terminalAnswer({ purpose: "finish", waitsFor: "claude_code", button: "Resume Kiln" }) };
+    const held = text(workCard(renderPage({ snapshot, now: USAGE_LIMIT_NOW, facts: { work: { merge: waits } } }).body));
+    expect(held).toMatch(/^PR Waiting for usage · merge .*Claude Code’s 5-hour usage limit is used up\. It resets at 3:40 PM\. Resume Kiln starts its wait again\./);
+    expect(held).toContain("claude auth login");
+    expect(held).not.toContain("Resume now");
   });
   it("shows a merge session's usage wait on its card, with Resume now", () => {
     const snapshot = waitingSnapshot();

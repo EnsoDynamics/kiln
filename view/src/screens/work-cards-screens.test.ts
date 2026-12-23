@@ -5,12 +5,12 @@ process.env.TZ = "America/New_York";
 
 import { expect, it } from "vitest";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
-import type { RunFacts } from "../../../src/engine/run-view.js";
+import { withRunView, type RunFacts } from "../../../src/engine/run-view.js";
 import { requirements, stages } from "../../../src/test-support/run-states.js";
-import { RUNNING_NOW } from "../../../src/test-support/sample-snapshots.js";
+import { needsYouMessageSnapshot, RUNNING_NOW } from "../../../src/test-support/sample-snapshots.js";
 import { atWork, SAID, targetOf } from "../../../src/test-support/work-in-progress.js";
-import { cardsOf, text } from "../test-support/page-parts.js";
-import { renderPage } from "../test-support/render-page.js";
+import { button, cardsOf, text } from "../test-support/page-parts.js";
+import { renderPage, renderSession } from "../test-support/render-page.js";
 
 const page = (snapshot: Snapshot, facts?: RunFacts) => renderPage({ snapshot, ...(facts ? { facts } : {}), now: RUNNING_NOW }).body;
 const pauses = (body: string) => [...cardsOf(body).matchAll(/<button[^>]*data-pause[ =>][\s\S]*?<\/button>/g)].map(match => text(match[0]));
@@ -62,4 +62,72 @@ it("names the agent the work runs on in its message field, also for a stage's fe
 it("says what Ctrl+C in the terminal interrupts while phases run side by side", () => {
   const { snapshot, facts } = atWork(["3", "4"]);
   expect(text(page(snapshot, facts))).toContain("Ctrl+C there interrupts phases 3 and 4, and kiln run picks up where it left off.");
+});
+
+/** The section of a session's page with this mark, as a person reads it, or nothing. */
+const sectionOf = (body: string, mark: string) => text(new RegExp(`<(section|div)[^>]*${mark}[\\s\\S]*?</\\1>`).exec(body)?.[0] ?? "");
+
+it("takes a stop's reply, with Resume, under its session's output when its card isn't on the page (AC-MESSAGE-01, AC-STOP-01)", () => {
+  const snapshot = needsYouMessageSnapshot();
+  const session = (one: Snapshot, more: Partial<Parameters<typeof renderSession>[0]> = {}) => renderSession({ snapshot: one, phaseId: "2b", now: RUNNING_NOW, ...more }).body;
+  const body = session(snapshot);
+  expect(body).toMatch(/<textarea[^>]*aria-label="Your reply to Claude"/);
+  expect(text(button(body, "Resume"))).toBe("Resume");
+  expect(text(body)).not.toContain("It has stopped, so it can’t be messaged.");
+  // What was typed on the card is sent from here too.
+  expect(button(session(snapshot, { page: { key: "k", draft: "Renumber ours", choice: false, unsent: false } }), "Send and resume")).toContain("data-resume");
+  // A Resume that found the work complete is settled on the card, which then stands here.
+  expect(session(snapshot, { page: { key: "k", draft: "", choice: true, unsent: false } })).toContain('data-work-card="needs_you"');
+  // A stop nothing can resume takes no reply, and says so.
+  const noResume = structuredClone(snapshot);
+  noResume.needsYou!.resumeOffered = false;
+  expect(text(session(noResume))).toContain("It has stopped, so it can’t be messaged. The ways to go on are on its card on the run page");
+  expect(session(noResume)).not.toContain("data-stop-reply");
+});
+
+it("says Kiln goes on with interrupted work by itself once Resume Kiln is pressed and its preflight comes first (AC-STOP-03)", () => {
+  const { snapshot, facts } = atWork(["3", "4"], entry => { entry.headerState = "interrupted"; delete entry.current; delete entry.liveControl; });
+  snapshot.preflightBeside = { ...snapshot.inProgress![0]!, phaseId: "preflight-1", key: "preflight-1", headerState: "running" };
+  const cards = text(cardsOf(renderPage({ snapshot, facts, now: RUNNING_NOW }).body));
+  expect(cards).toContain("Interrupted when Kiln stopped. Kiln goes on with it once the preflight is done.");
+  expect(cards).not.toContain("Resume Kiln");
+});
+
+it("says why there is no command on the page of an earlier run's work, and of a phase a billing decision holds (AC-SESSION-03)", () => {
+  const rows = stages(9).map((row, i) => i === 0 ? { ...row, execution: "exec-1", details: { sessionId: "earlier-1", agentId: "claude_code" as const, agent: "Claude Code", from: "2026-10-16T09:00:00Z", to: "2026-10-16T10:00:00Z", worktree: "~/w", branch: "feature/x" } } : row);
+  const { snapshot, facts } = atWork(["3", "4"], entry => { if (entry.phaseId === "3") { entry.launchHeldByBilling = true; delete entry.current; delete entry.liveControl; } });
+  const earlier = renderSession({ snapshot, facts: { ...facts, requirementRows: rows as never }, phaseId: "req-a1", execution: "exec-1", now: RUNNING_NOW }).body;
+  expect(sectionOf(earlier, "data-take-over")).toBe("Take it over in a terminal An earlier run of this PRD did this work. Kiln gives a terminal command only for work of the run it is on now.");
+  const waits: RunFacts = { ...facts, work: { ...facts.work, "3": { ...facts.work!["3"]!, terminal: { kind: "later", line: "This waits for your billing decision." } } } };
+  const held = renderSession({ snapshot, facts: waits, phaseId: "3", progress: snapshot.inProgress![0], now: RUNNING_NOW }).body;
+  expect(held).toContain("data-launch-held");
+  expect(sectionOf(held, "data-take-over")).toBe("Take it over in a terminal This waits for your billing decision.");
+});
+
+it("gives the page of the session that wrote a waiting review the review's own command (AC-SESSION-03)", () => {
+  const review = requirements(stages(2).map((row, i) => i === 2 ? { ...row, title: "Early stakeholder review", state: "current" as const, sessionStartedAt: "2026-12-05T21:00:00Z" } : row) as never, "early_review");
+  const snapshot = { ...review, requirements: { ...review.requirements!, atReview: "early" as const } };
+  const key = withRunView(structuredClone(snapshot), {}).work![0]!.key;
+  const terminal = { kind: "reopens" as const, lead: "Or talk it through in a terminal", command: "cd ~/w && claude --resume 7f3a" };
+  const body = renderSession({ snapshot, facts: { sessionTerminals: { [key]: terminal } }, phaseId: key, now: RUNNING_NOW }).body;
+  const taken = sectionOf(body, "data-take-over");
+  expect(taken).toContain("Take it over in a terminal Talk it through in a terminal");
+  expect(taken).toContain("claude --resume 7f3a");
+  expect(taken).not.toContain("Check again");
+});
+
+it("draws the cards of phases side by side in plan order, whichever started first (Kiln Parallel Phases AC-PAGE-01)", () => {
+  const { snapshot, facts } = atWork(["3", "4"]);
+  const row = (id: string) => snapshot.phases.find(one => one.id === id)!;
+  snapshot.activities = [...snapshot.phases.filter(one => one.id !== "3" && one.id !== "4"), row("4"), row("3")];
+  expect([...page(snapshot, facts).matchAll(/data-phase-card="(\d)"/g)].map(match => match[1])).toEqual(["3", "4"]);
+});
+
+it("says why Resume Kiln waits while billing holds what it would go on with (AC-STOP-03)", () => {
+  const { snapshot, facts } = atWork(["3"], entry => { entry.headerState = "interrupted"; delete entry.current; delete entry.liveControl; });
+  snapshot.restartReview = { activityKey: "3", action: "resume" };
+  snapshot.resumes = [{ activityKey: "3", billingPermits: false }] as never;
+  const cards = page(snapshot, facts);
+  expect(button(cards, "Resume Kiln")).toContain("disabled");
+  expect(sectionOf(cards, "data-restart-review")).toContain("Settle billing on the Accounts card first.");
 });

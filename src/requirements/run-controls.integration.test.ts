@@ -44,16 +44,17 @@ const report = (ran: string[], next: string, milestones: string[], reaches: stri
 }) + "\n```" });
 const view = () => buildSnapshot(h.engine).requirements!;
 
-it.each(["review", "feedback"] as const)("checks billing again before launching a %s session (AC-STAGE-04)", async task => {
+it.each([["review", "stops"], ["review", "reaches a usage limit"], ["feedback", "stops"]] as const)("checks billing again before launching a %s session, which then %s (AC-STAGE-04)", async (task, then) => {
   h = await createHarness({ sourceBrief: "# Count boxes\n", folder, sessions: [] });
   // The stand-in Claude Code takes live messages; a live-messages notice recorded for its version turns them off, so feedback waits for a fresh session.
   h.engine.record.compatibility = [{ feature: "live_messages", agentId: "claude_code", agentVersion: "2.1.332", detail: "user_message_uuids was not a list of message IDs", observedAt: new Date().toISOString() }];
   const started = join(h.sandbox.root, "stage-started");
   const finish = join(h.sandbox.root, "stage-finish");
+  const resetsAt = Math.floor(Date.now() / 1000) + 3_600;
   writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [
     { actions: [{ touch: started }, { waitForFile: finish }, { write: { path: prd, content: PRD } }, { commit: "refine PRD" },
       report(["refine"], "design", ["prd_refined"]), { exit: 0 }] },
-    { actions: [{ result: "Not finished." }, { exit: 0 }] },
+    { actions: then === "stops" ? [{ result: "Not finished." }, { exit: 0 }] : [{ refuse: { rateLimitType: "five_hour", resetsAt } }, { exit: 1 }] },
   ] }));
   const engine = h.engine;
   expect(await engine.start()).toMatchObject({ ok: true });
@@ -71,6 +72,11 @@ it.each(["review", "feedback"] as const)("checks billing again before launching 
   await engine.settled();
   expect(h.claudeCalls()).toHaveLength(2);
   expect(h.claudeCalls()[1]!.prompt).toContain(task === "review" ? "Make or refresh the stakeholder review" : "Message m-1:\nCount crates too.");
+  // The session that makes the review the first time has a command on its card like any other work (Kiln Follow Your Run UI AC-STOP-02, AC-STOP-04).
+  const card = buildSnapshot(engine).work!.find(one => one.key === `req-${stage!.activityId}`)!;
+  expect([card.kind, card.state, card.terminal]).toEqual([task, then === "stops" ? "needs_you" : "waiting", expect.objectContaining(then === "stops"
+    ? { kind: "reopens", lead: "Or finish it in a terminal, then check again", command: expect.stringMatching(/ && claude --resume \S+$/) }
+    : { kind: "signs_in", lead: expect.stringContaining("then press Resume now"), command: "claude auth login" })]);
 });
 
 it("uses billing approval given before Start for the later feedback session (AC-STAGE-04)", async () => {
@@ -183,6 +189,8 @@ it("withholds the review's terminal resume for a separate API route or a sign-ou
   expect(view().review!.resumeCommand).toContain(`claude --resume ${session.sessionId}`);
   // The review's own terminal command, for talking it through (Kiln Follow Your Run UI AC-REVIEW-01, AC-STOP-02).
   expect(terminalOffer(engine, "review")).toEqual({ kind: "reopens", lead: "Or talk it through in a terminal", command: expect.stringContaining(`claude --resume ${session.sessionId}`) });
+  // So does the page of the session that wrote it (Kiln Follow Your Run UI AC-SESSION-03).
+  expect(Object.values(buildSnapshot(engine).sessionTerminals!)).toEqual([terminalOffer(engine, "review")]);
   // kiln status gives the same command with the review (Kiln Follow Your Run UI AC-CLI-01).
   expect(statusProjection(readWork(stateRoot(h.env), h.stateDirectory), engine).requirements).toMatchObject({ review: { kind: "early", terminal_command: { kind: "reopens", state: "current", command: (terminalOffer(engine, "review") as { command: string }).command } } });
   // With that conversation gone, a new session is told what waits and where to read it.

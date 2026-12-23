@@ -35,6 +35,7 @@
 <section class="restart" id={snapshot.runStops?.length ? undefined : "run-stops"} aria-label="The whole run, ready to resume" data-restart-review>
   <div class="name"><span class="circle" aria-hidden="true">↻</span><div class="words"><span class="eyebrow">Ready to resume · the whole run</span><h2>{restart.heading}</h2></div></div>
   <ul>{#each restart.rows as row (row.key)}<li data-restart-row={row.key}><span class="id mono">{row.circle}</span><span>{goesOn(row)}</span></li>{/each}</ul>
+  {#if held}<p class="problem" data-billing-first>{snapshot.runStops?.some(stop => stop.kind === "billing") ? "Decide how to go on with billing first." : "Settle billing on the Accounts card first."}</p>{/if}
   {#if reason}<p class="problem" role="alert">{reason}</p>{/if}
   <button type="button" class="button solid" class:busy={pressing} aria-busy={pressing} disabled={!connected || pressing || !!snapshot.exit?.holds || held} data-resume-kiln onclick={press}>Resume Kiln</button>
   {#if pressing}<BusyStatus text="Checking the saved work, then going on." />{/if}

@@ -257,6 +257,8 @@ describe("waits and holds (AC-MERGE-05)", () => {
     expect(page.feature.state).toBe("complete");
     expect(page.afterDelivery!.merge!.state).toBe("interrupted");
     expect(header()).toMatchObject({ state: "interrupted", words: "Interrupted", beside: { value: "Resume Kiln" } });
+    // Its card still says what it waits for, and how to go on without waiting (Kiln Follow Your Run UI AC-STOP-04).
+    expect(page.work).toMatchObject([{ key: MERGE_KEY, state: "waiting", wait: { agent: "Claude Code", limit: { resetsAt: expect.any(String) } }, terminal: { kind: "signs_in", lead: expect.stringContaining("then press Resume Kiln"), command: "claude auth login" } }]);
     await control("continue");
     expect(h!.engine.restartReview).toBeUndefined();
     expect(h!.engine.waitingPhaseKey()).toBe(MERGE_KEY);

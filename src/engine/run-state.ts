@@ -4,7 +4,7 @@
 
 import { activityKeyKind } from "../state/activity-keys.js";
 import { listed, phasesWord, type HeaderPhaseState } from "./parallel-view.js";
-import type { AfterDeliveryView, PhaseView, RequirementsRow, Snapshot } from "./snapshot.js";
+import type { AfterDeliveryView, PhaseInProgressView, PhaseView, RequirementsRow, Snapshot } from "./snapshot.js";
 
 /** What one piece of work in progress is. A `feedback` or `refresh` session belongs to the review it is for. */
 export type WorkKind = "stage" | "feedback" | "refresh" | "review" | "phase" | "audit" | "preflight" | "pull_request" | "merge" | "plan_push" | "checking" | "preparing";
@@ -28,6 +28,8 @@ export interface RunState {
 }
 
 const ORDER: readonly WorkState[] = ["needs_you", "interrupted", "running", "pausing", "paused", "waiting"];
+/** After Resume Kiln, while its preflight comes first, nothing waits for the person: Kiln goes on with the interrupted work by itself. */
+const BEHIND_PREFLIGHT: readonly WorkState[] = ["needs_you", "running", "pausing", "paused", "waiting", "interrupted"];
 
 /** Which of the two reviews a row is: Kiln's own row, or the method's entry that makes that review. */
 export const reviewOf = (row: RequirementsRow | undefined): "early" | "final" | undefined => row?.review ?? row?.addedByKiln;
@@ -50,7 +52,11 @@ export function stageNumber(rows: readonly RequirementsRow[], row: RequirementsR
 }
 
 export const stageKeyOf = (row: RequirementsRow) => row.activityId ? `req-${row.activityId}` : row.key;
-export const stageRow = (snapshot: Snapshot, key: string): RequirementsRow | undefined => snapshot.requirements?.rows.find(row => stageKeyOf(row) === key);
+/** The row of a stage by its key. `req-next` is the stage Kiln was about to start: the first the plan counts that isn't over, or the Next stage row. */
+export const stageRow = (snapshot: Snapshot, key: string): RequirementsRow | undefined => {
+  const rows = snapshot.requirements?.rows ?? [];
+  return rows.find(row => stageKeyOf(row) === key) ?? (key === "req-next" ? rows.find(row => row.key !== "build" && row.task !== "feedback" && row.state !== "done") : undefined);
+};
 
 function kindOf(snapshot: Snapshot, key: string): WorkKind {
   switch (activityKeyKind(key)) {
@@ -66,6 +72,9 @@ function kindOf(snapshot: Snapshot, key: string): WorkKind {
     default: return "phase";
   }
 }
+
+/** Whether this is a review waiting for the person, and not a session that writes its page, which can stop, wait or be interrupted like any other. */
+export const reviewWaits = ({ feature }: Snapshot, item: WorkItem): boolean => item.kind === "review" && item.state === "needs_you" && (feature.state === "early_review" || feature.state === "final_review");
 
 /** Which stop of the whole run a title names; the engine gives each stop its title. */
 export function stopOf(title: string): NonNullable<RunState["runStop"]> {
@@ -83,6 +92,9 @@ function wholeRunStop(needsYou: NonNullable<Snapshot["needsYou"]>): RunState["ru
 /** The work a plan that couldn't be read is recorded on: it hasn't started, so it is no work in progress. */
 export const heldByPlan = (snapshot: Snapshot, key: string): boolean => !!snapshot.needsYou?.planRead && snapshot.needsYou.phaseId === key;
 
+/** Whether the run is delivered, also while a push of the plan or a merge after it stops or waits, which takes the run out of Complete (Kiln Follow Your Run UI AC-JOURNEY-03). */
+export const delivered = ({ feature }: Snapshot): boolean => feature.state === "complete" || feature.completedAt !== undefined;
+
 /** Whether any of the PRD's pull requests isn't read as merged. */
 export const pullRequestsWait = (snapshot: Snapshot): boolean => {
   const pulls = snapshot.pullRequests ?? [];
@@ -99,24 +111,29 @@ export function mergesByItself(snapshot: Snapshot): boolean {
 /** Whether a finished run went on without a pull request Kiln could confirm (AC-WAIVE-01), rather than with all its work merged already. */
 export const unconfirmedPull = (snapshot: Snapshot): boolean => snapshot.feature.completedAt !== undefined && !snapshot.pullRequests?.length && !snapshot.mergedBranches?.length && !!snapshot.waivers?.some(waiver => activityKeyKind(waiver.activityKey) === "final_delivery");
 
+/** What runs side by side, each with its own controls: the phases in progress, after a preflight that stands beside them (AC-STOP-01). */
+export const piecesInProgress = (snapshot: Snapshot): PhaseInProgressView[] => snapshot.inProgress?.length ? [...(snapshot.preflightBeside ? [snapshot.preflightBeside] : []), ...snapshot.inProgress] : [];
+
 /** Every piece of work in progress, from the moment Kiln chooses it until its check has passed. */
 export function workInProgress(snapshot: Snapshot): WorkItem[] {
   const { feature } = snapshot;
   const item = (key: string, state: WorkState): WorkItem => ({ key, kind: kindOf(snapshot, key), state });
   if (feature.state === "not_started" || feature.state === "folder_missing") return [];
   const single = feature.currentPhaseId ?? snapshot.current?.phaseId;
-  const besides = (keys: readonly string[]) => single !== undefined && activityKeyKind(single) === "preflight" && !keys.includes(single) && snapshot.current ? [item(single, "running")] : [];
-  if (snapshot.inProgress?.length) return [...besides(snapshot.inProgress.map(one => one.phaseId)), ...snapshot.inProgress.map(one => item(one.phaseId, one.headerState))];
+  const beside = piecesInProgress(snapshot);
+  if (beside.length) return beside.map(one => item(one.phaseId, one.headerState));
   if (feature.state === "complete") {
     const after = snapshot.afterDelivery;
+    // What waited for usage when Kiln closed keeps its limit and its reset; Resume Kiln starts the wait again (AC-STOP-04).
+    const waitsAgain = (key: string) => !!snapshot.restartReview && pressedWork(snapshot.restartReview).some(one => one.activityKey === key && one.action === "wait");
     const acceptance = snapshot.continuation?.acceptance?.state;
     if (after?.planPush && after.planPush.state !== "done") {
       if (after.planPush.state === "accepting") return [{ key: after.planPush.key, kind: "checking", state: "running" }];
-      return [item(after.planPush.key, afterState(after.planPush.state))];
+      return [item(after.planPush.key, waitsAgain(after.planPush.key) ? "waiting" : afterState(after.planPush.state))];
     }
     if (acceptance === "preparing") return [{ key: "preparing", kind: "preparing", state: "running" }];
     if (acceptance === "blocked") return [{ key: "preparing", kind: "preparing", state: "needs_you" }];
-    if (after?.merge && after.merge.state !== "done") return [item("merge", afterState(after.merge.state))];
+    if (after?.merge && after.merge.state !== "done") return [item("merge", waitsAgain("merge") ? "waiting" : afterState(after.merge.state))];
     // Between the end of the build and the merge Kiln starts by itself, nothing waits for the person.
     if (pullRequestsWait(snapshot)) return [item("merge", mergesByItself(snapshot) ? "running" : "needs_you")];
     return [];
@@ -124,7 +141,7 @@ export function workInProgress(snapshot: Snapshot): WorkItem[] {
   const pauseNow = snapshot.liveControl?.pauseNow;
   if (pauseNow && (feature.state === "implementing" || feature.state === "needs_you")) return [item(pauseNow.activityKey, pauseNow.phase === "paused" && pauseNow.releasedAt ? "paused" : "pausing")];
   // What Resume Kiln would only then start is no work in progress yet.
-  const interrupted = snapshot.restartReview ? (snapshot.restartReview.phases ?? [snapshot.restartReview]).filter(one => one.action !== "start") : [];
+  const interrupted = snapshot.restartReview ? pressedWork(snapshot.restartReview).filter(one => one.action !== "start") : [];
   if (interrupted.length) return interrupted.map(one => item(one.activityKey, one.action === "wait" ? "waiting" : "interrupted"));
   if (snapshot.needsYou) return wholeRunStop(snapshot.needsYou) ? [] : [item(snapshot.needsYou.phaseId, "needs_you")];
   if (snapshot.restartReview) return [];
@@ -144,6 +161,12 @@ export function workInProgress(snapshot: Snapshot): WorkItem[] {
   return single ? [item(single, "running")] : [];
 }
 
+/** What one press of Resume Kiln acts on, in order. */
+export const pressedWork = (review: NonNullable<Snapshot["restartReview"]>) => review.phases ?? [review];
+/** The same as pieces of work: those in progress as they stand, and what would only then start. */
+export const pressedItems = (snapshot: Snapshot, work: readonly WorkItem[]): WorkItem[] =>
+  snapshot.restartReview ? pressedWork(snapshot.restartReview).map(one => work.find(item => item.key === one.activityKey) ?? { key: one.activityKey, kind: kindOf(snapshot, one.activityKey), state: "interrupted" }) : [];
+
 const afterState = (state: "running" | "stopped" | "waiting" | "interrupted" | "done" | "accepting"): WorkState => state === "stopped" ? "needs_you" : state === "waiting" || state === "interrupted" ? state : "running";
 
 /**
@@ -158,15 +181,13 @@ export function runState(snapshot: Snapshot): RunState {
   const work = workInProgress(snapshot);
   const pausing = !!snapshot.liveControl?.pauseNow && !snapshot.inProgress?.length;
   const runStop = snapshot.runStops?.length ? stopOf(snapshot.runStops[0]!.title) : snapshot.needsYou && !pausing ? wholeRunStop(snapshot.needsYou) : undefined;
-  if (runStop) return { state: "needs_you", named: [], work, runStop };
+  // Resume Kiln acts on what it left beside a stop too, which the state still names first (AC-STOP-03).
+  const resumeKiln = snapshot.restartReview ? { resumeKiln: true as const } : {};
+  if (runStop) return { state: "needs_you", named: [], work, runStop, ...resumeKiln };
   const stopped = work.filter(one => one.state === "needs_you");
-  if (stopped.length) return { state: "needs_you", named: stopped, work };
-  if (snapshot.restartReview) {
-    const press = snapshot.restartReview.phases ?? [snapshot.restartReview];
-    const named = press.map((one): WorkItem => work.find(item => item.key === one.activityKey) ?? { key: one.activityKey, kind: kindOf(snapshot, one.activityKey), state: "interrupted" });
-    return { state: "interrupted", named, work, resumeKiln: true };
-  }
-  const state = ORDER.find(one => work.some(item => item.state === one));
+  if (stopped.length) return { state: "needs_you", named: stopped, work, ...resumeKiln };
+  if (snapshot.restartReview) return { state: "interrupted", named: pressedItems(snapshot, work), work, ...resumeKiln };
+  const state = (snapshot.preflightBeside ? BEHIND_PREFLIGHT : ORDER).find(one => work.some(item => item.state === one));
   if (state) {
     // While the whole run is pausing or paused, every piece of work in progress is named.
     const whole = snapshot.pause?.run && (state === "pausing" || state === "paused");
@@ -213,7 +234,7 @@ export function workName(snapshot: Snapshot, item: WorkItem): string {
     case "stage": case "review": {
       const row = stageRow(snapshot, item.key);
       const number = row && planNumber(snapshot, row);
-      return number ? `stage ${number}` : row?.title ?? "requirements stage";
+      return number ? `stage ${number}` : row?.key === "kiln:next" ? "the next stage" : row?.title ?? "requirements stage";
     }
     case "feedback": return "your feedback";
     case "refresh": return "the review";

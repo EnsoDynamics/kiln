@@ -13,9 +13,10 @@ import { activityKeyKind } from "../state/activity-keys.js";
 import { PR_PHASE_KEY, type PrdRecord } from "../state/records.js";
 import { tierView } from "./activity-models.js";
 import type { Engine } from "./engine.js";
-import { runState, type WorkItem } from "./run-state.js";
+import { pressedWork, runState, type WorkItem } from "./run-state.js";
 import type { RunFacts, SectionKey } from "./run-view.js";
-import { finishedTerminals, pullRequestTerminal, runAtRest, workTerminal } from "./terminal-view.js";
+import type { TerminalAnswer } from "./terminal-answer.js";
+import { finishedTerminals, ownScope, pullRequestTerminal, reviewTerminal, runAtRest, workTerminal } from "./terminal-view.js";
 import type { WorkFacts } from "./work-cards.js";
 import { planWait, ranStageRows, sessionSteps, stepsAhead, waitingView, type PhaseView, type RequirementsRow, type Snapshot } from "./snapshot.js";
 
@@ -121,12 +122,12 @@ function plannedPhases(engine: Engine): PhaseView[] | undefined {
 }
 
 /** What each piece of work in progress says and does, and what a terminal can do about it. A phase its session split goes by the part's id, as its card does. */
-function workFacts(engine: Engine, snapshot: Snapshot, work: readonly WorkItem[]): NonNullable<RunFacts["work"]> {
+function workFacts(engine: Engine, snapshot: Snapshot, work: readonly WorkItem[], pullRequest: TerminalAnswer | undefined): NonNullable<RunFacts["work"]> {
   const facts: Record<string, WorkFacts> = {};
-  const review = engine.restartReview;
-  const keys = new Set([...engine.phasesInProgress(), ...[engine.current?.phaseKey, engine.stoppedPhaseKey(), engine.waitingPhaseKey(), review?.activityKey].filter(key => key !== undefined)]);
+  const reviewed = new Set((engine.restartReview ? pressedWork(engine.restartReview) : []).map(one => one.activityKey));
+  const keys = new Set([...engine.phasesInProgress(), ...[engine.preflightBeside, engine.current?.phaseKey, engine.stoppedPhaseKey(), engine.waitingPhaseKey()].filter(key => key !== undefined), ...reviewed]);
   for (const key of keys) {
-    engine.forPhase(activityKeyKind(key) === "phase" ? key : undefined, () => {
+    engine.forPhase(ownScope(engine, key), () => {
       const current = engine.current?.phaseKey === key ? engine.current : undefined;
       const session = current ? current.session : engine.latestSession(key);
       const agentId = session ? session.agentId ?? "claude_code" : engine.activityModel(key, { finished: false }).choice?.agentId;
@@ -137,7 +138,7 @@ function workFacts(engine: Engine, snapshot: Snapshot, work: readonly WorkItem[]
         name: engine.nameInSentence(key),
         ...(session && !current && activityKeyKind(key) === "phase" ? { steps: sessionSteps(engine, key, session) } : {}),
         // A snapshot that reads as paused for Resume Kiln names no wait of its own (AC-STOP-04).
-        ...(review?.activityKey === key && engine.record.phases[key]?.wait ? { waiting: waitingView(engine, key)! } : {}),
+        ...(reviewed.has(key) && engine.record.phases[key]?.wait ? { waiting: waitingView(engine, key)! } : {}),
       };
     });
   }
@@ -145,6 +146,8 @@ function workFacts(engine: Engine, snapshot: Snapshot, work: readonly WorkItem[]
     const terminal = workTerminal(engine, snapshot, item);
     if (terminal) facts[item.key] = { ...(facts[item.key] ?? { stage: "preparing" }), terminal };
   }
+  // The card of a waiting pull request stands below a push of the plan and beside a preparation, which are the work in progress then.
+  if (pullRequest) facts.merge = { ...(facts.merge ?? { stage: "preparing" }), terminal: pullRequest };
   return facts;
 }
 
@@ -172,13 +175,19 @@ export function runFacts(engine: Engine, snapshot: Snapshot, { includeTiming, au
   facts.sectionMs = sectionMs(engine, snapshot, added);
   if (includeTiming) for (const row of facts.requirementRows ?? []) if (row.activityId && row.runningMs === undefined) { const { runs } = engine.sessionRuns([`req-${row.activityId}`]); if (runs.length) row.runningMs = runTiming(runs, row.startedAt!, row.finishedAt ?? new Date().toISOString()).runningMs; }
   const run = runState(snapshot);
-  facts.work = workFacts(engine, snapshot, run.work);
-  const uncarded = finishedTerminals(engine, runAtRest(engine, snapshot, run), new Set(run.work.map(item => item.key)));
-  // While the pull request waits, its own session's page gives what the merge's card does: it isn't finished work.
-  const waits = pullRequestTerminal(engine, snapshot);
+  const atRest = runAtRest(engine, snapshot, run);
+  const waits = pullRequestTerminal(engine, snapshot, atRest);
+  facts.work = workFacts(engine, snapshot, run.work, waits);
+  const uncarded = finishedTerminals(engine, atRest, new Set(run.work.map(item => item.key)));
+  // While the pull request waits, its own session's page gives what the merge's card does, and the session that wrote a waiting review what the Review tab does: neither is finished work.
   if (waits) uncarded[PR_PHASE_KEY] = waits;
+  const wrote = engine.reviewHandBack();
+  const review = wrote && reviewTerminal(engine);
+  if (review) uncarded[engine.judgedId(wrote.key)] = review;
   if (Object.keys(uncarded).length) facts.sessionTerminals = uncarded;
   facts.stepsAhead = phase => stepsAhead(engine, phase);
+  const together = engine.startsTogether();
+  if (together.length > 1) facts.startsTogether = together;
   const sessions = severalSessions(engine);
   if (Object.keys(sessions).length) facts.sessions = sessions;
   const ahead = engine.scheduleAhead();

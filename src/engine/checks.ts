@@ -44,6 +44,8 @@ export interface DoneCheckInput {
   launchedLeafId: string;
   /** When the plan does not read: the phases Normal Order takes its order from (waivers "Failing Items"). */
   orderSource?: () => PlannedPhase[] | undefined;
+  /** A person went on past a plan Kiln could read only part of: what it couldn't read no longer keeps this check from finishing (Kiln Follow Your Run UI AC-WAIVE-01). */
+  planWaived?: boolean;
   originRetryMs?: number;
   /**
    * When the computer last woke, as Kiln's sleep readings found it (milliseconds since the
@@ -94,7 +96,7 @@ export async function runDoneCheck(input: DoneCheckInput): Promise<DoneCheckOutc
   };
   const checks = [closed.check, committedCheckResult, pushedCheckResult];
   return {
-    ...(!plan.ok && plan.unavailable ? { unavailable: plan.problem } : committed.some(one => one.unavailable) || pushed.some(one => one.unavailable) ? { unavailable: [...committed, ...pushed].filter(one => one.unavailable).map(one => one.fact).join(" ") } : {}),
+    ...(!plan.ok && plan.unavailable && !input.planWaived ? { unavailable: plan.problem } : committed.some(one => one.unavailable) || pushed.some(one => one.unavailable) ? { unavailable: [...committed, ...pushed].filter(one => one.unavailable).map(one => one.fact).join(" ") } : {}),
     passed: checks.every((check) => check.passed),
     checks,
     plan,
@@ -109,7 +111,7 @@ export interface ParallelRepository extends CheckedRepository {
   startCommit: string;
 }
 
-export interface ParallelDoneCheckInput extends Pick<DoneCheckInput, "git" | "launchedLeafId" | "orderSource" | "originRetryMs" | "lastWakeAt"> {
+export interface ParallelDoneCheckInput extends Pick<DoneCheckInput, "git" | "launchedLeafId" | "orderSource" | "planWaived" | "originRetryMs" | "lastWakeAt"> {
   /** The plan this check's own turn read and recorded (Kiln Parallel Phases, "One read at a time"). */
   plan: PlanRead;
   /** Origin's feature tip in the PRD's repository when the phase is closed there too; the plan may have been read at a local commit ahead of it. */
@@ -139,7 +141,7 @@ export async function runParallelDoneCheck(input: ParallelDoneCheckInput): Promi
   // The plan is read in the feature branch, where a Closed line the session hasn't landed isn't yet.
   const closed = closedCheck(plan, input.launchedLeafId, input.orderSource?.(), ` on ${input.featureBranch} yet`);
   const closedAt = closed.check.passed ? await input.closedOnOrigin() : undefined;
-  if (closed.check.passed && closedAt === undefined && (plan.ok || !plan.unavailable)) {
+  if (closed.check.passed && closedAt === undefined && (plan.ok || !plan.unavailable || input.planWaived)) {
     const fact = `${closed.check.facts.join(" ")} isn't in ${input.featureBranch} on origin yet`;
     closed.check = { name: CHECK_NAMES.closed, passed: false, facts: [fact], items: [closedItem(closed.judgedLeafId, fact)] };
   }
@@ -164,7 +166,7 @@ export async function runParallelDoneCheck(input: ParallelDoneCheckInput): Promi
   const checks = [closed.check, committedRow, mergedRow];
   const unread = [...committed, ...merged].filter(one => one.unavailable);
   return {
-    ...(!plan.ok && plan.unavailable ? { unavailable: plan.problem } : unread.length ? { unavailable: unread.map(one => one.fact).join(" ") } : {}),
+    ...(!plan.ok && plan.unavailable && !input.planWaived ? { unavailable: plan.problem } : unread.length ? { unavailable: unread.map(one => one.fact).join(" ") } : {}),
     passed: checks.every(check => check.passed),
     checks,
     plan,

@@ -30,6 +30,8 @@ export interface LiveView {
   /** Whose conversation the target is. Absent from a snapshot saved by an earlier Kiln, which reads as Claude. */
   agent?: LiveAgent;
   target: LiveTarget; label: string; observedAt: string; available: boolean; reason: string;
+  /** What a pause does on an attempt Kiln can't stop part way: takes hold once the session ends by itself, or never does, and `reason` says why. */
+  pauses?: "at_end" | "never";
   /** `feedback`: during the requirements a message goes in as feedback (Kiln Requirements Stages AC-STAGE-04). */
   input?: { available: boolean; reason: string; pending: number; feedback?: true };
   messages?: MessageSummary[];

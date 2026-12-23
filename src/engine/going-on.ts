@@ -25,6 +25,8 @@ export interface GoingOn {
     built: "something" | "nothing" | "unknown";
     /** Where the work is: only in the phase's own folder, merged back from it, or on the feature branch in the PRD's. */
     place: "own_folder" | "merged_back" | "prd_folder";
+    /** Part of the work is merged back already, and only the rest is in the phase's own folder. */
+    partMerged?: true;
     /** Already done, so nothing about its work changes. */
     done?: true;
   };
@@ -32,8 +34,8 @@ export interface GoingOn {
   audit?: "report" | "no_report";
   /** An audit whose work Kiln has still to read: when it can't, the run stops here again. */
   mayStopAgain?: true;
-  /** For each phase in question, the document Kiln builds from and the ones it leaves out. */
-  plan?: { id: string; from?: string; leftOut: string[] }[];
+  /** For each phase in question, the document Kiln builds from and the ones it leaves out; `repository`: the phase itself is left out, because Kiln can't add a repository it needs. */
+  plan?: { id: string; from?: string; leftOut: string[]; repository?: true }[];
   /** Repositories with work that isn't committed and pushed. */
   repositories?: string[];
   /** Resuming would finish it instead. */
@@ -56,8 +58,10 @@ function phaseLines({ name, phase, resume }: GoingOn): string[] {
   const waiting = phase.waiting.length;
   // In the folder and branch they share, or merged back, the work is there for the next phases as it is.
   const there = phase.place !== "own_folder" && phase.built !== "nothing";
-  if (waiting) lines.push(`${capital(phasesWord(phase.waiting))} ${waiting > 1 ? "start" : "starts"} ${there ? `from ${name}’s work as it is now` : `without ${name}’s work`}.`);
-  const its = waiting ? "That work" : `${capital(name)}’s work`;
+  const part = phase.place === "own_folder" && phase.partMerged;
+  if (waiting) lines.push(`${capital(phasesWord(phase.waiting))} ${waiting > 1 ? "start" : "starts"} ${there ? `from ${name}’s work as it is now` : part ? `with only the part of ${name}’s work that is merged back` : `without ${name}’s work`}.`);
+  else if (part) lines.push(`Part of ${name}’s work is merged back into the feature branch.`);
+  const its = part ? "The rest" : waiting ? "That work" : `${capital(name)}’s work`;
   const files = phase.uncommittedFiles ? [count(phase.uncommittedFiles, "uncommitted file")] : [];
   if (phase.built === "nothing") lines.push(`${capital(name)} has built nothing: no commits and no uncommitted changes.`);
   else if (phase.place === "own_folder") {
@@ -75,9 +79,11 @@ function phaseLines({ name, phase, resume }: GoingOn): string[] {
 }
 
 function planLines(plan: NonNullable<GoingOn["plan"]>): string[] {
-  const lines = plan.map(one => one.from === undefined ? one.leftOut.length ? `Kiln leaves ${listed(one.leftOut)} out.` : `Kiln leaves phase ${one.id} out: it has no document.`
+  const unaddable = plan.filter(one => one.repository).map(one => one.id);
+  const lines = [...(unaddable.length ? [`Kiln leaves ${phasesWord(unaddable)} out and counts ${unaddable.length > 1 ? "them" : "it"} as closed, because it can’t add a repository ${unaddable.length > 1 ? "they need" : "the phase needs"}.`] : []),
+    ...plan.filter(one => !one.repository).map(one => one.from === undefined ? one.leftOut.length ? `Kiln leaves ${listed(one.leftOut)} out.` : `Kiln leaves phase ${one.id} out: it has no document.`
     : one.leftOut.length ? `Kiln builds phase ${one.id} from ${one.from} and leaves ${listed(one.leftOut)} out.`
-    : `Kiln builds phase ${one.id} from ${one.from} as it is.`);
+    : `Kiln builds phase ${one.id} from ${one.from} as it is.`)];
   if (plan.some(one => one.from === undefined || one.leftOut.length)) lines.push("The delivery audit can still find what that leaves missing.");
   return lines;
 }
@@ -109,7 +115,7 @@ export function goingOnWords(facts: GoingOn): GoingOnWords {
       const items = facts.checks.reduce((total, check) => total + check.found.length, 0);
       return { title: `Mark the preflight done with ${count(items, "item")} still open?`, lines: next, confirm: "Yes, mark it done" };
     }
-    case "plan": return { title: "Carry on without fixing it?", lines: [...(facts.unfinished === undefined ? [] : over), ...planLines(facts.plan ?? []), ...next], confirm: "Yes, carry on" };
+    case "plan": return { title: "Carry on without fixing it?", lines: [...(facts.unfinished === undefined && facts.plan?.length ? [] : over), ...planLines(facts.plan ?? []), ...next], confirm: "Yes, carry on" };
     case "readiness": return { title: "Carry on without fixing it?", lines: [...over, ...(facts.audit === "no_report" ? [`Kiln counts ${facts.name} as passed without running it, and can’t tell what it would have found.`] : []), ...(facts.mayStopAgain ? ["If Kiln can’t read the work it covers, the run stops here again."] : []), ...next], confirm: "Yes, carry on" };
     case "hold": {
       const items = facts.checks.reduce((total, check) => total + check.found.length, 0);

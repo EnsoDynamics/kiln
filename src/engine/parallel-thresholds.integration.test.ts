@@ -120,6 +120,11 @@ describe("phases in parallel on one account", () => {
     expect(claudeAfter!.rule).toBeUndefined();
     expect([tagText(claudeAfter!), tagText(codexAfter!)]).toEqual(["In use now", "In use now"]);
     expect(engine.accountsContext(undefined, false).subject?.name).toBe("phase 3");
+    // Until both are done, no phase starts: the rows, the heading and a pause of one alone all say so (Kiln Follow Your Run UI AC-SESSION-02, AC-PARALLEL-02).
+    const turns = buildSnapshot(engine);
+    expect(turns.phases.slice(2).map(row => row.waits)).toEqual(["3", "4"].map(() => ({ reason: "after", phases: ["1", "2"] })));
+    expect(turns.workHeading).toEqual({ heading: "Two phases in progress", next: "Phase 3 starts when both are done" });
+    expect(turns.work![0]!.pauseAlone!.line).toBe("Only phase 1. Phase 2 carries on. Phases 3 and 4 wait for it.");
     // Phase 3 starts on Codex by choice, so the Claude line names no fallback for it.
     expect(closenessWords(claudeAfter!)).toBeUndefined();
     expect(engine.forecastAgent("4")).toBe("claude_code");

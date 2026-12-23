@@ -277,10 +277,43 @@ darwin("a phase with no live control finishes its phase and merges back first, a
   expect(engine.record.phases["3"]).toBeUndefined();
 }, 240_000);
 
+darwin("a phase whose session has ended while Kiln still checks it is named as finishing, and the run's pause takes hold only once it has merged back (Kiln Follow Your Run UI AC-PAUSE-02)", async () => {
+  const { h, gate, script, done } = await pausable(["None", "None", "None"], { atMost: 2 });
+  const { engine } = h;
+  script({ 1: [listening(gate.path("1"), "1"), finishing("1")], 2: [finishing("2")], 3: [finishing("3")] });
+  // Phase 2's own check waits here, as a slow fetch would make it.
+  const checks = engine as unknown as { doneCheck(key: string, ...rest: unknown[]): Promise<unknown> };
+  const doneCheck = checks.doneCheck.bind(engine);
+  const checked = new Promise<void>(resolve => { release = resolve; });
+  let checking = false;
+  checks.doneCheck = async (key, ...rest) => { if (key === "2") { checking = true; await checked; } return doneCheck(key, ...rest); };
+  await engine.start({ refinementConfirmed: true });
+  await host(engine);
+  await gate.reached("1");
+  await waitFor(() => checking && !!pausableRun(engine, "1"));
+
+  const { targets, finishing: finishes } = buildSnapshot(engine).pause.runOffer!;
+  expect(targets.map(one => one.activityKey)).toEqual(["1"]);
+  expect(finishes).toEqual([{ phase: "2", reason: "Its session has ended, and Kiln is checking its work and merging it back." }]);
+  expect((await post("live/pause-run", { instructionId: "run-ended", targets })).status).toBe(202);
+  expect(buildSnapshot(engine).pause.run!.rows.find(row => row.activityKey === "2")).toMatchObject({ kind: "finishing", text: "Phase 2 finishes its phase first. Its session has ended, and Kiln is checking its work and merging it back." });
+  gate.open("1");
+  await waitFor(async () => { await settle(engine); return holdOn(engine.record, "1")?.releasedAt !== undefined; });
+  // Phase 1 is paused; the run isn't yet, and nothing says it is.
+  expect(buildSnapshot(engine).pause.run!.phase).toBe("pausing");
+  expect(buildSnapshot(engine).parallelHeader?.state).toMatchObject({ kind: "pausing", phases: ["2"] });
+  release!();
+  await done("2");
+  await waitFor(async () => { await settle(engine); return buildSnapshot(engine).pause.run?.phase === "paused"; });
+  expect(rowsOf(engine)).toEqual([["1", "paused"], ["2", "finished"]]);
+  await engine.settled();
+  expect(engine.record.phases["3"]).toBeUndefined();
+}, 240_000);
+
 darwin("a phase paused on its own holds up only the phases that wait for it, says the others carry on, and Pause after stays offered (AC-STOP-03)", async () => {
   const { h, gate, script, done } = await pausable(["None", "None", "1", "None"], { atMost: 2 });
   const { engine } = h;
-  script({ 1: [working(gate.path("1"), "1"), finishing("1")], 2: [working(gate.path("2"), "2")], 3: [finishing("3")], 4: [finishing("4")] });
+  script({ 1: [working(gate.path("1"), "1"), finishing("1")], 2: [working(gate.path("2"), "2")], 3: [finishing("3")], 4: [working(gate.path("4"), "4")] });
   await engine.start({ refinementConfirmed: true });
   await host(engine);
   await waitFor(() => running(engine, "1") && running(engine, "2"));
@@ -324,6 +357,10 @@ darwin("a phase paused on its own holds up only the phases that wait for it, say
   // Phase 2 carries on and lands. Phase 4, which doesn't wait for phase 1, takes the place it frees; phase 3, which does, waits.
   gate.open("2");
   await done("2");
+  await waitFor(() => running(engine, "4"));
+  // Beside it, the heading names the phase paused on its own as what the other waits for (Kiln Follow Your Run UI AC-PARALLEL-02).
+  expect(buildSnapshot(engine).workHeading).toEqual({ heading: "Two phases in progress", next: "Phase 3 waits for phase 1" });
+  gate.open("4");
   await done("4");
   await engine.settled();
   expect(engine.record.phases["3"]).toBeUndefined();

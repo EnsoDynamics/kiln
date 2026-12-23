@@ -6,17 +6,16 @@
   import type { PhaseInProgressView, Snapshot } from "../../../src/engine/snapshot.js";
   import type { WorkCardView } from "../../../src/engine/work-cards.js";
   import { focusPhase } from "../lib/api.js";
-  import { phaseSnapshot } from "../lib/phases-in-progress.js";
+  import { phaseInProgress, phaseSnapshot } from "../lib/phases-in-progress.js";
   import { viewContext } from "../lib/view-context.js";
   import ProgressCard from "./ProgressCard.svelte";
 
   let { snapshot, connected, now }: { snapshot: Snapshot; connected: boolean; now: number } = $props();
   const { config } = viewContext();
-  // One card for each piece of work in progress, in plan order after a preflight (AC-PAGE-01).
-  const rows = $derived(snapshot.activities ?? snapshot.phases);
-  const place = (card: WorkCardView) => { if (card.kind === "preflight") return -1; const at = rows.findIndex(row => row.id === card.key); return at < 0 ? Number.MAX_SAFE_INTEGER : at; };
+  // One card for each piece of work in progress, in plan order after a preflight (AC-PAGE-01); `activities` has them in the order they started.
+  const place = (card: WorkCardView) => { if (card.kind === "preflight") return -1; const at = snapshot.phases.findIndex(row => row.id === card.key); return at < 0 ? Number.MAX_SAFE_INTEGER : at; };
   const work = $derived([...(snapshot.work ?? [])].sort((a, b) => place(a) - place(b)));
-  const entryOf = (card: WorkCardView) => snapshot.inProgress?.find(entry => entry.phaseId === card.key);
+  const entryOf = (card: WorkCardView) => phaseInProgress(snapshot, card.key);
   /** A Pause now of its own, not the run's, whose Cancel is on its card; the run's pause stands above the cards. */
   const pausingOnItsOwn = (entry: PhaseInProgressView) => !snapshot.pause.run || snapshot.pause.run.rows.some(row => row.activityKey === entry.phaseId && row.kind === "on_its_own");
 </script>

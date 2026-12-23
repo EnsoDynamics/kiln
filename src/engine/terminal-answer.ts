@@ -27,7 +27,7 @@ export type TerminalAnswer =
 export type TerminalPurpose = "finish" | "fix" | "settle" | "run_step" | "carry_on" | "talk" | "talk_first" | "finished";
 
 /** The button that goes on once the terminal's work is done; without one, the page has nothing to press. */
-export type TerminalButton = "Check again" | "Resume" | "Resume Kiln" | "Resume now" | "Continue" | "Send reply & continue";
+export type TerminalButton = "Check again" | "Resume" | "Resume Kiln" | "Resume now" | "Continue" | "Send reply & continue" | "Start again";
 
 export interface TerminalFacts {
   purpose: TerminalPurpose;
@@ -48,6 +48,8 @@ export interface TerminalFacts {
   gone?: string;
   /** The agent whose usage limit stopped the work, and whether it is still thought to be used up. */
   limit?: AgentId;
+  /** What goes on from a usage limit once another account is signed in, where the stop's button only checks: Resume, unless the stop has none. */
+  afterLimit?: TerminalButton;
 }
 
 const LEADS: Record<TerminalPurpose, (button: TerminalButton | undefined) => string> = {
@@ -65,7 +67,7 @@ const pressed = (button: TerminalButton | undefined): string => button === undef
 
 /** The command that signs in to another account of an agent whose usage ran out. */
 export function anotherAccount(agentId: AgentId, button: TerminalButton | undefined): AnotherAccount {
-  return { lead: `Or use another ${AGENT_NAMES[agentId]} account: sign in to it in a terminal, then press ${button ?? "Resume"}`, command: signInCommand(agentId) };
+  return { lead: `Or use another ${AGENT_NAMES[agentId]} account: sign in to it in a terminal, then ${button === "Start again" ? "start it again" : `press ${button ?? "Resume"}`}`, command: signInCommand(agentId) };
 }
 
 /** Signing in to an agent before its command can run, and what to press once that is done. */
@@ -90,7 +92,7 @@ export function terminalAnswer(facts: TerminalFacts): TerminalAnswer {
   if (opens.standing === "signed_out") return signsIn(opens.agentId, button);
   if (opens.standing !== "ready") return { kind: "withheld", line: opens.standing.refused };
   const lead = LEADS[purpose](button);
-  const also = facts.limit ? { also: anotherAccount(facts.limit, button === "Check again" ? "Resume" : button) } : {};
+  const also = facts.limit ? { also: anotherAccount(facts.limit, button === "Check again" ? facts.afterLimit : button) } : {};
   if (opens === conversation) return { kind: "reopens", lead, command: conversation.command, ...also };
   const made = fresh!.command();
   if ("problem" in made) return { kind: "withheld", line: made.problem };

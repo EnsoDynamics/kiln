@@ -7,9 +7,10 @@
   import CodeText from "./CodeText.svelte";
   import TerminalCommand from "./TerminalCommand.svelte";
 
-  // `after`: what to do once the terminal's work is done, under a command that reopens a conversation. `plain`: a rule isn't drawn above it. `headed`: a heading over it already says what the command is for.
+  // `after`: what to do once the terminal's work is done, under a command that reopens a conversation. `plain`: it stands alone, with no rule above it and no "Or" before its first way. `headed`: a heading over it already says what the command is for.
   let { answer, after, plain = false, headed = false, children }: { answer: TerminalAnswer | undefined; after?: string | undefined; plain?: boolean; headed?: boolean; children?: Snippet } = $props();
   const command = $derived(answer && "command" in answer ? answer : undefined);
+  const lead = $derived(plain ? command?.lead.replace(/^Or (.)/, (_, first: string) => first.toUpperCase()) : command?.lead);
   const line = $derived(!answer || answer.kind === "reopens" ? after : answer.line);
   const also = $derived(command && "also" in command ? command.also : undefined);
 </script>
@@ -22,7 +23,7 @@
 
 {#if answer && (command || line)}
   <section class="terminal" class:plain aria-label="In a terminal" data-terminal={answer.kind}>
-    {#if command}{#if !headed || command.kind === "signs_in"}<h3>{command.lead}</h3>{/if}{@render box(command.command)}{/if}
+    {#if command}{#if !headed || command.kind === "signs_in"}<h3>{lead}</h3>{/if}{@render box(command.command)}{/if}
     {#if line}<p><CodeText text={line} /></p>{/if}
     {#if also}<h3 class="also">{also.lead}</h3>{@render box(also.command)}{/if}
     {@render children?.()}

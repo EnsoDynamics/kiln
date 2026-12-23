@@ -65,7 +65,8 @@ export function planReadStop({ stop, sessionIds }: Pick<PhaseFacts, "stop" | "se
 }
 
 export interface PhaseWork {
-  repositories: { name: string; commits: { sha: string; subject: string }[]; uncommittedFiles: number }[];
+  /** `unmerged`: how many of a phase's commits, in a folder of its own, the feature branch doesn't have yet. */
+  repositories: { name: string; commits: { sha: string; subject: string }[]; uncommittedFiles: number; unmerged?: number }[];
   builtNothing: boolean;
 }
 export type WorkRead = PhaseWork | { unknown: string };
@@ -75,14 +76,16 @@ export interface WorkRepository { name: string; /** What a failed read names it 
 /**
  * Per set-up repository: the commits the feature branch's tip has that neither the phase's start
  * commit there nor the base's tip on origin has, and the worktree's uncommitted files. A read
- * that fails makes the work unknown, naming the read.
+ * that fails makes the work unknown, naming the read. `mergesInto`: the feature branch a phase in a
+ * folder of its own merges back into, by which its commits still to merge are counted.
  *
  *   await readPhaseWork(git, [{ name: "harbor-ledger", worktreePath, baseBranch: "develop", startCommit }], "feature/x")
  *   // { repositories: [{ name: "harbor-ledger", commits: [], uncommittedFiles: 0 }], builtNothing: true }
  */
-export async function readPhaseWork(git: GitContext, repositories: readonly WorkRepository[], branch: string): Promise<WorkRead> {
+export async function readPhaseWork(git: GitContext, repositories: readonly WorkRepository[], branch: string, mergesInto?: string): Promise<WorkRead> {
   const readOne = async (entry: WorkRepository): Promise<PhaseWork["repositories"][number] | string> => {
     let commits: { sha: string; subject: string }[] = [];
+    let unmerged = 0;
     // A repository with no start commit for the phase has no commits of the phase.
     if (entry.startCommit) {
       const base = `refs/remotes/origin/${entry.baseBranch}`;
@@ -90,12 +93,19 @@ export async function readPhaseWork(git: GitContext, repositories: readonly Work
       const log = await runGit(git, entry.worktreePath, ["log", "--format=%H%x09%s", `refs/heads/${branch}`, `^${entry.startCommit}`, ...(hasBase.exitCode === 0 ? [`^${base}`] : []), "--"]);
       if (log.exitCode !== 0) return `Kiln couldn't read ${entry.label ?? entry.name}'s commits.`;
       commits = log.stdout.split(/\r?\n/).filter(line => line.includes("\t")).map(line => { const [sha, ...subject] = line.split("\t"); return { sha: sha!, subject: subject.join("\t") }; });
+      if (mergesInto !== undefined && commits.length) {
+        const refs = await runGit(git, entry.worktreePath, ["for-each-ref", "--format=%(refname)", `refs/heads/${mergesInto}`, `refs/remotes/origin/${mergesInto}`]);
+        const left = await runGit(git, entry.worktreePath, ["rev-list", `refs/heads/${branch}`, `^${entry.startCommit}`, ...refs.stdout.split(/\r?\n/).filter(Boolean).map(ref => `^${ref}`), "--"]);
+        if (refs.exitCode !== 0 || left.exitCode !== 0) return `Kiln couldn't read ${entry.label ?? entry.name}'s commits.`;
+        const waits = new Set(left.stdout.split(/\r?\n/));
+        unmerged = commits.filter(commit => waits.has(commit.sha)).length;
+      }
     }
     // A read never takes the index lock, so it can't make a catch-up's fast-forward fail (run restart AC-CURRENT-01).
     const status = await runGit(git, entry.worktreePath, ["--no-optional-locks", "status", "--porcelain", "--untracked-files=all"]);
     if (status.exitCode !== 0) return `Kiln couldn't read ${entry.label ?? entry.name}'s uncommitted changes.`;
     const uncommittedFiles = status.stdout.split(/\r?\n/).filter(line => line.trim() !== "").length;
-    return { name: entry.name, commits, uncommittedFiles };
+    return { name: entry.name, commits, uncommittedFiles, ...(mergesInto === undefined ? {} : { unmerged }) };
   };
   const results = await Promise.all(repositories.map(readOne));
   const failed = results.find((result): result is string => typeof result === "string");
