@@ -18,6 +18,8 @@ export interface HelperOptions {
   cwd: string;
   env?: NodeJS.ProcessEnv;
   timeoutMs?: number;
+  /** Written to the command's stdin, which then closes; without it the command has no stdin. */
+  input?: string;
   /**
    * Aborted when Kiln is stopping: a running call is ended (SIGINT to its group; its tree on
    * Windows) and a new one fails at once, so a stop never waits on git or gh.
@@ -82,8 +84,8 @@ function isExecutableFile(candidate: string): boolean {
 
 /**
  * Runs a helper command (git, gh) the way the technical design requires of every call Kiln
- * makes other than a session: detached in its own process group, with stdin closed, no
- * terminal prompt for credentials, and a timeout. A credential prompt or a hung network call
+ * makes other than a session: detached in its own process group, with stdin closed (after `input`,
+ * when given), no terminal prompt for credentials, and a timeout. A credential prompt or a hung network call
  * becomes the call's failure instead of a stall.
  *
  * On Linux a child starts in Kiln's process group and leaves for its own just before it becomes the
@@ -132,10 +134,15 @@ function startHelper(executable: string, args: string[], options: HelperOptions)
       resolve(result);
     };
 
-    const child = spawnDetached(executable, args, { cwd: options.cwd, env, stdin: "ignore" });
+    const child = spawnDetached(executable, args, { cwd: options.cwd, env, stdin: options.input === undefined ? "ignore" : "pipe" });
     let timer = setTimeout(() => terminate(`timed out after ${timeoutMs / 1000} seconds`, "SIGTERM"), timeoutMs);
     options.signal?.addEventListener("abort", onAbort, { once: true });
 
+    if (options.input !== undefined) {
+      // A command that ends before reading all of it closes the pipe; its exit code says why it ended.
+      child.stdin!.on("error", () => undefined);
+      child.stdin!.end(options.input);
+    }
     child.stdout!.on("data", (chunk: Buffer) => (stdout += chunk.toString("utf8")));
     child.stderr!.on("data", (chunk: Buffer) => (stderr += chunk.toString("utf8")));
     child.on("error", (error) => finish({ exitCode: null, stdout, stderr, failure: error.message }));

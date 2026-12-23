@@ -22,6 +22,8 @@ section to the new version.
   and a name taken by unmerged work says what that branch holds.
 - The preflight no longer asks you to add repositories that Kiln adds itself before the phases
   that name them.
+- The home screen reads a folder of many repositories much faster, most of all where some of them
+  have hundreds of branches.
 
 ### Added
 
@@ -67,6 +69,9 @@ section to the new version.
 
 ### Changed
 
+- The home screen no longer slows to a crawl near the end of reading a folder of repositories. It
+  asks Git about all of a repository's branches at once and reads documents that several branches
+  share once, rather than reading every branch one by one.
 - Starting from source material no longer stops at "That branch already exists" when the branch
   name is left over from work already merged: Kiln proposes the next free name (`-2`, `-3`) and says
   why. A name held by a branch with unmerged work now says where that branch is, how many commits
