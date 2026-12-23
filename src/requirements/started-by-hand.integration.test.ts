@@ -8,6 +8,7 @@ import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { agentsHoldStart } from "../../view/src/lib/documents-found.js";
 import { launchChrome } from "../test-support/headless-chrome.js";
+import { tabRows } from "../test-support/tab-rows.js";
 import { openTab } from "../test-support/prd-page.js";
 import { runKilnCommand } from "../kiln-command.js";
 import { buildSnapshot, type Snapshot } from "../engine/snapshot.js";
@@ -273,6 +274,11 @@ it("shows where a PRD started by hand stands, selects the unmerged branch holdin
     const started = await page.post("/api/start", { previewId: (await page.snapshot()).requirements!.start!.previewId });
     expect(started.status, JSON.stringify(started.body)).toBe(200);
     await waitFor(async () => (await page.snapshot()).feature.state === "early_review", 30_000);
+    // The tabs' rows are those every other start has, before and after it (Kiln Follow Your Run UI AC-SAME-01).
+    const finished = await createHarness({ sessions: [] });
+    // Whether the machine is in the cloud decides that one row, and only this run reads the real one.
+    const rows = (snapshot: Parameters<typeof tabRows>[0]) => tabRows(snapshot).filter(row => !row.startsWith("settings keep_awake"));
+    try { const same = rows(buildSnapshot(finished.engine)); expect([rows(before), rows(await page.snapshot())]).toEqual([same, same]); } finally { await finished.cleanup(); }
   });
   expect(out).toContain("started by hand: PRD written, no technical design yet, on prd/customer-returns");
   const calls = h.claudeCalls();
@@ -308,6 +314,33 @@ it("checks the Next stage row at Start for a PRD started by hand whose plan is k
     expect(refused.status).not.toBe(200);
     expect(String(refused.body.reason)).toContain("Claude Code doesn't offer Mythos on this account.");
     expect(String(refused.body.reason)).toMatch(/^The next requirements stage runs on /);
+  });
+});
+
+it("won't start a PRD begun by hand from a base that holds another copy of it, or none (Kiln Follow Your Run UI AC-START-03, AC-START-07)", async () => {
+  h = await createHarness({ files: { "customer-returns-prd.md": PRD }, sessions: [] });
+  installMethod(h);
+  const { repository } = h;
+  const branch = (name: string, change: () => void) => { git(h!.sandbox, repository, "switch", "-q", "-c", name, "develop"); change(); git(h!.sandbox, repository, "push", "-q", "origin", name); git(h!.sandbox, repository, "switch", "-q", "develop"); };
+  branch("older", () => commitFiles(h!.sandbox, repository, dir, { "customer-returns-prd.md": PRD.replace("Customer", "Old") + "\nAn earlier draft.\n" }));
+  branch("bare", () => { git(h!.sandbox, repository, "rm", "-rq", dir); git(h!.sandbox, repository, "commit", "-qm", "chore: drop the PRD"); });
+  branch("release", () => commitFiles(h!.sandbox, repository, "notes", { "release.txt": "release\n" }));
+  hostOnGithub(h);
+  await kilnRun(h, [dir], async (page) => {
+    await waitFor(async () => (await page.snapshot()).settings.baseCheck === "ok", 30_000);
+    const holdOn = async (baseBranch: string) => {
+      expect((await page.post("/api/settings", { start: { from: "new", bringUpToDate: true }, baseBranch })).status).toBe(200);
+      await waitFor(async () => { const { settings } = await page.snapshot(); return settings.baseBranch === baseBranch && settings.baseCheck !== undefined && settings.baseCheck !== "checking"; });
+      const { settings, requirements } = await page.snapshot();
+      // The page goes on naming the branch it read the PRD from.
+      expect(requirements!.sourceBranch).toBe("develop");
+      return settings.fieldErrors.baseBranch;
+    };
+    expect(await holdOn("older")).toBe(`${dir} on older isn’t the copy on develop. Bring older up to date with develop.`);
+    const refused = await page.post("/api/start", { previewId: (await page.snapshot()).requirements!.start!.previewId });
+    expect([refused.status >= 400, JSON.stringify(refused.body).includes("on older isn’t the copy on develop")]).toEqual([true, true]);
+    expect(await holdOn("bare")).toBe(`bare doesn’t have ${dir}. Bring it up to date with develop.`);
+    expect(await holdOn("release")).toBeUndefined();
   });
 });
 

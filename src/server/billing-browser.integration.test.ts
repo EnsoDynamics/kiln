@@ -200,7 +200,7 @@ describe("Claude billing browser controls", () => {
     expect(await narrow.evaluate(`${choiceBox}.checked`)).toBe(true);
     // Each page observes its own SSE disconnect; the narrow page cannot synchronize the wide page.
     await page.waitFor(`document.body.innerText.includes('Disconnected from Kiln') && ${recheck}.disabled`);
-    expect(await page.evaluate(`document.querySelector('#refined').disabled`)).toBe(true);
+    expect(await page.evaluate(`document.querySelector('[data-start] .refined input').matches(':disabled')`)).toBe(true);
   });
   it("keeps unavailable optional billing neutral and recheck separate from approval, with bounded API validation", async () => {
     h = await createHarness({ sessions: [] }); h.env.KILN_STANDIN_VERSION = "unrecognised"; await h.engine.refreshBilling(); const page = await open();

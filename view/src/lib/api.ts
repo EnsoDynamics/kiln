@@ -105,6 +105,8 @@ export const changeSettings = (config: PageConfig, change: SettingsPageChange) =
 /** The answer to where a repository is, before Start (find repositories anywhere "HTTP"). */
 export const locateRepository = (config: PageConfig, repository: string, folder: string) => send(config, "POST", "/api/repository-location", { repository, folder });
 export const changeRepositoryLocation = (config: PageConfig, repository: string) => send(config, "POST", "/api/repository-location/change", { repository });
+/** Check again on the start card: everything that can hold the start is read afresh. */
+export const checkStart = (config: PageConfig) => send(config, "POST", "/api/start/check");
 export const start = (config: PageConfig, refinementConfirmed: boolean, previewId?: string) => send(config, "POST", "/api/start", { ...(refinementConfirmed ? { refinementConfirmed: true } : {}), ...(previewId ? { previewId } : {}) });
 export const pause = (config: PageConfig) => send(config, "POST", "/api/pause");
 export const keepGoing = (config: PageConfig) => send(config, "DELETE", "/api/pause");

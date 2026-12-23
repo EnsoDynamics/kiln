@@ -25,5 +25,11 @@ export const planKeys = (page: string): string[] => [...page.matchAll(/data-plan
 /** The run page's cards: what is in progress, stopped or delivered, without the tabs beneath them. */
 export const cardsOf = (page: string): string => page.slice(page.indexOf('id="run-cards"'), page.indexOf('role="tablist"'));
 
+/** The start card, beside or under the tabs. */
+export const startCardOf = (page: string): string => /<section [^>]*data-start="[\s\S]*?<\/section>/.exec(page)?.[0] ?? "";
+
+/** The start card's one button, or Start anyway in its place: its tag and words. */
+export const startButton = (page: string): string => /<button[^>]*data-action="(?:start|start-build|continue|start-after-feedback|start-anyway)"[^>]*>[^<]*/.exec(startCardOf(page))?.[0] ?? "";
+
 /** What one tab holds, open or not: "plan", "models", "settings" or "review". */
 export const tabOf = (page: string, tab: string): string => new RegExp(`<div[^>]*id="panel-${tab}"[\\s\\S]*?(?=<div[^>]*role="tabpanel"|</main>)`).exec(page)?.[0] ?? "";

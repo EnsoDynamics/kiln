@@ -19,7 +19,7 @@
   import type { PageConfig } from "../lib/api.js";
   import { inProgressCard, onlyStop, showsCards, withoutCommands } from "../lib/phases-in-progress.js";
 
-  let { snapshot, config, connected, now }: { snapshot: Snapshot; config: PageConfig; connected: boolean; now: number } = $props();
+  let { snapshot, config, connected, now, inReview = false }: { snapshot: Snapshot; config: PageConfig; connected: boolean; now: number; /** On the Review tab the card stands alone, and the tab says itself what was sent. */ inReview?: boolean } = $props();
   // The cards alone hold terminal commands, which a page that has lost Kiln doesn't offer.
   const shown = $derived(connected ? snapshot : withoutCommands(snapshot));
   const beforePrd = $derived(snapshot.requirements?.beforePrd);
@@ -35,7 +35,7 @@
   const stopId = $derived(stop && snapshot.journey?.marker.target.place === "stop" ? "run-stops" : `work-${stop?.phaseId}`);
 </script>
 
-<CardsHeading {snapshot} {connected} />
+{#if !inReview}<CardsHeading {snapshot} {connected} />{/if}
 <PauseBand {snapshot} {connected} />
 {#if beforePrd}
   <!-- The method puts a step before the PRD next, which Kiln doesn't run (Kiln Requirements Stages AC-PLAN-08). -->
@@ -53,7 +53,7 @@
 <!-- The permission stopped work asks for stands with it, whichever tab is open. -->
 {#if !complete}<DevelopmentDelivery {snapshot} {config} {connected} part="request" />{/if}
 <!-- Feedback is taken at every state of the requirements (Kiln Requirements Stages AC-TALK-02). -->
-{#if snapshot.requirements && !beforePrd}<RequirementsFeedback {snapshot} {connected} carried={!!card?.message.feedback && card.state !== "paused"} />{/if}
+{#if !inReview && snapshot.requirements && !beforePrd}<RequirementsFeedback {snapshot} {connected} carried={!!card?.message.feedback && card.state !== "paused"} />{/if}
 
 <style>
   .work { min-width: 0; scroll-margin-top: 16px; }

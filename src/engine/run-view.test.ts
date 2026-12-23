@@ -19,6 +19,8 @@ const drawn = (snapshot: Snapshot, facts: RunFacts = {}) => {
     says: `${view.header!.words} / ${[view.header!.beside?.label, view.header!.beside?.value].filter(Boolean).join(": ")}`, percent: Math.round(view.journey!.fill * 1000) / 10, parts: view.journey!.parts.map(part => part.words) };
 };
 
+const FOUND = { prd: { file: "customer-returns-prd.md", criteriaCount: 31 }, assumptions: null };
+
 describe("the requirements", () => {
   it("before Start, is ready on the start page with every part ahead", () => {
     const view = drawn(requirements(stages(0), "not_started"));
@@ -109,12 +111,12 @@ describe("the requirements", () => {
 describe("the build", () => {
   it("from finished documents, is ready with the phases it found and the requirements done before Kiln", () => {
     const base = bare({ state: "not_started" });
-    const view = drawn({ ...base, documents: { checks: [], plan: { leafCount: 8, closedCount: 0, phases: NAMES.map((title, i) => ({ id: String(i + 1), title, closed: false, repositories: [] })) } } as unknown as NonNullable<Snapshot["documents"]> });
+    const view = drawn({ ...base, documents: { ...FOUND, checks: [], plan: { leafCount: 8, closedCount: 0, phases: NAMES.map((title, i) => ({ id: String(i + 1), title, closed: false, repositories: [] })) } } as unknown as NonNullable<Snapshot["documents"]> });
     expect([view.page, view.says, view.marker.words]).toEqual(["start", "Not started / Starting from: Finished documents, 8 phases planned", "Ready to build · 8 phases"]);
     expect(view.journey.parts[0]).toEqual({ key: "requirements", title: "Requirements", words: "Done before Kiln", done: true });
     expect(view.sections.requirements.rows).toMatchObject([{ title: "Requirements", pill: "Done before Kiln" }]);
     // A check that holds Start is why it isn't ready, in the bar's own few words.
-    const held = { ...base, documents: { checks: [{ name: "3 documents to commit", passed: false }], plan: { leafCount: 0, closedCount: 0, phases: [] } } as unknown as NonNullable<Snapshot["documents"]> };
+    const held = { ...base, documents: { ...FOUND, checks: [{ name: "3 documents to commit", passed: false }], plan: { leafCount: 0, closedCount: 0, phases: [] } } as unknown as NonNullable<Snapshot["documents"]> };
     expect(drawn(held).marker.words).toBe("Not ready · 3 documents to commit");
   });
 

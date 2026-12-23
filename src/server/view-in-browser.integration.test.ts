@@ -44,8 +44,6 @@ import {
 /** Each tab's own line while the PRD follows the person's defaults (Kiln Follow Your Run UI AC-DEFAULTS-01). */
 const DEFAULTS_LINE = "These are your defaults. A change saves right away, for this PRD only.";
 const WHILE_IT_RUNS = "While it runs Resume after a usage limit Carries on by itself when the limit resets Keep this computer awake Closing the lid can still put it to sleep";
-/** Documents found's line on what sessions may do in a repository they add (multi-repo AC-SPACE-03, AC-PRS-04). */
-const SESSIONS_ADD = "Sessions can add a repository they find they need. There Kiln may commit and push to the feature branch, started from develop or its default branch, and open one pull request into that base.";
 const AMBER = "rgb(230, 180, 80)";
 const GREEN = "rgb(156, 196, 154)";
 const TIME_ZONE = "America/New_York";
@@ -180,15 +178,14 @@ const SCREENS: {
   {
     name: "documents-found",
     snapshot: documentsFoundSnapshot,
-    press: ["details.found summary"],
+    press: ["[data-kept=documents] .docs"],
     copy: [
       "Repository acme-shop PRD folder docs/prds/customer-returns/ Branch feature/customer-returns Customer returns Not started Starting from Finished documents, 5 phases planned Overall progress for this PRD Not started yet Requirements Done before Kiln Phases 5 planned Audits Delivery audit, then test audit Merge Final pull request Ready to build · 5 phases",
-      "PRD customer-returns-prd.md 14 acceptance criteria, AC-RET-01 to AC-RET-14 Technical design technical-design.md Cites all 14 criteria",
-      "Every phase cites its criteria Dependencies point backward This PRD’s documents are committed",
+      "Ready to build? Look over the models and settings first. Models Your defaults for each kind of work Settings Change settings One phase at a time Max 4 delivery and 4 test audit loops Waits for you at the final pull request",
+      "Documents Every check passed. 14 criteria, 5 phases, 2 open assumptions Hide the documents PRD customer-returns-prd.md Technical design technical-design.md Assumptions assumptions.md Phase plan 6 phase documents These documents have been through requirements refinement Start the build Confirm the refinement to start.",
       `Plan 0 of 5 phases Models Settings ${DEFAULTS_LINE} Open Model defaults By kind of work One for everything`,
       // The Accounts card in place of the account lines (Kiln Accounts and Usage AC-ACCT-01).
       "Accounts Read 2h 32m ago Refresh Claude Code First choice alex@acme-shop.dev · Max plan 5-hour 13% Weekly 22% Weekly · Fable 0% Claude subscription. Details",
-      "Starting lets Kiln Commit and push to feature/customer-returns Open one pull request into develop once every phase closes Merge the delivery’s pull requests only when you press Merge with Claude Code on the finished page Push this PRD’s documents to develop only when you press Continue on the finished page Never deploy or touch other branches",
     ],
     tabs: {
       plan: [
@@ -200,24 +197,23 @@ const SCREENS: {
         "Phases How many phases to build at once One at a time One after another No extra tokens Up to 2 at once A fifth less time",
         "Extra steps in each phase Every new PRD starts with all three on Deliverable review Test hardening Refactor pass Allow early merges",
         `Audits, after the last phase Max delivery audit loops Each loop finds anything not fully built, then builds it − 4 + Max test audit loops Each loop finds weak or missing tests, then fixes them − 4 + ${WHILE_IT_RUNS}`,
-        `Branch Feature branch Branch from, and merge into develop main Worktree ${SESSIONS_ADD}`,
+        `Branch Feature branch Branch from, and merge into develop main Worktree`,
       ],
     },
   },
   {
     name: "documents-found-repositories",
     snapshot: documentsFoundRepositoriesSnapshot,
-    press: ["details.found summary"],
+    press: ["[data-kept=documents] .docs"],
     copy: [
       "Repository product PRD folder docs/prds/customer-returns/ Branch feature/customer-returns Customer returns Not started",
-      "Every phase cites its criteria Dependencies point backward Repositories found on this computer This PRD’s documents are committed",
-      "Starting lets Kiln In each repository, commit and push to feature/customer-returns In each repository, open one pull request into its base branch once every phase closes Merge the delivery’s pull requests only when you press Merge with Claude Code on the finished page In the PRD’s repository, push this PRD’s documents to main only when you press Continue on the finished page Never deploy or touch other branches",
+      "Documents Every check passed. 14 criteria, 5 phases, 2 open assumptions Hide the documents",
     ],
     tabs: {
       plan: ["1 Return intake In returns-api Next 2 Refund routing Split into 2a, 2b Split 2a Card refunds In returns-api Planned 2b Store credit In returns-api, storefront Planned 3 Returns dashboard In storefront Planned 4 Restock check-in In returns-api Planned"],
       settings: [
         "Used in every repository. Branch from, and merge into, in each repository product Holds the PRD main acme/product · ~/devel/acme/product returns-api Phases 1, 2a, 2b and 4 develop main acme/returns-api · ~/devel/acme/returns-api storefront Phases 2b and 3 develop main acme/storefront · ~/devel/acme/storefront",
-        `Workspace folder, with a worktree of each repository ${SESSIONS_ADD} Sessions follow each repository’s CLAUDE.md, but not its .claude/settings.json or hooks.`,
+        `Workspace folder, with a worktree of each repository Sessions follow each repository’s CLAUDE.md, but not its .claude/settings.json or hooks.`,
       ],
     },
   },
@@ -966,7 +962,7 @@ describe("the controls, in a real browser", () => {
   it("saves each Documents found setting as it changes, and sends Start only once refinement is confirmed (AC-START-05, AC-START-06, AC-VIEW-02)", async () => {
     const { server, page } = await openScreen(documentsFoundSnapshot());
     try {
-      await page.waitFor(`document.querySelector("#refined")`);
+      await page.waitFor(`document.querySelector("[data-start] .refined input")`);
       await openTab(page, "settings");
       await fill(page, "worktree", "~/elsewhere/returns");
       await fill(page, "branch", "feature/returns-v2");
@@ -981,10 +977,10 @@ describe("the controls, in a real browser", () => {
       ]);
 
       // Start stays unavailable until the person confirms the documents were refined.
-      expect(await page.evaluate<boolean>(`document.querySelector("button.start").disabled`)).toBe(true);
-      await page.evaluate(`document.querySelector("#refined").click()`);
-      await page.waitFor(`!document.querySelector("button.start").disabled`);
-      await click(page, "Start");
+      expect(await page.evaluate<boolean>(`document.querySelector("[data-start] .go").disabled`)).toBe(true);
+      await page.evaluate(`document.querySelector("[data-start] .refined input").click()`);
+      await page.waitFor(`!document.querySelector("[data-start] .go").disabled`);
+      await click(page, "Start the build");
       await waitUntil(() => server.commands.length === 5);
       expect(server.commands.at(-1)).toBe('POST /api/start {"refinementConfirmed":true}');
     } finally {
@@ -1219,14 +1215,11 @@ describe("the look (AC-LOOK-04)", () => {
       await crashed.server.close();
     }
 
-    // Amber the confirmation still to give, green the checks that passed: Documents found.
+    // Red the one button that starts, with the tick it waits for (Kiln Follow Your Run UI, "Mockups to build to").
     const found = await openScreen(documentsFoundSnapshot());
     try {
-      await found.page.waitFor(`document.querySelector("#refined")`);
-      expect(await found.page.evaluate<string>(`getComputedStyle(document.querySelector("#refined")).accentColor`)).toBe(AMBER);
-      const marks = await found.page.evaluate<string[]>(`[...document.querySelectorAll(".checks svg")].map((mark) => getComputedStyle(mark).stroke)`);
-      expect(marks.length).toBe(3);
-      for (const mark of marks) expect(mark).toBe(GREEN);
+      await found.page.waitFor(`document.querySelector("[data-start] .refined input")`);
+      expect(await found.page.evaluate<string>(`[getComputedStyle(document.querySelector("[data-start] .refined input")).accentColor, getComputedStyle(document.querySelector("[data-start] .go")).backgroundColor].join()`)).toBe("rgb(226, 105, 79),rgb(226, 105, 79)");
     } finally {
       await found.page.close();
       await found.server.close();

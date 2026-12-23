@@ -499,8 +499,10 @@ export interface RequirementsView {
   origin: RequirementsOrigin;
   /** Where a PRD started by hand stands, until its first report (AC-BEGIN-04). */
   standsAt?: string;
-  /** Start from, for a PRD whose documents may be on a branch of its own (AC-BEGIN-08). */
-  start?: { from: "new" | "existing"; branches: { name: string; available: boolean }[]; previewId: string; holds?: string; problem?: string };
+  /** Before Start: where the run would start, the branches to choose from, and for a PRD whose documents may be on a branch of its own, which one holds them (AC-BEGIN-08). */
+  start?: StartView & { holds?: string };
+  /** The branch the source material was read on, which the run needn't start from (Kiln Follow Your Run UI AC-START-03). */
+  sourceBranch?: string;
   plan: RequirementsPlanView;
   /** What a plan change, or a report that moved past the plan, changed (AC-PLAN-06, AC-PLAN-07). */
   notice?: { at: string; methodUpdatedAt?: string; changes: string[] };
@@ -515,6 +517,10 @@ export interface RequirementsView {
   whatChanged?: { kind: "early" | "final"; items: string[]; commit: string };
   /** The review the person is at, while its feedback is worked in or it is made again too (Kiln Follow Your Run UI, "Which Page"). */
   atReview?: "early" | "final";
+  /** What is under way there: feedback sent at the review, or the review made again by Recheck the documents. */
+  refreshing?: "feedback" | "recheck";
+  /** The review's pages, also while its feedback is worked in or they are made again (Kiln Follow Your Run UI AC-REVIEW-02). */
+  reviewPages?: { kind: "early" | "final"; readySince: string; refreshedAt?: string; overview?: true; openAssumptions: number };
   /** Kiln stops at that review again once this work is done. */
   returnsToReview?: true;
   /** While working in feedback sent at the final review: what Kiln will do once it's in (AC-FINAL-03). */
@@ -523,9 +529,16 @@ export interface RequirementsView {
   afterFinalFeedbackHasOverview?: true;
   /** Whether starting the build after final-review feedback still needs refinement confirmation. */
   afterFinalFeedbackNeedsConfirmation?: true;
+  /** While final-review feedback is worked in: choosing the build asks for the refinement confirmation, which isn't given yet. */
+  refinementNeeded?: true;
+  /** Before a start from source material: why Kiln can't write a PRD from it as it stands on the shared branch. */
+  sourceProblem?: string;
+  /** Before Start: Kiln is setting the run up, or why the last start didn't get past it. */
+  starting?: true;
+  startError?: string;
   review?: { kind: "early" | "final"; file: string; overviewFile?: string; readySince: string; resumeAvailable?: boolean; refreshedAt?: string; whatChanged?: { items: string[]; commit: string }; openAssumptions: number; resumeCommand?: string; /** The conversation `resumeCommand` reopens, so an offline `kiln handoff` can stand by the judgment it was offered under (AC-SPEND-04). */ resumeSessionId?: string; freshSessionCommand: string; terminalSpendingReason?: string };
   /** `routeHold`: why a build activity has no permitted route, which holds Start the build as it holds Start. */
-  build?: { noPhasePlan?: true; checksFailed?: string[]; routeHold?: string; /** The hold waits on an account reading that failed: Check again beside Start takes it again (AC-ROUTE-05). */ routeRecheck?: true; /** Why Start the build after final-review feedback was refused (AC-FINAL-03). */ startRefusal?: string; refinementConfirmation: "needed" | "not_needed" };
+  build?: { noPhasePlan?: true; checksFailed?: string[]; routeHold?: string; /** The hold waits on an account reading that failed: Check again beside Start takes it again (AC-ROUTE-05). */ routeRecheck?: true; /** Why Start the build after final-review feedback was refused (AC-FINAL-03). */ startRefusal?: string; refinementConfirmation: "needed" | "not_needed"; /** Which of the two pages no longer matches the documents. */ reviewStale?: string };
 }
 export interface PhaseInProgressView {
   phaseId: string;
@@ -562,6 +575,8 @@ export type RunStopView = Pick<NonNullable<Snapshot["needsYou"]>, typeof RUN_STO
 };
 const RUN_STOP_FIELDS = ["phaseId", "kind", "stoppedAt", "checks", "counts", "checkedAt", "checkRun", "rowsAreCompletionChecks", "recheckRunsAll", "markComplete", "checking"] as const;
 export interface Snapshot {
+  /** The start card, on a page that offers a start (Kiln Follow Your Run UI AC-START-04). */
+  start?: import("./start-card.js").StartCardView;
   /** The home screen this run follows: its address and name, and how many lines it has under Needs you and Working now (Kiln Home Status and Navigation AC-NAV-02, AC-NAV-03). Set by the local server. */
   home?: HomeView;
   requirements?: RequirementsView;
@@ -1054,8 +1069,10 @@ export function requirementsView(engine: Engine): RequirementsView {
     feedback: state.feedback.map(m => ({ id: m.id, text: m.text, at: m.at, state: m.state, ...(m.readAt ? { readAt: m.readAt } : {}), ...(m.appliedAt ? { appliedAt: m.appliedAt } : {}), ...(m.appliedCommit ? { appliedCommit: m.appliedCommit } : {}) })),
     ...(state.draftNote && !state.review ? { draftNote: state.draftNote } : {}),
     ...(state.standsAt ? { standsAt: state.standsAt } : {}),
-    ...(atReview ? { atReview: atReview.kind, ...(atReview.returns ? { returnsToReview: true as const } : {}) } : {}),
-    ...(willBeUnknown && engine.startPreview ? { start: requirementsStart(engine, engine.startPreview) } : {}),
+    ...(atReview ? { atReview: atReview.kind, ...(atReview.returns ? { returnsToReview: true as const } : {}), ...optional("refreshing", atReview.refreshing),
+      ...(atReview.refreshing === "feedback" && atReview.kind === "final" && engine.needsRefinementConfirmation && !state.afterFinalFeedbackConfirmed ? { refinementNeeded: true as const } : {}) } : {}),
+    ...(engine.record.startedAt === undefined ? { ...optional("sourceProblem", engine.sourceProblem), ...optional("sourceBranch", engine.sourceMaterial?.shared ?? engine.sharedBranch), ...(engine.settingUp ? { starting: true as const } : {}), ...optional("startError", engine.startError) } : {}),
+    ...(engine.record.startedAt === undefined && engine.startPreview ? { start: requirementsStart(engine, engine.startPreview) } : {}),
     ...(engine.record.startedAt !== undefined && state.phase === "stages" ? { feedbackTo: engine.feedbackGoesLive() ? "running_session" as const : "next_session" as const } : {}),
     ...(state.phase === "stages" && state.afterFinalFeedback ? { afterFinalFeedback: state.afterFinalFeedback, ...(engine.record.prdDirectory && existsSync(join(engine.worktreePath, overviewFile(engine.record.prdDirectory))) ? { afterFinalFeedbackHasOverview: true as const } : {}), ...(engine.needsRefinementConfirmation && !state.afterFinalFeedbackConfirmed ? { afterFinalFeedbackNeedsConfirmation: true as const } : {}) } : {}) };
   const last = state.stages.at(-1);
@@ -1068,22 +1085,24 @@ export function requirementsView(engine: Engine): RequirementsView {
     const applied = state.stages.filter(stage => stage.task === "feedback" && stage.pushedSha && stage.startedAt >= sent && (!nextStage || stage.startedAt <= nextStage.startedAt));
     if (applied.length) view.whatChanged = { kind: review.kind, items: applied.flatMap(stage => stage.report?.changes ?? []), commit: applied.at(-1)!.pushedSha! };
   }
+  const pagesIn = engine.record.prdDirectory;
+  const assumptionsFile = pagesIn && ["assumptions.md", `${pagesIn.split("/").at(-1)}-assumptions.md`].map(name => join(engine.worktreePath, pagesIn, name)).find(file => existsSync(file));
+  const openAssumptions = review && atReview && assumptionsFile ? countAssumptions(readFileSync(assumptionsFile, "utf8")).notYetConfirmed ?? 0 : 0;
+  // The final review links the technical design overview beside the review, when one is there (AC-FINAL-02).
+  const overview = pagesIn && review?.kind === "final" && existsSync(join(engine.worktreePath, overviewFile(pagesIn))) ? overviewFile(pagesIn) : undefined;
+  if (review && atReview && pagesIn) view.reviewPages = { kind: review.kind, readySince: review.readySince, ...optional("refreshedAt", review.refreshedAt), ...(overview ? { overview: true as const } : {}), openAssumptions };
   if (review && engine.reviewStop) {
-    const dir = engine.record.prdDirectory!;
-    const file = ["assumptions.md", `${dir.split("/").at(-1)}-assumptions.md`].map(name => join(engine.worktreePath, dir, name)).find(file => existsSync(file));
     const handBack = engine.reviewHandBack();
     const latest = handBack?.key;
     const session = handBack?.session;
     const agent = session?.agentId ?? "claude_code";
     const cwd = session && session.workingDirectory || engine.worktreePath;
-    // The final review links the technical design overview beside the review, when one is there (AC-FINAL-02).
-    const overview = review.kind === "final" ? overviewFile(dir) : undefined;
     const model = session?.cursor?.launchSpec ?? session?.model ?? "";
     // A fresh session is judged as a new launch on the conversation's agent and model: when its billing can't launch, the page gives the reason, not a command that would bill a separate route (AC-SPEND-04).
     const freshBilling = engine.billing.forTarget(engine.billingTarget(agent, model));
     const freshPermitted = freshBilling.canLaunch && (agent !== "codex" || reviewedCodexHome(engine.record.billing, freshBilling.next, engine.environment));
     const terminalSpendingReason = freshPermitted ? undefined : freshBilling.next?.readinessError ?? engine.billingRemedy(freshBilling.next, "before opening a terminal session");
-    view.review = { kind: review.kind, file: review.file, ...(overview && existsSync(join(engine.worktreePath, overview)) ? { overviewFile: overview } : {}), readySince: review.readySince, ...(review.refreshedAt ? { refreshedAt: review.refreshedAt } : {}), ...(review.whatChanged ? { whatChanged: review.whatChanged } : {}), openAssumptions: file ? countAssumptions(readFileSync(file, "utf8")).notYetConfirmed : 0,
+    view.review = { kind: review.kind, file: review.file, ...(overview ? { overviewFile: overview } : {}), readySince: review.readySince, ...(review.refreshedAt ? { refreshedAt: review.refreshedAt } : {}), ...(review.whatChanged ? { whatChanged: review.whatChanged } : {}), openAssumptions,
       freshSessionCommand: terminalSpendingReason ? "" : agent === "cursor" ? cursorCommand(cwd, model) : agent === "codex" ? codexCommand(cwd) : agent === "antigravity" ? antigravityCommand(cwd) : claudeCommand(cwd),
       ...optional("terminalSpendingReason", terminalSpendingReason),
       // The terminal hand-back is judged as a stopped phase's is: a separate API route now in effect or a sign-out withholds it, a failed optional account reading doesn't (AC-SPEND-04).
@@ -1093,17 +1112,16 @@ export function requirementsView(engine: Engine): RequirementsView {
       const failures = [...new Set([...(plan && !plan.ok ? [plan.problem] : []), ...engine.finalStartProblems])];
       // The build's activities need a permitted route before Start the build, as at Start (AC-ROUTE-05, AC-SPEND-02).
       const routeHold = engine.buildRouteHold();
-      view.build = { ...(failures.length ? { checksFailed: failures } : {}), ...optional("routeHold", routeHold), ...(routeHold && engine.buildRouteRecheck() ? { routeRecheck: true as const } : {}), ...optional("startRefusal", state.finalBuildRefusal), refinementConfirmation: engine.needsRefinementConfirmation ? "needed" : "not_needed", ...(plan && !plan.ok ? { ...(plan.problem.startsWith("No phase documents") ? { noPhasePlan: true } : {}) } : {}) };
+      view.build = { ...(failures.length ? { checksFailed: failures } : {}), ...optional("routeHold", routeHold), ...(routeHold && engine.buildRouteRecheck() ? { routeRecheck: true as const } : {}), ...optional("startRefusal", state.finalBuildRefusal), refinementConfirmation: engine.needsRefinementConfirmation ? "needed" : "not_needed", ...(plan && !plan.ok ? { ...(plan.problem.startsWith("No phase documents") ? { noPhasePlan: true } : {}) } : {}), ...optional("reviewStale", engine.finalPagesStale) };
     }
   }
   return view;
 }
 
-/** Start from for a PRD started by hand: the branch list, and which branch holds its documents (AC-BEGIN-08). */
+/** Start from for a run that writes its own requirements, and which branch holds a PRD started by hand (AC-BEGIN-08). */
 function requirementsStart(engine: Engine, preview: StartPreview): NonNullable<RequirementsView["start"]> {
   const holds = engine.record.requirements?.holdingBranch;
-  return { from: preview.from, previewId: preview.previewId, branches: (engine.branchChoices ?? []).map(({ name, available }) => ({ name, available })),
-    ...(holds ? { holds } : {}), ...(preview.fieldError ? { problem: preview.fieldError } : {}) };
+  return { ...startView(engine, preview, false), ...(holds ? { holds } : {}) };
 }
 
 export function buildSnapshot(engine: Engine, documents?: DocumentsFound, reads: SnapshotReads = {}): Snapshot {

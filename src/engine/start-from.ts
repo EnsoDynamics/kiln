@@ -17,7 +17,7 @@ import type { RepositoryEntry, RepositoryKind } from "../state/records.js";
 import { readGitPlan } from "./completed-plan-sources.js";
 import { checkFolder } from "./folder-check.js";
 import { ensureObjects, gitError, listWorktrees, originBranches, runGit, shortSha, type GitContext, type OriginBranches, type WorktreeEntry } from "./git-reads.js";
-import { comparable, defaultBaseBranch, displayPath, expandHome, halfMadeMessage, joinNames, realPathOfNearestAncestor, SETUP_TIMEOUT_MS } from "./worktree-setup.js";
+import { comparable, defaultBaseBranch, displayPath, expandHome, halfMadeMessage, joinNames, realPathOfNearestAncestor, SETUP_TIMEOUT_MS, sourceCopyProblem, type SourceMaterial } from "./worktree-setup.js";
 
 /** One of the PRD's repositories as the branch list and preview see it. */
 export interface StartRepository {
@@ -257,6 +257,10 @@ export interface PreviewInput {
   refs?: Map<string, RepositoryRefs>;
   /** A PRD whose requirements are unfinished: the start commit needs only its PRD file, and no phase plan is read (AC-BEGIN-04). */
   requirements?: boolean;
+  /** The run starts from source material, whether or not Kiln could read it. */
+  sourceMaterial?: boolean;
+  /** A start from source material: the start commit needs an identical copy of it, and no PRD written from it (Kiln Follow Your Run UI AC-START-03). */
+  material?: SourceMaterial;
 }
 
 const count = async (git: GitContext, cwd: string, range: string): Promise<number | undefined> => {
@@ -271,7 +275,7 @@ export async function commitsNotOnOrigin(git: GitContext, cwd: string, local: st
 }
 
 /** Why a branch can't be started from while its worktree holds uncommitted files of the PRD's (AC-FROM-03 row 6). */
-export const uncommittedPrdProblem = (worktree: string, files: string[]): string => `${displayPath(worktree)} has uncommitted changes in the PRD's directory: ${joinNames(files)}. Commit or discard them in that worktree first.`;
+export const uncommittedPrdProblem = (worktree: string, files: string[], folder = "the PRD's directory"): string => `${displayPath(worktree)} has uncommitted changes in ${folder}: ${joinNames(files)}. Commit or discard them in that worktree first.`;
 /** Files in a worktree with uncommitted or untracked changes. */
 export async function uncommittedFiles(git: GitContext, worktree: string): Promise<string[] | undefined> {
   // A read never takes the index lock, so it can't make a catch-up's fast-forward fail (run restart AC-CURRENT-01).
@@ -327,7 +331,8 @@ async function readRepository(input: PreviewInput, repository: StartRepository, 
   if (classified.kind === "worktree") {
     const files = await uncommittedFiles(git, classified.path);
     if (files === undefined) return { repository: out, problem: `Kiln couldn't read ${displayPath(classified.path)}'s uncommitted files.` };
-    const prdFiles = repository.kind === "prd" ? files.filter(file => file === input.prdDirectoryFromRoot || file.startsWith(`${input.prdDirectoryFromRoot}/`)) : [];
+    const folder = input.material?.folder ?? input.prdDirectoryFromRoot;
+    const prdFiles = repository.kind === "prd" ? files.filter(file => file === folder || file.startsWith(`${folder}/`)) : [];
     out.worktree = { path: classified.path, adopted: true, uncommittedFiles: files.length, ...(prdFiles.length ? { prdFiles } : {}) };
     clean = files.length === 0;
   }
@@ -383,7 +388,15 @@ export async function existingBranchPreview(input: PreviewInput): Promise<StartP
     planSource = !prdRead.hasBranch ? { kind: "base", branch: prd.baseBranch, sha: prdRead.baseTip }
       : input.bringUpToDate && prdRead.qualifies ? { kind: "base_after_catch_up", branch: prd.baseBranch, sha: prdRead.baseTip }
       : { kind: "branch", branch, sha: prdRead.tip! };
-    if (problems.length === 0 && input.requirements) {
+    if (problems.length === 0 && input.material) {
+      const written = input.material.writtenAs.length ? await runGit(git, prd.mainCheckoutPath, ["--literal-pathspecs", "ls-tree", "-d", "--name-only", planSource.sha, "--", ...input.material.writtenAs]) : undefined;
+      const message = written && written.exitCode !== 0 ? `Kiln couldn't read ${planSource.branch}: ${gitError(written)}`
+        : written?.stdout.trim() ? `${planSource.branch} already has ${written.stdout.trim().split("\n")[0]}, written from this source material. Choose another branch.`
+        : await sourceCopyProblem(git, prd.mainCheckoutPath, input.material, planSource.sha, planSource.branch);
+      if (message) problems.push({ message });
+    } else if (problems.length === 0 && input.sourceMaterial) {
+      // Material Kiln couldn't read is said by its own check.
+    } else if (problems.length === 0 && input.requirements) {
       const directory = input.prdDirectoryFromRoot;
       const prdFile = `${directory}/${posix.basename(directory)}-prd.md`;
       const held = await runGit(git, prd.mainCheckoutPath, ["--literal-pathspecs", "ls-tree", planSource.sha, "--", prdFile]);
@@ -438,7 +451,7 @@ export async function existingBranchPreview(input: PreviewInput): Promise<StartP
     else problems.push({ message: `The branch's worktrees aren't in one workspace folder: ${joinNames(worktrees.map(repository => displayPath(repository.worktree!.path)))}. Each must be <folder>/<repository name> for one folder.` });
   }
   const prdFiles = prdRead.worktree?.prdFiles;
-  if (prdFiles?.length) problems.push({ message: uncommittedPrdProblem(prdRead.worktree!.path, prdFiles) });
+  if (prdFiles?.length) problems.push({ message: uncommittedPrdProblem(prdRead.worktree!.path, prdFiles, input.material?.folder) });
   const qualifying = repositories.filter(repository => repository.qualifies);
   const catchUp: CatchUpOffer | undefined = qualifying.length ? { repositories: qualifying.map(repository => ({ name: repository.name, branch, base: repository.baseBranch, behind: repository.behind! })) } : undefined;
   const leaves = plan ? leavesOf(plan) : [];

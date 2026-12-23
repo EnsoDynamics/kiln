@@ -143,7 +143,7 @@
     <p class="note done-line" data-nothing-left>Nothing is left for Kiln to do on this PRD. Exit Kiln at the top of the page stops it; the {pullRequests.length > 1 ? "worktrees stay" : "worktree stays"} until you remove {pullRequests.length > 1 ? "them" : "it"}.</p>
     {#if url}<div class="open"><a class="button" href={url} target="_blank" rel="noopener noreferrer"><Icon name="external" size={15} />Open on GitHub</a></div>{/if}
     {#if panelShown && !planPush && phasesFound}<p class="note">{offerHeading(found!)}. Continue is at the top of this page.</p>{/if}
-    {#if panelShown && !planPush && checkInCard}<CompletedPlanCheck inCard {now} holds={snapshot.exit?.holds} loading={checking} acceptance={snapshot.continuation?.acceptance} paused={snapshot.continuation?.paused} mergeAgent={mergeAgent} autoMerge={snapshot.settings.autoMerge?.on === true} pushModel={after?.planPushModel} labels={labelOf} {check} {config} {connected} prdDirectory={snapshot.feature.prdFolder.replace(/\/$/, "")} />{/if}
+    {#if panelShown && !planPush && checkInCard}<CompletedPlanCheck inCard {now} holds={snapshot.exit?.holds} loading={checking} acceptance={snapshot.continuation?.acceptance} paused={snapshot.continuation?.paused} pushModel={after?.planPushModel} labels={labelOf} {check} {config} {connected} prdDirectory={snapshot.feature.prdFolder.replace(/\/$/, "")} />{/if}
   {:else if after?.offer.note}
     {#if auto?.outcome === "held" || auto?.outcome === "refused"}
       <div class="held" data-auto-merge-held>
@@ -202,7 +202,7 @@
       {/if}
     </section>
   {/if}
-  {#if panelShown && !planPush && !checkInCard}<div id="new-phases"><CompletedPlanCheck holds={snapshot.exit?.holds} loading={checking} acceptance={snapshot.continuation?.acceptance} paused={snapshot.continuation?.paused} mergeAgent={mergeAgent} autoMerge={snapshot.settings.autoMerge?.on === true} pushModel={after?.planPushModel} labels={labelOf} {check} {config} {connected} prdDirectory={snapshot.feature.prdFolder.replace(/\/$/, "")} /></div>{/if}
+  {#if panelShown && !planPush && !checkInCard}<div id="new-phases"><CompletedPlanCheck holds={snapshot.exit?.holds} loading={checking} acceptance={snapshot.continuation?.acceptance} paused={snapshot.continuation?.paused} pushModel={after?.planPushModel} labels={labelOf} {check} {config} {connected} prdDirectory={snapshot.feature.prdFolder.replace(/\/$/, "")} /></div>{/if}
   <DevelopmentDelivery {snapshot} {connected} {config} />
   {#if multi && pullRequests.length > 0}
     <section class="pr" id="work-merge">

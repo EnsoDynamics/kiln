@@ -66,9 +66,9 @@ it("takes the Start button's place when the chosen branch moved, starts nothing,
       // The branch that exists is chosen, and Start is ready once refinement is confirmed.
       await openTab(page, "settings");
       await page.waitFor(`${text}.includes("Not started") && document.querySelector("${CHOSEN}") && document.querySelector("${CHOSEN}").value === "${BRANCH}"`, 30_000);
-      await page.evaluate(`document.querySelector("#refined").click()`);
-      await page.waitFor(`document.querySelector("button.start") && !document.querySelector("button.start").disabled`, 30_000);
-      expect(await page.evaluate<boolean>(`!!document.querySelector(".paused")`)).toBe(false);
+      await page.evaluate(`document.querySelector("[data-start] .refined input").click()`);
+      await page.waitFor(`document.querySelector("[data-start] .go") && !document.querySelector("[data-start] .go").disabled`, 30_000);
+      expect(await page.evaluate<boolean>(`!!document.querySelector("[data-paused]")`)).toBe(false);
 
       // Someone commits to the branch and pushes it, after the page was drawn; the person's checkout isn't touched.
       const was = run(h.repository, ["rev-parse", BRANCH]);
@@ -80,26 +80,26 @@ it("takes the Start button's place when the chosen branch moved, starts nothing,
       mkdirSync(join(h.sandbox.root, "elsewhere"), { recursive: true });
       run(h.repository, ["worktree", "add", "-q", elsewhere, BRANCH]);
 
-      await page.evaluate(`document.querySelector("button.start").click()`);
-      await page.waitFor(`!!document.querySelector(".paused")`, 30_000);
-      const box = await page.evaluate<string>(`document.querySelector(".paused").innerText`);
+      await page.evaluate(`document.querySelector("[data-start] .go").click()`);
+      await page.waitFor(`!!document.querySelector("[data-paused]")`, 30_000);
+      const box = await page.evaluate<string>(`document.querySelector("[data-paused]").innerText`);
       expect(box.toLowerCase()).toContain("paused · nothing has started");
       expect(box).toContain("Someone may be working on this branch");
       expect(box).toContain(`${BRANCH} changed after this page loaded: it was at ${was.slice(0, 7)} and is now at ${now.slice(0, 7)}.`);
       expect(box).toContain("Only start if those commits are yours and that work is finished.");
       // The box holds the one button that goes on, and the plain Start button is gone.
-      expect(await page.evaluate<string[]>(`[...document.querySelectorAll("button.start")].map(button => button.innerText.trim())`)).toEqual(["Start anyway"]);
+      expect(await page.evaluate<string[]>(`[...document.querySelectorAll("[data-start] .go")].map(button => button.innerText.trim())`)).toEqual(["Start anyway"]);
       // It is ready once the page has the refreshed snapshot.
-      await page.waitFor(`!document.querySelector("button.start.anyway").disabled`, 30_000);
+      await page.waitFor(`!document.querySelector("[data-action=start-anyway]").disabled`, 30_000);
       expect(box).toContain("which wasn’t this branch’s worktree when this page loaded.");
       // Both fields that changed are marked.
       expect(await page.evaluate<boolean>(`document.querySelector("${CHOSEN}").classList.contains("changed")`)).toBe(true);
       expect(await page.evaluate<boolean>(`document.querySelector("${WORKTREE}").classList.contains("changed")`)).toBe(true);
       expect(await page.evaluate<string>(`document.querySelector("${WORKTREE}").innerText`)).toContain("elsewhere/acme-shop");
-      expect(await page.evaluate<boolean>(`!!document.querySelector(".cant-start")`)).toBe(false);
+      expect(await page.evaluate<boolean>(`!!document.querySelector("[data-refused]")`)).toBe(false);
       expect(readPrdRecord(h.stateDirectory)?.startedAt).toBeUndefined();
 
-      await page.evaluate(`document.querySelector("button.start.anyway").click()`);
+      await page.evaluate(`document.querySelector("[data-action=start-anyway]").click()`);
       await waitFor(() => readPrdRecord(h.stateDirectory)?.startedAt !== undefined, 40_000);
       const record = readPrdRecord(h.stateDirectory)!;
       expect(record.repositories[0]).toMatchObject({ runStartCommit: now, worktreePath: elsewhere, adoptedWorktree: true });

@@ -4,13 +4,17 @@
 // step of the browser's history for each move, what pressing the bar brings into view, and every page
 // whole on a phone. What the words are for each state is proved in run-view.test.ts.
 
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { withRunView, type RunFacts } from "../engine/run-view.js";
 import type { Snapshot } from "../engine/snapshot.js";
 import { launchChrome, type BrowserPage, type HeadlessChrome } from "../test-support/headless-chrome.js";
 import { openTab } from "../test-support/prd-page.js";
-import { building, DONE_STAGES, phases, requirements, stages } from "../test-support/run-states.js";
-import { closingAuditsSnapshot, completeSnapshot, documentsFoundSnapshot, folderMissingSnapshot, needsYouMessageSnapshot, pausedSnapshot, PHASE_DETAIL_LINES, runningSnapshot, RUNNING_NOW, waitingSnapshot } from "../test-support/sample-snapshots.js";
+import { atWork } from "../test-support/work-in-progress.js";
+import { atReview, building, DONE_STAGES, phases, requirements, stages } from "../test-support/run-states.js";
+import { closingAuditsSnapshot, completeSnapshot, documentsFoundRepositoriesSnapshot, documentsFoundSnapshot, folderMissingSnapshot, needsYouMessageSnapshot, pausedSnapshot, PHASE_DETAIL_LINES, runningSnapshot, RUNNING_NOW, waitingSnapshot } from "../test-support/sample-snapshots.js";
+import { sampleModelsTab, sampleSettingsRows } from "../test-support/sample-tabs.js";
 import { serveViewFixture, type ViewFixtureServer } from "../test-support/view-fixture-server.js";
 
 let chrome: HeadlessChrome;
@@ -28,7 +32,8 @@ const serve = async (snapshot: Snapshot, facts?: RunFacts, heartbeatMs?: number)
 const open = async (address: string, width = 1280) => {
   const page = await chrome.open(address, { width, height: 900, clock: RUNNING_NOW, timeZone: "America/New_York", reducedMotion: true });
   pages.push(page);
-  await page.waitFor(`document.querySelector("main h1, main h2")`, 30_000);
+  // Laid out in its own fonts: one that arrives later changes the height of what a test has measured or scrolled to.
+  await page.waitFor(`document.querySelector("main h1, main h2") && document.body.offsetHeight > 0 && document.fonts.status === "loaded"`, 30_000);
   return page;
 };
 const openedTab = `document.querySelector("[role=tab][aria-selected=true]")?.id.replace("tab-", "")`;
@@ -41,13 +46,43 @@ const inView = (selector: string) => `(() => { const box = document.querySelecto
 const published = (snapshot: Snapshot) => withRunView(structuredClone(snapshot), { ...DONE_STAGES, ...planned });
 const running = () => building(phases(2, ["3", "4"]), { "3": "running", "4": "running" });
 const planned: RunFacts = { plannedPhases: phases(0) };
-const finalReview = () => requirements(stages(8, "needs_you"), "final_review", { atReview: "final" });
+const finalReview = () => requirements(stages(8, "needs_you"), "final_review", atReview("final"));
+/** The final review while feedback sent there is worked in: the session's card over what was sent (mockup 2.4). */
+const feedbackWorkedIn = () => {
+  const { snapshot: work } = atWork(["3"]);
+  const review = atReview("final");
+  delete review.review; delete review.build;
+  const at = "2026-12-14T21:55:00Z";
+  return requirements(stages(8, "running").map((row, index) => index === 8 ? { ...row, refreshing: "feedback" as const } : row), "implementing", { ...review, refreshing: "feedback", returnsToReview: true, feedback: [{ id: "m-1", text: "Leave gift cards out of the first version.", at, state: "read", readAt: at }] }, { current: { ...work.current!, phaseId: "req-a9" }, liveControl: work.liveControl! });
+};
+/** Source material before Start: every row of both tabs still open. */
+const sourceStart = () => {
+  const { settings, documents, repositories } = documentsFoundSnapshot();
+  return requirements(stages(0), "not_started", { start: documents!.start! }, { settings, repositories, modelsTab: sampleModelsTab(), settingsRows: sampleSettingsRows({ requirements: { early: "ahead", final: "ahead", refined: false } }) });
+};
+/** A PRD begun by hand, before Start. */
+const begunByHand = () => {
+  const snapshot = sourceStart();
+  Object.assign(snapshot.requirements!, { standsAt: "PRD written, no technical design yet", origin: { ...snapshot.requirements!.origin, kind: "prd" } });
+  return snapshot;
+};
+/** Finished documents with a check that fails, a repository to find and an agent that isn't ready (mockup 3.3). */
+const heldStart = () => {
+  const snapshot = documentsFoundRepositoriesSnapshot();
+  snapshot.documents!.checks = [{ name: "phase-3-returns-dashboard.md cites AC-DASH-09, which the PRD doesn't have.", passed: false, text: "phase-3-returns-dashboard.md cites AC-DASH-09, which the PRD doesn't have." }, ...snapshot.documents!.checks];
+  snapshot.repositories.find(row => row.kind !== "prd")!.question = { kind: "where", repository: "acme-labs/storefront", label: "storefront", searchedFrom: "~/devel", checkouts: [], found: 0 };
+  snapshot.settings.models.problem = "Claude Code isn't signed in. Run claude auth login, then check again.";
+  return snapshot;
+};
 const STATES: { name: string; snapshot: () => Snapshot; facts?: RunFacts; page: "start" | "run"; tabs: string; opens: string; fill: number; marker: string }[] = [
-  { name: "the requirements before Start", snapshot: () => requirements(stages(0), "not_started"), page: "start", tabs: "plan models settings", opens: "models", fill: 0, marker: "Ready to start · the requirements" },
+  { name: "the requirements before Start", snapshot: sourceStart, page: "start", tabs: "plan models settings", opens: "models", fill: 0, marker: "Ready to start · the requirements" },
+  { name: "requirements begun by hand", snapshot: begunByHand, page: "start", tabs: "plan models settings", opens: "models", fill: 0, marker: "Ready to start · the requirements" },
   { name: "finished documents before Start", snapshot: documentsFoundSnapshot, page: "start", tabs: "plan models settings", opens: "models", fill: 25, marker: "Ready to build · 5 phases" },
   { name: "a requirements stage", snapshot: () => requirements(stages(1, "running"), "implementing"), page: "run", tabs: "plan models settings", opens: "plan", fill: 4.2, marker: "Now · Refine the PRD" },
-  { name: "the early review", snapshot: () => requirements(stages(2, "needs_you"), "early_review", { atReview: "early" }), page: "start", tabs: "plan models settings review", opens: "review", fill: 6.9, marker: "Needs you · your early review" },
+  { name: "the early review", snapshot: () => requirements(stages(2, "needs_you"), "early_review", atReview("early")), page: "start", tabs: "plan models settings review", opens: "review", fill: 6.9, marker: "Needs you · your early review" },
   { name: "the final review", snapshot: finalReview, facts: planned, page: "start", tabs: "plan models settings review", opens: "review", fill: 23.6, marker: "Needs you · your final review" },
+  { name: "a final review whose feedback is being worked in", snapshot: feedbackWorkedIn, facts: planned, page: "start", tabs: "plan models settings review", opens: "review", fill: 23.6, marker: "Now · working your feedback in" },
+  { name: "a start several things hold back", snapshot: heldStart, page: "start", tabs: "plan models settings", opens: "models", fill: 25, marker: "Not ready · a check to settle" },
   { name: "two phases at once", snapshot: running, facts: DONE_STAGES, page: "run", tabs: "plan models settings", opens: "plan", fill: 34.4, marker: "Now · phases 3 and 4" },
   { name: "a stopped phase", snapshot: needsYouMessageSnapshot, page: "run", tabs: "plan models settings", opens: "plan", fill: 37.5, marker: "Needs you · phase 2b" },
   { name: "a paused run", snapshot: pausedSnapshot, page: "run", tabs: "plan models settings", opens: "plan", fill: 35, marker: "Paused · before phase 2b" },
@@ -55,6 +90,16 @@ const STATES: { name: string; snapshot: () => Snapshot; facts?: RunFacts; page: 
   { name: "an audit's added phases", snapshot: () => closingAuditsSnapshot(), page: "run", tabs: "plan models settings", opens: "plan", fill: 56.3, marker: "Now · phase 10" },
   { name: "a pull request to merge", snapshot: completeSnapshot, page: "run", tabs: "plan models settings", opens: "plan", fill: 93.8, marker: "Needs you · merge #218" },
 ];
+
+/** The rows the open tab draws, by the names a person reads, and the kinds of control in each one that can be changed (AC-SAME-01). */
+const ROWS = `(() => {
+  const rows = [...document.querySelectorAll("[role=tabpanel]:not([hidden]) :is([data-row], [data-setting])")];
+  const key = row => row.dataset.row ?? row.dataset.setting;
+  return { names: rows.map(row => key(row) + " | " + row.querySelector(".name, h3, strong")?.firstChild.textContent.trim()),
+    controls: Object.fromEntries(rows.filter(row => row.dataset.canChange === "true" || row.dataset.row && !row.querySelector("[data-row-state]")).map(row => [key(row), [...new Set([...row.querySelectorAll("button, input, select")].filter(control => !control.closest(".question")).map(control => control.type))].sort().join(" ")])) };
+})()`;
+const sameRows: Record<string, string[]> = {};
+const sameControls: Record<string, string> = {};
 
 /** What a page is drawn like: the bar against its own fill, the name's size, and anything wider than the screen. */
 const LAYOUT = `(() => {
@@ -71,8 +116,8 @@ const LAYOUT = `(() => {
     nameLargest: shown.filter(element => element !== name && size(element) >= size(name)).map(element => element.textContent.trim()),
     tabs: box(".tabbed"), side: box(".columns > .side"), cards: box(".columns > .cards"),
     card: box("#start-card"), accounts: box(".side > :last-child"),
-    // Words cut short by an ellipsis: only the bar's part names on a phone, and the one-line details of running work, may be.
-    cut: [...document.querySelectorAll("main *")].filter(element => element.getClientRects().length && getComputedStyle(element).textOverflow === "ellipsis" && element.scrollWidth > element.clientWidth && !element.matches("[data-part] .nm, .running, .summary.collapsed .text")).map(element => element.textContent.trim()),
+    // Words cut short by an ellipsis: only the bar's part names on a phone, and a line about what an agent runs or did, which opens when pressed, may be (AC-SAME-03).
+    cut: [...document.querySelectorAll("main *")].filter(element => element.getClientRects().length && getComputedStyle(element).textOverflow === "ellipsis" && element.scrollWidth > element.clientWidth && !element.matches("[data-part] .nm, .running, .summary.collapsed .text, [data-shortened]")).map(element => element.textContent.trim()),
     scrolls: document.documentElement.scrollWidth > innerWidth,
   };
 })()`;
@@ -93,7 +138,7 @@ function expectBar(at: Layout, width: number): void {
   expect([at.scrolls, at.nameLargest, at.cut, width]).toEqual([false, [], [], width]);
 }
 
-it.each(STATES)("draws $name on its page, with its tabs, its bar and nothing wider than a phone", async ({ snapshot, facts, page: which, tabs: shown, opens, fill, marker }) => {
+it.each(STATES)("draws $name on its page, with its tabs, its bar and nothing wider than a phone", async ({ name, snapshot, facts, page: which, tabs: shown, opens, fill, marker }) => {
   const server = await serve(snapshot(), facts);
   const [wide, phone] = await Promise.all([open(server.address), open(server.address, 390)]);
   for (const [page, width] of [[wide, 1280], [phone, 390]] as const) {
@@ -104,16 +149,27 @@ it.each(STATES)("draws $name on its page, with its tabs, its bar and nothing wid
     expectBar(at, width);
     // Where there is room the start page's tabs stand beside its card, and the run page's across the page under the cards and the accounts.
     const { tabs: under, side, cards } = at as { tabs: Box; side: Box; cards?: Box };
-    if (width === 390) expect(under.top).toBeGreaterThanOrEqual(side.bottom);
+    if (width === 390) expect(under.top).toBeGreaterThanOrEqual((which === "start" ? at.card! : side).bottom);
     else if (which === "start") expect(side.left).toBeGreaterThan(under.right);
     else { expect(side.left).toBeGreaterThan(cards!.right); expect(under.top).toBeGreaterThanOrEqual(Math.max(side.bottom, cards!.bottom)); expect(under.width).toBe(at.bar.width); }
-    // On a start page the start card comes first, with the accounts under it; on a phone the run page's cards come before both.
-    if (which === "start") expect(at.accounts!.top).toBeGreaterThanOrEqual(at.card!.bottom);
+    // On a start page the start card comes first, with the accounts under it, and on a phone under the tabs; the run page's cards come before both there.
+    if (which === "start") expect(at.accounts!.top).toBeGreaterThanOrEqual((width === 390 ? under : at.card!).bottom);
     else if (width === 390) expect(side.top).toBeGreaterThanOrEqual(cards!.bottom);
+    if (process.env.KILN_SCREENSHOTS) writeFileSync(join(process.env.KILN_SCREENSHOTS, `${name.replaceAll(" ", "-")}-${width}.png`), await page.screenshot());
+    const card = new Set<string>();
     for (const tab of shown.split(" ")) {
       await openTab(page, tab as "plan");
       expect([tab, await page.evaluate(`document.documentElement.scrollWidth > innerWidth`)]).toEqual([tab, false]);
+      if (which === "start") card.add(await page.evaluate(`(() => { const card = document.querySelector("#start-card"), from = card.getBoundingClientRect(); return JSON.stringify([from.height, ...[...card.querySelectorAll("[data-kept], .go")].map(part => part.getBoundingClientRect().top - from.top)]); })()`));
+      if (tab === "models" || tab === "settings") {
+        const rows = await page.evaluate<{ names: string[]; controls: Record<string, string> }>(ROWS);
+        expect(rows.names.length).toBeGreaterThan(7);
+        expect(rows.names).toEqual(sameRows[tab] ??= rows.names);
+        for (const [row, controls] of Object.entries(rows.controls)) { expect(controls).not.toBe(""); expect([row, controls]).toEqual([row, sameControls[row] ??= controls]); }
+      }
     }
+    // The open tab's own link goes, and nothing else on the start card moves (AC-START-04).
+    if (which === "start") expect([...card]).toHaveLength(1);
     expect(page.problems).toEqual([]);
   }
 }, 60_000);
@@ -124,6 +180,12 @@ it("keeps the start card in view as its page scrolls, and shows a part's name in
   await start.evaluate("scrollTo(0, 600)");
   await start.waitFor("scrollY > 300");
   expect(await start.evaluate(inView("#start-card"))).toBe(true);
+  // A card with much to settle takes most of the window: the accounts it points to can still be brought into view, uncovered.
+  const held = await open((await serve(heldStart())).address);
+  await held.evaluate("scrollTo(0, 600)");
+  await held.waitFor("scrollY > 300");
+  await held.evaluate(`document.querySelector(".side > :last-child").scrollIntoView({ block: "end" })`);
+  expect(await held.evaluate(`(() => { const accounts = document.querySelector(".side > :last-child"), box = accounts.getBoundingClientRect(); return [0.1, 0.5, 0.95].map(at => accounts.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height * at))); })()`)).toEqual([true, true, true]);
   const phone = await open((await serve(running(), DONE_STAGES)).address, 390);
   const name = `document.querySelector('[data-part="requirements"] .nm')`;
   // On a phone as narrow as this one a longer name would be cut; make it so, then press it.
@@ -212,6 +274,27 @@ describe("moving around", () => {
     await page.waitFor(`document.querySelector("main").dataset.page === "run" && ${openedTab} === "plan"`);
   }, 60_000);
 });
+
+it("puts the card of the session working feedback in at the top of the Review tab, over the review and what was sent (AC-REVIEW-02)", async () => {
+  const page = await open((await serve(feedbackWorkedIn(), planned)).address);
+  const tops = await page.evaluate<number[]>(`["#panel-review .work", "#panel-review [data-review]", "#panel-review [data-after-feedback-working]", "#panel-review [data-command-away]"].map(selector => document.querySelector(selector).getBoundingClientRect().top)`);
+  expect(tops).toEqual([...tops].sort((one, other) => one - other));
+  expect(await page.evaluate(`document.querySelector("#panel-review").firstElementChild.className`)).toContain("work");
+  expect(await page.evaluate(`document.querySelector("#start-card .go").innerText.trim()`)).toBe("Start when my feedback is in");
+}, 60_000);
+
+it("once Kiln is lost at a review, keeps its pages and what was typed, holds what needs Kiln, and says how to see the command again (AC-REVIEW-01)", async () => {
+  const server = await serve(finalReview(), planned);
+  const page = await open(server.address);
+  expect(await page.evaluate(`document.querySelector("[data-own-session] [data-command]").dataset.command`)).toContain("claude --resume");
+  await page.evaluate(`(() => { const box = document.querySelector("#panel-review textarea"); box.value = "Gift cards too"; box.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  await server.close();
+  servers.splice(0);
+  await page.waitFor(`document.querySelector("[data-terminal-reason]")`, 30_000);
+  expect(await page.evaluate(`document.querySelector("#panel-review textarea").value`)).toBe("Gift cards too");
+  expect(await page.evaluate(`["#panel-review textarea", "[data-action=send-feedback]", "[data-resume]", "#start-card .go"].map(selector => document.querySelector(selector).matches(":disabled"))`)).toEqual([true, true, true, true]);
+  expect(await page.evaluate(`document.querySelector("[data-terminal-reason]").innerText`)).toBe("Reconnect to see this command. If Kiln is closed, `kiln status docs/prds/customer-returns/` gives it.");
+}, 60_000);
 
 it("once Kiln is lost, says what was last known, stops every spinner and holds what needs Kiln, while tabs and the plan still open", async () => {
   const server = await serve(running(), DONE_STAGES);

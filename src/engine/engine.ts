@@ -265,6 +265,8 @@ import {
   type RepositoryPaths,
   type FieldCheckOutcome,
   type TakenBranch,
+  sourceCopyProblem,
+  type SourceMaterial,
 } from "./worktree-setup.js";
 import { branchList, catchUpRepository, catchUpSentence, existingBranchPreview, newBranchPreview, otherStartedBranches, readCatchUp, readRepositoryRefs, startedFromNote, startPause, stoppedCatchUpOffer, uncommittedFiles, type BranchChoice, type CatchUpOffer, type StartPause, type StartPreview, type StartRepository } from "./start-from.js";
 import { gitError, isAncestor, shortSha } from "./git-reads.js";
@@ -5232,10 +5234,8 @@ export class Engine {
     this.settingsTab.follow();
     if (!this.requirementsOpen && body.refinementConfirmed !== true) return { ok: false, status: 400, reason: "Confirm the documents have been through requirements refinement first." };
     if (record.origin && !record.prdDirectory && this.requirementsOpen) {
-      const input = await inspectSource(this.git, record.repository.mainCheckoutPath, record.origin.path);
-      if ("problem" in input) return refuse(input.problem);
-      record.origin = input.origin;
-      record.featureName = input.origin.title;
+      await this.readSource();
+      if (this.sourceProblem) return refuse(this.sourceProblem);
     }
     // A page a reset built keeps Start unavailable while a start check fails (run restart AC-RESET-04), as does a row that asks.
     if (this.startBlockedBy) return refuse(this.startBlockedBy);
@@ -5261,6 +5261,7 @@ export class Engine {
       const spendingHold = this.spendingHold();
       if (spendingHold) return refuse(spendingHold);
       const fields = await this.runFieldChecks();
+      if (this.sourceProblem) return refuse(this.sourceProblem);
       const preview = this.startPreview;
       const existing = preview?.from === "existing";
       const repositories: PlannedRepository[] = existing
@@ -5319,6 +5320,11 @@ export class Engine {
         list.push(entry);
       }
       record.start = { from: choice.from, bringUpToDate: choice.bringUpToDate };
+      if (this.sourceMaterial && this.startsFromSource) {
+        // The start commit holds the same source material, so the run's origin is that commit (Kiln Follow Your Run UI AC-START-03).
+        const commit = existing ? preview!.planSource!.sha : fields.startCommits[repositories[0]!.name]!;
+        record.origin = { ...record.origin!, commit, committedAt: await gitText(this.git, record.repository.mainCheckoutPath, ["show", "-s", "--format=%cI", commit]) };
+      }
       if (startedFrom === undefined) delete record.startedFrom; else record.startedFrom = startedFrom;
       // Entries the plan no longer names are kept only while they hold Kiln's branch.
       const leftOut = record.repositories.filter((entry) => !list.includes(entry) && entry.createdBranch !== undefined);
@@ -6489,6 +6495,20 @@ export class Engine {
     this.setNamedRows(checks.report.named);
     this.readMissingBilling();
     return true;
+  }
+
+  /**
+   * Check again on the start card (Kiln Follow Your Run UI AC-START-07): reads everything that can
+   * hold this start afresh, as opening the page does, and the agents' accounts with it.
+   */
+  async checkStartAgain(): Promise<CommandResult> {
+    if (this.reviewStop !== "final" && (this.record.startedAt !== undefined || this.settingUp)) return refuse("Kiln checks what holds a start before Start is pressed, and at the final review.");
+    if (!await this.rerunStartChecks()) await this.resolveRepositoriesBeforeStart(true);
+    await this.refreshAgents();
+    // A Start pressed meanwhile makes its own checks.
+    if (this.reviewStop !== "final" && this.record.startedAt === undefined && !this.settingUp) await this.runFieldChecks();
+    this.changed();
+    return { ok: true };
   }
 
   async startAgain(): Promise<CommandResult> {
@@ -10185,6 +10205,8 @@ export class Engine {
 
   finalStartProblems: string[] = [];
   finalStartReport: StartCheckReport | undefined;
+  /** The final review's page that no longer matches the documents, as Start the build refuses it. */
+  finalPagesStale: string | undefined;
 
   private async readFinalStartChecks() {
     const dir = this.record.prdDirectory!;
@@ -10195,8 +10217,15 @@ export class Engine {
     this.finalStartReport = report;
     await this.readNamedNotSetUp(report.named);
     this.finalStartProblems = [...report.missingDocuments.map(m => m.name), ...report.problems];
+    this.finalPagesStale = await this.stalePages(dir);
     this.readMissingBilling();
     return report;
+  }
+
+  private async stalePages(dir: string): Promise<string | undefined> {
+    const pages = await reviewPagesState(this.git, this.worktreePath, dir);
+    if (!pages.review.current) return "The stakeholder review needs refreshing. Press Recheck the documents.";
+    return pages.current ? undefined : "The technical design overview needs refreshing. Press Recheck the documents.";
   }
 
   get requirementsBuildPlan(): PlanRead | undefined {
@@ -10251,9 +10280,7 @@ export class Engine {
     await this.refreshBilling(true);
     const routeHold = this.buildRouteHold();
     if (routeHold) { this.changed(); return refuse(routeHold); }
-    const pages = await reviewPagesState(this.git, this.worktreePath, dir);
-    if (!pages.review.current) return refuse("The stakeholder review needs refreshing. Press Recheck the documents.");
-    if (!pages.current) return refuse("The technical design overview needs refreshing. Press Recheck the documents.");
+    if (this.finalPagesStale) { this.changed(); return refuse(this.finalPagesStale); }
     const committed = await this.requirementsCommitted();
     if (!committed.passed) return refuse(committed.facts.join("\n"));
     // The person's own commits at the review go to the feature branch before the build (AC-STAGE-02).
@@ -11348,7 +11375,7 @@ export class Engine {
     const left = !byHand && report?.next ? this.feedbackNotWorkedIn(key, stage, report) : [];
     if (left.length) return stop([committed, { name: "Feedback worked in", passed: false, facts: left.map(message => `${message.id} was not worked in: ${message.text.length > 120 ? `${message.text.slice(0, 117)}...` : message.text}`) }])!;
     const prior = this.record.prdDirectory;
-    const found = await locateWrittenPrd(this.git, this.worktreePath, this.record.repositories[0]!.baseCommit!, prior, report?.prdDirectory);
+    const found = await locateWrittenPrd(this.git, this.worktreePath, this.requirementsBase, prior, report?.prdDirectory);
     // requirements_finished holds only with the phase plan written or the build next (AC-PLAN-08): a report that
     // gives it otherwise is recorded without it, so the driver runs the stage it names next and not the final review.
     const reportedIn = found.directory ?? prior;
@@ -15566,11 +15593,13 @@ export class Engine {
       this.changed();
     }
     try {
+      if (this.record.startedAt === undefined && this.startsFromSource) await this.readSource();
       const { settings } = this.record;
       const repositories = this.plannedRepositories;
       const reads = await Promise.all(repositories.map((repository) => originBranches(this.git, repository.mainCheckoutPath)));
       const origins = new Map<string, OriginRead>(repositories.map((repository, index) => [repository.name, reads[index]!]));
       if (run === this.fieldCheckRun) {
+        if (reads[0]?.ok) this.sharedBranch = defaultBaseBranch(reads[0].value);
         repositories.forEach((repository, index) => {
           const origin = reads[index]!;
           const isPrd = repository.kind === "prd";
@@ -15601,6 +15630,7 @@ export class Engine {
         settings,
         prdTree: this.options.prdTree ?? "",
         ...(this.requirementsOpen && this.record.origin ? { source: this.record.origin } : {}),
+        ...(this.startsFromSource && this.sourceMaterial ? { material: this.sourceMaterial } : {}),
         repositories: repositories.map(repository => ({ ...repository, label: this.labelOf(repository.name) })),
         origins,
         multiRepository: repositories.length > 1,
@@ -15767,13 +15797,13 @@ export class Engine {
    * The starting point (run restart "The starting point"): the saved choice, else computed at
    * each preview: `existing` when a branch named `settings.featureBranch` exists in any of the
    * PRD's repositories, local or on origin. A started record without one started on a new branch.
-   * A start from source material or a planned PRD, with no PRD folder yet, always cuts a new branch
-   * (AC-BEGIN-06), even when a reset left the branch Kiln cut, so the name check asks for another.
+   * A start from source material or a planned PRD, with no PRD folder yet, cuts a new branch until the
+   * person chooses one that exists (Kiln Follow Your Run UI AC-START-03), even when a reset left the
+   * branch Kiln cut, so the name check asks for another.
    */
   get startChoice(): { from: "new" | "existing"; bringUpToDate: boolean } {
-    if (this.startsFromSource) return { from: "new", bringUpToDate: this.record.start?.bringUpToDate ?? true };
     if (this.record.start) return this.record.start;
-    if (this.record.startedAt !== undefined) return { from: "new", bringUpToDate: true };
+    if (this.record.startedAt !== undefined || this.startsFromSource) return { from: "new", bringUpToDate: true };
     return { from: this.featureBranchExists ? "existing" : "new", bringUpToDate: true };
   }
 
@@ -15786,7 +15816,7 @@ export class Engine {
    * field check changes nothing.
    */
   async openStartFrom(found?: { branch: string | undefined }): Promise<void> {
-    const open = () => this.record.startedAt === undefined && !this.settingUp && this.fieldChecksRunning === 0 && !this.stopping && !this.workspaceFixed && !this.startsFromSource;
+    const open = () => this.record.startedAt === undefined && !this.settingUp && this.fieldChecksRunning === 0 && !this.stopping && !this.workspaceFixed && (!this.startsFromSource || this.record.start?.from === "existing");
     if (!open() || (!found && (this.requirementsOpen || !this.options.startPlan))) return;
     const { record } = this;
     const { start } = record;
@@ -15843,7 +15873,7 @@ export class Engine {
     let preview: StartPreview;
     if (choice.from === "existing") {
       preview = await existingBranchPreview({
-        git: this.git, gh: this.options.tools.gh, env: this.options.env, prdDirectoryFromRoot: this.paths.prdDirectoryFromRoot, ...(this.requirementsOpen ? { requirements: true } : {}),
+        git: this.git, gh: this.options.tools.gh, env: this.options.env, prdDirectoryFromRoot: this.paths.prdDirectoryFromRoot, ...(this.requirementsOpen ? { requirements: true } : {}), ...(this.startsFromSource ? { sourceMaterial: true } : {}), ...(this.startsFromSource && this.sourceMaterial ? { material: this.sourceMaterial } : {}),
         branch: this.record.settings.featureBranch, bringUpToDate: choice.bringUpToDate, repositories, refs, others,
         resolve: (phases) => resolvePlanRepositories({ git: this.git, env: this.options.env, prd: { name: this.paths.repositoryName, mainCheckoutPath: this.paths.mainCheckoutPath, github: this.record.repository.github }, entries: this.record.repositories, phases, say: (line) => this.repositoryLine(line), said: this.repositoryLinesSaid, changing: [...this.changingLocations] }),
         baseOf: name => this.record.settings.bases[name] ?? "",
@@ -15879,10 +15909,34 @@ export class Engine {
    *   await engine.changeStart({ from: "existing", bringUpToDate: true })  // { ok: true }
    */
   /** A start from source material or a planned PRD whose PRD folder doesn't exist yet (AC-BEGIN-06). */
-  private get startsFromSource(): boolean { return !!this.record.origin && !this.record.prdDirectory; }
+  get startsFromSource(): boolean { return !!this.record.origin && !this.record.prdDirectory; }
+
+  /** The source material as the shared branch's local tip holds it now, which every start commit is compared with. */
+  sourceMaterial: SourceMaterial | undefined;
+  /** Why the source material can't be started from any more, as the start checks would say it. */
+  sourceProblem: string | undefined;
+  /** The shared branch of the PRD's repository, as origin last gave it. */
+  sharedBranch: string | undefined;
+
+  /** What a requirements session's new PRD is told apart from: where the run started, or where its branch was last brought up to date, which it is only while nothing is written on it. */
+  private get requirementsBase(): string {
+    const entry = this.record.repositories[0]!;
+    return this.record.branchCatchUps?.findLast(row => row.repository === entry.name && row.at >= this.record.startedAt!)?.to ?? entry.runStartCommit ?? entry.baseCommit!;
+  }
+
+  /** Reads the source material again, so the page and Start use the commit the shared branch is at (Kiln Follow Your Run UI AC-START-03). */
+  private async readSource(): Promise<void> {
+    const { record } = this;
+    const { path } = record.origin!;
+    const read = await inspectSource(this.git, record.repository.mainCheckoutPath, path).catch((error: Error) => ({ problem: `Kiln couldn't read ${path}: ${error.message}` }));
+    if ("problem" in read) { this.sourceProblem = read.problem; return; }
+    this.sourceProblem = undefined;
+    this.sourceMaterial = read.material;
+    record.origin = read.origin;
+    record.featureName = read.origin.title;
+  }
 
   async changeStart(start: { from: "new" | "existing"; bringUpToDate: boolean }): Promise<CommandResult> {
-    if (start.from === "existing" && (this.startsFromSource || (this.requirementsOpen && !this.record.prdDirectory))) return refuse("Source material starts on a new feature branch.");
     if (this.record.startedAt !== undefined || this.settingUp) return refuse("Where Kiln starts from is fixed once Start is pressed.");
     if (this.workspaceFixed) return refuse("The workspace folder and feature branch are fixed once a repository is set up.");
     this.record.start = { from: start.from, bringUpToDate: start.bringUpToDate };
@@ -15918,8 +15972,9 @@ export class Engine {
       const fetched = await fetchIfMissing(this.git, repository.mainCheckoutPath, repository.baseBranch, repository.baseTip);
       let message = fetched;
       if (!message && repository.kind === "prd") {
-        const tree = await runGit(this.git, repository.mainCheckoutPath, ["rev-parse", `${repository.baseTip}:${this.paths.prdDirectoryFromRoot}`]);
-        if (tree.exitCode !== 0 || tree.stdout.trim() !== (this.options.prdTree ?? "")) message = `${repository.baseBranch} on origin has different PRD documents from this checkout. Push them to ${repository.baseBranch} first; every session starts from there.`;
+        const tree = this.startsFromSource ? undefined : await runGit(this.git, repository.mainCheckoutPath, ["rev-parse", `${repository.baseTip}:${this.paths.prdDirectoryFromRoot}`]);
+        if (!tree) message = this.sourceMaterial && await sourceCopyProblem(this.git, repository.mainCheckoutPath, this.sourceMaterial, repository.baseTip, repository.baseBranch);
+        else if (tree.exitCode !== 0 || tree.stdout.trim() !== (this.options.prdTree ?? "")) message = `${repository.baseBranch} on origin has different PRD documents from this checkout. Push them to ${repository.baseBranch} first; every session starts from there.`;
       }
       if (message) { if (repository.kind === "prd") errors.baseBranch = message; else baseErrors[repository.name] = message; }
       else startCommits[repository.name] = repository.baseTip;

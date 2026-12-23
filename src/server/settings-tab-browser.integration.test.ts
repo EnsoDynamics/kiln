@@ -218,6 +218,9 @@ it("changes the one setting from the tab or from the button over the cards, and 
 it("replaces saved settings that can't be read with Kiln's own on a press (AC-DEFAULTS-01)", async () => {
   const path = "/home/sam/.kiln/settings-defaults.json";
   const page = await open(withRows(documentsFoundSnapshot(), {}, {}, { unreadable: { path, reason: "It isn’t valid JSON.", canReplace: true, holdsStart: true } }));
+  // The start card says it too, and its button waits for it (AC-START-07).
+  await page.click("#start-card label.refined input");
+  expect(await page.evaluate(`[!!document.querySelector("#start-card [data-unreadable-settings]"), document.querySelector("#start-card .go").disabled]`)).toEqual([true, true]);
   await press(page, "[data-settings-tab] [data-unreadable-settings]", "Replace it with Kiln’s settings");
   for (let wait = 0; !server!.commands.length && wait < 100; wait++) await new Promise(resolve => setTimeout(resolve, 50));
   expect(server!.commands).toEqual(['POST /api/settings-defaults {"action":"replace_unreadable"}']);

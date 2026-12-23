@@ -22,8 +22,8 @@
     models?: Snippet; settings?: Snippet;
     /** The Review tab, while there is a review to answer. */
     review?: Snippet | undefined;
-    /** The start page's card with the start button. */
-    start?: Snippet;
+    /** The start page's card with the start button, which leaves out the link to the open tab. */
+    start?: Snippet<[PageTab]>;
     /** The run page's cards: work in progress, stops, and the delivery. */
     cards?: Snippet;
     accounts?: Snippet;
@@ -86,8 +86,8 @@
     <!-- With the connection lost every control that needs Kiln stays in place and can't be pressed. -->
     <div class="columns {page}">
       {#if cards}<fieldset class="cards" id="run-cards" disabled={!connected}>{@render cards()}</fieldset>{/if}
-      <div class="side" class:sticky={page === "start"}>
-        {#if start}<fieldset class="start-card" id="start-card" disabled={!connected}>{@render start()}</fieldset>{/if}
+      <div class="side">
+        {#if start}<fieldset class="start-card" id="start-card" disabled={!connected}>{@render start(open)}</fieldset>{/if}
         {@render accounts?.()}
       </div>
       <div class="tabbed"><PageTabs {tabs} {open} count={snapshot.plan?.count} onOpen={openTab} /></div>
@@ -103,6 +103,13 @@
   .cards, .side, .tabbed, .session { min-width: 0; display: flex; flex-direction: column; gap: 18px; }
   .cards, .start-card { scroll-margin-top: 16px; }
   .start-card { display: flex; flex-direction: column; gap: 18px; }
+  /* One column: the start card, then the tabs with the review to read, then the accounts. */
+  @media (max-width: 959.98px) {
+    .columns.start .side { display: contents; }
+    .columns.start .side > :global(*) { order: 2; }
+    .columns.start .side > .start-card { order: 0; }
+    .columns.start .tabbed { order: 1; }
+  }
   @media (min-width: 960px) {
     .columns { grid-template-columns: minmax(0, 1fr) 320px; }
     .columns.run { grid-template-areas: "cards side" "tabs tabs"; }
@@ -110,7 +117,8 @@
     .cards { grid-area: cards; }
     .side { grid-area: side; }
     .tabbed { grid-area: tabs; }
-    /* The start card stays in view as the page scrolls while the two columns stand side by side. */
-    .sticky { position: sticky; top: 16px; }
+    /* The start card stays in view as the page scrolls while the two columns stand side by side. The column scrolls by itself when the card and the accounts are taller than the window, so neither covers the other. */
+    .columns.start .side { position: sticky; top: 16px; max-height: calc(100vh - 80px); overflow-y: auto; scrollbar-width: thin; }
+    .columns.start .side > :global(*) { flex-shrink: 0; }
   }
 </style>

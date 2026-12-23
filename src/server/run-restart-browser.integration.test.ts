@@ -316,35 +316,32 @@ function startingFromBranch(closed: boolean): Snapshot {
   });
 }
 
-describe("Documents found's plan-source box and Start from choices (AC-LOOK-01)", () => {
-  /** The box's border colour and lines. */
-  const box = (page: BrowserPage) => page.evaluate<{ border: string; lines: string[] } | null>(`(() => {
-    const box = document.querySelector('.source-box');
-    return box && { border: getComputedStyle(box).borderTopColor, lines: [...box.children].map(e => e.textContent.trim()) };
-  })()`);
+describe("where the documents were read and the Start from choices (AC-LOOK-01; Kiln Follow Your Run UI AC-START-06)", () => {
+  const documents = (page: BrowserPage) => page.evaluate<string>(`document.querySelector("[data-kept=documents]").innerText.replace(/\\s+/g, " ").trim()`);
   /** The two places a run can start from, on the Settings tab, the one in force after a star (Kiln Follow Your Run UI AC-SETTINGS-01). */
   const choices = (page: BrowserPage) => page.evaluate<string[]>(`[...document.querySelectorAll('[data-setting=branch] [aria-label="Work on"] button')].map(e => (e.getAttribute("aria-pressed") === "true" ? "*" : "") + e.textContent.trim())`);
 
-  it("draws where the plan was read and the count in an amber box when phases are closed there, and which branch the run starts from", async () => {
+  it("says how many phases are built already and which one is first, lists the documents and where they were read on request, and which branch the run starts from", async () => {
     const { server, page } = await open(startingFromBranch(true));
     try {
-      await page.waitFor(`document.querySelector("details.found summary")`);
-      await page.click("details.found summary");
-      await words(page, "Kiln starts at Phase 3.");
-      expect(await box(page)).toEqual({ border: "rgba(230, 180, 80, 0.55)", lines: ["Read from feature/receipts-by-hand", "3 of 5 phases are already closed on that branch. Kiln starts at Phase 3."] });
+      await words(page, "Show the documents");
+      expect(await documents(page)).toBe("Documents Every check passed. 14 criteria, 5 phases, 2 open assumptions 3 of 5 phases are already built on feature/receipts-by-hand. The build starts with phase 3. Show the documents");
+      await page.click("[data-kept=documents] .docs");
+      await words(page, "Hide the documents");
+      expect(await documents(page)).toContain("Hide the documents PRD customer-returns-prd.md Technical design technical-design.md Assumptions assumptions.md Phase plan 6 phase documents Read from feature/receipts-by-hand.");
       await openTab(page, "settings");
       expect(await choices(page)).toEqual(["A new branch", "*A branch that exists"]);
       expect(page.problems).toEqual([]);
     } finally { await page.close(); await server.close(); }
   });
 
-  it("draws the box neutral when no phase is closed where the plan was read, and fits both on a phone", async () => {
+  it("says nothing of built phases when none is closed, and fits on a phone", async () => {
     const { server, page } = await open(startingFromBranch(false), 390);
     try {
-      await page.waitFor(`document.querySelector("details.found summary")`);
-      await page.click("details.found summary");
-      await words(page, "Read from feature/receipts-by-hand");
-      expect((await box(page))!.border).toBe("rgba(237, 232, 221, 0.18)");
+      await words(page, "Show the documents");
+      await page.click("[data-kept=documents] .docs");
+      await words(page, "Read from feature/receipts-by-hand.");
+      expect(await documents(page)).not.toContain("already built");
       expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
       await openTab(page, "settings");
       expect(await choices(page)).toEqual(["A new branch", "*A branch that exists"]);

@@ -9,7 +9,7 @@ import type { PhaseView, RequirementsRow, RequirementsView, Snapshot } from "../
 import type { RunFacts } from "../../../src/engine/run-view.js";
 import { audits, building, DONE_STAGES, phases, requirements, stages } from "../../../src/test-support/run-states.js";
 import { needsYouMessageSnapshot, RUNNING_NOW, WAIVER } from "../../../src/test-support/sample-snapshots.js";
-import { planRow, text } from "../test-support/page-parts.js";
+import { planRow, tabOf, text } from "../test-support/page-parts.js";
 import { renderPage } from "../test-support/render-page.js";
 
 const page = (snapshot: Snapshot, facts?: RunFacts) => renderPage({ snapshot, connected: true, now: RUNNING_NOW, ...(facts ? { facts } : {}) }).body;
@@ -84,5 +84,6 @@ it("keeps the review's page, with the stopped session's card on its Review tab, 
   expect(body).toContain('data-page="start"');
   expect(body).toMatch(/id="tab-review"[^>]*aria-selected="true"|aria-selected="true"[^>]*id="tab-review"/);
   expect(body).toContain('id="work-req-f1"');
-  expect(text(body)).toContain("Your feedback isn't in yet");
+  expect(text(tabOf(body, "review"))).toMatch(/Your feedback You · .*Use the short name\./);
+  expect(text(tabOf(body, "review"))).not.toContain("Your feedback is in");
 });

@@ -9,6 +9,7 @@ import { delimiter, join } from "node:path";
 import { ASSUMPTIONS, PHASES, PRD, DESIGN } from "../test-support/fixture-documents.js";
 import { installCursorPicker } from "../test-support/cursor-picker-fixture.js";
 import { launchChrome } from "../test-support/headless-chrome.js";
+import { tabRows } from "../test-support/tab-rows.js";
 import { openTab } from "../test-support/prd-page.js";
 import { startLocalServer } from "../server/local-server.js";
 import { afterEach, expect, it } from "vitest";
@@ -63,8 +64,11 @@ it("holds at both reviews and refuses a build without phase documents, including
   expect(engine.record.prdDirectory).toBeUndefined();
   expect(await engine.startRequirementsBuild(true)).toMatchObject({ ok: false, reason: "Start the build is available only at the final review." });
   expect(h.claudeCalls()).toHaveLength(0);
+  const rowsBefore = tabRows(buildSnapshot(engine));
   expect(await engine.start()).toMatchObject({ ok: true });
   await engine.settled();
+  // The early review offers the rows that were there before the start (Kiln Follow Your Run UI AC-SAME-01).
+  expect(tabRows(buildSnapshot(engine))).toEqual(rowsBefore);
   expect(buildSnapshot(engine).requirements?.review?.kind, JSON.stringify({ facts: engine.record.phases, events: h.events, session: engine.latestSession(Object.keys(engine.record.phases)[0]!)?.runs.at(-1) })).toBe("early");
   expect(engine.record.preflight?.due).toBeUndefined();
   const earlyToken = engine.controlView().token;
@@ -159,7 +163,7 @@ it("holds at both reviews and refuses a build without phase documents, including
       await page.waitFor(`document.querySelector('[data-review="final"]')`);
       expect(await page.evaluate<string>("document.body.innerText")).toContain("The requirements finished without a phase plan. Kiln builds only from phase documents.");
       expect(await page.evaluate<boolean>('[...document.querySelectorAll("button")].find(b => b.textContent.trim() === "Start the build")?.disabled')).toBe(true);
-      const command = await page.evaluate<string>('document.querySelector("[data-own-session] .command .mono")?.textContent');
+      const command = await page.evaluate<string>('document.querySelector("[data-own-session] [data-command]")?.dataset.command');
       expect(command).toContain(engine.worktreePath);
       expect(command).toMatch(/\bclaude\b/);
     } finally { await chrome.close(); }
@@ -247,7 +251,7 @@ it("holds at both reviews and refuses a build without phase documents, including
     expect(reopened.reviewStop).toBe("final");
     expect(buildSnapshot(reopened).requirements?.review?.openAssumptions).toBe(2);
     await openTab(page, "review");
-    expect(await page.evaluate<string>('document.querySelector("[data-review] .fact").innerText.replace(/\\s+/g, " ")')).toContain("2 assumptions not yet confirmed. The build can go ahead on them.");
+    expect(await page.evaluate<string>('document.querySelector("[data-page=review]").innerText.replace(/\\s+/g, " ")')).toContain("2 open assumptions");
     // Every build activity needs a permitted route before Start the build, as at Start, and the final review shows the
     // audits' and the pull request's choices beside the phases (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-05, AC-SPEND-02).
     const defaultsFile = modelDefaultsPath(h.env);
@@ -271,6 +275,7 @@ it("holds at both reviews and refuses a build without phase documents, including
     expect(buildSnapshot(reopened).requirements?.build?.routeHold).toContain("Billing holds");
     expect(buildSnapshot(reopened).billingCards).toEqual(expect.arrayContaining([expect.objectContaining({ title: "Anthropic API", reading: expect.objectContaining({ route: "metered", approved: false }) })]));
     expect(reopened.controlView().controls.find(c => c.name === "start-build")).toMatchObject({ available: false, reason: expect.stringContaining("Billing holds") });
+    await page.waitFor(`document.querySelector("[data-holds] [data-hold=billing]")?.innerText.includes("See Accounts") && document.querySelector('[data-action="start-build"]').disabled`);
     expect(reopened.record.requirements?.phase).toBe("final_review");
     delete h.env.ANTHROPIC_API_KEY;
     // A Claude Code reading that fails, even when taken again, holds Start the build: the hold says Kiln couldn't check the
@@ -282,10 +287,10 @@ it("holds at both reviews and refuses a build without phase documents, including
     expect(held?.routeHold).not.toMatch(/subscription|seat/i);
     // Nowhere on the page, the build's rows included, does it say Kiln can't use the account or route.
     expect(JSON.stringify(buildSnapshot(reopened))).not.toMatch(/Kiln can't use this account|Correct the account or route/);
-    await page.waitFor('!!document.querySelector(\'[data-build-recheck] [data-action="check-account-again"]\')');
+    await page.waitFor(`document.querySelector("[data-holds]")?.innerText.includes("Kiln couldn't check the Claude Code account") && !!document.querySelector('[data-holds] [data-action="check-start"]') && document.querySelector('[data-action="start-build"]').disabled`);
     delete h.env.KILN_STANDIN_VERSION_FAILS;
-    await page.click('[data-action="check-account-again"]');
-    await page.waitFor('!document.querySelector("[data-build-recheck]")');
+    await page.click('[data-holds] [data-action="check-start"]');
+    await page.waitFor('!document.querySelector("[data-holds]")');
     expect(buildSnapshot(reopened).requirements?.build?.routeHold).toBeUndefined();
     await reopened.refreshBilling(true);
     const startButton = 'main.prd [data-action="start-build"]';
@@ -478,6 +483,9 @@ it("takes Phases run from kiln settings at the final review, so kiln start-build
     expect(buildSnapshot(engine).plan!.sections[1]!.rows.filter(row => row.kind === "phase").map(row => [row.title, row.waits])).toEqual([["Part 1", undefined], ["Part 2", undefined], ["Part 3", "After phase 1"]]);
     // The question that lets Kiln merge names the repository the plan names and the build hasn't set up yet, too (AC-SETTINGS-04).
     expect(merges()).toEqual([["acme-shop", "develop", true], ["returns-extra", "develop", false]]);
+    // Agreed to for that repository alone, it stands, and gives nothing for the other.
+    expect(await engine.changeSettings({ earlyMerges: true, earlyMergeTargets: engine.mergeBranches().filter(one => !one.setUp).map(one => one.target!) })).toEqual({ ok: true });
+    expect(engine.mergeBranches().map(one => [one.label, one.covered])).toEqual([["acme-shop", false], ["returns-extra", true]]);
     log = "";
     expect(await runKilnCommand(["start-build", dir, "--only-if-status-matches", await token(), "--command-id", "final-start-build"], context), log).toBe(0);
     // Neither of the first two depends on the other, so both start, each in its own workspace, before either finishes.
@@ -529,7 +537,6 @@ it("passes over a default name whose branch is merged, explains a taken name wit
   await h.engine.refreshStartPreview();
   expect(h.engine.record.settings.featureBranch).toBe("feature/side-2");
   expect(h.engine.fieldErrors.featureBranch).toBeUndefined();
-  expect(await h.engine.changeStart({ from: "existing", bringUpToDate: true })).toMatchObject({ ok: false, reason: "Source material starts on a new feature branch." });
   expect(await h.engine.start({})).toMatchObject({ ok: true });
   await h.engine.settled();
   expect(git(h.sandbox, h.engine.worktreePath, "branch", "--show-current").trim()).toBe("feature/side-2");

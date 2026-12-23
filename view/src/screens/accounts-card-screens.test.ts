@@ -19,7 +19,7 @@ function requirementsSnapshot(): Snapshot {
   const requirements: RequirementsView = {
     origin: { kind: "prd", path: "docs/changes/return-labels", title: "Return labels", files: ["docs/changes/return-labels/return-labels-prd.md"], commit: "b83d1f6".padEnd(40, "0"), committedAt: "2026-11-27T14:05:00Z" },
     standsAt: "PRD written, no technical design yet",
-    start: { from: "existing", branches: [{ name: "prd/return-labels", available: true }], previewId: "p", holds: "prd/return-labels" },
+    start: { from: "existing", bringUpToDate: true, repositories: [], closedCount: 0, branches: [{ name: "prd/return-labels", available: true }], previewId: "p", holds: "prd/return-labels" },
     plan: { status: "none", agent: "Claude Code", canReadAgain: true },
     rows: [{ key: "kiln:next", title: "Next stage", state: "next" }, { key: "build", title: "Build", state: "planned" }],
     feedback: [],

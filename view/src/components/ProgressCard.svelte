@@ -106,7 +106,7 @@
       </div>
     </div>
   {/if}
-  {#if requirements?.afterFinalFeedback && card.kind === "feedback"}<AfterFinalFeedbackBar after={requirements.afterFinalFeedback} hasOverview={requirements.afterFinalFeedbackHasOverview} needsConfirmation={requirements.afterFinalFeedbackNeedsConfirmation} {connected} />{/if}
+  {#if requirements?.afterFinalFeedback && !requirements.atReview && card.kind === "feedback"}<AfterFinalFeedbackBar after={requirements.afterFinalFeedback} hasOverview={requirements.afterFinalFeedbackHasOverview} needsConfirmation={requirements.afterFinalFeedbackNeedsConfirmation} {connected} />{/if}
 </section>
 
 <style>

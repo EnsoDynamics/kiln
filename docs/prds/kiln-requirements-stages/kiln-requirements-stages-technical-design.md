@@ -93,6 +93,8 @@ Superseded in part by: `docs/changes/kiln-home-next-step/kiln-home-next-step-tec
 
 ## Starting
 
+Superseded in part by: `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md`, §Every Choice Before Anything Runs (a start from source material takes a base branch, a worktree and an existing branch).
+
 ### What `kiln run` accepts (AC-BEGIN-01 to 05, AC-BEGIN-08)
 
 Superseded in part by: `docs/changes/kiln-pick-up-work-built-by-hand/kiln-pick-up-work-built-by-hand-technical-design.md`, §Choosing the Branch (AC-BEGIN-08's default is `lineCopy`'s, phase work first, and is computed at each open, never saved).

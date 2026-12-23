@@ -10,7 +10,7 @@ import CatchUpOffer from "../components/CatchUpOffer.svelte";
 import CompletedPlanCheck from "../components/CompletedPlanCheck.svelte";
 import ExecutionHistory from "../components/ExecutionHistory.svelte";
 import { sampleSettingsRows } from "../../../src/test-support/sample-tabs.js";
-import { settingRow } from "../test-support/page-parts.js";
+import { settingRow, startCardOf } from "../test-support/page-parts.js";
 import { renderPage, renderSession } from "../test-support/render-page.js";
 
 const text = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").replace(/ ([.,])/g, "$1").trim();
@@ -49,9 +49,10 @@ it("names the PRD's repository by its label in the page header and the clean-che
   snapshot.documents!.checks = [{ name: "Repositories found on this computer", passed: true }, { name: "Working tree of acme/acme-shop is clean", passed: true }];
   const html = renderPage({ snapshot, config: { token: "fixture-token", base: "/customer-returns" }, connected: true, now: Date.now() }).body;
   expect(text(html.split(/class="where[^"]*"/)[1]!.split("</div>")[0]!)).toContain("Repository acme/acme-shop");
-  // Redrawn with the label in its own name span, as the check names it.
-  expect(html).toMatch(/<span class="mono check-name[^"]*">acme\/acme-shop<\/span>/);
-  expect(text(html)).toContain("Working tree of acme/acme-shop is clean");
+  // A check is named only when it fails (Kiln Follow Your Run UI AC-START-06, AC-START-07).
+  expect(text(html)).toContain("Every check passed.");
+  snapshot.documents!.checks[1] = { name: "Working tree of acme/acme-shop is clean", passed: false, text: "The checkout of acme/acme-shop has uncommitted changes in 1 file: notes.txt" };
+  expect(text(startCardOf(renderPage({ snapshot, config: { token: "fixture-token", base: "/customer-returns" }, connected: true, now: Date.now() }).body))).toContain("The checkout of acme/acme-shop has uncommitted changes in 1 file: notes.txt.");
 });
 
 it("names each earlier delivery by its label (Phase 7)", () => {

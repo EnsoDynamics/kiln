@@ -7,6 +7,7 @@ import type { ModelView, TierView } from "./activity-models.js";
 import { listed, phasesWord, planWaitLine, type PlanWaitView, type RunsAloneView } from "./parallel-view.js";
 import { countedStages, planNumber, runState, stageKeyOf, stageRow, waitingPulls, pullNumbers, refreshWords, reviewOf, workName, workNames, workTitle, type RunState, type RunStateName, type WorkItem, type WorkState } from "./run-state.js";
 import { runWords } from "./run-words.js";
+import { startCard } from "./start-card.js";
 import type { Timing } from "../session/timing.js";
 import type { PhaseView, RequirementsRow, Snapshot } from "./snapshot.js";
 import { activityKeyKind } from "../state/activity-keys.js";
@@ -147,6 +148,8 @@ export function pageOf(snapshot: Snapshot): RunPage {
  */
 export function withRunView(snapshot: Snapshot, facts: RunFacts = {}): Snapshot {
   const run = runState(snapshot);
+  const start = startCard(snapshot);
+  if (start) snapshot.start = start; else delete snapshot.start;
   const reading: Reading = {
     snapshot, facts, run, work: new Map(run.work.map(item => [item.key, item.state])),
     requirements: (snapshot.requirements?.rows ?? facts.requirementRows ?? [{ key: "requirements", title: "Requirements", state: "done", doneBefore: true }]).filter(row => row.key !== "build"),
@@ -689,11 +692,11 @@ export function startHeldBy(snapshot: Snapshot): string | undefined {
   const asking = snapshot.repositories.filter(row => row.question).length;
   if (asking) return `${asking} ${asking === 1 ? "repository" : "repositories"} to choose`;
   if (settings.startBlockedBy) return "a repository to choose";
-  if (requirements?.start?.problem) return "a branch to choose";
+  if (requirements && settings.fieldErrors.featureBranch) return "a branch to choose";
   if (Object.values(settings.fieldErrors).some(Boolean) || snapshot.repositories.some(row => row.fieldErrors.baseBranch)) return "a setting to correct";
   if (settings.models.problem) return "an agent to set up";
   if (settings.models.spendingHold) return "billing to settle";
-  return undefined;
+  return snapshot.start?.holds.some(hold => !hold.waiting) ? "something to settle" : undefined;
 }
 
 // ---- The header line ------------------------------------------------------------------------

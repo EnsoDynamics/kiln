@@ -65,9 +65,9 @@ describe("current PRD targets and grant browser controls", () => {
       expect(response.status).toBe(400);
       expect(await response.text()).toContain("Unknown development-deployment setting");
     }
-    await page.evaluate(`if (!document.querySelector('#refined').checked) document.querySelector('#refined').click()`);
-    await page.waitFor(`[...document.querySelectorAll('button')].find(e => e.textContent.trim() === 'Start')?.disabled === false`);
-    await page.evaluate(`[...document.querySelectorAll('button')].find(e => e.textContent.trim() === 'Start').click()`);
+    await page.evaluate(`if (!document.querySelector('[data-start] .refined input').checked) document.querySelector('[data-start] .refined input').click()`);
+    await page.waitFor(`[...document.querySelectorAll('button')].find(e => e.textContent.trim() === 'Start the build')?.disabled === false`);
+    await page.evaluate(`[...document.querySelectorAll('button')].find(e => e.textContent.trim() === 'Start the build').click()`);
     await engine.settled();
     await page.waitFor(`document.querySelector('article[aria-label="Early merges for acme-shop"]').innerText.includes('Authorized for this run')`, 20_000);
     expect(engine.record.developmentAuthorization?.grants.map(one => one.target)).toEqual(targets);

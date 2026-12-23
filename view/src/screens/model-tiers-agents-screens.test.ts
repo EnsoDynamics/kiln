@@ -9,7 +9,7 @@ import type { BillingCard } from "../../../src/billing/cards.js";
 import { billingHeading, cardReading } from "../../../src/billing/cards.js";
 import type { AgentView, Snapshot } from "../../../src/engine/snapshot.js";
 import { accountsSample, API_CARD, claudeAgent, documentsFoundSnapshot, needsYouMessageSnapshot, RUNNING_NOW, runningSnapshot, waitingSnapshot } from "../../../src/test-support/sample-snapshots.js";
-import { startState } from "../lib/documents-found.js";
+import { startCard } from "../../../src/engine/start-card.js";
 import { modelNotes, planRow, runsOn } from "../test-support/page-parts.js";
 import { renderPage } from "../test-support/render-page.js";
 
@@ -60,6 +60,8 @@ function twoAgents(claude: Partial<AgentView> = {}, codex: Partial<AgentView> = 
   return snapshot;
 }
 
+const holds = (snapshot: Snapshot) => startCard(snapshot)!.holds.map(hold => hold.text);
+
 describe("Documents found with two agents (AC-AGENTS-01, AC-AGENTS-02)", () => {
   it("shows each needed agent's account in one Accounts card, with no billing cards beside it (Kiln Accounts and Usage AC-ACCT-01)", () => {
     const page = documentsFound(twoAgents());
@@ -79,38 +81,38 @@ describe("Documents found with two agents (AC-AGENTS-01, AC-AGENTS-02)", () => {
     expect(words).toContain("Claude Code Fallback 1 Organization acme-engineering · Anthropic API key Charged separately from a subscription Anthropic bills this API account");
     expect(words).toContain("Used by: Phase 1, as Fallback 1. They wait for this choice.");
     expect(words).toContain("Allow separate charges for this run");
-    expect(startState(snapshot, true, true).enabled).toBe(true);
+    expect(holds(snapshot)).toEqual([]);
   });
 
   it("holds Start with the reason when an agent an activity needs isn't ready", () => {
     const reason = "Codex isn't ready: Run codex login in a terminal. Needed by phase 3.";
     const snapshot = twoAgents({}, { readinessErrors: ["Run codex login in a terminal."] });
     snapshot.settings.models.problem = reason;
-    expect(startState(snapshot, true, true)).toEqual({ enabled: false, note: reason });
+    expect(holds(snapshot)).toEqual([reason]);
     const page = documentsFound(snapshot);
     expect(text(page)).toContain(reason);
     expect(text(page)).toContain("Run codex login in a terminal.");
   });
 
   it("holds Start while any needed agent is still being read, then with the engine's own reason: the models' problem before the billing hold", () => {
-    expect(startState(twoAgents({}, { pending: true }), true, true)).toEqual({ enabled: false, note: "Checking Codex information…" });
-    expect(startState(twoAgents({ billing: { ...CLAUDE_BILLING, pending: true } }), true, true)).toEqual({ enabled: false, note: "Checking Claude settings…" });
+    expect(holds(twoAgents({}, { pending: true }))).toEqual(["Checking Codex information…"]);
+    expect(holds(twoAgents({ billing: { ...CLAUDE_BILLING, pending: true } }))).toEqual(["Checking Claude settings…"]);
     // The page runs no billing rule: billing that can't launch holds Start only through the engine's reading, which names the
     // account's card and what to do there (Kiln Home Status and Navigation AC-BILL-01).
     const cannotLaunch = twoAgents({ billing: { ...CLAUDE_BILLING, canLaunch: false, next: { ...CLAUDE_BILLING.next!, readinessError: "Approve API billing first." } } });
-    expect(startState(cannotLaunch, true, true).enabled).toBe(true);
+    expect(holds(cannotLaunch)).toEqual([]);
     const hold = "Billing holds Phase 1. Allow separate charges in the Anthropic API card.";
     const held = twoAgents();
     held.settings.models.spendingHold = hold;
-    expect(startState(held, true, true)).toEqual({ enabled: false, note: hold });
+    expect(holds(held)).toEqual([hold]);
     expect(text(documentsFound(held))).toContain(hold);
-    // An agent that isn't ready is the reason first, as Start refuses in that order.
+    // An agent that isn't ready is told in place of the billing it can't be judged by, as Start refuses in that order.
     const problem = "Claude Code isn't ready: Claude Code 2.0 is older than the 2.1 Kiln needs. Needed by Phase 1.";
     held.settings.models.problem = problem;
-    expect(startState(held, true, true).note).toBe(problem);
-    // Still being read comes before both.
+    expect(holds(held)).toEqual([problem]);
+    // An agent still being read is said too: the card names everything that holds the start (Kiln Follow Your Run UI AC-START-07).
     held.agents[1]!.pending = true;
-    expect(startState(held, true, true).note).toBe("Checking Codex information…");
+    expect(holds(held)).toEqual([problem, "Checking Codex information…"]);
   });
 
   it("marks each limit at its own agent's threshold before Start, and none while fallbacks are off (Kiln Accounts and Usage AC-NEXT-01)", () => {
@@ -126,14 +128,14 @@ describe("Documents found with two agents (AC-AGENTS-01, AC-AGENTS-02)", () => {
   it("keeps Start available with the fallback's warning when only a fallback's agent isn't ready", () => {
     const snapshot = twoAgents({}, { neededBy: { activities: [], fallbackOnly: true }, readinessErrors: ["Codex isn't signed in."], billing: { ...CODEX_BILLING, canLaunch: false } });
     snapshot.settings.models.fallback = { use: "threshold", enabled: true, thresholds: { claude_code: 95, codex: 95, cursor: 95, antigravity: 95 }, warning: { agent: "Codex", agentId: "codex", problem: "Codex isn't signed in.", remedy: "Fix it in a terminal, then press Refresh in the Accounts card." } };
-    expect(startState(snapshot, true, true)).toEqual({ enabled: true });
+    expect(holds(snapshot)).toEqual([]);
     const words = text(documentsFound(snapshot));
     expect(words).toContain("The fallback’s agent, Codex, isn’t ready Codex isn't signed in. Fix it in a terminal, then press Refresh in the Accounts card. Until then, this run waits at a usage limit as if the fallback were off.");
   });
 
   it("keeps Start available when Claude Code, needed only by a fallback, has billing that can't launch", () => {
     const snapshot = twoAgents({ neededBy: { activities: [], fallbackOnly: true }, billing: { ...CLAUDE_BILLING, canLaunch: false } }, { inUse: true });
-    expect(startState(snapshot, true, true)).toEqual({ enabled: true });
+    expect(holds(snapshot)).toEqual([]);
   });
 });
 

@@ -147,7 +147,6 @@ describe("agent selection before work", () => {
     expect(await page.evaluate<string>(`${entry}.textContent`)).toContain("18 points from its usage limit");
     // It offers another account, and its command once that is pressed (Kiln Follow Your Run UI AC-ACCOUNTS-02).
     expect(await page.evaluate(`${entry}.querySelector('[data-switch-account]').textContent.trim() + (${entry}.querySelector('[data-command]') ? ' open' : '')`)).toBe("Use another Codex account");
-    expect(await page.evaluate<boolean>(`[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Start' && b.disabled)`)).toBe(true);
     expect(h.engine.record.startedAt).toBeUndefined();
     expect(h.claudeCalls()).toEqual([]);
 

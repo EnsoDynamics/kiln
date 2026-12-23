@@ -76,7 +76,8 @@ if (args[0] === "api" && /^repos\/[^/]+\/[^/]+\/compare\//.test(endpoint ?? ""))
   if (state.comparison !== undefined) { process.stdout.write(typeof state.comparison === "string" ? state.comparison : JSON.stringify(state.comparison)); process.exit(0); }
   try {
     const git = (...args) => execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
-    const origin = git("remote", "get-url", "origin");
+    // `bareOrigin` is the repository behind an SSH origin URL, which Git can't open as a folder.
+    const origin = state.bareOrigin ?? git("remote", "get-url", "origin");
     const [base, tip] = endpoint.split("/compare/")[1].split("...").map(decodeURIComponent);
     const remoteGit = (...args) => git("--git-dir", origin, ...args);
     const baseCommit = remoteGit("rev-parse", `refs/heads/${base}`);

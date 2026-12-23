@@ -153,7 +153,7 @@ The shared parts named in AC-SAME-02 are one component each. A part takes its da
 
 ### Layout and Phone Width (AC-NOW-03, AC-SAME-03, AC-START-01)
 
-- From 960 pixels of window width the pages have two columns, and one below that. The start card is sticky within the right column. In one column it follows the header and comes before the tabs.
+- From 960 pixels of window width the pages have two columns, and one below that. On the start page the right column stays in place as the page scrolls, and scrolls by itself when the start card and the accounts are taller than the window, so neither hides the other. In one column the start card follows the bar and comes before the tabs, and the accounts come after them.
 - The models table and the cards change shape by the width of their own container, which is what AC-MODELS-05 asks for and what lets two cards sit side by side beside the accounts.
 - On the run page the order in one column is the bar, the cards, the accounts, the tabs.
 - A shortened text carries its full text in the same control: pressing it opens the rest in place. The four kinds in AC-SAME-03 are the only uses of that control.
@@ -201,7 +201,7 @@ The list of what Kiln may do leaves the pages AC-START-05 names. The Folder miss
 A start from source material now takes the same settings as a start from finished documents. They are saved in the PRD's draft and fixed at Start:
 
 - **Base branch, worktree and branch.** A new branch is cut from the local tip of the chosen base branch. An existing branch is used as a finished-documents start uses one, with the source folder in the PRD folder's place. For a planned PRD the source folder is its initiative's folder. An existing branch that already holds a PRD written from the material can't be used: the branch field says so, and that holds the start.
-- **The same source material.** Kiln reads the source material at the shared branch's local tip, and the page shows that commit. The source folder at the start commit must be identical to it, compared by Git tree. If it differs or is missing, the base field for a new branch, or the branch field for an existing one, says so, names the shared branch to bring it up to date with, and holds the start. Start compares again, then records the start commit as the run's origin. Only the PRD's repository holds the material, so only its start commit is compared.
+- **The same source material.** Kiln reads the source material at the shared branch's local tip, and the page shows that commit. The source folder at the start commit must be identical to it, compared by Git tree. For a PRD begun by hand, another base's copy of the PRD's folder is compared with the shared branch's in the same way. If it differs or is missing, the base field for a new branch, or the branch field for an existing one, says so, names the shared branch to bring it up to date with, and holds the start. Start compares again, then records the start commit as the run's origin. Only the PRD's repository holds the material, so only its start commit is compared.
 - **Merge automatically** and **Allow early merges**, asked for as §Letting Kiln Merge says.
 - **Phases at once, extra steps and audit limits**, used when the build starts. The final review shows them again and they can be changed there.
 
@@ -648,6 +648,7 @@ Every route keeps its token, its origin rules and its answer's shape.
 | Route | Change |
 |---|---|
 | `POST /api/settings` | Accepts every row before a start from source material too, with the base branch, worktree and existing branch. A fixed row answers 409 `setting_fixed` with its reason. |
+| `POST /api/start/check` | New. No body. **Check again** on the start card: reads again what holds the start, and answers `{ ok: true }` once the snapshot's `start` carries the result. |
 | `POST /api/settings-defaults` | New. `{ action: "save" \| "go_back", revision }`. Answers the Settings tab's rows and standing. 409 `stale_revision` with the current values. 409 `nothing_to_save` when no row applies. |
 | `POST /api/model-defaults` | Gains `{ saveAsDefaults: true, revision }`: this PRD's different rows become the saved ones, and the PRD follows them. A row that names a provider twice answers 422. |
 | `POST /api/live/resume-all` | New. `{ instructionId, pauseInstructionId }`. Answers as the run's Pause now does. 409 when that pause has no phase left to resume. |

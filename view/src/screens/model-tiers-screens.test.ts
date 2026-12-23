@@ -8,7 +8,7 @@ import type { ModelView } from "../../../src/engine/activity-models.js";
 import type { PhaseView, Snapshot } from "../../../src/engine/snapshot.js";
 import { documentsFoundSnapshot, RUNNING_NOW, runningSnapshot } from "../../../src/test-support/sample-snapshots.js";
 import { choiceLine, rowModelLine, rowRunsOn, tierExplanation } from "../lib/models.js";
-import { modelNotes, planKeys, planRow, runsOn, settingRow, tabOf } from "../test-support/page-parts.js";
+import { modelNotes, planKeys, planRow, runsOn, settingRow, startButton, tabOf } from "../test-support/page-parts.js";
 import { renderPage } from "../test-support/render-page.js";
 
 const strip = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "");
@@ -148,6 +148,6 @@ describe("Documents found's plan (AC-PICK-01, AC-PICK-06, AC-KEEP-01)", () => {
     expect(runsOn(page, "2a")).toBe("Fable · high Claude Code");
     expect(modelNotes(page, "2a")).toEqual({ problem: "Claude Code doesn't offer Fable on this account." });
     expect(text(page)).toContain(problem);
-    expect(page).toMatch(/<button type="button" class="start[^"]*"[^>]* disabled/);
+    expect(startButton(page)).toMatch(/ disabled/);
   });
 });

@@ -2,8 +2,8 @@
 // kiln-screen-documents-found.html): its copy, structure and the classes that carry its colors.
 
 import { describe, expect, it } from "vitest";
-import { documentsFoundRepositoriesSnapshot, documentsFoundSnapshot, findRepositoriesSnapshot } from "../../../src/test-support/sample-snapshots.js";
-import { planRow, settingRow, tabOf } from "../test-support/page-parts.js";
+import { documentsFoundRepositoriesSnapshot, documentsFoundSnapshot, findRepositoriesSnapshot, needsYouMessageSnapshot } from "../../../src/test-support/sample-snapshots.js";
+import { planRow, settingRow, startButton, startCardOf, tabOf } from "../test-support/page-parts.js";
 import { renderPage } from "../test-support/render-page.js";
 
 const config = { token: "t", base: "/customer-returns" };
@@ -18,18 +18,12 @@ describe("Documents found", () => {
     expect(page.match(/<h1/g)).toHaveLength(1);
   });
 
-  it("shows what Kiln found beside the PRD, and the checks as passed (AC-START-04)", () => {
-    const words = text(html());
-    for (const line of [
-      "PRD customer-returns-prd.md 14 acceptance criteria, AC-RET-01 to AC-RET-14",
-      "Technical design technical-design.md Cites all 14 criteria",
-      "Assumptions assumptions.md 11 assumptions, 2 not yet confirmed. They’re green lights; nothing waits on them.",
-      "Phase plan 6 phase docs 5 phases to implement, in this order",
-      "1 Return intake Next 2 Refund routing Split into 2a, 2b Split 2a Card refunds Planned 2b Store credit Planned 3 Returns dashboard Planned 4 Restock check-in Planned",
-      "Every phase cites its criteria Dependencies point backward This PRD’s documents are committed",
-    ]) {
-      expect(words).toContain(line);
-    }
+  it("sums up on the start card what Kiln checked and counted, with the phases on the plan (Kiln Follow Your Run UI AC-START-06)", () => {
+    const page = html();
+    expect(text(page)).toContain("1 Return intake Next 2 Refund routing Split into 2a, 2b Split 2a Card refunds Planned 2b Store credit Planned 3 Returns dashboard Planned 4 Restock check-in Planned");
+    expect(text(startCardOf(page))).toBe("Ready to build? Look over the models and settings first. Models Change models Your defaults for each kind of work Settings Change settings One phase at a time Max 4 delivery and 4 test audit loops Waits for you at the final pull request Documents Every check passed. 14 criteria, 5 phases, 2 open assumptions Show the documents These documents have been through requirements refinement Start the build Confirm the refinement to start.");
+    // The link for the open tab keeps its room and isn't shown, so nothing else on the card moves (AC-START-04).
+    expect(page).toMatch(/<a class="link[^"]* here" aria-hidden="true" tabindex="-1" data-opens="models"/);
   });
 
   it("keeps each phase's number in its circle and its title word for word, marking a closed one in green (AC-LOOK-03, UI-010 item 12)", () => {
@@ -39,7 +33,7 @@ describe("Documents found", () => {
     expect(text(planRow(page, "1"))).toBe("1 Return intake Done before Kiln");
     expect(planRow(page, "1")).toMatch(/<span class="circle mono done[^"]*">1<\/span>/);
     expect(text(planRow(page, "2"))).toMatch(/^2 Refund routing /);
-    expect(text(page)).toContain("4 phases to implement, in this order · 1 already closed");
+    expect(text(startCardOf(page))).toContain("1 of 5 phases is already built. The build starts with phase 2a.");
   });
 
   it("shows the branch settings and the account (AC-START-06; Kiln Follow Your Run UI AC-SETTINGS-01)", () => {
@@ -55,37 +49,18 @@ describe("Documents found", () => {
     expect(text(tabOf(page, "models"))).toContain("Listed models do not guarantee account access.");
   });
 
-  it("shows what Kiln may and may not do, next to Start (AC-START-08)", () => {
-    expect(text(html())).toContain(
-      "Start Confirm refinement to start. Starting lets Kiln Commit and push to feature/customer-returns Open one pull request into develop once every phase closes Merge the delivery’s pull requests only when you press Merge with Claude Code on the finished page Push this PRD’s documents to develop only when you press Continue on the finished page Never deploy or touch other branches",
-    );
+  it("doesn't list what starting lets Kiln do, whatever is chosen, nor does the page of a stop (Kiln Follow Your Run UI AC-START-05)", () => {
+    const deployments = { developmentDeployments: { enabled: true, targets: [] } };
+    for (const snapshot of [documentsFoundSnapshot(), documentsFoundSnapshot({ settings: { ...deployments, autoMerge: { on: true } } }), documentsFoundRepositoriesSnapshot(), needsYouMessageSnapshot()]) expect(text(html(snapshot))).not.toMatch(/lets Kiln|Never deploy|Merge the delivery’s|Sessions can add a repository|Commit and push to/);
   });
 
-  it("with Merge automatically on, says under Start that Kiln merges the pull request (Kiln After Delivery AC-MERGE-08, AC-MERGE-10)", () => {
-    const words = text(html(documentsFoundSnapshot({ settings: { autoMerge: { on: true } } })));
-    expect(words).toContain("Merge the delivery’s pull requests as soon as they open, with the merge model; a critical finding holds them");
-    expect(words).not.toContain("only when you press Merge with");
+  it("asks the person to confirm the refinement, and the button waits for it (AC-START-05)", () => {
+    const card = startCardOf(html());
+    expect(card).toMatch(/<label class="refined[^"]*"><input type="checkbox"(?![^>]*(?:checked|disabled))[^>]*>.*These documents have been through requirements refinement/);
+    expect(startButton(card)).toMatch(/ disabled[^>]*>Start the build$/);
   });
 
-  it("names the agent the merge session will run on in what Kiln may do, not the phases' agent (Kiln Model Modes AC-ROW-01)", () => {
-    const words = text(html(documentsFoundSnapshot({ mergeAgent: "Codex" })));
-    expect(words).toContain("Merge the delivery’s pull requests only when you press Merge with Codex on the finished page");
-    expect(words).not.toContain("Merge with Claude Code");
-  });
-
-  it("names the branches the person chose in what Kiln may do", () => {
-    const words = text(html(documentsFoundSnapshot({ settings: { featureBranch: "feature/returns-v2", baseBranch: "main" } })));
-    expect(words).toContain("Commit and push to feature/returns-v2 Open one pull request into main once every phase closes");
-  });
-
-  it("says Kiln can't tell the documents were refined, and asks the person to confirm (AC-START-05)", () => {
-    const page = html();
-    expect(text(page)).toContain("Kiln can’t tell from the files whether these documents went through requirements refinement; that workflow deletes its working file when it finishes. These documents have been through requirements refinement");
-    expect(page).toMatch(/<input id="refined" type="checkbox"/);
-    expect(page).toMatch(/<button type="button" class="start[^"]*"[^>]* disabled/);
-  });
-
-  it("shows each field message under its field in amber, and git's error under Start", () => {
+  it("shows each field message under its field in amber, and what git said on the start card", () => {
     const snapshot = documentsFoundSnapshot({
       settings: {
         fieldErrors: { worktreePath: "That folder already exists and isn’t empty. Choose a new one.", baseBranch: "develop isn’t on origin." },
@@ -102,29 +77,28 @@ describe("Documents found", () => {
       "Opus 5.5 can’t run unattended on this account; it needs auto mode.",
       "Couldn’t load Claude Code’s models: timed out",
     ]) {
-      expect(page).toMatch(new RegExp(`<span class="message[^"]*"(?: role="alert")?>${message.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</span>`));
+      expect(page).toMatch(new RegExp(`<(?:span|p) class="message[^"]*"(?: role="alert")?>${message.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</(?:span|p)>`));
     }
     expect(settingRow(page, "keep_awake")).toMatch(/<p class="problem[^"]*" role="alert">Can’t keep this computer awake: systemd-inhibit isn’t available\.<\/p>/);
   });
 
-  it("draws a failed setup as Can't start beside the button (run restart AC-FROM-06)", () => {
+  it("says why a setup failed on the start card (run restart AC-FROM-06)", () => {
     const page = html(documentsFoundSnapshot({ documents: { startError: "Couldn’t set up the worktree: fatal: could not create directory" } }));
-    expect(page).toMatch(/<div class="cant-start[^"]*" role="alert"><strong[^>]*>Can’t start<\/strong><span[^>]*>Couldn’t set up the worktree: fatal: could not create directory<\/span><\/div>/);
-    expect(page).not.toContain('class="paused');
+    expect(text(/<div class="box[^"]*" role="alert" data-refused[^>]*>[\s\S]*?<\/div>/.exec(startCardOf(page))![0])).toBe("Kiln didn’t start Couldn’t set up the worktree: fatal: could not create directory");
+    expect(page).not.toContain("data-paused");
   });
 
-  it("names a failed start check in Can't start beside the unavailable button, not as a grey note (run restart AC-FROM-06)", () => {
+  it("names a failed start check on the start card with Check again, and the button can't be pressed (Kiln Follow Your Run UI AC-START-07)", () => {
     const failed = "The checkout ~/acme-shop has uncommitted changes in 1 file: notes.txt";
     const page = html(documentsFoundSnapshot({ documents: { checksFailed: true, checks: [{ name: "Every phase cites its criteria", passed: true }, { name: failed, passed: false, text: failed }] } }));
-    expect(text(page)).toContain(`Can’t start ${failed}. Fix that, then reload this page.`);
-    expect(page).toMatch(/<div class="cant-start[^"]*" role="alert"><strong[^>]*>Can’t start<\/strong>/);
-    expect(page).toMatch(/<button type="button" class="start[^"]*"[^>]* disabled[^>]*>Start<\/button>/);
-    expect(text(page)).not.toContain("Fix what failed, then reload.");
+    expect(text(startCardOf(page))).toContain(`Kiln can’t start from these yet ${failed}. Check again 14 criteria, 5 phases`);
+    expect(text(page)).not.toContain("Every check passed");
+    expect(startButton(page)).toMatch(/ disabled[^>]*>Start the build$/);
   });
 
-  it("draws no Can't start box while nothing needs fixing", () => {
-    expect(html()).not.toContain('class="cant-start');
-    expect(text(html())).toContain("Confirm refinement to start.");
+  it("draws no box while nothing needs fixing", () => {
+    expect(startCardOf(html())).not.toContain('class="box');
+    expect(text(html())).toContain("Confirm the refinement to start.");
   });
 
   it("says in the Accounts card why a needed agent can't be used, in place of its account and usage", () => {
@@ -139,12 +113,9 @@ describe("Documents found", () => {
 });
 
 describe("Documents found across repositories (multi-repo AC-REPO-03, AC-SPACE-01, AC-PRS-04)", () => {
-  const sessionsAdd = "Sessions can add a repository they find they need. There Kiln may commit and push to the feature branch, started from develop or its default branch, and open one pull request into that base.";
-
-  it("names each phase's repositories, and the checks that name the PRD's repository", () => {
+  it("names each phase's repositories", () => {
     const words = text(html(documentsFoundRepositoriesSnapshot()));
     expect(words).toContain("2 Refund routing Split into 2a, 2b Split 2a Card refunds In returns-api Planned 2b Store credit In returns-api, storefront Planned 3 Returns dashboard In storefront Planned");
-    expect(words).toContain("Every phase cites its criteria Dependencies point backward Repositories found on this computer This PRD’s documents are committed");
   });
 
   it("asks for the workspace folder, one feature branch, and a base for each repository, the PRD's marked", () => {
@@ -155,10 +126,7 @@ describe("Documents found across repositories (multi-repo AC-REPO-03, AC-SPACE-0
     expect(page).toMatch(/<select id="[^"]*-base-returns-api"[^>]*>[\s\S]*?<option value="develop"[^>]*>develop<\/option><option value="main"[^>]*>main<\/option><\/select>/);
     const words = text(page);
     expect(words).toContain("Feature branch Used in every repository. Branch from, and merge into, in each repository product Holds the PRD main acme/product · ~/devel/acme/product returns-api Phases 1, 2a, 2b and 4 develop main acme/returns-api · ~/devel/acme/returns-api storefront Phases 2b and 3 develop main acme/storefront · ~/devel/acme/storefront");
-    expect(words).toContain(`${sessionsAdd} Sessions follow each repository’s CLAUDE.md, but not its .claude/settings.json or hooks.`);
-    expect(words).toContain(
-      "Starting lets Kiln In each repository, commit and push to feature/customer-returns In each repository, open one pull request into its base branch once every phase closes Merge the delivery’s pull requests only when you press Merge with Claude Code on the finished page In the PRD’s repository, push this PRD’s documents to main only when you press Continue on the finished page Never deploy or touch other branches",
-    );
+    expect(words).toContain(`Sessions follow each repository’s CLAUDE.md, but not its .claude/settings.json or hooks.`);
   });
 
   it("shows each repository's base message under its row, and the workspace folder's under its field", () => {
@@ -180,9 +148,9 @@ describe("Documents found across repositories (multi-repo AC-REPO-03, AC-SPACE-0
     expect(page).toMatch(/<select id="[^"]*-base-storefront"(?![^>]* disabled)/);
   });
 
-  it("adds the sessions-can-add line to a one-repository PRD, without the CLAUDE.md line (multi-repo AC-SPACE-03)", () => {
+  it("asks a one-repository PRD for a worktree, without the CLAUDE.md line (multi-repo AC-SPACE-03)", () => {
     const words = text(html());
-    expect(words).toContain(`Branch from, and merge into develop main Worktree ${sessionsAdd}`);
+    expect(words).toContain("Branch from, and merge into develop main Worktree");
     expect(words).not.toContain("CLAUDE.md");
     expect(words).not.toContain("Workspace folder");
   });
@@ -191,25 +159,22 @@ describe("Documents found across repositories (multi-repo AC-REPO-03, AC-SPACE-0
 describe("Documents found finding repositories anywhere (docs/changes/kiln-find-repositories-anywhere/mockups/kiln-find-repositories-anywhere.html, states 1 to 4)", () => {
   const words = (state: 1 | 2 | 3 | 4) => text(html(findRepositoriesSnapshot(state)));
 
-  it("state 1: each row shows its address path and the folder its checkout is in, and the check reads Repositories found on this computer (AC-SEE-01)", () => {
+  it("state 1: each row shows its address path and the folder its checkout is in, and every check passed (AC-SEE-01)", () => {
     const page = words(1);
-    expect(page).toContain("Review what Kiln found and how it will deliver, then start.");
-    expect(page).toContain("Dependencies point backward Repositories found on this computer This PRD’s documents are committed");
+    expect(page).toContain("Every check passed.");
     expect(page).toContain("product Holds the PRD main acme/product · ~/code/acme/product returns-api Phases 1, 2a, 2b and 4 develop main acme/returns-api · ~/code/acme/returns-api storefront Phases 2b and 3 develop main acme-labs/storefront · ~/code/acme-labs/storefront");
     expect(page).not.toContain("You told Kiln where this is");
-    expect(page).toContain("Confirm refinement to start.");
+    expect(page).toContain("Confirm the refinement to start.");
   });
 
-  it("state 2: the row asks where the repository is, with the field and its button, and Start says why it waits (AC-ASK-01, AC-ASK-03)", () => {
+  it("state 2: the row asks where the repository is, with the field and its button, and the start card says why it waits (AC-ASK-01, AC-ASK-03)", () => {
     const page = html(findRepositoriesSnapshot(2));
     const shown = text(page);
-    expect(shown).toContain("Tell Kiln where one repository is, then review and start.");
-    expect(shown).toContain("Dependencies point backward 1 repository to locate This PRD’s documents are committed");
     expect(shown).toContain("storefront Phases 2b and 3 — acme-labs/storefront Kiln couldn’t find a checkout of acme-labs/storefront . It searched outward from ~/code/acme/ , never above your home folder. Where is it on this computer? Use this folder Kiln remembers this on this computer only. Nothing is written to any repository.");
-    expect(shown).toContain("Tell Kiln where acme-labs/storefront is to start.");
-    // The note under Start is drawn amber while a row asks (AC-SEE-04).
-    expect(page).toMatch(/<span class="[^"]*\basks\b[^"]*">Tell Kiln where acme-labs\/storefront is to start\.<\/span>/);
-    expect(page).toMatch(/<span class="locate[^"]*"><svg[^>]*stroke="var\(--amber\)"/);
+    // The start card names it, with the way to the row that asks (Kiln Follow Your Run UI AC-START-07).
+    expect(text(startCardOf(page))).toContain("To settle first Tell Kiln where acme-labs/storefront is. Change settings");
+    expect(shown).not.toContain("Every check passed");
+    expect(startButton(page)).toMatch(/ disabled/);
     expect(page).toMatch(/<select id="[^"]*-base-storefront"[^>]*disabled/);
   });
 
@@ -222,7 +187,7 @@ describe("Documents found finding repositories anywhere (docs/changes/kiln-find-
     expect(page).toMatch(/<div class="option unpickable[^"]*">/);
   });
 
-  it("two rows asking at once: each asks its own question, one searched only as far as a folder, and Start waits on both (AC-ASK-01)", () => {
+  it("two rows asking at once: each asks its own question, one searched only as far as a folder, and the start waits on both (AC-ASK-01)", () => {
     const snapshot = findRepositoriesSnapshot(2);
     const ledger = { ...snapshot.repositories[2]!, name: "ledger", label: "ledger", addressPath: "acme-labs/ledger", question: { kind: "where" as const, repository: "acme-labs/ledger", label: "ledger", searchedFrom: "~/code/acme", searchedTo: "~/code", checkouts: [], found: 0 } };
     snapshot.repositories.push(ledger);
@@ -230,21 +195,17 @@ describe("Documents found finding repositories anywhere (docs/changes/kiln-find-
     snapshot.documents = { ...snapshot.documents!, checks: snapshot.documents!.checks.map((check) => (check.locate ? { ...check, name: "2 repositories to locate" } : check)) };
     const page = html(snapshot);
     const shown = text(page);
-    expect(shown).toContain("Tell Kiln where two repositories are, then review and start.");
-    expect(shown).toContain("Dependencies point backward 2 repositories to locate This PRD’s documents are committed");
     expect(shown).toContain("storefront Phases 2b and 3 — acme-labs/storefront Kiln couldn’t find a checkout of acme-labs/storefront . It searched outward from ~/code/acme/ , never above your home folder. Where is it on this computer?");
     expect(shown).toContain("ledger — acme-labs/ledger Kiln couldn’t find a checkout of acme-labs/ledger . It searched outward from ~/code/acme/ , as far as ~/code/ . Where is it on this computer?");
-    expect(page).toMatch(/<span class="[^"]*\basks\b[^"]*">Tell Kiln where 2 repositories are to start\.<\/span>/);
+    expect(text(startCardOf(page))).toContain("To settle first Tell Kiln where acme-labs/storefront is. Change settings Tell Kiln where acme-labs/ledger is. Change settings");
     expect(page.match(/>Use this folder</g)).toHaveLength(2);
   });
 
   it("state 3: the row asks which checkout to use, lists both with their remote addresses, and picks neither (AC-ASK-02)", () => {
     const page = html(findRepositoriesSnapshot(3));
     const shown = text(page);
-    expect(shown).toContain("Tell Kiln which checkout to use, then review and start.");
     expect(shown).toContain("Kiln found two checkouts of acme-labs/storefront . Which should it use? ~/code/acme-labs/storefront git@github.com:acme-labs/storefront.git ~/code/archive/storefront git@github.com:acme-labs/storefront.git Another folder Kiln remembers this on this computer only. Nothing is written to any repository. Use this checkout");
-    expect(shown).toContain("Tell Kiln which checkout of acme-labs/storefront to use to start.");
-    expect(page).toMatch(/<span class="[^"]*\basks\b[^"]*">Tell Kiln which checkout of acme-labs\/storefront to use to start\.<\/span>/);
+    expect(text(startCardOf(page))).toContain("To settle first Choose which checkout of acme-labs/storefront Kiln uses. Change settings");
     expect(page.match(/type="radio" name="checkout-acme-labs\/storefront"/g)).toHaveLength(3);
     expect(page).not.toMatch(/type="radio" name="checkout-[^"]*"[^>]*checked/);
     expect(page).toMatch(/<button type="button" class="use[^"]*" disabled[^>]*>Use this checkout<\/button>/);
@@ -266,7 +227,7 @@ describe("Documents found finding repositories anywhere (docs/changes/kiln-find-
     const page = html(findRepositoriesSnapshot(4));
     const shown = text(page);
     expect(shown).toContain("storefront Phases 2b and 3 develop main acme-labs/storefront · /Volumes/work/storefront · You told Kiln where this is Change");
-    expect(shown).toContain("Repositories found on this computer");
+    expect(shown).toContain("Every check passed.");
     expect(settingRow(page, "branch")).toMatch(/<button type="button" class="link[^"]*"(?![^>]*disabled)[^>]*>Change<\/button>/);
   });
 

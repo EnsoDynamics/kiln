@@ -193,7 +193,7 @@ it("before Start, a PRD started by hand shows where it stands, the branch holdin
   const requirements: RequirementsView = {
     origin: { kind: "prd", path: "docs/changes/return-labels", title: "Return labels", files: ["docs/changes/return-labels/return-labels-prd.md"], commit: "b83d1f6".padEnd(40, "0"), committedAt: "2026-11-27T14:05:00Z" },
     standsAt: "PRD written, no technical design yet",
-    start: { from: "existing", branches: [{ name: "prd/return-labels", available: true }, { name: "feature/returns-spike", available: true }], previewId: "p", holds: "prd/return-labels" },
+    start: { from: "existing", bringUpToDate: true, repositories: [], closedCount: 0, branches: [{ name: "prd/return-labels", available: true }, { name: "feature/returns-spike", available: true }], previewId: "p", holds: "prd/return-labels" },
     plan: { status: "none", agent: "Claude Code", canReadAgain: true },
     rows: [{ key: "kiln:next", title: "Next stage", state: "next" }, { key: "build", title: "Build", state: "planned" }],
     feedback: [],
@@ -206,7 +206,9 @@ it("before Start, a PRD started by hand shows where it stands, the branch holdin
   expect(shown).toContain("Branch Work on A new branch A branch that exists Feature branch prd/return-labels");
   expect(shown).toContain("The branch that holds this PRD’s documents and hasn’t merged. Every stage and phase lands on it");
   expect(shown).toContain("The first session finds where the PRD stands and runs its next stage.");
-  expect(shown).toContain("Continues from where the PRD stands, on prd/return-labels. Stops at the early review, and at the final review before the build.");
+  expect(shown).toContain("Ready to start? Look over the models and settings first. PRD written, no technical design yet. Kiln continues from there.");
+  expect(shown).toContain("Waits for you at both stakeholder reviews and the final pull request");
+  expect(shown).toContain("Continue the requirements");
 });
 
 it("says Fetching origin while a fetch runs, with no Fetch link until it ends, and offers Fetch before the first fetch has finished (AC-FETCH-02)", () => {

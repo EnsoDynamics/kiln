@@ -25,3 +25,8 @@ The card of a pull request that waits, merges or is merged, and giving each stop
 - What an agent said last is read by `src/session/agent-activity.ts` for all four agents, live and from a saved session, and stands on `work[].said`.
 - `kiln-parallel-phases-technical-design.md`, §The Run's Page, carries this design's line for the page's arrangement only. The card for a plan that can't be read or a feature branch that isn't current is this phase's to add to that line.
 - Pausing works only on macOS, so the tests that pause a session are skipped elsewhere. `src/engine/resume-all.integration.test.ts` and `src/server/run-pause-browser.integration.test.ts` show how a paused run is set up on any system.
+
+## What Phase 4 hands this phase
+- `view/src/components/ReviewTab.svelte` is the Review tab at both reviews. While feedback is worked in or a page is refreshed, it draws that session's card through `RunCards.svelte` with `inReview`, which leaves out the heading over the cards and the feedback box. A stop's card and the card after a restart go in the same place.
+- The review's command there still comes from `review.resumeCommand` or `review.freshSessionCommand`. What stands in its place while a session works, while Kiln is lost and while the command can't be given is `away` and `terminalSpendingReason` in the same file.
+- `src/test-support/tab-rows.ts` lists the names and controls of the rows on the tabs, for checking that a state this phase draws keeps them.

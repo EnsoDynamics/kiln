@@ -71,8 +71,8 @@ it("shows neutral optional credits, preserves all usage rows, rejects API/provid
     const page = await chrome.open(server.address, { width });
     try {
       await page.waitFor(`${panel}?.innerText.includes('ChatGPT plan.')`);
-      await page.evaluate(`document.querySelector('#refined').click()`);
-      await page.waitFor(`!document.querySelector('button.start').disabled`);
+      await page.evaluate(`document.querySelector('[data-start] .refined input').click()`);
+      await page.waitFor(`!document.querySelector('[data-start] .go').disabled`);
       expect(await page.evaluate(`${panel}.querySelector('.aemail').textContent`)).toBe("fixture@example.test · pro");
       await page.waitFor(`${details}.includes('ChatGPT usage settings')`);
       const text = await page.evaluate<string>(`${panel}.textContent`);
@@ -81,7 +81,7 @@ it("shows neutral optional credits, preserves all usage rows, rejects API/provid
       expect(await page.evaluate(`${panel}.querySelector('input')`)).toBeNull();
       expect(buildSnapshot(h.engine).billingCards.find(card => card.agentId === "codex")?.held).toBeFalsy();
       expect(await page.evaluate(`${panel}.querySelector('[data-details] a').href`)).toBe("https://chatgpt.com/codex/settings/usage");
-      expect(await page.evaluate(`document.querySelector('button.start').disabled`)).toBe(false);
+      expect(await page.evaluate(`document.querySelector('[data-start] .go').disabled`)).toBe(false);
       // Every usage row the reading holds is on the entry, under the card's name for it (Kiln Accounts and Usage, "Limit names").
       const windows = [...new Set(h.engine.accountReadings().find(reading => reading.agentId === "codex")!.limits.map(row => limitName("codex", row)))];
       expect(windows.length).toBeGreaterThan(0);
@@ -102,7 +102,7 @@ it("shows neutral optional credits, preserves all usage rows, rejects API/provid
       expect(await page.evaluate<string>(`document.body.innerText`)).not.toContain("Credit draw after the included allowance");
       expect(h.engine.billing.forTarget({ agentId: "codex", model: "" }).canLaunch).toBe(true);
       // Wait for the page to receive the completed refresh. The subscription controls credit use.
-      await page.waitFor(`!document.querySelector('button.start').disabled`);
+      await page.waitFor(`!document.querySelector('[data-start] .go').disabled`);
       const safeResponse = await fetch(new URL("/api/snapshot", server.address), { headers: { "X-Kiln-Token": record.token } });
       expect(await safeResponse.text()).not.toContain("credit-secret-canary");
       expect(JSON.stringify(h.engine.record)).not.toContain("credit-secret-canary");
@@ -117,17 +117,17 @@ it("shows neutral optional credits, preserves all usage rows, rejects API/provid
       expect(await page.evaluate(`${panel}.querySelectorAll('[role=meter]').length`)).toBe(0);
       expect(h.engine.accountReadings().find(reading => reading.agentId === "codex")!.status).toBe("failed");
       expect(buildSnapshot(h.engine).billingCards.find(card => card.agentId === "codex")).toMatchObject({ identity: "Account identity unavailable", plan: "Plan unavailable" });
-      expect(await page.evaluate(`document.querySelector('button.start').disabled`)).toBe(true);
+      expect(await page.evaluate(`document.querySelector('[data-start] .go').disabled`)).toBe(true);
       f.set({ apiKey: true }); await h.engine.refreshAgents();
       await page.waitFor(`${panel}?.innerText.includes('codex login')`);
-      expect(await page.evaluate(`document.querySelector('button.start').disabled`)).toBe(true);
+      expect(await page.evaluate(`document.querySelector('[data-start] .go').disabled`)).toBe(true);
       expect(await page.evaluate(`${panel}.querySelector('input')`)).toBeNull();
       f.set({ provider: "other" }); await h.engine.refreshAgents();
       await page.waitFor(`${panel}?.innerText.includes('OpenAI provider')`);
-      expect(await page.evaluate(`document.querySelector('button.start').disabled`)).toBe(true);
+      expect(await page.evaluate(`document.querySelector('[data-start] .go').disabled`)).toBe(true);
       f.set({ configError: true }); await h.engine.refreshAgents();
       await page.waitFor(`${panel}?.textContent.includes('Could not inspect Codex provider and hooks')`);
-      expect(await page.evaluate(`document.querySelector('button.start').disabled`)).toBe(true);
+      expect(await page.evaluate(`document.querySelector('[data-start] .go').disabled`)).toBe(true);
       const origin = new URL(server.address).origin;
       const denied = await fetch(`${origin}/api/billing/approval`, { method: "POST", headers: { "X-Kiln-Token": record.token, origin, "Content-Type": "application/json" }, body: JSON.stringify({ approved: true }) });
       expect(denied.status).toBe(400); expect(await denied.text()).toContain("Specify the execution");

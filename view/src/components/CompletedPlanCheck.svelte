@@ -11,7 +11,6 @@
   import BusyStatus from "./BusyStatus.svelte";
   import type { CompletedPlanCheck } from "../../../src/engine/completed-plan-discovery.js";
   import { branchNote, branchOf, choiceWords, continueLine, continueWords, labelOfOffer, lastCheckedLine, noNewPhasesInCardLine, notReadLine, offerHeading, offerRows, offersContinue, originLine, sameChoice, uncommittedLine, worktreeLine } from "../../../src/engine/new-phases-wording.js";
-  import { mergeAllowedLine, NEVER_LINE } from "../../../src/engine/authority-statement.js";
   import type { StartPause } from "../../../src/engine/start-from.js";
   import { authorizeContinuation, checkForNewPhases, chooseStartFrom, continueFeature, type PageConfig } from "../lib/api.js";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
@@ -19,7 +18,7 @@
   import RowModel from "./RowModel.svelte";
   // inCard: once every pull request has merged, the answer sits in the pull request card beside Exit Kiln (AC-WAIT-03, mockup state 3).
   // `holds`: an exit hold's reason, which keeps Continue and Retry unavailable (Kiln Home Status and Navigation, "Exit after the current step").
-  let { check, config, connected, acceptance, prdDirectory, inCard = false, now, loading = false, holds, paused, mergeAgent = "your agent", autoMerge = false, pushModel, labels = name => name }: { holds?: string | undefined; paused?: StartPause | undefined; mergeAgent?: string; /** Auto merge when done is on, and carries into the build Continue starts (Kiln After Delivery AC-MERGE-10). */ autoMerge?: boolean; /** What the push Continue makes first would run on now. */ pushModel?: ModelView | undefined; labels?: (repository: string) => string; check?: CompletedPlanCheck; config?: PageConfig; connected: boolean; acceptance?: NonNullable<Snapshot["continuation"]>["acceptance"]; prdDirectory: string; inCard?: boolean; now?: number; loading?: boolean } = $props();
+  let { check, config, connected, acceptance, prdDirectory, inCard = false, now, loading = false, holds, paused, pushModel, labels = name => name }: { holds?: string | undefined; paused?: StartPause | undefined; /** What the push Continue makes first would run on now. */ pushModel?: ModelView | undefined; labels?: (repository: string) => string; check?: CompletedPlanCheck; config?: PageConfig; connected: boolean; acceptance?: NonNullable<Snapshot["continuation"]>["acceptance"]; prdDirectory: string; inCard?: boolean; now?: number; loading?: boolean } = $props();
   // loading: the page's own check as it opens (AC-FIND-01), which the screen starts; it reads as checking here until it answers.
   let refreshing = $state(false);
   const pending = $derived(refreshing || loading);
@@ -43,8 +42,6 @@
   const base = $derived(result?.proposal?.repositories[0]?.baseBranch ?? (branch ? "the base branch" : result?.source.branch ?? "the base branch"));
   // Whether this run may merge early is its own offer's to say: a new run never takes the finished run's permission.
   const early = $derived((result?.proposal?.authorization?.targets.length ?? 0) > 0);
-  const pullRequests = $derived(result?.proposal?.branchView?.repositories.filter(row => row.pullRequest !== undefined) ?? []);
-  const severalRepositories = $derived((result?.proposal?.repositories.length ?? 1) > 1);
   const setupText = $derived(branch ? `Setting up ${branch}.` : "Preparing the workspace for the new phases.");
   // A choice is saved and read at once; the answer shows before the next snapshot (AC-PICKUP-06).
   let choosing = $state(false);
@@ -125,19 +122,7 @@
     {/if}
     {#if branch && result.proposal && offers}
       <p class="box">{branchNote(result.proposal, branch, chosenBranch?.aheadOfOrigin ?? 0, early)}</p>
-      <div class="lets">
-        <strong>Starting lets Kiln</strong>
-        <ul>
-          <li><span class="yes" aria-hidden="true">✓</span> {severalRepositories ? "In each repository, commit" : "Commit"} and push to <span class="mono">{branch}</span></li>
-          {#if early}<li><span class="yes" aria-hidden="true">✓</span> Early merges may happen on approved repository branches; remaining work stays open for review</li>{/if}
-          {#each pullRequests as row}<li><span class="yes" aria-hidden="true">✓</span> {#if severalRepositories}In <span class="mono">{labels(row.name)}</span>, use{:else}Use{/if} its open pull request{#if !severalRepositories}{" "}into <span class="mono">{base}</span>{/if}, #{row.pullRequest}, once the audits are done</li>{/each}
-          {#if severalRepositories}<li><span class="yes" aria-hidden="true">✓</span> In each repository it changes{pullRequests.length ? " without one" : ""}, open one pull request into its base branch once the audits are done</li>
-          {:else if !pullRequests.length}<li><span class="yes" aria-hidden="true">✓</span> Open its pull request into <span class="mono">{base}</span> once the audits are done</li>{/if}
-          <li><span class="yes" aria-hidden="true">✓</span> {mergeAllowedLine(mergeAgent, autoMerge)}</li>
-          <li><span class="no" aria-hidden="true">✕</span> {early ? "Early merges only into approved repository branches; no unrelated or destructive actions" : NEVER_LINE}</li>
-        </ul>
-        <span class="hint">Kiln adds to {branch} and never rewrites it.</span>
-      </div>
+      <p class="hint">Kiln adds to {branch} and never rewrites it.</p>
     {/if}
     {#if result.proposal && offers}
       {#if !branch}<h3>{earlier ? "Earlier readiness" : "Readiness"}: {result.proposal.readiness === "ready" ? "Ready" : "Not ready"}</h3>
@@ -207,7 +192,4 @@
   .hint.changed { color: var(--amber); }
   .box { margin: 14px 0; padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); font-size: 13.5px; line-height: 1.6; color: var(--muted); }
   .stops { border-color: rgba(226, 105, 79, 0.5); }
-  .lets ul { list-style: none; margin: 8px 0; padding: 0; font-size: 14px; }
-  .yes { color: var(--green); }
-  .no { color: var(--dim); }
 </style>

@@ -50,6 +50,8 @@ export interface ModelsTableView {
 export interface ModelsTabView extends TabStanding {
   /** A save as the defaults names the one its page showed. */
   revision: string;
+  /** How many choices are this PRD's own, as the tab's line counts them (Kiln Follow Your Run UI AC-START-04). */
+  changes?: number;
   /** Absent while the models in force can't be read. */
   table?: ModelsTableView;
   /** What the editors offer, from `tabAgents`. */
@@ -189,7 +191,8 @@ export class ModelsTab {
     const own = inForce.read.defaults;
     const saved = inForce.source === "prd" ? readModelDefaults(paths.defaultsPath) : inForce.read;
     const fixed = this.fixed(moments);
-    const different = inForce.source === "prd" && (!saved.ok || differentModels(own, saved.defaults, lists, fixed).length > 0);
+    const changes = inForce.source === "prd" && saved.ok ? differentModels(own, saved.defaults, lists, fixed).length : 0;
+    const different = changes > 0 || inForce.source === "prd" && !saved.ok;
     const values = settingsValuesView(own, lists, this.host.claudeCodeInstalled(), startChoice(lists));
     const named = namedProviders(own, fixed);
     const table = modelsTable(values, named);
@@ -202,7 +205,7 @@ export class ModelsTab {
       const all = record.modelRowsOver?.all;
       if (all && !moments.newPhases) Object.assign(table, { mode: all.mode, oneModel: choiceSide(all.oneModel, true, lists), use: all.use, marks: named.map(agentId => ({ agentId, percent: everyThreshold(all.thresholds)[agentId] })) });
     }
-    return { ...standing(different, different && saved.ok), ...common, table, ...(inForce.source === "prd" && !saved.ok ? { unreadable: { source: "defaults" as const, path: saved.path, reason: saved.reason, canReplace: saved.canRestore } } : {}) };
+    return { ...standing(different, different && saved.ok), ...common, ...(changes ? { changes } : {}), table, ...(inForce.source === "prd" && !saved.ok ? { unreadable: { source: "defaults" as const, path: saved.path, reason: saved.reason, canReplace: saved.canRestore } } : {}) };
   }
 
   /** What a row that is over shows until Start saves it: the choice in force for its work. */

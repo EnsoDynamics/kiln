@@ -13,7 +13,7 @@ import RequirementsFeedback from "../components/RequirementsFeedback.svelte";
 import MessageField from "../components/MessageField.svelte";
 import PageHost from "../test-support/PageHost.svelte";
 import { sampleSettingsRows } from "../../../src/test-support/sample-tabs.js";
-import { planKeys, planRow, settingRow } from "../test-support/page-parts.js";
+import { planKeys, planRow, settingRow, startButton, startCardOf, tabOf } from "../test-support/page-parts.js";
 import { renderPage } from "../test-support/render-page.js";
 
 const text = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;|&apos;/g, "'").replace(/\s+/g, " ").replace(/ ([.,])/g, "$1").trim();
@@ -29,9 +29,13 @@ const requirements = (change: Partial<RequirementsView> = {}): RequirementsView 
   ],
   ...change,
 });
-const withRequirements = (view: RequirementsView, settings: Partial<Snapshot["settings"]> = {}): Snapshot => { const base = runningSnapshot(); return { ...base, requirements: view, settings: { ...base.settings, ...settings }, ...(view.review ? { feature: { ...base.feature, state: `${view.review.kind}_review` as const } } : {}) }; };
+/** What the engine publishes of a review's pages, from the review it waits at. */
+const pagesOf = (view: RequirementsView): Partial<RequirementsView> => view.review ? { atReview: view.review.kind, reviewPages: { kind: view.review.kind, readySince: view.review.readySince, openAssumptions: view.review.openAssumptions, ...(view.review.refreshedAt ? { refreshedAt: view.review.refreshedAt } : {}), ...(view.review.overviewFile ? { overview: true as const } : {}) } } : {};
+const withRequirements = (view: RequirementsView, settings: Partial<Snapshot["settings"]> = {}): Snapshot => { const base = runningSnapshot(); return { ...base, requirements: { ...view, ...pagesOf(view) }, settings: { ...base.settings, ...settings }, ...(view.review ? { feature: { ...base.feature, state: `${view.review.kind}_review` as const } } : {}) }; };
 const feedbackBox = (snapshot: Snapshot) => text(render(RequirementsFeedback, { props: { snapshot, connected: true } }).body);
-const review = (kind: "early" | "final") => ({ kind, file: "docs/prds/count-boxes/count-boxes-stakeholder-review.html", readySince: "2026-11-27T15:00:00Z", openAssumptions: 2, freshSessionCommand: "claude" });
+/** The Review tab and the start card beside it, as a review's page draws them. */
+const reviewTab = (snapshot: Snapshot) => text(tabOf(renderPage({ snapshot, config: { token: "t", base: "/count-boxes" }, connected: true, now: Date.parse("2026-11-27T16:00:00Z") }).body, "review"));
+const review = (kind: "early" | "final") => ({ kind, file: "docs/prds/count-boxes/count-boxes-stakeholder-review.html", resumeAvailable: true, readySince: "2026-11-27T15:00:00Z", openAssumptions: 2, freshSessionCommand: "claude" });
 
 it("enables requirements Start only after the needed agent's billing check allows a launch", () => {
   const snapshot = withRequirements(requirements(), { baseCheck: "ok" });
@@ -40,15 +44,15 @@ it("enables requirements Start only after the needed agent's billing check allow
   agent.billing = billing;
   snapshot.feature = { ...snapshot.feature, state: "not_started" };
   const page = () => renderPage({ snapshot, config: { token: "t", base: "/count-boxes" }, connected: true }).body;
-  expect(page()).toMatch(/<button[^>]*disabled[^>]*>Start<\/button>/);
+  expect(startButton(page())).toMatch(/ disabled[^>]*>Start the requirements$/);
   expect(text(page())).toContain("Checking Claude settings");
   billing.pending = false;
   // Once read, the engine's own reading holds Start, naming the account's card (Kiln Home Status and Navigation AC-BILL-01).
   snapshot.settings.models.spendingHold = "Billing holds PRD refinement. Allow separate charges in the Anthropic API card.";
-  expect(page()).toMatch(/<button[^>]*disabled[^>]*>Start<\/button>/);
+  expect(startButton(page())).toMatch(/ disabled[^>]*>Start the requirements$/);
   expect(text(page())).toContain("Billing holds PRD refinement. Allow separate charges in the Anthropic API card.");
   delete snapshot.settings.models.spendingHold;
-  expect(page()).toMatch(/<button(?![^>]*disabled)[^>]*>Start<\/button>/);
+  expect(startButton(page())).toMatch(/^<button(?![^>]* disabled)[^>]*>Start the requirements$/);
 });
 
 it("shows the draft's key statements as waiting for nothing, and each message as waiting, sent, read or applied", () => {
@@ -75,25 +79,26 @@ it.each([false, true])("uses the controller's Resume availability for Recheck th
 it.each(["early", "final"] as const)("names the %s review's button for what it does, not for reopening the conversation (AC-EARLY-03)", kind => {
   const snapshot = withRequirements(requirements({ review: review(kind) }));
   const markup = renderPage({ snapshot, config: { token: "t", base: "/count-boxes" }, connected: true }).body;
-  expect(markup).toContain("exit it and press Recheck the documents.");
+  expect(tabOf(markup, "review")).toMatch(/data-resume[^>]*>Recheck the documents<\/button>/);
   expect(markup).not.toMatch(/>Resume<\/button>|press Resume/);
 });
 
-it("offers Stop here again at the early review only, with what the feedback changed", () => {
-  const early = feedbackBox(withRequirements(requirements({ review: { ...review("early"), refreshedAt: "2026-11-27T15:52:00Z", whatChanged: { items: ["Counts are whole boxes."], commit: "5c7d2e0bbbbbbbb" } } })));
-  expect(early).toContain("Stop here again once my feedback is in.");
-  expect(early).toContain("What changed · as the feedback session reported it · pushed 5c7d2e0");
-  expect(early).toContain("Counts are whole boxes.");
-  expect(early).toContain("Send feedback");
-  expect(early).not.toContain("Once it's worked in");
-  const final = feedbackBox(withRequirements(requirements({ review: review("final") })));
-  expect(final).toContain("Send feedback");
-  expect(final).toContain("Once it's worked in");
-  expect(final).toContain("Show me this review again");
-  expect(final).toContain("The review refreshed, with the phase plan as it then stands.");
-  expect(final).toContain("Start the build");
-  expect(final).toContain("the technical design and the phase plan");
-  expect(final).not.toContain("Stop here again");
+it("asks what comes next once feedback is in, the technical design first at the early review and the review again at the final one, with what earlier feedback changed (Kiln Follow Your Run UI AC-REVIEW-02)", () => {
+  const picked = (snapshot: Snapshot) => text(/<button[^>]*aria-pressed="true"[^>]*>[^<]*/.exec(tabOf(renderPage({ snapshot, connected: true }).body, "review").split('data-after-feedback=""')[1]!)![0]);
+  const early = withRequirements(requirements({ review: { ...review("early"), refreshedAt: "2026-11-27T15:52:00Z", whatChanged: { items: ["Counts are whole boxes."], commit: "5c7d2e0bbbbbbbb" } } }));
+  expect(reviewTab(early)).toContain("Your early review, with your feedback in Refreshed at 10:52 AM");
+  expect(reviewTab(early)).toContain("Something to change? Your feedback is in Counts are whole boxes. Once it’s in Show me this review again Go on to the technical design Send, then go on");
+  expect(picked(early)).toBe("Go on to the technical design");
+  const final = withRequirements(requirements({ review: review("final") }));
+  expect(reviewTab(final)).toContain("Your final review is ready Ready since 10:00 AM");
+  expect(reviewTab(final)).toContain("Once it’s in Show me this review again Go on to the build Send feedback");
+  expect(reviewTab(final)).not.toContain("Your feedback is in");
+  expect(picked(final)).toBe("Show me this review again");
+  // While a session works on early feedback, the technical design follows, and nothing there can be switched.
+  const working = withRequirements(requirements({ atReview: "early", refreshing: "feedback", reviewPages: { kind: "early", readySince: "2026-11-27T15:00:00Z", openAssumptions: 2 } }));
+  working.feature.state = "early_review";
+  expect(reviewTab(working)).toContain("Then the technical design starts.");
+  expect(renderPage({ snapshot: working, config: { token: "t", base: "/count-boxes" }, connected: true }).body).not.toContain('data-action="switch-after-feedback"');
 });
 
 it("lists applied feedback with its commit on the plan row, and fixes the early review setting once refined", () => {
@@ -112,7 +117,7 @@ it("shows what feedback at the early review changed once Kiln carried on, and no
   expect(carried).toContain("What your feedback at the early review changed · pushed 9d1e2f3");
   expect(carried).toContain("Shows the date.");
   // At a stop, the review's own What changed is the one shown.
-  expect(feedbackBox(withRequirements(requirements({ review: review("final"), whatChanged: { kind: "early", items: ["Shows the date."], commit: "9d1e2f3cccccccc" } })))).not.toContain("What your feedback at the early review changed");
+  expect(reviewTab(withRequirements(requirements({ review: review("final"), whatChanged: { kind: "early", items: ["Shows the date."], commit: "9d1e2f3cccccccc" } })))).not.toContain("Shows the date.");
   // A draft that gives only what it leaves out shows no empty list of statements.
   const draftCard = render(RequirementsFeedback, { props: { snapshot: withRequirements(requirements({ draftNote: { statements: [], leftOut: ["Accounts"] } })), connected: true } }).body;
   const card = draftCard.slice(draftCard.indexOf("draft-h"), draftCard.indexOf("</section>", draftCard.indexOf("draft-h")));
@@ -129,7 +134,7 @@ it("shows the final review's phase plan as the screen before Start does, with ea
   ], preflight: { planned: { before: "1", model: { state: "will_run_on", choice: choice("Opus 5.5", "high"), from: "model_defaults" } } } };
   const markup = renderPage({ snapshot, config: { token: "t", base: "/count-boxes" }, connected: true }).body;
   const page = text(markup);
-  expect(page).toContain("2 assumptions not yet confirmed. The build can go ahead on them.");
+  expect(page).toContain("2 open assumptions");
   const row = (key: string) => text(planRow(markup, key));
   expect(planKeys(markup).indexOf("planned-preflight")).toBe(planKeys(markup).indexOf("1") - 1);
   expect(row("planned-preflight")).toContain("Opus 5.5 · high Claude Code");
@@ -150,48 +155,34 @@ it("shows the planned Preflight row first in Phases while the requirements run (
   expect(text(planRow(page, "planned-preflight"))).toMatch(/^PF Preflight Checks access before [^]*Opus 5\.5 · high Claude Code/);
 });
 
-it("links the technical design overview beside the stakeholder review at the final review, and takes feedback on either page (AC-FINAL-02, AC-FINAL-03)", () => {
+it("links the technical design overview beside the stakeholder review at the final review, each in a new tab (AC-FINAL-02)", () => {
   const overviewFile = "docs/prds/count-boxes/count-boxes-technical-design-overview.html";
   const page = (snapshot: Snapshot) => renderPage({ snapshot, config: { token: "t", base: "/count-boxes" }, connected: true }).body;
   const withOverview = page(withRequirements(requirements({ review: { ...review("final"), overviewFile }, build: { refinementConfirmation: "not_needed" } })));
   // Each opens in a new tab.
-  expect(withOverview).toContain('href="/count-boxes/stakeholder-review" target="_blank"');
-  expect(withOverview).toContain('href="/count-boxes/technical-design-overview" target="_blank"');
-  expect(text(withOverview)).toContain("What will be built Stakeholder review");
-  expect(text(withOverview)).toContain("How it will be built Technical design overview");
-  expect(text(withOverview)).toContain("Open the technical design overview count-boxes-technical-design-overview.html");
-  expect(text(withOverview)).toContain("About either page. Paste the reply the stakeholder review gives you");
-  expect(text(withOverview)).toContain("Both pages refreshed, with the phase plan as it then stands.");
-  expect(text(withOverview)).toContain("Start the build");
-  expect(text(withOverview)).toContain("Kiln brings both pages up to date, then shows this screen again");
+  expect(withOverview).toMatch(/href="\/count-boxes\/stakeholder-review" target="_blank"/);
+  expect(withOverview).toMatch(/href="\/count-boxes\/technical-design-overview" target="_blank"/);
+  expect(text(tabOf(withOverview, "review"))).toContain("What will be built Stakeholder review The requirements in plain language, with every assumption still open. 2 open assumptions Open the review How it will be built Technical design overview How the new work runs, where its data lives and the choices that are costly to change later. Open the overview");
+  expect(text(tabOf(withOverview, "review"))).not.toContain("before the technical design");
 
   // With no overview, as a PRD with no design or an older copy of the method leaves it, the review stands alone.
   const without = page(withRequirements(requirements({ review: review("final"), build: { refinementConfirmation: "not_needed" } })));
   expect(without).toContain('href="/count-boxes/stakeholder-review"');
   expect(without).not.toContain("technical-design-overview");
-  expect(text(without)).toContain("Open the stakeholder review");
-  expect(text(without)).not.toContain("About either page");
-  expect(text(without)).toContain("Kiln brings the review up to date, then shows this screen again");
 
-  // The early review comes before any design, so it links the review alone.
+  // The early review comes before any design, so it links the review alone, and says it comes again.
   const early = page(withRequirements(requirements({ review: review("early") })));
-  expect(text(early)).toContain("The early stakeholder review is ready");
-  expect(text(early)).toContain("Open the stakeholder review");
+  expect(text(tabOf(early, "review"))).toContain("Your early review is ready");
+  expect(text(tabOf(early, "review"))).toContain("It comes before the technical design, and you see it again at the end as the final review.");
   expect(early).not.toContain("technical-design-overview");
 });
 
-it("shows the final-review Once it's worked in choice with Show me this review again selected by default, and renders a start refusal (AC-FINAL-03)", () => {
+it("renders a start refusal on the final review's start card (AC-FINAL-03)", () => {
   const snapshot = withRequirements(requirements({
     review: review("final"),
-    build: { refinementConfirmation: "not_needed", startRefusal: "Confirm the documents have been through requirements refinement first." },
+    build: { refinementConfirmation: "not_needed", startRefusal: "The phase plan changed while Kiln set up." },
   }));
-  snapshot.feature.state = "final_review";
-  const markup = renderPage({ snapshot, config: { token: "t", base: "/count-boxes" }, connected: true }).body;
-  // Show me this review again is checked by default; Start the build is unchecked.
-  expect(markup).toMatch(/<input[^>]*type="radio"[^>]*value="review"[^>]*checked[^>]*>/);
-  expect(markup).not.toMatch(/<input[^>]*type="radio"[^>]*value="build"[^>]*checked[^>]*>/);
-  const words = text(markup);
-  expect(words).toContain("Kiln didn't start the build Confirm the documents have been through requirements refinement first.");
+  expect(text(startCardOf(renderPage({ snapshot, config: { token: "t", base: "/count-boxes" }, connected: true }).body))).toContain("Start the build Kiln didn’t start the build The phase plan changed while Kiln set up.");
 });
 
 it("shows the working card with When it's in and the switch button while final-review feedback runs (AC-FINAL-03)", () => {

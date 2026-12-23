@@ -25,23 +25,19 @@
   const { config } = viewContext();
   const uid = $props.id();
   const NEVER_REWRITES = "Kiln adds its commits to this branch and pushes them. It never rewrites, resets or force-pushes it.";
-  /** What sessions may do in a repository they add (multi-repo AC-ADD-01). */
-  const SESSIONS_ADD = "Sessions can add a repository they find they need. There Kiln may commit and push to the feature branch, started from develop or its default branch, and open one pull request into that base.";
 
   const settings = $derived(snapshot.settings);
   const row = $derived(saves.row("branch")!);
   const open = $derived(row.canChange);
   const several = $derived(snapshot.feature.multiRepository);
   const documents = $derived(snapshot.documents);
-  // Finished documents, or a PRD Kiln writes: each has its own preview of the branch a run would start from.
-  const planned = $derived(documents?.start);
+  // Where the run would start, whichever way it starts: from finished documents, or with a PRD Kiln writes.
   const written = $derived(snapshot.requirements?.start);
-  const existing = $derived((planned ?? written)?.from === "existing");
-  // The base and the worktree of a run that writes its own requirements are Kiln's until its build is planned.
-  const placeOpen = $derived(open && !snapshot.requirements);
+  const planned = $derived(documents?.start ?? written);
+  const existing = $derived(planned?.from === "existing");
   const branchOpen = $derived(open && !settings.fixed.featureBranch);
   /** Whether a new branch or an existing one is offered: once Kiln has read the branches. */
-  const choosing = $derived(branchOpen && !!(planned || written));
+  const choosing = $derived(branchOpen && !!planned);
   const startRepository = (name: string) => planned?.repositories.find(one => one.name === name);
   const prdRow = $derived(snapshot.repositories.find(one => one.kind === "prd"));
   const adopted = $derived(planned && existing ? startRepository(snapshot.feature.repositoryName)?.worktree : undefined);
@@ -107,10 +103,10 @@
       {#if !branchOpen}<span class="value mono" id="{uid}-branch">{settings.featureBranch}</span>
       {:else if existing}
         <!-- Every name, available or not; an unavailable name's reason is the field's message (run restart "The branch list"). -->
-        {@const branches = (planned ?? written)!.branches}
+        {@const branches = planned!.branches}
         <select id="{uid}-branch" class="mono" class:changed={changed.includes("branch")} value={settings.featureBranch} onchange={(event) => void save({ featureBranch: event.currentTarget.value })}>
           {#if !branches.some(branch => branch.name === settings.featureBranch)}<option value={settings.featureBranch}>{settings.featureBranch}</option>{/if}
-          {#each branches as branch (branch.name)}<option value={branch.name} disabled={!!written && !branch.available}>{branch.name}</option>{/each}
+          {#each branches as branch (branch.name)}<option value={branch.name}>{branch.name}</option>{/each}
         </select>
       {:else}
         <input id="{uid}-branch" type="text" class="mono" value={drafts.featureBranch ?? settings.featureBranch} oninput={(event) => typed("featureBranch", event.currentTarget.value)} onblur={() => committed("featureBranch")} />
@@ -118,12 +114,11 @@
       {#if open && settings.branchNote}<span class="help branch-note">{settings.branchNote}</span>{/if}
       {@render message(settings.fieldErrors.featureBranch)}
       {#if branchOpen && !existing && settings.fieldErrors.featureBranch && settings.branchSuggestion}<button type="button" class="use-name" data-action="use-free-branch" onclick={() => { delete drafts.featureBranch; void save({ featureBranch: settings.branchSuggestion! }); }}>Use <span class="mono">{settings.branchSuggestion}</span></button>{/if}
-      {#if open && written?.problem}{@render message(written.problem)}{/if}
     </div>
     {#if !several}
       <div class="field">
         <label for="{uid}-base">{baseLabel}</label>
-        {#if placeOpen && prdRow?.fixed !== true}
+        {#if open && prdRow?.fixed !== true}
           <select id="{uid}-base" class="mono" value={settings.baseBranch} onchange={(event) => void save({ baseBranch: event.currentTarget.value })}>
             {#if settings.baseBranch === ""}<option value=""></option>{/if}
             {#each prdBases as base (base)}<option value={base}>{base}</option>{/each}
@@ -135,7 +130,7 @@
   </div>
   {#if branchOpen}
     {#if existing}<span class="help">{written && written.holds === settings.featureBranch ? "The branch that holds this PRD’s documents and hasn’t merged. Every stage and phase lands on it. " : ""}{NEVER_REWRITES}</span>
-    {:else if snapshot.requirements}<span class="help">Cut from <span class="mono">{settings.baseBranch}</span> when the first stage starts, and kept whatever the PRD’s folder is named. Every stage and phase lands on it.</span>
+    {:else if snapshot.requirements}<span class="help">Cut from <span class="mono">{settings.baseBranch}</span> as your clone has it when the run starts, and kept whatever the PRD’s folder is named. Every stage and phase lands on it.</span>
     {:else if several}<span class="help">Used in every repository.</span>{/if}
   {/if}
   {#if offer}<CatchUpOffer {offer} where="start" ticked={planned!.bringUpToDate} onchange={(bringUpToDate) => void save({ start: { from: "existing", bringUpToDate } })} />{/if}
@@ -150,7 +145,7 @@
               <label for="{uid}-base-{one.name}" class="mono">{one.label}</label>
               <span class="work">{repositoryWork(snapshot, one)}</span>
               {#if one.question}<select id="{uid}-base-{one.name}" class="mono" aria-label="Base branch in {one.label}" disabled><option value="">—</option></select>
-              {:else if placeOpen && !one.fixed}
+              {:else if open && !one.fixed}
                 <select id="{uid}-base-{one.name}" class="mono" aria-label="Base branch in {one.label}" value={one.baseBranch} onchange={(event) => chooseBase(one, event.currentTarget.value)}>
                   {#if one.baseBranch === ""}<option value=""></option>{/if}
                   {#each basesOf(one) as base (base)}<option value={base}>{base}</option>{/each}
@@ -168,7 +163,7 @@
     </div>
     <div class="field">
       <label for="{uid}-folder">Workspace folder, with a worktree of each repository</label>
-      {#if placeOpen && !settings.fixed.workspaceFolder && !adoptedFolder}
+      {#if open && !settings.fixed.workspaceFolder && !adoptedFolder}
         <input id="{uid}-folder" type="text" class="mono" class:changed={changed.includes("worktree")} value={drafts.workspaceFolder ?? withSlash(settings.workspaceFolder)} oninput={(event) => typed("workspaceFolder", event.currentTarget.value)} onblur={() => committed("workspaceFolder")} />
       {:else if adoptedFolder}<span class="value mono" class:changed={changed.includes("worktree")} id="{uid}-folder">{withSlash(adoptedFolder)}</span>
       {:else}<span class="value mono" id="{uid}-folder">{folder[0]}<wbr /><span class="end">{folder[1]}</span></span>{/if}
@@ -181,7 +176,7 @@
     <div class="field">
       <label for="{uid}-worktree">Worktree</label>
       {#if adopted}<span class="value mono" class:changed={changed.includes("worktree")} id="{uid}-worktree">{adopted.path}</span>
-      {:else if placeOpen && !settings.fixed.worktreePath}
+      {:else if open && !settings.fixed.worktreePath}
         <input id="{uid}-worktree" type="text" class="mono" class:changed={changed.includes("worktree")} value={drafts.worktreePath ?? settings.worktreePath} oninput={(event) => typed("worktreePath", event.currentTarget.value)} onblur={() => committed("worktreePath")} />
       {:else}<span class="value mono" id="{uid}-worktree">{settings.worktreePath}</span>{/if}
       {@render message(settings.fieldErrors.worktreePath)}
@@ -203,8 +198,8 @@
       </ul>
     </div>
   {/if}
-  {#if open}
-    <span class="help sessions">{SESSIONS_ADD}{#if several}{" "}Sessions follow each repository’s CLAUDE.md, but not its .claude/settings.json or hooks.{/if}</span>
+  {#if open && several}
+    <span class="help sessions">Sessions follow each repository’s CLAUDE.md, but not its .claude/settings.json or hooks.</span>
   {/if}
 </section>
 

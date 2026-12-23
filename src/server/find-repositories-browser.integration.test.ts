@@ -124,46 +124,22 @@ describe("the question a row asks, as the mockup draws it (find repositories any
   }
 });
 
-describe("the note under Start while a row asks, as the mockup draws it (AC-SEE-04)", () => {
-  const NOTE = { 2: "Tell Kiln where acme-labs/storefront is to start.", 3: "Tell Kiln which checkout of acme-labs/storefront to use to start." } as const;
-  const style = (text: string) => `(() => { const note = [...document.querySelectorAll("span")].find((e) => e.textContent.trim() === ${JSON.stringify(text)} && ![...e.children].length); if (!note) return null; const s = getComputedStyle(note); return [s.color, s.fontSize, s.fontWeight]; })()`;
-  for (const state of [2, 3] as const) {
-    it(`state ${state}`, async () => {
-      const mockup = await chrome.open(MOCKUP);
-      let drawnStyle: string[] | null;
-      try {
-        await mockup.waitFor(`document.readyState === "complete"`);
-        drawnStyle = await mockup.evaluate<string[] | null>(style(NOTE[state]));
-      } finally { await mockup.close(); }
+describe("the start card while a row asks (AC-SEE-04, as Kiln Follow Your Run UI AC-START-07 has it)", () => {
+  const ASKS = { 2: "Tell Kiln where acme-labs/storefront is.", 3: "Choose which checkout of acme-labs/storefront Kiln uses." } as const;
+  it("says what Kiln needs to know, holds the button, and leads to the row that asks", async () => {
+    for (const state of [2, 3] as const) {
       const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: findRepositoriesSnapshot(state) });
       const page = await chrome.open(server.address, { width: 1400 });
       try {
-        await page.waitFor(`document.querySelector("#start-card")`);
-        expect(drawnStyle).toEqual(["rgb(230, 180, 80)", "12.5px", "400"]);
-        expect(await page.evaluate<string[] | null>(style(NOTE[state]))).toEqual(drawnStyle);
+        await page.waitFor(`document.querySelector("#start-card [data-hold]")`);
+        expect(await page.evaluate<string[]>(`[...document.querySelectorAll("#start-card [data-hold] p")].map(hold => hold.textContent.trim())`)).toEqual([ASKS[state]]);
+        await page.click("#start-card .refined input");
+        expect(await page.evaluate(`document.querySelector("#start-card .go").disabled`)).toBe(true);
+        await page.click('#start-card [data-hold] [data-opens="settings"]');
+        await page.waitFor(`document.querySelector('#panel-settings [data-repository="storefront"]')?.getClientRects().length && document.querySelector("#panel-settings .question")`);
       } finally { await page.close(); await server.close(); }
-    });
-  }
-
-  // The check that counts the repositories to locate, in the checks under Start: amber in its colour and type, as drawn.
-  for (const state of [2, 3] as const) {
-    it(`state ${state}'s "1 repository to locate" check`, async () => {
-      const check = "1 repository to locate";
-      const mockup = await chrome.open(MOCKUP);
-      let drawnStyle: string[] | null;
-      try {
-        await mockup.waitFor(`document.readyState === "complete"`);
-        drawnStyle = await mockup.evaluate<string[] | null>(style(check));
-      } finally { await mockup.close(); }
-      const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot: findRepositoriesSnapshot(state) });
-      const page = await chrome.open(server.address, { width: 1400 });
-      try {
-        await page.waitFor(`document.querySelector("#start-card")`);
-        expect(drawnStyle?.[0]).toBe("rgb(230, 180, 80)");
-        expect(await page.evaluate<string[] | null>(style(check))).toEqual(drawnStyle);
-      } finally { await page.close(); await server.close(); }
-    });
-  }
+    }
+  });
 });
 
 describe("the rows while Kiln works are the rows before Start (AC-SEE-04)", () => {

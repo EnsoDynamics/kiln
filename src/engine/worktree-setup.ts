@@ -82,6 +82,32 @@ export interface PlannedRepository {
 
 export type OriginRead = { ok: true; value: OriginBranches } | { ok: false; error: string };
 
+/**
+ * The source material a run starts from, as the shared branch's local tip holds it (Kiln Follow Your Run UI AC-START-03):
+ *
+ *   { folder: "source-material/tags", shared: "develop", commit: "1a2b…", writtenAs: ["docs/prds/tags", "docs/changes/tags"] }
+ */
+export interface SourceMaterial {
+  /** The folder every start commit must hold identically: the source folder, or a planned PRD's initiative folder. */
+  folder: string;
+  /** The shared branch, and its local tip, where Kiln read the material. */
+  shared: string;
+  commit: string;
+  /** The folders a PRD written from the material would have. */
+  writtenAs: string[];
+}
+
+/** Why a run can't start from a commit whose copy of the source material isn't the one the page shows; undefined when Git's trees match. */
+export async function sourceCopyProblem(git: GitContext, cwd: string, material: SourceMaterial, commit: string, branch: string): Promise<string | undefined> {
+  const [shown, held] = await Promise.all([material.commit, commit].map(one => runGit(git, cwd, ["rev-parse", "--verify", "--quiet", `${one}:${material.folder}`])));
+  if (shown!.exitCode !== 0) return `Kiln couldn’t read ${material.folder} on ${material.shared}. Reload this page.`;
+  if (held!.exitCode !== 0) return `${branch} doesn’t have ${material.folder}. Bring it up to date with ${material.shared}.`;
+  if (held!.stdout.trim() === shown!.stdout.trim()) return undefined;
+  // The shared branch itself, read at origin's tip: only a push or a pull settles it.
+  if (branch === material.shared) return `${material.folder} on origin’s ${branch} isn’t the copy on your local ${branch}. Push or pull ${branch} so both hold the same copy.`;
+  return `${material.folder} on ${branch} isn’t the copy on ${material.shared}. Bring ${branch} up to date with ${material.shared}.`;
+}
+
 export interface FieldCheckInput {
   git: GitContext;
   paths: RepositoryPaths;
@@ -89,6 +115,8 @@ export interface FieldCheckInput {
   /** The PRD directory's tree as Kiln read it, `git rev-parse HEAD:<PRD directory>`. */
   prdTree: string;
   source?: import("../requirements/stages.js").RequirementsOrigin;
+  /** For a start from source material: what the base's local tip must hold. */
+  material?: SourceMaterial;
   /** The PRD's repository first, then the others in list order. */
   repositories: PlannedRepository[];
   /** Each repository's origin, read once for the check; an error is its base field's message. */
@@ -190,9 +218,11 @@ export async function checkFields(input: FieldCheckInput): Promise<FieldCheckOut
       if (tip === undefined) message = `${base} isn’t on origin.`;
       else if (isPrd && input.source) {
         const local = await localBranchCommit(input.git, repository.mainCheckoutPath, base);
-        if (!local || (await runGit(input.git, repository.mainCheckoutPath, ["merge-base", "--is-ancestor", tip, local])).exitCode !== 0) message = `Bring the local shared branch ${base} up to date before Start.`;
-        else if (input.source.kind === "prd" ? !(await runGit(input.git, repository.mainCheckoutPath, ["--literal-pathspecs", "ls-tree", local, "--", `${input.source.path}/${input.source.path.split("/").at(-1)}-prd.md`])).stdout.trim() : local !== input.source.commit) message = input.source.kind === "prd" ? `${base} no longer holds the PRD. Reopen this run before Start.` : "The source material's commit changed. Reopen this run before Start.";
-        else startCommits[repository.name] = local;
+        if (!local || (await runGit(input.git, repository.mainCheckoutPath, ["merge-base", "--is-ancestor", tip, local])).exitCode !== 0) message = !input.material || base === input.material.shared ? `Bring the local shared branch ${base} up to date before Start.` : `Bring your local ${base} up to date with origin before Start.`;
+        else if (input.material) message = await sourceCopyProblem(input.git, repository.mainCheckoutPath, input.material, local, base);
+        // Source material Kiln couldn't read is said by its own check, not here.
+        else if (input.source.kind === "prd") message = await startedPrdProblem(input.git, repository.mainCheckoutPath, input.source.path, defaultBaseBranch(origin.value), local, base);
+        if (message === undefined) startCommits[repository.name] = local!;
       } else {
         const commit = reusable.get(repository.name) ? repository.entry!.createdBranch!.commit : tip;
         message = isPrd ? await checkPrdTreeAt(input, repository, base, commit) : await fetchIfMissing(input.git, repository.mainCheckoutPath, base, commit);
@@ -204,6 +234,17 @@ export async function checkFields(input: FieldCheckInput): Promise<FieldCheckOut
     else baseErrors[repository.name] = message;
   }
   return { errors, baseErrors, startCommits, ...(branch?.taken ? { takenBranch: branch.taken } : {}) };
+}
+
+/** Why a base can't start a PRD begun by hand: it doesn't hold the PRD, or not the copy on the shared branch, which is the one the page shows. */
+async function startedPrdProblem(git: GitContext, cwd: string, directory: string, shared: string, commit: string, base: string): Promise<string | undefined> {
+  const holds = (await runGit(git, cwd, ["--literal-pathspecs", "ls-tree", commit, "--", `${directory}/${directory.split("/").at(-1)}-prd.md`])).stdout.trim() !== "";
+  if (base === shared) return holds ? undefined : `${base} no longer holds the PRD. Reopen this run before Start.`;
+  const copy = await localBranchCommit(git, cwd, shared);
+  // A PRD only its own branch holds has no copy on the shared branch to compare with.
+  const compared = copy !== undefined && (await runGit(git, cwd, ["--literal-pathspecs", "ls-tree", copy, "--", directory])).stdout.trim() !== "";
+  if (compared) return await sourceCopyProblem(git, cwd, { folder: directory, shared, commit: copy, writtenAs: [] }, commit, base);
+  return holds ? undefined : `${base} doesn’t have ${directory}. Choose a base branch that holds it, or start from the branch that does.`;
 }
 
 async function checkBranchName(input: FieldCheckInput, pending: PlannedRepository[], reusable: Map<string, boolean>): Promise<{ message: string; taken?: TakenBranch } | undefined> {

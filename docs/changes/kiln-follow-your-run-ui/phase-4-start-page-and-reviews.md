@@ -1,5 +1,6 @@
 # Phase 4: Every choice before a run starts, and answering a review
 
+**Closed:** 2026-12-23
 **Parent PRD:** docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md
 **Technical design:** docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md — relevant sections: "The Start Page"; in "Settings", what Letting Kiln Merge says about a start and the final review; in "Interfaces", `POST /api/settings` before a start from source material, and the snapshot's `start`
 **Model tier:** standard

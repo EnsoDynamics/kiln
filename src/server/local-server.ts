@@ -847,6 +847,11 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     if (!c.req.header("X-Kiln-Status") || !c.req.header("X-Kiln-Command-Id")) return refuse(c, 400, "Use the final review's status token and command ID.");
     return legacyControl(c, "start-build", body.refinementConfirmed ? { refinement_confirmed: true } : {});
   });
+  // Check again on the start card (Kiln Follow Your Run UI AC-START-07).
+  app.post("/api/start/check", async c => {
+    const result = await engine.checkStartAgain();
+    return result.ok ? c.json({ ok: true }) : commandRefused(c, result);
+  });
   app.post("/api/start", async (c) => {
     const body = (await jsonBody(c)) ?? {};
     if (engine.record.pause.activeSince || engine.restartReview) return legacyControl(c, "continue");

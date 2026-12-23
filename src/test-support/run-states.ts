@@ -31,6 +31,15 @@ export const bare = (feature: Partial<Snapshot["feature"]>, rest: Partial<Snapsh
 };
 export const requirements = (rows: RequirementsRow[], state: Snapshot["feature"]["state"], more: Partial<RequirementsView> = {}, rest: Partial<Snapshot> = {}): Snapshot =>
   bare({ state }, { requirements: { rows, feedback: [], origin: { kind: "brief", path: "", title: "", files: ["a.md"], commit: "", committedAt: "" }, plan: { status: "read", readAt: "2026-12-14T14:00:00Z" }, ...more } as unknown as RequirementsView, ...rest });
+/** What the engine publishes at a review it waits at, whose pages came at `readySince`. */
+export const atReview = (kind: "early" | "final", more: Partial<RequirementsView> = {}): Partial<RequirementsView> => {
+  const [readySince, openAssumptions] = ["2026-12-14T21:40:00Z", 2];
+  return {
+    atReview: kind, reviewPages: { kind, readySince, openAssumptions, ...(kind === "final" ? { overview: true as const } : {}) },
+    review: { kind, file: "customer-returns-stakeholder-review.html", readySince, openAssumptions, resumeAvailable: true, resumeCommand: "cd '/home/sam/devel/.worktrees/customer-returns/acme-shop' && claude --resume 11111111-2222-3333-4444-555555555555", freshSessionCommand: "" },
+    ...(kind === "final" ? { build: { refinementConfirmation: "not_needed" as const } } : {}), ...more,
+  };
+};
 const ORDER: readonly HeaderPhaseState[] = ["needs_you", "interrupted", "running", "pausing", "paused", "waiting"];
 /** The build under way; `cards` are the phases in progress, each in its state. */
 export const building = (rows: PhaseView[], cards: Record<string, HeaderPhaseState> = {}, rest: Partial<Snapshot> = {}): Snapshot => {

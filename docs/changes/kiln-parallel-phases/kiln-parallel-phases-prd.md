@@ -52,6 +52,7 @@ A person chooses one at a time or in parallel, and two or three. That is all the
   - Replaces in part: AC-RUN-01 and AC-GIT-01 in `docs/prds/kiln-v1/kiln-v1-prd.md`, and AC-HANDBACK-03 in `docs/changes/kiln-continue-added-phases/kiln-continue-added-phases-prd.md` (with One at a time chosen after a parallel phase has started, until the run ends: phases started under In parallel carry on beside one another, the plan is read from the PRD's feature branch, and the PRD's worktree is brought up to it before each phase starts; the rest remains).
   - Superseded in part by: AC-SETTINGS-02 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (one row of three choices, with no line about worktrees; the rest remains)
   - Superseded in part by: AC-DEFAULTS-02 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (a PRD starts with the person's saved value, and with the value the criterion gives until there is one; the rest remains)
+  - Superseded in part by: AC-START-03 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (also offered before a run from source material starts; the rest remains)
 
 - [ ] **AC-MODE-02 — In parallel asks for one number: two or three.** Choosing In parallel shows **At most, at once** with **2** and **3**, and 2 chosen first (mockups 2 and 3). No other number can be chosen.
   - Superseded in part by: AC-SETTINGS-02 in `docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md` (one row of three choices, with no line about worktrees; the rest remains)

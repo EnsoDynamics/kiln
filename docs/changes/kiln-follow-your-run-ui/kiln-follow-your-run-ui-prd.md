@@ -95,7 +95,7 @@ A new PRD, a stakeholder review and documents that are already finished all star
   | The final review | Happy with it? | Start the build |
   | Finished documents | Ready to build? | Start the build |
 
-  - Replaces in part: AC-FROM-02 in `docs/changes/kiln-run-restart/kiln-run-restart-prd.md` (with some phases already built, the button reads **Start the build**, not **Start at Phase N**; the rest remains).
+  - Replaces in part: AC-FROM-02 in `docs/changes/kiln-run-restart/kiln-run-restart-prd.md` (with some phases already built, the button reads **Start the build**, not **Start at Phase N**, and the card says how many phases are built and which one the build starts with; the rest remains).
 
 - [ ] **AC-START-05 — The pages no longer list what starting lets Kiln do.** The list leaves the start page, the settings, the page of a stop and the offer to go on with new phases. The README keeps it (AC-GUIDE-01), and each choice that lets Kiln merge says what it allows where it is made (AC-SETTINGS-04).
   - Replaces in part: AC-START-08 in `docs/prds/kiln-v1/kiln-v1-prd.md`, AC-PRS-04 in `docs/changes/kiln-multi-repo-delivery/kiln-multi-repo-delivery-prd.md`, AC-FROM-04 in `docs/changes/kiln-run-restart/kiln-run-restart-prd.md`, AC-DISPLAY-01 in `docs/changes/kiln-development-deployments/kiln-development-deployments-prd.md` and AC-MERGE-08 in `docs/changes/kiln-after-delivery/kiln-after-delivery-prd.md` (where a person reads what Kiln may do; what Kiln may do is unchanged).
@@ -105,6 +105,7 @@ A new PRD, a stakeholder review and documents that are already finished all star
   - Replaces in part: AC-DIRTY-03 in `docs/changes/kiln-start-uncommitted-files/kiln-start-uncommitted-files-prd.md` and AC-REPO-03 in `docs/changes/kiln-multi-repo-delivery/kiln-multi-repo-delivery-prd.md` (one line says that every check passed, in place of a row for each; the rest remains).
 
 - [ ] **AC-START-07 — Whatever holds a start back is said on the start card.** A check that fails, requirements that finished without a phase plan, a repository or checkout to choose, an agent that isn't ready and that the run can't start without, separate charges to accept, or a branch that can't be used is shown there with what settles it. The button can't be pressed until nothing is left (mockup 3.3).
+  - Replaces in part: AC-RESET-04 in `docs/changes/kiln-run-restart/kiln-run-restart-prd.md` (after a reset, a check that fails is on the start card with **Check again**, in place of the note to reload; the rest remains).
 
 ### Read the Review and Answer It
 

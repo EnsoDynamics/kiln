@@ -39,7 +39,7 @@
       <li><b>Started by hand</b><span data-stands-at>{requirements.standsAt}. Kiln continues from there{#if !requirements.standsAt.startsWith("Technical design") && !requirements.standsAt.startsWith("Phase plan")}, with the early review once the PRD is refined{/if}.</span></li>
     {/if}
     {#each files as file (file)}<li><b>{requirements.standsAt ? "PRD" : foundKind}</b><span class="mono file">{requirements.standsAt ? fileName(file) : file}</span></li>{/each}
-    <li><b>Committed</b><span><code class="mono">{origin.commit.slice(0, 8)}</code> on {requirements.start?.holds ?? snapshot.settings.baseBranch}{requirements.start?.holds ? ", not merged yet" : ""}{origin.committedAt ? `, ${clockTime(origin.committedAt, new Date(now), { afterWord: true })}` : ""}</span></li>
+    <li><b>Committed</b><span><code class="mono">{origin.commit.slice(0, 8)}</code> on {requirements.start?.holds ?? requirements.sourceBranch ?? snapshot.settings.baseBranch}{requirements.start?.holds ? ", not merged yet" : ""}{origin.committedAt ? `, ${clockTime(origin.committedAt, new Date(now), { afterWord: true })}` : ""}</span></li>
   </ul>
   <!-- Where the plan shown came from, kept while it is read again or after a read fails (AC-PLAN-03). -->
   {#snippet shownSource()}Read from the Enso Method installed on this computer{#if plan.methodUpdatedAt}, last updated {day(plan.methodUpdatedAt)}{/if}. Kiln keeps no list of its own, so this is whatever your copy of the method does.{/snippet}

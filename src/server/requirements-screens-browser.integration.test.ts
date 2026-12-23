@@ -115,10 +115,9 @@ it("shows the requirements run on Kiln's own screens from before Start to the fi
   await openTab(page, "plan");
   expect(await stageStates(page)).toEqual(["next", "planned", "planned", "planned", "planned", "planned", "planned", "planned"]);
   const before = await shown(page);
-  expect(before).toContain("no prd yet.");
   expect(before).toContain("r3 early stakeholder review waits for you will run stakeholder-review-package");
-  expect(before).toContain("starts with the prd. stops at the early review, and at the final review before the build.");
-  expect(await page.evaluate<string>(`document.querySelector('[data-action="start"]').textContent.trim()`)).toBe("Start");
+  expect(before).toContain("waits for you at both stakeholder reviews and the final pull request");
+  expect(await page.evaluate<string>(`document.querySelector('[data-action="start"]').textContent.trim()`)).toBe("Start the requirements");
   // A phase's steps and the audit loop limits can be set before Start, and Start keeps them (Kiln Optional Implementation Steps AC-STEPS-01).
   await openTab(page, "settings");
   await page.click("[data-step=refactor_pass]");
@@ -152,7 +151,7 @@ it("shows the requirements run on Kiln's own screens from before Start to the fi
   await shot(page, "4-early-review");
   const early = await shown(page);
   expect(early).toContain("needs you waiting for you your early stakeholder review");
-  expect(early).toContain("the early stakeholder review is ready");
+  expect(early).toContain("your early review is ready");
   // Kiln's review row keeps Kiln's name once it has run, and is the row the run waits at.
   await openTab(page, "plan");
   expect(await shown(page)).toContain("r3 early stakeholder review ran stakeholder-review-package");
@@ -199,7 +198,8 @@ it("explains a taken branch name beside its field, offers the next free one in a
   expect(field).toContain(`${taken} already exists in this checkout, with 1 commit ${base} doesn’t have; the last, “Side work”`);
   expect(await text(page, '[data-action="use-free-branch"]')).toBe(`Use ${taken}-2`);
   expect(await page.evaluate<boolean>(`document.querySelector('[data-action="start"]').disabled`)).toBe(true);
-  expect(await text(page, ".cant-start")).toBe("Can't start The feature branch name is taken. Choose a free one in Settings.");
+  // The start card says it too, and offers to look again once it is settled (Kiln Follow Your Run UI AC-START-07).
+  expect(await text(page, "[data-holds]")).toContain(`To settle first Feature branch: ${taken} already exists in this checkout, with 1 commit ${base} doesn’t have`);
   expect(await text(page, ".where")).toContain(`Source material source-material/${folder}/ on ${base}`);
   await page.click('[data-action="use-free-branch"]');
   await waitFor(() => h!.engine.record.settings.featureBranch === `${taken}-2`, 10_000);

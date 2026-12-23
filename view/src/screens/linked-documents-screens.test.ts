@@ -2,7 +2,7 @@
 // in the Settings tab's Branch section (Kiln Follow Your Run UI AC-KEEP-01).
 import { describe, expect, it } from "vitest";
 import { documentsFoundSnapshot } from "../../../src/test-support/sample-snapshots.js";
-import { settingRow } from "../test-support/page-parts.js";
+import { settingRow, startCardOf } from "../test-support/page-parts.js";
 import { renderPage } from "../test-support/render-page.js";
 
 const text = (markup: string) => markup.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
@@ -19,9 +19,8 @@ describe("Documents found and links Kiln won't follow", () => {
   it("leaves Start as it is", () => {
     const link = { target: "billing-service/docs/event-history.md", from: "docs/prds/customer-returns/technical-design.md", reason: "not in this repository" };
     const withLink = body(documentsFoundSnapshot({ documents: { unfollowedLinks: [link] } }));
-    const start = (markup: string) => /<button[^>]*class="start [^>]*>Start<\/button>/.exec(markup)?.[0];
-    expect(start(withLink)).toBeDefined();
-    expect(start(withLink)).toBe(start(body(documentsFoundSnapshot())));
+    expect(text(startCardOf(withLink))).toContain("Start the build");
+    expect(startCardOf(withLink)).toBe(startCardOf(body(documentsFoundSnapshot())));
   });
 
   it("lists every link it is given, each once", () => {
