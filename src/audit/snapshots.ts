@@ -1,7 +1,7 @@
 import { writtenDirectory } from "../requirements/run-path.js";
 import { structureOf, type PlannedPhase } from "../plan/phase-plan.js";
-import { readFileSync, realpathSync, lstatSync, readdirSync } from "node:fs";
-import { isAbsolute, posix, relative, resolve, sep } from "node:path";
+import { readFileSync, readlinkSync, realpathSync, lstatSync, readdirSync, type Stats } from "node:fs";
+import { dirname, isAbsolute, posix, relative, resolve, sep } from "node:path";
 import { runGit, type GitContext } from "../engine/git-reads.js";
 import { readPlanAt } from "../engine/plan-reading.js";
 import { markdownLines } from "../plan/markdown-sections.js";
@@ -19,6 +19,24 @@ export function assignedPath(repository: RepositoryEntry, path: string, label = 
   }
   requireAudit(physical.startsWith(root + sep) && lstatSync(target).isFile(), `Path escapes assigned repository or is not a regular file: ${label}/${path}`, "outside_execution");
   return physical;
+}
+/**
+ * One worktree file as a snapshot records it. A symbolic link is recorded as Git stores it, by its
+ * own text under mode 120000, and never followed: it may point at a folder, at nothing or outside
+ * the repository, and a target inside the repository is recorded under its own path.
+ */
+function worktreeFile(repository: RepositoryEntry, path: string, label: string): { bytes: Buffer; mode: string; changedAtMs: number } {
+  const root = realpathSync(repository.worktreePath); const target = resolve(root, path);
+  let link: Stats | undefined;
+  // assignedPath, below, gives the refusal for a path that can't be read.
+  try { link = lstatSync(target); } catch { link = undefined; }
+  if (link?.isSymbolicLink()) {
+    const folder = realpathSync(dirname(target));
+    requireAudit(folder === root || folder.startsWith(root + sep), `Path escapes assigned repository or is not a regular file: ${label}/${path}`, "outside_execution");
+    return { bytes: readlinkSync(target, { encoding: "buffer" }), mode: "120000", changedAtMs: Math.floor(link.ctimeMs) };
+  }
+  const file = assignedPath(repository, path, label); const stat = lstatSync(file);
+  return { bytes: readFileSync(file), mode: stat.mode & 0o111 ? "100755" : "100644", changedAtMs: Math.floor(stat.ctimeMs) };
 }
 export function insideRepository(repository: import("../state/records.js").RepositoryEntry, path: string): boolean {
   try { const root = realpathSync(repository.worktreePath); const actual = realpathSync(path); return actual === root || actual.startsWith(root + sep); } catch { return false; }
@@ -149,18 +167,17 @@ export async function captureSnapshot(context: SnapshotContext, testPaths: TestP
       requireAudit(match, `${label} contains an unresolved index entry.`, "stale_snapshot");
       const path = match[3]!;
       requireAudit(match[1] !== "160000", `Submodule content needs an assigned repository: ${label}/${path}`, "missing_evidence");
-      const bytes = readFileSync(assignedPath(repo, path, label));
+      const { bytes, mode, changedAtMs } = worktreeFile(repo, path, label);
       // Git blob identity must describe the actual worktree bytes, including uncommitted edits.
       const blob = hashGitBlob(bytes);
       const phase = repo === prdRepo ? normalizedPlan.find(p => p.file === path) : undefined;
-      files[path] = { blob, digest: hashBytes(phase ? phase.content : bytes), mode: lstatSync(assignedPath(repo, path, label)).mode & 0o111 ? "100755" : "100644", changedAtMs: Math.floor(lstatSync(assignedPath(repo, path, label)).ctimeMs) };
+      files[path] = { blob, digest: hashBytes(phase ? phase.content : bytes), mode, changedAtMs };
     }
     // Unknown untracked work must not disappear from a checked snapshot.
     const untracked = await gitText(git, repo, ["ls-files", "--others", "--exclude-standard", "-z"], label);
     for (const path of untracked.split("\0").filter(Boolean)) {
-      const bytes = readFileSync(assignedPath(repo, path, label));
-      const stat = lstatSync(assignedPath(repo, path, label));
-      files[path] = { blob: hashGitBlob(bytes), digest: hashBytes(bytes), mode: stat.mode & 0o111 ? "100755" : "100644", changedAtMs: Math.floor(stat.ctimeMs) };
+      const { bytes, mode, changedAtMs } = worktreeFile(repo, path, label);
+      files[path] = { blob: hashGitBlob(bytes), digest: hashBytes(bytes), mode, changedAtMs };
     }
     repositories.push({ repository: repo.name, identity, branch, head, files: ordered() });
   }
@@ -173,6 +190,8 @@ export async function captureSnapshot(context: SnapshotContext, testPaths: TestP
   for (const name of folderNames) if (/assumptions|technical-design/.test(name) && name.endsWith(".md")) required.add(`${writtenDirectory(record)}/${name}`);
   for (const path of required) {
     const file = repositories.find(r => r.repository === prdRepo.name)!.files[path]; requireAudit(file, `Missing required document ${path}`, "missing_evidence");
+    // A link is recorded without being read, so a governing document must be a real file.
+    if (!prdCommit) assignedPath(prdRepo, path, prdLabel);
     snapshot.documents.push({ repository: prdRepo.name, path, blob: file.blob });
   }
   requireAudit(context.retainedClassification || !testPaths.length, "New audit snapshots declare no test paths.");

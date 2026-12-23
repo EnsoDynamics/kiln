@@ -111,6 +111,10 @@ section to the new version.
 
 ### Fixed
 
+- A build whose repository holds a symbolic link, such as a `CLAUDE.md` that points at `AGENTS.md`,
+  no longer stops before its audits with "Path escapes assigned repository or is not a regular
+  file". Kiln records the link itself and never follows it. A run already stopped there carries on
+  with **Check again** once it is on this version.
 - Starting two phases together no longer stops one because Git is still creating the
   other phase's worktree.
 - Starting a phase in parallel no longer stalls if Kiln removes a finished phase's folder
