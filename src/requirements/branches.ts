@@ -7,7 +7,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { listWorktrees, runGit, type GitContext } from "../engine/git-reads.js";
 import { isPhaseFileName } from "../plan/phase-ids.js";
-import { cached } from "./commit-reads.js";
+import { cached, folderTreeAt } from "./commit-reads.js";
 
 /** One branch that holds a PRD directory: its name, the ref read and that ref's tip. */
 export interface HoldingBranch { name: string; ref: string; tip: string; date: number }
@@ -151,6 +151,12 @@ export async function filesAt(git: GitContext, cwd: string, commit: string, dire
  * commits it read, so an unchanged branch costs nothing on the next scan.
  */
 export function changedDirectories(git: GitContext, cwd: string, tip: string, sharedTips: readonly string[]): Promise<string[]> {
+  // A branch whose whole copy of each folder is absent, or one the shared branch has, holds nothing that differs from every copy of it.
+  const nothingOwn = ["docs/prds", "docs/changes"].every(folder => {
+    const tree = folderTreeAt(cwd, tip, folder);
+    return tree === null || tree !== undefined && sharedTips.some(one => folderTreeAt(cwd, one, folder) === tree);
+  });
+  if (nothingOwn) return Promise.resolve([]);
   return cached(`changed-directories\0${cwd}\0${tip}\0${sharedTips.join(",")}`, async () => {
     const log = await runGit(git, cwd, ["log", "--format=", "--name-only", "--no-renames", tip, ...sharedTips.map(one => `^${one}`), "--", "docs/prds", "docs/changes"]);
     const candidates = new Set(log.exitCode === 0 ? log.stdout.split(/\r?\n/).map(file => /^(docs\/(?:prds|changes)\/[^/]+)\//.exec(file)?.[1]).filter((one): one is string => !!one) : []);
@@ -164,8 +170,11 @@ export function changedDirectories(git: GitContext, cwd: string, tip: string, sh
   });
 }
 
+/** Branches of one repository read at once, so one with hundreds isn't still being read long after the others. */
+const BRANCHES_AT_ONCE = 8;
+
 /**
- * Every PRD directory each branch holds, in one Git log per branch (the home screen's read of
+ * Every PRD directory each branch holds, in at most one Git log per branch (the home screen's read of
  * "A branch holds a PRD directory"): the directories its commits change that neither copy of
  * the shared branch has, kept when their content differs from both copies. Newest tip first per
  * directory.
@@ -174,8 +183,13 @@ export async function holdingByDirectory(git: GitContext, cwd: string, shared: s
   const { local, remote } = refs;
   const sharedTips = [local.get(shared)?.tip, remote.get(shared)?.tip].filter((tip): tip is string => !!tip);
   const held = new Map<string, HoldingBranch[]>();
-  for (const name of new Set([...local.keys(), ...remote.keys()])) {
-    if (name === shared || exclude.has(name)) continue;
+  const names = [...new Set([...local.keys(), ...remote.keys()])].filter(name => name !== shared && !exclude.has(name));
+  // Each branch's answer is read and kept first, several at once; the loop below then takes them in order.
+  const unread = [...new Set(names.flatMap(name => [local.get(name)?.tip, remote.get(name)?.tip]).filter((tip): tip is string => !!tip))];
+  await Promise.all(Array.from({ length: Math.min(BRANCHES_AT_ONCE, unread.length) }, async () => {
+    for (let tip = unread.shift(); tip; tip = unread.shift()) await changedDirectories(git, cwd, tip, sharedTips);
+  }));
+  for (const name of names) {
     const copies = [local.get(name), remote.get(name)].filter((copy): copy is Ref => !!copy);
     // Each directory with the copy that holds it: the local one when it does, otherwise origin's.
     const directories = new Map<string, Ref>();

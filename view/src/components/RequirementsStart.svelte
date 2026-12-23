@@ -45,7 +45,9 @@
 
   // What holds Start, in the words Documents found uses for the same holds.
   const hold = $derived(!connected ? "Not connected to Kiln."
-    : agentsHoldStart(snapshot) ?? settings.startBlockedBy ?? Object.values(settings.fieldErrors)[0]
+    : agentsHoldStart(snapshot) ?? settings.startBlockedBy
+    // A taken branch name is explained beside its field, with its button; Start points there (AC-BEGIN-06).
+    ?? (settings.fieldErrors.featureBranch && settings.branchSuggestion ? "The feature branch name is taken. Choose a free one in Settings." : Object.values(settings.fieldErrors)[0])
     ?? (settings.baseCheck === "ok" ? undefined : `Checking ${settings.baseBranch || "the base branch"} on origin…`));
   const buildHold = $derived(!connected ? "Not connected to Kiln."
     : noPhasePlan ? "The requirements finished without a phase plan. Kiln builds only from phase documents."

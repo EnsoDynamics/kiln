@@ -104,6 +104,15 @@ export interface FieldCheckOutcome {
   baseErrors: Record<string, string>;
   /** Per repository not yet set up: the commit its branch would start from (the base's tip, or Kiln's own branch's commit). */
   startCommits: Record<string, string>;
+  /** When the feature branch name is taken: the next free name, and whether the PRD repository's branch of that name is merged into its base (AC-BEGIN-06). */
+  takenBranch?: TakenBranch;
+}
+
+export interface TakenBranch {
+  name: string;
+  /** The name with the next free numeric suffix, free locally and on origin in every repository checked. */
+  next: string;
+  merged: boolean;
 }
 
 /** Names joined as a sentence lists them: "a", "a and b", "a, b and c". */
@@ -159,8 +168,8 @@ export async function checkFields(input: FieldCheckInput): Promise<FieldCheckOut
 
   const reusable = new Map<string, boolean>();
   for (const repository of pending) reusable.set(repository.name, await isKilnsOwnBranch(input, repository, true));
-  const branchError = await checkBranchName(input, pending, reusable);
-  if (branchError) errors.featureBranch = branchError;
+  const branch = await checkBranchName(input, pending, reusable);
+  if (branch) errors.featureBranch = branch.message;
 
   for (const repository of repositories) {
     const isPrd = repository === prd;
@@ -194,28 +203,80 @@ export async function checkFields(input: FieldCheckInput): Promise<FieldCheckOut
     if (isPrd) errors.baseBranch = message;
     else baseErrors[repository.name] = message;
   }
-  return { errors, baseErrors, startCommits };
+  return { errors, baseErrors, startCommits, ...(branch?.taken ? { takenBranch: branch.taken } : {}) };
 }
 
-async function checkBranchName(input: FieldCheckInput, pending: PlannedRepository[], reusable: Map<string, boolean>): Promise<string | undefined> {
+async function checkBranchName(input: FieldCheckInput, pending: PlannedRepository[], reusable: Map<string, boolean>): Promise<{ message: string; taken?: TakenBranch } | undefined> {
   const { featureBranch, baseBranch } = input.settings;
-  if (featureBranch.trim() === "") return "Enter a branch name.";
+  if (featureBranch.trim() === "") return { message: "Enter a branch name." };
   const prd = input.repositories[0]!;
   const valid = await runGit(input.git, prd.mainCheckoutPath, ["check-ref-format", "--branch", featureBranch]);
-  if (valid.exitCode !== 0) return "That isn’t a valid branch name.";
+  if (valid.exitCode !== 0) return { message: "That isn’t a valid branch name." };
+  const checked = pending.filter((repository) => !reusable.get(repository.name));
+  const isTaken = async (repository: PlannedRepository, name: string) =>
+    (await localBranchCommit(input.git, repository.mainCheckoutPath, name)) !== undefined || (input.origins.get(repository.name)?.ok === true && (input.origins.get(repository.name) as { ok: true; value: OriginBranches }).value.branches.has(name));
   const taken: string[] = [];
-  for (const repository of pending) {
-    if (reusable.get(repository.name)) continue;
-    const local = await localBranchCommit(input.git, repository.mainCheckoutPath, featureBranch);
-    const origin = input.origins.get(repository.name);
-    const onOrigin = origin?.ok === true && origin.value.branches.has(featureBranch);
-    if (local !== undefined || onOrigin) taken.push(repository.label ?? repository.name);
-  }
+  for (const repository of checked) if (await isTaken(repository, featureBranch)) taken.push(repository.label ?? repository.name);
   if (taken.length === 0) return undefined;
+  const next = await nextFreeName(featureBranch, async (name) => {
+    for (const repository of checked) if (await isTaken(repository, name)) return true;
+    return false;
+  });
+  // A start from source material always cuts a new branch, so its message says what the taken branch holds and offers the next free name (requirements stages AC-BEGIN-06).
+  const fromSource = input.source !== undefined && input.source.kind !== "prd";
   if (!input.multiRepository) {
-    return `That branch already exists. Choose a name no branch has; a new name starts this PRD over from ${baseBranch || "the base branch"}.`;
+    const base = baseBranch || "the base branch";
+    const plain = `That branch already exists. Choose a name no branch has; a new name starts this PRD over from ${base}.`;
+    if (!fromSource || featureBranch === baseBranch) return { message: plain };
+    const about = baseBranch ? await describeTakenBranch(input, prd, featureBranch, baseBranch) : undefined;
+    if (about === undefined) return { message: plain, taken: { name: featureBranch, next, merged: false } };
+    const message = about.merged
+      ? `${featureBranch} already exists ${about.where}, holding nothing ${base} doesn’t have. A new name is cut from ${base}, not from that branch.`
+      : `${featureBranch} already exists ${about.where}, with ${about.ahead} ${about.ahead === 1 ? "commit" : "commits"} ${base} doesn’t have; the last, “${about.subject}”, ${about.when}. Kiln won’t build on a branch it didn’t make: it may be someone’s live work. If those commits belong to this work, merge them into ${base} and reopen; a new name is cut from ${base}.`;
+    return { message, taken: { name: featureBranch, next, merged: about.merged } };
   }
-  return `That branch already exists in ${joinNames(taken)}. Choose a name no branch has in any repository; a new name starts this PRD over from each repository’s base branch.`;
+  return { message: `That branch already exists in ${joinNames(taken)}. Choose a name no branch has in any repository; a new name starts this PRD over from each repository’s base branch.`, ...(fromSource ? { taken: { name: featureBranch, next, merged: false } } : {}) };
+}
+
+/**
+ * The name with the first numeric suffix no branch has, counting on from the name's own suffix:
+ *   nextFreeName("feature/gift-cards", taken) // "feature/gift-cards-2", or "-3" when "-2" is taken too
+ *   nextFreeName("feature/gift-cards-2", taken) // "feature/gift-cards-3"
+ *   nextFreeName("feature/aug-3569", taken) // "feature/aug-3569-2"
+ */
+export async function nextFreeName(name: string, isTaken: (name: string) => Promise<boolean>): Promise<string> {
+  // Only a small suffix, as this rule makes, is counted on from; a ticket or year number gets "-2" appended.
+  const suffixed = /^(.*)-([2-9]|[1-9]\d)$/.exec(name);
+  const stem = suffixed ? suffixed[1]! : name;
+  for (let n = suffixed ? Number(suffixed[2]) + 1 : 2; ; n++) {
+    const candidate = `${stem}-${n}`;
+    if (!(await isTaken(candidate))) return candidate;
+  }
+}
+
+/**
+ * What the PRD repository's branch of a taken name holds against the base's tip on origin: where
+ * it is, whether it is merged, how many commits the base lacks and its last commit. Undefined when
+ * origin or the commits can't be read; the message then says only that the branch exists.
+ */
+async function describeTakenBranch(input: FieldCheckInput, repository: PlannedRepository, name: string, base: string): Promise<{ where: string; merged: boolean; ahead: number; subject: string; when: string } | undefined> {
+  const origin = input.origins.get(repository.name);
+  if (origin?.ok !== true) return undefined;
+  const baseTip = origin.value.branches.get(base);
+  const remote = origin.value.branches.get(name);
+  const local = await localBranchCommit(input.git, repository.mainCheckoutPath, name);
+  const commit = local ?? remote;
+  if (baseTip === undefined || commit === undefined) return undefined;
+  if (await fetchIfMissing(input.git, repository.mainCheckoutPath, base, baseTip)) return undefined;
+  if (local === undefined && await fetchIfMissing(input.git, repository.mainCheckoutPath, name, commit)) return undefined;
+  const where = local !== undefined && remote !== undefined ? "here and on origin" : local !== undefined ? "in this checkout" : "on origin";
+  const count = await runGit(input.git, repository.mainCheckoutPath, ["rev-list", "--count", `${baseTip}..${commit}`]);
+  const last = await runGit(input.git, repository.mainCheckoutPath, ["log", "-1", "--format=%s%x00%cI", commit]);
+  if (count.exitCode !== 0 || last.exitCode !== 0) return undefined;
+  const ahead = Number(count.stdout.trim());
+  const [subject = "", date = ""] = last.stdout.trim().split("\0");
+  const when = `on ${new Date(date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`;
+  return { where, merged: ahead === 0, ahead, subject, when };
 }
 
 /**

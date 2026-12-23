@@ -18,6 +18,12 @@ section to the new version.
   its own, with a card for each on the run's page, and **Pause now** there pauses them all at once.
 - A run whose requirements were written on the branch Kiln cut for it no longer crashes the home
   screen with "No phase documents" once its plan is split into phases.
+- A branch name left over from merged work no longer blocks Start: Kiln picks the next free name,
+  and a name taken by unmerged work says what that branch holds.
+- The preflight no longer asks you to add repositories that Kiln adds itself before the phases
+  that name them.
+- The home screen reads a folder of many repositories much faster, most of all where some of them
+  have hundreds of branches.
 
 ### Added
 
@@ -63,6 +69,15 @@ section to the new version.
 
 ### Changed
 
+- The home screen no longer slows to a crawl near the end of reading a folder of repositories. It
+  asks Git about all of a repository's branches at once and reads documents that several branches
+  share once, rather than reading every branch one by one.
+- Starting from source material no longer stops at "That branch already exists" when the branch
+  name is left over from work already merged: Kiln proposes the next free name (`-2`, `-3`) and says
+  why. A name held by a branch with unmerged work now says where that branch is, how many commits
+  it has that the base lacks and its last commit, with one button for the next free name.
+- Above the title, a run's page says which shared branch its source material is on before Start,
+  and names the feature branch once it has started.
 - With **In parallel** chosen and fallbacks used at a threshold, an account's threshold comes down
   5 points for each other phase of the PRD on it, so phases hand over to the fallback earlier.
 - On an Amazon EC2, Azure or Google Compute Engine server with no desktop installed, Kiln no longer
@@ -102,6 +117,11 @@ section to the new version.
   ``in the `billing` repository's `docs/refunds.md` ``; Kiln lists the document on Documents found
   and tells the agent. A path missing from the PRD's own repository still stops Kiln, and the
   message now names the document that points at it and says how to name another repository.
+- On a build whose plan names repositories that aren't set up yet, as when the run began at a
+  requirements stage or the plan gained a repository after Start, the preflight reported adding
+  them as an item to settle, and **Check Preflight again** reported it again. The preflight is now
+  told which repositories Kiln sets up before which phase, and which phase will stop on one Kiln
+  can't find.
 
 ## [1.7.1] - 2026-12-21
 

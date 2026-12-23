@@ -43,6 +43,13 @@ describe("runHelper", () => {
     expect(result).toEqual({ exitCode: 3, stdout: "0\n", stderr: "err\n" });
   });
 
+  it("writes `input` to the command and closes its stdin, and takes the exit code of a command that never reads it", async () => {
+    const echo = "let all = ''; process.stdin.on('data', part => (all += part)); process.stdin.on('end', () => console.log(all.length, all.slice(-4)));";
+    const input = `${"x".repeat(1_000_000)}last`;
+    expect(await runHelper(node, ["-e", echo], { cwd: root, input })).toEqual({ exitCode: 0, stdout: "1000004 last\n", stderr: "" });
+    expect(await runHelper(node, ["-e", "process.exit(3)"], { cwd: root, input })).toEqual({ exitCode: 3, stdout: "", stderr: "" });
+  });
+
   it("ends a call that runs past its timeout and reports the timeout as its failure", async () => {
     const started = Date.now();
     const result = await runHelper(node, ["-e", "setTimeout(() => {}, 30000)"], { cwd: tmpdir(), timeoutMs: 300 });

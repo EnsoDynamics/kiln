@@ -26,7 +26,7 @@ const busyCheckouts = new Set<string>();
 const waiting: { checkout: string | undefined; start: () => void }[] = [];
 const available = (checkout?: string) => checkout === undefined || !busyCheckouts.has(checkout);
 
-export async function runGit(context: GitContext, cwd: string, args: string[], timeoutMs?: number): Promise<HelperResult> {
+export async function runGit(context: GitContext, cwd: string, args: string[], timeoutMs?: number, input?: string): Promise<HelperResult> {
   if (context.signal?.aborted) return { exitCode: null, stdout: "", stderr: "", failure: STOPPING_FAILURE };
   const checkout = args[0] === "worktree" ? cwd : undefined;
   const reserve = () => {
@@ -47,7 +47,7 @@ export async function runGit(context: GitContext, cwd: string, args: string[], t
     if (!turn) return { exitCode: null, stdout: "", stderr: "", failure: STOPPING_FAILURE };
   } else reserve();
   try {
-    return await runHelper(context.git, args, { cwd, env: context.env, ...(timeoutMs === undefined ? {} : { timeoutMs }), ...(context.signal ? { signal: context.signal } : {}) });
+    return await runHelper(context.git, args, { cwd, env: context.env, ...(timeoutMs === undefined ? {} : { timeoutMs }), ...(input === undefined ? {} : { input }), ...(context.signal ? { signal: context.signal } : {}) });
   } finally {
     running--;
     if (checkout !== undefined) busyCheckouts.delete(checkout);

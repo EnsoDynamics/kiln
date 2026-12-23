@@ -12,7 +12,7 @@
   let { snapshot, connected, now }: { snapshot: Snapshot; connected: boolean; now: number } = $props();
   const header = $derived(snapshot.header!);
   const location = $derived(snapshot.feature.location);
-  const branch = $derived(snapshot.settings.featureBranch);
+  const branch = $derived(snapshot.feature.branch ?? snapshot.settings.featureBranch);
   const LOOKS: Record<RunStateName, { tone: PillTone; icon?: IconName }> = {
     not_started: { tone: "outline" },
     setting_up: { tone: "red", icon: "spinner" },
@@ -33,8 +33,8 @@
 <header class="header">
   <p class="where">
     <span>Repository <span class="mono value">{snapshot.feature.repositoryLabel}</span></span>
-    {#if location?.kind === "source_material"}<span>Source material <span class="mono value">{location.folder}</span></span>
-    {:else if location?.kind === "planned_prd"}<span>Initiative <span class="mono value">{location.initiative}</span></span><span>Planned PRD <span class="mono value">{location.prd}</span></span>
+    {#if location?.kind === "source_material"}<span>Source material <span class="mono value">{location.folder}</span>{#if location.on}{" on "}<span class="mono value">{location.on}</span>{/if}</span>
+    {:else if location?.kind === "planned_prd"}<span>Initiative <span class="mono value">{location.initiative}</span></span><span>Planned PRD <span class="mono value">{location.prd}</span>{#if location.on}{" on "}<span class="mono value">{location.on}</span>{/if}</span>
     {:else}<span>PRD folder <span class="mono value">{snapshot.feature.prdFolder}</span></span>{/if}
     {#if branch}<span>Branch <span class="mono value">{branch}</span></span>{/if}
   </p>

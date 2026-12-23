@@ -496,26 +496,46 @@ it("takes Phases run from kiln settings at the final review, so kiln start-build
   }
 });
 
-it("offers a new branch for source material even when the default name's branch is left from a reset, and keeps a typed name (AC-BEGIN-06)", async () => {
+it("passes over a default name whose branch is merged, explains a taken name with unmerged work and offers the next free one, and keeps a typed name (AC-BEGIN-06, AC-BEGIN-07)", async () => {
   h = await createHarness({ sourceBrief: "# Brief: Count boxes\n", sessions: [{ actions: [{ result: "Waiting." }, { exit: 0 }] }] });
-  // A reset before the draft leaves the branch Kiln cut, so the default name is taken.
+  // A reset before the draft leaves the branch Kiln cut, at the base, so the default name is taken by a branch with nothing the base lacks.
   const taken = h.engine.record.settings.featureBranch;
   git(h.sandbox, h.repository, "branch", taken);
   await h.engine.refreshStartPreview();
   expect(h.engine.startChoice.from).toBe("new");
   expect(h.engine.startPreview?.from).toBe("new");
+  h.engine.checkBase();
+  await waitFor(() => h.engine.record.settings.featureBranch === `${taken}-2`);
+  expect(h.engine.fieldErrors.featureBranch).toBeUndefined();
+  let settings = buildSnapshot(h.engine).settings;
+  expect(settings.branchNote).toBe(`${taken} already exists, holding nothing develop doesn’t have, so Kiln picked the next free name.`);
+  expect(buildSnapshot(h.engine).feature.location).toMatchObject({ kind: "source_material", on: "develop" });
+  // A typed name taken by a branch with work develop lacks is held, described, and offered the next free name.
+  const side = git(h.sandbox, h.repository, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "Side work").trim();
+  git(h.sandbox, h.repository, "branch", "feature/side", side);
+  expect(await h.engine.changeSettings({ featureBranch: "feature/side" })).toMatchObject({ ok: true });
   const refused = await h.engine.start({});
-  expect(refused).toMatchObject({ ok: false, fieldErrors: { featureBranch: expect.stringMatching(/^That branch already exists\./) } });
-  // A new name stays typed, and Start cuts that branch.
-  expect(await h.engine.changeSettings({ featureBranch: "feature/count-boxes-again" })).toMatchObject({ ok: true });
+  expect(refused).toMatchObject({ ok: false, fieldErrors: { featureBranch: expect.stringMatching(/^feature\/side already exists in this checkout, with 1 commit develop doesn’t have; the last, “Side work”, on .+\. Kiln won’t build on a branch it didn’t make/) } });
+  settings = buildSnapshot(h.engine).settings;
+  expect(settings.branchSuggestion).toBe("feature/side-2");
+  expect(settings.branchNote).toBeUndefined();
+  expect(h.engine.record.settings.featureBranch).toBe("feature/side");
+  // A branch only on origin is described there.
+  git(h.sandbox, h.repository, "push", "-q", "origin", `${side}:refs/heads/feature/remote`);
+  expect(await h.engine.changeSettings({ featureBranch: "feature/remote" })).toMatchObject({ ok: true });
+  expect(h.engine.fieldErrors.featureBranch).toMatch(/^feature\/remote already exists on origin, with 1 commit develop doesn’t have; .* If those commits belong to this work, merge them into develop and reopen; a new name is cut from develop\.$/);
+  // The offered name stays, and Start cuts that branch from develop, not from the taken one.
+  expect(await h.engine.changeSettings({ featureBranch: "feature/side-2" })).toMatchObject({ ok: true });
   await h.engine.refreshStartPreview();
-  expect(h.engine.record.settings.featureBranch).toBe("feature/count-boxes-again");
-  expect(h.engine.startChoice.from).toBe("new");
+  expect(h.engine.record.settings.featureBranch).toBe("feature/side-2");
   expect(h.engine.fieldErrors.featureBranch).toBeUndefined();
   expect(await h.engine.changeStart({ from: "existing", bringUpToDate: true })).toMatchObject({ ok: false, reason: "Source material starts on a new feature branch." });
   expect(await h.engine.start({})).toMatchObject({ ok: true });
   await h.engine.settled();
-  expect(git(h.sandbox, h.engine.worktreePath, "branch", "--show-current").trim()).toBe("feature/count-boxes-again");
+  expect(git(h.sandbox, h.engine.worktreePath, "branch", "--show-current").trim()).toBe("feature/side-2");
+  expect(git(h.sandbox, h.repository, "branch", "--contains", side)).not.toContain("feature/side-2");
+  expect(buildSnapshot(h.engine).feature).toMatchObject({ branch: "feature/side-2" });
+  expect(buildSnapshot(h.engine).feature.location?.on).toBeUndefined();
 });
 
 it("names the source material folder, or the initiative and planned PRD, in the header until the PRD's folder exists (AC-BEGIN-07)", async () => {
@@ -525,14 +545,14 @@ it("names the source material folder, or the initiative and planned PRD, in the 
   h = await createHarness({ sourceBrief: "# Brief: Count boxes\n", folder, sessions: [
     { actions: [{ write: { path: dir + "/" + folder + "-prd.md", content: PRD } }, { commit: "draft" }, { result: "```kiln-report\n" + JSON.stringify(report) + "\n```" }, { exit: 0 }] },
   ] });
-  expect(buildSnapshot(h.engine).feature.location).toEqual({ kind: "source_material", folder: "source-material/count-boxes/" });
+  expect(buildSnapshot(h.engine).feature.location).toEqual({ kind: "source_material", folder: "source-material/count-boxes/", on: "develop" });
   // A planned PRD is named by its initiative and its directory, from the origin kiln run records for one.
   const origin = h.engine.record.origin!;
   commitFiles(h.sandbox, h.repository, "docs/initiatives/shifts", { "shifts-initiative-prds.md": "# Shifts Initiative PRDs\n\n| # | PRD | Depends on | Status |\n|---|---|---|---|\n| 1 | [Rotas](c.md#rotas) | None | planned |\n", "c.md": "## Rotas\n" });
   const planned = await inspectSource({ git: h.tools.git, env: h.env }, h.repository, "docs/initiatives/shifts/rotas");
   expect(planned).toHaveProperty("origin");
   h.engine.record.origin = (planned as { origin: typeof origin }).origin;
-  expect(buildSnapshot(h.engine).feature.location).toEqual({ kind: "planned_prd", initiative: "docs/initiatives/shifts/", prd: "rotas" });
+  expect(buildSnapshot(h.engine).feature.location).toEqual({ kind: "planned_prd", initiative: "docs/initiatives/shifts/", prd: "rotas", on: "develop" });
   h.engine.record.origin = origin;
   // Once the draft names the PRD's folder, the header names that folder.
   expect(await h.engine.start({})).toMatchObject({ ok: true });

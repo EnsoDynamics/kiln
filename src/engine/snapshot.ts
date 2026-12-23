@@ -648,7 +648,12 @@ export interface Snapshot {
      * AC-BEGIN-07): the source material folder, or the initiative and planned PRD. Absent once
      * `prdDirectory` is set, when the header names `prdFolder`.
      */
-    location?: { kind: "source_material"; folder: string } | { kind: "planned_prd"; initiative: string; prd: string };
+    location?: ({ kind: "source_material"; folder: string } | { kind: "planned_prd"; initiative: string; prd: string }) & {
+      /** Before Start: the shared branch the material is read from, so the header says where it is (AC-BEGIN-07). */
+      on?: string;
+    };
+    /** Once Start has run: the feature branch every stage and phase lands on, named in the header (AC-BEGIN-07). */
+    branch?: string;
     state: FeatureState;
     currentPhaseId?: string;
     phasesDone: number;
@@ -722,6 +727,10 @@ export interface Snapshot {
     baseCheck?: "checking" | "ok" | "error";
     fixed: { workspaceFolder: boolean; featureBranch: boolean; worktreePath: boolean };
     fieldErrors: FieldErrors;
+    /** Not started only: the next free name when the feature branch name is taken, for the field's button (requirements stages AC-BEGIN-06). */
+    branchSuggestion?: string;
+    /** Not started only: why Kiln moved the default name to the next free one (AC-BEGIN-06). */
+    branchNote?: string;
   };
   /** The PRD's repositories in list order: the PRD's repository, named, then added. */
   repositories: RepositoryRow[];
@@ -1159,6 +1168,7 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
       multiRepository: engine.multiRepository,
       prdFolder: `${engine.paths.prdDirectoryFromRoot}/`,
       ...optional("location", locationLabel(record)),
+      ...optional("branch", record.startedAt === undefined ? undefined : record.settings.featureBranch),
       state,
       phasesDone: deliveryEnabled(record) ? views.filter(phase => phase.id !== PR_PHASE_KEY && !isAfterDeliveryKey(phase.id) && phase.state === "done").length : leaves.filter((leaf) => effectiveRecordedClosed(record, leaf)).length,
       phasesTotal: leaves.length,
@@ -1201,6 +1211,7 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
         worktreePath: engine.isUnderway || engine.workspaceFixed,
       },
       fieldErrors: engine.currentFieldErrors,
+      ...(state === "not_started" ? { ...optional("branchSuggestion", engine.currentFieldErrors.featureBranch === undefined ? undefined : engine.takenBranch?.next), ...optional("branchNote", engine.branchNote) } : {}),
     },
     repositories: repositoryRows(engine, state),
     phases: views,
@@ -3185,8 +3196,9 @@ export function labelledPlanCheck(engine: Engine, check: NonNullable<PrdRecord["
 function locationLabel(record: Engine["record"]): Snapshot["feature"]["location"] {
   const origin = record.origin;
   if (!origin || record.prdDirectory || origin.kind === "prd") return undefined;
-  if (origin.kind === "planned_prd" && origin.initiative) return { kind: "planned_prd", initiative: `${origin.initiative.path}/`, prd: origin.path.slice(origin.path.lastIndexOf("/") + 1) };
-  return { kind: "source_material", folder: `${origin.path}/` };
+  const on = record.startedAt === undefined && record.settings.baseBranch !== "" ? { on: record.settings.baseBranch } : {};
+  if (origin.kind === "planned_prd" && origin.initiative) return { kind: "planned_prd", initiative: `${origin.initiative.path}/`, prd: origin.path.slice(origin.path.lastIndexOf("/") + 1), ...on };
+  return { kind: "source_material", folder: `${origin.path}/`, ...on };
 }
 
 /** The Pause card's state: today's two flags, and in a parallel run the run's Pause now and the After label (Kiln Parallel Phases, "Pausing"). */

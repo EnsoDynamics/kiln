@@ -22,7 +22,7 @@ import { prdClosed, prdClosedReference, summaryOf } from "./prd-facts.js";
 import { findLanding, type Landing, type SavedReceipt } from "./landing.js";
 import { auditsSettled, runAudits, TURNED_OFF, wholeBuildAudits, type AuditCurrentness, type AuditSteps } from "./audits.js";
 import { handRunStanding, handRunStandingRead, repositoriesElsewhere } from "./hand-run-standing.js";
-import { blobsAt, cached, contains as commitContains, filesAt, isCached, showAt, text } from "../requirements/commit-reads.js";
+import { blobsAt, cached, contains as commitContains, filesAt, isCached, prdFoldersAt, readFolderTrees, showAt, sourceFoldersNamedAt, text } from "../requirements/commit-reads.js";
 import { heldAgainst, lineCopy, sharedBranchOf, tipsOf as tipsIn } from "../requirements/line-copy.js";
 import { ignoredFiles, savedTimes, uncommittedFiles } from "./source-files.js";
 import { auditCurrentness } from "../audit/admission.js";
@@ -400,10 +400,11 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
 
   // The names written on any branch: a PRD or initiative folder of the material's name hides it (AC-HOME-13, first row).
   const tips = [...new Set([...refs.local.values(), ...refs.remote.values()].map(ref => ref.tip))];
+  await readFolderTrees(git, cwd, tips);
   // Each folder, with the first tip it was found on: with no shared branch known, that is the copy a PRD is read from.
   const written = new Map<string, string>();
   for (const tip of tips) {
-    const listed = await cached(`dirs\0${cwd}\0${tip}`, async () => ((await text(git, cwd, ["ls-tree", "-d", "--name-only", tip, "--", "docs/prds/", "docs/changes/", "docs/initiatives/"])) ?? "").split("\n").filter(Boolean));
+    const listed = await prdFoldersAt(git, cwd, tip);
     for (const path of listed) if (!written.has(path)) written.set(path, tip);
   }
   const writtenName = (folder: string) => written.has(`docs/prds/${folder}`) || written.has(`docs/changes/${folder}`) || written.has(`docs/initiatives/${folder}`);
@@ -482,8 +483,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     if (mentioned) return mentioned;
     mentioned = new Set();
     for (const tip of tips) {
-      const names = await cached(`mentions\0${cwd}\0${tip}`, async () => ((await text(git, cwd, ["grep", "-I", "-h", "-o", "-E", "-e", "source-material/[^]/[:space:]`'\"()<>|*]+", tip, "--", "docs/"])) ?? "").split("\n").filter(Boolean).map(match => match.slice("source-material/".length).replace(/[.,;:!?]+$/, "")));
-      for (const one of names) mentioned.add(one);
+      for (const one of await sourceFoldersNamedAt(git, cwd, tip)) mentioned.add(one);
     }
     return mentioned;
   };
@@ -777,7 +777,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
   // With no shared branch known, every PRD folder on any branch is listed, read from the first branch found holding it that another run didn't start: a PRD drafted on a run's branch is that run's line (AC-GROUP-01).
   const firstFree = new Map<string, string>();
   if (!shared) for (const ref of [...refs.local.values(), ...refs.remote.values()]) {
-    for (const path of await cached(`dirs\0${cwd}\0${ref.tip}`, async () => ((await text(git, cwd, ["ls-tree", "-d", "--name-only", ref.tip, "--", "docs/prds/", "docs/changes/", "docs/initiatives/"])) ?? "").split("\n").filter(Boolean))) {
+    for (const path of await prdFoldersAt(git, cwd, ref.tip)) {
       if (!/^docs\/(?:prds|changes)\/[^/]+$/.test(path) || firstFree.has(path) || runBranches.some(other => other.branch === ref.name && other.work !== ownWork(path))) continue;
       firstFree.set(path, ref.tip);
     }

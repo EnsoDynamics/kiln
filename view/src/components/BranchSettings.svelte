@@ -115,7 +115,9 @@
       {:else}
         <input id="{uid}-branch" type="text" class="mono" value={drafts.featureBranch ?? settings.featureBranch} oninput={(event) => typed("featureBranch", event.currentTarget.value)} onblur={() => committed("featureBranch")} />
       {/if}
+      {#if open && settings.branchNote}<span class="help branch-note">{settings.branchNote}</span>{/if}
       {@render message(settings.fieldErrors.featureBranch)}
+      {#if branchOpen && !existing && settings.fieldErrors.featureBranch && settings.branchSuggestion}<button type="button" class="use-name" data-action="use-free-branch" onclick={() => { delete drafts.featureBranch; void save({ featureBranch: settings.branchSuggestion! }); }}>Use <span class="mono">{settings.branchSuggestion}</span></button>{/if}
       {#if open && written?.problem}{@render message(written.problem)}{/if}
     </div>
     {#if !several}
@@ -224,6 +226,7 @@
   .help { font-size: 13px; line-height: 1.5; color: #a39c8e; overflow-wrap: anywhere; }
   .help .mono { font-size: 12.5px; }
   .message { font-size: 12.5px; line-height: 1.5; color: var(--amber); overflow-wrap: anywhere; }
+  .use-name { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; max-width: 100%; box-sizing: border-box; padding: 6px 16px; border-radius: 999px; border: 1px solid var(--amber-border); background: rgba(230, 180, 80, 0.08); color: var(--text); font-size: 13px; font-weight: 600; overflow-wrap: anywhere; cursor: pointer; }
   .repositories { display: flex; flex-direction: column; gap: 4px; }
   ul { margin: 0; padding: 0; list-style: none; }
   .repositories li { display: flex; flex-direction: column; gap: 4px; padding: 8px 0 10px; border-top: 1px solid var(--line); }

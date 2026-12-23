@@ -4,6 +4,7 @@
 import { readFileSync } from "node:fs";
 import { AGENT_NAMES, type AgentId } from "../state/records.js";
 import type { UnfollowedLink } from "../engine/plan-reconciliation.js";
+import type { PendingRepository } from "../engine/preflight.js";
 import { skipList, type OptionalStep } from "../state/optional-steps.js";
 
 // src/session/ and dist/session/ both sit two levels under the package root, beside prompts/.
@@ -498,8 +499,22 @@ export function auditSessionPrompt(values: { label: string; skillName: string; s
 }
 
 /** The build preflight session's prompt (build preflight "The Preflight Session"): no pinned CLI, no report path. */
-export function preflightSessionPrompt(values: { skillName: string; skillPath: string; prdFile: string; repositories: PromptRepository[]; branch: string }): string {
-  return fill(template("preflight-session.txt"), { ...values, repositories: values.repositories.map(r => `- ${r.name}: ${r.worktreePath}, base ${r.baseBranch}`).join("\n") });
+/**
+ * The preflight session's prompt. `pending`: the repositories the plan names that aren't set up
+ * yet, which Kiln adds before their phases; each of its two blocks is left out when it has no line.
+ *
+ *   preflightSessionPrompt({ …, pending: [{ name: "returns-api", addressPath: "acme/returns-api", checkout: "/code/acme/returns-api", phase: "1" }], workspaceFolder: "/code/acme/.worktrees/customer-returns" })
+ *   // … "- returns-api (acme/returns-api): checkout /code/acme/returns-api, set up before phase 1" …
+ */
+export function preflightSessionPrompt(values: { skillName: string; skillPath: string; prdFile: string; repositories: PromptRepository[]; branch: string; workspaceFolder: string; pending?: PendingRepository[] }): string {
+  const { pending = [], workspaceFolder, ...rest } = values;
+  const found = pending.flatMap(one => ("problem" in one ? [] : [`- ${one.name} (${one.addressPath}): checkout ${one.checkout}, set up before phase ${one.phase}`]));
+  const unreachable = pending.flatMap(one => ("problem" in one ? [`- phase ${one.phase}: ${one.problem}`] : []));
+  const blocks = [
+    ...(found.length ? [fill(template("preflight-pending-repositories.txt"), { branch: values.branch, workspaceFolder, repositories: found.join("\n") })] : []),
+    ...(unreachable.length ? [fill(template("preflight-unreachable-repositories.txt"), { repositories: unreachable.join("\n") })] : []),
+  ];
+  return fill(template("preflight-session.txt"), { ...rest, repositories: values.repositories.map(r => `- ${r.name}: ${r.worktreePath}, base ${r.baseBranch}`).join("\n"), pending: blocks.length ? `\n\n${blocks.join("\n\n")}\n` : "" });
 }
 
 export function preparationPrompt(values: { phaseId: string; featureName: string; branch: string; bindings: string; cli: string; executionId: string; recovery: string }): string { return fill(template("preparation-session.txt"), values); }

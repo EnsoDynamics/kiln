@@ -82,7 +82,7 @@ import { captureSnapshot } from "../audit/snapshots.js";
 import { runTiming } from "../session/timing.js";
 import { auditSessionPrompt, planPushPrompt, preflightSessionPrompt } from "../session/prompts.js";
 import { isPreflightKey, activityKeyKind, isAfterDeliveryKey, isPlanPushKey, MERGE_KEY, planPushKey, RUN_KEY } from "../state/activity-keys.js";
-import { keyOf as preflightKeyOf, latestPreflight, preflightActivity, preflightSettled, readPreflightReport, setPreflightDue, unfinishedPreflight, PREFLIGHT_CHECK, PREFLIGHT_FIRST_REASON, PREFLIGHT_LIVE_REASON, PREFLIGHT_PAUSE_REASON, PREFLIGHT_SKILL, PREFLIGHT_STOP_REASON, PREFLIGHT_TITLE, type PreflightActivity, type PreflightReport, type PreflightTrigger } from "./preflight.js";
+import { keyOf as preflightKeyOf, latestPreflight, preflightActivity, preflightSettled, readPreflightReport, setPreflightDue, unfinishedPreflight, PREFLIGHT_CHECK, PREFLIGHT_FIRST_REASON, PREFLIGHT_LIVE_REASON, PREFLIGHT_PAUSE_REASON, PREFLIGHT_SKILL, PREFLIGHT_STOP_REASON, PREFLIGHT_TITLE, type PendingRepository, type PreflightActivity, type PreflightReport, type PreflightTrigger } from "./preflight.js";
 import { isParallelMaximum, phasesRunChangeProblem, phasesRunOf, type ParallelMaximum, type PhasesRunChange } from "../state/phases-run.js";
 import { phasesAtOnceEstimate, type PhasesAtOnceEstimate } from "./parallel-estimate.js";
 import { parallelHasStarted, phasesBesideNext, schedulePhases, startedLeafIds, type RunHold, type Schedule } from "./phase-schedule.js";
@@ -230,7 +230,7 @@ import { addToWorkspace, bringCurrent, makeWorkspace, readWorkspaceState, refusa
 import { PLAN_NORMALIZER_VERSION, PlanBaselineWriteFailure, PlanCapacityError, phaseRepositories, scopeKey, completedPhaseScopeUnchanged, completedScopeSource, comparisonBaseline, BASELINE_LIMIT, addedLeaves, completedLeafProblem, completedScopeProblems, observePlan, observeActivePlan, readBaseline, retainBaseline, type PlanBaseline, type PlanSource, type UnfollowedLink } from "./plan-reconciliation.js";
 import { hasPhaseDocuments, judgedPhase, nextLeaf, phaseFilesIn, planFromFiles, readPlanAt, recordedLeaves, recordedPlan, type PlanRead } from "./plan-reading.js";
 import { repositoriesParent, type FoundRepository } from "./repositories.js";
-import { besideAddressPath, planNames, recordedName, recordLabelSet, resolvePlanRepositories, type NamedRepositoryRow } from "./plan-repositories.js";
+import { besideAddressPath, pendingRepositories, planNames, recordedName, recordLabelSet, resolvePlanRepositories, type NamedRepositoryRow } from "./plan-repositories.js";
 import { checkAnswer, resolveNames, type Question } from "./repository-finding.js";
 import { planStopFact, requestRefusal, savedQuestion, stopNowAsks, withQuestion } from "./stop-questions.js";
 import type { OwnStep, SavedQuestion } from "../state/records.js";
@@ -261,6 +261,8 @@ import {
   type OriginRead,
   type PlannedRepository,
   type RepositoryPaths,
+  type FieldCheckOutcome,
+  type TakenBranch,
 } from "./worktree-setup.js";
 import { branchList, catchUpRepository, catchUpSentence, existingBranchPreview, newBranchPreview, otherStartedBranches, readCatchUp, readRepositoryRefs, startedFromNote, startPause, stoppedCatchUpOffer, uncommittedFiles, type BranchChoice, type CatchUpOffer, type StartPause, type StartPreview, type StartRepository } from "./start-from.js";
 import { gitError, isAncestor, shortSha } from "./git-reads.js";
@@ -615,6 +617,10 @@ export class Engine {
   private deliveryPending: Promise<void> | undefined;
   /** Field messages from the last field check, before Start. */
   fieldErrors: FieldErrors = {};
+  /** The last field check's taken feature branch name and the next free one (requirements stages AC-BEGIN-06). */
+  takenBranch: TakenBranch | undefined;
+  /** Why Kiln moved a source run's default branch name to the next free one, while the field still holds it (AC-BEGIN-06). */
+  private branchPicked: { name: string; note: string } | undefined;
   /** Each repository's base message other than the PRD's repository's, from the last field check. */
   baseErrors: Record<string, string> = {};
   /** Each other repository's base list, from its origin's branches. */
@@ -11438,8 +11444,35 @@ export class Engine {
     this.emitPreflight(activity, "done");
   }
 
+  /**
+   * Reads, for a fresh preflight session, the repositories the phases still to build name that
+   * aren't set up, as the additions before a phase reach them (multi-repo AC-ADD-04), and saves
+   * them on the activity for its prompt (build preflight technical design, "The Preflight
+   * Session"). Changes nothing in any repository. A plan that doesn't read names none here: the
+   * run stops on it once the preflight has finished.
+   */
+  private async readPendingRepositories(activity: PreflightActivity): Promise<void> {
+    const read = readPlanAt(this.worktreePath, this.paths.prdDirectoryFromRoot);
+    let pending: PendingRepository[] = [];
+    if (read.ok) {
+      const leaves = leavesOf(effectivePlan(read.plan, this.record, this.carriedClosed()).plan).filter(leaf => !leaf.closed);
+      const resolution = await resolvePlanRepositories({
+        git: this.git,
+        env: this.options.env,
+        prd: { name: this.paths.repositoryName, mainCheckoutPath: this.paths.mainCheckoutPath, github: this.record.repository.github },
+        entries: this.record.repositories,
+        phases: read.plan.phases,
+        say: (line) => this.repositoryLine(line),
+        said: this.repositoryLinesSaid,
+      });
+      pending = pendingRepositories(leaves, read.plan.phases, this.paths.repositoryName, this.record.repositories, resolution);
+    }
+    if (pending.length) activity.pending = pending; else delete activity.pending;
+    this.save();
+  }
+
   preflightPrompt(activity: PreflightActivity, folder = this.sessionFolder): string {
-    return preflightSessionPrompt({ skillName: activity.skill?.name ?? PREFLIGHT_SKILL, skillPath: activity.skill?.path ?? PREFLIGHT_SKILL, prdFile: this.pathFrom(folder, this.prdFile()), repositories: this.promptRepositories(this.setUpRepositories), branch: this.record.settings.featureBranch });
+    return preflightSessionPrompt({ skillName: activity.skill?.name ?? PREFLIGHT_SKILL, skillPath: activity.skill?.path ?? PREFLIGHT_SKILL, prdFile: this.pathFrom(folder, this.prdFile()), repositories: this.promptRepositories(this.setUpRepositories), branch: this.record.settings.featureBranch, workspaceFolder: this.workspaceFolder, ...(activity.pending ? { pending: activity.pending } : {}) });
   }
 
   private emitPreflight(activity: PreflightActivity, event: "started" | "stopped" | "paused" | "done" | "interrupted" | "resumed" | "waiting", limit?: { label: string; resetsAt?: string }): void {
@@ -11460,6 +11493,8 @@ export class Engine {
       if (resolved.kind !== "found") { this.current = undefined; this.finishPreflight(activity, { outcome: "no_report", reason: resolved.message }); return "done"; }
       activity.skill = resolved.skill; this.save();
     }
+    await this.readPendingRepositories(activity);
+    if (this.stopping) return "stopped";
     this.emitPreflight(activity, "started");
     await this.launchSession(key, "preflight", this.preflightPrompt(activity));
     if (!this.latestSession(key)?.runs.length) { this.current = undefined; this.changed(); return "stopped"; }
@@ -11488,6 +11523,8 @@ export class Engine {
     }
     activity.skill = resolved.skill;
     this.save();
+    await this.readPendingRepositories(activity);
+    if (this.stopping) { this.checking = false; return; }
     const started = () => {
       if (launch.started && !launch.started()) return false;
       delete facts.stop;
@@ -15470,7 +15507,9 @@ export class Engine {
         workspaceFixed: this.workspaceFixed,
       });
       if (run === this.fieldCheckRun) {
+        this.passOverMergedDefault(outcome, preview?.from);
         this.fieldErrors = outcome.errors;
+        this.takenBranch = (outcome as FieldCheckOutcome).takenBranch;
         this.baseErrors = outcome.baseErrors;
         // A PRD repository already set up is checked against its feature branch, not the base, so that match doesn't count.
         const prdSetUp = this.record.repositories.some(entry => entry.kind === "prd" && entry.setupCompletedAt !== undefined);
@@ -15483,6 +15522,29 @@ export class Engine {
       if (run === this.fieldCheckRun && this.baseCheck === "checking") this.baseCheck = undefined;
       this.changed();
     }
+  }
+
+  /**
+   * A source-material run not yet started whose field still holds the default name, taken by a
+   * branch merged into the base, moves to the next free name (requirements stages AC-BEGIN-06).
+   */
+  private passOverMergedDefault(outcome: FieldCheckOutcome, from: "new" | "existing" | undefined) {
+    const { settings, origin } = this.record;
+    const taken = outcome.takenBranch;
+    // A note is for the name Kiln picked; once the field holds another, it is gone for good.
+    if (this.branchPicked && this.branchPicked.name !== settings.featureBranch) this.branchPicked = undefined;
+    if (!taken?.merged || origin === undefined || origin.kind === "prd" || from === "existing" || this.record.startedAt !== undefined) return;
+    if (taken.name !== settings.featureBranch || taken.name !== `feature/${this.paths.folderName}`) return;
+    settings.featureBranch = taken.next;
+    this.save();
+    this.branchPicked = { name: taken.next, note: `${taken.name} already exists, holding nothing ${settings.baseBranch} doesn’t have, so Kiln picked the next free name.` };
+    delete outcome.errors.featureBranch;
+    delete outcome.takenBranch;
+  }
+
+  /** The line beside the feature branch field while it holds the name Kiln picked (AC-BEGIN-06). */
+  get branchNote(): string | undefined {
+    return this.branchPicked?.name === this.record.settings.featureBranch ? this.branchPicked.note : undefined;
   }
 
   /**
