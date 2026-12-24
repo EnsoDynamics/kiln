@@ -119,6 +119,13 @@ it("leaves the run complete through a merge stop and the merge's close on an ear
   engine.record.developmentDelivery!.currentComplete = false;
   const again = buildSnapshot(engine);
   expect(again.feature.workingAgain).toBe(true);
+  // Its rows for the pull request to come are open again, and Merge automatically turned on now is for that one.
+  expect(engine.settingMoments).toMatchObject({ buildOver: false, pullRequestOpen: false, mergeStarted: false });
+  engine.record.autoMergeNextRun = true;
+  // The close's own check for new phases ends first.
+  await vi.waitFor(() => expect(engine.checking).toBeFalsy(), 10_000);
+  expect(await engine.changeSettings({ autoMerge: true })).toEqual({ ok: true });
+  expect(engine.record.autoMergeNextRun).toBeUndefined();
   // What it did after the run was first finished counts into its part's time.
   engine.record.completedAt = engine.record.startedAt!;
   expect(runFacts(engine, again, { includeTiming: true }).sectionMs!.phases).toBeGreaterThan(0);

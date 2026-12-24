@@ -189,7 +189,9 @@ it("applies feedback across every document at any moment without stopping the ru
   // AC-TALK-04: the plan shows the commit that applied it, on the row it followed.
   const refined = rows().find(row => row.title === "autonomous-prd-refinement")!;
   expect(refined.pushedSha).toBe(refineSha);
-  expect(refined.feedback).toEqual([{ sentAt: feedback()[0]!.at, appliedAt: feedback()[0]!.appliedAt, commit: feedback()[0]!.appliedCommit }]);
+  expect(refined.feedback).toEqual([{ sentAt: feedback()[0]!.at, appliedAt: feedback()[0]!.appliedAt, commit: feedback()[0]!.appliedCommit, session: expect.stringMatching(/^req-/) }]);
+  // That session has no row of its own, so its words lead to it once it is over (Kiln Follow Your Run UI AC-SESSION-01).
+  expect(buildSnapshot(h.engine).endedStages?.map(row => [`req-${row.activityId}`, row.title, row.state])).toContainEqual([refined.feedback![0]!.session, "Applying your feedback", "done"]);
   expect(rows().some(row => row.title === "Applying your feedback")).toBe(false);
   // Applied on the way to the stop, so the review comes with what it changed.
   expect(buildSnapshot(h.engine).requirements!.review?.whatChanged).toEqual({ items: ["Staff can look up a count."], commit: feedback()[0]!.appliedCommit });

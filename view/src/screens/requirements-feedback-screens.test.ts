@@ -124,6 +124,9 @@ it("warns at the final review of each phase the run will stop at because early m
 it("lists applied feedback with its commit on the plan row, and fixes the early review setting once refined", () => {
   const plan = text(renderPage({ snapshot: withRequirements(requirements()), connected: true, now: Date.parse("2026-11-27T16:00:00Z") }).body);
   expect(plan).toContain("Feedback sent at 9:40 AM. Worked in and pushed at 9:52 AM, in 5c7d2e0.");
+  // A message whose session can be read leads to it, since that session has no row of its own (Kiln Follow Your Run UI AC-SESSION-01).
+  const link = (session?: string) => { const view = requirements(); Object.assign(view.rows[0]!.feedback![0]!, session ? { session } : {}); return /<a [^>]*href="([^"]*)"[^>]*data-feedback-session/.exec(renderPage({ snapshot: withRequirements(view), config: { token: "t", base: "/count-boxes" }, connected: true }).body)?.[1]; };
+  expect([link("req-fb-1"), link()]).toEqual(["/count-boxes/phase/req-fb-1", undefined]);
   const early = (rows: Snapshot["settingsRows"]) => settingRow(renderPage({ snapshot: { ...withRequirements(requirements()), settingsRows: rows }, connected: true }).body, "early_review");
   const refined = early(sampleSettingsRows({ runStarted: true, requirements: { refined: true, early: "ahead", final: "ahead" } }));
   expect(text(refined)).toBe("Early stakeholder review Once the PRD is refined, before the technical design Waits for you after this stage");
@@ -242,9 +245,9 @@ it("shows the working card with When it's in and the switch button while final-r
 
 it("keeps a feedback field in the Review tab while a feedback session is stopped or paused, and none while a review is refreshed (Kiln Follow Your Run UI AC-MESSAGE-01)", () => {
   const base = runningSnapshot();
-  const tab = (row: Partial<RequirementsView["rows"][number]>, stopped = true): string => {
+  const tab = (row: Partial<RequirementsView["rows"][number]>, stopped = true, refreshing?: "feedback" | "recheck"): string => {
     const view = requirements({ rows: [{ key: "kiln:feedback#1", activityId: "fb-1", title: "Applying your feedback", state: stopped ? "needs_you" : "running", startedAt: "2026-11-27T15:10:00Z", ...row }, { key: "build", title: "Build", state: "planned" }],
-      atReview: "early", reviewPages: { kind: "early", readySince: "2026-11-27T15:00:00Z", openAssumptions: 2 }, feedback: [{ id: "m1", text: "Boxes, not items.", at: "2026-11-27T15:09:00Z", state: "waiting" }] });
+      atReview: "early", reviewPages: { kind: "early", readySince: "2026-11-27T15:00:00Z", openAssumptions: 2 }, feedback: [{ id: "m1", text: "Boxes, not items.", at: "2026-11-27T15:09:00Z", state: "waiting" }], ...(refreshing ? { refreshing } : {}) });
     const rest = { ...base };
     delete rest.current;
     const snapshot = { ...rest, feature: { ...base.feature, state: stopped ? "needs_you" : "implementing", currentPhaseId: "req-fb-1" }, requirements: view,
@@ -267,6 +270,8 @@ it("keeps a feedback field in the Review tab while a feedback session is stopped
   // While the session runs the card's own field is the feedback field, and there is no second one.
   expect(fields(tab({ task: "feedback" }, false))).toEqual(["Your feedback"]);
   expect(fields(tab({ refreshing: "recheck" } as never))).not.toContain("Your feedback");
+  // The refresh that follows feedback takes more once it is paused or stopped, and the one after Recheck the documents takes none.
+  expect([fields(tab({ refreshing: "feedback" } as never, true, "feedback")), fields(tab({ refreshing: "recheck" } as never, true, "recheck"))]).toEqual([["Your reply to Claude", "Your feedback"], ["Your reply to Claude"]]);
   // Paused with the feedback in and nothing of its own running, before the build it leads to, there is still one (AC-REVIEW-02).
   const beforeBuild = (refreshing: "feedback" | "recheck"): string => {
     const held: Snapshot = { ...base, feature: { ...base.feature, state: "paused" }, pause: { pending: false, active: true } };

@@ -64,7 +64,7 @@ import { stepStates, stopExcerpt, type OutputLine } from "../session/session-out
 import { automaticResumeSchedule, blockingRow, limitRow, UNKNOWN_LIMIT_LABEL } from "../session/usage-limit.js";
 import { antigravityWaitSchedule, stoppingAndBlocking, RESET_BUFFER_MS } from "./antigravity-limits.js";
 import { missingDocumentLines, type StartCheckReport } from "../start-checks.js";
-import { deliveryWaiting, latestPlanPush, mergeOffer, openAfterDeliveryKey, type MergeOffer, type PlanPushActivity } from "./delivery-reading.js";
+import { deliveryWaiting, latestPlanPush, mergeOffer, openAfterDeliveryKey, presentReadings, type MergeOffer, type PlanPushActivity } from "./delivery-reading.js";
 import { closedOfferLine, mergeNote, unreadableLine } from "./merge-wording.js";
 import { baseBranchLines } from "./base-branch-sync.js";
 import { isAfterDeliveryKey, isPlanPushKey, MERGE_KEY, planPushKey } from "../state/activity-keys.js";
@@ -86,7 +86,7 @@ import { questionLabel } from "./plan-repositories.js";
 import { noticeLines } from "./compatibility-notices.js";
 import type { CatchUpOffer, StartPreview } from "./start-from.js";
 import { activityKeyKind, isPhaseKey, isPreflightKey, RUN_KEY } from "../state/activity-keys.js";
-import { passedFinals, runFacts, shownStage, stageTitle, unnumberedRow, withRowsBefore } from "./run-facts.js";
+import { listFeedback, passedFinals, runFacts, shownStage, stageTitle, unnumberedRow, withRowsBefore } from "./run-facts.js";
 import { withRunView } from "./run-view.js";
 import { fallbackView, launchDecisionView, ranOnView, PLANNED_AUDITS_KEY, PLANNED_PREFLIGHT_KEY, PLANNED_STAGE_PREFIX, sessionChoice, tierView } from "./activity-models.js";
 import { keyOf as preflightKeyOf, preflightFound, preflightSettled, PREFLIGHT_TITLE, type PreflightOutcome } from "./preflight.js";
@@ -257,6 +257,8 @@ export interface PhaseView {
   /** Why the activity last launched, or tried to launch, where it did, on a row with no Details to carry it: held or stopped before its first session (Kiln Cursor CLI and Ordered Fallbacks AC-ROUTE-04). */
   launchDecision?: LaunchDecisionView;
   kind?: "implementation" | "delivery_audit" | "test_audit" | "final_delivery" | "preflight" | "merge" | "plan_push";
+  /** The merge of an earlier finish, shown for its session alone (Kiln Follow Your Run UI, "The Merge"). */
+  earlierFinish?: true;
   /** The archived execution the row's session ran in, for its session links: a Push the plan row's (Kiln After Delivery, "Activation and the row"), or a phase's an earlier run finished. */
   executionId?: string;
   /** A Preflight row (build preflight "Interfaces"). */
@@ -500,8 +502,8 @@ export interface RequirementsRow {
   execution?: string;
   /** Its latest session, as its session page shows it. */
   details?: NonNullable<PhaseView["details"]>;
-  /** Feedback applied after this row, with the commit that applied it (AC-TALK-04). */
-  feedback?: { sentAt: string; appliedAt: string; commit: string }[];
+  /** Feedback applied after this row, with the commit that applied it (AC-TALK-04) and the key of the session of its own that did, whose page it opens. */
+  feedback?: { sentAt: string; appliedAt: string; commit: string; session?: string }[];
 }
 /** One message of feedback as the screen shows it: waiting, sent, read or applied (AC-TALK-02). */
 export interface FeedbackView { id: string; text: string; at: string; state: FeedbackMessage["state"]; readAt?: string; appliedAt?: string; appliedCommit?: string }
@@ -659,6 +661,8 @@ export interface Snapshot {
   sessions?: Record<string, { id: string; startedAt: string }[]>;
   /** What a terminal can do with each activity's conversation that has no card now, because it finished or runs after delivery, by its key (Kiln Follow Your Run UI AC-SESSION-03). */
   sessionTerminals?: Record<string, TerminalAnswer>;
+  /** Finished requirements sessions with no row in the plan, for their pages: those that worked feedback in, and a stage or review that ran again since. */
+  endedStages?: RequirementsRow[];
   /** The heading over those cards and what comes next. */
   workHeading?: import("./work-cards.js").WorkHeading;
   /** Which page `/<PRD>` is (Kiln Follow Your Run UI, "Which Page"). */
@@ -926,7 +930,7 @@ export interface Snapshot {
     /** What Kiln found: the latest launch has a run and never began a conversation (AC-CASE-04). */
     launchFailure?: LaunchFailure;
     /** The earlier conversation's last message, shown after What Kiln found (AC-CASE-04). */
-    conversationMessage?: { finalMessage?: string; lastLines?: OutputLine[]; endedAt: string; /** The session it was said in, and that session's last line. */ sessionId: string; line: number };
+    conversationMessage?: { finalMessage?: string; lastLines?: OutputLine[]; endedAt: string; /** The session it was said in, and the line it is saved on there. */ sessionId: string; line: number };
     /** The phase built nothing and its checks haven't run since it stopped (AC-CASE-03). */
     nothingToCheck?: true;
     /** Whether the latest conversation can be reopened (AC-CARRY-01, AC-CARRY-02). */
@@ -1032,10 +1036,10 @@ export const stageSession = (session: SessionRecord, from: string, doneAt: strin
   ({ ...sessionIdentity(session), from, ...optional("to", doneAt ?? session.runs.at(-1)?.endedAt), model: session.modelDisplayName, ...optional("effort", session.effort), worktree: displayPath(worktree), branch, sessionId: session.sessionId });
 
 /** The rows of the stages Kiln ran or runs, in the order it ran them: a PRD's requirements side, and its plan once the build has started. */
-export function ranStageRows(engine: Engine, marks: (stageKey: string, model: ModelView) => Pick<RequirementsRow, "savedChoiceUnmatched"> = () => ({})): RequirementsRow[] {
+export function ranStageRows(engine: Engine, marks: (stageKey: string, model: ModelView) => Pick<RequirementsRow, "savedChoiceUnmatched"> = () => ({}), which = shownStage(engine.record)): RequirementsRow[] {
   const state = engine.record.requirements!;
   const plan = engine.requirementsPlan;
-  return state.stages.filter(shownStage(engine.record)).map(stage => {
+  return state.stages.filter(which).map(stage => {
     const key = `req-${stage.activityId}`;
     const facts = engine.record.phases[key];
     // A review stage names the plan's review skill until it runs, so its Change offers to remember it (AC-MODEL-03).
@@ -1127,16 +1131,7 @@ export function requirementsView(engine: Engine): RequirementsView {
   const again = atReview && rows.findLast(row => row.review === atReview.kind && row.activityId && row.state !== "done");
   if (again && atReview.refreshing) again.refreshing = atReview.refreshing;
   rows.forEach((row, i) => { const kind = row.addedByKiln ?? (row.key === "kiln:early" ? "early" : row.key === "kiln:final" ? "final" : reviewKinds.get(row.key)); if (kind && i > 0) rows[i - 1]!.stop ??= kind; });
-  // Feedback applied after a row is listed on that row, or on the latest done row when the session that applied it ran nothing (AC-TALK-04).
-  const shown = state.stages.filter(shownStage(engine.record));
-  for (const message of state.feedback) {
-    if (message.state !== "applied" || !message.appliedAt || !message.appliedCommit) continue;
-    const by = state.stages.findIndex(stage => stage.activityId === message.appliedBy);
-    // Feedback applied before any shown row, such as feedback sent before the first stage launched, is listed on the first row after it.
-    const host = state.stages.slice(0, by < 0 ? state.stages.length : by + 1).findLast(stage => stage.pushedSha && shown.includes(stage)) ?? state.stages.slice(by + 1).find(stage => shown.includes(stage));
-    const row = host ? rows.find(one => one.activityId === host.activityId) : rows[0];
-    if (row) (row.feedback ??= []).push({ sentAt: message.at, appliedAt: message.appliedAt, commit: message.appliedCommit });
-  }
+  listFeedback(engine.record, rows);
   rows.splice(0, rows.length, ...withRowsBefore(engine.record.requirementsBefore, rows, plan));
   // A final review whose feedback sent the PRD back to an earlier stage comes again after it, in its one row (Kiln Follow Your Run UI AC-PLAN-04).
   const passed = passedFinals(rows, atReview?.kind !== "final");
@@ -1287,7 +1282,7 @@ function snapshotFromSettings(engine: Engine, documents: DocumentsFound | undefi
       ...optional("currentPhaseId", needsYou?.phaseId ?? waiting?.phaseId ?? current?.phaseId),
       ...optional("startedAt", record.startedAt),
       ...optional("completedAt", record.completedAt),
-      ...(record.completedAt && !engine.finished && !openAfterDeliveryKey(record) ? { workingAgain: true as const } : {}),
+      ...(engine.workingAgain ? { workingAgain: true as const } : {}),
       // Delivery, or an open after-delivery activity, can reopen a completed PRD and leave completedAt set; its totals keep
       // counting until it is complete again, and then end when it last became complete (time totals AC-TOTAL-03, Kiln After Delivery AC-MERGE-05).
       ...(includeTiming ? prdTimingFields(prdTiming(engine, timingFor(engine, Object.keys(record.phases), record.startedAt, completeUntil(engine))), record.startedAt) : {}),
@@ -1577,11 +1572,12 @@ function optional<K extends string, V>(key: K, value: V | undefined): { [P in K]
   return (value === undefined ? {} : { [key]: value }) as { [P in K]?: V };
 }
 
-/** The session that ran before a stop of no session, for its page. */
-function ranBefore(engine: Engine, phaseKey: string): SessionBefore | undefined {
+/** The session that ran before a stop of no session, for its page, with its last lines of output when it said nothing (Kiln Follow Your Run UI AC-NOW-01). */
+function ranBefore(engine: Engine, phaseKey: string): Pick<NonNullable<Snapshot["needsYou"]>, "ranBefore" | "lastLines"> {
   const session = sessionFor(engine, phaseKey);
-  if (!session?.runs.length) return undefined;
-  return { ...sessionIdentity(session), sessionId: session.sessionId, model: session.modelDisplayName, ...optional("effort", session.effort), ...optional("startedAt", session.runs[0]?.startedAt), ...optional("endedAt", session.runs.at(-1)?.endedAt), steps: sessionSteps(engine, phaseKey, session) };
+  if (!session?.runs.length) return {};
+  const said = engine.agentActivity(session).lastMessage;
+  return { ...(said ? {} : { lastLines: stopExcerpt(engine.outputLines(session)) }), ranBefore: { ...sessionIdentity(session), sessionId: session.sessionId, model: session.modelDisplayName, ...optional("effort", session.effort), ...optional("startedAt", session.runs[0]?.startedAt), ...optional("endedAt", session.runs.at(-1)?.endedAt), steps: sessionSteps(engine, phaseKey, session) } };
 }
 
 function sessionFor(engine: Engine, phaseKey: string): SessionRecord | undefined {
@@ -1710,10 +1706,12 @@ export function planWait(engine: Engine, plan: RecordedPlanPhase[], wait: Schedu
  */
 function withScheduleLines(engine: Engine, views: PhaseView[], schedule: Schedule & { alone?: string }): void {
   const inTurn = engine.chosenMaximum === undefined;
-  if (inTurn && !engine.severalInProgress) return;
+  // Work stopped in the PRD's worktree beside a phase in a folder of its own is in progress too, and holds back what comes after it.
+  const inProgress = [...new Set([engine.stoppedBeside, ...engine.phasesInProgress()])].filter(key => key !== undefined && activityKeyKind(key) === "phase") as string[];
+  if (inTurn && inProgress.length < 2) return;
   const plan = engine.record.plan ?? [];
   const leaves = new Map(recordedLeaves(plan).map(leaf => [leaf.id, leaf]));
-  const states = new Map(engine.phasesInProgress().map(key => [engine.judgedId(key), engine.headerPhaseState(key)]));
+  const states = new Map((inTurn ? inProgress : engine.phasesInProgress()).map(key => [engine.judgedId(key), engine.headerPhaseState(key)]));
   if (inTurn) {
     for (const row of views) {
       const wait = row.state === "done" || row.state === "split" ? undefined : schedule.waits.get(row.id);
@@ -1959,7 +1957,7 @@ function needsYouView(engine: Engine, phaseKey: string, scope: "activity" | "pha
   const originalPrompts = (ran: boolean) => workInstructions(engine, phaseKey, folder, ran);
   const prompts = (ran: boolean) => terminalSpendingReason ? "" : nextAgent === "codex" && session?.agentId === "codex" && session.kind === "phase" && session.codex ? codexSessionPrompt(originalPrompts(ran), session.codex.launchIntent.skills) : originalPrompts(ran);
   const freshSessionCommand = terminalSpendingReason ? "" : newSessionCommand(nextAgent, folder, nextModel);
-  if (!session) return { ...base, ...optional("terminalSpendingReason", terminalSpendingReason), stoppedAt: stop.at, freshSessionPrompt: prompts(false), freshSessionCommand, ...optional("ranBefore", beforeSession ? ranBefore(engine, phaseKey) : undefined) };
+  if (!session) return { ...base, ...optional("terminalSpendingReason", terminalSpendingReason), stoppedAt: stop.at, freshSessionPrompt: prompts(false), freshSessionCommand, ...(beforeSession ? ranBefore(engine, phaseKey) : {}) };
 
   const run = session.runs.at(-1);
   const sessionFacts = {
@@ -2105,10 +2103,13 @@ function earlierMessage(engine: Engine, phaseKey: string): Pick<NonNullable<Snap
   if (!latest?.runs.length || conversationBegan(engine.stateDirectory, latest)) return {};
   const earlier = engine.recoverySession(phaseKey);
   if (!earlier || earlier.sessionId === latest.sessionId) return {};
-  const said = lastRecordedRun(earlier)?.result?.text ?? engine.agentActivity(earlier).lastMessage?.text;
+  const spoken = engine.agentActivity(earlier).lastMessage;
+  const said = lastRecordedRun(earlier)?.result?.text ?? spoken?.text;
   const run = earlier.runs.at(-1)!;
   const lines = engine.outputLines(earlier);
-  return { conversationMessage: { ...(said ? { finalMessage: said } : { lastLines: stopExcerpt(lines) }), endedAt: run.endedAt ?? run.startedAt, sessionId: earlier.sessionId, line: Math.max(1, lines.length) } };
+  return { conversationMessage: { ...(said ? { finalMessage: said } : { lastLines: stopExcerpt(lines) }), endedAt: run.endedAt ?? run.startedAt, sessionId: earlier.sessionId,
+    // The line the message is saved on, which its page opens at; a message that is only the run's result is on none.
+    line: (said === undefined ? undefined : lines.findLast(line => line.text === said)?.line ?? spoken?.line) ?? Math.max(1, lines.length) } };
 }
 
 /**
@@ -2289,9 +2290,9 @@ function completeUntil(engine: Engine): string | undefined {
   return closed && Date.parse(closed) > Date.parse(record.completedAt) ? closed : record.completedAt;
 }
 
-export function timingFor(engine: Engine, keys: string[], from?: string, doneAt?: string): Timing | undefined {
+export function timingFor(engine: Engine, keys: string[], from?: string, doneAt?: string, sessionIds?: readonly string[]): Timing | undefined {
   if (!from) return undefined;
-  const { runs, running } = engine.sessionRuns(keys);
+  const { runs, running } = engine.sessionRuns(keys, sessionIds);
   const until = doneAt ?? new Date().toISOString();
   const waits = !doneAt && !running && keys.length === 1 && engine.record.phases[keys[0]!]?.wait !== undefined;
   // One piece of work's: the run's own total is of work side by side, where a wait has no one length.
@@ -2505,24 +2506,27 @@ function planPushState(engine: Engine, push: PlanPushActivity): PlanPushView {
  */
 function mergeRow(engine: Engine, includeTiming: boolean): PhaseView | undefined {
   const { record } = engine;
-  const merge = record.afterDelivery?.merge;
+  const present = record.afterDelivery?.merge;
+  // Until the present finish has its merge, the row of an earlier one keeps its session readable (Kiln Follow Your Run UI, "The Merge").
+  const earlier = present ? undefined : record.afterDelivery?.earlierMerges?.at(-1);
+  const merge = present ?? earlier?.merge;
   if (!merge) return undefined;
-  const facts = record.phases[MERGE_KEY];
+  const facts = earlier ? { sessionIds: earlier.sessionIds, doneAt: earlier.merge.doneAt } : { sessionIds: engine.presentSessionIds(MERGE_KEY), doneAt: record.phases[MERGE_KEY]?.doneAt };
   const session = engine.latestSession(MERGE_KEY);
-  const view = mergeState(engine)!;
+  const view = earlier ? { state: "done" as const } : mergeState(engine)!;
   const pulls = merge.pullRequests.map(pull => record.pullRequests?.find(one => one.repository === pull.repository && one.number === pull.number)).filter(pull => pull !== undefined);
-  const what = pulls.map(pull => `${pulls.length > 1 ? `${pull.repository} ` : ""}#${pull.number}`).join(" and ");
+  const what = (earlier ? merge.pullRequests : pulls).map(pull => `${pulls.length > 1 ? `${pull.repository} ` : ""}#${pull.number}`).join(" and ");
   const bases = [...new Set(pulls.map(pull => pull.base))];
   const line = `${view.state === "done" ? "merged" : "merging"} ${what}${bases.length === 1 ? ` into ${bases[0]}` : ""}`;
-  const row: PhaseView = { id: MERGE_KEY, kind: "merge", title: MERGE_TITLE, file: session ? `${AGENT_NAMES[session.agentId ?? "claude_code"]} · ${session.modelDisplayName} · ${line}` : line, state: view.state === "done" ? "done" : view.state === "stopped" ? "needs_you" : view.state === "waiting" ? "waiting" : view.state === "interrupted" ? "next" : "implementing", finishedByPerson: false, ...optional("doneAt", facts?.doneAt), ...(view.state === "interrupted" ? { interrupted: true as const } : {}) };
+  const row: PhaseView = { id: MERGE_KEY, kind: "merge", title: MERGE_TITLE, file: session ? `${AGENT_NAMES[session.agentId ?? "claude_code"]} · ${session.modelDisplayName} · ${line}` : line, state: view.state === "done" ? "done" : view.state === "stopped" ? "needs_you" : view.state === "waiting" ? "waiting" : view.state === "interrupted" ? "next" : "implementing", finishedByPerson: false, ...(earlier ? { earlierFinish: true as const } : {}), ...optional("doneAt", facts.doneAt), ...(view.state === "interrupted" ? { interrupted: true as const } : {}) };
   row.model = rowModel(engine, MERGE_KEY, view.state === "done");
-  const first = facts?.sessionIds[0] ? engine.sessionRecord(MERGE_KEY, facts.sessionIds[0]) : undefined;
+  const first = facts.sessionIds[0] ? engine.sessionRecord(MERGE_KEY, facts.sessionIds[0]) : undefined;
   const from = first?.runs[0]?.startedAt;
   if (session) {
     row.outputLineCount = engine.outputLines(session).length;
     if (from) {
       row.sessionStartedAt = from;
-      if (includeTiming) row.timing = timingFor(engine, [MERGE_KEY], from, facts?.doneAt)!;
+      if (includeTiming) row.timing = timingFor(engine, [MERGE_KEY], from, facts.doneAt, facts.sessionIds)!;
       row.details = { ...sessionIdentity(session), from, ...optional("to", facts?.doneAt ?? session.runs.at(-1)?.endedAt), model: session.modelDisplayName, ...optional("effort", session.effort), worktree: displayPath(engine.workingDirectoryOf(session)), branch: record.settings.featureBranch, sessionId: session.sessionId };
     }
   }
@@ -2558,7 +2562,7 @@ export function afterDeliveryView(engine: Engine): AfterDeliveryView {
     ...(offer.kind === "closed" && !merge ? { line: closedOfferLine({ multi, ...offer }) } : offer.kind === "unreadable" && !merge ? { line: unreadableLine(offer.problem) } : {}),
   };
   return {
-    pullRequests: state.pullRequests.map(({ headSha: _head, ...row }) => { void _head; return row; }),
+    pullRequests: presentReadings(record).map(({ headSha: _head, ...row }) => { void _head; return row; }),
     ...(state.readError ? { readError: { at: state.readError.at, problem: state.readError.problem, ...optional("pullRequests", state.readError.pullRequests) } } : {}),
     waiting: deliveryWaiting(record) === true,
     offer: offerView,

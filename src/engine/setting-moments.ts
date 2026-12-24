@@ -20,6 +20,8 @@ export interface MomentFacts {
   /** The review the person is at, as the page says it. */
   atReview?: { kind: "early" | "final"; refreshing?: "feedback" | "recheck" };
   newPhases?: "offered" | "accepted";
+  /** A finished run that works again: the settings of the finish to come are open, and the earlier one's merge fixes nothing. */
+  workingAgain?: true;
   settingUp: boolean;
   cloud: boolean;
   /** A Start that failed partway fixed the branch and folders, or every base with them. */
@@ -106,10 +108,10 @@ export function newPhasesStanding(record: PrdRecord, processRan: (key: string) =
  *   settingMoments(record, facts).buildOver  // true once the session opening the final pull request has run
  */
 export function settingMoments(record: PrdRecord, facts: MomentFacts): SettingMoments {
-  const complete = record.completedAt !== undefined;
+  const complete = record.completedAt !== undefined && !facts.workingAgain;
   const offer = complete ? mergeOffer(record).kind : undefined;
   const nothing = offer === "nothing"; const merged = offer === "all_merged" || nothing;
-  const auto = record.afterDelivery?.autoMerge;
+  const auto = complete ? record.afterDelivery?.autoMerge : undefined;
   // A merge Kiln opened that stopped before its agent ran, or a pull request closed meanwhile, waits for the person too, as `mergesByItself` has it.
   const mergeStopped = !!openMerge(record) && (!!record.phases[MERGE_KEY]?.stop || record.billing?.hold?.phaseKey === MERGE_KEY);
   return {

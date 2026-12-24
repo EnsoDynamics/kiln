@@ -92,7 +92,7 @@
         {#if stage.addedByKiln}<span class="line">{stage.addedByKiln === "early" ? "Added by Kiln: the method makes a review here only when asked" : "Added by Kiln: refreshed first only if the phase plan changed what the review is made from"}</span>{/if}
         {#if stage.key === "kiln:next" && row.state !== "done" && snapshot.requirements?.standsAt}<span class="line">The first session finds where the PRD stands and runs its next stage. When it reports, the rows before that stage are marked Done before Kiln, and Kiln says which stage it continues from.</span>{/if}
         {#if stage.savedChoiceUnmatched}<span class="line">A choice saved for <code>{stage.savedChoiceUnmatched.skill}</code> no longer applies, since the plan no longer runs it. This stage runs on its default.</span>{/if}
-        {#each stage.feedback ?? [] as applied}<span class="line">Feedback sent at {clockTime(applied.sentAt, new Date(now))}. Worked in and pushed at {clockTime(applied.appliedAt, new Date(now))}, in <code>{applied.commit.slice(0, 7)}</code>.</span>{/each}
+        {#each stage.feedback ?? [] as applied}<span class="line">Feedback sent at {clockTime(applied.sentAt, new Date(now))}. Worked in and pushed at {clockTime(applied.appliedAt, new Date(now))}, in <code>{applied.commit.slice(0, 7)}</code>.{#if applied.session}{@const path = `${phasePath(config.base, applied.session)}${row.execution ? `?executionId=${encodeURIComponent(row.execution)}` : ""}`}{" "}<a class="read" href={path} data-feedback-session onclick={(event) => routedClick(event, router, path)}>Read the session</a>{/if}</span>{/each}
       {/if}
       {#if phase?.preflight?.found}<span class="line found"><span class="term">Found</span>{phase.preflight.found}</span>{/if}
       {#if phase?.preflight?.reason}<span class="line found"><span class="term">Why</span>{phase.preflight.reason}</span>{/if}
@@ -130,6 +130,8 @@
   .phase-link > span::after { content: " ›"; color: var(--red); }
   .row-tag { padding: 1px 9px; border-radius: 999px; border: 1px solid var(--line-strong); font-size: 12px; color: var(--muted); white-space: nowrap; }
   .line { font-size: 13px; line-height: 1.5; color: var(--dim); overflow-wrap: anywhere; }
+  .read { color: var(--muted); text-underline-offset: 3px; }
+  .read:hover { color: var(--text); }
   .waits { color: var(--muted); }
   .skill { font-size: 12.5px; }
   .file { font-size: 12.5px; }

@@ -23,7 +23,7 @@ export function isModelResponse(event: StreamEvent): boolean {
   return event.type === "assistant" && event.message?.model !== "<synthetic>";
 }
 
-/** Claude Code's own notice that a usage limit is used up: nothing the agent said (Kiln Follow Your Run UI AC-NOW-01). */
+/** Claude Code's own notice that a usage limit is used up. Kiln's own words say that, so it is never shown as something the agent said. */
 export const isLimitNotice = (event: StreamEvent): boolean => event.type === "assistant" && !isModelResponse(event) && event.error === "rate_limit";
 
 /**

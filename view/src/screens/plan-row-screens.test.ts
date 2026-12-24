@@ -77,9 +77,10 @@ it("says what a preflight found and what an audit left for the person", () => {
 });
 
 it("leads to the session of every row that has one, a stage of an earlier run's included, and of no other", () => {
-  const rows: RequirementsRow[] = stages(9).map((row, i) => i === 0 ? { ...row, execution: "exec-1" } : row);
+  const rows: RequirementsRow[] = stages(9).map((row, i) => i === 0 ? { ...row, execution: "exec-1", feedback: [{ sentAt: "2026-10-17T13:00:00Z", appliedAt: "2026-10-17T13:20:00Z", commit: "a".repeat(40), session: "req-fb-1" }] } : row);
   const body = page(building(phases(1, ["2"]), { "2": "running" }), { ...DONE_STAGES, requirementRows: rows });
   expect(planRow(body, "req-a1")).toContain('/phase/req-a1?executionId=exec-1"');
+  expect(planRow(body, "req-a1")).toContain('/phase/req-fb-1?executionId=exec-1"');
   expect(planRow(body, "req-a2")).toContain('/phase/req-a2"');
   expect(planRow(body, "2")).toContain('/phase/2"');
   expect(planRow(body, "3")).not.toContain("<a ");

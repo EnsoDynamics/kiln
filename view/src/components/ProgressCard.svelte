@@ -62,7 +62,9 @@
   const facts = $derived(card.merge?.pulls.length ? card.merge.pulls : undefined);
   const two = $derived(!!facts && width >= 700);
   const doing = $derived(card.launchHeld ? undefined : card.doing);
-  const unmessaged = $derived(!merge && (card.state === "waiting" || card.state === "interrupted" || card.state === "needs_you" && !!card.stop && !card.stop.resume && !stopped?.carryOn));
+  // Paused work has a note, unless something has to be settled before Resume.
+  const settles = $derived(card.state === "paused" && (!!page.choice || !!stopped?.sessionId && !!snapshot.liveControl?.reviewRequired?.length));
+  const unmessaged = $derived(!merge && (settles || card.state === "waiting" || card.state === "interrupted" || card.state === "needs_you" && !!card.stop && !card.stop.resume && !stopped?.carryOn));
   const step = $derived(card.next === "paused" ? "paused" : undefined);
   const agent = $derived(stopped?.agent ?? card.strip.agent ?? activityAgent(snapshot, card.key).agent);
   // A stop with no message and no question from the agent shows the last of its output instead (Kiln v1 AC-STOP-02).
@@ -160,7 +162,7 @@
       </div>
     </div>
   {/if}
-  <!-- A stage takes feedback while it isn't running too; where Resume has a reply of its own, feedback has a field under the card. Other work that waits, was interrupted or stopped without a reply of its own says that it can't be messaged (AC-MESSAGE-01). -->
+  <!-- A stage takes feedback while it isn't running too; where Resume has a reply of its own, feedback has a field under the card. Other work that waits, was interrupted, or is paused or stopped without a note or reply of its own says that it can't be messaged (AC-MESSAGE-01). -->
   {#if card.message.feedback ? card.state === "next" || card.state === "waiting" || card.state === "interrupted" : unmessaged}<MessageField {snapshot} message={card.message} agent={card.strip.agent} {connected} />{/if}
   </div>
   {#if facts}<GithubFacts pulls={facts} {now} />{/if}

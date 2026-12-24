@@ -16,7 +16,7 @@
   import { KilnUpdateState, pillVersion } from "./lib/kiln-update.svelte.js";
   import { Connection } from "./lib/connection.svelte.js";
   import { dropsTab, Router, tabPath } from "./lib/router.svelte.js";
-  import { sessionRow } from "./lib/plan.js";
+  import { addressed, sessionRow } from "./lib/plan.js";
   import { PlanSections } from "./lib/plan-sections.svelte.js";
   import { RecoveryPages } from "./lib/recovery-pages.svelte.js";
   import { setViewContext } from "./lib/view-context.js";
@@ -68,8 +68,8 @@
    * session to read; otherwise it gives way to the PRD's own page. While disconnected it stays.
    */
   const phaseScreen = $derived.by(() => {
-    const route = router.route;
-    if (route.screen !== "phase" || !snapshot) return undefined;
+    if (router.route.screen !== "phase" || !snapshot) return undefined;
+    const route = { ...router.route, phaseId: addressed(snapshot, router.route.phaseId) };
     // While phases run side by side, each has a page of its own (Kiln Parallel Phases AC-PAGE-01).
     if (showsCards(snapshot) && phaseInProgress(snapshot, route.phaseId)) return route.phaseId;
     const row = sessionRow(snapshot, route.phaseId, route.execution);
@@ -129,12 +129,10 @@
 <div class="page">
   <TopBar {connected} lastEventAt={lastSeenAt} {now} home={config.base} {router} latest={pillVersion(update.view)} onShowUpdate={() => void update.act("show")} exited={connection.exited ? exitedLabel(connection.exited, snapshot?.feature.name) : undefined} counts={snapshot?.home ? { needsYou: snapshot.home.needsYou, working: snapshot.home.working } : undefined} countsHref={snapshot?.home?.address} exitHref={snapshot ? runExitHref(snapshot, config.base) : undefined} />
   <KilnUpdateStrip {update} where="run" workKnown={!!snapshot} keeps={update.view && (snapshot?.feature.state === "implementing" || snapshot?.feature.state === "waiting") ? `Updating stops nothing. This build keeps going on ${update.view.running} until it finishes.` : undefined} />
+  <!-- Notices stand beside the way back where there is room, so they push little of the page down (Kiln Follow Your Run UI AC-NOW-03). -->
+  <div class="above" class:beside={back}>
   {#if back}<BackButton {...back} />{/if}
-  {#if connection.exited}
-    <!-- After an exit (Kiln Home Status and Navigation AC-EXIT-07): the exited state replaces every screen, All work above stays as it was, and the page stops updating. -->
-    <Exited exit={connection.exited} runName={snapshot?.feature.name} {now} />
-  {:else}
-  {#if connection.notice || snapshot?.compatibility?.length || preparation || snapshot?.continuation?.planCheck || handback || exitWaiting || billingLaunchNotice}
+  {#if !connection.exited && (connection.notice || snapshot?.compatibility?.length || preparation || snapshot?.continuation?.planCheck || handback || exitWaiting || billingLaunchNotice)}
     <!-- Notices sit in the page's column, one line each where they can be: a dismiss only on what merely happened. -->
     <div class="notices">
       <!-- While an exit waits for the current step, every page of the run says so (Kiln Home Status and Navigation AC-EXIT-05, AC-EXIT-08). -->
@@ -157,6 +155,11 @@
       {/if}
     </div>
   {/if}
+  </div>
+  {#if connection.exited}
+    <!-- After an exit (Kiln Home Status and Navigation AC-EXIT-07): the exited state replaces every screen, All work above stays as it was, and the page stops updating. -->
+    <Exited exit={connection.exited} runName={snapshot?.feature.name} {now} />
+  {:else}
   {#if snapshot}
     {#if router.route.screen === "exit"}
       <!-- A run's own exit page (Kiln Home Status and Navigation AC-EXIT-08). -->
@@ -183,5 +186,11 @@
 <style>
   /* In the page's column, with the screen beneath starting a short gap below rather than at its usual top padding. */
   .notices { max-width: 1240px; margin: 0 auto; padding: 10px clamp(16px, 4vw, 32px) 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; }
+  @media (min-width: 960px) {
+    .above { display: flex; align-items: flex-start; max-width: 1240px; margin: 0 auto; }
+    .above > :global(.back-row) { flex: 0 1 auto; margin: 0; max-width: 40%; }
+    .above > .notices { flex: 1 1 0; min-width: 0; margin: 0; }
+    .above.beside > .notices { padding: 12px clamp(16px, 4vw, 32px) 0 0; }
+  }
   .page { min-height: 100vh; }
 </style>

@@ -16,7 +16,7 @@ import { PR_PHASE_KEY, type PrdRecord } from "../state/records.js";
 import { isPreflightKey, planPushKey } from "../state/activity-keys.js";
 import { PREFLIGHT_TITLE } from "../engine/preflight.js";
 import type { CompletedPlanCheck, CompletedPlanResult, ContinueLabel } from "../engine/completed-plan-discovery.js";
-import { deliveryWaiting, latestPlanPush } from "../engine/delivery-reading.js";
+import { deliveryWaiting, latestPlanPush, presentReadings } from "../engine/delivery-reading.js";
 import { baseBranchLines, baseBranchText } from "../engine/base-branch-sync.js";
 import { listed } from "../engine/parallel-view.js";
 import { branchOf, choiceWords, continueWords, offerRows, sameChoice, worktreeLine } from "../engine/new-phases-wording.js";
@@ -73,13 +73,13 @@ export function afterDeliveryFacts(record: PrdRecord, view?: import("../engine/s
   if (!record.completedAt || !record.afterDelivery) return null;
   // A live controller's view adds the merge offer and the merge activity's state (Kiln After Delivery AC-BOT-02).
   if (view) return { ...view, readError: view.readError ?? null, merge: view.merge ?? null, planPush: view.planPush ?? null, baseBranches: view.baseBranches ?? [] };
-  const { pullRequests, readError, merge } = record.afterDelivery;
+  const { readError, merge } = record.afterDelivery;
   const push = latestPlanPush(record);
   const pushKey = push ? planPushKey(push.operationId) : "";
   // The same for the latest push of the plan: past Done it is accepting until its check decides.
   const planPush = push ? { key: pushKey, state: push.closedAt ? "done" : push.doneAt ? "accepting" : record.phases[pushKey]?.stop || record.billing?.hold?.phaseKey === pushKey ? "stopped" : record.phases[pushKey]?.wait ? "waiting" : "interrupted", proposalId: push.proposalId } : null;
   // With no Kiln running nothing runs: an open merge with no stop or wait was interrupted, and the next `kiln run` holds it (Kiln After Delivery, "Ctrl+C and restart").
-  return { pullRequests: pullRequests.map(({ headSha: _head, ...row }) => { void _head; return row; }), readError: readError ? { at: readError.at, problem: readError.problem } : null, waiting: deliveryWaiting(record) ?? null, merge: merge ? { state: merge.closedAt ? "done" : record.phases.merge?.stop || record.billing?.hold?.phaseKey === "merge" ? "stopped" : record.phases.merge?.wait ? "waiting" : "interrupted", ...(merge.doneAt ? { doneAt: merge.doneAt } : {}), ...(merge.summary !== undefined ? { summary: merge.summary } : {}), pullRequests: merge.pullRequests } : null, planPush, baseBranches: baseBranchLines(record.afterDelivery.baseBranches, (record.pullRequests ?? []).length > 1) };
+  return { pullRequests: presentReadings(record).map(({ headSha: _head, ...row }) => { void _head; return row; }), readError: readError ? { at: readError.at, problem: readError.problem } : null, waiting: deliveryWaiting(record) ?? null, merge: merge ? { state: merge.closedAt ? "done" : record.phases.merge?.stop || record.billing?.hold?.phaseKey === "merge" ? "stopped" : record.phases.merge?.wait ? "waiting" : "interrupted", ...(merge.doneAt ? { doneAt: merge.doneAt } : {}), ...(merge.summary !== undefined ? { summary: merge.summary } : {}), pullRequests: merge.pullRequests } : null, planPush, baseBranches: baseBranchLines(record.afterDelivery.baseBranches, (record.pullRequests ?? []).length > 1) };
 }
 
 interface AfterDeliveryJson { pullRequests: { repository: string; number: number; state: string; mergedAt?: string; mergeCommit?: string; conflicts?: true }[]; offer?: { kind: string; available: boolean; note?: string; line?: string; reason?: string }; merge: { state: string; summary?: string } | null; planPush?: { state: string } | null; baseBranches?: { line: string; command?: string }[] }

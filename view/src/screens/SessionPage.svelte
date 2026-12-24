@@ -8,6 +8,7 @@
   import SessionBody from "../components/SessionBody.svelte";
   import ProgressCard from "../components/ProgressCard.svelte";
   import { phaseSnapshot, stateWord, withoutCommands } from "../lib/phases-in-progress.js";
+  import { sessionRow } from "../lib/plan.js";
   import { phasePath, routedClick } from "../lib/router.svelte.js";
   import { viewContext } from "../lib/view-context.js";
 
@@ -28,11 +29,11 @@
   let asking = $state<{ work: string; line: number; session: string | undefined; press: number }>();
   const more = $derived(asking?.work === id ? asking : undefined);
 
-  // A phase that ends keeps its tab until the person leaves the page.
+  // A phase that ends keeps its tab until the person leaves the page. One that gave its place back before it started, or that its session split, hasn't ended.
   const inProgress = $derived((snapshot.work ?? []).filter(card => card.kind === "phase" && card.state !== "next").map(({ key, title, state }) => ({ key, title, state })));
   let seen = $state<{ key: string; title: string }[]>([]);
   $effect(() => { const more = inProgress.filter(one => !seen.some(tab => tab.key === one.key)); if (more.length) seen = [...seen, ...more.map(({ key, title }) => ({ key, title }))]; });
-  const tabs = $derived([...inProgress.map(one => ({ ...one, word: one.state === "running" ? undefined : stateWord(one.state, connected) })), ...seen.filter(one => !inProgress.some(tab => tab.key === one.key)).map(one => ({ ...one, state: "done" as const, word: "Done" }))]
+  const tabs = $derived([...inProgress.map(one => ({ ...one, word: one.state === "running" ? undefined : stateWord(one.state, connected) })), ...seen.filter(one => !inProgress.some(tab => tab.key === one.key) && sessionRow(snapshot, one.key)?.state === "done").map(one => ({ ...one, state: "done" as const, word: "Done" }))]
     .sort((a, b) => a.key.localeCompare(b.key, "en", { numeric: true })));
 </script>
 

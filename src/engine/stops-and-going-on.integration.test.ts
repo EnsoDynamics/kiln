@@ -276,8 +276,8 @@ describe("a new session that couldn't start (AC-STOP-01)", () => {
     expect(card(engine, "pr")).toMatchObject({ kind: "pull_request", state: "needs_you", said: { text: said } });
   });
 
-  it("keeps the session that ran before a stop over the agent on the work's own page (AC-SESSION-01)", async () => {
-    const h = harness = await createHarness(finalPhaseRun({ actions: [{ result: "I stopped." }, { exit: 0 }] }));
+  it.each([["ended with a message", [{ result: "I stopped." }, { exit: 0 }]], ["said nothing", [{ bash: "echo looking" }, { exit: 1 }]]])("keeps the session that ran before a stop over the agent on the work's own page, one that %s, whose last lines show when it said nothing (AC-SESSION-01, AC-NOW-01)", async (how, actions) => {
+    const h = harness = await createHarness(finalPhaseRun({ actions }));
     const { engine } = h;
     await engine.start({ refinementConfirmed: true });
     await engine.settled();
@@ -286,6 +286,9 @@ describe("a new session that couldn't start (AC-STOP-01)", () => {
     (engine as unknown as { recordStop(key: string, kind: string, checks: unknown[]): void }).recordStop("pr", "selection", [{ name: "Agent selection and readiness", passed: false, facts: ["The agent isn’t ready."] }]);
     expect(buildSnapshot(engine).needsYou).toMatchObject({ ranBefore: { sessionId: ran.sessionId, model: ran.modelDisplayName, startedAt: ran.runs[0]!.startedAt } });
     expect(card(engine, "pr").session).toBe(true);
+    const lines = buildSnapshot(engine).needsYou!.lastLines?.map(line => line.text).join(" ");
+    if (how === "said nothing") expect(lines).toContain("echo looking");
+    else expect(lines).toBeUndefined();
   });
 });
 

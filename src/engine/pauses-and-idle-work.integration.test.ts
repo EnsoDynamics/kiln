@@ -6,6 +6,7 @@ import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { join } from "node:path";
 import * as auditSnapshots from "../audit/snapshots.js";
+import * as descriptionCheck from "./description-check.js";
 import { readWork } from "../control/private-state.js";
 import { statusProjection } from "../control/projection.js";
 import { terminalText } from "../control/terminal-facts.js";
@@ -13,7 +14,7 @@ import { stateRoot } from "../state/state-files.js";
 import { terminalColors } from "../terminal-output.js";
 import { createHarness, finalPhaseRun, landingSession, waitFor as poll, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
-import { drivenRun, gates, parallelSession } from "../test-support/parallel-run.js";
+import { drivenRun, gates, parallelSession, planOf } from "../test-support/parallel-run.js";
 import { formatDecisionLine } from "../underway-output.js";
 import { writePrdRecord } from "../state/records.js";
 import type { Engine } from "./engine.js";
@@ -116,6 +117,55 @@ describe("a pause that is due while the step after it can't start (AC-PAUSE-02)"
     if (where === "2b") expect(engine.accountsContext("2b", false).subject).toMatchObject({ name: "phase 2b", inUse: false });
   });
 
+  it("holds before a pull request that already passes completes the run, and lets it complete once the run goes on", async () => {
+    harness = await createHarness({ ...finalPhaseRun(), sessions: [] });
+    const h = harness, { engine } = h, gate = gates(h);
+    writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: [...atGate(gate.path("last"))!, ...landingSession("src/dashboard.txt").actions] }] }));
+    await engine.start({ refinementConfirmed: true });
+    await gate.reached("last");
+    h.setPulls([{ repo: "acme/acme-shop", number: 218, title: "Customer returns", url: "https://github.com/acme/acme-shop/pull/218", isDraft: false, isCrossRepository: false, headRefName: engine.record.settings.featureBranch, baseRefName: "develop", additions: 120, deletions: 4, commits: [{ oid: "a" }] }]);
+    // An earlier pull request session of the run wrote its part of the description, as on a run that went back to work.
+    vi.spyOn(descriptionCheck, "descriptionRow").mockReturnValue({ name: "Pull request description", passed: true, facts: [] });
+    expect(engine.pause()).toEqual({ ok: true });
+    gate.open("last");
+    await engine.settled();
+    expect(engine.record).toMatchObject({ pause: { activeSince: expect.any(String) } });
+    expect(engine.record.completedAt).toBeUndefined();
+    // So does one still set when Kiln opens again.
+    engine.record.pause = { requestedAt: new Date().toISOString() };
+    expect(await engine.decide()).toMatchObject({ kind: "paused", beforePhaseKey: "pr" });
+    expect(engine.record.completedAt).toBeUndefined();
+    expect(await engine.start()).toMatchObject({ ok: true });
+    await engine.settled();
+    expect(engine.record.completedAt).toBeDefined();
+    expect(engine.record.phases["pr"]?.sessionIds ?? []).toEqual([]);
+  });
+
+  it("takes hold though a phase beside the running one fails what is checked before it starts, and leaves no stop behind (AC-PAUSE-01)", async () => {
+    const { h, gate, script, done } = await parallelRun(["None", "None"], { files: planOf(["None", "None"], { 2: "**Repositories:** no-such-shop" }), engineOptions: STOPPED_AT_A_GATE });
+    script({ 1: [parallelSession("src/1.txt", { waits: gate.path("1") })], 2: [parallelSession("src/2.txt")] });
+    const { engine } = h;
+    // Pressed while phase 2 is being got ready, once phase 1 runs.
+    const steps = engine as unknown as { addNamedRepositories(leaf: { id: string }, ...rest: unknown[]): Promise<unknown> }, real = steps.addNamedRepositories.bind(engine);
+    let pressed = false;
+    vi.spyOn(steps, "addNamedRepositories").mockImplementation(async (leaf, ...rest) => {
+      if (leaf.id === "2" && !pressed) { pressed = true; await gate.reached("1"); expect(engine.pause()).toEqual({ ok: true }); }
+      return real(leaf, ...rest);
+    });
+    await engine.start({ refinementConfirmed: true });
+    await gate.reached("1");
+    await waitFor(() => engine.phasesInProgress().join() === "1" && engine.record.pause.requestedAt !== undefined);
+    expect(engine.record.phases["2"]?.stop).toBeUndefined();
+    gate.open("1"); await done("1");
+    await engine.settled();
+    expect(engine.record.pause.activeSince).toBeDefined();
+    expect(buildSnapshot(engine).feature.state).toBe("paused");
+    // What is wrong comes to the person once the run goes on.
+    expect(await engine.start()).toMatchObject({ ok: true });
+    await engine.settled();
+    expect(engine.stoppedPhaseKey()).toBe("2");
+  });
+
   it("still comes first when Kiln opens again before it took hold", async () => {
     harness = await createHarness({ sessions: [] });
     const h = harness, gate = gates(h);
@@ -148,6 +198,8 @@ describe("a pause that is due while the step after it can't start (AC-PAUSE-02)"
     await engine.start({ refinementConfirmed: true });
     await engine.settled();
     expect(JSON.stringify(before!.pause.words)).toContain("Starts nothing new, then waits. Phase 2b hasn’t started its session, so it starts once you resume.");
+    // Whether it will take messages is known from its agent alone (AC-MESSAGE-01).
+    expect(before!.work!.find(card => card.key === "2b")!.message).toEqual({ available: false, reason: process.platform === "darwin" ? "It can be messaged once its session has started." : "Claude Code can’t be messaged here." });
     expect(shown!.pause).toMatchObject({ pending: true, words: { pending: "Kiln pauses before phase 2b starts its session." } });
     expect(engine.record.pause.activeSince).toBeDefined();
     expect(engine.record.phases["2b"]?.sessionIds ?? []).toEqual([]);
@@ -255,7 +307,7 @@ describe("work interrupted behind a preflight that stopped (AC-SESSION-03)", () 
   });
 
   it("side by side, every surface names the preflight that needs the person, and kiln status gives its command beside a stop of the whole run too", async () => {
-    const { h, gate, script } = await parallelRun(["None", "None"], { preflight: true, atMost: 2, engineOptions: STOPPED_AT_A_GATE });
+    const { h, gate, script } = await parallelRun(["None", "None", "None"], { preflight: true, atMost: 2, engineOptions: STOPPED_AT_A_GATE });
     script({ 1: [{ actions: atGate(gate.path("1")) }], 2: [{ actions: atGate(gate.path("2")) }] }, { preflightSessions: [preflight("I ran out of time."), preflight(ITEMS)] });
     await h.engine.start({ refinementConfirmed: true });
     await gate.reached("1", "2");
@@ -271,6 +323,9 @@ describe("work interrupted behind a preflight that stopped (AC-SESSION-03)", () 
     const snapshot = buildSnapshot(engine);
     expect(headerLine(snapshot)).toMatchObject({ label: "Needs you", subject: "Preflight" });
     expect(snapshot.header!.words).toBe("Needs you");
+    // The heading names the phase the preflight holds back beside those in progress (AC-PARALLEL-02).
+    expect(await engine.changeSettings({ phasesRun: { choice: "in_parallel", atMost: 3 } })).toMatchObject({ ok: true });
+    expect([engine.startsTogether(), buildSnapshot(engine).workHeading!.next]).toEqual([["3"], "Phase 3 waits for the preflight"]);
     const command = snapshot.work!.find(card => card.kind === "preflight")!.terminal as { command: string };
     expect(command.command).toContain("claude --resume");
     const report = status(h, engine);

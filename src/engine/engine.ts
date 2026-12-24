@@ -18,7 +18,7 @@ import { agentResult, claudeReopenCheck, conversationBegan as sessionBegan, last
 import { reopenSentence, type ReopenCheck } from "./reopen-check.js";
 import { SessionInstructions } from "./session-instructions.js";
 import type { TerminalAnswer } from "./terminal-answer.js";
-import { pullNumbers, pullRequestsWait, stageName, waitingPulls } from "./run-state.js";
+import { pullNumbers, pullRequestsWait, samePull, stageName, waitingPulls } from "./run-state.js";
 import { signedOutAgents } from "./terminal-view.js";
 import { markReasonRows, sessionStorageKey } from "../state/records.js";
 import { itemEffect, itemLine, itemWaiver, keptFields, kindWords, outstandingLines, personItems } from "../audit/person-items.js";
@@ -50,7 +50,7 @@ import { writeDurableMetadata } from "../control/durable-file.js";
 import { runHelper } from "../platform/helper-process.js";
 import { runGit } from "./git-reads.js";
 import { buildSnapshot, finishedSteps, requirementsView, stageSession, startCheckDocuments, waivedIn, type DocumentsFound, type PhaseView, type RequirementsRow, type StepView } from "./snapshot.js";
-import { partOfActivity, recordedRequirementRows } from "./run-facts.js";
+import { endedStage, partOfActivity, recordedRequirementRows, recordedStages } from "./run-facts.js";
 import { discardResetState, freshResetRecord, resetFailureReason, resetForgets, type ResetPreview } from "./reset.js";
 import { prdDeliveries } from "./prd-deliveries.js";
 import { lineAtOrigin, type LineAtOrigin } from "../requirements/line-at-origin.js";
@@ -338,6 +338,11 @@ class TakeoverAlreadyComplete extends Error {}
 /** Why a phase the run's Pause now can't stop goes on: only Kiln's own work on it is left. */
 const FINISHING_UP_REASON = "Its session has ended, and Kiln is checking its work and merging it back.";
 /** A Pause now on an attempt recovered from an earlier Kiln with no gate: nothing can stop it (Kiln Pause Now, "Wording"). */
+/** Sessions of a Cursor phase or audit take live controls; an Antigravity session does in every other kind than these. */
+const CURSOR_LIVE_KINDS: readonly SessionRecord["kind"][] = ["phase", "delivery_audit", "test_audit"];
+const NO_LIVE_KINDS: readonly SessionRecord["kind"][] = ["pull_request", "preflight", "merge", "plan_push"];
+const SESSION_OPENING = "Its session is still opening. Try again in a few seconds.";
+const sessionsOpening = (phases: string[]) => phases.length > 1 ? `The sessions of ${phasesWord(phases)} are still opening.` : `The session of phase ${phases[0]} is still opening.`;
 const GATELESS_PAUSE_REASON = "Input connection lost. Pause now waits for this session to end on its own; no forced interruption.";
 
 /** A settings change: the record's settings, and the optional steps that change, each true for on (Kiln Optional Implementation Steps, "Interfaces"). */
@@ -1379,7 +1384,7 @@ export class Engine {
       // With no phase documents the reason is the plan read's own fact, as the screen shows it (AC-FINAL-06).
       "start-build": this.reviewStop === "final" ? (() => { const plan = this.requirementsBuildPlan; return plan && !plan.ok ? plan.problem : this.finalStartProblems[0] ?? this.buildRouteHold() ?? (this.billing.busy ? "Kiln is saving a billing approval." : "The phase plan must pass the start checks."); })() : "Start the build is available only at the final review.",
       feedback: !this.record.requirements ? "This run has no requirements stages." : this.record.startedAt === undefined ? "Feedback is taken once the run has started." : !this.requirementsOpen ? "The build has started. Feedback goes to the requirements before the build." : this.folderMissing ? FOLDER_MISSING_REASON : "Another instruction owns control; send the feedback again in a moment.",
-      "take-over": this.liveView()?.reason ?? (preflightRunning ? PREFLIGHT_LIVE_REASON : "Pause now needs an active supported Claude, Cursor or Antigravity CLI phase or audit."),
+      "take-over": this.liveView()?.reason ?? (this.sessionOpening ? SESSION_OPENING : preflightRunning ? PREFLIGHT_LIVE_REASON : "Pause now needs an active supported Claude, Cursor or Antigravity CLI phase or audit."),
       message: this.liveView()?.input?.reason ?? (preflightRunning ? PREFLIGHT_LIVE_REASON : "No active supported Claude, Cursor or Antigravity CLI input is available."),
       "request-pause": !this.isUnderway || this.currentlyComplete ? "Nothing is running to pause after." : this.runPause ? RUN_PAUSING_REASON : !this.record.pause.requestedAt && this.heldHere && this.heldHere.takeover.kind !== "delivery_recovery" && key ? `${this.auditActivity(key) ? auditSentenceStart(this.auditName(key)!) : `Phase ${this.judgedId(key)}`} is pausing or paused, which offers no pause after.` : "A pause is already requested or this activity cannot pause.",
       "cancel-pause": "No pause is requested.",
@@ -1521,10 +1526,10 @@ export class Engine {
     if (receipt.instruction.action === "resume-all") {
       // Its receipt settles from the holds: one that is gone resumed, and one still there stays paused. Nothing resumes twice.
       const { phases, refused } = receipt.resume_all ?? { phases: [], refused: [] };
-      const held = (key: string) => holdOn(this.record, key)?.instructionId === receipt.instruction.inputs.pause_instruction_id;
+      const held = (key: string) => { const hold = holdOn(this.record, key); return hold !== undefined && hold.kind !== "delivery_recovery"; };
       const released = phases.filter(key => !held(key));
       const left = phases.filter(held).map(key => refused.find(one => one.phase === key) ?? { phase: key, code: "not_applied", reason: "Kiln stopped before it resumed this phase. Press Resume on it to carry on." });
-      if (released.length && this.runPause?.instructionId === receipt.instruction.inputs.pause_instruction_id) { endRunPause(this.record); this.save(); }
+      if (released.length && this.runPause) { endRunPause(this.record); this.save(); }
       return { ...receipt, state: released.length ? "completed" : "failed", stage: "settled", outcome: released.length ? "run_resumed" : "not_applied", reason: released.length ? null : left[0]?.reason ?? "Kiln stopped before it resumed anything. The phases are still paused.", resume_all: { phases, released, refused: left }, effects: { ...receipt.effects, session: released.length ? "resumed" : "not_started" } };
     }
     if (receipt.instruction.action === "take-over" && validLiveTarget(receipt.instruction.inputs.target)) {
@@ -2105,10 +2110,21 @@ export class Engine {
     return { executionId: this.record.executionId!, activityId: activity.activityId, activityKey: current.phaseKey, sessionId: session.sessionId, providerSessionId: session.antigravity?.conversationId ?? session.sessionId, attemptId: run.control?.attemptId ?? this.legacyAttempt(session, session.runs.length - 1) };
   }
 
-  /** Whether a session's agent takes messages while it runs, on this computer and in the version its last run read (Kiln Follow Your Run UI AC-MESSAGE-01). */
-  takesMessages(session: SessionRecord): boolean {
-    const live = session.runs.at(-1)?.live;
-    return session.agentId !== "codex" && process.platform === "darwin" && live?.messageContract !== "unrecognised";
+  /**
+   * Whether this lane's session will take a pause and hasn't opened its conversation yet: on macOS a
+   * Cursor or Antigravity session is a live target only once its gate exists, seconds after it starts
+   * (Kiln Follow Your Run UI AC-PAUSE-01). One recovered after a restart without a gate never gets one.
+   */
+  get sessionOpening(): boolean {
+    const session = this.current?.processRunning && !this.recoveredLive ? this.current.session : undefined;
+    const run = session?.runs.at(-1);
+    if (!session || !run || run.endedAt || run.live || process.platform !== "darwin") return false;
+    return session.agentId === "cursor" ? CURSOR_LIVE_KINDS.includes(session.kind) : session.agentId === "antigravity" && !NO_LIVE_KINDS.includes(session.kind);
+  }
+
+  /** Whether a session's agent takes messages while it runs, on this computer and in the version its last run read (Kiln Follow Your Run UI AC-MESSAGE-01). Before there is a session, by its agent. */
+  takesMessages(session: Pick<SessionRecord, "agentId"> & Partial<Pick<SessionRecord, "runs">>): boolean {
+    return session.agentId !== "codex" && process.platform === "darwin" && session.runs?.at(-1)?.live?.messageContract !== "unrecognised";
   }
 
   liveView(): LiveView | undefined {
@@ -2352,7 +2368,7 @@ export class Engine {
     return this.lanesInPlanOrder.flatMap(lane => this.inLane(lane, (): { key: string; target?: LiveTarget; reason?: string }[] => {
       const key = lane.key!;
       if (this.finishingUp(key)) return [{ key, reason: FINISHING_UP_REASON }];
-      if (!lane.current?.processRunning || lane.current.phaseKey !== key || pauseHoldOn(this.record, key)) return [];
+      if (!lane.current?.processRunning || lane.current.phaseKey !== key || pauseHoldOn(this.record, key) || this.sessionOpening) return [];
       const view = this.liveView();
       return view?.available ? [{ key, target: view.target }] : [{ key, reason: this.finishingReason(key, view?.reason) }];
     }));
@@ -2425,6 +2441,9 @@ export class Engine {
     if (this.runPause) return { available: false, reason: "The run is already pausing or paused." };
     if (this.stopping || this.exiting) return { available: false, reason: "Kiln is stopping." };
     if (journalBusy) return { available: false, reason: "Kiln is starting a session. Press Pause now again once it has started." };
+    // A pause now would let it finish its phase, which it needn't once its session is open.
+    const opening = this.lanesInPlanOrder.filter(lane => this.inLane(lane, () => this.sessionOpening)).map(lane => this.judgedId(lane.key!));
+    if (opening.length) return { available: false, reason: `${sessionsOpening(opening)} Press Pause now again in a few seconds.` };
     if (!this.runPauseTargets().some(row => row.target)) return { available: false, reason: "No running phase can be paused now." };
     return { available: true, reason: null };
   }
@@ -2495,18 +2514,23 @@ export class Engine {
     return { ok: true, outcome: "run_pause_withdrawn" };
   }
 
-  /** The phases a pause of the run still holds, in plan order: a phase paused on its own is never one of them. */
+  /**
+   * The phases pauses of the run still hold, in plan order, whichever of those pauses `instructionId`
+   * is: one that stayed paused when another was resumed goes on with the rest after the next pause of
+   * the run (Kiln Follow Your Run UI AC-PAUSE-03). A phase paused on its own is never one of them.
+   */
   private heldByRunPause(instructionId: unknown): string[] {
     // Its own Pause now is saved as `take-over`, the run's as `pause-run`.
-    if (this.commands.all().some(one => one.command_id === instructionId && one.instruction.action === "take-over")) return [];
-    return this.lanesInPlanOrder.map(lane => lane.key!).filter(key => { const hold = holdOn(this.record, key); return hold !== undefined && hold.kind !== "delivery_recovery" && hold.instructionId === instructionId; });
+    const own = new Set(this.commands.all().filter(one => one.instruction.action === "take-over").map(one => one.command_id));
+    const held = this.lanesInPlanOrder.flatMap(lane => { const hold = holdOn(this.record, lane.key!); return hold && hold.kind !== "delivery_recovery" && !own.has(hold.instructionId) ? [{ key: lane.key!, by: hold.instructionId }] : []; });
+    return held.some(one => one.by === instructionId) ? held.map(one => one.key) : [];
   }
 
   private resumeAllControl(instructionId: unknown): { available: boolean; reason: string | null } {
     const held = this.heldByRunPause(instructionId);
     if (!held.length) return { available: false, reason: "No phase of that pause is left to resume." };
     if (this.stopping || this.exiting) return { available: false, reason: "Kiln is stopping." };
-    if (this.runPause?.instructionId === instructionId && this.runPauseView()?.phase !== "paused" || held.some(key => holdOn(this.record, key)?.releasedAt === undefined)) return { available: false, reason: "Kiln is still pausing the run. Resume them all once it has paused." };
+    if (this.runPause && this.runPauseView()?.phase !== "paused" || held.some(key => holdOn(this.record, key)?.releasedAt === undefined)) return { available: false, reason: "Kiln is still pausing the run. Resume them all once it has paused." };
     return { available: true, reason: null };
   }
 
@@ -2516,7 +2540,8 @@ export class Engine {
    * `kiln resume --all` needs only one (`least`).
    */
   resumeAllOffer(least = 2): { pauseInstructionId: string; phases: string[] } | undefined {
-    const ids = new Set(this.lanesInPlanOrder.flatMap(lane => holdOn(this.record, lane.key!)?.instructionId ?? []));
+    // The latest pause of the run names them all while it stands.
+    const ids = new Set([...(this.runPause ? [this.runPause.instructionId] : []), ...this.lanesInPlanOrder.flatMap(lane => holdOn(this.record, lane.key!)?.instructionId ?? [])]);
     for (const id of ids) {
       const phases = this.heldByRunPause(id);
       if (phases.length >= least && this.resumeAllControl(id).available) return { pauseInstructionId: id, phases };
@@ -3428,7 +3453,7 @@ export class Engine {
    * total counts. An audit's phases and its fixes are phases once their run is an earlier one.
    * Archives never change, so each is read once per process.
    */
-  earlierRuns(): { requirementRows?: RequirementsRow[]; requirementsMs?: number; phasesMs?: number; /** What the latest of them that ran requirements stages says of them. */ requirements?: { designBefore: boolean } } {
+  earlierRuns(): { requirementRows?: RequirementsRow[]; /** Its finished requirements sessions with no row. */ endedStages?: RequirementsRow[]; requirementsMs?: number; phasesMs?: number; /** What the latest of them that ran requirements stages says of them. */ requirements?: { designBefore: boolean } } {
     const executions = this.record.continuation?.executions ?? [];
     const key = executions.map(row => row.executionId).join(",");
     if (this.earlierRunsRead?.key === key) return this.earlierRunsRead.runs;
@@ -3452,7 +3477,7 @@ export class Engine {
         add("phasesMs", Object.keys(archived.phases).filter(launched => partOfActivity(launched) === "phases"));
       }
       if (!runs.requirementRows) {
-        const rows = recordedRequirementRows(archived, stage => {
+        const ranOf = (stage: RequirementsStage): Partial<RequirementsRow> => {
           const launched = `req-${stage.activityId}`;
           const sessions = sessionsOf(launched);
           const ran = sessions.filter(one => one.firstResponseAt ?? firstResponseInSavedEvents(this.stateDirectory, one)).at(-1);
@@ -3461,8 +3486,13 @@ export class Engine {
           return { ...(ran ? { model: ranOnView(ran, sessions.find(one => one.sessionId === archived.phases[launched]?.startedSessionId) ?? ran) } : {}), ...(ms === undefined ? {} : { runningMs: ms }), execution: summary.executionId,
             ...(sessions.length ? { timing: this.earlierTiming(sessions, stage.startedAt, archived.phases[launched]?.doneAt) } : {}),
             ...(last ? { details: stageSession(last, stage.startedAt, archived.phases[launched]?.doneAt, archived.settings.featureBranch, last.workingDirectory ?? archived.settings.worktreePath) } : {}) };
-        });
-        if (rows.length) runs.requirementRows = rows;
+        };
+        const rows = recordedRequirementRows(archived, ranOf);
+        if (rows.length) {
+          runs.requirementRows = rows;
+          const ended = recordedStages(archived, (archived.requirements?.stages ?? []).filter(endedStage(archived, rows)), ranOf);
+          if (ended.length) runs.endedStages = ended;
+        }
       }
     }
     this.earlierRunsRead = { key, runs };
@@ -4147,7 +4177,7 @@ export class Engine {
   private get mergesNext(): boolean {
     const { record } = this;
     // One opened, but stopped or held before its agent ran, is still the next work.
-    return this.autoMergeAhead || openAfterDeliveryKey(record) === MERGE_KEY || !!record.settings.autoMerge && !record.autoMergeNextRun && record.completedAt === undefined;
+    return this.autoMergeAhead || openAfterDeliveryKey(record) === MERGE_KEY || !!record.settings.autoMerge && !record.autoMergeNextRun && !this.finished;
   }
 
   /** The agents chosen outside the Models tab's table: on the plan's rows, and for the skills of the work still to run (Kiln Follow Your Run UI AC-ACCOUNTS-01). */
@@ -6455,8 +6485,8 @@ export class Engine {
   /** Whether a critical finding will hold the merge Kiln would start itself: one is open and no audit is left that could settle it (Kiln After Delivery AC-MERGE-11). */
   criticalHoldsMerge(store?: Pick<AuditStore, "read">): boolean {
     const { record } = this;
-    if (record.afterDelivery?.autoMerge || !record.completionAudits?.activities.length) return false;
-    if (record.completedAt === undefined && (this.expectedAuditKinds().length || record.completionAudits.activities.some(activity => !record.phases[auditKey(activity)]?.doneAt))) return false;
+    if (record.afterDelivery?.autoMerge && !this.workingAgain || !record.completionAudits?.activities.length) return false;
+    if ((record.completedAt === undefined || this.workingAgain) && (this.expectedAuditKinds().length || record.completionAudits.activities.some(activity => !record.phases[auditKey(activity)]?.doneAt))) return false;
     // Saved evidence that can't be read is reported by the audit's own row, never by a page that fails.
     try { return forYou(this.stateDirectory, record, store).items.some(isCritical); } catch (error) { if (store) throw error; return false; }
   }
@@ -7400,7 +7430,9 @@ export class Engine {
     const atReview = this.atReview();
     const newPhases = newPhasesStanding(this.record, key => this.processRan(key));
     return settingMoments(this.record, {
-      pullRequestRan: this.processRan(PR_PHASE_KEY), mergeRan: this.processRan(MERGE_KEY),
+      // While a finished run works again, only a pull request session it has had since counts.
+      pullRequestRan: this.workingAgain ? this.ranSince(PR_PHASE_KEY, this.record.completedAt!) : this.processRan(PR_PHASE_KEY), mergeRan: this.processRan(MERGE_KEY),
+      ...(this.workingAgain ? { workingAgain: true as const } : {}),
       ...(launching(PR_PHASE_KEY) ? { launching: "pull_request" as const } : launching(MERGE_KEY) ? { launching: "merge" as const } : {}),
       ...(atReview ? { atReview } : {}), ...(newPhases ? { newPhases } : {}), settingUp: this.settingUp, cloud: this.keepAwakeNotNeeded === true,
       requirementsByKiln: this.earlierRuns().requirements !== undefined, designWritten: this.requirementsOpen && this.hasRequirementsDesign(),
@@ -7447,7 +7479,10 @@ export class Engine {
   holdLaunchingRows(): void { if (this.modelsTab.holdLaunching(this.now().toISOString())) this.save(); }
 
   /** Whether the agent's process of one of the activity's sessions has run; a launch that ended before that left nothing begun. */
-  private processRan(key: string): boolean { return (this.record.phases[key]?.sessionIds ?? []).some(id => this.sessionSummary(key, id)?.ran); }
+  private ranSince(key: string, at: string): boolean {
+    return (this.record.phases[key]?.sessionIds ?? []).some(id => { const started = this.sessionSummary(key, id)?.lastStartedAt; return started !== undefined && Date.parse(started) > Date.parse(at); });
+  }
+  private processRan(key: string): boolean { return this.presentSessionIds(key).some(id => this.sessionSummary(key, id)?.ran); }
 
   private async applySettings(change: SettingsChange, loops?: Partial<AuditLoopSettings>, steps?: Partial<Record<OptionalStep, boolean>>): Promise<CommandResult> {
     let pendingLoops: AuditLoopSettings | undefined;
@@ -7522,9 +7557,11 @@ export class Engine {
       if (value !== undefined && field !== "modelChoices" && field !== "phasesRun") (this.record.settings as unknown as Record<string, unknown>)[field] = value;
     }
 
-    // Turned on while a finished run offers new phases, Merge automatically is for the run they start: this one's pull requests stay with the person.
-    if (change.autoMerge === true && this.record.completedAt !== undefined) this.record.autoMergeNextRun = true;
-    else if (change.autoMerge === false) delete this.record.autoMergeNextRun;
+    // Turned on while a finished run offers new phases, Merge automatically is for the run they start: this one's pull requests stay with the person. One that is working again has its merge still to come.
+    if (change.autoMerge !== undefined) {
+      if (change.autoMerge && this.finished) this.record.autoMergeNextRun = true;
+      else delete this.record.autoMergeNextRun;
+    }
     // A feature branch chosen or typed keeps the starting point it was chosen under (run restart "The starting point").
     if (change.featureBranch !== undefined && this.record.startedAt === undefined) this.record.start ??= { ...this.startChoice };
     if (pendingLoops) this.setAuditLoops(pendingLoops);
@@ -7821,6 +7858,8 @@ export class Engine {
 
   /** Complete, apart from an open after-delivery activity, which reopens the run while it is open (Kiln After Delivery, "While open"). */
   get finished(): boolean { return this.record.completedAt !== undefined && (!deliveryEnabled(this.record) || this.record.developmentDelivery?.currentComplete === true); }
+  /** A run that was finished and has work to do again: what its earlier finish decided about the merge says nothing of the one to come (Kiln Follow Your Run UI, "The Merge"). */
+  get workingAgain(): boolean { return this.record.completedAt !== undefined && !this.finished && !openAfterDeliveryKey(this.record); }
   get currentlyComplete(): boolean { return this.finished && !openAfterDeliveryKey(this.record); }
 
   /** Audits have activity storage keys, never synthetic implementation phase IDs. */
@@ -10451,6 +10490,11 @@ export class Engine {
       return withDone({ kind: "start_audit" as const, phaseKey: next.key, name: recordedAuditName(this.record, next.activity).sentence });
     }
     const leaf = next.leaf;
+    if (this.pauseDue) {
+      // Start after the pause goes round again, so a pull request that passes already completes the feature then.
+      this.activatePause();
+      return withDone({ kind: "paused" as const, beforePhaseKey: leaf?.id ?? PR_PHASE_KEY });
+    }
     if (!leaf && await this.holdStops()) return withDone({ kind: "needs_you" as const, phaseKey: PR_PHASE_KEY, again: true });
     if (!leaf) {
       const check = await this.pullRequestCheck(PR_PHASE_KEY);
@@ -10459,11 +10503,6 @@ export class Engine {
         this.complete(check.pullRequests ?? [], false, check.mergedBranches, check.checks);
         return withDone({ kind: "complete" as const });
       }
-    }
-    if (this.pauseDue) {
-      // Start after the pause goes round again, so a pull request opened meanwhile completes the feature.
-      this.activatePause();
-      return withDone({ kind: "paused" as const, beforePhaseKey: leaf?.id ?? PR_PHASE_KEY });
     }
     if (!leaf) this.pullRequestPrecheckDone = true;
     return leaf ? withDone({ kind: "start_phase" as const, phaseId: leaf.id }) : withDone({ kind: "start_pull_request" as const });
@@ -10558,6 +10597,9 @@ export class Engine {
   /** Whether a pause takes this phase's place back: it has one of its own and nothing of it has started (Kiln Parallel Phases, "Places"), or Kiln still gets it ready in the PRD's own folder (Kiln Follow Your Run UI AC-PAUSE-01). */
   givesPlaceBack(key: string): boolean { return this.phaseLanes.has(key) ? !this.dispatched(key) : this.runLane.current?.phaseKey === key && !!this.runLane.current.pausesFirst; }
 
+  /** Whether this phase's session only prepares what it needs from finished phases: a pause that is set holds its own work back after that turn. */
+  preparesFirst(key: string): boolean { const { preparation } = this.record; return preparation?.phaseId === key && preparation.stage !== "implementation"; }
+
   /** The interrupted work Kiln goes on with next, before a pause that is set takes hold (Kiln Follow Your Run UI AC-PAUSE-02). */
   get goesOnNext(): string | undefined { return this.runLane.pendingResume; }
 
@@ -10568,10 +10610,19 @@ export class Engine {
 
   /**
    * Takes a due pause in place of a stop of the next step, which hasn't started, so that stop comes
-   * only once the run goes on (Kiln Follow Your Run UI AC-PAUSE-02). False when the stop stands.
+   * only once the run goes on (Kiln Follow Your Run UI AC-PAUSE-02). A phase being got ready beside
+   * others is such a step too. False when the stop stands.
    */
   private pausesInstead(key: string): boolean {
-    if (!this.decidingNext || !this.pauseIsNext()) return false;
+    if (!this.decidingNext) return false;
+    // Beside other phases the pause waits for those that run, and this one gives its place back.
+    if (this.lane.key === key) {
+      if (this.standingHold !== "pause") return false;
+      this.leavePlace(key);
+      this.changed();
+      return true;
+    }
+    if (!this.pauseIsNext()) return false;
     this.decisions.delete(key);
     this.giveBackPlaces();
     this.activatePause();
@@ -10644,9 +10695,9 @@ export class Engine {
     return { ...schedule, ...(alone === undefined ? {} : { alone: this.judgedId(alone) }) };
   }
 
-  /** With In parallel chosen and no phase in progress, the phases the schedule starts at once when nothing holds the run (Kiln Follow Your Run UI AC-PARALLEL-02). */
+  /** With In parallel chosen and no phase in progress, or a preflight ahead of what starts next, the phases the schedule starts at once when nothing holds the run (Kiln Follow Your Run UI AC-PARALLEL-02). */
   startsTogether(): string[] {
-    return this.scheduleView() && !this.phasesInProgress().length ? this.scheduleNow(this.scheduledPlan).starts : [];
+    return this.scheduleView() && (!this.phasesInProgress().length || this.preflightBeside !== undefined) ? this.scheduleNow(this.scheduledPlan).starts : [];
   }
 
   /**
@@ -10893,6 +10944,7 @@ export class Engine {
     }
     if (!this.goesOn(key)) return this.laneOver(key);
     this.current = { phaseKey: key, commits: [], processRunning: false };
+    this.decidingNext = !this.dispatched(key);
     this.changed();
     const leaf = this.plan?.phases.find(phase => phase.id === key);
     // A repository the phase names that the workspace lacks is added before it starts (multi-repo AC-ADD-04).
@@ -10908,7 +10960,7 @@ export class Engine {
         this.current = undefined;
         this.recordStop(key, "plan", [{ name: CHECK_NAMES.plan, passed: false, facts: added.facts }], undefined, undefined, undefined, added.locate);
         this.markRepositoryStop(key);
-        return false;
+        return this.laneOver(key);
       }
       if (!this.goesOn(key)) return this.laneOver(key);
     }
@@ -10918,8 +10970,9 @@ export class Engine {
       return this.laneOver(key);
     }
     if (!this.goesOn(key)) return this.laneOver(key);
-    if (!await this.launchReadiness(key)) return false;
+    if (!await this.launchReadiness(key)) return this.laneOver(key);
     if (!this.goesOn(key)) return this.laneOver(key);
+    this.decidingNext = false;
     const runs = this.phaseRunCount(key);
     const verdict = await this.runPhaseSession(key);
     if (this.keptForBilling(key, runs) || !this.dispatched(key) && this.phaseRunCount(key) === runs && !this.record.phases[key]?.stop) {
@@ -11096,8 +11149,8 @@ export class Engine {
       if (this.holdsHere()) { this.current = undefined; this.changed(); return; }
       this.current = { phaseKey: nextKey, commits: [], processRunning: false, ...(leaf ? { pausesFirst: true as const } : {}) };
       this.changed();
-      // A pause that is due holds before anything of the next phase is made or checked, so no stop of a phase that hasn't started stands in its way (Kiln Follow Your Run UI AC-PAUSE-02).
-      if (leaf && this.pauseDue) { this.activatePause(); return; }
+      // A pause that is due holds before anything of the next step is made or checked, so no stop of a step that hasn't started stands in its way, and neither does a pull request that would complete the run (Kiln Follow Your Run UI AC-PAUSE-02).
+      if (this.pauseDue) { this.activatePause(); return; }
       // A repository the next phase names that the workspace lacks is added before it starts (multi-repo AC-ADD-04).
       if (leaf) {
         const added = await this.addNamedRepositories(leaf, read.plan);
@@ -14238,7 +14291,7 @@ export class Engine {
       let nextLine = savedLines.length;
       const activity = new AgentActivity(savedLines);
       // Live control eligibility: Cursor phases and audits on macOS. The gate names the provider conversation, known once Cursor opens it.
-      const liveActivity = ["phase", "delivery_audit", "test_audit"].includes(session.kind) && process.platform === "darwin" ? activityHistory(this.record, this.stateDirectory).findLast(a => a.key === phaseKey) : undefined;
+      const liveActivity = CURSOR_LIVE_KINDS.includes(session.kind) && process.platform === "darwin" ? activityHistory(this.record, this.stateDirectory).findLast(a => a.key === phaseKey) : undefined;
       let liveTarget: LiveTarget | undefined;
       const cursorLive = liveActivity && session.executionId === this.record.executionId ? {
         create: (chatId: string) => {
@@ -14286,7 +14339,7 @@ export class Engine {
       }
       const closing = antigravityClosing(session.kind);
       // Live control eligibility: on macOS, wherever Claude Code has it. The gate names the provider conversation.
-      const liveActivity = !["pull_request", "preflight", "merge", "plan_push"].includes(session.kind) && process.platform === "darwin" && session.executionId === this.record.executionId ? activityHistory(this.record, this.stateDirectory).findLast(a => a.key === phaseKey) : undefined;
+      const liveActivity = !NO_LIVE_KINDS.includes(session.kind) && process.platform === "darwin" && session.executionId === this.record.executionId ? activityHistory(this.record, this.stateDirectory).findLast(a => a.key === phaseKey) : undefined;
       let liveTarget: LiveTarget | undefined;
       const antigravityLive = liveActivity ? {
         create: (conversationId: string) => {
@@ -14701,14 +14754,20 @@ export class Engine {
 
   /** The merge's commits: each pull request's merge commit, then what the merge session committed to the feature branch first. */
   private async mergeCommits(record: PrdRecord): Promise<RepositoryCommits[]> {
-    const merge = record.afterDelivery?.merge;
+    const { merge: present, pullRequests: presentReadings = [], earlierMerges } = record.afterDelivery ?? {};
+    // Until the present finish has its merge, the page shows an earlier one's.
+    const earlier = present ? undefined : earlierMerges?.at(-1);
+    const merge = present ?? earlier?.merge;
+    const readings = earlier?.pullRequests ?? presentReadings;
     return Promise.all((merge?.pullRequests ?? []).map(async pull => {
       const entry = record.repositories.find(one => one.name === pull.repository);
       if (!entry) return { name: pull.repository, commits: [] };
       const cwd = expandHome(entry.mainCheckoutPath);
-      const reading = record.afterDelivery!.pullRequests.find(one => one.repository === pull.repository && one.number === pull.number);
+      const reading = readings.find(one => one.repository === pull.repository && one.number === pull.number);
       const pressed = merge!.pressHeads.find(one => one.repository === pull.repository)?.sha;
-      const own = pressed ? await firstParentCommits(this.git, cwd, pressed, reading?.mergedHead ?? `refs/heads/${record.settings.featureBranch}`) : [];
+      // The feature branch has moved on since an earlier merge.
+      const head = reading?.mergedHead ?? (earlier ? undefined : `refs/heads/${record.settings.featureBranch}`);
+      const own = pressed && head ? await firstParentCommits(this.git, cwd, pressed, head) : [];
       const merged = reading?.mergeCommit;
       // GitHub made the merge commit, so this machine may not have fetched it yet.
       const subject = merged && await gitText(this.git, cwd, ["log", "-1", "--format=%s", merged]);
@@ -15373,7 +15432,7 @@ export class Engine {
   }
 
   private codexSafetyProblems(phaseKey: string, includeVerification = true): string[] {
-    return (this.record.phases[phaseKey]?.sessionIds ?? []).flatMap(id => {
+    return this.presentSessionIds(phaseKey).flatMap(id => {
       const session = this.sessionRecord(phaseKey, id);
       if (codexSessionNotDispatched(session)) return [];
       const run = session?.runs.at(-1);
@@ -15785,6 +15844,38 @@ export class Engine {
     return reading;
   }
 
+  /**
+   * Whether a run that was finished before went back to work and now finishes anew: its delivery has
+   * other pull requests, or an agent has worked on it since. A check that only passes again, as after
+   * GitHub couldn't be read, is the finish it already had (Kiln Follow Your Run UI, "The Merge").
+   */
+  private finishesAgain(pullRequests: PullRequestFacts[]): boolean {
+    const { completedAt, pullRequests: recorded = [], phases } = this.record;
+    if (completedAt === undefined || openMerge(this.record)) return false;
+    if (pullRequests.some(pull => !recorded.some(samePull(pull)))) return true;
+    return Object.keys(phases).some(key => !isAfterDeliveryKey(key) && this.ranSince(key, completedAt));
+  }
+
+  /**
+   * The time, the merge and the decision about **Merge automatically** of an earlier finish say nothing
+   * of the present one's pull requests. The earlier merge keeps its session, which can still be read.
+   * **Merge automatically** turned on for the run that new phases start (`autoMergeNextRun`) stays for that run.
+   */
+  private forgetEarlierFinish(pullRequests: PullRequestFacts[]): void {
+    const { record } = this;
+    delete record.completedAt;
+    delete this.phaseFacts(PR_PHASE_KEY).doneAt;
+    const after = record.afterDelivery;
+    if (!after) return;
+    const readings = after.pullRequests.filter(row => pullRequests.some(samePull(row)));
+    // With every pull request merged already nothing is left to merge, and what its card says of the merge stays.
+    if (pullRequests.length && pullRequests.every(pull => readings.find(samePull(pull))?.state === "merged")) { after.pullRequests = readings; return; }
+    const earlierMerges = [...after.earlierMerges ?? [], ...(after.merge ? [{ merge: after.merge, pullRequests: after.pullRequests, sessionIds: [...this.presentSessionIds(MERGE_KEY)] }] : [])];
+    record.afterDelivery = { pullRequests: readings, ...(after.planPushes ? { planPushes: after.planPushes } : {}), ...(earlierMerges.length ? { earlierMerges } : {}) };
+    const merge = record.phases[MERGE_KEY];
+    if (merge) record.phases[MERGE_KEY] = { sessionIds: merge.sessionIds, finishedByPerson: false, repositories: {} };
+  }
+
   private complete(pullRequests: PullRequestFacts[], byPerson: boolean, mergedBranches: MergedBranchFacts[] = [], checks: CheckResult[] = [], waiver?: Waiver, waivedHeads: Record<string, string> = {}): void {
     const { record } = this;
     const facts = this.phaseFacts(PR_PHASE_KEY);
@@ -15793,6 +15884,7 @@ export class Engine {
     if (waiver) { (record.waivers ??= []).push(waiver); facts.waiverId = waiver.waiverId; record.controlApplied = { operationId: waiver.operationId, outcome: "marked_complete" }; }
     else if (checks.some(check => check.waived)) facts.completionChecks = structuredClone(checks);
     for (const [name, head] of Object.entries(waivedHeads)) (facts.repositories[name] ??= { startCommit: head }).waivedHead = head;
+    if (this.finishesAgain(pullRequests)) this.forgetEarlierFinish(pullRequests);
     facts.doneAt ??= at;
     facts.finishedByPerson = byPerson;
     record.pullRequests = pullRequests;
@@ -18394,9 +18486,21 @@ export class Engine {
     return (this.record.phases[phaseKey]?.sessionIds ?? []).flatMap(id => { const session = this.sessionRecord(phaseKey, id); return session ? [session] : []; });
   }
 
+  /** An activity's sessions without those of a merge that an earlier finish of the run made (Kiln Follow Your Run UI, "The Merge"). */
+  presentSessionIds(phaseKey: string): string[] {
+    const ids = this.record.phases[phaseKey]?.sessionIds ?? [];
+    const earlier = phaseKey === MERGE_KEY ? this.record.afterDelivery?.earlierMerges?.flatMap(one => one.sessionIds) ?? [] : [];
+    return earlier.length ? ids.filter(id => !earlier.includes(id)) : ids;
+  }
+
+  /** The sessions its latest is chosen from: until the present finish has a merge, the earlier one's are all there is to read. */
+  private launchedSessionIds(phaseKey: string): string[] {
+    return this.record.afterDelivery?.merge ? this.presentSessionIds(phaseKey) : this.record.phases[phaseKey]?.sessionIds ?? [];
+  }
+
   /** The phase's last session record, which the next launch reuses when it has no run (run restart "A session record with no run"). */
   lastRecord(phaseKey: string): SessionRecord | undefined {
-    const id = this.record.phases[phaseKey]?.sessionIds.at(-1);
+    const id = this.launchedSessionIds(phaseKey).at(-1);
     return id === undefined ? undefined : this.sessionRecord(phaseKey, id);
   }
 
@@ -18432,7 +18536,7 @@ export class Engine {
    * attempt reads it. With no run anywhere, the last record (run restart "Latest launch").
    */
   latestSession(phaseKey: string): SessionRecord | undefined {
-    const ids = this.record.phases[phaseKey]?.sessionIds ?? [];
+    const ids = this.launchedSessionIds(phaseKey);
     let chosen: string | undefined; let at: string | undefined;
     for (const id of ids) {
       const started = this.sessionSummary(phaseKey, id)?.lastStartedAt;
@@ -18443,7 +18547,7 @@ export class Engine {
 
   /** What resume, reply, the terminal command and the reopen check read: the latest conversation, or the latest launch when none began. */
   recoverySession(phaseKey: string): SessionRecord | undefined {
-    const ids = this.record.phases[phaseKey]?.sessionIds ?? [];
+    const ids = this.launchedSessionIds(phaseKey);
     const began = ids.findLast(id => this.sessionSummary(phaseKey, id)?.began);
     return began ? this.sessionRecord(phaseKey, began) : this.latestSession(phaseKey);
   }
@@ -18454,7 +18558,7 @@ export class Engine {
 
   /** Whether any session of the phase began a conversation (run restart AC-CASE-01). */
   conversationBegan(phaseKey: string): boolean {
-    return (this.record.phases[phaseKey]?.sessionIds ?? []).some(id => this.sessionSummary(phaseKey, id)?.began);
+    return this.launchedSessionIds(phaseKey).some(id => this.sessionSummary(phaseKey, id)?.began);
   }
 
   /** Every run of the phase's sessions, counted. */
@@ -18516,10 +18620,11 @@ export class Engine {
   /**
    * The recorded runs of the sessions under `keys`, a run Kiln is no longer running closed at its
    * last output, and whether one is running now (Kiln v1 AC-WATCH-01; time totals AC-TOTAL-02).
+   * With `only`, the runs of those sessions, as for one of several merges.
    */
-  sessionRuns(keys: string[]): { runs: TimedRun[]; running: boolean } {
+  sessionRuns(keys: string[], only?: readonly string[]): { runs: TimedRun[]; running: boolean } {
     let running = false;
-    const runs = keys.flatMap(key => (this.record.phases[key]?.sessionIds ?? []).flatMap(id => {
+    const runs = keys.flatMap(key => (this.record.phases[key]?.sessionIds ?? []).filter(id => !only || only.includes(id)).flatMap(id => {
       const session = this.sessionRecord(key, id);
       if (!session) return [];
       return session.runs.map((run, index) => {

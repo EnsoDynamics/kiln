@@ -58,8 +58,8 @@
 
   // While Kiln works on these documents a session of the person's own would write over it.
   const card = $derived(working ? snapshot.work?.[0] : undefined);
-  // A feedback session that is paused or stopped has a note or a reply on its card, and what comes after the feedback takes none, so more feedback has its field here (AC-MESSAGE-01).
-  const more = $derived(working && (card?.kind === "feedback" ? card.state === "paused" || card.state === "needs_you" : requirements.refreshing === "feedback" && !card?.message.feedback));
+  // A feedback session, or the refresh that follows it, has a note or a reply on its card once it is paused or stopped, and what comes after the feedback takes none, so more feedback has its field here (AC-MESSAGE-01).
+  const more = $derived(working && (card?.kind === "feedback" || card?.kind === "refresh" && requirements.refreshing === "feedback" ? card.state === "paused" || card.state === "needs_you" : requirements.refreshing === "feedback" && !card?.message.feedback));
   const away = $derived(!connected ? `Reconnect to see this command.`
     : card?.state === "running" || card?.state === "pausing" ? `${card.strip.agent ? shortAgentName(card.strip.agent) : "The agent"} is working on these documents now. The command shows here again once Kiln waits for you.`
     : card?.state === "paused" || card?.state === "needs_you" || card?.state === "waiting" ? "The command to carry this session on is on its card, above. The one for the review shows here again once Kiln waits for you."

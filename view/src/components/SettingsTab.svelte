@@ -53,7 +53,7 @@
   const stepsOff = $derived(saves.value("extra_steps") as readonly OptionalStep[]);
   const loops = $derived({ delivery: saves.value("delivery_audit_loops") as number, test: saves.value("test_audit_loops") as number });
   /** Kiln left the finished run's merge to the person; new phases offered, the row is about the run they start. */
-  const outcome = $derived(tab.newPhases ? undefined : snapshot.afterDelivery?.autoMerge?.outcome);
+  const outcome = $derived(tab.newPhases || snapshot.feature.workingAgain ? undefined : snapshot.afterDelivery?.autoMerge?.outcome);
   const underway = $derived(snapshot.feature.startedAt !== undefined);
 
   /** The question open under a row, before anything is saved. */

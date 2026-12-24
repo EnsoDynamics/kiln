@@ -59,6 +59,8 @@ export interface AfterDeliveryState {
   autoMerge?: AutoMergeDecision;
   /** Continue's pushes of the plan, one per press that opened one, never removed (Kiln After Delivery, "Data Models"). */
   planPushes?: PlanPushActivity[];
+  /** The merges of the run's earlier finishes, each with its pull requests as GitHub showed them then and its sessions, when it worked again and finished anew (Kiln Follow Your Run UI, "The Merge"). */
+  earlierMerges?: { merge: MergeActivity; pullRequests: PullRequestReading[]; sessionIds: string[] }[];
   /** Each repository's local base branch after the merge (Kiln After Delivery AC-MERGE-09). */
   baseBranches?: import("./base-branch-sync.js").BaseBranchEntry[];
 }
@@ -102,6 +104,10 @@ export function openMerge(record: Pick<PrdRecord, "completedAt" | "afterDelivery
   const merge = record.afterDelivery?.merge;
   return record.completedAt && merge && !merge.closedAt ? merge : undefined;
 }
+
+/** The readings of the pull requests this delivery has, without one of a pull request that a later one replaced (Kiln Follow Your Run UI, "The Merge"). */
+export const presentReadings = (record: Pick<PrdRecord, "pullRequests" | "afterDelivery">): PullRequestReading[] =>
+  (record.afterDelivery?.pullRequests ?? []).filter(row => record.pullRequests?.some(pull => pull.repository === row.repository && pull.number === row.number));
 
 /** What the pull request card offers (AC-MERGE-07), from the saved reading alone, so the page and `kiln status` agree. */
 export type MergeOffer =
@@ -197,7 +203,7 @@ const ORDER = /^\s*Merge order:\s*(\d+)\s+of\s+(\d+)\s*$/im;
 export async function readDelivery(input: ReadingInput): Promise<{ state: AfterDeliveryState; failed: { repository: string; number: number }[] }> {
   const { record } = input;
   const previous = record.afterDelivery;
-  const next: AfterDeliveryState = { ...previous, pullRequests: [...(previous?.pullRequests ?? [])] };
+  const next: AfterDeliveryState = { ...previous, pullRequests: presentReadings(record) };
   delete next.readError;
   const problems: string[] = [];
   const timedAtStart = !!input.timed?.();

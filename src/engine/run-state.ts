@@ -102,13 +102,14 @@ export const settingUp = (snapshot: Snapshot): boolean => !!(snapshot.documents?
 export const pullRequestsWait = (snapshot: Snapshot): boolean => {
   const pulls = snapshot.pullRequests ?? [];
   const read = snapshot.afterDelivery?.pullRequests ?? [];
-  return pulls.length > 0 && !(read.length === pulls.length && read.every(pull => pull.state === "merged"));
+  return pulls.length > 0 && !pulls.every(pull => read.find(samePull(pull))?.state === "merged");
 };
 
-/** Whether Kiln will merge without the person: chosen, not held back, by a critical finding still to come included, or refused since, and with no merge stopped on the way. */
+/** Whether Kiln will merge without the person: chosen, not held back, by a critical finding still to come included, or refused since, and with no merge stopped on the way. What an earlier finish decided says nothing of a run that is working again. */
 export function mergesByItself(snapshot: Snapshot): boolean {
   const { autoMerge, merge } = snapshot.afterDelivery ?? {};
-  return !!snapshot.settings.autoMerge?.on && !snapshot.settings.autoMerge.heldByCritical && (autoMerge?.outcome === undefined || autoMerge.outcome === "started") && merge?.state !== "stopped" && !waitingPulls(snapshot).closed;
+  if (!snapshot.settings.autoMerge?.on || snapshot.settings.autoMerge.heldByCritical) return false;
+  return !!snapshot.feature.workingAgain || (autoMerge?.outcome === undefined || autoMerge.outcome === "started") && merge?.state !== "stopped" && !waitingPulls(snapshot).closed;
 }
 
 /**

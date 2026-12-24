@@ -1,5 +1,7 @@
 # Phase 19: Cards, pauses, session pages and a second finish show what is really there
 
+**Closed:** 2026-12-24
+
 **Added by delivery audit:** 2026-12-24, after every planned phase closed. It builds what earlier phases left out of the criteria below.
 **Parent PRD:** docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-prd.md
 **Technical design:** docs/changes/kiln-follow-your-run-ui/kiln-follow-your-run-ui-technical-design.md — relevant sections: "Work in Progress", "Pausing and Going On", "The Session Page", "Messages", "The Merge", "Pages and Addresses"

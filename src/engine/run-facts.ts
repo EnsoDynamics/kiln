@@ -76,18 +76,52 @@ export function withRowsBefore(before: readonly RequirementBefore[] | undefined,
  */
 export const passedFinals = (rows: readonly RequirementsRow[], ahead: boolean): RequirementsRow[] => rows.filter((row, i) => reviewOf(row) === "final" && row.state === "done" && !row.doneBefore
   && rows.slice(i + 1).some(later => later.key !== "build" && later.task !== "feedback" && reviewOf(later) === undefined) && (ahead || rows.slice(i + 1).some(later => reviewOf(later) === "final")));
-const withoutPassedFinals = (record: PrdRecord, rows: RequirementsRow[]): RequirementsRow[] => { const passed = passedFinals(rows, record.requirements?.phase === "stages"); return rows.filter(row => !passed.includes(row)); };
+function withoutPassedFinals(record: PrdRecord, rows: RequirementsRow[]): RequirementsRow[] {
+  const passed = passedFinals(rows, record.requirements?.phase === "stages");
+  const left = rows.filter(row => !passed.includes(row));
+  const feedback = passed.flatMap(row => row.feedback ?? []);
+  const again = feedback.length ? left.findLast(row => reviewOf(row) === "final") : undefined;
+  return again ? left.map(row => row === again ? { ...row, feedback: [...feedback, ...(row.feedback ?? [])] } : row) : left;
+}
+
+/**
+ * Lists feedback applied after a row on that row, or on the latest done row when the session that applied it
+ * ran nothing (Kiln Requirements Stages AC-TALK-04), with the session of its own that worked it in.
+ */
+export function listFeedback(record: PrdRecord, rows: readonly RequirementsRow[]): void {
+  const { stages, feedback } = record.requirements!;
+  const shown = stages.filter(shownStage(record));
+  for (const message of feedback) {
+    if (message.state !== "applied" || !message.appliedAt || !message.appliedCommit) continue;
+    const by = stages.findIndex(stage => stage.activityId === message.appliedBy);
+    const session = stages[by]?.task === "feedback" && record.phases[`req-${message.appliedBy}`]?.sessionIds.length ? `req-${message.appliedBy}` : undefined;
+    // Feedback applied before any shown row, such as feedback sent before the first stage launched, is listed on the first row after it.
+    const host = stages.slice(0, by < 0 ? stages.length : by + 1).findLast(stage => stage.pushedSha && shown.includes(stage)) ?? stages.slice(by + 1).find(stage => shown.includes(stage));
+    const row = host ? rows.find(one => one.activityId === host.activityId) : rows[0];
+    if (row) (row.feedback ??= []).push({ sentAt: message.at, appliedAt: message.appliedAt, commit: message.appliedCommit, ...(session ? { session } : {}) });
+  }
+}
+
+/** A finished requirements session with no row of its own: one that worked feedback in, or a stage or review that ran again since. */
+export const endedStage = (record: PrdRecord, rows: readonly RequirementsRow[]) => (stage: RequirementsStage): boolean =>
+  !!stage.pushedSha && !!record.phases[`req-${stage.activityId}`]?.sessionIds.length && !rows.some(row => row.activityId === stage.activityId);
 
 /** The Requirements rows a record keeps: the stages that ran and those done before Kiln. `ran` gives what only the sessions know. */
 export function recordedRequirementRows(record: PrdRecord, ran: (stage: RequirementsStage) => Partial<RequirementsRow>, plan?: RequirementsPlan): RequirementsRow[] {
-  const stages = (record.requirements?.stages ?? []).filter(shownStage(record)).filter(stage => stage.task !== "feedback" && stage.pushedSha);
-  return withoutPassedFinals(record, withRowsBefore(record.requirementsBefore, stages.map((stage): RequirementsRow => {
+  const rows = recordedStages(record, (record.requirements?.stages ?? []).filter(shownStage(record)).filter(stage => stage.task !== "feedback" && stage.pushedSha), ran);
+  if (record.requirements) listFeedback(record, rows);
+  return withoutPassedFinals(record, withRowsBefore(record.requirementsBefore, rows, plan));
+}
+
+/** Stages of a record as rows. */
+export function recordedStages(record: PrdRecord, stages: readonly RequirementsStage[], ran: (stage: RequirementsStage) => Partial<RequirementsRow>): RequirementsRow[] {
+  return stages.map((stage): RequirementsRow => {
     const facts = record.phases[`req-${stage.activityId}`];
     const skill = stage.ran[0] ?? stage.expected;
     const waived = facts?.waiverId ? waivedIn(record, `req-${stage.activityId}`, true).facts.waivedChecks : undefined;
     return { key: stage.key, activityId: stage.activityId, title: stageTitle(stage), ...(skill ? { skill: skill.skill } : {}), reaches: stage.reaches, ...(stage.key === "kiln:early" ? { addedByKiln: "early" as const } : stage.key === "kiln:final" ? { addedByKiln: "final" as const } : {}),
       state: "done", startedAt: stage.startedAt, ...(facts?.doneAt ? { finishedAt: facts.doneAt } : {}), ...(stage.task === "review" && !facts?.sessionIds.length ? { noSession: true as const } : {}), ...(waived ? { waivedChecks: waived } : {}), ...ran(stage) };
-  }), plan));
+  });
 }
 
 /** Whether a stage is a review made again, after feedback or a recheck: its first making was pushed. */
@@ -144,7 +178,9 @@ export function recordedWorkName(record: PrdRecord, key: string): string {
 function requirementRows(engine: Engine): RequirementsRow[] | undefined {
   const { record } = engine;
   if (record.requirements) {
-    const rows = withoutPassedFinals(record, withRowsBefore(record.requirementsBefore, ranStageRows(engine).filter(row => row.task !== "feedback"), engine.requirementsPlan));
+    const ran = ranStageRows(engine).filter(row => row.task !== "feedback");
+    listFeedback(record, ran);
+    const rows = withoutPassedFinals(record, withRowsBefore(record.requirementsBefore, ran, engine.requirementsPlan));
     return rows.length ? rows : undefined;
   }
   if (record.requirementsBefore?.length) return withRowsBefore(record.requirementsBefore, [], undefined);
@@ -236,8 +272,10 @@ function workFacts(engine: Engine, snapshot: Snapshot, work: readonly WorkItem[]
       facts[engine.judgedId(key)] = {
         ...(agentId ? { agentId } : {}),
         stage: current?.processRunning ? "running" : engine.finishingUp(key) ? "checking" : "preparing",
+        ...(engine.sessionOpening ? { opening: true as const } : {}),
+        ...(engine.preparesFirst(key) ? { preparesFirst: true as const } : {}),
         ...(engine.givesPlaceBack(key) ? { givesPlaceBack: true as const } : {}),
-        ...(session && !engine.takesMessages(session) ? { takesNoMessages: true as const } : {}),
+        ...(!engine.takesMessages(session ?? (agentId ? { agentId } : {})) ? { takesNoMessages: true as const } : {}),
         ...(session ? { activity: engine.agentActivity(session) } : {}),
         // A plan or readiness problem saved on work that is done is the next step's.
         name: ["plan", "selection"].includes(engine.record.phases[key]?.stop?.kind ?? "") ? engine.heldUpBy(key) : engine.nameInSentence(key),
@@ -280,7 +318,10 @@ export function runFacts(engine: Engine, snapshot: Snapshot, { includeTiming, au
   const added = addedBy(engine, auditStore);
   if (Object.keys(added).length) facts.addedBy = added;
   facts.sectionMs = sectionMs(engine, snapshot, added);
-  if (includeTiming) for (const row of facts.requirementRows ?? []) if (row.activityId && row.runningMs === undefined) {
+  // A session that has no row keeps its page (Kiln Follow Your Run UI AC-SESSION-01).
+  const ended = record.requirements ? ranStageRows(engine, undefined, endedStage(record, snapshot.requirements?.rows ?? facts.requirementRows ?? [])) : snapshot.requirements ? [] : engine.earlierRuns().endedStages ?? [];
+  if (ended.length) facts.endedStages = ended;
+  if (includeTiming) for (const row of [...facts.requirementRows ?? [], ...ended]) if (row.activityId && row.runningMs === undefined) {
     const keys = [`req-${row.activityId}`];
     if (!engine.sessionRuns(keys).runs.length) continue;
     const timing = timingFor(engine, keys, row.startedAt, row.finishedAt)!;
@@ -309,7 +350,7 @@ export function runFacts(engine: Engine, snapshot: Snapshot, { includeTiming, au
   if (Object.keys(uncarded).length) facts.sessionTerminals = uncarded;
   facts.stepsAhead = phase => stepsAhead(engine, phase);
   const together = engine.startsTogether();
-  if (together.length > 1) facts.startsTogether = together;
+  if (together.length > 1 || together.length && engine.preflightBeside !== undefined) facts.startsTogether = together;
   const sessions = severalSessions(engine);
   if (Object.keys(sessions).length) facts.sessions = sessions;
   const ahead = engine.scheduleAhead();

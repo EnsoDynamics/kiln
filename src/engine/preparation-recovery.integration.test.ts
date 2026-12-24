@@ -13,7 +13,10 @@ import { cleanUpPreparation, fixture, h, nativeIt, restartCommand } from "../tes
 afterEach(cleanUpPreparation);
 
 nativeIt("retains the verified checkpoint across pause/restart and admits implementation once", async () => {
-  const f = await fixture(); await f.accept(); expect(h.engine.pause()).toMatchObject({ ok: true }); await f.submit();
+  const f = await fixture(); await f.accept(); expect(h.engine.pause()).toMatchObject({ ok: true });
+  // The page says where that pause holds, before the phase's own work (Kiln Follow Your Run UI AC-PAUSE-02).
+  expect(buildSnapshot(h.engine).pause.words!.pending).toBe("Kiln pauses when phase 9 has prepared what it needs. It starts its own work once you resume.");
+  await f.submit();
   expect(h.engine.record.preparation!.stage).toBe("verification"); expect(h.engine.record.preparation!.verifiedCheckpoint).toBeDefined();
   expect(h.engine.record.pause.activeSince).toBeDefined(); expect(h.claudeCalls()).toHaveLength(1);
   // A previously verified checkpoint also bound the environment of the old test runner.

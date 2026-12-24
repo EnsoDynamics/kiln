@@ -4,7 +4,7 @@
 
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { landingSession, type Harness, waitFor } from "../test-support/engine-harness.js";
 import { drivenRun, homeItem, LAND, markComplete, parallelSession, planOf } from "../test-support/parallel-run.js";
 import type { LocalServer } from "../server/local-server.js";
@@ -182,7 +182,13 @@ describe("several phases in progress at once", () => {
     const reduced = buildSnapshot(h.engine);
     expect(reduced.parallelHeader?.maximum).toBe(2);
     expect(reduced.phases.find(row => row.id === "4")!.waits).toEqual({ reason: "no_place" });
+    // In the seconds before a session is open the run's pause would let its phase finish, so it isn't offered (Kiln Follow Your Run UI AC-PAUSE-01).
+    const opening = vi.spyOn(h.engine, "sessionOpening", "get").mockReturnValue(true);
+    expect(h.engine.runPauseControl(false)).toEqual({ available: false, reason: "The sessions of phases 2 and 3 are still opening. Press Pause now again in a few seconds." });
+    opening.mockRestore();
     expect(await h.engine.changeSettings({ phasesRun: { choice: "one_at_a_time" } })).toMatchObject({ ok: true });
+    // The next one waits for both, and its row names them (Kiln Follow Your Run UI AC-SESSION-02).
+    expect(buildSnapshot(h.engine).phases.find(row => row.id === "4")!.waits).toEqual({ reason: "after", phases: ["2", "3"] });
     gate.open("2"); await done("2");
     await waitFor(() => doing().length === 1);
     expect(doing()).toEqual(["3"]);

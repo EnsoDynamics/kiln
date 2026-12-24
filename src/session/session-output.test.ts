@@ -26,6 +26,12 @@ describe("Claude Code's own notices (Kiln Follow Your Run UI AC-NOW-01)", () => 
     expect(lines).toMatchObject([{ source: "stderr", text: "You've hit your limit" }]);
     expect(reader.activity.facts.lastMessage?.text).toBe("The refund tests pass.");
   });
+  it("nor its text for an API error, whatever kind it gives it", () => {
+    const reader = new SessionOutputReader();
+    reader.readEvent(assistant([{ type: "text", text: "The refund tests pass." }]), at);
+    for (const error of ["server_error", undefined]) expect(reader.readEvent({ type: "assistant", parent_tool_use_id: null, ...(error ? { error } : {}), message: { model: "<synthetic>", content: [{ type: "text", text: "API Error: 529 Overloaded." }] } }, at)).toMatchObject([{ source: "stderr", text: "API Error: 529 Overloaded." }]);
+    expect(reader.activity.facts.lastMessage?.text).toBe("The refund tests pass.");
+  });
 });
 
 describe("SessionOutputReader on proof gate 2's real phase session", () => {

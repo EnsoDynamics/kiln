@@ -9,6 +9,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { launchChrome, type BrowserPage, type HeadlessChrome } from "../test-support/headless-chrome.js";
+import { requirements, stages } from "../test-support/run-states.js";
 import { completeSnapshot, needsYouCrashedSnapshot, needsYouMessageSnapshot, PHASE_DETAIL_LINES, RUNNING_NOW } from "../test-support/sample-snapshots.js";
 import { serveViewFixture, type ViewFixtureServer } from "../test-support/view-fixture-server.js";
 import { atWork, pausedWork, targetOf } from "../test-support/work-in-progress.js";
@@ -53,6 +54,8 @@ describe("what the run page shows without scrolling (AC-NOW-03)", () => {
 
 describe("two phases at once in the states that take the most room (AC-NOW-03)", () => {
   const FULL = "The reviewer found one gap in the refunds, and I am closing it before the tests run again. ".repeat(6);
+  // What an update of Claude Code past the versions Kiln knows puts on every page.
+  const COMPATIBILITY = ["Message Claude unavailable with Claude Code 2.1.301: its answer to a message named no session"];
   type Change = Parameters<typeof atWork>[1];
   const titled = (title: string): Change => (entry, snapshot) => { for (const row of [...snapshot.phases, ...snapshot.activities ?? []]) if (row.id === entry.phaseId) row.title = title; };
   it.each<[string, Change, ((work: ReturnType<typeof atWork>) => void)?]>([
@@ -62,6 +65,7 @@ describe("two phases at once in the states that take the most room (AC-NOW-03)",
     ["Codex, which only observes the steps", entry => { entry.current!.model = "GPT Astra 1"; entry.current!.steps.forEach(step => { step.state = "observed"; }); }, work => { for (const one of Object.values(work.facts.work!)) one.agentId = "codex"; }],
     ["a long model name", entry => { entry.current!.model = "Gemini 4 Neon"; entry.current!.effort = "medium"; }, work => { for (const one of Object.values(work.facts.work!)) one.agentId = "antigravity"; }],
     ["a phase added to the plan, with titles of three lines", titled("Refunds to the original card and to store credit, with the carrier’s label fee and duties left out of each"), work => { work.snapshot.continuation = { handback: { acceptedAt: "2026-10-17T15:00:00Z", addedPhaseIds: ["8"], remainingCount: 6 } } as never; }],
+    ["Kiln's notice about an agent, with titles of three lines", titled("Refunds to the original card and to store credit, with the carrier’s label fee and duties left out of each"), work => { work.snapshot.compatibility = COMPATIBILITY; }],
   ])("%s", async (name, change, more) => {
     const work = atWork(["3", "4"], change);
     for (const one of Object.values(work.facts.work!)) one.activity!.lastMessage!.text = FULL;
@@ -189,8 +193,32 @@ describe("the session page (AC-SESSION-01, AC-SESSION-02)", () => {
     await page.click("[data-pause-choice=now]");
     expect(await until(server, 1)).toEqual([["POST /api/live/take-over", { target: targetOf("4") }]]);
     // A phase that ends keeps its tab until the person leaves the page.
-    server.send("snapshot", atWork(["4"]).snapshot);
+    const left = atWork(["4"]).snapshot;
+    const send = (state: "done" | "planned" | "split") => { const as = <T extends { id: string }>(rows: T[]) => rows.map(row => row.id === "3" ? { ...row, state } : row); server.send("snapshot", { ...left, phases: as(left.phases), ...(left.activities ? { activities: as(left.activities) } : {}) }); };
+    send("done");
     await page.waitFor(`document.querySelector("[data-session-tab='3']")?.innerText.includes("Done")`);
+    // One that gave its place back before it started hasn't ended, so it has no tab.
+    send("planned");
+    await page.waitFor(`!document.querySelector("[data-session-tab='3']")`);
+    // Nor has one that was split: its parts have tabs of their own.
+    send("done");
+    await page.waitFor(`document.querySelector("[data-session-tab='3']")`);
+    send("split");
+    await page.waitFor(`!document.querySelector("[data-session-tab='3']")`);
+  });
+
+  it("shows a finished feedback session with only what was sent before it ended (AC-SESSION-01)", async () => {
+    const work = atWork(["3"]);
+    const sent = (id: string, text: string, at: string) => ({ id, text, at, state: "read" as const, readAt: at });
+    const details = { sessionId: "fb-session", model: "Opus 5.5", from: "2026-10-17T15:40:00Z", to: "2026-10-17T15:45:30Z" };
+    Object.assign(work.snapshot, {
+      requirements: { ...requirements(stages(9), "implementing").requirements, feedback: [sent("m1", "Count crates too.", "2026-10-17T15:44:10Z"), sent("m2", "And pallets.", "2026-10-17T15:46:00Z")] },
+      endedStages: [{ key: "kiln:feedback#1", activityId: "fb-1", title: "Applying your feedback", task: "feedback", state: "done", details }],
+      sessions: { "req-fb-1": [{ id: "fb-session", startedAt: details.from, endedAt: details.to }] },
+    });
+    const page = await open(`${(await serve(work)).address}/phase/req-fb-1`);
+    await page.waitFor(`document.body.innerText.includes("Count crates too.")`);
+    expect(await page.evaluate(`document.body.innerText.includes("And pallets.")`)).toBe(false);
   });
 
   it("opens at the message a card had cut, with what came after it below", async () => {

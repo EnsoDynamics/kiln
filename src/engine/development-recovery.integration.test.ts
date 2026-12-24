@@ -84,7 +84,8 @@ it("resumes only description repair after every source change is delivered, then
   review.head.sha=currentHead; f.save();
   await reopened.checkAgain(recoveryRequest(reopened, "verify")); await reopened.settled();
   expect(reopened.currentlyComplete).toBe(true);
-  expect(reopened.record.completedAt).toBe(completedAt);
+  // It finished anew, with a review of its own to wait for from now (Kiln Follow Your Run UI AC-MERGE-01).
+  expect(Date.parse(reopened.record.completedAt!)).toBeGreaterThan(Date.parse(completedAt!));
   expect(f.h.claudeCalls()).toHaveLength(resumed.length);
   expect(reopened.record.developmentDelivery!.repositoryResults).toMatchObject([{state:"mixed",remainingHeadSha:currentHead,reviewPullRequest:{number:2}}]);
 });

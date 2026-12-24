@@ -23,6 +23,15 @@ export function rowSource(snapshot: Snapshot, row: PlanRowView): { stage?: Requi
   return planned || activity ? { phase: { ...planned, ...activity } as PhaseView } : {};
 }
 
+/** Every requirements session's row: the plan's, and those with no row in it. */
+export const stageRows = (snapshot: Snapshot): RequirementsRow[] => [...(snapshot.requirements?.rows ?? []), ...(snapshot.plan?.requirementRows ?? []), ...(snapshot.endedStages ?? [])];
+
+/** The work an address names. A phase its session split goes by the first of its parts, which that session is shown as. */
+export function addressed(snapshot: Snapshot, key: string): string {
+  const part = snapshot.phases.find(row => row.id === key && row.state === "split")?.splitInto?.[0];
+  return part === undefined ? key : addressed(snapshot, part);
+}
+
 /**
  * What the session page of one piece of work reads its facts from: the activity, or a requirements
  * stage in the same shape, `execution` naming the earlier run that ran it.
@@ -32,7 +41,7 @@ export function rowSource(snapshot: Snapshot, row: PlanRowView): { stage?: Requi
 export function sessionRow(snapshot: Snapshot, key: string, execution?: string): PhaseView | undefined {
   const activity = (snapshot.activities ?? snapshot.phases).find(row => row.id === key);
   if (activity) return activity;
-  const stage = [...(snapshot.requirements?.rows ?? []), ...(snapshot.plan?.requirementRows ?? [])].find(row => row.activityId !== undefined && `req-${row.activityId}` === key && row.execution === execution);
+  const stage = stageRows(snapshot).find(row => row.activityId !== undefined && `req-${row.activityId}` === key && row.execution === execution);
   if (!stage) return undefined;
   const { title, state, details, timing, launchDecision, model, waivedChecks } = stage;
   return { id: key, title, file: "", finishedByPerson: false, state: state === "running" ? "implementing" : state, ...(details ? { details } : {}), ...(timing ? { timing } : {}), ...(launchDecision ? { launchDecision } : {}), ...(model ? { model } : {}), ...(waivedChecks ? { waivedChecks } : {}), ...(stage.execution ? { executionId: stage.execution } : {}) };

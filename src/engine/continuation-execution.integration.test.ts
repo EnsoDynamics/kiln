@@ -28,11 +28,16 @@ it("accepts once from current bases, archives earlier completion and starts a fr
   // Kiln ran one requirements stage of its own in that run.
   const refined = { sessionId: "earlier-stage", phaseId: "req-refine-1", startedAt: "2026-10-01T08:00:00.000Z", endedAt: "2026-10-01T08:25:00.000Z" };
   h.engine.record.requirements = { ...newRequirements(), phase: "closed", stages: [{ activityId: "refine-1", key: "autonomous-prd-refinement#1", task: "stage", ran: [{ skill: "autonomous-prd-refinement", title: "Refine the PRD" }], reaches: [], pushedSha: "0".repeat(40), startedAt: refined.startedAt }] };
+  // A session of its own worked feedback in after it.
+  const worked = { sessionId: "earlier-feedback", phaseId: "req-fb-1", startedAt: "2026-10-01T08:30:00.000Z", endedAt: "2026-10-01T08:40:00.000Z" };
+  h.engine.record.requirements.stages.push({ activityId: "fb-1", key: "kiln:feedback#1", task: "feedback", ran: [], reaches: [], pushedSha: "1".repeat(40), startedAt: worked.startedAt });
+  h.engine.record.requirements.feedback.push({ id: "m1", operationId: "op-m1", text: "Count crates too.", at: worked.startedAt, state: "applied", appliedAt: worked.endedAt, appliedCommit: "1".repeat(40), appliedBy: "fb-1" } as never);
   h.engine.record.journey = { furthest: 1 };
   // Phase 7 was finished past a check its person waived.
   const ran = { sessionId: "earlier-phase-7", phaseId: "7", startedAt: "2026-10-01T09:00:00.000Z", endedAt: "2026-10-01T09:48:00.000Z" };
-  for (const one of [ran, refined]) writeSessionRecord(h.stateDirectory, { schemaVersion: SCHEMA_VERSION, sessionId: one.sessionId, phaseId: one.phaseId, kind: "phase", agentId: "claude_code", createdAt: one.startedAt, model: "opus", modelDisplayName: "Opus", workingDirectory: h.repository, sleeps: [], steps: [], runs: [{ cause: "launch", startedAt: one.startedAt, endedAt: one.endedAt, exitCode: 0 }] });
+  for (const one of [ran, refined, worked]) writeSessionRecord(h.stateDirectory, { schemaVersion: SCHEMA_VERSION, sessionId: one.sessionId, phaseId: one.phaseId, kind: "phase", agentId: "claude_code", createdAt: one.startedAt, model: "opus", modelDisplayName: "Opus", workingDirectory: h.repository, sleeps: [], steps: [], runs: [{ cause: "launch", startedAt: one.startedAt, endedAt: one.endedAt, exitCode: 0 }] });
   h.engine.record.phases[refined.phaseId] = { doneAt: refined.endedAt, sessionIds: [refined.sessionId], finishedByPerson: false, repositories: {} };
+  h.engine.record.phases[worked.phaseId] = { doneAt: worked.endedAt, sessionIds: [worked.sessionId], finishedByPerson: false, repositories: {} };
   h.engine.record.phases["7"] = { doneAt: h.engine.record.completedAt!, sessionIds: [ran.sessionId], finishedByPerson: true, outsideConfirmations: [], repositories: {}, completionChecks: [{ name: "Closed", passed: true, facts: [] }, { name: "Pushed", passed: true, waived: true, facts: [] }] } as unknown as (typeof h.engine.record.phases)[string];
   // Phase 5 was marked done past its open document, and phase 4 left out under a waived plan problem.
   const reopened = (id: string) => { const row = h.engine.record.plan!.find(one => one.id === id)!; row.closed = false; };
@@ -63,6 +68,9 @@ it("accepts once from current bases, archives earlier completion and starts a fr
   // The earlier run's Requirements rows stay in the plan, and the bar starts again from this run's own work (Kiln Follow Your Run UI AC-PLAN-01, AC-JOURNEY-03).
   const drawn = buildSnapshot(h.engine);
   expect(drawn.plan!.sections[0]).toMatchObject({ done: true, rows: [{ title: "Phase plan", doneBefore: true }, { title: "Refine the PRD", state: "done" }] });
+  // That run's finished feedback session is still opened from the row it follows, in that run (AC-SESSION-01).
+  expect(drawn.endedStages).toMatchObject([{ activityId: "fb-1", key: "kiln:feedback#1", execution: old.executionId, details: { sessionId: "earlier-feedback" } }]);
+  expect(drawn.plan!.requirementRows!.find(row => row.activityId === "refine-1")).toMatchObject({ execution: old.executionId, feedback: [{ session: "req-fb-1" }] });
   expect(drawn.journey!.fill).toBeLessThan(0.75);
   // Kiln refined the PRD in that run and never the design, as the tab and a command both say (AC-MODELS-04).
   const { requirements, refining_design: refining } = h.engine.modelsTab.view().table!.rows;

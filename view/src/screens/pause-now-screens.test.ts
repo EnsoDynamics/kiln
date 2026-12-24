@@ -25,6 +25,7 @@ const order = (words: string, ...parts: string[]) => {
   expect(at.every(index => index >= 0), `${parts.join(" < ")} in ${words}`).toBe(true);
   expect([...at].sort((a, b) => a - b)).toEqual(at);
 };
+const UNMESSAGED = "It can’t be messaged while it is paused.";
 const NO_CHECKS = ["Check phase 2b again", "Check Phase 2b again", "Mark Phase 2b complete", "Why Kiln stopped", "Completion checks", "Is Phase 2b already done?"];
 
 /** Running with the live control idle: Pause now offered. */
@@ -309,6 +310,8 @@ describe("the paused page (AC-PAUSE-05, AC-PAUSE-06)", () => {
     snapshot.liveControl!.reviewRequired = ["receipt-1"];
     const words = text(held(snapshot));
     order(words, "Review each uncertain message in the conversation before resuming phase 2b.", "Or carry it on in a terminal", "claude --resume");
+    // With no note either, the card says it can't be messaged (Kiln Follow Your Run UI AC-MESSAGE-01).
+    expect(words).toContain(UNMESSAGED);
   });
 
   it("shows the reply to a new session, then a terminal's new session, when the conversation can't be reopened (AC-PAUSE-06, Kiln Follow Your Run UI AC-STOP-02)", () => {
@@ -355,6 +358,9 @@ describe("the paused page (AC-PAUSE-05, AC-PAUSE-06)", () => {
     expect(words).toContain("Paused · phase 2b of 5 Store credit");
     expect(words).toContain("Phase 2b is already complete.");
     expect(words).not.toContain("terminal takeover");
+    // With that to settle first there is no note, and the card says so (Kiln Follow Your Run UI AC-MESSAGE-01).
+    expect(words).toContain(UNMESSAGED);
+    expect(text(held(pausedHoldSnapshot()))).not.toContain(UNMESSAGED);
   });
 });
 

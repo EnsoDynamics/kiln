@@ -247,3 +247,22 @@ it("opens the run page at its top, from the start page and from a session page l
   await running.evaluate(`document.querySelector("[data-back]").click()`);
   await running.waitFor(`document.querySelector("[data-work-card]") && scrollY === 0`);
 });
+
+it("keeps the address of a phase its session split, and opens the run page at its top when a session's page gives way to it (AC-BACK-01, AC-NOW-03)", async () => {
+  const server = await serve(atWork(["3", "4"]));
+  const page = await open(`${server.address}/phase/3`);
+  const split = atWork(["3", "4"]).snapshot, whole = split.phases.find(row => row.id === "3")!;
+  const at = split.phases.indexOf(whole);
+  split.phases.splice(at, 1, { ...whole, state: "split", splitInto: ["3a", "3b"] }, { ...whole, id: "3a", title: "Refund the card" }, { ...whole, id: "3b", title: "Refund store credit", state: "planned" });
+  split.inProgress![0]!.phaseId = "3a";
+  server.send("snapshot", split);
+  await page.waitFor(`location.pathname.endsWith("/phase/3") && document.querySelector("main").innerText.includes("Refund the card")`);
+
+  // A phase that no longer is any gives way to the run page.
+  await page.evaluate("document.body.style.minHeight = '3000px'; scrollTo(0, 400)");
+  expect(await page.evaluate<number>("scrollY")).toBeGreaterThan(100);
+  const gone = atWork(["4"]).snapshot;
+  gone.phases = gone.phases.filter(row => row.id !== "3");
+  server.send("snapshot", gone);
+  await page.waitFor(`!location.pathname.includes("/phase/") && document.querySelector("[data-work-card]") && scrollY === 0`);
+});

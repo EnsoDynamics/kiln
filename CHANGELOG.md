@@ -129,8 +129,12 @@ section to the new version.
   whose repository Kiln can't add, a plan or GitHub it can't read, an audit it can't get ready, or
   an item for you before the final pull request.
 - **Pause** can be chosen while one phase still runs beside a stop of the whole run.
-- Claude Code's own notice that a usage limit is reached no longer takes the place of what Claude
-  last said.
+- Claude Code's own notice that a usage limit is reached, or that its API failed, no longer takes the
+  place of what Claude last said.
+- A pause that is set takes hold even when a pull request that is already open would complete the
+  run.
+- A run that finishes a second time waits for its new pull request, decides again whether to merge it
+  by itself, and shows that merge rather than the earlier one's.
 - Feedback sent while Kiln refreshes a review, from the page or with `kiln feedback`, keeps your
   choice of what comes next, and so does a pause between the final review and the build.
 - A start on an existing branch lists every problem with that branch at once, and is no longer held

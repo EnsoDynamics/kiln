@@ -119,6 +119,17 @@ it("goes on with the phases the run's pause stopped, never the one paused on its
   expect(holdOn(engine.record, "1")).toMatchObject({ instructionId: "own-1" });
 });
 
+it("goes on after a second pause with the phase the first one still held too (AC-PAUSE-03)", async () => {
+  const { engine, done } = await paused({ 1: [stopped, finishing("1")], 2: [stopped, finishing("2")] });
+  // Phase 2 was resumed on its own and then paused by the next pause of the run, as its receipt and hold leave it.
+  Object.assign(holdOn(engine.record, "2")!, { instructionId: "run-2", operationId: "op-run-2" });
+  Object.assign(engine.record.liveControl!.run!, { instructionId: "run-2", operationId: "op-run-2", held: ["2"] });
+  expect(buildSnapshot(engine).pause.resumeAll).toEqual({ pauseInstructionId: "run-2", phases: ["1", "2"] });
+  expect(await resumeAll(engine, "all-1", "run-2")).toMatchObject({ status: 202, body: { receipt: { resume_all: { phases: ["1", "2"], released: ["1", "2"], refused: [] } } } });
+  await done("1"); await done("2");
+  expect(engine.record.liveControl).toBeUndefined();
+});
+
 it("leaves a phase that can't go on stopped with its reason, and goes on with the other", async () => {
   const { engine, done } = await paused({ 1: [{ ...stopped, noTranscript: true }], 2: [stopped, finishing("2")] });
   // Its command starts a new session told where the work stands, in the phase's folder; with that folder gone, one that settles it.
@@ -140,6 +151,8 @@ it("leaves a phase that can't go on stopped with its reason, and goes on with th
 it("settles a press Kiln stopped part way through from the holds: what went on isn't resumed again, and the rest stays paused", async () => {
   const { engine } = await paused({ 1: [stopped, finishing("1")], 2: [stopped, finishing("2")] });
   delete engine.record.liveControl!.holds["1"];
+  // Phase 2 is held by an earlier pause than the run's latest.
+  Object.assign(engine.record.liveControl!.run!, { instructionId: "run-2" });
   const recover = (engine as unknown as { reconcileControl(receipt: Receipt): Receipt | undefined }).reconcileControl.bind(engine);
   const interrupted = { id: "op-all", command_id: "all-1", execution_id: engine.record.executionId, state: "in_progress", stage: "applying", outcome: null, reason: null, effects: { session: "resumed", plan: "not_advanced" }, resume_all: { phases: ["1", "2"], released: ["1"], refused: [] }, instruction: { action: "resume-all", inputs: { pause_instruction_id: "run-1" } } } as unknown as Receipt;
   expect(recover(interrupted)).toMatchObject({ state: "completed", outcome: "run_resumed", resume_all: { released: ["1"], refused: [{ phase: "2", reason: "Kiln stopped before it resumed this phase. Press Resume on it to carry on." }] } });

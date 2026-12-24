@@ -92,13 +92,16 @@ describe("a row before and after its moment (AC-SETTINGS-01)", () => {
   });
 
   it("describes the pull request the new phases will open, not the finished run's merge that Kiln left to the person", () => {
-    const at = (newPhases?: true) => {
+    const at = (newPhases?: true, workingAgain?: true) => {
       const snapshot = rowsAt(completeSnapshot(), { ...RUN, buildOver: true, pullRequestOpen: true, mergeStarted: true, merged: true, newPhases: "offered" }, { autoMerge: true }, newPhases ? { newPhases } : {});
+      if (workingAgain) snapshot.feature.workingAgain = true;
       snapshot.afterDelivery = { pullRequests: [], waiting: false, offer: { kind: "all_merged", available: false }, autoMerge: { outcome: "held", at: "2026-11-27T15:00:00Z" } } as unknown as Snapshot["afterDelivery"];
       return text(settingRow(draw(snapshot), "pull_request"));
     };
     expect(at()).toContain("the last audit reported a critical finding");
     expect(at(true)).not.toContain("critical finding");
+    // Nor does it say what an earlier finish decided once the run is working again (AC-MERGE-02).
+    expect(at(undefined, true)).not.toContain("critical finding");
     expect(at(true)).toContain("once its checks pass");
   });
 

@@ -56,4 +56,11 @@ describe("a merge that waits for the person under Merge automatically", () => {
     expect(held({ merge: { sessionIds: [], stop: { kind: "blocked", at: AT } } })).toBe(true);
     expect(held({}, { billing: { hold: { phaseKey: "merge" } } })).toBe(true);
   });
+  it("fixes nothing for the finish to come once the run is working again (Kiln Follow Your Run UI AC-MERGE-02)", () => {
+    const record = recordOf({ ...merge, afterDelivery: { ...merge.afterDelivery, autoMerge: { outcome: "refused", at: AT } } });
+    expect(settingMoments(record, { ...FACTS, mergeRan: true })).toMatchObject({ buildOver: true, pullRequestOpen: true, mergeStarted: true, mergeHeld: true });
+    const again = settingMoments(record, { ...FACTS, pullRequestRan: false, mergeRan: true, workingAgain: true });
+    expect(again).toMatchObject({ buildOver: false, pullRequestOpen: false, mergeStarted: false, merged: false });
+    expect(again.mergeHeld).toBeUndefined();
+  });
 });

@@ -17,7 +17,7 @@
   import { inUseAgent } from "../lib/agents.js";
   import { codexStandInNote, fallbackNotUsedNote, fallbackStory, launchDecisionNote } from "../lib/models.js";
   import { stateWord } from "../lib/phases-in-progress.js";
-  import { relatedSessions, sessionRow } from "../lib/plan.js";
+  import { relatedSessions, sessionRow, stageRows } from "../lib/plan.js";
   import { activityInSentence, addedLabel, commitsByRepository, endingFact, phaseOfTotal, preflightPill, PR_ID } from "../lib/progress.js";
   import { RecoveryPages } from "../lib/recovery-pages.svelte.js";
   import { phasePath, routedClick } from "../lib/router.svelte.js";
@@ -86,7 +86,7 @@
   const latest = $derived(shownId === session.id);
   const live = $derived((current !== undefined || mergeRunning || pushRunning) && connected && latest);
   const commits = $derived(session.repositories.flatMap((repository) => repository.commits));
-  const stageRow = $derived([...(snapshot.requirements?.rows ?? []), ...(snapshot.plan?.requirementRows ?? [])].find(one => one.activityId !== undefined && `req-${one.activityId}` === phaseId));
+  const stageRow = $derived(stageRows(snapshot).find(one => one.activityId !== undefined && `req-${one.activityId}` === phaseId));
   const timing = $derived(row?.timing ?? stageRow?.timing);
   const strip = $derived<WorkCardView["strip"]>(card && before ? { ...card.strip, ...(before.agent ? { agent: before.agent } : {}), model: before.model, ...(before.effort ? { effort: before.effort } : {}), ...(before.startedAt ? { startedAt: before.startedAt } : {}) } : card?.strip ?? { ...(identity?.agent ?? row?.model?.choice?.agent ? { agent: identity?.agent ?? row?.model?.choice?.agent } : mergeRunning ? { agent: inUseAgent(snapshot)?.agent } : {}), ...(session.model ? { model: session.model } : {}), ...(session.effort ? { effort: session.effort } : {}), ...(session.startedAt ? { startedAt: session.startedAt } : {}), ...(timing ? { timing } : {}) } as WorkCardView["strip"]);
   const moving = $derived(card ? card.state === "running" || card.state === "pausing" : mergeRunning || pushRunning);
@@ -159,7 +159,7 @@
   </section>
   <div class="columns">
     <div class="main">
-      {#if !byHand}{#key `${shownId}|${opened}`}<SessionOutput sessionId={shownId} {live} {connected} {now} executionId={row?.executionId} at={shownId === (asked ?? session.id) ? line : undefined} doing={card?.doing} view={latest && snapshot.liveControl?.target.sessionId === shownId ? snapshot.liveControl : undefined} feedback={isStage && latest && session.startedAt && !execution ? (snapshot.requirements?.feedback ?? []).filter(one => one.at >= session.startedAt!) : []} foot={latest && (card || mergeRunning || pushRunning) && !carded ? foot : undefined} />{/key}{/if}
+      {#if !byHand}{#key `${shownId}|${opened}`}<SessionOutput sessionId={shownId} {live} {connected} {now} executionId={row?.executionId} at={shownId === (asked ?? session.id) ? line : undefined} doing={card?.doing} view={latest && snapshot.liveControl?.target.sessionId === shownId ? snapshot.liveControl : undefined} feedback={isStage && latest && session.startedAt && !execution ? (snapshot.requirements?.feedback ?? []).filter(one => one.at >= session.startedAt! && (row?.state !== "done" || !session.endedAt || one.at <= session.endedAt)) : []} foot={latest && (card || mergeRunning || pushRunning) && !carded ? foot : undefined} />{/key}{/if}
       {#if shownId}<LiveMessages sessionId={shownId} {connected} view={snapshot.liveControl?.target.sessionId === shownId ? snapshot.liveControl : undefined} />{/if}
       {#if row?.audit}
         <section class="card">

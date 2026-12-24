@@ -35,6 +35,7 @@ describe("what the agent itself said last (Kiln Follow Your Run UI AC-NOW-01, AC
     ["Antigravity CLI's failure", run({ result: result("antigravity_stop", "Antigravity CLI ended before it answered."), antigravity: antigravity() })],
     ["an Antigravity CLI turn's own error", run({ result: result("error_during_execution", "stream closed"), antigravity: antigravity("stream closed") })],
     ["Claude Code's own notice of a used-up limit", run({ result: result("success", "You've hit your limit"), limitRefusal: { label: "5-hour window", at: "2026-11-11T21:32:00Z" } })],
+    ["Claude Code's own text for an API error", run({ result: result("success", "API Error: 529 Overloaded.") })],
     ["a question Kiln couldn't read", run({ result: result("success", "Antigravity CLI asked a question.", false), antigravity: antigravity() })],
   ])("is never %s, and an earlier message still is", (_, failed) => {
     expect(agentResult(failed)).toBeUndefined();

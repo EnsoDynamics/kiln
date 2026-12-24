@@ -386,6 +386,21 @@ describe("the merge", () => {
     expect(drawn(finished({ pullRequests: read("closed") })).marker.words).toBe("Needs you · reopen #218");
   });
 
+  it("waits for the pull request a second finish opened, whatever an earlier one's reading says (AC-MERGE-01)", () => {
+    const earlier = { id: "merge", kind: "merge", title: "Merge", file: "Claude Code · Opus 5.5 · merged #117 into develop", state: "done", finishedByPerson: false, earlierFinish: true, sessionStartedAt: "2026-10-16T09:00:00Z", timing: { runningMs: 1, waitingMs: 0 } } as unknown as PhaseView;
+    const again = (state: string) => { const base = finished({ pullRequests: [{ ...read("merged")[0]!, number: 117 }, ...read(state)] }); return drawn({ ...base, activities: [...(base.activities ?? []), earlier] }); };
+    expect([again("open").says, again("open").row("merge").session]).toEqual(["Needs you / Waiting for you: Merge #218", expect.not.stringMatching("^merge$")]);
+    expect(again("merged").header.words).toBe("Merged");
+    // The earlier merge's session is opened from a row of its own (AC-SESSION-01).
+    expect(again("open").row("earlier-merge")).toMatchObject({ title: "Earlier merge", state: "done", line: "Merged #117 into develop", session: "merge", runningMs: 1 });
+  });
+
+  it("says what the finish to come does while the run is working again, whatever the earlier one decided (AC-MERGE-02)", () => {
+    const base = finished({ pullRequests: read("closed"), autoMerge: { at: "2026-10-17T20:00:00Z", outcome: "held" } } as never);
+    const auto = { ...base, settings: { ...base.settings, autoMerge: { on: true } as NonNullable<Snapshot["settings"]["autoMerge"]> } };
+    expect([mergesByItself(auto), mergesByItself({ ...auto, feature: { ...auto.feature, workingAgain: true } }), mergesByItself({ ...base, feature: { ...base.feature, workingAgain: true } })]).toEqual([false, true, false]);
+  });
+
   it("once a merge Kiln started by itself has stopped, needs the person and no longer says it merges by itself (AC-JOURNEY-02)", () => {
     const auto = (state: string) => { const base = finished({ autoMerge: { at: "2026-10-17T20:00:00Z", outcome: "started" }, merge: { state } } as never); return { ...base, settings: { ...base.settings, autoMerge: { on: true } as NonNullable<Snapshot["settings"]["autoMerge"]> } }; };
     expect([mergesByItself(auto("running")), mergesByItself(auto("stopped"))]).toEqual([true, false]);

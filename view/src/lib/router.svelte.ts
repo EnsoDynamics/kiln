@@ -98,10 +98,12 @@ export class Router {
     if (this.route.screen !== from) window.scrollTo(0, 0);
   }
 
-  /** Swaps the route without a history entry: a phase route that no longer applies becomes the progress view. */
+  /** Swaps the route without a history entry: a phase route that no longer applies becomes the progress view, which opens at its top as from `go`. */
   replace(path: string): void {
+    const from = this.route.screen;
     history.replaceState(null, "", path);
     this.read(new URL(path, window.location.href));
+    if (this.route.screen !== from) window.scrollTo(0, 0);
   }
 }
 

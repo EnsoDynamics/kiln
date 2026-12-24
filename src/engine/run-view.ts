@@ -14,7 +14,7 @@ import { activityKeyKind } from "../state/activity-keys.js";
 import { runStopLine } from "./stop-words.js";
 import { ranNoSession } from "./stop-words.js";
 import { HOLD_CHECK } from "./waivers.js";
-import { pausesBeforeNext, pauseWords, restartView, underPauseAfter, workCards, workHeading, type WorkCardView, type WorkFacts } from "./work-cards.js";
+import { pausesBeforeNext, pauseWords, restartView, feedbackAhead, underPauseAfter, workCards, workHeading, type WorkCardView, type WorkFacts } from "./work-cards.js";
 
 export type SectionKey = "requirements" | "phases" | "audits" | "merge";
 export type RunPage = "start" | "run";
@@ -51,6 +51,8 @@ export interface RunFacts {
   sessions?: Snapshot["sessions"];
   /** What a terminal can do with each activity's conversation that has no card now, by its key. */
   sessionTerminals?: Snapshot["sessionTerminals"];
+  /** Finished requirements sessions with no row in the plan. */
+  endedStages?: RequirementsRow[];
 }
 
 export interface JourneyPart {
@@ -185,6 +187,7 @@ export function withRunView(snapshot: Snapshot, facts: RunFacts = {}): Snapshot 
   const restart = restartView(snapshot, run, sections.flatMap(one => one.rows), snapshot.work, facts.work);
   if (restart) snapshot.restart = restart;
   if (snapshot.runStops?.length) snapshot.runStopLine = runStopLine(snapshot.runStops.map(stop => stopOf(stop.title)), (snapshot.inProgress ?? []).map(one => ({ id: one.phaseId, state: one.launchHeldByBilling ? "held" : one.resumeHeldBy ? "held" : finishesFirst(one) ? "running" : one.headerState, mergesBack: one.workspace.branch !== snapshot.settings.featureBranch })));
+  if (facts.endedStages) snapshot.endedStages = facts.endedStages;
   if (facts.sessionTerminals) snapshot.sessionTerminals = facts.sessionTerminals;
   const words = pauseWords(snapshot, run, facts.work ?? {});
   if (words) snapshot.pause.words = words;
@@ -429,7 +432,9 @@ function mergeSection(reading: Reading): PlanSection {
   const { snapshot, run } = reading;
   const activities = snapshot.activities ?? [];
   const pull = activities.find(row => row.kind === "final_delivery") ?? snapshot.phases.find(row => row.kind === "final_delivery" || row.id === "pr");
-  const merge = activities.find(row => row.kind === "merge") ?? snapshot.phases.find(row => row.kind === "merge");
+  // An earlier finish's merge is no part of the present one's.
+  const isMerge = (row: PhaseView) => row.kind === "merge" && !row.earlierFinish;
+  const merge = activities.find(isMerge) ?? snapshot.phases.find(isMerge);
   const pulls = pullTarget(snapshot);
   const work = run.work.find(item => item.kind === "merge" || item.kind === "pull_request");
   const complete = delivered(snapshot);
@@ -450,7 +455,12 @@ function mergeSection(reading: Reading): PlanSection {
     ...(shown?.model ? { model: shown.model } : {}), ...(startedAt ? { startedAt } : {}), ...(shown?.timing && state !== "done" ? { timing: shown.timing } : {}), ...(merged && reading.facts.sectionMs?.merge !== undefined ? { runningMs: reading.facts.sectionMs.merge } : {}), ...(session ? { session: session.id } : {}),
     ...(pull?.waivedChecks || pull?.warnings?.length ? { waived: { ...(pull.waivedChecks ? { waivedChecks: pull.waivedChecks } : {}), ...(pull.warnings?.length ? { warnings: pull.warnings } : {}) } } : {}),
     ...(shown ? { source: { list: "activities" as const, id: shown.id } } : {}) };
-  return section("merge", "Merge", [row]);
+  // An earlier finish's merge keeps its session, opened from a row of its own (AC-SESSION-01).
+  const earlier = [...activities, ...snapshot.phases].find(one => one.earlierFinish);
+  const before: PlanRowView[] = earlier ? [{ key: "earlier-merge", kind: "merge", circle: "PR", title: "Earlier merge", state: "done", pill: "", line: capital(earlier.file.split(" · ").at(-1)!),
+    ...(earlier.model ? { model: earlier.model } : {}), ...(earlier.sessionStartedAt ? { startedAt: earlier.sessionStartedAt, session: earlier.id } : {}), ...(earlier.timing ? { runningMs: earlier.timing.runningMs } : {}),
+    source: { list: "activities", id: earlier.id } }] : [];
+  return section("merge", "Merge", [...before, row]);
 }
 
 /**
@@ -535,7 +545,7 @@ function standingOf(reading: Reading, one: PlanSection, all: readonly PlanSectio
       return { count: begun ? `${over} of ${kinds.length} done${added ? ` · ${added} ${added === 1 ? "phase" : "phases"} added` : ""}` : `${kinds.length} planned`, ...(one.done ? time() : named ?? heldHere ?? (begun ? {} : { standing: "After the last phase" })) };
     }
     case "merge": {
-      const row = one.rows[0]!;
+      const row = one.rows.find(one => one.key === "merge")!;
       if (one.done) return time();
       if (row.state === "needs_you") return { standing: "Waiting for you" };
       if (row.state === "merging") return { standing: "Merging" };
@@ -872,6 +882,9 @@ function chosenPause({ snapshot, run, facts }: Reading): RunHeaderView["beside"]
     return { label: "Next stop for you", value: once(stopping.length ? stopping : run.work, "stopped") };
   }
   if (!snapshot.pause.pending) return undefined;
+  const [only] = run.work;
+  if (run.work.length === 1 && feedbackAhead(only!)) return { label: "Next stop for you", value: "Your pause, before your feedback is worked in" };
+  if (run.work.length === 1 && facts.work?.[only!.key]?.preparesFirst) return { label: "Next stop for you", value: `Your pause, before phase ${only!.key} starts its own work` };
   // A phase Kiln still prepares gives its place back and starts once the run goes on, so the pause isn't after it.
   const { decided, later } = underPauseAfter(snapshot, run.work.filter(item => item.kind === "phase"), facts.work ?? {});
   const back = new Set([...decided, ...later]);

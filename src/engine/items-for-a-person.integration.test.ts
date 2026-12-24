@@ -3,7 +3,7 @@
 // calls. Each item an audit lists gives its kind; only a critical finding the next step would worsen
 // stops at once, a blocker or business question holds the run short of the pull request until a
 // person presses Continue anyway, and everything else goes on and is listed under For you.
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -336,6 +336,11 @@ describe("any other item is reported with the delivery (AC-ITEM-03, AC-LAST-05)"
     expect(current.engine.record.afterDelivery).toMatchObject({ autoMerge: { outcome: "held" } });
     expect(current.engine.record.afterDelivery!.merge).toBeUndefined();
     expect(buildSnapshot(current.engine).afterDelivery?.autoMerge?.outcome).toBe("held");
+    // Decided for this finish; a run working again has its own to come, which the finding still holds (Kiln Follow Your Run UI AC-MERGE-02).
+    expect(current.engine.criticalHoldsMerge()).toBe(false);
+    const again = vi.spyOn(current.engine, "workingAgain", "get").mockReturnValue(true);
+    expect(current.engine.criticalHoldsMerge()).toBe(true);
+    again.mockRestore();
     const forYou = buildSnapshot(current.engine).delivered!.forYou;
     expect(forYou.items.map(item => item.line)).toEqual([
       "Critical finding: An old log file holds customer emails. Delete logs/2026-10.log.",

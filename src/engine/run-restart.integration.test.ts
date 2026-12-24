@@ -188,7 +188,10 @@ describe("carrying on when the conversation can't be reopened (AC-CARRY-01, AC-C
   });
 
   it("returns the carry-on card after a carry-on that never began, with What Kiln found then the earlier last message", async () => {
-    harness = await createHarness({ sessions: [blocked("Blocked before any code.", { noTranscript: true }), exitsBeforeInit] });
+    // Claude Code writes its last message and gives it again as the run's result.
+    const said = blocked("Blocked before any code.", { noTranscript: true });
+    said.actions.splice(1, 0, { text: "Blocked before any code." });
+    harness = await createHarness({ sessions: [said, exitsBeforeInit] });
     const h = harness;
     await h.engine.start({ refinementConfirmed: true });
     await h.engine.settled();
@@ -200,7 +203,11 @@ describe("carrying on when the conversation can't be reopened (AC-CARRY-01, AC-C
     const stop = buildSnapshot(h.engine).needsYou!;
     // The latest launch is the failed carry-on; the latest conversation, which resume and the target read, is the earlier one.
     expect(stop.launchFailure).toMatchObject({ sentence: expect.stringContaining("before beginning a conversation") });
-    expect(stop.conversationMessage).toMatchObject({ finalMessage: "Blocked before any code.", sessionId: earlier.sessionId, line: h.engine.outputLines(earlier).length });
+    expect(stop.conversationMessage).toMatchObject({ finalMessage: "Blocked before any code.", sessionId: earlier.sessionId });
+    // It opens at the message, not at the exit line below it (Kiln Follow Your Run UI AC-SAME-03).
+    const written = h.engine.outputLines(earlier);
+    expect(written.find(line => line.line === stop.conversationMessage!.line)?.text).toBe("Blocked before any code.");
+    expect(written.at(-1)!.line).toBeGreaterThan(stop.conversationMessage!.line);
     expect(h.engine.phaseRecoveryTarget()!.sessionId).toBe(earlier.sessionId);
     expect(stop).toMatchObject({ case: "built_nothing", carryOn: { available: true }, resumeOffered: false, nothingToCheck: true });
     expect(stop.reopen).toMatchObject({ state: "unavailable", reason: "missing" });

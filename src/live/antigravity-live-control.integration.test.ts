@@ -50,6 +50,8 @@ async function setup(turns: (root: string) => Turn[]): Promise<LiveTarget> {
   root = h.sandbox.root;
   agy.setSessions([{ turns: turns(root) }]);
   expect(await engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+  // Its session is known to be opening, not one that can't be paused (Kiln Follow Your Run UI AC-PAUSE-01).
+  await waitFor(() => engine.sessionOpening);
   await waitFor(() => engine.liveView()?.input?.available === true);
   // The controller the browser, the bot route and the `kiln` commands all reach.
   const hosted = await startFixtureController({ engine, folderName: "customer-returns", featureName: "Returns", token: engine.record.token });
