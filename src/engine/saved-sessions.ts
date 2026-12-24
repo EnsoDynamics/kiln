@@ -41,10 +41,11 @@ export const KILN_STOPPED_FIRST = "Kiln stopped before it sent this session anyt
  * Saves how a run ended whose process is gone and which no Kiln saw end: when, whether the agent had
  * its instructions, and, when it had begun its work, that Kiln's own stop is what cut it off. The
  * agent's own cleanup has been done by then. `cutOff` says the run was still under way as saved.
+ * `index` names a run other than the session's latest: the one a hold owns, with one made since.
  */
-export async function settleGoneRun(options: { stateDirectory: string; session: SessionRecord; configFolder: string; cutOff: boolean }): Promise<void> {
+export async function settleGoneRun(options: { stateDirectory: string; session: SessionRecord; index?: number; configFolder: string; cutOff: boolean }): Promise<void> {
   const { stateDirectory, session, configFolder, cutOff } = options;
-  const index = session.runs.length - 1; const run = session.runs[index]!;
+  const index = options.index ?? session.runs.length - 1; const run = session.runs[index]!;
   run.endedAt ??= run.interruptedAt ?? runLastOutputAt(stateDirectory, session, index) ?? run.startedAt;
   delete run.cleanupUnresolved;
   if (run.handoff === undefined) {

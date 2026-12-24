@@ -33,6 +33,9 @@ export function phaseName(id: string, snapshot?: Snapshot): string {
 
 export type RunWordsKind = "implementing" | "pausing" | "paused" | "needs_you" | "waiting" | "complete" | "review" | "interrupted" | "setting_up" | "not_started" | "unconfirmed";
 
+/** Whether the run waits for the person over an instruction Kiln can't settle, or a write that failed, whatever its own steps are at (Kiln Run It Again, "What is held"). */
+export const journalHoldsRun = (snapshot: Pick<Snapshot, "heldInstruction" | "storageFault">): boolean => !!snapshot.heldInstruction || !!snapshot.storageFault;
+
 /**
  * The header pill's words and kind for a connected run. A run setting up after Start says what
  * its Start note says, since its page shows the Not started header then.
@@ -41,10 +44,10 @@ export type RunWordsKind = "implementing" | "pausing" | "paused" | "needs_you" |
  */
 export function runWords(snapshot: Snapshot): { kind: RunWordsKind; label: string } {
   const { feature } = snapshot;
-  // Preparing an accepted continuation: its page's words (Kiln After Delivery, "Display Contract").
-  if (snapshot.continuation?.acceptance?.state === "preparing") return { kind: "setting_up", label: "Preparing additional work" };
   // An instruction Kiln can't tell the result of holds the run back, whatever its phases do (Kiln Run It Again AC-HOLD-03).
-  if (snapshot.heldInstruction && feature.state !== "folder_missing") return NEEDS_YOU;
+  if (journalHoldsRun(snapshot) && feature.state !== "folder_missing") return NEEDS_YOU;
+  // Preparing an accepted continuation: its page's words (Kiln After Delivery, "Display Contract"). In the restart review it waits for Resume Kiln.
+  if (snapshot.continuation?.acceptance?.state === "preparing" && !snapshot.restartReview) return { kind: "setting_up", label: "Preparing additional work" };
   if (feature.state === "not_started" && snapshot.documents?.starting) return { kind: "setting_up", label: feature.multiRepository ? "Setting up the worktrees…" : "Setting up the worktree…" };
   // Open with Start not yet pressed carries out nothing.
   if (feature.state === "not_started") return { kind: "not_started", label: "Not started" };
@@ -75,6 +78,7 @@ export function runWords(snapshot: Snapshot): { kind: RunWordsKind; label: strin
     case "paused": return { kind: "paused", label: "Paused" };
     case "folder_missing": return { kind: "needs_you", label: "Folder missing" };
     case "complete": {
+      if (finishedRunWaits(snapshot)) return { kind: "paused", label: "Paused" };
       const after = snapshot.afterDelivery;
       if (after?.merge?.state === "unconfirmed" || after?.planPush?.state === "unconfirmed") return CHECKING;
       if (after?.merge && after.merge.state !== "done") return { kind: after.merge.state === "interrupted" ? "interrupted" : "implementing", label: "Merging" };
@@ -89,6 +93,14 @@ export function runWords(snapshot: Snapshot): { kind: RunWordsKind; label: strin
       return { kind: "implementing", label: current && namedActivity(current) ? `Running ${phaseName(current, snapshot)}` : `Implementing ${phaseName(current ?? "")}` };
   }
 }
+
+/**
+ * Whether Resume Kiln is what a finished run waits for before a step it hasn't begun: the merge Auto
+ * merge when done starts, an accepted continuation, or the check after a push (Kiln Run It Again
+ * AC-HOLD-03). A merge or push of its own already open says its own words.
+ */
+export const finishedRunWaits = ({ restartReview, afterDelivery }: Pick<Snapshot, "restartReview" | "afterDelivery">): boolean =>
+  !!restartReview && (!afterDelivery?.merge || afterDelivery.merge.state === "done") && (!afterDelivery?.planPush || afterDelivery.planPush.state === "done" || !!afterDelivery.planPush.pushed);
 
 const NEEDS_YOU = { kind: "needs_you", label: "Needs you" } as const;
 const CHECKING = { kind: "unconfirmed", label: CHECKING_SESSION } as const;
@@ -106,7 +118,7 @@ export function headerLine(snapshot: Snapshot): { label: string; subject?: strin
   const header = snapshot.header;
   if (!header) return undefined;
   // Held back by an instruction, the whole run needs the person: no phase is named for it, and what is under way stays in the additions.
-  const state = snapshot.heldInstruction ? undefined : header.state;
+  const state = journalHoldsRun(snapshot) ? undefined : header.state;
   const subject = state ? headerSubject(state) : undefined;
   const stoppedAt = state?.runStop?.stoppedAt ?? state?.stoppedAt;
   return { label: state ? headerLabel(state) : runWords(snapshot).label, ...(subject ? { subject } : {}), ...(stoppedAt ? { stoppedAt } : {}), additions: headerAdditions(header) };

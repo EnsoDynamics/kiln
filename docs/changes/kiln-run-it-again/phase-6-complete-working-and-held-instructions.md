@@ -1,5 +1,7 @@
 # Phase 6: Complete showing only what is running, and held instructions
 
+**Closed:** 2026-12-23
+
 **Added by delivery audit:** 2026-12-23, after every planned phase closed. It builds what earlier phases left out of the criteria below, confirmed in the whole-PRD audit at `02428124`.
 **Parent PRD:** [Kiln Run It Again](kiln-run-it-again-prd.md)
 **Technical design:** [Kiln Run It Again technical design](kiln-run-it-again-technical-design.md) — relevant sections: "Showing Working Only While It Is" (One predicate; The process watch; A Kiln that is started again), "Held Instructions" (Settling; What is held; Stop waiting and check the run), "Interfaces" (HTTP; Snapshot; Command line)

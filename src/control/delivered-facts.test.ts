@@ -111,3 +111,10 @@ it("says a merge or a push of the plan is being checked while its session can't 
   expect(afterDeliveryText(after({ merge: { state: "unconfirmed" } }), false)).toBe("Merging: Kiln is checking whether the merge session is still running.");
   expect(afterDeliveryText(after({ planPush: { state: "unconfirmed" } }), false)).toBe("Pushing the plan: Kiln is checking whether the push session is still running.");
 });
+
+// Catches a plan that was pushed read as a push cut off, which would send the person to push it again (Kiln Run It Again AC-HOLD-03).
+it("says a pushed plan waits for kiln continue, apart from a push that was interrupted", () => {
+  const after = (pushed?: true) => ({ pullRequests: [], planPush: { state: "interrupted", ...(pushed ? { pushed } : {}) } }) as unknown as Parameters<typeof afterDeliveryText>[0];
+  expect(afterDeliveryText(after(true), false)).toBe("Pushing the plan: pushed. Run kiln continue to have Kiln check for new phases again and start the build.");
+  expect(afterDeliveryText(after(), false)).toBe("Pushing the plan, interrupted: resume with kiln continue.");
+});

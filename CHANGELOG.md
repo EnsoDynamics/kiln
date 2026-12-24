@@ -115,7 +115,11 @@ section to the new version.
   the saved conversation.
 - A step no longer shows as working, with its timer running, after its session has ended. Kiln now
   checks every five seconds that each session is still running, so an open page changes by itself
-  within a few seconds.
+  within a few seconds. Nor does a step that is waiting for a billing approval, a pause, an exit or
+  **Resume Kiln** before it can start.
+- When Kiln can't save an instruction you give it, such as on a full disk, the run's page and
+  `kiln status` now say that Kiln has to be started again, once the step it is on ends. The page used
+  to go on showing that step as working.
 - A Kiln started again after a crash no longer shows a session that is gone as working, or refuses
   every button and command because of it. It records the session as ended and goes on from there,
   including starting a session again that ended before the agent had its instructions.

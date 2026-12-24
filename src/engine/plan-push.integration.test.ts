@@ -11,6 +11,7 @@ import { git } from "../test-support/git-repositories.js";
 import { observePlan, retainBaseline } from "./plan-reconciliation.js";
 import { recordedPlan } from "./plan-reading.js";
 import { writePrdRecord, type PrdRecord } from "../state/records.js";
+import { stopWaitingFor } from "../test-support/held-instruction.js";
 import { recordedPullRequest } from "../test-support/recorded-pull-requests.js";
 import { buildSnapshot } from "./snapshot.js";
 import { statusProjection } from "../control/projection.js";
@@ -24,6 +25,7 @@ import { terminalColors } from "../terminal-output.js";
 import type { Receipt } from "../control/commands.js";
 import type { Engine } from "./engine.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
+import { saidWorking } from "../test-support/working-marks.js";
 import { headerState } from "../../view/src/lib/progress.js";
 import { configureCursorOnly } from "../test-support/cursor-picker-fixture.js";
 import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
@@ -558,6 +560,38 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
     expect(existsSync(join(h!.repository, ".git"))).toBe(true);
     expect(planPushKey(push.operationId)).toBe(key);
   });
+  it("reads the pushed plan again only at Resume Kiln once Kiln stopped waiting for an instruction, across a restart with --resume (Kiln Run It Again AC-HOLD-03)", async () => {
+    await finished([stopping("Waiting for you."), building]);
+    const proposal = await offer();
+    const finishedExecution = h!.engine.record.executionId!;
+    // A review left from an earlier release ends with this press, or it would hold a restart's --resume back.
+    h!.engine.record.restartReviewBarrier = { releasedReceiptId: "released", releaseOperationId: "release", state: "ready" };
+    const key = ((await pressContinue(proposal.id)) as { planPush: string }).planPush;
+    expect(h!.engine.record.restartReviewBarrier).toBeUndefined();
+    await waitFor(() => h!.engine.stoppedPhaseKey() === key);
+    git(h!.sandbox, h!.repository, "push", "-q", "origin", "develop");
+    const { record } = h!.engine; const push = record.afterDelivery!.planPushes![0]!;
+    push.doneAt = new Date().toISOString(); delete record.phases[key]!.stop; record.phases[key]!.doneAt = push.doneAt;
+    await stopWaitingFor(h!.engine, h!.stateDirectory);
+    const waits = () => {
+      expect(h!.engine.record.executionId).toBe(finishedExecution); expect(h!.engine.record.continuation).toBeUndefined();
+      const page = buildSnapshot(h!.engine);
+      expect(page).toMatchObject({ feature: { state: "complete" }, restartReview: { activityKey: key, action: "start" }, afterDelivery: { planPush: { state: "interrupted", pushed: true } } });
+      expect(headerState(page, true, new Date())).toMatchObject({ kind: "paused", label: "Paused" });
+      expect((page.activities ?? page.phases).find(row => row.id === key)).toMatchObject({ state: "done" });
+      expect(buildCalls()).toHaveLength(0);
+    };
+    waits();
+    await h!.engine.stop("sigint");
+    const engine = h!.reopenFromDisk();
+    expect(await engine.prepare()).toEqual({ ok: true });
+    await engine.decide({ resume: true }); await engine.continue(); waits();
+    // Pressed before this Kiln has read its agents: reading the pushed plan needs none.
+    expect(await control("continue")).toMatchObject({ state: "completed" });
+    await buildStarted(finishedExecution);
+    expect(engine.record.restartReviewBarrier).toBeUndefined();
+  });
+
   it("waits for usage on the Waiting screen naming Push the plan; its resume reads origin first, so a hand push starts the build without resuming", async () => {
     await finished([refused(), building]);
     atLimit();
@@ -593,7 +627,7 @@ describe("Continue pushes the plan first (Kiln After Delivery AC-BACK-05, AC-MER
     expect(remoteHead()).toBe(before);
     const page = buildSnapshot(h!.engine);
     expect(page.feature.state).toBe("needs_you");
-    expect(page.afterDelivery!.planPush!.state).toBe("stopped");
+    expect(page.afterDelivery!.planPush!.state).toBe("stopped"); expect(saidWorking(h!)).toEqual([]);
     expect(afterDeliveryText(status().after_delivery, false)).toBe("Pushing the plan: the push session stopped before pushing the plan; it needs you.");
 
     await h!.engine.billingCommand("approval", { executionId: h!.engine.record.executionId, readingId: h!.engine.billing.view.next!.readingId, kind: "paid", approved: true });

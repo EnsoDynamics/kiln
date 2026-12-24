@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Snapshot } from "../engine/snapshot.js";
 import { launchChrome, type BrowserPage, type HeadlessChrome } from "../test-support/headless-chrome.js";
-import { handBackSnapshot, needsYouMessageSnapshot, pausedHoldSnapshot, pausedSnapshot, RUNNING_NOW, runningSnapshot, waitingSnapshot } from "../test-support/sample-snapshots.js";
+import { completeSnapshot, handBackSnapshot, needsYouMessageSnapshot, pausedHoldSnapshot, pausedSnapshot, RUNNING_NOW, runningSnapshot, waitingSnapshot } from "../test-support/sample-snapshots.js";
 import { serveViewFixture } from "../test-support/view-fixture-server.js";
 
 let chrome: HeadlessChrome;
@@ -128,5 +128,41 @@ it("stays above the model choices, whose own run's rows can't be changed, and le
     await page.evaluate("document.querySelector('[data-exit-kiln]').click()");
     await page.waitFor("document.querySelector('[data-mode=\"after_current_step\"]')");
     expect(await page.evaluate("({ card: !!document.querySelector('[data-held-instruction]'), off: [...document.querySelectorAll('[data-mode]')].filter(e => e.disabled).length })")).toEqual({ card: false, off: 0 });
+  } finally { await close(); }
+});
+
+it("says why Kiln takes no instruction once it can't save the run, with nothing to press, over a page that stops saying the step works", async () => {
+  const running = runningSnapshot(); const reason = "A durable control write failed. Restart to reconcile before changing work.";
+  const ended: Snapshot = { ...running, phases: running.phases.map(row => row.state === "implementing" ? { ...row, state: "next", interrupted: true } : row) }; delete ended.current;
+  const { server, page, close } = await open(running);
+  try {
+    await page.waitFor("document.querySelector('.pill .spin, .pill svg')");
+    server.send("snapshot", { ...ended, storageFault: { reason }, feature: { ...running.feature, state: "needs_you", underlyingState: running.feature.state } });
+    await page.waitFor("document.querySelector('[data-storage-fault]')");
+    const text = await page.evaluate<string>("document.querySelector('[data-storage-fault]').innerText");
+    expect(text).toContain(reason); expect(text).toContain("stop Kiln with Ctrl+C where it runs, then open the run again");
+    expect(await page.evaluate("document.querySelectorAll('[data-storage-fault] button').length")).toBe(0);
+    expect(await pill(page)).toContain("Needs you"); expect(await pill(page)).not.toMatch(/Implementing/);
+    expect(page.problems).toEqual([]);
+  } finally { await close(); }
+});
+
+/** A finished run once Kiln stopped waiting for an instruction, with one thing Kiln would do by itself left. */
+const finishedWaiting = (activityKey: string, left: Partial<Snapshot>): Snapshot => ({ ...completeSnapshot(), restartReview: { activityKey, action: "start" }, ...left });
+const offered: NonNullable<Snapshot["afterDelivery"]> = { waiting: true, pullRequests: [], offer: { kind: "offered", available: true, note: "The merge session brings develop in and merges." } };
+it.each<[string, Snapshot, string]>([
+  ["a merge Auto merge when done would open", finishedWaiting("merge", { afterDelivery: offered }), "Auto merge when done is on, and Kiln starts nothing by itself until you press Resume Kiln."],
+  ["accepted phases still to be prepared", finishedWaiting("5", { continuation: { acceptance: { id: "acceptance", state: "preparing" } } as NonNullable<Snapshot["continuation"]> }), "Kiln starts nothing by itself until you press Resume Kiln, which sets up the workspace for the accepted work and starts its first step."],
+  ["a pushed plan still to be read again", finishedWaiting("plan-push:1", { afterDelivery: { ...offered, planPush: { key: "plan-push:1", state: "interrupted", proposalId: "proposal", pushed: true } as NonNullable<Snapshot["afterDelivery"]>["planPush"] & object } }), "The plan is pushed. Resume Kiln checks for new phases again, and starts the build when the same phases are still ready."],
+])("reads Paused on a finished run and offers Resume Kiln for %s", async (_what, snapshot, words) => {
+  const { server, page, close } = await open(snapshot);
+  try {
+    const resume = "[...document.querySelectorAll('main button')].filter(e => e.innerText.trim() === 'Resume Kiln')";
+    await page.waitFor(`${resume}.length === 1 && !${resume}[0].disabled`);
+    expect(await pill(page)).toContain("Paused");
+    expect(await page.evaluate<string>("document.querySelector('main').innerText.replace(/\\s+/g, ' ')")).toContain(words);
+    await page.evaluate(`${resume}[0].click()`);
+    await expect.poll(() => server.commands.filter(one => one.startsWith("POST /api/start")).length).toBe(1);
+    expect(page.problems).toEqual([]);
   } finally { await close(); }
 });

@@ -174,7 +174,7 @@ export function parallelStatusText(answer: Record<string, unknown>, now = new Da
     if (!held) return one.header_state.replace("_", " ");
     const on = held.pending_on === one.phase_id ? " on this phase" : held.pending_on ? ` pending on phase ${held.pending_on}` : "";
     const wait = `launch waits for the billing approval${on}`;
-    return one.header_state === "running" ? wait : `${one.header_state.replace("_", " ")} · ${wait}`;
+    return one.header_state === "running" || one.header_state === "interrupted" ? wait : `${one.header_state.replace("_", " ")} · ${wait}`;
   };
   return [
     `Run: ${[header.label, header.subject, header.stopped_at ? `stopped ${resetClock(new Date(header.stopped_at), now)}` : null, ...header.additions].filter(Boolean).join(" · ")}`,
@@ -225,7 +225,7 @@ export async function runInspectionCommand(args: string[], context: CommandConte
   };
   // `current`: the answer came from this Kiln, or from a controller that moves on at the limits; only then are the loop lines its own (Compatibility).
   const statusLead = (answer: Result, current = true) => {
-    if (answer.state === "folder_missing") return folderMissingText(progressHeading(answer), answer.folder_missing as FolderMissingFacts);
+    if (answer.state === "folder_missing") return [heldText(answer), folderMissingText(progressHeading(answer), answer.folder_missing as FolderMissingFacts)].filter(Boolean).join("\n");
     const rows = answer.progress as ProgressRow[] | undefined;
     const delivered = current ? deliveredText(answer.delivered as Parameters<typeof deliveredText>[0], (answer.repositories as unknown[] | undefined ?? []).length > 1) : undefined;
     // A finished run says its loops once, in Closing audits, so For you can come first when it lists a critical finding.

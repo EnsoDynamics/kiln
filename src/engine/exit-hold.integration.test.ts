@@ -15,8 +15,12 @@ import { createHarness, landingSession, pullRequestSession, waitFor, type Harnes
 import { git } from "../test-support/git-repositories.js";
 import { recordedPullRequest } from "../test-support/recorded-pull-requests.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
+import { heldAcrossRestart } from "../test-support/held-instruction.js";
+import { killedOutright } from "../test-support/launch-failures.js";
+import { saidWorking } from "../test-support/working-marks.js";
 import { afterDeliveryView, buildSnapshot } from "./snapshot.js";
 import { runLine } from "../control/run-line.js";
+import { auditKey } from "../audit/workflow.js";
 import type { Receipt } from "../control/commands.js";
 import { MERGE_KEY } from "../state/activity-keys.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
@@ -573,14 +577,45 @@ describe("the hold before the next requirements stage (AC-EXIT-04, AC-EXIT-05)",
     expect(h.engine.record.phases[first]?.doneAt).toBeDefined();
     expect(phaseSessions()).toBe(1);
     expect(h.engine.record.requirements!.stages).toHaveLength(1);
-    heldAndQuiet();
+    heldAndQuiet(); expect(saidWorking(h)).toEqual([]);
     expect(h.engine.reviewStop).toBeUndefined();
     h.engine.liftExitHold("home");
     await waitFor(() => phaseSessions() === 2 && h!.engine.current?.processRunning === true, 60_000);
     expect(h.engine.record.requirements!.stages).toHaveLength(2);
-    expect(h.engine.current!.phaseKey).not.toBe(first);
+    const second = h.engine.current!.phaseKey;
+    expect(second).not.toBe(first);
     expect(h.engine.heldForExit).toBe(false);
+    // Killed there, the next Kiln shows the stage as cut off, whatever its record says (Kiln Run It Again AC-LIVE-02).
+    await killedOutright(h);
+    expect(await h.engine.prepare()).toEqual({ ok: true });
+    await h.engine.decide({ review: true });
+    expect(buildSnapshot(h.engine)).toMatchObject({ restartReview: { activityKey: second } });
+    await heldAcrossRestart(h);
   }, 120_000);
+});
+
+describe("the hold before an audit (AC-EXIT-04, AC-EXIT-05)", () => {
+  const proofFiles = {
+    "proof-prd.md": "# PRD: Audit value\n\n## Acceptance Criteria\n- [ ] **AC-PROOF-01 — Return value.** The exported function returns 42.\n",
+    "technical-design.md": "# Design\nExport value from value.mjs.\n",
+    "phase-1-value.md": "# Phase 1: Return value\n\n**Closed:** 2026-10-24\n\n## Acceptance criteria covered\nAC-PROOF-01\n\n## Phase dependencies\nNone.\n",
+  };
+  // Catches an audit shown as auditing, its time running, while the hold keeps its session from starting (Kiln Run It Again AC-LIVE-01).
+  it("holds an audit whose session hasn't started, showing nothing at work, and lifting starts it", async () => {
+    h = await createHarness({ folder: "proof", files: proofFiles, sessions: [], auditCycles: true });
+    writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [pullRequestSession()], auditSessions: [{ actions: [{ result: "Which criteria?" }, { exit: 0 }] }] }));
+    const off = h.engine.onChange(() => { if (h!.engine.record.completionAudits?.activities.length && !h!.engine.exitHoldBy) h!.engine.holdForHomeExit(); });
+    expect(await h.engine.start({ refinementConfirmed: true })).toMatchObject({ ok: true });
+    await waitFor(() => h!.engine.heldForExit);
+    off(); await h.engine.settled();
+    const key = auditKey(h.engine.record.completionAudits!.activities[0]!);
+    expect(h.engine.latestSession(key)).toBeUndefined();
+    heldAndQuiet(); expect(saidWorking(h)).toEqual([]);
+    expect((buildSnapshot(h.engine).activities ?? []).find(row => row.id === key)).toMatchObject({ state: "next" });
+    h.engine.liftExitHold("home");
+    await waitFor(() => h!.engine.record.phases[key]?.stop !== undefined, 60_000);
+    expect(h.engine.latestSession(key)!.runs).toHaveLength(1);
+  }, 60_000);
 });
 
 describe("the hold before an after-delivery launch (AC-EXIT-04, AC-EXIT-05)", () => {
@@ -608,6 +643,7 @@ describe("the hold before an after-delivery launch (AC-EXIT-04, AC-EXIT-05)", ()
     expect(h.engine.latestSession(MERGE_KEY)).toBeUndefined();
     expect(h.engine.record.phases[MERGE_KEY]?.stop).toBeUndefined();
     heldAndQuiet();
+    expect(buildSnapshot(h.engine).afterDelivery!.merge).toMatchObject({ state: "interrupted" }); expect(saidWorking(h)).toEqual([]);
     h.engine.liftExitHold("home");
     await waitFor(() => mergeCalls().length === 1, 60_000);
     await h.engine.settled();
@@ -661,6 +697,7 @@ describe("the hold before an after-delivery launch (AC-EXIT-04, AC-EXIT-05)", ()
     expect(remoteHead()).toBe(before);
     expect(h.engine.record.executionId).toBe(finishedExecution);
     heldAndQuiet();
+    expect(buildSnapshot(h.engine).afterDelivery!.planPush).toMatchObject({ state: "interrupted" }); expect(saidWorking(h)).toEqual([]);
     h.engine.liftExitHold("home");
     await waitFor(() => h!.engine.record.executionId !== finishedExecution && h!.claudeCalls().some(call => call.prompt.includes("phase-9-lending.md") && !call.prompt.includes("You are pushing the plan of")), 60_000);
     await h.engine.settled();

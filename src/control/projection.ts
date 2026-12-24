@@ -402,7 +402,7 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
       session_id: sessionId ?? null, sessionId: sessionId ?? null, activity: savedActivity, agent: modelSession ? modelSession.agentId ?? "claude_code" : null,
       recovery: retainedInstructions ? { state: "stale", observed_at: cache!.observed_at, reason: "Controller disconnected; last-known recovery instructions.", ...retainedInstructions } : { state: "unavailable", observed_at: null, reason: "Saved recovery instructions are unavailable without a matching inspection sidecar.", resume_command: null, continuation_prompt: null, fresh_session_instructions: null } } : null;
   let progress: ProgressRow[] = [];
-  try { progress = progressRows(record, engine?.current?.phaseKey, auditWaiverReader(engine ? dirname(dirname(engine.stateDirectory)) : work.root, engine?.stateDirectory ?? work.directory, deadline), engine?.unconfirmedSessions.map(one => one.key)); }
+  try { progress = progressRows(record, engine?.current && engine.underWay(engine.current.phaseKey) ? engine.current.phaseKey : undefined, auditWaiverReader(engine ? dirname(dirname(engine.stateDirectory)) : work.root, engine?.stateDirectory ?? work.directory, deadline), engine?.unconfirmedSessions.map(one => one.key)); }
   catch { statusErrors.push(errorFact("state_unavailable", "Waiver facts could not be read completely.")); }
   const waived = (key: string | null | undefined) => {
     const row = key ? progress.find(r => r.key === key) : undefined;
@@ -429,7 +429,7 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
   };
   const activityFacts = (activity: Record<string, unknown> | null | undefined) => activity && { ...activity, ...(activity.unconfirmed ? { state: "unconfirmed" } : {}), ...(activity.timing && !reachable ? { timing: stoppedClock(activity.timing as Timing) } : {}), ...waived(keyOf(activity)) };
   // The activity status reports: the current one, else the next (Kiln Phase Model Tiers, "Command line").
-  const underWayRow = view?.activities?.find(a => a.state === "implementing" || a.state === "needs_you" || a.state === "waiting" || !reachable && a.interrupted);
+  const underWayRow = view?.activities?.find(a => a.state === "implementing" || a.state === "needs_you" || a.state === "waiting") ?? view?.activities?.find(a => a.interrupted);
   const reportedRow = underWayRow ?? view?.activities?.find(a => a.state === "next" || a.state === "planned");
   const reportedChoice = reportedRow?.model?.choice;
   // A live run says what the home screen shows for it (Kiln Home Status and Navigation, "Interfaces").
@@ -453,6 +453,8 @@ export function statusProjection(work: SavedWork, engine?: Engine, full = false,
     pause_status: pauseStatus,
     // The instruction Kiln can't tell the result of, which holds back every other (Kiln Run It Again AC-HOLD-03), and why the run couldn't be read again after one was released.
     held_instruction: heldFacts(view?.heldInstruction),
+    // Why Kiln takes no instruction until it is started again: a write of its journal, or of the record for an instruction, failed, and nothing is under way.
+    storage_fault: view?.storageFault && reachable ? { reason: view.storageFault.reason } : null,
     check_failed: checkFailed ? { reason: checkFailed.error!, released_receipt_id: checkFailed.releasedReceiptId } : null,
     // The snapshot's loop limits, counts and position (AC-STOP-05); read from the record when no snapshot was saved.
     audit_loops: view?.auditLoops ?? savedAuditLoops(record),
@@ -615,9 +617,20 @@ function folderMissingStatus(work: SavedWork, engine: Engine | undefined, folder
   const record = engine?.record ?? work.record;
   const reachable = !!engine;
   const control = engine ? engine.controlView() : undefined;
-  const reset = control?.controls.find(one => one.name === "reset");
+  const checkFailed = record.restartReviewBarrier?.state === "check_failed" ? record.restartReviewBarrier : undefined;
+  // Reset, and Stop waiting while an instruction is held, are the controls left while a folder is missing (run restart "Availability"; Kiln Run It Again AC-HOLD-03), so a running Kiln returns its status token.
+  const controls = PLANNED_CONTROLS.map(name => {
+    const offered = name === "reset" || name === "stop-waiting" && engine?.heldInstruction ? control?.controls.find(one => one.name === name) : undefined;
+    return offered ? { name, available: offered.available, reason: offered.reason, required_inputs: ["PRD-path", "--only-if-status-matches", "--command-id"], invocation: ["kiln", name, work.canonical] }
+      : { name, available: false, reason: "This run’s folder is missing; set the run up again with kiln run.", required_inputs: requiredInputs(name), invocation: null };
+  });
   // The setup panel shows the Accounts card while a folder is missing, so `kiln account` reports it too (Kiln Accounts and Usage AC-CLI-01).
   const errors = [];
+  let held = engine?.heldInstruction;
+  if (!engine) {
+    try { held = cached(work, deadline)?.snapshot.heldInstruction; }
+    catch { errors.push(errorFact("state_unavailable", "The saved view of the run could not be read, so a held instruction may be missing here.")); }
+  }
   let account: Record<string, unknown> | undefined;
   if (full) {
     let view: Snapshot | undefined;
@@ -631,9 +644,11 @@ function folderMissingStatus(work: SavedWork, engine: Engine | undefined, folder
     repository_details: repositoryDetails(record),
     controller: reachable ? "reachable" : "stopped", working_sessions: engine?.workingSessions ?? 0, unconfirmed_sessions: unconfirmedFacts(engine), facts: { state: "current", observed_at: folders.checkedAt, reason: null },
     state: "folder_missing", folder_missing: folderFacts(folders, work.canonical, record), phases: null, activity: null, stop: null, usage_wait: null, live_control: null, pause: record.pause, pause_status: null,
+    // An instruction Kiln can't tell the result of is named here as it is with the folder in place, and may be released.
+    held_instruction: heldFacts(held), storage_fault: engine?.storageFault ? { reason: engine.storageFault.reason } : null,
+    check_failed: checkFailed ? { reason: checkFailed.error!, released_receipt_id: checkFailed.releasedReceiptId } : null,
     progress: [], started_at: record.startedAt ?? null, completion: { completed_at: null, pull_requests: [], merged_branches: [] },
-    // Reset is the one control left while a folder is missing (run restart "Availability"), so a running Kiln returns its status token.
-    status_token: control?.token ?? null, controls: PLANNED_CONTROLS.map(name => name === "reset" && reset ? { name, available: reset.available, reason: reset.reason, required_inputs: ["PRD-path", "--only-if-status-matches", "--command-id"], invocation: ["kiln", name, work.canonical] } : { name, available: false, reason: "This run’s folder is missing; set the run up again with kiln run.", required_inputs: requiredInputs(name), invocation: null }), unsent_replies: [],
+    status_token: control?.token ?? null, controls, unsent_replies: [],
     ...(full ? { plan: record.plan ?? [], settings: settingsFacts(record), account } : {}),
   }, errors);
 }

@@ -19,6 +19,7 @@ import { startFixtureController } from "../test-support/controller-server.js";
 import { createHarness, pullRequestSession, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { PRD } from "../test-support/fixture-documents.js";
 import { git } from "../test-support/git-repositories.js";
+import { heldAcrossRestart } from "../test-support/held-instruction.js";
 import { blindToLeftovers, expectedEarlier, expectLaunchedAgain, expectWaitedToLook, failingLaunches, IDENTITY_FAILURE, instruct, killedOutright, processRunning, recordsOf, slowTerminalChecks, type IdentityOutcome } from "../test-support/launch-failures.js";
 import { runPrdOn } from "../test-support/model-choices.js";
 import { recordedPullRequest } from "../test-support/recorded-pull-requests.js";
@@ -115,7 +116,8 @@ it("launches a push of the plan again, though Kiln is killed before the second l
   expect(await again.prepare()).toEqual({ ok: true });
   await again.decide({ review: true });
   expect(buildSnapshot(again).restartReview).toMatchObject({ activityKey: planPush });
-  expect(await again.start()).toEqual({ ok: true });
+  await heldAcrossRestart(h);
+  expect(await h.engine.start()).toEqual({ ok: true });
   await waitFor(() => launches.pids.length >= 2 && recordsOf(h.engine, planPush).at(-1)?.runs[0]?.handoff === "confirmed");
   expectLaunchedAgain(h.engine, planPush);
   await waitFor(() => git(h.sandbox, h.origin, "rev-parse", "refs/heads/develop").trim() === git(h.sandbox, h.repository, "rev-parse", "HEAD").trim());

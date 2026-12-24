@@ -5,7 +5,10 @@ import { expect } from "vitest";
 import type { InstructionOrigin } from "../control/held-instruction.js";
 import type { Receipt } from "../control/commands.js";
 import type { Engine } from "../engine/engine.js";
+import { buildSnapshot } from "../engine/snapshot.js";
 import { writePrdRecord } from "../state/records.js";
+import type { Harness } from "./engine-harness.js";
+import { saidWorking } from "./working-marks.js";
 
 let count = 0;
 /**
@@ -26,4 +29,44 @@ export async function holdInstruction(engine: Engine, stateDirectory: string, { 
   writePrdRecord(stateDirectory, engine.record);
   engine.commands.checkpoint(receipt);
   return receipt;
+}
+
+/** An instruction every run takes, a finished one too, and that leaves an accepted plan's settings as they were. */
+const unchanged = (engine: Engine) => ({ action: "settings", inputs: { keep_awake: engine.record.settings.keepAwake } });
+
+/** Has the run lose track of one instruction, then stops waiting for it as the page does (Kiln Run It Again AC-HOLD-03). */
+export async function stopWaitingFor(engine: Engine, stateDirectory: string): Promise<void> {
+  await release(engine, await holdInstruction(engine, stateDirectory, unchanged(engine)));
+}
+
+async function release(engine: Engine, held: Receipt): Promise<void> {
+  const answer = engine.commands.submit({ command_id: `${held.command_id}-released`, execution_id: engine.record.executionId!, status_token: engine.controlView().token, action: "stop-waiting", inputs: {} }, "caller", false, "browser");
+  expect(answer.ok, JSON.stringify(answer)).toBe(true);
+  await engine.commands.settled(`${held.command_id}-released`);
+  await engine.settled();
+  expect(engine.commands.all().find(one => one.id === held.id)).toMatchObject({ state: "failed", outcome: "not_finished" });
+}
+
+/**
+ * Has a run that waits at its restart review lose track of an instruction, then starts Kiln on it
+ * again: what it left unfinished reads as interrupted, and nothing says it works, while that
+ * instruction is held or once Kiln stops waiting for it, which brings the review back (Kiln Run It
+ * Again AC-LIVE-02, AC-HOLD-03).
+ */
+export async function heldAcrossRestart(h: Harness): Promise<void> {
+  const { activityKey } = buildSnapshot(h.engine).restartReview!;
+  expect(saidWorking(h)).toEqual([]);
+  const held = await holdInstruction(h.engine, h.stateDirectory, unchanged(h.engine));
+  await h.engine.stop("sigint");
+  h.reopenFromDisk(); await h.engine.refreshAgents();
+  expect(await h.engine.prepare()).toEqual({ ok: true });
+  await h.engine.decide({ review: true }); await h.engine.settled();
+  const page = buildSnapshot(h.engine);
+  expect(page).toMatchObject({ heldInstruction: { receiptId: held.id } }); expect(page.restartReview).toBeUndefined();
+  expect(saidWorking(h)).toEqual([]);
+  const rows = [...page.activities ?? page.phases, ...(page.requirements?.rows ?? []).map(row => ({ ...row, id: `req-${row.activityId}` }))];
+  expect(rows.find(row => row.id === activityKey)).toMatchObject({ state: "next", interrupted: true });
+  await release(h.engine, held);
+  expect(buildSnapshot(h.engine)).toMatchObject({ restartReview: { activityKey } });
+  expect(saidWorking(h)).toEqual([]);
 }

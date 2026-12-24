@@ -128,11 +128,15 @@ Kiln takes one instruction at a time. Sometimes it can't tell whether one finish
 - A command refused because of it fails with `busy` (exit 3), and the result carries the same facts as `held_by`. Sending the same command ID again returns that refusal; use a new ID once the held one is settled.
 - `kiln exit` and `kiln cancel-exit` work as usual. An exit leaves the held instruction for the next start, which settles it if it can.
 
-`kiln stop-waiting <PRD-path>`, with the command ID and status-token flags above, is the page's **Stop waiting and check the run**. Kiln records the held instruction as not finished (`not_finished` on its receipt), then reads the run again from its documents, git and processes. It starts no session, undoes nothing and doesn't carry the instruction out again; a session already working is left alone. The receipt completes with `stopped_waiting`, and `released` lists the receipt it let go. Read `kiln status` to see where the run stands. Work that is ready to start waits for `kiln continue`, also after a restart with `--resume`.
+`kiln stop-waiting <PRD-path>`, with the command ID and status-token flags above, is the page's **Stop waiting and check the run**. Kiln records the held instruction as not finished (`not_finished` on its receipt), then reads the run again from its documents, git and processes. It starts no session, undoes nothing and doesn't carry the instruction out again; a session already working is left alone. The receipt completes with `stopped_waiting`, and `released` lists the receipt it let go. Read `kiln status` to see where the run stands. Work that is ready to start waits for `kiln continue`, also after a restart with `--resume`. On a finished run that includes a merge **Auto merge when done** would open and new phases already accepted.
+
+A step that was running when Kiln lost track goes on meanwhile. The status `line` then has `going_on`, with its words and when it started, though `working` is false, and an exit after the current step waits for it. With the run's folder missing, `held_instruction` and `stop-waiting` are there as usual.
 
 `stop-waiting` is unavailable while a process may still be carrying the instruction out; its reason in `controls` says which. Kiln settles that instruction by itself once the process has ended. A live message Kiln isn't sure was delivered isn't held this way: see [Live messages and takeover](#live-messages-and-takeover).
 
 If the run can't be read, `stop-waiting` fails with `check_unavailable` (exit 4), and the instruction stays released. `kiln status` then has `check_failed`, with `reason` and `released_receipt_id`, and reads `paused` unless a phase running in parallel is still working. Nothing starts and nothing else is taken until `kiln check-again <PRD-path>`, without `--phase`, has read the run; `exit` and `reset` still work.
+
+When Kiln can't save an instruction or its result, for example on a full disk, it takes no other until it is started again. Once no step is running, `state` is `needs_you` and `storage_fault` holds the `reason`; it is `null` otherwise, and the text output opens with it. Stop Kiln where it runs and start it again: it reads what was saved and shows where the run stands.
 
 ## Bringing an untouched branch up to date
 
@@ -187,7 +191,8 @@ state as the page's header gives it, such as "Implementing 2 phases" with "up to
 with agent, model and latest activity, steps, `live_control`, `pause_status`, `unsent_replies`, its
 stop with each check, the resume command, fresh-session instructions, recovery, Mark complete and
 locate facts, or its usage wait, `launch_held_by` while its launch waits on the run's billing
-approval, with the phase that approval is pending on, its own `controls`, each with an
+approval, with the phase that approval is pending on (its `state` is then `interrupted`, since
+nothing runs for it), its own `controls`, each with an
 `invocation` that names the phase only where the command takes `--phase`, and its own
 `status_token`; a phase that split
 itself is named by the part it is on, as `--phase` takes it), `phases_waiting[]` (each phase that hasn't started and

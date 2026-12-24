@@ -3,18 +3,25 @@
 // from the page and from `kiln stop-waiting`. Real engine, real Git, the run's own server and
 // processes, and the real command line; no paid model calls.
 
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { probeRun } from "../control/client.js";
 import { readReceipts, type Receipt } from "../control/commands.js";
+import { readWork } from "../control/private-state.js";
+import { runLine } from "../control/run-line.js";
+import { homeExit } from "../home/home.js";
+import { scanRepository, type HomeItem } from "../home/scan.js";
 import { runKilnCommand } from "../kiln-command.js";
 import { readPrdRecord } from "../state/records.js";
+import { stateRoot } from "../state/state-files.js";
 import { startFixtureController } from "../test-support/controller-server.js";
 import { createHarness, landingSession, pullRequestSession, waitFor, type Harness, type HarnessOptions, type ScenarioSession } from "../test-support/engine-harness.js";
 import { holdInstruction } from "../test-support/held-instruction.js";
 import { instruct, killedOutright, processRunning, recordsOf, submitTo } from "../test-support/launch-failures.js";
 import { drivenRun, gates, parallelSession } from "../test-support/parallel-run.js";
+import { saidWorking } from "../test-support/working-marks.js";
 import { buildSnapshot } from "./snapshot.js";
 
 let h: Harness; const folders: string[] = [];
@@ -83,6 +90,7 @@ async function heldAtBoundary(): Promise<Receipt> {
   const held = await holdInstruction(h.engine, h.stateDirectory);
   // Its session works on, and the run says both.
   expect(view()).toMatchObject({ feature: { state: "needs_you", underlyingState: "implementing" }, heldInstruction: { receiptId: held.id }, current: { phaseId: "1" } });
+  expect(runLine(h.engine, view())).toMatchObject({ working: false, going_on: { text: "Implementing phase 1", since: recordsOf(h.engine, "1")[0]!.runs[0]!.startedAt } });
   gate.open("one");
   return held;
 }
@@ -106,10 +114,11 @@ describe("a held instruction", () => {
       await press("/api/model", { body: { target: "audits", choice: "default" } }),
       await press("/api/pause"),
       await press("/api/reset"),
+      await press("/api/control/v1/continuation/start-from", { body: { newFromBase: true } }),
     ];
     for (const [index, refused] of refusals.entries()) {
       expect(refused, String(index)).toMatchObject({ status: 409, body: { ok: false, held_by: facts } });
-      expect(refused.body.reason, String(index)).toMatch(/^Kiln can’t tell whether “Change the Audits model” finished \(given from the command line at .+\)/);
+      expect(refused.body.reason ?? (refused.body.errors as { message: string }[])[0]!.message, String(index)).toMatch(/^Kiln can’t tell whether “Change the Audits model” finished \(given from the command line at .+\)/);
     }
     // A program's is refused the same way, and says the same when it is sent again once the first is released.
     const token = h.engine.controlView().token;
@@ -146,7 +155,9 @@ describe("a held instruction", () => {
   it("holds the next step back, and releasing it leaves that step for Resume Kiln, across a restart with --resume too", async () => {
     const held = await heldAtBoundary();
     await waitFor(() => !view().exit?.working); await h.engine.settled();
-    // The step ended, and nothing follows it while the instruction is held.
+    // The step ended, and nothing follows it while the instruction is held: nothing on the page says it works.
+    expect(runLine(h.engine, view())).toMatchObject({ working: false }); expect(runLine(h.engine, view()).going_on).toBeUndefined();
+    expect(view().phases.find(row => row.id === "1")!.state).not.toBe("implementing"); expect(view().current).toBeUndefined();
     expect(h.engine.record.phases["1"]!.doneAt).toBeUndefined();
     expect(h.claudeCalls()).toHaveLength(1);
     await host();
@@ -201,6 +212,32 @@ describe("a held instruction", () => {
     expect(await h.engine.prepare()).toEqual({ ok: true });
     await h.engine.decide({ review: true }); await h.engine.settled();
     expect(view()).toMatchObject({ feature: { state: "needs_you" }, heldInstruction: { receiptId: held.id, stopWaiting: { available: true } } });
+    expect(h.claudeCalls()).toHaveLength(1);
+  });
+
+  it("is named and released from the command line while the run's folder is missing too", async () => {
+    await stopped();
+    const held = await holdInstruction(h.engine, h.stateDirectory);
+    rmSync(h.engine.worktreePath, { recursive: true, force: true });
+    await h.engine.checkFoldersAgain();
+    await host();
+    expect(view()).toMatchObject({ feature: { state: "folder_missing" }, heldInstruction: { receiptId: held.id, stopWaiting: { available: true } } });
+    const status = (await kiln("status", "--json")).json();
+    expect(status).toMatchObject({ state: "folder_missing", held_instruction: { receipt_id: held.id, command: "model", origin: "command_line" }, storage_fault: null, check_failed: null });
+    const stopWaiting = () => (status.controls as { name: string; available: boolean; invocation: string[] | null }[]).find(one => one.name === "stop-waiting");
+    expect(stopWaiting()).toMatchObject({ available: true, invocation: ["kiln", "stop-waiting", expect.any(String)] });
+    expect((await kiln("status")).stdout).toMatch(/^Held instruction: model, given from the command line at .+kiln stop-waiting records it as not finished/);
+    // With no Kiln running it is still named, from what was last saved.
+    hosted!.release(); await hosted!.server.close(); hosted = undefined;
+    expect((await kiln("status", "--json")).json()).toMatchObject({ controller: "stopped", state: "folder_missing", held_instruction: { receipt_id: held.id } });
+    await host();
+    const answer = await kiln("stop-waiting", ...safely("let-go"));
+    expect(answer.code, answer.stdout).toBe(0);
+    await h.engine.commands.settled("let-go"); await h.engine.settled();
+    expect(receipt(held.id)).toMatchObject({ state: "failed", outcome: "not_finished", released_by: { origin: "command_line" } });
+    const after = (await kiln("status", "--json")).json();
+    expect(after).toMatchObject({ state: "folder_missing", held_instruction: null });
+    expect((await kiln("status")).stdout).not.toContain("Held instruction");
     expect(h.claudeCalls()).toHaveLength(1);
   });
 
@@ -282,6 +319,8 @@ describe("a held instruction", () => {
     delete held.session_id;
     expect(view()).toMatchObject({ feature: { state: "needs_you" }, heldInstruction: { stopWaiting: { available: true } } });
     expect(view().exit?.working).toBe(true);
+    // Phase 2 works on beside the stopped one, which is what an exit would interrupt.
+    expect(runLine(h.engine, view())).toMatchObject({ working: false, going_on: { text: expect.stringContaining("phase 2") } });
     await instruct(h.engine, "stop-waiting");
     expect(view().heldInstruction).toBeUndefined();
     expect(view().feature.state).toBe(before);
@@ -299,7 +338,8 @@ describe("a held instruction", () => {
     await h.engine.start({ refinementConfirmed: true });
     await run.gate.reached("1"); await run.gate.reached("2");
     await holdInstruction(h.engine, h.stateDirectory);
-    run.gate.open("1"); await waitFor(() => h.engine.workingSessions === 1);
+    // Its card stops saying it works as its session ends, and its lane is at rest by then: nothing changes the page's token between the presses.
+    run.gate.open("1"); await waitFor(() => h.engine.workingSessions === 1 && h.engine.phaseState("1") === "interrupted");
     await host();
     expect(await press("/api/exit", { body: { mode: "after_current_step" } })).toMatchObject({ status: 200 });
     expect(await press("/api/stop-waiting")).toMatchObject({ status: 200, body: { outcome: "stopped_waiting" } });
@@ -315,6 +355,41 @@ describe("a held instruction", () => {
   });
 });
 
+// Catches a run that goes on saying its last step works, or says nothing, once Kiln can save none of what it does (AC-LIVE-01, AC-HOLD-02).
+it("says what stopped it saving, with nothing at work, once its journal can't be written, and takes instructions again when it is started again", async () => {
+  const gate = await working();
+  expect(await instruct(h.engine, "settings", { keep_awake: true })).toMatchObject({ state: "completed" });
+  await host();
+  const journal = join(h.stateDirectory, "controls"); const saved = [...readdirSync(journal).map(name => join(journal, name)), journal];
+  const modes = (mode: number) => { for (const path of saved) if (!path.endsWith(".json")) chmodSync(path, mode); };
+  modes(0o500);
+  try {
+    const reason = "A durable control write failed. Restart to reconcile before changing work.";
+    expect(await press("/api/settings", { body: { keepAwake: false } })).toMatchObject({ body: { ok: false, code: "state_write_failed" } });
+    // Its session works on, so the run says so until it ends.
+    expect(view()).toMatchObject({ current: { phaseId: "1" } }); expect(view().storageFault).toBeUndefined();
+    gate.open("one");
+    await waitFor(() => view().storageFault !== undefined);
+    expect(view()).toMatchObject({ feature: { state: "needs_you" }, storageFault: { reason } });
+    expect(saidWorking(h)).toEqual([]);
+    expect((await kiln("status", "--json")).json()).toMatchObject({ state: "needs_you", storage_fault: { reason }, held_instruction: null });
+    expect((await kiln("status")).stdout).toContain(`Kiln could not save this run: ${reason}`);
+    expect(await homeLine()).toMatchObject({ group: "needsYou" });
+    expect(h.claudeCalls()).toHaveLength(1);
+  } finally { modes(0o700); }
+  hosted!.release(); await hosted!.server.close(); hosted = undefined;
+  await killedOutright(h);
+  expect(await h.engine.prepare()).toEqual({ ok: true });
+  await h.engine.decide({ review: true }); await h.engine.settled();
+  expect(view().storageFault).toBeUndefined(); expect(saidWorking(h)).toEqual([]);
+  expect(await instruct(h.engine, "settings", { keep_awake: false })).toMatchObject({ state: "completed" });
+}, 60_000);
+
+/** The run's line on the home screen that started it, asked and scanned as the home does. */
+async function homeLine(): Promise<HomeItem> {
+  const scan = await scanRepository({ git: { git: "git", env: h.env }, repository: { name: "acme-shop", path: h.repository }, works: [readWork(stateRoot(h.env), h.stateDirectory)], probe: probeRun, setAside: { schemaVersion: 1, repositories: {} } });
+  return { ...scan.items[0]!, startedHere: true };
+}
 /** Presses Exit after the current step while a session works behind a held instruction. */
 async function heldAtBoundaryExit(): Promise<Receipt> {
   const gate = await working();
@@ -322,6 +397,11 @@ async function heldAtBoundaryExit(): Promise<Receipt> {
   await host();
   let exited = false; h.engine.onExited(() => { exited = true; });
   expect(view().exit).toMatchObject({ working: true });
+  // A home screen that started this run lists its step as what an exit would interrupt, though the run itself waits for the person.
+  const doing = { text: "Implementing phase 1", since: recordsOf(h.engine, "1")[0]!.runs[0]!.startedAt };
+  const item = await homeLine();
+  expect(item).toMatchObject({ group: "needsYou", goingOn: { words: doing.text, since: doing.since } });
+  expect(homeExit([item], "open")).toMatchObject({ stops: [{ id: item.id, doing }], keepsRunning: [] });
   expect(await press("/api/exit", { body: { mode: "after_current_step" } })).toMatchObject({ status: 200 });
   expect(exited).toBe(false);
   // Its cancel passes too, and then the exit again.

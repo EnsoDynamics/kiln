@@ -23,6 +23,7 @@ import { readBaseline } from "./plan-reconciliation.js";
 import { parallelStatusText } from "../control/client.js";
 import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
 import { reviewCodexFixtureWarning, writeSettings } from "../test-support/model-choices.js";
+import { saidWorking } from "../test-support/working-marks.js";
 import { tagText } from "../../view/src/lib/accounts.js";
 
 let harness: Harness | undefined; let release: (() => void) | undefined; let codex: ReturnType<typeof codexWorkFixture> | undefined;
@@ -700,7 +701,8 @@ describe("after an interruption", () => {
     expect(text).toMatch(/\n {2}Phase 2 · [^\n]* · needs you · launch waits for the billing approval on this phase · --phase 2/);
     expect(text).not.toMatch(/running/);
     expect(engine.restartReview).toBeUndefined();
-    expect(first()).toMatchObject({ state: "working", steps: expect.any(Array) });
+    // Nothing runs for it while the approval is outstanding, so nothing says it works (Kiln Run It Again AC-LIVE-02).
+    expect(first()).toMatchObject({ state: "interrupted", steps: expect.any(Array) }); expect(saidWorking(h)).toEqual([]);
     expect(first()?.needsYou).toBeUndefined();
     expect(h.claudeCalls()).toHaveLength(2);
     expect(engine.record.phases["3"]).toBeUndefined();

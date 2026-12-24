@@ -642,6 +642,7 @@ export class Engine {
   private completedPlanReading: Promise<CompletedPlanCheck> | undefined;
   /** Kiln's own start of the merge while it is being decided (Kiln After Delivery AC-MERGE-11). */
   private autoMerging: Promise<void> | undefined;
+  private autoMergeAsked = false;
   /** Whether the check in flight was a person's press (Kiln After Delivery AC-WAIT-01). */
   private completedPlanPress = false;
   private announcedDelivery = new Set<string>();
@@ -1072,7 +1073,8 @@ export class Engine {
    */
   get restartReview(): (ReviewedActivity & { phases?: ReviewedActivity[] }) | undefined {
     if (!this.review) return undefined;
-    if ("single" in this.review) return this.review.single;
+    // Its pull requests may have been merged on GitHub meanwhile, which leaves Auto merge when done nothing to start.
+    if ("single" in this.review) return this.review.single?.activityKey === MERGE_KEY && !openMerge(this.record) && !this.autoMergeDue ? undefined : this.review.single;
     const phases = this.reviewedActivities(this.review.lanes);
     return phases.length ? { ...phases[0]!, phases } : undefined;
   }
@@ -1156,6 +1158,12 @@ export class Engine {
     if (!receipt) return undefined;
     const held = heldBy(receipt);
     return { receiptId: held.receipt_id, command: held.command, ...instructionWords(receipt.instruction, receipt.target), origin: held.origin, ...(held.by === undefined ? {} : { by: held.by }), at: held.accepted_at, stopWaiting: this.stopWaitingControl(receipt) };
+  }
+
+  /** Why Kiln takes no instruction until it is started again: a write of its journal, or of the record for an instruction, failed. Unset while a step is still under way, which the run goes on showing. */
+  get storageFault(): { reason: string } | undefined {
+    const reason = this.commands?.fault;
+    return reason === undefined || this.stepUnderWay ? undefined : { reason };
   }
 
   /** Why a control waits on the instruction journal: the held instruction it is behind, or what Kiln is doing. */
@@ -1275,7 +1283,7 @@ export class Engine {
   }
 
   controlRunState(): string {
-    if (this.heldReceipt) return "needs_you";
+    if (this.heldReceipt || this.storageFault) return "needs_you";
     if (this.reviewCheckFailed) return this.workingSessions ? "implementing" : "paused";
     if (this.reviewStop) return `${this.reviewStop}_review`;
     return this.lanes.some(lane => lane.current?.processRunning || lane.starting) ? "implementing" : this.stoppedPhaseKey() || this.record.billing?.hold ? "needs_you" : this.restartReview ? "paused" : this.waitingPhaseKey() ? "waiting" : this.record.pause.activeSince ? "paused" : this.currentlyComplete ? "complete" : this.isUnderway ? "implementing" : "not_started";
@@ -1340,16 +1348,35 @@ export class Engine {
     const facts = this.record.phases[key];
     if (facts?.stop || holdOn(this.record, key)) return "needs_you";
     if (facts?.wait) return "waiting";
-    const lane = this.laneHolding(key);
-    if (this.launchHeldByBilling(key) || lane?.launchHeldByBilling) return "working";
-    // The run's lane keeps a resume pending for whichever activity it works on; only its own counts.
-    const pending = lane === this.runLane ? lane.pendingResume === key : lane?.pendingResume !== undefined;
-    const pickedUp = !pending || lane!.current?.processRunning === true;
-    return pickedUp && !this.leftUnfinished(key) ? "working" : "interrupted";
+    // Its card says a billing decision holds its launch (`launchHeldByBilling`); nothing runs for it meanwhile.
+    if (this.launchHeldByBilling(key) || this.laneHolding(key)?.launchHeldByBilling) return "interrupted";
+    return this.underWay(key) ? "working" : "interrupted";
   }
 
   /** Whether a session of an activity is starting: its launch is under way, or Kiln waits to make it again (Kiln Run It Again, "One predicate"). */
   isStarting(key: string): boolean { const { launchSeries, starting } = this.laneOf(key); return starting && launchSeries!.phaseKey === key; }
+
+  /**
+   * Whether an activity is being carried out now (Kiln Run It Again, "One predicate"): its session
+   * is being started or holds its lane, or Kiln is at a step of its own for it. A launch that Pause
+   * now or an exit holds back isn't, nor is a step a restart left, or one whose session ended while
+   * nothing could be saved of it. Every row, card and phase state asks this before it says a step
+   * is working.
+   *
+   *   engine.underWay("req-draft-prd-1")  // false: a restart left it, and Resume Kiln hasn't been pressed
+   */
+  underWay(key: string): boolean {
+    const lane = this.laneOf(key); const { current, launchSeries } = lane;
+    if (launchSeries?.held) return false;
+    if (current?.phaseKey === key && current.processRunning) return true;
+    // The run's lane keeps a resume pending for whichever activity it works on; only its own counts.
+    if (lane === this.runLane ? lane.pendingResume === key : lane.pendingResume !== undefined) return false;
+    if (current) return current.phaseKey === key && (lane.starting || lane.busy);
+    if (!lane.busy || this.inLane(lane, () => this.inReview)) return false;
+    // Between sessions the lane is busy with the activity it checks or launches, or the preflight that comes first.
+    const preflight = lane === this.runLane ? unfinishedPreflight(this.record) : undefined;
+    return (launchSeries?.phaseKey ?? lane.activeCheck ?? lane.interruptedKey ?? (preflight ? preflightKeyOf(preflight) : key)) === key;
+  }
 
   /**
    * Set while Kiln can't tell whether an activity's session still runs (Kiln Run It Again, "The
@@ -1378,15 +1405,10 @@ export class Engine {
     return hold !== undefined && (hold.phaseKey === key || this.phaseLanes.get(key)?.launchHeldByBilling === true);
   }
 
-  /**
-   * A phase whose last session Kiln left part-way when it stopped, not yet taken up in this run of
-   * Kiln: what the restart's judgement will find, read before it runs, so the terminal's first line
-   * says Interrupted as the header will (Kiln Parallel Phases AC-PAGE-03).
-   */
-  private leftUnfinished(key: string): boolean {
-    const lane = this.laneHolding(key);
-    if (!lane || lane.current || lane.driving || lane.activeCheck !== undefined || lane.requestedResume || lane.requestedLaunch) return false;
-    return this.cutOff(key);
+  /** What holds back the next launch of an activity's session, which Kiln would otherwise make by itself: the run's Pause now, or an exit a person may still call off. */
+  launchHeldBack(key: string): "pause" | "exit" | undefined {
+    const { launchSeries } = this.laneOf(key);
+    return !launchSeries?.held || launchSeries.phaseKey !== key ? undefined : this.exitHold || this.exiting ? "exit" : "pause";
   }
 
   /** Whether an activity's latest session was cut off, or a launch of it Kiln was making stopped with Kiln: a restart picks either up rather than judging it. */
@@ -2677,8 +2699,16 @@ export class Engine {
     this.changed(); this.askForPass();
   }
 
+  /** Whether this run of a session is the attempt its activity's hold owns: that hold settles what came of it, and nothing else does. */
+  private heldAttempt(key: string, session: SessionRecord, index = session.runs.length - 1): boolean {
+    const target = holdOn(this.record, key)?.target; const run = session.runs[index];
+    return target !== undefined && run !== undefined && target.sessionId === session.sessionId && (run.control?.attemptId ?? this.legacyAttempt(session, index)) === target.attemptId;
+  }
+
   private reconcileLaneTakeover(): Promise<void> {
     if (this.takeoverReading) return this.takeoverReading;
+    // The startup look at the saved sessions may be writing the same record, and what it settles is read next time.
+    if (this.savedSessionsSettled && !this.sessionsChecked) return Promise.resolve();
     const lane = this.lane;
     const reading = this.reconcileTakeoverOnce().finally(() => { if (lane.takeoverReading === reading) lane.takeoverReading = undefined; });
     this.takeoverReading = reading; return reading;
@@ -2709,6 +2739,17 @@ export class Engine {
       // scan and saved-event callbacks. No readiness may race those writers.
       const running = this.current?.session; const attempt = running?.runs.at(-1);
       if (this.current?.processRunning && running?.sessionId === hold.target.sessionId && attempt && (attempt.control?.attemptId ?? this.legacyAttempt(running, running.runs.length - 1)) === hold.target.attemptId) throw new OwnershipError("takeover_pending", "Waiting for final attempt and tracked-process observations to finish.");
+      // One an earlier Kiln launched from this pause still runs: it is no terminal of the person's, and it has the conversation until it ends.
+      if (this.current?.processRunning && this.recoveredLive) throw new OwnershipError("takeover_pending", "The session Kiln launched from this pause is still running. Kiln waits for it to end.");
+      // No Kiln saw the attempt end, so its hold saves that it did (Kiln Run It Again AC-LIVE-02). Cursor's is saved as its terminal is closed.
+      if (run.endedAt === undefined && session.agentId !== "cursor") {
+        // Antigravity CLI's own cleanup comes first, as at any other end no Kiln saw.
+        if (session.agentId === "antigravity") await this.stopLeftOverProcess(session);
+        if (!run.antigravity?.cleanupFailure) {
+          await settleGoneRun({ stateDirectory: this.stateDirectory, session, index: session.runs.indexOf(run), configFolder: claudeConfigFolder(this.environment), cutOff: false });
+          this.commands.reconcileUnsettled();
+        }
+      }
       // The background-process lookup runs first, because the release checks stop at the first unmet condition (Kiln Pause Now, "The Pause Now State").
       if (pauseNow && run.live) {
         const alive = await aliveTrackedProcesses(readGate(run.live.gateDirectory).tracked).catch(() => undefined);
@@ -5337,7 +5378,7 @@ export class Engine {
     if (this.heldAtBoundary && !this.lanesInPlanOrder.some(lane => lane.current?.processRunning)) return false;
     if (this.phaseWorking || this.workingBehindWait) return true;
     // Held by an instruction Kiln can't settle, the run does no more than the steps under way: an exit after them never waits for it (Kiln Run It Again AC-HOLD-02).
-    if (this.heldReceipt) return this.unconfirmedSessions.length > 0;
+    if (this.heldReceipt || this.storageFault) return this.unconfirmedSessions.length > 0;
     // A session Kiln can't check may still be at its step: an exit after that step waits for it, and Exit now interrupts it (Kiln Run It Again AC-LIVE-01).
     if (this.unconfirmedSessions.length) return true;
     if (this.workingProbe && this.workingCache !== undefined) return this.workingCache;
@@ -5378,14 +5419,15 @@ export class Engine {
     if (this.exitHoldReason) return refuse(this.exitHoldReason);
     if (this.isUnderway) { const refused = await this.folderRefusal(); if (refused) return refused; }
     if (this.reviewUnread) return refuse(this.reviewCheckFailedReason ?? "Kiln is checking the run.");
-    if (this.currentlyComplete) return refuse("The feature is complete.");
+    if (this.currentlyComplete && !this.restartReview) return refuse("The feature is complete.");
     // A press never rides on a billing approval saved after it (Kiln Billing Safeguards, Concurrency), so this one doesn't wait.
     if (this.billing.busy) return refuse("Kiln is saving a billing approval. Press Start again once it’s saved.");
     // A press waits for a field check that is already running (run restart AC-FROM-06). With none running it
     // doesn't yield, so a base check asked for in the same turn finds Start's setup already under way.
     if (record.startedAt === undefined && !this.settingUp && this.fieldChecksRunning > 0) await this.idleWithin(() => this.fieldChecksRunning > 0, 15_000);
     const review = this.restartReview;
-    if (!review || review.action === "start") {
+    // On a finished run Resume Kiln reads GitHub or the plan first; what it launches after that checks its own agent.
+    if ((!review || review.action === "start") && !this.finished) {
       // Before Start every needed agent is checked (AC-AGENTS-01); a resume checks the agent its next activity launches on.
       const problem = this.record.startedAt === undefined ? this.modelsProblem : this.selectionIssue(review?.phases && review.activityKey);
       if (problem) return refuse(problem);
@@ -8079,6 +8121,8 @@ export class Engine {
     this.record.continuation ??= { formatVersion: 1, journalIndexed: true, currentAcceptanceId: acceptance.id, acceptances: [], executions: [] };
     this.record.continuation.currentAcceptanceId = acceptance.id;
     this.saveContinuation(acceptance);
+    // Continue is as explicit as Resume Kiln, so it ends a review that waits for one, once the record holds what was accepted.
+    this.endReview();
     this.lane.kickPending = true;
     return { ok: true };
   }
@@ -8089,7 +8133,7 @@ export class Engine {
     const acceptance = readAcceptance(this.stateDirectory, row.id);
     const branch = sourceBranch(acceptance.proposal);
     this.record.continuationStartFrom = branch === undefined ? { newFromBase: true } : { branch };
-    acceptance.state = "preparing"; delete acceptance.reason; this.saveContinuation(acceptance);
+    acceptance.state = "preparing"; delete acceptance.reason; this.saveContinuation(acceptance); this.endReview();
     this.lane.kickPending = true;
     return { ok: true };
   }
@@ -8259,9 +8303,9 @@ export class Engine {
    * Start from on a finished run's page (Kiln Pick Up Work Built by Hand AC-PICKUP-06): saves the
    * person's choice and checks the plan for it. One that isn't offered is refused with the list.
    */
-  async chooseContinuationStart(choice: StartFromChoice): Promise<{ ok: true; check: CompletedPlanCheck } | { ok: false; status: 409 | 422; code: string; reason: string; startFrom?: FinishedStartFrom }> {
+  async chooseContinuationStart(choice: StartFromChoice): Promise<{ ok: true; check: CompletedPlanCheck } | { ok: false; status: 409 | 422; code: string; reason: string; held_by?: HeldBy; startFrom?: FinishedStartFrom }> {
     if (this.reviewCheckFailedReason) return { ok: false, status: 409, code: "control_unavailable", reason: this.reviewCheckFailedReason };
-    if (this.settingUp || this.driving || this.deliveryBusy || this.stopping || this.commands.busy || openPlanPush(this.record) || openMerge(this.record)) return { ok: false, status: 409, code: "busy", reason: "Kiln is already checking or changing work." };
+    if (this.settingUp || this.driving || this.deliveryBusy || this.stopping || this.commands.busy || openPlanPush(this.record) || openMerge(this.record)) return { ok: false, status: 409, code: "busy", reason: "Kiln is already checking or changing work.", ...this.commands.heldBack };
     const shown = this.record.completedPlanCheck;
     const startFrom = (shown?.result ?? shown?.earlierResult)?.startFrom;
     if (!startFrom?.choices.some(one => sameChoice(one, choice))) return { ok: false, status: 422, code: "start_from_not_offered", reason: notOfferedLine(choice, startFrom), ...(startFrom ? { startFrom } : {}) };
@@ -8373,7 +8417,7 @@ export class Engine {
     if (offer.kind === "all_merged") return { offered: false, available: false, reason: "Every pull request of this delivery is merged." };
     if (offer.kind === "closed") return { offered: false, available: false, reason: "A pull request of this delivery was closed on GitHub without merging." };
     if (offer.kind === "unreadable") return { offered: false, available: false, reason: "GitHub could not be read for this delivery's pull requests." };
-    if (this.mergeBusy(false)) return { offered: true, available: false, reason: MERGE_BUSY };
+    if (this.mergeBusy(false)) return { offered: true, available: false, reason: this.commands?.heldBack?.reason ?? MERGE_BUSY };
     if (this.exitHoldReason) return { offered: true, available: false, reason: this.exitHoldReason };
     const plan = this.routesFor(MERGE_KEY);
     if (plan.policy === "everything" && plan.alternatives.length) {
@@ -8419,7 +8463,7 @@ export class Engine {
     // The press decides on a fresh reading, so a saved closed, unknown or merged state refuses only after it.
     const control = this.mergeControl();
     if (!this.finished || this.record.afterDelivery?.merge || mergeOffer(this.record).kind === "nothing") return { ok: false, code: "merge_unavailable", reason: control.reason!, status: 409 };
-    if (this.mergeBusy(pressed)) return { ok: false, code: "busy", reason: MERGE_BUSY, status: 409 };
+    if (this.mergeBusy(pressed)) return { ok: false, code: "busy", reason: this.commands.heldBack?.reason ?? MERGE_BUSY, status: 409 };
     this.checking = true;
     this.changed();
     try {
@@ -8427,6 +8471,7 @@ export class Engine {
       if (this.stopping) return { ok: false, code: "merge_unavailable", reason: "Kiln is stopping.", status: 409 };
       const offer = mergeOffer(this.record);
       if (offer.kind === "all_merged") {
+        this.endReview();
         if (pressed) this.record.controlApplied = { operationId, outcome: "already_merged" };
         this.save();
         this.confirmedMerge();
@@ -8444,6 +8489,8 @@ export class Engine {
       const at = this.now().toISOString();
       this.record.afterDelivery!.merge = { operationId, requestedAt: at, via, pullRequests: offer.toMerge.map(row => ({ repository: row.repository, number: row.number })), pressHeads };
       if (pressed) this.record.controlApplied = { operationId, outcome: "merge_started" };
+      // The press is as explicit as Resume Kiln, so it ends a review that waits for one.
+      this.endReview();
       this.save();
     } finally {
       this.checking = false;
@@ -8454,6 +8501,23 @@ export class Engine {
     return { ok: true, outcome: "merge_started" };
   }
 
+  /** Whether Auto merge when done is still to decide on this delivery. */
+  private get autoMergeDue(): boolean {
+    const { record } = this;
+    return !!record.settings.autoMerge && this.currentlyComplete && !record.afterDelivery?.merge && !record.afterDelivery?.autoMerge && !["nothing", "all_merged"].includes(mergeOffer(record).kind);
+  }
+
+  /**
+   * What Kiln would go on to by itself on a finished run, which a released instruction leaves for
+   * Resume Kiln: an accepted continuation, else the merge. A merge a critical finding holds starts nothing.
+   */
+  private get nextOnFinishedRun(): ReviewedActivity | undefined {
+    const accepted = this.pendingContinuation();
+    // One with nothing left to build goes on with an audit or its final delivery, which has no key until it is prepared.
+    if (accepted) return { activityKey: accepted.proposal.added[0]?.id ?? accepted.id, action: "start" };
+    return this.autoMergeDue && !this.deliveredForYou()?.items.some(isCritical) ? { activityKey: MERGE_KEY, action: "start" } : undefined;
+  }
+
   /**
    * Auto merge when done (Kiln After Delivery AC-MERGE-11, "Auto Merge When Done"): once a build
    * finishes with the setting on, Kiln decides once whether to start the merge itself. A critical
@@ -8462,8 +8526,10 @@ export class Engine {
    */
   private autoMergeWhenDone(): void {
     const record = this.record;
-    if (!record.settings.autoMerge || this.autoMerging || this.stopping || this.closed || this.exiting || this.reviewingRestart || !this.currentlyComplete) return;
-    if (record.afterDelivery?.merge || record.afterDelivery?.autoMerge || ["nothing", "all_merged"].includes(mergeOffer(record).kind)) return;
+    // What ended while an earlier look found Kiln busy is looked at again once that one is over.
+    if (this.autoMerging) { this.autoMergeAsked = true; return; }
+    // A run read again after a released instruction starts nothing until Resume Kiln, from before a restart's own reading of it.
+    if (this.stopping || this.closed || this.exiting || this.reviewingRestart || record.restartReviewBarrier || !this.autoMergeDue) return;
     const decide = (outcome: AutoMergeDecision["outcome"], reason?: string) => {
       (record.afterDelivery ??= { pullRequests: [] }).autoMerge = { at: this.now().toISOString(), outcome, ...(reason ? { reason } : {}) };
       this.save();
@@ -8476,7 +8542,10 @@ export class Engine {
       if (answer.code === "busy" || this.record !== record || this.stopping || this.closed) return;
       if (record.afterDelivery?.merge) decide("started");
       else if (!answer.ok) decide("refused", answer.reason);
-    })().catch((error: unknown) => { if (!this.closed && !this.stopping) decide("refused", (error as Error).message); }).finally(() => { this.autoMerging = undefined; });
+    })().catch((error: unknown) => { if (!this.closed && !this.stopping) decide("refused", (error as Error).message); }).finally(() => {
+      this.autoMerging = undefined;
+      if (this.autoMergeAsked) { this.autoMergeAsked = false; this.autoMergeWhenDone(); }
+    });
   }
 
   /**
@@ -8763,6 +8832,8 @@ export class Engine {
     this.record.afterDelivery ??= { pullRequests: [] };
     (this.record.afterDelivery.planPushes ??= []).push(push);
     this.record.controlApplied = { operationId: receipt.id, outcome: "plan_push_started" };
+    // This press of Continue is as explicit as Resume Kiln too.
+    this.endReview();
     this.save();
     this.lane.kickPending = true;
     return { ok: true, outcome: "plan_push_started" };
@@ -9487,13 +9558,15 @@ export class Engine {
   private settleSavedSessions(): Promise<void> { return this.savedSessionsSettled ??= this.checkSavedSessions(); }
 
   private async checkSavedSessions(): Promise<void> {
+    // A reading of a hold begun before this may be writing one of these records.
+    await Promise.all(this.lanes.map(lane => lane.takeoverReading));
     for (const key of Object.keys(this.record.phases)) {
-      // A held conversation is read by its hold, which nothing here may release.
-      if (holdOn(this.record, key)) continue;
       const named = this.unsettledLaunches().flatMap(receipt => receipt.phase_key === key ? [this.sessionRecord(key, receipt.session_id!)] : []);
       const sessions = new Map([this.latestSession(key), ...named].flatMap(session => session ? [[session.sessionId, session] as const] : []));
       for (const session of sessions.values()) {
         if (this.stopping || this.closed) return;
+        // The attempt a hold owns is read by that hold, which nothing here may release. One launched from the hold since is settled here like any other.
+        if (this.heldAttempt(key, session)) continue;
         await this.inLane(this.laneOf(key), () => this.settleSavedSession(key, session, named.some(one => one?.sessionId === session.sessionId)));
       }
     }
@@ -9570,14 +9643,15 @@ export class Engine {
     for (const [key, facts] of Object.entries(this.record.phases)) {
       if (only !== undefined && key !== only) continue;
       // What a launch came to isn't known while its process is left alone.
-      if (this.carriedSeries.has(key) || this.leftAlone.has(key) || holdOn(this.record, key)) continue;
+      if (this.carriedSeries.has(key) || this.leftAlone.has(key)) continue;
       const session = this.latestSession(key); const run = session?.runs.at(-1); const last = this.lastRecord(key);
+      if (session && this.heldAttempt(key, session)) continue;
       if (last && last.runs.length === 0) removePendingLaunch(this.stateDirectory, last);
       if (!session || run?.seriesId === undefined || run.launchTry === undefined) continue;
       const { seriesId } = run; const first = firstOfSeries(session, seriesId, id => this.sessionRecord(key, id));
       const remove = () => removePendingLaunch(this.stateDirectory, first);
       const receipt = this.commands.all().find(one => one.id === run.control?.operationId);
-      const own = receipt?.source === "automatic" && endedBeforeItBegan(run) && !facts.doneAt && !facts.stop;
+      const own = receipt?.source === "automatic" && endedBeforeItBegan(run) && !facts.doneAt && !facts.stop && !holdOn(this.record, key);
       const pending = pendingOf(this.stateDirectory, first, { executionId: this.record.executionId!, phaseKey: key, seriesId });
       // An earlier Kiln saved no copy of what it sent, only its digest.
       const older = receipt?.series_id === undefined && (session.agentId ?? "claude_code") === "claude_code" && run.cause === "launch";
@@ -9744,7 +9818,8 @@ export class Engine {
     const authority = readPendingAuthority(this.stateDirectory, this.record);
     const active = this.record.continuation?.acceptances.find(row => row.id === this.record.continuation?.currentAcceptanceId && row.state === "active" && row.newExecutionId === this.record.executionId);
     if (authority?.state === "pending" && authority.executionId === this.record.executionId && active && readAcceptance(this.stateDirectory, active.id).pendingAuthorityId === authority.id) { authority.state = "adopted"; authority.acceptanceId = active.id; this.writeContinuationMetadata(() => writePendingAuthority(this.stateDirectory, authority)); }
-    const pending = this.pendingContinuation();
+    // One a released instruction left waits for Resume Kiln, across a restart too (Kiln Run It Again AC-HOLD-03).
+    const pending = this.record.restartReviewBarrier ? undefined : this.pendingContinuation();
     if (pending) await this.prepareContinuation(pending);
     if (this.record.completedAt) { if (this.currentlyComplete) await this.checkCompletedPlan(); return { ok: true }; }
     if (this.record.setupCompletedAt === undefined) {
@@ -9818,7 +9893,8 @@ export class Engine {
           : decision.kind === "waiting" ? { activityKey: decision.phaseKey, action: "wait" }
           // Only a released instruction holds an after-delivery activity that hasn't started; any other start goes on with it.
           : !this.record.restartReviewBarrier ? undefined
-          : decision.kind === "start_merge" || decision.kind === "start_plan_push" ? { activityKey: openAfterDeliveryKey(this.record)!, action: "start" } : undefined;
+          : decision.kind === "start_merge" || decision.kind === "start_plan_push" || decision.kind === "plan_push_accepting" ? { activityKey: openAfterDeliveryKey(this.record)!, action: "start" }
+          : decision.kind === "complete" ? this.nextOnFinishedRun : undefined;
         this.review = single && { single: this.reviewedPreflight ?? single };
       }
       // `kiln run <path> --resume` skips the review and resumes as its Resume would (AC-PREFLIGHT-01, `resume`).
@@ -9934,18 +10010,19 @@ export class Engine {
       // Looked at before anything is shown, so nothing says it works from the saved record alone.
       await this.observeRecoveredLive();
     };
-    if (this.heldHere) {
-      const target = this.heldHere.takeover.target;
-      const session = this.sessionRecord(target.activityKey, target.sessionId);
-      const run = session?.runs.at(-1);
-      if (!session || !run || run.endedAt || (run.control?.attemptId ?? this.legacyAttempt(session, session.runs.length - 1)) !== target.attemptId) return undefined;
+    // The latest launch is the attempt a hold owns, or one made from that hold since, which is taken on like any other.
+    const held = this.heldHere?.takeover.target.activityKey; const latest = held === undefined ? undefined : this.latestSession(held);
+    if (held !== undefined && (!latest || this.heldAttempt(held, latest))) {
+      const target = this.heldHere!.takeover.target;
+      const session = latest; const run = session?.runs.at(-1);
+      if (!session || !run || run.endedAt) return undefined;
       // A Cursor terminal left by an earlier Kiln has lost its admission hook's controller and can
       // start no tool. It is closed and its work settled, as before any other Cursor resume.
       if (session.agentId === "cursor") { await this.stopLiveProcess(session); return undefined; }
       try { await requireExited(run); return undefined; }
       catch { await adopt(target.activityKey, session); return target.activityKey; }
     }
-    const previous = this.latestSessionOverall();
+    const previous = held === undefined ? this.latestSessionOverall() : { phaseKey: held, session: latest! };
     const previousRun = previous?.session.runs.at(-1);
     // A process Kiln can't tell from another is left alone, and its stop says so.
     if (!previous || !previousRun || previousRun.endedAt || previousRun.cleanupUnresolved || previous.session.agentId !== "claude_code" || previous.session.kind === "pull_request") return undefined;
@@ -10279,6 +10356,7 @@ export class Engine {
     const hold = this.isStarting(key) ? undefined : pauseHoldOn(this.record, key);
     // Reaching the gate ends the agent's work. The phase is still pausing until the pause is released, as today's header reads (Kiln Pause Now).
     if (hold) return hold.releasedAt !== undefined ? "paused" : this.unconfirmed(key) ? "unconfirmed" : "pausing";
+    if (this.launchHeldBack(key) === "pause") return "paused";
     const state = this.phaseState(key);
     // A phase the run's Pause now lets finish first, as one on Codex, is one the pause waits for.
     if (state === "working" && this.runPause?.finishing.some(one => one.phase === key) && !this.atRest(key)) return "pausing";
@@ -10572,7 +10650,7 @@ export class Engine {
     for (;;) {
       if (laneKey !== undefined && this.laneOver(laneKey)) { this.endLane(this.lane); return; }
       const continuation = this.pendingContinuation();
-      if (continuation && !this.commands.blocked && !this.stopping) { await this.prepareContinuation(continuation); if (this.record.executionId === continuation.completedExecutionId) return; }
+      if (continuation && !this.commands.blocked && !this.stopping && !this.inReview) { await this.prepareContinuation(continuation); if (this.record.executionId === continuation.completedExecutionId) return; }
       if (this.inReview && !this.requestedResume && !this.requestedLaunch || this.recoveredLive || this.liveControlHere && !this.requestedResume && !this.requestedLaunch) return;
       if (this.commands.blocked || this.stopping || this.exiting || !this.isUnderway || this.currentlyComplete || this.record.billing?.hold && !this.requestedResume && !this.requestedLaunch && (laneKey === undefined ? !this.preflightUnderHold : this.heldApart(laneKey))) return;
       // A changed Allow early merges holds from here: no session is working, and the next one's prompt is not built yet (AC-PERMIT-04).
@@ -12830,7 +12908,8 @@ export class Engine {
     const digest = preparationDigest(references);
     const retained = state.submissions.find(row => row.bindingId === binding.id && row.sessionId === session.sessionId && row.digest === digest);
     if (retained && (state.stage !== "preparation" || retained.run === runIndex)) return { ok: true, status: 200 as const, disposition: state.verifiedCheckpoint && !state.reason ? "verified" : "submitted", checks: this.preparationStatus(body.executionId, body.phaseId)?.checks };
-    if (this.commands.blocked || this.stopping) return { ok: false, status: 503 as const, code: "state_write_failed", reason: this.commands.fault ?? "Preparation ownership needs recovery before another submission." };
+    const refused = this.preparationRefusal();
+    if (refused) return refused;
     for (const reference of references) {
       if (!reference || typeof reference !== "object") return { ok: false, status: 400 as const, reason: "Use typed preparation references." };
       if (reference.kind === "git_revision") {
@@ -12845,11 +12924,19 @@ export class Engine {
     if (previous && previous.digest !== digest) return { ok: false, status: 409 as const, code: "result_conflict", reason: "This preparation turn already submitted different references." };
     if (!previous) {
       if (state.stage !== "preparation" || !this.current?.processRunning || this.current.session?.sessionId !== session.sessionId) return { ok: false, status: 409 as const, reason: "Only the current preparation turn can submit new references." };
-      if (this.commands.blocked || this.stopping) return { ok: false, status: 503 as const, code: "state_write_failed", reason: this.commands.fault ?? "Preparation ownership needs recovery." };
+      const refusedSince = this.preparationRefusal();
+      if (refusedSince) return refusedSince;
       state.submissions.push({ bindingId: binding.id, sessionId: session.sessionId, run: runIndex, references, digest });
       this.writeContinuationMetadata(() => this.save());
     }
     return { ok: true, status: 200 as const, disposition: state.verifiedCheckpoint ? "verified" : "submitted", checks: this.preparationStatus(body.executionId, body.phaseId)?.checks };
+  }
+
+  /** Why no preparation result is taken now: an instruction is held, which the refusal names (Kiln Run It Again AC-HOLD-03), or Kiln can't save one. */
+  private preparationRefusal() {
+    if (this.commands.heldBack) return { ok: false, status: 409 as const, code: "busy", ...this.commands.heldBack };
+    if (this.commands.blocked || this.stopping) return { ok: false, status: 503 as const, code: "state_write_failed", reason: this.commands.fault ?? "Preparation ownership needs recovery before another submission." };
+    return undefined;
   }
 
   private preparationContext() {
@@ -14346,7 +14433,8 @@ export class Engine {
         this.watchTakeover(); this.changed();
         return { kind: "stopped" };
       }
-      if (this.commands.blocked) return { kind: "stopped" };
+      // Nothing can be saved of it now. Stop waiting, or the next start, judges it; until then no page shows it working.
+      if (this.commands.blocked) { this.current = undefined; this.changed(); return { kind: "stopped" }; }
       if (this.stopping) return { kind: "stopping" };
       if (calledOff) {
         const over = this.record.phases[phaseKey]?.doneAt !== undefined || this.dropCancelled(phaseKey);

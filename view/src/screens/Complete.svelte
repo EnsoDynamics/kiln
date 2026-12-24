@@ -102,6 +102,10 @@
   // Resume for a merge session held at the restart review (Kiln After Delivery, "Ctrl+C and restart"): the review's Resume.
   // A session that never began is started, not picked up: Kiln read the run again and holds it here (Kiln Run It Again, "Stop waiting and check the run").
   const starting = $derived(snapshot.restartReview?.action === "start");
+  // Auto merge when done, not yet decided when Kiln stopped waiting for an instruction: Resume Kiln starts it, and Merge below is the person's own (AC-HOLD-03).
+  const autoWaits = $derived(snapshot.restartReview?.activityKey === "merge" && !mergeOpen);
+  // An accepted continuation waits for the same press.
+  const continuationWaits = $derived(!!snapshot.restartReview && snapshot.continuation?.acceptance?.state === "preparing");
   let resuming = $state(false);
   let resumeProblem = $state<string>();
   async function pressResume() {
@@ -155,7 +159,7 @@
     <p class="note done-line" data-nothing-left>Nothing is left for Kiln to do on this PRD. Exit Kiln at the top of the page stops it; the {pullRequests.length > 1 ? "worktrees stay" : "worktree stays"} until you remove {pullRequests.length > 1 ? "them" : "it"}.</p>
     {#if url}<div class="open"><a class="button" href={url} target="_blank" rel="noopener noreferrer"><Icon name="external" size={15} />Open on GitHub</a></div>{/if}
     {#if panelShown && !planPush && phasesFound}<p class="note">{offerHeading(found!)}. Continue is at the top of this page.</p>{/if}
-    {#if panelShown && !planPush && checkInCard}<CompletedPlanCheck inCard {now} holds={snapshot.exit?.holds} loading={checking} acceptance={snapshot.continuation?.acceptance} paused={snapshot.continuation?.paused} mergeAgent={mergeAgent} autoMerge={snapshot.settings.autoMerge?.on === true} pushModel={after?.planPushModel} labels={labelOf} {check} {config} {connected} prdDirectory={snapshot.feature.prdFolder.replace(/\/$/, "")} />{/if}
+    {#if panelShown && !planPush && checkInCard}<CompletedPlanCheck inCard {now} holds={snapshot.exit?.holds} loading={checking} acceptance={snapshot.continuation?.acceptance} paused={snapshot.continuation?.paused} mergeAgent={mergeAgent} resume={continuationWaits ? { press: pressResume, busy: resuming, problem: resumeProblem } : undefined} autoMerge={snapshot.settings.autoMerge?.on === true} pushModel={after?.planPushModel} labels={labelOf} {check} {config} {connected} prdDirectory={snapshot.feature.prdFolder.replace(/\/$/, "")} />{/if}
   {:else if after?.offer.note}
     {#if auto?.outcome === "held" || auto?.outcome === "refused"}
       <div class="held" data-auto-merge-held>
@@ -163,8 +167,16 @@
         <p>{#if auto.outcome === "held"}Not merged automatically. Auto merge when done is on, but Kiln holds the merge when the final audits report a critical finding. Read it in <a href="#for-you">For you</a>; merge when you’re satisfied.{:else}Not merged automatically. Kiln couldn’t start the merge session: {auto.reason}{/if}</p>
       </div>
     {/if}
+    {#if autoWaits}
+      <div class="held" data-auto-merge-waits>
+        <span class="held-icon"><Icon name="pause" size={18} /></span>
+        <p>Not merged yet. Auto merge when done is on, and Kiln starts nothing by itself until you press Resume Kiln.</p>
+      </div>
+      <div class="open">{@render resumeKiln()}</div>
+      {#if resumeProblem}<p class="history-gap" role="alert">{resumeProblem}</p>{/if}
+    {/if}
     <div class="open">
-      <button class="button solid" type="button" disabled={lock.on || !connected || !config || merging || !after.offer.available} title={after.offer.available ? undefined : after.offer.reason} onclick={pressMergeButton}>{merging ? "Starting…" : `Merge with ${mergeAgent}`}</button>
+      <button class="button" class:solid={!autoWaits} type="button" disabled={lock.on || !connected || !config || merging || !after.offer.available} title={after.offer.available ? undefined : after.offer.reason} onclick={pressMergeButton}>{merging ? "Starting…" : `Merge with ${mergeAgent}`}</button>
       {#if url}<a class="button" href={url} target="_blank" rel="noopener noreferrer"><Icon name="external" size={15} />Open on GitHub</a>{/if}
     </div>
     <p class="note">{after.offer.note}</p>
@@ -176,6 +188,8 @@
     <p class="history-gap">{after.offer.line}</p>
   {/if}
 {/snippet}
+
+{#snippet resumeKiln()}<button class="button solid" type="button" disabled={lock.on || !connected || !config || resuming || !!snapshot.exit?.holds} onclick={pressResume}>{resuming ? "Resuming…" : "Resume Kiln"}</button>{/snippet}
 
 {#snippet waitingLine()}
   {#if awaiting && !mergeOpen}
@@ -205,7 +219,7 @@
       {#if pushRow?.model}<RowModel model={pushRow.model} underway={true} unnamed={true} decision={pushRow.launchDecision ?? pushRow.details} {connected} label="Push model" />{/if}
       {#if planPush.state === "interrupted"}
         <div class="open"><button class="button solid" type="button" disabled={lock.on || !connected || !config || resuming || !!snapshot.exit?.holds} onclick={pressResume}>{starting ? "Resume Kiln" : "Resume"}</button></div>
-        <p class="note">{starting ? "Kiln was stopped before the push session began. Resume Kiln reads origin first; if the plan is still to push, it starts the session." : "Kiln was stopped while the push session ran. Resume reads origin first; if the plan is still to push, it picks up the same session where it stopped."}</p>
+        <p class="note">{planPush.pushed ? "The plan is pushed. Resume Kiln checks for new phases again, and starts the build when the same phases are still ready." : starting ? "Kiln was stopped before the push session began. Resume Kiln reads origin first; if the plan is still to push, it starts the session." : "Kiln was stopped while the push session ran. Resume reads origin first; if the plan is still to push, it picks up the same session where it stopped."}</p>
         {#if resumeProblem}<p class="history-gap" role="alert">{resumeProblem}</p>{/if}
       {:else if planPush.state === "accepting"}
         <p class="note">The plan is pushed. Kiln is checking for new phases again, and starts the build when the same phases are still ready.</p>
@@ -216,7 +230,7 @@
       {/if}
     </section>
   {/if}
-  {#if panelShown && !planPush && !checkInCard}<CompletedPlanCheck holds={snapshot.exit?.holds} loading={checking} acceptance={snapshot.continuation?.acceptance} paused={snapshot.continuation?.paused} mergeAgent={mergeAgent} autoMerge={snapshot.settings.autoMerge?.on === true} pushModel={after?.planPushModel} labels={labelOf} {check} {config} {connected} prdDirectory={snapshot.feature.prdFolder.replace(/\/$/, "")} />{/if}
+  {#if panelShown && !planPush && !checkInCard}<CompletedPlanCheck holds={snapshot.exit?.holds} loading={checking} acceptance={snapshot.continuation?.acceptance} paused={snapshot.continuation?.paused} mergeAgent={mergeAgent} resume={continuationWaits ? { press: pressResume, busy: resuming, problem: resumeProblem } : undefined} autoMerge={snapshot.settings.autoMerge?.on === true} pushModel={after?.planPushModel} labels={labelOf} {check} {config} {connected} prdDirectory={snapshot.feature.prdFolder.replace(/\/$/, "")} />{/if}
   <DevelopmentDelivery {snapshot} {connected} {config} />
   {#if !connected && lastSeenAt !== undefined}<DisconnectedBanner {lastSeenAt} {now} />{/if}
   {#if multi && pullRequests.length > 0}

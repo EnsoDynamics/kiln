@@ -6,13 +6,13 @@
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { auditKey } from "../audit/workflow.js";
 import { readReceipts, type Receipt } from "../control/commands.js";
 import { readWork } from "../control/private-state.js";
-import { handoffProjection } from "../control/projection.js";
+import { handoffProjection, statusProjection } from "../control/projection.js";
 import { processStartTime, type ProcessProbe } from "../platform/process-start-time.js";
 import type { LaunchControls } from "../session/launch-end.js";
 import { readPendingLaunch } from "../state/pending-launch.js";
@@ -20,6 +20,7 @@ import { writeSessionRecord, type PrdRecord, type SessionRun } from "../state/re
 import { startFixtureController } from "../test-support/controller-server.js";
 import { createHarness, landingSession, pullRequestSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
 import { git } from "../test-support/git-repositories.js";
+import { soleHold } from "../test-support/holds.js";
 import { failingLaunches, IDENTITY_FAILURE, instruct, killedOutright, processRunning, recordsOf, stuckFirstLaunch, submitTo, type IdentityOutcome } from "../test-support/launch-failures.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
 import type { Engine, EngineOptions } from "./engine.js";
@@ -324,6 +325,90 @@ describe("killed while a session worked", () => {
     expect(lastRun().endedAt).toBeDefined();
     expect(view().needsYou).toMatchObject({ phaseId: "1", checks: expect.arrayContaining([expect.objectContaining({ name: "Recovered conversation", passed: false })]) });
     expectNothingUnderWay();
+  });
+});
+
+// A pause owns the attempt it holds. What was launched from it since is settled like any other launch (AC-HOLD-04).
+describe.skipIf(process.platform !== "darwin")("killed while a pause held the step", () => {
+  /** Phase 1's attempts as `kiln status --detail full` lists them. */
+  const attempts = () => {
+    const status = statusProjection(readWork(dirname(dirname(h.stateDirectory)), h.stateDirectory), h.engine, true) as unknown as { session_history: { phases: { conversations: { attempts: object[] }[] }[] } };
+    return status.session_history.phases[0]!.conversations.flatMap(one => one.attempts);
+  };
+  /** Phase 1 held by Pause now while its session works, which `then` may let end. */
+  async function toPause(controls?: (own: LaunchControls) => LaunchControls): Promise<{ letEnd: () => void }> {
+    await harness([], [], controls ? { controls } : {});
+    h.env.KILN_STANDIN_VERSION = "2.1.311";
+    mkdirSync(join(h.env.CLAUDE_CONFIG_DIR!, "sessions"), { recursive: true });
+    const release = join(h.sandbox.root, "release");
+    writeFileSync(h.scenarioPath, JSON.stringify({ sessions: [{ actions: [{ text: "Building the intake form." }, { waitForFile: release }, { result: "Yielded with unfinished work." }] }, landingSession("src/one.txt"), ...rest] }));
+    await start();
+    await waitFor(() => !!h.engine.liveView()?.available && !h.engine.commands.busy && h.engine.current?.latestLine?.text?.includes("Building the intake form.") === true);
+    const target = h.engine.liveTarget()!;
+    expect(h.engine.commands.submit({ command_id: "pause-now", execution_id: target.executionId, status_token: JSON.stringify(target), action: "take-over", inputs: { target } })).toMatchObject({ ok: true });
+    await h.engine.commands.settled("pause-now");
+    return { letEnd: () => writeFileSync(release, "") };
+  }
+  const released = () => waitFor(async () => { await h.engine.reconcileTakeover(); return soleHold(h.engine.record)?.state === "released"; }, 15_000);
+
+  it("saves that the held session ended, for the page and kiln status, and Resume carries it on", async () => {
+    await toPause();
+    await startedAgain(await killedOutright(h));
+    await released();
+    expect(lastRun()).toMatchObject({ endedAt: expect.any(String), handoff: "confirmed" });
+    expect(lastRun().interruptedBy).toBeUndefined();
+    expect(attempts()).toEqual([expect.objectContaining({ state: "stopped", ended_at: lastRun().endedAt })]);
+    expectNothingUnderWay();
+    expect(await instruct(h.engine, "resume")).toMatchObject({ state: "completed", outcome: "session_resumed" });
+    await phaseOneDone();
+  });
+
+  it("settles a Resume and then a reply it was killed in the middle of launching, each once, with the pause and its page as they were", async () => {
+    const { letEnd } = await toPause(slowAt(2));
+    letEnd(); await h.engine.settled(); await released();
+    const resume = submitTo(h.engine, "resume");
+    await launching(2);
+    await startedAgain(await killedOutright(h), true);
+    expect(h.engine.commands.lookup(resume).operation).toMatchObject({ state: "failed", outcome: "dispatch_not_started", effects: { session: "not_started" } });
+    expect(recordsOf(h.engine, "1").map(one => one.runs.map(run => [run.cause, run.launchTry, run.handoff, run.endedAt !== undefined]))).toEqual([[["launch", 1, "confirmed", true], ["person_resume", 1, "not_started", true]]]);
+    await released();
+    expect(view().needsYou).toMatchObject({ phaseId: "1", resumeOffered: true });
+    expect(view().restartReview).toBeUndefined();
+    expectNothingUnderWay();
+    expect(launches.pids).toHaveLength(2);
+    h.engine["options"].launchControls = slowAt(3)(launches.controls);
+    const reply = submitTo(h.engine, "reply", { message: "The orders table." });
+    await launching(3);
+    await startedAgain(await killedOutright(h), true);
+    expect(h.engine.commands.lookup(reply).operation).toMatchObject({ state: "failed", outcome: "dispatch_not_started", effects: { session: "not_started", reply: "not_sent" } });
+    await released();
+    expect(view().needsYou).toMatchObject({ phaseId: "1", resumeOffered: true });
+    expectNothingUnderWay();
+    expect(launches.pids).toHaveLength(3);
+    h.engine["options"].launchControls = launches.controls;
+    expect(await instruct(h.engine, "resume")).toMatchObject({ state: "completed", outcome: "session_resumed" });
+    await phaseOneDone();
+    expect(launches.pids).toHaveLength(4);
+  });
+
+  it("watches a session resumed from the pause that is still running, starts nothing beside it, and settles its instruction once it ends", async () => {
+    const { letEnd } = await toPause(slowAt(2));
+    letEnd(); await h.engine.settled(); await released();
+    const resume = submitTo(h.engine, "resume");
+    await launching(2);
+    const other = otherProcess(); const started = await processStartTime(other.pid!);
+    await startedAgain(await killedOutright(h, () => editRun(run => { run.pid = other.pid!; run.processStartTime = started!; run.handoff = "send_intent"; })), true);
+    await waitFor(() => h.engine.workingSessions === 1);
+    await h.engine.reconcileTakeover();
+    expect(soleHold(h.engine.record)).toMatchObject({ state: "pending", reason: expect.stringContaining("The session Kiln launched from this pause is still running.") });
+    expect(launches.pids).toHaveLength(2);
+    other.kill("SIGKILL");
+    await waitFor(() => h.engine.workingSessions === 0);
+    await released();
+    expect(lastRun().endedAt).toBeDefined();
+    expect(["in_progress", "indeterminate"]).not.toContain((h.engine.commands.lookup(resume).operation as Receipt).state);
+    expectNothingUnderWay();
+    expect(launches.pids).toHaveLength(2);
   });
 });
 

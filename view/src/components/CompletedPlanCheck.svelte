@@ -20,7 +20,7 @@
   import { instructionLock } from "../lib/view-context.js";
   // inCard: once every pull request has merged, the answer sits in the pull request card beside Exit Kiln (AC-WAIT-03, mockup state 3).
   // `holds`: an exit hold's reason, which keeps Continue and Retry unavailable (Kiln Home Status and Navigation, "Exit after the current step").
-  let { check, config, connected, acceptance, prdDirectory, inCard = false, now, loading = false, holds, paused, mergeAgent = "your agent", autoMerge = false, pushModel, labels = name => name }: { holds?: string | undefined; paused?: StartPause | undefined; mergeAgent?: string; /** Auto merge when done is on, and carries into the build Continue starts (Kiln After Delivery AC-MERGE-10). */ autoMerge?: boolean; /** What the push Continue makes first would run on now. */ pushModel?: ModelView | undefined; labels?: (repository: string) => string; check?: CompletedPlanCheck; config?: PageConfig; connected: boolean; acceptance?: NonNullable<Snapshot["continuation"]>["acceptance"]; prdDirectory: string; inCard?: boolean; now?: number; loading?: boolean } = $props();
+  let { check, config, connected, acceptance, prdDirectory, inCard = false, now, loading = false, holds, paused, mergeAgent = "your agent", autoMerge = false, pushModel, resume, labels = name => name }: { /** Resume Kiln, while an accepted continuation waits for it after a held instruction was released (Kiln Run It Again AC-HOLD-03). */ resume?: { press: () => void; busy: boolean; problem?: string | undefined } | undefined; holds?: string | undefined; paused?: StartPause | undefined; mergeAgent?: string; /** Auto merge when done is on, and carries into the build Continue starts (Kiln After Delivery AC-MERGE-10). */ autoMerge?: boolean; /** What the push Continue makes first would run on now. */ pushModel?: ModelView | undefined; labels?: (repository: string) => string; check?: CompletedPlanCheck; config?: PageConfig; connected: boolean; acceptance?: NonNullable<Snapshot["continuation"]>["acceptance"]; prdDirectory: string; inCard?: boolean; now?: number; loading?: boolean } = $props();
   const lock = instructionLock();
   // loading: the page's own check as it opens (AC-FIND-01), which the screen starts; it reads as checking here until it answers.
   let refreshing = $state(false);
@@ -101,10 +101,15 @@
   {#if earlier}<p>Showing earlier results. The current phase count is unknown.</p>{/if}
   {#each check?.errors ?? [] as problem}<p class="problem">{problem}</p>{/each}
   {#if acceptance && ["preparing", "blocked"].includes(acceptance.state)}
-    <h3>{acceptance.state === "preparing" ? "Preparing additional work" : "Preparation needs attention"}</h3>
+    <h3>{resume ? "Additional work waits for Resume Kiln" : acceptance.state === "preparing" ? "Preparing additional work" : "Preparation needs attention"}</h3>
     {#if acceptance.reason}<p class="problem">{acceptance.reason}</p>{/if}
     {#each acceptance.repositories as repository}<p>{repository.label}: {repository.ready ? "Workspace ready" : "Waiting for setup"} · {repository.worktreePath}</p>{/each}
     {#if acceptance.state === "blocked"}<button class="button" class:busy={accepting} aria-busy={accepting} disabled={lock.on || !connected || continuing || pending || !!holds} onclick={() => accept(true)}>Retry preparation</button>{#if accepting}<BusyStatus text={setupText} />{/if}{/if}
+    {#if resume}
+      <p>Kiln starts nothing by itself until you press Resume Kiln, which sets up the workspace for the accepted work and starts its first step.</p>
+      <div class="actions"><button class="button solid" type="button" disabled={lock.on || !connected || !config || resume.busy || pending || !!holds} onclick={resume.press}>{resume.busy ? "Resuming…" : "Resume Kiln"}</button></div>
+      {#if resume.problem}<p class="problem" role="alert">{resume.problem}</p>{/if}
+    {/if}
     <p>The accepted plan is retained. Earlier delivery remains complete while preparation is reconciled.</p>
   {/if}
   {#if result && dismissed === result.proposal?.id}

@@ -24,6 +24,7 @@ import { waitFor, type Harness } from "../test-support/engine-harness.js";
 import { PRD } from "../test-support/fixture-documents.js";
 import { git } from "../test-support/git-repositories.js";
 import { soleHold } from "../test-support/holds.js";
+import { killedOutright } from "../test-support/launch-failures.js";
 import { writeSettings } from "../test-support/model-choices.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import { readGate } from "./gate.js";
@@ -428,6 +429,18 @@ it.skipIf(!supported)("takes a message, Pause after and its cancellation, Pause 
   expect(engine.record.phases["1"]?.doneAt).toBeDefined();
   expect(engine.record.liveControl).toBeUndefined();
 }, 180_000);
+
+it.skipIf(!supported)("saves that a held session no Kiln saw end has ended, when Kiln is started again (Kiln Run It Again AC-LIVE-02)", async () => {
+  const target = await setup(root => [[SKILL, { waitForFile: join(root, "never") }]]);
+  expect((await post("live/take-over", { instructionId: "pause", target })).status).toBe(202);
+  await server!.close(); server = undefined; unlock?.(); unlock = undefined;
+  engine = await killedOutright(h!, () => { const record = h!.engine.sessionRecord("1", target.providerSessionId); expect(record?.runs.at(-1)?.endedAt).toBeUndefined(); });
+  expect(await engine.prepare()).toEqual({ ok: true });
+  await engine.decide({ review: true });
+  await waitFor(async () => { await engine.reconcileTakeover(); return soleHold(engine.record)?.state === "released"; }, 20_000);
+  expect(run()).toMatchObject({ handoff: "confirmed", endedAt: expect.any(String) });
+  expect(engine.workingSessions).toBe(0);
+}, 60_000);
 
 /** A requirements stage running on Antigravity CLI, taking feedback live. `turns` is the stage session's. */
 async function stage(turns: (root: string) => Turn[], after: AgySession[] = []): Promise<void> {

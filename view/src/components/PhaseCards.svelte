@@ -44,8 +44,8 @@
   const cardState = (entry: PhaseInProgressView): keyof typeof STATE_WORDS => {
     // Paused once its pause is released; until then a pausing card, whatever the stop Kiln has recorded (Kiln Pause Now).
     if (entry.headerState === "paused" || entry.headerState === "pausing") return entry.headerState;
-    if (entry.state === "working") return entry.launchHeldByBilling ? "billing_held" : "starting";
-    return entry.state;
+    if (entry.launchHeldByBilling && (entry.state === "working" || entry.state === "interrupted")) return "billing_held";
+    return entry.state === "working" ? "starting" : entry.state;
   };
   /** Running, or pausing with no stop yet: the card is today's running card. */
   const running = (entry: PhaseInProgressView) => !!entry.current && (entry.state === "working" || pausing(entry));
@@ -148,7 +148,10 @@
           </div>
           {#if entry.needsYou?.steps?.length}<StepsRow steps={entry.needsYou.steps} live={false} />{:else if entry.waiting?.steps?.length}<StepsRow steps={entry.waiting.steps} live={false} />{:else if entry.steps?.length}<StepsRow steps={entry.steps} live={false} />{/if}
           {#if kind === "interrupted"}
-            <p class="line lead">Interrupted. Resume Kiln carries it on.</p>
+            <p class="line lead">Interrupted.{reviewed ? " Resume Kiln carries it on." : ""}</p>
+          {:else if kind === "paused" && !entry.needsYou}
+            <!-- Its next launch waits for the run's Pause now, with no pause of its own to press Resume on. -->
+            <p class="line lead">Paused before its session started. It starts by itself once the pause ends.</p>
           {:else}
             <div class="body"><PhaseCardStop snapshot={one} {entry} {now} /></div>
           {/if}

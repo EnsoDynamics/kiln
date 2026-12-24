@@ -14,6 +14,7 @@ import { buildSnapshot } from "../engine/snapshot.js";
 import { git } from "../test-support/git-repositories.js";
 import { recoveryRequest } from "../test-support/phase-recovery-request.js";
 import { codexWorkFixture } from "../test-support/codex-work-fixture.js";
+import { saidWorking } from "../test-support/working-marks.js";
 import { modelDefaultsPath } from "../models/model-defaults.js";
 import { writeJsonAtomically } from "../state/state-files.js";
 import { planPath, readPlanFile } from "./plan.js";
@@ -321,7 +322,7 @@ it("rechecks a billing hold on a stage by Everything committed, pushes and moves
   expect(h.engine.record.requirements!.standing).toMatchObject({ next: { skill: "autonomous-prd-refinement" } });
   // The next stage's launch meets the same unapproved billing: a launch hold on a stage that never ran.
   const next = `req-${h.engine.record.requirements!.stages[1]!.activityId}`;
-  expect(h.engine.record.billing?.hold).toMatchObject({ phaseKey: next });
+  expect(h.engine.record.billing?.hold).toMatchObject({ phaseKey: next }); expect(saidWorking(h)).toEqual([]);
   expect(h.claudeCalls()).toHaveLength(1);
   // Check again there, with billing still unapproved and everything committed, moves on as a stage finished by hand does, without running a session or reading phase documents.
   expect(await h.engine.checkAgain(recoveryRequest(h.engine))).toMatchObject({ ok: true });

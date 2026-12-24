@@ -6,16 +6,19 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import type { LocalServer } from "../server/local-server.js";
 import { startFixtureController } from "../test-support/controller-server.js";
 import { createHarness, landingSession, pullRequestSession, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
 import { createGithubOrigin, createRepository, git } from "../test-support/git-repositories.js";
 import { launchChrome, type HeadlessChrome } from "../test-support/headless-chrome.js";
+import { stopWaitingFor } from "../test-support/held-instruction.js";
+import { instruct } from "../test-support/launch-failures.js";
 import { recordedPullRequest } from "../test-support/recorded-pull-requests.js";
 import { writePrdRecord } from "../state/records.js";
 import { observePlan, readBaseline, retainBaseline } from "./plan-reconciliation.js";
 import { recordedPlan } from "./plan-reading.js";
+import { runWords } from "./run-words.js";
 import { buildSnapshot } from "./snapshot.js";
 
 let h: Harness | undefined; let server: LocalServer | undefined; let release: (() => void) | undefined; let browser: HeadlessChrome | undefined;
@@ -136,6 +139,28 @@ it("continues on the branch that holds later work, in its worktree, counting the
   expect(readFileSync(join(worktree, ".proof", "keep.txt"), "utf8")).toBe("mine\n");
   expect(run("merge-base", tip, `origin/${LATER}`)).toBe(tip);
   expect([run("rev-parse", "develop"), run("rev-parse", "origin/develop")]).toEqual([localPlan, merged]);
+});
+
+// Catches an accepted branch with nothing left to build, whose next step is an audit and not a phase, starting its sessions by itself after Stop waiting.
+it("goes on with an audit on the accepted branch only at Resume Kiln once Kiln stopped waiting for an instruction (Kiln Run It Again AC-HOLD-03)", { timeout: 120_000 }, async () => {
+  const finished = await finishedRun([pullRequestSession(31)]);
+  const { h: current } = finished; const { executionId } = current.engine.record;
+  laterWork(finished, { audited: true });
+  writeFileSync(current.scenarioPath, JSON.stringify({ sessions: [pullRequestSession(31)], auditSessions: [audit, audit] }));
+  expect(await current.engine.checkCompletedPlan()).toMatchObject({ status: "available", result: { added: [], continueLabel: { kind: "step", step: "test_audit" } } });
+  // Kiln stops short between the acceptance and its preparation.
+  const preparing = vi.spyOn(current.engine as unknown as { prepareContinuation(): Promise<void> }, "prepareContinuation").mockResolvedValue();
+  expect(await press(current)).toMatchObject({ ok: true }); await current.engine.settled();
+  await stopWaitingFor(current.engine, current.stateDirectory);
+  preparing.mockRestore();
+  await current.engine.continue(); await current.engine.settled();
+  expect([current.engine.record.executionId, current.claudeCalls()]).toEqual([executionId, []]);
+  const page = buildSnapshot(current.engine);
+  expect(page).toMatchObject({ feature: { state: "complete" }, restartReview: { action: "start" }, continuation: { acceptance: { state: "preparing" } } });
+  expect(runWords(page)).toEqual({ kind: "paused", label: "Paused" });
+  expect(await instruct(current.engine, "continue")).toMatchObject({ state: "completed" }); await current.engine.settled();
+  expect(current.engine.record.executionId).not.toBe(executionId);
+  expect(auditPrompts(current)).toEqual(["Test"]);
 });
 
 // Catches work added to the run's own branch after its merge left unoffered, and a branch that lacks what the run delivered continued on.

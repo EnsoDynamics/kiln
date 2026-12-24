@@ -3,6 +3,7 @@
   // with how many phases are done, or the stopped phase and when it stopped (PRD AC-WATCH-02),
   // and under that, once the PRD has started, its PRD total line (time totals AC-TOTAL-01).
   import { phasesAdded } from "../../../src/engine/new-phases-wording.js";
+  import { finishedRunWaits, journalHoldsRun } from "../../../src/engine/run-words.js";
   import type { Snapshot } from "../../../src/engine/snapshot.js";
   import { headerState, type HeaderKind } from "../lib/progress.js";
   import FeatureHeader from "./FeatureHeader.svelte";
@@ -34,7 +35,7 @@
   // closed, only a check that finds new phases does: the header keeps PR ready for review (AC-MERGE-07).
   const planCheckLabel = $derived.by(() => {
     const check = snapshot.continuation?.check;
-    if (snapshot.feature.state !== "complete" || !check || snapshot.afterDelivery?.waiting || check.status === "awaiting_merge" || snapshot.afterDelivery?.merge && snapshot.afterDelivery.merge.state !== "done") return undefined;
+    if (snapshot.feature.state !== "complete" || !check || finishedRunWaits(snapshot) || snapshot.afterDelivery?.waiting || check.status === "awaiting_merge" || snapshot.afterDelivery?.merge && snapshot.afterDelivery.merge.state !== "done") return undefined;
     if (snapshot.afterDelivery?.pullRequests.some(pull => pull.state === "closed")) return phasesAdded(check.result) && check.status !== "checking" && check.status !== "failed" ? "New phases found" : undefined;
     if (check.status === "checking") return "Checking for new phases";
     if (check.status === "failed") return "Could not check for new phases";
@@ -43,7 +44,7 @@
 </script>
 
 <FeatureHeader repositoryName={snapshot.feature.repositoryLabel} prdFolder={snapshot.feature.prdFolder} location={snapshot.feature.location} name={snapshot.feature.name} layout="progress">
-  <Pill tone={look.tone} icon={look.icon} spin={state.kind === "implementing" || state.kind === "pausing"} large>{snapshot.continuation?.acceptance?.state === "preparing" ? "Preparing additional work" : !snapshot.heldInstruction && snapshot.continuation?.acceptance?.state === "blocked" ? "Preparation needs attention" : snapshot.heldInstruction ? state.label : planCheckLabel ?? state.label}</Pill>
+  <Pill tone={look.tone} icon={look.icon} spin={state.kind === "implementing" || state.kind === "pausing"} large>{journalHoldsRun(snapshot) ? state.label : snapshot.continuation?.acceptance?.state === "preparing" && !snapshot.restartReview ? "Preparing additional work" : snapshot.continuation?.acceptance?.state === "blocked" ? "Preparation needs attention" : planCheckLabel ?? state.label}</Pill>
   {#each state.facts as fact, index (index)}{#if index > 0}<span class="dot" aria-hidden="true">·</span>{/if}<span class="fact">{fact}</span>{/each}
   {#if state.totals}
     <p class="totals"><span class="label">PRD total</span><span><b>{state.totals.running}</b> running</span><span class="dot" aria-hidden="true">·</span><span><b>{state.totals.waiting}</b> waiting</span><span class="dot" aria-hidden="true">·</span><span class="since">{state.totals.since}</span></p>

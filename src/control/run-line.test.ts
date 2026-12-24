@@ -100,3 +100,20 @@ it("says why it can't check a run's session, without what it does, unless anothe
   expect(other).toMatchObject({ working: true, doing: { text: "Implementing phase 4 · up to 2 at once", since: "2026-12-04T08:40:00Z" } });
   expect(other.unconfirmed).toBeUndefined();
 });
+
+// Catches a run whose step works on behind a held instruction reading as one with nothing under way, which the home screen would then cut off (Kiln Run It Again AC-HOLD-02).
+it("says which step goes on while the run itself waits for the person, and nothing goes on once an exit's wait is over or no step does", () => {
+  const session = { runs: [{ startedAt: "2026-12-04T08:15:00Z" }] };
+  const held = { feature: { state: "needs_you", underlyingState: "implementing", currentPhaseId: "3" }, phases: [{ id: "3", state: "implementing" }, { id: "4", state: "planned" }], settings: {}, heldInstruction: { receiptId: "r-1" } } as unknown as Snapshot;
+  const behind = (change: object) => ({ ...engine({ phaseKey: "3", session } as unknown as Engine["current"]), phaseWorking: true, workingBehindWait: true, ...change }) as unknown as Engine;
+  const line = runLine(behind({}), held);
+  expect(line).toMatchObject({ working: false, going_on: { text: "Implementing phase 3", since: "2026-12-04T08:15:00Z" } });
+  expect(line.doing).toBeUndefined();
+  expect(runLine(behind({ heldForExit: true }), held).going_on).toBeUndefined();
+  expect(runLine(behind({ phaseWorking: false, workingBehindWait: false }), held).going_on).toBeUndefined();
+  // Beside phases that stopped or wait to start, the one that works is the one named.
+  const beside = { ...held, feature: { state: "needs_you", underlyingState: "needs_you" }, phases: [{ id: "3", state: "needs_you" }, { id: "4", state: "implementing" }],
+    inProgress: [{ key: "3", phaseId: "3", headerState: "needs_you" }, { key: "4", phaseId: "4", headerState: "running" }] } as unknown as Snapshot;
+  const other = { ...behind({}), current: undefined, forPhase: () => ({ session: { runs: [{ startedAt: "2026-12-04T08:40:00Z" }] } }) } as unknown as Engine;
+  expect(runLine(other, beside).going_on).toEqual({ text: expect.stringContaining("phase 4"), since: "2026-12-04T08:40:00Z" });
+});

@@ -34,6 +34,7 @@
   import ModelDefaults from "./screens/ModelDefaults.svelte";
   import RunExit from "./screens/RunExit.svelte";
   import HeldInstruction from "./components/HeldInstruction.svelte";
+  import StorageFault from "./components/StorageFault.svelte";
   import ExitWaitingBanner from "./components/ExitWaitingBanner.svelte";
   import { exitedLabel, runExitHref } from "./lib/exit.js";
   import { focusPhase } from "./lib/api.js";
@@ -129,6 +130,9 @@
     <!-- After an exit (Kiln Home Status and Navigation AC-EXIT-07): the exited state replaces every screen, All work above stays as it was, and the page stops updating. -->
     <Exited exit={connection.exited} runName={snapshot?.feature.name} {now} />
   {:else}
+  {#if snapshot?.storageFault && router.route.screen !== "exit"}
+    <div class="notices"><StorageFault fault={snapshot.storageFault} /></div>
+  {/if}
   {#if snapshot?.heldInstruction && router.route.screen !== "exit"}
     <!-- Above everything else on every page of the run, apart from the exit page (Kiln Run It Again AC-HOLD-03). -->
     <div class="notices">{#key snapshot.heldInstruction.receiptId}<HeldInstruction held={snapshot.heldInstruction} {connected} {now} />{/key}</div>

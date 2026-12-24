@@ -6,6 +6,7 @@ import { reviewContinuationSpending } from "../test-support/continuation-executi
 import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { git } from "../test-support/git-repositories.js";
 import { prdDirectoryFiles } from "../test-support/fixture-documents.js";
+import { heldAcrossRestart } from "../test-support/held-instruction.js";
 import { startFixtureController } from "../test-support/controller-server.js";
 import { resolveSkill } from "../audit/workflow.js";
 import { join } from "node:path";
@@ -483,6 +484,7 @@ describe("hardening: a preflight's session across interruptions, limits and Cont
     const h = await interruptedPreflight(ready, ready);
     expect(await h.engine.decide({ review: true })).toMatchObject({ kind: "resume" });
     expect(h.engine.restartReview).toMatchObject({ activityKey: expect.stringMatching(/^preflight-/), action: "resume" });
+    await heldAcrossRestart(h);
     await h.engine.start();
     await h.engine.settled();
     const key = `preflight-${h.engine.record.preflight!.activities[0]!.activityId}`;

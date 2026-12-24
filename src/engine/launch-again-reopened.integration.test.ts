@@ -21,6 +21,7 @@ import { soleHold } from "../test-support/holds.js";
 import { introduceExternalBilling } from "../test-support/model-choices.js";
 import { drivenRun, parallelSession } from "../test-support/parallel-run.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
+import { saidWorking } from "../test-support/working-marks.js";
 import type { EngineOptions } from "./engine.js";
 import { buildSnapshot } from "./snapshot.js";
 
@@ -257,7 +258,7 @@ describe("the wait before the next launch", () => {
     await start(); await waitingAfter(1);
     h.engine.holdForHomeExit();
     await waitFor(() => h.engine.heldForExit, 1_400);
-    expect(needsYou()).toBeUndefined();
+    expect(needsYou()).toBeUndefined(); expect(saidWorking(h)).toEqual([]);
     await new Promise(resolve => setTimeout(resolve, 1_600));
     expect(launches.pids).toHaveLength(1);
     h.engine.liftExitHold("home");
@@ -317,6 +318,9 @@ describe("the wait before the next launch", () => {
     await new Promise(resolve => setTimeout(resolve, 1_700));
     expect(launches.pids).toHaveLength(2);
     expect(h.engine.record.phases[failed]!.stop).toBeUndefined();
+    // The phase beside it works on until its own pause; nothing says this one does (Kiln Run It Again AC-LIVE-01).
+    expect(buildSnapshot(h.engine).inProgress!.find(one => one.key === failed)).toMatchObject({ state: "interrupted", headerState: "paused" });
+    expect(saidWorking(h).filter(one => one.endsWith(` ${failed}`))).toEqual([]);
     const paused = buildSnapshot(h.engine).pause.run!;
     expect(await pause("cancel-pause-run", { run_instruction_id: h.engine.record.liveControl!.run!.instructionId, targets: paused.targets })).toMatchObject({ outcome: "run_pause_withdrawn" });
     await waitFor(() => launches.pids.length === 3);

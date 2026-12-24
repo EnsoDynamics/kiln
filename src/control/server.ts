@@ -126,7 +126,7 @@ export async function installInspectionRoutes(app: Hono, current: () => Engine, 
       const choice = startFromChoice(body);
       if (!choice) throw new ControlFailure("invalid_input", "Send branch with a branch's name, or newFromBase true.", 2);
       const answer = await engine.chooseContinuationStart(choice);
-      if (!answer.ok) return send(c, result({ ...facts, ...(answer.startFrom ? { data: { startFrom: answer.startFrom } } : {}) }, [errorFact(answer.code, answer.reason)]));
+      if (!answer.ok) return send(c, result({ ...facts, ...(answer.startFrom ? { data: { startFrom: answer.startFrom } } : {}), ...heldIn(answer) }, [errorFact(answer.code, answer.reason)]));
       return send(c, result({ ...facts, data: continuationFacts(answer.check, startPath(engine.record)) }, answer.check.status === "failed" ? [errorFact("check_unavailable", answer.check.errors.join(" ") || "The check for new phases could not read the plan.")] : []));
     } catch (e) { return send(c, { ...failed(e), ...facts }); }
   });

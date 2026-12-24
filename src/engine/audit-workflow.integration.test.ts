@@ -15,6 +15,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { createHarness, landingSession, pullRequestSession, waitFor, type Harness } from "../test-support/engine-harness.js";
 import { git } from "../test-support/git-repositories.js";
+import { saidWorking } from "../test-support/working-marks.js";
 import { startLocalServer, type LocalServer } from "../server/local-server.js";
 import { startFixtureController } from "../test-support/controller-server.js";
 import { launchChrome } from "../test-support/headless-chrome.js";
@@ -532,6 +533,9 @@ describe("automatic completion activities", () => {
         expect(hold).toMatchObject({ action: "launch" });
         expect(current.engine.latestSession(hold.phaseKey)!.kind).toBe(kind);
         expect(current.engine.latestSession(hold.phaseKey)!.runs).toHaveLength(0);
+        // Nothing says the held step works while it waits for the approval (Kiln Run It Again AC-LIVE-01).
+        expect(saidWorking(current)).toEqual([]);
+        expect(buildSnapshot(current.engine).activities!.find(row => row.id === hold.phaseKey)).toMatchObject({ state: "needs_you" });
         expect(current.engine.record.billing!.approval).toBeUndefined();
         await approve(); expect(current.claudeCalls()).toHaveLength(index + 1);
         await current.engine.checkAgain(recoveryRequest(current.engine, "verify")); await current.engine.settled();

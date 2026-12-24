@@ -13,7 +13,7 @@ import type { PauseNowView } from "../../../src/live/pause-now.js";
 import { stageOfTotal, stagePosition, stageRows, stagesDone } from "./requirements.js";
 
 export { PR_ID, namedActivity, phaseName } from "../../../src/engine/run-words.js";
-import { PR_ID, headerLine, namedActivity, phaseName, runWords } from "../../../src/engine/run-words.js";
+import { PR_ID, finishedRunWaits, headerLine, journalHoldsRun, namedActivity, phaseName, runWords } from "../../../src/engine/run-words.js";
 import { CHECKING_SESSION } from "../../../src/engine/parallel-view.js";
 
 /** An audit row's name, its title, line and sentence, from the facts the row carries (Kiln After Delivery AC-AUDIT-01). */
@@ -130,7 +130,7 @@ function headerStateOnly(snapshot: Snapshot, connected: boolean, now: Date): Hea
   const line = connected && !["complete", "folder_missing"].includes(snapshot.feature.state) && !snapshot.home?.held ? headerLine(snapshot) : undefined;
   if (!line) return state;
   // Held back by an instruction, the run reads Needs you, with what is under way in the additions (Kiln Run It Again, "What is held").
-  const ranked = snapshot.heldInstruction ? undefined : snapshot.header?.state;
+  const ranked = journalHoldsRun(snapshot) ? undefined : snapshot.header?.state;
   if (!ranked) return { ...state, facts: [...state.facts, ...line.additions] };
   const done = `${snapshot.feature.phasesDone} of ${snapshot.feature.phasesTotal} phases done`;
   // What the state row names, and when it stopped, stand in place of the count (mockup's header).
@@ -146,7 +146,7 @@ function headerStateToday(snapshot: Snapshot, connected: boolean, now: Date): He
   // The pill's words for a connected run are the run's own, which its status answer also gives the home screen (Kiln Home Status and Navigation AC-GROUP-03).
   const { kind, label: words } = runWords(snapshot);
   // An instruction Kiln can't tell the result of holds the run back, whatever it is at: no stop is named, since there may be none (Kiln Run It Again AC-HOLD-03).
-  if (snapshot.heldInstruction && connected && feature.state !== "folder_missing") return { kind: "needs_you", label: "Needs you", facts: [done] };
+  if (journalHoldsRun(snapshot) && connected && feature.state !== "folder_missing") return { kind: "needs_you", label: "Needs you", facts: [done] };
   // A run held by its home screen's Exit after the current step says so in place of the step it would start next (Kiln Home Status and Navigation, "Its header").
   if (snapshot.home?.held && connected) return { kind: "held", label: "Home screen exiting", facts: [done, "The home screen is exiting after the current step; Keep Kiln open there carries on"] };
   // Its one session can't be checked: nothing is said to work, whatever the session was doing (Kiln Run It Again AC-LIVE-01).
@@ -211,6 +211,7 @@ function headerStateToday(snapshot: Snapshot, connected: boolean, now: Date): He
       if (feature.completedAt) facts.push(`Finished ${clockTime(feature.completedAt, now, { afterWord: true })}`);
       // After delivery (Kiln After Delivery "Display Contract"): Merging while the merge session runs or starts, Merged once GitHub shows every pull request merged.
       const after = snapshot.afterDelivery;
+      if (finishedRunWaits(snapshot)) return { kind: "paused", label: words, facts };
       if (after?.merge && after.merge.state !== "done") return { kind: after.merge.state === "interrupted" ? "interrupted" : "implementing", label: words, facts: after.merge.state === "interrupted" ? [...facts, "Interrupted · Resume to carry on"] : facts };
       // Continue's push of the plan: Pushing the plan while its session runs; past Done, the plan check in progress.
       if (after?.planPush && after.planPush.state !== "done" && after.planPush.state !== "accepting") return { kind: after.planPush.state === "interrupted" ? "interrupted" : "implementing", label: words, facts: after.planPush.state === "interrupted" ? [done, "Interrupted · Resume to carry on"] : [done] };

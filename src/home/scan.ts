@@ -82,6 +82,8 @@ export interface HomeItem {
   lastChanged?: string;
   /** A session works: the moving mark shows (AC-GROUP-03). */
   moving?: true;
+  /** The step a run goes on with while it waits for the person: the line is under Needs you, and an exit interrupts the step (Kiln Run It Again AC-HOLD-02). */
+  goingOn?: { words: string; since?: string };
   /** This home screen started the line's run (technical design, "One Tab"). */
   startedHere?: true;
   /** This home screen is starting the line's run, whose Kiln doesn't answer yet: placed from its record, and stopped by Exit Kiln as a run whose state can't be read (AC-GROUP-05, AC-EXIT-02). */
@@ -285,18 +287,20 @@ export const homeLineId = (checkout: string, path: string): string => `${encodeU
  * `ownLine`: the run has a line of its own, so Exit Kiln and Ctrl+C can name it; a record never started from source material has
  * none, and neither has a run with no record. `working`: the status line says so, or, from an older Kiln with no status line, its
  * feature state is implementing or waiting for usage. `unconfirmed`: its Kiln can't tell whether its session still runs, so an exit
- * may interrupt it (Kiln Run It Again AC-LIVE-01). A run that doesn't answer can't be read.
+ * may interrupt it (Kiln Run It Again AC-LIVE-01). `goingOn`: the run waits for the person while a step of it goes on, which an
+ * exit interrupts too (Kiln Run It Again AC-HOLD-02). A run that doesn't answer can't be read.
  *
  *   runActivity(record, { state: "working", feature: "implementing", line: { working: true, doing: { text: "Implementing phase 3" }, … } })
  *   // { ownLine: true, state: "working", doing: { kind: "working", words: "Implementing phase 3" } }
  */
-export function runActivity(record: PrdRecord | undefined, probe: RunProbe | undefined): { ownLine: boolean; state: "working" | "unconfirmed" | "unreadable" | "neither"; doing?: NonNullable<HomeItem["state"]> } {
+export function runActivity(record: PrdRecord | undefined, probe: RunProbe | undefined): { ownLine: boolean; state: "working" | "unconfirmed" | "unreadable" | "neither"; doing?: NonNullable<HomeItem["state"]>; goingOn?: NonNullable<HomeItem["goingOn"]> } {
   const ownLine = !!record && (!!record.prdDirectory || record.startedAt !== undefined);
   if (probe?.state === "unreadable") return { ownLine, state: "unreadable" };
   const live = probe && probe.state !== "not_running" ? probe : undefined;
   const working = live ? live.line ? live.line.working : live.feature === "implementing" || live.feature === "waiting" : false;
   if (!working && live?.line?.unconfirmed) return { ownLine, state: "unconfirmed", doing: { kind: "unconfirmed", words: CHECKING_SESSION } };
-  if (!working) return { ownLine, state: "neither" };
+  const behind = live?.line?.going_on;
+  if (!working) return { ownLine, state: "neither", ...(behind ? { goingOn: { words: behind.text, ...(behind.since ? { since: behind.since } : {}) } } : {}) };
   const limit = live?.line?.limit;
   const since = live?.line?.doing?.since;
   // While phases run side by side the line says what the run's header says, naming the phases waiting; with In parallel it adds the line's additions (Kiln Parallel Phases AC-PAGE-03).
@@ -1019,7 +1023,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
       ...(await landingSettled({ tip: commit!, base: base!, directory, prd, phaseNames, leaves, builtWhole, record: work?.record })) } : undefined;
     const item: HomeItem = { id: homeLineId(cwd, path), repository: name, checkout: cwd, title: running?.featureName ?? title, path, where: `${directory}/`, group, ...(summary ? { summary } : {}), ...(nextStep ? { nextStep } : {}), ...(track ? { track } : {}),
       ...(state ? { state } : {}), ...(lineBranch ? { branch: lineBranch } : {}), ...(evidenceBranch && !begun ? { startBranch: evidenceBranch.name } : holdingBranch && !begun ? { startBranch: holdingBranch.name } : {}), ...(lastChanged ? { lastChanged } : {}),
-      ...(state?.kind === "working" && placed.moving ? { moving: true as const } : {}), ...(placed.starting ? { starting: true as const } : {}),
+      ...(state?.kind === "working" && placed.moving ? { moving: true as const } : {}), ...(placed.goingOn ? { goingOn: placed.goingOn } : {}), ...(placed.starting ? { starting: true as const } : {}),
       ...(group === "finished" || group === "setAside" ? {} : { button: "open" as const }),
       canSetAside: !!asideFile && (group === "needsYou" || group === "idle" || group === "ready" || group === "notReady") && state?.kind !== "unreadable" && state?.kind !== "unconfirmed" && !placed.starting, canPutBack: !!asideFile && group === "setAside",
       ...(finished ? { finished } : { audits }), alsoChanges,
@@ -1073,7 +1077,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     scan.items.push({ id: homeLineId(cwd, record.origin.path), repository: name, checkout: cwd, title: record.origin.title, path: record.origin.path, where: `${directory}/`, group, nextStep, track,
       ...(record.origin.kind !== "prd" ? { kind: record.origin.kind } : {}),
       ...(state ? { state } : {}), ...(lastChanged ? { lastChanged } : {}), branch: { name: record.settings.featureBranch, marks },
-      ...(state?.kind === "working" && placed.moving ? { moving: true as const } : {}), ...(placed.starting ? { starting: true as const } : {}),
+      ...(state?.kind === "working" && placed.moving ? { moving: true as const } : {}), ...(placed.goingOn ? { goingOn: placed.goingOn } : {}), ...(placed.starting ? { starting: true as const } : {}),
       ...(group === "setAside" ? {} : { button: "open" as const }),
       canSetAside: !!asideFile && (group === "needsYou" || group === "idle") && state?.kind !== "unreadable" && state?.kind !== "unconfirmed" && !placed.starting, canPutBack: !!asideFile && group === "setAside", alsoChanges: [],
       ...(group === "idle" ? { why: idleWhy({ where: `${directory}/`, branch: { name: record.settings.featureBranch, marks }, ...(shared ?? record.settings.baseBranch ? { shared: shared ?? record.settings.baseBranch } : {}), ...(shared ? {} : { noShared: true as const }),
@@ -1414,7 +1418,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
   }
 
   /** The facts that place a line with a record or a live run, and the state an Idle or Working now line carries (technical design, "Placing"; AC-GROUP-03, AC-GROUP-04). */
-  function facts(input: { work: SavedWork | undefined; record: PrdRecord | undefined; running: PrdRecord | undefined; probe: RunProbe | undefined; everyPhaseBuilt: boolean; merged: boolean; roundPartWay: boolean; path: string; noShared: boolean; mergedFromRunBranch?: boolean; noAuditLeft?: boolean }): { place: PlaceFacts; state?: HomeItem["state"]; moving: boolean; starting: boolean } {
+  function facts(input: { work: SavedWork | undefined; record: PrdRecord | undefined; running: PrdRecord | undefined; probe: RunProbe | undefined; everyPhaseBuilt: boolean; merged: boolean; roundPartWay: boolean; path: string; noShared: boolean; mergedFromRunBranch?: boolean; noAuditLeft?: boolean }): { place: PlaceFacts; state?: HomeItem["state"]; goingOn?: HomeItem["goingOn"]; moving: boolean; starting: boolean } {
     const { record, running } = input;
     // Opening a line moves nothing: while the run this home is starting can't answer yet, the line keeps the placing its record and files give (AC-GROUP-05).
     const startingHere = input.probe?.state === "unreadable" && !!input.work && !!starting?.(input.work);
@@ -1453,7 +1457,7 @@ export async function scanRepository(input: ScanInput): Promise<RepositoryScan> 
     else if (live?.line?.held) state = { kind: "held", words: "Step finished · ends when the home screen exits" };
     else state = { kind: "not_running", words: "Not running" };
     // Nothing moves while the run waits: a run without the status `line` waits when its feature state says so.
-    return { place, state, moving: working && !live?.line?.limit && !(live && !live.line && feature === "waiting"), starting: startingHere };
+    return { place, state, ...(activity.goingOn ? { goingOn: activity.goingOn } : {}), moving: working && !live?.line?.limit && !(live && !live.line && feature === "waiting"), starting: startingHere };
   }
 
   /**

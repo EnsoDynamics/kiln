@@ -296,8 +296,9 @@ function ownedLines(items: HomeItem[], startedHere: (line: HomeItem) => boolean,
 
 /**
  * What Exit Kiln stops (AC-EXIT-02, AC-EXIT-03; technical design, "The exit page"): the runs this
- * home started that are under Working now, and those it started whose state can't be read, or whose
- * session its Kiln can't check, which count as working; the working runs it didn't start keep running. The token is made from exactly
+ * home started that are under Working now or go on with a step while they wait for the person, and
+ * those it started whose state can't be read, or whose session its Kiln can't check, which count as
+ * working; the working runs it didn't start keep running. The token is made from exactly
  * the runs it stops, so a press against a list that has changed is refused.
  *
  * `owned`: this home's live runs. A run's latest answer decides whether it is stopped, over a line that a slow or failed scan
@@ -306,14 +307,17 @@ function ownedLines(items: HomeItem[], startedHere: (line: HomeItem) => boolean,
  *   homeExit(lines, "open").stops  // [{ id: "…", title: "Store credit", doing: { text: "Implementing phase 3", since: "…" } }]
  */
 export function homeExit(lines: HomeItem[], state: HomeExit["state"], owned: ReadonlyMap<string, OwnedRun> = new Map(), ended: Pick<ReadonlySet<string>, "has"> = new Set<string>()): HomeExit {
-  const doing = (line: HomeItem) => line.state && (line.state.kind === "working" || line.state.kind === "usage_limit" || line.state.kind === "unconfirmed") ? { doing: { text: line.state.words, ...(line.state.since ? { since: line.state.since } : {}) } } : {};
+  const doing = (line: HomeItem) => {
+    const step = line.state && (line.state.kind === "working" || line.state.kind === "usage_limit" || line.state.kind === "unconfirmed") ? line.state : line.goingOn;
+    return step ? { doing: { text: step.words, ...(step.since ? { since: step.since } : {}) } } : {};
+  };
   // A run still starting can't answer yet: it counts as a run whose state can't be read.
   const unread = (line: HomeItem) => line.state?.kind === "unreadable" || !!line.starting;
   const byId = new Map<string, Interrupted>();
   for (const line of lines) {
     const run = owned.get(line.id);
     const stop = run?.activity ? interruptedRun(run, line.title)
-      : line.startedHere && (line.group === "workingNow" || line.state?.kind === "unconfirmed" || unread(line)) ? { id: line.id, title: line.title, ...(unread(line) ? { unreadable: true as const } : doing(line)) } : undefined;
+      : line.startedHere && (line.group === "workingNow" || line.state?.kind === "unconfirmed" || line.goingOn || unread(line)) ? { id: line.id, title: line.title, ...(unread(line) ? { unreadable: true as const } : doing(line)) } : undefined;
     if (stop) byId.set(line.id, stop);
   }
   const listed = new Set(lines.map(line => line.id));
@@ -322,7 +326,7 @@ export function homeExit(lines: HomeItem[], state: HomeExit["state"], owned: Rea
     if (stop) byId.set(run.id, stop);
   }
   const stops = [...byId.values()];
-  const keepsRunning = lines.filter(line => !line.startedHere && !ended.has(line.id) && line.group === "workingNow").map(line => ({ id: line.id, title: line.title, ...doing(line) }));
+  const keepsRunning = lines.filter(line => !line.startedHere && !ended.has(line.id) && (line.group === "workingNow" || line.goingOn)).map(line => ({ id: line.id, title: line.title, ...doing(line) }));
   const token = createHash("sha256").update(JSON.stringify(stops.map(one => one.id).sort())).digest("base64url").slice(0, 22);
   return { state, token, stops, keepsRunning };
 }
@@ -499,13 +503,14 @@ const childIsLive = (child: { process: Pick<ChildProcess, "exitCode" | "signalCo
   child.process.exitCode === null && child.process.signalCode === null;
 
 /** A live run this home started that has a line of its own. `activity` is absent until it has been asked, and `work` when its record can't be read. */
-interface OwnedRun { id: string; title: string; work?: SavedWork; activity?: Pick<ReturnType<typeof runActivity>, "state" | "doing"> }
+interface OwnedRun { id: string; title: string; work?: SavedWork; activity?: Pick<ReturnType<typeof runActivity>, "state" | "doing" | "goingOn"> }
 
 /** The run as Ctrl+C and Exit Kiln name it, or undefined when neither would interrupt it (AC-STOP-01). */
 function interruptedRun({ id, title: opened, activity }: OwnedRun, title = opened): Interrupted | undefined {
   if (activity?.state === "unreadable") return { id, title, unreadable: true };
-  if (!activity?.doing) return undefined;
-  const { words, since } = activity.doing;
+  const step = activity?.doing ?? activity?.goingOn;
+  if (!step) return undefined;
+  const { words, since } = step;
   return { id, title, doing: { text: words, ...(since ? { since } : {}) } };
 }
 

@@ -5,7 +5,7 @@
 
 import type { Engine } from "../engine/engine.js";
 import { headerLine, nextWords, runSteps, runWords, wordsAreWorking, type NamedStep } from "../engine/run-words.js";
-import type { UnconfirmedView } from "../engine/parallel-view.js";
+import { headerLabel, type UnconfirmedView } from "../engine/parallel-view.js";
 import type { Snapshot } from "../engine/snapshot.js";
 
 export interface RunLine {
@@ -28,6 +28,8 @@ export interface RunLine {
   header?: { label: string; subject?: string; stopped_at?: string; additions: string[] };
   /** Kiln can't tell whether the run's one session, or any of them, still runs (Kiln Run It Again AC-LIVE-01): it isn't working, and it may be. */
   unconfirmed?: UnconfirmedView;
+  /** A step goes on while the run itself waits for the person, so `working` is false and an exit still has it to end (Kiln Run It Again AC-HOLD-02). */
+  going_on?: { text: string; since?: string };
 }
 
 /** The session the line's words are about: the run's own current one or, while Kiln can't check that one, the first of the phases beside it that is running. */
@@ -35,6 +37,19 @@ function sessionOnShow(engine: Engine, view: Snapshot) {
   const { current } = engine;
   const beside = current && engine.unconfirmed(current.phaseKey) ? view.inProgress?.find(phase => phase.headerState === "running") : undefined;
   return beside ? engine.forPhase(beside.key, () => engine.current)?.session : current?.session;
+}
+
+/** The step that goes on while the run waits for the person: as its page would say it with nothing to wait for, or the first phase still at one. */
+function goingOn(engine: Engine, view: Snapshot): NonNullable<RunLine["going_on"]> {
+  const behind: Snapshot = { ...view, feature: { ...view.feature, state: view.feature.underlyingState ?? view.feature.state } };
+  delete behind.heldInstruction; delete behind.storageFault;
+  const words = runWords(behind);
+  const phase = (["running", "pausing", "waiting"] as const).flatMap(kind => view.inProgress?.filter(one => one.headerState === kind && !one.launchHeldByBilling).slice(0, 1) ?? [])[0];
+  const text = wordsAreWorking(words.kind) ? [words.label, headerLine(behind)?.subject].filter(Boolean).join(" · ")
+    : phase ? headerLabel({ kind: phase.headerState!, phases: view.inProgress!.filter(one => one.headerState === phase.headerState).map(one => one.phaseId), inProgress: view.inProgress!.length }) : "Working";
+  const session = engine.current?.session ?? (phase && engine.forPhase(phase.key, () => engine.current)?.session);
+  const since = session?.runs.at(-1)?.startedAt;
+  return { text, ...(since ? { since } : {}) };
 }
 
 /**
@@ -59,6 +74,7 @@ export function runLine(engine: Engine, view: Snapshot): RunLine {
   if (steps.following) line.following = steps.following;
   const unchecked = engine.workingSessions || folderMissing ? undefined : engine.unconfirmedSessions[0]?.unconfirmed;
   if (!working && unchecked) line.unconfirmed = { since: unchecked.since, reason: unchecked.reason };
+  if (!working && !engine.heldForExit && (engine.phaseWorking || engine.workingBehindWait)) line.going_on = goingOn(engine, view);
   if (!working) return line;
   if (steps.current) line.current = steps.current;
   // Preparing a continuation's work: the page's words, since preparation began.

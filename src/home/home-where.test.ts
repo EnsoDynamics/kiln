@@ -115,6 +115,22 @@ it("lists a run whose session can't be checked among those an exit stops, and wo
   expect(setAsideRefusal(line)).toBe("Kiln is checking whether this run's session is still running; it can't be set aside.");
 });
 
+// Catches Exit Kiln saying nothing would be interrupted while a run it started works on behind a held instruction (Kiln Run It Again AC-HOLD-02).
+it("lists a run whose step goes on while it waits for the person: what an exit stops or, started elsewhere, what keeps running", () => {
+  const goingOn = { words: "Implementing phase 1", since: "2026-12-15T14:00:00Z" };
+  const read = runActivity(prd, live("needs_you", { going_on: { text: goingOn.words, since: goingOn.since } }));
+  expect(read).toEqual({ ownLine: true, state: "neither", goingOn });
+  const elsewhere = { id: "returns", title: "Customer returns", group: "needsYou", goingOn } as HomeItem;
+  const line: HomeItem = { ...elsewhere, startedHere: true };
+  const earlier = { id: "returns", title: "Customer returns", group: "needsYou", startedHere: true } as HomeItem;
+  const stops = [{ id: "returns", title: "Customer returns", doing: { text: goingOn.words, since: goingOn.since } }];
+  expect(homeExit([line], "open")).toMatchObject({ stops, keepsRunning: [] });
+  // The run's own latest answer decides, over the line: still at its step, or stopped since.
+  expect(homeExit([earlier], "open", new Map([["returns", { id: "returns", title: "Customer returns", activity: read }]])).stops).toEqual(stops);
+  expect(homeExit([line], "open", new Map([["returns", { id: "returns", title: "Customer returns", activity: { state: "neither" } }]])).stops).toEqual([]);
+  expect(homeExit([elsewhere], "open")).toMatchObject({ stops: [], keepsRunning: stops });
+});
+
 it("asks with each run by name and what it is in the middle of, or that its state can't be read, says nothing has stopped and gives the seconds (AC-STOP-01)", () => {
   const now = new Date("2026-12-15T15:00:00Z");
   expect(ctrlCQuestion([{ title: "Warehouse Pick Lists", doing: { text: "Implementing phase 3", since: "2026-12-15T14:18:00Z" } }, { title: "Supplier price updates", unreadable: true }], now)).toBe([

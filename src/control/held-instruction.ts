@@ -129,18 +129,20 @@ export function heldIn(answer: object): { held_by?: HeldBy } {
 }
 
 /**
- * What text-mode `kiln status` says first while an instruction holds the run back, or while the run
- * couldn't be read again after one was released.
+ * What text-mode `kiln status` says first while an instruction holds the run back, while Kiln
+ * couldn't save its own state, or while the run couldn't be read again after one was released.
  *
  *   heldText(answer)  // "Held instruction: model, given from the command line at 12:04 PM. Kiln can't tell whether it finished, …"
  */
 export function heldText(answer: Record<string, unknown>): string | undefined {
   const held = answer.held_instruction as HeldBy | null | undefined;
   const failed = answer.check_failed as { reason: string } | null | undefined;
+  const fault = answer.storage_fault as { reason: string } | null | undefined;
   const live = answer.controller === "reachable";
   const control = (answer.controls as { name: string; available: boolean; reason: string | null }[] | undefined)?.find(one => one.name === "stop-waiting");
   const lines = [
     ...(held ? [`Held instruction: ${held.command}, ${givenWords(held)}. Kiln can't tell whether it finished, and takes no other instruction that changes this run until it is settled. ${!live ? "The next kiln run settles it if it can." : control?.available ? "kiln stop-waiting records it as not finished and checks the run again, starting nothing. kiln exit still works." : `${control?.reason ?? ""} kiln exit still works.`.trim()}`] : []),
+    ...(fault ? [`Kiln could not save this run: ${fault.reason} Stop it with Ctrl+C where it runs, then open the run again with kiln run.`] : []),
     ...(failed ? [`Could not check the run: ${failed.reason}${live ? " kiln check-again reads it again; nothing starts until that succeeds." : ""}`] : []),
   ];
   return lines.length ? lines.join("\n") : undefined;

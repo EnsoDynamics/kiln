@@ -10,8 +10,10 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHarness, landingSession, pullRequestSession, waitFor, type Harness, type ScenarioSession } from "../test-support/engine-harness.js";
 import { git } from "../test-support/git-repositories.js";
+import { heldAcrossRestart } from "../test-support/held-instruction.js";
 import { recordedPullRequest } from "../test-support/recorded-pull-requests.js";
 import { ScriptedClaude, signedIn, usageRow } from "../test-support/scripted-claude.js";
+import { saidWorking } from "../test-support/working-marks.js";
 import { buildSnapshot } from "./snapshot.js";
 import { statusProjection } from "../control/projection.js";
 import { afterDeliveryFacts, afterDeliveryText } from "../control/delivered-facts.js";
@@ -145,6 +147,7 @@ describe("Ctrl+C and the next kiln run (AC-MERGE-05)", () => {
     expect(controlOf("continue").available).toBe(true);
     expect(afterDeliveryText(status().after_delivery, false)).toBe("Merging, interrupted: resume with kiln continue.");
     expect(status().after_delivery).toMatchObject({ merge: { state: "interrupted" } });
+    await heldAcrossRestart(h!);
 
     // Resume (the page's button, and `kiln continue`, submit `continue`) reads GitHub again and resumes the same session.
     await control("continue");
@@ -282,6 +285,7 @@ describe("waits and holds (AC-MERGE-05)", () => {
     await h!.engine.refreshBilling();
     await control("merge");
     expect(h!.engine.record.billing?.hold).toMatchObject({ phaseKey: MERGE_KEY });
+    expect(saidWorking(h!)).toEqual([]);
     // An approval can be given again while the merge activity is open (technical design, "Gates").
     await h!.engine.billingCommand("approval", { executionId: h!.engine.record.executionId, readingId: h!.engine.billing.view.next!.readingId, kind: "paid", approved: true });
     await control("check-again");

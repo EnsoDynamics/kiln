@@ -165,7 +165,7 @@ function reachedRows(record: PrdRecord, runningKey: string | undefined, readAudi
   return activities.map(({ key, kind }) => {
     const facts = record.phases[key];
     const waived = activityWaivers(record, key, readAudit);
-    const state: ProgressRow["state"] = facts?.doneAt ? "complete" : facts?.skippedByWaiver ? "skipped" : facts?.stop ? "needs_you" : facts?.wait ? "waiting" : unconfirmed.includes(key) ? "unconfirmed" : key === runningKey ? "running" : "not_finished";
+    const state: ProgressRow["state"] = facts?.doneAt ? "complete" : facts?.skippedByWaiver ? "skipped" : facts?.stop || record.billing?.hold?.phaseKey === key ? "needs_you" : facts?.wait ? "waiting" : unconfirmed.includes(key) ? "unconfirmed" : key === runningKey ? "running" : "not_finished";
     return { key, kind, ...rowLabel(record, key, kind), state, status_label: state === "complete" ? completeLabel(waived.waived_checks) : state === "skipped" ? "Skipped" : null, ...waived };
   });
 }

@@ -74,6 +74,7 @@ export function rowLook(row: RequirementsRow, snapshot: Snapshot): RowLook {
   if (row.key === "build") return state === "final_review" ? { circle: "next", pill: "strong-outline", text: "Next" } : { circle: "planned", pill: "dashed", text: "After the plan" };
   if (review && row.state === "done" && reviewRow(snapshot)?.key === row.key) return { circle: "implementing", pill: "red", text: "Waiting for you" };
   if (row.unconfirmed) return { circle: "amber", pill: "amber-outline", text: CHECKING_SESSION };
+  if (row.interrupted) return { circle: "amber", pill: "amber-outline", text: "Interrupted" };
   switch (row.state) {
     case "done": return { circle: "done", pill: "green-tint", icon: "check", text: "Done" };
     case "running": return { circle: "implementing", pill: "red", icon: "spinner", spin: true, text: "Running" };
@@ -90,9 +91,9 @@ export function reviewRow(snapshot: Snapshot): RequirementsRow | undefined {
   return stageRows(snapshot).filter(row => row.state === "done").at(-1);
 }
 
-/** "Ran", "Running" or "Will run", before the row's skill; "Started" while Kiln can't tell whether it still runs. */
+/** "Ran", "Running" or "Will run", before the row's skill; "Started" once it has begun and Kiln doesn't know it to run. */
 export function skillVerb(row: RequirementsRow): string {
-  return row.unconfirmed ? "Started" : row.state === "done" ? "Ran" : row.state === "running" || row.state === "needs_you" || row.state === "waiting" ? "Running" : "Will run";
+  return row.unconfirmed || row.interrupted ? "Started" : row.state === "done" ? "Ran" : row.state === "running" || row.state === "needs_you" || row.state === "waiting" ? "Running" : "Will run";
 }
 
 /**

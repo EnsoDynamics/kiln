@@ -52,7 +52,7 @@ it("keeps billing on the run's card, with the check verdicts and changed items t
     delete phase.current;
   }
   first.state = "needs_you"; first.headerState = "needs_you";
-  second.state = "working"; second.headerState = "running"; delete second.needsYou;
+  second.state = "interrupted"; second.headerState = "interrupted"; delete second.needsYou;
   const server = await serveViewFixture({ port: 0, folder: "customer-returns", snapshot, respond: async command => command === "POST /api/mark-complete"
     ? { status: 200, body: { ok: true, outcome: "check_results_changed", changes: [
         { check: "Phase plan reads", subject: item.subject, change: "newly_failing" },

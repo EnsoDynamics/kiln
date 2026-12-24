@@ -4,6 +4,7 @@
 import { getContext, setContext } from "svelte";
 import type { PageConfig } from "./api.js";
 import type { Connection } from "./connection.svelte.js";
+import { journalHoldsRun } from "../../../src/engine/run-words.js";
 import type { Snapshot } from "../../../src/engine/snapshot.js";
 import type { Router } from "./router.svelte.js";
 
@@ -12,7 +13,7 @@ export interface ViewContext {
   router?: Router;
   connection?: Connection;
   /** The shown run's snapshot, for what holds its controls back. */
-  shown?: () => Pick<Snapshot, "heldInstruction" | "restartReviewCheckFailed"> | undefined;
+  shown?: () => Pick<Snapshot, "heldInstruction" | "storageFault" | "restartReviewCheckFailed"> | undefined;
 }
 
 const KEY = Symbol("kiln-view");
@@ -27,7 +28,7 @@ export function viewContext(): ViewContext {
 
 /**
  * What keeps a control that changes this run from being pressed: `held` while Kiln can't tell the
- * result of an instruction (Kiln Run It Again AC-HOLD-03), `on` then and also while the run couldn't
+ * result of an instruction (Kiln Run It Again AC-HOLD-03) or couldn't save its own state, `on` then and also while the run couldn't
  * be read again after one was released. A session still working keeps its live controls through the
  * second, so those read `held`. Reading, copying and refreshing accounts are never kept back.
  *
@@ -37,7 +38,7 @@ export function viewContext(): ViewContext {
 export function instructionLock(): { readonly held: boolean; readonly on: boolean } {
   const { shown } = viewContext();
   return {
-    get held() { return !!shown?.()?.heldInstruction; },
-    get on() { const run = shown?.(); return !!run?.heldInstruction || !!run?.restartReviewCheckFailed; },
+    get held() { const run = shown?.(); return !!run && journalHoldsRun(run); },
+    get on() { const run = shown?.(); return !!run && (journalHoldsRun(run) || !!run.restartReviewCheckFailed); },
   };
 }

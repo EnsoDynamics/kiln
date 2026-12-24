@@ -18,6 +18,7 @@ import { antigravityHarness } from "../test-support/antigravity-engine.js";
 import type { AgyStandIn } from "../test-support/agy-stand-in.js";
 import { introduceExternalBilling } from "../test-support/model-choices.js";
 import { git } from "../test-support/git-repositories.js";
+import { heldAcrossRestart } from "../test-support/held-instruction.js";
 import { expectLaunchedAgain, failingLaunches, instruct, killedOutright, processRunning, recordsOf, submitTo, type IdentityOutcome } from "../test-support/launch-failures.js";
 import type { Receipt } from "../control/commands.js";
 import { buildSnapshot } from "./snapshot.js";
@@ -225,6 +226,7 @@ it("gives the audit its picked choice after Kiln was killed with it unsaved", as
   await engine.decide({ review: true });
   expect(engine.record.completionAudits!.activities[0]!.runOn).toEqual({ ...runOn, fromSession: session.sessionId });
   expect(recordsOf(engine, key).at(-1)!.auditLaunch).toBeUndefined();
+  await heldAcrossRestart(h);
 }, 60_000);
 
 it("offers nothing that launches under a safety problem or a running session, and moves the audit to another agent when billing holds its own", async () => {

@@ -5,13 +5,23 @@ import { afterEach, expect } from "vitest";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { COMET_DIRECTORY } from "../test-support/comet-continuation-fixture.js";
+import { waitFor } from "../test-support/engine-harness.js";
 import { git } from "../test-support/git-repositories.js";
+import { holdInstruction } from "../test-support/held-instruction.js";
+import { instruct } from "../test-support/launch-failures.js";
 import { cleanUpPreparation, fixture, h, nativeIt } from "../test-support/preparation-execution-fixture.js";
 afterEach(cleanUpPreparation);
 
 nativeIt("settles preparation, verifies its committed checkpoint and implements in the same conversation once", async () => {
   const f = await fixture(); const oldId = h.engine.record.executionId; const body = await f.accept();
   const sessionId = h.engine.latestSession("9")!.sessionId;
+  // Refused while an instruction is held, naming it, and taken once Kiln stops waiting for that one (Kiln Run It Again AC-HOLD-03).
+  await waitFor(() => !h.engine.commands.busy);
+  const held = await holdInstruction(h.engine, h.stateDirectory, { action: "settings", inputs: { keep_awake: h.engine.record.settings.keepAwake } });
+  const binding = h.engine.record.preparation!.bindings[0]!;
+  expect(await h.engine.submitPreparation({ executionId: h.engine.record.executionId, phaseId: "9", bindingId: binding.id, references: [{ kind: "git_revision", repository: "comet-library", commit: f.sha }] }))
+    .toMatchObject({ ok: false, status: 409, code: "busy", reason: expect.stringMatching(/^Kiln can’t tell whether “.+” finished/), held_by: { receipt_id: held.id } });
+  expect(await instruct(h.engine, "stop-waiting")).toMatchObject({ outcome: "stopped_waiting" });
   const resultBody = await f.submit();
   expect(await h.engine.submitPreparation(resultBody)).toMatchObject({ ok: true, disposition: "verified" });
   expect(h.engine.record.preparation, JSON.stringify(h.engine.record.preparation)).toMatchObject({ stage: "implementation", attempts: [] });
